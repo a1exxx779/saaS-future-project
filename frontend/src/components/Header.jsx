@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ChevronLeft, Search, Shield, DollarSign, Award, User, LogOut, Volume2, VolumeX, Sparkles } from 'lucide-react';
+import { ChevronLeft, Search, Shield, DollarSign, User, LogOut, Volume2, VolumeX, Sparkles, Terminal } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 
 export default function Header({ 
@@ -12,6 +12,7 @@ export default function Header({
   onOpenScorecardModal,
   onOpenSecurityModal,
   onOpenUpgradeModal,
+  onOpenTerminalModal,
   onOpenAuthModal, 
   onLogout,
   searchQuery,
@@ -68,6 +69,17 @@ export default function Header({
           title={soundEnabled ? "Mute Sci-Fi Audio FX" : "Enable Sci-Fi Audio FX"}
         >
           {soundEnabled ? <Volume2 size={16} /> : <VolumeX size={16} />}
+        </button>
+
+        {/* Live Kubernetes Web Terminal Button */}
+        <button 
+          className="btn btn-secondary" 
+          onClick={() => { soundFx.playClick(); onOpenTerminalModal(); }}
+          style={{ borderColor: 'rgba(16, 185, 129, 0.4)', color: '#34D399', fontSize: '0.8rem', padding: '6px 12px' }}
+          title="Open Live Kubernetes Terminal"
+        >
+          <Terminal size={14} />
+          <span>Terminal</span>
         </button>
 
         {/* High-Converting Upgrade Button */}

@@ -14,7 +14,8 @@ import ScorecardModal from './components/ScorecardModal';
 import SecurityAuditModal from './components/SecurityAuditModal';
 import AuthModal from './components/AuthModal';
 import UpgradeModal from './components/UpgradeModal';
-import { Activity, Bell, Bot, Send, CheckCircle, Settings, Cpu, Key, Shield, Trash2, Zap } from 'lucide-react';
+import TerminalModal from './components/TerminalModal';
+import { Activity, Bell, Bot, Send, CheckCircle, Settings, Cpu, Key, Shield, Trash2, Zap, Move, RefreshCw } from 'lucide-react';
 import { soundFx } from './utils/audioFx';
 
 export default function App() {
@@ -27,12 +28,20 @@ export default function App() {
   const [showScorecardModal, setShowScorecardModal] = useState(false);
   const [showSecurityModal, setShowSecurityModal] = useState(false);
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
+  const [showTerminalModal, setShowTerminalModal] = useState(false);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [aiQueryResult, setAiQueryResult] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(false);
   const [alertToast, setAlertToast] = useState(null);
   const [sirenActive, setSirenActive] = useState(false);
+
+  // Customizable Drag-and-Drop Widget Layout Order
+  const [widgetOrder, setWidgetOrder] = useState(() => {
+    const saved = localStorage.getItem('zelqora_widget_order');
+    return saved ? JSON.parse(saved) : ['orbit_feed', 'matrix_map'];
+  });
+  const [draggedWidget, setDraggedWidget] = useState(null);
   
   const [user, setUser] = useState(null);
   const [token, setToken] = useState(null);
@@ -97,6 +106,7 @@ export default function App() {
         setShowScorecardModal(false);
         setShowSecurityModal(false);
         setShowUpgradeModal(false);
+        setShowTerminalModal(false);
         setShowAuthModal(false);
         setAiQueryResult(null);
       }
@@ -232,6 +242,36 @@ export default function App() {
     });
   };
 
+  // Drag and Drop Widget Re-ordering Handlers
+  const handleDragStart = (e, index) => {
+    setDraggedWidget(index);
+    e.dataTransfer.effectAllowed = 'move';
+  };
+
+  const handleDragOver = (e, index) => {
+    e.preventDefault();
+    if (draggedWidget === null || draggedWidget === index) return;
+    const newOrder = [...widgetOrder];
+    const draggedItem = newOrder.splice(draggedWidget, 1)[0];
+    newOrder.splice(index, 0, draggedItem);
+    setDraggedWidget(index);
+    setWidgetOrder(newOrder);
+    localStorage.setItem('zelqora_widget_order', JSON.stringify(newOrder));
+  };
+
+  const handleDragEnd = () => {
+    soundFx.playClick();
+    setDraggedWidget(null);
+  };
+
+  const resetWidgetOrder = () => {
+    soundFx.playClick();
+    const defaultOrder = ['orbit_feed', 'matrix_map'];
+    setWidgetOrder(defaultOrder);
+    localStorage.setItem('zelqora_widget_order', JSON.stringify(defaultOrder));
+    triggerToast("Dashboard widget layout reset to default!", "info");
+  };
+
   const triggerToast = (msg, type = "info") => {
     setAlertToast({ msg, type });
     setTimeout(() => setAlertToast(null), 4000);
@@ -260,6 +300,7 @@ export default function App() {
           onOpenScorecardModal={() => setShowScorecardModal(true)}
           onOpenSecurityModal={() => setShowSecurityModal(true)}
           onOpenUpgradeModal={() => setShowUpgradeModal(true)}
+          onOpenTerminalModal={() => setShowTerminalModal(true)}
           onOpenAuthModal={() => setShowAuthModal(true)}
           onLogout={handleLogout}
           searchQuery={searchQuery}
@@ -339,24 +380,69 @@ export default function App() {
           </div>
         </div>
 
-        {/* Tab 1: OVERVIEW */}
+        {/* Tab 1: OVERVIEW (Drag-and-Drop Customizable Widget Grid) */}
         {activeTab === 'overview' && (
-          <>
-            <div style={{ display: 'grid', gridTemplateColumns: '2.5fr 1fr', gap: '20px', marginBottom: '24px' }}>
-              <FleetUniverseOrbit 
-                clusters={filteredClusters} 
-                onSelectCluster={(c) => setSelectedCluster(c)} 
-              />
-              <RecentIncidentsFeed 
-                onOpenIncidentsModal={() => { soundFx.playClick(); setShowIncidentsModal(true); }} 
-              />
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+              <button 
+                className="btn btn-secondary" 
+                onClick={resetWidgetOrder}
+                style={{ fontSize: '0.75rem', padding: '4px 10px', color: 'var(--text-muted)' }}
+                title="Reset layout order"
+              >
+                <RefreshCw size={12} />
+                <span>Reset Widgets</span>
+              </button>
             </div>
 
-            <div className="analytics-grid">
-              <HealthMatrix />
-              <WorldHeatmap />
-            </div>
-          </>
+            {widgetOrder.map((widgetKey, idx) => {
+              if (widgetKey === 'orbit_feed') {
+                return (
+                  <div 
+                    key="orbit_feed"
+                    draggable
+                    onDragStart={(e) => handleDragStart(e, idx)}
+                    onDragOver={(e) => handleDragOver(e, idx)}
+                    onDragEnd={handleDragEnd}
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: '2.5fr 1fr',
+                      gap: '20px',
+                      cursor: 'grab',
+                      transition: 'transform 0.2s ease'
+                    }}
+                  >
+                    <FleetUniverseOrbit 
+                      clusters={filteredClusters} 
+                      onSelectCluster={(c) => setSelectedCluster(c)} 
+                    />
+                    <RecentIncidentsFeed 
+                      onOpenIncidentsModal={() => { soundFx.playClick(); setShowIncidentsModal(true); }} 
+                    />
+                  </div>
+                );
+              }
+
+              if (widgetKey === 'matrix_map') {
+                return (
+                  <div 
+                    key="matrix_map"
+                    draggable
+                    onDragStart={(e) => handleDragStart(e, idx)}
+                    onDragOver={(e) => handleDragOver(e, idx)}
+                    onDragEnd={handleDragEnd}
+                    className="analytics-grid"
+                    style={{ cursor: 'grab', transition: 'transform 0.2s ease' }}
+                  >
+                    <HealthMatrix />
+                    <WorldHeatmap />
+                  </div>
+                );
+              }
+
+              return null;
+            })}
+          </div>
         )}
 
         {/* Tab 2: CLUSTERS */}
@@ -736,6 +822,12 @@ export default function App() {
         <UpgradeModal 
           onClose={() => setShowUpgradeModal(false)} 
           onUpgradeSuccess={(plan) => triggerToast(`🎉 Enterprise trial activated for ${plan.toUpperCase()} plan!`, "success")}
+        />
+      )}
+
+      {showTerminalModal && (
+        <TerminalModal 
+          onClose={() => setShowTerminalModal(false)} 
         />
       )}
 
