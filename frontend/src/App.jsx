@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import Header from './components/Header';
+import LandingHero from './components/LandingHero';
 import ClusterCard from './components/ClusterCard';
 import ClusterDetailModal from './components/ClusterDetailModal';
 import AddClusterModal from './components/AddClusterModal';
@@ -172,6 +173,14 @@ export default function App() {
           {alertToast.msg}
         </div>
       )}
+
+      {/* Value Proposition Hero Banner */}
+      <LandingHero 
+        onGetStarted={() => setShowAddModal(true)} 
+        onExploreDemo={() => {
+          if (clusters.length > 0) setSelectedCluster(clusters[0]);
+        }} 
+      />
 
       {/* Stats Banner */}
       <div className="stats-banner">
