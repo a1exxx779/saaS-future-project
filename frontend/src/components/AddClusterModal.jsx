@@ -1,0 +1,93 @@
+import React, { useState } from 'react';
+import { X, Upload, Server } from 'lucide-react';
+
+export default function AddClusterModal({ onClose, onSubmit }) {
+  const [name, setName] = useState('');
+  const [provider, setProvider] = useState('Azure AKS');
+  const [kubeconfigContent, setKubeconfigContent] = useState('');
+  const [isMock, setIsMock] = useState(false);
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    if (!name) return;
+    onSubmit({
+      name,
+      provider,
+      kubeconfig_content: kubeconfigContent,
+      is_mock: isMock || !kubeconfigContent
+    });
+    onClose();
+  };
+
+  return (
+    <div className="modal-overlay" onClick={onClose}>
+      <div className="modal-content" style={{ maxWidth: '580px' }} onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header">
+          <h2>Register New Cluster</h2>
+          <button className="close-btn" onClick={onClose}><X size={20} /></button>
+        </div>
+
+        <form onSubmit={handleSubmit}>
+          <div className="form-group">
+            <label className="form-label">Cluster Display Name</label>
+            <input 
+              type="text" 
+              className="form-input" 
+              placeholder="e.g. Client-A Production AKS" 
+              value={name} 
+              onChange={(e) => setName(e.target.value)} 
+              required 
+            />
+          </div>
+
+          <div className="form-group">
+            <label className="form-label">Cloud Provider / Location</label>
+            <select 
+              className="form-input" 
+              value={provider} 
+              onChange={(e) => setProvider(e.target.value)}
+            >
+              <option value="Azure AKS">Azure AKS</option>
+              <option value="AWS EKS">AWS EKS</option>
+              <option value="Google GKE">Google GKE</option>
+              <option value="Bare-Metal / On-Prem">Bare-Metal / On-Prem</option>
+              <option value="Kind / Minikube">Kind / Minikube Local</option>
+            </select>
+          </div>
+
+          <div className="form-group">
+            <label className="form-label">ServiceAccount Kubeconfig (Read-Only RBAC)</label>
+            <textarea 
+              className="form-textarea" 
+              rows={5} 
+              placeholder="Paste your kubeconfig YAML content here..." 
+              value={kubeconfigContent} 
+              onChange={(e) => setKubeconfigContent(e.target.value)}
+            />
+            <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '6px' }}>
+              🔒 For security, provide a Kubeconfig token tied to a ServiceAccount with ClusterRole read-only permissions (`get`, `list` on pods, nodes, namespaces, events).
+            </p>
+          </div>
+
+          <div className="form-group" style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <input 
+              type="checkbox" 
+              id="mockCheck" 
+              checked={isMock} 
+              onChange={(e) => setIsMock(e.target.checked)} 
+              style={{ width: '18px', height: '18px', cursor: 'pointer' }}
+            />
+            <label htmlFor="mockCheck" style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', cursor: 'pointer' }}>
+              Use simulated cluster data for testing/demo (No credentials needed)
+            </label>
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', marginTop: '28px' }}>
+            <button type="button" className="btn btn-secondary" onClick={onClose}>Cancel</button>
+            <button type="submit" className="btn btn-primary">Connect Cluster</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
