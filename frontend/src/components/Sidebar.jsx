@@ -1,10 +1,12 @@
 import React from 'react';
-import { LayoutGrid, Server, AlertOctagon, Layers, Cpu, Bell, Settings, Activity, ShieldCheck } from 'lucide-react';
+import { LayoutGrid, Server, AlertOctagon, Layers, Cpu, Bell, Settings, Activity, ShieldCheck, GitBranch, FileText } from 'lucide-react';
 
 export default function Sidebar({ activeTab, setActiveTab }) {
   const menuItems = [
     { id: 'overview', label: 'OVERVIEW', icon: LayoutGrid },
     { id: 'clusters', label: 'CLUSTERS', icon: Server },
+    { id: 'gitops', label: 'GITOPS DRIFT', icon: GitBranch },
+    { id: 'reports', label: 'SLA REPORTS', icon: FileText },
     { id: 'incidents', label: 'INCIDENTS', icon: AlertOctagon },
     { id: 'pods', label: 'PODS', icon: Layers },
     { id: 'nodes', label: 'NODES', icon: Cpu },

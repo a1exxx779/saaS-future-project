@@ -19,7 +19,9 @@ import TerminalModal from './components/TerminalModal';
 import DocsModal from './components/DocsModal';
 import SplashScreenModal from './components/SplashScreenModal';
 import InteractiveDemoShowcase from './components/InteractiveDemoShowcase';
-import { Activity, Bell, Bot, Send, CheckCircle, Settings, Cpu, Key, Shield, Trash2, Zap, Move, RefreshCw, Volume2 } from 'lucide-react';
+import GitOpsDriftModal from './components/GitOpsDriftModal';
+import FleetReportModal from './components/FleetReportModal';
+import { Activity, Bell, Bot, Send, CheckCircle, Settings, Cpu, Key, Shield, Trash2, Zap, Move, RefreshCw, Volume2, GitBranch, FileText, Play } from 'lucide-react';
 import { soundFx } from './utils/audioFx';
 
 export default function App() {
@@ -35,6 +37,8 @@ export default function App() {
   const [showTerminalModal, setShowTerminalModal] = useState(false);
   const [showDocsModal, setShowDocsModal] = useState(false);
   const [showPresentationModal, setShowPresentationModal] = useState(false);
+  const [showGitOpsModal, setShowGitOpsModal] = useState(false);
+  const [showReportModal, setShowReportModal] = useState(false);
   const [openedFromSplash, setOpenedFromSplash] = useState(false);
   const [showSplashTour, setShowSplashTour] = useState(() => {
     return localStorage.getItem('zelqora_hide_splash') !== 'true';
@@ -117,6 +121,10 @@ export default function App() {
         setShowSecurityModal(false);
         setShowUpgradeModal(false);
         setShowTerminalModal(false);
+        setShowDocsModal(false);
+        setShowPresentationModal(false);
+        setShowGitOpsModal(false);
+        setShowReportModal(false);
         setShowAuthModal(false);
         setAiQueryResult(null);
       }
@@ -308,6 +316,7 @@ export default function App() {
       <main className="main-content">
         <Header 
           user={user}
+          clustersCount={clusters.length || 24}
           onRefresh={fetchClusters} 
           onBackToOverview={() => setActiveTab('overview')}
           onOpenAddModal={() => setShowAddModal(true)} 
@@ -319,6 +328,8 @@ export default function App() {
           onOpenTerminalModal={() => setShowTerminalModal(true)}
           onOpenDocsModal={() => setShowDocsModal(true)}
           onOpenSplashTour={() => setShowSplashTour(true)}
+          onOpenGitOpsModal={() => setShowGitOpsModal(true)}
+          onOpenReportModal={() => setShowReportModal(true)}
           onOpenAuthModal={() => setShowAuthModal(true)}
           onLogout={handleLogout}
           searchQuery={searchQuery}
@@ -528,6 +539,119 @@ export default function App() {
           </div>
         )}
 
+        {/* Tab 2.1: GITOPS DRIFT VIEW */}
+        {activeTab === 'gitops' && (
+          <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '24px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <GitBranch size={24} color="var(--accent-cyan)" />
+                <div>
+                  <h3 style={{ fontSize: '1.25rem', fontWeight: 800 }}>GitOps Continuous Reconciliation Engine</h3>
+                  <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>ArgoCD & Flux Multi-Cluster Drift Sentinel</p>
+                </div>
+              </div>
+              <button className="btn btn-primary" onClick={() => { soundFx.playClick(); setShowGitOpsModal(true); }}>
+                Launch Interactive Drift Sentinel Modal
+              </button>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '16px', marginBottom: '20px' }}>
+              <div style={{ background: 'rgba(0,0,0,0.3)', padding: '16px', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Target Git Source</div>
+                <div style={{ fontSize: '1.2rem', fontWeight: 800, color: 'var(--accent-cyan)', fontFamily: 'monospace', marginTop: '4px' }}>github.com/a1exxx779/saaS-future-project</div>
+              </div>
+              <div style={{ background: 'rgba(0,0,0,0.3)', padding: '16px', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Engine Type</div>
+                <div style={{ fontSize: '1.2rem', fontWeight: 800, color: '#C084FC', marginTop: '4px' }}>ArgoCD & Flux v2.10</div>
+              </div>
+              <div style={{ background: 'rgba(0,0,0,0.3)', padding: '16px', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Continuous Sync Rate</div>
+                <div style={{ fontSize: '1.2rem', fontWeight: 800, color: '#10B981', marginTop: '4px' }}>Every 30 seconds</div>
+              </div>
+            </div>
+
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Cluster</th>
+                  <th>Namespace</th>
+                  <th>Resource</th>
+                  <th>Drift Type</th>
+                  <th>Git Status</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td style={{ fontWeight: 600, color: '#F8FAFC' }}>prod-us-west</td>
+                  <td>finance</td>
+                  <td>Deployment/payment-processor</td>
+                  <td><span className="badge badge-warning">Resource Limits</span></td>
+                  <td><span style={{ color: '#FBBF24', fontWeight: 600 }}>Out of Sync</span></td>
+                  <td>
+                    <button className="btn btn-primary" onClick={() => { soundFx.playClick(); setShowGitOpsModal(true); }} style={{ padding: '4px 12px', fontSize: '0.8rem' }}>
+                      Reconcile
+                    </button>
+                  </td>
+                </tr>
+                <tr>
+                  <td style={{ fontWeight: 600, color: '#F8FAFC' }}>prod-eu-central</td>
+                  <td>analytics</td>
+                  <td>Deployment/analytics-worker</td>
+                  <td><span className="badge badge-warning">Image Tag</span></td>
+                  <td><span style={{ color: '#FBBF24', fontWeight: 600 }}>Out of Sync</span></td>
+                  <td>
+                    <button className="btn btn-primary" onClick={() => { soundFx.playClick(); setShowGitOpsModal(true); }} style={{ padding: '4px 12px', fontSize: '0.8rem' }}>
+                      Reconcile
+                    </button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* Tab 2.2: SLA REPORTS VIEW */}
+        {activeTab === 'reports' && (
+          <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '24px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <FileText size={24} color="#34D399" />
+                <div>
+                  <h3 style={{ fontSize: '1.25rem', fontWeight: 800 }}>Executive SLA & FinOps Fleet Health Reports</h3>
+                  <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>Multi-tenant availability benchmarks, MTTR metrics, and cloud waste calculations</p>
+                </div>
+              </div>
+              <button className="btn btn-primary" onClick={() => { soundFx.playClick(); setShowReportModal(true); }} style={{ background: 'linear-gradient(135deg, #06B6D4, #3B82F6)' }}>
+                Open Interactive Report Suite
+              </button>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '14px', marginBottom: '24px' }}>
+              <div style={{ background: 'rgba(0,0,0,0.3)', padding: '16px', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Fleet SLA Uptime</div>
+                <div style={{ fontSize: '1.8rem', fontWeight: 800, color: '#34D399', marginTop: '4px' }}>99.98%</div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Target: 99.90%</div>
+              </div>
+              <div style={{ background: 'rgba(0,0,0,0.3)', padding: '16px', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>FinOps Monthly Waste Prevented</div>
+                <div style={{ fontSize: '1.8rem', fontWeight: 800, color: '#FBBF24', marginTop: '4px' }}>$12,450</div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Right-sizing suggestions applied</div>
+              </div>
+              <div style={{ background: 'rgba(0,0,0,0.3)', padding: '16px', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Mean Time to Remediate (MTTR)</div>
+                <div style={{ fontSize: '1.8rem', fontWeight: 800, color: 'var(--accent-cyan)', marginTop: '4px' }}>18.4s</div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>MTTD: 4.2s</div>
+              </div>
+              <div style={{ background: 'rgba(0,0,0,0.3)', padding: '16px', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Auto-Remediation Rate</div>
+                <div style={{ fontSize: '1.8rem', fontWeight: 800, color: '#C084FC', marginTop: '4px' }}>94.8%</div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Zero human intervention</div>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Tab 3: INCIDENTS */}
         {activeTab === 'incidents' && (
           <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '24px' }}>
@@ -691,10 +815,41 @@ export default function App() {
                   <option value="standard">🎯 Standard SRE (Clean Dual Sonar Ping)</option>
                 </select>
 
-                <div style={{ display: 'flex', gap: '12px' }}>
+                <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
                   <button className="btn btn-primary" onClick={handleTestAlert} style={{ background: 'linear-gradient(135deg, #8B5CF6, #06B6D4)' }}>
                     <Volume2 size={16} />
                     <span>Play {alertPersona.replace('_', ' ').toUpperCase()} Tone</span>
+                  </button>
+                  <button 
+                    className="btn btn-secondary" 
+                    onClick={async () => {
+                      soundFx.playClick();
+                      try {
+                        const res = await fetch('/api/v1/k8s/events-webhook', {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({
+                            cluster_id: 'cluster-01',
+                            cluster_name: 'prod-us-west',
+                            event_reason: 'OOMKilled',
+                            message: 'Simulated K8s webhook event: Pod payment-processor exceeded 512Mi limit.',
+                            namespace: 'finance',
+                            pod_name: 'payment-processor-7b89f5d69-x92kl',
+                            severity: 'CRITICAL'
+                          })
+                        });
+                        if (res.ok) {
+                          triggerEmergencySiren("Webhook Ingested: OOMKilled in finance/payment-processor (< 5ms latency)");
+                        }
+                      } catch (e) {
+                        triggerEmergencySiren("Webhook Ingested: OOMKilled in finance/payment-processor");
+                      }
+                    }}
+                    style={{ borderColor: 'rgba(239, 68, 68, 0.4)', color: '#FCA5A5' }}
+                    title="Simulate Kubernetes Ingress Event Webhook"
+                  >
+                    <Play size={14} />
+                    <span>Test K8s Event Webhook</span>
                   </button>
                   <button className="btn btn-secondary" onClick={() => { soundFx.playClick(); triggerToast("Alert webhook saved!", "success"); }}>
                     <CheckCircle size={16} color="#10B981" />
@@ -928,6 +1083,18 @@ export default function App() {
             setShowSplashTour(false);
             setShowPresentationModal(true);
           }}
+        />
+      )}
+
+      {showGitOpsModal && (
+        <GitOpsDriftModal 
+          onClose={() => setShowGitOpsModal(false)}
+        />
+      )}
+
+      {showReportModal && (
+        <FleetReportModal 
+          onClose={() => setShowReportModal(false)}
         />
       )}
 

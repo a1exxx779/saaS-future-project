@@ -77,6 +77,34 @@ class SciFiAudioEngine {
     }
   }
 
+  // Crisp Harmonic Success Chime
+  playSuccess() {
+    if (!this.soundEnabled) return;
+    this.initContext();
+    if (!this.audioCtx) return;
+
+    try {
+      const now = this.audioCtx.currentTime;
+      [587.33, 880].forEach((freq, idx) => { // D5 to A5
+        const osc = this.audioCtx.createOscillator();
+        const gain = this.audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now + idx * 0.08);
+
+        gain.gain.setValueAtTime(0.15, now + idx * 0.08);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.08 + 0.3);
+
+        osc.connect(gain);
+        gain.connect(this.audioCtx.destination);
+
+        osc.start(now + idx * 0.08);
+        osc.stop(now + idx * 0.08 + 0.3);
+      });
+    } catch (e) {
+      console.warn("Audio FX error:", e);
+    }
+  }
+
   // Quantum Self-Healing Sweep
   playHealSweep() {
     if (!this.soundEnabled) return;
