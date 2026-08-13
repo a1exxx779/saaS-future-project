@@ -139,7 +139,7 @@ export default function Header({
             title="Live Cluster Setup Manual & Helm Guides"
           >
             <BookOpen size={14} />
-            <span>Docs</span>
+            <span>Docs & Setup</span>
           </button>
 
           {/* Welcome Tour Trigger */}
@@ -174,7 +174,7 @@ export default function Header({
             title="Upgrade to ZELQORA Enterprise Fleet"
           >
             <Sparkles size={14} />
-            <span>Upgrade</span>
+            <span>Upgrade Enterprise</span>
           </button>
 
           {/* User Profile Pill / Sign In */}

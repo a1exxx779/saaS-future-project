@@ -1,3 +1,4 @@
+import uuid
 from datetime import datetime, timezone
 
 from sqlalchemy import Boolean, Column, ForeignKey, Index, Integer, String, Text
@@ -10,10 +11,14 @@ def utc_now_str():
     return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
 
 
+def gen_uuid(prefix: str = "id") -> str:
+    return f"{prefix}-{uuid.uuid4().hex[:10]}"
+
+
 class UserDB(Base):
     __tablename__ = "users"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True, index=True, default=lambda: gen_uuid("user"))
     email = Column(String, unique=True, index=True, nullable=False)
     hashed_password = Column(String, nullable=False)
     full_name = Column(String, nullable=True)
@@ -26,7 +31,7 @@ class UserDB(Base):
 class ClusterDB(Base):
     __tablename__ = "clusters"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True, index=True, default=lambda: gen_uuid("cluster"))
     owner_id = Column(String, ForeignKey("users.id"), nullable=True, index=True)
     name = Column(String, nullable=False, index=True)
     provider = Column(String, default="Azure AKS")
@@ -48,7 +53,7 @@ class ClusterDB(Base):
 class IncidentDB(Base):
     __tablename__ = "incidents"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True, index=True, default=lambda: gen_uuid("inc"))
     cluster_id = Column(String, ForeignKey("clusters.id"), nullable=False, index=True)
     cluster_name = Column(String, nullable=False)
     issue_type = Column(String, nullable=False)
@@ -68,7 +73,7 @@ class IncidentDB(Base):
 class AlertConfigDB(Base):
     __tablename__ = "alert_configs"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True, index=True, default=lambda: gen_uuid("alert"))
     cluster_id = Column(String, nullable=False, unique=True, index=True)
     webhook_url = Column(String, nullable=True)
     persona = Column(String, default="devops_witty")
