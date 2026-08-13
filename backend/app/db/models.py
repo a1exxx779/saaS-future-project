@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, Column, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, Column, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.orm import relationship
 
 from app.db.database import Base
@@ -25,16 +25,17 @@ class ClusterDB(Base):
     __tablename__ = "clusters"
 
     id = Column(String, primary_key=True, index=True)
-    owner_id = Column(String, ForeignKey("users.id"), nullable=True)
-    name = Column(String, nullable=False)
+    owner_id = Column(String, ForeignKey("users.id"), nullable=True, index=True)
+    name = Column(String, nullable=False, index=True)
     provider = Column(String, default="Azure AKS")
     kubeconfig_content = Column(Text, nullable=True)
     is_mock = Column(Boolean, default=False)
-    overall_status = Column(String, default="Healthy")
+    overall_status = Column(String, default="Healthy", index=True)
     total_nodes = Column(Integer, default=0)
     ready_nodes = Column(Integer, default=0)
     total_pods = Column(Integer, default=0)
     problematic_pods_count = Column(Integer, default=0)
+    last_telemetry_pushed_at = Column(String, nullable=True)
     created_at = Column(String, default=utc_now_str)
     updated_at = Column(String, default=utc_now_str, onupdate=utc_now_str)
 
@@ -45,25 +46,30 @@ class IncidentDB(Base):
     __tablename__ = "incidents"
 
     id = Column(String, primary_key=True, index=True)
-    cluster_id = Column(String, ForeignKey("clusters.id"), nullable=False)
+    cluster_id = Column(String, ForeignKey("clusters.id"), nullable=False, index=True)
     cluster_name = Column(String, nullable=False)
-    issue_type = Column(String, nullable=False)  # "POD_CRASH_LOOP", "NODE_DOWN", "OOM_KILLED"
+    issue_type = Column(String, nullable=False)
     namespace = Column(String, nullable=True)
     pod_name = Column(String, nullable=True)
-    severity = Column(String, default="CRITICAL")  # "WARNING", "CRITICAL"
+    severity = Column(String, default="CRITICAL")
     message = Column(Text, nullable=True)
-    status = Column(String, default="ACTIVE")      # "ACTIVE", "RESOLVED"
-    created_at = Column(String, default=utc_now_str)
+    status = Column(String, default="ACTIVE", index=True)
+    created_at = Column(String, default=utc_now_str, index=True)
     resolved_at = Column(String, nullable=True)
 
     cluster = relationship("ClusterDB", back_populates="incidents")
+
+    __table_args__ = (
+        Index("idx_incident_cluster_status", "cluster_id", "status"),
+    )
 
 class AlertConfigDB(Base):
     __tablename__ = "alert_configs"
 
     id = Column(String, primary_key=True, index=True)
-    cluster_id = Column(String, nullable=False, unique=True)
+    cluster_id = Column(String, nullable=False, unique=True, index=True)
     webhook_url = Column(String, nullable=True)
-    is_enabled = Column(Boolean, default=True)
+    persona = Column(String, default="devops_witty")
+    enabled = Column(Boolean, default=True)
     notify_on_pod_crash = Column(Boolean, default=True)
     notify_on_node_down = Column(Boolean, default=True)

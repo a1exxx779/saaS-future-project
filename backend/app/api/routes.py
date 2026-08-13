@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.api.auth import get_current_user
 from app.config import settings
+from app.core.cache import response_cache
 from app.core.security import create_access_token, get_password_hash, verify_password
 from app.db.database import get_db
 from app.db.models import ClusterDB, IncidentDB, UserDB
@@ -103,7 +104,7 @@ def login_user(req: UserLoginRequest, db: Session = Depends(get_db)):
 def get_current_user_profile(user: UserDB = Depends(get_current_user)):
     return user
 
-# Telemetry Ingestion Endpoint with Header Authentication
+# Telemetry Ingestion Endpoint
 @router.post("/telemetry/push")
 def ingest_agent_telemetry(
     payload: TelemetryPushPayload,
@@ -138,6 +139,7 @@ def ingest_agent_telemetry(
 
     cluster.last_telemetry_pushed_at = datetime.now(timezone.utc).isoformat()
     db.commit()
+    response_cache.clear()
     return {"status": "success", "cluster_id": c_id, "token_verified": True}
 
 def seed_initial_clusters_if_empty(db: Session, owner_id: Optional[str] = None):
@@ -182,6 +184,11 @@ def list_clusters(
     db: Session = Depends(get_db),
     user: Optional[UserDB] = Depends(get_current_user)
 ):
+    cache_key = f"clusters_list_{user.id if user else 'public'}"
+    cached = response_cache.get(cache_key)
+    if cached:
+        return cached
+
     seed_initial_clusters_if_empty(db, owner_id=user.id if user else None)
 
     if user:
@@ -205,10 +212,16 @@ def list_clusters(
         overviews.append(overview)
 
     db.commit()
+    response_cache.set(cache_key, overviews, ttl_seconds=10)
     return overviews
 
 @router.get("/clusters/{cluster_id}", response_model=ClusterOverview)
 def get_cluster_detail(cluster_id: str, db: Session = Depends(get_db)):
+    cache_key = f"cluster_detail_{cluster_id}"
+    cached = response_cache.get(cache_key)
+    if cached:
+        return cached
+
     cluster = db.query(ClusterDB).filter(ClusterDB.id == cluster_id).first()
     if not cluster:
         raise HTTPException(status_code=404, detail="Cluster not found in database")
@@ -226,6 +239,7 @@ def get_cluster_detail(cluster_id: str, db: Session = Depends(get_db)):
         )
         issue.message = f"{issue.message or ''} [AI Diagnosis: {diag['root_cause']}] (Fix: {diag['kubectl_fix_cmd']})"
 
+    response_cache.set(cache_key, overview, ttl_seconds=10)
     return overview
 
 @router.post("/clusters", response_model=ClusterOverview)
@@ -248,6 +262,7 @@ def register_cluster(
     )
     db.add(new_cluster)
     db.commit()
+    response_cache.clear()
 
     collector = K8sClusterCollector(kubeconfig_str=req.kubeconfig_content, is_mock=new_cluster.is_mock)
     return collector.get_cluster_overview(cluster_id=new_id, name=req.name)

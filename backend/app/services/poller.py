@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import random
 from datetime import datetime, timezone
@@ -106,20 +107,23 @@ class ClusterPollerService:
 
     async def _dispatch_deadmans_alert(self, db, cluster: ClusterDB):
         alerts = db.query(AlertConfigDB).filter(AlertConfigDB.cluster_id == cluster.id, AlertConfigDB.enabled).all()
-        for alert in alerts:
-            await send_slack_alert(
+        tasks = [
+            send_slack_alert(
                 webhook_url=alert.webhook_url,
                 cluster_name=cluster.name,
                 issue_type="AGENT_DISCONNECTED",
                 severity="CRITICAL",
                 summary=f"Deadman's Switch: Outbound Agent for {cluster.name} missed heartbeats for > 3 minutes.",
                 details=["Egress HTTPS connection to ZELQORA API lost or cluster node powered down."]
-            )
+            ) for alert in alerts if alert.webhook_url
+        ]
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
 
     async def _dispatch_incident_alerts(self, db, cluster: ClusterDB, issue):
         alerts = db.query(AlertConfigDB).filter(AlertConfigDB.cluster_id == cluster.id, AlertConfigDB.enabled).all()
-        for alert in alerts:
-            await send_slack_alert(
+        tasks = [
+            send_slack_alert(
                 webhook_url=alert.webhook_url,
                 cluster_name=cluster.name,
                 issue_type=issue.status,
@@ -133,4 +137,7 @@ class ClusterPollerService:
                 persona=alert.persona or "devops_witty",
                 pod_name=issue.pod_name,
                 namespace=issue.namespace
-            )
+            ) for alert in alerts if alert.webhook_url
+        ]
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
