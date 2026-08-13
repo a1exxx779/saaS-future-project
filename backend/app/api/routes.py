@@ -1,23 +1,30 @@
 import logging
 from datetime import datetime, timezone
+from typing import Optional
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from app.api.auth import get_current_user
+from app.api.auth import router as auth_router
 from app.config import settings
 from app.db.database import get_db
-from app.db.models import ClusterDB, IncidentDB
+from app.db.models import ClusterDB, IncidentDB, UserDB
 from app.k8s.collector import K8sClusterCollector
 from app.models.schemas import AlertWebhookPayload, ClusterAddRequest, ClusterOverview
 
 router = APIRouter()
 logger = logging.getLogger("api_routes")
 
-def seed_initial_clusters_if_empty(db: Session):
+# Include Auth sub-router
+router.include_router(auth_router, prefix="/auth", tags=["auth"])
+
+def seed_initial_clusters_if_empty(db: Session, owner_id: str = None):
     if db.query(ClusterDB).count() == 0:
         c1 = ClusterDB(
             id="cluster-01",
+            owner_id=owner_id,
             name="Production Client AKS",
             provider="Azure AKS",
             is_mock=True,
@@ -29,6 +36,7 @@ def seed_initial_clusters_if_empty(db: Session):
         )
         c2 = ClusterDB(
             id="cluster-02",
+            owner_id=owner_id,
             name="Staging EKS Cluster",
             provider="AWS EKS",
             is_mock=True,
@@ -50,9 +58,19 @@ def health_check():
     }
 
 @router.get("/clusters", response_model=list[ClusterOverview])
-def list_clusters(db: Session = Depends(get_db)):
-    seed_initial_clusters_if_empty(db)
-    clusters_db = db.query(ClusterDB).all()
+def list_clusters(
+    db: Session = Depends(get_db),
+    user: Optional[UserDB] = Depends(get_current_user)
+):
+    seed_initial_clusters_if_empty(db, owner_id=user.id if user else None)
+
+    # Scoped multi-tenant filtering: if user logged in, return user's clusters + public/unassigned demo clusters
+    if user:
+        clusters_db = db.query(ClusterDB).filter(
+            (ClusterDB.owner_id == user.id) | (ClusterDB.owner_id.is_(None))
+        ).all()
+    else:
+        clusters_db = db.query(ClusterDB).all()
 
     overviews = []
     for c in clusters_db:
@@ -60,7 +78,6 @@ def list_clusters(db: Session = Depends(get_db)):
         overview = collector.get_cluster_overview(cluster_id=c.id, name=c.name)
         overview.provider = c.provider
 
-        # Update database cached overview stats
         c.overall_status = overview.overall_status
         c.ready_nodes = overview.ready_nodes
         c.total_nodes = overview.total_nodes
@@ -81,12 +98,17 @@ def get_cluster_detail(cluster_id: str, db: Session = Depends(get_db)):
     return collector.get_cluster_overview(cluster_id=cluster.id, name=cluster.name)
 
 @router.post("/clusters", response_model=ClusterOverview)
-def register_cluster(req: ClusterAddRequest, db: Session = Depends(get_db)):
+def register_cluster(
+    req: ClusterAddRequest,
+    db: Session = Depends(get_db),
+    user: Optional[UserDB] = Depends(get_current_user)
+):
     count = db.query(ClusterDB).count()
     new_id = f"cluster-{count + 1:02d}"
 
     new_cluster = ClusterDB(
         id=new_id,
+        owner_id=user.id if user else None,
         name=req.name,
         provider=req.provider,
         kubeconfig_content=req.kubeconfig_content,
@@ -101,7 +123,6 @@ def register_cluster(req: ClusterAddRequest, db: Session = Depends(get_db)):
 
 @router.get("/incidents")
 def list_incidents(db: Session = Depends(get_db)):
-    """Fetch recent incident audit logs from database."""
     incidents = db.query(IncidentDB).order_by(IncidentDB.created_at.desc()).limit(50).all()
     return [
         {

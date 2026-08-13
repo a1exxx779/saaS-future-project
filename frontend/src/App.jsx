@@ -4,20 +4,43 @@ import ClusterCard from './components/ClusterCard';
 import ClusterDetailModal from './components/ClusterDetailModal';
 import AddClusterModal from './components/AddClusterModal';
 import IncidentHistoryModal from './components/IncidentHistoryModal';
-import { Server, AlertTriangle, ShieldCheck, Activity } from 'lucide-react';
+import AuthModal from './components/AuthModal';
+import { Activity } from 'lucide-react';
 
 export default function App() {
   const [clusters, setClusters] = useState([]);
   const [selectedCluster, setSelectedCluster] = useState(null);
   const [showAddModal, setShowAddModal] = useState(false);
   const [showIncidentsModal, setShowIncidentsModal] = useState(false);
+  const [showAuthModal, setShowAuthModal] = useState(false);
   const [loading, setLoading] = useState(false);
   const [alertToast, setAlertToast] = useState(null);
+  
+  const [user, setUser] = useState(null);
+  const [token, setToken] = useState(null);
+
+  useEffect(() => {
+    // Check persistent auth state
+    const savedToken = localStorage.getItem('k8s_pulse_token');
+    const savedUser = localStorage.getItem('k8s_pulse_user');
+    if (savedToken && savedUser) {
+      setToken(savedToken);
+      try {
+        setUser(JSON.parse(savedUser));
+      } catch (e) {
+        localStorage.removeItem('k8s_pulse_user');
+      }
+    }
+  }, []);
 
   const fetchClusters = async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/v1/clusters');
+      const headers = {};
+      if (token) {
+        headers['Authorization'] = `Bearer ${token}`;
+      }
+      const res = await fetch('/api/v1/clusters', { headers });
       if (res.ok) {
         const data = await res.json();
         setClusters(data);
@@ -34,15 +57,20 @@ export default function App() {
 
   useEffect(() => {
     fetchClusters();
-    const interval = setInterval(fetchClusters, 30000); // 30s auto refresh
+    const interval = setInterval(fetchClusters, 30000);
     return () => clearInterval(interval);
-  }, []);
+  }, [token]);
 
   const handleAddCluster = async (newClusterData) => {
     try {
+      const headers = { 'Content-Type': 'application/json' };
+      if (token) {
+        headers['Authorization'] = `Bearer ${token}`;
+      }
+
       const res = await fetch('/api/v1/clusters', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify(newClusterData)
       });
       if (res.ok) {
@@ -72,6 +100,20 @@ export default function App() {
     }
   };
 
+  const handleLogout = () => {
+    localStorage.removeItem('k8s_pulse_token');
+    localStorage.removeItem('k8s_pulse_user');
+    setUser(null);
+    setToken(null);
+    triggerToast("Logged out successfully.", "info");
+  };
+
+  const handleAuthSuccess = (userData, jwtToken) => {
+    setUser(userData);
+    setToken(jwtToken);
+    triggerToast(`Welcome back, ${userData.full_name || userData.email}!`, "success");
+  };
+
   const handleTestAlert = async () => {
     triggerToast("Slack alert payload formatted & dispatched!", "info");
   };
@@ -91,9 +133,12 @@ export default function App() {
   return (
     <div className="app-container">
       <Header 
+        user={user}
         onRefresh={fetchClusters} 
         onOpenAddModal={() => setShowAddModal(true)} 
         onOpenIncidentsModal={() => setShowIncidentsModal(true)}
+        onOpenAuthModal={() => setShowAuthModal(true)}
+        onLogout={handleLogout}
         onTestAlert={handleTestAlert}
         loading={loading}
       />
@@ -156,7 +201,9 @@ export default function App() {
 
       {/* Cluster Grid Header */}
       <div className="section-header">
-        <h2 className="section-title">Cluster Fleet Overview</h2>
+        <h2 className="section-title">
+          {user ? `${user.full_name}'s Cluster Fleet` : 'Cluster Fleet Overview'}
+        </h2>
         <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
           Showing {clusters.length} active K8s connections
         </span>
@@ -191,6 +238,13 @@ export default function App() {
       {showIncidentsModal && (
         <IncidentHistoryModal 
           onClose={() => setShowIncidentsModal(false)} 
+        />
+      )}
+
+      {showAuthModal && (
+        <AuthModal 
+          onClose={() => setShowAuthModal(false)} 
+          onAuthSuccess={handleAuthSuccess}
         />
       )}
     </div>

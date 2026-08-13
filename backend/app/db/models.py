@@ -9,10 +9,23 @@ from app.db.database import Base
 def utc_now_str():
     return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
 
+class UserDB(Base):
+    __tablename__ = "users"
+
+    id = Column(String, primary_key=True, index=True)
+    email = Column(String, unique=True, index=True, nullable=False)
+    hashed_password = Column(String, nullable=False)
+    full_name = Column(String, nullable=True)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(String, default=utc_now_str)
+
+    clusters = relationship("ClusterDB", back_populates="owner", cascade="all, delete-orphan")
+
 class ClusterDB(Base):
     __tablename__ = "clusters"
 
     id = Column(String, primary_key=True, index=True)
+    owner_id = Column(String, ForeignKey("users.id"), nullable=True)
     name = Column(String, nullable=False)
     provider = Column(String, default="Azure AKS")
     kubeconfig_content = Column(Text, nullable=True)
@@ -25,6 +38,7 @@ class ClusterDB(Base):
     created_at = Column(String, default=utc_now_str)
     updated_at = Column(String, default=utc_now_str, onupdate=utc_now_str)
 
+    owner = relationship("UserDB", back_populates="clusters")
     incidents = relationship("IncidentDB", back_populates="cluster", cascade="all, delete-orphan")
 
 class IncidentDB(Base):

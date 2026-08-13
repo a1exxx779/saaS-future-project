@@ -1,7 +1,16 @@
 import React from 'react';
-import { Activity, Plus, RefreshCw, Bell, ShieldAlert } from 'lucide-react';
+import { Activity, Plus, RefreshCw, Bell, ShieldAlert, User, LogOut } from 'lucide-react';
 
-export default function Header({ onRefresh, onOpenAddModal, onOpenIncidentsModal, onTestAlert, loading }) {
+export default function Header({ 
+  user, 
+  onRefresh, 
+  onOpenAddModal, 
+  onOpenIncidentsModal, 
+  onOpenAuthModal, 
+  onLogout,
+  onTestAlert, 
+  loading 
+}) {
   return (
     <header className="app-header">
       <div className="brand">
@@ -22,18 +31,38 @@ export default function Header({ onRefresh, onOpenAddModal, onOpenIncidentsModal
 
         <button className="btn btn-secondary" onClick={onTestAlert}>
           <Bell size={16} />
-          <span>Test Slack Alert</span>
+          <span>Test Alert</span>
         </button>
 
         <button className="btn btn-secondary" onClick={onRefresh} disabled={loading}>
           <RefreshCw size={16} className={loading ? "spin" : ""} />
-          <span>{loading ? "Refreshing..." : "Refresh Status"}</span>
+          <span>{loading ? "Refreshing..." : "Refresh"}</span>
         </button>
 
         <button className="btn btn-primary" onClick={onOpenAddModal}>
           <Plus size={16} />
           <span>Add Cluster</span>
         </button>
+
+        {/* User Auth Section */}
+        {user ? (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', background: 'rgba(255,255,255,0.06)', padding: '6px 14px', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
+            <User size={16} color="var(--accent-cyan)" />
+            <span style={{ fontSize: '0.85rem', fontWeight: 600 }}>{user.full_name || user.email}</span>
+            <button 
+              onClick={onLogout}
+              style={{ background: 'transparent', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', marginLeft: '6px' }}
+              title="Sign Out"
+            >
+              <LogOut size={16} />
+            </button>
+          </div>
+        ) : (
+          <button className="btn btn-secondary" onClick={onOpenAuthModal} style={{ borderColor: 'var(--accent-blue)', color: 'var(--accent-blue)' }}>
+            <User size={16} />
+            <span>Sign In</span>
+          </button>
+        )}
       </div>
     </header>
   );

@@ -1,6 +1,27 @@
+from typing import Optional
 
 from pydantic import BaseModel
 
+
+class UserRegister(BaseModel):
+    email: str
+    password: str
+    full_name: Optional[str] = None
+
+class UserLogin(BaseModel):
+    email: str
+    password: str
+
+class UserResponse(BaseModel):
+    id: str
+    email: str
+    full_name: Optional[str] = None
+    created_at: str
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    user: UserResponse
 
 class NodeStatus(BaseModel):
     name: str
@@ -10,7 +31,7 @@ class NodeStatus(BaseModel):
     cpu_capacity: str
     memory_capacity: str
     container_runtime: str
-    created_at: str | None = None
+    created_at: Optional[str] = None
 
 class PodIssue(BaseModel):
     pod_name: str
@@ -18,17 +39,17 @@ class PodIssue(BaseModel):
     status: str  # "CrashLoopBackOff", "OOMKilled", "ImagePullBackOff", "Pending", "Error"
     restart_count: int
     container_name: str
-    message: str | None = None
-    last_reason: str | None = None
-    node_name: str | None = None
+    message: Optional[str] = None
+    last_reason: Optional[str] = None
+    node_name: Optional[str] = None
 
 class NamespaceUsage(BaseModel):
     namespace: str
     pod_count: int
     cpu_request_cores: float
     memory_request_mb: float
-    cpu_usage_cores: float | None = 0.0
-    memory_usage_mb: float | None = 0.0
+    cpu_usage_cores: Optional[float] = 0.0
+    memory_usage_mb: Optional[float] = 0.0
 
 class ClusterOverview(BaseModel):
     cluster_id: str
@@ -47,14 +68,14 @@ class ClusterOverview(BaseModel):
 class ClusterAddRequest(BaseModel):
     name: str
     provider: str = "Generic K8s"
-    kubeconfig_content: str | None = None
+    kubeconfig_content: Optional[str] = None
     is_mock: bool = False
 
 class AlertWebhookPayload(BaseModel):
     cluster_id: str
     cluster_name: str
-    alert_type: str  # "NODE_DOWN", "POD_CRASH_LOOP", "RESOURCE_HIGH"
-    severity: str    # "WARNING", "CRITICAL"
+    alert_type: str
+    severity: str
     summary: str
     details: list[str]
     timestamp: str
