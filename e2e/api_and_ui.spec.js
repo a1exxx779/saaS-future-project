@@ -28,13 +28,13 @@ test.describe('ZELQORA Unified API & Frontend UI Test Suite', () => {
 
   // 2. FRONTEND BROWSER UI END-TO-END TESTS
   test('Frontend dashboard renders logo and fleet universe stats', async ({ page }) => {
-    await page.goto('http://127.0.0.1:3000/');
+    await page.goto('/');
     await expect(page.locator('h1')).toContainText('ZELQORA');
     await expect(page.getByText('Fleet Universe')).toBeVisible();
   });
 
   test('Upgrade Enterprise button opens pricing modal', async ({ page }) => {
-    await page.goto('http://127.0.0.1:3000/');
+    await page.goto('/');
     const upgradeBtn = page.getByRole('button', { name: /Upgrade Enterprise/i });
     await upgradeBtn.click();
     await expect(page.getByText('Upgrade to ZELQORA Enterprise Fleet')).toBeVisible();
@@ -42,7 +42,7 @@ test.describe('ZELQORA Unified API & Frontend UI Test Suite', () => {
   });
 
   test('Sidebar navigation tab switching works correctly', async ({ page }) => {
-    await page.goto('http://127.0.0.1:3000/');
+    await page.goto('/');
     
     // Switch to Alerts tab
     await page.click('text=ALERTS');
