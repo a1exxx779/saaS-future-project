@@ -9,6 +9,7 @@ from app.db.database import Base
 def utc_now_str():
     return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
 
+
 class UserDB(Base):
     __tablename__ = "users"
 
@@ -20,6 +21,7 @@ class UserDB(Base):
     created_at = Column(String, default=utc_now_str)
 
     clusters = relationship("ClusterDB", back_populates="owner", cascade="all, delete-orphan")
+
 
 class ClusterDB(Base):
     __tablename__ = "clusters"
@@ -42,6 +44,7 @@ class ClusterDB(Base):
     owner = relationship("UserDB", back_populates="clusters")
     incidents = relationship("IncidentDB", back_populates="cluster", cascade="all, delete-orphan")
 
+
 class IncidentDB(Base):
     __tablename__ = "incidents"
 
@@ -59,9 +62,8 @@ class IncidentDB(Base):
 
     cluster = relationship("ClusterDB", back_populates="incidents")
 
-    __table_args__ = (
-        Index("idx_incident_cluster_status", "cluster_id", "status"),
-    )
+    __table_args__ = (Index("idx_incident_cluster_status", "cluster_id", "status"),)
+
 
 class AlertConfigDB(Base):
     __tablename__ = "alert_configs"

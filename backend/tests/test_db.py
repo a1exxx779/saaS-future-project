@@ -8,16 +8,11 @@ from app.db.models import ClusterDB, IncidentDB
 def setup_db():
     init_db()
 
+
 def test_cluster_db_persistence():
     db = SessionLocal()
     try:
-        test_cluster = ClusterDB(
-            id="test-cluster-99",
-            name="Test Local Cluster",
-            provider="Kind",
-            is_mock=True,
-            overall_status="Healthy"
-        )
+        test_cluster = ClusterDB(id="test-cluster-99", name="Test Local Cluster", provider="Kind", is_mock=True, overall_status="Healthy")
         db.add(test_cluster)
         db.commit()
 
@@ -32,6 +27,7 @@ def test_cluster_db_persistence():
     finally:
         db.close()
 
+
 def test_incident_record_creation():
     db = SessionLocal()
     try:
@@ -44,7 +40,7 @@ def test_incident_record_creation():
             pod_name="failing-pod-x",
             severity="CRITICAL",
             message="Exit code 137 OOMKilled",
-            status="ACTIVE"
+            status="ACTIVE",
         )
         db.add(inc)
         db.commit()

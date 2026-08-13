@@ -7,6 +7,7 @@ from app.main import app
 
 client = TestClient(app)
 
+
 def test_api_response_caching_performance():
     response_cache.clear()
 
@@ -26,6 +27,7 @@ def test_api_response_caching_performance():
 
     # Cached call should be faster
     assert cached_duration <= first_duration
+
 
 def test_gzip_compression_header():
     headers = {"Accept-Encoding": "gzip"}

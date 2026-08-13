@@ -9,4 +9,5 @@ class Settings:
     KUBECONFIG_PATH: str = os.getenv("KUBECONFIG", os.path.expanduser("~/.kube/config"))
     CORS_ORIGINS: list[str] = ["*"]
 
+
 settings = Settings()

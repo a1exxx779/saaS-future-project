@@ -8,9 +8,11 @@ class UserRegister(BaseModel):
     password: str
     full_name: Optional[str] = None
 
+
 class UserLogin(BaseModel):
     email: str
     password: str
+
 
 class UserResponse(BaseModel):
     id: str
@@ -18,20 +20,23 @@ class UserResponse(BaseModel):
     full_name: Optional[str] = None
     created_at: str
 
+
 class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
     user: UserResponse
 
+
 class NodeStatus(BaseModel):
     name: str
     status: str  # "Ready", "NotReady", "Unknown"
-    role: str    # "control-plane", "worker"
+    role: str  # "control-plane", "worker"
     kubelet_version: str
     cpu_capacity: str
     memory_capacity: str
     container_runtime: str
     created_at: Optional[str] = None
+
 
 class PodIssue(BaseModel):
     pod_name: str
@@ -43,6 +48,7 @@ class PodIssue(BaseModel):
     last_reason: Optional[str] = None
     node_name: Optional[str] = None
 
+
 class NamespaceUsage(BaseModel):
     namespace: str
     pod_count: int
@@ -50,6 +56,7 @@ class NamespaceUsage(BaseModel):
     memory_request_mb: float
     cpu_usage_cores: Optional[float] = 0.0
     memory_usage_mb: Optional[float] = 0.0
+
 
 class ClusterOverview(BaseModel):
     cluster_id: str
@@ -65,11 +72,13 @@ class ClusterOverview(BaseModel):
     namespaces: list[NamespaceUsage] = []
     last_checked_at: str
 
+
 class ClusterAddRequest(BaseModel):
     name: str
     provider: str = "Generic K8s"
     kubeconfig_content: Optional[str] = None
     is_mock: bool = False
+
 
 class AlertWebhookPayload(BaseModel):
     cluster_id: str

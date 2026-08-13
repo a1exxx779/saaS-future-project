@@ -12,6 +12,7 @@ from app.services.notifier import send_slack_alert
 
 logger = logging.getLogger("cluster_poller")
 
+
 class ClusterPollerService:
     def __init__(self, poll_interval_seconds: int = 60):
         self.poll_interval = poll_interval_seconds
@@ -23,13 +24,7 @@ class ClusterPollerService:
             jitter_seconds = random.uniform(-5, 5)
             effective_interval = max(30, int(self.poll_interval + jitter_seconds))
 
-            self.scheduler.add_job(
-                self.poll_all_clusters,
-                'interval',
-                seconds=effective_interval,
-                id='k8s_cluster_poller',
-                replace_existing=True
-            )
+            self.scheduler.add_job(self.poll_all_clusters, "interval", seconds=effective_interval, id="k8s_cluster_poller", replace_existing=True)
             self.scheduler.start()
             self.is_running = True
             logger.info(f"Started ClusterPollerService with staggered jitter interval: {effective_interval}s")
@@ -84,11 +79,11 @@ class ClusterPollerService:
 
         if overview.issues:
             for issue in overview.issues:
-                active_inc = db.query(IncidentDB).filter(
-                    IncidentDB.cluster_id == cluster.id,
-                    IncidentDB.pod_name == issue.pod_name,
-                    IncidentDB.status == "ACTIVE"
-                ).first()
+                active_inc = (
+                    db.query(IncidentDB)
+                    .filter(IncidentDB.cluster_id == cluster.id, IncidentDB.pod_name == issue.pod_name, IncidentDB.status == "ACTIVE")
+                    .first()
+                )
 
                 if not active_inc:
                     inc = IncidentDB(
@@ -99,7 +94,7 @@ class ClusterPollerService:
                         pod_name=issue.pod_name,
                         severity="CRITICAL" if issue.status in ["CrashLoopBackOff", "OOMKilled"] else "WARNING",
                         message=issue.message or f"Pod {issue.pod_name} entered status {issue.status}",
-                        status="ACTIVE"
+                        status="ACTIVE",
                     )
                     db.add(inc)
 
@@ -114,8 +109,10 @@ class ClusterPollerService:
                 issue_type="AGENT_DISCONNECTED",
                 severity="CRITICAL",
                 summary=f"Deadman's Switch: Outbound Agent for {cluster.name} missed heartbeats for > 3 minutes.",
-                details=["Egress HTTPS connection to ZELQORA API lost or cluster node powered down."]
-            ) for alert in alerts if alert.webhook_url
+                details=["Egress HTTPS connection to ZELQORA API lost or cluster node powered down."],
+            )
+            for alert in alerts
+            if alert.webhook_url
         ]
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
@@ -129,15 +126,13 @@ class ClusterPollerService:
                 issue_type=issue.status,
                 severity="CRITICAL" if issue.status in ["CrashLoopBackOff", "OOMKilled"] else "WARNING",
                 summary=f"Pod {issue.pod_name} in {issue.namespace} is in state {issue.status}",
-                details=[
-                    f"Namespace: {issue.namespace}",
-                    f"Message: {issue.message}",
-                    f"Restarts: {issue.restart_count}"
-                ],
+                details=[f"Namespace: {issue.namespace}", f"Message: {issue.message}", f"Restarts: {issue.restart_count}"],
                 persona=alert.persona or "devops_witty",
                 pod_name=issue.pod_name,
-                namespace=issue.namespace
-            ) for alert in alerts if alert.webhook_url
+                namespace=issue.namespace,
+            )
+            for alert in alerts
+            if alert.webhook_url
         ]
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)

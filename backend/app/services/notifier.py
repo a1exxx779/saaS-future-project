@@ -9,6 +9,7 @@ logger = logging.getLogger("multi_channel_notifier")
 _alert_cooldown_cache: dict[str, float] = {}
 COOLDOWN_WINDOW_SECONDS = 300  # 5 minutes
 
+
 def is_alert_in_cooldown(cluster_name: str, issue_type: str, pod_name: str | None = None) -> bool:
     """Checks if an alert for the given cluster/pod issue is currently within its 5-minute cooldown window."""
     now = datetime.now(timezone.utc).timestamp()
@@ -22,6 +23,7 @@ def is_alert_in_cooldown(cluster_name: str, issue_type: str, pod_name: str | Non
     _alert_cooldown_cache[cache_key] = now
     return False
 
+
 async def send_slack_alert(
     webhook_url: str,
     cluster_name: str,
@@ -31,7 +33,7 @@ async def send_slack_alert(
     details: list[str],
     persona: str = "devops_witty",
     pod_name: str | None = None,
-    namespace: str | None = "default"
+    namespace: str | None = "default",
 ):
     if not webhook_url:
         return False
@@ -41,12 +43,8 @@ async def send_slack_alert(
 
     color = "#EF4444" if severity == "CRITICAL" else "#F59E0B"
     from app.services.ai_copilot import diagnose_pod_issue
-    ai_diag = diagnose_pod_issue(
-        pod_name=pod_name or "failing-pod-x",
-        namespace=namespace or "default",
-        status=issue_type,
-        message="\n".join(details)
-    )
+
+    ai_diag = diagnose_pod_issue(pod_name=pod_name or "failing-pod-x", namespace=namespace or "default", status=issue_type, message="\n".join(details))
 
     if persona == "devops_witty":
         headline = f"🚨 *ZELQORA SENTINEL*: Houston, we have an issue in `{cluster_name}`! Pod `{pod_name or 'service'}` went `{issue_type}`."
@@ -65,12 +63,12 @@ async def send_slack_alert(
                     {"title": "Cluster", "value": cluster_name, "short": True},
                     {"title": "Issue Type", "value": issue_type, "short": True},
                     {"title": "🤖 AI Diagnosis", "value": ai_diag["root_cause"], "short": False},
-                    {"title": "⚡ 1-Liner kubectl Fix", "value": f"`{ai_diag['kubectl_fix_cmd']}`", "short": False}
+                    {"title": "⚡ 1-Liner kubectl Fix", "value": f"`{ai_diag['kubectl_fix_cmd']}`", "short": False},
                 ],
                 "footer": "ZELQORA — Kubernetes Fleet Intelligence Engine",
-                "ts": int(datetime.now(timezone.utc).timestamp())
+                "ts": int(datetime.now(timezone.utc).timestamp()),
             }
-        ]
+        ],
     }
 
     try:
@@ -81,6 +79,7 @@ async def send_slack_alert(
         logger.error(f"Failed to dispatch Slack notification: {e}")
         return False
 
+
 async def send_msteams_alert(webhook_url: str, cluster_name: str, issue_type: str, severity: str, summary: str):
     if not webhook_url or is_alert_in_cooldown(cluster_name, issue_type):
         return False
@@ -90,16 +89,14 @@ async def send_msteams_alert(webhook_url: str, cluster_name: str, issue_type: st
         "@context": "http://schema.org/extensions",
         "themeColor": "EF4444" if severity == "CRITICAL" else "F59E0B",
         "summary": f"ZELQORA Alert: {cluster_name}",
-        "sections": [{
-            "activityTitle": f"🚨 ZELQORA: {cluster_name} ({issue_type})",
-            "activitySubtitle": summary,
-            "facts": [
-                {"name": "Severity", "value": severity},
-                {"name": "Cluster", "value": cluster_name},
-                {"name": "Issue", "value": issue_type}
-            ],
-            "markdown": True
-        }]
+        "sections": [
+            {
+                "activityTitle": f"🚨 ZELQORA: {cluster_name} ({issue_type})",
+                "activitySubtitle": summary,
+                "facts": [{"name": "Severity", "value": severity}, {"name": "Cluster", "value": cluster_name}, {"name": "Issue", "value": issue_type}],
+                "markdown": True,
+            }
+        ],
     }
 
     try:
@@ -109,6 +106,7 @@ async def send_msteams_alert(webhook_url: str, cluster_name: str, issue_type: st
     except Exception as e:
         logger.error(f"Failed to dispatch MS Teams notification: {e}")
         return False
+
 
 async def send_discord_alert(webhook_url: str, cluster_name: str, issue_type: str, severity: str, summary: str):
     if not webhook_url or is_alert_in_cooldown(cluster_name, issue_type):
@@ -122,13 +120,10 @@ async def send_discord_alert(webhook_url: str, cluster_name: str, issue_type: st
                 "title": f"[{severity}] {issue_type} Detected",
                 "description": summary,
                 "color": color_int,
-                "fields": [
-                    {"name": "Cluster", "value": cluster_name, "inline": True},
-                    {"name": "Issue", "value": issue_type, "inline": True}
-                ],
-                "footer": {"text": "ZELQORA Kubernetes Fleet Intelligence"}
+                "fields": [{"name": "Cluster", "value": cluster_name, "inline": True}, {"name": "Issue", "value": issue_type, "inline": True}],
+                "footer": {"text": "ZELQORA Kubernetes Fleet Intelligence"},
             }
-        ]
+        ],
     }
 
     try:

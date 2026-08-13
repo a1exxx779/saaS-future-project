@@ -10,6 +10,7 @@ from app.services.poller import ClusterPollerService
 
 poller_service = ClusterPollerService(poll_interval_seconds=60)
 
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
@@ -17,11 +18,12 @@ async def lifespan(app: FastAPI):
     yield
     poller_service.stop()
 
+
 app = FastAPI(
     title="ZELQORA — Kubernetes Fleet Intelligence Engine",
     description="Enterprise Multi-Tenant Kubernetes Fleet Observability, AI Copilot & Automated Remediation Platform API",
     version="1.0.0",
-    lifespan=lifespan
+    lifespan=lifespan,
 )
 
 # Gzip compression middleware (compress API responses > 500 bytes)
@@ -37,14 +39,11 @@ app.add_middleware(
 
 app.include_router(router, prefix="/api/v1")
 
+
 @app.get("/")
 def root():
-    return {
-        "app": "ZELQORA",
-        "version": "1.0.0",
-        "status": "Operational",
-        "docs_url": "/docs"
-    }
+    return {"app": "ZELQORA", "version": "1.0.0", "status": "Operational", "docs_url": "/docs"}
+
 
 @app.get("/metrics")
 def prometheus_metrics():

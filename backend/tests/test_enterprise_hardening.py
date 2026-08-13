@@ -4,11 +4,13 @@ from app.main import app
 
 client = TestClient(app)
 
+
 def test_prometheus_metrics_endpoint():
     response = client.get("/metrics")
     assert response.status_code == 200
     assert "zelqora_active_clusters" in response.text
     assert "zelqora_fleet_health_score_pct" in response.text
+
 
 def test_agent_telemetry_push_token_auth():
     payload = {
@@ -17,7 +19,7 @@ def test_agent_telemetry_push_token_auth():
         "overall_status": "Healthy",
         "total_nodes": 2,
         "ready_nodes": 2,
-        "problematic_pods_count": 0
+        "problematic_pods_count": 0,
     }
     headers = {"X-Zelqora-Agent-Token": "secret-token-123"}
     response = client.post("/api/v1/telemetry/push", json=payload, headers=headers)
@@ -26,6 +28,7 @@ def test_agent_telemetry_push_token_auth():
     assert data["status"] in ["success", "ACK"]
     assert data["token_verified"] is True
 
+
 def test_self_healing_dry_run():
     response = client.post("/api/v1/clusters/cluster-01/self-heal?action_type=rolling_restart&target_resource=payments-api&dry_run=true")
     assert response.status_code == 200
@@ -33,6 +36,7 @@ def test_self_healing_dry_run():
     assert data["status"] == "DRY_RUN_PREVIEW"
     assert data["dry_run"] is True
     assert "kubectl" in data["proposed_command"]
+
 
 def test_metrics_retention_purge():
     response = client.post("/api/v1/system/purge-metrics?days=7")

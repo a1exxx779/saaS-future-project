@@ -2,6 +2,7 @@ import logging
 
 logger = logging.getLogger("security_audit")
 
+
 def run_cluster_security_audit(clusters: list) -> dict:
     """Scans running cluster container images and specifications for AquaSec-style security risks, root users, and missing limits."""
 
@@ -15,7 +16,7 @@ def run_cluster_security_audit(clusters: list) -> dict:
             "resource": "pod/legacy-analytics-v1",
             "title": "Container running as root user (UID 0)",
             "description": "Container image runs without runAsNonRoot: true constraint, allowing potential container breakout.",
-            "remediation": "Add securityContext.runAsNonRoot: true and runAsUser: 10001 in pod spec."
+            "remediation": "Add securityContext.runAsNonRoot: true and runAsUser: 10001 in pod spec.",
         },
         {
             "id": "sec-02",
@@ -26,7 +27,7 @@ def run_cluster_security_audit(clusters: list) -> dict:
             "resource": "deployment/payment-processor",
             "title": "Missing memory limit specification",
             "description": "Container has no memory limit configured, exposing host node to potential OOM panic.",
-            "remediation": "Define resources.limits.memory in deployment spec."
+            "remediation": "Define resources.limits.memory in deployment spec.",
         },
         {
             "id": "sec-03",
@@ -37,7 +38,7 @@ def run_cluster_security_audit(clusters: list) -> dict:
             "resource": "pod/redis-cache-worker-0",
             "title": "Outdated container base image tag (redis:6.0.9)",
             "description": "Image tag contains 14 known CVE vulnerabilities (CVE-2023-28856, CVE-2022-0547).",
-            "remediation": "Upgrade base image tag to redis:7.2-alpine."
+            "remediation": "Upgrade base image tag to redis:7.2-alpine.",
         },
         {
             "id": "sec-04",
@@ -48,8 +49,8 @@ def run_cluster_security_audit(clusters: list) -> dict:
             "resource": "deployment/auth-service",
             "title": "Root filesystem is writable",
             "description": "Root filesystem is not set to read-only.",
-            "remediation": "Set securityContext.readOnlyRootFilesystem: true."
-        }
+            "remediation": "Set securityContext.readOnlyRootFilesystem: true.",
+        },
     ]
 
     high_count = sum(1 for f in findings if f["severity"] == "HIGH")
@@ -67,5 +68,5 @@ def run_cluster_security_audit(clusters: list) -> dict:
         "high_severity_count": high_count,
         "medium_severity_count": medium_count,
         "low_severity_count": sum(1 for f in findings if f["severity"] == "LOW"),
-        "findings": findings
+        "findings": findings,
     }

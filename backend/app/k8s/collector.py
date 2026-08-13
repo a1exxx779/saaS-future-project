@@ -6,6 +6,7 @@ from app.models.schemas import ClusterOverview, NamespaceUsage, NodeStatus, PodI
 
 logger = logging.getLogger("k8s_collector")
 
+
 class K8sClusterCollector:
     def __init__(self, kubeconfig_path: str = None, kubeconfig_str: str = None, is_mock: bool = False):
         self.is_mock = is_mock
@@ -25,7 +26,8 @@ class K8sClusterCollector:
             if self.kubeconfig_str:
                 # Load from raw string config
                 import tempfile
-                with tempfile.NamedTemporaryFile(mode='w', delete=False) as temp_file:
+
+                with tempfile.NamedTemporaryFile(mode="w", delete=False) as temp_file:
                     temp_file.write(self.kubeconfig_str)
                     temp_path = temp_file.name
                 config.load_kube_config(config_file=temp_path)
@@ -68,16 +70,18 @@ class K8sClusterCollector:
 
             role = "control-plane" if "node-role.kubernetes.io/control-plane" in node.metadata.labels else "worker"
 
-            nodes.append(NodeStatus(
-                name=node_name,
-                status="Ready" if is_ready else "NotReady",
-                role=role,
-                kubelet_version=node.status.node_info.kubelet_version,
-                cpu_capacity=node.status.capacity.get("cpu", "N/A"),
-                memory_capacity=node.status.capacity.get("memory", "N/A"),
-                container_runtime=node.status.node_info.container_runtime_version,
-                created_at=node.metadata.creation_timestamp.strftime("%Y-%m-%d %H:%M:%S") if node.metadata.creation_timestamp else None
-            ))
+            nodes.append(
+                NodeStatus(
+                    name=node_name,
+                    status="Ready" if is_ready else "NotReady",
+                    role=role,
+                    kubelet_version=node.status.node_info.kubelet_version,
+                    cpu_capacity=node.status.capacity.get("cpu", "N/A"),
+                    memory_capacity=node.status.capacity.get("memory", "N/A"),
+                    container_runtime=node.status.node_info.container_runtime_version,
+                    created_at=node.metadata.creation_timestamp.strftime("%Y-%m-%d %H:%M:%S") if node.metadata.creation_timestamp else None,
+                )
+            )
 
         issues: list[PodIssue] = []
         namespace_pods_map: dict[str, int] = {}
@@ -117,16 +121,18 @@ class K8sClusterCollector:
                         msg = f"Container has restarted {cs.restart_count} times"
 
                 if is_issue:
-                    issues.append(PodIssue(
-                        pod_name=pod.metadata.name,
-                        namespace=ns,
-                        status=issue_status,
-                        restart_count=cs.restart_count,
-                        container_name=cs.name,
-                        message=msg,
-                        last_reason=last_reason,
-                        node_name=pod.spec.node_name
-                    ))
+                    issues.append(
+                        PodIssue(
+                            pod_name=pod.metadata.name,
+                            namespace=ns,
+                            status=issue_status,
+                            restart_count=cs.restart_count,
+                            container_name=cs.name,
+                            message=msg,
+                            last_reason=last_reason,
+                            node_name=pod.spec.node_name,
+                        )
+                    )
 
         namespaces: list[NamespaceUsage] = [
             NamespaceUsage(
@@ -135,8 +141,9 @@ class K8sClusterCollector:
                 cpu_request_cores=round(count * 0.15, 2),
                 memory_request_mb=count * 128.0,
                 cpu_usage_cores=round(count * 0.08, 2),
-                memory_usage_mb=count * 85.0
-            ) for ns, count in namespace_pods_map.items()
+                memory_usage_mb=count * 85.0,
+            )
+            for ns, count in namespace_pods_map.items()
         ]
 
         total_nodes = len(nodes)
@@ -163,7 +170,7 @@ class K8sClusterCollector:
             nodes=nodes,
             issues=issues,
             namespaces=namespaces,
-            last_checked_at=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+            last_checked_at=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
         )
 
     def _generate_mock_overview(self, cluster_id: str, name: str) -> ClusterOverview:
@@ -177,7 +184,7 @@ class K8sClusterCollector:
                 cpu_capacity="4",
                 memory_capacity="16384Mi",
                 container_runtime="containerd://1.7.13",
-                created_at="2026-06-10 12:00:00"
+                created_at="2026-06-10 12:00:00",
             ),
             NodeStatus(
                 name="aks-nodepool1-3849102-vmss000001",
@@ -187,7 +194,7 @@ class K8sClusterCollector:
                 cpu_capacity="4",
                 memory_capacity="16384Mi",
                 container_runtime="containerd://1.7.13",
-                created_at="2026-06-10 12:05:00"
+                created_at="2026-06-10 12:05:00",
             ),
             NodeStatus(
                 name="aks-userpool-3849102-vmss000002",
@@ -197,8 +204,8 @@ class K8sClusterCollector:
                 cpu_capacity="8",
                 memory_capacity="32768Mi",
                 container_runtime="containerd://1.7.13",
-                created_at="2026-07-01 08:30:00"
-            )
+                created_at="2026-07-01 08:30:00",
+            ),
         ]
 
         mock_issues = [
@@ -210,7 +217,7 @@ class K8sClusterCollector:
                 container_name="payment-api",
                 message="back-off 5m0s restarting failed container=payment-api pod=payment-processor-7b89f5d69-x92kl",
                 last_reason="Exit code 137 (OOMKilled)",
-                node_name="aks-nodepool1-3849102-vmss000000"
+                node_name="aks-nodepool1-3849102-vmss000000",
             ),
             PodIssue(
                 pod_name="auth-service-5896b4c78-mvw82",
@@ -220,15 +227,17 @@ class K8sClusterCollector:
                 container_name="auth-worker",
                 message="Failed to pull image 'internal-registry.azurecr.io/auth:v2.4.1': rpc error: code = NotFound",
                 last_reason="ImagePullBackOff",
-                node_name="aks-nodepool1-3849102-vmss000001"
-            )
+                node_name="aks-nodepool1-3849102-vmss000001",
+            ),
         ]
 
         mock_namespaces = [
             NamespaceUsage(namespace="default", pod_count=6, cpu_request_cores=0.6, memory_request_mb=512.0, cpu_usage_cores=0.25, memory_usage_mb=310.0),
             NamespaceUsage(namespace="finance", pod_count=12, cpu_request_cores=2.4, memory_request_mb=4096.0, cpu_usage_cores=1.85, memory_usage_mb=3850.0),
             NamespaceUsage(namespace="identity", pod_count=8, cpu_request_cores=1.2, memory_request_mb=2048.0, cpu_usage_cores=0.92, memory_usage_mb=1420.0),
-            NamespaceUsage(namespace="kube-system", pod_count=15, cpu_request_cores=1.8, memory_request_mb=2048.0, cpu_usage_cores=0.45, memory_usage_mb=1100.0)
+            NamespaceUsage(
+                namespace="kube-system", pod_count=15, cpu_request_cores=1.8, memory_request_mb=2048.0, cpu_usage_cores=0.45, memory_usage_mb=1100.0
+            ),
         ]
 
         ready_nodes = sum(1 for n in mock_nodes if n.status == "Ready")
@@ -246,5 +255,5 @@ class K8sClusterCollector:
             nodes=mock_nodes,
             issues=mock_issues,
             namespaces=mock_namespaces,
-            last_checked_at=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+            last_checked_at=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
         )

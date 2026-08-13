@@ -4,6 +4,7 @@ from typing import Any, Optional
 
 logger = logging.getLogger("response_cache")
 
+
 class InMemoryCache:
     def __init__(self, default_ttl_seconds: int = 15):
         self.default_ttl = default_ttl_seconds
@@ -25,5 +26,6 @@ class InMemoryCache:
 
     def clear(self):
         self._cache.clear()
+
 
 response_cache = InMemoryCache(default_ttl_seconds=15)

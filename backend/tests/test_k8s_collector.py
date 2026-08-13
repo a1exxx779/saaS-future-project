@@ -13,6 +13,7 @@ def test_mock_cluster_overview_structure():
     assert overview.problematic_pods_count == len(overview.issues)
     assert len(overview.namespaces) > 0
 
+
 def test_pod_issue_attributes():
     collector = K8sClusterCollector(is_mock=True)
     overview = collector.get_cluster_overview(cluster_id="test-01", name="Test Cluster")

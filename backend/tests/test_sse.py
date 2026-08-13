@@ -4,6 +4,7 @@ from app.main import app
 
 client = TestClient(app)
 
+
 def test_sse_event_stream_endpoint():
     with client.stream("GET", "/api/v1/stream/events?max_events=1") as response:
         assert response.status_code == 200

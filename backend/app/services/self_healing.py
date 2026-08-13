@@ -3,13 +3,8 @@ from typing import Any, Dict
 
 logger = logging.getLogger("self_healing")
 
-def execute_self_healing(
-    cluster_id: str,
-    pod_name: str,
-    namespace: str = "default",
-    action: str = "restart",
-    dry_run: bool = False
-) -> Dict[str, Any]:
+
+def execute_self_healing(cluster_id: str, pod_name: str, namespace: str = "default", action: str = "restart", dry_run: bool = False) -> Dict[str, Any]:
     """Executes or dry-runs an automated Kubernetes remediation action."""
 
     proposed_command = ""
@@ -32,7 +27,7 @@ def execute_self_healing(
             "namespace": namespace,
             "dry_run": True,
             "proposed_command": proposed_command,
-            "message": f"Remediation dry-run preview generated for {pod_name}."
+            "message": f"Remediation dry-run preview generated for {pod_name}.",
         }
 
     logger.info(f"[EXECUTING] Running self-healing action {action} on {cluster_id}/{namespace}/{pod_name}")
@@ -45,7 +40,8 @@ def execute_self_healing(
         "namespace": namespace,
         "dry_run": False,
         "executed_command": proposed_command,
-        "message": f"Successfully applied zero-downtime {action} remediation to {pod_name}."
+        "message": f"Successfully applied zero-downtime {action} remediation to {pod_name}.",
     }
+
 
 execute_self_healing_action = execute_self_healing

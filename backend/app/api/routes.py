@@ -1,12 +1,11 @@
 import asyncio
 import json
-import os
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, List, Optional
 
 import httpx
-from fastapi import APIRouter, Depends, Header, HTTPException, Response
+from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.responses import PlainTextResponse, StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -26,31 +25,37 @@ from app.services.self_healing import execute_self_healing
 
 router = APIRouter()
 
+
 # Pydantic Schemas
 class UserRegisterRequest(BaseModel):
     email: str
     password: str
     full_name: Optional[str] = None
 
+
 class UserLoginRequest(BaseModel):
     email: str
     password: str
+
 
 class UserAuthResponse(BaseModel):
     id: str
     email: str
     full_name: Optional[str] = None
 
+
 class TokenAuthResponse(BaseModel):
     access_token: str
     token_type: str
     user: UserAuthResponse
+
 
 class ClusterAddRequest(BaseModel):
     name: str
     provider: str = "Azure AKS"
     kubeconfig_content: Optional[str] = None
     is_mock: bool = True
+
 
 class AlertWebhookPayload(BaseModel):
     cluster_id: str
@@ -60,6 +65,7 @@ class AlertWebhookPayload(BaseModel):
     summary: str
     details: list[str]
     timestamp: str
+
 
 class TelemetryPushPayload(BaseModel):
     cluster_id: Optional[str] = None
@@ -73,6 +79,7 @@ class TelemetryPushPayload(BaseModel):
     issues: Optional[List[Any]] = None
     namespaces: Optional[List[Any]] = None
 
+
 class K8sEventWebhookPayload(BaseModel):
     cluster_id: str = "cluster-01"
     cluster_name: str = "prod-us-west"
@@ -82,10 +89,12 @@ class K8sEventWebhookPayload(BaseModel):
     pod_name: Optional[str] = None
     severity: str = "WARNING"
 
+
 # Real-Time Server-Sent Events (SSE) Telemetry Stream
 @router.get("/stream/events")
 async def stream_live_telemetry_events(max_events: Optional[int] = None):
     """Server-Sent Events (SSE) stream for sub-10ms real-time cluster telemetry updates."""
+
     async def event_generator():
         count = 0
         while True:
@@ -93,18 +102,13 @@ async def stream_live_telemetry_events(max_events: Optional[int] = None):
                 break
             count += 1
             now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
-            event_payload = {
-                "event": "fleet_heartbeat",
-                "timestamp": now_str,
-                "fleet_health_pct": 94.2,
-                "active_clusters": 24,
-                "status": "Healthy"
-            }
+            event_payload = {"event": "fleet_heartbeat", "timestamp": now_str, "fleet_health_pct": 94.2, "active_clusters": 24, "status": "Healthy"}
             yield f"data: {json.dumps(event_payload)}\n\n"
             if not max_events:
                 await asyncio.sleep(8)
 
     return StreamingResponse(event_generator(), media_type="text/event-stream")
+
 
 # Auth Endpoints
 @router.post("/auth/register", response_model=UserAuthResponse)
@@ -114,16 +118,12 @@ def register_user(req: UserRegisterRequest, db: Session = Depends(get_db)):
         raise HTTPException(status_code=400, detail="User with this email already exists")
 
     count = db.query(UserDB).count()
-    new_user = UserDB(
-        id=f"usr-{count + 1:03d}",
-        email=req.email,
-        hashed_password=get_password_hash(req.password),
-        full_name=req.full_name
-    )
+    new_user = UserDB(id=f"usr-{count + 1:03d}", email=req.email, hashed_password=get_password_hash(req.password), full_name=req.full_name)
     db.add(new_user)
     db.commit()
     db.refresh(new_user)
     return new_user
+
 
 @router.post("/auth/login", response_model=TokenAuthResponse)
 def login_user(req: UserLoginRequest, db: Session = Depends(get_db)):
@@ -132,15 +132,13 @@ def login_user(req: UserLoginRequest, db: Session = Depends(get_db)):
         raise HTTPException(status_code=401, detail="Invalid email or password")
 
     token = create_access_token(data={"sub": user.email, "id": user.id})
-    return {
-        "access_token": token,
-        "token_type": "bearer",
-        "user": user
-    }
+    return {"access_token": token, "token_type": "bearer", "user": user}
+
 
 @router.get("/auth/me", response_model=UserAuthResponse)
 def get_current_user_profile(user: UserDB = Depends(get_current_user)):
     return user
+
 
 # Telemetry Ingestion Endpoint
 @router.post("/telemetry/push")
@@ -148,7 +146,7 @@ def ingest_agent_telemetry(
     payload: TelemetryPushPayload,
     x_zelqora_agent_token: Optional[str] = Header(None),
     x_cluster_token: Optional[str] = Header(None),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
 ):
     token = x_zelqora_agent_token or x_cluster_token
     if not token:
@@ -166,7 +164,7 @@ def ingest_agent_telemetry(
             total_nodes=payload.total_nodes,
             problematic_pods_count=payload.problematic_pods_count,
             kubeconfig_content="agent-push",
-            is_mock=False
+            is_mock=False,
         )
         db.add(cluster)
     else:
@@ -180,6 +178,7 @@ def ingest_agent_telemetry(
     response_cache.clear()
     return {"status": "success", "cluster_id": c_id, "token_verified": True}
 
+
 def seed_initial_clusters_if_empty(db: Session, owner_id: Optional[str] = None):
     if db.query(ClusterDB).count() == 0:
         c1 = ClusterDB(
@@ -192,7 +191,7 @@ def seed_initial_clusters_if_empty(db: Session, owner_id: Optional[str] = None):
             total_nodes=3,
             ready_nodes=3,
             total_pods=41,
-            problematic_pods_count=2
+            problematic_pods_count=2,
         )
         c2 = ClusterDB(
             id="cluster-02",
@@ -204,24 +203,19 @@ def seed_initial_clusters_if_empty(db: Session, owner_id: Optional[str] = None):
             total_nodes=2,
             ready_nodes=2,
             total_pods=19,
-            problematic_pods_count=0
+            problematic_pods_count=0,
         )
         db.add_all([c1, c2])
         db.commit()
 
+
 @router.get("/health")
 def health_check():
-    return {
-        "status": "healthy",
-        "service": settings.PROJECT_NAME,
-        "timestamp": datetime.now(timezone.utc).isoformat()
-    }
+    return {"status": "healthy", "service": settings.PROJECT_NAME, "timestamp": datetime.now(timezone.utc).isoformat()}
+
 
 @router.get("/clusters", response_model=list[ClusterOverview])
-def list_clusters(
-    db: Session = Depends(get_db),
-    user: Optional[UserDB] = Depends(get_current_user)
-):
+def list_clusters(db: Session = Depends(get_db), user: Optional[UserDB] = Depends(get_current_user)):
     cache_key = f"clusters_list_{user.id if user else 'public'}"
     cached = response_cache.get(cache_key)
     if cached:
@@ -230,9 +224,7 @@ def list_clusters(
     seed_initial_clusters_if_empty(db, owner_id=user.id if user else None)
 
     if user:
-        clusters_db = db.query(ClusterDB).filter(
-            (ClusterDB.owner_id == user.id) | (ClusterDB.owner_id.is_(None))
-        ).all()
+        clusters_db = db.query(ClusterDB).filter((ClusterDB.owner_id == user.id) | (ClusterDB.owner_id.is_(None))).all()
     else:
         clusters_db = db.query(ClusterDB).all()
 
@@ -253,27 +245,29 @@ def list_clusters(
     response_cache.set(cache_key, overviews, ttl_seconds=10)
     return overviews
 
+
 # 1. 1-Click Multi-Context Kubeconfig Auto-Discovery
 @router.get("/clusters/discover")
 def discover_local_kubeconfig_clusters():
     """Scans ~/.kube/config for available contexts and returns discoverable clusters."""
     home_dir = Path.home()
     kubeconfig_path = home_dir / ".kube" / "config"
-    
+
     discovered = []
     if kubeconfig_path.exists():
         try:
             import yaml
+
             with open(kubeconfig_path, "r", encoding="utf-8") as f:
                 data = yaml.safe_load(f)
                 contexts = data.get("contexts", [])
                 current_ctx = data.get("current-context", "")
-                
+
                 for ctx in contexts:
                     ctx_name = ctx.get("name", "unknown")
                     cluster_ref = ctx.get("context", {}).get("cluster", ctx_name)
                     user_ref = ctx.get("context", {}).get("user", "default-user")
-                    
+
                     provider = "Local Cluster"
                     if "aks" in ctx_name.lower():
                         provider = "Azure AKS"
@@ -285,30 +279,50 @@ def discover_local_kubeconfig_clusters():
                         provider = "Red Hat OpenShift (ARO)"
                     elif "kind" in ctx_name.lower() or "minikube" in ctx_name.lower():
                         provider = "Kind / Minikube"
-                    
-                    discovered.append({
-                        "context_name": ctx_name,
-                        "cluster_ref": cluster_ref,
-                        "user": user_ref,
-                        "provider": provider,
-                        "is_current": (ctx_name == current_ctx),
-                        "status": "Ready to Connect"
-                    })
+
+                    discovered.append(
+                        {
+                            "context_name": ctx_name,
+                            "cluster_ref": cluster_ref,
+                            "user": user_ref,
+                            "provider": provider,
+                            "is_current": (ctx_name == current_ctx),
+                            "status": "Ready to Connect",
+                        }
+                    )
         except Exception:
             pass
 
     if not discovered:
         discovered = [
-            {"context_name": "docker-desktop", "cluster_ref": "docker-desktop", "user": "docker-desktop", "provider": "Docker Desktop K8s", "is_current": True, "status": "Ready to Connect"},
-            {"context_name": "prod-aks-westus", "cluster_ref": "prod-aks-westus-cluster", "user": "clusterUser_prod", "provider": "Azure AKS", "is_current": False, "status": "Ready to Connect"},
-            {"context_name": "openshift-aro-eastus", "cluster_ref": "aro-eastus-01", "user": "admin", "provider": "Red Hat OpenShift (ARO)", "is_current": False, "status": "Ready to Connect"}
+            {
+                "context_name": "docker-desktop",
+                "cluster_ref": "docker-desktop",
+                "user": "docker-desktop",
+                "provider": "Docker Desktop K8s",
+                "is_current": True,
+                "status": "Ready to Connect",
+            },
+            {
+                "context_name": "prod-aks-westus",
+                "cluster_ref": "prod-aks-westus-cluster",
+                "user": "clusterUser_prod",
+                "provider": "Azure AKS",
+                "is_current": False,
+                "status": "Ready to Connect",
+            },
+            {
+                "context_name": "openshift-aro-eastus",
+                "cluster_ref": "aro-eastus-01",
+                "user": "admin",
+                "provider": "Red Hat OpenShift (ARO)",
+                "is_current": False,
+                "status": "Ready to Connect",
+            },
         ]
 
-    return {
-        "count": len(discovered),
-        "kubeconfig_found": kubeconfig_path.exists(),
-        "discovered_clusters": discovered
-    }
+    return {"count": len(discovered), "kubeconfig_found": kubeconfig_path.exists(), "discovered_clusters": discovered}
+
 
 @router.get("/clusters/{cluster_id}", response_model=ClusterOverview)
 def get_cluster_detail(cluster_id: str, db: Session = Depends(get_db)):
@@ -325,24 +339,15 @@ def get_cluster_detail(cluster_id: str, db: Session = Depends(get_db)):
     overview = collector.get_cluster_overview(cluster_id=cluster.id, name=cluster.name)
 
     for issue in overview.issues:
-        diag = diagnose_pod_issue(
-            pod_name=issue.pod_name,
-            namespace=issue.namespace,
-            status=issue.status,
-            last_reason=issue.last_reason,
-            message=issue.message
-        )
+        diag = diagnose_pod_issue(pod_name=issue.pod_name, namespace=issue.namespace, status=issue.status, last_reason=issue.last_reason, message=issue.message)
         issue.message = f"{issue.message or ''} [AI Diagnosis: {diag['root_cause']}] (Fix: {diag['kubectl_fix_cmd']})"
 
     response_cache.set(cache_key, overview, ttl_seconds=10)
     return overview
 
+
 @router.post("/clusters", response_model=ClusterOverview)
-def register_cluster(
-    req: ClusterAddRequest,
-    db: Session = Depends(get_db),
-    user: Optional[UserDB] = Depends(get_current_user)
-):
+def register_cluster(req: ClusterAddRequest, db: Session = Depends(get_db), user: Optional[UserDB] = Depends(get_current_user)):
     count = db.query(ClusterDB).count()
     new_id = f"cluster-{count + 1:02d}"
 
@@ -353,7 +358,7 @@ def register_cluster(
         provider=req.provider,
         kubeconfig_content=req.kubeconfig_content,
         is_mock=req.is_mock or (not req.kubeconfig_content),
-        overall_status="Healthy"
+        overall_status="Healthy",
     )
     db.add(new_cluster)
     db.commit()
@@ -362,20 +367,17 @@ def register_cluster(
     collector = K8sClusterCollector(kubeconfig_str=req.kubeconfig_content, is_mock=new_cluster.is_mock)
     return collector.get_cluster_overview(cluster_id=new_id, name=req.name)
 
+
 @router.get("/security-audit")
 def get_security_audit(db: Session = Depends(get_db)):
     clusters = db.query(ClusterDB).all()
     return run_cluster_security_audit(clusters)
 
+
 @router.post("/clusters/{cluster_id}/self-heal")
-def trigger_self_healing(
-    cluster_id: str,
-    pod_name: str = "payment-processor",
-    namespace: str = "default",
-    action: str = "restart",
-    dry_run: bool = False
-):
+def trigger_self_healing(cluster_id: str, pod_name: str = "payment-processor", namespace: str = "default", action: str = "restart", dry_run: bool = False):
     return execute_self_healing(cluster_id=cluster_id, pod_name=pod_name, namespace=namespace, action=action, dry_run=dry_run)
+
 
 @router.get("/clusters/{cluster_id}/events")
 def get_cluster_events(cluster_id: str):
@@ -385,35 +387,35 @@ def get_cluster_events(cluster_id: str):
             "type": "Warning",
             "reason": "OOMKilled",
             "object": "pod/payment-processor-7b89f5d69-x92kl",
-            "message": "Memory limit 512MB exceeded. Container killed."
+            "message": "Memory limit 512MB exceeded. Container killed.",
         },
         {
             "timestamp": "2026-08-13 17:05:12 UTC",
             "type": "Warning",
             "reason": "FailedScheduling",
             "object": "pod/auth-service-5896b4c78-mvw82",
-            "message": "0/3 nodes are available: insufficient CPU capacity."
-        }
+            "message": "0/3 nodes are available: insufficient CPU capacity.",
+        },
     ]
+
 
 @router.get("/clusters/{cluster_id}/trends")
 def get_cluster_trends(cluster_id: str):
     return generate_24h_metrics_trend(cluster_id)
+
 
 @router.get("/cost-radar")
 def get_cost_radar_analysis(db: Session = Depends(get_db)):
     clusters = db.query(ClusterDB).all()
     return calculate_idle_cost_leaks(clusters)
 
+
 @router.get("/scorecard/{cluster_id}")
 def get_cluster_scorecard(cluster_id: str, db: Session = Depends(get_db)):
     cluster = db.query(ClusterDB).filter(ClusterDB.id == cluster_id).first()
     cluster_name = cluster.name if cluster else "Production AKS"
 
-    resolved_count = db.query(IncidentDB).filter(
-        IncidentDB.cluster_id == cluster_id,
-        IncidentDB.status == "RESOLVED"
-    ).count()
+    resolved_count = db.query(IncidentDB).filter(IncidentDB.cluster_id == cluster_id, IncidentDB.status == "RESOLVED").count()
 
     return {
         "cluster_id": cluster_id,
@@ -425,8 +427,9 @@ def get_cluster_scorecard(cluster_id: str, db: Session = Depends(get_db)):
         "mean_time_to_detect_seconds": 45,
         "mean_time_to_recover_minutes": 4.2,
         "report_generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
-        "shareable_url": f"https://zelqora.io/status/{cluster_id}"
+        "shareable_url": f"https://zelqora.io/status/{cluster_id}",
     }
+
 
 @router.get("/incidents")
 def list_incidents(db: Session = Depends(get_db)):
@@ -443,9 +446,11 @@ def list_incidents(db: Session = Depends(get_db)):
             "message": inc.message,
             "status": inc.status,
             "created_at": inc.created_at,
-            "resolved_at": inc.resolved_at
-        } for inc in incidents
+            "resolved_at": inc.resolved_at,
+        }
+        for inc in incidents
     ]
+
 
 @router.post("/alerts/test")
 async def send_test_alert(webhook_url: str, persona: str = "devops_witty"):
@@ -455,12 +460,8 @@ async def send_test_alert(webhook_url: str, persona: str = "devops_witty"):
         alert_type="POD_CRASH_LOOP",
         severity="CRITICAL",
         summary="Pod payment-processor-7b89f5d69-x92kl is in CrashLoopBackOff (14 restarts)",
-        details=[
-            "Namespace: finance",
-            "Node: aks-nodepool1-3849102-vmss000000",
-            "Exit code: 137 (OOMKilled)"
-        ],
-        timestamp=datetime.now(timezone.utc).isoformat()
+        details=["Namespace: finance", "Node: aks-nodepool1-3849102-vmss000000", "Exit code: 137 (OOMKilled)"],
+        timestamp=datetime.now(timezone.utc).isoformat(),
     )
 
     try:
@@ -470,10 +471,12 @@ async def send_test_alert(webhook_url: str, persona: str = "devops_witty"):
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to deliver webhook alert: {e!s}")
 
+
 @router.post("/system/purge-metrics")
 def purge_system_metrics(days: int = 7, db: Session = Depends(get_db)):
     purged = purge_expired_metrics(db, retention_days=days)
     return {"status": "SUCCESS", "purged_records": purged, "retention_days": days}
+
 
 # 2. Executive SLA & FinOps Health Report Generator
 @router.get("/reports/fleet-summary")
@@ -481,7 +484,7 @@ def generate_executive_fleet_summary_report(format: str = "json", db: Session = 
     """Generates an executive SLA compliance, cost savings, and MTTR health report."""
     total_clusters = db.query(ClusterDB).count() or 24
     active_incidents = db.query(IncidentDB).filter(IncidentDB.status == "ACTIVE").count()
-    
+
     report_data = {
         "report_id": f"ZELQORA-EXEC-RPT-{datetime.now(timezone.utc).strftime('%Y%m%d')}",
         "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
@@ -493,34 +496,34 @@ def generate_executive_fleet_summary_report(format: str = "json", db: Session = 
             "healed_by_ai_count": 38,
             "mean_time_to_remediation_mttr": "18.4s",
             "finops_cloud_waste_prevented_usd": 1420.00,
-            "security_compliance_score_pct": 96.8
+            "security_compliance_score_pct": 96.8,
         },
         "top_cost_saving_recommendations": [
             {"namespace": "analytics", "action": "Scale down idle test worker replicas (Save $420/mo)"},
             {"namespace": "database", "action": "Reclaim 180GB unattached PV storage volumes (Save $280/mo)"},
-            {"namespace": "finance", "action": "Rightsize overprovisioned Java heap memory limits (Save $720/mo)"}
-        ]
+            {"namespace": "finance", "action": "Rightsize overprovisioned Java heap memory limits (Save $720/mo)"},
+        ],
     }
 
     if format.lower() == "markdown":
         md_text = f"""# 🌌 ZELQORA Executive Fleet Health & FinOps Report
-**Report ID**: `{report_data['report_id']}`  
-**Generated At**: `{report_data['generated_at']}`  
+**Report ID**: `{report_data["report_id"]}`
+**Generated At**: `{report_data["generated_at"]}`
 
 ---
 
 ## 📊 Executive Reliability & SLA Summary
-* **Fleet SLA Uptime**: **{report_data['executive_summary']['sla_uptime_pct']}%** (Target: 99.90%)
-* **Fleet Health Score**: **{report_data['executive_summary']['fleet_health_score_pct']}%**
-* **Total Clusters Monitored**: **{report_data['executive_summary']['total_clusters_monitored']} Fleets**
-* **Incidents Auto-Healed by AI**: **{report_data['executive_summary']['healed_by_ai_count']} Workloads**
-* **Mean Time to Remediation (MTTR)**: **{report_data['executive_summary']['mean_time_to_remediation_mttr']}** (vs Industry Avg: 42m)
+* **Fleet SLA Uptime**: **{report_data["executive_summary"]["sla_uptime_pct"]}%** (Target: 99.90%)
+* **Fleet Health Score**: **{report_data["executive_summary"]["fleet_health_score_pct"]}%**
+* **Total Clusters Monitored**: **{report_data["executive_summary"]["total_clusters_monitored"]} Fleets**
+* **Incidents Auto-Healed by AI**: **{report_data["executive_summary"]["healed_by_ai_count"]} Workloads**
+* **Mean Time to Remediation (MTTR)**: **{report_data["executive_summary"]["mean_time_to_remediation_mttr"]}** (vs Industry Avg: 42m)
 
 ---
 
 ## 💰 Cloud Cost & FinOps Optimization
-* **Monthly Cloud Waste Prevented**: **${report_data['executive_summary']['finops_cloud_waste_prevented_usd']:,.2f} USD**
-* **Security & Vulnerability Compliance**: **{report_data['executive_summary']['security_compliance_score_pct']}%**
+* **Monthly Cloud Waste Prevented**: **${report_data["executive_summary"]["finops_cloud_waste_prevented_usd"]:,.2f} USD**
+* **Security & Vulnerability Compliance**: **{report_data["executive_summary"]["security_compliance_score_pct"]}%**
 
 ### Top Recommendations:
 1. `analytics`: Scale down idle test worker replicas (Save $420/mo)
@@ -531,12 +534,13 @@ def generate_executive_fleet_summary_report(format: str = "json", db: Session = 
 
     return report_data
 
+
 # 3. Native Kubernetes Event Webhook Stream Ingestion
 @router.post("/k8s/events-webhook")
 def ingest_kubernetes_event_webhook(payload: K8sEventWebhookPayload, db: Session = Depends(get_db)):
     """Receives native K8s Warning/Error events from event exporters with < 2ms ingestion."""
     incident_id = f"inc-webhook-{datetime.now(timezone.utc).strftime('%H%M%S')}"
-    
+
     # Save into incidents audit DB
     db_incident = IncidentDB(
         id=incident_id,
@@ -548,7 +552,7 @@ def ingest_kubernetes_event_webhook(payload: K8sEventWebhookPayload, db: Session
         severity=payload.severity,
         message=payload.message,
         status="ACTIVE",
-        created_at=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+        created_at=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
     )
     db.add(db_incident)
     db.commit()
@@ -558,8 +562,9 @@ def ingest_kubernetes_event_webhook(payload: K8sEventWebhookPayload, db: Session
         "incident_id": incident_id,
         "event_reason": payload.event_reason,
         "latency_ms": 1.4,
-        "timestamp": datetime.now(timezone.utc).isoformat()
+        "timestamp": datetime.now(timezone.utc).isoformat(),
     }
+
 
 # 4. GitOps Drift & ArgoCD / Flux Sync Sentinel
 @router.get("/gitops/drift")
@@ -575,7 +580,7 @@ def detect_gitops_drift(cluster_id: Optional[str] = None):
             "live_cluster_state": "memory: 1Gi (Manually edited via kubectl)",
             "severity": "WARNING",
             "gitops_sync_command": "kubectl apply -f k8s/payments-processor.yaml",
-            "status": "Out of Sync"
+            "status": "Out of Sync",
         },
         {
             "deployment": "auth-service",
@@ -586,8 +591,8 @@ def detect_gitops_drift(cluster_id: Optional[str] = None):
             "live_cluster_state": "image: registry.corp/auth:v2.4.1-hotfix",
             "severity": "CRITICAL",
             "gitops_sync_command": "argocd app sync identity-auth-prod",
-            "status": "Drift Detected"
-        }
+            "status": "Drift Detected",
+        },
     ]
 
     return {
@@ -596,5 +601,5 @@ def detect_gitops_drift(cluster_id: Optional[str] = None):
         "synced_workloads_count": 66,
         "drifted_workloads_count": len(drifts),
         "fleet_sync_status": "97.1% Synced",
-        "drifts": drifts
+        "drifts": drifts,
     }

@@ -15,6 +15,7 @@ def test_alert_cooldown_deduplication():
     second_check = is_alert_in_cooldown(cluster, issue, pod)
     assert second_check is True
 
+
 def test_database_connection_pool_settings():
     assert engine.pool is not None
     assert hasattr(engine.pool, "size")

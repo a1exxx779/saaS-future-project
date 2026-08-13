@@ -9,6 +9,7 @@ from app.db.models import UserDB
 def setup_db():
     init_db()
 
+
 def test_password_hashing():
     raw_pwd = "SuperSecretPassword123!"
     hashed = get_password_hash(raw_pwd)
@@ -16,6 +17,7 @@ def test_password_hashing():
     assert hashed != raw_pwd
     assert verify_password(raw_pwd, hashed) is True
     assert verify_password("WrongPassword!", hashed) is False
+
 
 def test_jwt_token_encode_decode():
     token_data = {"sub": "usr-test1234", "email": "devops@company.com"}
@@ -27,15 +29,11 @@ def test_jwt_token_encode_decode():
     assert decoded["sub"] == "usr-test1234"
     assert decoded["email"] == "devops@company.com"
 
+
 def test_user_db_persistence():
     db = SessionLocal()
     try:
-        user = UserDB(
-            id="usr-test-99",
-            email="admin@saas.io",
-            hashed_password=get_password_hash("Secret123!"),
-            full_name="DevOps Lead"
-        )
+        user = UserDB(id="usr-test-99", email="admin@saas.io", hashed_password=get_password_hash("Secret123!"), full_name="DevOps Lead")
         db.add(user)
         db.commit()
 

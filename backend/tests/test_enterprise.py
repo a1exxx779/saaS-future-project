@@ -9,10 +9,12 @@ def test_security_audit_scoring():
     assert report["security_grade"] in ["A", "B+", "C"]
     assert report["total_findings"] == len(report["findings"])
 
+
 def test_self_healing_execution():
     result = execute_self_healing(cluster_id="cluster-01", pod_name="failing-pod-x", namespace="default", action="restart")
     assert result["status"] == "SUCCESS"
     assert "ROLLING_RESTART" in result["action_executed"]
+
 
 def test_metrics_trend_generation():
     trends = generate_24h_metrics_trend("cluster-01")
