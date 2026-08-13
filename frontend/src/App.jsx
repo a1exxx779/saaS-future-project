@@ -149,6 +149,7 @@ export default function App() {
         <Header 
           user={user}
           onRefresh={fetchClusters} 
+          onBackToOverview={() => setActiveTab('overview')}
           onOpenAddModal={() => setShowAddModal(true)} 
           onOpenIncidentsModal={() => setShowIncidentsModal(true)}
           onOpenCostRadarModal={() => setShowCostRadarModal(true)}

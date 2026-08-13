@@ -1,25 +1,33 @@
 import React from 'react';
-import { ChevronLeft, Search, Bell, Shield, DollarSign, Award, ShieldAlert, User, LogOut } from 'lucide-react';
+import { ChevronLeft, Search, Shield, DollarSign, Award, User, LogOut } from 'lucide-react';
 
 export default function Header({ 
   user, 
   onRefresh, 
+  onBackToOverview,
   onOpenAddModal, 
   onOpenIncidentsModal, 
   onOpenCostRadarModal,
   onOpenScorecardModal,
   onOpenSecurityModal,
   onOpenAuthModal, 
-  onLogout,
-  onTestAlert
+  onLogout
 }) {
   return (
     <header className="app-header">
       <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-        <button className="btn btn-secondary" style={{ padding: '6px 10px', borderRadius: '8px' }}>
+        <button 
+          className="btn btn-secondary" 
+          onClick={onBackToOverview} 
+          style={{ padding: '6px 10px', borderRadius: '8px', cursor: 'pointer' }}
+          title="Return to Fleet Overview"
+        >
           <ChevronLeft size={18} />
         </button>
-        <h2 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#FFFFFF', fontFamily: 'var(--font-heading)' }}>
+        <h2 
+          onClick={onBackToOverview} 
+          style={{ fontSize: '1.25rem', fontWeight: 800, color: '#FFFFFF', fontFamily: 'var(--font-heading)', cursor: 'pointer' }}
+        >
           Fleet Overview
         </h2>
       </div>
