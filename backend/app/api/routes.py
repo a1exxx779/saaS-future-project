@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.api.auth import get_current_user
 from app.api.auth import router as auth_router
+from app.api.ingest import router as ingest_router
 from app.config import settings
 from app.db.database import get_db
 from app.db.models import ClusterDB, IncidentDB, UserDB
@@ -17,10 +18,11 @@ from app.models.schemas import AlertWebhookPayload, ClusterAddRequest, ClusterOv
 router = APIRouter()
 logger = logging.getLogger("api_routes")
 
-# Include Auth sub-router
+# Include Auth & Ingest sub-routers
 router.include_router(auth_router, prefix="/auth", tags=["auth"])
+router.include_router(ingest_router, tags=["ingest"])
 
-def seed_initial_clusters_if_empty(db: Session, owner_id: str = None):
+def seed_initial_clusters_if_empty(db: Session, owner_id: str | None = None):
     if db.query(ClusterDB).count() == 0:
         c1 = ClusterDB(
             id="cluster-01",
@@ -64,7 +66,6 @@ def list_clusters(
 ):
     seed_initial_clusters_if_empty(db, owner_id=user.id if user else None)
 
-    # Scoped multi-tenant filtering: if user logged in, return user's clusters + public/unassigned demo clusters
     if user:
         clusters_db = db.query(ClusterDB).filter(
             (ClusterDB.owner_id == user.id) | (ClusterDB.owner_id.is_(None))

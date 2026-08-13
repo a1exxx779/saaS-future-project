@@ -1,0 +1,37 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: k8s-pulse-agent
+  labels:
+    app: k8s-pulse-agent
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: k8s-pulse-agent
+  template:
+    metadata:
+      labels:
+        app: k8s-pulse-agent
+    spec:
+      serviceAccountName: k8s-pulse-agent-sa
+      containers:
+        - name: agent
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - name: SAAS_URL
+              value: {{ .Values.saasUrl | quote }}
+            - name: CLUSTER_TOKEN
+              value: {{ .Values.clusterToken | quote }}
+            - name: CLUSTER_NAME
+              value: {{ .Values.clusterName | quote }}
+            - name: POLL_INTERVAL
+              value: {{ .Values.pollInterval | quote }}
+          resources:
+            limits:
+              cpu: {{ .Values.resources.limits.cpu }}
+              memory: {{ .Values.resources.limits.memory }}
+            requests:
+              cpu: {{ .Values.resources.requests.cpu }}
+              memory: {{ .Values.resources.requests.memory }}
