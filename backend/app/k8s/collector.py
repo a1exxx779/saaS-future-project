@@ -1,11 +1,8 @@
 import logging
 import os
 from datetime import datetime, timezone
-from typing import List, Dict, Any
 
-from app.models.schemas import (
-    ClusterOverview, NodeStatus, PodIssue, NamespaceUsage
-)
+from app.models.schemas import ClusterOverview, NamespaceUsage, NodeStatus, PodIssue
 
 logger = logging.getLogger("k8s_collector")
 
@@ -24,7 +21,7 @@ class K8sClusterCollector:
         """Initializes the official Kubernetes Python Client SDK."""
         try:
             from kubernetes import client, config
-            
+
             if self.kubeconfig_str:
                 # Load from raw string config
                 import tempfile
@@ -38,17 +35,17 @@ class K8sClusterCollector:
             else:
                 # Try in-cluster config (if running inside K8s cluster)
                 config.load_incluster_config()
-                
+
             self.core_v1 = client.CoreV1Api()
             logger.info("Successfully connected to Kubernetes API Server.")
         except Exception as e:
-            logger.warning(f"Could not connect to K8s cluster: {str(e)}. Falling back to mock data.")
+            logger.warning(f"Could not connect to K8s cluster: {e!s}. Falling back to mock data.")
             self.is_mock = True
 
     def get_cluster_overview(self, cluster_id: str = "cluster-01", name: str = "Production AKS") -> ClusterOverview:
         if self.is_mock:
             return self._generate_mock_overview(cluster_id, name)
-        
+
         try:
             return self._collect_live_overview(cluster_id, name)
         except Exception as e:
@@ -59,7 +56,7 @@ class K8sClusterCollector:
         nodes_list = self.core_v1.list_node().items
         pods_list = self.core_v1.list_pod_for_all_namespaces().items
 
-        nodes: List[NodeStatus] = []
+        nodes: list[NodeStatus] = []
         ready_nodes_count = 0
 
         for node in nodes_list:
@@ -70,7 +67,7 @@ class K8sClusterCollector:
                 ready_nodes_count += 1
 
             role = "control-plane" if "node-role.kubernetes.io/control-plane" in node.metadata.labels else "worker"
-            
+
             nodes.append(NodeStatus(
                 name=node_name,
                 status="Ready" if is_ready else "NotReady",
@@ -82,8 +79,8 @@ class K8sClusterCollector:
                 created_at=node.metadata.creation_timestamp.strftime("%Y-%m-%d %H:%M:%S") if node.metadata.creation_timestamp else None
             ))
 
-        issues: List[PodIssue] = []
-        namespace_pods_map: Dict[str, int] = {}
+        issues: list[PodIssue] = []
+        namespace_pods_map: dict[str, int] = {}
 
         for pod in pods_list:
             ns = pod.metadata.namespace
@@ -131,7 +128,7 @@ class K8sClusterCollector:
                         node_name=pod.spec.node_name
                     ))
 
-        namespaces: List[NamespaceUsage] = [
+        namespaces: list[NamespaceUsage] = [
             NamespaceUsage(
                 namespace=ns,
                 pod_count=count,

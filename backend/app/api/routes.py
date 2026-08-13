@@ -1,17 +1,15 @@
-import httpx
 import logging
 from datetime import datetime, timezone
-from fastapi import APIRouter, HTTPException, Depends
-from sqlalchemy.orm import Session
-from typing import List, Optional
 
-from app.db.database import get_db, init_db
-from app.db.models import ClusterDB, IncidentDB, AlertConfigDB, utc_now_str
-from app.models.schemas import (
-    ClusterOverview, ClusterAddRequest, AlertWebhookPayload
-)
-from app.k8s.collector import K8sClusterCollector
+import httpx
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
+
 from app.config import settings
+from app.db.database import get_db
+from app.db.models import ClusterDB, IncidentDB
+from app.k8s.collector import K8sClusterCollector
+from app.models.schemas import AlertWebhookPayload, ClusterAddRequest, ClusterOverview
 
 router = APIRouter()
 logger = logging.getLogger("api_routes")
@@ -51,25 +49,25 @@ def health_check():
         "timestamp": datetime.now(timezone.utc).isoformat()
     }
 
-@router.get("/clusters", response_model=List[ClusterOverview])
+@router.get("/clusters", response_model=list[ClusterOverview])
 def list_clusters(db: Session = Depends(get_db)):
     seed_initial_clusters_if_empty(db)
     clusters_db = db.query(ClusterDB).all()
-    
+
     overviews = []
     for c in clusters_db:
         collector = K8sClusterCollector(kubeconfig_str=c.kubeconfig_content, is_mock=c.is_mock)
         overview = collector.get_cluster_overview(cluster_id=c.id, name=c.name)
         overview.provider = c.provider
-        
+
         # Update database cached overview stats
         c.overall_status = overview.overall_status
         c.ready_nodes = overview.ready_nodes
         c.total_nodes = overview.total_nodes
         c.problematic_pods_count = overview.problematic_pods_count
-        
+
         overviews.append(overview)
-    
+
     db.commit()
     return overviews
 
@@ -78,7 +76,7 @@ def get_cluster_detail(cluster_id: str, db: Session = Depends(get_db)):
     cluster = db.query(ClusterDB).filter(ClusterDB.id == cluster_id).first()
     if not cluster:
         raise HTTPException(status_code=404, detail="Cluster not found in database")
-    
+
     collector = K8sClusterCollector(kubeconfig_str=cluster.kubeconfig_content, is_mock=cluster.is_mock)
     return collector.get_cluster_overview(cluster_id=cluster.id, name=cluster.name)
 
@@ -86,7 +84,7 @@ def get_cluster_detail(cluster_id: str, db: Session = Depends(get_db)):
 def register_cluster(req: ClusterAddRequest, db: Session = Depends(get_db)):
     count = db.query(ClusterDB).count()
     new_id = f"cluster-{count + 1:02d}"
-    
+
     new_cluster = ClusterDB(
         id=new_id,
         name=req.name,
@@ -97,7 +95,7 @@ def register_cluster(req: ClusterAddRequest, db: Session = Depends(get_db)):
     )
     db.add(new_cluster)
     db.commit()
-    
+
     collector = K8sClusterCollector(kubeconfig_str=req.kubeconfig_content, is_mock=new_cluster.is_mock)
     return collector.get_cluster_overview(cluster_id=new_id, name=req.name)
 
@@ -143,4 +141,4 @@ async def send_test_alert(webhook_url: str):
             resp = await client.post(webhook_url, json=payload.model_dump(), timeout=5.0)
             return {"status": "success", "http_status": resp.status_code, "payload": payload}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to deliver webhook alert: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Failed to deliver webhook alert: {e!s}")

@@ -1,6 +1,7 @@
 import logging
-import httpx
 from datetime import datetime, timezone
+
+import httpx
 
 logger = logging.getLogger("slack_notifier")
 
@@ -11,7 +12,7 @@ async def send_slack_alert(webhook_url: str, cluster_name: str, issue_type: str,
         return False
 
     color = "#EF4444" if severity == "CRITICAL" else "#F59E0B"
-    
+
     slack_payload = {
         "text": f"🚨 *K8s Pulse Alert*: {cluster_name} — {issue_type}",
         "attachments": [

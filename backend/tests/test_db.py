@@ -1,6 +1,8 @@
 import pytest
+
 from app.db.database import SessionLocal, init_db
 from app.db.models import ClusterDB, IncidentDB
+
 
 @pytest.fixture(autouse=True)
 def setup_db():

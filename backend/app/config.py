@@ -1,5 +1,5 @@
 import os
-from pydantic_settings import BaseSettings if os.getenv("USE_PYDANTIC_SETTINGS") else object
+
 
 class Settings:
     PROJECT_NAME: str = "K8s Pulse Health Check Dashboard"

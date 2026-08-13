@@ -1,11 +1,11 @@
+import asyncio
 import logging
 import uuid
-import asyncio
-from datetime import datetime, timezone
+
 from apscheduler.schedulers.background import BackgroundScheduler
 
 from app.db.database import SessionLocal
-from app.db.models import ClusterDB, IncidentDB, AlertConfigDB, utc_now_str
+from app.db.models import AlertConfigDB, ClusterDB, IncidentDB, utc_now_str
 from app.k8s.collector import K8sClusterCollector
 from app.services.notifier import send_slack_alert
 
@@ -41,7 +41,7 @@ class ClusterPollerService:
 
     def _evaluate_cluster(self, db, cluster: ClusterDB):
         collector = K8sClusterCollector(
-            kubeconfig_str=cluster.kubeconfig_content, 
+            kubeconfig_str=cluster.kubeconfig_content,
             is_mock=cluster.is_mock
         )
         overview = collector.get_cluster_overview(cluster_id=cluster.id, name=cluster.name)

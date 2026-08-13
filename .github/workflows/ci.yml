@@ -25,10 +25,14 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r backend/requirements.txt
 
+      - name: Run Ruff Linter
+        run: |
+          ruff check backend/
+
       - name: Run Pytest
         run: |
           export PYTHONPATH=backend
-          python -m pytest backend/tests
+          python -m pytest backend/tests --cov=backend/app
 
   build-containers:
     name: Docker Build Verification
