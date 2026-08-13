@@ -1,8 +1,6 @@
-version: '3.8'
-
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:16
     container_name: k8s-pulse-postgres
     environment:
       - POSTGRES_DB=k8s_pulse
