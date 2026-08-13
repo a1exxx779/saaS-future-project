@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.1](https://github.com/a1exxx779/saaS-future-project/compare/zelqora-v1.2.0...zelqora-v1.2.1) (2026-08-13)
+
+
+### Bug Fixes
+
+* **docs:** add GitOps drift sentinel and executive SLA reports to overview ([a5346b4](https://github.com/a1exxx779/saaS-future-project/commit/a5346b491b40187a13888e098ef09652508a4a22))
+
 ## [1.2.0](https://github.com/a1exxx779/saaS-future-project/compare/zelqora-v1.1.0...zelqora-v1.2.0) (2026-08-13)
 
 

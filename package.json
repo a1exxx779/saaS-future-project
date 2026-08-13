@@ -1,6 +1,6 @@
 {
   "name": "zelqora-monorepo",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "ZELQORA Kubernetes Fleet Intelligence Engine",
   "scripts": {
     "test:e2e": "playwright test --config=e2e/playwright.config.js"
