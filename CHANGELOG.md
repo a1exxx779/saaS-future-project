@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.2.0](https://github.com/a1exxx779/saaS-future-project/compare/zelqora-v1.1.0...zelqora-v1.2.0) (2026-08-13)
+
+
+### Features
+
+* **ui:** orderly aligned header controls, GitOps drift sentinel, SLA report suite, and audio fx polish ([df4584d](https://github.com/a1exxx779/saaS-future-project/commit/df4584d515b1480bdb3b80e5bc77d0ad934c8281))
+
+
+### Bug Fixes
+
+* **e2e:** add auto gen_uuid to models and match Playwright button selectors ([e944a98](https://github.com/a1exxx779/saaS-future-project/commit/e944a98b8cf22ef9f30a5fada3c287fc093ef78b))
+* init_db in test_advanced_features to create tables in CI ([450d11c](https://github.com/a1exxx779/saaS-future-project/commit/450d11cea909a30fa5f058ae8eb5fe87cc85c9c8))
+
 ## [1.1.0](https://github.com/a1exxx779/saaS-future-project/compare/zelqora-v1.0.0...zelqora-v1.1.0) (2026-08-13)
 
 
