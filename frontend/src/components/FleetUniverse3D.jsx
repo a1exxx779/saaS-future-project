@@ -1,14 +1,15 @@
 import React, { useRef, useEffect, useState } from 'react';
+import { SearchX } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 
-export default function FleetUniverse3D({ clusters, onSelectCluster }) {
+export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster }) {
   const canvasRef = useRef(null);
-  const [hoveredCluster, setHoveredCluster] = useState(null);
   const [rotation, setRotation] = useState({ x: 0.2, y: 0 });
   const isDraggingRef = useRef(false);
   const lastMousePosRef = useRef({ x: 0, y: 0 });
 
-  const displayClusters = (clusters && clusters.length > 0 ? clusters : [
+  const hasActiveSearch = Boolean(searchQuery && searchQuery.trim().length > 0);
+  const displayClusters = hasActiveSearch ? clusters : (clusters && clusters.length > 0 ? clusters : [
     { cluster_id: "cluster-01", name: "prod-us-west", overall_status: "Healthy", provider: "Azure AKS" },
     { cluster_id: "cluster-02", name: "prod-eu-central", overall_status: "Warning", provider: "AWS EKS" },
     { cluster_id: "cluster-03", name: "client-y-prod", overall_status: "Critical", provider: "Red Hat OpenShift" },
@@ -100,8 +101,8 @@ export default function FleetUniverse3D({ clusters, onSelectCluster }) {
         const color = c.overall_status === 'Healthy' ? '#10B981' : (c.overall_status === 'Warning' ? '#F59E0B' : '#EF4444');
 
         // Draw connecting energy laser beam
-        ctx.strokeStyle = `rgba(${c.overall_status === 'Healthy' ? '16, 185, 129' : '239, 68, 68'}, ${0.25 * perspective})`;
-        ctx.lineWidth = 1.2 * perspective;
+        ctx.strokeStyle = hasActiveSearch ? `rgba(56, 189, 248, ${0.6 * perspective})` : `rgba(${c.overall_status === 'Healthy' ? '16, 185, 129' : '239, 68, 68'}, ${0.25 * perspective})`;
+        ctx.lineWidth = (hasActiveSearch ? 2 : 1.2) * perspective;
         ctx.beginPath();
         ctx.moveTo(centerX, centerY);
         ctx.lineTo(screenX, screenY);
@@ -119,8 +120,8 @@ export default function FleetUniverse3D({ clusters, onSelectCluster }) {
         ctx.fill();
 
         // Draw Planet Label Pill
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.15)';
+        ctx.fillStyle = hasActiveSearch ? 'rgba(14, 165, 233, 0.4)' : 'rgba(15, 23, 42, 0.85)';
+        ctx.strokeStyle = hasActiveSearch ? '#38BDF8' : 'rgba(255, 255, 255, 0.15)';
         ctx.lineWidth = 1;
         const labelText = `${c.name}`;
         ctx.font = `${Math.round(11 * perspective)}px Outfit, sans-serif`;
@@ -142,7 +143,7 @@ export default function FleetUniverse3D({ clusters, onSelectCluster }) {
 
     render();
     return () => cancelAnimationFrame(animationFrameId);
-  }, [displayClusters, rotation]);
+  }, [displayClusters, rotation, hasActiveSearch]);
 
   const handleMouseDown = (e) => {
     isDraggingRef.current = true;
@@ -164,6 +165,27 @@ export default function FleetUniverse3D({ clusters, onSelectCluster }) {
   const handleMouseUp = () => {
     isDraggingRef.current = false;
   };
+
+  if (hasActiveSearch && displayClusters.length === 0) {
+    return (
+      <div style={{
+        width: '100%',
+        height: '100%',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: '12px',
+        background: '#070A12'
+      }}>
+        <SearchX size={44} color="var(--accent-purple)" />
+        <h4 style={{ fontSize: '1.1rem', color: '#FFFFFF' }}>No Clusters Found in 3D Galaxy</h4>
+        <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+          No cluster nodes match query "{searchQuery}".
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div 

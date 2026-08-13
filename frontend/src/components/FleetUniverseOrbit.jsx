@@ -1,9 +1,9 @@
 import React, { useState, useRef } from 'react';
-import { ZoomIn, ZoomOut, Maximize2, Minimize2, Orbit, Sparkles } from 'lucide-react';
+import { ZoomIn, ZoomOut, Maximize2, Minimize2, Orbit, Sparkles, SearchX } from 'lucide-react';
 import FleetUniverse3D from './FleetUniverse3D';
 import { soundFx } from '../utils/audioFx';
 
-export default function FleetUniverseOrbit({ clusters, onSelectCluster }) {
+export default function FleetUniverseOrbit({ clusters, rawClusters, searchQuery, onClearSearch, onSelectCluster }) {
   const [is3DMode, setIs3DMode] = useState(false);
   const [zoomLevel, setZoomLevel] = useState(1);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -20,20 +20,25 @@ export default function FleetUniverseOrbit({ clusters, onSelectCluster }) {
     { x: 78, y: 52 }
   ];
 
-  const displayClusters = (clusters && clusters.length > 0 ? clusters : [
+  // If there's an active search query and 0 clusters matched, displayClusters is []
+  const hasActiveSearch = Boolean(searchQuery && searchQuery.trim().length > 0);
+  const displayList = hasActiveSearch ? clusters : (clusters && clusters.length > 0 ? clusters : [
     { cluster_id: "cluster-01", name: "prod-us-west", overall_status: "Healthy" },
     { cluster_id: "cluster-02", name: "prod-eu-central", overall_status: "Warning" },
     { cluster_id: "cluster-03", name: "client-y-prod", overall_status: "Critical" },
     { cluster_id: "cluster-04", name: "client-p-south", overall_status: "Healthy" },
     { cluster_id: "cluster-05", name: "staging-us", overall_status: "Healthy" }
-  ]).map((c, idx) => {
+  ]);
+
+  const displayClusters = displayList.map((c, idx) => {
     const coords = orbitCoords[idx % orbitCoords.length];
     const color = c.overall_status === 'Healthy' ? '#10B981' : (c.overall_status === 'Warning' ? '#F59E0B' : '#EF4444');
     return {
       ...c,
       x: coords.x,
       y: coords.y,
-      color
+      color,
+      isMatch: hasActiveSearch
     };
   });
 
@@ -78,7 +83,9 @@ export default function FleetUniverseOrbit({ clusters, onSelectCluster }) {
           Fleet Universe
         </h3>
         <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-          Real-time health telemetry across {displayClusters.length} clusters ({is3DMode ? '3D WebGL Starfield' : `Zoom: ${Math.round(zoomLevel * 100)}%`})
+          {hasActiveSearch 
+            ? `Search matching ${displayClusters.length} clusters for "${searchQuery}"`
+            : `Real-time health telemetry across ${displayClusters.length} clusters (${is3DMode ? '3D WebGL Starfield' : `Zoom: ${Math.round(zoomLevel * 100)}%`})`}
         </p>
       </div>
 
@@ -106,9 +113,35 @@ export default function FleetUniverseOrbit({ clusters, onSelectCluster }) {
         </button>
       </div>
 
-      {/* Render 3D Canvas or 2D Vector Orbit */}
-      {is3DMode ? (
-        <FleetUniverse3D clusters={clusters} onSelectCluster={onSelectCluster} />
+      {/* Empty Search Result State */}
+      {hasActiveSearch && displayClusters.length === 0 ? (
+        <div style={{
+          width: '100%',
+          height: '100%',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: '12px',
+          background: 'rgba(7, 10, 18, 0.7)'
+        }}>
+          <SearchX size={44} color="var(--accent-purple)" />
+          <h4 style={{ fontSize: '1.1rem', color: '#FFFFFF' }}>No Clusters Found</h4>
+          <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+            No Kubernetes or OpenShift clusters match the query "{searchQuery}".
+          </p>
+          {onClearSearch && (
+            <button 
+              className="btn btn-secondary" 
+              onClick={() => { soundFx.playClick(); onClearSearch(); }}
+              style={{ fontSize: '0.8rem', padding: '6px 14px' }}
+            >
+              Clear Search Query
+            </button>
+          )}
+        </div>
+      ) : is3DMode ? (
+        <FleetUniverse3D clusters={displayClusters} onSelectCluster={onSelectCluster} searchQuery={searchQuery} />
       ) : (
         <div style={{
           width: '100%',
@@ -127,9 +160,9 @@ export default function FleetUniverseOrbit({ clusters, onSelectCluster }) {
                 y1={`${c.y}%`} 
                 x2="50%" 
                 y2="50%" 
-                stroke={c.color} 
-                strokeWidth="1.2" 
-                strokeOpacity="0.4" 
+                stroke={c.isMatch ? '#38BDF8' : c.color} 
+                strokeWidth={c.isMatch ? "2" : "1.2"} 
+                strokeOpacity={c.isMatch ? "0.8" : "0.4"} 
                 strokeDasharray="4 6" 
               />
             ))}
@@ -172,12 +205,12 @@ export default function FleetUniverseOrbit({ clusters, onSelectCluster }) {
                 borderRadius: '4px',
                 transform: 'rotate(45deg)',
                 background: c.color,
-                boxShadow: `0 0 18px ${c.color}`,
-                border: '2px solid rgba(255,255,255,0.9)'
+                boxShadow: c.isMatch ? `0 0 25px #38BDF8, 0 0 10px ${c.color}` : `0 0 18px ${c.color}`,
+                border: c.isMatch ? '2px solid #38BDF8' : '2px solid rgba(255,255,255,0.9)'
               }} />
               <div style={{
-                background: 'rgba(15, 23, 42, 0.85)',
-                border: '1px solid var(--border-color)',
+                background: c.isMatch ? 'rgba(14, 165, 233, 0.25)' : 'rgba(15, 23, 42, 0.85)',
+                border: c.isMatch ? '1px solid #38BDF8' : '1px solid var(--border-color)',
                 padding: '3px 8px',
                 borderRadius: '6px',
                 fontSize: '0.75rem',
@@ -186,7 +219,8 @@ export default function FleetUniverseOrbit({ clusters, onSelectCluster }) {
                 display: 'flex',
                 alignItems: 'center',
                 gap: '6px',
-                backdropFilter: 'blur(8px)'
+                backdropFilter: 'blur(8px)',
+                boxShadow: c.isMatch ? '0 0 15px rgba(56, 189, 248, 0.4)' : 'none'
               }}>
                 <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: c.color }} />
                 {c.name}

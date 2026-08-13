@@ -424,9 +424,12 @@ export default function App() {
                   >
                     <FleetUniverseOrbit 
                       clusters={filteredClusters} 
+                      searchQuery={searchQuery}
+                      onClearSearch={() => setSearchQuery('')}
                       onSelectCluster={(c) => setSelectedCluster(c)} 
                     />
                     <RecentIncidentsFeed 
+                      searchQuery={searchQuery}
                       onOpenIncidentsModal={() => { soundFx.playClick(); setShowIncidentsModal(true); }} 
                     />
                   </div>
@@ -477,26 +480,41 @@ export default function App() {
                 </tr>
               </thead>
               <tbody>
-                {filteredClusters.map((c) => (
-                  <tr key={c.cluster_id}>
-                    <td style={{ fontWeight: 600, color: '#F8FAFC' }}>{c.name}</td>
-                    <td>
-                      <span className={`badge ${c.overall_status === 'Healthy' ? 'badge-healthy' : 'badge-critical'}`}>
-                        {c.overall_status}
-                      </span>
-                    </td>
-                    <td>{c.provider}</td>
-                    <td>{c.ready_nodes} / {c.total_nodes} Ready</td>
-                    <td style={{ color: c.problematic_pods_count > 0 ? '#EF4444' : '#10B981', fontWeight: 700 }}>
-                      {c.problematic_pods_count}
-                    </td>
-                    <td>
-                      <button className="btn btn-primary" onClick={() => { soundFx.playOrbitPing(); setSelectedCluster(c); }} style={{ padding: '4px 12px', fontSize: '0.8rem' }}>
-                        Inspect
+                {filteredClusters.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} style={{ textAlign: 'center', padding: '36px', color: 'var(--text-muted)' }}>
+                      No clusters matching "{searchQuery}"
+                      <button 
+                        className="btn btn-secondary" 
+                        onClick={() => setSearchQuery('')} 
+                        style={{ marginLeft: '14px', fontSize: '0.75rem', padding: '4px 10px' }}
+                      >
+                        Clear Search
                       </button>
                     </td>
                   </tr>
-                ))}
+                ) : (
+                  filteredClusters.map((c) => (
+                    <tr key={c.cluster_id}>
+                      <td style={{ fontWeight: 600, color: '#F8FAFC' }}>{c.name}</td>
+                      <td>
+                        <span className={`badge ${c.overall_status === 'Healthy' ? 'badge-healthy' : 'badge-critical'}`}>
+                          {c.overall_status}
+                        </span>
+                      </td>
+                      <td>{c.provider}</td>
+                      <td>{c.ready_nodes} / {c.total_nodes} Ready</td>
+                      <td style={{ color: c.problematic_pods_count > 0 ? '#EF4444' : '#10B981', fontWeight: 700 }}>
+                        {c.problematic_pods_count}
+                      </td>
+                      <td>
+                        <button className="btn btn-primary" onClick={() => { soundFx.playOrbitPing(); setSelectedCluster(c); }} style={{ padding: '4px 12px', fontSize: '0.8rem' }}>
+                          Inspect
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>
@@ -506,7 +524,10 @@ export default function App() {
         {activeTab === 'incidents' && (
           <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '24px' }}>
             <h3 style={{ fontSize: '1.2rem', marginBottom: '16px' }}>Active Incident Audit Log</h3>
-            <RecentIncidentsFeed onOpenIncidentsModal={() => { soundFx.playClick(); setShowIncidentsModal(true); }} />
+            <RecentIncidentsFeed 
+              searchQuery={searchQuery}
+              onOpenIncidentsModal={() => { soundFx.playClick(); setShowIncidentsModal(true); }} 
+            />
           </div>
         )}
 
