@@ -130,6 +130,44 @@ class SciFiAudioEngine {
       console.warn("Audio FX error:", e);
     }
   }
+
+  // Emergency Incident Sci-Fi Siren Chime
+  playIncidentAlarm() {
+    if (!this.soundEnabled) return;
+    this.initContext();
+    if (!this.audioCtx) return;
+
+    try {
+      const now = this.audioCtx.currentTime;
+      const osc1 = this.audioCtx.createOscillator();
+      const osc2 = this.audioCtx.createOscillator();
+      const gain = this.audioCtx.createGain();
+
+      osc1.type = 'sawtooth';
+      osc2.type = 'square';
+
+      osc1.frequency.setValueAtTime(880, now);
+      osc1.frequency.setValueAtTime(440, now + 0.15);
+      osc1.frequency.setValueAtTime(880, now + 0.3);
+
+      osc2.frequency.setValueAtTime(1760, now);
+      osc2.frequency.setValueAtTime(880, now + 0.15);
+
+      gain.gain.setValueAtTime(0.22, now);
+      gain.gain.exponentialRampToValueAtTime(0.01, now + 0.5);
+
+      osc1.connect(gain);
+      osc2.connect(gain);
+      gain.connect(this.audioCtx.destination);
+
+      osc1.start(now);
+      osc2.start(now);
+      osc1.stop(now + 0.5);
+      osc2.stop(now + 0.5);
+    } catch (e) {
+      console.warn("Audio FX error:", e);
+    }
+  }
 }
 
 export const soundFx = new SciFiAudioEngine();

@@ -41,7 +41,19 @@ body {
   display: flex;
   min-height: 100vh;
   background: radial-gradient(circle at 50% 20%, rgba(139, 92, 246, 0.05) 0%, rgba(7, 10, 18, 1) 70%);
+  transition: box-shadow 0.3s ease;
 }
+
+@keyframes redSirenPulse {
+  0% { box-shadow: inset 0 0 0px rgba(239, 68, 68, 0); }
+  50% { box-shadow: inset 0 0 50px rgba(239, 68, 68, 0.7); }
+  100% { box-shadow: inset 0 0 0px rgba(239, 68, 68, 0); }
+}
+
+.siren-active {
+  animation: redSirenPulse 1.2s ease-in-out 3;
+}
+
 
 /* Sidebar */
 .app-sidebar {
