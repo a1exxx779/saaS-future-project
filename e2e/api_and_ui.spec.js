@@ -29,8 +29,8 @@ test.describe('ZELQORA Unified API & Frontend UI Test Suite', () => {
   // 2. FRONTEND BROWSER UI END-TO-END TESTS
   test('Frontend dashboard renders logo and fleet universe stats', async ({ page }) => {
     await page.goto('/');
-    await expect(page.locator('h1')).toContainText('ZELQORA');
-    await expect(page.getByText('Fleet Universe')).toBeVisible();
+    await expect(page.locator('.sidebar-brand')).toContainText('ZELQORA');
+    await expect(page.getByText('Fleet Universe').first()).toBeVisible();
   });
 
   test('Upgrade Enterprise button opens pricing modal', async ({ page }) => {
@@ -45,15 +45,15 @@ test.describe('ZELQORA Unified API & Frontend UI Test Suite', () => {
     await page.goto('/');
     
     // Switch to Alerts tab
-    await page.click('text=ALERTS');
+    await page.locator('.sidebar-item').filter({ hasText: 'ALERTS' }).click();
     await expect(page.getByText('Alerting Webhooks & Channels')).toBeVisible();
 
     // Switch to Resources tab
-    await page.click('text=RESOURCES');
+    await page.locator('.sidebar-item').filter({ hasText: 'RESOURCES' }).click();
     await expect(page.getByText('Fleet Resource Utilization & Quotas')).toBeVisible();
 
     // Switch to Settings tab
-    await page.click('text=SETTINGS');
+    await page.locator('.sidebar-item').filter({ hasText: 'SETTINGS' }).click();
     await expect(page.getByText('Organization & Telemetry Settings')).toBeVisible();
   });
 });

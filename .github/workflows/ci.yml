@@ -74,8 +74,15 @@ jobs:
           npx vite preview --host 127.0.0.1 --port 3000 &
           cd ..
 
-          # 3. Wait for background services to bind ports
-          sleep 6
+          # 3. Dynamic Healthcheck: Wait for backend & frontend to respond
+          echo "Waiting for FastAPI (port 8000) & Vite (port 3000)..."
+          for i in {1..30}; do
+            if curl -s http://127.0.0.1:8000/api/v1/health > /dev/null && curl -s http://127.0.0.1:3000 > /dev/null; then
+              echo "Services are online and healthy!"
+              break
+            fi
+            sleep 1
+          done
 
           # 4. Execute Playwright Tests
           npx playwright test --config=e2e/playwright.config.js
