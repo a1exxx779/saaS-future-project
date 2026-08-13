@@ -1,5 +1,5 @@
 import React from 'react';
-import { Activity, Plus, RefreshCw, Bell, ShieldAlert, User, LogOut, DollarSign, Award } from 'lucide-react';
+import { Activity, Plus, RefreshCw, Bell, ShieldAlert, User, LogOut, DollarSign, Award, Shield } from 'lucide-react';
 
 export default function Header({ 
   user, 
@@ -8,6 +8,7 @@ export default function Header({
   onOpenIncidentsModal, 
   onOpenCostRadarModal,
   onOpenScorecardModal,
+  onOpenSecurityModal,
   onOpenAuthModal, 
   onLogout,
   onTestAlert, 
@@ -26,6 +27,11 @@ export default function Header({
       </div>
 
       <div className="header-actions">
+        <button className="btn btn-secondary" onClick={onOpenSecurityModal} style={{ borderColor: 'rgba(59, 130, 246, 0.4)', color: '#60A5FA' }}>
+          <Shield size={16} />
+          <span>Security Audit (84/100)</span>
+        </button>
+
         <button className="btn btn-secondary" onClick={onOpenCostRadarModal} style={{ borderColor: 'rgba(245, 158, 11, 0.4)', color: '#F59E0B' }}>
           <DollarSign size={16} />
           <span>Cost Radar ($145/mo)</span>
@@ -33,7 +39,7 @@ export default function Header({
 
         <button className="btn btn-secondary" onClick={onOpenScorecardModal} style={{ borderColor: 'rgba(16, 185, 129, 0.4)', color: '#10B981' }}>
           <Award size={16} />
-          <span>99.98% SLA Scorecard</span>
+          <span>99.98% SLA</span>
         </button>
 
         <button className="btn btn-secondary" onClick={onOpenIncidentsModal}>

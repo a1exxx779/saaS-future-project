@@ -6,6 +6,7 @@ import AddClusterModal from './components/AddClusterModal';
 import IncidentHistoryModal from './components/IncidentHistoryModal';
 import CostRadarModal from './components/CostRadarModal';
 import ScorecardModal from './components/ScorecardModal';
+import SecurityAuditModal from './components/SecurityAuditModal';
 import AuthModal from './components/AuthModal';
 import { Activity } from 'lucide-react';
 
@@ -16,6 +17,7 @@ export default function App() {
   const [showIncidentsModal, setShowIncidentsModal] = useState(false);
   const [showCostRadarModal, setShowCostRadarModal] = useState(false);
   const [showScorecardModal, setShowScorecardModal] = useState(false);
+  const [showSecurityModal, setShowSecurityModal] = useState(false);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [loading, setLoading] = useState(false);
   const [alertToast, setAlertToast] = useState(null);
@@ -141,6 +143,7 @@ export default function App() {
         onOpenIncidentsModal={() => setShowIncidentsModal(true)}
         onOpenCostRadarModal={() => setShowCostRadarModal(true)}
         onOpenScorecardModal={() => setShowScorecardModal(true)}
+        onOpenSecurityModal={() => setShowSecurityModal(true)}
         onOpenAuthModal={() => setShowAuthModal(true)}
         onLogout={handleLogout}
         onTestAlert={handleTestAlert}
@@ -255,6 +258,12 @@ export default function App() {
         <ScorecardModal 
           clusterId={clusters[0]?.cluster_id}
           onClose={() => setShowScorecardModal(false)} 
+        />
+      )}
+
+      {showSecurityModal && (
+        <SecurityAuditModal 
+          onClose={() => setShowSecurityModal(false)} 
         />
       )}
 

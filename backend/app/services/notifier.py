@@ -5,7 +5,7 @@ import httpx
 
 from app.services.ai_copilot import diagnose_pod_issue
 
-logger = logging.getLogger("slack_notifier")
+logger = logging.getLogger("multi_channel_notifier")
 
 async def send_slack_alert(
     webhook_url: str,
@@ -18,14 +18,10 @@ async def send_slack_alert(
     pod_name: str | None = None,
     namespace: str | None = "default"
 ):
-    """Sends a rich formatted Slack alert payload via Webhook using selectable personas (devops_witty, executive, standard)."""
     if not webhook_url:
-        logger.warning("No webhook URL configured for cluster alert.")
         return False
 
     color = "#EF4444" if severity == "CRITICAL" else "#F59E0B"
-
-    # Generate AI Diagnosis
     ai_diag = diagnose_pod_issue(
         pod_name=pod_name or "failing-pod-x",
         namespace=namespace or "default",
@@ -33,7 +29,6 @@ async def send_slack_alert(
         message="\n".join(details)
     )
 
-    # Apply Persona Headline
     if persona == "devops_witty":
         headline = f"🚨 *ZELQORA SENTINEL*: Houston, we have an issue in `{cluster_name}`! Pod `{pod_name or 'service'}` went `{issue_type}`."
     elif persona == "executive":
@@ -62,12 +57,67 @@ async def send_slack_alert(
     try:
         async with httpx.AsyncClient() as client:
             resp = await client.post(webhook_url, json=slack_payload, timeout=8.0)
-            if resp.status_code == 200:
-                logger.info(f"Successfully delivered Slack alert ({persona}) for {cluster_name}")
-                return True
-            else:
-                logger.error(f"Slack webhook returned status: {resp.status_code}")
-                return False
+            return resp.status_code == 200
     except Exception as e:
         logger.error(f"Failed to dispatch Slack notification: {e}")
+        return False
+
+async def send_msteams_alert(webhook_url: str, cluster_name: str, issue_type: str, severity: str, summary: str):
+    """Sends Microsoft Teams Adaptive Card webhook payload."""
+    if not webhook_url:
+        return False
+
+    teams_payload = {
+        "@type": "MessageCard",
+        "@context": "http://schema.org/extensions",
+        "themeColor": "EF4444" if severity == "CRITICAL" else "F59E0B",
+        "summary": f"ZELQORA Alert: {cluster_name}",
+        "sections": [{
+            "activityTitle": f"🚨 ZELQORA: {cluster_name} ({issue_type})",
+            "activitySubtitle": summary,
+            "facts": [
+                {"name": "Severity", "value": severity},
+                {"name": "Cluster", "value": cluster_name},
+                {"name": "Issue", "value": issue_type}
+            ],
+            "markdown": True
+        }]
+    }
+
+    try:
+        async with httpx.AsyncClient() as client:
+            resp = await client.post(webhook_url, json=teams_payload, timeout=8.0)
+            return resp.status_code == 200
+    except Exception as e:
+        logger.error(f"Failed to dispatch MS Teams notification: {e}")
+        return False
+
+async def send_discord_alert(webhook_url: str, cluster_name: str, issue_type: str, severity: str, summary: str):
+    """Sends Discord Embed webhook payload."""
+    if not webhook_url:
+        return False
+
+    color_int = 15674180 if severity == "CRITICAL" else 16097547
+    discord_payload = {
+        "content": f"🚨 **ZELQORA Sentinel Alert**: `{cluster_name}`",
+        "embeds": [
+            {
+                "title": f"[{severity}] {issue_type} Detected",
+                "description": summary,
+                "color": color_int,
+                "fields": [
+                    {"name": "Cluster", "value": cluster_name, "inline": True},
+                    {"name": "Issue", "value": issue_type, "inline": True}
+                ],
+                "footer": {"text": "ZELQORA Kubernetes Fleet Intelligence"}
+            }
+        ]
+    }
+
+    try:
+        async with httpx.AsyncClient() as client:
+            resp = await client.post(webhook_url, json=discord_payload, timeout=8.0)
+            return resp.status_code == 200
+    except Exception as e:
+        logger.error(f"Failed to dispatch Discord notification: {e}")
         return False
