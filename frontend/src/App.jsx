@@ -13,7 +13,7 @@ import CostRadarModal from './components/CostRadarModal';
 import ScorecardModal from './components/ScorecardModal';
 import SecurityAuditModal from './components/SecurityAuditModal';
 import AuthModal from './components/AuthModal';
-import { Activity } from 'lucide-react';
+import { Activity, Server, AlertOctagon, Layers, Cpu, Bell, Settings, Bot, ShieldCheck, Zap } from 'lucide-react';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('overview');
@@ -25,6 +25,7 @@ export default function App() {
   const [showScorecardModal, setShowScorecardModal] = useState(false);
   const [showSecurityModal, setShowSecurityModal] = useState(false);
   const [showAuthModal, setShowAuthModal] = useState(false);
+  const [aiQueryResult, setAiQueryResult] = useState(null);
   const [loading, setLoading] = useState(false);
   const [alertToast, setAlertToast] = useState(null);
   
@@ -126,7 +127,11 @@ export default function App() {
   };
 
   const handleAiQuery = (query) => {
-    triggerToast(`AI Copilot processing query: "${query}"`, "info");
+    triggerToast(`ZELQORA AI analyzed: "${query}"`, "success");
+    setAiQueryResult({
+      query,
+      answer: `Found 2 crashing pods across 24 clusters. Main cause: Exit code 137 OOMKilled in 'payment-processor'. Fix command: kubectl set resources deployment/payment-processor -n finance --limits=memory=1Gi`
+    });
   };
 
   const triggerToast = (msg, type = "info") => {
@@ -176,10 +181,9 @@ export default function App() {
           </div>
         )}
 
-        {/* Top Summary Banner */}
+        {/* Top Summary Banner (Interactive Card Triggers) */}
         <div className="stats-banner">
-          {/* Card 1: Fleet Universe Header */}
-          <div className="stat-card" style={{ gridColumn: 'span 2' }}>
+          <div className="stat-card" style={{ gridColumn: 'span 2', cursor: 'pointer' }} onClick={() => setActiveTab('overview')}>
             <div className="stat-title">Fleet Universe</div>
             <div className="stat-value" style={{ color: '#FFFFFF', fontSize: '1.8rem' }}>
               Real-time Health
@@ -189,42 +193,36 @@ export default function App() {
             </div>
           </div>
 
-          {/* Stat Card 2: Total Clusters */}
-          <div className="stat-card">
+          <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => setActiveTab('clusters')}>
             <div className="stat-title">Total Clusters</div>
             <div className="stat-value" style={{ color: 'var(--accent-cyan)' }}>24</div>
             <div style={{ height: '4px', background: 'linear-gradient(90deg, #06B6D4, transparent)', borderRadius: '2px', marginTop: '6px' }} />
           </div>
 
-          {/* Stat Card 3: Healthy */}
-          <div className="stat-card">
+          <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => setActiveTab('clusters')}>
             <div className="stat-title">Healthy</div>
             <div className="stat-value" style={{ color: '#10B981' }}>18</div>
             <div style={{ height: '4px', background: 'linear-gradient(90deg, #10B981, transparent)', borderRadius: '2px', marginTop: '6px' }} />
           </div>
 
-          {/* Stat Card 4: Warning */}
-          <div className="stat-card">
+          <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => setActiveTab('incidents')}>
             <div className="stat-title">Warning</div>
             <div className="stat-value" style={{ color: '#F59E0B' }}>3</div>
             <div style={{ height: '4px', background: 'linear-gradient(90deg, #F59E0B, transparent)', borderRadius: '2px', marginTop: '6px' }} />
           </div>
 
-          {/* Stat Card 5: Critical */}
-          <div className="stat-card">
+          <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => setActiveTab('incidents')}>
             <div className="stat-title">Critical</div>
             <div className="stat-value" style={{ color: '#EF4444' }}>3</div>
             <div style={{ height: '4px', background: 'linear-gradient(90deg, #EF4444, transparent)', borderRadius: '2px', marginTop: '6px' }} />
           </div>
 
-          {/* Stat Card 6: Circular Health Score Dial */}
-          <div className="stat-card" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <div className="stat-card" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }} onClick={() => setShowScorecardModal(true)}>
             <div>
               <div className="stat-title">Fleet Health</div>
               <div className="stat-value" style={{ color: '#10B981', fontSize: '1.8rem' }}>94.2%</div>
               <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Exceeding SLA Target</div>
             </div>
-            {/* SVG Circular Dial */}
             <svg width="60" height="60" viewBox="0 0 36 36">
               <path stroke="rgba(255,255,255,0.1)" strokeWidth="3.5" fill="none" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" />
               <path stroke="#10B981" strokeDasharray="94.2, 100" strokeWidth="3.5" strokeLinecap="round" fill="none" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" />
@@ -232,26 +230,190 @@ export default function App() {
           </div>
         </div>
 
-        {/* Central Hero Row: Orbit Visualizer + Recent Incidents Feed */}
-        <div style={{ display: 'grid', gridTemplateColumns: '2.5fr 1fr', gap: '20px', marginBottom: '24px' }}>
-          <FleetUniverseOrbit 
-            clusters={clusters} 
-            onSelectCluster={(c) => setSelectedCluster(c)} 
-          />
-          <RecentIncidentsFeed 
-            onOpenIncidentsModal={() => setShowIncidentsModal(true)} 
-          />
-        </div>
+        {/* Tab View Switching Logic */}
+        {activeTab === 'overview' && (
+          <>
+            <div style={{ display: 'grid', gridTemplateColumns: '2.5fr 1fr', gap: '20px', marginBottom: '24px' }}>
+              <FleetUniverseOrbit 
+                clusters={clusters} 
+                onSelectCluster={(c) => setSelectedCluster(c)} 
+              />
+              <RecentIncidentsFeed 
+                onOpenIncidentsModal={() => setShowIncidentsModal(true)} 
+              />
+            </div>
 
-        {/* Bottom Panel Row: Top Consumers + Health Matrix + World Map Heatmap */}
-        <div className="analytics-grid">
-          <HealthMatrix />
-          <WorldHeatmap />
-        </div>
+            <div className="analytics-grid">
+              <HealthMatrix />
+              <WorldHeatmap />
+            </div>
+          </>
+        )}
+
+        {/* View: Clusters Table */}
+        {activeTab === 'clusters' && (
+          <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '24px' }}>
+            <h3 style={{ fontSize: '1.2rem', marginBottom: '16px' }}>Kubernetes Cluster Fleets</h3>
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Cluster Name</th>
+                  <th>Status</th>
+                  <th>Provider</th>
+                  <th>Nodes</th>
+                  <th>Pod Crashes</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {clusters.map((c) => (
+                  <tr key={c.cluster_id}>
+                    <td style={{ fontWeight: 600, color: '#F8FAFC' }}>{c.name}</td>
+                    <td>
+                      <span className={`badge ${c.overall_status === 'Healthy' ? 'badge-healthy' : 'badge-critical'}`}>
+                        {c.overall_status}
+                      </span>
+                    </td>
+                    <td>{c.provider}</td>
+                    <td>{c.ready_nodes} / {c.total_nodes} Ready</td>
+                    <td style={{ color: c.problematic_pods_count > 0 ? '#EF4444' : '#10B981', fontWeight: 700 }}>
+                      {c.problematic_pods_count}
+                    </td>
+                    <td>
+                      <button className="btn btn-primary" onClick={() => setSelectedCluster(c)} style={{ padding: '4px 12px', fontSize: '0.8rem' }}>
+                        Inspect
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* View: Incidents Audit Table */}
+        {activeTab === 'incidents' && (
+          <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '24px' }}>
+            <h3 style={{ fontSize: '1.2rem', marginBottom: '16px' }}>Active Incident Audit Log</h3>
+            <RecentIncidentsFeed onOpenIncidentsModal={() => setShowIncidentsModal(true)} />
+          </div>
+        )}
+
+        {/* View: Pods Inspector Table */}
+        {activeTab === 'pods' && (
+          <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '24px' }}>
+            <h3 style={{ fontSize: '1.2rem', marginBottom: '16px' }}>Failing Pod Sentinel</h3>
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Pod Name</th>
+                  <th>Namespace</th>
+                  <th>Status</th>
+                  <th>Restarts</th>
+                  <th>AI Copilot Fix</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td style={{ fontWeight: 600, color: '#F8FAFC' }}>payment-processor-7b89f5d69-x92kl</td>
+                  <td>finance</td>
+                  <td><span className="badge badge-critical">CrashLoopBackOff</span></td>
+                  <td style={{ color: '#EF4444', fontWeight: 700 }}>14</td>
+                  <td><code style={{ fontSize: '0.78rem', color: '#A7F3D0' }}>kubectl set resources deployment/payment-processor --limits=memory=1Gi</code></td>
+                </tr>
+                <tr>
+                  <td style={{ fontWeight: 600, color: '#F8FAFC' }}>auth-service-5896b4c78-mvw82</td>
+                  <td>identity</td>
+                  <td><span className="badge badge-warning">ImagePullBackOff</span></td>
+                  <td>0</td>
+                  <td><code style={{ fontSize: '0.78rem', color: '#A7F3D0' }}>kubectl set image deployment/auth-service auth-worker=nginx:latest</code></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* View: Nodes Table */}
+        {activeTab === 'nodes' && (
+          <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '24px' }}>
+            <h3 style={{ fontSize: '1.2rem', marginBottom: '16px' }}>Nodes Capacity & Kubelet Versions</h3>
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Node Name</th>
+                  <th>Status</th>
+                  <th>Cluster</th>
+                  <th>Kubelet Version</th>
+                  <th>CPU Capacity</th>
+                  <th>RAM Capacity</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td style={{ fontWeight: 600, color: '#F8FAFC' }}>aks-nodepool1-3849102-vmss000000</td>
+                  <td><span className="badge badge-healthy">Ready</span></td>
+                  <td>prod-us-west</td>
+                  <td>v1.29.2</td>
+                  <td>4 cores</td>
+                  <td>16384Mi</td>
+                </tr>
+                <tr>
+                  <td style={{ fontWeight: 600, color: '#F8FAFC' }}>ip-10-0-2-15</td>
+                  <td><span className="badge badge-warning">Node NotReady</span></td>
+                  <td>prod-eu-central</td>
+                  <td>v1.29.1</td>
+                  <td>4 cores</td>
+                  <td>16384Mi</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* View: Namespaces Usage */}
+        {activeTab === 'namespaces' && (
+          <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '24px' }}>
+            <h3 style={{ fontSize: '1.2rem', marginBottom: '16px' }}>Namespace Resource Gauges</h3>
+            <HealthMatrix />
+          </div>
+        )}
+
+        {/* View: Resources & Alerts */}
+        {(activeTab === 'resources' || activeTab === 'alerts' || activeTab === 'settings') && (
+          <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '32px', textAlign: 'center' }}>
+            <Settings size={32} color="var(--accent-purple)" style={{ marginBottom: '12px' }} />
+            <h3 style={{ fontSize: '1.3rem', marginBottom: '8px' }}>{activeTab.toUpperCase()} Configuration</h3>
+            <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)', marginBottom: '20px' }}>
+              Configure Slack webhooks, MS Teams integration, and automated alerts for this fleet.
+            </p>
+            <button className="btn btn-primary" onClick={() => setShowCostRadarModal(true)}>
+              View Cost Radar Alerts
+            </button>
+          </div>
+        )}
 
         {/* Floating AI Prompt Bar */}
         <AiPromptBar onQuerySubmit={handleAiQuery} />
       </main>
+
+      {/* AI Query Result Modal */}
+      {aiQueryResult && (
+        <div className="modal-overlay" onClick={() => setAiQueryResult(null)}>
+          <div className="modal-content" style={{ maxWidth: '600px' }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h2 style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <Bot size={24} color="var(--accent-cyan)" />
+                ZELQORA AI Diagnosis Response
+              </h2>
+              <button className="close-btn" onClick={() => setAiQueryResult(null)}>✕</button>
+            </div>
+            <div style={{ background: 'rgba(0,0,0,0.4)', padding: '16px', borderRadius: '10px', fontSize: '0.9rem', lineHeight: '1.6' }}>
+              <div style={{ color: 'var(--text-muted)', fontSize: '0.8rem', marginBottom: '6px' }}>Query: "{aiQueryResult.query}"</div>
+              <p style={{ color: '#F8FAFC', fontWeight: 500 }}>{aiQueryResult.answer}</p>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modals */}
       {selectedCluster && (
