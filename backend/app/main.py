@@ -10,29 +10,25 @@ from app.db.database import init_db
 from app.services.poller import ClusterPollerService
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
-logger = logging.getLogger("k8s_pulse")
+logger = logging.getLogger("zelqora")
 
 poller_service = ClusterPollerService()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Initialize DB tables
-    logger.info("Initializing database tables...")
+    logger.info("Initializing ZELQORA database engine...")
     init_db()
-    # Start background poller
     poller_service.start()
     yield
-    # Stop background poller on shutdown
     poller_service.stop()
 
 app = FastAPI(
     title=settings.PROJECT_NAME,
-    description="Lightweight Multi-Cluster Kubernetes Health Monitoring & Alerting Engine",
-    version="0.2.0",
+    description="ZELQORA — Lightweight Multi-Cluster Kubernetes Fleet Intelligence & Pod Crash Sentinel Engine",
+    version="0.3.0",
     lifespan=lifespan
 )
 
-# Enable CORS for local React development
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.CORS_ORIGINS,
@@ -46,7 +42,7 @@ app.include_router(router, prefix=settings.API_V1_STR)
 @app.get("/")
 def root_redirect():
     return {
-        "message": f"Welcome to {settings.PROJECT_NAME} API v0.2.0 (Database & Alerting Enabled)",
+        "message": "Welcome to ZELQORA — Kubernetes Fleet Intelligence API v0.3.0",
         "docs": "/docs",
         "health": f"{settings.API_V1_STR}/health",
         "clusters": f"{settings.API_V1_STR}/clusters",

@@ -1,17 +1,28 @@
-# KubeRadar — Multi-Cluster Health Radar & Pod Crash Sentinel
+# ZELQORA — Kubernetes Fleet Intelligence
 
-> **Lightweight, real-time health monitoring and alerting engine for Kubernetes (AKS, EKS, GKE, Bare-Metal, Private VNets) designed for SMBs, DevOps agencies, and SaaS teams.**
+> **Lightweight, real-time health monitoring, pod crash sentinel, and incident alerting for Kubernetes fleets (AKS, EKS, GKE, Bare-Metal, Private VNets).**
 
-![KubeRadar Dashboard](https://img.shields.io/badge/Kubernetes-326CE5?style=for-the-badge&logo=kubernetes&logoColor=white)
+![ZELQORA Dashboard](https://img.shields.io/badge/Kubernetes-326CE5?style=for-the-badge&logo=kubernetes&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=for-the-badge&logo=fastapi&logoColor=white)
 ![React](https://img.shields.io/badge/React-61DAFB?style=for-the-badge&logo=react&logoColor=black)
 ![Docker](https://img.shields.io/badge/Docker-2496ED?style=for-the-badge&logo=docker&logoColor=white)
+
+```text
+ZELQORA
+Kubernetes Fleet Intelligence
+
+🟢 18 Healthy
+🟡 2 Warning
+🔴 1 Critical
+
+Incident detected → ZELQORA
+```
 
 ---
 
 ## 🚀 Key Features
 
-- **Fleet Health "Traffic Light" Radar**: Instant visual status (Healthy / Warning / Critical) across all registered Kubernetes clusters.
+- **Fleet Health "Traffic Light" Intelligence**: Instant visual status (Healthy / Warning / Critical) across all registered Kubernetes clusters.
 - **Pod Crash Loop Inspector**: Auto-detects `CrashLoopBackOff`, `OOMKilled`, `ImagePullBackOff`, and `Error` states with exact container exit codes and error logs.
 - **Node Status Tracker**: Real-time detection of `NotReady` nodes, kubelet versions, and CPU/RAM capacities.
 - **Namespace Resource Gauges**: Track requested vs. used CPU cores and RAM (MB) per namespace.

@@ -31,8 +31,8 @@ export default function AuthModal({ onClose, onAuthSuccess }) {
         throw new Error(data.detail || "Authentication failed.");
       }
 
-      localStorage.setItem('kuberadar_token', data.access_token);
-      localStorage.setItem('kuberadar_user', JSON.stringify(data.user));
+      localStorage.setItem('zelqora_token', data.access_token);
+      localStorage.setItem('zelqora_user', JSON.stringify(data.user));
 
       onAuthSuccess(data.user, data.access_token);
       onClose();
@@ -47,7 +47,7 @@ export default function AuthModal({ onClose, onAuthSuccess }) {
     <div className="modal-overlay" onClick={onClose}>
       <div className="modal-content" style={{ maxWidth: '440px' }} onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
-          <h2>{isLogin ? 'Sign In to KubeRadar' : 'Create KubeRadar Account'}</h2>
+          <h2>{isLogin ? 'Sign In to ZELQORA' : 'Create ZELQORA Account'}</h2>
           <button className="close-btn" onClick={onClose}><X size={20} /></button>
         </div>
 

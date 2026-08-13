@@ -21,14 +21,14 @@ export default function App() {
 
   useEffect(() => {
     // Check persistent auth state
-    const savedToken = localStorage.getItem('kuberadar_token');
-    const savedUser = localStorage.getItem('kuberadar_user');
+    const savedToken = localStorage.getItem('zelqora_token');
+    const savedUser = localStorage.getItem('zelqora_user');
     if (savedToken && savedUser) {
       setToken(savedToken);
       try {
         setUser(JSON.parse(savedUser));
       } catch (e) {
-        localStorage.removeItem('kuberadar_user');
+        localStorage.removeItem('zelqora_user');
       }
     }
   }, []);
@@ -101,8 +101,8 @@ export default function App() {
   };
 
   const handleLogout = () => {
-    localStorage.removeItem('kuberadar_token');
-    localStorage.removeItem('kuberadar_user');
+    localStorage.removeItem('zelqora_token');
+    localStorage.removeItem('zelqora_user');
     setUser(null);
     setToken(null);
     triggerToast("Logged out successfully.", "info");
