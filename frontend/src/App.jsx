@@ -4,6 +4,8 @@ import ClusterCard from './components/ClusterCard';
 import ClusterDetailModal from './components/ClusterDetailModal';
 import AddClusterModal from './components/AddClusterModal';
 import IncidentHistoryModal from './components/IncidentHistoryModal';
+import CostRadarModal from './components/CostRadarModal';
+import ScorecardModal from './components/ScorecardModal';
 import AuthModal from './components/AuthModal';
 import { Activity } from 'lucide-react';
 
@@ -12,6 +14,8 @@ export default function App() {
   const [selectedCluster, setSelectedCluster] = useState(null);
   const [showAddModal, setShowAddModal] = useState(false);
   const [showIncidentsModal, setShowIncidentsModal] = useState(false);
+  const [showCostRadarModal, setShowCostRadarModal] = useState(false);
+  const [showScorecardModal, setShowScorecardModal] = useState(false);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [loading, setLoading] = useState(false);
   const [alertToast, setAlertToast] = useState(null);
@@ -20,7 +24,6 @@ export default function App() {
   const [token, setToken] = useState(null);
 
   useEffect(() => {
-    // Check persistent auth state
     const savedToken = localStorage.getItem('zelqora_token');
     const savedUser = localStorage.getItem('zelqora_user');
     if (savedToken && savedUser) {
@@ -76,7 +79,7 @@ export default function App() {
       if (res.ok) {
         const created = await res.json();
         setClusters((prev) => [...prev, created]);
-        triggerToast("Cluster connected & saved to database!", "success");
+        triggerToast("Cluster connected & saved to ZELQORA database!", "success");
       }
     } catch (err) {
       const mockNew = {
@@ -111,11 +114,11 @@ export default function App() {
   const handleAuthSuccess = (userData, jwtToken) => {
     setUser(userData);
     setToken(jwtToken);
-    triggerToast(`Welcome back, ${userData.full_name || userData.email}!`, "success");
+    triggerToast(`Welcome back to ZELQORA, ${userData.full_name || userData.email}!`, "success");
   };
 
   const handleTestAlert = async () => {
-    triggerToast("Slack alert payload formatted & dispatched!", "info");
+    triggerToast("ZELQORA Witty Slack alert payload formatted & dispatched!", "info");
   };
 
   const triggerToast = (msg, type = "info") => {
@@ -123,7 +126,6 @@ export default function App() {
     setTimeout(() => setAlertToast(null), 4000);
   };
 
-  // Metrics Banner Calculation
   const totalClusters = clusters.length;
   const totalNodes = clusters.reduce((acc, c) => acc + (c.total_nodes || 0), 0);
   const readyNodes = clusters.reduce((acc, c) => acc + (c.ready_nodes || 0), 0);
@@ -137,6 +139,8 @@ export default function App() {
         onRefresh={fetchClusters} 
         onOpenAddModal={() => setShowAddModal(true)} 
         onOpenIncidentsModal={() => setShowIncidentsModal(true)}
+        onOpenCostRadarModal={() => setShowCostRadarModal(true)}
+        onOpenScorecardModal={() => setShowScorecardModal(true)}
         onOpenAuthModal={() => setShowAuthModal(true)}
         onLogout={handleLogout}
         onTestAlert={handleTestAlert}
@@ -202,7 +206,7 @@ export default function App() {
       {/* Cluster Grid Header */}
       <div className="section-header">
         <h2 className="section-title">
-          {user ? `${user.full_name}'s Cluster Fleet` : 'Cluster Fleet Overview'}
+          {user ? `${user.full_name}'s Cluster Fleet` : 'Kubernetes Fleet Intelligence'}
         </h2>
         <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
           Showing {clusters.length} active K8s connections
@@ -238,6 +242,19 @@ export default function App() {
       {showIncidentsModal && (
         <IncidentHistoryModal 
           onClose={() => setShowIncidentsModal(false)} 
+        />
+      )}
+
+      {showCostRadarModal && (
+        <CostRadarModal 
+          onClose={() => setShowCostRadarModal(false)} 
+        />
+      )}
+
+      {showScorecardModal && (
+        <ScorecardModal 
+          clusterId={clusters[0]?.cluster_id}
+          onClose={() => setShowScorecardModal(false)} 
         />
       )}
 
