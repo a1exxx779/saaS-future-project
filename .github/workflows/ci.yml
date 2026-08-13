@@ -58,8 +58,8 @@ jobs:
 
       - name: Install Dependencies & Build Frontend
         run: |
-          npm install
-          cd frontend && npm install && npm run build && cd ..
+          npm install --no-package-lock
+          cd frontend && npm install --no-package-lock && npm run build && cd ..
           npx playwright install chromium --with-deps
 
       - name: Start Servers & Run Playwright E2E Tests
