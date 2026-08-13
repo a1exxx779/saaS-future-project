@@ -55,12 +55,11 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 20
-          registry-url: 'https://registry.npmjs.org'
 
       - name: Install Dependencies & Build Frontend
         run: |
-          npm install --registry=https://registry.npmjs.org
-          cd frontend && npm install --registry=https://registry.npmjs.org && npm run build && cd ..
+          npm install
+          cd frontend && npm install && npm run build && cd ..
           npx playwright install chromium --with-deps
 
       - name: Start Servers & Run Playwright E2E Tests
