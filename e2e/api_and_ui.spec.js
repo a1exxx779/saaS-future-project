@@ -32,9 +32,9 @@ test.describe('ZELQORA Unified API & Frontend UI Test Suite', () => {
     await expect(page.getByText('Welcome to ZELQORA')).toBeVisible();
     await expect(page.getByText(/From Pod Crashes to Autonomous Fleet Harmony in Sub-10ms/i)).toBeVisible();
     
-    // Dismiss splash tour
-    const exploreBtn = page.getByRole('button', { name: /Explore Fleet Live Demo/i });
-    await exploreBtn.click();
+    // Dismiss splash tour via Enter Dashboard button
+    const enterBtn = page.getByRole('button', { name: /Enter Dashboard/i });
+    await enterBtn.click();
     await expect(page.getByText('Fleet Universe').first()).toBeVisible();
   });
 
