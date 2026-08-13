@@ -1,5 +1,5 @@
 import React from 'react';
-import { Activity, Plus, RefreshCw, Bell, ShieldAlert, User, LogOut, DollarSign, Award, Shield } from 'lucide-react';
+import { ChevronLeft, Search, Bell, Shield, DollarSign, Award, ShieldAlert, User, LogOut } from 'lucide-react';
 
 export default function Header({ 
   user, 
@@ -11,73 +11,62 @@ export default function Header({
   onOpenSecurityModal,
   onOpenAuthModal, 
   onLogout,
-  onTestAlert, 
-  loading 
+  onTestAlert
 }) {
   return (
     <header className="app-header">
-      <div className="brand">
-        <div className="brand-icon">
-          <Activity size={24} color="#FFFFFF" />
-        </div>
-        <div>
-          <h1 className="brand-title">ZELQORA</h1>
-          <p className="brand-subtitle">Kubernetes Fleet Intelligence</p>
-        </div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+        <button className="btn btn-secondary" style={{ padding: '6px 10px', borderRadius: '8px' }}>
+          <ChevronLeft size={18} />
+        </button>
+        <h2 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#FFFFFF', fontFamily: 'var(--font-heading)' }}>
+          Fleet Overview
+        </h2>
       </div>
 
-      <div className="header-actions">
-        <button className="btn btn-secondary" onClick={onOpenSecurityModal} style={{ borderColor: 'rgba(59, 130, 246, 0.4)', color: '#60A5FA' }}>
-          <Shield size={16} />
-          <span>Security Audit (84/100)</span>
+      {/* Center Search Input */}
+      <div className="search-bar">
+        <Search size={16} color="var(--text-muted)" />
+        <input 
+          type="text" 
+          className="search-input" 
+          placeholder="Search clusters, namespaces, pods... (⌘K)" 
+        />
+      </div>
+
+      {/* Right Controls */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+        <button className="btn btn-secondary" onClick={onOpenSecurityModal} style={{ borderColor: 'rgba(59, 130, 246, 0.4)', color: '#60A5FA', fontSize: '0.8rem', padding: '6px 12px' }}>
+          <Shield size={14} />
+          <span>Security Audit</span>
         </button>
 
-        <button className="btn btn-secondary" onClick={onOpenCostRadarModal} style={{ borderColor: 'rgba(245, 158, 11, 0.4)', color: '#F59E0B' }}>
-          <DollarSign size={16} />
-          <span>Cost Radar ($145/mo)</span>
+        <button className="btn btn-secondary" onClick={onOpenCostRadarModal} style={{ borderColor: 'rgba(245, 158, 11, 0.4)', color: '#F59E0B', fontSize: '0.8rem', padding: '6px 12px' }}>
+          <DollarSign size={14} />
+          <span>Cost Radar</span>
         </button>
 
-        <button className="btn btn-secondary" onClick={onOpenScorecardModal} style={{ borderColor: 'rgba(16, 185, 129, 0.4)', color: '#10B981' }}>
-          <Award size={16} />
-          <span>99.98% SLA</span>
+        <button className="btn btn-secondary" onClick={onOpenScorecardModal} style={{ borderColor: 'rgba(16, 185, 129, 0.4)', color: '#10B981', fontSize: '0.8rem', padding: '6px 12px' }}>
+          <Award size={14} />
+          <span>SLA Scorecard</span>
         </button>
 
-        <button className="btn btn-secondary" onClick={onOpenIncidentsModal}>
-          <ShieldAlert size={16} color="#EF4444" />
-          <span>Incident Log</span>
-        </button>
-
-        <button className="btn btn-secondary" onClick={onTestAlert}>
-          <Bell size={16} />
-          <span>Test Alert</span>
-        </button>
-
-        <button className="btn btn-secondary" onClick={onRefresh} disabled={loading}>
-          <RefreshCw size={16} className={loading ? "spin" : ""} />
-          <span>{loading ? "Refreshing..." : "Refresh"}</span>
-        </button>
-
-        <button className="btn btn-primary" onClick={onOpenAddModal}>
-          <Plus size={16} />
-          <span>Add Cluster</span>
-        </button>
-
-        {/* User Auth Section */}
+        {/* User Profile Pill */}
         {user ? (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', background: 'rgba(255,255,255,0.06)', padding: '6px 14px', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
-            <User size={16} color="var(--accent-cyan)" />
-            <span style={{ fontSize: '0.85rem', fontWeight: 600 }}>{user.full_name || user.email}</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', background: 'rgba(255,255,255,0.06)', padding: '4px 12px', borderRadius: '20px', border: '1px solid var(--border-color)' }}>
+            <User size={14} color="var(--accent-cyan)" />
+            <span style={{ fontSize: '0.82rem', fontWeight: 600 }}>{user.full_name || 'Alex DevOps'}</span>
             <button 
               onClick={onLogout}
-              style={{ background: 'transparent', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', marginLeft: '6px' }}
+              style={{ background: 'transparent', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', marginLeft: '4px', border: 'none', cursor: 'pointer' }}
               title="Sign Out"
             >
-              <LogOut size={16} />
+              <LogOut size={14} />
             </button>
           </div>
         ) : (
-          <button className="btn btn-secondary" onClick={onOpenAuthModal} style={{ borderColor: 'var(--accent-blue)', color: 'var(--accent-blue)' }}>
-            <User size={16} />
+          <button className="btn btn-secondary" onClick={onOpenAuthModal} style={{ borderColor: 'var(--accent-blue)', color: 'var(--accent-blue)', fontSize: '0.8rem', padding: '6px 12px' }}>
+            <User size={14} />
             <span>Sign In</span>
           </button>
         )}
