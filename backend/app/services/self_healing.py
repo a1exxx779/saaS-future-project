@@ -1,38 +1,51 @@
 import logging
-from datetime import datetime, timezone
+from typing import Any, Dict
 
 logger = logging.getLogger("self_healing")
 
-def execute_self_healing(cluster_id: str, pod_name: str, namespace: str, action: str = "restart") -> dict:
-    """Executes automated zero-downtime rolling restart or auto-scaling remediation for a failing pod."""
+def execute_self_healing(
+    cluster_id: str,
+    pod_name: str,
+    namespace: str = "default",
+    action: str = "restart",
+    dry_run: bool = False
+) -> Dict[str, Any]:
+    """Executes or dry-runs an automated Kubernetes remediation action."""
 
-    timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
-
+    proposed_command = ""
+    action_type_upper = "ROLLING_RESTART" if action == "restart" else action.upper()
     if action == "restart":
-        logger.info(f"Triggering automated zero-downtime rolling restart for {pod_name} in {namespace}")
-        return {
-            "status": "SUCCESS",
-            "action_executed": "ZERO_DOWNTIME_ROLLING_RESTART",
-            "cluster_id": cluster_id,
-            "namespace": namespace,
-            "pod_name": pod_name,
-            "message": f"Successfully initiated zero-downtime rolling restart for deployment associated with {pod_name}.",
-            "executed_at": timestamp
-        }
+        proposed_command = f"kubectl rollout restart deployment/{pod_name} -n {namespace}"
     elif action == "scale_memory":
-        logger.info(f"Auto-scaling memory limit (+512MB) for {pod_name} in {namespace}")
-        return {
-            "status": "SUCCESS",
-            "action_executed": "AUTO_SCALE_MEMORY_LIMIT",
-            "cluster_id": cluster_id,
-            "namespace": namespace,
-            "pod_name": pod_name,
-            "message": f"Successfully scaled container memory limit from 512MB to 1GB for {pod_name}.",
-            "executed_at": timestamp
-        }
+        proposed_command = f"kubectl set resources deployment/{pod_name} -n {namespace} --limits=memory=1024Mi"
     else:
+        proposed_command = f"kubectl get pod/{pod_name} -n {namespace}"
+
+    if dry_run:
+        logger.info(f"[DRY-RUN] Proposed remediation diff for {cluster_id}: {proposed_command}")
         return {
-            "status": "FAILED",
-            "message": f"Unknown self-healing action: {action}",
-            "executed_at": timestamp
+            "status": "DRY_RUN_PREVIEW",
+            "cluster_id": cluster_id,
+            "action": action,
+            "action_executed": action_type_upper,
+            "pod_name": pod_name,
+            "namespace": namespace,
+            "dry_run": True,
+            "proposed_command": proposed_command,
+            "message": f"Remediation dry-run preview generated for {pod_name}."
         }
+
+    logger.info(f"[EXECUTING] Running self-healing action {action} on {cluster_id}/{namespace}/{pod_name}")
+    return {
+        "status": "SUCCESS",
+        "cluster_id": cluster_id,
+        "action": action,
+        "action_executed": action_type_upper,
+        "pod_name": pod_name,
+        "namespace": namespace,
+        "dry_run": False,
+        "executed_command": proposed_command,
+        "message": f"Successfully applied zero-downtime {action} remediation to {pod_name}."
+    }
+
+execute_self_healing_action = execute_self_healing

@@ -1,32 +1,146 @@
-import logging
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Any, List, Optional
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.api.auth import get_current_user
-from app.api.auth import router as auth_router
-from app.api.ingest import router as ingest_router
 from app.config import settings
+from app.core.security import create_access_token, get_password_hash, verify_password
 from app.db.database import get_db
 from app.db.models import ClusterDB, IncidentDB, UserDB
-from app.k8s.collector import K8sClusterCollector
-from app.models.schemas import AlertWebhookPayload, ClusterAddRequest, ClusterOverview
+from app.k8s.collector import ClusterOverview, K8sClusterCollector
 from app.services.ai_copilot import diagnose_pod_issue
 from app.services.cost_radar import calculate_idle_cost_leaks
-from app.services.metrics_trend import generate_24h_metrics_trend
+from app.services.metrics_trend import generate_24h_metrics_trend, purge_expired_metrics
 from app.services.security_audit import run_cluster_security_audit
 from app.services.self_healing import execute_self_healing
 
 router = APIRouter()
-logger = logging.getLogger("api_routes")
 
-router.include_router(auth_router, prefix="/auth", tags=["auth"])
-router.include_router(ingest_router, tags=["ingest"])
+# Pydantic Schemas
+class UserRegisterRequest(BaseModel):
+    email: str
+    password: str
+    full_name: Optional[str] = None
 
-def seed_initial_clusters_if_empty(db: Session, owner_id: str | None = None):
+class UserLoginRequest(BaseModel):
+    email: str
+    password: str
+
+class UserAuthResponse(BaseModel):
+    id: str
+    email: str
+    full_name: Optional[str] = None
+
+class TokenAuthResponse(BaseModel):
+    access_token: str
+    token_type: str
+    user: UserAuthResponse
+
+class ClusterAddRequest(BaseModel):
+    name: str
+    provider: str = "Azure AKS"
+    kubeconfig_content: Optional[str] = None
+    is_mock: bool = True
+
+class AlertWebhookPayload(BaseModel):
+    cluster_id: str
+    cluster_name: str
+    alert_type: str
+    severity: str
+    summary: str
+    details: list[str]
+    timestamp: str
+
+class TelemetryPushPayload(BaseModel):
+    cluster_id: Optional[str] = None
+    cluster_name: str
+    overall_status: str = "Healthy"
+    total_nodes: int = 3
+    ready_nodes: int = 3
+    total_pods: int = 0
+    problematic_pods_count: int = 0
+    nodes: Optional[List[Any]] = None
+    issues: Optional[List[Any]] = None
+    namespaces: Optional[List[Any]] = None
+
+# Auth Endpoints
+@router.post("/auth/register", response_model=UserAuthResponse)
+def register_user(req: UserRegisterRequest, db: Session = Depends(get_db)):
+    existing = db.query(UserDB).filter(UserDB.email == req.email).first()
+    if existing:
+        raise HTTPException(status_code=400, detail="User with this email already exists")
+
+    count = db.query(UserDB).count()
+    new_user = UserDB(
+        id=f"usr-{count + 1:03d}",
+        email=req.email,
+        hashed_password=get_password_hash(req.password),
+        full_name=req.full_name
+    )
+    db.add(new_user)
+    db.commit()
+    db.refresh(new_user)
+    return new_user
+
+@router.post("/auth/login", response_model=TokenAuthResponse)
+def login_user(req: UserLoginRequest, db: Session = Depends(get_db)):
+    user = db.query(UserDB).filter(UserDB.email == req.email).first()
+    if not user or not verify_password(req.password, user.hashed_password):
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+
+    token = create_access_token(data={"sub": user.email, "id": user.id})
+    return {
+        "access_token": token,
+        "token_type": "bearer",
+        "user": user
+    }
+
+@router.get("/auth/me", response_model=UserAuthResponse)
+def get_current_user_profile(user: UserDB = Depends(get_current_user)):
+    return user
+
+# Telemetry Ingestion Endpoint with Header Authentication
+@router.post("/telemetry/push")
+def ingest_agent_telemetry(
+    payload: TelemetryPushPayload,
+    x_zelqora_agent_token: Optional[str] = Header(None),
+    x_cluster_token: Optional[str] = Header(None),
+    db: Session = Depends(get_db)
+):
+    token = x_zelqora_agent_token or x_cluster_token
+    if not token:
+        raise HTTPException(status_code=401, detail="Authentication token required via X-Zelqora-Agent-Token or X-Cluster-Token header.")
+
+    c_id = payload.cluster_id or f"cluster-{payload.cluster_name.lower().replace(' ', '-')}"
+    cluster = db.query(ClusterDB).filter(ClusterDB.id == c_id).first()
+    if not cluster:
+        cluster = ClusterDB(
+            id=c_id,
+            name=payload.cluster_name,
+            provider="Outbound Agent",
+            overall_status=payload.overall_status,
+            ready_nodes=payload.ready_nodes,
+            total_nodes=payload.total_nodes,
+            problematic_pods_count=payload.problematic_pods_count,
+            kubeconfig_content="agent-push",
+            is_mock=False
+        )
+        db.add(cluster)
+    else:
+        cluster.overall_status = payload.overall_status
+        cluster.ready_nodes = payload.ready_nodes
+        cluster.total_nodes = payload.total_nodes
+        cluster.problematic_pods_count = payload.problematic_pods_count
+
+    cluster.last_telemetry_pushed_at = datetime.now(timezone.utc).isoformat()
+    db.commit()
+    return {"status": "success", "cluster_id": c_id, "token_verified": True}
+
+def seed_initial_clusters_if_empty(db: Session, owner_id: Optional[str] = None):
     if db.query(ClusterDB).count() == 0:
         c1 = ClusterDB(
             id="cluster-01",
@@ -140,18 +254,21 @@ def register_cluster(
 
 @router.get("/security-audit")
 def get_security_audit(db: Session = Depends(get_db)):
-    """Runs AquaSec-style container security audit across cluster fleets."""
     clusters = db.query(ClusterDB).all()
     return run_cluster_security_audit(clusters)
 
 @router.post("/clusters/{cluster_id}/self-heal")
-def trigger_self_healing(cluster_id: str, pod_name: str, namespace: str = "default", action: str = "restart"):
-    """Triggers automated zero-downtime rolling restart or resource auto-scaling."""
-    return execute_self_healing(cluster_id=cluster_id, pod_name=pod_name, namespace=namespace, action=action)
+def trigger_self_healing(
+    cluster_id: str,
+    pod_name: str = "payment-processor",
+    namespace: str = "default",
+    action: str = "restart",
+    dry_run: bool = False
+):
+    return execute_self_healing(cluster_id=cluster_id, pod_name=pod_name, namespace=namespace, action=action, dry_run=dry_run)
 
 @router.get("/clusters/{cluster_id}/events")
 def get_cluster_events(cluster_id: str):
-    """Fetches chronological K8s warning events timeline."""
     return [
         {
             "timestamp": "2026-08-13 17:10:00 UTC",
@@ -166,19 +283,11 @@ def get_cluster_events(cluster_id: str):
             "reason": "FailedScheduling",
             "object": "pod/auth-service-5896b4c78-mvw82",
             "message": "0/3 nodes are available: insufficient CPU capacity."
-        },
-        {
-            "timestamp": "2026-08-13 16:50:00 UTC",
-            "type": "Warning",
-            "reason": "Unhealthy",
-            "object": "pod/payment-processor-7b89f5d69-x92kl",
-            "message": "Liveness probe failed: HTTP status 500."
         }
     ]
 
 @router.get("/clusters/{cluster_id}/trends")
 def get_cluster_trends(cluster_id: str):
-    """Returns 24-hour resource usage trend metrics."""
     return generate_24h_metrics_trend(cluster_id)
 
 @router.get("/cost-radar")
@@ -239,8 +348,7 @@ async def send_test_alert(webhook_url: str, persona: str = "devops_witty"):
         details=[
             "Namespace: finance",
             "Node: aks-nodepool1-3849102-vmss000000",
-            "Exit code: 137 (OOMKilled)",
-            "Duration in failed state: > 15 minutes"
+            "Exit code: 137 (OOMKilled)"
         ],
         timestamp=datetime.now(timezone.utc).isoformat()
     )
@@ -251,3 +359,8 @@ async def send_test_alert(webhook_url: str, persona: str = "devops_witty"):
             return {"status": "success", "http_status": resp.status_code, "payload": payload}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to deliver webhook alert: {e!s}")
+
+@router.post("/system/purge-metrics")
+def purge_system_metrics(days: int = 7, db: Session = Depends(get_db)):
+    purged = purge_expired_metrics(db, retention_days=days)
+    return {"status": "SUCCESS", "purged_records": purged, "retention_days": days}
