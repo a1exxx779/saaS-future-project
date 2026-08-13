@@ -63,17 +63,15 @@ jobs:
           node-version: 20
           registry-url: 'https://registry.npmjs.org'
 
-      - name: Install Frontend & Playwright Dependencies
+      - name: Install Dependencies & Playwright Browsers
         run: |
-          cd frontend
           npm install --registry=https://registry.npmjs.org
-          npm install -D @playwright/test --registry=https://registry.npmjs.org
+          cd frontend && npm install --registry=https://registry.npmjs.org && cd ..
           npx playwright install chromium --with-deps
 
       - name: Run Playwright API & UI Spec
         run: |
-          cd frontend
-          npx playwright test --config=../e2e/playwright.config.js
+          npx playwright test --config=e2e/playwright.config.js
 
   build-containers:
     name: Docker Build Verification
