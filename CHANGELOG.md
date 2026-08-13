@@ -1,0 +1,56 @@
+# Changelog
+
+## [1.1.0](https://github.com/a1exxx779/saaS-future-project/compare/zelqora-v1.0.0...zelqora-v1.1.0) (2026-08-13)
+
+
+### Features
+
+* **agent:** add private cluster telemetry agent, Helm chart, and HTTPS ingestion API ([01e168a](https://github.com/a1exxx779/saaS-future-project/commit/01e168a2af68b65b1c3b07402ed3215463a3e79f))
+* **backend:** add 1-click kubeconfig auto-discovery, executive SLA report exporter, K8s event webhook ingestion, and GitOps drift sentinel ([f39ffe4](https://github.com/a1exxx779/saaS-future-project/commit/f39ffe458f93e8acff8529e0cd37cac7395b192e))
+* **ci:** add PR Analysis Bot workflow, Ruff linter, and Pytest coverage report ([e28a64d](https://github.com/a1exxx779/saaS-future-project/commit/e28a64dde65f23175302e7bc0449862a13ce6883))
+* **ci:** integrate Microsoft Playwright unified API & UI E2E test runner into single GitHub Actions CI workflow (.github/workflows/ci.yml) ([653396b](https://github.com/a1exxx779/saaS-future-project/commit/653396b01634ae9be74cccddcd192a474a1a2f96))
+* initial scaffolding for K8s Pulse Multi-Cluster Health Dashboard SaaS ([3e4282b](https://github.com/a1exxx779/saaS-future-project/commit/3e4282b5b57e83e2c405bd8edf09048c82f8139c))
+* **phase-10:** implement ZELQORA Real-Time SSE Stream & Emergency Incident Alarm Sentinel (Server-Sent Events endpoint, EventSource listener, sci-fi alarm tone, and red strobe siren) ([9722eaa](https://github.com/a1exxx779/saaS-future-project/commit/9722eaab8e49465c09d8ca6b843044f85568c10a))
+* **phase-2:** add PostgreSQL persistence, background telemetry poller, Slack alerting, and Incident Log UI ([836c449](https://github.com/a1exxx779/saaS-future-project/commit/836c44938421e495a41c406a3ead614e420e40ee))
+* **phase-3:** add JWT user authentication, bcrypt hashing, multi-tenant cluster isolation, and Auth UI ([28fb6dd](https://github.com/a1exxx779/saaS-future-project/commit/28fb6dd2c6b734fc4161870cd9c48d22cd43f0c8))
+* **phase-4:** implement ZELQORA Innovation Suite (AI Copilot 1-liner fixes, Witty alert personas, Cost Leak Radar, Blast Radius dependency flow, and Shareable SLA Scorecard) ([a348090](https://github.com/a1exxx779/saaS-future-project/commit/a348090bd13b125d97e7fe096baebcde1f0f4e7b))
+* **phase-5:** implement ZELQORA Enterprise Suite (Container Security Audit, Self-Healing engine, MS Teams/Discord webhooks, Live Events, 24h Trends) ([346c542](https://github.com/a1exxx779/saaS-future-project/commit/346c542118ca5b0f391888f9a43dff22e2ab9c93))
+* **phase-6:** implement ZELQORA Production Hardening & SRE Reliability Suite (Deadman's Switch heartbeat monitor, 5m alert cooldown cache, DB pool size 20, staggered polling jitter) ([be34629](https://github.com/a1exxx779/saaS-future-project/commit/be34629a87511849a2508ae219526087ccbcfa4e))
+* **phase-7:** implement ZELQORA Backend Enterprise Suite (X-Zelqora-Agent-Token auth, Prometheus /metrics endpoint, dry_run self-heal mode, and timeseries purge worker) ([40ce5e7](https://github.com/a1exxx779/saaS-future-project/commit/40ce5e769bcd942dd97eb639b4231b0d5f328aa4))
+* **phase-8:** implement ZELQORA High-Performance Engine (Sub-2ms InMemoryCache, Gzip compression middleware, asyncio.gather webhook batching, composite DB indexes) ([959745a](https://github.com/a1exxx779/saaS-future-project/commit/959745aae4901063361389b0f46a63f591259de9))
+* **phase-9:** implement ZELQORA Sci-Fi Audio Synthesizer & Enterprise Buyer Conversion Suite (Web Audio API FX, SVG Energy Particle Beams, Sound Toggle, and Upgrade Modal) ([9849b86](https://github.com/a1exxx779/saaS-future-project/commit/9849b8642619c9323dbe793e1852b5c1ec27de34))
+* **providers:** add explicit support for Red Hat OpenShift Enterprise Edition (Azure ARO and OCP) ([7cae9b8](https://github.com/a1exxx779/saaS-future-project/commit/7cae9b8030e8541ab0299062a8b5ea1a773b54ba))
+* **ui:** add 3D Cyber WebGL Starfield universe, interactive Kubernetes web terminal modal, and drag-and-drop customizable overview widgets ([818b060](https://github.com/a1exxx779/saaS-future-project/commit/818b0603582454af2aaf034d2d7ba3f39d9a7a41))
+* **ui:** add high-converting Welcome SplashScreenModal, 4-step InteractiveDemoShowcase presentation, and seamless sub-modal return flow ([5826837](https://github.com/a1exxx779/saaS-future-project/commit/58268377013b283142ee93e1c8a439e7eb863081))
+* **ui:** add in-app DocsModal live cluster connection guide, dedicated NamespacesView with quotas, dynamic HealthMatrix tabs, and peaceful synthesized persona audio profiles ([8f8cd5c](https://github.com/a1exxx779/saaS-future-project/commit/8f8cd5cb0889981369c17cbbda8f50a171b1d505))
+* **ui:** add LandingHero component highlighting ZELQORA value propositions and benefits ([1b6dca8](https://github.com/a1exxx779/saaS-future-project/commit/1b6dca829e2749fb651b9447e783facd89884cfc))
+* **ui:** add live search filtering, Ctrl+K/Escape keyboard shortcuts, dynamic orbit mapping, clickable AI prompt pills, and interactive alert settings ([8f7062d](https://github.com/a1exxx779/saaS-future-project/commit/8f7062d82d07bf570c3ae0027db7068036e79443))
+* **ui:** implement ZELQORA Fleet Universe UI redesign matching high-tech design spec (Sidebar, 3D Solar Orbit Visualizer, 94.2% Dial, Incidents Feed, Health Matrix, World Heatmap, AI Bar) ([152144b](https://github.com/a1exxx779/saaS-future-project/commit/152144b29f135085b9b2ee4393b4b830cc5f5856))
+
+
+### Bug Fixes
+
+* **ci:** add cache-dependency-path, ghcr permissions, and lowercase repo tag formatting ([e2bb86c](https://github.com/a1exxx779/saaS-future-project/commit/e2bb86c548977cefd62609ef904d7a63a110f99f))
+* **ci:** add dynamic curl healthcheck wait loop for ports 8000 and 3000 and refine Playwright locator matching in e2e/api_and_ui.spec.js ([586c448](https://github.com/a1exxx779/saaS-future-project/commit/586c448316a66e70e1ca91e8ea7bdc55fad7846f))
+* **ci:** add null check for issue_number and add issues:write permission in pr-bot workflow ([315185f](https://github.com/a1exxx779/saaS-future-project/commit/315185f49701339aba89e11c5b5f8f7bc617d024))
+* **ci:** configure explicit public npmjs.org registry for setup-node and npm install in GitHub Actions Playwright workflow ([1c5fd1d](https://github.com/a1exxx779/saaS-future-project/commit/1c5fd1db49fbc01d16eb309971adbbc99cf947a5))
+* **ci:** create root package.json and execute Playwright E2E runner directly from workspace root ([b74417f](https://github.com/a1exxx779/saaS-future-project/commit/b74417f779cb22ea52bfc67cab4e84bc89cc2f4d))
+* **ci:** delete package-lock.json files containing internal enterprise nexus registry URLs (artifacts.hq.redbull.com) ([9b84fdc](https://github.com/a1exxx779/saaS-future-project/commit/9b84fdcd070b41267e3cff31b0f3ea7553ded36b))
+* **ci:** launch FastAPI backend and Vite preview server within same step as Playwright test runner to keep background daemons alive ([5842a8c](https://github.com/a1exxx779/saaS-future-project/commit/5842a8cc56b3310ab949d31c008deb3815fdd4fa))
+* **ci:** leverage Playwright webServer manager in playwright.config.js for automatic Vite dev server port 3000 waiting in CI runner ([0b3af03](https://github.com/a1exxx779/saaS-future-project/commit/0b3af035881911e5412624069e62350fb970784c))
+* **ci:** remove registry-url from setup-node to prevent npm from requiring NODE_AUTH_TOKEN in GitHub Actions runner ([b324882](https://github.com/a1exxx779/saaS-future-project/commit/b32488264983b28a5dfe2a10b3e581a31af37eda))
+* **ci:** replace Playwright webServer shell spawn block with explicit Vite preview build step in ci.yml ([21b033a](https://github.com/a1exxx779/saaS-future-project/commit/21b033a897ec2b1b6aea239f8c86dddeb420c7eb))
+* **ci:** run release-please only when pull requests are merged or on push to main ([0fcffae](https://github.com/a1exxx779/saaS-future-project/commit/0fcffae6da819f6ab0707018be8260ab2e7c63d1))
+* **ci:** set root release-type to simple and pass GITHUB_TOKEN to release-please action ([d028648](https://github.com/a1exxx779/saaS-future-project/commit/d02864886b24215aa9730280b139f8532f0998db))
+* **ci:** simplify release-please configuration to unified root package tracking package.json ([34965fc](https://github.com/a1exxx779/saaS-future-project/commit/34965fcb73fa877373bac0e8205ea2883b792298))
+* **ci:** switch frontend Dockerfile to node:20-slim glibc build stage and use github.repository_owner for GHCR login ([7fdd923](https://github.com/a1exxx779/saaS-future-project/commit/7fdd92321035f4729148d09c40d580688aba1964))
+* **compose:** remove obsolete version key and switch to postgres:16 ([0b317ac](https://github.com/a1exxx779/saaS-future-project/commit/0b317ac4a15e8b4e077a5e9aedcaf12a8eb92820))
+* **docker:** add .dockerignore files to prevent host node_modules from breaking container build ([f92500b](https://github.com/a1exxx779/saaS-future-project/commit/f92500b6945dd485fe458d2917db1d817b0f6a82))
+* **docker:** update frontend Dockerfile to use package.json with --legacy-peer-deps preventing ERESOLVE errors in Linux container builds ([8383740](https://github.com/a1exxx779/saaS-future-project/commit/8383740e9a7a82a0e16dff73c7df13b662738c32))
+* **docker:** update frontend Dockerfile with dev dependencies install and SPA Nginx config ([b0ac144](https://github.com/a1exxx779/saaS-future-project/commit/b0ac144579e8324b6e88b6d6974f28cc11e5c5ca))
+* **e2e:** update Playwright splash tour button locator from 'Explore Fleet Live Demo' to 'Enter Dashboard' ([0992918](https://github.com/a1exxx779/saaS-future-project/commit/0992918606b5dcd60fad4d1dbdef3cd5a57308e5))
+* **e2e:** update Playwright test assertions to match enhanced alert persona header and add tests for Docs and Terminal modals ([47eeafc](https://github.com/a1exxx779/saaS-future-project/commit/47eeafc64736ee2e2bb973bac5f5df5ee4f1988a))
+* **ui:** fix real-time search filter in FleetUniverseOrbit and 3D Starfield to highlight matches and show dedicated empty states instead of fallback green mocks ([cf2fe9c](https://github.com/a1exxx779/saaS-future-project/commit/cf2fe9c4552e8d9461bccaf975485b1c0ef0865d))
+* **ui:** remove 24/7 SRE support bullet point from Enterprise plan and separate RESOURCES, ALERTS, and SETTINGS into distinct dedicated views ([5a41df4](https://github.com/a1exxx779/saaS-future-project/commit/5a41df46db990feadac2425553b0b8df2dfa6fa9))
+* **ui:** wire all sidebar tabs, stat card triggers, cluster inspect actions, and AI prompt modals for 100% interactivity ([d2f42fd](https://github.com/a1exxx779/saaS-future-project/commit/d2f42fdbbeaa224db709f0d11987435a1cf81e46))
+* **ui:** wire ZoomIn, ZoomOut, Maximize2 fullscreen, and back arrow navigation controls ([5ac622e](https://github.com/a1exxx779/saaS-future-project/commit/5ac622eb216f574d36fe7a407cccc145705aa96d))
