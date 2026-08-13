@@ -1,4 +1,4 @@
-name: CI Pipeline
+name: CI Pipeline — Backend Pytest & Playwright Unified API/UI
 
 on:
   push:
@@ -8,7 +8,7 @@ on:
 
 jobs:
   test-backend:
-    name: Backend Test & Lint
+    name: Backend Pytest & Ruff Lint
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -29,14 +29,53 @@ jobs:
         run: |
           ruff check backend/
 
-      - name: Run Pytest
+      - name: Run Pytest Test Suite
         run: |
           export PYTHONPATH=backend
           python -m pytest backend/tests --cov=backend/app
 
+  playwright-e2e:
+    name: Playwright Unified API & UI E2E
+    needs: test-backend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Backend Requirements
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt
+
+      - name: Start FastAPI Backend Server
+        run: |
+          export PYTHONPATH=backend
+          python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 &
+          sleep 4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install Frontend Dependencies & Playwright Browsers
+        run: |
+          cd frontend
+          npm install
+          npx playwright install --with-deps chromium
+
+      - name: Run Playwright API & UI Spec
+        run: |
+          cd e2e
+          npx playwright test
+
   build-containers:
     name: Docker Build Verification
-    needs: test-backend
+    needs: playwright-e2e
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

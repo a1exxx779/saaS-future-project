@@ -1,0 +1,59 @@
+// @ts-check
+const { test, expect } = require('@playwright/test');
+
+test.describe('ZELQORA Unified API & Frontend UI Test Suite', () => {
+
+  // 1. BACKEND REST API ENDPOINT TESTS
+  test('Backend Health API returns healthy status', async ({ request }) => {
+    const response = await request.get('http://127.0.0.1:8000/api/v1/health');
+    expect(response.status()).toBe(200);
+    const body = await response.json();
+    expect(body.status).toBe('healthy');
+  });
+
+  test('Prometheus /metrics endpoint exposes fleet gauges', async ({ request }) => {
+    const response = await request.get('http://127.0.0.1:8000/metrics');
+    expect(response.status()).toBe(200);
+    const text = await response.text();
+    expect(text).toContain('zelqora_active_clusters');
+    expect(text).toContain('zelqora_fleet_health_score_pct');
+  });
+
+  test('Clusters API returns valid Kubernetes cluster list', async ({ request }) => {
+    const response = await request.get('http://127.0.0.1:8000/api/v1/clusters');
+    expect(response.status()).toBe(200);
+    const data = await response.json();
+    expect(Array.isArray(data)).toBeTruthy();
+  });
+
+  // 2. FRONTEND BROWSER UI END-TO-END TESTS
+  test('Frontend dashboard renders logo and fleet universe stats', async ({ page }) => {
+    await page.goto('http://127.0.0.1:3000/');
+    await expect(page.locator('h1')).toContainText('ZELQORA');
+    await expect(page.getByText('Fleet Universe')).toBeVisible();
+  });
+
+  test('Upgrade Enterprise button opens pricing modal', async ({ page }) => {
+    await page.goto('http://127.0.0.1:3000/');
+    const upgradeBtn = page.getByRole('button', { name: /Upgrade Enterprise/i });
+    await upgradeBtn.click();
+    await expect(page.getByText('Upgrade to ZELQORA Enterprise Fleet')).toBeVisible();
+    await expect(page.getByText('$299')).toBeVisible();
+  });
+
+  test('Sidebar navigation tab switching works correctly', async ({ page }) => {
+    await page.goto('http://127.0.0.1:3000/');
+    
+    // Switch to Alerts tab
+    await page.click('text=ALERTS');
+    await expect(page.getByText('Alerting Webhooks & Channels')).toBeVisible();
+
+    // Switch to Resources tab
+    await page.click('text=RESOURCES');
+    await expect(page.getByText('Fleet Resource Utilization & Quotas')).toBeVisible();
+
+    // Switch to Settings tab
+    await page.click('text=SETTINGS');
+    await expect(page.getByText('Organization & Telemetry Settings')).toBeVisible();
+  });
+});
