@@ -61,17 +61,25 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 20
+          registry-url: 'https://registry.npmjs.org'
 
-      - name: Install Frontend Dependencies & Playwright Browsers
+      - name: Install Frontend & Playwright Dependencies
         run: |
           cd frontend
-          npm install
-          npx playwright install --with-deps chromium
+          npm install --registry=https://registry.npmjs.org
+          npm install -D @playwright/test --registry=https://registry.npmjs.org
+          npx playwright install chromium --with-deps
+
+      - name: Start Vite Frontend Server
+        run: |
+          cd frontend
+          npm run dev -- --host 127.0.0.1 --port 3000 &
+          sleep 4
 
       - name: Run Playwright API & UI Spec
         run: |
-          cd e2e
-          npx playwright test
+          cd frontend
+          npx playwright test --config=../e2e/playwright.config.js
 
   build-containers:
     name: Docker Build Verification
