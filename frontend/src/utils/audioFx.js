@@ -131,42 +131,106 @@ class SciFiAudioEngine {
     }
   }
 
-  // Emergency Incident Sci-Fi Siren Chime
-  playIncidentAlarm() {
+  // 1. Witty DevOps Persona Alert (Peaceful Futuristic Arpeggiated Chime)
+  playWittyDevopsSound() {
     if (!this.soundEnabled) return;
     this.initContext();
     if (!this.audioCtx) return;
 
     try {
       const now = this.audioCtx.currentTime;
-      const osc1 = this.audioCtx.createOscillator();
-      const osc2 = this.audioCtx.createOscillator();
-      const gain = this.audioCtx.createGain();
+      const notes = [523.25, 659.25, 783.99, 1046.50]; // C5, E5, G5, C6 harmonic arpeggio
+      notes.forEach((freq, i) => {
+        const osc = this.audioCtx.createOscillator();
+        const gain = this.audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now + i * 0.08);
 
-      osc1.type = 'sawtooth';
-      osc2.type = 'square';
+        gain.gain.setValueAtTime(0.12, now + i * 0.08);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.08 + 0.35);
 
-      osc1.frequency.setValueAtTime(880, now);
-      osc1.frequency.setValueAtTime(440, now + 0.15);
-      osc1.frequency.setValueAtTime(880, now + 0.3);
+        osc.connect(gain);
+        gain.connect(this.audioCtx.destination);
 
-      osc2.frequency.setValueAtTime(1760, now);
-      osc2.frequency.setValueAtTime(880, now + 0.15);
-
-      gain.gain.setValueAtTime(0.22, now);
-      gain.gain.exponentialRampToValueAtTime(0.01, now + 0.5);
-
-      osc1.connect(gain);
-      osc2.connect(gain);
-      gain.connect(this.audioCtx.destination);
-
-      osc1.start(now);
-      osc2.start(now);
-      osc1.stop(now + 0.5);
-      osc2.stop(now + 0.5);
+        osc.start(now + i * 0.08);
+        osc.stop(now + i * 0.08 + 0.35);
+      });
     } catch (e) {
       console.warn("Audio FX error:", e);
     }
+  }
+
+  // 2. Executive Summary Persona Alert (Deep, Calming Glass Chord)
+  playExecutiveSound() {
+    if (!this.soundEnabled) return;
+    this.initContext();
+    if (!this.audioCtx) return;
+
+    try {
+      const now = this.audioCtx.currentTime;
+      const freqs = [220, 329.63, 440, 554.37]; // Warm A Major 9th chord
+      freqs.forEach((freq) => {
+        const osc = this.audioCtx.createOscillator();
+        const gain = this.audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now);
+
+        gain.gain.setValueAtTime(0.1, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.9);
+
+        osc.connect(gain);
+        gain.connect(this.audioCtx.destination);
+
+        osc.start(now);
+        osc.stop(now + 0.9);
+      });
+    } catch (e) {
+      console.warn("Audio FX error:", e);
+    }
+  }
+
+  // 3. Standard SRE Persona Alert (Focused, Serious Dual Sonar Ping)
+  playStandardSreSound() {
+    if (!this.soundEnabled) return;
+    this.initContext();
+    if (!this.audioCtx) return;
+
+    try {
+      const now = this.audioCtx.currentTime;
+      [660, 880].forEach((freq, idx) => {
+        const osc = this.audioCtx.createOscillator();
+        const gain = this.audioCtx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, now + idx * 0.14);
+
+        gain.gain.setValueAtTime(0.18, now + idx * 0.14);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.14 + 0.4);
+
+        osc.connect(gain);
+        gain.connect(this.audioCtx.destination);
+
+        osc.start(now + idx * 0.14);
+        osc.stop(now + idx * 0.14 + 0.4);
+      });
+    } catch (e) {
+      console.warn("Audio FX error:", e);
+    }
+  }
+
+  // Dispatch appropriate persona sound
+  playPersonaAlarm(persona) {
+    if (persona === 'devops_witty') {
+      this.playWittyDevopsSound();
+    } else if (persona === 'executive') {
+      this.playExecutiveSound();
+    } else {
+      this.playStandardSreSound();
+    }
+  }
+
+  // Emergency Incident Sci-Fi Siren Chime
+  playIncidentAlarm() {
+    this.playStandardSreSound();
   }
 }
 

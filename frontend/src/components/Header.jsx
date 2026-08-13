@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ChevronLeft, Search, Shield, DollarSign, User, LogOut, Volume2, VolumeX, Sparkles, Terminal } from 'lucide-react';
+import { ChevronLeft, Search, Shield, DollarSign, User, LogOut, Volume2, VolumeX, Sparkles, Terminal, BookOpen } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 
 export default function Header({ 
@@ -13,6 +13,7 @@ export default function Header({
   onOpenSecurityModal,
   onOpenUpgradeModal,
   onOpenTerminalModal,
+  onOpenDocsModal,
   onOpenAuthModal, 
   onLogout,
   searchQuery,
@@ -80,6 +81,17 @@ export default function Header({
         >
           <Terminal size={14} />
           <span>Terminal</span>
+        </button>
+
+        {/* Docs & Setup Manual Button */}
+        <button 
+          className="btn btn-secondary" 
+          onClick={() => { soundFx.playClick(); onOpenDocsModal(); }}
+          style={{ borderColor: 'rgba(139, 92, 246, 0.4)', color: '#C084FC', fontSize: '0.8rem', padding: '6px 12px' }}
+          title="Open Live Cluster Setup Manual & Docs"
+        >
+          <BookOpen size={14} />
+          <span>Docs & Setup</span>
         </button>
 
         {/* High-Converting Upgrade Button */}

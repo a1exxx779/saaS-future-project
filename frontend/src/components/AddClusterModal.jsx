@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { X, Upload, Server } from 'lucide-react';
 
-export default function AddClusterModal({ onClose, onSubmit }) {
+export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
   const [name, setName] = useState('');
   const [provider, setProvider] = useState('Azure Red Hat OpenShift (ARO)');
   const [kubeconfigContent, setKubeconfigContent] = useState('');
@@ -84,9 +84,20 @@ export default function AddClusterModal({ onClose, onSubmit }) {
             </label>
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', marginTop: '28px' }}>
-            <button type="button" className="btn btn-secondary" onClick={onClose}>Cancel</button>
-            <button type="submit" className="btn btn-primary">Connect Cluster</button>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '28px' }}>
+            {onOpenDocs ? (
+              <button 
+                type="button" 
+                onClick={() => { onClose(); onOpenDocs(); }}
+                style={{ background: 'transparent', border: 'none', color: '#C084FC', fontSize: '0.82rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', textDecoration: 'underline' }}
+              >
+                📖 View Live Cluster Connection Guide & Helm commands
+              </button>
+            ) : <div />}
+            <div style={{ display: 'flex', gap: '12px' }}>
+              <button type="button" className="btn btn-secondary" onClick={onClose}>Cancel</button>
+              <button type="submit" className="btn btn-primary">Connect Cluster</button>
+            </div>
           </div>
         </form>
       </div>

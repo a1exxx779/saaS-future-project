@@ -4,6 +4,7 @@ import Header from './components/Header';
 import FleetUniverseOrbit from './components/FleetUniverseOrbit';
 import RecentIncidentsFeed from './components/RecentIncidentsFeed';
 import HealthMatrix from './components/HealthMatrix';
+import NamespacesView from './components/NamespacesView';
 import WorldHeatmap from './components/WorldHeatmap';
 import AiPromptBar from './components/AiPromptBar';
 import ClusterDetailModal from './components/ClusterDetailModal';
@@ -15,7 +16,8 @@ import SecurityAuditModal from './components/SecurityAuditModal';
 import AuthModal from './components/AuthModal';
 import UpgradeModal from './components/UpgradeModal';
 import TerminalModal from './components/TerminalModal';
-import { Activity, Bell, Bot, Send, CheckCircle, Settings, Cpu, Key, Shield, Trash2, Zap, Move, RefreshCw } from 'lucide-react';
+import DocsModal from './components/DocsModal';
+import { Activity, Bell, Bot, Send, CheckCircle, Settings, Cpu, Key, Shield, Trash2, Zap, Move, RefreshCw, Volume2 } from 'lucide-react';
 import { soundFx } from './utils/audioFx';
 
 export default function App() {
@@ -29,6 +31,7 @@ export default function App() {
   const [showSecurityModal, setShowSecurityModal] = useState(false);
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
   const [showTerminalModal, setShowTerminalModal] = useState(false);
+  const [showDocsModal, setShowDocsModal] = useState(false);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [aiQueryResult, setAiQueryResult] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -74,7 +77,7 @@ export default function App() {
     return () => {
       if (sseSource) sseSource.close();
     };
-  }, []);
+  }, [alertPersona]);
 
   useEffect(() => {
     const savedToken = localStorage.getItem('zelqora_token');
@@ -184,14 +187,20 @@ export default function App() {
   };
 
   const triggerEmergencySiren = (msg) => {
-    soundFx.playIncidentAlarm();
+    soundFx.playPersonaAlarm(alertPersona);
     setSirenActive(true);
     triggerToast(msg, "error");
     setTimeout(() => setSirenActive(false), 3600);
   };
 
+  const handlePersonaChange = (newPersona) => {
+    setAlertPersona(newPersona);
+    soundFx.playPersonaAlarm(newPersona);
+    triggerToast(`Audio persona preview: ${newPersona.replace('_', ' ').toUpperCase()}`, "info");
+  };
+
   const handleTestAlert = async () => {
-    triggerEmergencySiren(`EMERGENCY SIREN ALERT: Pod payment-processor-7b89f5d69-x92kl is in CrashLoopBackOff!`);
+    triggerEmergencySiren(`EMERGENCY INCIDENT: Pod payment-processor-7b89f5d69-x92kl is in CrashLoopBackOff!`);
     try {
       await fetch('/api/v1/alerts/test', {
         method: 'POST',
@@ -301,6 +310,7 @@ export default function App() {
           onOpenSecurityModal={() => setShowSecurityModal(true)}
           onOpenUpgradeModal={() => setShowUpgradeModal(true)}
           onOpenTerminalModal={() => setShowTerminalModal(true)}
+          onOpenDocsModal={() => setShowDocsModal(true)}
           onOpenAuthModal={() => setShowAuthModal(true)}
           onLogout={handleLogout}
           searchQuery={searchQuery}
@@ -339,7 +349,7 @@ export default function App() {
               Real-time Health
             </div>
             <div className="stat-desc" style={{ color: 'var(--text-muted)' }}>
-              Monitoring {clusters.length || 24} clusters across Azure AKS, AWS EKS & Private VNets
+              Monitoring {clusters.length || 24} clusters across Azure AKS, AWS EKS, OpenShift & Private VNets
             </div>
           </div>
 
@@ -571,12 +581,9 @@ export default function App() {
           </div>
         )}
 
-        {/* Tab 6: NAMESPACES */}
+        {/* Tab 6: DEDICATED NAMESPACES VIEW */}
         {activeTab === 'namespaces' && (
-          <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '24px' }}>
-            <h3 style={{ fontSize: '1.2rem', marginBottom: '16px' }}>Namespace Resource Isolation</h3>
-            <HealthMatrix />
-          </div>
+          <NamespacesView />
         )}
 
         {/* Tab 7: DEDICATED RESOURCES VIEW */}
@@ -586,7 +593,7 @@ export default function App() {
               <Cpu size={24} color="var(--accent-cyan)" />
               <div>
                 <h3 style={{ fontSize: '1.3rem' }}>Fleet Resource Utilization & Quotas</h3>
-                <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>Global CPU, RAM, Disk I/O, and Network Packet Throughput</p>
+                <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>Global CPU, RAM, Network Packet RX/TX, and Persistent Volume Storage</p>
               </div>
             </div>
 
@@ -604,6 +611,10 @@ export default function App() {
                     <strong style={{ color: '#F59E0B' }}>410 GB / 500 GB (82%)</strong>
                   </li>
                   <li style={{ display: 'flex', justifyContent: 'space-between' }}>
+                    <span>client-y-prod Persistent Volumes</span>
+                    <strong style={{ color: '#EF4444' }}>460 GB / 500 GB (92%)</strong>
+                  </li>
+                  <li style={{ display: 'flex', justifyContent: 'space-between' }}>
                     <span>staging-us Persistent Volumes</span>
                     <strong style={{ color: '#10B981' }}>45 GB / 200 GB (22%)</strong>
                   </li>
@@ -619,12 +630,12 @@ export default function App() {
             <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '16px' }}>
               <Bell size={24} color="var(--accent-purple)" />
               <div>
-                <h3 style={{ fontSize: '1.3rem' }}>Alerting Webhooks & Channels</h3>
-                <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>Configure Slack, MS Teams Adaptive Cards, and Discord webhooks</p>
+                <h3 style={{ fontSize: '1.3rem' }}>Alerting Webhooks & Persona Audio</h3>
+                <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>Configure Slack, MS Teams, and distinctive peaceful synthesized alarms</p>
               </div>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px', marginTop: '20px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1.1fr 1fr', gap: '24px', marginTop: '20px' }}>
               <div>
                 <label style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '8px' }}>
                   Slack / Discord Webhook URL
@@ -639,22 +650,22 @@ export default function App() {
                 />
 
                 <label style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '8px' }}>
-                  Alert Persona Style
+                  Alert Persona & Audio Sound Style
                 </label>
                 <select 
                   value={alertPersona}
-                  onChange={(e) => setAlertPersona(e.target.value)}
+                  onChange={(e) => handlePersonaChange(e.target.value)}
                   style={{ width: '100%', padding: '10px 14px', background: '#0F172A', border: '1px solid var(--border-color)', color: '#FFFFFF', borderRadius: '8px', marginBottom: '20px' }}
                 >
-                  <option value="devops_witty">Witty DevOps ("Houston, we have an issue...")</option>
-                  <option value="executive">Executive Summary ("Cluster requires attention...")</option>
-                  <option value="standard">Standard SRE Alert ("CRITICAL: CrashLoopBackOff")</option>
+                  <option value="devops_witty">✨ Witty DevOps (Peaceful Harmonic Arpeggiated Chime)</option>
+                  <option value="executive">🍷 Executive Summary (Deep Resonant Glass Chord)</option>
+                  <option value="standard">🎯 Standard SRE (Clean Dual Sonar Ping)</option>
                 </select>
 
                 <div style={{ display: 'flex', gap: '12px' }}>
-                  <button className="btn btn-primary" onClick={handleTestAlert} style={{ background: 'linear-gradient(135deg, #EF4444, #F59E0B)' }}>
-                    <Zap size={16} />
-                    <span>Dispatch Test Incident Siren</span>
+                  <button className="btn btn-primary" onClick={handleTestAlert} style={{ background: 'linear-gradient(135deg, #8B5CF6, #06B6D4)' }}>
+                    <Volume2 size={16} />
+                    <span>Play {alertPersona.replace('_', ' ').toUpperCase()} Tone</span>
                   </button>
                   <button className="btn btn-secondary" onClick={() => { soundFx.playClick(); triggerToast("Alert webhook saved!", "success"); }}>
                     <CheckCircle size={16} color="#10B981" />
@@ -669,7 +680,7 @@ export default function App() {
                   <li>✅ Slack Webhook: Active (Cooldown 5 mins)</li>
                   <li>✅ MS Teams Adaptive Cards: Connected</li>
                   <li>✅ Discord Embeds: Configured</li>
-                  <li>✅ Deadman's Switch Heartbeat: Active (3m timeout)</li>
+                  <li>🎵 Audio Engine: Web Audio API Procedural Synthesizer</li>
                   <li>⚡ Real-Time SSE Emergency Siren Sentinel: Online</li>
                 </ul>
               </div>
@@ -790,6 +801,7 @@ export default function App() {
         <AddClusterModal 
           onClose={() => setShowAddModal(false)} 
           onSubmit={handleAddCluster} 
+          onOpenDocs={() => setShowDocsModal(true)}
         />
       )}
 
@@ -828,6 +840,12 @@ export default function App() {
       {showTerminalModal && (
         <TerminalModal 
           onClose={() => setShowTerminalModal(false)} 
+        />
+      )}
+
+      {showDocsModal && (
+        <DocsModal 
+          onClose={() => setShowDocsModal(false)} 
         />
       )}
 
