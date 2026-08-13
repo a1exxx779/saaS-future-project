@@ -3,7 +3,7 @@ import { X, Upload, Server } from 'lucide-react';
 
 export default function AddClusterModal({ onClose, onSubmit }) {
   const [name, setName] = useState('');
-  const [provider, setProvider] = useState('Azure AKS');
+  const [provider, setProvider] = useState('Azure Red Hat OpenShift (ARO)');
   const [kubeconfigContent, setKubeconfigContent] = useState('');
   const [isMock, setIsMock] = useState(false);
 
@@ -33,7 +33,7 @@ export default function AddClusterModal({ onClose, onSubmit }) {
             <input 
               type="text" 
               className="form-input" 
-              placeholder="e.g. Client-A Production AKS" 
+              placeholder="e.g. Enterprise OpenShift ARO Prod" 
               value={name} 
               onChange={(e) => setName(e.target.value)} 
               required 
@@ -41,12 +41,14 @@ export default function AddClusterModal({ onClose, onSubmit }) {
           </div>
 
           <div className="form-group">
-            <label className="form-label">Cloud Provider / Location</label>
+            <label className="form-label">Cloud Provider / Distribution Platform</label>
             <select 
               className="form-input" 
               value={provider} 
               onChange={(e) => setProvider(e.target.value)}
             >
+              <option value="Azure Red Hat OpenShift (ARO)">Red Hat OpenShift (Azure ARO)</option>
+              <option value="Red Hat OpenShift (OCP)">Red Hat OpenShift (OCP On-Prem)</option>
               <option value="Azure AKS">Azure AKS</option>
               <option value="AWS EKS">AWS EKS</option>
               <option value="Google GKE">Google GKE</option>
@@ -60,12 +62,12 @@ export default function AddClusterModal({ onClose, onSubmit }) {
             <textarea 
               className="form-textarea" 
               rows={5} 
-              placeholder="Paste your kubeconfig YAML content here..." 
+              placeholder="Paste your OpenShift / Kubernetes kubeconfig YAML content here..." 
               value={kubeconfigContent} 
               onChange={(e) => setKubeconfigContent(e.target.value)}
             />
             <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '6px' }}>
-              🔒 For security, provide a Kubeconfig token tied to a ServiceAccount with ClusterRole read-only permissions (`get`, `list` on pods, nodes, namespaces, events).
+              🔒 Compatible with Red Hat OpenShift, AKS, EKS & GKE via standard ServiceAccount read-only RBAC tokens (`get`, `list` on pods, nodes, namespaces).
             </p>
           </div>
 
