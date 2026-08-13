@@ -3,9 +3,11 @@ name: PR Review & Code Quality Bot
 on:
   pull_request:
     types: [opened, synchronize, reopened]
+  workflow_dispatch:
 
 permissions:
   contents: read
+  issues: write
   pull-requests: write
 
 jobs:
@@ -47,6 +49,12 @@ jobs:
           script: |
             const fs = require('fs');
             
+            const prNumber = context.issue && context.issue.number ? context.issue.number : null;
+            if (!prNumber) {
+              console.log("No active Pull Request associated with this run. Skipping PR comment.");
+              return;
+            }
+
             let covReport = "No coverage output generated.";
             if (fs.existsSync('coverage_report.txt')) {
               covReport = fs.readFileSync('coverage_report.txt', 'utf8');
@@ -73,8 +81,8 @@ ${ruffReport}
 ---
 *Automated review posted by K8s Pulse CI Sentinel.*`;
 
-            github.rest.issues.createComment({
-              issue_number: context.issue.number,
+            await github.rest.issues.createComment({
+              issue_number: prNumber,
               owner: context.repo.owner,
               repo: context.repo.repo,
               body: body
