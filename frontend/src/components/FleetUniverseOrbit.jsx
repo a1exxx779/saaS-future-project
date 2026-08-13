@@ -6,14 +6,34 @@ export default function FleetUniverseOrbit({ clusters, onSelectCluster }) {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const containerRef = useRef(null);
 
-  const orbClusters = [
-    { id: "cluster-01", name: "prod-us-west", status: "Healthy", x: 28, y: 35, color: "#10B981" },
-    { id: "cluster-02", name: "prod-eu-central", status: "Warning", x: 48, y: 30, color: "#F59E0B" },
-    { id: "cluster-03", name: "client-y-prod", status: "Critical", x: 72, y: 42, color: "#EF4444" },
-    { id: "cluster-04", name: "client-p-south", status: "Healthy", x: 62, y: 36, color: "#10B981" },
-    { id: "cluster-05", name: "staging-us", status: "Healthy", x: 38, y: 48, color: "#10B981" },
-    { id: "cluster-06", name: "client-x-prod", status: "Critical", x: 68, y: 30, color: "#EF4444" }
+  // Preset orbital coordinates for up to 8 cluster gems
+  const orbitCoords = [
+    { x: 28, y: 35 },
+    { x: 48, y: 30 },
+    { x: 72, y: 42 },
+    { x: 62, y: 36 },
+    { x: 38, y: 48 },
+    { x: 68, y: 30 },
+    { x: 25, y: 55 },
+    { x: 78, y: 52 }
   ];
+
+  const displayClusters = (clusters && clusters.length > 0 ? clusters : [
+    { cluster_id: "cluster-01", name: "prod-us-west", overall_status: "Healthy" },
+    { cluster_id: "cluster-02", name: "prod-eu-central", overall_status: "Warning" },
+    { cluster_id: "cluster-03", name: "client-y-prod", overall_status: "Critical" },
+    { cluster_id: "cluster-04", name: "client-p-south", overall_status: "Healthy" },
+    { cluster_id: "cluster-05", name: "staging-us", overall_status: "Healthy" }
+  ]).map((c, idx) => {
+    const coords = orbitCoords[idx % orbitCoords.length];
+    const color = c.overall_status === 'Healthy' ? '#10B981' : (c.overall_status === 'Warning' ? '#F59E0B' : '#EF4444');
+    return {
+      ...c,
+      x: coords.x,
+      y: coords.y,
+      color
+    };
+  });
 
   const handleZoomIn = () => setZoomLevel((prev) => Math.min(prev + 0.25, 2.2));
   const handleZoomOut = () => setZoomLevel((prev) => Math.max(prev - 0.25, 0.6));
@@ -50,7 +70,7 @@ export default function FleetUniverseOrbit({ clusters, onSelectCluster }) {
           Fleet Universe
         </h3>
         <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-          Real-time health visualization across {clusters.length || 24} clusters (Zoom: {Math.round(zoomLevel * 100)}%)
+          Real-time health visualization across {displayClusters.length} clusters (Zoom: {Math.round(zoomLevel * 100)}%)
         </p>
       </div>
 
@@ -108,52 +128,49 @@ export default function FleetUniverseOrbit({ clusters, onSelectCluster }) {
         </svg>
 
         {/* Orbiting Cluster Polyhedrons / Nodes */}
-        {orbClusters.map((c) => {
-          const clusterRef = clusters.find(cl => cl.cluster_id === c.id) || clusters[0];
-          return (
-            <div 
-              key={c.id} 
-              onClick={() => onSelectCluster && onSelectCluster(clusterRef)}
-              style={{
-                position: 'absolute',
-                top: `${c.y}%`,
-                left: `${c.x}%`,
-                transform: 'translate(-50%, -50%)',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                cursor: 'pointer',
-                zIndex: 20
-              }}
-            >
-              <div style={{
-                width: '18px',
-                height: '18px',
-                borderRadius: '4px',
-                transform: 'rotate(45deg)',
-                background: c.color,
-                boxShadow: `0 0 15px ${c.color}`,
-                border: '2px solid rgba(255,255,255,0.8)'
-              }} />
-              <div style={{
-                background: 'rgba(15, 23, 42, 0.85)',
-                border: '1px solid var(--border-color)',
-                padding: '3px 8px',
-                borderRadius: '6px',
-                fontSize: '0.75rem',
-                fontWeight: 600,
-                color: '#FFFFFF',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                backdropFilter: 'blur(8px)'
-              }}>
-                <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: c.color }} />
-                {c.name}
-              </div>
+        {displayClusters.map((c) => (
+          <div 
+            key={c.cluster_id || c.name} 
+            onClick={() => onSelectCluster && onSelectCluster(c)}
+            style={{
+              position: 'absolute',
+              top: `${c.y}%`,
+              left: `${c.x}%`,
+              transform: 'translate(-50%, -50%)',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              cursor: 'pointer',
+              zIndex: 20
+            }}
+          >
+            <div style={{
+              width: '18px',
+              height: '18px',
+              borderRadius: '4px',
+              transform: 'rotate(45deg)',
+              background: c.color,
+              boxShadow: `0 0 15px ${c.color}`,
+              border: '2px solid rgba(255,255,255,0.8)'
+            }} />
+            <div style={{
+              background: 'rgba(15, 23, 42, 0.85)',
+              border: '1px solid var(--border-color)',
+              padding: '3px 8px',
+              borderRadius: '6px',
+              fontSize: '0.75rem',
+              fontWeight: 600,
+              color: '#FFFFFF',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              backdropFilter: 'blur(8px)'
+            }}>
+              <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: c.color }} />
+              {c.name}
             </div>
-          );
-        })}
+          </div>
+        ))}
       </div>
     </div>
   );

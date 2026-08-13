@@ -11,7 +11,10 @@ export default function Header({
   onOpenScorecardModal,
   onOpenSecurityModal,
   onOpenAuthModal, 
-  onLogout
+  onLogout,
+  searchQuery,
+  onSearchChange,
+  searchInputRef
 }) {
   return (
     <header className="app-header">
@@ -32,13 +35,16 @@ export default function Header({
         </h2>
       </div>
 
-      {/* Center Search Input */}
+      {/* Center Search Input with Keyboard Target */}
       <div className="search-bar">
         <Search size={16} color="var(--text-muted)" />
         <input 
+          ref={searchInputRef}
           type="text" 
           className="search-input" 
-          placeholder="Search clusters, namespaces, pods... (⌘K)" 
+          placeholder="Search clusters, namespaces, pods... (⌘K / Ctrl+K)" 
+          value={searchQuery || ''}
+          onChange={(e) => onSearchChange && onSearchChange(e.target.value)}
         />
       </div>
 
