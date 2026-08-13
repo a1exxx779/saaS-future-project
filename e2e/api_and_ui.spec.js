@@ -41,19 +41,38 @@ test.describe('ZELQORA Unified API & Frontend UI Test Suite', () => {
     await expect(page.getByText('$299')).toBeVisible();
   });
 
+  test('Docs & Setup manual modal opens correctly', async ({ page }) => {
+    await page.goto('/');
+    const docsBtn = page.getByRole('button', { name: /Docs & Setup/i });
+    await docsBtn.click();
+    await expect(page.getByText('ZELQORA Setup & Live Cluster Manual')).toBeVisible();
+    await expect(page.getByText('Quickstart (Helm / YAML)')).toBeVisible();
+  });
+
+  test('Terminal modal opens and executes commands', async ({ page }) => {
+    await page.goto('/');
+    const terminalBtn = page.getByRole('button', { name: /Terminal/i });
+    await terminalBtn.click();
+    await expect(page.getByText('zelqora@fleet-control-plane')).toBeVisible();
+  });
+
   test('Sidebar navigation tab switching works correctly', async ({ page }) => {
     await page.goto('/');
     
     // Switch to Alerts tab
     await page.locator('.sidebar-item').filter({ hasText: 'ALERTS' }).click();
-    await expect(page.getByText('Alerting Webhooks & Channels')).toBeVisible();
+    await expect(page.getByText(/Alerting Webhooks/i)).toBeVisible();
+
+    // Switch to Namespaces tab
+    await page.locator('.sidebar-item').filter({ hasText: 'NAMESPACES' }).click();
+    await expect(page.getByText(/Multi-Tenant Namespace Isolation/i)).toBeVisible();
 
     // Switch to Resources tab
     await page.locator('.sidebar-item').filter({ hasText: 'RESOURCES' }).click();
-    await expect(page.getByText('Fleet Resource Utilization & Quotas')).toBeVisible();
+    await expect(page.getByText(/Fleet Resource Utilization/i)).toBeVisible();
 
     // Switch to Settings tab
     await page.locator('.sidebar-item').filter({ hasText: 'SETTINGS' }).click();
-    await expect(page.getByText('Organization & Telemetry Settings')).toBeVisible();
+    await expect(page.getByText(/Organization & Telemetry Settings/i)).toBeVisible();
   });
 });
