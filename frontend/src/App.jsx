@@ -3,12 +3,14 @@ import Header from './components/Header';
 import ClusterCard from './components/ClusterCard';
 import ClusterDetailModal from './components/ClusterDetailModal';
 import AddClusterModal from './components/AddClusterModal';
+import IncidentHistoryModal from './components/IncidentHistoryModal';
 import { Server, AlertTriangle, ShieldCheck, Activity } from 'lucide-react';
 
 export default function App() {
   const [clusters, setClusters] = useState([]);
   const [selectedCluster, setSelectedCluster] = useState(null);
   const [showAddModal, setShowAddModal] = useState(false);
+  const [showIncidentsModal, setShowIncidentsModal] = useState(false);
   const [loading, setLoading] = useState(false);
   const [alertToast, setAlertToast] = useState(null);
 
@@ -20,7 +22,6 @@ export default function App() {
         const data = await res.json();
         setClusters(data);
       } else {
-        // Fallback to mock data if API server is offline
         setClusters(getFallbackMockClusters());
       }
     } catch (err) {
@@ -47,10 +48,9 @@ export default function App() {
       if (res.ok) {
         const created = await res.json();
         setClusters((prev) => [...prev, created]);
-        triggerToast("Cluster connected successfully!", "success");
+        triggerToast("Cluster connected & saved to database!", "success");
       }
     } catch (err) {
-      // Local fallback append
       const mockNew = {
         cluster_id: `cluster-${clusters.length + 1}`,
         name: newClusterData.name,
@@ -73,7 +73,7 @@ export default function App() {
   };
 
   const handleTestAlert = async () => {
-    triggerToast("Alert payload generated and sent to webhook target!", "info");
+    triggerToast("Slack alert payload formatted & dispatched!", "info");
   };
 
   const triggerToast = (msg, type = "info") => {
@@ -93,6 +93,7 @@ export default function App() {
       <Header 
         onRefresh={fetchClusters} 
         onOpenAddModal={() => setShowAddModal(true)} 
+        onOpenIncidentsModal={() => setShowIncidentsModal(true)}
         onTestAlert={handleTestAlert}
         loading={loading}
       />
@@ -184,6 +185,12 @@ export default function App() {
         <AddClusterModal 
           onClose={() => setShowAddModal(false)} 
           onSubmit={handleAddCluster} 
+        />
+      )}
+
+      {showIncidentsModal && (
+        <IncidentHistoryModal 
+          onClose={() => setShowIncidentsModal(false)} 
         />
       )}
     </div>

@@ -2,8 +2,11 @@ import httpx
 import logging
 from datetime import datetime, timezone
 from fastapi import APIRouter, HTTPException, Depends
-from typing import List, Dict
+from sqlalchemy.orm import Session
+from typing import List, Optional
 
+from app.db.database import get_db, init_db
+from app.db.models import ClusterDB, IncidentDB, AlertConfigDB, utc_now_str
 from app.models.schemas import (
     ClusterOverview, ClusterAddRequest, AlertWebhookPayload
 )
@@ -13,21 +16,32 @@ from app.config import settings
 router = APIRouter()
 logger = logging.getLogger("api_routes")
 
-# In-memory store for MVP registered clusters
-REGISTERED_CLUSTERS: Dict[str, Dict] = {
-    "cluster-01": {
-        "id": "cluster-01",
-        "name": "Production Client AKS",
-        "provider": "Azure AKS",
-        "is_mock": True
-    },
-    "cluster-02": {
-        "id": "cluster-02",
-        "name": "Staging EKS Cluster",
-        "provider": "AWS EKS",
-        "is_mock": True
-    }
-}
+def seed_initial_clusters_if_empty(db: Session):
+    if db.query(ClusterDB).count() == 0:
+        c1 = ClusterDB(
+            id="cluster-01",
+            name="Production Client AKS",
+            provider="Azure AKS",
+            is_mock=True,
+            overall_status="Warning",
+            total_nodes=3,
+            ready_nodes=3,
+            total_pods=41,
+            problematic_pods_count=2
+        )
+        c2 = ClusterDB(
+            id="cluster-02",
+            name="Staging EKS Cluster",
+            provider="AWS EKS",
+            is_mock=True,
+            overall_status="Healthy",
+            total_nodes=2,
+            ready_nodes=2,
+            total_pods=19,
+            problematic_pods_count=0
+        )
+        db.add_all([c1, c2])
+        db.commit()
 
 @router.get("/health")
 def health_check():
@@ -38,40 +52,77 @@ def health_check():
     }
 
 @router.get("/clusters", response_model=List[ClusterOverview])
-def list_clusters():
-    summaries = []
-    for c_id, c_data in REGISTERED_CLUSTERS.items():
-        collector = K8sClusterCollector(is_mock=c_data.get("is_mock", True))
-        overview = collector.get_cluster_overview(cluster_id=c_id, name=c_data.get("name"))
-        overview.provider = c_data.get("provider", "Generic K8s")
-        summaries.append(overview)
-    return summaries
+def list_clusters(db: Session = Depends(get_db)):
+    seed_initial_clusters_if_empty(db)
+    clusters_db = db.query(ClusterDB).all()
+    
+    overviews = []
+    for c in clusters_db:
+        collector = K8sClusterCollector(kubeconfig_str=c.kubeconfig_content, is_mock=c.is_mock)
+        overview = collector.get_cluster_overview(cluster_id=c.id, name=c.name)
+        overview.provider = c.provider
+        
+        # Update database cached overview stats
+        c.overall_status = overview.overall_status
+        c.ready_nodes = overview.ready_nodes
+        c.total_nodes = overview.total_nodes
+        c.problematic_pods_count = overview.problematic_pods_count
+        
+        overviews.append(overview)
+    
+    db.commit()
+    return overviews
 
 @router.get("/clusters/{cluster_id}", response_model=ClusterOverview)
-def get_cluster_detail(cluster_id: str):
-    if cluster_id not in REGISTERED_CLUSTERS:
-        raise HTTPException(status_code=404, detail="Cluster not found")
+def get_cluster_detail(cluster_id: str, db: Session = Depends(get_db)):
+    cluster = db.query(ClusterDB).filter(ClusterDB.id == cluster_id).first()
+    if not cluster:
+        raise HTTPException(status_code=404, detail="Cluster not found in database")
     
-    c_data = REGISTERED_CLUSTERS[cluster_id]
-    collector = K8sClusterCollector(is_mock=c_data.get("is_mock", True))
-    return collector.get_cluster_overview(cluster_id=cluster_id, name=c_data.get("name"))
+    collector = K8sClusterCollector(kubeconfig_str=cluster.kubeconfig_content, is_mock=cluster.is_mock)
+    return collector.get_cluster_overview(cluster_id=cluster.id, name=cluster.name)
 
 @router.post("/clusters", response_model=ClusterOverview)
-def register_cluster(req: ClusterAddRequest):
-    new_id = f"cluster-{len(REGISTERED_CLUSTERS) + 1:02d}"
-    REGISTERED_CLUSTERS[new_id] = {
-        "id": new_id,
-        "name": req.name,
-        "provider": req.provider,
-        "is_mock": req.is_mock or (not req.kubeconfig_content)
-    }
+def register_cluster(req: ClusterAddRequest, db: Session = Depends(get_db)):
+    count = db.query(ClusterDB).count()
+    new_id = f"cluster-{count + 1:02d}"
     
-    collector = K8sClusterCollector(kubeconfig_str=req.kubeconfig_content, is_mock=req.is_mock)
+    new_cluster = ClusterDB(
+        id=new_id,
+        name=req.name,
+        provider=req.provider,
+        kubeconfig_content=req.kubeconfig_content,
+        is_mock=req.is_mock or (not req.kubeconfig_content),
+        overall_status="Healthy"
+    )
+    db.add(new_cluster)
+    db.commit()
+    
+    collector = K8sClusterCollector(kubeconfig_str=req.kubeconfig_content, is_mock=new_cluster.is_mock)
     return collector.get_cluster_overview(cluster_id=new_id, name=req.name)
+
+@router.get("/incidents")
+def list_incidents(db: Session = Depends(get_db)):
+    """Fetch recent incident audit logs from database."""
+    incidents = db.query(IncidentDB).order_by(IncidentDB.created_at.desc()).limit(50).all()
+    return [
+        {
+            "id": inc.id,
+            "cluster_id": inc.cluster_id,
+            "cluster_name": inc.cluster_name,
+            "issue_type": inc.issue_type,
+            "namespace": inc.namespace,
+            "pod_name": inc.pod_name,
+            "severity": inc.severity,
+            "message": inc.message,
+            "status": inc.status,
+            "created_at": inc.created_at,
+            "resolved_at": inc.resolved_at
+        } for inc in incidents
+    ]
 
 @router.post("/alerts/test")
 async def send_test_alert(webhook_url: str):
-    """Dispatches a test Slack/Webhook alert payload."""
     payload = AlertWebhookPayload(
         cluster_id="cluster-01",
         cluster_name="Production Client AKS",

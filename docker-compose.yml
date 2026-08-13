@@ -1,6 +1,23 @@
 version: '3.8'
 
 services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: k8s-pulse-postgres
+    environment:
+      - POSTGRES_DB=k8s_pulse
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=postgres_secret
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d k8s_pulse"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
   backend:
     build:
       context: ./backend
@@ -11,6 +28,10 @@ services:
     environment:
       - PORT=8000
       - MOCK_K8S_MODE=true
+      - DATABASE_URL=postgresql://postgres:postgres_secret@postgres:5432/k8s_pulse
+    depends_on:
+      postgres:
+        condition: service_healthy
     restart: unless-stopped
 
   frontend:
@@ -23,3 +44,6 @@ services:
     depends_on:
       - backend
     restart: unless-stopped
+
+volumes:
+  postgres_data:

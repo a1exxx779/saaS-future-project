@@ -1,7 +1,7 @@
 import React from 'react';
-import { Activity, Plus, RefreshCw, Bell } from 'lucide-react';
+import { Activity, Plus, RefreshCw, Bell, ShieldAlert } from 'lucide-react';
 
-export default function Header({ onRefresh, onOpenAddModal, onTestAlert, loading }) {
+export default function Header({ onRefresh, onOpenAddModal, onOpenIncidentsModal, onTestAlert, loading }) {
   return (
     <header className="app-header">
       <div className="brand">
@@ -15,6 +15,11 @@ export default function Header({ onRefresh, onOpenAddModal, onTestAlert, loading
       </div>
 
       <div className="header-actions">
+        <button className="btn btn-secondary" onClick={onOpenIncidentsModal}>
+          <ShieldAlert size={16} color="#EF4444" />
+          <span>Incident Log</span>
+        </button>
+
         <button className="btn btn-secondary" onClick={onTestAlert}>
           <Bell size={16} />
           <span>Test Slack Alert</span>
