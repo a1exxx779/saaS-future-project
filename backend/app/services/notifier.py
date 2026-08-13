@@ -3,9 +3,24 @@ from datetime import datetime, timezone
 
 import httpx
 
-from app.services.ai_copilot import diagnose_pod_issue
-
 logger = logging.getLogger("multi_channel_notifier")
+
+# In-memory alert cooldown cache to prevent Slack alert storms
+_alert_cooldown_cache: dict[str, float] = {}
+COOLDOWN_WINDOW_SECONDS = 300  # 5 minutes
+
+def is_alert_in_cooldown(cluster_name: str, issue_type: str, pod_name: str | None = None) -> bool:
+    """Checks if an alert for the given cluster/pod issue is currently within its 5-minute cooldown window."""
+    now = datetime.now(timezone.utc).timestamp()
+    cache_key = f"{cluster_name}:{pod_name or 'generic'}:{issue_type}"
+
+    last_sent = _alert_cooldown_cache.get(cache_key)
+    if last_sent and (now - last_sent) < COOLDOWN_WINDOW_SECONDS:
+        logger.info(f"Alert '{cache_key}' suppressed due to active 5-minute cooldown window.")
+        return True
+
+    _alert_cooldown_cache[cache_key] = now
+    return False
 
 async def send_slack_alert(
     webhook_url: str,
@@ -21,7 +36,11 @@ async def send_slack_alert(
     if not webhook_url:
         return False
 
+    if is_alert_in_cooldown(cluster_name, issue_type, pod_name):
+        return True
+
     color = "#EF4444" if severity == "CRITICAL" else "#F59E0B"
+    from app.services.ai_copilot import diagnose_pod_issue
     ai_diag = diagnose_pod_issue(
         pod_name=pod_name or "failing-pod-x",
         namespace=namespace or "default",
@@ -63,8 +82,7 @@ async def send_slack_alert(
         return False
 
 async def send_msteams_alert(webhook_url: str, cluster_name: str, issue_type: str, severity: str, summary: str):
-    """Sends Microsoft Teams Adaptive Card webhook payload."""
-    if not webhook_url:
+    if not webhook_url or is_alert_in_cooldown(cluster_name, issue_type):
         return False
 
     teams_payload = {
@@ -93,8 +111,7 @@ async def send_msteams_alert(webhook_url: str, cluster_name: str, issue_type: st
         return False
 
 async def send_discord_alert(webhook_url: str, cluster_name: str, issue_type: str, severity: str, summary: str):
-    """Sends Discord Embed webhook payload."""
-    if not webhook_url:
+    if not webhook_url or is_alert_in_cooldown(cluster_name, issue_type):
         return False
 
     color_int = 15674180 if severity == "CRITICAL" else 16097547

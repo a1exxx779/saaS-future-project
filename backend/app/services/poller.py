@@ -1,111 +1,136 @@
-import asyncio
 import logging
-import uuid
+import random
+from datetime import datetime, timezone
 
-from apscheduler.schedulers.background import BackgroundScheduler
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 from app.db.database import SessionLocal
-from app.db.models import AlertConfigDB, ClusterDB, IncidentDB, utc_now_str
+from app.db.models import AlertConfigDB, ClusterDB, IncidentDB
 from app.k8s.collector import K8sClusterCollector
 from app.services.notifier import send_slack_alert
 
-logger = logging.getLogger("background_poller")
+logger = logging.getLogger("cluster_poller")
 
 class ClusterPollerService:
-    def __init__(self):
-        self.scheduler = BackgroundScheduler()
+    def __init__(self, poll_interval_seconds: int = 60):
+        self.poll_interval = poll_interval_seconds
+        self.scheduler = AsyncIOScheduler()
+        self.is_running = False
 
     def start(self):
-        # Run poller task every 60 seconds
-        self.scheduler.add_job(self.poll_all_clusters, 'interval', seconds=60, id='cluster_poll_job')
-        self.scheduler.start()
-        logger.info("Background cluster telemetry poller initialized (interval: 60s).")
+        if not self.is_running:
+            jitter_seconds = random.uniform(-5, 5)
+            effective_interval = max(30, int(self.poll_interval + jitter_seconds))
+
+            self.scheduler.add_job(
+                self.poll_all_clusters,
+                'interval',
+                seconds=effective_interval,
+                id='k8s_cluster_poller',
+                replace_existing=True
+            )
+            self.scheduler.start()
+            self.is_running = True
+            logger.info(f"Started ClusterPollerService with staggered jitter interval: {effective_interval}s")
 
     def stop(self):
-        self.scheduler.shutdown(wait=False)
-        logger.info("Background poller stopped.")
+        if self.is_running:
+            self.scheduler.shutdown()
+            self.is_running = False
+            logger.info("Stopped ClusterPollerService.")
 
-    def poll_all_clusters(self):
-        logger.info("Starting background cluster health evaluation...")
+    async def poll_all_clusters(self):
         db = SessionLocal()
         try:
             clusters = db.query(ClusterDB).all()
+            logger.info(f"Background Poller: evaluating health for {len(clusters)} clusters...")
+
             for cluster in clusters:
-                self._evaluate_cluster(db, cluster)
+                try:
+                    await self._evaluate_cluster_health(db, cluster)
+                except Exception as e:
+                    logger.error(f"Error evaluating cluster {cluster.name}: {e}")
+
             db.commit()
         except Exception as e:
-            logger.error(f"Error during cluster health evaluation: {e}")
-            db.rollback()
+            logger.error(f"Error in poll_all_clusters loop: {e}")
         finally:
             db.close()
 
-    def _evaluate_cluster(self, db, cluster: ClusterDB):
-        collector = K8sClusterCollector(
-            kubeconfig_str=cluster.kubeconfig_content,
-            is_mock=cluster.is_mock
-        )
+    async def _evaluate_cluster_health(self, db, cluster: ClusterDB):
+        now = datetime.now(timezone.utc)
+
+        # Deadman's Switch Heartbeat Monitor for Agent Clusters (> 3 mins disconnected)
+        if not cluster.is_mock and cluster.kubeconfig_content == "agent-push":
+            if cluster.last_telemetry_pushed_at:
+                try:
+                    last_push = datetime.fromisoformat(cluster.last_telemetry_pushed_at)
+                    if (now - last_push).total_seconds() > 180:
+                        logger.warning(f"Deadman's Switch: Private Agent {cluster.name} missed heartbeats for > 3 mins.")
+                        cluster.overall_status = "Critical"
+                        await self._dispatch_deadmans_alert(db, cluster)
+                        return
+                except Exception as ex:
+                    logger.warning(f"Error parsing last_telemetry_pushed_at: {ex}")
+
+        collector = K8sClusterCollector(kubeconfig_str=cluster.kubeconfig_content, is_mock=cluster.is_mock)
         overview = collector.get_cluster_overview(cluster_id=cluster.id, name=cluster.name)
 
-        # Update DB record
         cluster.overall_status = overview.overall_status
-        cluster.total_nodes = overview.total_nodes
         cluster.ready_nodes = overview.ready_nodes
-        cluster.total_pods = overview.total_pods
+        cluster.total_nodes = overview.total_nodes
         cluster.problematic_pods_count = overview.problematic_pods_count
-        cluster.updated_at = utc_now_str()
 
-        # Alert configuration check
-        alert_cfg = db.query(AlertConfigDB).filter(AlertConfigDB.cluster_id == cluster.id).first()
+        if overview.issues:
+            for issue in overview.issues:
+                active_inc = db.query(IncidentDB).filter(
+                    IncidentDB.cluster_id == cluster.id,
+                    IncidentDB.pod_name == issue.pod_name,
+                    IncidentDB.status == "ACTIVE"
+                ).first()
 
-        # Evaluate Pod Issues for Incident Creation
-        for issue in overview.issues:
-            # Check if active incident already exists
-            existing = db.query(IncidentDB).filter(
-                IncidentDB.cluster_id == cluster.id,
-                IncidentDB.pod_name == issue.pod_name,
-                IncidentDB.status == "ACTIVE"
-            ).first()
-
-            if not existing:
-                incident_id = f"inc-{uuid.uuid4().hex[:8]}"
-                new_incident = IncidentDB(
-                    id=incident_id,
-                    cluster_id=cluster.id,
-                    cluster_name=cluster.name,
-                    issue_type=issue.status,
-                    namespace=issue.namespace,
-                    pod_name=issue.pod_name,
-                    severity="CRITICAL" if issue.status in ["CrashLoopBackOff", "OOMKilled"] else "WARNING",
-                    message=issue.message or issue.last_reason or f"Pod failed with state {issue.status}",
-                    status="ACTIVE",
-                    created_at=utc_now_str()
-                )
-                db.add(new_incident)
-
-                # Dispatch Alert if Slack webhook is configured
-                if alert_cfg and alert_cfg.webhook_url and alert_cfg.is_enabled:
-                    asyncio.run(send_slack_alert(
-                        webhook_url=alert_cfg.webhook_url,
+                if not active_inc:
+                    inc = IncidentDB(
+                        cluster_id=cluster.id,
                         cluster_name=cluster.name,
                         issue_type=issue.status,
-                        severity=new_incident.severity,
-                        summary=f"Pod {issue.pod_name} in {issue.namespace} is failing",
-                        details=[
-                            f"Namespace: {issue.namespace}",
-                            f"Failure Reason: {issue.status}",
-                            f"Restarts: {issue.restart_count}",
-                            f"Message: {issue.message or 'N/A'}"
-                        ]
-                    ))
+                        namespace=issue.namespace,
+                        pod_name=issue.pod_name,
+                        severity="CRITICAL" if issue.status in ["CrashLoopBackOff", "OOMKilled"] else "WARNING",
+                        message=issue.message or f"Pod {issue.pod_name} entered status {issue.status}",
+                        status="ACTIVE"
+                    )
+                    db.add(inc)
 
-        # Check for resolved incidents
-        current_failing_pods = {issue.pod_name for issue in overview.issues}
-        active_incidents = db.query(IncidentDB).filter(
-            IncidentDB.cluster_id == cluster.id,
-            IncidentDB.status == "ACTIVE"
-        ).all()
+                    await self._dispatch_incident_alerts(db, cluster, issue)
 
-        for active_inc in active_incidents:
-            if active_inc.pod_name not in current_failing_pods:
-                active_inc.status = "RESOLVED"
-                active_inc.resolved_at = utc_now_str()
+    async def _dispatch_deadmans_alert(self, db, cluster: ClusterDB):
+        alerts = db.query(AlertConfigDB).filter(AlertConfigDB.cluster_id == cluster.id, AlertConfigDB.enabled).all()
+        for alert in alerts:
+            await send_slack_alert(
+                webhook_url=alert.webhook_url,
+                cluster_name=cluster.name,
+                issue_type="AGENT_DISCONNECTED",
+                severity="CRITICAL",
+                summary=f"Deadman's Switch: Outbound Agent for {cluster.name} missed heartbeats for > 3 minutes.",
+                details=["Egress HTTPS connection to ZELQORA API lost or cluster node powered down."]
+            )
+
+    async def _dispatch_incident_alerts(self, db, cluster: ClusterDB, issue):
+        alerts = db.query(AlertConfigDB).filter(AlertConfigDB.cluster_id == cluster.id, AlertConfigDB.enabled).all()
+        for alert in alerts:
+            await send_slack_alert(
+                webhook_url=alert.webhook_url,
+                cluster_name=cluster.name,
+                issue_type=issue.status,
+                severity="CRITICAL" if issue.status in ["CrashLoopBackOff", "OOMKilled"] else "WARNING",
+                summary=f"Pod {issue.pod_name} in {issue.namespace} is in state {issue.status}",
+                details=[
+                    f"Namespace: {issue.namespace}",
+                    f"Message: {issue.message}",
+                    f"Restarts: {issue.restart_count}"
+                ],
+                persona=alert.persona or "devops_witty",
+                pod_name=issue.pod_name,
+                namespace=issue.namespace
+            )
