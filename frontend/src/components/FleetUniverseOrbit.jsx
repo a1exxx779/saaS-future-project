@@ -1,12 +1,12 @@
 import React, { useState, useRef } from 'react';
 import { ZoomIn, ZoomOut, Maximize2, Minimize2 } from 'lucide-react';
+import { soundFx } from '../utils/audioFx';
 
 export default function FleetUniverseOrbit({ clusters, onSelectCluster }) {
   const [zoomLevel, setZoomLevel] = useState(1);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const containerRef = useRef(null);
 
-  // Preset orbital coordinates for up to 8 cluster gems
   const orbitCoords = [
     { x: 28, y: 35 },
     { x: 48, y: 30 },
@@ -35,10 +35,11 @@ export default function FleetUniverseOrbit({ clusters, onSelectCluster }) {
     };
   });
 
-  const handleZoomIn = () => setZoomLevel((prev) => Math.min(prev + 0.25, 2.2));
-  const handleZoomOut = () => setZoomLevel((prev) => Math.max(prev - 0.25, 0.6));
+  const handleZoomIn = () => { soundFx.playClick(); setZoomLevel((prev) => Math.min(prev + 0.25, 2.2)); };
+  const handleZoomOut = () => { soundFx.playClick(); setZoomLevel((prev) => Math.max(prev - 0.25, 0.6)); };
 
   const toggleFullscreen = () => {
+    soundFx.playClick();
     if (!isFullscreen) {
       if (containerRef.current.requestFullscreen) {
         containerRef.current.requestFullscreen();
@@ -49,6 +50,11 @@ export default function FleetUniverseOrbit({ clusters, onSelectCluster }) {
       }
     }
     setIsFullscreen(!isFullscreen);
+  };
+
+  const handleGemClick = (c) => {
+    soundFx.playOrbitPing();
+    if (onSelectCluster) onSelectCluster(c);
   };
 
   return (
@@ -70,33 +76,14 @@ export default function FleetUniverseOrbit({ clusters, onSelectCluster }) {
           Fleet Universe
         </h3>
         <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-          Real-time health visualization across {displayClusters.length} clusters (Zoom: {Math.round(zoomLevel * 100)}%)
+          Real-time health telemetry across {displayClusters.length} clusters (Zoom: {Math.round(zoomLevel * 100)}%)
         </p>
       </div>
 
       <div style={{ position: 'absolute', top: '20px', right: '20px', display: 'flex', flexDirection: 'column', gap: '8px', zIndex: 10 }}>
-        <button 
-          className="btn btn-secondary" 
-          onClick={handleZoomIn} 
-          style={{ padding: '8px', borderRadius: '8px' }}
-          title="Zoom In (+25%)"
-        >
-          <ZoomIn size={16} />
-        </button>
-        <button 
-          className="btn btn-secondary" 
-          onClick={handleZoomOut} 
-          style={{ padding: '8px', borderRadius: '8px' }}
-          title="Zoom Out (-25%)"
-        >
-          <ZoomOut size={16} />
-        </button>
-        <button 
-          className="btn btn-secondary" 
-          onClick={toggleFullscreen} 
-          style={{ padding: '8px', borderRadius: '8px' }}
-          title="Toggle Fullscreen"
-        >
+        <button className="btn btn-secondary" onClick={handleZoomIn} style={{ padding: '8px', borderRadius: '8px' }} title="Zoom In (+25%)"><ZoomIn size={16} /></button>
+        <button className="btn btn-secondary" onClick={handleZoomOut} style={{ padding: '8px', borderRadius: '8px' }} title="Zoom Out (-25%)"><ZoomOut size={16} /></button>
+        <button className="btn btn-secondary" onClick={toggleFullscreen} style={{ padding: '8px', borderRadius: '8px' }} title="Toggle Fullscreen">
           {isFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
         </button>
       </div>
@@ -110,8 +97,23 @@ export default function FleetUniverseOrbit({ clusters, onSelectCluster }) {
         transformOrigin: 'center center',
         transition: 'transform 0.25s cubic-bezier(0.4, 0, 0.2, 1)'
       }}>
-        {/* SVG Orbital Universe */}
+        {/* SVG Orbital Universe & Energy Particle Beam Lines */}
         <svg style={{ width: '100%', height: '100%', position: 'absolute', top: 0, left: 0 }}>
+          {/* Energy Beam Connections to Central Core */}
+          {displayClusters.map((c) => (
+            <line 
+              key={`beam-${c.cluster_id || c.name}`}
+              x1={`${c.x}%`} 
+              y1={`${c.y}%`} 
+              x2="50%" 
+              y2="50%" 
+              stroke={c.color} 
+              strokeWidth="1.2" 
+              strokeOpacity="0.4" 
+              strokeDasharray="4 6" 
+            />
+          ))}
+
           <ellipse cx="50%" cy="50%" rx="38%" ry="22%" fill="none" stroke="rgba(139, 92, 246, 0.2)" strokeWidth="1.5" strokeDasharray="4 4" />
           <ellipse cx="50%" cy="50%" rx="28%" ry="16%" fill="none" stroke="rgba(59, 130, 246, 0.25)" strokeWidth="1.5" />
           <ellipse cx="50%" cy="50%" rx="18%" ry="10%" fill="none" stroke="rgba(6, 182, 212, 0.3)" strokeWidth="1.5" />
@@ -131,7 +133,7 @@ export default function FleetUniverseOrbit({ clusters, onSelectCluster }) {
         {displayClusters.map((c) => (
           <div 
             key={c.cluster_id || c.name} 
-            onClick={() => onSelectCluster && onSelectCluster(c)}
+            onClick={() => handleGemClick(c)}
             style={{
               position: 'absolute',
               top: `${c.y}%`,
@@ -150,8 +152,8 @@ export default function FleetUniverseOrbit({ clusters, onSelectCluster }) {
               borderRadius: '4px',
               transform: 'rotate(45deg)',
               background: c.color,
-              boxShadow: `0 0 15px ${c.color}`,
-              border: '2px solid rgba(255,255,255,0.8)'
+              boxShadow: `0 0 18px ${c.color}`,
+              border: '2px solid rgba(255,255,255,0.9)'
             }} />
             <div style={{
               background: 'rgba(15, 23, 42, 0.85)',

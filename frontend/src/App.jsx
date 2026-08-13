@@ -13,7 +13,9 @@ import CostRadarModal from './components/CostRadarModal';
 import ScorecardModal from './components/ScorecardModal';
 import SecurityAuditModal from './components/SecurityAuditModal';
 import AuthModal from './components/AuthModal';
-import { Activity, Bell, Settings, Bot, Send, ShieldCheck, CheckCircle } from 'lucide-react';
+import UpgradeModal from './components/UpgradeModal';
+import { Activity, Bell, Bot, Send, CheckCircle } from 'lucide-react';
+import { soundFx } from './utils/audioFx';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('overview');
@@ -24,6 +26,7 @@ export default function App() {
   const [showCostRadarModal, setShowCostRadarModal] = useState(false);
   const [showScorecardModal, setShowScorecardModal] = useState(false);
   const [showSecurityModal, setShowSecurityModal] = useState(false);
+  const [showUpgradeModal, setShowUpgradeModal] = useState(false);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [aiQueryResult, setAiQueryResult] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -33,7 +36,6 @@ export default function App() {
   const [user, setUser] = useState(null);
   const [token, setToken] = useState(null);
 
-  // Webhook settings state
   const [slackUrl, setSlackUrl] = useState('');
   const [alertPersona, setAlertPersona] = useState('devops_witty');
 
@@ -52,11 +54,11 @@ export default function App() {
     }
   }, []);
 
-  // Global Keyboard Shortcuts (Ctrl+K to search, Escape to close modals)
   useEffect(() => {
     const handleKeyDown = (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
         e.preventDefault();
+        soundFx.playClick();
         if (searchInputRef.current) {
           searchInputRef.current.focus();
         }
@@ -68,6 +70,7 @@ export default function App() {
         setShowCostRadarModal(false);
         setShowScorecardModal(false);
         setShowSecurityModal(false);
+        setShowUpgradeModal(false);
         setShowAuthModal(false);
         setAiQueryResult(null);
       }
@@ -105,6 +108,7 @@ export default function App() {
   }, [token]);
 
   const handleAddCluster = async (newClusterData) => {
+    soundFx.playHealSweep();
     try {
       const headers = { 'Content-Type': 'application/json' };
       if (token) {
@@ -144,6 +148,7 @@ export default function App() {
   };
 
   const handleTestAlert = async () => {
+    soundFx.playClick();
     try {
       const res = await fetch('/api/v1/alerts/test', {
         method: 'POST',
@@ -161,6 +166,7 @@ export default function App() {
   };
 
   const handleLogout = () => {
+    soundFx.playClick();
     localStorage.removeItem('zelqora_token');
     localStorage.removeItem('zelqora_user');
     setUser(null);
@@ -169,12 +175,14 @@ export default function App() {
   };
 
   const handleAuthSuccess = (userData, jwtToken) => {
+    soundFx.playHealSweep();
     setUser(userData);
     setToken(jwtToken);
     triggerToast(`Welcome back to ZELQORA, ${userData.full_name || userData.email}!`, "success");
   };
 
   const handleAiQuery = (query) => {
+    soundFx.playAiActivate();
     triggerToast(`ZELQORA AI analyzed: "${query}"`, "success");
     setAiQueryResult({
       query,
@@ -187,7 +195,6 @@ export default function App() {
     setTimeout(() => setAlertToast(null), 4000);
   };
 
-  // Filter clusters by search query
   const filteredClusters = clusters.filter(c => 
     c.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
     c.provider.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -197,7 +204,7 @@ export default function App() {
   return (
     <div className="app-layout">
       {/* Left Navigation Sidebar */}
-      <Sidebar activeTab={activeTab} setActiveTab={setActiveTab} />
+      <Sidebar activeTab={activeTab} setActiveTab={(tab) => { soundFx.playClick(); setActiveTab(tab); }} />
 
       {/* Main View Area */}
       <main className="main-content">
@@ -210,6 +217,7 @@ export default function App() {
           onOpenCostRadarModal={() => setShowCostRadarModal(true)}
           onOpenScorecardModal={() => setShowScorecardModal(true)}
           onOpenSecurityModal={() => setShowSecurityModal(true)}
+          onOpenUpgradeModal={() => setShowUpgradeModal(true)}
           onOpenAuthModal={() => setShowAuthModal(true)}
           onLogout={handleLogout}
           searchQuery={searchQuery}
@@ -242,7 +250,7 @@ export default function App() {
 
         {/* Top Summary Banner */}
         <div className="stats-banner">
-          <div className="stat-card" style={{ gridColumn: 'span 2', cursor: 'pointer' }} onClick={() => setActiveTab('overview')}>
+          <div className="stat-card" style={{ gridColumn: 'span 2', cursor: 'pointer' }} onClick={() => { soundFx.playClick(); setActiveTab('overview'); }}>
             <div className="stat-title">Fleet Universe</div>
             <div className="stat-value" style={{ color: '#FFFFFF', fontSize: '1.8rem' }}>
               Real-time Health
@@ -252,31 +260,31 @@ export default function App() {
             </div>
           </div>
 
-          <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => setActiveTab('clusters')}>
+          <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => { soundFx.playClick(); setActiveTab('clusters'); }}>
             <div className="stat-title">Total Clusters</div>
             <div className="stat-value" style={{ color: 'var(--accent-cyan)' }}>{clusters.length || 24}</div>
             <div style={{ height: '4px', background: 'linear-gradient(90deg, #06B6D4, transparent)', borderRadius: '2px', marginTop: '6px' }} />
           </div>
 
-          <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => setActiveTab('clusters')}>
+          <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => { soundFx.playClick(); setActiveTab('clusters'); }}>
             <div className="stat-title">Healthy</div>
             <div className="stat-value" style={{ color: '#10B981' }}>18</div>
             <div style={{ height: '4px', background: 'linear-gradient(90deg, #10B981, transparent)', borderRadius: '2px', marginTop: '6px' }} />
           </div>
 
-          <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => setActiveTab('incidents')}>
+          <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => { soundFx.playClick(); setActiveTab('incidents'); }}>
             <div className="stat-title">Warning</div>
             <div className="stat-value" style={{ color: '#F59E0B' }}>3</div>
             <div style={{ height: '4px', background: 'linear-gradient(90deg, #F59E0B, transparent)', borderRadius: '2px', marginTop: '6px' }} />
           </div>
 
-          <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => setActiveTab('incidents')}>
+          <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => { soundFx.playClick(); setActiveTab('incidents'); }}>
             <div className="stat-title">Critical</div>
             <div className="stat-value" style={{ color: '#EF4444' }}>3</div>
             <div style={{ height: '4px', background: 'linear-gradient(90deg, #EF4444, transparent)', borderRadius: '2px', marginTop: '6px' }} />
           </div>
 
-          <div className="stat-card" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }} onClick={() => setShowScorecardModal(true)}>
+          <div className="stat-card" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }} onClick={() => { soundFx.playClick(); setShowScorecardModal(true); }}>
             <div>
               <div className="stat-title">Fleet Health</div>
               <div className="stat-value" style={{ color: '#10B981', fontSize: '1.8rem' }}>94.2%</div>
@@ -298,7 +306,7 @@ export default function App() {
                 onSelectCluster={(c) => setSelectedCluster(c)} 
               />
               <RecentIncidentsFeed 
-                onOpenIncidentsModal={() => setShowIncidentsModal(true)} 
+                onOpenIncidentsModal={() => { soundFx.playClick(); setShowIncidentsModal(true); }} 
               />
             </div>
 
@@ -314,7 +322,7 @@ export default function App() {
           <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '24px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
               <h3 style={{ fontSize: '1.2rem' }}>Kubernetes Cluster Fleets ({filteredClusters.length})</h3>
-              <button className="btn btn-primary" onClick={() => setShowAddModal(true)}>
+              <button className="btn btn-primary" onClick={() => { soundFx.playClick(); setShowAddModal(true); }}>
                 + Connect Cluster
               </button>
             </div>
@@ -345,7 +353,7 @@ export default function App() {
                       {c.problematic_pods_count}
                     </td>
                     <td>
-                      <button className="btn btn-primary" onClick={() => setSelectedCluster(c)} style={{ padding: '4px 12px', fontSize: '0.8rem' }}>
+                      <button className="btn btn-primary" onClick={() => { soundFx.playOrbitPing(); setSelectedCluster(c); }} style={{ padding: '4px 12px', fontSize: '0.8rem' }}>
                         Inspect
                       </button>
                     </td>
@@ -360,7 +368,7 @@ export default function App() {
         {activeTab === 'incidents' && (
           <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '24px' }}>
             <h3 style={{ fontSize: '1.2rem', marginBottom: '16px' }}>Active Incident Audit Log</h3>
-            <RecentIncidentsFeed onOpenIncidentsModal={() => setShowIncidentsModal(true)} />
+            <RecentIncidentsFeed onOpenIncidentsModal={() => { soundFx.playClick(); setShowIncidentsModal(true); }} />
           </div>
         )}
 
@@ -483,7 +491,7 @@ export default function App() {
                     <Send size={16} />
                     <span>Dispatch Test Alert</span>
                   </button>
-                  <button className="btn btn-secondary" onClick={() => triggerToast("Alert webhook saved!", "success")}>
+                  <button className="btn btn-secondary" onClick={() => { soundFx.playClick(); triggerToast("Alert webhook saved!", "success"); }}>
                     <CheckCircle size={16} color="#10B981" />
                     <span>Save Settings</span>
                   </button>
@@ -563,6 +571,13 @@ export default function App() {
       {showSecurityModal && (
         <SecurityAuditModal 
           onClose={() => setShowSecurityModal(false)} 
+        />
+      )}
+
+      {showUpgradeModal && (
+        <UpgradeModal 
+          onClose={() => setShowUpgradeModal(false)} 
+          onUpgradeSuccess={(plan) => triggerToast(`🎉 Enterprise trial activated for ${plan.toUpperCase()} plan!`, "success")}
         />
       )}
 
