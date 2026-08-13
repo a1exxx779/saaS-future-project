@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Sparkles, Check, ShieldCheck, Zap, Server, Award, X } from 'lucide-react';
+import { Sparkles, Check, ShieldCheck, Zap, X } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 
 export default function UpgradeModal({ onClose, onUpgradeSuccess }) {
@@ -97,7 +97,7 @@ export default function UpgradeModal({ onClose, onUpgradeSuccess }) {
               <li style={{ display: 'flex', alignItems: 'center', gap: '8px' }}><Check size={16} color="#8B5CF6" /> 1-Click Self-Healing Remediations</li>
               <li style={{ display: 'flex', alignItems: 'center', gap: '8px' }}><Check size={16} color="#8B5CF6" /> AquaSec-Style Container Security Audit</li>
               <li style={{ display: 'flex', alignItems: 'center', gap: '8px' }}><Check size={16} color="#8B5CF6" /> 99.98% Uptime SLA Certificate</li>
-              <li style={{ display: 'flex', alignItems: 'center', gap: '8px' }}><Check size={16} color="#8B5CF6" /> 24/7 Dedicated SRE Support</li>
+              <li style={{ display: 'flex', alignItems: 'center', gap: '8px' }}><Check size={16} color="#8B5CF6" /> Priority Email & Community Support</li>
             </ul>
           </div>
         </div>
