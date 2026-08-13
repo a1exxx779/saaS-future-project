@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ChevronLeft, Search, Shield, DollarSign, User, LogOut, Volume2, VolumeX, Sparkles, Terminal, BookOpen, HelpCircle } from 'lucide-react';
+import { ChevronLeft, Search, Shield, DollarSign, User, LogOut, Volume2, VolumeX, Sparkles, Terminal, BookOpen, HelpCircle, FileText, Download } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 
 export default function Header({ 
@@ -27,6 +27,28 @@ export default function Header({
     const newState = soundFx.toggleSound();
     setSoundEnabled(newState);
     if (newState) soundFx.playClick();
+  };
+
+  const handleDownloadExecutiveReport = async () => {
+    soundFx.playClick();
+    try {
+      const res = await fetch('http://127.0.0.1:8000/api/v1/reports/fleet-summary?format=markdown');
+      if (res.ok) {
+        const text = await res.text();
+        const blob = new Blob([text], { type: 'text/markdown' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `zelqora-executive-sla-finops-report-${new Date().toISOString().slice(0, 10)}.md`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        soundFx.playSuccess();
+      }
+    } catch (e) {
+      console.error('Failed to download executive report', e);
+    }
   };
 
   return (
@@ -82,6 +104,17 @@ export default function Header({
         >
           <Terminal size={14} />
           <span>Terminal</span>
+        </button>
+
+        {/* Executive SLA & FinOps Report Export */}
+        <button 
+          className="btn btn-secondary" 
+          onClick={handleDownloadExecutiveReport}
+          style={{ borderColor: 'rgba(6, 182, 212, 0.4)', color: 'var(--accent-cyan)', fontSize: '0.8rem', padding: '6px 12px' }}
+          title="Download Executive SLA & FinOps Markdown Report"
+        >
+          <FileText size={14} />
+          <span>SLA Report</span>
         </button>
 
         {/* Docs & Setup Manual Button */}
