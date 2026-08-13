@@ -17,6 +17,8 @@ import AuthModal from './components/AuthModal';
 import UpgradeModal from './components/UpgradeModal';
 import TerminalModal from './components/TerminalModal';
 import DocsModal from './components/DocsModal';
+import SplashScreenModal from './components/SplashScreenModal';
+import InteractiveDemoShowcase from './components/InteractiveDemoShowcase';
 import { Activity, Bell, Bot, Send, CheckCircle, Settings, Cpu, Key, Shield, Trash2, Zap, Move, RefreshCw, Volume2 } from 'lucide-react';
 import { soundFx } from './utils/audioFx';
 
@@ -32,6 +34,11 @@ export default function App() {
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
   const [showTerminalModal, setShowTerminalModal] = useState(false);
   const [showDocsModal, setShowDocsModal] = useState(false);
+  const [showPresentationModal, setShowPresentationModal] = useState(false);
+  const [openedFromSplash, setOpenedFromSplash] = useState(false);
+  const [showSplashTour, setShowSplashTour] = useState(() => {
+    return localStorage.getItem('zelqora_hide_splash') !== 'true';
+  });
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [aiQueryResult, setAiQueryResult] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -311,6 +318,7 @@ export default function App() {
           onOpenUpgradeModal={() => setShowUpgradeModal(true)}
           onOpenTerminalModal={() => setShowTerminalModal(true)}
           onOpenDocsModal={() => setShowDocsModal(true)}
+          onOpenSplashTour={() => setShowSplashTour(true)}
           onOpenAuthModal={() => setShowAuthModal(true)}
           onLogout={handleLogout}
           searchQuery={searchQuery}
@@ -860,13 +868,66 @@ export default function App() {
 
       {showTerminalModal && (
         <TerminalModal 
-          onClose={() => setShowTerminalModal(false)} 
+          onClose={() => {
+            setShowTerminalModal(false);
+            if (openedFromSplash) {
+              setOpenedFromSplash(false);
+              setShowSplashTour(true);
+            }
+          }} 
         />
       )}
 
       {showDocsModal && (
         <DocsModal 
-          onClose={() => setShowDocsModal(false)} 
+          onClose={() => {
+            setShowDocsModal(false);
+            if (openedFromSplash) {
+              setOpenedFromSplash(false);
+              setShowSplashTour(true);
+            }
+          }} 
+        />
+      )}
+
+      {showPresentationModal && (
+        <InteractiveDemoShowcase 
+          onClose={() => {
+            setShowPresentationModal(false);
+            if (openedFromSplash) {
+              setOpenedFromSplash(false);
+              setShowSplashTour(true);
+            }
+          }}
+          onOpenTerminal={() => {
+            setShowPresentationModal(false);
+            setShowTerminalModal(true);
+          }}
+          onOpenUpgrade={() => {
+            setShowPresentationModal(false);
+            setShowUpgradeModal(true);
+          }}
+        />
+      )}
+
+      {showSplashTour && (
+        <SplashScreenModal 
+          onClose={() => setShowSplashTour(false)}
+          onOpenTerminal={() => {
+            setOpenedFromSplash(true);
+            setShowSplashTour(false);
+            setShowTerminalModal(true);
+          }}
+          onOpenDocs={() => {
+            setOpenedFromSplash(true);
+            setShowSplashTour(false);
+            setShowDocsModal(true);
+          }}
+          onOpenPresentation={() => {
+            setOpenedFromSplash(true);
+            setShowSplashTour(false);
+            setShowPresentationModal(true);
+          }}
         />
       )}
 

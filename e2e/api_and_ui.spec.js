@@ -27,13 +27,26 @@ test.describe('ZELQORA Unified API & Frontend UI Test Suite', () => {
   });
 
   // 2. FRONTEND BROWSER UI END-TO-END TESTS
+  test('Welcome Splash Tour renders with high-impact marketing slogan', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.getByText('Welcome to ZELQORA')).toBeVisible();
+    await expect(page.getByText(/From Pod Crashes to Autonomous Fleet Harmony in Sub-10ms/i)).toBeVisible();
+    
+    // Dismiss splash tour
+    const exploreBtn = page.getByRole('button', { name: /Explore Fleet Live Demo/i });
+    await exploreBtn.click();
+    await expect(page.getByText('Fleet Universe').first()).toBeVisible();
+  });
+
   test('Frontend dashboard renders logo and fleet universe stats', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('zelqora_hide_splash', 'true'));
     await page.goto('/');
     await expect(page.locator('.sidebar-brand')).toContainText('ZELQORA');
     await expect(page.getByText('Fleet Universe').first()).toBeVisible();
   });
 
   test('Upgrade Enterprise button opens pricing modal', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('zelqora_hide_splash', 'true'));
     await page.goto('/');
     const upgradeBtn = page.getByRole('button', { name: /Upgrade Enterprise/i });
     await upgradeBtn.click();
@@ -42,6 +55,7 @@ test.describe('ZELQORA Unified API & Frontend UI Test Suite', () => {
   });
 
   test('Docs & Setup manual modal opens correctly', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('zelqora_hide_splash', 'true'));
     await page.goto('/');
     const docsBtn = page.getByRole('button', { name: /Docs & Setup/i });
     await docsBtn.click();
@@ -50,6 +64,7 @@ test.describe('ZELQORA Unified API & Frontend UI Test Suite', () => {
   });
 
   test('Terminal modal opens and executes commands', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('zelqora_hide_splash', 'true'));
     await page.goto('/');
     const terminalBtn = page.getByRole('button', { name: /Terminal/i });
     await terminalBtn.click();
@@ -57,6 +72,7 @@ test.describe('ZELQORA Unified API & Frontend UI Test Suite', () => {
   });
 
   test('Sidebar navigation tab switching works correctly', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('zelqora_hide_splash', 'true'));
     await page.goto('/');
     
     // Switch to Alerts tab

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ChevronLeft, Search, Shield, DollarSign, User, LogOut, Volume2, VolumeX, Sparkles, Terminal, BookOpen } from 'lucide-react';
+import { ChevronLeft, Search, Shield, DollarSign, User, LogOut, Volume2, VolumeX, Sparkles, Terminal, BookOpen, HelpCircle } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 
 export default function Header({ 
@@ -14,6 +14,7 @@ export default function Header({
   onOpenUpgradeModal,
   onOpenTerminalModal,
   onOpenDocsModal,
+  onOpenSplashTour,
   onOpenAuthModal, 
   onLogout,
   searchQuery,
@@ -92,6 +93,16 @@ export default function Header({
         >
           <BookOpen size={14} />
           <span>Docs & Setup</span>
+        </button>
+
+        {/* Welcome Tour Button */}
+        <button 
+          className="btn btn-secondary" 
+          onClick={() => { soundFx.playClick(); onOpenSplashTour(); }}
+          style={{ padding: '6px 10px', color: 'var(--text-muted)' }}
+          title="Welcome Tour & Product Guide"
+        >
+          <HelpCircle size={16} />
         </button>
 
         {/* High-Converting Upgrade Button */}
