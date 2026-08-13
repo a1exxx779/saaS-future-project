@@ -18,7 +18,7 @@ export default function Header({
           <Activity size={24} color="#FFFFFF" />
         </div>
         <div>
-          <h1 className="brand-title">K8s Pulse</h1>
+          <h1 className="brand-title">KubeRadar</h1>
           <p className="brand-subtitle">Multi-Cluster Health Check & Pod Crash Sentinel</p>
         </div>
       </div>

@@ -21,14 +21,14 @@ export default function App() {
 
   useEffect(() => {
     // Check persistent auth state
-    const savedToken = localStorage.getItem('k8s_pulse_token');
-    const savedUser = localStorage.getItem('k8s_pulse_user');
+    const savedToken = localStorage.getItem('kuberadar_token');
+    const savedUser = localStorage.getItem('kuberadar_user');
     if (savedToken && savedUser) {
       setToken(savedToken);
       try {
         setUser(JSON.parse(savedUser));
       } catch (e) {
-        localStorage.removeItem('k8s_pulse_user');
+        localStorage.removeItem('kuberadar_user');
       }
     }
   }, []);
@@ -101,8 +101,8 @@ export default function App() {
   };
 
   const handleLogout = () => {
-    localStorage.removeItem('k8s_pulse_token');
-    localStorage.removeItem('k8s_pulse_user');
+    localStorage.removeItem('kuberadar_token');
+    localStorage.removeItem('kuberadar_user');
     setUser(null);
     setToken(null);
     triggerToast("Logged out successfully.", "info");

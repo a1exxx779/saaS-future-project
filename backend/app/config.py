@@ -2,7 +2,7 @@ import os
 
 
 class Settings:
-    PROJECT_NAME: str = "K8s Pulse Health Check Dashboard"
+    PROJECT_NAME: str = "KubeRadar Health Check Dashboard"
     API_V1_STR: str = "/api/v1"
     PORT: int = int(os.getenv("PORT", "8000"))
     MOCK_K8S_MODE: bool = os.getenv("MOCK_K8S_MODE", "true").lower() == "true"

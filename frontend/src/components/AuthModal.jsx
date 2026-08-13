@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, Lock, Mail, User, ShieldCheck } from 'lucide-react';
+import { X, ShieldCheck } from 'lucide-react';
 
 export default function AuthModal({ onClose, onAuthSuccess }) {
   const [isLogin, setIsLogin] = useState(true);
@@ -31,9 +31,8 @@ export default function AuthModal({ onClose, onAuthSuccess }) {
         throw new Error(data.detail || "Authentication failed.");
       }
 
-      // Save token and user in localStorage
-      localStorage.setItem('k8s_pulse_token', data.access_token);
-      localStorage.setItem('k8s_pulse_user', JSON.stringify(data.user));
+      localStorage.setItem('kuberadar_token', data.access_token);
+      localStorage.setItem('kuberadar_user', JSON.stringify(data.user));
 
       onAuthSuccess(data.user, data.access_token);
       onClose();
@@ -48,11 +47,10 @@ export default function AuthModal({ onClose, onAuthSuccess }) {
     <div className="modal-overlay" onClick={onClose}>
       <div className="modal-content" style={{ maxWidth: '440px' }} onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
-          <h2>{isLogin ? 'Sign In to K8s Pulse' : 'Create Account'}</h2>
+          <h2>{isLogin ? 'Sign In to KubeRadar' : 'Create KubeRadar Account'}</h2>
           <button className="close-btn" onClick={onClose}><X size={20} /></button>
         </div>
 
-        {/* Tab Selection */}
         <div style={{ display: 'flex', gap: '8px', marginBottom: '20px', background: 'rgba(0,0,0,0.3)', padding: '4px', borderRadius: '8px' }}>
           <button 
             type="button"
@@ -82,16 +80,14 @@ export default function AuthModal({ onClose, onAuthSuccess }) {
           {!isLogin && (
             <div className="form-group">
               <label className="form-label">Full Name</label>
-              <div style={{ position: 'relative' }}>
-                <input 
-                  type="text" 
-                  className="form-input" 
-                  placeholder="e.g. Alex Morgan" 
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  required
-                />
-              </div>
+              <input 
+                type="text" 
+                className="form-input" 
+                placeholder="e.g. Alex Morgan" 
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                required
+              />
             </div>
           )}
 
