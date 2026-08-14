@@ -159,20 +159,25 @@ def main():
                 logger.info("  🟢 Fleet status: All pods healthy & operational.")
 
             if args.url:
+                target_url = args.url.strip()
+                if not target_url.endswith("/api/v1/telemetry/push"):
+                    target_url = target_url.rstrip("/") + "/api/v1/telemetry/push"
+
                 payload_bytes = json.dumps(telemetry).encode("utf-8")
                 req = urllib.request.Request(
-                    args.url,
+                    target_url,
                     data=payload_bytes,
                     headers={
                         "Content-Type": "application/json",
                         "X-Zelqora-Agent-Token": args.token,
+                        "Bypass-Tunnel-Reminder": "true",
                         "User-Agent": "ZelqoraAgent/1.0"
                     },
                     method="POST"
                 )
                 try:
                     with urllib.request.urlopen(req, timeout=10) as resp:
-                        logger.info(f"  ✅ Outbound telemetry pushed to {args.url} (HTTP {resp.status})")
+                        logger.info(f"  ✅ Outbound telemetry pushed to {target_url} (HTTP {resp.status})")
                 except Exception as ex:
                     logger.warning(f"  ⚠️ Telemetry push failed: {ex}")
             else:
