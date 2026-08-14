@@ -154,6 +154,7 @@ def ingest_agent_telemetry(
 
     c_id = payload.cluster_id or f"cluster-{payload.cluster_name.lower().replace(' ', '-')}"
     cluster = db.query(ClusterDB).filter(ClusterDB.id == c_id).first()
+    raw_data_str = json.dumps(payload.dict())
     if not cluster:
         cluster = ClusterDB(
             id=c_id,
@@ -162,8 +163,10 @@ def ingest_agent_telemetry(
             overall_status=payload.overall_status,
             ready_nodes=payload.ready_nodes,
             total_nodes=payload.total_nodes,
+            total_pods=payload.total_pods,
             problematic_pods_count=payload.problematic_pods_count,
             kubeconfig_content="agent-push",
+            raw_telemetry_json=raw_data_str,
             is_mock=False,
         )
         db.add(cluster)
@@ -171,7 +174,9 @@ def ingest_agent_telemetry(
         cluster.overall_status = payload.overall_status
         cluster.ready_nodes = payload.ready_nodes
         cluster.total_nodes = payload.total_nodes
+        cluster.total_pods = payload.total_pods
         cluster.problematic_pods_count = payload.problematic_pods_count
+        cluster.raw_telemetry_json = raw_data_str
 
     cluster.last_telemetry_pushed_at = datetime.now(timezone.utc).isoformat()
     db.commit()
@@ -230,14 +235,35 @@ def list_clusters(db: Session = Depends(get_db), user: Optional[UserDB] = Depend
 
     overviews = []
     for c in clusters_db:
-        collector = K8sClusterCollector(kubeconfig_str=c.kubeconfig_content, is_mock=c.is_mock)
-        overview = collector.get_cluster_overview(cluster_id=c.id, name=c.name)
-        overview.provider = c.provider
+        if c.raw_telemetry_json:
+            try:
+                t = json.loads(c.raw_telemetry_json)
+                overview = ClusterOverview(
+                    cluster_id=c.id,
+                    name=c.name,
+                    provider=c.provider,
+                    overall_status=c.overall_status,
+                    total_nodes=c.total_nodes,
+                    ready_nodes=c.ready_nodes,
+                    total_pods=c.total_pods,
+                    problematic_pods_count=c.problematic_pods_count,
+                    nodes=[NodeStatus(**n) for n in t.get("nodes", [])],
+                    issues=[PodIssue(**i) for i in t.get("issues", [])],
+                    namespaces=[NamespaceUsage(**ns) for ns in t.get("namespaces", [])],
+                    last_checked_at=c.last_telemetry_pushed_at or datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
+                )
+            except Exception:
+                collector = K8sClusterCollector(kubeconfig_str=c.kubeconfig_content, is_mock=c.is_mock)
+                overview = collector.get_cluster_overview(cluster_id=c.id, name=c.name)
+        else:
+            collector = K8sClusterCollector(kubeconfig_str=c.kubeconfig_content, is_mock=c.is_mock)
+            overview = collector.get_cluster_overview(cluster_id=c.id, name=c.name)
+            overview.provider = c.provider
 
-        c.overall_status = overview.overall_status
-        c.ready_nodes = overview.ready_nodes
-        c.total_nodes = overview.total_nodes
-        c.problematic_pods_count = overview.problematic_pods_count
+            c.overall_status = overview.overall_status
+            c.ready_nodes = overview.ready_nodes
+            c.total_nodes = overview.total_nodes
+            c.problematic_pods_count = overview.problematic_pods_count
 
         overviews.append(overview)
 
@@ -335,8 +361,29 @@ def get_cluster_detail(cluster_id: str, db: Session = Depends(get_db)):
     if not cluster:
         raise HTTPException(status_code=404, detail="Cluster not found in database")
 
-    collector = K8sClusterCollector(kubeconfig_str=cluster.kubeconfig_content, is_mock=cluster.is_mock)
-    overview = collector.get_cluster_overview(cluster_id=cluster.id, name=cluster.name)
+    if cluster.raw_telemetry_json:
+        try:
+            t = json.loads(cluster.raw_telemetry_json)
+            overview = ClusterOverview(
+                cluster_id=cluster.id,
+                name=cluster.name,
+                provider=cluster.provider,
+                overall_status=cluster.overall_status,
+                total_nodes=cluster.total_nodes,
+                ready_nodes=cluster.ready_nodes,
+                total_pods=cluster.total_pods,
+                problematic_pods_count=cluster.problematic_pods_count,
+                nodes=[NodeStatus(**n) for n in t.get("nodes", [])],
+                issues=[PodIssue(**i) for i in t.get("issues", [])],
+                namespaces=[NamespaceUsage(**ns) for ns in t.get("namespaces", [])],
+                last_checked_at=cluster.last_telemetry_pushed_at or datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
+            )
+        except Exception:
+            collector = K8sClusterCollector(kubeconfig_str=cluster.kubeconfig_content, is_mock=cluster.is_mock)
+            overview = collector.get_cluster_overview(cluster_id=cluster.id, name=cluster.name)
+    else:
+        collector = K8sClusterCollector(kubeconfig_str=cluster.kubeconfig_content, is_mock=cluster.is_mock)
+        overview = collector.get_cluster_overview(cluster_id=cluster.id, name=cluster.name)
 
     for issue in overview.issues:
         diag = diagnose_pod_issue(pod_name=issue.pod_name, namespace=issue.namespace, status=issue.status, last_reason=issue.last_reason, message=issue.message)

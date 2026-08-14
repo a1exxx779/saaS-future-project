@@ -43,6 +43,7 @@ class ClusterDB(Base):
     total_pods = Column(Integer, default=0)
     problematic_pods_count = Column(Integer, default=0)
     last_telemetry_pushed_at = Column(String, nullable=True)
+    raw_telemetry_json = Column(Text, nullable=True)
     created_at = Column(String, default=utc_now_str)
     updated_at = Column(String, default=utc_now_str, onupdate=utc_now_str)
 
