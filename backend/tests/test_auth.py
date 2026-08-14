@@ -32,14 +32,17 @@ def test_jwt_token_encode_decode():
 
 def test_user_db_persistence():
     db = SessionLocal()
+    import uuid
+    test_id = f"usr-{uuid.uuid4().hex[:8]}"
+    test_email = f"admin-{uuid.uuid4().hex[:6]}@saas.io"
     try:
-        user = UserDB(id="usr-test-99", email="admin@saas.io", hashed_password=get_password_hash("Secret123!"), full_name="DevOps Lead")
+        user = UserDB(id=test_id, email=test_email, hashed_password=get_password_hash("Secret123!"), full_name="DevOps Lead")
         db.add(user)
         db.commit()
 
-        retrieved = db.query(UserDB).filter(UserDB.id == "usr-test-99").first()
+        retrieved = db.query(UserDB).filter(UserDB.id == test_id).first()
         assert retrieved is not None
-        assert retrieved.email == "admin@saas.io"
+        assert retrieved.email == test_email
         assert retrieved.full_name == "DevOps Lead"
 
         # Cleanup

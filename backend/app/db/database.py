@@ -1,6 +1,6 @@
 import os
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import declarative_base, sessionmaker
 
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./k8s_pulse.db")
@@ -28,3 +28,10 @@ def get_db():
 
 def init_db():
     Base.metadata.create_all(bind=engine)
+    if DATABASE_URL.startswith("sqlite"):
+        with engine.connect() as conn:
+            try:
+                conn.execute(text("ALTER TABLE clusters ADD COLUMN raw_telemetry_json TEXT"))
+                conn.commit()
+            except Exception:
+                pass

@@ -154,7 +154,7 @@ def ingest_agent_telemetry(
 
     c_id = payload.cluster_id or f"cluster-{payload.cluster_name.lower().replace(' ', '-')}"
     cluster = db.query(ClusterDB).filter(ClusterDB.id == c_id).first()
-    raw_data_str = json.dumps(payload.dict())
+    raw_data_str = json.dumps(payload.model_dump())
     if not cluster:
         cluster = ClusterDB(
             id=c_id,
@@ -184,36 +184,6 @@ def ingest_agent_telemetry(
     return {"status": "success", "cluster_id": c_id, "token_verified": True}
 
 
-def seed_initial_clusters_if_empty(db: Session, owner_id: Optional[str] = None):
-    if db.query(ClusterDB).count() == 0:
-        c1 = ClusterDB(
-            id="cluster-01",
-            owner_id=owner_id,
-            name="Production Client AKS",
-            provider="Azure AKS",
-            is_mock=True,
-            overall_status="Warning",
-            total_nodes=3,
-            ready_nodes=3,
-            total_pods=41,
-            problematic_pods_count=2,
-        )
-        c2 = ClusterDB(
-            id="cluster-02",
-            owner_id=owner_id,
-            name="Staging EKS Cluster",
-            provider="AWS EKS",
-            is_mock=True,
-            overall_status="Healthy",
-            total_nodes=2,
-            ready_nodes=2,
-            total_pods=19,
-            problematic_pods_count=0,
-        )
-        db.add_all([c1, c2])
-        db.commit()
-
-
 @router.get("/health")
 def health_check():
     return {"status": "healthy", "service": settings.PROJECT_NAME, "timestamp": datetime.now(timezone.utc).isoformat()}
@@ -225,8 +195,6 @@ def list_clusters(db: Session = Depends(get_db), user: Optional[UserDB] = Depend
     cached = response_cache.get(cache_key)
     if cached:
         return cached
-
-    seed_initial_clusters_if_empty(db, owner_id=user.id if user else None)
 
     if user:
         clusters_db = db.query(ClusterDB).filter((ClusterDB.owner_id == user.id) | (ClusterDB.owner_id.is_(None))).all()

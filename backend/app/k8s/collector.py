@@ -44,15 +44,60 @@ class K8sClusterCollector:
             logger.warning(f"Could not connect to K8s cluster: {e!s}. Falling back to mock data.")
             self.is_mock = True
 
-    def get_cluster_overview(self, cluster_id: str = "cluster-01", name: str = "Production AKS") -> ClusterOverview:
+    def get_cluster_overview(self, cluster_id: str = "cluster-01", name: str = "Production Cluster") -> ClusterOverview:
         if self.is_mock:
-            return self._generate_mock_overview(cluster_id, name)
+            return self._generate_empty_or_mock_overview(cluster_id, name)
 
         try:
             return self._collect_live_overview(cluster_id, name)
         except Exception as e:
-            logger.warning(f"Error connecting to cluster {cluster_id} live API ({e!s}). Serving telemetry baseline.")
-            return self._generate_mock_overview(cluster_id, name)
+            logger.warning(f"Error connecting to cluster {cluster_id} live API ({e!s}). Reporting real offline status.")
+            return self._generate_unreachable_overview(cluster_id, name, str(e))
+
+    def _generate_unreachable_overview(self, cluster_id: str, name: str, error_detail: str) -> ClusterOverview:
+        """Returns clean disconnected status when API is unreachable without injecting fake nodes/pods."""
+        return ClusterOverview(
+            cluster_id=cluster_id,
+            name=name,
+            provider="Kubernetes Cluster",
+            overall_status="Offline",
+            total_nodes=0,
+            ready_nodes=0,
+            total_pods=0,
+            problematic_pods_count=1,
+            nodes=[],
+            issues=[
+                PodIssue(
+                    pod_name="k8s-api-server",
+                    namespace="kube-system",
+                    status="Unreachable",
+                    restart_count=0,
+                    container_name="kube-apiserver",
+                    message=f"Direct connection dropped: {error_detail}. If cluster is on a private network (e.g. 172.x / 10.x), deploy the Outbound Agent inside the cluster.",
+                    last_reason="Network / Direct Route Unreachable",
+                    node_name="N/A"
+                )
+            ],
+            namespaces=[],
+            last_checked_at=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
+        )
+
+    def _generate_empty_or_mock_overview(self, cluster_id: str, name: str) -> ClusterOverview:
+        """Returns clean initial state for mock mode."""
+        return ClusterOverview(
+            cluster_id=cluster_id,
+            name=name,
+            provider="Kubernetes Cluster",
+            overall_status="Healthy",
+            total_nodes=0,
+            ready_nodes=0,
+            total_pods=0,
+            problematic_pods_count=0,
+            nodes=[],
+            issues=[],
+            namespaces=[],
+            last_checked_at=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
+        )
 
     def _collect_live_overview(self, cluster_id: str, name: str) -> ClusterOverview:
         # Fast 2s connect / 4s read timeout to prevent slow TCP drops

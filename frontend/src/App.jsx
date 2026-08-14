@@ -1146,52 +1146,5 @@ export default function App() {
 }
 
 function getFallbackMockClusters() {
-  return [
-    {
-      cluster_id: "cluster-01",
-      name: "prod-us-west",
-      provider: "Azure AKS",
-      overall_status: "Healthy",
-      total_nodes: 4,
-      ready_nodes: 4,
-      total_pods: 41,
-      problematic_pods_count: 0,
-      nodes: [
-        { name: "aks-nodepool1-3849102-vmss000000", status: "Ready", role: "worker", kubelet_version: "v1.29.2", cpu_capacity: "4", memory_capacity: "16384Mi" }
-      ],
-      issues: [],
-      namespaces: [
-        { namespace: "default", pod_count: 6, cpu_request_cores: 0.6, memory_request_mb: 512.0, cpu_usage_cores: 0.25, memory_usage_mb: 310.0 }
-      ],
-      last_checked_at: new Date().toLocaleTimeString() + " UTC"
-    },
-    {
-      cluster_id: "cluster-02",
-      name: "prod-eu-central",
-      provider: "AWS EKS",
-      overall_status: "Warning",
-      total_nodes: 3,
-      ready_nodes: 3,
-      total_pods: 28,
-      problematic_pods_count: 1,
-      nodes: [
-        { name: "ip-10-0-2-15", status: "Ready", role: "worker", kubelet_version: "v1.29.1", cpu_capacity: "4", memory_capacity: "16384Mi" }
-      ],
-      issues: [
-        {
-          pod_name: "analytics-worker-5896b4c78-mvw82",
-          namespace: "analytics",
-          status: "ImagePullBackOff",
-          restart_count: 0,
-          container_name: "analytics-worker",
-          message: "Failed to pull image 'registry.local/analytics:v2.1'",
-          last_reason: "ImagePullBackOff"
-        }
-      ],
-      namespaces: [
-        { namespace: "default", pod_count: 4, cpu_request_cores: 0.4, memory_request_mb: 512.0, cpu_usage_cores: 0.12, memory_usage_mb: 200.0 }
-      ],
-      last_checked_at: new Date().toLocaleTimeString() + " UTC"
-    }
-  ];
+  return [];
 }
