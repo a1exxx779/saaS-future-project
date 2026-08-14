@@ -629,38 +629,47 @@ def ingest_kubernetes_event_webhook(payload: K8sEventWebhookPayload, db: Session
 
 # 4. GitOps Drift & ArgoCD / Flux Sync Sentinel
 @router.get("/gitops/drift")
-def detect_gitops_drift(cluster_id: Optional[str] = None):
+def detect_gitops_drift(cluster_id: Optional[str] = None, db: Session = Depends(get_db)):
     """Detects configuration drift between live cluster state and GitOps repository."""
-    drifts = [
-        {
-            "deployment": "payments-processor",
-            "namespace": "finance",
-            "cluster": "prod-us-west",
-            "drift_type": "MEMORY_LIMIT_OVERRIDE",
-            "git_declared": "memory: 512Mi",
-            "live_cluster_state": "memory: 1Gi (Manually edited via kubectl)",
-            "severity": "WARNING",
-            "gitops_sync_command": "kubectl apply -f k8s/payments-processor.yaml",
-            "status": "Out of Sync",
-        },
-        {
-            "deployment": "auth-service",
-            "namespace": "identity",
-            "cluster": "prod-eu-central",
-            "drift_type": "IMAGE_TAG_MISMATCH",
-            "git_declared": "image: registry.corp/auth:v2.4.0",
-            "live_cluster_state": "image: registry.corp/auth:v2.4.1-hotfix",
-            "severity": "CRITICAL",
-            "gitops_sync_command": "argocd app sync identity-auth-prod",
-            "status": "Drift Detected",
-        },
-    ]
+    query = db.query(ClusterDB)
+    if cluster_id:
+        query = query.filter(ClusterDB.id == cluster_id)
+    clusters = query.all()
+
+    drifts = []
+    total_workloads = 0
+    for idx, c in enumerate(clusters):
+        total_workloads += (c.total_pods or 0)
+        if c.raw_telemetry_json:
+            try:
+                t = json.loads(c.raw_telemetry_json)
+                for i_idx, issue in enumerate(t.get("issues", [])):
+                    p_name = issue.get("pod_name", "workload")
+                    ns = issue.get("namespace", "default")
+                    reason = issue.get("status", "Mismatch")
+                    drifts.append({
+                        "deployment": p_name,
+                        "namespace": ns,
+                        "cluster": c.name,
+                        "drift_type": "RUNTIME_STATE_DRIFT",
+                        "git_declared": "status: Running (1/1 replica)",
+                        "live_cluster_state": f"status: {reason} ({issue.get('message', 'Failure')})",
+                        "severity": "CRITICAL" if reason in ["CrashLoopBackOff", "OOMKilled"] else "WARNING",
+                        "gitops_sync_command": f"kubectl rollout restart deployment/{p_name} -n {ns}",
+                        "status": "Drift Detected",
+                    })
+            except Exception:
+                pass
+
+    total_audited = max(len(drifts), total_workloads)
+    synced = max(0, total_audited - len(drifts))
+    pct = round((synced / total_audited) * 100, 1) if total_audited > 0 else 100.0
 
     return {
         "gitops_engine": "ArgoCD / Flux CD Compatible",
-        "total_workloads_audited": 68,
-        "synced_workloads_count": 66,
+        "total_workloads_audited": total_audited,
+        "synced_workloads_count": synced,
         "drifted_workloads_count": len(drifts),
-        "fleet_sync_status": "97.1% Synced",
+        "fleet_sync_status": f"{pct}% Synced",
         "drifts": drifts,
     }

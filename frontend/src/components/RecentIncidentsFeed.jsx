@@ -1,33 +1,16 @@
 import React from 'react';
-import { AlertOctagon, Server, AlertTriangle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2 } from 'lucide-react';
 
-export default function RecentIncidentsFeed({ onOpenIncidentsModal, searchQuery }) {
-  const allIncidents = [
-    {
-      id: "inc-01",
-      cluster: "client-x-prod",
-      type: "CrashLoopBackOff",
-      target: "payments-api",
-      severity: "CRITICAL",
-      time: "2m ago"
-    },
-    {
-      id: "inc-02",
-      cluster: "client-y-prod",
-      type: "OOMKilled (137)",
-      target: "reporting-worker",
-      severity: "CRITICAL",
-      time: "5m ago"
-    },
-    {
-      id: "inc-03",
-      cluster: "prod-eu-central",
-      type: "Node NotReady",
-      target: "ip-10-0-2-15",
-      severity: "WARNING",
-      time: "12m ago"
-    }
-  ];
+export default function RecentIncidentsFeed({ onOpenIncidentsModal, searchQuery, clusters = [] }) {
+  // Dynamically aggregate all live cluster issues
+  const allIncidents = (clusters || []).flatMap(c => (c.issues || []).map((issue, idx) => ({
+    id: `inc-${c.cluster_id || c.id}-${idx}`,
+    cluster: c.name,
+    type: issue.status || 'Warning',
+    target: issue.pod_name,
+    severity: (issue.status === 'CrashLoopBackOff' || issue.status === 'OOMKilled') ? 'CRITICAL' : 'WARNING',
+    time: issue.last_reason || 'Active'
+  })));
 
   const query = (searchQuery || '').toLowerCase().trim();
   const incidents = query ? allIncidents.filter(inc => 
@@ -40,19 +23,20 @@ export default function RecentIncidentsFeed({ onOpenIncidentsModal, searchQuery 
   return (
     <div className="incidents-feed" style={{ height: '440px' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-        <h3 style={{ fontSize: '1.05rem', fontWeight: 700, color: '#FFFFFF' }}>Recent Incidents</h3>
+        <h3 style={{ fontSize: '1.05rem', fontWeight: 700, color: '#FFFFFF' }}>Recent Live Incidents</h3>
         <button 
           onClick={onOpenIncidentsModal}
           style={{ background: 'transparent', border: 'none', color: 'var(--accent-blue)', fontSize: '0.82rem', fontWeight: 600, cursor: 'pointer' }}
         >
-          View all
+          View all ({incidents.length})
         </button>
       </div>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', flex: 1, overflowY: 'auto' }}>
         {incidents.length === 0 ? (
-          <div style={{ padding: '24px 0', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.82rem' }}>
-            No incidents match search filter
+          <div style={{ padding: '40px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.88rem' }}>
+            <CheckCircle2 size={32} color="#10B981" style={{ margin: '0 auto 10px', display: 'block' }} />
+            🟢 Zero active cluster incidents. All connected workloads healthy.
           </div>
         ) : (
           incidents.map((inc) => (
@@ -72,7 +56,7 @@ export default function RecentIncidentsFeed({ onOpenIncidentsModal, searchQuery 
                 </div>
                 <div>
                   <div style={{ fontWeight: 700, fontSize: '0.85rem', color: '#FFFFFF' }}>{inc.type}</div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{inc.target}</div>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{inc.cluster} / {inc.target}</div>
                 </div>
               </div>
 

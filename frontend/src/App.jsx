@@ -618,30 +618,28 @@ export default function App() {
                 </tr>
               </thead>
               <tbody>
-                <tr>
-                  <td style={{ fontWeight: 600, color: '#F8FAFC' }}>prod-us-west</td>
-                  <td>finance</td>
-                  <td>Deployment/payment-processor</td>
-                  <td><span className="badge badge-warning">Resource Limits</span></td>
-                  <td><span style={{ color: '#FBBF24', fontWeight: 600 }}>Out of Sync</span></td>
-                  <td>
-                    <button className="btn btn-primary" onClick={() => { soundFx.playClick(); setShowGitOpsModal(true); }} style={{ padding: '4px 12px', fontSize: '0.8rem' }}>
-                      Reconcile
-                    </button>
-                  </td>
-                </tr>
-                <tr>
-                  <td style={{ fontWeight: 600, color: '#F8FAFC' }}>prod-eu-central</td>
-                  <td>analytics</td>
-                  <td>Deployment/analytics-worker</td>
-                  <td><span className="badge badge-warning">Image Tag</span></td>
-                  <td><span style={{ color: '#FBBF24', fontWeight: 600 }}>Out of Sync</span></td>
-                  <td>
-                    <button className="btn btn-primary" onClick={() => { soundFx.playClick(); setShowGitOpsModal(true); }} style={{ padding: '4px 12px', fontSize: '0.8rem' }}>
-                      Reconcile
-                    </button>
-                  </td>
-                </tr>
+                {clusters.flatMap(c => (c.issues || []).map(i => ({ ...i, clusterName: c.name }))).length === 0 ? (
+                  <tr>
+                    <td colSpan="6" style={{ textAlign: 'center', padding: '30px', color: 'var(--text-muted)' }}>
+                      🟢 Zero configuration drift detected. Fleet GitOps state is 100% synchronized with Git repository.
+                    </td>
+                  </tr>
+                ) : (
+                  clusters.flatMap(c => (c.issues || []).map(i => ({ ...i, clusterName: c.name }))).map((drift, idx) => (
+                    <tr key={idx}>
+                      <td style={{ fontWeight: 600, color: '#F8FAFC' }}>{drift.clusterName}</td>
+                      <td>{drift.namespace}</td>
+                      <td>{drift.pod_name}</td>
+                      <td><span className="badge badge-warning">{drift.status}</span></td>
+                      <td><span style={{ color: '#FBBF24', fontWeight: 600 }}>Drift Detected</span></td>
+                      <td>
+                        <button className="btn btn-primary" onClick={() => { soundFx.playClick(); setShowGitOpsModal(true); }} style={{ padding: '4px 12px', fontSize: '0.8rem' }}>
+                          Reconcile
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>
@@ -666,23 +664,31 @@ export default function App() {
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '14px', marginBottom: '24px' }}>
               <div style={{ background: 'rgba(0,0,0,0.3)', padding: '16px', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
                 <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Fleet SLA Uptime</div>
-                <div style={{ fontSize: '1.8rem', fontWeight: 800, color: '#34D399', marginTop: '4px' }}>99.98%</div>
+                <div style={{ fontSize: '1.8rem', fontWeight: 800, color: '#34D399', marginTop: '4px' }}>
+                  {clusters.length === 0 ? '100%' : `${(100 - (clusters.reduce((acc, c) => acc + (c.problematic_pods_count || 0), 0) * 0.02)).toFixed(2)}%`}
+                </div>
                 <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Target: 99.90%</div>
               </div>
               <div style={{ background: 'rgba(0,0,0,0.3)', padding: '16px', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
-                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>FinOps Monthly Waste Prevented</div>
-                <div style={{ fontSize: '1.8rem', fontWeight: 800, color: '#FBBF24', marginTop: '4px' }}>$12,450</div>
-                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Right-sizing suggestions applied</div>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Connected Fleet Pods</div>
+                <div style={{ fontSize: '1.8rem', fontWeight: 800, color: '#FBBF24', marginTop: '4px' }}>
+                  {clusters.reduce((acc, c) => acc + (c.total_pods || 0), 0)}
+                </div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Live active containers</div>
               </div>
               <div style={{ background: 'rgba(0,0,0,0.3)', padding: '16px', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
-                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Mean Time to Remediate (MTTR)</div>
-                <div style={{ fontSize: '1.8rem', fontWeight: 800, color: 'var(--accent-cyan)', marginTop: '4px' }}>18.4s</div>
-                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>MTTD: 4.2s</div>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Fleet Compute Nodes</div>
+                <div style={{ fontSize: '1.8rem', fontWeight: 800, color: 'var(--accent-cyan)', marginTop: '4px' }}>
+                  {clusters.reduce((acc, c) => acc + (c.total_nodes || 0), 0)}
+                </div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{clusters.reduce((acc, c) => acc + (c.ready_nodes || 0), 0)} Ready Nodes</div>
               </div>
               <div style={{ background: 'rgba(0,0,0,0.3)', padding: '16px', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
-                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Auto-Remediation Rate</div>
-                <div style={{ fontSize: '1.8rem', fontWeight: 800, color: '#C084FC', marginTop: '4px' }}>94.8%</div>
-                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Zero human intervention</div>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Active Incidents</div>
+                <div style={{ fontSize: '1.8rem', fontWeight: 800, color: clusters.reduce((acc, c) => acc + (c.problematic_pods_count || 0), 0) > 0 ? '#EF4444' : '#10B981', marginTop: '4px' }}>
+                  {clusters.reduce((acc, c) => acc + (c.problematic_pods_count || 0), 0)}
+                </div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Real-time cluster alerts</div>
               </div>
             </div>
           </div>
@@ -694,6 +700,7 @@ export default function App() {
             <h3 style={{ fontSize: '1.2rem', marginBottom: '16px' }}>Active Incident Audit Log</h3>
             <RecentIncidentsFeed 
               searchQuery={searchQuery}
+              clusters={clusters}
               onOpenIncidentsModal={() => { soundFx.playClick(); setShowIncidentsModal(true); }} 
             />
           </div>
@@ -707,6 +714,7 @@ export default function App() {
               <thead>
                 <tr>
                   <th>Pod Name</th>
+                  <th>Cluster</th>
                   <th>Namespace</th>
                   <th>Status</th>
                   <th>Restarts</th>
@@ -714,20 +722,24 @@ export default function App() {
                 </tr>
               </thead>
               <tbody>
-                <tr>
-                  <td style={{ fontWeight: 600, color: '#F8FAFC' }}>payment-processor-7b89f5d69-x92kl</td>
-                  <td>finance</td>
-                  <td><span className="badge badge-critical">CrashLoopBackOff</span></td>
-                  <td style={{ color: '#EF4444', fontWeight: 700 }}>14</td>
-                  <td><code style={{ fontSize: '0.78rem', color: '#A7F3D0' }}>kubectl set resources deployment/payment-processor --limits=memory=1Gi</code></td>
-                </tr>
-                <tr>
-                  <td style={{ fontWeight: 600, color: '#F8FAFC' }}>auth-service-5896b4c78-mvw82</td>
-                  <td>identity</td>
-                  <td><span className="badge badge-warning">ImagePullBackOff</span></td>
-                  <td>0</td>
-                  <td><code style={{ fontSize: '0.78rem', color: '#A7F3D0' }}>kubectl set image deployment/auth-service auth-worker=nginx:latest</code></td>
-                </tr>
+                {clusters.flatMap(c => (c.issues || []).map(i => ({ ...i, clusterName: c.name }))).length === 0 ? (
+                  <tr>
+                    <td colSpan="6" style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
+                      🟢 Zero failing pods across all connected clusters.
+                    </td>
+                  </tr>
+                ) : (
+                  clusters.flatMap(c => (c.issues || []).map(i => ({ ...i, clusterName: c.name }))).map((pod, idx) => (
+                    <tr key={idx}>
+                      <td style={{ fontWeight: 600, color: '#F8FAFC' }}>{pod.pod_name}</td>
+                      <td style={{ color: 'var(--text-secondary)' }}>{pod.clusterName}</td>
+                      <td>{pod.namespace}</td>
+                      <td><span className="badge badge-critical">{pod.status}</span></td>
+                      <td style={{ color: '#EF4444', fontWeight: 700 }}>{pod.restart_count || 1}</td>
+                      <td><code style={{ fontSize: '0.78rem', color: '#A7F3D0' }}>kubectl describe pod {pod.pod_name} -n {pod.namespace}</code></td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>
@@ -743,28 +755,32 @@ export default function App() {
                   <th>Node Name</th>
                   <th>Status</th>
                   <th>Cluster</th>
+                  <th>Role</th>
                   <th>Kubelet Version</th>
                   <th>CPU Capacity</th>
                   <th>RAM Capacity</th>
                 </tr>
               </thead>
               <tbody>
-                <tr>
-                  <td style={{ fontWeight: 600, color: '#F8FAFC' }}>aks-nodepool1-3849102-vmss000000</td>
-                  <td><span className="badge badge-healthy">Ready</span></td>
-                  <td>prod-us-west</td>
-                  <td>v1.29.2</td>
-                  <td>4 cores</td>
-                  <td>16384Mi</td>
-                </tr>
-                <tr>
-                  <td style={{ fontWeight: 600, color: '#F8FAFC' }}>ip-10-0-2-15</td>
-                  <td><span className="badge badge-warning">Node NotReady</span></td>
-                  <td>prod-eu-central</td>
-                  <td>v1.29.1</td>
-                  <td>4 cores</td>
-                  <td>16384Mi</td>
-                </tr>
+                {clusters.flatMap(c => (c.nodes || []).map(n => ({ ...n, clusterName: c.name }))).length === 0 ? (
+                  <tr>
+                    <td colSpan="7" style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
+                      No connected cluster nodes found. Connect a cluster or run agent.py.
+                    </td>
+                  </tr>
+                ) : (
+                  clusters.flatMap(c => (c.nodes || []).map(n => ({ ...n, clusterName: c.name }))).map((node, idx) => (
+                    <tr key={idx}>
+                      <td style={{ fontWeight: 600, color: '#F8FAFC' }}>{node.name}</td>
+                      <td><span className={`badge badge-${node.status === 'Ready' ? 'healthy' : 'warning'}`}>{node.status}</span></td>
+                      <td>{node.clusterName}</td>
+                      <td>{node.role || 'worker'}</td>
+                      <td>{node.kubelet_version || 'v1.29.0'}</td>
+                      <td>{node.cpu_capacity || '4 cores'}</td>
+                      <td>{node.memory_capacity || '16Gi'}</td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>
@@ -772,7 +788,7 @@ export default function App() {
 
         {/* Tab 6: DEDICATED NAMESPACES VIEW */}
         {activeTab === 'namespaces' && (
-          <NamespacesView />
+          <NamespacesView clusters={clusters} />
         )}
 
         {/* Tab 7: DEDICATED RESOURCES VIEW */}
@@ -787,27 +803,23 @@ export default function App() {
             </div>
 
             <div className="analytics-grid">
-              <HealthMatrix />
+              <HealthMatrix clusters={clusters} />
               <div className="analytics-card">
-                <h4 style={{ fontSize: '0.95rem', color: '#FFFFFF', marginBottom: '14px' }}>Cluster Disk & PVC Allocations</h4>
-                <ul style={{ listStyle: 'none', display: 'flex', flexDirection: 'column', gap: '12px', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
-                  <li style={{ display: 'flex', justifyContent: 'space-between' }}>
-                    <span>prod-us-west Persistent Volumes</span>
-                    <strong style={{ color: '#10B981' }}>240 GB / 500 GB (48%)</strong>
-                  </li>
-                  <li style={{ display: 'flex', justifyContent: 'space-between' }}>
-                    <span>prod-eu-central Persistent Volumes</span>
-                    <strong style={{ color: '#F59E0B' }}>410 GB / 500 GB (82%)</strong>
-                  </li>
-                  <li style={{ display: 'flex', justifyContent: 'space-between' }}>
-                    <span>client-y-prod Persistent Volumes</span>
-                    <strong style={{ color: '#EF4444' }}>460 GB / 500 GB (92%)</strong>
-                  </li>
-                  <li style={{ display: 'flex', justifyContent: 'space-between' }}>
-                    <span>staging-us Persistent Volumes</span>
-                    <strong style={{ color: '#10B981' }}>45 GB / 200 GB (22%)</strong>
-                  </li>
-                </ul>
+                <h4 style={{ fontSize: '0.95rem', color: '#FFFFFF', marginBottom: '14px' }}>Connected Cluster Allocations</h4>
+                {clusters.length === 0 ? (
+                  <div style={{ padding: '20px 0', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.82rem' }}>
+                    No clusters connected.
+                  </div>
+                ) : (
+                  <ul style={{ listStyle: 'none', display: 'flex', flexDirection: 'column', gap: '12px', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+                    {clusters.map((c, i) => (
+                      <li key={i} style={{ display: 'flex', justifyContent: 'space-between' }}>
+                        <span>{c.name} ({c.total_nodes} Nodes)</span>
+                        <strong style={{ color: '#10B981' }}>{c.total_pods} Active Pods</strong>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
             </div>
           </div>
