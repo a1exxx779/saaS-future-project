@@ -1,95 +1,112 @@
 #!/usr/bin/env python3
 """
-ZELQORA Outbound Kubernetes Push Agent
-Runs inside private / air-gapped Kubernetes clusters to stream live node health,
-pod crashes, and namespace telemetry outbound over HTTPS to ZELQORA.
+ZELQORA Outbound Kubernetes Push Agent (Zero-Dependency Engine)
+Runs natively using pure Python standard library + kubectl CLI.
+No pip install or external packages required!
 """
 
 import argparse
+import json
 import logging
+import subprocess
 import sys
 import time
+import urllib.request
 from datetime import datetime, timezone
-
-try:
-    import requests
-    from kubernetes import client, config
-except ImportError:
-    print("Error: Missing required packages. Run: pip install requests pyyaml kubernetes --break-system-packages")
-    sys.exit(1)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("zelqora-agent")
 
 
-def init_k8s_client(kubeconfig_path: str = None):
+def run_kubectl_json(cmd_args: list[str]):
+    """Executes kubectl command and parses JSON output."""
     try:
-        if kubeconfig_path:
-            config.load_kube_config(config_file=kubeconfig_path)
-            logger.info(f"Loaded kubeconfig from {kubeconfig_path}")
-        else:
-            try:
-                config.load_incluster_config()
-                logger.info("Loaded in-cluster ServiceAccount RBAC token.")
-            except Exception:
-                config.load_kube_config()
-                logger.info("Loaded default local ~/.kube/config")
-        return client.CoreV1Api()
-    except Exception as e:
-        logger.error(f"Failed to initialize Kubernetes API client: {e}")
+        res = subprocess.run(["kubectl"] + cmd_args + ["-o", "json"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=True)
+        return json.loads(res.stdout)
+    except FileNotFoundError:
+        logger.error("`kubectl` binary not found in PATH.")
         sys.exit(1)
+    except subprocess.CalledProcessError as e:
+        logger.error(f"kubectl error: {e.stderr.strip()}")
+        return {"items": []}
 
 
-def collect_cluster_telemetry(core_v1, cluster_name: str):
-    nodes_list = core_v1.list_node(_request_timeout=(5, 10)).items
-    pods_list = core_v1.list_pod_for_all_namespaces(_request_timeout=(5, 10)).items
+def collect_cluster_telemetry(cluster_name: str):
+    nodes_data = run_kubectl_json(["get", "nodes"])
+    pods_data = run_kubectl_json(["get", "pods", "-A"])
+
+    nodes_list = nodes_data.get("items", [])
+    pods_list = pods_data.get("items", [])
 
     nodes = []
     ready_nodes = 0
     for n in nodes_list:
-        conds = {c.type: c.status for c in (n.status.conditions or [])}
+        status_obj = n.get("status", {})
+        conds = {c.get("type"): c.get("status") for c in status_obj.get("conditions", [])}
         is_ready = conds.get("Ready") == "True"
         if is_ready:
             ready_nodes += 1
-        role = "control-plane" if "node-role.kubernetes.io/control-plane" in (n.metadata.labels or {}) else "worker"
+
+        metadata = n.get("metadata", {})
+        labels = metadata.get("labels", {})
+        role = "control-plane" if ("node-role.kubernetes.io/control-plane" in labels or "node-role.kubernetes.io/master" in labels) else "worker"
+        node_info = status_obj.get("nodeInfo", {})
+        capacity = status_obj.get("capacity", {})
+
         nodes.append({
-            "name": n.metadata.name,
+            "name": metadata.get("name", "node"),
             "status": "Ready" if is_ready else "NotReady",
             "role": role,
-            "kubelet_version": n.status.node_info.kubelet_version if n.status.node_info else "v1.29.0",
-            "cpu_capacity": str(n.status.capacity.get("cpu", "N/A")),
-            "memory_capacity": str(n.status.capacity.get("memory", "N/A")),
-            "container_runtime": n.status.node_info.container_runtime_version if n.status.node_info else "containerd",
-            "created_at": n.metadata.creation_timestamp.strftime("%Y-%m-%d %H:%M:%S") if n.metadata.creation_timestamp else None
+            "kubelet_version": node_info.get("kubeletVersion", "v1.29.0"),
+            "cpu_capacity": str(capacity.get("cpu", "4")),
+            "memory_capacity": str(capacity.get("memory", "16Gi")),
+            "container_runtime": node_info.get("containerRuntimeVersion", "containerd"),
+            "created_at": metadata.get("creationTimestamp")
         })
 
     issues = []
     ns_counts = {}
     for p in pods_list:
-        ns = p.metadata.namespace
+        metadata = p.get("metadata", {})
+        ns = metadata.get("namespace", "default")
+        pod_name = metadata.get("name", "unknown-pod")
         ns_counts[ns] = ns_counts.get(ns, 0) + 1
-        for cs in (p.status.container_statuses or []):
-            if cs.state.waiting and cs.state.waiting.reason in ["CrashLoopBackOff", "ImagePullBackOff", "ErrImagePull", "OOMKilled"]:
+
+        status = p.get("status", {})
+        container_statuses = status.get("containerStatuses", [])
+        for cs in container_statuses:
+            c_name = cs.get("name", "app")
+            restarts = cs.get("restartCount", 0)
+            state = cs.get("state", {})
+
+            waiting = state.get("waiting")
+            if waiting:
+                reason = waiting.get("reason", "Waiting")
+                if reason in ["CrashLoopBackOff", "ImagePullBackOff", "ErrImagePull", "OOMKilled"]:
+                    issues.append({
+                        "pod_name": pod_name,
+                        "namespace": ns,
+                        "status": reason,
+                        "restart_count": restarts,
+                        "container_name": c_name,
+                        "message": waiting.get("message") or f"Container {c_name} in {reason}",
+                        "last_reason": reason,
+                        "node_name": p.get("spec", {}).get("nodeName", "node")
+                    })
+
+            terminated = state.get("terminated")
+            if terminated and terminated.get("exitCode", 0) != 0:
+                exit_code = terminated.get("exitCode")
+                reason = "OOMKilled" if exit_code == 137 else (terminated.get("reason") or "TerminatedError")
                 issues.append({
-                    "pod_name": p.metadata.name,
+                    "pod_name": pod_name,
                     "namespace": ns,
-                    "status": cs.state.waiting.reason,
-                    "restart_count": cs.restart_count,
-                    "container_name": cs.name,
-                    "message": cs.state.waiting.message or f"Container {cs.name} is in {cs.state.waiting.reason}",
-                    "last_reason": cs.state.waiting.reason,
-                    "node_name": p.spec.node_name
-                })
-            elif cs.state.terminated and cs.state.terminated.exit_code != 0:
-                issues.append({
-                    "pod_name": p.metadata.name,
-                    "namespace": ns,
-                    "status": "OOMKilled" if cs.state.terminated.exit_code == 137 else "TerminatedError",
-                    "restart_count": cs.restart_count,
-                    "container_name": cs.name,
-                    "message": f"Exit code {cs.state.terminated.exit_code}: {cs.state.terminated.reason or 'Error'}",
-                    "last_reason": f"Exit code {cs.state.terminated.exit_code}",
-                    "node_name": p.spec.node_name
+                    "status": reason,
+                    "restart_count": restarts,
+                    "container_name": c_name,
+                    "message": f"Exit code {exit_code}: {terminated.get('reason', 'Failed')}",
+                    "last_reason": f"Exit code {exit_code}",
+                    "node_name": p.get("spec", {}).get("nodeName", "node")
                 })
 
     namespaces = []
@@ -118,37 +135,46 @@ def collect_cluster_telemetry(core_v1, cluster_name: str):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="ZELQORA Outbound Push Agent")
+    parser = argparse.ArgumentParser(description="ZELQORA Zero-Dependency Outbound Push Agent")
     parser.add_argument("--url", default=None, help="ZELQORA Ingest API endpoint (e.g. http://<ip>:8000/api/v1/telemetry/push)")
     parser.add_argument("--token", default="zelqora-agent-secret-token-v1", help="Agent secret authorization token")
     parser.add_argument("--cluster", default="Killercoda-Live-Cluster", help="Cluster display name")
-    parser.add_argument("--interval", type=int, default=15, help="Telemetry push interval in seconds")
-    parser.add_argument("--kubeconfig", default=None, help="Path to kubeconfig file")
+    parser.add_argument("--interval", type=int, default=15, help="Telemetry scan interval in seconds")
     args = parser.parse_args()
 
-    logger.info("=" * 60)
-    logger.info("🌌 ZELQORA Kubernetes Outbound Push Agent Started")
-    logger.info(f"Target Cluster: {args.cluster} | Push Interval: {args.interval}s")
-    logger.info("=" * 60)
-
-    core_v1 = init_k8s_client(args.kubeconfig)
+    logger.info("=" * 65)
+    logger.info("🌌 ZELQORA Zero-Dependency Kubernetes Outbound Agent Started")
+    logger.info(f"Target Cluster: {args.cluster} | Interval: {args.interval}s")
+    logger.info("=" * 65)
 
     while True:
         try:
-            telemetry = collect_cluster_telemetry(core_v1, args.cluster)
+            telemetry = collect_cluster_telemetry(args.cluster)
             logger.info(f"📡 Scanned {telemetry['total_nodes']} Nodes ({telemetry['ready_nodes']} Ready), {telemetry['total_pods']} Pods, {telemetry['problematic_pods_count']} Incidents.")
 
-            if telemetry['issues']:
-                for iss in telemetry['issues']:
+            if telemetry["issues"]:
+                for iss in telemetry["issues"]:
                     logger.warning(f"  🚨 Incident Detected: [{iss['namespace']}] {iss['pod_name']} -> {iss['status']} ({iss['message']})")
+            else:
+                logger.info("  🟢 Fleet status: All pods healthy & operational.")
 
             if args.url:
-                headers = {"X-Zelqora-Agent-Token": args.token, "Content-Type": "application/json"}
-                res = requests.post(args.url, json=telemetry, headers=headers, timeout=10)
-                if res.status_code == 200:
-                    logger.info(f"  ✅ Outbound telemetry pushed to {args.url} (Status 200 OK)")
-                else:
-                    logger.warning(f"  ⚠️ Telemetry push returned HTTP {res.status_code}: {res.text}")
+                payload_bytes = json.dumps(telemetry).encode("utf-8")
+                req = urllib.request.Request(
+                    args.url,
+                    data=payload_bytes,
+                    headers={
+                        "Content-Type": "application/json",
+                        "X-Zelqora-Agent-Token": args.token,
+                        "User-Agent": "ZelqoraAgent/1.0"
+                    },
+                    method="POST"
+                )
+                try:
+                    with urllib.request.urlopen(req, timeout=10) as resp:
+                        logger.info(f"  ✅ Outbound telemetry pushed to {args.url} (HTTP {resp.status})")
+                except Exception as ex:
+                    logger.warning(f"  ⚠️ Telemetry push failed: {ex}")
             else:
                 logger.info("  ℹ️ Local Agent Terminal Mode (Running standalone scan without push URL).")
 
