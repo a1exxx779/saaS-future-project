@@ -106,7 +106,14 @@ def get_cluster_scorecard(cluster_id: str, db: Session = Depends(get_db)):
 
 @router.get("/incidents")
 def list_incidents(db: Session = Depends(get_db)):
-    incidents = db.query(IncidentDB).order_by(IncidentDB.created_at.desc()).limit(50).all()
+    # Only return incidents for existing clusters in ClusterDB
+    incidents = (
+        db.query(IncidentDB)
+        .join(ClusterDB, IncidentDB.cluster_id == ClusterDB.id)
+        .order_by(IncidentDB.created_at.desc())
+        .limit(50)
+        .all()
+    )
     return [
         {
             "id": inc.id,

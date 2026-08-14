@@ -17,7 +17,7 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
   const fetchDiscoveredContexts = async () => {
     setLoadingDiscovery(true);
     try {
-      const res = await fetch('http://127.0.0.1:8000/api/v1/clusters/discover');
+      const res = await fetch('/api/v1/clusters/discover');
       if (res.ok) {
         const data = await res.json();
         setDiscoveredClusters(data.discovered_clusters || []);
