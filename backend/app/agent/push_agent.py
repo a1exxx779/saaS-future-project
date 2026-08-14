@@ -65,6 +65,7 @@ def collect_cluster_telemetry(cluster_name: str):
         })
 
     issues = []
+    seen_pods = set()
     ns_counts = {}
     for p in pods_list:
         metadata = p.get("metadata", {})
@@ -73,8 +74,18 @@ def collect_cluster_telemetry(cluster_name: str):
         ns_counts[ns] = ns_counts.get(ns, 0) + 1
 
         status = p.get("status", {})
-        container_statuses = status.get("containerStatuses", [])
-        for cs in container_statuses:
+        phase = status.get("phase", "Running")
+
+        # Skip successfully completed batch jobs or pods
+        if phase in ["Succeeded", "Completed"]:
+            continue
+
+        # Combine standard containerStatuses and initContainerStatuses
+        all_containers = status.get("containerStatuses", []) + status.get("initContainerStatuses", [])
+
+        for cs in all_containers:
+            if pod_name in seen_pods:
+                continue
             c_name = cs.get("name", "app")
             restarts = cs.get("restartCount", 0)
             state = cs.get("state", {})
@@ -82,7 +93,8 @@ def collect_cluster_telemetry(cluster_name: str):
             waiting = state.get("waiting")
             if waiting:
                 reason = waiting.get("reason", "Waiting")
-                if reason in ["CrashLoopBackOff", "ImagePullBackOff", "ErrImagePull", "OOMKilled"]:
+                if reason in ["CrashLoopBackOff", "ImagePullBackOff", "ErrImagePull", "OOMKilled", "CreateContainerConfigError", "InvalidImageName"]:
+                    seen_pods.add(pod_name)
                     issues.append({
                         "pod_name": pod_name,
                         "namespace": ns,
@@ -95,9 +107,10 @@ def collect_cluster_telemetry(cluster_name: str):
                     })
 
             terminated = state.get("terminated")
-            if terminated and terminated.get("exitCode", 0) != 0:
+            if terminated and terminated.get("exitCode", 0) != 0 and pod_name not in seen_pods:
                 exit_code = terminated.get("exitCode")
                 reason = "OOMKilled" if exit_code == 137 else (terminated.get("reason") or "TerminatedError")
+                seen_pods.add(pod_name)
                 issues.append({
                     "pod_name": pod_name,
                     "namespace": ns,

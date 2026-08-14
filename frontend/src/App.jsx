@@ -157,8 +157,38 @@ export default function App() {
 
   useEffect(() => {
     fetchClusters();
+
+    // Instant Real-Time Server-Sent Events (SSE) Stream
+    const eventSource = new EventSource('/api/v1/stream/events');
+
+    eventSource.onmessage = (event) => {
+      try {
+        const payload = JSON.parse(event.data);
+        if (
+          payload.event === 'CLUSTER_TELEMETRY_UPDATED' ||
+          payload.event === 'CLUSTER_CREATED' ||
+          payload.event === 'CLUSTER_DELETED'
+        ) {
+          fetchClusters();
+          soundFx.playOrbitPing();
+          if (payload.cluster_name && payload.event === 'CLUSTER_TELEMETRY_UPDATED') {
+            triggerToast(`📡 Real-time telemetry synchronized: ${payload.cluster_name}`, 'info');
+          }
+        }
+      } catch (e) {
+        // Heartbeat or malformed payload
+      }
+    };
+
+    eventSource.onerror = () => {
+      // Automatic browser SSE reconnection
+    };
+
     const interval = setInterval(fetchClusters, 30000);
-    return () => clearInterval(interval);
+    return () => {
+      eventSource.close();
+      clearInterval(interval);
+    };
   }, [token]);
 
   const handleAddCluster = async (newClusterData) => {

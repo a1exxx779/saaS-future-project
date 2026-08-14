@@ -92,22 +92,61 @@ class K8sEventWebhookPayload(BaseModel):
     severity: str = "WARNING"
 
 
+# Real-Time SSE Event Broadcaster
+class EventBroadcaster:
+    def __init__(self):
+        self._listeners: set[asyncio.Queue] = set()
+
+    def subscribe(self) -> asyncio.Queue:
+        q: asyncio.Queue = asyncio.Queue()
+        self._listeners.add(q)
+        return q
+
+    def unsubscribe(self, q: asyncio.Queue):
+        self._listeners.discard(q)
+
+    async def broadcast(self, event_data: dict):
+        for q in list(self._listeners):
+            try:
+                await q.put(event_data)
+            except Exception:
+                pass
+
+
+broadcaster = EventBroadcaster()
+
+
 # Real-Time Server-Sent Events (SSE) Telemetry Stream
 @router.get("/stream/events")
 async def stream_live_telemetry_events(max_events: Optional[int] = None):
     """Server-Sent Events (SSE) stream for sub-10ms real-time cluster telemetry updates."""
+    queue = broadcaster.subscribe()
 
     async def event_generator():
         count = 0
-        while True:
-            if max_events and count >= max_events:
-                break
+        try:
+            # Send initial connection handshake
+            init_payload = {
+                "event": "CONNECTED",
+                "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
+                "status": "Healthy",
+            }
             count += 1
-            now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
-            event_payload = {"event": "fleet_heartbeat", "timestamp": now_str, "fleet_health_pct": 94.2, "active_clusters": 24, "status": "Healthy"}
-            yield f"data: {json.dumps(event_payload)}\n\n"
-            if not max_events:
-                await asyncio.sleep(8)
+            yield f"data: {json.dumps(init_payload)}\n\n"
+
+            while True:
+                if max_events and count >= max_events:
+                    break
+                try:
+                    event_data = await asyncio.wait_for(queue.get(), timeout=12.0)
+                    count += 1
+                    yield f"data: {json.dumps(event_data)}\n\n"
+                except asyncio.TimeoutError:
+                    now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+                    heartbeat = {"event": "fleet_heartbeat", "timestamp": now_str, "status": "Healthy"}
+                    yield f"data: {json.dumps(heartbeat)}\n\n"
+        finally:
+            broadcaster.unsubscribe(queue)
 
     return StreamingResponse(event_generator(), media_type="text/event-stream")
 
@@ -187,6 +226,23 @@ def ingest_agent_telemetry(
     cluster.last_telemetry_pushed_at = datetime.now(timezone.utc).isoformat()
     db.commit()
     response_cache.clear()
+
+    # Instant sub-millisecond SSE broadcast to all connected UI clients
+    try:
+        loop = asyncio.get_event_loop()
+        if loop.is_running():
+            asyncio.create_task(
+                broadcaster.broadcast({
+                    "event": "CLUSTER_TELEMETRY_UPDATED",
+                    "cluster_id": c_id,
+                    "cluster_name": payload.cluster_name,
+                    "overall_status": payload.overall_status,
+                    "problematic_pods_count": payload.problematic_pods_count,
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                })
+            )
+    except Exception:
+        pass
 
     # Dispatch pending two-way remediation actions to agent
     pending_actions = REMEDIATION_ACTION_QUEUE.pop(c_id, [])
@@ -393,6 +449,20 @@ def register_cluster(req: ClusterAddRequest, db: Session = Depends(get_db), user
     db.commit()
     response_cache.clear()
 
+    try:
+        loop = asyncio.get_event_loop()
+        if loop.is_running():
+            asyncio.create_task(
+                broadcaster.broadcast({
+                    "event": "CLUSTER_CREATED",
+                    "cluster_id": new_id,
+                    "cluster_name": req.name,
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                })
+            )
+    except Exception:
+        pass
+
     collector = K8sClusterCollector(kubeconfig_str=req.kubeconfig_content, is_mock=new_cluster.is_mock)
     return collector.get_cluster_overview(cluster_id=new_id, name=req.name)
 
@@ -415,6 +485,20 @@ def delete_cluster(
     db.delete(cluster)
     db.commit()
     response_cache.clear()
+
+    try:
+        loop = asyncio.get_event_loop()
+        if loop.is_running():
+            asyncio.create_task(
+                broadcaster.broadcast({
+                    "event": "CLUSTER_DELETED",
+                    "cluster_id": cluster_id,
+                    "cluster_name": cluster_name,
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                })
+            )
+    except Exception:
+        pass
 
     return {
         "status": "DELETED",

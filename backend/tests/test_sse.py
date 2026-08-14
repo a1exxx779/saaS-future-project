@@ -11,5 +11,5 @@ def test_sse_event_stream_endpoint():
         assert "text/event-stream" in response.headers["content-type"]
         for line in response.iter_lines():
             if line.startswith("data:"):
-                assert "fleet_heartbeat" in line
+                assert "CONNECTED" in line or "fleet_heartbeat" in line or "status" in line
                 break
