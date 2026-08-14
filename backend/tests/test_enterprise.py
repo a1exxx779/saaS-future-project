@@ -14,6 +14,37 @@ def test_self_healing_execution():
     result = execute_self_healing(cluster_id="cluster-01", pod_name="failing-pod-x", namespace="default", action="restart")
     assert result["status"] == "SUCCESS"
     assert "ROLLING_RESTART" in result["action_executed"]
+    assert "Zero downtime" in result["blast_radius"]
+
+
+def test_self_healing_error_classification():
+    result = execute_self_healing(
+        cluster_id="cluster-01",
+        pod_name="payment-processor",
+        namespace="finance",
+        action="scale_memory",
+        simulate_error="K8S_ERR_QUOTA_EXCEEDED",
+    )
+    assert result["status"] == "FAILED"
+    assert result["error_code"] == "K8S_ERR_QUOTA_EXCEEDED"
+    assert result["error_category"] == "Namespace Quota Limit Exceeded"
+    assert "Rollback preserved" in result["blast_radius"]
+    assert "resourcequota" in result["suggested_fix"]
+    assert "exceeded quota" in result["raw_stderr"]
+
+
+def test_self_healing_rbac_error_classification():
+    result = execute_self_healing(
+        cluster_id="cluster-01",
+        pod_name="payment-processor",
+        namespace="finance",
+        action="restart",
+        simulate_error="K8S_ERR_FORBIDDEN",
+    )
+    assert result["status"] == "FAILED"
+    assert result["error_code"] == "K8S_ERR_FORBIDDEN"
+    assert "rolebinding" in result["suggested_fix"]
+    assert result["error_category"] == "RBAC / Permission Denied"
 
 
 def test_metrics_trend_generation():
@@ -21,3 +52,4 @@ def test_metrics_trend_generation():
     assert trends["period"] == "24h"
     assert len(trends["points"]) == 24
     assert "cpu_cores" in trends["points"][0]
+

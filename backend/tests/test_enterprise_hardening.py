@@ -38,8 +38,20 @@ def test_self_healing_dry_run():
     assert "kubectl" in data["proposed_command"]
 
 
+def test_self_healing_error_endpoint():
+    response = client.post("/api/v1/clusters/cluster-01/self-heal?action=restart&pod_name=payment-processor&namespace=finance&simulate_error=K8S_ERR_PROGRESS_TIMEOUT")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "FAILED"
+    assert data["error_code"] == "K8S_ERR_PROGRESS_TIMEOUT"
+    assert "Rollout Progress Timeout" in data["error_category"]
+    assert "Rollback preserved" in data["blast_radius"]
+    assert "kubectl rollout undo" in data["suggested_fix"]
+
+
 def test_metrics_retention_purge():
     response = client.post("/api/v1/system/purge-metrics?days=7")
     assert response.status_code == 200
     data = response.json()
     assert data["status"] == "SUCCESS"
+

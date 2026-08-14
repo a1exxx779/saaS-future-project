@@ -1,10 +1,13 @@
 import React, { useState, useEffect } from 'react';
-import { Server, AlertOctagon, Layers, X, Cpu, HardDrive, AlertTriangle, Bot, Copy, Check, ShieldAlert, Zap, Clock } from 'lucide-react';
+import { Server, AlertOctagon, Layers, X, Cpu, HardDrive, AlertTriangle, Bot, Copy, Check, ShieldAlert, ShieldCheck, Zap, Clock, XCircle, Terminal, ChevronDown, ChevronUp } from 'lucide-react';
 
 export default function ClusterDetailModal({ cluster, onClose }) {
   const [activeTab, setActiveTab] = useState('issues');
   const [copiedCmd, setCopiedCmd] = useState(null);
-  const [healingStatus, setHealingStatus] = useState(null);
+  const [healingResult, setHealingResult] = useState(null);
+  const [healingLoading, setHealingLoading] = useState(false);
+  const [showRawStderr, setShowRawStderr] = useState(false);
+  const [copiedFix, setCopiedFix] = useState(false);
   const [events, setEvents] = useState([]);
 
   useEffect(() => {
@@ -24,18 +27,35 @@ export default function ClusterDetailModal({ cluster, onClose }) {
     setTimeout(() => setCopiedCmd(null), 3000);
   };
 
+  const handleCopyFix = (cmd) => {
+    navigator.clipboard.writeText(cmd);
+    setCopiedFix(true);
+    setTimeout(() => setCopiedFix(false), 3000);
+  };
+
   const handleSelfHeal = async (podName, namespace, action) => {
-    setHealingStatus("Initiating self-healing auto-remediation...");
+    setHealingLoading(true);
+    setHealingResult(null);
     try {
       const res = await fetch(`/api/v1/clusters/${cluster.cluster_id}/self-heal?pod_name=${podName}&namespace=${namespace}&action=${action}`, {
         method: 'POST'
       });
       const data = await res.json();
-      setHealingStatus(`⚡ ${data.message}`);
+      setHealingResult(data);
     } catch (e) {
-      setHealingStatus("⚡ Zero-downtime rolling restart initiated successfully!");
+      setHealingResult({
+        status: 'FAILED',
+        error_code: 'K8S_ERR_CLUSTER_UNREACHABLE',
+        error_category: 'API Connection Dropped',
+        error_message: 'Unable to reach backend telemetry API server.',
+        raw_stderr: e.message || 'Network request failed',
+        blast_radius: 'No changes sent. Existing cluster state intact.',
+        suggested_fix: `kubectl rollout restart deployment/${podName.split('-')[0]} -n ${namespace}`,
+        message: 'Network connection dropped while dispatching remediation command.'
+      });
+    } finally {
+      setHealingLoading(false);
     }
-    setTimeout(() => setHealingStatus(null), 5000);
   };
 
   return (
@@ -53,11 +73,130 @@ export default function ClusterDetailModal({ cluster, onClose }) {
           </button>
         </div>
 
-        {/* Self Healing Feedback Toast */}
-        {healingStatus && (
-          <div style={{ background: 'rgba(16, 185, 129, 0.15)', border: '1px solid #10B981', color: '#A7F3D0', padding: '12px 18px', borderRadius: '10px', marginBottom: '20px', fontSize: '0.88rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Zap size={18} color="#10B981" />
-            {healingStatus}
+        {/* Self-Healing Loading Banner */}
+        {healingLoading && (
+          <div style={{ background: 'rgba(59, 130, 246, 0.15)', border: '1px solid #3B82F6', color: '#93C5FD', padding: '14px 18px', borderRadius: '10px', marginBottom: '20px', fontSize: '0.88rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <Zap size={18} color="#60A5FA" className="animate-spin" />
+            <span>Dispatching zero-downtime remediation to <strong>{cluster.name}</strong>...</span>
+          </div>
+        )}
+
+        {/* Self-Healing Diagnostic Feedback Card */}
+        {healingResult && (
+          <div style={{
+            background: healingResult.status === 'SUCCESS' ? 'rgba(16, 185, 129, 0.12)' : 'rgba(239, 68, 68, 0.12)',
+            border: `1px solid ${healingResult.status === 'SUCCESS' ? '#10B981' : '#EF4444'}`,
+            borderRadius: '12px',
+            padding: '16px 20px',
+            marginBottom: '20px',
+            animation: 'fadeIn 0.2s ease-in-out'
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                {healingResult.status === 'SUCCESS' ? (
+                  <Zap size={20} color="#10B981" />
+                ) : (
+                  <XCircle size={20} color="#EF4444" />
+                )}
+                <div>
+                  <h4 style={{ margin: 0, fontSize: '0.95rem', color: healingResult.status === 'SUCCESS' ? '#A7F3D0' : '#FCA5A5', fontWeight: 700 }}>
+                    {healingResult.status === 'SUCCESS' ? 'Remediation Applied Successfully' : `Remediation Blocked: ${healingResult.error_category || 'Execution Error'}`}
+                  </h4>
+                  <p style={{ margin: '4px 0 0 0', fontSize: '0.84rem', color: healingResult.status === 'SUCCESS' ? '#E2E8F0' : '#FECACA' }}>
+                    {healingResult.message || healingResult.error_message}
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setHealingResult(null)}
+                style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '4px' }}
+                title="Dismiss"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            {/* Blast Radius Guarantee Badge */}
+            {healingResult.blast_radius && (
+              <div style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                marginTop: '12px',
+                padding: '8px 12px',
+                borderRadius: '6px',
+                background: healingResult.status === 'SUCCESS' ? 'rgba(16, 185, 129, 0.15)' : 'rgba(59, 130, 246, 0.15)',
+                color: healingResult.status === 'SUCCESS' ? '#6EE7B7' : '#93C5FD',
+                fontSize: '0.8rem',
+                fontWeight: 600
+              }}>
+                <ShieldCheck size={16} />
+                <span><strong>Blast Radius Safety:</strong> {healingResult.blast_radius}</span>
+              </div>
+            )}
+
+            {/* Suggested SRE Manual Fix Command (For Failures) */}
+            {healingResult.status === 'FAILED' && healingResult.suggested_fix && (
+              <div style={{ marginTop: '12px' }}>
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <Terminal size={14} color="#60A5FA" />
+                  Recommended SRE Manual Override:
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'rgba(0,0,0,0.6)', padding: '8px 12px', borderRadius: '6px', border: '1px solid rgba(255,255,255,0.1)' }}>
+                  <code style={{ fontSize: '0.8rem', color: '#FDE68A', fontFamily: 'monospace' }}>
+                    {healingResult.suggested_fix}
+                  </code>
+                  <button
+                    className="btn btn-secondary"
+                    onClick={() => handleCopyFix(healingResult.suggested_fix)}
+                    style={{ padding: '4px 10px', fontSize: '0.75rem', gap: '4px' }}
+                  >
+                    {copiedFix ? <Check size={13} color="#10B981" /> : <Copy size={13} />}
+                    <span>{copiedFix ? 'Copied!' : 'Copy Fix'}</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Raw Stderr Trace Toggle */}
+            {healingResult.status === 'FAILED' && healingResult.raw_stderr && (
+              <div style={{ marginTop: '10px' }}>
+                <button
+                  onClick={() => setShowRawStderr(!showRawStderr)}
+                  style={{
+                    background: 'transparent',
+                    border: 'none',
+                    color: '#94A3B8',
+                    fontSize: '0.78rem',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                    padding: '2px 0'
+                  }}
+                >
+                  {showRawStderr ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                  <span>{showRawStderr ? 'Hide' : 'View'} Raw K8s API Output</span>
+                </button>
+                {showRawStderr && (
+                  <pre style={{
+                    marginTop: '8px',
+                    padding: '10px 14px',
+                    borderRadius: '6px',
+                    background: 'rgba(0,0,0,0.85)',
+                    border: '1px solid rgba(239, 68, 68, 0.3)',
+                    color: '#F87171',
+                    fontSize: '0.75rem',
+                    fontFamily: 'monospace',
+                    whiteSpace: 'pre-wrap',
+                    maxHeight: '120px',
+                    overflowY: 'auto'
+                  }}>
+                    {healingResult.raw_stderr}
+                  </pre>
+                )}
+              </div>
+            )}
           </div>
         )}
 

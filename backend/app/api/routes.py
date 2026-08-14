@@ -375,8 +375,26 @@ def get_security_audit(db: Session = Depends(get_db)):
 
 
 @router.post("/clusters/{cluster_id}/self-heal")
-def trigger_self_healing(cluster_id: str, pod_name: str = "payment-processor", namespace: str = "default", action: str = "restart", dry_run: bool = False):
-    return execute_self_healing(cluster_id=cluster_id, pod_name=pod_name, namespace=namespace, action=action, dry_run=dry_run)
+def trigger_self_healing(
+    cluster_id: str,
+    pod_name: Optional[str] = None,
+    target_resource: Optional[str] = None,
+    namespace: str = "default",
+    action: Optional[str] = None,
+    action_type: Optional[str] = None,
+    dry_run: bool = False,
+    simulate_error: Optional[str] = None,
+):
+    resolved_pod = pod_name or target_resource or "payment-processor"
+    resolved_action = action or action_type or "restart"
+    return execute_self_healing(
+        cluster_id=cluster_id,
+        pod_name=resolved_pod,
+        namespace=namespace,
+        action=resolved_action,
+        dry_run=dry_run,
+        simulate_error=simulate_error,
+    )
 
 
 @router.get("/clusters/{cluster_id}/events")
