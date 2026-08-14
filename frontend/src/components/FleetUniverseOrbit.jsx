@@ -22,13 +22,7 @@ export default function FleetUniverseOrbit({ clusters, rawClusters, searchQuery,
 
   // If there's an active search query and 0 clusters matched, displayClusters is []
   const hasActiveSearch = Boolean(searchQuery && searchQuery.trim().length > 0);
-  const displayList = hasActiveSearch ? clusters : (clusters && clusters.length > 0 ? clusters : [
-    { cluster_id: "cluster-01", name: "prod-us-west", overall_status: "Healthy" },
-    { cluster_id: "cluster-02", name: "prod-eu-central", overall_status: "Warning" },
-    { cluster_id: "cluster-03", name: "client-y-prod", overall_status: "Critical" },
-    { cluster_id: "cluster-04", name: "client-p-south", overall_status: "Healthy" },
-    { cluster_id: "cluster-05", name: "staging-us", overall_status: "Healthy" }
-  ]);
+  const displayList = (clusters && clusters.length > 0) ? clusters : [];
 
   const displayClusters = displayList.map((c, idx) => {
     const coords = orbitCoords[idx % orbitCoords.length];
@@ -139,6 +133,39 @@ export default function FleetUniverseOrbit({ clusters, rawClusters, searchQuery,
               Clear Search Query
             </button>
           )}
+        </div>
+      ) : displayClusters.length === 0 ? (
+        <div style={{
+          width: '100%',
+          height: '100%',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: '14px',
+          background: 'radial-gradient(circle at center, rgba(139, 92, 246, 0.05) 0%, rgba(7, 10, 18, 0.8) 70%)',
+          textAlign: 'center',
+          padding: '24px'
+        }}>
+          <div style={{
+            width: '64px',
+            height: '64px',
+            borderRadius: '50%',
+            background: 'rgba(139, 92, 246, 0.12)',
+            border: '1px solid rgba(139, 92, 246, 0.3)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            boxShadow: '0 0 30px rgba(139, 92, 246, 0.2)'
+          }}>
+            <Orbit size={32} color="var(--accent-purple)" />
+          </div>
+          <div>
+            <h4 style={{ fontSize: '1.25rem', fontWeight: 700, color: '#FFFFFF', marginBottom: '6px' }}>No Clusters Connected</h4>
+            <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', maxWidth: '420px', lineHeight: '1.4' }}>
+              Run the outbound agent in your cluster terminal with <code style={{ color: '#A7F3D0' }}>python3 agent.py</code> or connect directly with Kubeconfig.
+            </p>
+          </div>
         </div>
       ) : is3DMode ? (
         <FleetUniverse3D clusters={displayClusters} onSelectCluster={onSelectCluster} searchQuery={searchQuery} />

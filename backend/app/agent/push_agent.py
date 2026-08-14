@@ -180,6 +180,33 @@ def main():
                 try:
                     with urllib.request.urlopen(req, timeout=10) as resp:
                         logger.info(f"  ✅ Outbound telemetry pushed to {target_url} (HTTP {resp.status})")
+                        resp_body = resp.read().decode("utf-8")
+                        try:
+                            resp_data = json.loads(resp_body)
+                            pending = resp_data.get("pending_actions", [])
+                            if pending:
+                                logger.info(f"  ⚡ Received {len(pending)} Remote Self-Healing Task(s) from ZELQORA Cloud:")
+                                for task in pending:
+                                    act_type = task.get("action_type", "restart")
+                                    pod = task.get("pod_name", "")
+                                    ns = task.get("namespace", "default")
+                                    logger.info(f"    ▶ Executing Remote Action [{task.get('action_id')}]: {act_type} on {ns}/{pod}...")
+                                    try:
+                                        if act_type in ["restart", "rollout_restart"]:
+                                            cmd = ["kubectl", "rollout", "restart", f"deployment/{pod}", "-n", ns]
+                                            r = subprocess.run(cmd, capture_output=True, text=True)
+                                            if r.returncode != 0:
+                                                cmd = ["kubectl", "delete", "pod", pod, "-n", ns]
+                                                r = subprocess.run(cmd, capture_output=True, text=True)
+                                            logger.info(f"      ✅ Remediation output: {r.stdout.strip() or 'Completed'}")
+                                        elif act_type in ["delete", "delete_pod"]:
+                                            cmd = ["kubectl", "delete", "pod", pod, "-n", ns]
+                                            r = subprocess.run(cmd, capture_output=True, text=True)
+                                            logger.info(f"      ✅ Remediation output: {r.stdout.strip() or 'Pod deleted'}")
+                                    except Exception as ex:
+                                        logger.warning(f"      ⚠️ Remediation execution error: {ex}")
+                        except Exception:
+                            pass
                 except Exception as ex:
                     logger.warning(f"  ⚠️ Telemetry push failed: {ex}")
             else:

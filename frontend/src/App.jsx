@@ -384,53 +384,63 @@ export default function App() {
         )}
 
         {/* Top Summary Banner */}
-        <div className="stats-banner">
-          <div className="stat-card" style={{ gridColumn: 'span 2', cursor: 'pointer' }} onClick={() => { soundFx.playClick(); setActiveTab('overview'); }}>
-            <div className="stat-title">Fleet Universe</div>
-            <div className="stat-value" style={{ color: '#FFFFFF', fontSize: '1.8rem' }}>
-              Real-time Health
+        {(() => {
+          const totalClustersCount = clusters.length;
+          const healthyClustersCount = clusters.filter(c => (c.problematic_pods_count || 0) === 0 && (c.ready_nodes || 0) > 0).length;
+          const warningClustersCount = clusters.filter(c => (c.problematic_pods_count || 0) > 0 && (c.problematic_pods_count || 0) <= 2).length;
+          const criticalClustersCount = clusters.filter(c => (c.problematic_pods_count || 0) > 2 || ((c.ready_nodes || 0) < (c.total_nodes || 0) && (c.total_nodes || 0) > 0)).length;
+          const fleetHealthPct = totalClustersCount === 0 ? 100 : Math.round((healthyClustersCount / totalClustersCount) * 100);
+
+          return (
+            <div className="stats-banner">
+              <div className="stat-card" style={{ gridColumn: 'span 2', cursor: 'pointer' }} onClick={() => { soundFx.playClick(); setActiveTab('overview'); }}>
+                <div className="stat-title">Fleet Universe</div>
+                <div className="stat-value" style={{ color: '#FFFFFF', fontSize: '1.8rem' }}>
+                  Real-time Health
+                </div>
+                <div className="stat-desc" style={{ color: 'var(--text-muted)' }}>
+                  Monitoring {totalClustersCount} clusters across Azure AKS, AWS EKS, OpenShift & Private VNets
+                </div>
+              </div>
+
+              <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => { soundFx.playClick(); setActiveTab('clusters'); }}>
+                <div className="stat-title">Total Clusters</div>
+                <div className="stat-value" style={{ color: 'var(--accent-cyan)' }}>{totalClustersCount}</div>
+                <div style={{ height: '4px', background: 'linear-gradient(90deg, #06B6D4, transparent)', borderRadius: '2px', marginTop: '6px' }} />
+              </div>
+
+              <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => { soundFx.playClick(); setActiveTab('clusters'); }}>
+                <div className="stat-title">Healthy</div>
+                <div className="stat-value" style={{ color: '#10B981' }}>{healthyClustersCount}</div>
+                <div style={{ height: '4px', background: 'linear-gradient(90deg, #10B981, transparent)', borderRadius: '2px', marginTop: '6px' }} />
+              </div>
+
+              <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => { soundFx.playClick(); setActiveTab('incidents'); }}>
+                <div className="stat-title">Warning</div>
+                <div className="stat-value" style={{ color: '#F59E0B' }}>{warningClustersCount}</div>
+                <div style={{ height: '4px', background: 'linear-gradient(90deg, #F59E0B, transparent)', borderRadius: '2px', marginTop: '6px' }} />
+              </div>
+
+              <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => { soundFx.playClick(); setActiveTab('incidents'); }}>
+                <div className="stat-title">Critical</div>
+                <div className="stat-value" style={{ color: '#EF4444' }}>{criticalClustersCount}</div>
+                <div style={{ height: '4px', background: 'linear-gradient(90deg, #EF4444, transparent)', borderRadius: '2px', marginTop: '6px' }} />
+              </div>
+
+              <div className="stat-card" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }} onClick={() => { soundFx.playClick(); setShowScorecardModal(true); }}>
+                <div>
+                  <div className="stat-title">Fleet Health</div>
+                  <div className="stat-value" style={{ color: '#10B981', fontSize: '1.8rem' }}>{fleetHealthPct}%</div>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{totalClustersCount === 0 ? 'Awaiting Cluster Connection' : 'Exceeding SLA Target'}</div>
+                </div>
+                <svg width="60" height="60" viewBox="0 0 36 36">
+                  <path stroke="rgba(255,255,255,0.1)" strokeWidth="3.5" fill="none" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" />
+                  <path stroke="#10B981" strokeDasharray={`${fleetHealthPct}, 100`} strokeWidth="3.5" strokeLinecap="round" fill="none" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" />
+                </svg>
+              </div>
             </div>
-            <div className="stat-desc" style={{ color: 'var(--text-muted)' }}>
-              Monitoring {clusters.length || 24} clusters across Azure AKS, AWS EKS, OpenShift & Private VNets
-            </div>
-          </div>
-
-          <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => { soundFx.playClick(); setActiveTab('clusters'); }}>
-            <div className="stat-title">Total Clusters</div>
-            <div className="stat-value" style={{ color: 'var(--accent-cyan)' }}>{clusters.length || 24}</div>
-            <div style={{ height: '4px', background: 'linear-gradient(90deg, #06B6D4, transparent)', borderRadius: '2px', marginTop: '6px' }} />
-          </div>
-
-          <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => { soundFx.playClick(); setActiveTab('clusters'); }}>
-            <div className="stat-title">Healthy</div>
-            <div className="stat-value" style={{ color: '#10B981' }}>18</div>
-            <div style={{ height: '4px', background: 'linear-gradient(90deg, #10B981, transparent)', borderRadius: '2px', marginTop: '6px' }} />
-          </div>
-
-          <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => { soundFx.playClick(); setActiveTab('incidents'); }}>
-            <div className="stat-title">Warning</div>
-            <div className="stat-value" style={{ color: '#F59E0B' }}>3</div>
-            <div style={{ height: '4px', background: 'linear-gradient(90deg, #F59E0B, transparent)', borderRadius: '2px', marginTop: '6px' }} />
-          </div>
-
-          <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => { soundFx.playClick(); setActiveTab('incidents'); }}>
-            <div className="stat-title">Critical</div>
-            <div className="stat-value" style={{ color: '#EF4444' }}>3</div>
-            <div style={{ height: '4px', background: 'linear-gradient(90deg, #EF4444, transparent)', borderRadius: '2px', marginTop: '6px' }} />
-          </div>
-
-          <div className="stat-card" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }} onClick={() => { soundFx.playClick(); setShowScorecardModal(true); }}>
-            <div>
-              <div className="stat-title">Fleet Health</div>
-              <div className="stat-value" style={{ color: '#10B981', fontSize: '1.8rem' }}>94.2%</div>
-              <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Exceeding SLA Target</div>
-            </div>
-            <svg width="60" height="60" viewBox="0 0 36 36">
-              <path stroke="rgba(255,255,255,0.1)" strokeWidth="3.5" fill="none" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" />
-              <path stroke="#10B981" strokeDasharray="94.2, 100" strokeWidth="3.5" strokeLinecap="round" fill="none" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" />
-            </svg>
-          </div>
-        </div>
+          );
+        })()}
 
         {/* Tab 1: OVERVIEW (Drag-and-Drop Customizable Widget Grid) */}
         {activeTab === 'overview' && (
@@ -472,6 +482,7 @@ export default function App() {
                     />
                     <RecentIncidentsFeed 
                       searchQuery={searchQuery}
+                      clusters={clusters}
                       onOpenIncidentsModal={() => { soundFx.playClick(); setShowIncidentsModal(true); }} 
                     />
                   </div>
@@ -489,8 +500,8 @@ export default function App() {
                     className="analytics-grid"
                     style={{ cursor: 'grab', transition: 'transform 0.2s ease' }}
                   >
-                    <HealthMatrix />
-                    <WorldHeatmap />
+                    <HealthMatrix clusters={clusters} />
+                    <WorldHeatmap clusters={clusters} />
                   </div>
                 );
               }

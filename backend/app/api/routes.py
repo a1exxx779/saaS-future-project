@@ -1,5 +1,6 @@
 import asyncio
 import json
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, List, Optional
@@ -141,6 +142,10 @@ def get_current_user_profile(user: UserDB = Depends(get_current_user)):
     return user
 
 
+# Global in-memory queue for agent-managed remote actions
+REMEDIATION_ACTION_QUEUE: dict[str, list[dict]] = {}
+
+
 # Telemetry Ingestion Endpoint
 @router.post("/telemetry/push")
 def ingest_agent_telemetry(
@@ -182,7 +187,15 @@ def ingest_agent_telemetry(
     cluster.last_telemetry_pushed_at = datetime.now(timezone.utc).isoformat()
     db.commit()
     response_cache.clear()
-    return {"status": "success", "cluster_id": c_id, "token_verified": True}
+
+    # Dispatch pending two-way remediation actions to agent
+    pending_actions = REMEDIATION_ACTION_QUEUE.pop(c_id, [])
+    return {
+        "status": "success",
+        "cluster_id": c_id,
+        "token_verified": True,
+        "pending_actions": pending_actions,
+    }
 
 
 @router.get("/health")
@@ -430,7 +443,20 @@ def trigger_self_healing(
 ):
     resolved_pod = pod_name or target_resource or "payment-processor"
     resolved_action = action or action_type or "restart"
-    return execute_self_healing(
+
+    # Queue action for remote outbound agent
+    if not dry_run:
+        if cluster_id not in REMEDIATION_ACTION_QUEUE:
+            REMEDIATION_ACTION_QUEUE[cluster_id] = []
+        REMEDIATION_ACTION_QUEUE[cluster_id].append({
+            "action_id": f"act-{uuid.uuid4().hex[:8]}",
+            "action_type": resolved_action,
+            "pod_name": resolved_pod,
+            "namespace": namespace,
+            "queued_at": datetime.now(timezone.utc).isoformat(),
+        })
+
+    res = execute_self_healing(
         cluster_id=cluster_id,
         pod_name=resolved_pod,
         namespace=namespace,
@@ -438,6 +464,8 @@ def trigger_self_healing(
         dry_run=dry_run,
         simulate_error=simulate_error,
     )
+    res["remote_agent_queued"] = not dry_run
+    return res
 
 
 @router.get("/clusters/{cluster_id}/events")

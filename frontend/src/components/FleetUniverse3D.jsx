@@ -9,13 +9,7 @@ export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster
   const lastMousePosRef = useRef({ x: 0, y: 0 });
 
   const hasActiveSearch = Boolean(searchQuery && searchQuery.trim().length > 0);
-  const displayClusters = hasActiveSearch ? clusters : (clusters && clusters.length > 0 ? clusters : [
-    { cluster_id: "cluster-01", name: "prod-us-west", overall_status: "Healthy", provider: "Azure AKS" },
-    { cluster_id: "cluster-02", name: "prod-eu-central", overall_status: "Warning", provider: "AWS EKS" },
-    { cluster_id: "cluster-03", name: "client-y-prod", overall_status: "Critical", provider: "Red Hat OpenShift" },
-    { cluster_id: "cluster-04", name: "client-p-south", overall_status: "Healthy", provider: "Google GKE" },
-    { cluster_id: "cluster-05", name: "staging-us", overall_status: "Healthy", provider: "Azure AKS" }
-  ]);
+  const displayClusters = (clusters && clusters.length > 0) ? clusters : [];
 
   useEffect(() => {
     const canvas = canvasRef.current;
