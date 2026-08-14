@@ -16,7 +16,8 @@ from app.core.cache import response_cache
 from app.core.security import create_access_token, get_password_hash, verify_password
 from app.db.database import get_db
 from app.db.models import ClusterDB, IncidentDB, UserDB
-from app.k8s.collector import ClusterOverview, K8sClusterCollector
+from app.k8s.collector import K8sClusterCollector
+from app.models.schemas import ClusterOverview, NamespaceUsage, NodeStatus, PodIssue
 from app.services.ai_copilot import diagnose_pod_issue
 from app.services.cost_radar import calculate_idle_cost_leaks
 from app.services.metrics_trend import generate_24h_metrics_trend, purge_expired_metrics
