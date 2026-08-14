@@ -1,5 +1,29 @@
 # Changelog
 
+## [1.3.0](https://github.com/a1exxx779/saaS-future-project/compare/zelqora-v1.2.1...zelqora-v1.3.0) (2026-08-14)
+
+
+### Features
+
+* **agent:** add standalone outbound push agent script for private clusters ([d82ca05](https://github.com/a1exxx779/saaS-future-project/commit/d82ca0524a349177a713d67f1f0a7d1f922ca3f6))
+* **agent:** support running agent from both repo root and backend dir with auto URL formatting ([6df5fef](https://github.com/a1exxx779/saaS-future-project/commit/6df5fef36b8c2f9ccbb79e1da47ccd690dab3aa2))
+* **agent:** upgrade agent to 100% zero-dependency Python stdlib engine ([93a0b0a](https://github.com/a1exxx779/saaS-future-project/commit/93a0b0a892fdf67f689e46a30dfdd8eca4d429a2))
+* **arch:** implement pristine zero-state across overview/orbit and two-way remote self-healing dispatcher ([3ba12d0](https://github.com/a1exxx779/saaS-future-project/commit/3ba12d0579dcbe1f8a68f311027866b02a3c2bb2))
+* **fleet:** add 1-click cluster disconnection and removal endpoint and UI controls ([923ca12](https://github.com/a1exxx779/saaS-future-project/commit/923ca12bc0f38c2b5a515abb259e243c532e67b2))
+* **realtime:** implement instant SSE telemetry event broadcaster and resilient multi-container K8s pod scanner ([9d6b688](https://github.com/a1exxx779/saaS-future-project/commit/9d6b688abb22a8398734695e64f667403fdd038c))
+* **self-healing:** add structured error trapping, failure classification, and UI diagnostics ([3085bcd](https://github.com/a1exxx779/saaS-future-project/commit/3085bcdf9d0396ea0b59e5c1e77bb12fed1ea0cd))
+* **telemetry:** persist and serve live pushed cluster nodes and issues in detail inspector ([b95965b](https://github.com/a1exxx779/saaS-future-project/commit/b95965ba9e01842d5a1a1b051f900a2b0917e900))
+* **ui:** convert Pods, Nodes, GitOps, Namespaces, and Resources tabs to 100% dynamic live cluster views ([e144caa](https://github.com/a1exxx779/saaS-future-project/commit/e144caa75d09d869da907439ea5d5df035bf895c))
+
+
+### Bug Fixes
+
+* **ci:** fix test_detect_gitops_drift test for dynamic cluster DB and add auto-scheme detection in agent ([9dbf7ae](https://github.com/a1exxx779/saaS-future-project/commit/9dbf7aea898dca8ce905a2db968f8765654d3b93))
+* **collector:** add 2s connection timeout for remote private cluster IPs ([f988cf7](https://github.com/a1exxx779/saaS-future-project/commit/f988cf70fbfc6471f1cf481639fc084bfb11afbe))
+* **collector:** remove all demo seed data and mock injection, ensure 100% genuine cluster telemetry ([525401b](https://github.com/a1exxx779/saaS-future-project/commit/525401b0fe603ce422298d33d30b88351b9a34fd))
+* **e2e:** align NamespacesView heading with Playwright E2E assertion ([a6dee62](https://github.com/a1exxx779/saaS-future-project/commit/a6dee62405dd8243c91435cb1c1b2d628d9ebe44))
+* **lint:** import NodeStatus, PodIssue, NamespaceUsage schemas in routes.py ([68b4d27](https://github.com/a1exxx779/saaS-future-project/commit/68b4d27058d927e3fb869314faf356e12ef24f04))
+
 ## [1.2.1](https://github.com/a1exxx779/saaS-future-project/compare/zelqora-v1.2.0...zelqora-v1.2.1) (2026-08-13)
 
 
