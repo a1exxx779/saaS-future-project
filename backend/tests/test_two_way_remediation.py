@@ -1,6 +1,7 @@
 from fastapi.testclient import TestClient
 
-from app.api.routes import REMEDIATION_ACTION_QUEUE
+from app.db.database import SessionLocal
+from app.db.models import RemediationActionDB
 from app.main import app
 
 client = TestClient(app)
@@ -22,8 +23,14 @@ def test_two_way_remote_self_healing_dispatch():
     data = res.json()
     assert data["status"] == "SUCCESS"
     assert data["remote_agent_queued"] is True
-    assert cluster_id in REMEDIATION_ACTION_QUEUE
-    assert len(REMEDIATION_ACTION_QUEUE[cluster_id]) == 1
+
+    db = SessionLocal()
+    pending = db.query(RemediationActionDB).filter(
+        RemediationActionDB.cluster_id == cluster_id,
+        RemediationActionDB.status == "PENDING"
+    ).all()
+    assert len(pending) == 1
+    db.close()
 
     # 2. Outbound agent sends its regular heartbeat telemetry push
     push_payload = {

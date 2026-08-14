@@ -1,9 +1,12 @@
+import time
+from collections import defaultdict
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, Response
+from fastapi import Depends, FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from sqlalchemy.orm import Session
+from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.api.routes import router
 from app.db.database import get_db, init_db
@@ -11,6 +14,38 @@ from app.db.models import ClusterDB, IncidentDB
 from app.services.poller import ClusterPollerService
 
 poller_service = ClusterPollerService(poll_interval_seconds=60)
+
+
+class RateLimitMiddleware(BaseHTTPMiddleware):
+    def __init__(self, app):
+        super().__init__(app)
+        self.requests = defaultdict(list)
+
+    async def dispatch(self, request: Request, call_next):
+        client_ip = request.client.host if request.client else "127.0.0.1"
+        path = request.url.path
+        now = time.time()
+
+        if "/auth/login" in path or "/auth/register" in path:
+            limit = 30
+        elif "/telemetry/push" in path:
+            limit = 120
+        else:
+            limit = 600
+
+        window = 60.0
+        req_times = [t for t in self.requests[client_ip] if now - t < window]
+        if len(req_times) >= limit:
+            return Response(
+                content='{"detail": "Rate limit exceeded. Please retry later."}',
+                status_code=429,
+                media_type="application/json",
+            )
+
+        req_times.append(now)
+        self.requests[client_ip] = req_times
+        return await call_next(request)
+
 
 
 @asynccontextmanager
@@ -30,6 +65,7 @@ app = FastAPI(
 
 # Gzip compression middleware (compress API responses > 500 bytes)
 app.add_middleware(GZipMiddleware, minimum_size=500)
+app.add_middleware(RateLimitMiddleware)
 
 app.add_middleware(
     CORSMiddleware,

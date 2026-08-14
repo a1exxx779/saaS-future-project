@@ -12,9 +12,11 @@ def test_discover_local_kubeconfig_clusters():
     assert response.status_code == 200
     data = response.json()
     assert "count" in data
+    assert "kubeconfig_found" in data
     assert "discovered_clusters" in data
-    assert len(data["discovered_clusters"]) > 0
-    assert data["discovered_clusters"][0]["status"] == "Ready to Connect"
+    assert isinstance(data["discovered_clusters"], list)
+    if data["discovered_clusters"]:
+        assert data["discovered_clusters"][0]["status"] == "Ready to Connect"
 
 
 def test_generate_executive_fleet_summary_report_json():

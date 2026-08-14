@@ -81,3 +81,20 @@ class AlertConfigDB(Base):
     enabled = Column(Boolean, default=True)
     notify_on_pod_crash = Column(Boolean, default=True)
     notify_on_node_down = Column(Boolean, default=True)
+
+
+class RemediationActionDB(Base):
+    __tablename__ = "remediation_actions"
+
+    id = Column(String, primary_key=True, index=True, default=lambda: gen_uuid("act"))
+    cluster_id = Column(String, ForeignKey("clusters.id"), nullable=False, index=True)
+    action_type = Column(String, nullable=False)
+    pod_name = Column(String, nullable=False)
+    namespace = Column(String, default="default")
+    status = Column(String, default="PENDING", index=True)  # PENDING, DISPATCHED, COMPLETED, FAILED
+    queued_at = Column(String, default=utc_now_str)
+    dispatched_at = Column(String, nullable=True)
+    completed_at = Column(String, nullable=True)
+
+    __table_args__ = (Index("idx_remediation_cluster_status", "cluster_id", "status"),)
+
