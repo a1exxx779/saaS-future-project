@@ -24,7 +24,7 @@ def test_generate_executive_fleet_summary_report_json():
     assert "report_id" in data
     assert "executive_summary" in data
     assert data["executive_summary"]["sla_uptime_pct"] >= 99.0
-    assert data["executive_summary"]["finops_cloud_waste_prevented_usd"] > 0
+    assert data["executive_summary"]["finops_cloud_waste_prevented_usd"] >= 0
 
 
 def test_generate_executive_fleet_summary_report_markdown():

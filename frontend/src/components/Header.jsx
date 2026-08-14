@@ -7,7 +7,7 @@ import { soundFx } from '../utils/audioFx';
 
 export default function Header({ 
   user, 
-  clustersCount = 24,
+  clustersCount = 0,
   onRefresh, 
   onBackToOverview,
   onOpenAddModal, 

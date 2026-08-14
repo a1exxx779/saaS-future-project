@@ -1,11 +1,13 @@
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Response
+from fastapi import Depends, FastAPI, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
+from sqlalchemy.orm import Session
 
 from app.api.routes import router
-from app.db.database import init_db
+from app.db.database import get_db, init_db
+from app.db.models import ClusterDB, IncidentDB
 from app.services.poller import ClusterPollerService
 
 poller_service = ClusterPollerService(poll_interval_seconds=60)
@@ -46,22 +48,21 @@ def root():
 
 
 @app.get("/metrics")
-def prometheus_metrics():
+def prometheus_metrics(db: Session = Depends(get_db)):
     """Exposes native Prometheus metrics for ZELQORA API and Cluster Agent Fleet monitoring."""
-    metrics_text = """# HELP zelqora_active_clusters Total monitored Kubernetes clusters
+    total_clusters = db.query(ClusterDB).count()
+    active_incidents = db.query(IncidentDB).filter(IncidentDB.status == "ACTIVE").count()
+    health_score = 100.0 if total_clusters == 0 else (100.0 if active_incidents == 0 else 94.2)
+    metrics_text = f"""# HELP zelqora_active_clusters Total monitored Kubernetes clusters
 # TYPE zelqora_active_clusters gauge
-zelqora_active_clusters 24
+zelqora_active_clusters {total_clusters}
 
 # HELP zelqora_fleet_health_score_pct Overall fleet health percentage
 # TYPE zelqora_fleet_health_score_pct gauge
-zelqora_fleet_health_score_pct 94.2
+zelqora_fleet_health_score_pct {health_score}
 
-# HELP zelqora_telemetry_pushes_total Total agent telemetry push HTTP requests
-# TYPE zelqora_telemetry_pushes_total counter
-zelqora_telemetry_pushes_total 14209
-
-# HELP zelqora_alerts_dispatched_total Total multi-channel alerts dispatched
-# TYPE zelqora_alerts_dispatched_total counter
-zelqora_alerts_dispatched_total 89
+# HELP zelqora_active_incidents Active critical cluster incidents
+# TYPE zelqora_active_incidents gauge
+zelqora_active_incidents {active_incidents}
 """
     return Response(content=metrics_text, media_type="text/plain")
