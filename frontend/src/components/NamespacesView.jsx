@@ -25,7 +25,7 @@ export default function NamespacesView({ clusters = [] }) {
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
           <Layers size={26} color="var(--accent-purple)" />
           <div>
-            <h3 style={{ fontSize: '1.3rem' }}>Live Multi-Cluster Namespace Hierarchy</h3>
+            <h3 style={{ fontSize: '1.3rem' }}>Multi-Tenant Namespace Isolation & Live Hierarchy</h3>
             <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>Resource isolation, CPU/RAM quotas, and multi-tenant workload partitions</p>
           </div>
         </div>
