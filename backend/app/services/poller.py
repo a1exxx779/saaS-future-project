@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 import random
 from datetime import datetime, timezone
@@ -8,6 +9,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from app.db.database import SessionLocal
 from app.db.models import AlertConfigDB, ClusterDB, IncidentDB
 from app.k8s.collector import K8sClusterCollector
+from app.models.schemas import ClusterOverview, NamespaceUsage, NodeStatus, PodIssue
 from app.services.notifier import send_slack_alert
 
 logger = logging.getLogger("cluster_poller")
@@ -69,8 +71,29 @@ class ClusterPollerService:
                 except Exception as ex:
                     logger.warning(f"Error parsing last_telemetry_pushed_at: {ex}")
 
-        collector = K8sClusterCollector(kubeconfig_str=cluster.kubeconfig_content, is_mock=cluster.is_mock)
-        overview = collector.get_cluster_overview(cluster_id=cluster.id, name=cluster.name)
+        if cluster.raw_telemetry_json:
+            try:
+                t = json.loads(cluster.raw_telemetry_json)
+                overview = ClusterOverview(
+                    cluster_id=cluster.id,
+                    name=cluster.name,
+                    provider=cluster.provider,
+                    overall_status=cluster.overall_status,
+                    total_nodes=cluster.total_nodes,
+                    ready_nodes=cluster.ready_nodes,
+                    total_pods=cluster.total_pods,
+                    problematic_pods_count=cluster.problematic_pods_count,
+                    nodes=[NodeStatus(**n) for n in t.get("nodes", [])],
+                    issues=[PodIssue(**i) for i in t.get("issues", [])],
+                    namespaces=[NamespaceUsage(**ns) for ns in t.get("namespaces", [])],
+                    last_checked_at=cluster.last_telemetry_pushed_at or datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
+                )
+            except Exception:
+                collector = K8sClusterCollector(kubeconfig_str=cluster.kubeconfig_content, is_mock=cluster.is_mock)
+                overview = collector.get_cluster_overview(cluster_id=cluster.id, name=cluster.name)
+        else:
+            collector = K8sClusterCollector(kubeconfig_str=cluster.kubeconfig_content, is_mock=cluster.is_mock)
+            overview = collector.get_cluster_overview(cluster_id=cluster.id, name=cluster.name)
 
         cluster.overall_status = overview.overall_status
         cluster.ready_nodes = overview.ready_nodes

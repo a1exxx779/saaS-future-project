@@ -460,9 +460,5 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }
 }
 
 function getFallbackEvents() {
-  return [
-    { timestamp: "2026-08-13 17:10:00 UTC", type: "Warning", reason: "OOMKilled", object: "pod/payment-processor-7b89f5d69-x92kl", message: "Memory limit 512MB exceeded. Container killed." },
-    { timestamp: "2026-08-13 17:05:12 UTC", type: "Warning", reason: "FailedScheduling", object: "pod/auth-service-5896b4c78-mvw82", message: "0/3 nodes are available: insufficient CPU capacity." },
-    { timestamp: "2026-08-13 16:50:00 UTC", type: "Warning", reason: "Unhealthy", object: "pod/payment-processor-7b89f5d69-x92kl", message: "Liveness probe failed: HTTP status 500." }
-  ];
+  return [];
 }

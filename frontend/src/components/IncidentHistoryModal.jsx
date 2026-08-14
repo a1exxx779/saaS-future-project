@@ -96,45 +96,5 @@ export default function IncidentHistoryModal({ onClose }) {
 }
 
 function getMockIncidents() {
-  return [
-    {
-      id: "inc-01",
-      cluster_id: "cluster-01",
-      cluster_name: "Production Client AKS",
-      issue_type: "CrashLoopBackOff",
-      namespace: "finance",
-      pod_name: "payment-processor-7b89f5d69-x92kl",
-      severity: "CRITICAL",
-      message: "Container payment-api back-off restarting failed container",
-      status: "ACTIVE",
-      created_at: "2026-08-13 16:45:10 UTC",
-      resolved_at: null
-    },
-    {
-      id: "inc-02",
-      cluster_id: "cluster-01",
-      cluster_name: "Production Client AKS",
-      issue_type: "ImagePullBackOff",
-      namespace: "identity",
-      pod_name: "auth-service-5896b4c78-mvw82",
-      severity: "WARNING",
-      message: "Failed to pull image 'internal-registry.azurecr.io/auth:v2.4.1'",
-      status: "ACTIVE",
-      created_at: "2026-08-13 17:02:40 UTC",
-      resolved_at: null
-    },
-    {
-      id: "inc-03",
-      cluster_id: "cluster-02",
-      cluster_name: "Staging EKS Cluster",
-      issue_type: "OOMKilled",
-      namespace: "staging",
-      pod_name: "redis-cache-worker-0",
-      severity: "CRITICAL",
-      message: "Container memory limit 512MB exceeded",
-      status: "RESOLVED",
-      created_at: "2026-08-12 11:20:00 UTC",
-      resolved_at: "2026-08-12 11:35:00 UTC"
-    }
-  ];
+  return [];
 }
