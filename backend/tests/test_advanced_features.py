@@ -54,13 +54,45 @@ def test_ingest_kubernetes_event_webhook():
 
 
 def test_detect_gitops_drift():
+    # 1. Clean state check
     response = client.get("/api/v1/gitops/drift")
     assert response.status_code == 200
     data = response.json()
     assert "gitops_engine" in data
     assert "drifts" in data
-    assert len(data["drifts"]) > 0
-    assert "gitops_sync_command" in data["drifts"][0]
+    assert isinstance(data["drifts"], list)
+
+    # 2. Dynamic drift with live failing workload
+    import json
+
+    from app.db.database import SessionLocal
+    from app.db.models import ClusterDB
+    db = SessionLocal()
+    c = ClusterDB(
+        id="cluster-drift-test",
+        name="GitOps Test Cluster",
+        provider="Kubernetes",
+        total_pods=10,
+        raw_telemetry_json=json.dumps({
+            "nodes": [],
+            "issues": [{"pod_name": "payments-api", "namespace": "finance", "status": "CrashLoopBackOff", "message": "Container error"}],
+            "namespaces": []
+        }),
+        is_mock=False
+    )
+    db.add(c)
+    db.commit()
+    try:
+        res = client.get("/api/v1/gitops/drift")
+        assert res.status_code == 200
+        d = res.json()
+        assert d["drifted_workloads_count"] >= 1
+        assert any(x["deployment"] == "payments-api" for x in d["drifts"])
+        assert "gitops_sync_command" in d["drifts"][0]
+    finally:
+        db.delete(c)
+        db.commit()
+        db.close()
 
 
 def test_delete_cluster_lifecycle():

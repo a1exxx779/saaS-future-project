@@ -160,6 +160,8 @@ def main():
 
             if args.url:
                 target_url = args.url.strip()
+                if not (target_url.startswith("http://") or target_url.startswith("https://")):
+                    target_url = "https://" + target_url
                 if not target_url.endswith("/api/v1/telemetry/push"):
                     target_url = target_url.rstrip("/") + "/api/v1/telemetry/push"
 
