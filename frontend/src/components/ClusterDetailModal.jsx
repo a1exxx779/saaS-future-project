@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { Server, AlertOctagon, Layers, X, Cpu, HardDrive, AlertTriangle, Bot, Copy, Check, ShieldAlert, ShieldCheck, Zap, Clock, XCircle, Terminal, ChevronDown, ChevronUp } from 'lucide-react';
+import { Server, AlertOctagon, Layers, X, Cpu, HardDrive, AlertTriangle, Bot, Copy, Check, ShieldAlert, ShieldCheck, Zap, Clock, XCircle, Terminal, ChevronDown, ChevronUp, Trash2 } from 'lucide-react';
 
-export default function ClusterDetailModal({ cluster, onClose }) {
+export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }) {
   const [activeTab, setActiveTab] = useState('issues');
   const [copiedCmd, setCopiedCmd] = useState(null);
   const [healingResult, setHealingResult] = useState(null);
@@ -68,9 +68,27 @@ export default function ClusterDetailModal({ cluster, onClose }) {
               Provider: {cluster.provider} • ID: {cluster.cluster_id} • Status: <span style={{ color: cluster.overall_status === 'Healthy' ? '#10B981' : '#EF4444', fontWeight: 600 }}>{cluster.overall_status}</span>
             </p>
           </div>
-          <button className="close-btn" onClick={onClose}>
-            <X size={20} />
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            {onDeleteCluster && (
+              <button 
+                className="btn btn-secondary" 
+                onClick={() => {
+                  if (window.confirm(`Disconnect and remove cluster '${cluster.name}' from your ZELQORA fleet?`)) {
+                    onDeleteCluster(cluster.cluster_id);
+                    onClose();
+                  }
+                }}
+                style={{ borderColor: 'rgba(239, 68, 68, 0.4)', color: '#FCA5A5', padding: '6px 12px', fontSize: '0.8rem' }}
+                title="Disconnect and remove cluster from ZELQORA fleet"
+              >
+                <Trash2 size={14} />
+                <span>Disconnect Cluster</span>
+              </button>
+            )}
+            <button className="close-btn" onClick={onClose}>
+              <X size={20} />
+            </button>
+          </div>
         </div>
 
         {/* Self-Healing Loading Banner */}

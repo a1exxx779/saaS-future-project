@@ -368,6 +368,33 @@ def register_cluster(req: ClusterAddRequest, db: Session = Depends(get_db), user
     return collector.get_cluster_overview(cluster_id=new_id, name=req.name)
 
 
+@router.delete("/clusters/{cluster_id}")
+def delete_cluster(
+    cluster_id: str,
+    db: Session = Depends(get_db),
+    user: Optional[UserDB] = Depends(get_current_user),
+):
+    """Disconnect and remove a cluster and its associated incident records from the fleet database."""
+    cluster = db.query(ClusterDB).filter(ClusterDB.id == cluster_id).first()
+    if not cluster:
+        raise HTTPException(status_code=404, detail="Cluster not found in database")
+
+    if user and cluster.owner_id and cluster.owner_id != user.id:
+        raise HTTPException(status_code=403, detail="Not authorized to remove this cluster")
+
+    cluster_name = cluster.name
+    db.delete(cluster)
+    db.commit()
+    response_cache.clear()
+
+    return {
+        "status": "DELETED",
+        "cluster_id": cluster_id,
+        "cluster_name": cluster_name,
+        "message": f"Cluster '{cluster_name}' successfully removed from ZELQORA fleet.",
+    }
+
+
 @router.get("/security-audit")
 def get_security_audit(db: Session = Depends(get_db)):
     clusters = db.query(ClusterDB).all()

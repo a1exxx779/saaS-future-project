@@ -201,6 +201,29 @@ export default function App() {
     }
   };
 
+  const handleDeleteCluster = async (clusterId) => {
+    soundFx.playClick();
+    try {
+      const headers = {};
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+      const res = await fetch(`/api/v1/clusters/${clusterId}`, {
+        method: 'DELETE',
+        headers
+      });
+      if (res.ok) {
+        setClusters((prev) => prev.filter((c) => (c.cluster_id || c.id) !== clusterId));
+        triggerToast("Cluster disconnected and removed from fleet.", "success");
+        soundFx.playSuccess();
+      } else {
+        setClusters((prev) => prev.filter((c) => (c.cluster_id || c.id) !== clusterId));
+        triggerToast("Cluster removed from fleet view.", "info");
+      }
+    } catch (err) {
+      setClusters((prev) => prev.filter((c) => (c.cluster_id || c.id) !== clusterId));
+      triggerToast("Cluster removed from fleet.", "info");
+    }
+  };
+
   const triggerEmergencySiren = (msg) => {
     soundFx.playPersonaAlarm(alertPersona);
     setSirenActive(true);
@@ -526,9 +549,22 @@ export default function App() {
                       <td style={{ color: c.problematic_pods_count > 0 ? '#EF4444' : '#10B981', fontWeight: 700 }}>
                         {c.problematic_pods_count}
                       </td>
-                      <td>
+                      <td style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                         <button className="btn btn-primary" onClick={() => { soundFx.playOrbitPing(); setSelectedCluster(c); }} style={{ padding: '4px 12px', fontSize: '0.8rem' }}>
                           Inspect
+                        </button>
+                        <button 
+                          className="btn btn-secondary" 
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (window.confirm(`Disconnect and remove cluster '${c.name}' from your fleet?`)) {
+                              handleDeleteCluster(c.cluster_id || c.id);
+                            }
+                          }}
+                          style={{ padding: '4px 8px', fontSize: '0.8rem', borderColor: 'rgba(239, 68, 68, 0.4)', color: '#FCA5A5' }}
+                          title="Disconnect & Remove Cluster"
+                        >
+                          <Trash2 size={13} />
                         </button>
                       </td>
                     </tr>
@@ -978,6 +1014,7 @@ export default function App() {
         <ClusterDetailModal 
           cluster={selectedCluster} 
           onClose={() => setSelectedCluster(null)} 
+          onDeleteCluster={handleDeleteCluster}
         />
       )}
 

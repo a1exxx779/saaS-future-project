@@ -61,3 +61,27 @@ def test_detect_gitops_drift():
     assert "drifts" in data
     assert len(data["drifts"]) > 0
     assert "gitops_sync_command" in data["drifts"][0]
+
+
+def test_delete_cluster_lifecycle():
+    # 1. Register a temporary cluster
+    add_payload = {
+        "name": "Temp Test Cluster To Delete",
+        "provider": "Bare-Metal / On-Prem",
+        "kubeconfig_content": "temp-test-kubeconfig",
+        "is_mock": True,
+    }
+    create_res = client.post("/api/v1/clusters", json=add_payload)
+    assert create_res.status_code == 200
+    created_id = create_res.json()["cluster_id"]
+
+    # 2. Delete the cluster
+    del_res = client.delete(f"/api/v1/clusters/{created_id}")
+    assert del_res.status_code == 200
+    del_data = del_res.json()
+    assert del_data["status"] == "DELETED"
+    assert del_data["cluster_id"] == created_id
+
+    # 3. Verify it is no longer found
+    get_res = client.get(f"/api/v1/clusters/{created_id}")
+    assert get_res.status_code == 404
