@@ -105,36 +105,8 @@ export default function CostRadarModal({ onClose }) {
 
 function getFallbackCostReport() {
   return {
-    total_monthly_waste_usd: 145.00,
-    total_leaks_found: 3,
-    leaks: [
-      {
-        id: "leak-01",
-        cluster_name: "Production Client AKS",
-        resource_type: "Orphaned PVC",
-        resource_name: "redis-data-pvc-archive-vol2",
-        monthly_waste_usd: 48.00,
-        recommendation: "Delete unattached 256GB Azure Disk PVC with zero attached pods for > 30 days.",
-        kubectl_cleanup_cmd: "kubectl delete pvc redis-data-pvc-archive-vol2 -n staging"
-      },
-      {
-        id: "leak-02",
-        cluster_name: "Production Client AKS",
-        resource_type: "Idle Staging Deployment",
-        resource_name: "legacy-analytics-v1",
-        monthly_waste_usd: 62.00,
-        recommendation: "Scale down idle deployment running worker pods with zero API traffic.",
-        kubectl_cleanup_cmd: "kubectl scale deployment/legacy-analytics-v1 -n default --replicas=0"
-      },
-      {
-        id: "leak-03",
-        cluster_name: "Staging EKS Cluster",
-        resource_type: "Over-Provisioned RAM Limit",
-        resource_name: "staging-db-replica-0",
-        monthly_waste_usd: 35.00,
-        recommendation: "Reduce requested RAM limit from 16GB to 4GB based on peak usage.",
-        kubectl_cleanup_cmd: "kubectl set resources deployment/staging-db-replica -n staging --limits=memory=4Gi"
-      }
-    ]
+    total_monthly_waste_usd: 0.00,
+    total_leaks_found: 0,
+    leaks: []
   };
 }

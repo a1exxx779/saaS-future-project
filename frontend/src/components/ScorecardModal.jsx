@@ -9,7 +9,7 @@ export default function ScorecardModal({ clusterId, onClose }) {
     fetch(`/api/v1/scorecard/${clusterId || 'cluster-01'}`)
       .then((res) => res.json())
       .then((data) => setScorecard(data))
-      .catch((err) => setScorecard(getFallbackScorecard()));
+      .catch(() => setScorecard(getFallbackScorecard(clusterId)));
   }, [clusterId]);
 
   const handleCopyLink = () => {
@@ -100,16 +100,17 @@ export default function ScorecardModal({ clusterId, onClose }) {
   );
 }
 
-function getFallbackScorecard() {
+function getFallbackScorecard(id) {
+  const cId = id || "cluster-01";
   return {
-    cluster_id: "cluster-01",
-    cluster_name: "Production Client AKS",
-    uptime_percentage: "99.98%",
-    sla_status: "EXCEEDED_SLA",
-    monthly_incidents_auto_detected: 14,
-    incidents_resolved: 14,
-    mean_time_to_detect_seconds: 45,
-    mean_time_to_recover_minutes: 4.2,
-    shareable_url: "https://zelqora.io/status/cluster-01"
+    cluster_id: cId,
+    cluster_name: cId.toUpperCase(),
+    uptime_percentage: "100.00%",
+    sla_status: "MEETING_SLA",
+    monthly_incidents_auto_detected: 0,
+    incidents_resolved: 0,
+    mean_time_to_detect_seconds: 0,
+    mean_time_to_recover_minutes: 0,
+    shareable_url: `https://zelqora.io/status/${cId}`
   };
 }

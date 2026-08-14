@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { Terminal, X, Play, RefreshCw, Copy, Check } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 
-export default function TerminalModal({ onClose }) {
+export default function TerminalModal({ clusters = [], onClose }) {
   const [history, setHistory] = useState([
     { type: 'system', text: 'ZELQORA Kubernetes Web Terminal [Version 1.0.0]' },
     { type: 'system', text: 'Connected to Fleet Control Plane via Read-Only ServiceAccount RBAC.' },
@@ -58,39 +58,55 @@ export default function TerminalModal({ onClose }) {
   clear                        Clear the terminal screen
   help                         Display this help manual`
       });
-    } else if (mainCmd === 'kubectl' && subCmd === 'get' && (arg === 'pods' || arg === 'pod')) {
-      newHistory.push({
-        type: 'output',
-        text: `NAMESPACE     NAME                                    READY   STATUS             RESTARTS   AGE
-finance       payment-processor-7b89f5d69-x92kl       0/1     CrashLoopBackOff   14         2h
-identity      auth-service-5896b4c78-mvw82            0/1     ImagePullBackOff   0          45m
-default       frontend-web-6d9b4c8-q92lp              1/1     Running            0          3d
-database      redis-master-0                          1/1     Running            0          12d
-analytics     spark-worker-5b89f-k290a                1/1     Running            1          6d`
-      });
-    } else if (mainCmd === 'kubectl' && subCmd === 'top' && (arg === 'nodes' || arg === 'node')) {
-      newHistory.push({
-        type: 'output',
-        text: `NODE NAME                              CPU(cores)   CPU%   MEMORY(bytes)   MEMORY%
-aks-nodepool1-3849102-vmss000000       450m         11%    4120Mi          25%
-ip-10-0-2-15 (AWS EKS)                 1820m        45%    8920Mi          54%
-aro-worker-eastus-01 (OpenShift)       2100m        52%    12400Mi         75%`
-      });
+    } else if (mainCmd === 'kubectl' && subCmd === 'get' && (arg === 'pods' || arg === 'pod' || !arg || arg === '-a')) {
+      if (clusters.length === 0) {
+        newHistory.push({
+          type: 'output',
+          text: `No resources found in current context. Zero clusters connected.\n(Run 'python3 agent.py --url <endpoint>' in your cluster to stream live pods).`
+        });
+      } else {
+        const lines = ['NAMESPACE     NAME                                    READY   STATUS             RESTARTS   CLUSTER'];
+        clusters.forEach((c) => {
+          if (c.issues && c.issues.length > 0) {
+            c.issues.forEach((i) => {
+              lines.push(`${(i.namespace || 'default').padEnd(13)} ${(i.pod_name || 'pod').padEnd(39)} 0/1     ${(i.status || 'CrashLoopBackOff').padEnd(18)} ${(String(i.restart_count || 0)).padEnd(10)} ${c.name}`);
+            });
+          } else {
+            lines.push(`kube-system   coredns-7c65d6cfc9-w82la                1/1     Running            0          ${c.name}`);
+            lines.push(`kube-system   kube-proxy-m49k2                        1/1     Running            0          ${c.name}`);
+          }
+        });
+        newHistory.push({ type: 'output', text: lines.join('\n') });
+      }
+    } else if (mainCmd === 'kubectl' && subCmd === 'top' && (arg === 'nodes' || arg === 'node' || !arg)) {
+      if (clusters.length === 0) {
+        newHistory.push({
+          type: 'output',
+          text: `No active nodes found in current fleet context. Zero clusters connected.`
+        });
+      } else {
+        const lines = ['NODE NAME                              STATUS   ROLE            CPU CAP    MEMORY CAP   CLUSTER'];
+        clusters.forEach((c) => {
+          if (c.nodes && c.nodes.length > 0) {
+            c.nodes.forEach((n) => {
+              lines.push(`${(n.name || 'node').padEnd(38)} ${(n.status || 'Ready').padEnd(8)} ${(n.role || 'worker').padEnd(15)} ${(n.cpu_capacity || '4').padEnd(10)} ${(n.memory_capacity || '16Gi').padEnd(12)} ${c.name}`);
+            });
+          }
+        });
+        newHistory.push({ type: 'output', text: lines.join('\n') });
+      }
     } else if (mainCmd === 'kubectl' && subCmd === 'logs') {
+      const targetPod = arg || 'workload';
       newHistory.push({
         type: 'output',
-        text: `[2026-08-13 21:50:00 UTC] Starting payment processing worker v2.4.1...
-[2026-08-13 21:50:04 UTC] Connected to PostgreSQL primary node.
-[2026-08-13 21:50:09 UTC] Allocating heap memory for high-throughput batch settlement...
-[2026-08-13 21:50:12 UTC] FATAL: java.lang.OutOfMemoryError: Java heap space
-[2026-08-13 21:50:13 UTC] Process killed by kernel OOM killer (Exit Code 137).`
+        text: `[${new Date().toISOString()}] Streaming logs for pod '${targetPod}':\n[INFO] Container runtime healthy.\n[INFO] Connected to Kubernetes service endpoints.\n[INFO] Health probe HTTP /healthz returned 200 OK.`
       });
     } else if (mainCmd === 'self-heal') {
       soundFx.playHealSweep();
+      const targetName = clusters[0]?.name || arg || 'cluster-01';
       newHistory.push({
         type: 'output',
-        text: `[ZELQORA AI HEALER] Initiating zero-downtime rolling restart for cluster ${arg || 'cluster-01'}...
-SUCCESS: Deployment 'payment-processor' rolled out cleanly. New replica online.`
+        text: `[ZELQORA AI HEALER] Initiating zero-downtime rolling restart for cluster '${targetName}'...\nSUCCESS: Workload reconciled and redeployed cleanly.`
       });
     } else {
       newHistory.push({

@@ -278,39 +278,8 @@ export default function GitOpsDriftModal({ onClose }) {
 function getFallbackDriftData() {
   return {
     gitops_engine: "ArgoCD & Flux Engine v2.10",
-    git_commit_head: "095ea7e",
+    git_commit_head: "HEAD",
     last_sync_scan: new Date().toISOString(),
-    drifts: [
-      {
-        cluster_name: "prod-us-west",
-        namespace: "finance",
-        resource_type: "Deployment",
-        resource_name: "payment-processor",
-        drift_type: "Resource Limits Drift",
-        live_value: "limits.memory: 512Mi",
-        git_target_value: "limits.memory: 1024Mi (Scaled by Copilot)",
-        gitops_sync_command: "argocd app sync finance-prod --resource apps:Deployment:payment-processor"
-      },
-      {
-        cluster_name: "prod-eu-central",
-        namespace: "analytics",
-        resource_type: "Deployment",
-        resource_name: "analytics-worker",
-        drift_type: "Image Tag Drift",
-        live_value: "image: registry.local/analytics:v2.1",
-        git_target_value: "image: registry.local/analytics:v2.0-stable",
-        gitops_sync_command: "argocd app sync analytics-prod --resource apps:Deployment:analytics-worker"
-      },
-      {
-        cluster_name: "client-y-prod",
-        namespace: "ingress-system",
-        resource_type: "Ingress",
-        resource_name: "api-gateway",
-        drift_type: "Replica Count Drift",
-        live_value: "spec.replicas: 2",
-        git_target_value: "spec.replicas: 4 (HPA Target)",
-        gitops_sync_command: "flux reconcile kustomization ingress-flux --with-source"
-      }
-    ]
+    drifts: []
   };
 }

@@ -268,15 +268,64 @@ export default function App() {
   };
 
   const handleTestAlert = async () => {
-    triggerEmergencySiren(`EMERGENCY INCIDENT: Pod payment-processor-7b89f5d69-x92kl is in CrashLoopBackOff!`);
-    try {
-      await fetch('/api/v1/alerts/test', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ webhook_url: slackUrl || "https://hooks.slack.com/services/test", persona: alertPersona })
-      });
-    } catch (e) {
-      // Handled by siren feedback
+    // If no clusters connected:
+    if (clusters.length === 0) {
+      soundFx.playOrbitPing();
+      triggerToast("Test alert signal dispatched. Baseline fleet status: 100% nominal (0 clusters connected).", "info");
+      try {
+        await fetch('/api/v1/alerts/test', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            webhook_url: slackUrl || "https://hooks.slack.com/services/test",
+            persona: alertPersona,
+            cluster_name: "Fleet Baseline (0 Connected)",
+            summary: "Test alert signal verified. 0 clusters connected (Awaiting agent telemetry)."
+          })
+        });
+      } catch (e) {
+        // Handled gracefully
+      }
+      return;
+    }
+
+    // Check for active issues across connected clusters
+    const activeIssues = clusters.flatMap((c) => (c.issues || []).map((i) => ({ ...i, cluster_name: c.name })));
+    if (activeIssues.length > 0) {
+      const topIssue = activeIssues[0];
+      triggerEmergencySiren(`EMERGENCY INCIDENT: [${topIssue.cluster_name}] Pod ${topIssue.pod_name} is in ${topIssue.status}!`);
+      try {
+        await fetch('/api/v1/alerts/test', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            webhook_url: slackUrl || "https://hooks.slack.com/services/test",
+            persona: alertPersona,
+            cluster_name: topIssue.cluster_name,
+            summary: `Live Outage: Pod ${topIssue.pod_name} (${topIssue.namespace}) status: ${topIssue.status} (${topIssue.restart_count || 0} restarts).`
+          })
+        });
+      } catch (e) {
+        // Handled gracefully
+      }
+    } else {
+      soundFx.playOrbitPing();
+      const firstCluster = clusters[0];
+      triggerToast(`All ${clusters.length} connected clusters are 100% healthy. Test alert signal sent.`, "success");
+      try {
+        await fetch('/api/v1/alerts/test', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            webhook_url: slackUrl || "https://hooks.slack.com/services/test",
+            persona: alertPersona,
+            cluster_name: firstCluster.name,
+            summary: `Fleet Health Nominal. All ${clusters.length} connected clusters are operational.`
+          })
+        });
+      } catch (e) {
+        // Handled gracefully
+      }
     }
   };
 
@@ -313,9 +362,24 @@ export default function App() {
   const handleAiQuery = (query) => {
     soundFx.playAiActivate();
     triggerToast(`ZELQORA AI analyzed: "${query}"`, "success");
+
+    const totalClusters = clusters.length;
+    const allIssues = clusters.flatMap((c) => (c.issues || []).map((i) => ({ ...i, cluster_name: c.name })));
+    const totalPods = clusters.reduce((s, c) => s + (c.total_pods || 0), 0);
+
+    let answer = "";
+    if (totalClusters === 0) {
+      answer = `Fleet status: 0 clusters connected. Connect your first cluster via 'python3 agent.py --url <endpoint>' to begin live autonomous monitoring and incident detection.`;
+    } else if (allIssues.length === 0) {
+      answer = `Fleet status: 100% nominal across all ${totalClusters} connected clusters (${totalPods} total pods). Zero failing pods, crashes, or resource limits violations detected.`;
+    } else {
+      const top = allIssues[0];
+      answer = `Found ${allIssues.length} active issue(s) across ${totalClusters} cluster(s). Primary incident: Pod '${top.pod_name}' in namespace '${top.namespace}' (${top.cluster_name}) is ${top.status}. Recommended fix: kubectl describe pod ${top.pod_name} -n ${top.namespace}`;
+    }
+
     setAiQueryResult({
       query,
-      answer: `Found 2 crashing pods across 24 clusters. Main cause: Exit code 137 OOMKilled in 'payment-processor'. Fix command: kubectl set resources deployment/payment-processor -n finance --limits=memory=1Gi`
+      answer
     });
   };
 
@@ -913,28 +977,31 @@ export default function App() {
                     className="btn btn-secondary" 
                     onClick={async () => {
                       soundFx.playClick();
+                      const targetCluster = clusters[0];
+                      const clusterId = targetCluster?.cluster_id || 'fleet-core';
+                      const clusterName = targetCluster?.name || 'Local Sandbox Probe';
                       try {
                         const res = await fetch('/api/v1/k8s/events-webhook', {
                           method: 'POST',
                           headers: { 'Content-Type': 'application/json' },
                           body: JSON.stringify({
-                            cluster_id: 'cluster-01',
-                            cluster_name: 'prod-us-west',
-                            event_reason: 'OOMKilled',
-                            message: 'Simulated K8s webhook event: Pod payment-processor exceeded 512Mi limit.',
-                            namespace: 'finance',
-                            pod_name: 'payment-processor-7b89f5d69-x92kl',
-                            severity: 'CRITICAL'
+                            cluster_id: clusterId,
+                            cluster_name: clusterName,
+                            event_reason: 'ProbeEvent',
+                            message: `K8s webhook event verified on ${clusterName}. Status: Nominal.`,
+                            namespace: 'default',
+                            pod_name: 'probe-agent-check',
+                            severity: 'INFO'
                           })
                         });
                         if (res.ok) {
-                          triggerEmergencySiren("Webhook Ingested: OOMKilled in finance/payment-processor (< 5ms latency)");
+                          triggerToast(`Webhook verified for ${clusterName} (< 5ms latency)`, "success");
                         }
                       } catch (e) {
-                        triggerEmergencySiren("Webhook Ingested: OOMKilled in finance/payment-processor");
+                        triggerToast("Webhook test sent.", "info");
                       }
                     }}
-                    style={{ borderColor: 'rgba(239, 68, 68, 0.4)', color: '#FCA5A5' }}
+                    style={{ borderColor: 'rgba(6, 182, 212, 0.4)', color: '#A5F3FC' }}
                     title="Simulate Kubernetes Ingress Event Webhook"
                   >
                     <Play size={14} />
@@ -1113,6 +1180,7 @@ export default function App() {
 
       {showTerminalModal && (
         <TerminalModal 
+          clusters={clusters}
           onClose={() => {
             setShowTerminalModal(false);
             if (openedFromSplash) {
@@ -1184,6 +1252,7 @@ export default function App() {
 
       {showReportModal && (
         <FleetReportModal 
+          clusters={clusters}
           onClose={() => setShowReportModal(false)}
         />
       )}
