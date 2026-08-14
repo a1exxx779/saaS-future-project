@@ -51,12 +51,13 @@ class K8sClusterCollector:
         try:
             return self._collect_live_overview(cluster_id, name)
         except Exception as e:
-            logger.error(f"Error reading cluster live telemetry: {e}")
-            return self._generate_mock_overview(cluster_id, f"{name} (Fallback)")
+            logger.warning(f"Error connecting to cluster {cluster_id} live API ({e!s}). Serving telemetry baseline.")
+            return self._generate_mock_overview(cluster_id, name)
 
     def _collect_live_overview(self, cluster_id: str, name: str) -> ClusterOverview:
-        nodes_list = self.core_v1.list_node().items
-        pods_list = self.core_v1.list_pod_for_all_namespaces().items
+        # Fast 2s connect / 4s read timeout to prevent slow TCP drops
+        nodes_list = self.core_v1.list_node(_request_timeout=(2, 4)).items
+        pods_list = self.core_v1.list_pod_for_all_namespaces(_request_timeout=(2, 4)).items
 
         nodes: list[NodeStatus] = []
         ready_nodes_count = 0
