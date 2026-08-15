@@ -11,13 +11,13 @@ export default function FleetReportModal({ clusters = [], onClose }) {
 
   useEffect(() => {
     fetchReport();
-  }, []);
+  }, [clusters.length]);
 
   const fetchReport = async () => {
     setLoading(true);
     try {
-      // Fetch JSON summary
-      const resJson = await fetch('/api/v1/reports/fleet-summary?format=json');
+      // Fetch JSON summary with cache busting
+      const resJson = await fetch(`/api/v1/reports/fleet-summary?format=json&_t=${Date.now()}`, { cache: 'no-store' });
       if (resJson.ok) {
         const data = await resJson.json();
         setReportData(data);
@@ -25,8 +25,8 @@ export default function FleetReportModal({ clusters = [], onClose }) {
         setReportData(getFallbackReportData(clusters));
       }
 
-      // Fetch Raw Markdown
-      const resMd = await fetch('/api/v1/reports/fleet-summary?format=markdown');
+      // Fetch Raw Markdown with cache busting
+      const resMd = await fetch(`/api/v1/reports/fleet-summary?format=markdown&_t=${Date.now()}`, { cache: 'no-store' });
       if (resMd.ok) {
         const text = await resMd.text();
         setRawMarkdown(text);

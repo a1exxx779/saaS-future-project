@@ -70,8 +70,12 @@ def generate_executive_fleet_summary_report(format: str = "json", db: Session = 
     """Generates an executive SLA compliance, cost savings, and MTTR health report from real/sandbox cluster fleet data."""
     clusters = db.query(ClusterDB).all()
     total_clusters = len(clusters)
-    active_incidents = db.query(IncidentDB).filter(IncidentDB.status == "ACTIVE").count()
-    resolved_incidents = db.query(IncidentDB).filter(IncidentDB.status == "RESOLVED").count()
+    if total_clusters == 0:
+        active_incidents = 0
+        resolved_incidents = 0
+    else:
+        active_incidents = db.query(IncidentDB).filter(IncidentDB.status == "ACTIVE").count()
+        resolved_incidents = db.query(IncidentDB).filter(IncidentDB.status == "RESOLVED").count()
 
     clusters_breakdown = []
     total_waste_prevented = 0.0
@@ -129,12 +133,15 @@ def generate_executive_fleet_summary_report(format: str = "json", db: Session = 
         mttd = 3.8
         mttr = "14.2s" if (resolved_incidents > 0 or any(c["is_mock"] for c in clusters_breakdown)) else "0.0s"
         healing_rate = 100.0
+        total_crashes_prevented = resolved_incidents if resolved_incidents > 0 else sum(item["crashes_prevented"] for item in clusters_breakdown)
     else:
         sla_uptime = 100.0
         health_score = 100.0
         mttd = 0.0
         mttr = "0.0s"
         healing_rate = 100.0
+        total_crashes_prevented = 0
+        total_waste_prevented = 0.0
 
     recommendations = []
     if total_clusters > 0 and active_incidents > 0:
@@ -147,8 +154,10 @@ def generate_executive_fleet_summary_report(format: str = "json", db: Session = 
             {"namespace": "production", "action": "Apply HPA auto-scaling to optimize idle node compute"},
             {"namespace": "storage", "action": "Enable volume auto-reclaim policies for ephemeral workloads"},
         ]
-
-    total_crashes_prevented = resolved_incidents if resolved_incidents > 0 else sum(item["crashes_prevented"] for item in clusters_breakdown)
+    else:
+        recommendations = [
+            {"namespace": "fleet", "action": "Connect a Kubernetes cluster or launch a Demo Sandbox to start live monitoring"},
+        ]
 
     report_data = {
         "report_id": f"ZELQORA-EXEC-RPT-{datetime.now(timezone.utc).strftime('%Y%m%d')}",
@@ -182,6 +191,13 @@ def generate_executive_fleet_summary_report(format: str = "json", db: Session = 
 
         table_content = "\n".join(table_rows)
 
+        if total_clusters > 0:
+            rec_text = """1. Scale down idle test worker replicas during off-peak hours
+2. Reclaim unattached persistent volumes (PV)
+3. Rightsize overprovisioned container memory and CPU requests"""
+        else:
+            rec_text = "1. Connect a live Kubernetes cluster or launch a Demo Sandbox to begin real-time SLA and FinOps tracking."
+
         md_text = f"""# 🌌 ZELQORA Executive Fleet Health & FinOps Report
 **Report ID**: `{report_data["report_id"]}`
 **Generated At**: `{report_data["generated_at"]}`
@@ -212,11 +228,10 @@ def generate_executive_fleet_summary_report(format: str = "json", db: Session = 
 * **Security & Vulnerability Compliance**: **{report_data["executive_summary"]["security_compliance_score_pct"]}%**
 
 ### Top Recommendations:
-1. Scale down idle test worker replicas during off-peak hours
-2. Reclaim unattached persistent volumes (PV)
-3. Rightsize overprovisioned container memory and CPU requests
+{rec_text}
 """
         return PlainTextResponse(md_text, media_type="text/markdown")
 
     return report_data
+
 

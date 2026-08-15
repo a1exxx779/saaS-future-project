@@ -15,7 +15,7 @@ from app.api.auth import get_current_user
 from app.api.telemetry_routes import broadcaster
 from app.core.cache import response_cache
 from app.db.database import get_db
-from app.db.models import ClusterDB, ClusterTokenDB, UserDB
+from app.db.models import ClusterDB, ClusterTokenDB, IncidentDB, UserDB
 from app.k8s.collector import K8sClusterCollector, validate_kubeconfig_connection
 from app.models.schemas import ClusterOverview, ClusterTokenResponse, NamespaceUsage, NodeStatus, PodIssue
 from app.services.ai_copilot import diagnose_pod_issue
@@ -397,8 +397,12 @@ def delete_all_clusters(
     """Bulk disconnect and remove all clusters and their telemetry records from the fleet."""
     if user:
         clusters = db.query(ClusterDB).filter((ClusterDB.owner_id == user.id) | (ClusterDB.owner_id.is_(None))).all()
+        cluster_ids = [c.id for c in clusters]
+        if cluster_ids:
+            db.query(IncidentDB).filter(IncidentDB.cluster_id.in_(cluster_ids)).delete(synchronize_session=False)
     else:
         clusters = db.query(ClusterDB).all()
+        db.query(IncidentDB).delete()
 
     count = len(clusters)
     for c in clusters:
@@ -443,9 +447,11 @@ def delete_cluster(
         raise HTTPException(status_code=403, detail="Not authorized to remove this cluster")
 
     cluster_name = cluster.name
+    db.query(IncidentDB).filter(IncidentDB.cluster_id == cluster_id).delete(synchronize_session=False)
     db.delete(cluster)
     db.commit()
     response_cache.clear()
+
 
     try:
         loop = asyncio.get_event_loop()
