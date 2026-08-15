@@ -106,7 +106,7 @@ export default function TerminalModal({ clusters = [], onClose }) {
       const targetName = clusters[0]?.name || arg || 'cluster-01';
       newHistory.push({
         type: 'output',
-        text: `[ZELQORA AI HEALER] Initiating zero-downtime rolling restart for cluster '${targetName}'...\nSUCCESS: Workload reconciled and redeployed cleanly.`
+        text: `[AI SRE HEALER] Initiating zero-downtime rolling restart for cluster '${targetName}'...\nSUCCESS: Workload reconciled and redeployed cleanly.`
       });
     } else {
       newHistory.push({

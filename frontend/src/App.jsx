@@ -153,7 +153,8 @@ export default function App() {
 
   const handleAiQuery = (query) => {
     soundFx.playAiActivate();
-    triggerToast(`ZELQORA AI analyzed: "${query}"`, "success");
+    triggerToast(`AI Copilot analyzed: "${query}"`, "success");
+
 
     const totalClusters = clusters.length;
     const allIssues = clusters.flatMap((c) => (c.issues || []).map((i) => ({ ...i, cluster_name: c.name })));
@@ -405,7 +406,7 @@ export default function App() {
             <div className="modal-header">
               <h2 style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                 <Bot size={24} color="var(--accent-cyan)" />
-                ZELQORA AI Diagnosis Response
+                AI Copilot Diagnosis Response
               </h2>
               <button className="close-btn" onClick={() => setAiQueryResult(null)}>✕</button>
             </div>

@@ -378,7 +378,7 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }
                       }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.85rem', color: '#60A5FA', fontWeight: 600, marginBottom: '6px' }}>
                           <Bot size={18} color="var(--accent-cyan)" />
-                          ZELQORA AI Root-Cause Diagnosis & 1-Liner Fix:
+                          AI Copilot Root-Cause Diagnosis & 1-Liner Fix:
                         </div>
                         <p style={{ fontSize: '0.85rem', color: 'var(--text-primary)', marginBottom: '10px' }}>
                           {issue.message || "Container exceeded memory allocation during runtime. Heap memory limits reached."}
