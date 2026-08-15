@@ -15,7 +15,7 @@ from app.api.telemetry_routes import broadcaster
 from app.core.cache import response_cache
 from app.db.database import get_db
 from app.db.models import ClusterDB, UserDB
-from app.k8s.collector import K8sClusterCollector
+from app.k8s.collector import K8sClusterCollector, validate_kubeconfig_connection
 from app.models.schemas import ClusterOverview, NamespaceUsage, NodeStatus, PodIssue
 from app.services.ai_copilot import diagnose_pod_issue
 from app.services.metrics_trend import generate_24h_metrics_trend
@@ -28,6 +28,28 @@ class ClusterAddRequest(BaseModel):
     provider: str = "Azure AKS"
     kubeconfig_content: Optional[str] = None
     is_mock: bool = True
+
+
+@router.post("/clusters/validate")
+def validate_cluster_credentials(req: ClusterAddRequest):
+    """Pre-flight connection probe to test Kubeconfig validity and network reachability without saving to database."""
+    if req.is_mock:
+        return {
+            "ok": True,
+            "code": "MOCK_VALID",
+            "message": "Simulated Demo mode enabled. No remote API connection required.",
+            "server_version": "v1.29.0 (Simulated)",
+        }
+
+    if not req.kubeconfig_content or not req.kubeconfig_content.strip():
+        return {
+            "ok": False,
+            "code": "EMPTY_KUBECONFIG",
+            "error": "Kubeconfig content is empty.",
+            "suggestion": "Please paste your Kubeconfig YAML or use the Outbound Push Agent.",
+        }
+
+    return validate_kubeconfig_connection(req.kubeconfig_content)
 
 
 @router.get("/health")
@@ -183,6 +205,21 @@ def get_cluster_detail(cluster_id: str, db: Session = Depends(get_db)):
 
 @router.post("/clusters", response_model=ClusterOverview)
 def register_cluster(req: ClusterAddRequest, db: Session = Depends(get_db), user: Optional[UserDB] = Depends(get_current_user)):
+    # Pre-flight validation when live mode is requested
+    if not req.is_mock:
+        if not req.kubeconfig_content or not req.kubeconfig_content.strip():
+            raise HTTPException(
+                status_code=400,
+                detail="Kubeconfig content is required for live cluster registration. To test without credentials, enable Simulated Demo mode.",
+            )
+
+        val_result = validate_kubeconfig_connection(req.kubeconfig_content)
+        if not val_result["ok"]:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Pre-flight probe failed [{val_result.get('code', 'ERROR')}]: {val_result.get('error')} — {val_result.get('suggestion', '')}",
+            )
+
     count = db.query(ClusterDB).count()
     new_id = f"cluster-{count + 1:02d}"
 
@@ -192,7 +229,7 @@ def register_cluster(req: ClusterAddRequest, db: Session = Depends(get_db), user
         name=req.name,
         provider=req.provider,
         kubeconfig_content=req.kubeconfig_content,
-        is_mock=req.is_mock or (not req.kubeconfig_content),
+        is_mock=req.is_mock,
         overall_status="Healthy",
     )
     db.add(new_cluster)

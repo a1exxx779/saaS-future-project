@@ -1,10 +1,117 @@
 import logging
 import os
+import tempfile
 from datetime import datetime, timezone
+import yaml
 
 from app.models.schemas import ClusterOverview, NamespaceUsage, NodeStatus, PodIssue
 
 logger = logging.getLogger("k8s_collector")
+
+
+def validate_kubeconfig_connection(kubeconfig_str: str, timeout_seconds: int = 4) -> dict:
+    """Pre-flight connection probe to test if Kubernetes API server is reachable and credentials are valid."""
+    if not kubeconfig_str or not kubeconfig_str.strip():
+        return {
+            "ok": False,
+            "code": "EMPTY_KUBECONFIG",
+            "error": "Kubeconfig content is empty.",
+            "suggestion": "Please paste a valid Kubeconfig YAML file or use Outbound Agent mode.",
+        }
+
+    try:
+        parsed_yaml = yaml.safe_load(kubeconfig_str)
+        if not isinstance(parsed_yaml, dict):
+            return {
+                "ok": False,
+                "code": "INVALID_YAML",
+                "error": "Kubeconfig is not valid YAML.",
+                "suggestion": "Ensure the pasted content is formatted as valid Kubernetes Kubeconfig YAML.",
+            }
+        if "clusters" not in parsed_yaml or "contexts" not in parsed_yaml:
+            return {
+                "ok": False,
+                "code": "INVALID_SCHEMA",
+                "error": "Kubeconfig missing required 'clusters' or 'contexts' fields.",
+                "suggestion": "Check that the full Kubeconfig YAML with clusters and contexts is included.",
+            }
+    except Exception as e:
+        return {
+            "ok": False,
+            "code": "YAML_PARSE_ERROR",
+            "error": f"Failed to parse Kubeconfig YAML: {e!s}",
+            "suggestion": "Verify YAML syntax and formatting.",
+        }
+
+    server_url = "Kubernetes API server"
+    try:
+        clusters_list = parsed_yaml.get("clusters", [])
+        if clusters_list and isinstance(clusters_list[0], dict):
+            server_url = clusters_list[0].get("cluster", {}).get("server", server_url)
+    except Exception:
+        pass
+
+    temp_path = None
+    try:
+        from kubernetes import client, config
+
+        with tempfile.NamedTemporaryFile(mode="w", delete=False) as temp_file:
+            temp_file.write(kubeconfig_str)
+            temp_path = temp_file.name
+
+        config_obj = client.Configuration()
+        config.load_kube_config(config_file=temp_path, client_configuration=config_obj)
+
+        api_client = client.ApiClient(configuration=config_obj)
+        version_api = client.VersionApi(api_client=api_client)
+
+        version_info = version_api.get_code(_request_timeout=timeout_seconds)
+        git_version = getattr(version_info, "git_version", "v1.28+")
+
+        return {
+            "ok": True,
+            "code": "CONNECTED",
+            "server_version": git_version,
+            "server_url": server_url,
+            "message": f"Successfully authenticated to {server_url} (K8s version {git_version}).",
+        }
+    except Exception as e:
+        err_str = str(e)
+        if "401" in err_str or "Unauthorized" in err_str:
+            return {
+                "ok": False,
+                "code": "UNAUTHORIZED",
+                "error": f"Authentication failed (HTTP 401 Unauthorized) against {server_url}.",
+                "suggestion": "The ServiceAccount token or client certificate is expired or invalid.",
+            }
+        elif "403" in err_str or "Forbidden" in err_str:
+            return {
+                "ok": False,
+                "code": "FORBIDDEN",
+                "error": f"Permission denied (HTTP 403 Forbidden) against {server_url}.",
+                "suggestion": "The ServiceAccount lacks RBAC permissions to read the Kubernetes API.",
+            }
+        elif "SSLError" in err_str or "CERTIFICATE_VERIFY_FAILED" in err_str:
+            return {
+                "ok": False,
+                "code": "SSL_ERROR",
+                "error": f"TLS/SSL Certificate verification failed for {server_url}.",
+                "suggestion": "Ensure 'certificate-authority-data' or 'insecure-skip-tls-verify: true' is set in your Kubeconfig.",
+            }
+        else:
+            return {
+                "ok": False,
+                "code": "UNREACHABLE",
+                "error": f"Unable to reach API server at {server_url}: {err_str}",
+                "suggestion": "If this cluster is on a private network or firewall-protected environment (e.g. Killercoda, private VPC), use the Outbound Push Agent mode instead of Direct Kubeconfig.",
+            }
+    finally:
+        if temp_path and os.path.exists(temp_path):
+            try:
+                os.remove(temp_path)
+            except Exception:
+                pass
+
 
 
 class K8sClusterCollector:

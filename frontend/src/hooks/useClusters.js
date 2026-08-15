@@ -73,13 +73,21 @@ export function useClusters(token, triggerToast) {
         headers,
         body: JSON.stringify(newClusterData)
       });
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        const created = await res.json();
-        setClusters((prev) => [...prev, created]);
+        setClusters((prev) => [...prev, data]);
         if (triggerToast) triggerToast("Cluster connected & saved to ZELQORA database!", "success");
+        return { success: true, cluster: data };
+      } else {
+        const errorMsg = data.detail || `Registration failed with status ${res.status}`;
+        if (triggerToast) triggerToast(`Validation Error: ${errorMsg}`, "error");
+        return { success: false, error: errorMsg };
       }
     } catch (err) {
       console.error("Failed to register cluster:", err);
+      const errorMsg = err.message || "Failed to connect to backend API";
+      if (triggerToast) triggerToast(errorMsg, "error");
+      return { success: false, error: errorMsg };
     }
   };
 

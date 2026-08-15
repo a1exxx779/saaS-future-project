@@ -57,6 +57,8 @@ class EventBroadcaster:
         import redis.asyncio as aioredis
         self._redis_client = aioredis.from_url(self.redis_url)
         pubsub = self._redis_client.pubsub()
+        if asyncio.iscoroutine(pubsub):
+            pubsub = await pubsub
         await pubsub.subscribe(self._channel_name)
 
         try:
