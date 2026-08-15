@@ -110,6 +110,26 @@ async def verify_enterprise_ai_key(body: AIVerifyBody):
     )
 
 
+class ChatMessageItem(BaseModel):
+    role: str
+    content: str
+
+
+class CopilotChatRequestBody(BaseModel):
+    messages: list[ChatMessageItem]
+    fleet_context: Optional[dict] = None
+
+
+@router.post("/copilot/chat")
+async def copilot_conversational_chat(body: CopilotChatRequestBody):
+    """Processes multi-turn conversational SRE inquiries using the customer's connected LLM or the built-in fleet copilot."""
+    from app.services.ai_gateway import call_copilot_chat
+
+    msgs = [{"role": m.role, "content": m.content} for m in body.messages]
+    return await call_copilot_chat(messages=msgs, fleet_context=body.fleet_context)
+
+
+
 
 @router.get("/reports/fleet-summary")
 def generate_executive_fleet_summary_report(format: str = "json", db: Session = Depends(get_db)):

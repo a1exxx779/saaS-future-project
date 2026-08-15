@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import Sidebar from './components/Sidebar';
 import Header from './components/Header';
-import AiPromptBar from './components/AiPromptBar';
+import AiChatWindow from './components/AiChatWindow';
 import ClusterDetailModal from './components/ClusterDetailModal';
 import AddClusterModal from './components/AddClusterModal';
 import IncidentHistoryModal from './components/IncidentHistoryModal';
@@ -55,7 +55,6 @@ export default function App() {
     return localStorage.getItem('zelqora_hide_splash') !== 'true';
   });
   const [showAuthModal, setShowAuthModal] = useState(false);
-  const [aiQueryResult, setAiQueryResult] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
 
   // User Authentication State
@@ -149,31 +148,6 @@ export default function App() {
     setUser(userData);
     setToken(jwtToken);
     triggerToast(`Welcome back to ZELQORA, ${userData.full_name || userData.email}!`, "success");
-  };
-
-  const handleAiQuery = (query) => {
-    soundFx.playAiActivate();
-    triggerToast(`AI Copilot analyzed: "${query}"`, "success");
-
-
-    const totalClusters = clusters.length;
-    const allIssues = clusters.flatMap((c) => (c.issues || []).map((i) => ({ ...i, cluster_name: c.name })));
-    const totalPods = clusters.reduce((s, c) => s + (c.total_pods || 0), 0);
-
-    let answer = "";
-    if (totalClusters === 0) {
-      answer = `Fleet status: 0 clusters connected. Connect your first cluster via 'python3 agent.py --url <endpoint>' to begin live autonomous monitoring and incident detection.`;
-    } else if (allIssues.length === 0) {
-      answer = `Fleet status: 100% nominal across all ${totalClusters} connected clusters (${totalPods} total pods). Zero failing pods, crashes, or resource limits violations detected.`;
-    } else {
-      const top = allIssues[0];
-      answer = `Found ${allIssues.length} active issue(s) across ${totalClusters} cluster(s). Primary incident: Pod '${top.pod_name}' in namespace '${top.namespace}' (${top.cluster_name}) is ${top.status}. Recommended fix: kubectl describe pod ${top.pod_name} -n ${top.namespace}`;
-    }
-
-    setAiQueryResult({
-      query,
-      answer
-    });
   };
 
   const filteredClusters = clusters.filter(c => 
@@ -395,28 +369,16 @@ export default function App() {
           />
         )}
 
-        {/* Floating AI Prompt Bar */}
-        <AiPromptBar onQuerySubmit={handleAiQuery} />
       </main>
 
-      {/* AI Query Result Modal */}
-      {aiQueryResult && (
-        <div className="modal-overlay" onClick={() => setAiQueryResult(null)}>
-          <div className="modal-content" style={{ maxWidth: '600px' }} onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h2 style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <Bot size={24} color="var(--accent-cyan)" />
-                AI Copilot Diagnosis Response
-              </h2>
-              <button className="close-btn" onClick={() => setAiQueryResult(null)}>✕</button>
-            </div>
-            <div style={{ background: 'rgba(0,0,0,0.4)', padding: '16px', borderRadius: '10px', fontSize: '0.9rem', lineHeight: '1.6' }}>
-              <div style={{ color: 'var(--text-muted)', fontSize: '0.8rem', marginBottom: '6px' }}>Query: "{aiQueryResult.query}"</div>
-              <p style={{ color: '#F8FAFC', fontWeight: 500 }}>{aiQueryResult.answer}</p>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Conversational AI SRE Copilot Chat Window */}
+      <AiChatWindow 
+        clusters={clusters}
+        triggerToast={triggerToast}
+        onOpenTerminal={() => setShowTerminalModal(true)}
+        onOpenReport={() => setShowFleetReportModal(true)}
+      />
+
 
       {/* Modals */}
       {selectedCluster && (

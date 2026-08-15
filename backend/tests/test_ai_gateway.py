@@ -44,3 +44,28 @@ def test_ai_gateway_settings_endpoints():
     verify_data = verify_res.json()
     assert "success" in verify_data
     assert "latency_ms" in verify_data
+
+
+def test_copilot_conversational_chat_endpoint():
+    chat_res = client.post(
+        "/api/v1/copilot/chat",
+        json={
+            "messages": [
+                {"role": "user", "content": "How many pods are crashing?"}
+            ],
+            "fleet_context": {
+                "total_clusters": 2,
+                "total_pods": 48,
+                "crashing_pods": [
+                    {"pod_name": "checkout-svc-x92", "namespace": "prod", "status": "CrashLoopBackOff"}
+                ],
+                "clusters_summary": "1 Healthy, 1 Warning",
+            },
+        },
+    )
+    assert chat_res.status_code == 200
+    data = chat_res.json()
+    assert data["role"] == "assistant"
+    assert "checkout-svc-x92" in data["content"] or "problematic pod" in data["content"]
+    assert "provider" in data
+
