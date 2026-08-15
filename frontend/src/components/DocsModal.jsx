@@ -143,7 +143,7 @@ export default function DocsModal({ onClose }) {
                   Fastest Installation Method
                 </div>
                 <p style={{ fontSize: '0.82rem', color: '#D1FAE5', margin: 0 }}>
-                  Deploy the lightweight ZELQORA Agent into any Kubernetes or Red Hat OpenShift cluster in under 30 seconds using Helm.
+                  Deploy the lightweight ZELQORA Agent into any Kubernetes, EKS, GKE, or Red Hat OpenShift cluster using Helm or Python.
                 </p>
               </div>
 
@@ -153,16 +153,19 @@ export default function DocsModal({ onClose }) {
                   helm repo add zelqora https://charts.zelqora.io<br />
                   helm install zelqora-agent zelqora/k8s-pulse \<br />
                   &nbsp;&nbsp;--set serverUrl="http://127.0.0.1:8000" \<br />
-                  &nbsp;&nbsp;--set agentToken="zelqora-agent-secret-token-v1" \<br />
+                  &nbsp;&nbsp;--set agentToken="&lt;YOUR_CLUSTER_TOKEN&gt;" \<br />
                   &nbsp;&nbsp;--set clusterName="my-production-aks"
                   <button 
-                    onClick={() => copyToClipboard('helm repo add zelqora https://charts.zelqora.io\nhelm install zelqora-agent zelqora/k8s-pulse --set serverUrl="http://127.0.0.1:8000" --set agentToken="zelqora-agent-secret-token-v1" --set clusterName="my-production-aks"', 'helm')}
+                    onClick={() => copyToClipboard('helm repo add zelqora https://charts.zelqora.io\nhelm install zelqora-agent zelqora/k8s-pulse --set serverUrl="http://127.0.0.1:8000" --set agentToken="<YOUR_CLUSTER_TOKEN>" --set clusterName="my-production-aks"', 'helm')}
                     style={{ position: 'absolute', top: '10px', right: '10px', background: 'rgba(255,255,255,0.1)', border: 'none', color: '#FFFFFF', padding: '4px 8px', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.75rem' }}
                   >
                     {copiedSnippet === 'helm' ? <Check size={12} color="#10B981" /> : <Copy size={12} />}
                     {copiedSnippet === 'helm' ? 'Copied' : 'Copy'}
                   </button>
                 </div>
+                <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '6px' }}>
+                  💡 Unique tokens (<code style={{ color: 'var(--accent-purple)' }}>zq_live_...</code>) are generated dynamically in the <strong>Add Cluster → Outbound Agent</strong> wizard.
+                </p>
               </div>
 
               <div>
@@ -185,7 +188,7 @@ export default function DocsModal({ onClose }) {
           {activeDocTab === 'local_kubeconfig' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
               <p>
-                When running the ZELQORA backend locally on your workstation, it automatically discovers your active Kubernetes context from <code>~/.kube/config</code> (Minikube, Kind, Docker Desktop, or Azure AKS).
+                When running the ZELQORA backend locally on your workstation, it automatically validates and discovers your active Kubernetes context from <code>~/.kube/config</code> (Minikube, Kind, Docker Desktop, or Cloud Kubeconfigs).
               </p>
 
               <div>
@@ -206,16 +209,23 @@ export default function DocsModal({ onClose }) {
               <div>
                 <h4 style={{ color: '#FFFFFF', fontSize: '0.95rem', marginBottom: '8px' }}>2. Start ZELQORA Backend:</h4>
                 <div style={{ position: 'relative', background: '#070A12', border: '1px solid var(--border-color)', borderRadius: '8px', padding: '12px', fontFamily: 'monospace', fontSize: '0.82rem', color: '#A7F3D0' }}>
-                  $env:PYTHONPATH="backend"<br />
-                  python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+                  cd backend<br />
+                  python -m uvicorn app.main:app --reload --port 8000
                   <button 
-                    onClick={() => copyToClipboard('$env:PYTHONPATH="backend"\npython -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload', 'uvicorn')}
+                    onClick={() => copyToClipboard('cd backend\npython -m uvicorn app.main:app --reload --port 8000', 'uvicorn')}
                     style={{ position: 'absolute', top: '10px', right: '10px', background: 'rgba(255,255,255,0.1)', border: 'none', color: '#FFFFFF', padding: '4px 8px', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.75rem' }}
                   >
                     {copiedSnippet === 'uvicorn' ? <Check size={12} color="#10B981" /> : <Copy size={12} />}
                     {copiedSnippet === 'uvicorn' ? 'Copied' : 'Copy'}
                   </button>
                 </div>
+              </div>
+
+              <div style={{ background: 'rgba(34, 197, 94, 0.08)', border: '1px solid rgba(34, 197, 94, 0.25)', borderRadius: '8px', padding: '12px' }}>
+                <span style={{ fontWeight: 700, color: '#34D399', fontSize: '0.82rem' }}>✨ 1-Click Demo Sandbox:</span>
+                <span style={{ fontSize: '0.8rem', color: '#D1FAE5', marginLeft: '6px' }}>
+                  No Kubernetes cluster installed? Click <strong>Add Cluster → Demo Sandbox</strong> to immediately launch an interactive 3-node simulation with self-healing AI diagnostics.
+                </span>
               </div>
             </div>
           )}
@@ -229,20 +239,21 @@ export default function DocsModal({ onClose }) {
                   Zero Open Inbound Ports Security
                 </div>
                 <p style={{ fontSize: '0.82rem', color: '#DBEAFE', margin: 0 }}>
-                  For private corporate VNets, Azure ARO, and air-gapped OpenShift clusters. The agent only initiates <strong>outbound HTTPS POST requests</strong> to the ZELQORA backend.
+                  For private corporate VNets, Killercoda playgrounds, Azure ARO, and air-gapped clusters. The agent only initiates <strong>outbound HTTPS POST requests</strong> to the ZELQORA backend.
                 </p>
               </div>
 
               <div>
-                <h4 style={{ color: '#FFFFFF', fontSize: '0.95rem', marginBottom: '8px' }}>Run Python Telemetry Daemon (`agent/main.py`):</h4>
+                <h4 style={{ color: '#FFFFFF', fontSize: '0.95rem', marginBottom: '8px' }}>Run Python Telemetry Daemon (`agent.py`):</h4>
                 <div style={{ position: 'relative', background: '#070A12', border: '1px solid var(--border-color)', borderRadius: '8px', padding: '14px', fontFamily: 'monospace', fontSize: '0.82rem', color: '#A7F3D0' }}>
-                  python agent/main.py \<br />
+                  python3 agent.py \<br />
                   &nbsp;&nbsp;--server "http://127.0.0.1:8000" \<br />
-                  &nbsp;&nbsp;--cluster-name "prod-openshift-aro" \<br />
+                  &nbsp;&nbsp;--cluster "prod-openshift-aro" \<br />
                   &nbsp;&nbsp;--provider "Red Hat OpenShift (Azure ARO)" \<br />
-                  &nbsp;&nbsp;--token "zelqora-agent-secret-token-v1"
+                  &nbsp;&nbsp;--token "&lt;YOUR_CLUSTER_TOKEN&gt;" \<br />
+                  &nbsp;&nbsp;--interval 10
                   <button 
-                    onClick={() => copyToClipboard('python agent/main.py --server "http://127.0.0.1:8000" --cluster-name "prod-openshift-aro" --provider "Red Hat OpenShift (Azure ARO)" --token "zelqora-agent-secret-token-v1"', 'pyagent')}
+                    onClick={() => copyToClipboard('python3 agent.py --server "http://127.0.0.1:8000" --cluster "prod-openshift-aro" --provider "Red Hat OpenShift (Azure ARO)" --token "<YOUR_CLUSTER_TOKEN>" --interval 10', 'pyagent')}
                     style={{ position: 'absolute', top: '10px', right: '10px', background: 'rgba(255,255,255,0.1)', border: 'none', color: '#FFFFFF', padding: '4px 8px', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.75rem' }}
                   >
                     {copiedSnippet === 'pyagent' ? <Check size={12} color="#10B981" /> : <Copy size={12} />}
@@ -250,9 +261,17 @@ export default function DocsModal({ onClose }) {
                   </button>
                 </div>
               </div>
+
+              <div style={{ background: 'rgba(139, 92, 246, 0.08)', border: '1px solid rgba(139, 92, 246, 0.25)', borderRadius: '8px', padding: '12px' }}>
+                <span style={{ fontWeight: 700, color: '#C084FC', fontSize: '0.82rem' }}>🌐 Remote Playgrounds (Killercoda / EKS):</span>
+                <p style={{ fontSize: '0.8rem', color: '#E2E8F0', margin: '4px 0 0 0' }}>
+                  If testing from an external playground to a local backend, start a public tunnel (<code style={{ color: '#38BDF8' }}>npx localtunnel --port 8000</code>) and pass the tunnel URL to <code style={{ color: '#38BDF8' }}>--server</code>.
+                </p>
+              </div>
             </div>
           )}
         </div>
+
       </div>
     </div>
   );
