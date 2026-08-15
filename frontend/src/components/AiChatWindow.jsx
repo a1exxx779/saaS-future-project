@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Bot, Send, Trash2, X, Minimize2, Maximize2, Sparkles, Check, Copy, Terminal, Shield, Cpu, RefreshCw } from 'lucide-react';
+import { Bot, Send, Trash2, X, Minimize2, Maximize2, Sparkles, Check, Copy, Terminal, Shield, Cpu, RefreshCw, Zap } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
+import { isWebGPUSupported, streamWebLlmChat, DEFAULT_WEBGPU_MODEL } from '../services/webLlmService';
 
 export default function AiChatWindow({
   clusters = [],
@@ -14,16 +15,25 @@ export default function AiChatWindow({
   const [loading, setLoading] = useState(false);
   const [copiedCode, setCopiedCode] = useState(null);
   const [aiProviderLabel, setAiProviderLabel] = useState('Built-in SRE Engine');
+  
+  // WebGPU Neural Engine States
+  const [useWebLlm, setUseWebLlm] = useState(false);
+  const [webLlmProgress, setWebLlmProgress] = useState(null);
+  const [webGpuAvailable, setWebGpuAvailable] = useState(false);
 
   const [messages, setMessages] = useState([
     {
       role: 'assistant',
-      content: "👋 Hello! I am your **Autonomous SRE Copilot**.\n\nI have real-time telemetry visibility across your Kubernetes fleet. Ask me about **pod crashes, root-cause fixes, FinOps cost leaks, or SLA compliance**.",
+      content: "👋 Hello! I am your **ZELQORA SRE Copilot**.\n\nI have real-time telemetry visibility across your Kubernetes fleet. Ask me about **pod crashes, root-cause fixes, FinOps cost leaks, or SLA compliance**.",
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     }
   ]);
 
   const messagesEndRef = useRef(null);
+
+  useEffect(() => {
+    setWebGpuAvailable(isWebGPUSupported());
+  }, []);
 
   // Fetch configured AI provider
   useEffect(() => {
@@ -43,7 +53,22 @@ export default function AiChatWindow({
     if (isOpen && !isMinimized) {
       messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
-  }, [messages, isOpen, isMinimized, loading]);
+  }, [messages, isOpen, isMinimized, loading, webLlmProgress]);
+
+  const handleToggleWebLlm = () => {
+    soundFx.playClick();
+    if (!webGpuAvailable) {
+      if (triggerToast) triggerToast("WebGPU is not enabled in this browser. Using Built-in SRE Engine.", "warning");
+      return;
+    }
+    const nextState = !useWebLlm;
+    setUseWebLlm(nextState);
+    if (nextState) {
+      if (triggerToast) triggerToast("⚡ Activated In-Browser WebGPU Neural AI (100% Client-Side)", "success");
+    } else {
+      if (triggerToast) triggerToast("Switched to Built-in SRE Engine", "info");
+    }
+  };
 
   const handleSend = async (textToSend) => {
     const text = textToSend || input;
@@ -70,18 +95,68 @@ export default function AiChatWindow({
     );
     const clustersSummary = clusters.map(c => `${c.name} (${c.overall_status})`).join(', ');
 
+    const fleetCtx = {
+      total_clusters: totalClusters,
+      total_pods: totalPods,
+      crashing_pods: crashingPods,
+      clusters_summary: clustersSummary
+    };
+
+    // 1. IN-BROWSER WEBGPU NEURAL ENGINE PATH
+    if (useWebLlm && webGpuAvailable) {
+      try {
+        // Create an empty assistant bubble for live streaming tokens
+        const assistantPlaceholder = {
+          role: 'assistant',
+          content: '',
+          provider: 'In-Browser WebGPU Neural AI',
+          model: 'SmolLM2 (Local)',
+          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        };
+        setMessages(prev => [...prev, assistantPlaceholder]);
+
+        await streamWebLlmChat({
+          messages: newMessages.map(m => ({ role: m.role, content: m.content })),
+          fleetContext: fleetCtx,
+          onProgress: (prog) => {
+            setWebLlmProgress(prog);
+          },
+          onTokenChunk: (fullTextSoFar) => {
+            setWebLlmProgress(null);
+            setMessages(prev => {
+              const updated = [...prev];
+              updated[updated.length - 1] = {
+                ...updated[updated.length - 1],
+                content: fullTextSoFar
+              };
+              return updated;
+            });
+          }
+        });
+        soundFx.playAiActivate();
+      } catch (err) {
+        console.warn("WebLLM generation error, falling back to server:", err);
+        // Fallback to backend chat
+        await executeBackendChat(newMessages, fleetCtx);
+      } finally {
+        setWebLlmProgress(null);
+        setLoading(false);
+      }
+      return;
+    }
+
+    // 2. SERVER BACKEND SRE & ENTERPRISE AI PATH
+    await executeBackendChat(newMessages, fleetCtx);
+  };
+
+  const executeBackendChat = async (currentMessages, fleetCtx) => {
     try {
       const res = await fetch('/api/v1/copilot/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          messages: newMessages.map(m => ({ role: m.role, content: m.content })),
-          fleet_context: {
-            total_clusters: totalClusters,
-            total_pods: totalPods,
-            crashing_pods: crashingPods,
-            clusters_summary: clustersSummary
-          }
+          messages: currentMessages.map(m => ({ role: m.role, content: m.content })),
+          fleet_context: fleetCtx
         })
       });
 
@@ -135,6 +210,7 @@ export default function AiChatWindow({
 
   // Helper to render markdown-like bold, lists, and bash code blocks
   const renderMessageContent = (content, msgIdx) => {
+    if (!content) return null;
     const parts = content.split(/(```[\s\S]*?```)/g);
 
     return parts.map((part, pIdx) => {
@@ -266,8 +342,8 @@ export default function AiChatWindow({
           position: 'fixed',
           bottom: '24px',
           right: '28px',
-          width: isMinimized ? '340px' : '440px',
-          height: isMinimized ? '58px' : '620px',
+          width: isMinimized ? '340px' : '460px',
+          height: isMinimized ? '58px' : '640px',
           maxHeight: 'calc(100vh - 48px)',
           maxWidth: 'calc(100vw - 40px)',
           zIndex: 600,
@@ -283,7 +359,7 @@ export default function AiChatWindow({
         }}>
           {/* Header */}
           <div style={{
-            padding: '14px 18px',
+            padding: '12px 18px',
             background: 'linear-gradient(135deg, rgba(139, 92, 246, 0.18), rgba(6, 182, 212, 0.12))',
             borderBottom: '1px solid rgba(139, 92, 246, 0.25)',
             display: 'flex',
@@ -300,178 +376,239 @@ export default function AiChatWindow({
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                boxShadow: '0 0 10px rgba(139, 92, 246, 0.4)'
+                boxShadow: '0 0 12px rgba(139, 92, 246, 0.4)'
               }}>
                 <Bot size={18} color="#FFFFFF" />
               </div>
               <div>
-                <div style={{ fontSize: '0.92rem', fontWeight: 700, color: '#FFFFFF', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  ZELQORA SRE Copilot
-                  <span style={{ fontSize: '0.68rem', padding: '2px 6px', borderRadius: '4px', background: 'rgba(16, 185, 129, 0.15)', color: '#34D399', border: '1px solid rgba(16, 185, 129, 0.3)' }}>
-                    LIVE
-                  </span>
+                <div style={{ fontSize: '0.88rem', fontWeight: 800, color: '#FFFFFF', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  ZELQORA SRE COPILOT
                 </div>
-                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                  {aiProviderLabel}
+                <div style={{ fontSize: '0.68rem', color: '#34D399', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '4px' }}>
+                  <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#34D399' }} />
+                  {useWebLlm ? '⚡ In-Browser Neural AI (WebGPU)' : aiProviderLabel}
                 </div>
               </div>
             </div>
 
+            {/* Header Actions */}
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              {/* WebGPU Toggle Button */}
+              {webGpuAvailable && (
+                <button
+                  onClick={handleToggleWebLlm}
+                  title={useWebLlm ? "Switch to Built-in SRE Engine" : "Switch to In-Browser WebGPU Neural AI"}
+                  style={{
+                    background: useWebLlm ? 'rgba(16, 185, 129, 0.2)' : 'rgba(255, 255, 255, 0.06)',
+                    border: `1px solid ${useWebLlm ? '#10B981' : 'rgba(255, 255, 255, 0.1)'}`,
+                    color: useWebLlm ? '#34D399' : 'var(--text-muted)',
+                    borderRadius: '6px',
+                    padding: '4px 8px',
+                    fontSize: '0.68rem',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '4px'
+                  }}
+                >
+                  <Zap size={11} />
+                  <span>{useWebLlm ? "WebGPU ON" : "WebGPU"}</span>
+                </button>
+              )}
+
               {!isMinimized && (
                 <button
                   onClick={clearChat}
-                  title="Clear conversation"
-                  style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '4px', borderRadius: '6px' }}
+                  title="Clear history"
+                  style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '4px', borderRadius: '4px' }}
                 >
                   <Trash2 size={15} />
                 </button>
               )}
+
               <button
-                onClick={() => setIsMinimized(!isMinimized)}
+                onClick={() => { soundFx.playClick(); setIsMinimized(!isMinimized); }}
                 title={isMinimized ? "Maximize" : "Minimize"}
-                style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '4px', borderRadius: '6px' }}
+                style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '4px', borderRadius: '4px' }}
               >
                 {isMinimized ? <Maximize2 size={15} /> : <Minimize2 size={15} />}
               </button>
+
               <button
-                onClick={() => setIsOpen(false)}
-                title="Close"
-                style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '4px', borderRadius: '6px' }}
+                onClick={() => { soundFx.playClick(); setIsOpen(false); }}
+                title="Close chat"
+                style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '4px', borderRadius: '4px' }}
               >
                 <X size={16} />
               </button>
             </div>
           </div>
 
-          {/* Conversation History Area */}
+          {/* Chat Body */}
           {!isMinimized && (
             <>
               <div style={{
                 flex: 1,
-                overflowY: 'auto',
                 padding: '16px',
+                overflowY: 'auto',
                 display: 'flex',
                 flexDirection: 'column',
                 gap: '14px'
               }}>
-                {messages.map((m, idx) => (
+                {/* WebGPU Loading Progress Banner */}
+                {webLlmProgress && (
+                  <div style={{
+                    background: 'rgba(139, 92, 246, 0.15)',
+                    border: '1px solid rgba(139, 92, 246, 0.4)',
+                    borderRadius: '10px',
+                    padding: '10px 14px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '6px'
+                  }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem', color: '#C084FC', fontWeight: 600 }}>
+                      <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        <RefreshCw size={12} className="animate-spin" />
+                        {webLlmProgress.text}
+                      </span>
+                      <span>{webLlmProgress.progress}%</span>
+                    </div>
+                    <div style={{ width: '100%', height: '4px', background: 'rgba(255,255,255,0.1)', borderRadius: '2px', overflow: 'hidden' }}>
+                      <div style={{
+                        width: `${webLlmProgress.progress}%`,
+                        height: '100%',
+                        background: 'linear-gradient(90deg, #8B5CF6, #06B6D4)',
+                        transition: 'width 0.3s ease'
+                      }} />
+                    </div>
+                  </div>
+                )}
+
+                {messages.map((msg, idx) => (
                   <div
                     key={idx}
                     style={{
                       display: 'flex',
                       flexDirection: 'column',
-                      alignItems: m.role === 'user' ? 'flex-end' : 'flex-start',
-                      maxWidth: '100%'
+                      alignItems: msg.role === 'user' ? 'flex-end' : 'flex-start',
+                      gap: '4px'
                     }}
                   >
                     <div style={{
-                      maxWidth: '88%',
-                      padding: '12px 16px',
-                      borderRadius: m.role === 'user' ? '16px 16px 4px 16px' : '16px 16px 16px 4px',
-                      background: m.role === 'user' 
-                        ? 'linear-gradient(135deg, #7C3AED, #4F46E5)' 
+                      maxWidth: '90%',
+                      padding: '12px 14px',
+                      borderRadius: msg.role === 'user' ? '14px 14px 2px 14px' : '14px 14px 14px 2px',
+                      background: msg.role === 'user' 
+                        ? 'linear-gradient(135deg, #3B82F6, #8B5CF6)' 
                         : 'rgba(30, 41, 59, 0.85)',
-                      border: `1px solid ${m.role === 'user' ? 'rgba(139, 92, 246, 0.5)' : 'rgba(255, 255, 255, 0.08)'}`,
-                      color: '#F8FAFC',
-                      fontSize: '0.86rem',
-                      boxShadow: '0 4px 12px rgba(0, 0, 0, 0.2)'
+                      border: msg.role === 'user' 
+                        ? '1px solid rgba(255,255,255,0.2)' 
+                        : '1px solid rgba(255,255,255,0.08)',
+                      color: '#FFFFFF',
+                      fontSize: '0.84rem',
+                      boxShadow: msg.role === 'user' 
+                        ? '0 4px 14px rgba(59, 130, 246, 0.3)' 
+                        : '0 4px 14px rgba(0, 0, 0, 0.3)'
                     }}>
-                      {renderMessageContent(m.content, idx)}
+                      {renderMessageContent(msg.content, idx)}
                     </div>
-                    <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)', marginTop: '4px', padding: '0 4px' }}>
-                      {m.timestamp}
+                    <span style={{ fontSize: '0.66rem', color: 'var(--text-muted)', margin: '0 4px' }}>
+                      {msg.timestamp} {msg.provider && `• ${msg.provider}`}
                     </span>
                   </div>
                 ))}
 
-                {loading && (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 14px', background: 'rgba(30, 41, 59, 0.6)', borderRadius: '12px', width: 'fit-content', border: '1px solid rgba(255, 255, 255, 0.06)' }}>
-                    <RefreshCw size={14} className="spin" color="#A78BFA" />
-                    <span style={{ fontSize: '0.8rem', color: '#A78BFA' }}>Analyzing fleet telemetry...</span>
+                {/* Loading indicator when waiting for backend response */}
+                {loading && !webLlmProgress && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 12px', background: 'rgba(30, 41, 59, 0.5)', borderRadius: '10px', width: 'fit-content' }}>
+                    <div style={{ display: 'flex', gap: '4px' }}>
+                      <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#8B5CF6', animation: 'pulse 1s infinite' }} />
+                      <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#06B6D4', animation: 'pulse 1s infinite 0.2s' }} />
+                      <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#10B981', animation: 'pulse 1s infinite 0.4s' }} />
+                    </div>
+                    <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                      {useWebLlm ? "WebGPU Neural Brain reasoning..." : "SRE Copilot analyzing..."}
+                    </span>
                   </div>
                 )}
 
                 <div ref={messagesEndRef} />
               </div>
 
-              {/* Quick Starter Prompts (if chat is fresh) */}
-              {messages.length <= 2 && (
-                <div style={{ padding: '0 16px 10px 16px', display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+              {/* Starter Prompt Chips (only if chat is fresh) */}
+              {messages.length <= 1 && (
+                <div style={{ padding: '0 16px 8px 16px', display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
                   {[
-                    "🚨 Any crashing pods?",
-                    "💰 FinOps cost waste?",
-                    "📊 Executive SLA status",
-                    "⚡ Fix Exit 137 OOM"
-                  ].map((p, idx) => (
+                    "Are any pods failing?",
+                    "How to fix Exit Code 137?",
+                    "Show FinOps cost waste",
+                    "kubectl cheat sheet"
+                  ].map((chip, i) => (
                     <button
-                      key={idx}
-                      onClick={() => handleSend(p.replace(/^[^\s]+\s/, ''))}
+                      key={i}
+                      onClick={() => handleSend(chip)}
                       style={{
                         background: 'rgba(139, 92, 246, 0.12)',
                         border: '1px solid rgba(139, 92, 246, 0.3)',
                         borderRadius: '12px',
                         padding: '4px 10px',
-                        fontSize: '0.74rem',
                         color: '#C084FC',
+                        fontSize: '0.72rem',
                         cursor: 'pointer'
                       }}
                     >
-                      {p}
+                      {chip}
                     </button>
                   ))}
                 </div>
               )}
 
               {/* Input Footer */}
-              <form
-                onSubmit={(e) => { e.preventDefault(); handleSend(); }}
-                style={{
-                  padding: '12px 16px',
-                  background: 'rgba(0, 0, 0, 0.35)',
-                  borderTop: '1px solid rgba(255, 255, 255, 0.06)',
-                  display: 'flex',
-                  gap: '8px',
-                  alignItems: 'center'
-                }}
-              >
+              <div style={{
+                padding: '12px 16px',
+                background: 'rgba(15, 23, 42, 0.85)',
+                borderTop: '1px solid rgba(255, 255, 255, 0.08)',
+                display: 'flex',
+                gap: '8px',
+                alignItems: 'center'
+              }}>
                 <input
                   type="text"
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
-                  placeholder="Ask SRE Copilot (e.g. diagnose pod, cost waste)..."
+                  onKeyDown={(e) => e.key === 'Enter' && handleSend()}
+                  placeholder={useWebLlm ? "Ask WebGPU Neural Brain anything..." : "Ask SRE Copilot (e.g. Exit 137, FinOps)..."}
                   disabled={loading}
                   style={{
                     flex: 1,
-                    padding: '10px 14px',
                     background: '#0B1120',
-                    border: '1px solid rgba(139, 92, 246, 0.35)',
+                    border: '1px solid rgba(139, 92, 246, 0.3)',
                     borderRadius: '10px',
+                    padding: '10px 14px',
                     color: '#FFFFFF',
-                    fontSize: '0.85rem',
+                    fontSize: '0.82rem',
                     outline: 'none'
                   }}
                 />
-
                 <button
-                  type="submit"
+                  onClick={() => handleSend()}
                   disabled={!input.trim() || loading}
                   style={{
-                    padding: '10px 14px',
-                    background: input.trim() ? 'linear-gradient(135deg, #8B5CF6, #06B6D4)' : 'rgba(255, 255, 255, 0.1)',
+                    background: input.trim() && !loading ? 'linear-gradient(135deg, #8B5CF6, #06B6D4)' : 'rgba(255, 255, 255, 0.1)',
                     border: 'none',
                     borderRadius: '10px',
+                    padding: '10px 14px',
                     color: '#FFFFFF',
-                    cursor: input.trim() ? 'pointer' : 'default',
+                    cursor: input.trim() && !loading ? 'pointer' : 'not-allowed',
                     display: 'flex',
                     alignItems: 'center',
-                    justifyContent: 'center',
-                    transition: 'all 0.2s ease'
+                    justifyContent: 'center'
                   }}
                 >
                   <Send size={16} />
                 </button>
-              </form>
+              </div>
             </>
           )}
         </div>
