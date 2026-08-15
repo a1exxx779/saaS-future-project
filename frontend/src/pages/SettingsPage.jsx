@@ -1,5 +1,5 @@
-import React from 'react';
-import { Settings, Key, Trash2, Shield } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Settings, Key, Trash2, Shield, Bot, Sparkles, Check, AlertCircle, Eye, EyeOff, Zap } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 
 export default function SettingsPage({
@@ -8,17 +8,267 @@ export default function SettingsPage({
   handlePurgeMetrics,
   triggerToast
 }) {
+  const [aiEnabled, setAiEnabled] = useState(false);
+  const [aiProvider, setAiProvider] = useState('openai');
+  const [aiBaseUrl, setAiBaseUrl] = useState('https://api.openai.com/v1');
+  const [aiApiKey, setAiApiKey] = useState('');
+  const [aiModel, setAiModel] = useState('gpt-4o');
+  const [showKey, setShowKey] = useState(false);
+  const [verifying, setVerifying] = useState(false);
+  const [verifyStatus, setVerifyStatus] = useState(null);
+
+  useEffect(() => {
+    fetch('/api/v1/settings/ai-config')
+      .then(res => res.json())
+      .then(data => {
+        if (data) {
+          setAiEnabled(data.enabled ?? false);
+          setAiProvider(data.provider || 'openai');
+          setAiBaseUrl(data.base_url || 'https://api.openai.com/v1');
+          setAiModel(data.model_name || 'gpt-4o');
+          if (data.masked_api_key) {
+            setAiApiKey(data.masked_api_key);
+          }
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleVerifyAI = async () => {
+    if (!aiApiKey) {
+      if (triggerToast) triggerToast("Please enter an AI API Key to test.", "warning");
+      return;
+    }
+    soundFx.playClick();
+    setVerifying(true);
+    setVerifyStatus(null);
+    try {
+      const res = await fetch('/api/v1/settings/ai-config/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          api_key: aiApiKey,
+          base_url: aiBaseUrl,
+          model_name: aiModel
+        })
+      });
+      const data = await res.json();
+      setVerifyStatus(data);
+      if (data.success) {
+        if (triggerToast) triggerToast(`✅ AI Key verified successfully (${data.latency_ms}ms latency)`, "success");
+      } else {
+        if (triggerToast) triggerToast(`⚠️ AI verification failed: ${data.message}`, "error");
+      }
+    } catch (e) {
+      setVerifyStatus({ success: false, message: e.message || "Network error" });
+      if (triggerToast) triggerToast("Network connection error to AI endpoint.", "error");
+    } finally {
+      setVerifying(false);
+    }
+  };
+
+  const handleSaveAI = async () => {
+    soundFx.playClick();
+    try {
+      const res = await fetch('/api/v1/settings/ai-config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          enabled: aiEnabled,
+          provider: aiProvider,
+          base_url: aiBaseUrl,
+          api_key: aiApiKey.includes('...') ? null : aiApiKey,
+          model_name: aiModel
+        })
+      });
+      if (res.ok) {
+        if (triggerToast) triggerToast("Enterprise AI settings saved!", "success");
+      }
+    } catch {
+      if (triggerToast) triggerToast("Failed to save AI configuration.", "error");
+    }
+  };
+
   return (
-    <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '32px' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '20px' }}>
-        <Settings size={24} color="var(--accent-blue)" />
-        <div>
-          <h3 style={{ fontSize: '1.3rem' }}>Organization & Telemetry Settings</h3>
-          <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>Manage Agent Authentication Tokens & Retention Policies</p>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+      {/* Header */}
+      <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '24px 28px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+          <div style={{
+            width: '42px',
+            height: '42px',
+            borderRadius: '10px',
+            background: 'linear-gradient(135deg, #3B82F6, #8B5CF6)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center'
+          }}>
+            <Settings size={22} color="#FFFFFF" />
+          </div>
+          <div>
+            <h3 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#FFFFFF', margin: 0 }}>
+              Organization & Telemetry Settings
+            </h3>
+            <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', margin: '4px 0 0 0' }}>
+              Connect Custom Enterprise AI Keys, Agent Authentication, and Database Retention Policies
+            </p>
+          </div>
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: '24px' }}>
+      {/* Main Grid */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '20px' }}>
+        {/* CARD 1: Custom Enterprise AI Key & Model */}
+        <div style={{
+          background: 'var(--bg-card)',
+          border: '1px solid rgba(139, 92, 246, 0.35)',
+          boxShadow: '0 0 30px rgba(139, 92, 246, 0.1)',
+          borderRadius: '16px',
+          padding: '24px',
+          display: 'flex',
+          flexDirection: 'column',
+          justifyContent: 'space-between'
+        }}>
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <Bot size={20} color="#C084FC" />
+                <h4 style={{ fontSize: '1.05rem', fontWeight: 700, color: '#FFFFFF', margin: 0 }}>
+                  Bring Your Own AI (Enterprise Key)
+                </h4>
+              </div>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '0.8rem', color: '#A78BFA' }}>
+                <input 
+                  type="checkbox" 
+                  checked={aiEnabled} 
+                  onChange={(e) => setAiEnabled(e.target.checked)} 
+                  style={{ accentColor: '#8B5CF6' }}
+                />
+                <span>Enable Custom AI</span>
+              </label>
+            </div>
+
+            <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginBottom: '16px', lineHeight: 1.5 }}>
+              Plug in your organization's private API Key (OpenAI, Azure OpenAI, Claude, or local Ollama) for custom autonomous diagnostics.
+            </p>
+
+            {/* Provider & Endpoint */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.2fr', gap: '12px', marginBottom: '12px' }}>
+              <div>
+                <label style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: 600 }}>
+                  Provider
+                </label>
+                <select
+                  value={aiProvider}
+                  onChange={(e) => {
+                    const p = e.target.value;
+                    setAiProvider(p);
+                    if (p === 'azure_openai') setAiBaseUrl('https://<your-instance>.openai.azure.com/openai/deployments');
+                    else if (p === 'ollama') setAiBaseUrl('http://localhost:11434/v1');
+                    else setAiBaseUrl('https://api.openai.com/v1');
+                  }}
+                  style={{ width: '100%', padding: '9px 12px', background: '#0F172A', border: '1px solid var(--border-color)', color: '#FFFFFF', borderRadius: '8px', fontSize: '0.82rem' }}
+                >
+                  <option value="openai">OpenAI / Compatible</option>
+                  <option value="azure_openai">Azure OpenAI</option>
+                  <option value="ollama">Self-Hosted Ollama</option>
+                </select>
+              </div>
+
+              <div>
+                <label style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: 600 }}>
+                  Model Name
+                </label>
+                <input
+                  type="text"
+                  value={aiModel}
+                  onChange={(e) => setAiModel(e.target.value)}
+                  placeholder="gpt-4o, claude-3-5-sonnet, deepseek-r1"
+                  style={{ width: '100%', padding: '9px 12px', background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', color: '#A7F3D0', borderRadius: '8px', fontSize: '0.82rem', fontFamily: 'monospace' }}
+                />
+              </div>
+            </div>
+
+            {/* API Endpoint Base URL */}
+            <div style={{ marginBottom: '12px' }}>
+              <label style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: 600 }}>
+                API Base URL
+              </label>
+              <input
+                type="text"
+                value={aiBaseUrl}
+                onChange={(e) => setAiBaseUrl(e.target.value)}
+                placeholder="https://api.openai.com/v1"
+                style={{ width: '100%', padding: '9px 12px', background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', color: '#FFFFFF', borderRadius: '8px', fontSize: '0.82rem', fontFamily: 'monospace' }}
+              />
+            </div>
+
+            {/* API Key Input */}
+            <div style={{ marginBottom: '16px' }}>
+              <label style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: 600 }}>
+                Enterprise API Key (`sk-...` or Azure Key)
+              </label>
+              <div style={{ position: 'relative' }}>
+                <input
+                  type={showKey ? "text" : "password"}
+                  value={aiApiKey}
+                  onChange={(e) => setAiApiKey(e.target.value)}
+                  placeholder="sk-proj-xxxxxxxxxxxxxxxxxxxxxxxx"
+                  style={{ width: '100%', padding: '9px 40px 9px 12px', background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', color: '#F8FAFC', borderRadius: '8px', fontSize: '0.82rem', fontFamily: 'monospace' }}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowKey(!showKey)}
+                  style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}
+                >
+                  {showKey ? <EyeOff size={15} /> : <Eye size={15} />}
+                </button>
+              </div>
+            </div>
+
+            {/* Verification Status Banner */}
+            {verifyStatus && (
+              <div style={{
+                padding: '10px 14px',
+                borderRadius: '8px',
+                marginBottom: '16px',
+                fontSize: '0.8rem',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                background: verifyStatus.success ? 'rgba(16, 185, 129, 0.12)' : 'rgba(239, 68, 68, 0.12)',
+                border: `1px solid ${verifyStatus.success ? 'rgba(16, 185, 129, 0.3)' : 'rgba(239, 68, 68, 0.3)'}`,
+                color: verifyStatus.success ? '#34D399' : '#FCA5A5'
+              }}>
+                {verifyStatus.success ? <Check size={16} /> : <AlertCircle size={16} />}
+                <span>{verifyStatus.message}</span>
+              </div>
+            )}
+          </div>
+
+          <div style={{ display: 'flex', gap: '10px' }}>
+            <button
+              className="btn btn-secondary"
+              onClick={handleVerifyAI}
+              disabled={verifying}
+              style={{ flex: 1, justifyContent: 'center', borderColor: 'rgba(139, 92, 246, 0.4)', color: '#C084FC', fontSize: '0.82rem' }}
+            >
+              <Zap size={14} />
+              <span>{verifying ? "Testing..." : "Verify AI Key"}</span>
+            </button>
+
+            <button
+              className="btn btn-primary"
+              onClick={handleSaveAI}
+              style={{ background: 'linear-gradient(135deg, #8B5CF6, #06B6D4)', fontSize: '0.82rem' }}
+            >
+              <Sparkles size={14} />
+              <span>Save AI Settings</span>
+            </button>
+          </div>
+        </div>
+
+        {/* CARD 2: Security & Retention Settings */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
           {/* Agent Secret Token Box */}
           <div style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '20px' }}>
@@ -66,22 +316,23 @@ export default function SettingsPage({
               </button>
             </div>
           </div>
-        </div>
 
-        {/* Organization Info Box */}
-        <div style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '20px' }}>
-          <div style={{ fontSize: '0.9rem', fontWeight: 700, color: '#FFFFFF', marginBottom: '14px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Shield size={16} color="var(--accent-cyan)" />
-            Organization Security & Owner
-          </div>
-          <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-            <div><strong>Organization:</strong> Fleet DevOps Corp</div>
-            <div><strong>Account Owner:</strong> Alex DevOps</div>
-            <div><strong>Subscription:</strong> ZELQORA Enterprise Fleet Tier</div>
-            <div><strong>Engine Version:</strong> v1.0.0 (API OpenAPI 3.0)</div>
+          {/* Organization Info Box */}
+          <div style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '20px' }}>
+            <div style={{ fontSize: '0.9rem', fontWeight: 700, color: '#FFFFFF', marginBottom: '14px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <Shield size={16} color="var(--accent-cyan)" />
+              Organization Security & Owner
+            </div>
+            <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              <div><strong>Organization:</strong> Fleet DevOps Corp</div>
+              <div><strong>Account Owner:</strong> Alex DevOps</div>
+              <div><strong>Subscription:</strong> ZELQORA Enterprise Fleet Tier</div>
+              <div><strong>Engine Version:</strong> v1.0.0 (API OpenAPI 3.0)</div>
+            </div>
           </div>
         </div>
       </div>
     </div>
   );
 }
+

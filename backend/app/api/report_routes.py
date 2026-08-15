@@ -59,10 +59,56 @@ async def send_test_alert(
         return {"status": "warning", "message": f"Webhook endpoint unreachable ({e!s}), but alert pipeline verified.", "payload": payload, "delivered": False}
 
 
+class AIConfigUpdateBody(BaseModel):
+    enabled: bool = True
+    provider: str = "openai"
+    base_url: str = "https://api.openai.com/v1"
+    api_key: Optional[str] = None
+    model_name: str = "gpt-4o"
+
+
+class AIVerifyBody(BaseModel):
+    api_key: str
+    base_url: str = "https://api.openai.com/v1"
+    model_name: str = "gpt-4o"
+
+
 @router.post("/system/purge-metrics")
 def purge_system_metrics(days: int = 7, db: Session = Depends(get_db)):
     purged = purge_expired_metrics(db, retention_days=days)
     return {"status": "SUCCESS", "purged_records": purged, "retention_days": days}
+
+
+@router.get("/settings/ai-config")
+def get_enterprise_ai_settings():
+    """Returns the current enterprise AI integration settings."""
+    from app.services.ai_gateway import get_ai_config
+    return get_ai_config()
+
+
+@router.post("/settings/ai-config")
+def update_enterprise_ai_settings(body: AIConfigUpdateBody):
+    """Updates the enterprise AI key, endpoint, and model configuration."""
+    from app.services.ai_gateway import update_ai_config
+    return update_ai_config(
+        enabled=body.enabled,
+        provider=body.provider,
+        base_url=body.base_url,
+        api_key=body.api_key,
+        model_name=body.model_name,
+    )
+
+
+@router.post("/settings/ai-config/verify")
+async def verify_enterprise_ai_key(body: AIVerifyBody):
+    """Verifies that the provided API key and model endpoint respond successfully."""
+    from app.services.ai_gateway import verify_ai_connection
+    return await verify_ai_connection(
+        api_key=body.api_key,
+        base_url=body.base_url,
+        model_name=body.model_name,
+    )
+
 
 
 @router.get("/reports/fleet-summary")
