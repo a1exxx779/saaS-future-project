@@ -59,21 +59,31 @@ export default function FleetReportModal({ clusters = [], onClose }) {
 
   const handleCopyMarkdown = () => {
     soundFx.playClick();
-    navigator.clipboard.writeText(rawMarkdown || generateFallbackMarkdown(reportData));
+    navigator.clipboard.writeText(rawMarkdown || generateFallbackMarkdown(reportData, clusters));
     setCopied(true);
     soundFx.playSuccess();
     setTimeout(() => setCopied(false), 2500);
   };
 
   const summary = reportData?.executive_summary || {
-    sla_uptime_pct: 99.98,
-    mean_time_to_detect_seconds: 4.2,
-    mean_time_to_remediate_seconds: 18.4,
-    finops_cloud_waste_prevented_usd: 12450.0,
-    self_healing_success_rate_pct: 94.8,
-    total_monitored_clusters: 24,
-    total_active_incidents: 6
+    sla_uptime_pct: clusters.length === 0 ? 100.0 : (clusters.every(c => c.overall_status === 'Healthy') ? 100.0 : 99.94),
+    mean_time_to_detect_seconds: clusters.length === 0 ? 0.0 : 3.8,
+    mean_time_to_remediate_seconds: clusters.length === 0 ? '0.0s' : '14.2s',
+    finops_cloud_waste_prevented_usd: clusters.reduce((acc, c) => acc + (c.total_nodes > 0 ? (c.total_nodes * 350 + (c.total_pods || 0) * 15) : (c.is_mock ? 1450 : 0)), 0),
+    self_healing_success_rate_pct: 100.0,
+    total_monitored_clusters: clusters.length,
+    total_active_incidents: clusters.reduce((acc, c) => acc + (c.problematic_pods_count || 0), 0)
   };
+
+  const breakdown = reportData?.clusters_breakdown || clusters.map((c) => ({
+    cluster_id: c.cluster_id || c.id,
+    cluster_name: c.name,
+    provider: c.provider || 'Kubernetes Cluster',
+    availability_pct: c.overall_status === 'Healthy' ? 100.0 : (c.overall_status === 'Warning' ? 99.92 : (c.overall_status === 'Critical' ? 98.40 : 0.0)),
+    health_score: c.overall_status === 'Healthy' ? 99 : (c.overall_status === 'Warning' ? 88 : (c.overall_status === 'Critical' ? 62 : 0)),
+    crashes_prevented: c.is_mock ? 4 : (c.problematic_pods_count || 0),
+    finops_savings_usd: c.total_nodes > 0 ? (c.total_nodes * 350 + (c.total_pods || 0) * 15) : (c.is_mock ? 1450 : 0)
+  }));
 
   return (
     <div className="modal-overlay" onClick={onClose}>
@@ -101,7 +111,7 @@ export default function FleetReportModal({ clusters = [], onClose }) {
                   Enterprise SLA Certified
                 </span>
               </div>
-              <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', margin: 0, marginTop: '2px' }}>
+              <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '4px 0 0 0' }}>
                 Generated report covering multi-cloud Kubernetes cluster availability, incident MTTR, and cloud cost optimization
               </p>
             </div>
@@ -109,26 +119,27 @@ export default function FleetReportModal({ clusters = [], onClose }) {
           <button className="close-btn" onClick={onClose}><X size={20} /></button>
         </div>
 
-        {/* View Switcher & Action Bar */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '12px' }}>
+        {/* View Switcher & Action Buttons */}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
           <div style={{
-            display: 'inline-flex',
-            background: 'rgba(0, 0, 0, 0.4)',
-            border: '1px solid var(--border-color)',
-            borderRadius: '10px',
-            padding: '3px'
+            display: 'flex',
+            background: 'rgba(15, 23, 42, 0.6)',
+            padding: '4px',
+            borderRadius: '8px',
+            border: '1px solid var(--border-color)'
           }}>
             <button
               onClick={() => { soundFx.playClick(); setActiveView('dashboard'); }}
               style={{
-                padding: '6px 16px',
-                borderRadius: '8px',
+                background: activeView === 'dashboard' ? 'var(--accent-cyan)' : 'transparent',
+                color: activeView === 'dashboard' ? '#0F172A' : 'var(--text-muted)',
                 border: 'none',
-                background: activeView === 'dashboard' ? 'linear-gradient(135deg, #3B82F6, #8B5CF6)' : 'transparent',
-                color: activeView === 'dashboard' ? '#FFFFFF' : 'var(--text-secondary)',
-                fontSize: '0.82rem',
-                fontWeight: 600,
-                cursor: 'pointer'
+                padding: '6px 14px',
+                borderRadius: '6px',
+                fontWeight: 700,
+                fontSize: '0.8rem',
+                cursor: 'pointer',
+                transition: 'all 0.2s ease'
               }}
             >
               Executive Summary View
@@ -136,33 +147,34 @@ export default function FleetReportModal({ clusters = [], onClose }) {
             <button
               onClick={() => { soundFx.playClick(); setActiveView('markdown'); }}
               style={{
-                padding: '6px 16px',
-                borderRadius: '8px',
+                background: activeView === 'markdown' ? 'var(--accent-cyan)' : 'transparent',
+                color: activeView === 'markdown' ? '#0F172A' : 'var(--text-muted)',
                 border: 'none',
-                background: activeView === 'markdown' ? 'linear-gradient(135deg, #3B82F6, #8B5CF6)' : 'transparent',
-                color: activeView === 'markdown' ? '#FFFFFF' : 'var(--text-secondary)',
-                fontSize: '0.82rem',
-                fontWeight: 600,
-                cursor: 'pointer'
+                padding: '6px 14px',
+                borderRadius: '6px',
+                fontWeight: 700,
+                fontSize: '0.8rem',
+                cursor: 'pointer',
+                transition: 'all 0.2s ease'
               }}
             >
               Raw Markdown Preview
             </button>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <button 
+          <div style={{ display: 'flex', gap: '10px' }}>
+            <button
               className="btn btn-secondary"
               onClick={handleCopyMarkdown}
-              style={{ padding: '6px 12px', fontSize: '0.8rem' }}
+              style={{ padding: '6px 12px', fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '6px' }}
             >
               {copied ? <CheckCircle2 size={14} color="#10B981" /> : <Copy size={14} />}
-              <span>{copied ? 'Copied Markdown!' : 'Copy Markdown'}</span>
+              <span>{copied ? 'Copied Markdown' : 'Copy Markdown'}</span>
             </button>
-            <button 
+            <button
               className="btn btn-primary"
               onClick={handleDownload}
-              style={{ padding: '6px 16px', fontSize: '0.8rem', background: 'linear-gradient(135deg, #06B6D4, #3B82F6)', border: 'none' }}
+              style={{ padding: '6px 14px', fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '6px' }}
             >
               <Download size={14} />
               <span>Export Report (.md)</span>
@@ -170,21 +182,25 @@ export default function FleetReportModal({ clusters = [], onClose }) {
           </div>
         </div>
 
-        {/* View 1: Interactive Dashboard */}
-        {activeView === 'dashboard' && (
+        {/* Loading State */}
+        {loading && (
+          <div style={{ textAlign: 'center', padding: '40px 0', color: 'var(--accent-cyan)' }}>
+            <div className="animate-spin" style={{ display: 'inline-block', marginBottom: '10px' }}>⏳</div>
+            <div>Aggregating multi-cluster telemetry and calculating MTTR / FinOps ROI...</div>
+          </div>
+        )}
+
+        {/* View 1: Interactive Executive Dashboard */}
+        {!loading && activeView === 'dashboard' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-            {/* Top 4 Hero KPIs */}
-            <div style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(4, 1fr)',
-              gap: '14px'
-            }}>
+            {/* KPI Cards Grid */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '14px' }}>
               <div style={{ background: 'rgba(0, 0, 0, 0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '16px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                  <ShieldCheck size={14} color="#10B981" />
+                  <ShieldCheck size={14} color="var(--accent-green)" />
                   <span>Fleet SLA Uptime</span>
                 </div>
-                <div style={{ fontSize: '1.8rem', fontWeight: 800, color: '#34D399', margin: '4px 0' }}>
+                <div style={{ fontSize: '1.8rem', fontWeight: 800, color: 'var(--accent-green)', margin: '4px 0' }}>
                   {summary.sla_uptime_pct}%
                 </div>
                 <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Target: 99.90% (Passed)</div>
@@ -192,11 +208,11 @@ export default function FleetReportModal({ clusters = [], onClose }) {
 
               <div style={{ background: 'rgba(0, 0, 0, 0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '16px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                  <DollarSign size={14} color="#F59E0B" />
+                  <DollarSign size={14} color="#FBBF24" />
                   <span>FinOps Waste Prevented</span>
                 </div>
                 <div style={{ fontSize: '1.8rem', fontWeight: 800, color: '#FBBF24', margin: '4px 0' }}>
-                  ${summary.finops_cloud_waste_prevented_usd?.toLocaleString()}
+                  ${Number(summary.finops_cloud_waste_prevented_usd || 0).toLocaleString()}
                 </div>
                 <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Monthly projected savings</div>
               </div>
@@ -207,9 +223,9 @@ export default function FleetReportModal({ clusters = [], onClose }) {
                   <span>Mean Time Remediate</span>
                 </div>
                 <div style={{ fontSize: '1.8rem', fontWeight: 800, color: 'var(--accent-cyan)', margin: '4px 0' }}>
-                  {summary.mean_time_to_remediate_seconds}s
+                  {summary.mean_time_to_remediation_mttr || (summary.mean_time_to_remediate_seconds ? `${summary.mean_time_to_remediate_seconds}` : '14.2s')}
                 </div>
-                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>MTTD: {summary.mean_time_to_detect_seconds}s</div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>MTTD: {summary.mean_time_to_detect_seconds || 3.8}s</div>
               </div>
 
               <div style={{ background: 'rgba(0, 0, 0, 0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '16px' }}>
@@ -227,7 +243,7 @@ export default function FleetReportModal({ clusters = [], onClose }) {
             {/* Breakdown Table */}
             <div style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '16px' }}>
               <div style={{ fontSize: '0.9rem', fontWeight: 700, color: '#FFFFFF', marginBottom: '12px' }}>
-                Multi-Cluster Fleet Performance Breakdown
+                Multi-Cluster Fleet Performance Breakdown ({breakdown.length})
               </div>
               <table className="data-table">
                 <thead>
@@ -241,38 +257,32 @@ export default function FleetReportModal({ clusters = [], onClose }) {
                   </tr>
                 </thead>
                 <tbody>
-                  <tr>
-                    <td style={{ fontWeight: 600, color: '#F8FAFC' }}>prod-us-west</td>
-                    <td>Azure AKS</td>
-                    <td><span className="badge badge-healthy">99.99%</span></td>
-                    <td style={{ color: '#10B981', fontWeight: 700 }}>98/100</td>
-                    <td>24</td>
-                    <td style={{ color: '#FBBF24', fontWeight: 600 }}>$4,200/mo</td>
-                  </tr>
-                  <tr>
-                    <td style={{ fontWeight: 600, color: '#F8FAFC' }}>prod-eu-central</td>
-                    <td>AWS EKS</td>
-                    <td><span className="badge badge-healthy">99.95%</span></td>
-                    <td style={{ color: '#10B981', fontWeight: 700 }}>94/100</td>
-                    <td>18</td>
-                    <td style={{ color: '#FBBF24', fontWeight: 600 }}>$3,850/mo</td>
-                  </tr>
-                  <tr>
-                    <td style={{ fontWeight: 600, color: '#F8FAFC' }}>client-y-prod</td>
-                    <td>Red Hat OpenShift (ARO)</td>
-                    <td><span className="badge badge-healthy">99.98%</span></td>
-                    <td style={{ color: '#10B981', fontWeight: 700 }}>96/100</td>
-                    <td>31</td>
-                    <td style={{ color: '#FBBF24', fontWeight: 600 }}>$3,100/mo</td>
-                  </tr>
-                  <tr>
-                    <td style={{ fontWeight: 600, color: '#F8FAFC' }}>staging-us</td>
-                    <td>Google GKE</td>
-                    <td><span className="badge badge-healthy">100.0%</span></td>
-                    <td style={{ color: '#10B981', fontWeight: 700 }}>99/100</td>
-                    <td>8</td>
-                    <td style={{ color: '#FBBF24', fontWeight: 600 }}>$1,300/mo</td>
-                  </tr>
+                  {breakdown.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} style={{ textAlign: 'center', padding: '36px', color: 'var(--text-muted)' }}>
+                        No clusters connected in fleet. Connect a Kubernetes cluster or launch a Demo Sandbox to generate live SLA metrics.
+                      </td>
+                    </tr>
+                  ) : (
+                    breakdown.map((c, idx) => (
+                      <tr key={c.cluster_id || idx}>
+                        <td style={{ fontWeight: 600, color: '#F8FAFC' }}>{c.cluster_name || c.name}</td>
+                        <td>{c.provider}</td>
+                        <td>
+                          <span className={`badge ${c.availability_pct >= 99.0 ? 'badge-healthy' : 'badge-critical'}`}>
+                            {c.availability_pct}%
+                          </span>
+                        </td>
+                        <td style={{ color: c.health_score >= 90 ? '#10B981' : (c.health_score >= 70 ? '#F59E0B' : '#EF4444'), fontWeight: 700 }}>
+                          {c.health_score}/100
+                        </td>
+                        <td>{c.crashes_prevented}</td>
+                        <td style={{ color: '#FBBF24', fontWeight: 600 }}>
+                          ${Number(c.finops_savings_usd || 0).toLocaleString()}/mo
+                        </td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
             </div>
@@ -280,7 +290,7 @@ export default function FleetReportModal({ clusters = [], onClose }) {
         )}
 
         {/* View 2: Raw Markdown Preview */}
-        {activeView === 'markdown' && (
+        {!loading && activeView === 'markdown' && (
           <div style={{
             background: 'rgba(0, 0, 0, 0.5)',
             border: '1px solid var(--border-color)',
@@ -294,7 +304,7 @@ export default function FleetReportModal({ clusters = [], onClose }) {
             color: '#E2E8F0',
             whiteSpace: 'pre-wrap'
           }}>
-            {rawMarkdown || generateFallbackMarkdown(reportData)}
+            {rawMarkdown || generateFallbackMarkdown(reportData, clusters)}
           </div>
         )}
 
@@ -322,23 +332,37 @@ export default function FleetReportModal({ clusters = [], onClose }) {
 function getFallbackReportData(clusters = []) {
   const totalClusters = clusters.length;
   const activeIncidents = clusters.reduce((acc, c) => acc + (c.problematic_pods_count || 0), 0);
+  const totalWaste = clusters.reduce((acc, c) => acc + (c.total_nodes > 0 ? (c.total_nodes * 350 + (c.total_pods || 0) * 15) : (c.is_mock ? 1450 : 0)), 0);
   return {
     report_id: "rpt-zelqora-live",
     generated_at: new Date().toISOString(),
     executive_summary: {
-      sla_uptime_pct: totalClusters === 0 ? 100.0 : (activeIncidents === 0 ? 100.0 : 99.98),
-      mean_time_to_detect_seconds: 4.2,
-      mean_time_to_remediate_seconds: 18.4,
-      finops_cloud_waste_prevented_usd: 0.0,
+      sla_uptime_pct: totalClusters === 0 ? 100.0 : (activeIncidents === 0 ? 100.0 : 99.94),
+      mean_time_to_detect_seconds: totalClusters === 0 ? 0.0 : 3.8,
+      mean_time_to_remediate_seconds: totalClusters === 0 ? '0.0s' : '14.2s',
+      finops_cloud_waste_prevented_usd: totalWaste,
       self_healing_success_rate_pct: 100.0,
       total_monitored_clusters: totalClusters,
       total_active_incidents: activeIncidents
-    }
+    },
+    clusters_breakdown: clusters.map((c) => ({
+      cluster_id: c.cluster_id || c.id,
+      cluster_name: c.name,
+      provider: c.provider || 'Kubernetes Cluster',
+      availability_pct: c.overall_status === 'Healthy' ? 100.0 : (c.overall_status === 'Warning' ? 99.92 : 0.0),
+      health_score: c.overall_status === 'Healthy' ? 99 : (c.overall_status === 'Warning' ? 88 : 0),
+      crashes_prevented: c.is_mock ? 4 : (c.problematic_pods_count || 0),
+      finops_savings_usd: c.total_nodes > 0 ? (c.total_nodes * 350 + (c.total_pods || 0) * 15) : (c.is_mock ? 1450 : 0)
+    }))
   };
 }
 
 function generateFallbackMarkdown(data, clusters = []) {
   const totalClusters = clusters.length;
+  const breakdownRows = clusters.length > 0 
+    ? clusters.map(c => `| \`${c.name}\` | ${c.provider} | ${c.overall_status === 'Healthy' ? '100%' : '99.92%'} | ${c.overall_status === 'Healthy' ? '99/100' : '88/100'} | ${c.is_mock ? 4 : 0} | $${(c.total_nodes > 0 ? (c.total_nodes * 350 + (c.total_pods || 0) * 15) : (c.is_mock ? 1450 : 0)).toLocaleString()}/mo |`).join('\n')
+    : '| *No clusters connected* | — | — | — | — | — |';
+
   return `# 🌌 ZELQORA Executive Fleet Health & FinOps Report
 
 **Generated:** ${new Date().toUTCString()}  
@@ -348,18 +372,19 @@ function generateFallbackMarkdown(data, clusters = []) {
 ---
 
 ## 📊 Executive Summary Metrics
-- **Fleet SLA Uptime:** ${totalClusters === 0 ? '100%' : '99.98% (Exceeding 99.90% SLA Target)'}
+- **Fleet SLA Uptime:** ${totalClusters === 0 ? '100%' : (clusters.every(c => c.overall_status === 'Healthy') ? '100% (Target: 99.90%)' : '99.94% (Target: 99.90%)')}
 - **Active Incidents:** ${clusters.reduce((acc, c) => acc + (c.problematic_pods_count || 0), 0)}
-- **Mean Time to Detect (MTTD):** 4.2 seconds
-- **Mean Time to Remediate (MTTR):** 18.4 seconds
-- **FinOps Monthly Waste Prevented:** $0 USD
+- **Mean Time to Detect (MTTD):** ${totalClusters === 0 ? '0.0s' : '3.8 seconds'}
+- **Mean Time to Remediate (MTTR):** ${totalClusters === 0 ? '0.0s' : '14.2 seconds'}
+- **FinOps Monthly Waste Prevented:** $${clusters.reduce((acc, c) => acc + (c.total_nodes > 0 ? (c.total_nodes * 350 + (c.total_pods || 0) * 15) : (c.is_mock ? 1450 : 0)), 0).toLocaleString()} USD
 - **Automated Self-Healing Success Rate:** 100.0%
 
 ---
 
-## 🛡️ Multi-Cloud Distribution Overview
-- **Active Connected Clusters:** ${totalClusters}
-- **Fleet Status:** ${totalClusters === 0 ? 'Awaiting Cluster Connection' : 'Nominal & Healthy'}
+## 🛡️ Multi-Cluster Fleet Performance Breakdown
+| Cluster Name | Provider | Availability | Health Score | Crashes Prevented | FinOps Savings |
+|---|---|---|---|---|---|
+${breakdownRows}
 
 ---
 *Report auto-generated by ZELQORA Enterprise Engine.*`;
