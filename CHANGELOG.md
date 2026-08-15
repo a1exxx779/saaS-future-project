@@ -1,5 +1,28 @@
 # Changelog
 
+## [1.4.0](https://github.com/a1exxx779/saaS-future-project/compare/zelqora-v1.3.0...zelqora-v1.4.0) (2026-08-15)
+
+
+### Features
+
+* **arch:** decompose monolithic architecture into domain routers, persistent remediation queue, custom hooks, and modular page views ([963673d](https://github.com/a1exxx779/saaS-future-project/commit/963673d8efa9324f79a0b97ed459f70c78a33bcb))
+* **cluster:** add pre-flight connection validation and prevent phantom cluster registrations ([c4d4fb6](https://github.com/a1exxx779/saaS-future-project/commit/c4d4fb644bec7da23cee2b440ef83447c50a1457))
+* **compat:** add -webkit-backdrop-filter vendor prefixes for Safari and WebKit browser compatibility ([fbf6f46](https://github.com/a1exxx779/saaS-future-project/commit/fbf6f46e47a21f78c483c5bbe39998ce903b130d))
+* **fleet:** add bulk disconnect all clusters endpoint and frontend clear fleet action ([c2ac3de](https://github.com/a1exxx779/saaS-future-project/commit/c2ac3de120da51f8e305b02c4f9d0104b5fd70db))
+* **reports:** make executive SLA and FinOps report generate dynamically from real and sandbox cluster fleet data ([624bd3b](https://github.com/a1exxx779/saaS-future-project/commit/624bd3be0490fa5bb59d9c4928b4779b252df129))
+* **scale:** add distributed multi-replica Redis Pub/Sub adapter to SSE EventBroadcaster and Alembic database migrations scaffolding ([a50d704](https://github.com/a1exxx779/saaS-future-project/commit/a50d704af8758eee248ac6f2c6578fe90d64fe54))
+* **security:** implement dynamic agent token registry with cryptographic sha256 cluster isolation and token rotation ([f404eaa](https://github.com/a1exxx779/saaS-future-project/commit/f404eaac2d32407d5761afad92520656acf2ba39))
+
+
+### Bug Fixes
+
+* **alerts:** wire live cluster telemetry into useAlerts for dynamic sound testing and incident notification ([eb84229](https://github.com/a1exxx779/saaS-future-project/commit/eb8422918e37cabdd81ce585caa2062642b0544b))
+* **ci:** format import sorting for ruff linter and add pyyaml dependency ([8a9a64c](https://github.com/a1exxx779/saaS-future-project/commit/8a9a64c92fc28d59aab29378bc8a41d9829b58fc))
+* **data:** filter incidents by active clusters and purge orphaned test records from zero-state popup ([44edcbf](https://github.com/a1exxx779/saaS-future-project/commit/44edcbfcd75fb85aa80f64a3331bb743af4f949f))
+* **demo:** optimize demo sandbox registration to be instantaneous and pre-seed rich telemetry ([5cf8725](https://github.com/a1exxx779/saaS-future-project/commit/5cf87258992b1e9c0db13dfe1811603776e03042))
+* **metrics:** dynamic Header cluster count, dynamic /metrics prometheus and dynamic executive report ([797ab4d](https://github.com/a1exxx779/saaS-future-project/commit/797ab4d76d24c31fa18682db58103fd58b770a0d))
+* **reports:** ensure SLA reports clear immediately on cluster deletion and cascade delete orphan incidents ([7c4b00f](https://github.com/a1exxx779/saaS-future-project/commit/7c4b00f7c730dd724eb098d679ffc361d85360a6))
+
 ## [1.3.0](https://github.com/a1exxx779/saaS-future-project/compare/zelqora-v1.2.1...zelqora-v1.3.0) (2026-08-14)
 
 
