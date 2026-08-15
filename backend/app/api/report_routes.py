@@ -121,12 +121,20 @@ class CopilotChatRequestBody(BaseModel):
 
 
 @router.post("/copilot/chat")
-async def copilot_conversational_chat(body: CopilotChatRequestBody):
+async def copilot_conversational_chat(body: CopilotChatRequestBody, db: Session = Depends(get_db)):
     """Processes multi-turn conversational SRE inquiries using the customer's connected LLM or the built-in fleet copilot."""
     from app.services.ai_gateway import call_copilot_chat
 
     msgs = [{"role": m.role, "content": m.content} for m in body.messages]
-    return await call_copilot_chat(messages=msgs, fleet_context=body.fleet_context)
+    return await call_copilot_chat(messages=msgs, fleet_context=body.fleet_context, db=db)
+
+
+@router.get("/copilot/learning-stats")
+def get_ai_learning_statistics(db: Session = Depends(get_db)):
+    """Returns episodic memory statistics and reinforcement accuracy scores."""
+    from app.services.ai_learning import get_learning_memory_stats
+    return get_learning_memory_stats(db)
+
 
 
 

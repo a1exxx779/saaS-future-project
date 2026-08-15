@@ -113,3 +113,22 @@ class ClusterTokenDB(Base):
 
     cluster = relationship("ClusterDB", back_populates="token")
 
+
+class IncidentMemoryDB(Base):
+    __tablename__ = "incident_memories"
+
+    id = Column(String, primary_key=True, index=True, default=lambda: gen_uuid("mem"))
+    cluster_id = Column(String, index=True, nullable=True)
+    error_signature = Column(String, nullable=False, index=True)
+    pod_name = Column(String, nullable=True)
+    namespace = Column(String, default="default")
+    root_cause = Column(Text, nullable=False)
+    suggested_action = Column(String, nullable=False)
+    kubectl_fix_cmd = Column(Text, nullable=False)
+    success_count = Column(Integer, default=1)
+    fail_count = Column(Integer, default=0)
+    confidence_score = Column(Integer, default=95)  # 0 - 100 %
+    learned_insights = Column(Text, nullable=True)
+    last_applied_at = Column(String, default=utc_now_str)
+
+
