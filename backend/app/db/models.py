@@ -49,6 +49,7 @@ class ClusterDB(Base):
 
     owner = relationship("UserDB", back_populates="clusters")
     incidents = relationship("IncidentDB", back_populates="cluster", cascade="all, delete-orphan")
+    token = relationship("ClusterTokenDB", back_populates="cluster", uselist=False, cascade="all, delete-orphan")
 
 
 class IncidentDB(Base):
@@ -97,4 +98,18 @@ class RemediationActionDB(Base):
     completed_at = Column(String, nullable=True)
 
     __table_args__ = (Index("idx_remediation_cluster_status", "cluster_id", "status"),)
+
+
+class ClusterTokenDB(Base):
+    __tablename__ = "cluster_tokens"
+
+    id = Column(String, primary_key=True, index=True, default=lambda: gen_uuid("tok"))
+    cluster_id = Column(String, ForeignKey("clusters.id"), nullable=False, unique=True, index=True)
+    token_hash = Column(String, nullable=False, index=True)
+    token_prefix = Column(String, nullable=False)
+    created_at = Column(String, default=utc_now_str)
+    last_used_at = Column(String, nullable=True)
+    is_revoked = Column(Boolean, default=False)
+
+    cluster = relationship("ClusterDB", back_populates="token")
 

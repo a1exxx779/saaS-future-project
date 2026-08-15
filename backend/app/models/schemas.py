@@ -71,6 +71,17 @@ class ClusterOverview(BaseModel):
     issues: list[PodIssue] = []
     namespaces: list[NamespaceUsage] = []
     last_checked_at: str
+    agent_token: Optional[str] = None
+    token_prefix: Optional[str] = None
+
+
+class ClusterTokenResponse(BaseModel):
+    cluster_id: str
+    token_prefix: str
+    agent_token: Optional[str] = None
+    created_at: str
+    last_used_at: Optional[str] = None
+    is_revoked: bool = False
 
 
 class ClusterAddRequest(BaseModel):
@@ -88,3 +99,4 @@ class AlertWebhookPayload(BaseModel):
     summary: str
     details: list[str]
     timestamp: str
+

@@ -55,4 +55,5 @@ def test_alembic_configuration_validity():
     cfg = Config(alembic_ini_path)
     script = ScriptDirectory.from_config(cfg)
     head_rev = script.get_current_head()
-    assert head_rev == "001_initial_schema"
+    assert head_rev in ["001_initial_schema", "002_cluster_tokens"]
+

@@ -27,6 +27,7 @@ def get_db():
 
 
 def init_db():
+    import app.db.models  # noqa: F401
     Base.metadata.create_all(bind=engine)
     if DATABASE_URL.startswith("sqlite"):
         with engine.connect() as conn:
@@ -35,3 +36,4 @@ def init_db():
                 conn.commit()
             except Exception:
                 pass
+

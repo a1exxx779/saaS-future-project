@@ -1,7 +1,7 @@
-"""Cluster CRUD, discovery, events, and trends routes."""
-
 import asyncio
+import hashlib
 import json
+import secrets
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
@@ -14,9 +14,9 @@ from app.api.auth import get_current_user
 from app.api.telemetry_routes import broadcaster
 from app.core.cache import response_cache
 from app.db.database import get_db
-from app.db.models import ClusterDB, UserDB
+from app.db.models import ClusterDB, ClusterTokenDB, UserDB
 from app.k8s.collector import K8sClusterCollector, validate_kubeconfig_connection
-from app.models.schemas import ClusterOverview, NamespaceUsage, NodeStatus, PodIssue
+from app.models.schemas import ClusterOverview, ClusterTokenResponse, NamespaceUsage, NodeStatus, PodIssue
 from app.services.ai_copilot import diagnose_pod_issue
 from app.services.metrics_trend import generate_24h_metrics_trend
 
@@ -73,6 +73,7 @@ def list_clusters(db: Session = Depends(get_db), user: Optional[UserDB] = Depend
 
     overviews = []
     for c in clusters_db:
+        token_pfx = c.token.token_prefix if c.token and not c.token.is_revoked else None
         if c.raw_telemetry_json:
             try:
                 t = json.loads(c.raw_telemetry_json)
@@ -89,14 +90,17 @@ def list_clusters(db: Session = Depends(get_db), user: Optional[UserDB] = Depend
                     issues=[PodIssue(**i) for i in t.get("issues", [])],
                     namespaces=[NamespaceUsage(**ns) for ns in t.get("namespaces", [])],
                     last_checked_at=c.last_telemetry_pushed_at or datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
+                    token_prefix=token_pfx,
                 )
             except Exception:
                 collector = K8sClusterCollector(kubeconfig_str=c.kubeconfig_content, is_mock=c.is_mock)
                 overview = collector.get_cluster_overview(cluster_id=c.id, name=c.name)
+                overview.token_prefix = token_pfx
         else:
             collector = K8sClusterCollector(kubeconfig_str=c.kubeconfig_content, is_mock=c.is_mock)
             overview = collector.get_cluster_overview(cluster_id=c.id, name=c.name)
             overview.provider = c.provider
+            overview.token_prefix = token_pfx
 
             c.overall_status = overview.overall_status
             c.ready_nodes = overview.ready_nodes
@@ -171,6 +175,7 @@ def get_cluster_detail(cluster_id: str, db: Session = Depends(get_db)):
     if not cluster:
         raise HTTPException(status_code=404, detail="Cluster not found in database")
 
+    token_pfx = cluster.token.token_prefix if cluster.token and not cluster.token.is_revoked else None
     if cluster.raw_telemetry_json:
         try:
             t = json.loads(cluster.raw_telemetry_json)
@@ -187,13 +192,16 @@ def get_cluster_detail(cluster_id: str, db: Session = Depends(get_db)):
                 issues=[PodIssue(**i) for i in t.get("issues", [])],
                 namespaces=[NamespaceUsage(**ns) for ns in t.get("namespaces", [])],
                 last_checked_at=cluster.last_telemetry_pushed_at or datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
+                token_prefix=token_pfx,
             )
         except Exception:
             collector = K8sClusterCollector(kubeconfig_str=cluster.kubeconfig_content, is_mock=cluster.is_mock)
             overview = collector.get_cluster_overview(cluster_id=cluster.id, name=cluster.name)
+            overview.token_prefix = token_pfx
     else:
         collector = K8sClusterCollector(kubeconfig_str=cluster.kubeconfig_content, is_mock=cluster.is_mock)
         overview = collector.get_cluster_overview(cluster_id=cluster.id, name=cluster.name)
+        overview.token_prefix = token_pfx
 
     for issue in overview.issues:
         diag = diagnose_pod_issue(pod_name=issue.pod_name, namespace=issue.namespace, status=issue.status, last_reason=issue.last_reason, message=issue.message)
@@ -233,6 +241,20 @@ def register_cluster(req: ClusterAddRequest, db: Session = Depends(get_db), user
         overall_status="Healthy",
     )
     db.add(new_cluster)
+
+    # Issue unique cryptographically secure dynamic token for agent connection
+    raw_token = f"zq_live_{secrets.token_urlsafe(24)}"
+    token_hash = hashlib.sha256(raw_token.encode()).hexdigest()
+    token_prefix = raw_token[:12] + "..."
+
+    token_rec = ClusterTokenDB(
+        cluster_id=new_id,
+        token_hash=token_hash,
+        token_prefix=token_prefix,
+        created_at=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
+        is_revoked=False,
+    )
+    db.add(token_rec)
     db.commit()
     response_cache.clear()
 
@@ -251,7 +273,110 @@ def register_cluster(req: ClusterAddRequest, db: Session = Depends(get_db), user
         pass
 
     collector = K8sClusterCollector(kubeconfig_str=req.kubeconfig_content, is_mock=new_cluster.is_mock)
-    return collector.get_cluster_overview(cluster_id=new_id, name=req.name)
+    overview = collector.get_cluster_overview(cluster_id=new_id, name=req.name)
+    overview.agent_token = raw_token
+    overview.token_prefix = token_prefix
+    return overview
+
+
+@router.get("/clusters/{cluster_id}/token", response_model=ClusterTokenResponse)
+def get_cluster_token_info(
+    cluster_id: str,
+    db: Session = Depends(get_db),
+    user: Optional[UserDB] = Depends(get_current_user),
+):
+    """Retrieve security metadata and prefix for a cluster's agent token."""
+    cluster = db.query(ClusterDB).filter(ClusterDB.id == cluster_id).first()
+    if not cluster:
+        raise HTTPException(status_code=404, detail="Cluster not found in database")
+
+    if user and cluster.owner_id and cluster.owner_id != user.id:
+        raise HTTPException(status_code=403, detail="Not authorized to view token for this cluster")
+
+    token_rec = db.query(ClusterTokenDB).filter(
+        ClusterTokenDB.cluster_id == cluster_id,
+        ClusterTokenDB.is_revoked.is_(False),
+    ).first()
+
+    if not token_rec:
+        raw_token = f"zq_live_{secrets.token_urlsafe(24)}"
+        token_hash = hashlib.sha256(raw_token.encode()).hexdigest()
+        token_prefix = raw_token[:12] + "..."
+        token_rec = ClusterTokenDB(
+            cluster_id=cluster_id,
+            token_hash=token_hash,
+            token_prefix=token_prefix,
+            created_at=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
+            is_revoked=False,
+        )
+        db.add(token_rec)
+        db.commit()
+        return ClusterTokenResponse(
+            cluster_id=cluster_id,
+            token_prefix=token_prefix,
+            agent_token=raw_token,
+            created_at=token_rec.created_at,
+            last_used_at=None,
+            is_revoked=False,
+        )
+
+    return ClusterTokenResponse(
+        cluster_id=cluster_id,
+        token_prefix=token_rec.token_prefix,
+        agent_token=None,
+        created_at=token_rec.created_at,
+        last_used_at=token_rec.last_used_at,
+        is_revoked=token_rec.is_revoked,
+    )
+
+
+@router.post("/clusters/{cluster_id}/token/rotate", response_model=ClusterTokenResponse)
+def rotate_cluster_token(
+    cluster_id: str,
+    db: Session = Depends(get_db),
+    user: Optional[UserDB] = Depends(get_current_user),
+):
+    """Revoke existing cluster agent token and generate a fresh cryptographic token."""
+    cluster = db.query(ClusterDB).filter(ClusterDB.id == cluster_id).first()
+    if not cluster:
+        raise HTTPException(status_code=404, detail="Cluster not found in database")
+
+    if user and cluster.owner_id and cluster.owner_id != user.id:
+        raise HTTPException(status_code=403, detail="Not authorized to rotate token for this cluster")
+
+    raw_token = f"zq_live_{secrets.token_urlsafe(24)}"
+    token_hash = hashlib.sha256(raw_token.encode()).hexdigest()
+    token_prefix = raw_token[:12] + "..."
+
+    token_rec = db.query(ClusterTokenDB).filter(ClusterTokenDB.cluster_id == cluster_id).first()
+    if not token_rec:
+        token_rec = ClusterTokenDB(
+            cluster_id=cluster_id,
+            token_hash=token_hash,
+            token_prefix=token_prefix,
+            created_at=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
+            is_revoked=False,
+        )
+        db.add(token_rec)
+    else:
+        token_rec.token_hash = token_hash
+        token_rec.token_prefix = token_prefix
+        token_rec.created_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+        token_rec.last_used_at = None
+        token_rec.is_revoked = False
+
+    db.commit()
+    response_cache.clear()
+
+    return ClusterTokenResponse(
+        cluster_id=cluster_id,
+        token_prefix=token_prefix,
+        agent_token=raw_token,
+        created_at=token_rec.created_at,
+        last_used_at=None,
+        is_revoked=False,
+    )
+
 
 
 @router.delete("/clusters/{cluster_id}")

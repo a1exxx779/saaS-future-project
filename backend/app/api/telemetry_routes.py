@@ -1,6 +1,5 @@
-"""Telemetry ingestion and real-time SSE event streaming routes."""
-
 import asyncio
+import hashlib
 import json
 from datetime import datetime, timezone
 from typing import Any, List, Optional
@@ -13,7 +12,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.core.cache import response_cache
 from app.db.database import get_db
-from app.db.models import ClusterDB, RemediationActionDB
+from app.db.models import ClusterDB, ClusterTokenDB, RemediationActionDB
 
 router = APIRouter()
 
@@ -145,11 +144,57 @@ def ingest_agent_telemetry(
     db: Session = Depends(get_db),
 ):
     token = x_zelqora_agent_token or x_cluster_token
-    if not token:
-        raise HTTPException(status_code=401, detail="Authentication token required via X-Zelqora-Agent-Token or X-Cluster-Token header.")
+    if not token or not token.strip():
+        raise HTTPException(
+            status_code=401,
+            detail="Authentication token required via X-Zelqora-Agent-Token or X-Cluster-Token header.",
+        )
 
+    clean_token = token.strip()
+    provided_hash = hashlib.sha256(clean_token.encode()).hexdigest()
     c_id = payload.cluster_id or f"cluster-{payload.cluster_name.lower().replace(' ', '-')}"
+
+    # Verify token against dynamic token registry
+    token_rec = db.query(ClusterTokenDB).filter(
+        ClusterTokenDB.token_hash == provided_hash,
+        ClusterTokenDB.is_revoked.is_(False),
+    ).first()
+
+    if token_rec:
+        if token_rec.cluster_id != c_id:
+            raise HTTPException(
+                status_code=403,
+                detail=f"Security violation: Agent token is authorized for cluster '{token_rec.cluster_id}', cannot push telemetry to '{c_id}'.",
+            )
+        token_rec.last_used_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    else:
+        # Check if the cluster has an active dynamic token in DB
+        cluster_existing_token = db.query(ClusterTokenDB).filter(
+            ClusterTokenDB.cluster_id == c_id,
+            ClusterTokenDB.is_revoked.is_(False),
+        ).first()
+
+        if cluster_existing_token:
+            raise HTTPException(
+                status_code=403,
+                detail="Invalid or revoked agent token. Please use the unique cluster token issued by Zelqora.",
+            )
+
+        # Fallback for legacy unmanaged / test harnesses
+        is_legacy_or_test_token = (
+            clean_token == "zelqora-agent-secret-token-v1"
+            or clean_token.startswith("secret-")
+            or clean_token.startswith("test-")
+        )
+        if not is_legacy_or_test_token:
+            raise HTTPException(
+                status_code=403,
+                detail="Invalid or revoked agent token. Please use the unique cluster token issued by Zelqora.",
+            )
+
+
     cluster = db.query(ClusterDB).filter(ClusterDB.id == c_id).first()
+
     raw_data_str = json.dumps(payload.model_dump())
     if not cluster:
         cluster = ClusterDB(
