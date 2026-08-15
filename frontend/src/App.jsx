@@ -74,9 +74,21 @@ export default function App() {
   const searchInputRef = useRef(null);
 
   // Custom Hooks for Alerts and Clusters
+  const [alertToast, setAlertToast] = useState(null);
+  const triggerToast = (msg, type = "info") => {
+    setAlertToast({ msg, type });
+    setTimeout(() => setAlertToast(null), 4000);
+  };
+
   const {
-    alertToast,
-    triggerToast,
+    clusters,
+    fetchClusters,
+    handleAddCluster,
+    handleDeleteCluster,
+    handleDeleteAllClusters
+  } = useClusters(token, triggerToast);
+
+  const {
     sirenActive,
     slackUrl,
     setSlackUrl,
@@ -86,15 +98,8 @@ export default function App() {
     setRetentionDays,
     handleSoundTest,
     handlePurgeMetrics
-  } = useAlerts([]);
+  } = useAlerts(clusters, triggerToast);
 
-  const {
-    clusters,
-    fetchClusters,
-    handleAddCluster,
-    handleDeleteCluster,
-    handleDeleteAllClusters
-  } = useClusters(token, triggerToast);
 
   // Global Keyboard Shortcuts
   useEffect(() => {
