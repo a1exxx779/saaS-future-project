@@ -8,15 +8,34 @@ export default function ClustersPage({
   setSearchQuery,
   setSelectedCluster,
   setShowAddModal,
-  handleDeleteCluster
+  handleDeleteCluster,
+  handleDeleteAllClusters
 }) {
   return (
     <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '24px' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
         <h3 style={{ fontSize: '1.2rem' }}>Kubernetes Cluster Fleets ({filteredClusters.length})</h3>
-        <button className="btn btn-primary" onClick={() => { soundFx.playClick(); setShowAddModal(true); }}>
-          + Connect Cluster
-        </button>
+        <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+          {filteredClusters.length > 0 && handleDeleteAllClusters && (
+            <button 
+              className="btn btn-secondary" 
+              onClick={() => {
+                soundFx.playClick();
+                if (window.confirm(`⚠️ WARNING: Disconnect and remove ALL ${filteredClusters.length} cluster(s) from your ZELQORA fleet?`)) {
+                  handleDeleteAllClusters();
+                }
+              }}
+              style={{ borderColor: 'rgba(239, 68, 68, 0.5)', color: '#FCA5A5', padding: '6px 14px', fontSize: '0.82rem', display: 'flex', alignItems: 'center', gap: '6px' }}
+              title="Bulk Disconnect & Remove All Clusters"
+            >
+              <Trash2 size={14} />
+              <span>Remove All ({filteredClusters.length})</span>
+            </button>
+          )}
+          <button className="btn btn-primary" onClick={() => { soundFx.playClick(); setShowAddModal(true); }}>
+            + Connect Cluster
+          </button>
+        </div>
       </div>
 
       <table className="data-table">

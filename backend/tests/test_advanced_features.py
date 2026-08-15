@@ -119,3 +119,27 @@ def test_delete_cluster_lifecycle():
     # 3. Verify it is no longer found
     get_res = client.get(f"/api/v1/clusters/{created_id}")
     assert get_res.status_code == 404
+
+
+def test_delete_all_clusters_bulk():
+    """Verify bulk removal of all clusters from the fleet."""
+    # 1. Register multiple clusters
+    client.post("/api/v1/clusters", json={"name": "Bulk Cluster Alpha", "is_mock": True})
+    client.post("/api/v1/clusters", json={"name": "Bulk Cluster Beta", "is_mock": True})
+
+    list_res = client.get("/api/v1/clusters")
+    assert list_res.status_code == 200
+    assert len(list_res.json()) >= 2
+
+    # 2. Delete all clusters
+    del_all_res = client.delete("/api/v1/clusters")
+    assert del_all_res.status_code == 200
+    del_data = del_all_res.json()
+    assert del_data["status"] == "ALL_DELETED"
+    assert del_data["deleted_count"] >= 2
+
+    # 3. Verify fleet is now empty
+    empty_res = client.get("/api/v1/clusters")
+    assert empty_res.status_code == 200
+    assert len(empty_res.json()) == 0
+

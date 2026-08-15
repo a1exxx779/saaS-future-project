@@ -92,7 +92,8 @@ export default function App() {
     clusters,
     fetchClusters,
     handleAddCluster,
-    handleDeleteCluster
+    handleDeleteCluster,
+    handleDeleteAllClusters
   } = useClusters(token, triggerToast);
 
   // Global Keyboard Shortcuts
@@ -313,6 +314,7 @@ export default function App() {
             setSelectedCluster={setSelectedCluster}
             setShowAddModal={setShowAddModal}
             handleDeleteCluster={handleDeleteCluster}
+            handleDeleteAllClusters={handleDeleteAllClusters}
           />
         )}
 

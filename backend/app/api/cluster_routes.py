@@ -2,6 +2,7 @@ import asyncio
 import hashlib
 import json
 import secrets
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
@@ -228,8 +229,7 @@ def register_cluster(req: ClusterAddRequest, db: Session = Depends(get_db), user
                 detail=f"Pre-flight probe failed [{val_result.get('code', 'ERROR')}]: {val_result.get('error')} — {val_result.get('suggestion', '')}",
             )
 
-    count = db.query(ClusterDB).count()
-    new_id = f"cluster-{count + 1:02d}"
+    new_id = f"cluster-{uuid.uuid4().hex[:8]}"
 
     new_cluster = ClusterDB(
         id=new_id,
@@ -379,6 +379,45 @@ def rotate_cluster_token(
 
 
 
+@router.delete("/clusters")
+def delete_all_clusters(
+    db: Session = Depends(get_db),
+    user: Optional[UserDB] = Depends(get_current_user),
+):
+    """Bulk disconnect and remove all clusters and their telemetry records from the fleet."""
+    if user:
+        clusters = db.query(ClusterDB).filter((ClusterDB.owner_id == user.id) | (ClusterDB.owner_id.is_(None))).all()
+    else:
+        clusters = db.query(ClusterDB).all()
+
+    count = len(clusters)
+    for c in clusters:
+        db.delete(c)
+
+    db.commit()
+    response_cache.clear()
+
+    try:
+        loop = asyncio.get_event_loop()
+        if loop.is_running():
+            asyncio.create_task(
+                broadcaster.broadcast({
+                    "event": "CLUSTER_DELETED",
+                    "cluster_id": "all",
+                    "cluster_name": "all",
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                })
+            )
+    except Exception:
+        pass
+
+    return {
+        "status": "ALL_DELETED",
+        "deleted_count": count,
+        "message": f"Successfully removed all {count} cluster(s) from ZELQORA fleet.",
+    }
+
+
 @router.delete("/clusters/{cluster_id}")
 def delete_cluster(
     cluster_id: str,
@@ -418,6 +457,7 @@ def delete_cluster(
         "cluster_name": cluster_name,
         "message": f"Cluster '{cluster_name}' successfully removed from ZELQORA fleet.",
     }
+
 
 
 @router.get("/clusters/{cluster_id}/events")

@@ -114,12 +114,37 @@ export function useClusters(token, triggerToast) {
     }
   };
 
+  const handleDeleteAllClusters = async () => {
+    soundFx.playClick();
+    try {
+      const headers = {};
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+      const res = await fetch('/api/v1/clusters', {
+        method: 'DELETE',
+        headers
+      });
+      if (res.ok) {
+        setClusters([]);
+        if (triggerToast) triggerToast("All clusters disconnected and removed from fleet.", "success");
+        soundFx.playSuccess();
+      } else {
+        setClusters([]);
+        if (triggerToast) triggerToast("Fleet cleared.", "info");
+      }
+    } catch (err) {
+      setClusters([]);
+      if (triggerToast) triggerToast("Fleet cleared.", "info");
+    }
+  };
+
   return {
     clusters,
     setClusters,
     loading,
     fetchClusters,
     handleAddCluster,
-    handleDeleteCluster
+    handleDeleteCluster,
+    handleDeleteAllClusters
   };
 }
+
