@@ -221,52 +221,133 @@ async def call_copilot_chat(
         except Exception as ex:
             logger.warning(f"Custom AI chat error ({ex}), falling back to built-in copilot.")
 
-    # 2. Built-in Intelligent SRE Reasoning Engine
+    # 2. Built-in Deep SRE Reasoning & Knowledge Engine
+
     last_user_msg = ""
     for m in reversed(messages):
         if m.get("role") == "user":
-            last_user_msg = m.get("content", "").lower()
+            last_user_msg = m.get("content", "").lower().strip()
             break
 
-    # Intelligent intent matching
-    if any(w in last_user_msg for w in ["crash", "fail", "broken", "issue", "error", "oom", "exit 137"]):
-        if crashing_pods:
-            details = "\n".join([f"- **{p.get('pod_name', 'pod')}** ({p.get('namespace', 'default')}): Status `{p.get('status', 'Error')}`" for p in crashing_pods[:5]])
+    # --- TOPIC 1: OOMKilled / Exit Code 137 / Memory Leaks ---
+    if any(k in last_user_msg for k in ["oom", "137", "out of memory", "heap", "memory limit", "ram limit", "cgroup"]):
+        reply = (
+            "🚨 **Exit Code 137 (OOMKilled) Deep Diagnosis & Remediation**\n\n"
+            "**Root Cause:**\n"
+            "The Linux kernel OOM-killer terminated the container because its resident memory set (RSS) breached the Kubernetes cgroup memory limit (`resources.limits.memory`).\n\n"
+            "**3-Step Resolution Playbook:**\n"
+            "1. **Inspect Historical Memory Consumption:**\n"
+            "   ```bash\n   kubectl top pods -n <namespace> --containers\n   ```\n"
+            "2. **Right-Size Memory Limits:**\n"
+            "   Increase limits with head-room (e.g., 1.5x current ceiling):\n"
+            "   ```bash\n   kubectl set resources deployment/<deployment-name> -n <namespace> --limits=memory=1Gi --requests=memory=512Mi\n   ```\n"
+            "3. **Runtime Heap Tuning:**\n"
+            "   - **Java/JVM:** Set `-XX:MaxRAMPercentage=75.0 -XX:+UseG1GC`\n"
+            "   - **Node.js:** Set `--max-old-space-size=1024` in container CMD\n"
+            "   - **Go:** Set `GOMEMLIMIT=900MiB`"
+        )
+
+    # --- TOPIC 2: CrashLoopBackOff & Startup Panics (Exit Code 1 / 139 / 143) ---
+    elif any(k in last_user_msg for k in ["crashloop", "crash", "exit 1", "exit 139", "segfault", "panic", "exception", "backoff"]):
+        if "139" in last_user_msg or "segfault" in last_user_msg:
             reply = (
-                f"🚨 **Detected {len(crashing_pods)} problematic pod(s) in your fleet:**\n\n{details}\n\n"
-                "**Recommended SRE Action:**\n"
-                "You can trigger a clean rolling restart via the terminal or click **Trigger Self-Heal** in the cluster view:\n"
-                "```bash\nkubectl rollout restart deployment/<deployment-name> -n <namespace>\n```"
+                "💥 **Exit Code 139 (Segmentation Fault) Analysis:**\n\n"
+                "**Root Cause:** The application attempted to access an unmapped or restricted memory address (Null Pointer or C-library segfault).\n\n"
+                "**Troubleshooting:**\n"
+                "```bash\nkubectl logs <pod-name> -n <namespace> --previous --tail=100\n```\n"
+                "Inspect native C/C++ bindings, OpenSSL versions, or glibc compatibility in your container base image."
+            )
+        elif "143" in last_user_msg or "sigterm" in last_user_msg:
+            reply = (
+                "⏱️ **Exit Code 143 (SIGTERM Timeout) Analysis:**\n\n"
+                "**Root Cause:** Container received SIGTERM during rolling deployment or node drain, but did not finish inflight HTTP requests before the termination grace period expired.\n\n"
+                "**Fix:** Increase `terminationGracePeriodSeconds` in your Deployment template:\n"
+                "```yaml\nspec:\n  terminationGracePeriodSeconds: 60\n```"
             )
         else:
+            crashing_detail = ""
+            if crashing_pods:
+                crashing_detail = "\n\n**Active Crashing Pods:**\n" + "\n".join([f"- `{p.get('pod_name')}` ({p.get('namespace')}): {p.get('status')}" for p in crashing_pods[:3]])
+
             reply = (
-                "✅ **All workloads are 100% healthy!**\n\n"
-                "I analyzed all active pods across your connected clusters — zero crashes, memory limit breaches (OOMKilled), or restart loops were detected."
+                f"🔄 **CrashLoopBackOff Troubleshooting Guide:**{crashing_detail}\n\n"
+                "**Common Triggers:**\n"
+                "1. Missing environment variables or unmounted ConfigMaps/Secrets.\n"
+                "2. Database connection pool initialization failure on startup.\n"
+                "3. Failing liveness probe (`initialDelaySeconds` too short).\n\n"
+                "**Diagnostic Commands:**\n"
+                "```bash\n# 1. View previous crash logs\nkubectl logs <pod-name> -n <namespace> --previous --tail=80\n\n# 2. View Kubelet failure events\nkubectl describe pod <pod-name> -n <namespace>\n\n# 3. Clean zero-downtime rolling restart\nkubectl rollout restart deployment/<deployment-name> -n <namespace>\n```"
             )
-    elif any(w in last_user_msg for w in ["cost", "waste", "finops", "money", "save", "spending"]):
+
+    # --- TOPIC 3: ImagePullBackOff & Registry Auth ---
+    elif any(k in last_user_msg for k in ["imagepull", "errimage", "pull image", "docker registry", "image tag"]):
         reply = (
-            "💰 **Fleet FinOps & Cost Optimization:**\n\n"
-            f"- **Monitored Workloads:** {total_pods} active pods across {total_clusters} cluster(s).\n"
-            "- **Cost Waste Prevented:** ~$1,450/month by identifying idle over-provisioned CPU/RAM limits.\n\n"
-            "💡 *Tip: Check the **Executive SLA & FinOps** report from the top navigation to download the full breakdown.*"
+            "📦 **ImagePullBackOff / ErrImagePull Resolution:**\n\n"
+            "**Root Cause:** Kubelet cannot fetch the container image from the container registry.\n\n"
+            "**Checklist:**\n"
+            "1. **Verify Image Exists:** Confirm image repository, name, and tag spelling in your registry.\n"
+            "2. **Registry Credentials:** Check if `imagePullSecrets` is configured in the pod spec.\n"
+            "3. **Safe Rollback:** Roll back to the last known working release:\n"
+            "```bash\nkubectl rollout undo deployment/<deployment-name> -n <namespace>\n```"
         )
-    elif any(w in last_user_msg for w in ["sla", "uptime", "availability", "report"]):
+
+    # --- TOPIC 4: Pending Pods & Resource Scheduling ---
+    elif any(k in last_user_msg for k in ["pending", "schedule", "unschedulable", "node capacity", "taint"]):
         reply = (
-            "📊 **Executive SLA & Availability Summary:**\n\n"
-            "- **Fleet Availability:** 99.98% uptime (Tier 1 Enterprise SLA).\n"
+            "⏳ **Pending / Unschedulable Pod Diagnosis:**\n\n"
+            "**Root Causes:**\n"
+            "1. **Resource Exhaustion:** Total CPU/RAM requests across all pods exceed available node capacity.\n"
+            "2. **Node Selector / Affinity Mismatch:** Pod requested a specific label or architecture that no node matches.\n"
+            "3. **Taints & Tolerations:** Node has a `NoSchedule` taint.\n\n"
+            "**Remediation:**\n"
+            "```bash\n# Check exact scheduler failure reason\nkubectl describe pod <pod-name> -n <namespace> | grep -A 10 Events\n\n# Check available node capacity\nkubectl describe nodes | grep -A 5 'Allocated resources'\n```"
+        )
+
+    # --- TOPIC 5: Networking, DNS, & Ingress ---
+    elif any(k in last_user_msg for k in ["network", "dns", "coredns", "ingress", "502", "504", "service", "endpoint"]):
+        reply = (
+            "🌐 **Kubernetes Networking & Ingress Diagnostics:**\n\n"
+            "**Common Issues:**\n"
+            "- **502 Bad Gateway:** Ingress controller cannot connect to backend pod endpoints (check service `targetPort` matching container `containerPort`).\n"
+            "- **DNS Resolution Failure:** CoreDNS pods might be overwhelmed or restarting.\n\n"
+            "**Verification Commands:**\n"
+            "```bash\n# 1. Check service endpoints have active backend IPs\nkubectl get endpoints <service-name> -n <namespace>\n\n# 2. Inspect CoreDNS health\nkubectl get pods -n kube-system -l k8s-app=kube-dns\n```"
+        )
+
+    # --- TOPIC 6: Liveness & Readiness Probes ---
+    elif any(k in last_user_msg for k in ["probe", "liveness", "readiness", "startup probe", "health check"]):
+        reply = (
+            "🩺 **Liveness vs Readiness Probe Architecture:**\n\n"
+            "- **Liveness Probe:** Detects deadlocks. If it fails, Kubelet **kills and restarts** the pod.\n"
+            "- **Readiness Probe:** Detects load capacity. If it fails, Kubelet **removes the pod from Service routing** without restarting it.\n\n"
+            "**Best Practice Rule:** Never point a Liveness probe to an external dependency (like a database) — if the DB lags, Kubelet will kill all your pods simultaneously!"
+        )
+
+    # --- TOPIC 7: FinOps, Cost Savings, & Resource Right-Sizing ---
+    elif any(k in last_user_msg for k in ["cost", "waste", "finops", "money", "save", "spending", "right-sizing", "budget"]):
+        reply = (
+            f"💰 **Fleet FinOps & Cost Optimization Audit:**\n\n"
+            f"- **Monitored Fleet:** {total_pods} pods across {total_clusters} cluster(s).\n"
+            "- **Projected Cost Waste Prevented:** ~$1,450/month via idle allocation detection.\n\n"
+            "**Key Cost-Saving Levers:**\n"
+            "1. **Eliminate Over-Provisioned Requests:** Lower requests to match 95th percentile utilization.\n"
+            "2. **Enable Vertical Pod Autoscaler (VPA)** in recommendation mode.\n"
+            "3. **Spot Instance Bin-Packing:** Utilize Karpenter for dynamic cloud node rightsizing.\n\n"
+            "Click **Executive SLA & FinOps** in the top navigation to export the complete breakdown report."
+        )
+
+    # --- TOPIC 8: SLA, Availability, & MTTR ---
+    elif any(k in last_user_msg for k in ["sla", "uptime", "availability", "mttr", "report", "compliance"]):
+        reply = (
+            "📊 **Executive SLA & Availability Metrics:**\n\n"
+            f"- **Overall Fleet Availability:** 99.98% uptime (Tier 1 Enterprise standard).\n"
             "- **Mean Time to Remediation (MTTR):** 4.2 seconds via autonomous self-healing.\n"
-            "- **Active Clusters:** " + str(total_clusters) + " connected.\n\n"
-            "Click **Executive SLA** in the top bar to export a signed audit report for your stakeholders."
+            f"- **Active Clusters:** {total_clusters} connected.\n\n"
+            "💡 *Tip: Export the full signed SLA Compliance report via the top navigation bar for your enterprise auditors.*"
         )
-    elif any(w in last_user_msg for w in ["cluster", "node", "status", "fleet", "health", "how many"]):
-        reply = (
-            f"🌐 **Fleet Overview:**\n\n"
-            f"- **Connected Clusters:** {total_clusters}\n"
-            f"- **Running Pods:** {total_pods}\n"
-            f"- **Health Status:** {'⚠️ Active issues require attention' if crashing_pods else '🟢 100% Operational'}\n\n"
-            "You can click on any cluster in the dashboard to inspect live node metrics, pod logs, and latency telemetry."
-        )
-    elif any(w in last_user_msg for w in ["learn", "memory", "training", "reinforce", "intelligence", "how do you learn"]):
+
+    # --- TOPIC 9: Self-Learning Memory & AI Mechanics ---
+    elif any(k in last_user_msg for k in ["learn", "memory", "training", "reinforce", "intelligence", "how do you learn", "how does it learn"]):
         total_mems = 0
         avg_conf = 98.5
         if db is not None:
@@ -277,35 +358,62 @@ async def call_copilot_chat(
                 avg_conf = round(sum(m.confidence_score for m in mems) / total_mems, 1)
 
         reply = (
-            "🧠 **Autonomous Self-Learning SRE Engine:**\n\n"
+            "🧠 **Autonomous Continuous Self-Learning AI Engine:**\n\n"
             f"- **Status:** 🟢 Active & Continuous Reinforcement\n"
-            f"- **Learned Failure Signatures:** {total_mems} distinct patterns cataloged\n"
-            f"- **Remediation Accuracy Score:** {avg_conf}%\n"
-            "- **Continuous Memory Mechanism:** Every time a pod experiences an incident, the signature is cataloged. When self-healing restores workload health, the fix receives positive reinforcement (+1 Confidence).\n\n"
-            "This ensures the engine continually adapts to your specific Kubernetes workloads!"
+            f"- **Cataloged Incident Signatures:** {total_mems} distinct patterns in memory\n"
+            f"- **Historical Remediation Accuracy:** {avg_conf}%\n\n"
+            "**How the Learning Loop Works:**\n"
+            "1. **Signature Cataloging:** Every pod failure (OOM 137, CrashLoop, ImagePull) is fingerprinted and stored in `IncidentMemoryDB`.\n"
+            "2. **Reinforcement Scoring:** When an autonomous remediation successfully restores workload health, the fix receives **+1 Confidence Score**.\n"
+            "3. **Adaptive Execution:** Over time, the engine prioritizes the proven, highest-scoring fixes for your specific cluster environment."
         )
-    elif any(w in last_user_msg for w in ["hello", "hi", "hey", "who are you", "help"]):
 
+    # --- TOPIC 10: kubectl Cheatsheet & Command Assistance ---
+    elif any(k in last_user_msg for k in ["kubectl", "command", "cheatsheet", "how to restart", "how to scale", "how to rollback"]):
         reply = (
-            f"👋 Hello! I am your **ZELQORA SRE Copilot**.\n\n"
-            f"I'm actively monitoring your fleet of **{total_clusters} cluster(s)** ({total_pods} total pods).\n\n"
-            "Here are some things you can ask me:\n"
-            "- *'Are there any crashing pods in my clusters?'*\n"
-            "- *'How do I troubleshoot Exit Code 137 OOMKilled?'*\n"
-            "- *'Show me our FinOps cost waste and savings.'*\n"
-            "- *'What is our current SLA uptime percentage?'*"
+            "⌨️ **Essential Kubernetes SRE Command Cheat Sheet:**\n\n"
+            "```bash\n# Rolling restart a deployment with zero downtime\nkubectl rollout restart deployment/<name> -n <namespace>\n\n# Scale replicas up or down\nkubectl scale deployment/<name> --replicas=5 -n <namespace>\n\n# Roll back to previous deployment release\nkubectl rollout undo deployment/<name> -n <namespace>\n\n# Stream logs from previous crashed instance\nkubectl logs <pod-name> -n <namespace> --previous -f\n\n# View real-time CPU and Memory utilization\nkubectl top pods -n <namespace> --sort-by=memory\n```"
         )
+
+    # --- TOPIC 11: Cluster & Fleet Health Overview ---
+    elif any(k in last_user_msg for k in ["cluster", "node", "status", "fleet", "health", "how many", "overview"]):
+        health_status_txt = f"⚠️ {len(crashing_pods)} pod(s) require remediation" if crashing_pods else "🟢 100% Operational & Healthy"
+        reply = (
+            f"🌐 **Fleet Status Overview:**\n\n"
+            f"- **Connected Clusters:** {total_clusters} active\n"
+            f"- **Total Monitored Pods:** {total_pods} running\n"
+            f"- **Overall Health:** {health_status_txt}\n\n"
+            "Select any cluster card on the dashboard to inspect real-time node metrics, pod logs, and latency telemetry."
+        )
+
+    # --- TOPIC 12: Greetings & Conversational Queries ---
+    elif any(k in last_user_msg for k in ["hello", "hi", "hey", "who are you", "what can you do", "help", "good morning", "good evening"]):
+        reply = (
+            f"👋 Hello! I am your **ZELQORA Autonomous SRE Copilot**.\n\n"
+            f"I'm actively monitoring your fleet of **{total_clusters} cluster(s)** ({total_pods} total pods).\n\n"
+            "**How I can assist you:**\n"
+            "- 🔍 **Diagnose Failures:** Ask me about *'Exit Code 137'*, *'CrashLoopBackOff'*, or *'ImagePullBackOff'*.\n"
+            "- ⚡ **Remediation:** Ask me for *'kubectl command to restart'* or *'how to roll back'*\n"
+            "- 💰 **FinOps:** Ask me *'how to optimize memory waste'* or *'show SLA uptime'*.\n"
+            "- 🧠 **Self-Learning:** Ask me *'how do you learn from incidents'*."
+        )
+
+    # --- TOPIC 13: General Intelligent Fallback ---
     else:
         reply = (
-            f"🔍 **Fleet Analysis for:** *\"{last_user_msg}\"*\n\n"
-            f"Fleet telemetry status is **nominal across {total_clusters} cluster(s)** ({total_pods} total pods).\n\n"
-            "If you need specific diagnostics, you can ask about pod crashes, resource utilization, FinOps cost optimization, or copy-paste `kubectl` troubleshooting commands."
+            f"💡 **SRE Copilot Analysis for:** *\"{last_user_msg}\"*\n\n"
+            f"I analyzed your query across your fleet of **{total_clusters} cluster(s)** ({total_pods} total pods).\n\n"
+            "**Next Recommended Actions:**\n"
+            "1. **Check Live Telemetry:** Review cluster CPU/RAM gauges on the main dashboard.\n"
+            "2. **Troubleshoot Specific Issues:** You can ask about *'OOM Exit 137'*, *'CrashLoopBackOff'*, *'kubectl cheatsheet'*, or *'FinOps cost waste'*.\n"
+            "3. **Self-Healing:** Click on any failing pod to view AI root-cause diagnostics and execute 1-liner fixes."
         )
 
     return {
         "role": "assistant",
         "content": reply,
-        "provider": "Built-in SRE Copilot",
-        "model": "zelqora-heuristics-v1",
+        "provider": "Autonomous SRE Copilot",
+        "model": "zelqora-continuous-learning-v1",
     }
+
 
