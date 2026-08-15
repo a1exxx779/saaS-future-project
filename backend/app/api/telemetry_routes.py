@@ -10,6 +10,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.core.cache import response_cache
 from app.db.database import get_db
 from app.db.models import ClusterDB, RemediationActionDB
@@ -31,10 +32,14 @@ class TelemetryPushPayload(BaseModel):
     namespaces: Optional[List[Any]] = None
 
 
-# Real-Time SSE Event Broadcaster
+# Real-Time Distributed SSE Event Broadcaster (In-Memory + Multi-Replica Redis Pub/Sub Adapter)
 class EventBroadcaster:
-    def __init__(self):
+    def __init__(self, redis_url: Optional[str] = None):
         self._listeners: set[asyncio.Queue] = set()
+        self.redis_url = redis_url or settings.REDIS_URL
+        self._redis_client = None
+        self._channel_name = "zelqora:telemetry:events"
+        self._listen_task = None
 
     def subscribe(self) -> asyncio.Queue:
         q: asyncio.Queue = asyncio.Queue()
@@ -44,15 +49,54 @@ class EventBroadcaster:
     def unsubscribe(self, q: asyncio.Queue):
         self._listeners.discard(q)
 
-    async def broadcast(self, event_data: dict):
+    async def _start_listener(self):
+        """Starts a background task to consume Redis Pub/Sub and relay to local listeners."""
+        if not self.redis_url:
+            return
+
+        import redis.asyncio as aioredis
+        self._redis_client = aioredis.from_url(self.redis_url)
+        pubsub = self._redis_client.pubsub()
+        await pubsub.subscribe(self._channel_name)
+
+        try:
+            async for message in pubsub.listen():
+                if message["type"] == "message":
+                    event_data = json.loads(message["data"])
+                    await self._fanout_local(event_data)
+        except Exception:
+            pass
+        finally:
+            await pubsub.unsubscribe(self._channel_name)
+
+    async def _fanout_local(self, event_data: dict):
         for q in list(self._listeners):
             try:
                 await q.put(event_data)
             except Exception:
                 pass
 
+    async def broadcast(self, event_data: dict):
+        # 1. Immediate sub-millisecond local fanout
+        await self._fanout_local(event_data)
+
+        # 2. Distributed cross-pod fanout if Redis Pub/Sub is configured
+        if self.redis_url:
+            try:
+                import redis.asyncio as aioredis
+
+                if not self._redis_client:
+                    self._redis_client = aioredis.from_url(self.redis_url)
+                    # Ensure listener task is running if this is the first broadcast/init
+                    if not self._listen_task:
+                        self._listen_task = asyncio.create_task(self._start_listener())
+                await self._redis_client.publish(self._channel_name, json.dumps(event_data))
+            except Exception:
+                pass
+
 
 broadcaster = EventBroadcaster()
+
 
 
 # Real-Time Server-Sent Events (SSE) Telemetry Stream
