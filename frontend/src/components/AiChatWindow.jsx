@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Bot, Send, Trash2, X, Minimize2, Maximize2, Sparkles, Check, Copy, Terminal, Shield, Cpu, RefreshCw, Zap } from 'lucide-react';
+import { Bot, Send, Trash2, X, Minimize2, Maximize2, Sparkles, Check, Copy, Terminal, Shield, Cpu, RefreshCw } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
-import { isWebGPUSupported, streamWebLlmChat, DEFAULT_WEBGPU_MODEL } from '../services/webLlmService';
 
 export default function AiChatWindow({
   clusters = [],
@@ -15,11 +14,6 @@ export default function AiChatWindow({
   const [loading, setLoading] = useState(false);
   const [copiedCode, setCopiedCode] = useState(null);
   const [aiProviderLabel, setAiProviderLabel] = useState('Built-in SRE Engine');
-  
-  // WebGPU Neural Engine States
-  const [useWebLlm, setUseWebLlm] = useState(false);
-  const [webLlmProgress, setWebLlmProgress] = useState(null);
-  const [webGpuAvailable, setWebGpuAvailable] = useState(false);
 
   const [messages, setMessages] = useState([
     {
@@ -31,17 +25,14 @@ export default function AiChatWindow({
 
   const messagesEndRef = useRef(null);
 
-  useEffect(() => {
-    setWebGpuAvailable(isWebGPUSupported());
-  }, []);
-
   // Fetch configured AI provider
   useEffect(() => {
     fetch('/api/v1/settings/ai-config')
       .then(res => res.json())
       .then(data => {
         if (data && data.enabled && data.api_key_configured) {
-          setAiProviderLabel(`Enterprise AI (${data.model_name || 'gpt-4o'})`);
+          const provName = data.provider === 'groq' ? '⚡ Groq (Llama 3.3 70B)' : `Enterprise AI (${data.model_name || 'gpt-4o'})`;
+          setAiProviderLabel(provName);
         } else {
           setAiProviderLabel('Built-in SRE Engine');
         }
@@ -53,22 +44,7 @@ export default function AiChatWindow({
     if (isOpen && !isMinimized) {
       messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
-  }, [messages, isOpen, isMinimized, loading, webLlmProgress]);
-
-  const handleToggleWebLlm = () => {
-    soundFx.playClick();
-    if (!webGpuAvailable) {
-      if (triggerToast) triggerToast("WebGPU is not enabled in this browser. Using Built-in SRE Engine.", "warning");
-      return;
-    }
-    const nextState = !useWebLlm;
-    setUseWebLlm(nextState);
-    if (nextState) {
-      if (triggerToast) triggerToast("⚡ Activated In-Browser WebGPU Neural AI (100% Client-Side)", "success");
-    } else {
-      if (triggerToast) triggerToast("Switched to Built-in SRE Engine", "info");
-    }
-  };
+  }, [messages, isOpen, isMinimized, loading]);
 
   const handleSend = async (textToSend) => {
     const text = textToSend || input;
@@ -102,60 +78,12 @@ export default function AiChatWindow({
       clusters_summary: clustersSummary
     };
 
-    // 1. IN-BROWSER WEBGPU NEURAL ENGINE PATH
-    if (useWebLlm && webGpuAvailable) {
-      try {
-        // Create an empty assistant bubble for live streaming tokens
-        const assistantPlaceholder = {
-          role: 'assistant',
-          content: '',
-          provider: 'In-Browser WebGPU Neural AI',
-          model: 'SmolLM2 (Local)',
-          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-        };
-        setMessages(prev => [...prev, assistantPlaceholder]);
-
-        await streamWebLlmChat({
-          messages: newMessages.map(m => ({ role: m.role, content: m.content })),
-          fleetContext: fleetCtx,
-          onProgress: (prog) => {
-            setWebLlmProgress(prog);
-          },
-          onTokenChunk: (fullTextSoFar) => {
-            setWebLlmProgress(null);
-            setMessages(prev => {
-              const updated = [...prev];
-              updated[updated.length - 1] = {
-                ...updated[updated.length - 1],
-                content: fullTextSoFar
-              };
-              return updated;
-            });
-          }
-        });
-        soundFx.playAiActivate();
-      } catch (err) {
-        console.warn("WebLLM generation error, falling back to server:", err);
-        // Fallback to backend chat
-        await executeBackendChat(newMessages, fleetCtx);
-      } finally {
-        setWebLlmProgress(null);
-        setLoading(false);
-      }
-      return;
-    }
-
-    // 2. SERVER BACKEND SRE & ENTERPRISE AI PATH
-    await executeBackendChat(newMessages, fleetCtx);
-  };
-
-  const executeBackendChat = async (currentMessages, fleetCtx) => {
     try {
       const res = await fetch('/api/v1/copilot/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          messages: currentMessages.map(m => ({ role: m.role, content: m.content })),
+          messages: newMessages.map(m => ({ role: m.role, content: m.content })),
           fleet_context: fleetCtx
         })
       });
@@ -342,8 +270,8 @@ export default function AiChatWindow({
           position: 'fixed',
           bottom: '24px',
           right: '28px',
-          width: isMinimized ? '340px' : '460px',
-          height: isMinimized ? '58px' : '640px',
+          width: isMinimized ? '340px' : '440px',
+          height: isMinimized ? '58px' : '620px',
           maxHeight: 'calc(100vh - 48px)',
           maxWidth: 'calc(100vw - 40px)',
           zIndex: 600,
@@ -359,7 +287,7 @@ export default function AiChatWindow({
         }}>
           {/* Header */}
           <div style={{
-            padding: '12px 18px',
+            padding: '14px 18px',
             background: 'linear-gradient(135deg, rgba(139, 92, 246, 0.18), rgba(6, 182, 212, 0.12))',
             borderBottom: '1px solid rgba(139, 92, 246, 0.25)',
             display: 'flex',
@@ -386,37 +314,13 @@ export default function AiChatWindow({
                 </div>
                 <div style={{ fontSize: '0.68rem', color: '#34D399', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '4px' }}>
                   <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#34D399' }} />
-                  {useWebLlm ? '⚡ In-Browser Neural AI (WebGPU)' : aiProviderLabel}
+                  {aiProviderLabel}
                 </div>
               </div>
             </div>
 
             {/* Header Actions */}
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              {/* WebGPU Toggle Button */}
-              {webGpuAvailable && (
-                <button
-                  onClick={handleToggleWebLlm}
-                  title={useWebLlm ? "Switch to Built-in SRE Engine" : "Switch to In-Browser WebGPU Neural AI"}
-                  style={{
-                    background: useWebLlm ? 'rgba(16, 185, 129, 0.2)' : 'rgba(255, 255, 255, 0.06)',
-                    border: `1px solid ${useWebLlm ? '#10B981' : 'rgba(255, 255, 255, 0.1)'}`,
-                    color: useWebLlm ? '#34D399' : 'var(--text-muted)',
-                    borderRadius: '6px',
-                    padding: '4px 8px',
-                    fontSize: '0.68rem',
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '4px'
-                  }}
-                >
-                  <Zap size={11} />
-                  <span>{useWebLlm ? "WebGPU ON" : "WebGPU"}</span>
-                </button>
-              )}
-
               {!isMinimized && (
                 <button
                   onClick={clearChat}
@@ -456,35 +360,6 @@ export default function AiChatWindow({
                 flexDirection: 'column',
                 gap: '14px'
               }}>
-                {/* WebGPU Loading Progress Banner */}
-                {webLlmProgress && (
-                  <div style={{
-                    background: 'rgba(139, 92, 246, 0.15)',
-                    border: '1px solid rgba(139, 92, 246, 0.4)',
-                    borderRadius: '10px',
-                    padding: '10px 14px',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '6px'
-                  }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem', color: '#C084FC', fontWeight: 600 }}>
-                      <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        <RefreshCw size={12} className="animate-spin" />
-                        {webLlmProgress.text}
-                      </span>
-                      <span>{webLlmProgress.progress}%</span>
-                    </div>
-                    <div style={{ width: '100%', height: '4px', background: 'rgba(255,255,255,0.1)', borderRadius: '2px', overflow: 'hidden' }}>
-                      <div style={{
-                        width: `${webLlmProgress.progress}%`,
-                        height: '100%',
-                        background: 'linear-gradient(90deg, #8B5CF6, #06B6D4)',
-                        transition: 'width 0.3s ease'
-                      }} />
-                    </div>
-                  </div>
-                )}
-
                 {messages.map((msg, idx) => (
                   <div
                     key={idx}
@@ -519,8 +394,8 @@ export default function AiChatWindow({
                   </div>
                 ))}
 
-                {/* Loading indicator when waiting for backend response */}
-                {loading && !webLlmProgress && (
+                {/* Loading indicator */}
+                {loading && (
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 12px', background: 'rgba(30, 41, 59, 0.5)', borderRadius: '10px', width: 'fit-content' }}>
                     <div style={{ display: 'flex', gap: '4px' }}>
                       <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#8B5CF6', animation: 'pulse 1s infinite' }} />
@@ -528,7 +403,7 @@ export default function AiChatWindow({
                       <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#10B981', animation: 'pulse 1s infinite 0.4s' }} />
                     </div>
                     <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
-                      {useWebLlm ? "WebGPU Neural Brain reasoning..." : "SRE Copilot analyzing..."}
+                      SRE Copilot analyzing...
                     </span>
                   </div>
                 )}
@@ -536,7 +411,7 @@ export default function AiChatWindow({
                 <div ref={messagesEndRef} />
               </div>
 
-              {/* Starter Prompt Chips (only if chat is fresh) */}
+              {/* Starter Prompt Chips */}
               {messages.length <= 1 && (
                 <div style={{ padding: '0 16px 8px 16px', display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
                   {[
@@ -578,7 +453,7 @@ export default function AiChatWindow({
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && handleSend()}
-                  placeholder={useWebLlm ? "Ask WebGPU Neural Brain anything..." : "Ask SRE Copilot (e.g. Exit 137, FinOps)..."}
+                  placeholder="Ask SRE Copilot (e.g. Exit 137, FinOps, scale pods)..."
                   disabled={loading}
                   style={{
                     flex: 1,
