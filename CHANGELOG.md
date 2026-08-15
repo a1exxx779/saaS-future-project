@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.5.0](https://github.com/a1exxx779/saaS-future-project/compare/zelqora-v1.4.0...zelqora-v1.5.0) (2026-08-15)
+
+
+### Features
+
+* **ai:** add Bring Your Own AI Enterprise Gateway with custom API key, model selection, and latency verification ([8f12c45](https://github.com/a1exxx779/saaS-future-project/commit/8f12c45107253954385cfb7f37d7e12122b6150a))
+* **ai:** add Free Autonomous Continuous Self-Learning SRE Engine with episodic incident memory and reinforcement scoring ([628e0eb](https://github.com/a1exxx779/saaS-future-project/commit/628e0eb06772eb1f2f2d2c9bff4bb26c70a05b4f))
+* **ai:** expand SRE Copilot reasoning engine with multi-scenario Kubernetes diagnostics and interactive playbooks ([c80f6d3](https://github.com/a1exxx779/saaS-future-project/commit/c80f6d37c1a903163bc67ab4e4a84735af2332dc))
+* **ai:** integrate in-browser WebLLM WebGPU neural engine with streaming token generation and zero-overhead fallback ([a0e2edd](https://github.com/a1exxx779/saaS-future-project/commit/a0e2edd4e9976d7989f1e80b4a3c46308b1ce4e7))
+* **alerts:** redesign alerts page with intuitive 2-card layout, human-friendly sound labels, and dynamic live status indicators ([5d56d14](https://github.com/a1exxx779/saaS-future-project/commit/5d56d146d89d3595eda5afa1aa312ed3a6ec64dd))
+* **copilot:** add interactive multi-turn AI SRE Chat Window with live fleet awareness, markdown formatting, and BYO-AI backend ([037af33](https://github.com/a1exxx779/saaS-future-project/commit/037af33815a077e9c8b8f8ea4fb54a424566a842))
+* **resilience:** add global React ErrorBoundary, comprehensive e2e test suite, and unified npm verify script ([e818d56](https://github.com/a1exxx779/saaS-future-project/commit/e818d5645632ed6d14d40a92b86ec6af7b2a9b0a))
+* **settings:** add 1-click Groq (Llama 3.3 70B) provider preset for high-speed free neural reasoning ([962aaab](https://github.com/a1exxx779/saaS-future-project/commit/962aaab468808d36e918b9b272441de1e0d64dbc))
+
+
+### Bug Fixes
+
+* **ci:** update vite preview port/proxy config and e2e test selector for alerts page ([49dc8ce](https://github.com/a1exxx779/saaS-future-project/commit/49dc8ce9b38a71ef561287ce0751bf98a065ebf4))
+
 ## [1.4.0](https://github.com/a1exxx779/saaS-future-project/compare/zelqora-v1.3.0...zelqora-v1.4.0) (2026-08-15)
 
 
