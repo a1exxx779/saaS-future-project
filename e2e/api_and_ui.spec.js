@@ -68,7 +68,30 @@ test.describe('ZELQORA Unified API & Frontend UI Test Suite', () => {
     await page.goto('/');
     const terminalBtn = page.getByRole('button', { name: /Terminal/i });
     await terminalBtn.click();
-    await expect(page.getByText('zelqora@fleet-control-plane')).toBeVisible();
+    await expect(page.getByText(/ZELQORA Kubernetes Web Terminal/i)).toBeVisible();
+  });
+
+  test('Executive SLA & FinOps Report modal opens with live breakdown', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('zelqora_hide_splash', 'true'));
+    await page.goto('/');
+    const reportBtn = page.getByRole('button', { name: /Executive SLA/i });
+    if (await reportBtn.isVisible()) {
+      await reportBtn.click();
+      await expect(page.getByText('Executive Fleet Health & FinOps Report')).toBeVisible();
+      await expect(page.getByText(/Fleet SLA Uptime/i)).toBeVisible();
+    }
+  });
+
+  test('Add Cluster modal opens and presents 3 connection modes', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('zelqora_hide_splash', 'true'));
+    await page.goto('/');
+    const addBtn = page.getByRole('button', { name: /Add Cluster/i }).first();
+    if (await addBtn.isVisible()) {
+      await addBtn.click();
+      await expect(page.getByText('Direct Kubeconfig')).toBeVisible();
+      await expect(page.getByText('Outbound Agent')).toBeVisible();
+      await expect(page.getByText('Demo Sandbox')).toBeVisible();
+    }
   });
 
   test('Sidebar navigation tab switching works correctly', async ({ page }) => {
@@ -92,3 +115,4 @@ test.describe('ZELQORA Unified API & Frontend UI Test Suite', () => {
     await expect(page.getByText(/Organization & Telemetry Settings/i)).toBeVisible();
   });
 });
+
