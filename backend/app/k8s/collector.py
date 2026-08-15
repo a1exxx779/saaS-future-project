@@ -124,7 +124,10 @@ class K8sClusterCollector:
         self.core_v1 = None
 
         if not self.is_mock:
-            self._init_k8s_client()
+            if not self.kubeconfig_str or self.kubeconfig_str.strip() in ["", "agent-push"]:
+                self.is_mock = True
+            else:
+                self._init_k8s_client()
 
     def _init_k8s_client(self):
         """Initializes the official Kubernetes Python Client SDK."""
@@ -143,8 +146,8 @@ class K8sClusterCollector:
             elif self.kubeconfig_path and os.path.exists(self.kubeconfig_path):
                 config.load_kube_config(config_file=self.kubeconfig_path)
             else:
-                # Try in-cluster config (if running inside K8s cluster)
-                config.load_incluster_config()
+                self.is_mock = True
+                return
 
             self.core_v1 = client.CoreV1Api()
             logger.info("Successfully connected to Kubernetes API Server.")
@@ -183,7 +186,7 @@ class K8sClusterCollector:
                     container_name="kube-apiserver",
                     message=f"Direct connection dropped: {error_detail}. If cluster is on a private network (e.g. 172.x / 10.x), deploy the Outbound Agent inside the cluster.",
                     last_reason="Network / Direct Route Unreachable",
-                    node_name="N/A"
+                    node_name="N/A",
                 )
             ],
             namespaces=[],
@@ -191,21 +194,91 @@ class K8sClusterCollector:
         )
 
     def _generate_empty_or_mock_overview(self, cluster_id: str, name: str) -> ClusterOverview:
-        """Returns clean initial state for mock mode."""
+        """Returns interactive rich demonstration telemetry for demo sandbox clusters."""
+        nodes = [
+            NodeStatus(
+                name="demo-k8s-controlplane",
+                status="Ready",
+                role="control-plane",
+                kubelet_version="v1.29.2",
+                cpu_capacity="8",
+                memory_capacity="32Gi",
+                container_runtime="containerd://1.7.11",
+                created_at="2026-08-15 08:00:00",
+            ),
+            NodeStatus(
+                name="demo-k8s-worker-01",
+                status="Ready",
+                role="worker",
+                kubelet_version="v1.29.2",
+                cpu_capacity="16",
+                memory_capacity="64Gi",
+                container_runtime="containerd://1.7.11",
+                created_at="2026-08-15 08:00:00",
+            ),
+            NodeStatus(
+                name="demo-k8s-worker-02",
+                status="Ready",
+                role="worker",
+                kubelet_version="v1.29.2",
+                cpu_capacity="16",
+                memory_capacity="64Gi",
+                container_runtime="containerd://1.7.11",
+                created_at="2026-08-15 08:00:00",
+            ),
+        ]
+
+        namespaces = [
+            NamespaceUsage(
+                namespace="production",
+                pod_count=14,
+                cpu_usage_cores="4.2",
+                cpu_request_cores="8.0",
+                memory_usage_mb="12450",
+                memory_request_mb="16384",
+            ),
+            NamespaceUsage(
+                namespace="finance",
+                pod_count=6,
+                cpu_usage_cores="2.1",
+                cpu_request_cores="4.0",
+                memory_usage_mb="6420",
+                memory_request_mb="8192",
+            ),
+            NamespaceUsage(
+                namespace="kube-system",
+                pod_count=8,
+                cpu_usage_cores="0.8",
+                cpu_request_cores="2.0",
+                memory_usage_mb="2400",
+                memory_request_mb="4096",
+            ),
+            NamespaceUsage(
+                namespace="monitoring",
+                pod_count=6,
+                cpu_usage_cores="1.2",
+                cpu_request_cores="2.0",
+                memory_usage_mb="3800",
+                memory_request_mb="4096",
+            ),
+        ]
+
         return ClusterOverview(
             cluster_id=cluster_id,
             name=name,
-            provider="Kubernetes Cluster",
+            provider="Kubernetes Sandbox",
             overall_status="Healthy",
-            total_nodes=0,
-            ready_nodes=0,
-            total_pods=0,
+            total_nodes=3,
+            ready_nodes=3,
+            total_pods=34,
             problematic_pods_count=0,
-            nodes=[],
+            nodes=nodes,
             issues=[],
-            namespaces=[],
+            namespaces=namespaces,
             last_checked_at=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
         )
+
+
 
     def _collect_live_overview(self, cluster_id: str, name: str) -> ClusterOverview:
         # Fast 2s connect / 4s read timeout to prevent slow TCP drops

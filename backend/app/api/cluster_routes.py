@@ -255,6 +255,19 @@ def register_cluster(req: ClusterAddRequest, db: Session = Depends(get_db), user
         is_revoked=False,
     )
     db.add(token_rec)
+    collector = K8sClusterCollector(kubeconfig_str=req.kubeconfig_content, is_mock=new_cluster.is_mock)
+    overview = collector.get_cluster_overview(cluster_id=new_id, name=req.name)
+    overview.agent_token = raw_token
+    overview.token_prefix = token_prefix
+
+    if new_cluster.is_mock:
+        new_cluster.raw_telemetry_json = json.dumps(overview.model_dump())
+        new_cluster.overall_status = overview.overall_status
+        new_cluster.total_nodes = overview.total_nodes
+        new_cluster.ready_nodes = overview.ready_nodes
+        new_cluster.total_pods = overview.total_pods
+        new_cluster.problematic_pods_count = overview.problematic_pods_count
+
     db.commit()
     response_cache.clear()
 
@@ -272,11 +285,8 @@ def register_cluster(req: ClusterAddRequest, db: Session = Depends(get_db), user
     except Exception:
         pass
 
-    collector = K8sClusterCollector(kubeconfig_str=req.kubeconfig_content, is_mock=new_cluster.is_mock)
-    overview = collector.get_cluster_overview(cluster_id=new_id, name=req.name)
-    overview.agent_token = raw_token
-    overview.token_prefix = token_prefix
     return overview
+
 
 
 @router.get("/clusters/{cluster_id}/token", response_model=ClusterTokenResponse)

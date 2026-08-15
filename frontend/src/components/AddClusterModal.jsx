@@ -89,7 +89,10 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!name.trim()) {
+    const isMockMode = activeTab === 'demo';
+    const finalName = name.trim() || (isMockMode ? 'Demo Sandbox Cluster' : '');
+    
+    if (!finalName) {
       setSubmitError('Cluster Display Name is required.');
       return;
     }
@@ -97,10 +100,9 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
     setSubmitError(null);
     setIsSubmitting(true);
 
-    const isMockMode = activeTab === 'demo';
     const payload = {
-      name: name.trim(),
-      provider,
+      name: finalName,
+      provider: isMockMode ? 'Kubernetes Sandbox' : provider,
       kubeconfig_content: isMockMode ? '' : kubeconfigContent,
       is_mock: isMockMode
     };
@@ -120,6 +122,7 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
       setIsSubmitting(false);
     }
   };
+
 
   const agentCommandText = `python3 agent.py --cluster "${name || 'My-K8s-Cluster'}" --interval 10`;
 
@@ -198,7 +201,14 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
 
           <button
             type="button"
-            onClick={() => { setActiveTab('demo'); setValidationResult(null); setSubmitError(null); }}
+            onClick={() => {
+              setActiveTab('demo');
+              setValidationResult(null);
+              setSubmitError(null);
+              if (!name.trim()) {
+                setName('Demo Sandbox Cluster');
+              }
+            }}
             style={{
               background: activeTab === 'demo' ? 'linear-gradient(135deg, rgba(34, 197, 94, 0.25), rgba(16, 185, 129, 0.25))' : 'transparent',
               border: activeTab === 'demo' ? '1px solid var(--accent-green)' : '1px solid transparent',
