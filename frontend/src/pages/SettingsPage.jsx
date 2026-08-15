@@ -178,16 +178,28 @@ export default function SettingsPage({
                   onChange={(e) => {
                     const p = e.target.value;
                     setAiProvider(p);
-                    if (p === 'azure_openai') setAiBaseUrl('https://<your-instance>.openai.azure.com/openai/deployments');
-                    else if (p === 'ollama') setAiBaseUrl('http://localhost:11434/v1');
-                    else setAiBaseUrl('https://api.openai.com/v1');
+                    if (p === 'groq') {
+                      setAiBaseUrl('https://api.groq.com/openai/v1');
+                      setAiModel('llama-3.3-70b-versatile');
+                    } else if (p === 'azure_openai') {
+                      setAiBaseUrl('https://<your-instance>.openai.azure.com/openai/deployments');
+                      setAiModel('gpt-4o');
+                    } else if (p === 'ollama') {
+                      setAiBaseUrl('http://localhost:11434/v1');
+                      setAiModel('llama3.2');
+                    } else {
+                      setAiBaseUrl('https://api.openai.com/v1');
+                      setAiModel('gpt-4o');
+                    }
                   }}
                   style={{ width: '100%', padding: '9px 12px', background: '#0F172A', border: '1px solid var(--border-color)', color: '#FFFFFF', borderRadius: '8px', fontSize: '0.82rem' }}
                 >
-                  <option value="openai">OpenAI / Compatible</option>
+                  <option value="groq">⚡ Groq (Free & Blazing Fast Llama 3.3 70B)</option>
+                  <option value="openai">OpenAI (ChatGPT / GPT-4o)</option>
                   <option value="azure_openai">Azure OpenAI</option>
                   <option value="ollama">Self-Hosted Ollama</option>
                 </select>
+
               </div>
 
               <div>
