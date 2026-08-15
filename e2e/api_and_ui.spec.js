@@ -100,7 +100,8 @@ test.describe('ZELQORA Unified API & Frontend UI Test Suite', () => {
     
     // Switch to Alerts tab
     await page.locator('.sidebar-item').filter({ hasText: 'ALERTS' }).click();
-    await expect(page.getByText(/Alerting Webhooks/i)).toBeVisible();
+    await expect(page.getByText(/Alerting & Notifications/i)).toBeVisible();
+
 
     // Switch to Namespaces tab
     await page.locator('.sidebar-item').filter({ hasText: 'NAMESPACES' }).click();

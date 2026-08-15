@@ -29,3 +29,6 @@ ENV/
 htmlcov/
 ruff_report.txt
 coverage_report.txt
+test-results/
+playwright-report/
+
