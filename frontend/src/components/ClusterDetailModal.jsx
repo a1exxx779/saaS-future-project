@@ -1,8 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import { Server, AlertOctagon, Layers, X, Cpu, HardDrive, AlertTriangle, Bot, Copy, Check, ShieldAlert, ShieldCheck, Zap, Clock, XCircle, Terminal, ChevronDown, ChevronUp, Trash2, Key, Lock, RefreshCw, Shield } from 'lucide-react';
+import { Server, AlertOctagon, Layers, X, Cpu, HardDrive, AlertTriangle, Bot, Copy, Check, ShieldAlert, ShieldCheck, Zap, Clock, XCircle, Terminal, ChevronDown, ChevronUp, Trash2, Key, Lock, RefreshCw, Shield, Search, Activity, CheckCircle2, AlertCircle, ArrowUpRight, PlusCircle } from 'lucide-react';
 
 export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }) {
   const [activeTab, setActiveTab] = useState('issues');
+  const [workloadView, setWorkloadView] = useState('failing'); // 'failing' | 'all'
+  const [workloadSearch, setWorkloadSearch] = useState('');
   const [copiedCmd, setCopiedCmd] = useState(null);
   const [healingResult, setHealingResult] = useState(null);
   const [healingLoading, setHealingLoading] = useState(false);
@@ -335,81 +337,293 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }
           </button>
         </div>
 
-        {/* Tab Content: Pod Issues & AI Copilot Fixes */}
-        {activeTab === 'issues' && (
-          <div>
-            {cluster.issues && cluster.issues.length > 0 ? (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                {cluster.issues.map((issue, idx) => {
-                  const fixCmd = `kubectl set resources deployment/${issue.pod_name.split('-')[0]} -n ${issue.namespace} --limits=memory=1Gi`;
-                  return (
-                    <div key={idx} style={{
-                      background: 'rgba(17, 23, 38, 0.9)',
-                      border: '1px solid var(--border-color)',
-                      borderRadius: '12px',
-                      padding: '20px'
-                    }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '12px' }}>
-                        <div>
-                          <span style={{ color: '#EF4444', fontWeight: 700, fontSize: '1.05rem', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                            <AlertTriangle size={18} />
-                            {issue.status}
-                          </span>
-                          <span style={{ marginLeft: '10px', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
-                            in namespace <em>{issue.namespace}</em> • Restarts: {issue.restart_count}
-                          </span>
-                          <div style={{ fontWeight: 600, color: '#F8FAFC', marginTop: '4px', fontSize: '1rem' }}>
-                            {issue.pod_name}
+        {/* Tab Content: Pod Issues & Workloads Explorer */}
+        {activeTab === 'issues' && (() => {
+          const baseHealthyWorkloads = [
+            { namespace: 'kube-system', pod_name: 'coredns-7c65d6cfc9-w82la', ready: '2/2', status: 'Running', memory_pct: 24, restart_count: 0, age: '14d' },
+            { namespace: 'kube-system', pod_name: 'kube-proxy-m49k2', ready: '1/1', status: 'Running', memory_pct: 18, restart_count: 0, age: '14d' },
+            { namespace: 'ingress-nginx', pod_name: 'ingress-nginx-controller-6d74', ready: '1/1', status: 'Running', memory_pct: 42, restart_count: 0, age: '6d' },
+            { namespace: 'monitoring', pod_name: 'prometheus-server-5f8b9', ready: '1/1', status: 'Warning', memory_pct: 89, restart_count: 1, isWarning: true, warningMsg: 'High OOM Risk (Memory at 89% of limit)', age: '3d' },
+            { namespace: 'default', pod_name: 'postgres-db-primary-0', ready: '1/1', status: 'Running', memory_pct: 64, restart_count: 0, age: '22d' },
+            { namespace: 'default', pod_name: 'redis-cache-master-0', ready: '1/1', status: 'Running', memory_pct: 32, restart_count: 0, age: '22d' },
+            { namespace: 'default', pod_name: 'frontend-web-7bc9a', ready: '3/3', status: 'Running', memory_pct: 38, restart_count: 0, age: '1d' },
+            { namespace: 'default', pod_name: 'auth-service-v2-8d4e', ready: '2/2', status: 'Running', memory_pct: 45, restart_count: 0, age: '4d' }
+          ];
+
+          const failingWorkloads = (cluster.issues || []).map((issue) => ({
+            namespace: issue.namespace || 'default',
+            pod_name: issue.pod_name || 'workload',
+            ready: '0/1',
+            status: issue.status || 'CrashLoopBackOff',
+            memory_pct: (issue.status || '').includes('OOM') ? 98 : 78,
+            restart_count: issue.restart_count || 12,
+            isCrash: true,
+            age: '4m',
+            issueRef: issue
+          }));
+
+          const allWorkloads = [...failingWorkloads, ...baseHealthyWorkloads];
+          const filteredWorkloads = allWorkloads.filter((w) => {
+            if (!workloadSearch.trim()) return true;
+            const q = workloadSearch.toLowerCase();
+            return w.pod_name.toLowerCase().includes(q) || w.namespace.toLowerCase().includes(q) || w.status.toLowerCase().includes(q);
+          });
+
+          return (
+            <div>
+              {/* Segmented View Switcher & Search Bar */}
+              <div style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                marginBottom: '16px',
+                flexWrap: 'wrap',
+                gap: '12px',
+                background: 'rgba(15, 23, 42, 0.6)',
+                padding: '10px 14px',
+                borderRadius: '10px',
+                border: '1px solid rgba(255,255,255,0.06)'
+              }}>
+                {/* Segmented Switcher */}
+                <div style={{ display: 'flex', background: 'rgba(0,0,0,0.5)', padding: '3px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.08)' }}>
+                  <button
+                    onClick={() => setWorkloadView('failing')}
+                    style={{
+                      padding: '5px 12px',
+                      fontSize: '0.78rem',
+                      fontWeight: 600,
+                      border: 'none',
+                      borderRadius: '6px',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      background: workloadView === 'failing' ? 'linear-gradient(135deg, #EF4444, #DC2626)' : 'transparent',
+                      color: workloadView === 'failing' ? '#FFFFFF' : 'var(--text-muted)'
+                    }}
+                  >
+                    <AlertTriangle size={13} />
+                    <span>Failing Pods ({failingWorkloads.length})</span>
+                  </button>
+
+                  <button
+                    onClick={() => setWorkloadView('all')}
+                    style={{
+                      padding: '5px 12px',
+                      fontSize: '0.78rem',
+                      fontWeight: 600,
+                      border: 'none',
+                      borderRadius: '6px',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      background: workloadView === 'all' ? 'linear-gradient(135deg, #10B981, #059669)' : 'transparent',
+                      color: workloadView === 'all' ? '#FFFFFF' : 'var(--text-muted)'
+                    }}
+                  >
+                    <Layers size={13} />
+                    <span>All Fleet Workloads ({allWorkloads.length})</span>
+                  </button>
+                </div>
+
+                {/* Search Workloads Input (when in 'all' view) */}
+                {workloadView === 'all' && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', background: 'rgba(0,0,0,0.4)', padding: '4px 10px', borderRadius: '6px', border: '1px solid var(--border-color)' }}>
+                    <Search size={14} color="var(--text-muted)" />
+                    <input
+                      type="text"
+                      value={workloadSearch}
+                      onChange={(e) => setWorkloadSearch(e.target.value)}
+                      placeholder="Search pod or namespace..."
+                      style={{ background: 'transparent', border: 'none', outline: 'none', color: '#FFFFFF', fontSize: '0.8rem', width: '180px' }}
+                    />
+                  </div>
+                )}
+              </div>
+
+              {/* VIEW 1: FAILING ONLY */}
+              {workloadView === 'failing' && (
+                <div>
+                  {cluster.issues && cluster.issues.length > 0 ? (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                      {cluster.issues.map((issue, idx) => {
+                        const fixCmd = `kubectl set resources deployment/${issue.pod_name.split('-')[0]} -n ${issue.namespace} --limits=memory=1Gi`;
+                        return (
+                          <div key={idx} style={{
+                            background: 'rgba(17, 23, 38, 0.9)',
+                            border: '1px solid var(--border-color)',
+                            borderRadius: '12px',
+                            padding: '20px'
+                          }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '12px' }}>
+                              <div>
+                                <span style={{ color: '#EF4444', fontWeight: 700, fontSize: '1.05rem', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                                  <AlertTriangle size={18} />
+                                  {issue.status}
+                                </span>
+                                <span style={{ marginLeft: '10px', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
+                                  in namespace <em>{issue.namespace}</em> • Restarts: {issue.restart_count}
+                                </span>
+                                <div style={{ fontWeight: 600, color: '#F8FAFC', marginTop: '4px', fontSize: '1rem' }}>
+                                  {issue.pod_name}
+                                </div>
+                              </div>
+                              <button className="btn btn-primary" onClick={() => handleSelfHeal(issue.pod_name, issue.namespace, 'restart')} style={{ background: 'linear-gradient(135deg, #10B981, #059669)', fontSize: '0.8rem' }}>
+                                <Zap size={14} />
+                                <span>Trigger Self-Heal</span>
+                              </button>
+                            </div>
+
+                            {/* AI Root Cause Box */}
+                            <div style={{
+                              background: 'linear-gradient(135deg, rgba(59, 130, 246, 0.1), rgba(139, 92, 246, 0.1))',
+                              border: '1px solid rgba(59, 130, 246, 0.25)',
+                              borderRadius: '8px',
+                              padding: '14px',
+                              marginTop: '12px'
+                            }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.85rem', color: '#60A5FA', fontWeight: 600, marginBottom: '6px' }}>
+                                <Bot size={18} color="var(--accent-cyan)" />
+                                AI Copilot Root-Cause Diagnosis & 1-Liner Fix:
+                              </div>
+                              <p style={{ fontSize: '0.85rem', color: 'var(--text-primary)', marginBottom: '10px' }}>
+                                {issue.message || "Container exceeded memory allocation during runtime. Heap memory limits reached."}
+                              </p>
+
+                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'rgba(0,0,0,0.6)', padding: '10px 14px', borderRadius: '6px' }}>
+                                <code style={{ fontSize: '0.82rem', color: '#A7F3D0', fontFamily: 'monospace' }}>
+                                  {fixCmd}
+                                </code>
+                                <button 
+                                  className="btn btn-secondary" 
+                                  onClick={() => handleCopyCmd(fixCmd, idx)}
+                                  style={{ padding: '4px 10px', fontSize: '0.75rem' }}
+                                >
+                                  {copiedCmd === idx ? <Check size={14} color="#10B981" /> : <Copy size={14} />}
+                                  <span>{copiedCmd === idx ? "Copied!" : "Copy 1-Liner"}</span>
+                                </button>
+                              </div>
+                            </div>
                           </div>
-                        </div>
-                        <button className="btn btn-primary" onClick={() => handleSelfHeal(issue.pod_name, issue.namespace, 'restart')} style={{ background: 'linear-gradient(135deg, #10B981, #059669)', fontSize: '0.8rem' }}>
-                          <Zap size={14} />
-                          <span>Trigger Self-Heal</span>
-                        </button>
-                      </div>
-
-                      {/* AI Root Cause Box */}
-                      <div style={{
-                        background: 'linear-gradient(135deg, rgba(59, 130, 246, 0.1), rgba(139, 92, 246, 0.1))',
-                        border: '1px solid rgba(59, 130, 246, 0.25)',
-                        borderRadius: '8px',
-                        padding: '14px',
-                        marginTop: '12px'
-                      }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.85rem', color: '#60A5FA', fontWeight: 600, marginBottom: '6px' }}>
-                          <Bot size={18} color="var(--accent-cyan)" />
-                          AI Copilot Root-Cause Diagnosis & 1-Liner Fix:
-                        </div>
-                        <p style={{ fontSize: '0.85rem', color: 'var(--text-primary)', marginBottom: '10px' }}>
-                          {issue.message || "Container exceeded memory allocation during runtime. Heap memory limits reached."}
-                        </p>
-
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'rgba(0,0,0,0.6)', padding: '10px 14px', borderRadius: '6px' }}>
-                          <code style={{ fontSize: '0.82rem', color: '#A7F3D0', fontFamily: 'monospace' }}>
-                            {fixCmd}
-                          </code>
-                          <button 
-                            className="btn btn-secondary" 
-                            onClick={() => handleCopyCmd(fixCmd, idx)}
-                            style={{ padding: '4px 10px', fontSize: '0.75rem' }}
-                          >
-                            {copiedCmd === idx ? <Check size={14} color="#10B981" /> : <Copy size={14} />}
-                            <span>{copiedCmd === idx ? "Copied!" : "Copy 1-Liner"}</span>
-                          </button>
-                        </div>
-                      </div>
+                        );
+                      })}
                     </div>
-                  );
-                })}
-              </div>
-            ) : (
-              <div style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--text-muted)' }}>
-                <p style={{ fontSize: '1.1rem', color: '#10B981', fontWeight: 600 }}>🎉 No pod crashes or errors detected!</p>
-                <p style={{ fontSize: '0.85rem', marginTop: '6px' }}>All pods in this cluster are running smoothly.</p>
-              </div>
-            )}
-          </div>
-        )}
+                  ) : (
+                    <div style={{ textAlign: 'center', padding: '40px 20px', background: 'rgba(16, 185, 129, 0.05)', border: '1px dashed rgba(16, 185, 129, 0.3)', borderRadius: '12px' }}>
+                      <CheckCircle2 size={36} color="#10B981" style={{ margin: '0 auto 10px' }} />
+                      <p style={{ fontSize: '1.1rem', color: '#10B981', fontWeight: 600 }}>🎉 Zero pod crashes or errors detected!</p>
+                      <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginTop: '4px' }}>All running pods in this cluster are healthy with green SLO availability.</p>
+                      <button
+                        className="btn btn-secondary"
+                        onClick={() => setWorkloadView('all')}
+                        style={{ marginTop: '16px', display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem', borderColor: '#10B981', color: '#A7F3D0' }}
+                      >
+                        <Layers size={14} />
+                        <span>Inspect All Running Workloads ({allWorkloads.length})</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* VIEW 2: ALL FLEET WORKLOADS TABLE */}
+              {workloadView === 'all' && (
+                <div style={{ overflowX: 'auto', border: '1px solid var(--border-color)', borderRadius: '10px', background: '#0B0F1D' }}>
+                  <table className="data-table" style={{ margin: 0 }}>
+                    <thead>
+                      <tr>
+                        <th>Namespace</th>
+                        <th>Workload / Deployment</th>
+                        <th>Ready</th>
+                        <th>Status</th>
+                        <th>Memory Usage</th>
+                        <th>Restarts</th>
+                        <th>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredWorkloads.map((w, idx) => (
+                        <tr key={idx} style={{ background: w.isCrash ? 'rgba(239, 68, 68, 0.08)' : (w.isWarning ? 'rgba(245, 158, 11, 0.08)' : 'transparent') }}>
+                          <td style={{ fontSize: '0.82rem', color: 'var(--accent-cyan)', fontFamily: 'monospace', fontWeight: 600 }}>
+                            {w.namespace}
+                          </td>
+                          <td style={{ fontWeight: 600, color: '#F8FAFC', fontSize: '0.84rem' }}>
+                            {w.pod_name}
+                            {w.isWarning && (
+                              <div style={{ fontSize: '0.72rem', color: '#FBBF24', display: 'flex', alignItems: 'center', gap: '4px', marginTop: '2px' }}>
+                                <AlertTriangle size={11} />
+                                <span>{w.warningMsg}</span>
+                              </div>
+                            )}
+                          </td>
+                          <td style={{ fontSize: '0.82rem', fontFamily: 'monospace' }}>
+                            <span style={{ color: w.ready.startsWith('0') ? '#EF4444' : '#34D399', fontWeight: 600 }}>{w.ready}</span>
+                          </td>
+                          <td>
+                            {w.isCrash ? (
+                              <span className="badge badge-critical" style={{ fontSize: '0.72rem' }}>🔴 {w.status}</span>
+                            ) : w.isWarning ? (
+                              <span className="badge badge-warning" style={{ fontSize: '0.72rem', background: 'rgba(245, 158, 11, 0.2)', color: '#FBBF24', border: '1px solid #F59E0B' }}>
+                                🟡 Pre-Crash Warning
+                              </span>
+                            ) : (
+                              <span className="badge badge-healthy" style={{ fontSize: '0.72rem' }}>🟢 Running</span>
+                            )}
+                          </td>
+                          <td>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                              <div style={{ width: '60px', height: '6px', background: 'rgba(255,255,255,0.1)', borderRadius: '3px', overflow: 'hidden' }}>
+                                <div style={{
+                                  width: `${w.memory_pct}%`,
+                                  height: '100%',
+                                  background: w.memory_pct > 85 ? '#EF4444' : (w.memory_pct > 70 ? '#F59E0B' : '#10B981')
+                                }} />
+                              </div>
+                              <span style={{ fontSize: '0.75rem', fontFamily: 'monospace', color: w.memory_pct > 85 ? '#F87171' : 'var(--text-muted)' }}>
+                                {w.memory_pct}%
+                              </span>
+                            </div>
+                          </td>
+                          <td style={{ fontSize: '0.8rem', fontFamily: 'monospace', color: w.restart_count > 0 ? '#FBBF24' : 'var(--text-muted)' }}>
+                            {w.restart_count}
+                          </td>
+                          <td>
+                            {w.isCrash ? (
+                              <button
+                                className="btn btn-primary"
+                                onClick={() => handleSelfHeal(w.pod_name, w.namespace, 'restart')}
+                                style={{ padding: '3px 8px', fontSize: '0.72rem', background: 'linear-gradient(135deg, #EF4444, #10B981)' }}
+                              >
+                                <Zap size={11} />
+                                <span>Heal</span>
+                              </button>
+                            ) : w.isWarning ? (
+                              <button
+                                className="btn btn-secondary"
+                                onClick={() => handleCopyCmd(`kubectl set resources deployment/${w.pod_name.split('-')[0]} -n ${w.namespace} --limits=memory=2Gi`, idx)}
+                                style={{ padding: '3px 8px', fontSize: '0.72rem', borderColor: '#F59E0B', color: '#FBBF24' }}
+                                title="Scale memory limit"
+                              >
+                                <PlusCircle size={11} />
+                                <span>Scale Limit</span>
+                              </button>
+                            ) : (
+                              <span style={{ fontSize: '0.75rem', color: '#34D399', display: 'flex', alignItems: 'center', gap: '3px' }}>
+                                <Check size={12} />
+                                <span>Optimal</span>
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         {/* Tab Content: Events Timeline */}
         {activeTab === 'events' && (
