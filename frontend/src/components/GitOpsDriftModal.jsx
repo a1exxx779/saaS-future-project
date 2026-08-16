@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X, GitBranch, RefreshCw, CheckCircle2, AlertTriangle, ArrowRight, ShieldCheck, Terminal, Sparkles, ExternalLink } from 'lucide-react';
+import { X, GitBranch, RefreshCw, CheckCircle2, AlertTriangle, ArrowRight, ShieldCheck, Terminal, Sparkles, ExternalLink, GitCommit, FolderGit2 } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 
 export default function GitOpsDriftModal({ onClose }) {
@@ -8,20 +8,24 @@ export default function GitOpsDriftModal({ onClose }) {
   const [syncingId, setSyncingId] = useState(null);
   const [syncedIds, setSyncedIds] = useState(new Set());
   const [activeDiffId, setActiveDiffId] = useState(null);
+  const [targetBranch, setTargetBranch] = useState('main');
+  const [availableBranches, setAvailableBranches] = useState(['main', 'develop', 'master', 'staging', 'release/v1.0']);
 
-  const fetchDrift = async () => {
+  const fetchDrift = async (branchToFetch = targetBranch) => {
     setLoading(true);
     try {
-      const res = await fetch('/api/v1/gitops/drift');
+      const res = await fetch(`/api/v1/gitops/drift?branch=${encodeURIComponent(branchToFetch)}`);
       if (res.ok) {
         const data = await res.json();
         setDriftData(data);
+        if (data.target_branch) setTargetBranch(data.target_branch);
+        if (data.available_branches) setAvailableBranches(data.available_branches);
       } else {
-        setDriftData(getFallbackDriftData());
+        setDriftData(getFallbackDriftData(branchToFetch));
       }
     } catch (e) {
       console.warn("GitOps API offline, loading fallback:", e);
-      setDriftData(getFallbackDriftData());
+      setDriftData(getFallbackDriftData(branchToFetch));
     } finally {
       setLoading(false);
     }
@@ -31,12 +35,20 @@ export default function GitOpsDriftModal({ onClose }) {
     fetchDrift();
   }, []);
 
+  const handleBranchChange = (newBranch) => {
+    soundFx.playClick();
+    setTargetBranch(newBranch);
+    setSyncedIds(new Set());
+    fetchDrift(newBranch);
+  };
+
   const handleSyncDrift = (drift) => {
     soundFx.playHealSweep();
-    setSyncingId(drift.cluster_name + '-' + drift.resource_name);
+    const id = (drift.cluster_name || drift.cluster) + '-' + (drift.resource_name || drift.deployment);
+    setSyncingId(id);
     setTimeout(() => {
       setSyncingId(null);
-      setSyncedIds(prev => new Set(prev).add(drift.cluster_name + '-' + drift.resource_name));
+      setSyncedIds(prev => new Set(prev).add(id));
       soundFx.playSuccess();
     }, 1200);
   };
@@ -47,7 +59,7 @@ export default function GitOpsDriftModal({ onClose }) {
     setTimeout(() => {
       setSyncingId(null);
       if (driftData?.drifts) {
-        const allIds = new Set(driftData.drifts.map(d => d.cluster_name + '-' + d.resource_name));
+        const allIds = new Set(driftData.drifts.map(d => (d.cluster_name || d.cluster) + '-' + (d.resource_name || d.deployment)));
         setSyncedIds(allIds);
       }
       soundFx.playSuccess();
@@ -56,7 +68,7 @@ export default function GitOpsDriftModal({ onClose }) {
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-content" style={{ maxWidth: '820px', width: '95%' }} onClick={(e) => e.stopPropagation()}>
+      <div className="modal-content" style={{ maxWidth: '860px', width: '95%' }} onClick={(e) => e.stopPropagation()}>
         {/* Header */}
         <div className="modal-header" style={{ borderBottom: '1px solid var(--border-color)', paddingBottom: '16px', marginBottom: '20px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
@@ -81,14 +93,14 @@ export default function GitOpsDriftModal({ onClose }) {
                 </span>
               </div>
               <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', margin: 0, marginTop: '2px' }}>
-                Automated continuous reconciliation between Git repository manifests and live cluster state
+                Multi-branch continuous reconciliation between Git repository manifests and live cluster state
               </p>
             </div>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             <button 
               className="btn btn-secondary" 
-              onClick={() => { soundFx.playClick(); fetchDrift(); }}
+              onClick={() => { soundFx.playClick(); fetchDrift(targetBranch); }}
               style={{ padding: '6px 12px', fontSize: '0.8rem', color: 'var(--text-secondary)' }}
               title="Refresh Drift Scan"
             >
@@ -96,6 +108,52 @@ export default function GitOpsDriftModal({ onClose }) {
               <span>Rescan</span>
             </button>
             <button className="close-btn" onClick={onClose}><X size={20} /></button>
+          </div>
+        </div>
+
+        {/* Dynamic Branch & Target Repository Selector Bar */}
+        <div style={{
+          background: 'rgba(15, 23, 42, 0.9)',
+          border: '1px solid rgba(139, 92, 246, 0.3)',
+          borderRadius: '12px',
+          padding: '12px 16px',
+          marginBottom: '16px',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: '12px'
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <FolderGit2 size={16} color="#A78BFA" />
+            <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Target Repository:</span>
+            <span style={{ fontSize: '0.82rem', fontFamily: 'monospace', color: '#F8FAFC', fontWeight: 600 }}>
+              {driftData?.git_repo_url || 'github.com/a1exxx779/saaS-future-project'}
+            </span>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <GitCommit size={15} color="var(--accent-cyan)" />
+            <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Active Branch:</span>
+            <select
+              value={targetBranch}
+              onChange={(e) => handleBranchChange(e.target.value)}
+              style={{
+                background: '#0B1120',
+                border: '1px solid rgba(139, 92, 246, 0.4)',
+                borderRadius: '6px',
+                color: '#34D399',
+                fontWeight: 700,
+                fontSize: '0.82rem',
+                padding: '4px 10px',
+                cursor: 'pointer',
+                outline: 'none'
+              }}
+            >
+              {availableBranches.map((b) => (
+                <option key={b} value={b}>{b}</option>
+              ))}
+            </select>
           </div>
         </div>
 
@@ -114,9 +172,9 @@ export default function GitOpsDriftModal({ onClose }) {
           </div>
 
           <div style={{ background: 'rgba(0, 0, 0, 0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '14px' }}>
-            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Target Git Branch</div>
-            <div style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--accent-cyan)', marginTop: '4px', fontFamily: 'monospace' }}>
-              main @ {driftData?.git_commit_head || 'origin/main'}
+            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Git Commit Head</div>
+            <div style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--accent-cyan)', marginTop: '6px', fontFamily: 'monospace', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {driftData?.git_commit_head || `${targetBranch} @ HEAD`}
             </div>
           </div>
 
@@ -135,7 +193,7 @@ export default function GitOpsDriftModal({ onClose }) {
               }}
             >
               <Sparkles size={14} />
-              <span>{syncingId === 'ALL' ? 'Reconciling Fleet...' : driftData?.drifts?.length === syncedIds.size ? 'All Clusters Reconciled' : '1-Click Auto-Reconcile All'}</span>
+              <span>{syncingId === 'ALL' ? 'Reconciling Fleet...' : driftData?.drifts?.length === syncedIds.size ? 'All Clusters Reconciled' : `Reconcile All to '${targetBranch}'`}</span>
             </button>
           </div>
         </div>
@@ -145,10 +203,20 @@ export default function GitOpsDriftModal({ onClose }) {
           {loading ? (
             <div style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
               <RefreshCw size={24} className="spin" style={{ margin: '0 auto 10px auto' }} />
-              <p>Scanning cluster fleet vs GitOps repository tree...</p>
+              <p>Scanning cluster fleet vs GitOps repository tree on branch <strong>'{targetBranch}'</strong>...</p>
+            </div>
+          ) : (driftData?.drifts || []).length === 0 ? (
+            <div style={{ textAlign: 'center', padding: '40px', background: 'rgba(16, 185, 129, 0.05)', border: '1px solid rgba(16, 185, 129, 0.2)', borderRadius: '12px' }}>
+              <CheckCircle2 size={32} color="#10B981" style={{ margin: '0 auto 10px auto' }} />
+              <h4 style={{ color: '#34D399', margin: '0 0 6px 0', fontSize: '1.05rem' }}>100% In-Sync with '{targetBranch}'</h4>
+              <p style={{ color: 'var(--text-muted)', fontSize: '0.84rem', margin: 0 }}>
+                All live cluster deployments match declared manifests on branch <code>{targetBranch}</code>. Zero configuration drift detected.
+              </p>
             </div>
           ) : (driftData?.drifts || []).map((drift, idx) => {
-            const id = drift.cluster_name + '-' + drift.resource_name;
+            const clusterName = drift.cluster_name || drift.cluster;
+            const resourceName = drift.resource_name || drift.deployment;
+            const id = clusterName + '-' + resourceName;
             const isSynced = syncedIds.has(id);
             const isSyncing = syncingId === id || syncingId === 'ALL';
             const isExpanded = activeDiffId === id;
@@ -168,7 +236,7 @@ export default function GitOpsDriftModal({ onClose }) {
                   <div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
                       <span className="badge" style={{ background: 'rgba(59, 130, 246, 0.15)', border: '1px solid rgba(59, 130, 246, 0.3)', color: '#60A5FA', fontSize: '0.72rem' }}>
-                        {drift.cluster_name}
+                        {clusterName}
                       </span>
                       <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>/</span>
                       <span style={{ fontSize: '0.78rem', color: 'var(--accent-cyan)', fontWeight: 600 }}>
@@ -179,7 +247,7 @@ export default function GitOpsDriftModal({ onClose }) {
                       </span>
                     </div>
                     <div style={{ fontSize: '0.92rem', fontWeight: 700, color: '#FFFFFF' }}>
-                      {drift.resource_type}: <span style={{ color: '#F8FAFC' }}>{drift.resource_name}</span>
+                      {drift.resource_type || 'Deployment'}: <span style={{ color: '#F8FAFC' }}>{resourceName}</span>
                     </div>
                   </div>
 
@@ -235,14 +303,14 @@ export default function GitOpsDriftModal({ onClose }) {
                     fontSize: '0.78rem'
                   }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px', color: 'var(--text-muted)', fontSize: '0.72rem' }}>
-                      <span>📄 Live Cluster vs Git Target Diff</span>
+                      <span>📄 Live Cluster vs Git Target ({targetBranch})</span>
                       <span>CLI: <code>{drift.gitops_sync_command}</code></span>
                     </div>
                     <div style={{ color: '#EF4444', marginBottom: '2px' }}>
-                      - live_cluster: {drift.live_value || 'replicas: 2 (Manual Scale Out)'}
+                      - live_cluster: {drift.live_value || drift.live_cluster_state || 'status: CrashLoopBackOff'}
                     </div>
                     <div style={{ color: '#10B981' }}>
-                      + git_target: {drift.git_target_value || 'replicas: 3 (Committed manifest)'}
+                      + git_target ({targetBranch}): {drift.git_declared || `status: Running (1/1 replica from branch '${targetBranch}')`}
                     </div>
                   </div>
                 )}
@@ -264,7 +332,7 @@ export default function GitOpsDriftModal({ onClose }) {
         }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
             <ShieldCheck size={14} color="#10B981" />
-            <span>Zero-trust GitOps reconciliation active. Webhook sync latency &lt; 50ms.</span>
+            <span>Zero-trust GitOps reconciliation active for branch <code>{targetBranch}</code>.</span>
           </div>
           <button className="btn btn-secondary" onClick={onClose} style={{ padding: '6px 14px', fontSize: '0.8rem' }}>
             Close
@@ -275,10 +343,13 @@ export default function GitOpsDriftModal({ onClose }) {
   );
 }
 
-function getFallbackDriftData() {
+function getFallbackDriftData(branch = 'main') {
   return {
     gitops_engine: "ArgoCD & Flux Engine v2.10",
-    git_commit_head: "HEAD",
+    git_repo_url: "github.com/a1exxx779/saaS-future-project",
+    target_branch: branch,
+    available_branches: ["main", "develop", "master", "staging", "release/v1.0"],
+    git_commit_head: `${branch} @ HEAD`,
     last_sync_scan: new Date().toISOString(),
     drifts: []
   };

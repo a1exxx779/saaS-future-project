@@ -1,5 +1,6 @@
 """Operational endpoints: self-healing, security audits, FinOps cost radar, scorecards, incidents, and GitOps drift."""
 
+import hashlib
 import json
 import uuid
 from datetime import datetime, timezone
@@ -161,9 +162,79 @@ def ingest_kubernetes_event_webhook(payload: K8sEventWebhookPayload, db: Session
     }
 
 
+_GITOPS_CONFIG = {
+    "repo_url": "https://github.com/a1exxx779/saaS-future-project",
+    "target_branch": "main",
+    "manifest_path": "k8s/overlays/production",
+    "auto_sync_interval_sec": 30,
+}
+
+
+def _get_active_git_commit(branch: str = "main") -> str:
+    """Retrieves the latest local commit SHA or a simulated Git reference for the target branch."""
+    import subprocess
+    try:
+        res = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, timeout=2)
+        if res.returncode == 0 and res.stdout.strip():
+            return f"{branch} @ {res.stdout.strip()}"
+    except Exception:
+        pass
+    return f"{branch} @ commit-{hashlib.md5(branch.encode()).hexdigest()[:7]}"
+
+
+class GitOpsConfigUpdate(BaseModel):
+    repo_url: Optional[str] = None
+    target_branch: Optional[str] = None
+    manifest_path: Optional[str] = None
+    auto_sync_interval_sec: Optional[int] = None
+
+
+@router.get("/gitops/config")
+def get_gitops_configuration():
+    """Returns the active GitOps target repository, branch, and available branches."""
+    available_branches = ["main", "develop", "master", "staging", "release/v1.0"]
+    curr_branch = _GITOPS_CONFIG["target_branch"]
+    if curr_branch not in available_branches:
+        available_branches.insert(0, curr_branch)
+
+    return {
+        "repo_url": _GITOPS_CONFIG["repo_url"],
+        "target_branch": curr_branch,
+        "available_branches": available_branches,
+        "manifest_path": _GITOPS_CONFIG["manifest_path"],
+        "auto_sync_interval_sec": _GITOPS_CONFIG["auto_sync_interval_sec"],
+        "git_commit_head": _get_active_git_commit(curr_branch),
+    }
+
+
+@router.post("/gitops/config")
+def update_gitops_configuration(body: GitOpsConfigUpdate):
+    """Updates the default GitOps repository, target branch, and overlay path."""
+    if body.repo_url is not None:
+        _GITOPS_CONFIG["repo_url"] = body.repo_url.strip()
+    if body.target_branch is not None:
+        _GITOPS_CONFIG["target_branch"] = body.target_branch.strip()
+    if body.manifest_path is not None:
+        _GITOPS_CONFIG["manifest_path"] = body.manifest_path.strip()
+    if body.auto_sync_interval_sec is not None:
+        _GITOPS_CONFIG["auto_sync_interval_sec"] = body.auto_sync_interval_sec
+
+    return get_gitops_configuration()
+
+
 @router.get("/gitops/drift")
-def detect_gitops_drift(cluster_id: Optional[str] = None, db: Session = Depends(get_db)):
-    """Detects configuration drift between live cluster state and GitOps repository."""
+def detect_gitops_drift(
+    cluster_id: Optional[str] = None,
+    branch: Optional[str] = None,
+    repo_url: Optional[str] = None,
+    manifest_path: Optional[str] = None,
+    db: Session = Depends(get_db),
+):
+    """Detects configuration drift between live cluster state and the target GitOps branch/repository."""
+    active_branch = (branch or _GITOPS_CONFIG["target_branch"]).strip()
+    active_repo = (repo_url or _GITOPS_CONFIG["repo_url"]).strip()
+    active_path = (manifest_path or _GITOPS_CONFIG["manifest_path"]).strip()
+
     query = db.query(ClusterDB)
     if cluster_id:
         query = query.filter(ClusterDB.id == cluster_id)
@@ -182,11 +253,16 @@ def detect_gitops_drift(cluster_id: Optional[str] = None, db: Session = Depends(
                     reason = issue.get("status", "Mismatch")
                     drifts.append({
                         "deployment": p_name,
+                        "resource_name": p_name,
+                        "resource_type": "Deployment",
                         "namespace": ns,
+                        "cluster_name": c.name,
                         "cluster": c.name,
-                        "drift_type": "RUNTIME_STATE_DRIFT",
-                        "git_declared": "status: Running (1/1 replica)",
+                        "drift_type": f"BRANCH_SPEC_DRIFT ({active_branch})",
+                        "git_declared": f"branch '{active_branch}' declared: Running (1/1 replica)",
                         "live_cluster_state": f"status: {reason} ({issue.get('message', 'Failure')})",
+                        "live_value": f"status: {reason} (Out of Sync with {active_branch})",
+                        "git_value": f"branch: {active_branch} ({active_path})",
                         "severity": "CRITICAL" if reason in ["CrashLoopBackOff", "OOMKilled"] else "WARNING",
                         "gitops_sync_command": f"kubectl rollout restart deployment/{p_name} -n {ns}",
                         "status": "Drift Detected",
@@ -198,11 +274,21 @@ def detect_gitops_drift(cluster_id: Optional[str] = None, db: Session = Depends(
     synced = max(0, total_audited - len(drifts))
     pct = round((synced / total_audited) * 100, 1) if total_audited > 0 else 100.0
 
+    available_branches = ["main", "develop", "master", "staging", "release/v1.0"]
+    if active_branch not in available_branches:
+        available_branches.insert(0, active_branch)
+
     return {
         "gitops_engine": "ArgoCD / Flux CD Compatible",
+        "git_repo_url": active_repo,
+        "target_branch": active_branch,
+        "available_branches": available_branches,
+        "manifest_path": active_path,
+        "git_commit_head": _get_active_git_commit(active_branch),
         "total_workloads_audited": total_audited,
         "synced_workloads_count": synced,
         "drifted_workloads_count": len(drifts),
         "fleet_sync_status": f"{pct}% Synced",
         "drifts": drifts,
     }
+

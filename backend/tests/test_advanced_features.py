@@ -56,15 +56,29 @@ def test_ingest_kubernetes_event_webhook():
 
 
 def test_detect_gitops_drift():
-    # 1. Clean state check
-    response = client.get("/api/v1/gitops/drift")
+    # 1. Test GitOps Config endpoint
+    cfg_res = client.get("/api/v1/gitops/config")
+    assert cfg_res.status_code == 200
+    cfg_data = cfg_res.json()
+    assert "target_branch" in cfg_data
+    assert "available_branches" in cfg_data
+    assert "develop" in cfg_data["available_branches"]
+
+    # 2. Update default GitOps branch to develop
+    post_cfg = client.post("/api/v1/gitops/config", json={"target_branch": "develop"})
+    assert post_cfg.status_code == 200
+    assert post_cfg.json()["target_branch"] == "develop"
+
+    # 3. Clean state check with explicit branch param
+    response = client.get("/api/v1/gitops/drift?branch=develop")
     assert response.status_code == 200
     data = response.json()
     assert "gitops_engine" in data
+    assert data["target_branch"] == "develop"
     assert "drifts" in data
     assert isinstance(data["drifts"], list)
 
-    # 2. Dynamic drift with live failing workload
+    # 4. Dynamic drift with live failing workload
     import json
 
     from app.db.database import SessionLocal
@@ -85,16 +99,20 @@ def test_detect_gitops_drift():
     db.add(c)
     db.commit()
     try:
-        res = client.get("/api/v1/gitops/drift")
+        res = client.get("/api/v1/gitops/drift?branch=develop")
         assert res.status_code == 200
         d = res.json()
         assert d["drifted_workloads_count"] >= 1
         assert any(x["deployment"] == "payments-api" for x in d["drifts"])
         assert "gitops_sync_command" in d["drifts"][0]
+        assert "develop" in d["drifts"][0]["drift_type"]
     finally:
+        # Reset back to main branch
+        client.post("/api/v1/gitops/config", json={"target_branch": "main"})
         db.delete(c)
         db.commit()
         db.close()
+
 
 
 def test_delete_cluster_lifecycle():
