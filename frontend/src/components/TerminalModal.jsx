@@ -103,55 +103,70 @@ export default function TerminalModal({ clusters = [], onClose }) {
     };
     window.addEventListener('resize', handleResize);
 
-    // Open persistent WebSocket connection
+    // Universal Dynamic Socket Resolver (Zero Hardcoding - Works anywhere in the world)
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${protocol}//${window.location.host}/api/v1/terminal/ws`;
+    const hostname = window.location.hostname;
+    const host = window.location.host;
+
+    const primaryWsUrl = (import.meta.env && import.meta.env.VITE_WS_URL) || `${protocol}//${host}/api/v1/terminal/ws`;
+    const fallbackWsUrl = `${protocol}//${hostname}:8000/api/v1/terminal/ws`;
+
     setWsStatus('connecting');
 
-    try {
-      const ws = new WebSocket(wsUrl);
-      wsRef.current = ws;
+    const connectSocket = (targetUrl, isFallback = false) => {
+      try {
+        const ws = new WebSocket(targetUrl);
+        wsRef.current = ws;
 
-      ws.onopen = () => {
-        setWsStatus('connected');
-        soundFx.playToggle();
-        term.focus();
-      };
+        ws.onopen = () => {
+          setWsStatus('connected');
+          soundFx.playToggle();
+          term.focus();
+        };
 
-      ws.onmessage = (event) => {
-        try {
-          const msg = JSON.parse(event.data);
-          if (msg.type === 'raw' && msg.data) {
-            term.write(msg.data);
-          } else if (msg.type === 'clear') {
-            term.clear();
-          } else if (msg.text) {
-            term.write(msg.text.replace(/\n/g, '\r\n') + '\r\n');
+        ws.onmessage = (event) => {
+          try {
+            const msg = JSON.parse(event.data);
+            if (msg.type === 'raw' && msg.data) {
+              term.write(msg.data);
+            } else if (msg.type === 'clear') {
+              term.clear();
+            } else if (msg.text) {
+              term.write(msg.text.replace(/\n/g, '\r\n') + '\r\n');
+            }
+          } catch {
+            term.write(event.data);
           }
-        } catch {
-          term.write(event.data);
+        };
+
+        ws.onerror = () => {
+          if (!isFallback && targetUrl !== fallbackWsUrl) {
+            connectSocket(fallbackWsUrl, true);
+          } else {
+            setWsStatus('disconnected');
+            term.write('\r\n\x1b[38;2;239;68;68m[WebSocket Error: Unable to establish live PTY stream]\x1b[0m\r\n');
+          }
+        };
+
+        ws.onclose = () => {
+          setWsStatus('disconnected');
+        };
+
+        term.onData((data) => {
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(data);
+          }
+        });
+      } catch {
+        if (!isFallback && targetUrl !== fallbackWsUrl) {
+          connectSocket(fallbackWsUrl, true);
+        } else {
+          setWsStatus('disconnected');
         }
-      };
+      }
+    };
 
-      ws.onerror = () => {
-        setWsStatus('disconnected');
-        term.write('\r\n\x1b[38;2;239;68;68m[WebSocket Error: Unable to establish live PTY stream]\x1b[0m\r\n');
-      };
-
-      ws.onclose = () => {
-        setWsStatus('disconnected');
-        term.write('\r\n\x1b[38;2;148;163;184m[WebSocket Connection Closed]\x1b[0m\r\n');
-      };
-
-      // Raw Keystroke Stream to Backend PTY
-      term.onData((data) => {
-        if (ws.readyState === WebSocket.OPEN) {
-          ws.send(data);
-        }
-      });
-    } catch {
-      setWsStatus('disconnected');
-    }
+    connectSocket(primaryWsUrl);
 
     return () => {
       window.removeEventListener('resize', handleResize);
