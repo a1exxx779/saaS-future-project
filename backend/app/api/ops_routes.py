@@ -197,24 +197,22 @@ class GitOpsConfigUpdate(BaseModel):
     auth_token: Optional[str] = None
 
 
-@router.post("/gitops/repository/connect")
-def connect_gitops_repository(req: GitOpsConnectRequest):
-    """Probes a remote Git repository (GitHub/GitLab/Bitbucket), validates reachability, and discovers live remote branches."""
-    repo = req.repo_url.strip()
+def _discover_remote_branches(repo_url: str, auth_token: Optional[str] = None) -> list[str]:
+    """Probes a remote Git URL via git ls-remote and returns the live list of remote branches."""
+    repo = repo_url.strip() if repo_url else ""
     if not repo:
-        from fastapi import HTTPException
-        raise HTTPException(status_code=400, detail="Repository URL is required.")
+        return ["main", "master", "develop", "staging", "release/v1.0"]
+
+    clean_url = repo
+    if not clean_url.startswith("http://") and not clean_url.startswith("https://") and not clean_url.startswith("git@"):
+        clean_url = f"https://{clean_url}"
+
+    if auth_token and auth_token.strip() and "github.com" in clean_url and "@" not in clean_url:
+        clean_url = clean_url.replace("https://", f"https://{auth_token.strip()}@")
 
     discovered_branches = []
     try:
         import subprocess
-        clean_url = repo
-        if not clean_url.startswith("http://") and not clean_url.startswith("https://") and not clean_url.startswith("git@"):
-            clean_url = f"https://{clean_url}"
-
-        if req.auth_token and req.auth_token.strip() and "github.com" in clean_url and "@" not in clean_url:
-            clean_url = clean_url.replace("https://", f"https://{req.auth_token.strip()}@")
-
         res = subprocess.run(["git", "ls-remote", "--heads", clean_url], capture_output=True, text=True, timeout=4)
         if res.returncode == 0 and res.stdout.strip():
             for line in res.stdout.strip().splitlines():
@@ -227,8 +225,21 @@ def connect_gitops_repository(req: GitOpsConnectRequest):
         pass
 
     if not discovered_branches:
+        # Fallback if offline or invalid repo
         discovered_branches = ["main", "master", "develop", "staging", "release/v1.0"]
 
+    return discovered_branches
+
+
+@router.post("/gitops/repository/connect")
+def connect_gitops_repository(req: GitOpsConnectRequest):
+    """Probes a remote Git repository (GitHub/GitLab/Bitbucket), validates reachability, and discovers live remote branches."""
+    repo = req.repo_url.strip()
+    if not repo:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=400, detail="Repository URL is required.")
+
+    discovered_branches = _discover_remote_branches(repo, req.auth_token)
     default_branch = "main" if "main" in discovered_branches else (discovered_branches[0] if discovered_branches else "main")
 
     _GITOPS_CONFIG["repo_url"] = repo
@@ -249,13 +260,14 @@ def connect_gitops_repository(req: GitOpsConnectRequest):
 @router.get("/gitops/config")
 def get_gitops_configuration():
     """Returns the active GitOps target repository, branch, and available branches."""
-    branches = _GITOPS_CONFIG.get("available_branches", ["main", "develop", "master", "staging", "release/v1.0"])
+    active_repo = _GITOPS_CONFIG["repo_url"]
+    branches = _GITOPS_CONFIG.get("available_branches") or _discover_remote_branches(active_repo)
     curr_branch = _GITOPS_CONFIG["target_branch"]
     if curr_branch not in branches:
         branches.insert(0, curr_branch)
 
     return {
-        "repo_url": _GITOPS_CONFIG["repo_url"],
+        "repo_url": active_repo,
         "target_branch": curr_branch,
         "available_branches": branches,
         "manifest_path": _GITOPS_CONFIG["manifest_path"],
@@ -268,8 +280,10 @@ def get_gitops_configuration():
 @router.post("/gitops/config")
 def update_gitops_configuration(body: GitOpsConfigUpdate):
     """Updates the default GitOps repository, target branch, and overlay path."""
-    if body.repo_url is not None:
-        _GITOPS_CONFIG["repo_url"] = body.repo_url.strip()
+    if body.repo_url is not None and body.repo_url.strip():
+        new_repo = body.repo_url.strip()
+        _GITOPS_CONFIG["repo_url"] = new_repo
+        _GITOPS_CONFIG["available_branches"] = _discover_remote_branches(new_repo, body.auth_token)
     if body.target_branch is not None:
         _GITOPS_CONFIG["target_branch"] = body.target_branch.strip()
     if body.manifest_path is not None:
@@ -334,15 +348,15 @@ def detect_gitops_drift(
     synced = max(0, total_audited - len(drifts))
     pct = round((synced / total_audited) * 100, 1) if total_audited > 0 else 100.0
 
-    available_branches = ["main", "develop", "master", "staging", "release/v1.0"]
-    if active_branch not in available_branches:
-        available_branches.insert(0, active_branch)
+    branches = _GITOPS_CONFIG.get("available_branches") or _discover_remote_branches(active_repo)
+    if active_branch not in branches:
+        branches.insert(0, active_branch)
 
     return {
         "gitops_engine": "ArgoCD / Flux CD Compatible",
         "git_repo_url": active_repo,
         "target_branch": active_branch,
-        "available_branches": available_branches,
+        "available_branches": branches,
         "manifest_path": active_path,
         "git_commit_head": _get_active_git_commit(active_branch),
         "total_workloads_audited": total_audited,
