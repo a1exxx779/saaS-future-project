@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Settings, Key, Trash2, Shield, Bot, Sparkles, Check, AlertCircle, Eye, EyeOff, Zap, FolderGit2, Plug, GitBranch } from 'lucide-react';
+import { Settings, Key, Trash2, Shield, Bot, Sparkles, Check, AlertCircle, Eye, EyeOff, Zap, FolderGit2, Plug, GitBranch, RefreshCw } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 
 export default function SettingsPage({
