@@ -27,6 +27,24 @@ def test_terminal_exec_kubectl_get_pods():
     assert data["is_safe"] is True
 
 
+def test_terminal_exec_kubectl_get_all():
+    """Tests kubectl get all -A heavy dump."""
+    response = client.post("/api/v1/terminal/exec", json={"command": "kubectl get all -A"})
+    assert response.status_code == 200
+    data = response.json()
+    assert data["exit_code"] == 0
+    assert "service/kubernetes" in data["stdout"] or "pod/" in data["stdout"]
+
+
+def test_terminal_exec_diagnose_cluster():
+    """Tests diagnose-cluster 6-point autonomous SRE deep scan."""
+    response = client.post("/api/v1/terminal/exec", json={"command": "diagnose-cluster"})
+    assert response.status_code == 200
+    data = response.json()
+    assert data["exit_code"] == 0
+    assert "AUTONOMOUS SRE DEEP DIAGNOSTIC SCAN REPORT" in data["stdout"]
+
+
 def test_terminal_exec_kubectl_top_nodes():
     """Tests kubectl top nodes dynamic execution."""
     response = client.post("/api/v1/terminal/exec", json={"command": "kubectl top nodes"})

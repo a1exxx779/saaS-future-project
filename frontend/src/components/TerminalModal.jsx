@@ -195,9 +195,10 @@ export default function TerminalModal({ clusters = [], onClose }) {
   };
 
   const quickPills = [
-    'kubectl get pods -A',
-    'kubectl top nodes',
-    'kubectl logs workload',
+    'kubectl get all -A',
+    'diagnose-cluster',
+    'ipconfig',
+    'netstat',
     'git status',
     'self-heal',
     'help'
