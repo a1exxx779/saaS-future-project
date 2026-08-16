@@ -311,54 +311,187 @@ def execute_terminal_command(req: TerminalExecRequest, db: Session = Depends(get
 
 @router.websocket("/terminal/ws")
 async def terminal_websocket_endpoint(websocket: WebSocket, db: Session = Depends(get_db)):
-    """Pattern B: Interactive real-time WebSocket terminal stream."""
+    """Pattern B: Interactive real-time WebSocket PTY streaming for xterm.js."""
     await websocket.accept()
-    await websocket.send_text(
-        json.dumps({
-            "type": "system",
-            "text": "⚡ Connected to ZELQORA WebSocket Cloud Shell [Interactive PTY Mode v1.0]\r\nType commands live or send 'help' for diagnostics.\r\n",
-        })
+
+    welcome_banner = (
+        "\r\n\x1b[38;2;139;92;246m╔══════════════════════════════════════════════════════════════════════════╗\x1b[0m\r\n"
+        "\x1b[38;2;139;92;246m║\x1b[0m  \x1b[1;38;2;6;182;212mZELQORA Interactive PTY Cloud Shell [xterm.js Engine v2.0]\x1b[0m            \x1b[38;2;139;92;246m║\x1b[0m\r\n"
+        "\x1b[38;2;139;92;246m║\x1b[0m  \x1b[38;2;167;243;208m• Live Character-by-Character PTY Keystroke Streaming Active\x1b[0m            \x1b[38;2;139;92;246m║\x1b[0m\r\n"
+        "\x1b[38;2;139;92;246m║\x1b[0m  \x1b[38;2;148;163;184m• Press TAB for Autocomplete | Type 'help' for Fleet Commands\x1b[0m           \x1b[38;2;139;92;246m║\x1b[0m\r\n"
+        "\x1b[38;2;139;92;246m╚══════════════════════════════════════════════════════════════════════════╝\x1b[0m\r\n"
     )
+    prompt_str = "\r\n\x1b[38;2;192;132;252mzelqora@fleet-sre\x1b[0m:\x1b[38;2;6;182;212m/k8s\x1b[0m$ "
+
+    # Send initial welcome and prompt
+    await websocket.send_text(json.dumps({
+        "type": "raw",
+        "data": welcome_banner + prompt_str,
+        "text": welcome_banner + prompt_str
+    }))
+
+    current_line = ""
+    autocomplete_candidates = [
+        "kubectl get all -A",
+        "kubectl get pods -A",
+        "kubectl top nodes",
+        "kubectl top pods -A",
+        "kubectl logs workload",
+        "diagnose-cluster",
+        "ipconfig",
+        "netstat",
+        "nslookup google.com",
+        "git status",
+        "git branch -a",
+        "helm list",
+        "ping 8.8.8.8",
+        "curl -I https://api.github.com",
+        "self-heal cluster-01",
+        "clear",
+        "help"
+    ]
 
     try:
         while True:
-            data = await websocket.receive_text()
+            raw_input = await websocket.receive_text()
+
+            # Check if this is a structured JSON command payload (from quick pills)
+            is_json = False
+            command_to_exec = None
             try:
-                msg = json.loads(data)
-                command = msg.get("command", "").strip()
+                msg = json.loads(raw_input)
+                if isinstance(msg, dict) and "command" in msg:
+                    is_json = True
+                    command_to_exec = msg.get("command", "").strip()
             except Exception:
-                command = data.strip()
+                is_json = False
 
-            if not command:
-                continue
+            if is_json and command_to_exec:
+                # Echo the pill command to screen
+                await websocket.send_text(json.dumps({
+                    "type": "raw",
+                    "data": f"{command_to_exec}\r\n"
+                }))
 
-            if command.lower() == "clear":
-                await websocket.send_text(json.dumps({"type": "clear", "text": ""}))
-                continue
+                if command_to_exec.lower() == "clear":
+                    await websocket.send_text(json.dumps({
+                        "type": "raw",
+                        "data": "\x1b[2J\x1b[H" + prompt_str
+                    }))
+                    current_line = ""
+                    continue
 
-            is_safe, reason = is_command_safe(command)
-            if not is_safe:
-                await websocket.send_text(
-                    json.dumps({
-                        "type": "error",
-                        "text": f"\r\n❌ BLOCKED BY SRE GUARD: {reason}\r\n",
-                    })
+                is_safe, reason = is_command_safe(command_to_exec)
+                if not is_safe:
+                    await websocket.send_text(json.dumps({
+                        "type": "raw",
+                        "data": f"\x1b[38;2;239;68;68m❌ BLOCKED BY SRE GUARD: {reason}\x1b[0m\r\n" + prompt_str
+                    }))
+                    current_line = ""
+                    continue
+
+                loop = asyncio.get_event_loop()
+                stdout, stderr, exit_code = await loop.run_in_executor(
+                    None, execute_sre_command, command_to_exec, db, None
                 )
+                output_text = stdout if exit_code == 0 else (stderr or stdout)
+                formatted_lines = output_text.replace("\n", "\r\n")
+                color_code = "\x1b[38;2;167;243;208m" if exit_code == 0 else "\x1b[38;2;248;113;113m"
+
+                await websocket.send_text(json.dumps({
+                    "type": "raw",
+                    "data": f"{color_code}{formatted_lines}\x1b[0m\r\n" + prompt_str,
+                    "text": output_text
+                }))
+                current_line = ""
                 continue
 
-            # Execute command asynchronously without blocking WebSocket event loop
-            loop = asyncio.get_event_loop()
-            stdout, stderr, exit_code = await loop.run_in_executor(
-                None, execute_sre_command, command, db, None
-            )
+            # Process Raw Character Keystrokes (xterm.js stream)
+            for char in raw_input:
+                # Enter / Return (Carriage Return)
+                if char in ("\r", "\n"):
+                    trimmed_cmd = current_line.strip()
+                    await websocket.send_text(json.dumps({"type": "raw", "data": "\r\n"}))
 
-            response_payload = {
-                "type": "output" if exit_code == 0 else "error",
-                "text": stdout if exit_code == 0 else (stderr or stdout),
-                "exit_code": exit_code,
-                "command": command,
-            }
-            await websocket.send_text(json.dumps(response_payload))
+                    if not trimmed_cmd:
+                        await websocket.send_text(json.dumps({"type": "raw", "data": prompt_str}))
+                        current_line = ""
+                        continue
+
+                    if trimmed_cmd.lower() == "clear":
+                        await websocket.send_text(json.dumps({
+                            "type": "raw",
+                            "data": "\x1b[2J\x1b[H" + prompt_str
+                        }))
+                        current_line = ""
+                        continue
+
+                    is_safe, reason = is_command_safe(trimmed_cmd)
+                    if not is_safe:
+                        await websocket.send_text(json.dumps({
+                            "type": "raw",
+                            "data": f"\x1b[38;2;239;68;68m❌ BLOCKED BY SRE GUARD: {reason}\x1b[0m\r\n" + prompt_str
+                        }))
+                        current_line = ""
+                        continue
+
+                    loop = asyncio.get_event_loop()
+                    stdout, stderr, exit_code = await loop.run_in_executor(
+                        None, execute_sre_command, trimmed_cmd, db, None
+                    )
+                    output_text = stdout if exit_code == 0 else (stderr or stdout)
+                    formatted_lines = output_text.replace("\n", "\r\n")
+                    color_code = "\x1b[38;2;167;243;208m" if exit_code == 0 else "\x1b[38;2;248;113;113m"
+
+                    await websocket.send_text(json.dumps({
+                        "type": "raw",
+                        "data": f"{color_code}{formatted_lines}\x1b[0m\r\n" + prompt_str,
+                        "text": output_text
+                    }))
+                    current_line = ""
+
+                # Backspace (\x7f or \x08)
+                elif char in ("\x7f", "\x08"):
+                    if len(current_line) > 0:
+                        current_line = current_line[:-1]
+                        await websocket.send_text(json.dumps({
+                            "type": "raw",
+                            "data": "\b \b"
+                        }))
+
+                # Ctrl + C (\x03)
+                elif char == "\x03":
+                    await websocket.send_text(json.dumps({
+                        "type": "raw",
+                        "data": "^C\r\n" + prompt_str
+                    }))
+                    current_line = ""
+
+                # Tab Key Autocompletion (\t)
+                elif char == "\t":
+                    if current_line:
+                        matches = [c for c in autocomplete_candidates if c.startswith(current_line)]
+                        if len(matches) == 1:
+                            completion = matches[0][len(current_line):]
+                            current_line = matches[0]
+                            await websocket.send_text(json.dumps({
+                                "type": "raw",
+                                "data": completion
+                            }))
+                        elif len(matches) > 1:
+                            suggestions = "\r\n" + "   ".join(matches) + "\r\n" + prompt_str + current_line
+                            await websocket.send_text(json.dumps({
+                                "type": "raw",
+                                "data": suggestions
+                            }))
+
+                # Printable Characters
+                elif ord(char) >= 32:
+                    current_line += char
+                    await websocket.send_text(json.dumps({
+                        "type": "raw",
+                        "data": char
+                    }))
 
     except WebSocketDisconnect:
         pass

@@ -1,13 +1,16 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Terminal, X, Play, RefreshCw, Copy, Check, Zap, Globe, Shield, Trash2, ArrowUpRight } from 'lucide-react';
+import { Terminal as TerminalIcon, X, Play, RefreshCw, Copy, Check, Zap, Globe, Shield, Trash2, ArrowUpRight } from 'lucide-react';
+import { Terminal } from '@xterm/xterm';
+import { FitAddon } from '@xterm/addon-fit';
+import '@xterm/xterm/css/xterm.css';
 import { soundFx } from '../utils/audioFx';
 
 export default function TerminalModal({ clusters = [], onClose }) {
-  const [mode, setMode] = useState('REST_CLI'); // 'REST_CLI' (Pattern A) or 'WS_STREAM' (Pattern B)
+  const [mode, setMode] = useState('WS_STREAM'); // Default to True Interactive PTY Cloud Shell!
   const [history, setHistory] = useState([
-    { type: 'system', text: 'ZELQORA Hybrid SRE Cloud Shell [Version 2.0.0-DualEngine]' },
-    { type: 'system', text: 'Pattern A (Fast REST CLI) + Pattern B (WebSocket Streaming) Active.' },
-    { type: 'system', text: 'Type "help", "kubectl get pods", or click a quick diagnostic pill below.\n' }
+    { type: 'system', text: 'ZELQORA Hybrid SRE Cloud Shell [Version 2.5.0-DualEngine]' },
+    { type: 'system', text: 'Pattern A (Fast REST CLI) + Pattern B (True Raw xterm.js PTY Cloud Shell) Active.' },
+    { type: 'system', text: 'Type "help", "kubectl get all -A", "diagnose-cluster", or click a quick diagnostic pill below.\n' }
   ]);
   const [inputVal, setInputVal] = useState('');
   const [commandHistory, setCommandHistory] = useState([]);
@@ -19,75 +22,148 @@ export default function TerminalModal({ clusters = [], onClose }) {
   const bottomRef = useRef(null);
   const inputRef = useRef(null);
   const wsRef = useRef(null);
+  const xtermContainerRef = useRef(null);
+  const xtermInstanceRef = useRef(null);
+  const fitAddonRef = useRef(null);
 
+  // Auto-scroll for REST CLI
   useEffect(() => {
-    if (bottomRef.current) {
+    if (mode === 'REST_CLI' && bottomRef.current) {
       bottomRef.current.scrollIntoView({ behavior: 'smooth' });
     }
-  }, [history]);
+  }, [history, mode]);
 
   useEffect(() => {
-    if (inputRef.current) {
+    if (mode === 'REST_CLI' && inputRef.current) {
       inputRef.current.focus();
     }
   }, [mode]);
 
-  // Handle WebSocket Lifecycle for Mode B
+  // Handle True Raw Interactive xterm.js PTY Shell for Mode B
   useEffect(() => {
-    if (mode === 'WS_STREAM') {
-      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const wsUrl = `${protocol}//${window.location.host}/api/v1/terminal/ws`;
-      setWsStatus('connecting');
-
-      try {
-        const ws = new WebSocket(wsUrl);
-        wsRef.current = ws;
-
-        ws.onopen = () => {
-          setWsStatus('connected');
-          soundFx.playToggle();
-        };
-
-        ws.onmessage = (event) => {
-          try {
-            const data = JSON.parse(event.data);
-            if (data.type === 'clear') {
-              setHistory([]);
-            } else {
-              setHistory((prev) => [...prev, {
-                type: data.type || (data.exit_code === 0 ? 'output' : 'error'),
-                text: data.text || JSON.stringify(data),
-                exit_code: data.exit_code
-              }]);
-            }
-          } catch {
-            setHistory((prev) => [...prev, { type: 'output', text: event.data }]);
-          }
-        };
-
-        ws.onerror = () => {
-          setWsStatus('disconnected');
-        };
-
-        ws.onclose = () => {
-          setWsStatus('disconnected');
-        };
-
-        return () => {
-          if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
-            ws.close();
-          }
-        };
-      } catch {
-        setWsStatus('disconnected');
-      }
-    } else {
+    if (mode !== 'WS_STREAM') {
       if (wsRef.current) {
         wsRef.current.close();
         wsRef.current = null;
       }
+      if (xtermInstanceRef.current) {
+        xtermInstanceRef.current.dispose();
+        xtermInstanceRef.current = null;
+      }
+      setWsStatus('disconnected');
+      return;
+    }
+
+    if (!xtermContainerRef.current) return;
+
+    // Initialize xterm.js terminal instance
+    const term = new Terminal({
+      cursorBlink: true,
+      cursorStyle: 'block',
+      fontFamily: 'Consolas, Monaco, "Courier New", monospace',
+      fontSize: 13,
+      lineHeight: 1.25,
+      theme: {
+        background: '#070A12',
+        foreground: '#F8FAFC',
+        cursor: '#06B6D4',
+        cursorAccent: '#070A12',
+        selectionBackground: 'rgba(139, 92, 246, 0.35)',
+        black: '#0F172A',
+        red: '#F87171',
+        green: '#34D399',
+        yellow: '#FBBF24',
+        blue: '#60A5FA',
+        magenta: '#C084FC',
+        cyan: '#22D3EE',
+        white: '#F8FAFC',
+        brightBlack: '#64748B',
+        brightRed: '#EF4444',
+        brightGreen: '#10B981',
+        brightYellow: '#F59E0B',
+        brightBlue: '#3B82F6',
+        brightMagenta: '#A855F7',
+        brightCyan: '#06B6D4',
+        brightWhite: '#FFFFFF'
+      }
+    });
+
+    const fitAddon = new FitAddon();
+    term.loadAddon(fitAddon);
+    term.open(xtermContainerRef.current);
+    fitAddon.fit();
+
+    xtermInstanceRef.current = term;
+    fitAddonRef.current = fitAddon;
+
+    const handleResize = () => {
+      try {
+        fitAddon.fit();
+      } catch {}
+    };
+    window.addEventListener('resize', handleResize);
+
+    // Open persistent WebSocket connection
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const wsUrl = `${protocol}//${window.location.host}/api/v1/terminal/ws`;
+    setWsStatus('connecting');
+
+    try {
+      const ws = new WebSocket(wsUrl);
+      wsRef.current = ws;
+
+      ws.onopen = () => {
+        setWsStatus('connected');
+        soundFx.playToggle();
+        term.focus();
+      };
+
+      ws.onmessage = (event) => {
+        try {
+          const msg = JSON.parse(event.data);
+          if (msg.type === 'raw' && msg.data) {
+            term.write(msg.data);
+          } else if (msg.type === 'clear') {
+            term.clear();
+          } else if (msg.text) {
+            term.write(msg.text.replace(/\n/g, '\r\n') + '\r\n');
+          }
+        } catch {
+          term.write(event.data);
+        }
+      };
+
+      ws.onerror = () => {
+        setWsStatus('disconnected');
+        term.write('\r\n\x1b[38;2;239;68;68m[WebSocket Error: Unable to establish live PTY stream]\x1b[0m\r\n');
+      };
+
+      ws.onclose = () => {
+        setWsStatus('disconnected');
+        term.write('\r\n\x1b[38;2;148;163;184m[WebSocket Connection Closed]\x1b[0m\r\n');
+      };
+
+      // Raw Keystroke Stream to Backend PTY
+      term.onData((data) => {
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(data);
+        }
+      });
+    } catch {
       setWsStatus('disconnected');
     }
+
+    return () => {
+      window.removeEventListener('resize', handleResize);
+      if (wsRef.current) {
+        wsRef.current.close();
+        wsRef.current = null;
+      }
+      if (xtermInstanceRef.current) {
+        xtermInstanceRef.current.dispose();
+        xtermInstanceRef.current = null;
+      }
+    };
   }, [mode]);
 
   const handleCommand = async (cmd) => {
@@ -95,7 +171,17 @@ export default function TerminalModal({ clusters = [], onClose }) {
     if (!trimmed) return;
 
     soundFx.playClick();
-    const promptLine = { type: 'prompt', text: `zelqora@fleet-sre [${mode === 'REST_CLI' ? 'REST' : 'WS'}]:~$ ${trimmed}` };
+
+    // Mode 2: If in WebSocket Mode, forward to xterm.js & WebSocket
+    if (mode === 'WS_STREAM') {
+      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+        wsRef.current.send(JSON.stringify({ command: trimmed }));
+      }
+      return;
+    }
+
+    // Mode 1: Fast REST CLI Execution
+    const promptLine = { type: 'prompt', text: `zelqora@fleet-sre [REST]:~$ ${trimmed}` };
     setHistory((prev) => [...prev, promptLine]);
     setCommandHistory((prev) => [...prev, trimmed]);
     setHistoryIdx(-1);
@@ -106,13 +192,6 @@ export default function TerminalModal({ clusters = [], onClose }) {
       return;
     }
 
-    // Pattern B (WebSocket Streaming Mode)
-    if (mode === 'WS_STREAM' && wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify({ command: trimmed }));
-      return;
-    }
-
-    // Pattern A (Fast Dynamic REST CLI Execution)
     setIsExecuting(true);
     try {
       const res = await fetch('/api/v1/terminal/exec', {
@@ -188,8 +267,15 @@ export default function TerminalModal({ clusters = [], onClose }) {
 
   const copyTerminalOutput = () => {
     soundFx.playClick();
-    const fullText = history.map((h) => h.text).join('\n');
-    navigator.clipboard.writeText(fullText);
+    if (mode === 'WS_STREAM' && xtermInstanceRef.current) {
+      xtermInstanceRef.current.selectAll();
+      const selected = xtermInstanceRef.current.getSelection();
+      navigator.clipboard.writeText(selected || 'ZELQORA Terminal Buffer');
+      xtermInstanceRef.current.clearSelection();
+    } else {
+      const fullText = history.map((h) => h.text).join('\n');
+      navigator.clipboard.writeText(fullText);
+    }
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
@@ -200,7 +286,7 @@ export default function TerminalModal({ clusters = [], onClose }) {
     'ipconfig',
     'netstat',
     'git status',
-    'self-heal',
+    'self-heal cluster-01',
     'help'
   ];
 
@@ -209,8 +295,8 @@ export default function TerminalModal({ clusters = [], onClose }) {
       <div 
         className="modal-content" 
         style={{ 
-          maxWidth: '920px', 
-          height: '580px', 
+          maxWidth: '960px', 
+          height: '600px', 
           display: 'flex', 
           flexDirection: 'column', 
           background: '#070A12', 
@@ -247,26 +333,6 @@ export default function TerminalModal({ clusters = [], onClose }) {
           {/* Center: Dual-Engine Switcher (Pattern A vs Pattern B) */}
           <div style={{ display: 'flex', background: 'rgba(0,0,0,0.5)', padding: '3px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.08)' }}>
             <button
-              onClick={() => { soundFx.playClick(); setMode('REST_CLI'); }}
-              style={{
-                padding: '4px 10px',
-                fontSize: '0.74rem',
-                fontWeight: 600,
-                border: 'none',
-                borderRadius: '6px',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '5px',
-                background: mode === 'REST_CLI' ? 'linear-gradient(135deg, #8B5CF6, #3B82F6)' : 'transparent',
-                color: mode === 'REST_CLI' ? '#FFFFFF' : 'var(--text-muted)'
-              }}
-            >
-              <Zap size={12} />
-              <span>Fast SRE CLI (Pattern A)</span>
-            </button>
-
-            <button
               onClick={() => { soundFx.playClick(); setMode('WS_STREAM'); }}
               style={{
                 padding: '4px 10px',
@@ -279,19 +345,40 @@ export default function TerminalModal({ clusters = [], onClose }) {
                 alignItems: 'center',
                 gap: '5px',
                 background: mode === 'WS_STREAM' ? 'linear-gradient(135deg, #06B6D4, #10B981)' : 'transparent',
-                color: mode === 'WS_STREAM' ? '#FFFFFF' : 'var(--text-muted)'
+                color: mode === 'WS_STREAM' ? '#FFFFFF' : 'var(--text-muted)',
+                transition: 'all 0.2s ease'
               }}
             >
               <Globe size={12} />
-              <span>WebSocket Cloud Shell (Pattern B)</span>
-              {mode === 'WS_STREAM' && (
-                <span style={{
-                  width: '6px',
-                  height: '6px',
-                  borderRadius: '50%',
-                  background: wsStatus === 'connected' ? '#34D399' : (wsStatus === 'connecting' ? '#FBBF24' : '#F87171')
-                }} />
-              )}
+              <span>xterm.js PTY Shell (Pattern B)</span>
+              <div style={{
+                width: '7px',
+                height: '7px',
+                borderRadius: '50%',
+                background: wsStatus === 'connected' ? '#10B981' : (wsStatus === 'connecting' ? '#F59E0B' : '#EF4444'),
+                boxShadow: wsStatus === 'connected' ? '0 0 8px #10B981' : 'none'
+              }} />
+            </button>
+
+            <button
+              onClick={() => { soundFx.playClick(); setMode('REST_CLI'); }}
+              style={{
+                padding: '4px 10px',
+                fontSize: '0.74rem',
+                fontWeight: 600,
+                border: 'none',
+                borderRadius: '6px',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '5px',
+                background: mode === 'REST_CLI' ? 'linear-gradient(135deg, #8B5CF6, #3B82F6)' : 'transparent',
+                color: mode === 'REST_CLI' ? '#FFFFFF' : 'var(--text-muted)',
+                transition: 'all 0.2s ease'
+              }}
+            >
+              <Zap size={12} />
+              <span>Fast SRE CLI (Pattern A)</span>
             </button>
           </div>
 
@@ -308,7 +395,13 @@ export default function TerminalModal({ clusters = [], onClose }) {
             </button>
             <button
               className="btn btn-secondary"
-              onClick={() => setHistory([])}
+              onClick={() => {
+                if (mode === 'WS_STREAM' && xtermInstanceRef.current) {
+                  xtermInstanceRef.current.clear();
+                } else {
+                  setHistory([]);
+                }
+              }}
               style={{ padding: '4px 8px', fontSize: '0.72rem' }}
               title="Clear terminal buffer"
             >
@@ -357,84 +450,111 @@ export default function TerminalModal({ clusters = [], onClose }) {
           ))}
         </div>
 
-        {/* Terminal Output Body */}
-        <div 
-          style={{
-            flex: 1,
-            padding: '16px 20px',
-            overflowY: 'auto',
-            fontFamily: 'monospace',
-            fontSize: '0.84rem',
-            lineHeight: '1.6',
-            color: '#F8FAFC',
-            background: '#070A12'
-          }} 
-          onClick={() => inputRef.current && inputRef.current.focus()}
-        >
-          {history.map((item, idx) => (
-            <div key={idx} style={{
-              color: item.type === 'error' ? '#FCA5A5' : (item.type === 'system' ? '#94A3B8' : (item.type === 'prompt' ? '#C084FC' : '#A7F3D0')),
-              whiteSpace: 'pre-wrap',
-              marginBottom: '6px',
-              position: 'relative'
-            }}>
-              {item.text}
-              {item.timing && (
-                <span style={{ float: 'right', fontSize: '0.68rem', color: 'var(--text-muted)', opacity: 0.8 }}>
-                  ⏱️ {item.timing}
-                </span>
-              )}
-            </div>
-          ))}
-          {isExecuting && (
-            <div style={{ color: 'var(--accent-cyan)', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.8rem' }}>
-              <RefreshCw size={12} className="spin" />
-              <span>Executing SRE command on fleet control plane...</span>
-            </div>
-          )}
-          <div ref={bottomRef} />
-        </div>
-
-        {/* Terminal Input Line */}
-        <div style={{
-          padding: '10px 18px',
-          background: '#0B0F1D',
-          borderTop: '1px solid var(--border-color)',
-          display: 'flex',
-          alignItems: 'center',
-          gap: '10px'
-        }}>
-          <span style={{ color: mode === 'REST_CLI' ? '#C084FC' : '#34D399', fontFamily: 'monospace', fontSize: '0.85rem', fontWeight: 700 }}>
-            zelqora@fleet-sre:~$
-          </span>
-          <input 
-            ref={inputRef}
-            type="text" 
-            value={inputVal} 
-            onChange={(e) => setInputVal(e.target.value)}
-            onKeyDown={handleKeyDown}
-            disabled={isExecuting}
-            placeholder={mode === 'REST_CLI' ? "Type 'kubectl get pods', 'git status', 'helm list'..." : "Type live WebSocket command..."}
+        {/* Mode 2: True Interactive xterm.js PTY Canvas Container */}
+        {mode === 'WS_STREAM' ? (
+          <div 
             style={{
               flex: 1,
-              background: 'transparent',
-              border: 'none',
-              outline: 'none',
-              color: '#FFFFFF',
-              fontFamily: 'monospace',
-              fontSize: '0.86rem'
+              padding: '12px 16px',
+              background: '#070A12',
+              overflow: 'hidden',
+              display: 'flex',
+              flexDirection: 'column'
             }}
-          />
-          <button 
-            className="btn btn-primary" 
-            onClick={() => handleCommand(inputVal)}
-            disabled={isExecuting || !inputVal.trim()}
-            style={{ padding: '5px 14px', fontSize: '0.76rem', background: mode === 'REST_CLI' ? 'linear-gradient(135deg, #8B5CF6, #3B82F6)' : 'linear-gradient(135deg, #06B6D4, #10B981)' }}
+            onClick={() => xtermInstanceRef.current && xtermInstanceRef.current.focus()}
           >
-            {isExecuting ? <RefreshCw size={12} className="spin" /> : <Play size={12} />}
-            <span>{isExecuting ? 'Running...' : 'Run'}</span>
-          </button>
-        </div>
+            <div 
+              ref={xtermContainerRef} 
+              style={{ 
+                flex: 1, 
+                width: '100%', 
+                height: '100%',
+                overflow: 'hidden'
+              }} 
+            />
+          </div>
+        ) : (
+          /* Mode 1: Fast REST CLI Batch View */
+          <>
+            <div 
+              style={{
+                flex: 1,
+                padding: '16px 20px',
+                overflowY: 'auto',
+                fontFamily: 'monospace',
+                fontSize: '0.84rem',
+                lineHeight: '1.6',
+                color: '#F8FAFC',
+                background: '#070A12'
+              }} 
+              onClick={() => inputRef.current && inputRef.current.focus()}
+            >
+              {history.map((item, idx) => (
+                <div key={idx} style={{
+                  color: item.type === 'error' ? '#FCA5A5' : (item.type === 'system' ? '#94A3B8' : (item.type === 'prompt' ? '#C084FC' : '#A7F3D0')),
+                  whiteSpace: 'pre-wrap',
+                  marginBottom: '6px',
+                  position: 'relative'
+                }}>
+                  {item.text}
+                  {item.timing && (
+                    <span style={{ float: 'right', fontSize: '0.68rem', color: 'var(--text-muted)', opacity: 0.8 }}>
+                      ⏱️ {item.timing}
+                    </span>
+                  )}
+                </div>
+              ))}
+              {isExecuting && (
+                <div style={{ color: 'var(--accent-cyan)', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.8rem' }}>
+                  <RefreshCw size={12} className="spin" />
+                  <span>Executing SRE command on fleet control plane...</span>
+                </div>
+              )}
+              <div ref={bottomRef} />
+            </div>
+
+            {/* REST Mode Input Line */}
+            <div style={{
+              padding: '10px 18px',
+              background: '#0B0F1D',
+              borderTop: '1px solid var(--border-color)',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '10px'
+            }}>
+              <span style={{ color: '#C084FC', fontFamily: 'monospace', fontSize: '0.85rem', fontWeight: 700 }}>
+                zelqora@fleet-sre:~$
+              </span>
+              <input 
+                ref={inputRef}
+                type="text" 
+                value={inputVal} 
+                onChange={(e) => setInputVal(e.target.value)}
+                onKeyDown={handleKeyDown}
+                disabled={isExecuting}
+                placeholder="Type 'kubectl get all -A', 'ipconfig', 'git status'..."
+                style={{
+                  flex: 1,
+                  background: 'transparent',
+                  border: 'none',
+                  outline: 'none',
+                  color: '#FFFFFF',
+                  fontFamily: 'monospace',
+                  fontSize: '0.86rem'
+                }}
+              />
+              <button 
+                className="btn btn-primary" 
+                onClick={() => handleCommand(inputVal)}
+                disabled={isExecuting || !inputVal.trim()}
+                style={{ padding: '5px 14px', fontSize: '0.76rem', background: 'linear-gradient(135deg, #8B5CF6, #3B82F6)' }}
+              >
+                {isExecuting ? <RefreshCw size={12} className="spin" /> : <Play size={12} />}
+                <span>{isExecuting ? 'Running...' : 'Run'}</span>
+              </button>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );
