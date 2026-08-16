@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Settings, Key, Trash2, Shield, Bot, Sparkles, Check, AlertCircle, Eye, EyeOff, Zap } from 'lucide-react';
+import { Settings, Key, Trash2, Shield, Bot, Sparkles, Check, AlertCircle, Eye, EyeOff, Zap, FolderGit2, Plug, GitBranch } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 
 export default function SettingsPage({
@@ -24,6 +24,12 @@ export default function SettingsPage({
     patterns: []
   });
 
+  const [gitopsRepoUrl, setGitopsRepoUrl] = useState('https://github.com/a1exxx779/saaS-future-project');
+  const [gitopsTargetBranch, setGitopsTargetBranch] = useState('main');
+  const [gitopsAvailableBranches, setGitopsAvailableBranches] = useState(['main', 'develop', 'master', 'staging', 'release/v1.0']);
+  const [gitopsAuthToken, setGitopsAuthToken] = useState('');
+  const [savingGitops, setSavingGitops] = useState(false);
+
   useEffect(() => {
     fetch('/api/v1/settings/ai-config')
       .then(res => res.json())
@@ -44,6 +50,15 @@ export default function SettingsPage({
       .then(res => res.json())
       .then(data => {
         if (data) setLearningStats(data);
+      })
+      .catch(() => {});
+
+    fetch('/api/v1/gitops/config')
+      .then(res => res.json())
+      .then(data => {
+        if (data.repo_url) setGitopsRepoUrl(data.repo_url);
+        if (data.target_branch) setGitopsTargetBranch(data.target_branch);
+        if (data.available_branches) setGitopsAvailableBranches(data.available_branches);
       })
       .catch(() => {});
   }, []);
@@ -101,6 +116,32 @@ export default function SettingsPage({
       }
     } catch {
       if (triggerToast) triggerToast("Failed to save AI configuration.", "error");
+    }
+  };
+
+  const handleSaveGitOps = async () => {
+    soundFx.playClick();
+    setSavingGitops(true);
+    try {
+      const res = await fetch('/api/v1/gitops/repository/connect', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          repo_url: gitopsRepoUrl,
+          auth_token: gitopsAuthToken || undefined
+        })
+      });
+      const data = await res.json();
+      if (res.ok && data.ok) {
+        if (data.branches) setGitopsAvailableBranches(data.branches);
+        if (triggerToast) triggerToast(`🔌 Connected to ${gitopsRepoUrl} (${data.branches.length} branches discovered)`, "success");
+      } else {
+        if (triggerToast) triggerToast("Failed to connect to Git repository.", "error");
+      }
+    } catch {
+      if (triggerToast) triggerToast("Network error connecting to Git repository.", "error");
+    } finally {
+      setSavingGitops(false);
     }
   };
 
@@ -293,6 +334,77 @@ export default function SettingsPage({
               <span>Save AI Settings</span>
             </button>
           </div>
+        </div>
+
+        {/* CARD GITOPS: Plug & Play GitOps Sentinel Settings */}
+        <div className="card" style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '24px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '16px' }}>
+            <div style={{
+              width: '36px',
+              height: '36px',
+              borderRadius: '8px',
+              background: 'linear-gradient(135deg, rgba(139, 92, 246, 0.3), rgba(6, 182, 212, 0.3))',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center'
+            }}>
+              <GitBranch size={20} color="var(--accent-cyan)" />
+            </div>
+            <div>
+              <h3 style={{ fontSize: '1.1rem', fontWeight: 700, margin: 0 }}>Plug & Play GitOps Sentinel Target</h3>
+              <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: 0 }}>Connect your company's custom Git repository and target branches</p>
+            </div>
+          </div>
+
+          <div className="form-group" style={{ marginBottom: '14px' }}>
+            <label className="form-label" style={{ fontSize: '0.82rem' }}>Target Git Repository URL</label>
+            <input 
+              type="text" 
+              className="form-input"
+              placeholder="e.g. https://github.com/my-org/k8s-manifests"
+              value={gitopsRepoUrl}
+              onChange={(e) => setGitopsRepoUrl(e.target.value)}
+              style={{ fontSize: '0.85rem' }}
+            />
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '14px' }}>
+            <div>
+              <label className="form-label" style={{ fontSize: '0.82rem' }}>Target Branch</label>
+              <select
+                className="form-input"
+                value={gitopsTargetBranch}
+                onChange={(e) => setGitopsTargetBranch(e.target.value)}
+                style={{ fontSize: '0.85rem' }}
+              >
+                {gitopsAvailableBranches.map(b => (
+                  <option key={b} value={b}>{b}</option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="form-label" style={{ fontSize: '0.82rem' }}>Personal Access Token (PAT)</label>
+              <input 
+                type="password"
+                className="form-input"
+                placeholder="ghp_******************** (Optional)"
+                value={gitopsAuthToken}
+                onChange={(e) => setGitopsAuthToken(e.target.value)}
+                style={{ fontSize: '0.85rem' }}
+              />
+            </div>
+          </div>
+
+          <button
+            className="btn btn-primary"
+            onClick={handleSaveGitOps}
+            disabled={savingGitops}
+            style={{ width: '100%', justifyContent: 'center', background: 'linear-gradient(135deg, #8B5CF6, #06B6D4)', fontSize: '0.82rem' }}
+          >
+            {savingGitops ? <RefreshCw size={14} className="spin" /> : <Plug size={14} />}
+            <span>{savingGitops ? "Connecting to Git Remote..." : "🔌 Connect & Discover Remote Branches"}</span>
+          </button>
         </div>
 
         {/* CARD 2: Security & Retention Settings */}

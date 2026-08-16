@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X, GitBranch, RefreshCw, CheckCircle2, AlertTriangle, ArrowRight, ShieldCheck, Terminal, Sparkles, ExternalLink, GitCommit, FolderGit2 } from 'lucide-react';
+import { X, GitBranch, RefreshCw, CheckCircle2, AlertTriangle, ArrowRight, ShieldCheck, Terminal, Sparkles, ExternalLink, GitCommit, FolderGit2, Plug, Lock, Check } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 
 export default function GitOpsDriftModal({ onClose }) {
@@ -8,6 +8,14 @@ export default function GitOpsDriftModal({ onClose }) {
   const [syncingId, setSyncingId] = useState(null);
   const [syncedIds, setSyncedIds] = useState(new Set());
   const [activeDiffId, setActiveDiffId] = useState(null);
+  
+  // Plug and Play Repo Connector State
+  const [repoUrlInput, setRepoUrlInput] = useState('');
+  const [authTokenInput, setAuthTokenInput] = useState('');
+  const [showConnectorForm, setShowConnectorForm] = useState(false);
+  const [isConnectingRepo, setIsConnectingRepo] = useState(false);
+  const [connectMessage, setConnectMessage] = useState(null);
+
   const [targetBranch, setTargetBranch] = useState('main');
   const [availableBranches, setAvailableBranches] = useState(['main', 'develop', 'master', 'staging', 'release/v1.0']);
 
@@ -20,6 +28,7 @@ export default function GitOpsDriftModal({ onClose }) {
         setDriftData(data);
         if (data.target_branch) setTargetBranch(data.target_branch);
         if (data.available_branches) setAvailableBranches(data.available_branches);
+        if (data.git_repo_url && !repoUrlInput) setRepoUrlInput(data.git_repo_url);
       } else {
         setDriftData(getFallbackDriftData(branchToFetch));
       }
@@ -34,6 +43,41 @@ export default function GitOpsDriftModal({ onClose }) {
   useEffect(() => {
     fetchDrift();
   }, []);
+
+  const handleConnectRepository = async (e) => {
+    e.preventDefault();
+    if (!repoUrlInput.trim()) return;
+
+    setIsConnectingRepo(true);
+    setConnectMessage(null);
+    soundFx.playClick();
+
+    try {
+      const res = await fetch('/api/v1/gitops/repository/connect', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          repo_url: repoUrlInput.trim(),
+          auth_token: authTokenInput.trim() || undefined
+        })
+      });
+      const data = await res.json();
+      if (res.ok && data.ok) {
+        soundFx.playSuccess();
+        setAvailableBranches(data.branches || ['main']);
+        setTargetBranch(data.default_branch || 'main');
+        setConnectMessage({ type: 'success', text: data.message });
+        setShowConnectorForm(false);
+        fetchDrift(data.default_branch || 'main');
+      } else {
+        setConnectMessage({ type: 'error', text: data.detail || 'Failed to connect to Git repository.' });
+      }
+    } catch (e) {
+      setConnectMessage({ type: 'error', text: 'Network connection failed while connecting to repository.' });
+    } finally {
+      setIsConnectingRepo(false);
+    }
+  };
 
   const handleBranchChange = (newBranch) => {
     soundFx.playClick();
@@ -93,7 +137,7 @@ export default function GitOpsDriftModal({ onClose }) {
                 </span>
               </div>
               <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', margin: 0, marginTop: '2px' }}>
-                Multi-branch continuous reconciliation between Git repository manifests and live cluster state
+                Plug-and-play multi-branch reconciliation between custom Git manifests and live cluster state
               </p>
             </div>
           </div>
@@ -111,50 +155,130 @@ export default function GitOpsDriftModal({ onClose }) {
           </div>
         </div>
 
-        {/* Dynamic Branch & Target Repository Selector Bar */}
+        {/* Plug & Play Repository Connector Ribbon */}
         <div style={{
           background: 'rgba(15, 23, 42, 0.9)',
-          border: '1px solid rgba(139, 92, 246, 0.3)',
+          border: '1px solid rgba(139, 92, 246, 0.35)',
           borderRadius: '12px',
           padding: '12px 16px',
-          marginBottom: '16px',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '12px'
+          marginBottom: '16px'
         }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <FolderGit2 size={16} color="#A78BFA" />
-            <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Target Repository:</span>
-            <span style={{ fontSize: '0.82rem', fontFamily: 'monospace', color: '#F8FAFC', fontWeight: 600 }}>
-              {driftData?.git_repo_url || 'github.com/a1exxx779/saaS-future-project'}
-            </span>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <FolderGit2 size={16} color="#A78BFA" />
+              <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Target Repository:</span>
+              <span style={{ fontSize: '0.84rem', fontFamily: 'monospace', color: '#F8FAFC', fontWeight: 600 }}>
+                {driftData?.git_repo_url || 'github.com/a1exxx779/saaS-future-project'}
+              </span>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <GitCommit size={15} color="var(--accent-cyan)" />
+                <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Branch:</span>
+                <select
+                  value={targetBranch}
+                  onChange={(e) => handleBranchChange(e.target.value)}
+                  style={{
+                    background: '#0B1120',
+                    border: '1px solid rgba(139, 92, 246, 0.4)',
+                    borderRadius: '6px',
+                    color: '#34D399',
+                    fontWeight: 700,
+                    fontSize: '0.82rem',
+                    padding: '4px 10px',
+                    cursor: 'pointer',
+                    outline: 'none'
+                  }}
+                >
+                  {availableBranches.map((b) => (
+                    <option key={b} value={b}>{b}</option>
+                  ))}
+                </select>
+              </div>
+
+              <button
+                className="btn btn-secondary"
+                onClick={() => { soundFx.playClick(); setShowConnectorForm(!showConnectorForm); }}
+                style={{
+                  padding: '4px 10px',
+                  fontSize: '0.76rem',
+                  borderColor: 'rgba(139, 92, 246, 0.5)',
+                  color: 'var(--accent-purple)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '5px'
+                }}
+              >
+                <Plug size={13} />
+                <span>{showConnectorForm ? 'Close Form' : '🔌 Change Custom Repo'}</span>
+              </button>
+            </div>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <GitCommit size={15} color="var(--accent-cyan)" />
-            <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Active Branch:</span>
-            <select
-              value={targetBranch}
-              onChange={(e) => handleBranchChange(e.target.value)}
-              style={{
-                background: '#0B1120',
-                border: '1px solid rgba(139, 92, 246, 0.4)',
-                borderRadius: '6px',
-                color: '#34D399',
-                fontWeight: 700,
-                fontSize: '0.82rem',
-                padding: '4px 10px',
-                cursor: 'pointer',
-                outline: 'none'
-              }}
-            >
-              {availableBranches.map((b) => (
-                <option key={b} value={b}>{b}</option>
-              ))}
-            </select>
-          </div>
+          {/* Collapsible Plug and Play Custom Repository Setup Form */}
+          {showConnectorForm && (
+            <form onSubmit={handleConnectRepository} style={{ marginTop: '14px', paddingTop: '12px', borderTop: '1px solid rgba(139, 92, 246, 0.2)' }}>
+              <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--accent-cyan)', marginBottom: '10px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <Plug size={14} />
+                <span>Connect Custom GitHub / GitLab / Bitbucket Repository</span>
+              </div>
+              
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '12px' }}>
+                <div>
+                  <label style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px' }}>Repository HTTPS or Git URL</label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    placeholder="e.g. github.com/acme-corp/k8s-manifests"
+                    value={repoUrlInput}
+                    onChange={(e) => setRepoUrlInput(e.target.value)}
+                    style={{ fontSize: '0.82rem', padding: '6px 10px' }}
+                    required
+                  />
+                </div>
+                <div>
+                  <label style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px' }}>Access Token / PAT (Optional for Private Repos)</label>
+                  <input
+                    type="password"
+                    className="form-input"
+                    placeholder="ghp_********************"
+                    value={authTokenInput}
+                    onChange={(e) => setAuthTokenInput(e.target.value)}
+                    style={{ fontSize: '0.82rem', padding: '6px 10px' }}
+                  />
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={isConnectingRepo || !repoUrlInput.trim()}
+                  style={{ padding: '6px 14px', fontSize: '0.8rem', background: 'linear-gradient(135deg, #8B5CF6, #06B6D4)' }}
+                >
+                  {isConnectingRepo ? <RefreshCw size={14} className="spin" /> : <Plug size={14} />}
+                  <span>{isConnectingRepo ? 'Probing Remote Branches...' : 'Connect & Discover Branches'}</span>
+                </button>
+              </div>
+            </form>
+          )}
+
+          {/* Connection Feedback Banner */}
+          {connectMessage && (
+            <div style={{
+              marginTop: '10px',
+              padding: '8px 12px',
+              borderRadius: '6px',
+              background: connectMessage.type === 'success' ? 'rgba(16, 185, 129, 0.15)' : 'rgba(239, 68, 68, 0.15)',
+              border: `1px solid ${connectMessage.type === 'success' ? '#10B981' : '#EF4444'}`,
+              color: connectMessage.type === 'success' ? '#6EE7B7' : '#FCA5A5',
+              fontSize: '0.78rem',
+              fontWeight: 600
+            }}>
+              {connectMessage.text}
+            </div>
+          )}
         </div>
 
         {/* Status Metrics Banner */}
@@ -332,7 +456,7 @@ export default function GitOpsDriftModal({ onClose }) {
         }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
             <ShieldCheck size={14} color="#10B981" />
-            <span>Zero-trust GitOps reconciliation active for branch <code>{targetBranch}</code>.</span>
+            <span>Plug-and-play GitOps sentinel active for branch <code>{targetBranch}</code>.</span>
           </div>
           <button className="btn btn-secondary" onClick={onClose} style={{ padding: '6px 14px', fontSize: '0.8rem' }}>
             Close

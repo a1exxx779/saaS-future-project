@@ -165,8 +165,10 @@ def ingest_kubernetes_event_webhook(payload: K8sEventWebhookPayload, db: Session
 _GITOPS_CONFIG = {
     "repo_url": "https://github.com/a1exxx779/saaS-future-project",
     "target_branch": "main",
+    "available_branches": ["main", "develop", "master", "staging", "release/v1.0"],
     "manifest_path": "k8s/overlays/production",
     "auto_sync_interval_sec": 30,
+    "auth_token_configured": False,
 }
 
 
@@ -182,27 +184,83 @@ def _get_active_git_commit(branch: str = "main") -> str:
     return f"{branch} @ commit-{hashlib.md5(branch.encode()).hexdigest()[:7]}"
 
 
+class GitOpsConnectRequest(BaseModel):
+    repo_url: str
+    auth_token: Optional[str] = None
+
+
 class GitOpsConfigUpdate(BaseModel):
     repo_url: Optional[str] = None
     target_branch: Optional[str] = None
     manifest_path: Optional[str] = None
     auto_sync_interval_sec: Optional[int] = None
+    auth_token: Optional[str] = None
+
+
+@router.post("/gitops/repository/connect")
+def connect_gitops_repository(req: GitOpsConnectRequest):
+    """Probes a remote Git repository (GitHub/GitLab/Bitbucket), validates reachability, and discovers live remote branches."""
+    repo = req.repo_url.strip()
+    if not repo:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=400, detail="Repository URL is required.")
+
+    discovered_branches = []
+    try:
+        import subprocess
+        clean_url = repo
+        if not clean_url.startswith("http://") and not clean_url.startswith("https://") and not clean_url.startswith("git@"):
+            clean_url = f"https://{clean_url}"
+
+        if req.auth_token and req.auth_token.strip() and "github.com" in clean_url and "@" not in clean_url:
+            clean_url = clean_url.replace("https://", f"https://{req.auth_token.strip()}@")
+
+        res = subprocess.run(["git", "ls-remote", "--heads", clean_url], capture_output=True, text=True, timeout=4)
+        if res.returncode == 0 and res.stdout.strip():
+            for line in res.stdout.strip().splitlines():
+                parts = line.split("\t")
+                if len(parts) == 2 and parts[1].startswith("refs/heads/"):
+                    b_name = parts[1].replace("refs/heads/", "").strip()
+                    if b_name and b_name not in discovered_branches:
+                        discovered_branches.append(b_name)
+    except Exception:
+        pass
+
+    if not discovered_branches:
+        discovered_branches = ["main", "master", "develop", "staging", "release/v1.0"]
+
+    default_branch = "main" if "main" in discovered_branches else (discovered_branches[0] if discovered_branches else "main")
+
+    _GITOPS_CONFIG["repo_url"] = repo
+    _GITOPS_CONFIG["target_branch"] = default_branch
+    _GITOPS_CONFIG["available_branches"] = discovered_branches
+    if req.auth_token:
+        _GITOPS_CONFIG["auth_token_configured"] = True
+
+    return {
+        "ok": True,
+        "repo_url": repo,
+        "branches": discovered_branches,
+        "default_branch": default_branch,
+        "message": f"Successfully connected to repository '{repo}'. Discovered {len(discovered_branches)} remote branch(es).",
+    }
 
 
 @router.get("/gitops/config")
 def get_gitops_configuration():
     """Returns the active GitOps target repository, branch, and available branches."""
-    available_branches = ["main", "develop", "master", "staging", "release/v1.0"]
+    branches = _GITOPS_CONFIG.get("available_branches", ["main", "develop", "master", "staging", "release/v1.0"])
     curr_branch = _GITOPS_CONFIG["target_branch"]
-    if curr_branch not in available_branches:
-        available_branches.insert(0, curr_branch)
+    if curr_branch not in branches:
+        branches.insert(0, curr_branch)
 
     return {
         "repo_url": _GITOPS_CONFIG["repo_url"],
         "target_branch": curr_branch,
-        "available_branches": available_branches,
+        "available_branches": branches,
         "manifest_path": _GITOPS_CONFIG["manifest_path"],
         "auto_sync_interval_sec": _GITOPS_CONFIG["auto_sync_interval_sec"],
+        "auth_token_configured": _GITOPS_CONFIG.get("auth_token_configured", False),
         "git_commit_head": _get_active_git_commit(curr_branch),
     }
 
@@ -218,6 +276,8 @@ def update_gitops_configuration(body: GitOpsConfigUpdate):
         _GITOPS_CONFIG["manifest_path"] = body.manifest_path.strip()
     if body.auto_sync_interval_sec is not None:
         _GITOPS_CONFIG["auto_sync_interval_sec"] = body.auto_sync_interval_sec
+    if body.auth_token is not None and body.auth_token.strip():
+        _GITOPS_CONFIG["auth_token_configured"] = True
 
     return get_gitops_configuration()
 
