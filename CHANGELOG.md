@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.6.0](https://github.com/a1exxx779/saaS-future-project/compare/zelqora-v1.5.0...zelqora-v1.6.0) (2026-08-16)
+
+
+### Features
+
+* **gitops:** add dynamic multi-branch selection and custom repository configuration for drift sentinel ([e41ebe4](https://github.com/a1exxx779/saaS-future-project/commit/e41ebe4e1bb1aac8fcb9f1dcbd1b3e23bc088596))
+* **gitops:** implement plug-and-play repository connector with dynamic remote branch discovery ([96ae710](https://github.com/a1exxx779/saaS-future-project/commit/96ae7101907759bae5b39a43274fd703a8fce2e7))
+* **terminal:** implement Hybrid Dual-Engine Cloud Shell (Pattern A Dynamic SRE REST CLI + Pattern B WebSocket Streaming) ([cbd54dc](https://github.com/a1exxx779/saaS-future-project/commit/cbd54dc320a867a64772b608673bd87045d08a45))
+
+
+### Bug Fixes
+
+* **gitops:** dynamically discover and populate actual remote branches in drift sentinel dropdown ([f7cd77a](https://github.com/a1exxx779/saaS-future-project/commit/f7cd77a1ef0ca3d663081e3496ecf0561b651641))
+* **ui:** import missing RefreshCw icon in SettingsPage to resolve ReferenceError on repo connect ([14b2245](https://github.com/a1exxx779/saaS-future-project/commit/14b224517731ef092f422ba8cfdc28cac411e019))
+
 ## [1.5.0](https://github.com/a1exxx779/saaS-future-project/compare/zelqora-v1.4.0...zelqora-v1.5.0) (2026-08-15)
 
 
