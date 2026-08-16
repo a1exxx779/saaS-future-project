@@ -218,34 +218,38 @@ export default function GitOpsDriftModal({ onClose }) {
 
           {/* Collapsible Plug and Play Custom Repository Setup Form */}
           {showConnectorForm && (
-            <form onSubmit={handleConnectRepository} style={{ marginTop: '14px', paddingTop: '12px', borderTop: '1px solid rgba(139, 92, 246, 0.2)' }}>
-              <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--accent-cyan)', marginBottom: '10px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <Plug size={14} />
+            <form onSubmit={handleConnectRepository} style={{ marginTop: '14px', paddingTop: '14px', borderTop: '1px solid rgba(139, 92, 246, 0.2)' }}>
+              <div style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--accent-cyan)', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Plug size={15} />
                 <span>Connect Custom GitHub / GitLab / Bitbucket Repository</span>
               </div>
               
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '12px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: '14px', marginBottom: '14px', alignItems: 'start' }}>
                 <div>
-                  <label style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px' }}>Repository HTTPS or Git URL</label>
+                  <label style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: 600 }}>
+                    Target Git Repository URL
+                  </label>
                   <input
                     type="text"
                     className="form-input"
-                    placeholder="e.g. github.com/acme-corp/k8s-manifests"
+                    placeholder="e.g. https://github.com/my-org/k8s-manifests"
                     value={repoUrlInput}
                     onChange={(e) => setRepoUrlInput(e.target.value)}
-                    style={{ fontSize: '0.82rem', padding: '6px 10px' }}
+                    style={{ fontSize: '0.82rem', padding: '8px 12px', background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', color: '#A7F3D0', fontFamily: 'monospace', borderRadius: '8px', width: '100%' }}
                     required
                   />
                 </div>
                 <div>
-                  <label style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px' }}>Access Token / PAT (Optional for Private Repos)</label>
+                  <label style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: 600 }}>
+                    Personal Access Token (PAT)
+                  </label>
                   <input
                     type="password"
                     className="form-input"
-                    placeholder="ghp_********************"
+                    placeholder="ghp_******************** (Optional)"
                     value={authTokenInput}
                     onChange={(e) => setAuthTokenInput(e.target.value)}
-                    style={{ fontSize: '0.82rem', padding: '6px 10px' }}
+                    style={{ fontSize: '0.82rem', padding: '8px 12px', background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', color: '#F8FAFC', fontFamily: 'monospace', borderRadius: '8px', width: '100%' }}
                   />
                 </div>
               </div>
@@ -255,7 +259,7 @@ export default function GitOpsDriftModal({ onClose }) {
                   type="submit"
                   className="btn btn-primary"
                   disabled={isConnectingRepo || !repoUrlInput.trim()}
-                  style={{ padding: '6px 14px', fontSize: '0.8rem', background: 'linear-gradient(135deg, #8B5CF6, #06B6D4)' }}
+                  style={{ padding: '8px 16px', fontSize: '0.82rem', background: 'linear-gradient(135deg, #06B6D4, #3B82F6)', display: 'flex', alignItems: 'center', gap: '6px' }}
                 >
                   {isConnectingRepo ? <RefreshCw size={14} className="spin" /> : <Plug size={14} />}
                   <span>{isConnectingRepo ? 'Probing Remote Branches...' : 'Connect & Discover Branches'}</span>

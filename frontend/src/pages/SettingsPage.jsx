@@ -337,62 +337,87 @@ export default function SettingsPage({
         </div>
 
         {/* CARD GITOPS: Plug & Play GitOps Sentinel Settings */}
-        <div className="card" style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '24px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '16px' }}>
-            <div style={{
-              width: '36px',
-              height: '36px',
-              borderRadius: '8px',
-              background: 'linear-gradient(135deg, rgba(139, 92, 246, 0.3), rgba(6, 182, 212, 0.3))',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center'
-            }}>
-              <GitBranch size={20} color="var(--accent-cyan)" />
-            </div>
-            <div>
-              <h3 style={{ fontSize: '1.1rem', fontWeight: 700, margin: 0 }}>Plug & Play GitOps Sentinel Target</h3>
-              <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: 0 }}>Connect your company's custom Git repository and target branches</p>
-            </div>
-          </div>
-
-          <div className="form-group" style={{ marginBottom: '14px' }}>
-            <label className="form-label" style={{ fontSize: '0.82rem' }}>Target Git Repository URL</label>
-            <input 
-              type="text" 
-              className="form-input"
-              placeholder="e.g. https://github.com/my-org/k8s-manifests"
-              value={gitopsRepoUrl}
-              onChange={(e) => setGitopsRepoUrl(e.target.value)}
-              style={{ fontSize: '0.85rem' }}
-            />
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '14px' }}>
-            <div>
-              <label className="form-label" style={{ fontSize: '0.82rem' }}>Target Branch</label>
-              <select
-                className="form-input"
-                value={gitopsTargetBranch}
-                onChange={(e) => setGitopsTargetBranch(e.target.value)}
-                style={{ fontSize: '0.85rem' }}
-              >
-                {gitopsAvailableBranches.map(b => (
-                  <option key={b} value={b}>{b}</option>
-                ))}
-              </select>
+        <div style={{
+          background: 'var(--bg-card)',
+          border: '1px solid rgba(6, 182, 212, 0.35)',
+          boxShadow: '0 0 30px rgba(6, 182, 212, 0.1)',
+          borderRadius: '16px',
+          padding: '24px',
+          display: 'flex',
+          flexDirection: 'column',
+          justifyContent: 'space-between'
+        }}>
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '14px' }}>
+              <div style={{
+                width: '36px',
+                height: '36px',
+                borderRadius: '8px',
+                background: 'linear-gradient(135deg, rgba(6, 182, 212, 0.25), rgba(139, 92, 246, 0.25))',
+                border: '1px solid rgba(6, 182, 212, 0.4)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center'
+              }}>
+                <GitBranch size={20} color="var(--accent-cyan)" />
+              </div>
+              <div>
+                <h4 style={{ fontSize: '1.05rem', fontWeight: 700, color: '#FFFFFF', margin: 0 }}>
+                  Plug & Play GitOps Sentinel Target
+                </h4>
+                <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '2px 0 0 0' }}>
+                  Connect your company's custom Git repository and target branches
+                </p>
+              </div>
             </div>
 
-            <div>
-              <label className="form-label" style={{ fontSize: '0.82rem' }}>Personal Access Token (PAT)</label>
+            <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginBottom: '16px', lineHeight: 1.5 }}>
+              Specify the default Git target repository and authorization token for continuous multi-cluster configuration drift auditing.
+            </p>
+
+            {/* Target Git Repository URL */}
+            <div style={{ marginBottom: '12px' }}>
+              <label style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: 600 }}>
+                Target Git Repository URL
+              </label>
               <input 
-                type="password"
-                className="form-input"
-                placeholder="ghp_******************** (Optional)"
-                value={gitopsAuthToken}
-                onChange={(e) => setGitopsAuthToken(e.target.value)}
-                style={{ fontSize: '0.85rem' }}
+                type="text" 
+                placeholder="e.g. https://github.com/my-org/k8s-manifests"
+                value={gitopsRepoUrl}
+                onChange={(e) => setGitopsRepoUrl(e.target.value)}
+                style={{ width: '100%', padding: '9px 12px', background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', color: '#A7F3D0', borderRadius: '8px', fontSize: '0.82rem', fontFamily: 'monospace' }}
               />
+            </div>
+
+            {/* Target Branch & Personal Access Token */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '16px' }}>
+              <div>
+                <label style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: 600 }}>
+                  Target Branch
+                </label>
+                <select
+                  value={gitopsTargetBranch}
+                  onChange={(e) => setGitopsTargetBranch(e.target.value)}
+                  style={{ width: '100%', padding: '9px 12px', background: '#0F172A', border: '1px solid var(--border-color)', color: '#FFFFFF', borderRadius: '8px', fontSize: '0.82rem' }}
+                >
+                  {gitopsAvailableBranches.map(b => (
+                    <option key={b} value={b}>{b}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: 600 }}>
+                  Personal Access Token (PAT)
+                </label>
+                <input 
+                  type="password"
+                  placeholder="ghp_******************** (Optional)"
+                  value={gitopsAuthToken}
+                  onChange={(e) => setGitopsAuthToken(e.target.value)}
+                  style={{ width: '100%', padding: '9px 12px', background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', color: '#F8FAFC', borderRadius: '8px', fontSize: '0.82rem', fontFamily: 'monospace' }}
+                />
+              </div>
             </div>
           </div>
 
@@ -400,7 +425,7 @@ export default function SettingsPage({
             className="btn btn-primary"
             onClick={handleSaveGitOps}
             disabled={savingGitops}
-            style={{ width: '100%', justifyContent: 'center', background: 'linear-gradient(135deg, #8B5CF6, #06B6D4)', fontSize: '0.82rem' }}
+            style={{ width: '100%', justifyContent: 'center', background: 'linear-gradient(135deg, #06B6D4, #3B82F6)', fontSize: '0.82rem', padding: '10px' }}
           >
             {savingGitops ? <RefreshCw size={14} className="spin" /> : <Plug size={14} />}
             <span>{savingGitops ? "Connecting to Git Remote..." : "🔌 Connect & Discover Remote Branches"}</span>
