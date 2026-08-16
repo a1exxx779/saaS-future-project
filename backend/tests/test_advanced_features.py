@@ -161,3 +161,32 @@ def test_delete_all_clusters_bulk():
     assert empty_res.status_code == 200
     assert len(empty_res.json()) == 0
 
+
+def test_healthz_and_readyz_cloud_probes():
+    """Verify Kubernetes liveness and readiness cloud probes."""
+    # 1. Test /healthz (Liveness)
+    h_res = client.get("/healthz")
+    assert h_res.status_code == 200
+    h_data = h_res.json()
+    assert h_data["status"] == "pass"
+    assert h_data["service"] == "zelqora-backend"
+
+    # 2. Test /readyz (Readiness with database probe)
+    r_res = client.get("/readyz")
+    assert r_res.status_code == 200
+    r_data = r_res.json()
+    assert r_data["status"] == "pass"
+    assert r_data["database"] == "healthy"
+
+
+def test_agent_handshake_endpoint():
+    """Verify push agent capability handshake endpoint."""
+    res = client.get("/api/v1/agent/handshake")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["status"] == "online"
+    assert data["protocol"] == "outbound-push-v1"
+    assert data["recommended_push_interval_sec"] == 15
+    assert "two_way_remediation" in data["supported_features"]
+
+

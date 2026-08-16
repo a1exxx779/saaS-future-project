@@ -264,3 +264,32 @@ def ingest_agent_telemetry(
         "token_verified": True,
         "pending_actions": pending_actions,
     }
+
+
+@router.get("/agent/handshake")
+def agent_handshake(
+    x_zelqora_agent_token: Optional[str] = Header(None, alias="X-Zelqora-Agent-Token"),
+    db: Session = Depends(get_db),
+):
+    """Pre-flight discovery & capability handshake for in-cluster push agents."""
+    token_valid = False
+    if x_zelqora_agent_token:
+        t_hash = hashlib.sha256(x_zelqora_agent_token.encode()).hexdigest()
+        token_record = db.query(ClusterTokenDB).filter(
+            ClusterTokenDB.token_hash == t_hash,
+            ClusterTokenDB.is_active == True,  # noqa: E712
+        ).first()
+        token_valid = token_record is not None
+
+    return {
+        "status": "online",
+        "service": "ZELQORA Push Telemetry Gateway",
+        "version": "1.0.0",
+        "protocol": "outbound-push-v1",
+        "token_configured": bool(x_zelqora_agent_token),
+        "token_valid": token_valid,
+        "recommended_push_interval_sec": 15,
+        "supported_features": ["two_way_remediation", "gzip_telemetry", "pod_log_tailing"],
+        "server_time_utc": datetime.now(timezone.utc).isoformat(),
+    }
+

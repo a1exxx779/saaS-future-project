@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 from starlette.middleware.base import BaseHTTPMiddleware
 
@@ -14,6 +15,7 @@ from app.db.models import ClusterDB, IncidentDB
 from app.services.poller import ClusterPollerService
 
 poller_service = ClusterPollerService(poll_interval_seconds=60)
+_STARTUP_TIME = time.time()
 
 
 class RateLimitMiddleware(BaseHTTPMiddleware):
@@ -49,7 +51,6 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         return await call_next(request)
 
 
-
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
@@ -58,10 +59,45 @@ async def lifespan(app: FastAPI):
     poller_service.stop()
 
 
+tags_metadata = [
+    {
+        "name": "terminal",
+        "description": "Dual-engine SRE terminal: Mode 1 Fast REST CLI and Mode 2 live raw xterm.js PTY WebSocket streaming.",
+    },
+    {
+        "name": "clusters",
+        "description": "Multi-cluster discovery, telemetry inspection, and 1-click autonomous rolling remediation.",
+    },
+    {
+        "name": "telemetry",
+        "description": "Zero-inbound outbound push agent ingestion, Redis pub/sub broadcasting, and SSE event streaming.",
+    },
+    {
+        "name": "operations",
+        "description": "GitOps Drift Sentinel, CIS Benchmark Security Audits, and FinOps Cloud Cost Optimization.",
+    },
+    {
+        "name": "reports",
+        "description": "Executive SLA availability compliance and FinOps ROI impact reporting.",
+    },
+    {
+        "name": "auth",
+        "description": "Enterprise JWT authentication, RBAC access control, and dynamic agent token rotation.",
+    },
+    {
+        "name": "system",
+        "description": "Kubernetes cloud probes (/healthz, /readyz) and native Prometheus telemetry gauges.",
+    },
+]
+
 app = FastAPI(
     title="ZELQORA — Kubernetes Fleet Intelligence Engine",
-    description="Enterprise Multi-Tenant Kubernetes Fleet Observability, AI Copilot & Automated Remediation Platform API",
+    description=(
+        "Enterprise Multi-Tenant Kubernetes Fleet Observability, Autonomous AI SRE Copilot & "
+        "Automated Zero-Downtime Remediation Platform API."
+    ),
     version="1.0.0",
+    openapi_tags=tags_metadata,
     lifespan=lifespan,
 )
 
@@ -80,12 +116,54 @@ app.add_middleware(
 app.include_router(router, prefix="/api/v1")
 
 
-@app.get("/")
+@app.get("/", tags=["system"])
 def root():
-    return {"app": "ZELQORA", "version": "1.0.0", "status": "Operational", "docs_url": "/docs"}
+    """Root platform status and documentation pointer."""
+    return {
+        "app": "ZELQORA",
+        "version": "1.0.0",
+        "status": "Operational",
+        "uptime_seconds": round(time.time() - _STARTUP_TIME, 1),
+        "docs_url": "/docs",
+        "openapi_url": "/openapi.json",
+    }
 
 
-@app.get("/metrics")
+@app.get("/healthz", tags=["system"])
+def liveness_probe():
+    """Kubernetes Liveness Probe: Verifies event-loop responsiveness."""
+    return {
+        "status": "pass",
+        "uptime_seconds": round(time.time() - _STARTUP_TIME, 1),
+        "service": "zelqora-backend",
+        "timestamp": time.time(),
+    }
+
+
+@app.get("/readyz", tags=["system"])
+def readiness_probe(db: Session = Depends(get_db)):
+    """Kubernetes Readiness Probe: Verifies live database connection and poller readiness."""
+    try:
+        db.execute(text("SELECT 1"))
+        db_status = "healthy"
+    except Exception as ex:
+        db_status = f"unhealthy: {ex}"
+
+    is_ready = db_status == "healthy"
+    status_code = 200 if is_ready else 503
+
+    return Response(
+        content=(
+            f'{{"status": "{"pass" if is_ready else "fail"}", "database": "{db_status}", '
+            f'"poller": "{"running" if poller_service.is_running else "stopped"}", '
+            f'"uptime_seconds": {round(time.time() - _STARTUP_TIME, 1)}}}'
+        ),
+        status_code=status_code,
+        media_type="application/json",
+    )
+
+
+@app.get("/metrics", tags=["system"])
 def prometheus_metrics(db: Session = Depends(get_db)):
     """Exposes native Prometheus metrics for ZELQORA API and Cluster Agent Fleet monitoring."""
     total_clusters = db.query(ClusterDB).count()

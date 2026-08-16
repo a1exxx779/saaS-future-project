@@ -272,6 +272,43 @@ export default function DocsModal({ onClose }) {
           )}
         </div>
 
+        {/* Modal Footer: Interactive Swagger Documentation */}
+        <div style={{
+          background: '#0F172A',
+          padding: '14px 24px',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          borderTop: '1px solid var(--border-color)'
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+            <Terminal size={14} color="#38BDF8" />
+            <span>Interactive OpenAPI 3.0 & Swagger Engine</span>
+          </div>
+          <a
+            href="http://localhost:8000/docs"
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => soundFx.playClick()}
+            style={{
+              padding: '6px 14px',
+              background: 'linear-gradient(135deg, #3B82F6, #8B5CF6)',
+              color: '#FFFFFF',
+              borderRadius: '6px',
+              textDecoration: 'none',
+              fontSize: '0.8rem',
+              fontWeight: 700,
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              boxShadow: '0 2px 10px rgba(59, 130, 246, 0.3)'
+            }}
+          >
+            <span>Open Swagger API Portal (/docs)</span>
+            <ArrowRight size={14} />
+          </a>
+        </div>
+
       </div>
     </div>
   );
