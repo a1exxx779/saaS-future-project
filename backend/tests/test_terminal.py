@@ -1,0 +1,68 @@
+"""Unit tests for Terminal execution (Pattern A) and WebSocket Cloud Shell (Pattern B)."""
+
+from fastapi.testclient import TestClient
+
+from app.main import app
+
+client = TestClient(app)
+
+
+def test_terminal_exec_help():
+    """Tests the help command execution in terminal."""
+    response = client.post("/api/v1/terminal/exec", json={"command": "help"})
+    assert response.status_code == 200
+    data = response.json()
+    assert data["exit_code"] == 0
+    assert "AVAILABLE ZELQORA HYBRID SRE COMMANDS" in data["stdout"]
+    assert data["is_safe"] is True
+
+
+def test_terminal_exec_kubectl_get_pods():
+    """Tests kubectl get pods dynamic execution."""
+    response = client.post("/api/v1/terminal/exec", json={"command": "kubectl get pods"})
+    assert response.status_code == 200
+    data = response.json()
+    assert data["exit_code"] == 0
+    assert "NAMESPACE" in data["stdout"] or "No resources found" in data["stdout"]
+    assert data["is_safe"] is True
+
+
+def test_terminal_exec_kubectl_top_nodes():
+    """Tests kubectl top nodes dynamic execution."""
+    response = client.post("/api/v1/terminal/exec", json={"command": "kubectl top nodes"})
+    assert response.status_code == 200
+    data = response.json()
+    assert data["exit_code"] == 0
+    assert "NODE NAME" in data["stdout"]
+
+
+def test_terminal_exec_self_heal():
+    """Tests self-heal command execution."""
+    response = client.post("/api/v1/terminal/exec", json={"command": "self-heal cluster-01"})
+    assert response.status_code == 200
+    data = response.json()
+    assert data["exit_code"] == 0
+    assert "AI SRE HEALER" in data["stdout"]
+
+
+def test_terminal_exec_blocked_dangerous_command():
+    """Tests that destructive commands are intercepted and blocked by the SRE security guard."""
+    response = client.post("/api/v1/terminal/exec", json={"command": "rm -rf /"})
+    assert response.status_code == 200
+    data = response.json()
+    assert data["exit_code"] == 1
+    assert data["is_safe"] is False
+    assert "ACCESS DENIED" in data["stderr"]
+
+
+def test_terminal_websocket_connection():
+    """Tests interactive WebSocket terminal connection."""
+    with client.websocket_connect("/api/v1/terminal/ws") as websocket:
+        initial_msg = websocket.receive_json()
+        assert initial_msg["type"] == "system"
+        assert "ZELQORA WebSocket Cloud Shell" in initial_msg["text"]
+
+        websocket.send_text("help")
+        data = websocket.receive_json()
+        assert data["type"] == "output"
+        assert "AVAILABLE ZELQORA HYBRID SRE COMMANDS" in data["text"]

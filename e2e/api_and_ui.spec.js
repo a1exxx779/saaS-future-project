@@ -68,7 +68,7 @@ test.describe('ZELQORA Unified API & Frontend UI Test Suite', () => {
     await page.goto('/');
     const terminalBtn = page.getByRole('button', { name: /Terminal/i });
     await terminalBtn.click();
-    await expect(page.getByText(/ZELQORA Kubernetes Web Terminal/i)).toBeVisible();
+    await expect(page.getByText('ZELQORA Fleet Shell')).toBeVisible();
   });
 
   test('Executive SLA & FinOps Report modal opens with live breakdown', async ({ page }) => {
