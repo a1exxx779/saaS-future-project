@@ -140,7 +140,8 @@ async def call_custom_ai_copilot(
     }
 
     try:
-        async with httpx.AsyncClient(timeout=4.0) as client:
+        # Circuit-breaker timeout: 2.5s max before fallback to deterministic heuristic
+        async with httpx.AsyncClient(timeout=2.5) as client:
             resp = await client.post(endpoint, headers=headers, json=payload)
             if resp.status_code == 200:
                 data = resp.json()
@@ -149,7 +150,7 @@ async def call_custom_ai_copilot(
                 parsed["ai_provider"] = f"Custom Enterprise AI ({_AI_CONFIG['model_name']})"
                 return parsed
     except Exception as ex:
-        logger.warning(f"Custom AI call failed, falling back to heuristic: {ex}")
+        logger.warning(f"Custom AI call tripped circuit breaker ({ex}), falling back to heuristic.")
         return None
 
     return None
@@ -205,7 +206,8 @@ async def call_copilot_chat(
         }
 
         try:
-            async with httpx.AsyncClient(timeout=10.0) as client:
+            # Circuit-breaker timeout for interactive chat: 4.0s max before instant fallback
+            async with httpx.AsyncClient(timeout=4.0) as client:
                 resp = await client.post(endpoint, headers=headers, json=payload)
                 if resp.status_code == 200:
                     data = resp.json()

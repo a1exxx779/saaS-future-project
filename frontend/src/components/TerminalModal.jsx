@@ -111,22 +111,37 @@ export default function TerminalModal({ clusters = [], onClose }) {
     const primaryWsUrl = (import.meta.env && import.meta.env.VITE_WS_URL) || `${protocol}//${host}/api/v1/terminal/ws`;
     const fallbackWsUrl = `${protocol}//${hostname}:8000/api/v1/terminal/ws`;
 
+    let reconnectAttempts = 0;
+    let reconnectTimer = null;
+    let isDisposed = false;
+
     setWsStatus('connecting');
 
     const connectSocket = (targetUrl, isFallback = false) => {
+      if (isDisposed) return;
       try {
         const ws = new WebSocket(targetUrl);
         wsRef.current = ws;
 
         ws.onopen = () => {
+          if (isDisposed) { ws.close(); return; }
+          reconnectAttempts = 0;
           setWsStatus('connected');
           soundFx.playToggle();
           term.focus();
         };
 
         ws.onmessage = (event) => {
+          if (isDisposed) return;
           try {
             const msg = JSON.parse(event.data);
+            if (msg.type === 'ping') {
+              // Respond to server heartbeat
+              if (ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify({ type: 'pong' }));
+              }
+              return;
+            }
             if (msg.type === 'raw' && msg.data) {
               term.write(msg.data);
             } else if (msg.type === 'clear') {
@@ -140,16 +155,27 @@ export default function TerminalModal({ clusters = [], onClose }) {
         };
 
         ws.onerror = () => {
-          if (!isFallback && targetUrl !== fallbackWsUrl) {
+          if (!isFallback && targetUrl !== fallbackWsUrl && !isDisposed) {
             connectSocket(fallbackWsUrl, true);
           } else {
             setWsStatus('disconnected');
-            term.write('\r\n\x1b[38;2;239;68;68m[WebSocket Error: Unable to establish live PTY stream]\x1b[0m\r\n');
           }
         };
 
         ws.onclose = () => {
           setWsStatus('disconnected');
+          if (!isDisposed && mode === 'WS_STREAM') {
+            // Exponential backoff reconnect with jitter (1s -> 2s -> 4s -> max 16s)
+            const delay = Math.min(1000 * Math.pow(2, reconnectAttempts) + Math.random() * 500, 16000);
+            reconnectAttempts++;
+            clearTimeout(reconnectTimer);
+            reconnectTimer = setTimeout(() => {
+              if (!isDisposed) {
+                setWsStatus('connecting');
+                connectSocket(fallbackWsUrl, true);
+              }
+            }, delay);
+          }
         };
 
         term.onData((data) => {
@@ -158,7 +184,7 @@ export default function TerminalModal({ clusters = [], onClose }) {
           }
         });
       } catch {
-        if (!isFallback && targetUrl !== fallbackWsUrl) {
+        if (!isFallback && targetUrl !== fallbackWsUrl && !isDisposed) {
           connectSocket(fallbackWsUrl, true);
         } else {
           setWsStatus('disconnected');

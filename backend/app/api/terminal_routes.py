@@ -351,18 +351,33 @@ async def terminal_websocket_endpoint(websocket: WebSocket, db: Session = Depend
         "help"
     ]
 
+    async def heartbeat_loop():
+        """Periodically sends ping frames to keep NAT/firewalls from killing idle sessions."""
+        try:
+            while True:
+                await asyncio.sleep(15)
+                await websocket.send_text(json.dumps({"type": "ping"}))
+        except Exception:
+            pass
+
+    heartbeat_task = asyncio.create_task(heartbeat_loop())
+
     try:
         while True:
             raw_input = await websocket.receive_text()
 
-            # Check if this is a structured JSON command payload (from quick pills)
+            # Check if this is a structured JSON command or heartbeat payload
             is_json = False
             command_to_exec = None
             try:
                 msg = json.loads(raw_input)
-                if isinstance(msg, dict) and "command" in msg:
-                    is_json = True
-                    command_to_exec = msg.get("command", "").strip()
+                if isinstance(msg, dict):
+                    if msg.get("type") == "pong":
+                        # Silently acknowledge heartbeat response
+                        continue
+                    if "command" in msg:
+                        is_json = True
+                        command_to_exec = msg.get("command", "").strip()
             except Exception:
                 is_json = False
 
@@ -497,3 +512,5 @@ async def terminal_websocket_endpoint(websocket: WebSocket, db: Session = Depend
         pass
     except Exception:
         pass
+    finally:
+        heartbeat_task.cancel()
