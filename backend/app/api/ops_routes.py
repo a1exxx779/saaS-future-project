@@ -36,6 +36,7 @@ def get_security_audit(db: Session = Depends(get_db)):
 
 
 @router.post("/clusters/{cluster_id}/self-heal")
+@router.post("/clusters/{cluster_id}/heal")
 def trigger_self_healing(
     cluster_id: str,
     pod_name: Optional[str] = None,
