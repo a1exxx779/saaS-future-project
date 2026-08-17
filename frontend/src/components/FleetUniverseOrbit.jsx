@@ -1,6 +1,7 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { ZoomIn, ZoomOut, Maximize2, Minimize2, Orbit, Sparkles, SearchX, AlertTriangle } from 'lucide-react';
 import FleetUniverse3D from './FleetUniverse3D';
+import InUniverseClusterHUD from './InUniverseClusterHUD';
 import { soundFx } from '../utils/audioFx';
 
 export default function FleetUniverseOrbit({ clusters, rawClusters, searchQuery, onClearSearch, onSelectCluster }) {
@@ -8,6 +9,7 @@ export default function FleetUniverseOrbit({ clusters, rawClusters, searchQuery,
   const [zoomLevel, setZoomLevel] = useState(1);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [hoveredClusterId, setHoveredClusterId] = useState(null);
+  const [activeFullscreenCluster, setActiveFullscreenCluster] = useState(null);
   const containerRef = useRef(null);
 
   const hasActiveSearch = Boolean(searchQuery && searchQuery.trim().length > 0);
@@ -15,15 +17,38 @@ export default function FleetUniverseOrbit({ clusters, rawClusters, searchQuery,
   const totalClusters = displayList.length;
   const isHighDensity = totalClusters > 15;
 
+  // Listen to fullscreen changes from browser (e.g. user pressed Esc)
+  useEffect(() => {
+    const handleFullscreenChange = () => {
+      const isCurrentlyFullscreen = Boolean(document.fullscreenElement);
+      setIsFullscreen(isCurrentlyFullscreen);
+      if (!isCurrentlyFullscreen) {
+        setActiveFullscreenCluster(null);
+      }
+    };
+    document.addEventListener('fullscreenchange', handleFullscreenChange);
+    return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
+  }, []);
+
+  // Keyboard shortcut to close in-universe HUD first if open
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape' && activeFullscreenCluster) {
+        e.stopPropagation();
+        setActiveFullscreenCluster(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [activeFullscreenCluster]);
+
   // --- MATHEMATICAL MULTI-TIER FIBONACCI ORBITAL LAYOUT ---
-  // Segregate by health tier so failing clusters get immediate high-priority center-stage visibility
   const criticalClusters = displayList.filter(c => c.overall_status === 'Critical' || (c.problematic_pods_count || 0) > 2);
   const warningClusters = displayList.filter(c => (c.overall_status === 'Warning' || ((c.problematic_pods_count || 0) > 0 && (c.problematic_pods_count || 0) <= 2)) && !criticalClusters.includes(c));
   const healthyClusters = displayList.filter(c => !criticalClusters.includes(c) && !warningClusters.includes(c));
 
   const displayClusters = [];
 
-  // Helper to place clusters along an elliptical orbit
   const placeOnRing = (list, rx, ry, angleOffset = 0, colorOverride = null) => {
     const count = list.length;
     list.forEach((c, idx) => {
@@ -53,7 +78,6 @@ export default function FleetUniverseOrbit({ clusters, rawClusters, searchQuery,
   if (healthyClusters.length <= 12) {
     placeOnRing(healthyClusters, 40, 28, 1.2);
   } else {
-    // Multi-ring distribution for 12+ healthy clusters
     const half = Math.ceil(healthyClusters.length / 2);
     const ringA = healthyClusters.slice(0, half);
     const ringB = healthyClusters.slice(half);
@@ -75,12 +99,15 @@ export default function FleetUniverseOrbit({ clusters, rawClusters, searchQuery,
         document.exitFullscreen();
       }
     }
-    setIsFullscreen(!isFullscreen);
   };
 
-  const handleGemClick = (c) => {
+  const handleClusterClick = (c) => {
     soundFx.playOrbitPing();
-    if (onSelectCluster) onSelectCluster(c);
+    if (isFullscreen) {
+      setActiveFullscreenCluster(c);
+    } else if (onSelectCluster) {
+      onSelectCluster(c);
+    }
   };
 
   return (
@@ -193,7 +220,11 @@ export default function FleetUniverseOrbit({ clusters, rawClusters, searchQuery,
           </div>
         </div>
       ) : is3DMode ? (
-        <FleetUniverse3D clusters={displayClusters} onSelectCluster={onSelectCluster} searchQuery={searchQuery} />
+        <FleetUniverse3D 
+          clusters={displayClusters} 
+          onSelectCluster={handleClusterClick} 
+          searchQuery={searchQuery} 
+        />
       ) : (
         <div style={{
           width: '100%',
@@ -245,7 +276,7 @@ export default function FleetUniverseOrbit({ clusters, rawClusters, searchQuery,
             return (
               <div 
                 key={c.cluster_id || c.name} 
-                onClick={() => handleGemClick(c)}
+                onClick={() => handleClusterClick(c)}
                 onMouseEnter={() => setHoveredClusterId(c.cluster_id || c.name)}
                 onMouseLeave={() => setHoveredClusterId(null)}
                 style={{
@@ -307,6 +338,24 @@ export default function FleetUniverseOrbit({ clusters, rawClusters, searchQuery,
             );
           })}
         </div>
+      )}
+
+      {/* In-Universe Holographic HUD Drawer for Fullscreen Mode */}
+      {isFullscreen && activeFullscreenCluster && (
+        <InUniverseClusterHUD
+          cluster={activeFullscreenCluster}
+          onClose={() => setActiveFullscreenCluster(null)}
+          onOpenFullDetail={(c) => {
+            setActiveFullscreenCluster(null);
+            if (document.exitFullscreen) {
+              document.exitFullscreen();
+            }
+            setIsFullscreen(false);
+            if (onSelectCluster) {
+              onSelectCluster(c);
+            }
+          }}
+        />
       )}
     </div>
   );
