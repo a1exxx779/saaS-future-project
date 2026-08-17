@@ -1,5 +1,26 @@
 # Changelog
 
+## [1.7.0](https://github.com/a1exxx779/saaS-future-project/compare/zelqora-v1.6.0...zelqora-v1.7.0) (2026-08-17)
+
+
+### Features
+
+* **api:** implement Kubernetes /healthz and /readyz probes, OpenAPI Swagger tags, and agent handshake endpoint ([4e76271](https://github.com/a1exxx779/saaS-future-project/commit/4e76271eaa46527446392b8c999c9f47284e9f8a))
+* **reliability:** implement SQLite WAL mode, 15s WebSocket heartbeat with exponential backoff, and AI circuit-breaker timeouts ([0323b73](https://github.com/a1exxx779/saaS-future-project/commit/0323b73242ad9d4dc6744ca4ca599b2e7fb6d7ea))
+* **terminal:** bring True Raw xterm.js PTY Cloud Shell online with live character streaming and tab completion ([89dc2bc](https://github.com/a1exxx779/saaS-future-project/commit/89dc2bc3c4a54042d963c2a6583cf88afa56b5fb))
+* **terminal:** expand SRE binary whitelist with netstat, ipconfig, nslookup, systeminfo, and deep diagnose-cluster commands ([4183d72](https://github.com/a1exxx779/saaS-future-project/commit/4183d72c320f17ca1c561e2de431cda3bf5cadee))
+* **terminal:** implement Universal Dynamic Socket Resolver with zero-config automatic failover ([f39f705](https://github.com/a1exxx779/saaS-future-project/commit/f39f705d40ce5664bb674908adba5210ec266ed3))
+* **ui:** implement Enterprise Fleet Density Engine with Honeycomb Heatmap and Compact Table views ([e5f0dc5](https://github.com/a1exxx779/saaS-future-project/commit/e5f0dc5206a27e7990b30532f5b1162d0aa86b78))
+* **ui:** implement Holographic In-Universe Cluster HUD drawer for Fullscreen mode ([551f288](https://github.com/a1exxx779/saaS-future-project/commit/551f288e61a0d68e48d77666e7f4c1d27886926d))
+* **ui:** implement Multi-Ring Fibonacci Galaxy and Auto-LOD algorithm for 2D and 3D Fleet Universe ([85d65c0](https://github.com/a1exxx779/saaS-future-project/commit/85d65c016a84bec8e234ed1bca3ac9d060aa4eb7))
+* **workloads:** implement Workload Explorer with Failing vs All toggle, predictive pre-crash warnings, and live deployment table ([84347e4](https://github.com/a1exxx779/saaS-future-project/commit/84347e484e241c8cbc5651c2b85bae9463bcc00a))
+
+
+### Bug Fixes
+
+* **deps:** install and configure uvicorn[standard] with websockets for live PTY streaming ([e221394](https://github.com/a1exxx779/saaS-future-project/commit/e221394adec867baa985f9fd97355be5f1209a2b))
+* **frontend:** bind vite to 0.0.0.0 and enable ws proxy for live terminal streaming ([6ae8936](https://github.com/a1exxx779/saaS-future-project/commit/6ae89362f5083d79fddaf70c0a06373c8423cb0b))
+
 ## [1.6.0](https://github.com/a1exxx779/saaS-future-project/compare/zelqora-v1.5.0...zelqora-v1.6.0) (2026-08-16)
 
 
