@@ -1,5 +1,5 @@
 import React, { useState, useRef } from 'react';
-import { ZoomIn, ZoomOut, Maximize2, Minimize2, Orbit, Sparkles, SearchX } from 'lucide-react';
+import { ZoomIn, ZoomOut, Maximize2, Minimize2, Orbit, Sparkles, SearchX, AlertTriangle } from 'lucide-react';
 import FleetUniverse3D from './FleetUniverse3D';
 import { soundFx } from '../utils/audioFx';
 
@@ -7,34 +7,59 @@ export default function FleetUniverseOrbit({ clusters, rawClusters, searchQuery,
   const [is3DMode, setIs3DMode] = useState(false);
   const [zoomLevel, setZoomLevel] = useState(1);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [hoveredClusterId, setHoveredClusterId] = useState(null);
   const containerRef = useRef(null);
 
-  const orbitCoords = [
-    { x: 28, y: 35 },
-    { x: 48, y: 30 },
-    { x: 72, y: 42 },
-    { x: 62, y: 36 },
-    { x: 38, y: 48 },
-    { x: 68, y: 30 },
-    { x: 25, y: 55 },
-    { x: 78, y: 52 }
-  ];
-
-  // If there's an active search query and 0 clusters matched, displayClusters is []
   const hasActiveSearch = Boolean(searchQuery && searchQuery.trim().length > 0);
   const displayList = (clusters && clusters.length > 0) ? clusters : [];
+  const totalClusters = displayList.length;
+  const isHighDensity = totalClusters > 15;
 
-  const displayClusters = displayList.map((c, idx) => {
-    const coords = orbitCoords[idx % orbitCoords.length];
-    const color = c.overall_status === 'Healthy' ? '#10B981' : (c.overall_status === 'Warning' ? '#F59E0B' : '#EF4444');
-    return {
-      ...c,
-      x: coords.x,
-      y: coords.y,
-      color,
-      isMatch: hasActiveSearch
-    };
-  });
+  // --- MATHEMATICAL MULTI-TIER FIBONACCI ORBITAL LAYOUT ---
+  // Segregate by health tier so failing clusters get immediate high-priority center-stage visibility
+  const criticalClusters = displayList.filter(c => c.overall_status === 'Critical' || (c.problematic_pods_count || 0) > 2);
+  const warningClusters = displayList.filter(c => (c.overall_status === 'Warning' || ((c.problematic_pods_count || 0) > 0 && (c.problematic_pods_count || 0) <= 2)) && !criticalClusters.includes(c));
+  const healthyClusters = displayList.filter(c => !criticalClusters.includes(c) && !warningClusters.includes(c));
+
+  const displayClusters = [];
+
+  // Helper to place clusters along an elliptical orbit
+  const placeOnRing = (list, rx, ry, angleOffset = 0, colorOverride = null) => {
+    const count = list.length;
+    list.forEach((c, idx) => {
+      const angle = (idx / (count || 1)) * 2 * Math.PI + angleOffset;
+      const x = 50 + Math.cos(angle) * rx;
+      const y = 50 + Math.sin(angle) * ry;
+      const color = colorOverride || (c.overall_status === 'Healthy' ? '#10B981' : (c.overall_status === 'Warning' ? '#F59E0B' : '#EF4444'));
+      displayClusters.push({
+        ...c,
+        x: Math.max(6, Math.min(94, x)),
+        y: Math.max(10, Math.min(90, y)),
+        color,
+        isMatch: hasActiveSearch,
+        isCritical: c.overall_status === 'Critical' || (c.problematic_pods_count || 0) > 2,
+        isWarning: c.overall_status === 'Warning' || (c.problematic_pods_count || 0) > 0
+      });
+    });
+  };
+
+  // Tier 1: Critical (Inner High-Visibility Ring)
+  placeOnRing(criticalClusters, 20, 14, 0.2);
+
+  // Tier 2: Warnings (Mid Orbit Ring)
+  placeOnRing(warningClusters, 30, 21, 0.7);
+
+  // Tier 3: Healthy (Outer Concentric Galaxy Rings)
+  if (healthyClusters.length <= 12) {
+    placeOnRing(healthyClusters, 40, 28, 1.2);
+  } else {
+    // Multi-ring distribution for 12+ healthy clusters
+    const half = Math.ceil(healthyClusters.length / 2);
+    const ringA = healthyClusters.slice(0, half);
+    const ringB = healthyClusters.slice(half);
+    placeOnRing(ringA, 38, 26, 1.2);
+    placeOnRing(ringB, 46, 32, 0.4);
+  }
 
   const handleZoomIn = () => { soundFx.playClick(); setZoomLevel((prev) => Math.min(prev + 0.25, 2.2)); };
   const handleZoomOut = () => { soundFx.playClick(); setZoomLevel((prev) => Math.max(prev - 0.25, 0.6)); };
@@ -79,7 +104,7 @@ export default function FleetUniverseOrbit({ clusters, rawClusters, searchQuery,
         <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
           {hasActiveSearch 
             ? `Search matching ${displayClusters.length} clusters for "${searchQuery}"`
-            : `Real-time health telemetry across ${displayClusters.length} clusters (${is3DMode ? '3D WebGL Starfield' : `Zoom: ${Math.round(zoomLevel * 100)}%`})`}
+            : `Fibonacci Multi-Ring Galaxy across ${displayClusters.length} clusters (${is3DMode ? '3D WebGL Starfield' : `Zoom: ${Math.round(zoomLevel * 100)}%`})`}
         </p>
       </div>
 
@@ -178,7 +203,7 @@ export default function FleetUniverseOrbit({ clusters, rawClusters, searchQuery,
           transformOrigin: 'center center',
           transition: 'transform 0.25s cubic-bezier(0.4, 0, 0.2, 1)'
         }}>
-          {/* SVG Orbital Universe & Energy Particle Beam Lines */}
+          {/* SVG Orbital Concentric Rings & Laser Energy Beams */}
           <svg style={{ width: '100%', height: '100%', position: 'absolute', top: 0, left: 0 }}>
             {displayClusters.map((c) => (
               <line 
@@ -188,72 +213,99 @@ export default function FleetUniverseOrbit({ clusters, rawClusters, searchQuery,
                 x2="50%" 
                 y2="50%" 
                 stroke={c.isMatch ? '#38BDF8' : c.color} 
-                strokeWidth={c.isMatch ? "2" : "1.2"} 
-                strokeOpacity={c.isMatch ? "0.8" : "0.4"} 
-                strokeDasharray="4 6" 
+                strokeWidth={c.isMatch ? "2" : (c.isCritical ? "1.8" : "0.8")} 
+                strokeOpacity={c.isMatch ? "0.8" : (c.isCritical ? "0.7" : "0.25")} 
+                strokeDasharray={c.isCritical ? "none" : "4 6"} 
               />
             ))}
 
-            <ellipse cx="50%" cy="50%" rx="38%" ry="22%" fill="none" stroke="rgba(139, 92, 246, 0.2)" strokeWidth="1.5" strokeDasharray="4 4" />
-            <ellipse cx="50%" cy="50%" rx="28%" ry="16%" fill="none" stroke="rgba(59, 130, 246, 0.25)" strokeWidth="1.5" />
-            <ellipse cx="50%" cy="50%" rx="18%" ry="10%" fill="none" stroke="rgba(6, 182, 212, 0.3)" strokeWidth="1.5" />
+            {/* Concentric Galaxy Rings */}
+            <ellipse cx="50%" cy="50%" rx="46%" ry="32%" fill="none" stroke="rgba(139, 92, 246, 0.15)" strokeWidth="1.2" strokeDasharray="4 6" />
+            <ellipse cx="50%" cy="50%" rx="38%" ry="26%" fill="none" stroke="rgba(139, 92, 246, 0.2)" strokeWidth="1.5" strokeDasharray="4 4" />
+            <ellipse cx="50%" cy="50%" rx="30%" ry="21%" fill="none" stroke="rgba(245, 158, 11, 0.25)" strokeWidth="1.5" />
+            <ellipse cx="50%" cy="50%" rx="20%" ry="14%" fill="none" stroke="rgba(239, 68, 68, 0.35)" strokeWidth="1.8" />
 
             <defs>
               <radialGradient id="coreGlow" cx="50%" cy="50%" r="50%">
-                <stop offset="0%" stopColor="#C084FC" stopOpacity="1" />
-                <stop offset="50%" stopColor="#8B5CF6" stopOpacity="0.8" />
+                <stop offset="0%" stopColor="#FFFFFF" stopOpacity="1" />
+                <stop offset="30%" stopColor="#C084FC" stopOpacity="1" />
+                <stop offset="70%" stopColor="#8B5CF6" stopOpacity="0.8" />
                 <stop offset="100%" stopColor="#3B82F6" stopOpacity="0" />
               </radialGradient>
             </defs>
             <circle cx="50%" cy="50%" r="35" fill="url(#coreGlow)" style={{ filter: 'drop-shadow(0 0 25px #8B5CF6)' }} />
-            <circle cx="50%" cy="50%" r="18" fill="#FFFFFF" opacity="0.9" />
+            <circle cx="50%" cy="50%" r="14" fill="#FFFFFF" opacity="0.95" />
           </svg>
 
-          {/* Orbiting Cluster Polyhedrons / Nodes */}
-          {displayClusters.map((c) => (
-            <div 
-              key={c.cluster_id || c.name} 
-              onClick={() => handleGemClick(c)}
-              style={{
-                position: 'absolute',
-                top: `${c.y}%`,
-                left: `${c.x}%`,
-                transform: 'translate(-50%, -50%)',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                cursor: 'pointer',
-                zIndex: 20
-              }}
-            >
-              <div style={{
-                width: '18px',
-                height: '18px',
-                borderRadius: '4px',
-                transform: 'rotate(45deg)',
-                background: c.color,
-                boxShadow: c.isMatch ? `0 0 25px #38BDF8, 0 0 10px ${c.color}` : `0 0 18px ${c.color}`,
-                border: c.isMatch ? '2px solid #38BDF8' : '2px solid rgba(255,255,255,0.9)'
-              }} />
-              <div style={{
-                background: c.isMatch ? 'rgba(14, 165, 233, 0.25)' : 'rgba(15, 23, 42, 0.85)',
-                border: c.isMatch ? '1px solid #38BDF8' : '1px solid var(--border-color)',
-                padding: '3px 8px',
-                borderRadius: '6px',
-                fontSize: '0.75rem',
-                fontWeight: 600,
-                color: '#FFFFFF',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                backdropFilter: 'blur(8px)',
-                boxShadow: c.isMatch ? '0 0 15px rgba(56, 189, 248, 0.4)' : 'none'
-              }}>
-                <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: c.color }} />
-                {c.name}
+          {/* Orbiting Cluster Polyhedrons with Auto-LOD */}
+          {displayClusters.map((c) => {
+            const isHovered = hoveredClusterId === (c.cluster_id || c.name);
+            const showFullBadge = !isHighDensity || c.isCritical || c.isWarning || c.isMatch || isHovered;
+
+            return (
+              <div 
+                key={c.cluster_id || c.name} 
+                onClick={() => handleGemClick(c)}
+                onMouseEnter={() => setHoveredClusterId(c.cluster_id || c.name)}
+                onMouseLeave={() => setHoveredClusterId(null)}
+                style={{
+                  position: 'absolute',
+                  top: `${c.y}%`,
+                  left: `${c.x}%`,
+                  transform: 'translate(-50%, -50%)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  cursor: 'pointer',
+                  zIndex: c.isCritical ? 40 : (isHovered ? 50 : 20),
+                  transition: 'transform 0.2s ease'
+                }}
+              >
+                {/* Node Gem / Star */}
+                <div style={{
+                  width: c.isCritical ? '22px' : (isHighDensity ? '14px' : '18px'),
+                  height: c.isCritical ? '22px' : (isHighDensity ? '14px' : '18px'),
+                  borderRadius: c.isCritical ? '50%' : '4px',
+                  transform: c.isCritical ? 'none' : 'rotate(45deg)',
+                  background: c.color,
+                  boxShadow: c.isCritical 
+                    ? `0 0 20px #EF4444, 0 0 40px rgba(239, 68, 68, 0.7)`
+                    : (c.isMatch ? `0 0 25px #38BDF8` : `0 0 14px ${c.color}`),
+                  border: c.isCritical ? '2px solid #FFFFFF' : (c.isMatch ? '2px solid #38BDF8' : '1.5px solid rgba(255,255,255,0.9)'),
+                  animation: c.isCritical ? 'pulseGlow 1.5s infinite' : 'none'
+                }} />
+
+                {/* Auto-LOD Badge / Expansion */}
+                {showFullBadge && (
+                  <div style={{
+                    background: c.isCritical 
+                      ? 'rgba(239, 68, 68, 0.25)' 
+                      : (c.isMatch ? 'rgba(14, 165, 233, 0.25)' : 'rgba(15, 23, 42, 0.85)'),
+                    border: c.isCritical ? '1px solid #EF4444' : (c.isMatch ? '1px solid #38BDF8' : '1px solid var(--border-color)'),
+                    padding: '2px 7px',
+                    borderRadius: '6px',
+                    fontSize: '0.72rem',
+                    fontWeight: 700,
+                    color: '#FFFFFF',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    backdropFilter: 'blur(8px)',
+                    boxShadow: c.isCritical ? '0 0 15px rgba(239, 68, 68, 0.4)' : 'none',
+                    whiteSpace: 'nowrap'
+                  }}>
+                    {c.isCritical && <AlertTriangle size={11} color="#EF4444" />}
+                    <span>{c.name}</span>
+                    {c.problematic_pods_count > 0 && (
+                      <span style={{ color: '#EF4444', fontSize: '0.68rem', fontWeight: 800 }}>
+                        ({c.problematic_pods_count} crash)
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

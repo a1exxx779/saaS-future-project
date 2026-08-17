@@ -1,15 +1,70 @@
 import React, { useRef, useEffect, useState } from 'react';
-import { SearchX } from 'lucide-react';
+import { SearchX, AlertTriangle } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 
 export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster }) {
   const canvasRef = useRef(null);
   const [rotation, setRotation] = useState({ x: 0.2, y: 0 });
+  const [hoveredCluster, setHoveredCluster] = useState(null);
+  const [mousePos, setMousePos] = useState({ x: 0, y: 0 });
   const isDraggingRef = useRef(false);
   const lastMousePosRef = useRef({ x: 0, y: 0 });
+  const projectedClustersRef = useRef([]);
 
   const hasActiveSearch = Boolean(searchQuery && searchQuery.trim().length > 0);
   const displayClusters = (clusters && clusters.length > 0) ? clusters : [];
+  const totalClusters = displayClusters.length;
+  const isHighDensity = totalClusters > 15;
+
+  // Mouse Drag to Rotate 3D Starfield
+  const handleMouseDown = (e) => {
+    isDraggingRef.current = true;
+    lastMousePosRef.current = { x: e.clientX, y: e.clientY };
+  };
+
+  const handleMouseMove = (e) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+    setMousePos({ x: e.clientX, y: e.clientY });
+
+    if (isDraggingRef.current) {
+      const deltaX = e.clientX - lastMousePosRef.current.x;
+      const deltaY = e.clientY - lastMousePosRef.current.y;
+      lastMousePosRef.current = { x: e.clientX, y: e.clientY };
+
+      setRotation((prev) => ({
+        x: Math.max(-1.2, Math.min(1.2, prev.x + deltaY * 0.005)),
+        y: prev.y + deltaX * 0.005
+      }));
+    } else {
+      // Check hit test against projected 3D nodes
+      let found = null;
+      for (const p of projectedClustersRef.current) {
+        const dx = mx - p.screenX;
+        const dy = my - p.screenY;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist <= Math.max(16, p.planetSize * 1.5)) {
+          found = p.cluster;
+          break;
+        }
+      }
+      setHoveredCluster(found);
+    }
+  };
+
+  const handleMouseUp = () => {
+    isDraggingRef.current = false;
+  };
+
+  const handleCanvasClick = () => {
+    if (hoveredCluster && onSelectCluster) {
+      soundFx.playOrbitPing();
+      onSelectCluster(hoveredCluster);
+    }
+  };
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -18,11 +73,11 @@ export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster
     let animationFrameId;
     let angleOffset = 0;
 
-    // Generate 120 background 3D stars
-    const stars = Array.from({ length: 120 }, () => ({
-      x: (Math.random() - 0.5) * 1000,
-      y: (Math.random() - 0.5) * 1000,
-      z: Math.random() * 800 + 100,
+    // Generate 150 background 3D stars
+    const stars = Array.from({ length: 150 }, () => ({
+      x: (Math.random() - 0.5) * 1200,
+      y: (Math.random() - 0.5) * 1200,
+      z: Math.random() * 900 + 100,
       size: Math.random() * 1.5 + 0.5
     }));
 
@@ -39,42 +94,71 @@ export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster
       const centerY = height / 2;
 
       // 1. Draw 3D Background Stars
-      ctx.fillStyle = '#FFFFFF';
       stars.forEach((star) => {
-        const perspective = 400 / (star.z + 1);
+        const perspective = 450 / (star.z + 1);
         const sx = centerX + star.x * perspective;
         const sy = centerY + star.y * perspective;
         if (sx >= 0 && sx <= width && sy >= 0 && sy <= height) {
-          const alpha = Math.min(1, Math.max(0.1, 1 - star.z / 900));
-          ctx.fillStyle = `rgba(192, 132, 252, ${alpha * 0.7})`;
+          const alpha = Math.min(1, Math.max(0.1, 1 - star.z / 1000));
+          ctx.fillStyle = `rgba(192, 132, 252, ${alpha * 0.6})`;
           ctx.beginPath();
-          ctx.arc(sx, sy, star.size * perspective * 1.5, 0, Math.PI * 2);
+          ctx.arc(sx, sy, star.size * perspective * 1.4, 0, Math.PI * 2);
           ctx.fill();
         }
       });
 
-      // 2. Draw 3D Central Star (ZELQORA Core)
-      const coreGrad = ctx.createRadialGradient(centerX, centerY, 0, centerX, centerY, 55);
+      // 2. Draw 3D Central Core (ZELQORA Intelligence Hub)
+      const coreGrad = ctx.createRadialGradient(centerX, centerY, 0, centerX, centerY, 60);
       coreGrad.addColorStop(0, '#FFFFFF');
-      coreGrad.addColorStop(0.3, '#C084FC');
+      coreGrad.addColorStop(0.25, '#C084FC');
       coreGrad.addColorStop(0.6, '#8B5CF6');
       coreGrad.addColorStop(1, 'rgba(59, 130, 246, 0)');
 
       ctx.fillStyle = coreGrad;
       ctx.beginPath();
-      ctx.arc(centerX, centerY, 55, 0, Math.PI * 2);
+      ctx.arc(centerX, centerY, 60, 0, Math.PI * 2);
       ctx.fill();
 
-      // 3. Draw 3D Orbiting Planet Clusters
-      angleOffset += 0.004;
-      const radiusBase = Math.min(width, height) * 0.38;
+      // Core white star
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(centerX, centerY, 14, 0, Math.PI * 2);
+      ctx.fill();
 
-      displayClusters.forEach((c, idx) => {
-        const total = displayClusters.length;
-        const angle = (idx / total) * Math.PI * 2 + angleOffset;
-        const rawX = Math.cos(angle) * (radiusBase + (idx % 2 === 0 ? 30 : -20));
-        const rawZ = Math.sin(angle) * (radiusBase * 0.45);
-        const rawY = Math.sin(angle * 2) * 25;
+      // 3. Draw 3D Fibonacci Galaxy Spiral Orbits
+      angleOffset += 0.003;
+      const radiusBase = Math.min(width, height) * 0.36;
+      const goldenAngle = Math.PI * (3 - Math.sqrt(5)); // ~137.5 degrees (Fibonacci Phyllotaxis)
+
+      const projected = [];
+
+      // Sort clusters so critical ones rotate closer to center and render on top
+      const sortedClusters = [...displayClusters].sort((a, b) => {
+        const aCrit = a.overall_status === 'Critical' ? 1 : 0;
+        const bCrit = b.overall_status === 'Critical' ? 1 : 0;
+        return bCrit - aCrit;
+      });
+
+      sortedClusters.forEach((c, idx) => {
+        const isCritical = c.overall_status === 'Critical' || (c.problematic_pods_count || 0) > 2;
+        const isWarning = c.overall_status === 'Warning' || (c.problematic_pods_count || 0) > 0;
+
+        // Fibonacci Spiral Math for 100+ Collision-Free Distribution
+        let rRatio;
+        if (isCritical) {
+          rRatio = 0.45 + (idx % 3) * 0.1; // Inner Core Orbit
+        } else if (isWarning) {
+          rRatio = 0.7 + (idx % 4) * 0.08; // Mid Orbit
+        } else {
+          rRatio = 0.85 + Math.sqrt(idx / (totalClusters || 1)) * 0.4; // Outer Spiral Arms
+        }
+
+        const angle = idx * goldenAngle + angleOffset;
+        const radius = radiusBase * rRatio;
+
+        const rawX = Math.cos(angle) * radius;
+        const rawZ = Math.sin(angle) * (radius * 0.55);
+        const rawY = Math.sin(angle * 2.5 + idx) * 35;
 
         // Apply 3D Camera Rotation Matrix
         const cosX = Math.cos(rotation.x);
@@ -87,112 +171,130 @@ export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster
         const rotY = rawY * cosX - rotZ * sinX;
         const finalZ = rawY * sinX + rotZ * cosX + 500;
 
-        const perspective = 500 / finalZ;
+        const perspective = 500 / Math.max(100, finalZ);
         const screenX = centerX + rotX * perspective;
         const screenY = centerY + rotY * perspective;
-        const planetSize = Math.max(6, 14 * perspective);
+        const planetSize = Math.max(isCritical ? 9 : 4, (isCritical ? 16 : (isHighDensity ? 8 : 12)) * perspective);
 
-        const color = c.overall_status === 'Healthy' ? '#10B981' : (c.overall_status === 'Warning' ? '#F59E0B' : '#EF4444');
+        const color = isCritical ? '#EF4444' : (isWarning ? '#F59E0B' : '#10B981');
+        const isHovered = hoveredCluster && (hoveredCluster.cluster_id || hoveredCluster.name) === (c.cluster_id || c.name);
 
-        // Draw connecting energy laser beam
-        ctx.strokeStyle = hasActiveSearch ? `rgba(56, 189, 248, ${0.6 * perspective})` : `rgba(${c.overall_status === 'Healthy' ? '16, 185, 129' : '239, 68, 68'}, ${0.25 * perspective})`;
-        ctx.lineWidth = (hasActiveSearch ? 2 : 1.2) * perspective;
+        projected.push({
+          cluster: c,
+          screenX,
+          screenY,
+          planetSize,
+          finalZ
+        });
+
+        // 3a. Draw Connecting Laser Beam to Core
+        ctx.strokeStyle = hasActiveSearch 
+          ? `rgba(56, 189, 248, ${0.7 * perspective})` 
+          : (isCritical ? `rgba(239, 68, 68, ${0.7 * perspective})` : `rgba(16, 185, 129, ${0.18 * perspective})`);
+        ctx.lineWidth = (hasActiveSearch ? 2 : (isCritical ? 1.8 : 0.8)) * perspective;
         ctx.beginPath();
         ctx.moveTo(centerX, centerY);
         ctx.lineTo(screenX, screenY);
         ctx.stroke();
 
-        // Draw 3D Planet Glow Sphere
-        const planetGrad = ctx.createRadialGradient(screenX, screenY, 0, screenX, screenY, planetSize * 1.8);
+        // 3b. Draw 3D Planet Glow Sphere / Star Beacon
+        const glowRadius = planetSize * (isCritical ? 2.4 : 1.8);
+        const planetGrad = ctx.createRadialGradient(screenX, screenY, 0, screenX, screenY, glowRadius);
         planetGrad.addColorStop(0, '#FFFFFF');
-        planetGrad.addColorStop(0.4, color);
+        planetGrad.addColorStop(0.35, color);
         planetGrad.addColorStop(1, 'rgba(0,0,0,0)');
 
         ctx.fillStyle = planetGrad;
         ctx.beginPath();
-        ctx.arc(screenX, screenY, planetSize * 1.8, 0, Math.PI * 2);
+        ctx.arc(screenX, screenY, glowRadius, 0, Math.PI * 2);
         ctx.fill();
 
-        // Draw Planet Label Pill
-        ctx.fillStyle = hasActiveSearch ? 'rgba(14, 165, 233, 0.4)' : 'rgba(15, 23, 42, 0.85)';
-        ctx.strokeStyle = hasActiveSearch ? '#38BDF8' : 'rgba(255, 255, 255, 0.15)';
-        ctx.lineWidth = 1;
-        const labelText = `${c.name}`;
-        ctx.font = `${Math.round(11 * perspective)}px Outfit, sans-serif`;
-        const textWidth = ctx.measureText(labelText).width;
-        
-        const pillX = screenX - textWidth / 2 - 8;
-        const pillY = screenY + planetSize + 6;
-        ctx.beginPath();
-        ctx.roundRect(pillX, pillY, textWidth + 16, 18 * perspective, 6);
-        ctx.fill();
-        ctx.stroke();
+        // Pulsing alert ring for critical nodes
+        if (isCritical) {
+          ctx.strokeStyle = `rgba(239, 68, 68, ${0.8 * perspective})`;
+          ctx.lineWidth = 1.5 * perspective;
+          ctx.beginPath();
+          ctx.arc(screenX, screenY, planetSize * 2.8, 0, Math.PI * 2);
+          ctx.stroke();
+        }
 
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fillText(labelText, pillX + 8, pillY + 12 * perspective);
+        // 3c. Auto-LOD Label Rendering (Render full badge if critical, warned, searched, or hovered)
+        const showLabel = !isHighDensity || isCritical || isWarning || hasActiveSearch || isHovered;
+        if (showLabel) {
+          ctx.fillStyle = isCritical 
+            ? 'rgba(239, 68, 68, 0.4)' 
+            : (hasActiveSearch ? 'rgba(14, 165, 233, 0.4)' : 'rgba(15, 23, 42, 0.88)');
+          ctx.strokeStyle = isCritical ? '#EF4444' : (hasActiveSearch ? '#38BDF8' : 'rgba(255, 255, 255, 0.2)');
+          ctx.lineWidth = 1;
+          const labelText = isCritical && c.problematic_pods_count > 0 ? `${c.name} (${c.problematic_pods_count} crash)` : `${c.name}`;
+          ctx.font = `bold ${Math.round(11 * perspective)}px Outfit, sans-serif`;
+          const textWidth = ctx.measureText(labelText).width;
+          
+          const pillX = screenX - textWidth / 2 - 7;
+          const pillY = screenY + planetSize + 5;
+          ctx.beginPath();
+          ctx.roundRect(pillX, pillY, textWidth + 14, 18 * perspective, 5);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillText(labelText, pillX + 7, pillY + 12 * perspective);
+        }
       });
 
+      projectedClustersRef.current = projected;
       animationFrameId = requestAnimationFrame(render);
     };
 
     render();
     return () => cancelAnimationFrame(animationFrameId);
-  }, [displayClusters, rotation, hasActiveSearch]);
-
-  const handleMouseDown = (e) => {
-    isDraggingRef.current = true;
-    lastMousePosRef.current = { x: e.clientX, y: e.clientY };
-  };
-
-  const handleMouseMove = (e) => {
-    if (!isDraggingRef.current) return;
-    const deltaX = e.clientX - lastMousePosRef.current.x;
-    const deltaY = e.clientY - lastMousePosRef.current.y;
-    lastMousePosRef.current = { x: e.clientX, y: e.clientY };
-
-    setRotation((prev) => ({
-      x: Math.max(-0.6, Math.min(0.6, prev.x + deltaY * 0.005)),
-      y: prev.y + deltaX * 0.008
-    }));
-  };
-
-  const handleMouseUp = () => {
-    isDraggingRef.current = false;
-  };
-
-  if (hasActiveSearch && displayClusters.length === 0) {
-    return (
-      <div style={{
-        width: '100%',
-        height: '100%',
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: '12px',
-        background: '#070A12'
-      }}>
-        <SearchX size={44} color="var(--accent-purple)" />
-        <h4 style={{ fontSize: '1.1rem', color: '#FFFFFF' }}>No Clusters Found in 3D Galaxy</h4>
-        <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-          No cluster nodes match query "{searchQuery}".
-        </p>
-      </div>
-    );
-  }
+  }, [displayClusters, rotation, hasActiveSearch, hoveredCluster]);
 
   return (
     <div 
-      style={{ width: '100%', height: '100%', position: 'relative', cursor: 'grab' }}
+      style={{ width: '100%', height: '100%', position: 'relative', cursor: isDraggingRef.current ? 'grabbing' : 'grab' }}
       onMouseDown={handleMouseDown}
       onMouseMove={handleMouseMove}
       onMouseUp={handleMouseUp}
-      onMouseLeave={handleMouseUp}
+      onClick={handleCanvasClick}
     >
       <canvas ref={canvasRef} style={{ width: '100%', height: '100%', display: 'block' }} />
-      <div style={{ position: 'absolute', bottom: '14px', right: '18px', fontSize: '0.72rem', color: 'var(--text-muted)', background: 'rgba(0,0,0,0.6)', padding: '4px 8px', borderRadius: '6px', pointerEvents: 'none' }}>
-        🖱️ Click & Drag to Orbit 3D Universe
-      </div>
+
+      {/* Floating 3D Holographic Telemetry HUD */}
+      {hoveredCluster && (
+        <div style={{
+          position: 'fixed',
+          left: `${mousePos.x}px`,
+          top: `${mousePos.y - 12}px`,
+          transform: 'translate(-50%, -100%)',
+          background: '#0F172A',
+          border: '1px solid rgba(139, 92, 246, 0.5)',
+          borderRadius: '10px',
+          padding: '12px 16px',
+          boxShadow: '0 10px 25px rgba(0, 0, 0, 0.8), 0 0 15px rgba(139, 92, 246, 0.4)',
+          zIndex: 9999,
+          pointerEvents: 'none',
+          minWidth: '220px',
+          fontSize: '0.8rem',
+          color: '#E2E8F0'
+        }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+            <strong style={{ color: '#FFFFFF', fontSize: '0.85rem' }}>{hoveredCluster.name}</strong>
+            <span className={`badge ${hoveredCluster.overall_status === 'Healthy' ? 'badge-healthy' : 'badge-critical'}`} style={{ fontSize: '0.68rem', padding: '2px 6px' }}>
+              {hoveredCluster.overall_status}
+            </span>
+          </div>
+          <div style={{ color: 'var(--text-muted)', fontSize: '0.75rem', marginBottom: '6px' }}>
+            {hoveredCluster.provider} • 3D Telemetry
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', fontSize: '0.72rem', background: '#070A12', padding: '6px 8px', borderRadius: '6px' }}>
+            <div>Nodes: <span style={{ color: '#38BDF8', fontWeight: 700 }}>{hoveredCluster.ready_nodes}/{hoveredCluster.total_nodes}</span></div>
+            <div>Pods: <span style={{ color: '#A7F3D0', fontWeight: 700 }}>{hoveredCluster.total_pods}</span></div>
+            <div>Failing: <span style={{ color: hoveredCluster.problematic_pods_count > 0 ? '#EF4444' : '#10B981', fontWeight: 700 }}>{hoveredCluster.problematic_pods_count || 0}</span></div>
+            <div>Action: <span style={{ color: '#C084FC', fontWeight: 600 }}>Click to Inspect</span></div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
