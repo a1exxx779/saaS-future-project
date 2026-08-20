@@ -35,10 +35,11 @@ class TelemetryPushPayload(BaseModel):
 class EventBroadcaster:
     def __init__(self, redis_url: Optional[str] = None):
         self._listeners: set[asyncio.Queue] = set()
-        self.redis_url = redis_url or settings.REDIS_URL
+        self.redis_url = redis_url or getattr(settings, "REDIS_URL", None)
         self._redis_client = None
         self._channel_name = "zelqora:telemetry:events"
         self._listen_task = None
+        self._is_closing = False
 
     def subscribe(self) -> asyncio.Queue:
         q: asyncio.Queue = asyncio.Queue()
@@ -48,27 +49,45 @@ class EventBroadcaster:
     def unsubscribe(self, q: asyncio.Queue):
         self._listeners.discard(q)
 
+    async def start(self):
+        """Starts the background Redis listener task if a Redis URL is configured."""
+        if self.redis_url and not self._listen_task and not self._is_closing:
+            self._listen_task = asyncio.create_task(self._start_listener())
+
     async def _start_listener(self):
-        """Starts a background task to consume Redis Pub/Sub and relay to local listeners."""
+        """Starts a background loop to consume Redis Pub/Sub and relay to local listeners with auto-reconnect."""
         if not self.redis_url:
             return
 
         import redis.asyncio as aioredis
-        self._redis_client = aioredis.from_url(self.redis_url)
-        pubsub = self._redis_client.pubsub()
-        if asyncio.iscoroutine(pubsub):
-            pubsub = await pubsub
-        await pubsub.subscribe(self._channel_name)
 
-        try:
-            async for message in pubsub.listen():
-                if message["type"] == "message":
-                    event_data = json.loads(message["data"])
-                    await self._fanout_local(event_data)
-        except Exception:
-            pass
-        finally:
-            await pubsub.unsubscribe(self._channel_name)
+        retry_delay = 1.0
+        while not self._is_closing:
+            try:
+                if not self._redis_client:
+                    self._redis_client = aioredis.from_url(self.redis_url)
+
+                pubsub = self._redis_client.pubsub()
+                if asyncio.iscoroutine(pubsub):
+                    pubsub = await pubsub
+                await pubsub.subscribe(self._channel_name)
+                retry_delay = 1.0
+
+                async for message in pubsub.listen():
+                    if self._is_closing:
+                        break
+                    if message and isinstance(message, dict) and message.get("type") == "message":
+                        data_val = message.get("data")
+                        if isinstance(data_val, bytes):
+                            data_val = data_val.decode("utf-8")
+                        event_data = json.loads(data_val)
+                        await self._fanout_local(event_data)
+            except asyncio.CancelledError:
+                break
+            except Exception:
+                if not self._is_closing:
+                    await asyncio.sleep(retry_delay)
+                    retry_delay = min(retry_delay * 2, 30.0)
 
     async def _fanout_local(self, event_data: dict):
         for q in list(self._listeners):
@@ -82,18 +101,34 @@ class EventBroadcaster:
         await self._fanout_local(event_data)
 
         # 2. Distributed cross-pod fanout if Redis Pub/Sub is configured
-        if self.redis_url:
+        if self.redis_url and not self._is_closing:
             try:
                 import redis.asyncio as aioredis
 
                 if not self._redis_client:
                     self._redis_client = aioredis.from_url(self.redis_url)
-                    # Ensure listener task is running if this is the first broadcast/init
-                    if not self._listen_task:
-                        self._listen_task = asyncio.create_task(self._start_listener())
+                    await self.start()
                 await self._redis_client.publish(self._channel_name, json.dumps(event_data))
             except Exception:
                 pass
+
+    async def close(self):
+        """Gracefully cancels listener tasks and disconnects the Redis client."""
+        self._is_closing = True
+        if self._listen_task:
+            self._listen_task.cancel()
+            try:
+                await self._listen_task
+            except (asyncio.CancelledError, Exception):
+                pass
+            self._listen_task = None
+
+        if self._redis_client:
+            try:
+                await self._redis_client.close()
+            except Exception:
+                pass
+            self._redis_client = None
 
 
 broadcaster = EventBroadcaster()
