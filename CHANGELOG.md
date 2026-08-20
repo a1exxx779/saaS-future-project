@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.8.0](https://github.com/a1exxx779/saaS-future-project/compare/zelqora-v1.7.0...zelqora-v1.8.0) (2026-08-20)
+
+
+### Features
+
+* **db:** enable PostgreSQL multi-instance horizontal scaling with connection pooling and URI normalization ([f19f1b4](https://github.com/a1exxx779/saaS-future-project/commit/f19f1b483af3eaeff4e926b7941227c888174bd2))
+* **db:** enable PostgreSQL multi-instance horizontal scaling with connection pooling and URI normalization ([24d21de](https://github.com/a1exxx779/saaS-future-project/commit/24d21de59450bf718725a2847efb267ce1a46f36))
+* **events:** harden distributed Event Mesh with auto-reconnection, graceful shutdown, and lifespan hooks ([46dcf24](https://github.com/a1exxx779/saaS-future-project/commit/46dcf24a6a1f1f994dd2715b02560d3a8fad6085))
+
+
+### Bug Fixes
+
+* **api:** add /heal endpoint route alias for seamless 1-click self-healing ([bae82a2](https://github.com/a1exxx779/saaS-future-project/commit/bae82a23eb802016f5f0f7cd78034d94a97f86e0))
+* **ci:** resolve event broadcaster async loop deadlock in redis pubsub test ([68b7b2d](https://github.com/a1exxx779/saaS-future-project/commit/68b7b2dd8d3a5291d674ea1d3946d010298cc695))
+
 ## [1.7.0](https://github.com/a1exxx779/saaS-future-project/compare/zelqora-v1.6.0...zelqora-v1.7.0) (2026-08-17)
 
 
