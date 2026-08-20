@@ -26,6 +26,21 @@ test.describe('ZELQORA Unified API & Frontend UI Test Suite', () => {
     expect(Array.isArray(data)).toBeTruthy();
   });
 
+  test('Self-healing API executes zero-downtime rolling restart remediation', async ({ request }) => {
+    const response = await request.post('http://127.0.0.1:8000/api/v1/clusters/cluster-01/self-heal', {
+      params: {
+        pod_name: 'payment-processor-7b89f5d69-x92kl',
+        namespace: 'finance',
+        action: 'restart'
+      }
+    });
+    expect(response.status()).toBe(200);
+    const data = await response.json();
+    expect(data.status).toBe('SUCCESS');
+    expect(data.action_executed).toBe('ROLLING_RESTART');
+    expect(data.blast_radius).toContain('Zero downtime');
+  });
+
   // 2. FRONTEND BROWSER UI END-TO-END TESTS
   test('Welcome Splash Tour renders with high-impact marketing slogan', async ({ page }) => {
     await page.goto('/');
