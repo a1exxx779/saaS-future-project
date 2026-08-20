@@ -36,8 +36,9 @@ jobs:
 
       - name: Run Pytest Test Suite
         run: |
-          export PYTHONPATH=backend
-          python -m pytest backend/tests --cov=backend/app
+          cd backend
+          python -m pytest tests --cov=app
+          cd ..
 
   playwright-e2e:
     name: Playwright Unified API & UI E2E
@@ -70,19 +71,18 @@ jobs:
 
       - name: Start Servers & Run Playwright E2E Tests
         run: |
-          # 1. Start FastAPI Backend in background
-          export PYTHONPATH=backend
-          python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 &
+          # 1. Start FastAPI Backend in background from backend directory
+          cd backend && python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 &
+          cd ..
 
-          # 2. Start Vite Preview server in background
-          cd frontend
-          npx vite preview --host 127.0.0.1 --port 3000 &
+          # 2. Start Vite Preview server in background from frontend directory
+          cd frontend && npx vite preview --host 127.0.0.1 --port 3000 &
           cd ..
 
           # 3. Dynamic Healthcheck: Wait for backend & frontend to respond
           echo "Waiting for FastAPI (port 8000) & Vite (port 3000)..."
           for i in {1..30}; do
-            if curl -s http://127.0.0.1:8000/api/v1/health > /dev/null && curl -s http://127.0.0.1:3000 > /dev/null; then
+            if curl -s -f http://127.0.0.1:8000/api/v1/health > /dev/null && curl -s -f http://127.0.0.1:3000 > /dev/null; then
               echo "Services are online and healthy!"
               break
             fi
