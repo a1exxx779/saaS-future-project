@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.api.routes import router
+from app.api.telemetry_routes import broadcaster
 from app.db.database import get_db, init_db
 from app.db.models import ClusterDB, IncidentDB
 from app.services.poller import ClusterPollerService
@@ -55,8 +56,10 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
 async def lifespan(app: FastAPI):
     init_db()
     poller_service.start()
+    await broadcaster.start()
     yield
     poller_service.stop()
+    await broadcaster.close()
 
 
 tags_metadata = [

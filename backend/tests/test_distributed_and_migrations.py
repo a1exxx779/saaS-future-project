@@ -31,9 +31,19 @@ def test_event_broadcaster_distributed_redis_pubsub():
     broadcaster = EventBroadcaster(redis_url="redis://localhost:6379/0")
     assert broadcaster.redis_url == "redis://localhost:6379/0"
 
-    # Mock Redis client publish
+    # Mock Redis client publish and pubsub listen
     with patch("redis.asyncio.from_url") as mock_from_url:
         mock_redis = AsyncMock()
+        mock_pubsub = AsyncMock()
+
+        # Mock pubsub.listen to yield an empty async generator
+        async def mock_listen():
+            if False:
+                yield {}
+
+        mock_pubsub.listen = mock_listen
+        mock_pubsub.subscribe = AsyncMock()
+        mock_redis.pubsub = lambda: mock_pubsub
         mock_from_url.return_value = mock_redis
 
         event_payload = {"event": "MULTI_REPLICA_EVENT", "cluster": "prod-aks"}
@@ -41,6 +51,10 @@ def test_event_broadcaster_distributed_redis_pubsub():
 
         assert mock_from_url.called
         assert mock_redis.publish.called
+
+        # Test graceful shutdown
+        asyncio.run(broadcaster.close())
+        assert broadcaster._is_closing is True
 
 
 def test_alembic_configuration_validity():
@@ -56,4 +70,3 @@ def test_alembic_configuration_validity():
     script = ScriptDirectory.from_config(cfg)
     head_rev = script.get_current_head()
     assert head_rev in ["001_initial_schema", "002_cluster_tokens"]
-
