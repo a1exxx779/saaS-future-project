@@ -82,6 +82,9 @@ class EventBroadcaster:
                             data_val = data_val.decode("utf-8")
                         event_data = json.loads(data_val)
                         await self._fanout_local(event_data)
+
+                if not self._is_closing:
+                    await asyncio.sleep(retry_delay)
             except asyncio.CancelledError:
                 break
             except Exception:

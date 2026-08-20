@@ -28,33 +28,36 @@ def test_event_broadcaster_in_memory_fallback():
 
 
 def test_event_broadcaster_distributed_redis_pubsub():
-    broadcaster = EventBroadcaster(redis_url="redis://localhost:6379/0")
-    assert broadcaster.redis_url == "redis://localhost:6379/0"
+    async def _run_async_test():
+        broadcaster = EventBroadcaster(redis_url="redis://localhost:6379/0")
+        assert broadcaster.redis_url == "redis://localhost:6379/0"
 
-    # Mock Redis client publish and pubsub listen
-    with patch("redis.asyncio.from_url") as mock_from_url:
-        mock_redis = AsyncMock()
-        mock_pubsub = AsyncMock()
+        # Mock Redis client publish and pubsub listen
+        with patch("redis.asyncio.from_url") as mock_from_url:
+            mock_redis = AsyncMock()
+            mock_pubsub = AsyncMock()
 
-        # Mock pubsub.listen to yield an empty async generator
-        async def mock_listen():
-            if False:
-                yield {}
+            # Mock pubsub.listen to yield an empty async generator
+            async def mock_listen():
+                if False:
+                    yield {}
 
-        mock_pubsub.listen = mock_listen
-        mock_pubsub.subscribe = AsyncMock()
-        mock_redis.pubsub = lambda: mock_pubsub
-        mock_from_url.return_value = mock_redis
+            mock_pubsub.listen = mock_listen
+            mock_pubsub.subscribe = AsyncMock()
+            mock_redis.pubsub = lambda: mock_pubsub
+            mock_from_url.return_value = mock_redis
 
-        event_payload = {"event": "MULTI_REPLICA_EVENT", "cluster": "prod-aks"}
-        asyncio.run(broadcaster.broadcast(event_payload))
+            event_payload = {"event": "MULTI_REPLICA_EVENT", "cluster": "prod-aks"}
+            await broadcaster.broadcast(event_payload)
 
-        assert mock_from_url.called
-        assert mock_redis.publish.called
+            assert mock_from_url.called
+            assert mock_redis.publish.called
 
-        # Test graceful shutdown
-        asyncio.run(broadcaster.close())
-        assert broadcaster._is_closing is True
+            # Test graceful shutdown
+            await broadcaster.close()
+            assert broadcaster._is_closing is True
+
+    asyncio.run(_run_async_test())
 
 
 def test_alembic_configuration_validity():
