@@ -1,17 +1,47 @@
 import os
+import re
+from typing import Any, Dict
 
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import declarative_base, sessionmaker
 
-DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./k8s_pulse.db")
 
-connect_args = {"check_same_thread": False, "timeout": 30.0} if DATABASE_URL.startswith("sqlite") else {}
+def normalize_database_url(raw_url: str) -> str:
+    """Normalizes legacy database URLs (e.g. postgres:// from Heroku/Render/Supabase) to SQLAlchemy 2.0 compatible postgresql:// URLs."""
+    if not raw_url:
+        return "sqlite:///./k8s_pulse.db"
 
-engine_kwargs = {"connect_args": connect_args, "pool_pre_ping": True}
+    trimmed = raw_url.strip()
+    if trimmed.startswith("postgres://"):
+        trimmed = re.sub(r"^postgres://", "postgresql://", trimmed, count=1)
+    elif trimmed.startswith("postgresql+asyncpg://"):
+        # If passed an asyncpg dialect string for sync SQLAlchemy sessions, normalize to standard postgresql
+        trimmed = re.sub(r"^postgresql\+asyncpg://", "postgresql://", trimmed, count=1)
 
-if not DATABASE_URL.startswith("sqlite"):
-    engine_kwargs.update({"pool_size": 20, "max_overflow": 30, "pool_recycle": 1800})
+    return trimmed
 
+
+def get_engine_kwargs(db_url: str) -> Dict[str, Any]:
+    """Generates enterprise-ready connection pooling and timeout configurations based on the database engine dialect."""
+    if db_url.startswith("sqlite"):
+        return {
+            "connect_args": {"check_same_thread": False, "timeout": 30.0},
+            "pool_pre_ping": True,
+        }
+
+    # Production PostgreSQL / RDS / Cloud SQL pooling parameters
+    return {
+        "pool_size": int(os.getenv("DB_POOL_SIZE", "20")),
+        "max_overflow": int(os.getenv("DB_MAX_OVERFLOW", "30")),
+        "pool_recycle": int(os.getenv("DB_POOL_RECYCLE", "1800")),
+        "pool_pre_ping": True,
+    }
+
+
+RAW_DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./k8s_pulse.db")
+DATABASE_URL = normalize_database_url(RAW_DATABASE_URL)
+
+engine_kwargs = get_engine_kwargs(DATABASE_URL)
 engine = create_engine(DATABASE_URL, **engine_kwargs)
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
@@ -19,6 +49,7 @@ Base = declarative_base()
 
 
 def get_db():
+    """Dependency injection generator yielding an isolated database session."""
     db = SessionLocal()
     try:
         yield db
@@ -27,8 +58,11 @@ def get_db():
 
 
 def init_db():
+    """Initializes tables and configures engine-specific optimizations (e.g. SQLite WAL mode)."""
     import app.db.models  # noqa: F401
+
     Base.metadata.create_all(bind=engine)
+
     if DATABASE_URL.startswith("sqlite"):
         with engine.connect() as conn:
             try:
