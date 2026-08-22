@@ -1,11 +1,22 @@
 // @ts-check
 const { test, expect } = require('@playwright/test');
 
+/** Helper to ensure any rogue splash tour overlay is dismissed */
+async function ensureReady(page) {
+  try {
+    const enterBtn = page.getByRole('button', { name: /Enter Dashboard/i });
+    if (await enterBtn.isVisible({ timeout: 600 })) {
+      await enterBtn.click({ force: true });
+    }
+  } catch {}
+}
+
 test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite', () => {
 
   test.beforeEach(async ({ page }) => {
     await page.addInitScript(() => {
       localStorage.setItem('zelqora_hide_splash', 'true');
+      localStorage.setItem('zelqora_audio_muted', 'true');
     });
   });
 
@@ -100,12 +111,14 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
 
   test('Frontend dashboard renders logo and fleet universe stats', async ({ page }) => {
     await page.goto('/');
+    await ensureReady(page);
     await expect(page.locator('.sidebar-brand')).toContainText('ZELQORA');
     await expect(page.getByText('Fleet Universe').first()).toBeVisible();
   });
 
   test('Upgrade Enterprise button opens pricing modal', async ({ page }) => {
     await page.goto('/');
+    await ensureReady(page);
     const upgradeBtn = page.getByRole('button', { name: /Upgrade Enterprise/i });
     await upgradeBtn.click();
     await expect(page.getByText('Upgrade to ZELQORA Enterprise Fleet')).toBeVisible();
@@ -114,6 +127,7 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
 
   test('Docs & Setup manual modal opens correctly', async ({ page }) => {
     await page.goto('/');
+    await ensureReady(page);
     const docsBtn = page.getByRole('button', { name: /Docs & Setup/i });
     await docsBtn.click();
     await expect(page.getByText('ZELQORA Setup & Live Cluster Manual')).toBeVisible();
@@ -122,6 +136,7 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
 
   test('Terminal modal opens and executes commands', async ({ page }) => {
     await page.goto('/');
+    await ensureReady(page);
     const terminalBtn = page.getByRole('button', { name: /Terminal/i });
     await terminalBtn.click();
     await expect(page.getByText('ZELQORA Fleet Shell')).toBeVisible();
@@ -129,6 +144,7 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
 
   test('Executive SLA & FinOps Report modal opens with live breakdown', async ({ page }) => {
     await page.goto('/');
+    await ensureReady(page);
     const reportBtn = page.getByRole('button', { name: /Executive SLA/i });
     if (await reportBtn.isVisible()) {
       await reportBtn.click();
@@ -139,6 +155,7 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
 
   test('Add Cluster modal opens and presents 3 connection modes', async ({ page }) => {
     await page.goto('/');
+    await ensureReady(page);
     const addBtn = page.getByRole('button', { name: /Add Cluster/i }).first();
     if (await addBtn.isVisible()) {
       await addBtn.click();
@@ -153,6 +170,7 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
   // ---------------------------------------------------------------------------
   test('Cluster Card Quick Action triggers 1-Click Self-Heal with real-time feedback', async ({ page }) => {
     await page.goto('/');
+    await ensureReady(page);
 
     // Navigate to CLUSTERS tab to view cluster cards
     await page.locator('.sidebar-item').filter({ hasText: 'CLUSTERS' }).click();
@@ -171,6 +189,7 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
 
   test('Cluster Detail Modal opens and provides header 1-Click Self-Heal action', async ({ page }) => {
     await page.goto('/');
+    await ensureReady(page);
 
     // Navigate to CLUSTERS tab
     await page.locator('.sidebar-item').filter({ hasText: 'CLUSTERS' }).click();
@@ -196,6 +215,7 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
   // ---------------------------------------------------------------------------
   test('GitOps Drift page renders Searchable Branch Combobox and filters branches', async ({ page }) => {
     await page.goto('/');
+    await ensureReady(page);
 
     // Switch to GitOps tab
     await page.locator('.sidebar-item').filter({ hasText: 'GITOPS DRIFT' }).click();
@@ -220,6 +240,7 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
   // ---------------------------------------------------------------------------
   test('AI Copilot Chat renders Human-in-the-Loop 1-Click Self-Heal Action Card', async ({ page }) => {
     await page.goto('/');
+    await ensureReady(page);
 
     // Open AI Copilot Chat window
     const chatTrigger = page.locator('button').filter({ hasText: /Copilot|Ask AI/i }).first();
@@ -249,6 +270,7 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
   // ---------------------------------------------------------------------------
   test('Sidebar navigation tab switching works across all modules', async ({ page }) => {
     await page.goto('/');
+    await ensureReady(page);
     
     // Switch to Alerts tab
     await page.locator('.sidebar-item').filter({ hasText: 'ALERTS' }).click();

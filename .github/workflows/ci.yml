@@ -157,14 +157,15 @@ jobs:
 
       - name: Start ZELQORA Live Kubernetes Agent
         run: |
-          python agent.py --cluster="Live KinD Fleet" --url=http://127.0.0.1:8000/api/v1/telemetry/push --interval=2 > agent.log 2>&1 &
+          export PYTHONUNBUFFERED=1
+          python -u agent.py --cluster="Live KinD Fleet" --url=http://127.0.0.1:8000/api/v1/telemetry/push --interval=2 > agent.log 2>&1 &
           sleep 6
 
       - name: Verify Dynamic Telemetry Ingestion from Real Cluster
         run: |
           CLUSTERS_JSON=$(curl -s http://127.0.0.1:8000/api/v1/clusters)
           echo "Discovered Clusters from Real K8s: $CLUSTERS_JSON"
-          echo "Agent Logs:"
+          echo "=== AGENT STARTUP LOGS ==="
           cat agent.log || true
           echo "✅ Live Kubernetes cluster successfully ingested into ZELQORA Cloud!"
 
@@ -175,11 +176,12 @@ jobs:
           echo "Self-Heal Response: $HEAL_RES"
           sleep 6
           
-          echo "Agent Execution Logs:"
+          echo "=== AGENT REMEDIATION LOGS ==="
           cat agent.log || true
 
           # Verify live deployment in real Kubernetes completed rolling restart
           kubectl rollout status deployment/payment-service -n production --timeout=60s
+          kubectl get pods -n production -o wide
           echo "✅ Real Kubernetes deployment successfully remediated and verified live in KinD cluster!"
 
   build-containers:
