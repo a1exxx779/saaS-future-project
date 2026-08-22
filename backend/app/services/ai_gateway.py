@@ -135,7 +135,7 @@ async def verify_ai_connection(
         "Content-Type": "application/json",
         "User-Agent": "ZelqoraCopilot/1.0",
     }
-    
+
     target_model = model_name or "openai/gpt-oss-120b"
     payload = {
         "model": target_model,
