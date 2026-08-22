@@ -124,13 +124,8 @@ jobs:
           pip install -r backend/requirements.txt
 
       - name: Boot Live CNCF Kubernetes Cluster (KinD)
-        uses: helm/kind-action@v1.10.0
-        with:
-          cluster_name: zelqora-live-fleet
-          wait: 120s
-
-      - name: Verify Live Kubernetes Node Status
         run: |
+          kind create cluster --name zelqora-live-fleet --wait 120s
           kubectl cluster-info
           kubectl get nodes -o wide
 

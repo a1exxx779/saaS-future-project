@@ -13,6 +13,49 @@ async function ensureReady(page) {
 
 test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite', () => {
 
+  test.beforeAll(async ({ request }) => {
+    // Seed initial cluster into backend database so tests have a live cluster card to interact with
+    try {
+      await request.post('http://127.0.0.1:8000/api/v1/telemetry/push', {
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Zelqora-Agent-Token': 'zelqora-agent-secret-token-v1'
+        },
+        data: {
+          cluster_name: 'Production US-East Primary',
+          cluster_id: 'cluster-01',
+          overall_status: 'Warning',
+          total_nodes: 3,
+          ready_nodes: 3,
+          total_pods: 12,
+          problematic_pods_count: 1,
+          nodes: [
+            { name: 'node-01', status: 'Ready', roles: ['control-plane'], cpu: '4', memory: '16Gi', k8s_version: 'v1.30.0' },
+            { name: 'node-02', status: 'Ready', roles: ['worker'], cpu: '8', memory: '32Gi', k8s_version: 'v1.30.0' }
+          ],
+          issues: [
+            {
+              id: 'iss-01',
+              pod: 'payment-processor-7b89f5d69-x92kl',
+              namespace: 'finance',
+              type: 'CrashLoopBackOff',
+              severity: 'Critical',
+              message: 'Back-off restarting failed container',
+              restarts: 14,
+              blast_radius: 'payment-gateway',
+              cost_impact: '$42/hr'
+            }
+          ],
+          namespaces: [
+            { name: 'finance', pods: 6, status: 'Warning', cpu_limit: '8', memory_limit: '16Gi' },
+            { name: 'production', pods: 6, status: 'Healthy', cpu_limit: '16', memory_limit: '32Gi' }
+          ],
+          pushed_at: new Date().toISOString()
+        }
+      });
+    } catch {}
+  });
+
   test.beforeEach(async ({ page }) => {
     await page.addInitScript(() => {
       localStorage.setItem('zelqora_hide_splash', 'true');
@@ -243,7 +286,7 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
     await ensureReady(page);
 
     // Open AI Copilot Chat window
-    const chatTrigger = page.locator('button').filter({ hasText: /Copilot|Ask AI/i }).first();
+    const chatTrigger = page.locator('button').filter({ hasText: /AI SRE Copilot|Copilot/i }).first();
     await chatTrigger.click();
 
     // Verify Copilot greeting
