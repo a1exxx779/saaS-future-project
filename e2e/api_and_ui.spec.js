@@ -3,6 +3,12 @@ const { test, expect } = require('@playwright/test');
 
 test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite', () => {
 
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem('zelqora_hide_splash', 'true');
+    });
+  });
+
   // ---------------------------------------------------------------------------
   // 1. BACKEND REST API ENDPOINTS
   // ---------------------------------------------------------------------------
@@ -80,8 +86,10 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
   // 2. FRONTEND GLOBAL SURFACES & MODALS
   // ---------------------------------------------------------------------------
   test('Welcome Splash Tour renders with high-impact marketing slogan', async ({ page }) => {
+    // Clear the hide_splash override to test splash
+    await page.addInitScript(() => localStorage.removeItem('zelqora_hide_splash'));
     await page.goto('/');
-    await expect(page.getByText('Welcome to ZELQORA')).toBeVisible();
+    await expect(page.getByText('Welcome to ZELQORA')).toBeVisible({ timeout: 5000 });
     await expect(page.getByText(/From Pod Crashes to Autonomous Fleet Harmony in Sub-10ms/i)).toBeVisible();
     
     // Dismiss splash tour via Enter Dashboard button
@@ -91,14 +99,12 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
   });
 
   test('Frontend dashboard renders logo and fleet universe stats', async ({ page }) => {
-    await page.addInitScript(() => localStorage.setItem('zelqora_hide_splash', 'true'));
     await page.goto('/');
     await expect(page.locator('.sidebar-brand')).toContainText('ZELQORA');
     await expect(page.getByText('Fleet Universe').first()).toBeVisible();
   });
 
   test('Upgrade Enterprise button opens pricing modal', async ({ page }) => {
-    await page.addInitScript(() => localStorage.setItem('zelqora_hide_splash', 'true'));
     await page.goto('/');
     const upgradeBtn = page.getByRole('button', { name: /Upgrade Enterprise/i });
     await upgradeBtn.click();
@@ -107,7 +113,6 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
   });
 
   test('Docs & Setup manual modal opens correctly', async ({ page }) => {
-    await page.addInitScript(() => localStorage.setItem('zelqora_hide_splash', 'true'));
     await page.goto('/');
     const docsBtn = page.getByRole('button', { name: /Docs & Setup/i });
     await docsBtn.click();
@@ -116,7 +121,6 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
   });
 
   test('Terminal modal opens and executes commands', async ({ page }) => {
-    await page.addInitScript(() => localStorage.setItem('zelqora_hide_splash', 'true'));
     await page.goto('/');
     const terminalBtn = page.getByRole('button', { name: /Terminal/i });
     await terminalBtn.click();
@@ -124,7 +128,6 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
   });
 
   test('Executive SLA & FinOps Report modal opens with live breakdown', async ({ page }) => {
-    await page.addInitScript(() => localStorage.setItem('zelqora_hide_splash', 'true'));
     await page.goto('/');
     const reportBtn = page.getByRole('button', { name: /Executive SLA/i });
     if (await reportBtn.isVisible()) {
@@ -135,7 +138,6 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
   });
 
   test('Add Cluster modal opens and presents 3 connection modes', async ({ page }) => {
-    await page.addInitScript(() => localStorage.setItem('zelqora_hide_splash', 'true'));
     await page.goto('/');
     const addBtn = page.getByRole('button', { name: /Add Cluster/i }).first();
     if (await addBtn.isVisible()) {
@@ -150,7 +152,6 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
   // 3. CORE HERO FUNCTIONALITY (1-CLICK SELF-HEALING & ACTIONS)
   // ---------------------------------------------------------------------------
   test('Cluster Card Quick Action triggers 1-Click Self-Heal with real-time feedback', async ({ page }) => {
-    await page.addInitScript(() => localStorage.setItem('zelqora_hide_splash', 'true'));
     await page.goto('/');
 
     // Navigate to CLUSTERS tab to view cluster cards
@@ -169,7 +170,6 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
   });
 
   test('Cluster Detail Modal opens and provides header 1-Click Self-Heal action', async ({ page }) => {
-    await page.addInitScript(() => localStorage.setItem('zelqora_hide_splash', 'true'));
     await page.goto('/');
 
     // Navigate to CLUSTERS tab
@@ -195,7 +195,6 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
   // 4. GITOPS DRIFT & SEARCHABLE BRANCH COMBOBOX
   // ---------------------------------------------------------------------------
   test('GitOps Drift page renders Searchable Branch Combobox and filters branches', async ({ page }) => {
-    await page.addInitScript(() => localStorage.setItem('zelqora_hide_splash', 'true'));
     await page.goto('/');
 
     // Switch to GitOps tab
@@ -220,7 +219,6 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
   // 5. AI SRE COPILOT CHAT & HUMAN-IN-THE-LOOP ACTION CARD
   // ---------------------------------------------------------------------------
   test('AI Copilot Chat renders Human-in-the-Loop 1-Click Self-Heal Action Card', async ({ page }) => {
-    await page.addInitScript(() => localStorage.setItem('zelqora_hide_splash', 'true'));
     await page.goto('/');
 
     // Open AI Copilot Chat window
@@ -250,7 +248,6 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
   // 6. SIDEBAR NAVIGATION TAB SWITCHING
   // ---------------------------------------------------------------------------
   test('Sidebar navigation tab switching works across all modules', async ({ page }) => {
-    await page.addInitScript(() => localStorage.setItem('zelqora_hide_splash', 'true'));
     await page.goto('/');
     
     // Switch to Alerts tab
