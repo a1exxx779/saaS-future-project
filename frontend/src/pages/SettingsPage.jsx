@@ -16,6 +16,8 @@ export default function SettingsPage({
   const [showKey, setShowKey] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [verifyStatus, setVerifyStatus] = useState(null);
+  const [availableModels, setAvailableModels] = useState([]);
+  const [loadingModels, setLoadingModels] = useState(false);
 
   const [learningStats, setLearningStats] = useState({
     status: 'Active & Continuous Reinforcement',
@@ -36,9 +38,9 @@ export default function SettingsPage({
       .then(data => {
         if (data) {
           setAiEnabled(data.enabled ?? false);
-          setAiProvider(data.provider || 'openai');
-          setAiBaseUrl(data.base_url || 'https://api.openai.com/v1');
-          setAiModel(data.model_name || 'gpt-4o');
+          setAiProvider(data.provider || 'groq');
+          setAiBaseUrl(data.base_url || 'https://api.groq.com/openai/v1');
+          setAiModel(data.model_name || 'openai/gpt-oss-120b');
           if (data.masked_api_key) {
             setAiApiKey(data.masked_api_key);
           }
@@ -63,6 +65,39 @@ export default function SettingsPage({
       .catch(() => {});
   }, []);
 
+  const handleFetchModels = async () => {
+    if (!aiApiKey) {
+      if (triggerToast) triggerToast("Please enter an API Key first to discover models.", "warning");
+      return;
+    }
+    soundFx.playClick();
+    setLoadingModels(true);
+    try {
+      const res = await fetch('/api/v1/settings/ai-config/models', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          api_key: aiApiKey,
+          base_url: aiBaseUrl,
+          provider: aiProvider
+        })
+      });
+      const data = await res.json();
+      if (data.models && data.models.length > 0) {
+        setAvailableModels(data.models);
+        if (data.recommended_model && (!aiModel || aiModel.includes('llama-3.3-70b-versatile'))) {
+          setAiModel(data.recommended_model);
+        }
+        if (triggerToast) triggerToast(`Found ${data.models.length} active models for ${aiProvider}!`, "success");
+      } else {
+        if (triggerToast) triggerToast(`No active models returned: ${data.message || 'Check key and base URL'}`, "warning");
+      }
+    } catch (e) {
+      if (triggerToast) triggerToast(`Error fetching models: ${e.message}`, "error");
+    } finally {
+      setLoadingModels(false);
+    }
+  };
 
   const handleVerifyAI = async () => {
     if (!aiApiKey) {
@@ -84,6 +119,12 @@ export default function SettingsPage({
       });
       const data = await res.json();
       setVerifyStatus(data);
+      if (data.model && data.auto_switched) {
+        setAiModel(data.model);
+      }
+      if (data.available_models) {
+        setAvailableModels(data.available_models);
+      }
       if (data.success) {
         if (triggerToast) triggerToast(`✅ AI Key verified successfully (${data.latency_ms}ms latency)`, "success");
       } else {
@@ -221,7 +262,7 @@ export default function SettingsPage({
                     setAiProvider(p);
                     if (p === 'groq') {
                       setAiBaseUrl('https://api.groq.com/openai/v1');
-                      setAiModel('llama-3.3-70b-versatile');
+                      setAiModel('openai/gpt-oss-120b');
                     } else if (p === 'azure_openai') {
                       setAiBaseUrl('https://<your-instance>.openai.azure.com/openai/deployments');
                       setAiModel('gpt-4o');
@@ -235,25 +276,66 @@ export default function SettingsPage({
                   }}
                   style={{ width: '100%', padding: '9px 12px', background: '#0F172A', border: '1px solid var(--border-color)', color: '#FFFFFF', borderRadius: '8px', fontSize: '0.82rem' }}
                 >
-                  <option value="groq">⚡ Groq (Free & Blazing Fast Llama 3.3 70B)</option>
-                  <option value="openai">OpenAI (ChatGPT / GPT-4o)</option>
-                  <option value="azure_openai">Azure OpenAI</option>
-                  <option value="ollama">Self-Hosted Ollama</option>
+                  <option value="groq">⚡ Groq (Free & Ultra-Fast GPT-OSS / Qwen)</option>
+                  <option value="openai">OpenAI (ChatGPT / GPT-4o / O-series)</option>
+                  <option value="azure_openai">Azure OpenAI Service</option>
+                  <option value="ollama">Self-Hosted Ollama (Local)</option>
                 </select>
-
               </div>
 
               <div>
-                <label style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: 600 }}>
-                  Model Name
-                </label>
-                <input
-                  type="text"
-                  value={aiModel}
-                  onChange={(e) => setAiModel(e.target.value)}
-                  placeholder="gpt-4o, claude-3-5-sonnet, deepseek-r1"
-                  style={{ width: '100%', padding: '9px 12px', background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', color: '#A7F3D0', borderRadius: '8px', fontSize: '0.82rem', fontFamily: 'monospace' }}
-                />
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
+                  <label style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+                    Model Name
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handleFetchModels}
+                    disabled={loadingModels || !aiApiKey}
+                    style={{
+                      background: 'transparent',
+                      border: 'none',
+                      color: '#C084FC',
+                      fontSize: '0.72rem',
+                      cursor: (loadingModels || !aiApiKey) ? 'not-allowed' : 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                      opacity: (loadingModels || !aiApiKey) ? 0.5 : 1,
+                      padding: 0
+                    }}
+                    title="Auto-discover live active models for this API key"
+                  >
+                    <RefreshCw size={11} className={loadingModels ? 'spin' : ''} />
+                    <span>{loadingModels ? 'Scanning...' : 'Auto-Detect'}</span>
+                  </button>
+                </div>
+
+                {availableModels && availableModels.length > 0 ? (
+                  <select
+                    value={availableModels.includes(aiModel) ? aiModel : '__custom__'}
+                    onChange={(e) => {
+                      if (e.target.value !== '__custom__') {
+                        setAiModel(e.target.value);
+                      }
+                    }}
+                    style={{ width: '100%', padding: '9px 12px', background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', color: '#A7F3D0', borderRadius: '8px', fontSize: '0.82rem', fontFamily: 'monospace' }}
+                  >
+                    {availableModels.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    type="text"
+                    value={aiModel}
+                    onChange={(e) => setAiModel(e.target.value)}
+                    placeholder="openai/gpt-oss-120b, gpt-4o, qwen/qwen3.6-27b"
+                    style={{ width: '100%', padding: '9px 12px', background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', color: '#A7F3D0', borderRadius: '8px', fontSize: '0.82rem', fontFamily: 'monospace' }}
+                  />
+                )}
               </div>
             </div>
 

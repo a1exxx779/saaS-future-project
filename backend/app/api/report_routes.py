@@ -99,6 +99,12 @@ def update_enterprise_ai_settings(body: AIConfigUpdateBody):
     )
 
 
+class AIModelFetchBody(BaseModel):
+    api_key: str
+    base_url: str = "https://api.groq.com/openai/v1"
+    provider: str = "groq"
+
+
 @router.post("/settings/ai-config/verify")
 async def verify_enterprise_ai_key(body: AIVerifyBody):
     """Verifies that the provided API key and model endpoint respond successfully."""
@@ -107,6 +113,17 @@ async def verify_enterprise_ai_key(body: AIVerifyBody):
         api_key=body.api_key,
         base_url=body.base_url,
         model_name=body.model_name,
+    )
+
+
+@router.post("/settings/ai-config/models")
+async def get_available_ai_models(body: AIModelFetchBody):
+    """Dynamically queries the AI provider's API to fetch the active available model list."""
+    from app.services.ai_gateway import fetch_available_models
+    return await fetch_available_models(
+        api_key=body.api_key,
+        base_url=body.base_url,
+        provider=body.provider,
     )
 
 
