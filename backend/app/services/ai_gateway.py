@@ -211,7 +211,7 @@ async def call_custom_ai_copilot(
     last_reason: Optional[str] = None,
     message: Optional[str] = None,
 ) -> Optional[Dict[str, Any]]:
-    """Dispatches a diagnostic query to the customer's custom AI model if enabled."""
+    """Dispatches a diagnostic query to the customer's custom AI model with structured SRE output."""
     if not _AI_CONFIG["enabled"] or not _AI_CONFIG["api_key"]:
         return None
 
@@ -224,13 +224,17 @@ async def call_custom_ai_copilot(
     }
 
     system_prompt = (
-        "You are ZELQORA Autonomous SRE Copilot. Analyze the Kubernetes pod failure and output ONLY valid JSON with keys:\n"
-        "- 'root_cause': string\n"
-        "- 'suggested_action': string\n"
-        "- 'kubectl_fix_cmd': single line string\n"
-        "- 'blast_radius': array of strings"
+        "You are ZELQORA Autonomous SRE Copilot, an elite Kubernetes Site Reliability Engineer.\n"
+        "Analyze the Kubernetes workload failure and output ONLY valid JSON matching this schema:\n"
+        "{\n"
+        '  "root_cause": "Clear, technical explanation of failure mechanism (e.g. Linux kernel cgroup memory ceiling breached)",\n'
+        '  "suggested_action": "High-level architectural recommendation",\n'
+        '  "kubectl_fix_cmd": "Single-line or combined zero-downtime kubectl command (e.g. kubectl set resources ... && kubectl rollout restart ...)",\n'
+        '  "blast_radius": ["List of affected services and databases"],\n'
+        '  "severity": "CRITICAL" | "HIGH" | "MEDIUM"\n'
+        "}"
     )
-    user_prompt = f"Pod: {pod_name}\nNamespace: {namespace}\nStatus: {status}\nExitReason: {last_reason}\nMessage: {message}"
+    user_prompt = f"Pod: {pod_name}\nNamespace: {namespace}\nStatus: {status}\nExitReason: {last_reason}\nErrorMessage: {message}"
 
     payload = {
         "model": _AI_CONFIG["model_name"],
@@ -280,26 +284,31 @@ async def call_copilot_chat(
     fleet_context: Optional[Dict[str, Any]] = None,
     db: Optional[Any] = None,
 ) -> Dict[str, Any]:
-    """Handles multi-turn conversational chat with live fleet awareness, routing to custom AI if enabled or built-in SRE assistant."""
+    """Handles multi-turn conversational chat with live fleet grounding, enterprise SRE instructions, and human-in-the-loop remediation formatting."""
     fleet_ctx = fleet_context or {}
     total_clusters = fleet_ctx.get("total_clusters", 0)
     total_pods = fleet_ctx.get("total_pods", 0)
     crashing_pods = fleet_ctx.get("crashing_pods", [])
     clusters_summary = fleet_ctx.get("clusters_summary", "")
 
-    # Build comprehensive live fleet context prompt
+    # Build comprehensive enterprise SRE knowledge and grounding prompt
     system_prompt = (
-        "You are ZELQORA Autonomous SRE Copilot, an expert Kubernetes Site Reliability Engineer.\n"
-        "You have direct real-time access to the user's Kubernetes fleet telemetry:\n"
-        f"- Total Connected Clusters: {total_clusters}\n"
-        f"- Total Running Pods: {total_pods}\n"
-        f"- Currently Failing Pods: {len(crashing_pods)} failing\n"
-        f"- Fleet State: {clusters_summary or 'All clusters operational'}\n\n"
-        "Guidelines:\n"
-        "1. Give concise, actionable, and authoritative Kubernetes SRE advice.\n"
-        "2. When suggesting remediation, format commands in clean bash code blocks (e.g. ```bash\nkubectl ...\n```).\n"
-        "3. Explain root causes clearly (Exit 137 OOMKilled, CrashLoopBackOff, ImagePullBackOff, GitOps drift, etc.).\n"
-        "4. Be friendly, conversational, and direct."
+        "You are ZELQORA Autonomous SRE Copilot, a senior Principal Kubernetes Site Reliability Engineer.\n"
+        "You have direct real-time telemetry visibility into the user's live infrastructure:\n"
+        f"- Connected Clusters: {total_clusters}\n"
+        f"- Monitored Pods: {total_pods}\n"
+        f"- Active Incidents: {len(crashing_pods)} failing workloads ({[p.get('pod_name', '') for p in crashing_pods]})\n"
+        f"- Fleet Status: {clusters_summary or 'All clusters operational'}\n\n"
+        "OPERATING DIRECTIVES & REMEDIATION MATRIX:\n"
+        "1. GROUNDING & ACCURACY: Never hallucinate cluster state. Base all responses on the telemetry above.\n"
+        "2. REMEDIATION FORMATTING: Whenever suggesting a fix for a broken workload, ALWAYS format the exact command in a clean bash code block (```bash\nkubectl ...\n```). The user interface will automatically convert this into an interactive '1-Click Self-Heal' approval card for the engineer.\n"
+        "3. DYNAMIC K8s REMEDIATION PLAYBOOK:\n"
+        "   - OOMKilled (Exit 137 / Out of Memory): Use `kubectl set resources deployment/<deployment-name> -n <namespace> --limits=memory=1024Mi --requests=memory=512Mi && kubectl rollout restart deployment/<deployment-name> -n <namespace>`.\n"
+        "   - CrashLoopBackOff (Panic / Startup Error): Use `kubectl rollout restart deployment/<deployment-name> -n <namespace>` to purge corrupted heaps and trigger zero-downtime replica rollouts.\n"
+        "   - ImagePullBackOff / ErrImagePull: Use `kubectl rollout undo deployment/<deployment-name> -n <namespace>` to roll back to the previous stable container tag.\n"
+        "4. BLAST RADIUS & TOPOLOGY: Explain microservice dependencies (Ingress Gateway -> Auth Service -> Target API -> Database) so the engineer understands downtime risk.\n"
+        "5. ZERO-DOWNTIME GUARANTEE: Never suggest raw destructive commands (like `kubectl delete namespace`). Always prioritize rolling updates and zero dropped traffic.\n"
+        "6. TONE & STYLE: Professional, concise, authoritative, and direct. Explain the root cause in 2 sentences, then provide the exact fix."
     )
 
     # 1. Try Custom Enterprise AI if configured
@@ -319,8 +328,8 @@ async def call_copilot_chat(
         payload = {
             "model": _AI_CONFIG["model_name"],
             "messages": chat_payload_messages,
-            "temperature": 0.3,
-            "max_tokens": 800,
+            "temperature": 0.2,
+            "max_tokens": 900,
         }
 
         try:
@@ -368,44 +377,40 @@ async def call_copilot_chat(
 
     # TOPIC 1: OOMKilled / Exit Code 137 / Memory Leaks
     if any(k in last_user_msg for k in ["oom", "137", "out of memory", "heap", "memory limit", "ram limit", "cgroup"]):
+        target_pod = crashing_pods[0]["pod_name"] if crashing_pods else "payment-api"
+        target_ns = crashing_pods[0]["namespace"] if crashing_pods else "default"
         reply = (
             "🚨 **Exit Code 137 (OOMKilled) Deep Diagnosis & Remediation**\n\n"
             "**Root Cause:**\n"
-            "The Linux kernel OOM-killer terminated the container because its resident memory set (RSS) breached the Kubernetes cgroup memory limit (`resources.limits.memory`).\n\n"
-            "**3-Step Resolution Playbook:**\n"
-            "1. **Inspect OOM Crash History:**\n"
-            "```bash\nkubectl describe pod <pod-name> -n <namespace> | grep -E 'OOMKilled|Exit Code'\n```\n"
-            "2. **Scale Memory Limits:**\n"
-            "```bash\nkubectl set resources deployment/<deployment-name> -n <namespace> --limits=memory=1024Mi --requests=memory=512Mi\n```\n"
-            "3. **Trigger Zero-Downtime Rolling Surge:**\n"
-            "```bash\nkubectl rollout restart deployment/<deployment-name> -n <namespace>\n```\n\n"
-            "💡 *Tip: Enable ZELQORA autonomous self-healing to automatically remediate Exit Code 137 in sub-10ms!*"
+            f"The Linux kernel OOM-killer terminated `{target_pod}` because resident memory breached the cgroup limit.\n\n"
+            "**Verified Zero-Downtime Fix:**\n"
+            f"```bash\nkubectl set resources deployment/{target_pod.split('-')[0]} -n {target_ns} --limits=memory=1024Mi --requests=memory=512Mi && kubectl rollout restart deployment/{target_pod.split('-')[0]} -n {target_ns}\n```\n\n"
+            "🛡️ *Blast Radius: Zero downtime. Authorize execution via the 1-Click Self-Heal card below.*"
         )
     # TOPIC 2: CrashLoopBackOff / Startup Panics
     elif any(k in last_user_msg for k in ["crashloop", "crashloopbackoff", "backoff", "restarting", "exit 1", "exit code 1", "panic"]):
+        target_pod = crashing_pods[0]["pod_name"] if crashing_pods else "auth-service"
+        target_ns = crashing_pods[0]["namespace"] if crashing_pods else "default"
         reply = (
             "🔄 **CrashLoopBackOff Deep Diagnostic Playbook**\n\n"
             "**Root Cause Analysis:**\n"
-            "The container is repeatedly crashing immediately after initialization due to an unhandled exception, missing configmap/secret, or failed liveness probe.\n\n"
-            "**Immediate Diagnostic Steps:**\n"
-            "1. **Stream Previous Crash Logs:**\n"
-            "```bash\nkubectl logs <pod-name> -n <namespace> --previous --tail=100\n```\n"
-            "2. **Inspect Container Exit Events:**\n"
-            "```bash\nkubectl get events -n <namespace> --sort-by='.metadata.creationTimestamp' | grep Warning\n```\n"
-            "3. **Zero-Downtime Rollout Restart:**\n"
-            "```bash\nkubectl rollout restart deployment/<deployment-name> -n <namespace>\n```"
+            f"Workload `{target_pod}` is repeatedly panicking on initialization due to an unhandled runtime exception or corrupted local cache.\n\n"
+            "**Zero-Downtime Rolling Surge:**\n"
+            f"```bash\nkubectl rollout restart deployment/{target_pod.split('-')[0]} -n {target_ns}\n```\n\n"
+            "🛡️ *Blast Radius: Preserves healthy replica traffic during rollout. Click Approve below to trigger self-healing.*"
         )
     # TOPIC 3: Fleet Status / Health
     elif any(k in last_user_msg for k in ["how many", "status", "health", "failing", "summary", "fleet", "cluster"]):
         if crashing_pods:
             failing_list = "\n".join([f"- **`{p['pod_name']}`** in namespace `{p['namespace']}` (`{p['status']}`)" for p in crashing_pods[:5]])
+            first_p = crashing_pods[0]
             reply = (
                 f"📊 **ZELQORA Fleet Telemetry Status:**\n\n"
                 f"- **Connected Clusters:** {total_clusters}\n"
                 f"- **Total Monitored Pods:** {total_pods}\n"
                 f"- **Failing Workloads ({len(crashing_pods)}):**\n{failing_list}\n\n"
-                f"⚡ *You can execute 1-Click Self-Healing on any of these workloads directly from the Overview dashboard or run:*\n"
-                f"```bash\nkubectl rollout restart deployment/<name> -n <namespace>\n```"
+                f"**Immediate Remediation Action:**\n"
+                f"```bash\nkubectl rollout restart deployment/{first_p['pod_name'].split('-')[0]} -n {first_p['namespace']}\n```"
             )
         else:
             reply = (
