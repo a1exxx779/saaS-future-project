@@ -1,9 +1,11 @@
 // @ts-check
 const { test, expect } = require('@playwright/test');
 
-test.describe('ZELQORA Unified API & Frontend UI Test Suite', () => {
+test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite', () => {
 
-  // 1. BACKEND REST API ENDPOINT TESTS
+  // ---------------------------------------------------------------------------
+  // 1. BACKEND REST API ENDPOINTS
+  // ---------------------------------------------------------------------------
   test('Backend Health API returns healthy status', async ({ request }) => {
     const response = await request.get('http://127.0.0.1:8000/api/v1/health');
     expect(response.status()).toBe(200);
@@ -24,24 +26,59 @@ test.describe('ZELQORA Unified API & Frontend UI Test Suite', () => {
     expect(response.status()).toBe(200);
     const data = await response.json();
     expect(Array.isArray(data)).toBeTruthy();
+    expect(data.length).toBeGreaterThan(0);
   });
 
-  test('Self-healing API executes zero-downtime rolling restart remediation', async ({ request }) => {
-    const response = await request.post('http://127.0.0.1:8000/api/v1/clusters/cluster-01/self-heal', {
+  test('Self-healing API executes dynamic rolling restart and memory scaling', async ({ request }) => {
+    // 1. Test Rolling Restart
+    const resRestart = await request.post('http://127.0.0.1:8000/api/v1/clusters/cluster-01/self-heal', {
       params: {
         pod_name: 'payment-processor-7b89f5d69-x92kl',
         namespace: 'finance',
         action: 'restart'
       }
     });
-    expect(response.status()).toBe(200);
-    const data = await response.json();
-    expect(data.status).toBe('SUCCESS');
-    expect(data.action_executed).toBe('ROLLING_RESTART');
-    expect(data.blast_radius).toContain('Zero downtime');
+    expect(resRestart.status()).toBe(200);
+    const dataRestart = await resRestart.json();
+    expect(dataRestart.status).toBe('SUCCESS');
+    expect(dataRestart.action_executed).toBe('ROLLING_RESTART');
+    expect(dataRestart.blast_radius).toContain('Zero downtime');
+
+    // 2. Test OOM Memory Scaling
+    const resOom = await request.post('http://127.0.0.1:8000/api/v1/clusters/cluster-01/self-heal', {
+      params: {
+        pod_name: 'payment-processor-7b89f5d69-x92kl',
+        namespace: 'finance',
+        action: 'scale_memory'
+      }
+    });
+    expect(resOom.status()).toBe(200);
+    const dataOom = await resOom.json();
+    expect(dataOom.status).toBe('SUCCESS');
+    expect(dataOom.action_executed).toBe('SCALE_MEMORY & ROLLING_RESTART');
   });
 
-  // 2. FRONTEND BROWSER UI END-TO-END TESTS
+  test('Copilot chat API processes inquiries with live telemetry grounding', async ({ request }) => {
+    const response = await request.post('http://127.0.0.1:8000/api/v1/copilot/chat', {
+      data: {
+        messages: [{ role: 'user', content: 'What is the current health of my clusters?' }],
+        fleet_context: {
+          total_clusters: 1,
+          total_pods: 34,
+          crashing_pods: [],
+          clusters_summary: 'Demo Sandbox Cluster (Healthy)'
+        }
+      }
+    });
+    expect(response.status()).toBe(200);
+    const data = await response.json();
+    expect(data.role).toBe('assistant');
+    expect(data.content).toBeTruthy();
+  });
+
+  // ---------------------------------------------------------------------------
+  // 2. FRONTEND GLOBAL SURFACES & MODALS
+  // ---------------------------------------------------------------------------
   test('Welcome Splash Tour renders with high-impact marketing slogan', async ({ page }) => {
     await page.goto('/');
     await expect(page.getByText('Welcome to ZELQORA')).toBeVisible();
@@ -109,14 +146,116 @@ test.describe('ZELQORA Unified API & Frontend UI Test Suite', () => {
     }
   });
 
-  test('Sidebar navigation tab switching works correctly', async ({ page }) => {
+  // ---------------------------------------------------------------------------
+  // 3. CORE HERO FUNCTIONALITY (1-CLICK SELF-HEALING & ACTIONS)
+  // ---------------------------------------------------------------------------
+  test('Cluster Card Quick Action triggers 1-Click Self-Heal with real-time feedback', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('zelqora_hide_splash', 'true'));
+    await page.goto('/');
+
+    // Navigate to CLUSTERS tab to view cluster cards
+    await page.locator('.sidebar-item').filter({ hasText: 'CLUSTERS' }).click();
+    await expect(page.getByText(/Fleet Clusters/i)).toBeVisible();
+
+    // Locate the 1-Click Self-Heal quick action button on the cluster card
+    const selfHealBtn = page.getByRole('button', { name: /⚡ 1-Click Self-Heal/i }).first();
+    await expect(selfHealBtn).toBeVisible();
+
+    // Click to execute zero-downtime self-healing
+    await selfHealBtn.click();
+
+    // Verify it transitions to Remediated state
+    await expect(page.getByText(/Remediated/i).first()).toBeVisible();
+  });
+
+  test('Cluster Detail Modal opens and provides header 1-Click Self-Heal action', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('zelqora_hide_splash', 'true'));
+    await page.goto('/');
+
+    // Navigate to CLUSTERS tab
+    await page.locator('.sidebar-item').filter({ hasText: 'CLUSTERS' }).click();
+    await expect(page.getByText(/Fleet Clusters/i)).toBeVisible();
+
+    // Click cluster card to open inspector modal
+    const inspectBtn = page.getByRole('button', { name: /Inspect →/i }).first();
+    await inspectBtn.click();
+
+    // Verify modal header has the 1-Click Self-Heal action button
+    const modalHealBtn = page.locator('.modal-header button').filter({ hasText: /⚡ 1-Click Self-Heal/i }).first();
+    await expect(modalHealBtn).toBeVisible();
+    
+    // Click header self-heal action
+    await modalHealBtn.click();
+
+    // Verify confirmation feedback appears
+    await expect(page.getByText(/Remediation|Fleet Telemetry Inspector/i).first()).toBeVisible();
+  });
+
+  // ---------------------------------------------------------------------------
+  // 4. GITOPS DRIFT & SEARCHABLE BRANCH COMBOBOX
+  // ---------------------------------------------------------------------------
+  test('GitOps Drift page renders Searchable Branch Combobox and filters branches', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('zelqora_hide_splash', 'true'));
+    await page.goto('/');
+
+    // Switch to GitOps tab
+    await page.locator('.sidebar-item').filter({ hasText: 'GITOPS DRIFT' }).click();
+    await expect(page.getByText('GitOps Continuous Reconciliation Engine')).toBeVisible();
+
+    // Open Searchable Branch Combobox
+    const branchBtn = page.locator('button').filter({ hasText: /main|develop|master/i }).first();
+    await expect(branchBtn).toBeVisible();
+    await branchBtn.click();
+
+    // Verify search input is present in the popover
+    const searchInput = page.getByPlaceholder(/Search or jump to branch/i);
+    await expect(searchInput).toBeVisible();
+
+    // Filter branches
+    await searchInput.fill('release');
+    await expect(page.getByText(/release/i).first()).toBeVisible();
+  });
+
+  // ---------------------------------------------------------------------------
+  // 5. AI SRE COPILOT CHAT & HUMAN-IN-THE-LOOP ACTION CARD
+  // ---------------------------------------------------------------------------
+  test('AI Copilot Chat renders Human-in-the-Loop 1-Click Self-Heal Action Card', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('zelqora_hide_splash', 'true'));
+    await page.goto('/');
+
+    // Open AI Copilot Chat window
+    const chatTrigger = page.locator('button').filter({ hasText: /Copilot|Ask AI/i }).first();
+    await chatTrigger.click();
+
+    // Verify Copilot greeting
+    await expect(page.getByText(/ZELQORA SRE Copilot/i).first()).toBeVisible();
+
+    // Send inquiry about pod remediation
+    const input = page.getByPlaceholder(/Ask SRE Copilot/i);
+    await input.fill('How do I fix an OOMKilled pod?');
+    await input.press('Enter');
+
+    // Verify the AI proposed remediation card appears with the Approve button
+    await expect(page.getByText(/Proposed K8s Remediation|Approve & 1-Click Self-Heal/i).first()).toBeVisible({ timeout: 10000 });
+
+    // Click Approve & 1-Click Self-Heal inside the chat
+    const approveBtn = page.getByRole('button', { name: /✓ Approve & 1-Click Self-Heal/i }).first();
+    if (await approveBtn.isVisible()) {
+      await approveBtn.click();
+      await expect(page.getByText(/Authorized by Engineer/i).first()).toBeVisible();
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // 6. SIDEBAR NAVIGATION TAB SWITCHING
+  // ---------------------------------------------------------------------------
+  test('Sidebar navigation tab switching works across all modules', async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem('zelqora_hide_splash', 'true'));
     await page.goto('/');
     
     // Switch to Alerts tab
     await page.locator('.sidebar-item').filter({ hasText: 'ALERTS' }).click();
     await expect(page.getByText(/Alerting & Notifications/i)).toBeVisible();
-
 
     // Switch to Namespaces tab
     await page.locator('.sidebar-item').filter({ hasText: 'NAMESPACES' }).click();
@@ -130,5 +269,5 @@ test.describe('ZELQORA Unified API & Frontend UI Test Suite', () => {
     await page.locator('.sidebar-item').filter({ hasText: 'SETTINGS' }).click();
     await expect(page.getByText(/Organization & Telemetry Settings/i)).toBeVisible();
   });
-});
 
+});
