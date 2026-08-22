@@ -141,12 +141,16 @@ jobs:
           kubectl rollout status deployment/payment-service -n production --timeout=60s
           kubectl get pods -n production
 
-      - name: Start ZELQORA Backend
+      - name: Start ZELQORA Backend, Agent & Verify Live 1-Click Self-Healing
         run: |
           export PYTHONPATH=backend
-          python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000 > uvicorn.log 2>&1 &
+          export PYTHONUNBUFFERED=1
           
-          echo "Waiting for backend..."
+          # 1. Start FastAPI Backend
+          python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000 > uvicorn.log 2>&1 &
+          UVICORN_PID=$!
+          
+          echo "Waiting for FastAPI Backend..."
           for i in {1..30}; do
             if curl -s -f http://127.0.0.1:8000/api/v1/health > /dev/null 2>&1; then
               echo "FastAPI Backend is online!"
@@ -154,11 +158,14 @@ jobs:
             fi
             sleep 1
           done
+          
+          if ! curl -s -f http://127.0.0.1:8000/api/v1/health > /dev/null 2>&1; then
+            echo "❌ Uvicorn backend failed to start! Logs:"
+            cat uvicorn.log || true
+            exit 1
+          fi
 
-      - name: Run Live Telemetry & 1-Click Self-Healing Verification
-        run: |
-          export PYTHONUNBUFFERED=1
-          # Start agent in background
+          # 2. Start ZELQORA Outbound Agent
           python -u agent.py --cluster="Live KinD Fleet" --url=http://127.0.0.1:8000/api/v1/telemetry/push --interval=2 > agent.log 2>&1 &
           AGENT_PID=$!
           
@@ -178,12 +185,12 @@ jobs:
           echo "=== AGENT EXECUTION LOGS ==="
           cat agent.log || true
 
-          # Verify live deployment in real Kubernetes completed rolling restart
+          # 3. Verify live deployment in real Kubernetes completed rolling restart
           kubectl rollout status deployment/payment-service -n production --timeout=60s
           kubectl get pods -n production -o wide
           echo "✅ Real Kubernetes deployment successfully remediated and verified live in KinD cluster!"
           
-          kill $AGENT_PID 2>/dev/null || true
+          kill $AGENT_PID $UVICORN_PID 2>/dev/null || true
 
   build-containers:
     name: Docker Build Verification
