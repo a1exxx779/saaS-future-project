@@ -1,5 +1,33 @@
 # Changelog
 
+## [1.9.0](https://github.com/a1exxx779/saaS-future-project/compare/zelqora-v1.8.0...zelqora-v1.9.0) (2026-08-22)
+
+
+### Features
+
+* **ai:** enable dynamic model auto-discovery, auto-recovery on 404, and Groq GPT-OSS presets ([17c21c4](https://github.com/a1exxx779/saaS-future-project/commit/17c21c40c4f4a3adf4e26d958a8c8b7e0d22fef8))
+* **ai:** upgrade enterprise SRE knowledge matrix and dynamic remediation prompts in ai_gateway ([6d366cb](https://github.com/a1exxx779/saaS-future-project/commit/6d366cb5d82ea92ecce61d06af5e5a557a922918))
+* **ci:** add live CNCF Kubernetes KinD cluster E2E autonomous remediation pipeline and local start scripts ([7db22d5](https://github.com/a1exxx779/saaS-future-project/commit/7db22d514338847dd2f003a061c4e44645044642))
+* **copilot:** add Human-in-the-Loop 1-Click Self-Heal Action Cards in Copilot chat ([3796026](https://github.com/a1exxx779/saaS-future-project/commit/37960266bed354b992110dee95d7ac0178da1a92))
+* **gitops:** implement searchable branch combobox to prevent UI clutter on large repos ([37212fd](https://github.com/a1exxx779/saaS-future-project/commit/37212fd24fcb7f07590eb8c230d7d9477a4ece11))
+* **hardening:** add self-heal idempotency, AI crash signature clustering, and agent backoff with jitter ([17de758](https://github.com/a1exxx779/saaS-future-project/commit/17de758af0c400eb357b15705c418778b49175ff))
+* **k8s:** add cluster reuse guard and k8s:stop script shortcut ([b2fd6bf](https://github.com/a1exxx779/saaS-future-project/commit/b2fd6bf5942a70671fe4c9952824da56d171ec43))
+* **remediation:** add dynamic self-healing quick actions on cluster card and modal header ([a302344](https://github.com/a1exxx779/saaS-future-project/commit/a30234459447637126a3d547d3d745d9e4a34ff1))
+* **ui:** standardize unified '⚡ 1-Click Self-Heal' hero branding across all cluster views ([5193312](https://github.com/a1exxx779/saaS-future-project/commit/5193312042b7efd108407a2caf23ba73b607014b))
+
+
+### Bug Fixes
+
+* **auth:** permit default master agent secret token for local dev agent push ([5aa67df](https://github.com/a1exxx779/saaS-future-project/commit/5aa67df2c9085168ec253e794420c6572fc51909))
+* **ci:** add dynamic polling loop for live KinD cluster rolling restart verification ([5953f0c](https://github.com/a1exxx779/saaS-future-project/commit/5953f0c8f9e039ee7d87b1a3d37763cb722ff0bc))
+* **ci:** add ensureReady guard across all E2E specs and unbuffered logging in live KinD job ([5fcf6cf](https://github.com/a1exxx779/saaS-future-project/commit/5fcf6cfec746bf6e7a1faeca6966abf58b6b7e92))
+* **ci:** consolidate agent telemetry polling and self-heal verification into single active subshell ([ee4407a](https://github.com/a1exxx779/saaS-future-project/commit/ee4407a586340857749c6974980166b42c9f179f))
+* **ci:** fix cluster-id targeting in live KinD self-healing test step ([5f88043](https://github.com/a1exxx779/saaS-future-project/commit/5f880433884319df28d1b2ab89df09fdcfc8ba35))
+* **ci:** keep uvicorn backend and agent in same step in live KinD job to prevent subshell termination ([425d733](https://github.com/a1exxx779/saaS-future-project/commit/425d73370575550c9568d12deb3716a44f9f1917))
+* **e2e:** add test.beforeAll cluster telemetry seeding and switch to native kind CLI in CI ([7896524](https://github.com/a1exxx779/saaS-future-project/commit/789652435c1a527e3e4f70ec1a39372c1dd1839c))
+* **e2e:** harden Playwright config with fixed 1440x900 viewport, timeouts, and beforeEach splash guard ([5fb0105](https://github.com/a1exxx779/saaS-future-project/commit/5fb0105b9a1eabdedfd0eb4899c839f61e4b5064))
+* **lint:** remove trailing whitespace on blank line in ai_gateway.py ([b8a6ced](https://github.com/a1exxx779/saaS-future-project/commit/b8a6cedb796b747ff9f6b29b33b3632ec20e3ed0))
+
 ## [1.8.0](https://github.com/a1exxx779/saaS-future-project/compare/zelqora-v1.7.0...zelqora-v1.8.0) (2026-08-20)
 
 
