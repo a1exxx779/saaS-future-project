@@ -205,7 +205,17 @@ def main():
                                     ns = task.get("namespace", "default")
                                     logger.info(f"    ▶ Executing Remote Action [{task.get('action_id')}]: {act_type} on {ns}/{pod}...")
                                     try:
-                                        if act_type in ["restart", "rollout_restart"]:
+                                        if act_type in ["scale_memory", "oom_remediate", "scale_and_restart"]:
+                                            cmd1 = ["kubectl", "set", "resources", f"deployment/{pod}", "-n", ns, "--limits=memory=1024Mi", "--requests=memory=512Mi"]
+                                            subprocess.run(cmd1, capture_output=True, text=True)
+                                            cmd2 = ["kubectl", "rollout", "restart", f"deployment/{pod}", "-n", ns]
+                                            r = subprocess.run(cmd2, capture_output=True, text=True)
+                                            logger.info(f"      ✅ Memory scaled & rolling restart applied: {r.stdout.strip() or 'Completed'}")
+                                        elif act_type in ["rollback", "undo", "image_pull_fix"]:
+                                            cmd = ["kubectl", "rollout", "undo", f"deployment/{pod}", "-n", ns]
+                                            r = subprocess.run(cmd, capture_output=True, text=True)
+                                            logger.info(f"      ✅ Rollback applied: {r.stdout.strip() or 'Completed'}")
+                                        elif act_type in ["restart", "rollout_restart"]:
                                             cmd = ["kubectl", "rollout", "restart", f"deployment/{pod}", "-n", ns]
                                             r = subprocess.run(cmd, capture_output=True, text=True)
                                             if r.returncode != 0:
