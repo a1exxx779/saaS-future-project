@@ -155,34 +155,35 @@ jobs:
             sleep 1
           done
 
-      - name: Start ZELQORA Live Kubernetes Agent
+      - name: Run Live Telemetry & 1-Click Self-Healing Verification
         run: |
           export PYTHONUNBUFFERED=1
+          # Start agent in background
           python -u agent.py --cluster="Live KinD Fleet" --url=http://127.0.0.1:8000/api/v1/telemetry/push --interval=2 > agent.log 2>&1 &
-          sleep 6
+          AGENT_PID=$!
+          
+          sleep 5
 
-      - name: Verify Dynamic Telemetry Ingestion from Real Cluster
-        run: |
-          CLUSTERS_JSON=$(curl -s http://127.0.0.1:8000/api/v1/clusters)
-          echo "Discovered Clusters from Real K8s: $CLUSTERS_JSON"
-          echo "=== AGENT STARTUP LOGS ==="
-          cat agent.log || true
-          echo "✅ Live Kubernetes cluster successfully ingested into ZELQORA Cloud!"
+          echo "=== DISCOVERED CLUSTERS FROM REAL K8S ==="
+          curl -s http://127.0.0.1:8000/api/v1/clusters
+          echo ""
 
-      - name: Execute Live 1-Click Self-Healing on Real K8s Workload
-        run: |
-          echo "Dispatching zero-downtime rolling restart remediation to live cluster..."
+          echo "=== DISPATCHING ZERO-DOWNTIME SELF-HEAL TO LIVE CLUSTER ==="
           HEAL_RES=$(curl -s -X POST "http://127.0.0.1:8000/api/v1/clusters/cluster-live-kind-fleet/self-heal?pod_name=payment-service&namespace=production&action=restart")
           echo "Self-Heal Response: $HEAL_RES"
-          sleep 6
           
-          echo "=== AGENT REMEDIATION LOGS ==="
+          # Wait for agent to pull task and execute kubectl rollout restart
+          sleep 6
+
+          echo "=== AGENT EXECUTION LOGS ==="
           cat agent.log || true
 
           # Verify live deployment in real Kubernetes completed rolling restart
           kubectl rollout status deployment/payment-service -n production --timeout=60s
           kubectl get pods -n production -o wide
           echo "✅ Real Kubernetes deployment successfully remediated and verified live in KinD cluster!"
+          
+          kill $AGENT_PID 2>/dev/null || true
 
   build-containers:
     name: Docker Build Verification
