@@ -19,13 +19,6 @@ export default function SettingsPage({
   const [availableModels, setAvailableModels] = useState([]);
   const [loadingModels, setLoadingModels] = useState(false);
 
-  const [learningStats, setLearningStats] = useState({
-    status: 'Active & Continuous Reinforcement',
-    total_patterns_learned: 4,
-    overall_confidence: 98.4,
-    patterns: []
-  });
-
   const [gitopsRepoUrl, setGitopsRepoUrl] = useState('https://github.com/a1exxx779/saaS-future-project');
   const [gitopsTargetBranch, setGitopsTargetBranch] = useState('main');
   const [gitopsAvailableBranches, setGitopsAvailableBranches] = useState(['main', 'develop', 'master', 'staging', 'release/v1.0']);
@@ -45,13 +38,6 @@ export default function SettingsPage({
             setAiApiKey(data.masked_api_key);
           }
         }
-      })
-      .catch(() => {});
-
-    fetch('/api/v1/copilot/learning-stats')
-      .then(res => res.json())
-      .then(data => {
-        if (data) setLearningStats(data);
       })
       .catch(() => {});
 
@@ -574,74 +560,6 @@ export default function SettingsPage({
               <div><strong>Account Owner:</strong> Alex DevOps</div>
               <div><strong>Subscription:</strong> ZELQORA Enterprise Fleet Tier</div>
               <div><strong>Engine Version:</strong> v1.0.0 (API OpenAPI 3.0)</div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Autonomous Continuous Self-Learning Engine (Free & Included) */}
-      <div style={{
-        background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.08), rgba(6, 182, 212, 0.05))',
-        border: '1px solid rgba(16, 185, 129, 0.3)',
-        borderRadius: '16px',
-        padding: '24px',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '14px'
-      }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <div style={{
-              width: '36px',
-              height: '36px',
-              borderRadius: '8px',
-              background: 'rgba(16, 185, 129, 0.2)',
-              border: '1px solid rgba(16, 185, 129, 0.4)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center'
-            }}>
-              <Bot size={20} color="#34D399" />
-            </div>
-            <div>
-              <h4 style={{ fontSize: '1.05rem', fontWeight: 700, color: '#FFFFFF', margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
-                Autonomous Continuous Self-Learning AI Engine
-                <span style={{ fontSize: '0.68rem', padding: '2px 8px', borderRadius: '4px', background: 'rgba(16, 185, 129, 0.2)', color: '#34D399', fontWeight: 600 }}>
-                  FREE & EMBEDDED
-                </span>
-              </h4>
-              <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', margin: '3px 0 0 0' }}>
-                Self-improving episodic memory: learns from every resolved incident, adapts remediation actions, and increases confidence scores over time.
-              </p>
-            </div>
-          </div>
-          <div style={{ textAlign: 'right' }}>
-            <div style={{ fontSize: '1.25rem', fontWeight: 800, color: '#34D399' }}>
-              {learningStats.overall_confidence || 98.4}%
-            </div>
-            <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Historical Accuracy Score</div>
-          </div>
-        </div>
-
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px', marginTop: '4px' }}>
-          <div style={{ background: 'rgba(0,0,0,0.3)', padding: '12px 16px', borderRadius: '10px', border: '1px solid rgba(255,255,255,0.06)' }}>
-            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Continuous Learning Status</div>
-            <div style={{ fontSize: '0.9rem', fontWeight: 700, color: '#34D399', marginTop: '4px' }}>
-              🟢 {learningStats.status || 'Active & Reinforcing'}
-            </div>
-          </div>
-
-          <div style={{ background: 'rgba(0,0,0,0.3)', padding: '12px 16px', borderRadius: '10px', border: '1px solid rgba(255,255,255,0.06)' }}>
-            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Learned Failure Signatures</div>
-            <div style={{ fontSize: '0.9rem', fontWeight: 700, color: '#F8FAFC', marginTop: '4px' }}>
-              {learningStats.total_patterns_learned || 4} Workload Patterns Cataloged
-            </div>
-          </div>
-
-          <div style={{ background: 'rgba(0,0,0,0.3)', padding: '12px 16px', borderRadius: '10px', border: '1px solid rgba(255,255,255,0.06)' }}>
-            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Reinforcement Loop</div>
-            <div style={{ fontSize: '0.9rem', fontWeight: 700, color: '#A78BFA', marginTop: '4px' }}>
-              +1 Confidence / Healed Pod
             </div>
           </div>
         </div>
