@@ -164,14 +164,20 @@ jobs:
         run: |
           CLUSTERS_JSON=$(curl -s http://127.0.0.1:8000/api/v1/clusters)
           echo "Discovered Clusters from Real K8s: $CLUSTERS_JSON"
+          echo "Agent Logs:"
+          cat agent.log || true
           echo "✅ Live Kubernetes cluster successfully ingested into ZELQORA Cloud!"
 
       - name: Execute Live 1-Click Self-Healing on Real K8s Workload
         run: |
           echo "Dispatching zero-downtime rolling restart remediation to live cluster..."
-          curl -s -X POST "http://127.0.0.1:8000/api/v1/clusters/cluster-01/self-heal?pod_name=payment-service&namespace=production&action=restart"
+          HEAL_RES=$(curl -s -X POST "http://127.0.0.1:8000/api/v1/clusters/cluster-live-kind-fleet/self-heal?pod_name=payment-service&namespace=production&action=restart")
+          echo "Self-Heal Response: $HEAL_RES"
           sleep 6
           
+          echo "Agent Execution Logs:"
+          cat agent.log || true
+
           # Verify live deployment in real Kubernetes completed rolling restart
           kubectl rollout status deployment/payment-service -n production --timeout=60s
           echo "✅ Real Kubernetes deployment successfully remediated and verified live in KinD cluster!"
