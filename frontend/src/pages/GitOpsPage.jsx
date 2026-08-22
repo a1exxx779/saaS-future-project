@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { GitBranch, GitCommit, RefreshCw, FolderGit2, CheckCircle2 } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
+import BranchCombobox from '../components/BranchCombobox';
 
 export default function GitOpsPage({ clusters, setShowGitOpsModal }) {
   const [activeBranch, setActiveBranch] = useState('main');
@@ -64,30 +65,14 @@ export default function GitOpsPage({ clusters, setShowGitOpsModal }) {
           <code style={{ fontSize: '0.82rem', color: 'var(--accent-cyan)' }}>{repoUrl}</code>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
           <GitCommit size={15} color="#34D399" />
           <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Target Branch:</span>
-          <div style={{ display: 'flex', gap: '6px' }}>
-            {availableBranches.map(b => (
-              <button
-                key={b}
-                onClick={() => handleSwitchBranch(b)}
-                style={{
-                  background: activeBranch === b ? 'linear-gradient(135deg, rgba(16, 185, 129, 0.25), rgba(6, 182, 212, 0.25))' : 'rgba(0, 0, 0, 0.4)',
-                  border: `1px solid ${activeBranch === b ? '#10B981' : 'var(--border-color)'}`,
-                  color: activeBranch === b ? '#34D399' : 'var(--text-muted)',
-                  padding: '4px 10px',
-                  borderRadius: '6px',
-                  fontSize: '0.75rem',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  transition: 'all 0.2s ease'
-                }}
-              >
-                {b}
-              </button>
-            ))}
-          </div>
+          <BranchCombobox
+            activeBranch={activeBranch}
+            availableBranches={availableBranches}
+            onSelectBranch={handleSwitchBranch}
+          />
         </div>
       </div>
 

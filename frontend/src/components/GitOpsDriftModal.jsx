@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, GitBranch, RefreshCw, CheckCircle2, AlertTriangle, ArrowRight, ShieldCheck, Terminal, Sparkles, ExternalLink, GitCommit, FolderGit2, Plug, Lock, Check } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
+import BranchCombobox from './BranchCombobox';
 
 export default function GitOpsDriftModal({ onClose }) {
   const [loading, setLoading] = useState(true);
@@ -176,25 +177,11 @@ export default function GitOpsDriftModal({ onClose }) {
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                 <GitCommit size={15} color="var(--accent-cyan)" />
                 <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Branch:</span>
-                <select
-                  value={targetBranch}
-                  onChange={(e) => handleBranchChange(e.target.value)}
-                  style={{
-                    background: '#0B1120',
-                    border: '1px solid rgba(139, 92, 246, 0.4)',
-                    borderRadius: '6px',
-                    color: '#34D399',
-                    fontWeight: 700,
-                    fontSize: '0.82rem',
-                    padding: '4px 10px',
-                    cursor: 'pointer',
-                    outline: 'none'
-                  }}
-                >
-                  {availableBranches.map((b) => (
-                    <option key={b} value={b}>{b}</option>
-                  ))}
-                </select>
+                <BranchCombobox
+                  activeBranch={targetBranch}
+                  availableBranches={availableBranches}
+                  onSelectBranch={handleBranchChange}
+                />
               </div>
 
               <button
