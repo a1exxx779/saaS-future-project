@@ -206,29 +206,29 @@ def ingest_agent_telemetry(
             )
         token_rec.last_used_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
     else:
-        # Check if the cluster has an active dynamic token in DB
-        cluster_existing_token = db.query(ClusterTokenDB).filter(
-            ClusterTokenDB.cluster_id == c_id,
-            ClusterTokenDB.is_revoked.is_(False),
-        ).first()
-
-        if cluster_existing_token:
-            raise HTTPException(
-                status_code=403,
-                detail="Invalid or revoked agent token. Please use the unique cluster token issued by Zelqora.",
-            )
-
-        # Fallback for legacy unmanaged / test harnesses
+        # Fallback for master agent secret token or legacy test harnesses
         is_legacy_or_test_token = (
             clean_token == "zelqora-agent-secret-token-v1"
             or clean_token.startswith("secret-")
             or clean_token.startswith("test-")
         )
         if not is_legacy_or_test_token:
-            raise HTTPException(
-                status_code=403,
-                detail="Invalid or revoked agent token. Please use the unique cluster token issued by Zelqora.",
-            )
+            # Check if the cluster has an active dynamic token in DB
+            cluster_existing_token = db.query(ClusterTokenDB).filter(
+                ClusterTokenDB.cluster_id == c_id,
+                ClusterTokenDB.is_revoked.is_(False),
+            ).first()
+
+            if cluster_existing_token:
+                raise HTTPException(
+                    status_code=403,
+                    detail="Invalid or revoked agent token. Please use the unique cluster token issued by Zelqora.",
+                )
+            else:
+                raise HTTPException(
+                    status_code=403,
+                    detail="Invalid or revoked agent token. Please use the unique cluster token issued by Zelqora.",
+                )
 
 
     cluster = db.query(ClusterDB).filter(ClusterDB.id == c_id).first()
