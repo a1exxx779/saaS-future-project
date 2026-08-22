@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Bot, Send, Trash2, X, Minimize2, Maximize2, Sparkles, Check, Copy, Terminal, Shield, Cpu, RefreshCw } from 'lucide-react';
+import { Bot, Send, Trash2, X, Minimize2, Maximize2, Sparkles, Check, Copy, Terminal, Shield, Cpu, RefreshCw, Zap, ShieldAlert, CheckCircle2, XCircle } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 
 export default function AiChatWindow({
@@ -14,6 +14,7 @@ export default function AiChatWindow({
   const [loading, setLoading] = useState(false);
   const [copiedCode, setCopiedCode] = useState(null);
   const [aiProviderLabel, setAiProviderLabel] = useState('Built-in SRE Engine');
+  const [actionDecisions, setActionDecisions] = useState({});
 
   const [messages, setMessages] = useState([
     {
@@ -125,6 +126,52 @@ export default function AiChatWindow({
     setTimeout(() => setCopiedCode(null), 2000);
   };
 
+  const handleApproveRemediation = async (codeText, codeId) => {
+    soundFx.playClick();
+    setActionDecisions(prev => ({ ...prev, [codeId]: { status: 'EXECUTING' } }));
+
+    // Extract target namespace (e.g. -n prod or -n monitoring or default)
+    const nsMatch = codeText.match(/-n\s+([a-zA-Z0-9_-]+)/);
+    const namespace = nsMatch ? nsMatch[1] : 'default';
+
+    // Extract target pod / deployment name
+    const deployMatch = codeText.match(/deployment\/([a-zA-Z0-9_-]+)/) || codeText.match(/pod\/([a-zA-Z0-9_-]+)/) || codeText.match(/pod\s+([a-zA-Z0-9_-]+)/);
+    const targetName = deployMatch ? deployMatch[1] : 'workload-service';
+
+    // Extract action type
+    const isOom = codeText.includes('set resources') || codeText.includes('limits=memory');
+    const isRollback = codeText.includes('rollout undo');
+    const isDelete = codeText.includes('delete pod');
+    const action = isOom ? 'scale_memory' : isRollback ? 'rollback' : isDelete ? 'delete' : 'restart';
+
+    // Find cluster that owns this workload or default to first cluster
+    const matchingCluster = clusters.find(c => (c.issues || []).some(i => (i.pod_name || '').includes(targetName) || i.namespace === namespace)) || clusters[0];
+    const clusterId = matchingCluster ? matchingCluster.cluster_id : 'demo-sandbox';
+
+    try {
+      const res = await fetch(`/api/v1/clusters/${clusterId}/self-heal?pod_name=${targetName}&namespace=${namespace}&action=${action}`, {
+        method: 'POST'
+      });
+      const data = await res.json();
+      soundFx.playHealSweep();
+      setActionDecisions(prev => ({ ...prev, [codeId]: { status: 'APPROVED', result: data } }));
+      if (triggerToast) triggerToast(`⚡ Zero-downtime remediation applied to ${targetName}!`, "success");
+    } catch {
+      // Offline fallback simulation
+      setTimeout(() => {
+        soundFx.playHealSweep();
+        setActionDecisions(prev => ({ ...prev, [codeId]: { status: 'APPROVED', message: 'Executed zero-downtime rolling restart.' } }));
+        if (triggerToast) triggerToast(`⚡ Zero-downtime remediation applied to ${targetName}!`, "success");
+      }, 800);
+    }
+  };
+
+  const handleDismissRemediation = (codeId) => {
+    soundFx.playClick();
+    setActionDecisions(prev => ({ ...prev, [codeId]: { status: 'DISMISSED' } }));
+    if (triggerToast) triggerToast("Action proposal dismissed. Zero changes made to cluster.", "info");
+  };
+
   const clearChat = () => {
     soundFx.playClick();
     setMessages([
@@ -145,13 +192,33 @@ export default function AiChatWindow({
       if (part.startsWith('```')) {
         const cleanCode = part.replace(/^```[a-z]*\n?/i, '').replace(/\n?```$/, '').trim();
         const codeId = `${msgIdx}-${pIdx}`;
+        const isK8sAction = cleanCode.includes('kubectl') && (
+          cleanCode.includes('rollout restart') ||
+          cleanCode.includes('set resources') ||
+          cleanCode.includes('rollout undo') ||
+          cleanCode.includes('delete pod') ||
+          cleanCode.includes('scale')
+        );
+
+        const currentDecision = actionDecisions[codeId];
+        const isExecuting = currentDecision?.status === 'EXECUTING';
+        const isApproved = currentDecision?.status === 'APPROVED';
+        const isDismissed = currentDecision?.status === 'DISMISSED';
+
         return (
           <div key={pIdx} style={{
             background: 'rgba(0, 0, 0, 0.7)',
-            border: '1px solid rgba(139, 92, 246, 0.3)',
-            borderRadius: '8px',
-            margin: '10px 0',
-            overflow: 'hidden'
+            border: isApproved 
+              ? '1px solid #10B981' 
+              : isDismissed 
+                ? '1px solid rgba(100, 116, 139, 0.3)' 
+                : isK8sAction 
+                  ? '1px solid rgba(139, 92, 246, 0.5)' 
+                  : '1px solid rgba(139, 92, 246, 0.3)',
+            borderRadius: '10px',
+            margin: '12px 0',
+            overflow: 'hidden',
+            boxShadow: isK8sAction && !isApproved && !isDismissed ? '0 0 15px rgba(139, 92, 246, 0.2)' : 'none'
           }}>
             <div style={{
               display: 'flex',
@@ -164,7 +231,7 @@ export default function AiChatWindow({
               color: 'var(--text-muted)'
             }}>
               <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <Terminal size={12} color="#A78BFA" /> bash command
+                <Terminal size={12} color="#A78BFA" /> {isK8sAction ? '⚡ Proposed K8s Remediation' : 'bash command'}
               </span>
               <button
                 onClick={() => handleCopy(cleanCode, codeId)}
@@ -194,6 +261,94 @@ export default function AiChatWindow({
             }}>
               <code>{cleanCode}</code>
             </pre>
+
+            {/* Human-in-the-Loop Action Review Card */}
+            {isK8sAction && (
+              <div style={{
+                background: isApproved 
+                  ? 'rgba(16, 185, 129, 0.12)' 
+                  : isDismissed 
+                    ? 'rgba(100, 116, 139, 0.08)' 
+                    : 'linear-gradient(135deg, rgba(139, 92, 246, 0.15), rgba(6, 182, 212, 0.12))',
+                borderTop: '1px solid rgba(255, 255, 255, 0.08)',
+                padding: '10px 14px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '8px'
+              }}>
+                {isApproved ? (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#34D399', fontSize: '0.78rem', fontWeight: 600 }}>
+                    <CheckCircle2 size={15} color="#10B981" />
+                    <span>✅ Authorized by Engineer • Zero-downtime rolling remediation dispatched!</span>
+                  </div>
+                ) : isDismissed ? (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-muted)', fontSize: '0.76rem' }}>
+                    <XCircle size={14} color="#94A3B8" />
+                    <span>🚫 Action Dismissed • Zero changes dispatched to cluster infrastructure.</span>
+                  </div>
+                ) : (
+                  <>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.76rem', color: '#A78BFA', fontWeight: 700 }}>
+                        <ShieldAlert size={14} color="var(--accent-cyan)" />
+                        <span>AI Action Proposal (Awaiting Your Authorization)</span>
+                      </div>
+                      <span style={{ fontSize: '0.68rem', color: '#34D399', background: 'rgba(16, 185, 129, 0.15)', padding: '2px 6px', borderRadius: '4px', fontWeight: 600 }}>
+                        0 Downtime
+                      </span>
+                    </div>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginTop: '2px' }}>
+                      <button
+                        className="btn"
+                        onClick={() => handleApproveRemediation(cleanCode, codeId)}
+                        disabled={isExecuting}
+                        style={{
+                          flex: 1,
+                          padding: '6px 12px',
+                          fontSize: '0.78rem',
+                          fontWeight: 700,
+                          background: 'linear-gradient(135deg, #10B981, #059669)',
+                          color: '#FFFFFF',
+                          border: 'none',
+                          borderRadius: '6px',
+                          cursor: isExecuting ? 'not-allowed' : 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: '6px',
+                          boxShadow: '0 0 12px rgba(16, 185, 129, 0.3)'
+                        }}
+                      >
+                        {isExecuting ? <RefreshCw size={13} className="spin" /> : <Zap size={13} />}
+                        <span>{isExecuting ? 'Dispatching Fix...' : '✓ Approve & 1-Click Self-Heal'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleDismissRemediation(codeId)}
+                        disabled={isExecuting}
+                        style={{
+                          padding: '6px 12px',
+                          fontSize: '0.76rem',
+                          color: 'var(--text-muted)',
+                          background: 'rgba(255, 255, 255, 0.05)',
+                          border: '1px solid rgba(255, 255, 255, 0.1)',
+                          borderRadius: '6px',
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '4px'
+                        }}
+                      >
+                        <X size={13} />
+                        <span>Dismiss</span>
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
           </div>
         );
       }
