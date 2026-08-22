@@ -128,7 +128,7 @@ export default function ClusterCard({ cluster, onSelect, triggerToast }) {
             ) : (
               <Zap size={12} />
             )}
-            <span>{healing ? 'Healing...' : (healed ? 'Remediated' : (hasIssues ? '⚡ 1-Click Self-Heal' : '⚡ Rolling Restart'))}</span>
+            <span>{healing ? 'Healing...' : (healed ? 'Remediated' : '⚡ 1-Click Self-Heal')}</span>
           </button>
 
           <button className="btn btn-secondary" style={{ padding: '4px 10px', fontSize: '0.75rem' }}>

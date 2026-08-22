@@ -143,8 +143,8 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }
                 {healingLoading 
                   ? 'Healing...' 
                   : (cluster.issues && cluster.issues.length > 0 
-                      ? `⚡ 1-Click Auto-Remediate (${cluster.issues[0].status})` 
-                      : '⚡ Trigger Rolling Restart')}
+                      ? `⚡ 1-Click Self-Heal (${cluster.issues[0].status})` 
+                      : '⚡ 1-Click Self-Heal')}
               </span>
             </button>
 
@@ -508,7 +508,7 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }
                               </div>
                               <button className="btn btn-primary" onClick={() => handleSelfHeal(issue.pod_name, issue.namespace, 'restart')} style={{ background: 'linear-gradient(135deg, #10B981, #059669)', fontSize: '0.8rem' }}>
                                 <Zap size={14} />
-                                <span>Trigger Self-Heal</span>
+                                <span>⚡ 1-Click Self-Heal</span>
                               </button>
                             </div>
 

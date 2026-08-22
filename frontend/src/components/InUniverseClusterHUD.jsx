@@ -240,7 +240,7 @@ export default function InUniverseClusterHUD({
             ) : (
               <>
                 <Zap size={16} color="#FFFFFF" />
-                <span>⚡ 1-Click Auto-Remediate (Self-Heal)</span>
+                <span>⚡ 1-Click Self-Heal</span>
               </>
             )}
           </button>
