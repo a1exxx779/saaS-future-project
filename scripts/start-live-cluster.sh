@@ -17,10 +17,14 @@ echo "✅ Docker engine is running."
 
 # 2. Boot Cluster via KinD or Minikube
 if command -v kind > /dev/null 2>&1; then
-    echo "▶ Booting local CNCF Kubernetes cluster using KinD..."
-    kind create cluster --name zelqora-dev-fleet
+    if kind get clusters 2>/dev/null | grep -q "^zelqora-dev-fleet$"; then
+        echo "✅ Cluster 'zelqora-dev-fleet' is already running! Reusing existing cluster..."
+    else
+        echo "▶ Booting local CNCF Kubernetes cluster using KinD..."
+        kind create cluster --name zelqora-dev-fleet
+    fi
 elif command -v minikube > /dev/null 2>&1; then
-    echo "▶ Booting local CNCF Kubernetes cluster using Minikube..."
+    echo "▶ Booting/Reusing local CNCF Kubernetes cluster using Minikube..."
     minikube start --profile zelqora-dev-fleet
 else
     echo "⚠️ Neither KinD nor Minikube was found in PATH."

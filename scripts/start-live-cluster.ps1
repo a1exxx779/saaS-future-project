@@ -19,10 +19,15 @@ $hasKind = Get-Command kind -ErrorAction SilentlyContinue
 $hasMinikube = Get-Command minikube -ErrorAction SilentlyContinue
 
 if ($hasKind) {
-    Write-Host "▶ Booting local CNCF Kubernetes cluster using KinD..." -ForegroundColor Yellow
-    kind create cluster --name zelqora-dev-fleet
+    $existing = kind get clusters 2>$null
+    if ($existing -contains "zelqora-dev-fleet") {
+        Write-Host "✅ Cluster 'zelqora-dev-fleet' is already running! Reusing existing cluster..." -ForegroundColor Green
+    } else {
+        Write-Host "▶ Booting local CNCF Kubernetes cluster using KinD..." -ForegroundColor Yellow
+        kind create cluster --name zelqora-dev-fleet
+    }
 } elseif ($hasMinikube) {
-    Write-Host "▶ Booting local CNCF Kubernetes cluster using Minikube..." -ForegroundColor Yellow
+    Write-Host "▶ Booting/Reusing local CNCF Kubernetes cluster using Minikube..." -ForegroundColor Yellow
     minikube start --profile zelqora-dev-fleet
 } else {
     Write-Host "⚠️ Neither KinD nor Minikube was found in your PATH." -ForegroundColor Yellow
