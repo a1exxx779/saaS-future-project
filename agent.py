@@ -8,6 +8,7 @@ No pip install or external packages required!
 import argparse
 import json
 import logging
+import random
 import subprocess
 import sys
 import time
@@ -160,7 +161,11 @@ def main():
     logger.info(f"Target Cluster: {args.cluster} | Interval: {args.interval}s")
     logger.info("=" * 65)
 
+    current_delay = float(args.interval)
+
     while True:
+        push_failed = False
+        sleep_time = float(args.interval)
         try:
             telemetry = collect_cluster_telemetry(args.cluster)
             logger.info(f"📡 Scanned {telemetry['total_nodes']} Nodes ({telemetry['ready_nodes']} Ready), {telemetry['total_pods']} Pods, {telemetry['problematic_pods_count']} Incidents.")
@@ -193,6 +198,7 @@ def main():
                 try:
                     with urllib.request.urlopen(req, timeout=10) as resp:
                         logger.info(f"  ✅ Outbound telemetry pushed to {target_url} (HTTP {resp.status})")
+                        current_delay = float(args.interval)  # Reset backoff on success
                         resp_body = resp.read().decode("utf-8")
                         try:
                             resp_data = json.loads(resp_body)
@@ -231,7 +237,11 @@ def main():
                         except Exception:
                             pass
                 except Exception as ex:
-                    logger.warning(f"  ⚠️ Telemetry push failed: {ex}")
+                    push_failed = True
+                    current_delay = min(30.0, current_delay * 1.5)
+                    jitter = random.uniform(0.1, 0.5)
+                    sleep_time = current_delay + jitter
+                    logger.warning(f"  ⚠️ Telemetry push failed: {ex}. Backing off for {sleep_time:.1f}s...")
             else:
                 logger.info("  ℹ️ Local Agent Terminal Mode (Running standalone scan without push URL).")
 
@@ -241,7 +251,7 @@ def main():
         except Exception as e:
             logger.error(f"Error collecting telemetry: {e}")
 
-        time.sleep(args.interval)
+        time.sleep(sleep_time if push_failed else args.interval)
 
 
 if __name__ == "__main__":

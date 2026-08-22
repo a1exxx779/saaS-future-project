@@ -51,20 +51,33 @@ def trigger_self_healing(
     resolved_pod = pod_name or target_resource or "target-workload"
     resolved_action = action or action_type or "restart"
 
-    # Queue action persistently into DB for remote outbound agent
+    # Queue action persistently into DB for remote outbound agent with idempotency deduplication
     if not dry_run:
-        action_id = f"act-{uuid.uuid4().hex[:8]}"
-        remediation_db = RemediationActionDB(
-            id=action_id,
-            cluster_id=cluster_id,
-            action_type=resolved_action,
-            pod_name=resolved_pod,
-            namespace=namespace,
-            status="PENDING",
-            queued_at=datetime.now(timezone.utc).isoformat(),
+        existing_action = (
+            db.query(RemediationActionDB)
+            .filter(
+                RemediationActionDB.cluster_id == cluster_id,
+                RemediationActionDB.pod_name == resolved_pod,
+                RemediationActionDB.namespace == namespace,
+                RemediationActionDB.status == "PENDING",
+            )
+            .first()
         )
-        db.add(remediation_db)
-        db.commit()
+        if existing_action:
+            action_id = existing_action.id
+        else:
+            action_id = f"act-{uuid.uuid4().hex[:8]}"
+            remediation_db = RemediationActionDB(
+                id=action_id,
+                cluster_id=cluster_id,
+                action_type=resolved_action,
+                pod_name=resolved_pod,
+                namespace=namespace,
+                status="PENDING",
+                queued_at=datetime.now(timezone.utc).isoformat(),
+            )
+            db.add(remediation_db)
+            db.commit()
 
     res = execute_self_healing(
         cluster_id=cluster_id,

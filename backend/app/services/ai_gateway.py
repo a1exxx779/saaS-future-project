@@ -1,6 +1,7 @@
 import json
 import logging
 import time
+from collections import defaultdict
 from typing import Any, Dict, List, Optional
 
 import httpx
@@ -291,13 +292,41 @@ async def call_copilot_chat(
     crashing_pods = fleet_ctx.get("crashing_pods", [])
     clusters_summary = fleet_ctx.get("clusters_summary", "")
 
+    # Aggregate & cluster incident signatures for optimal token efficiency & rapid inference
+    if crashing_pods:
+        sig_counts: Dict[str, int] = defaultdict(int)
+        pod_samples: Dict[str, List[str]] = defaultdict(list)
+        for p in crashing_pods:
+            p_name = p.get("pod_name", "workload")
+            base_name = "-".join(p_name.split("-")[:-2]) if p_name.count("-") >= 2 else p_name
+            ns = p.get("namespace", "default")
+            status = p.get("status", "Error")
+            sig_key = f"{base_name} ({status}) in ns '{ns}'"
+            sig_counts[sig_key] += 1
+            if len(pod_samples[sig_key]) < 2:
+                pod_samples[sig_key].append(p_name)
+
+        sig_summaries = []
+        for sig_key, count in sig_counts.items():
+            sample_str = ", ".join(pod_samples[sig_key])
+            if count > 1:
+                sig_summaries.append(f"{count}x {sig_key} [e.g. {sample_str}]")
+            else:
+                sig_summaries.append(f"{sig_key} [{sample_str}]")
+
+        incidents_display = ", ".join(sig_summaries[:8])
+        if len(sig_summaries) > 8:
+            incidents_display += f" and {len(sig_summaries) - 8} more incident groups"
+    else:
+        incidents_display = "None (Fleet healthy)"
+
     # Build comprehensive enterprise SRE knowledge and grounding prompt
     system_prompt = (
         "You are ZELQORA Autonomous SRE Copilot, a senior Principal Kubernetes Site Reliability Engineer.\n"
         "You have direct real-time telemetry visibility into the user's live infrastructure:\n"
         f"- Connected Clusters: {total_clusters}\n"
         f"- Monitored Pods: {total_pods}\n"
-        f"- Active Incidents: {len(crashing_pods)} failing workloads ({[p.get('pod_name', '') for p in crashing_pods]})\n"
+        f"- Active Incidents: {len(crashing_pods)} failing workloads ({incidents_display})\n"
         f"- Fleet Status: {clusters_summary or 'All clusters operational'}\n\n"
         "OPERATING DIRECTIVES & REMEDIATION MATRIX:\n"
         "1. GROUNDING & ACCURACY: Never hallucinate cluster state. Base all responses on the telemetry above.\n"
