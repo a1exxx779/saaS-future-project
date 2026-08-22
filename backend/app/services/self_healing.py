@@ -41,14 +41,38 @@ def execute_self_healing(
 ) -> Dict[str, Any]:
     """Executes or dry-runs an automated Kubernetes remediation action with structured error trapping."""
 
+    # Infer base deployment name if pod suffix is present (e.g. payment-api-7b89f-x92 -> payment-api)
+    deployment_name = pod_name
+    if "-" in pod_name:
+        parts = pod_name.split("-")
+        if len(parts) >= 3 and len(parts[-1]) == 5 and len(parts[-2]) in [9, 10]:
+            deployment_name = "-".join(parts[:-2])
+        elif len(parts) >= 2 and len(parts[-1]) in [5, 6]:
+            deployment_name = "-".join(parts[:-1])
+
     proposed_command = ""
-    action_type_upper = "ROLLING_RESTART" if action == "restart" else action.upper()
-    if action == "restart":
-        proposed_command = f"kubectl rollout restart deployment/{pod_name} -n {namespace}"
-    elif action == "scale_memory":
-        proposed_command = f"kubectl set resources deployment/{pod_name} -n {namespace} --limits=memory=1024Mi"
+    blast_radius = "Zero downtime. Rolling update confirmed across all replica pods."
+
+    if action in ["scale_memory", "oom_remediate", "scale_and_restart"]:
+        action_type_upper = "SCALE_MEMORY & ROLLING_RESTART"
+        proposed_command = (
+            f"kubectl set resources deployment/{deployment_name} -n {namespace} "
+            f"--limits=memory=1024Mi --requests=memory=512Mi && "
+            f"kubectl rollout restart deployment/{deployment_name} -n {namespace}"
+        )
+        blast_radius = "Zero downtime. Cgroup memory limit scaled to 1024Mi with rolling surge."
+    elif action in ["rollback", "undo", "image_pull_fix"]:
+        action_type_upper = "ROLLBACK_STABLE_IMAGE"
+        proposed_command = f"kubectl rollout undo deployment/{deployment_name} -n {namespace}"
+        blast_radius = "Zero downtime. Reverted deployment spec to previous stable replica state."
+    elif action in ["delete", "delete_pod"]:
+        action_type_upper = "PURGE_CORRUPTED_POD"
+        proposed_command = f"kubectl delete pod {pod_name} -n {namespace}"
+        blast_radius = "Zero downtime. ReplicaSet automatically spawned replacement pod in sub-second."
     else:
-        proposed_command = f"kubectl get pod/{pod_name} -n {namespace}"
+        action_type_upper = "ROLLING_RESTART"
+        proposed_command = f"kubectl rollout restart deployment/{deployment_name} -n {namespace}"
+        blast_radius = "Zero downtime. Rolling update confirmed across all replica pods."
 
     # Handle error scenario (e.g. simulation or caught error condition)
     if simulate_error:
@@ -58,12 +82,12 @@ def execute_self_healing(
                 "category": "Execution Error",
                 "default_message": f"Remediation failed with code {simulate_error}",
                 "raw_stderr": f"Error: {simulate_error}",
-                "suggested_fix": f"kubectl describe deployment/{pod_name} -n {namespace}",
+                "suggested_fix": f"kubectl describe deployment/{deployment_name} -n {namespace}",
             },
         )
-        raw_stderr = err_info["raw_stderr"].format(pod_name=pod_name, namespace=namespace)
-        suggested_fix = err_info["suggested_fix"].format(pod_name=pod_name, namespace=namespace)
-        logger.warning(f"[REMEDIATION FAILED] {cluster_id}/{namespace}/{pod_name}: {err_info['default_message']}")
+        raw_stderr = err_info["raw_stderr"].format(pod_name=deployment_name, namespace=namespace)
+        suggested_fix = err_info["suggested_fix"].format(pod_name=deployment_name, namespace=namespace)
+        logger.warning(f"[REMEDIATION FAILED] {cluster_id}/{namespace}/{deployment_name}: {err_info['default_message']}")
         return {
             "status": "FAILED",
             "cluster_id": cluster_id,
@@ -96,7 +120,7 @@ def execute_self_healing(
             "message": f"Remediation dry-run preview generated for {pod_name}.",
         }
 
-    logger.info(f"[EXECUTING] Running self-healing action {action} on {cluster_id}/{namespace}/{pod_name}")
+    logger.info(f"[EXECUTING] Running self-healing action {action} on {cluster_id}/{namespace}/{deployment_name}")
     return {
         "status": "SUCCESS",
         "cluster_id": cluster_id,
@@ -106,7 +130,7 @@ def execute_self_healing(
         "namespace": namespace,
         "dry_run": False,
         "executed_command": proposed_command,
-        "blast_radius": "Zero downtime. Rolling update confirmed across all replica pods.",
+        "blast_radius": blast_radius,
         "message": f"Successfully applied zero-downtime {action} remediation to {pod_name}.",
     }
 

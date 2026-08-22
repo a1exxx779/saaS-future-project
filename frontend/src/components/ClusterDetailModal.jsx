@@ -111,6 +111,43 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }
             </p>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <button
+              className="btn btn-primary"
+              onClick={() => {
+                const targetIssue = cluster.issues && cluster.issues[0];
+                const podName = targetIssue ? targetIssue.pod_name : (cluster.name.toLowerCase().replace(/\s+/g, '-') + '-api');
+                const namespace = targetIssue ? (targetIssue.namespace || 'default') : 'default';
+                const isOom = targetIssue && ((targetIssue.status || '').includes('OOM') || (targetIssue.message || '').includes('137'));
+                const action = isOom ? 'scale_memory' : 'restart';
+                handleSelfHeal(podName, namespace, action);
+              }}
+              disabled={healingLoading}
+              style={{
+                padding: '6px 14px',
+                fontSize: '0.8rem',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                background: (cluster.issues && cluster.issues.length > 0)
+                  ? 'linear-gradient(135deg, #EF4444, #F59E0B)'
+                  : 'linear-gradient(135deg, #10B981, #059669)',
+                boxShadow: (cluster.issues && cluster.issues.length > 0)
+                  ? '0 0 15px rgba(239, 68, 68, 0.4)'
+                  : '0 0 12px rgba(16, 185, 129, 0.25)',
+                color: '#FFFFFF'
+              }}
+              title={(cluster.issues && cluster.issues.length > 0) ? "1-Click Auto-Remediate active incident" : "Trigger zero-downtime rolling restart"}
+            >
+              {healingLoading ? <RefreshCw size={14} className="spin" /> : <Zap size={14} />}
+              <span>
+                {healingLoading 
+                  ? 'Healing...' 
+                  : (cluster.issues && cluster.issues.length > 0 
+                      ? `⚡ 1-Click Auto-Remediate (${cluster.issues[0].status})` 
+                      : '⚡ Trigger Rolling Restart')}
+              </span>
+            </button>
+
             {onDeleteCluster && (
               <button 
                 className="btn btn-secondary" 
