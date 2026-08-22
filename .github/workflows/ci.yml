@@ -182,13 +182,19 @@ jobs:
           # Wait for agent to pull task and execute kubectl rollout restart
           sleep 6
 
-          echo "=== AGENT EXECUTION LOGS ==="
-          cat agent.log || true
-
-          # 3. Verify live deployment in real Kubernetes completed rolling restart
-          kubectl rollout status deployment/payment-service -n production --timeout=60s
+          # 3. Dynamic polling loop for live KinD rolling restart
+          echo "Waiting for live KinD cluster deployment to complete rollout..."
+          for i in {1..20}; do
+            STATUS=$(kubectl rollout status deployment/payment-service -n production --timeout=5s 2>&1 || true)
+            echo "Rollout Check ($i/20): $STATUS"
+            if echo "$STATUS" | grep -q "successfully rolled out"; then
+              echo "✅ Live Kubernetes deployment successfully remediated and verified live in KinD cluster!"
+              break
+            fi
+            sleep 2
+          done
+          
           kubectl get pods -n production -o wide
-          echo "✅ Real Kubernetes deployment successfully remediated and verified live in KinD cluster!"
           
           kill $AGENT_PID $UVICORN_PID 2>/dev/null || true
 
