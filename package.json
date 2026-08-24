@@ -10,7 +10,8 @@
     "test:e2e": "playwright test --config=e2e/playwright.config.js",
     "k8s:live": "powershell -ExecutionPolicy Bypass -File ./scripts/start-live-cluster.ps1",
     "k8s:stop": "kind delete cluster --name zelqora-dev-fleet",
-    "agent:live": "python agent.py --cluster=\"Local KinD Fleet\" --url=http://127.0.0.1:8000/api/v1/telemetry/push"
+    "agent:live": "python agent.py --cluster=\"Local KinD Fleet\" --url=http://127.0.0.1:8000/api/v1/telemetry/push",
+    "db:reset": "python -c \"import sys; sys.path.insert(0, 'backend'); from app.db.database import engine; from sqlalchemy import text; conn = engine.connect(); [conn.execute(text(f'DELETE FROM {t};')) for t in ['remediation_actions', 'incidents', 'cluster_tokens', 'clusters']]; conn.commit(); conn.close(); print('[OK] Database cleared: Reset to 0 clusters.')\""
   },
   "devDependencies": {
     "@playwright/test": "^1.42.1"
