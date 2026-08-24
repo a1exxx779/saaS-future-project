@@ -76,3 +76,29 @@ def test_two_way_remote_self_healing_dispatch():
     db.query(RemediationActionDB).filter(RemediationActionDB.cluster_id == cluster_id).delete()
     db.commit()
     db.close()
+
+
+def test_tailored_action_execution_types():
+    from app.services.self_healing import execute_self_healing
+
+    # 1. Scale memory
+    r1 = execute_self_healing("c-test", "api-pod-123", "default", "scale_memory", dry_run=True)
+    assert "set resources" in r1["proposed_command"]
+    assert "SCALE_MEMORY" in r1["action_executed"]
+
+    # 2. Rollback
+    r2 = execute_self_healing("c-test", "api-pod-123", "default", "rollback", dry_run=True)
+    assert "rollout undo" in r2["proposed_command"]
+    assert "ROLLBACK" in r2["action_executed"]
+
+    # 3. Clear finalizers
+    r3 = execute_self_healing("c-test", "api-pod-123", "default", "clear_finalizers", dry_run=True)
+    assert "finalizers" in r3["proposed_command"]
+    assert "CLEAR_STUCK_FINALIZERS" in r3["action_executed"]
+
+    # 4. CoreDNS reload
+    r4 = execute_self_healing("c-test", "api-pod-123", "kube-system", "coredns_reload", dry_run=True)
+    assert "coredns" in r4["proposed_command"]
+    assert "COREDNS_ROUTING_RELOAD" in r4["action_executed"]
+
+

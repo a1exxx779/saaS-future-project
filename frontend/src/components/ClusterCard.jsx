@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Server, AlertTriangle, ShieldCheck, Cpu, HardDrive, Zap, Check, RefreshCw } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
+import { classifyRemediationAction } from '../utils/remediationClassifier';
 
 export default function ClusterCard({ cluster, onSelect, triggerToast }) {
   const [healing, setHealing] = useState(false);
@@ -13,6 +14,8 @@ export default function ClusterCard({ cluster, onSelect, triggerToast }) {
   const badgeClass = isHealthy ? 'badge-healthy' : (isWarning ? 'badge-warning' : 'badge-critical');
   const dotClass = isHealthy ? 'healthy' : (isWarning ? 'warning' : 'critical');
 
+  const remediation = classifyRemediationAction(cluster.issues && cluster.issues[0]);
+
   const handleQuickHeal = async (e) => {
     e.stopPropagation();
     soundFx.playClick();
@@ -21,8 +24,7 @@ export default function ClusterCard({ cluster, onSelect, triggerToast }) {
     const targetIssue = cluster.issues && cluster.issues[0];
     const podName = targetIssue ? targetIssue.pod_name : (cluster.name.toLowerCase().replace(/\s+/g, '-') + '-api');
     const namespace = targetIssue ? (targetIssue.namespace || 'default') : 'default';
-    const isOom = targetIssue && ((targetIssue.status || '').includes('OOM') || (targetIssue.message || '').includes('137'));
-    const action = isOom ? 'scale_memory' : 'restart';
+    const action = remediation.action;
 
     try {
       const res = await fetch(`/api/v1/clusters/${cluster.cluster_id}/self-heal?pod_name=${podName}&namespace=${namespace}&action=${action}`, {
@@ -31,14 +33,14 @@ export default function ClusterCard({ cluster, onSelect, triggerToast }) {
       if (res.ok) {
         soundFx.playHealSweep();
         setHealed(true);
-        if (triggerToast) triggerToast(`⚡ Zero-downtime remediation applied to ${cluster.name}!`, "success");
+        if (triggerToast) triggerToast(`⚡ Tailored remediation (${remediation.tag}) applied to ${cluster.name}!`, "success");
       }
     } catch {
       // Offline / fallback visual simulation
       setTimeout(() => {
         soundFx.playHealSweep();
         setHealed(true);
-        if (triggerToast) triggerToast(`⚡ Zero-downtime rolling restart applied to ${cluster.name}!`, "success");
+        if (triggerToast) triggerToast(`⚡ Zero-downtime remediation applied to ${cluster.name}!`, "success");
       }, 1000);
     } finally {
       setHealing(false);
@@ -119,7 +121,7 @@ export default function ClusterCard({ cluster, onSelect, triggerToast }) {
               boxShadow: hasIssues ? '0 0 12px rgba(239, 68, 68, 0.4)' : 'none',
               cursor: healing ? 'not-allowed' : 'pointer'
             }}
-            title={hasIssues ? "1-Click Auto-Remediate pod crash" : "Trigger zero-downtime rolling restart"}
+            title={remediation.description}
           >
             {healing ? (
               <RefreshCw size={12} className="spin" />
@@ -128,7 +130,7 @@ export default function ClusterCard({ cluster, onSelect, triggerToast }) {
             ) : (
               <Zap size={12} />
             )}
-            <span>{healing ? 'Healing...' : (healed ? 'Remediated' : '⚡ 1-Click Self-Heal')}</span>
+            <span>{healing ? 'Healing...' : (healed ? 'Remediated' : remediation.label)}</span>
           </button>
 
           <button className="btn btn-secondary" style={{ padding: '4px 10px', fontSize: '0.75rem' }}>

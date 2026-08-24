@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Server, AlertOctagon, Layers, X, Cpu, HardDrive, AlertTriangle, Bot, Copy, Check, ShieldAlert, ShieldCheck, Zap, Clock, XCircle, Terminal, ChevronDown, ChevronUp, Trash2, Key, Lock, RefreshCw, Shield, Search, Activity, CheckCircle2, AlertCircle, ArrowUpRight, PlusCircle } from 'lucide-react';
+import { classifyRemediationAction } from '../utils/remediationClassifier';
 
 export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }) {
   const [activeTab, setActiveTab] = useState('issues');
@@ -15,6 +16,8 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }
   const [rotatingToken, setRotatingToken] = useState(false);
   const [freshToken, setFreshToken] = useState(null);
   const [copiedToken, setCopiedToken] = useState(false);
+
+  const topRemediation = classifyRemediationAction(cluster && cluster.issues && cluster.issues[0]);
 
   useEffect(() => {
     if (cluster) {
@@ -117,8 +120,7 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }
                 const targetIssue = cluster.issues && cluster.issues[0];
                 const podName = targetIssue ? targetIssue.pod_name : (cluster.name.toLowerCase().replace(/\s+/g, '-') + '-api');
                 const namespace = targetIssue ? (targetIssue.namespace || 'default') : 'default';
-                const isOom = targetIssue && ((targetIssue.status || '').includes('OOM') || (targetIssue.message || '').includes('137'));
-                const action = isOom ? 'scale_memory' : 'restart';
+                const action = topRemediation.action;
                 handleSelfHeal(podName, namespace, action);
               }}
               disabled={healingLoading}
@@ -129,21 +131,21 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }
                 alignItems: 'center',
                 gap: '6px',
                 background: (cluster.issues && cluster.issues.length > 0)
-                  ? 'linear-gradient(135deg, #EF4444, #F59E0B)'
+                  ? topRemediation.badgeColor
                   : 'linear-gradient(135deg, #10B981, #059669)',
                 boxShadow: (cluster.issues && cluster.issues.length > 0)
-                  ? '0 0 15px rgba(239, 68, 68, 0.4)'
+                  ? topRemediation.boxShadow
                   : '0 0 12px rgba(16, 185, 129, 0.25)',
                 color: '#FFFFFF'
               }}
-              title={(cluster.issues && cluster.issues.length > 0) ? "1-Click Auto-Remediate active incident" : "Trigger zero-downtime rolling restart"}
+              title={topRemediation.description}
             >
               {healingLoading ? <RefreshCw size={14} className="spin" /> : <Zap size={14} />}
               <span>
                 {healingLoading 
                   ? 'Healing...' 
                   : (cluster.issues && cluster.issues.length > 0 
-                      ? `⚡ 1-Click Self-Heal (${cluster.issues[0].status})` 
+                      ? topRemediation.label
                       : '⚡ 1-Click Self-Heal')}
               </span>
             </button>
@@ -485,7 +487,19 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }
                   {cluster.issues && cluster.issues.length > 0 ? (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                       {cluster.issues.map((issue, idx) => {
-                        const fixCmd = `kubectl set resources deployment/${issue.pod_name.split('-')[0]} -n ${issue.namespace} --limits=memory=1Gi`;
+                        const issueRemediation = classifyRemediationAction(issue);
+                        const baseName = issue.pod_name.split('-')[0];
+                        let fixCmd = `kubectl rollout restart deployment/${baseName} -n ${issue.namespace}`;
+                        if (issueRemediation.action === 'scale_memory') {
+                          fixCmd = `kubectl set resources deployment/${baseName} -n ${issue.namespace} --limits=memory=1024Mi --requests=memory=512Mi && kubectl rollout restart deployment/${baseName} -n ${issue.namespace}`;
+                        } else if (issueRemediation.action === 'rollback') {
+                          fixCmd = `kubectl rollout undo deployment/${baseName} -n ${issue.namespace}`;
+                        } else if (issueRemediation.action === 'clear_finalizers') {
+                          fixCmd = `kubectl patch pod ${issue.pod_name} -n ${issue.namespace} -p '{"metadata":{"finalizers":null}}'`;
+                        } else if (issueRemediation.action === 'coredns_reload') {
+                          fixCmd = `kubectl rollout restart deployment/coredns -n kube-system`;
+                        }
+
                         return (
                           <div key={idx} style={{
                             background: 'rgba(17, 23, 38, 0.9)',
@@ -506,9 +520,14 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }
                                   {issue.pod_name}
                                 </div>
                               </div>
-                              <button className="btn btn-primary" onClick={() => handleSelfHeal(issue.pod_name, issue.namespace, 'restart')} style={{ background: 'linear-gradient(135deg, #10B981, #059669)', fontSize: '0.8rem' }}>
+                              <button 
+                                className="btn btn-primary" 
+                                onClick={() => handleSelfHeal(issue.pod_name, issue.namespace, issueRemediation.action)} 
+                                style={{ background: issueRemediation.badgeColor, boxShadow: issueRemediation.boxShadow, fontSize: '0.8rem' }}
+                                title={issueRemediation.description}
+                              >
                                 <Zap size={14} />
-                                <span>⚡ 1-Click Self-Heal</span>
+                                <span>{issueRemediation.label}</span>
                               </button>
                             </div>
 

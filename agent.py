@@ -221,6 +221,14 @@ def main():
                                             cmd = ["kubectl", "rollout", "undo", f"deployment/{pod}", "-n", ns]
                                             r = subprocess.run(cmd, capture_output=True, text=True)
                                             logger.info(f"      ✅ Rollback applied: {r.stdout.strip() or 'Completed'}")
+                                        elif act_type in ["clear_finalizers", "stuck_terminating_fix", "purge_finalizers"]:
+                                            cmd = ["kubectl", "patch", "pod", pod, "-n", ns, "-p", '{"metadata":{"finalizers":null}}']
+                                            r = subprocess.run(cmd, capture_output=True, text=True)
+                                            logger.info(f"      ✅ Finalizers cleared for stuck pod: {r.stdout.strip() or 'Completed'}")
+                                        elif act_type in ["coredns_reload", "dns_reload", "dns_fix"]:
+                                            cmd = ["kubectl", "rollout", "restart", "deployment/coredns", "-n", "kube-system"]
+                                            r = subprocess.run(cmd, capture_output=True, text=True)
+                                            logger.info(f"      ✅ CoreDNS reload applied: {r.stdout.strip() or 'Completed'}")
                                         elif act_type in ["restart", "rollout_restart"]:
                                             cmd = ["kubectl", "rollout", "restart", f"deployment/{pod}", "-n", ns]
                                             r = subprocess.run(cmd, capture_output=True, text=True)
