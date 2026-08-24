@@ -348,87 +348,24 @@ export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster
         </div>
       )}
 
-      {/* Interactive 3D Fleet Quick-Dock Carousel HUD (Bottom Bar) */}
+      {/* Clean Centered 3D Cluster Search & Selection Dock */}
       {displayClusters.length > 0 && (
         <div style={{
           position: 'absolute',
-          bottom: '16px',
+          bottom: '18px',
           left: '50%',
           transform: 'translateX(-50%)',
-          background: 'rgba(15, 23, 42, 0.85)',
-          backdropFilter: 'blur(12px)',
-          border: '1px solid rgba(139, 92, 246, 0.3)',
-          borderRadius: '30px',
-          padding: '6px 14px',
+          zIndex: 100,
           display: 'flex',
-          alignItems: 'center',
-          gap: '8px',
-          maxWidth: '90%',
-          overflowX: 'auto',
-          zIndex: 20,
-          boxShadow: '0 8px 24px rgba(0,0,0,0.6)'
+          justifyContent: 'center'
         }}>
-          <div style={{ fontSize: '0.7rem', color: '#94A3B8', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.5px', whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: '4px' }}>
-            <Layers size={13} color="#C084FC" />
-            <span>Select:</span>
-          </div>
-
           <ClusterCombobox
             clusters={displayClusters}
             selectedCluster={hoveredCluster}
             onSelectCluster={onSelectCluster}
             align="top"
-            placeholder="Search 3D galaxy..."
+            placeholder="Search 3D galaxy by name, cloud, status..."
           />
-
-          <div style={{ display: 'flex', gap: '6px', overflowX: 'auto', padding: '2px 0' }}>
-            {displayClusters.map((c) => {
-              const isCrit = c.overall_status === 'Critical' || (c.problematic_pods_count || 0) > 2;
-              const isWarn = c.overall_status === 'Warning' || (c.problematic_pods_count || 0) > 0;
-              const isSelected = hoveredCluster && (hoveredCluster.cluster_id || hoveredCluster.name) === (c.cluster_id || c.name);
-
-              return (
-                <button
-                  key={`dock-${c.cluster_id || c.name}`}
-                  onClick={(e) => handleClusterPillClick(c, e)}
-                  onMouseEnter={() => setHoveredCluster(c)}
-                  onMouseLeave={() => setHoveredCluster(null)}
-                  style={{
-                    background: isSelected 
-                      ? 'rgba(139, 92, 246, 0.4)' 
-                      : (isCrit ? 'rgba(239, 68, 68, 0.18)' : (isWarn ? 'rgba(245, 158, 11, 0.15)' : 'rgba(30, 41, 59, 0.75)')),
-                    border: `1px solid ${isSelected ? '#C084FC' : (isCrit ? '#EF4444' : (isWarn ? '#F59E0B' : 'rgba(255,255,255,0.12)'))}`,
-                    borderRadius: '20px',
-                    padding: '4px 10px',
-                    fontSize: '0.72rem',
-                    color: '#FFFFFF',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    whiteSpace: 'nowrap',
-                    transition: 'all 0.15s ease',
-                    boxShadow: isSelected ? '0 0 10px rgba(192, 132, 252, 0.4)' : 'none'
-                  }}
-                  title={`Click to inspect ${c.name}`}
-                >
-                  <span style={{
-                    width: '6px',
-                    height: '6px',
-                    borderRadius: '50%',
-                    background: isCrit ? '#EF4444' : (isWarn ? '#F59E0B' : '#10B981'),
-                    boxShadow: isCrit ? '0 0 6px #EF4444' : 'none'
-                  }} />
-                  <span style={{ fontWeight: isSelected ? 800 : 600 }}>{c.name}</span>
-                  {c.problematic_pods_count > 0 && (
-                    <span style={{ fontSize: '0.62rem', background: '#EF4444', padding: '1px 4px', borderRadius: '4px', fontWeight: 800 }}>
-                      {c.problematic_pods_count}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
         </div>
       )}
     </div>

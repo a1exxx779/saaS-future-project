@@ -122,20 +122,21 @@ export default function ClusterCombobox({
         <div
           style={{
             position: 'absolute',
-            [align === 'top' ? 'bottom' : 'top']: 'calc(100% + 8px)',
-            left: 0,
-            width: '320px',
+            [align === 'top' ? 'bottom' : 'top']: 'calc(100% + 10px)',
+            left: align === 'top' ? '50%' : 0,
+            transform: align === 'top' ? 'translateX(-50%)' : 'none',
+            width: '340px',
             maxWidth: '90vw',
             background: 'rgba(11, 17, 32, 0.98)',
-            backdropFilter: 'blur(20px)',
-            border: '1px solid rgba(139, 92, 246, 0.5)',
-            borderRadius: '14px',
-            padding: '10px',
-            boxShadow: '0 16px 36px rgba(0, 0, 0, 0.85), 0 0 20px rgba(139, 92, 246, 0.25)',
-            zIndex: 99999,
+            backdropFilter: 'blur(24px)',
+            border: '1px solid rgba(139, 92, 246, 0.6)',
+            borderRadius: '16px',
+            padding: '12px',
+            boxShadow: '0 20px 45px rgba(0, 0, 0, 0.9), 0 0 30px rgba(139, 92, 246, 0.35)',
+            zIndex: 999999,
             display: 'flex',
             flexDirection: 'column',
-            gap: '8px'
+            gap: '10px'
           }}
         >
           {/* Search Input Field */}
