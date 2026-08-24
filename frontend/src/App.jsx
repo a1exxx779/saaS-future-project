@@ -28,6 +28,7 @@ import ReportsPage from './pages/ReportsPage';
 import PodsPage from './pages/PodsPage';
 import NodesPage from './pages/NodesPage';
 import ResourcesPage from './pages/ResourcesPage';
+import FaqPage from './pages/FaqPage';
 
 // Custom Hooks
 import { useClusters } from './hooks/useClusters';
@@ -354,6 +355,14 @@ export default function App() {
             clusters={clusters}
             handleSoundTest={handleSoundTest}
             triggerToast={triggerToast}
+          />
+        )}
+
+        {/* Tab 8.5: FAQ & SECURITY WHITEPAPER */}
+        {activeTab === 'faq' && (
+          <FaqPage 
+            onOpenCopilot={() => setShowAiChat(true)}
+            onOpenDocs={() => setShowDocsModal(true)}
           />
         )}
 

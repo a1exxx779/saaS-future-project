@@ -327,9 +327,25 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
     await page.locator('.sidebar-item').filter({ hasText: 'RESOURCES' }).click();
     await expect(page.getByText(/Fleet Resource Utilization/i)).toBeVisible();
 
+    // Switch to FAQ tab
+    await page.locator('.sidebar-item').filter({ hasText: 'FAQ' }).click();
+    await expect(page.getByText(/ZELQORA Knowledge Base & FAQ/i)).toBeVisible();
+
     // Switch to Settings tab
     await page.locator('.sidebar-item').filter({ hasText: 'SETTINGS' }).click();
     await expect(page.getByText(/Organization & Telemetry Settings/i)).toBeVisible();
+  });
+
+  test('FAQ & Security page opens, filters categories, and expands accordions', async ({ page }) => {
+    await page.goto('/');
+    await ensureReady(page);
+
+    await page.locator('.sidebar-item').filter({ hasText: 'FAQ' }).click();
+    await expect(page.getByText(/ZELQORA Knowledge Base & FAQ/i)).toBeVisible();
+
+    // Click on Security category filter pill
+    await page.getByRole('button', { name: /Security & RBAC/i }).first().click();
+    await expect(page.getByText(/Remote Code Execution/i)).toBeVisible();
   });
 
 });
