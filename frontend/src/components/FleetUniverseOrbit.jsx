@@ -1,5 +1,9 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { ZoomIn, ZoomOut, Maximize2, Minimize2, Orbit, Sparkles, SearchX, AlertTriangle } from 'lucide-react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { 
+  ZoomIn, ZoomOut, Maximize2, Minimize2, Orbit, Sparkles, SearchX, 
+  AlertTriangle, RotateCcw, Filter, CheckCircle2, AlertCircle, ShieldAlert,
+  Server, Cloud
+} from 'lucide-react';
 import FleetUniverse3D from './FleetUniverse3D';
 import InUniverseClusterHUD from './InUniverseClusterHUD';
 import { soundFx } from '../utils/audioFx';
@@ -10,12 +14,36 @@ export default function FleetUniverseOrbit({ clusters, rawClusters, searchQuery,
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [hoveredClusterId, setHoveredClusterId] = useState(null);
   const [activeFullscreenCluster, setActiveFullscreenCluster] = useState(null);
+  const [statusFilter, setStatusFilter] = useState('ALL'); // 'ALL' | 'CRITICAL' | 'WARNING' | 'HEALTHY'
+  const [selectedClusterIndex, setSelectedClusterIndex] = useState(-1);
+  const [resetCount, setResetCount] = useState(0);
   const containerRef = useRef(null);
 
   const hasActiveSearch = Boolean(searchQuery && searchQuery.trim().length > 0);
-  const displayList = (clusters && clusters.length > 0) ? clusters : [];
+  const rawList = (clusters && clusters.length > 0) ? clusters : [];
+
+  // Filter clusters by health status lens
+  const displayList = rawList.filter((c) => {
+    if (statusFilter === 'CRITICAL') {
+      return c.overall_status === 'Critical' || (c.problematic_pods_count || 0) > 2;
+    }
+    if (statusFilter === 'WARNING') {
+      return (c.overall_status === 'Warning' || ((c.problematic_pods_count || 0) > 0 && (c.problematic_pods_count || 0) <= 2)) && c.overall_status !== 'Critical';
+    }
+    if (statusFilter === 'HEALTHY') {
+      return c.overall_status === 'Healthy' && (c.problematic_pods_count || 0) === 0;
+    }
+    return true;
+  });
+
   const totalClusters = displayList.length;
   const isHighDensity = totalClusters > 15;
+
+  // Counts for filter pills
+  const totalCount = rawList.length;
+  const criticalCount = rawList.filter(c => c.overall_status === 'Critical' || (c.problematic_pods_count || 0) > 2).length;
+  const warningCount = rawList.filter(c => (c.overall_status === 'Warning' || ((c.problematic_pods_count || 0) > 0 && (c.problematic_pods_count || 0) <= 2)) && c.overall_status !== 'Critical').length;
+  const healthyCount = rawList.filter(c => c.overall_status === 'Healthy' && (c.problematic_pods_count || 0) === 0).length;
 
   // Listen to fullscreen changes from browser (e.g. user pressed Esc)
   useEffect(() => {
@@ -30,17 +58,33 @@ export default function FleetUniverseOrbit({ clusters, rawClusters, searchQuery,
     return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
   }, []);
 
-  // Keyboard shortcut to close in-universe HUD first if open
+  // Keyboard navigation shortcuts: Arrow keys cycle clusters, Enter inspects, Esc closes
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (e.key === 'Escape' && activeFullscreenCluster) {
         e.stopPropagation();
         setActiveFullscreenCluster(null);
+        return;
+      }
+
+      if (displayList.length === 0) return;
+
+      if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        soundFx.playClick();
+        setSelectedClusterIndex((prev) => (prev + 1) % displayList.length);
+      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        soundFx.playClick();
+        setSelectedClusterIndex((prev) => (prev <= 0 ? displayList.length - 1 : prev - 1));
+      } else if (e.key === 'Enter' && selectedClusterIndex >= 0 && selectedClusterIndex < displayList.length) {
+        e.preventDefault();
+        handleClusterClick(displayList[selectedClusterIndex]);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [activeFullscreenCluster]);
+  }, [activeFullscreenCluster, displayList, selectedClusterIndex]);
 
   // --- MATHEMATICAL MULTI-TIER FIBONACCI ORBITAL LAYOUT ---
   const criticalClusters = displayList.filter(c => c.overall_status === 'Critical' || (c.problematic_pods_count || 0) > 2);
@@ -88,6 +132,14 @@ export default function FleetUniverseOrbit({ clusters, rawClusters, searchQuery,
   const handleZoomIn = () => { soundFx.playClick(); setZoomLevel((prev) => Math.min(prev + 0.25, 2.2)); };
   const handleZoomOut = () => { soundFx.playClick(); setZoomLevel((prev) => Math.max(prev - 0.25, 0.6)); };
 
+  const handleResetView = () => {
+    soundFx.playClick();
+    setZoomLevel(1.0);
+    setStatusFilter('ALL');
+    setSelectedClusterIndex(-1);
+    setResetCount((prev) => prev + 1);
+  };
+
   const toggleFullscreen = () => {
     soundFx.playClick();
     if (!isFullscreen) {
@@ -115,7 +167,7 @@ export default function FleetUniverseOrbit({ clusters, rawClusters, searchQuery,
       ref={containerRef}
       className="orbit-visualizer-container"
       style={{
-        height: isFullscreen ? '100vh' : '440px',
+        height: isFullscreen ? '100vh' : '460px',
         width: isFullscreen ? '100vw' : '100%',
         position: isFullscreen ? 'fixed' : 'relative',
         top: isFullscreen ? 0 : 'auto',
@@ -123,20 +175,117 @@ export default function FleetUniverseOrbit({ clusters, rawClusters, searchQuery,
         zIndex: isFullscreen ? 3000 : 'auto'
       }}
     >
-      {/* Controls Overlay Header */}
-      <div style={{ position: 'absolute', top: '20px', left: '20px', zIndex: 10 }}>
-        <h3 style={{ fontSize: '1.2rem', fontWeight: 800, color: '#FFFFFF', fontFamily: 'var(--font-heading)' }}>
-          Fleet Universe
-        </h3>
-        <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-          {hasActiveSearch 
-            ? `Search matching ${displayClusters.length} clusters for "${searchQuery}"`
-            : `Fibonacci Multi-Ring Galaxy across ${displayClusters.length} clusters (${is3DMode ? '3D WebGL Starfield' : `Zoom: ${Math.round(zoomLevel * 100)}%`})`}
-        </p>
+      {/* Top Left: Controls Overlay Header & Focus Lens Filter Bar */}
+      <div style={{ position: 'absolute', top: '16px', left: '20px', zIndex: 10, display: 'flex', flexDirection: 'column', gap: '8px' }}>
+        <div>
+          <h3 style={{ fontSize: '1.2rem', fontWeight: 800, color: '#FFFFFF', fontFamily: 'var(--font-heading)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <span>Fleet Universe</span>
+            <span style={{ fontSize: '0.7rem', background: 'rgba(139, 92, 246, 0.25)', border: '1px solid rgba(139, 92, 246, 0.4)', padding: '2px 8px', borderRadius: '12px', color: '#C084FC', fontWeight: 700 }}>
+              {displayClusters.length} Nodes
+            </span>
+          </h3>
+          <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+            {hasActiveSearch 
+              ? `Search matching ${displayClusters.length} clusters for "${searchQuery}"`
+              : `Interactive Fibonacci Starfield (${is3DMode ? '3D WebGL Hologram' : `Zoom: ${Math.round(zoomLevel * 100)}%`})`}
+          </p>
+        </div>
+
+        {/* Focus Lens Status Filter Bar */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+          <button
+            onClick={() => { soundFx.playClick(); setStatusFilter('ALL'); }}
+            style={{
+              background: statusFilter === 'ALL' ? 'rgba(139, 92, 246, 0.35)' : 'rgba(15, 23, 42, 0.65)',
+              border: `1px solid ${statusFilter === 'ALL' ? '#C084FC' : 'rgba(255,255,255,0.1)'}`,
+              borderRadius: '16px',
+              padding: '3px 10px',
+              fontSize: '0.72rem',
+              fontWeight: 700,
+              color: statusFilter === 'ALL' ? '#FFFFFF' : 'var(--text-muted)',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '4px'
+            }}
+          >
+            <span>All</span>
+            <span style={{ opacity: 0.8 }}>({totalCount})</span>
+          </button>
+
+          {criticalCount > 0 && (
+            <button
+              onClick={() => { soundFx.playClick(); setStatusFilter('CRITICAL'); }}
+              style={{
+                background: statusFilter === 'CRITICAL' ? 'rgba(239, 68, 68, 0.35)' : 'rgba(15, 23, 42, 0.65)',
+                border: `1px solid ${statusFilter === 'CRITICAL' ? '#EF4444' : 'rgba(239,68,68,0.3)'}`,
+                borderRadius: '16px',
+                padding: '3px 10px',
+                fontSize: '0.72rem',
+                fontWeight: 700,
+                color: statusFilter === 'CRITICAL' ? '#FFFFFF' : '#EF4444',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '5px'
+              }}
+            >
+              <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#EF4444', boxShadow: '0 0 6px #EF4444' }} />
+              <span>Critical</span>
+              <span>({criticalCount})</span>
+            </button>
+          )}
+
+          {warningCount > 0 && (
+            <button
+              onClick={() => { soundFx.playClick(); setStatusFilter('WARNING'); }}
+              style={{
+                background: statusFilter === 'WARNING' ? 'rgba(245, 158, 11, 0.35)' : 'rgba(15, 23, 42, 0.65)',
+                border: `1px solid ${statusFilter === 'WARNING' ? '#F59E0B' : 'rgba(245,158,11,0.3)'}`,
+                borderRadius: '16px',
+                padding: '3px 10px',
+                fontSize: '0.72rem',
+                fontWeight: 700,
+                color: statusFilter === 'WARNING' ? '#FFFFFF' : '#F59E0B',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '5px'
+              }}
+            >
+              <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#F59E0B' }} />
+              <span>Warning</span>
+              <span>({warningCount})</span>
+            </button>
+          )}
+
+          {healthyCount > 0 && (
+            <button
+              onClick={() => { soundFx.playClick(); setStatusFilter('HEALTHY'); }}
+              style={{
+                background: statusFilter === 'HEALTHY' ? 'rgba(16, 185, 129, 0.35)' : 'rgba(15, 23, 42, 0.65)',
+                border: `1px solid ${statusFilter === 'HEALTHY' ? '#10B981' : 'rgba(16,185,129,0.3)'}`,
+                borderRadius: '16px',
+                padding: '3px 10px',
+                fontSize: '0.72rem',
+                fontWeight: 700,
+                color: statusFilter === 'HEALTHY' ? '#FFFFFF' : '#10B981',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '5px'
+              }}
+            >
+              <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#10B981' }} />
+              <span>Healthy</span>
+              <span>({healthyCount})</span>
+            </button>
+          )}
+        </div>
       </div>
 
-      {/* Mode & Zoom Controls */}
-      <div style={{ position: 'absolute', top: '20px', right: '20px', display: 'flex', gap: '8px', zIndex: 10 }}>
+      {/* Top Right: Mode, Zoom & Camera Reset Controls */}
+      <div style={{ position: 'absolute', top: '16px', right: '20px', display: 'flex', gap: '8px', zIndex: 10 }}>
         <button 
           className="btn btn-primary"
           onClick={() => { soundFx.playClick(); setIs3DMode(!is3DMode); }}
@@ -145,6 +294,16 @@ export default function FleetUniverseOrbit({ clusters, rawClusters, searchQuery,
         >
           {is3DMode ? <Orbit size={14} /> : <Sparkles size={14} />}
           <span>{is3DMode ? '2D Orbit' : '🚀 3D Starfield'}</span>
+        </button>
+
+        <button 
+          className="btn btn-secondary" 
+          onClick={handleResetView} 
+          style={{ padding: '6px 10px', fontSize: '0.75rem', borderRadius: '8px', display: 'flex', alignItems: 'center', gap: '4px' }} 
+          title="Reset Camera, Filter & Zoom"
+        >
+          <RotateCcw size={14} />
+          <span>Reset</span>
         </button>
 
         {!is3DMode && (
@@ -159,8 +318,8 @@ export default function FleetUniverseOrbit({ clusters, rawClusters, searchQuery,
         </button>
       </div>
 
-      {/* Empty Search Result State */}
-      {hasActiveSearch && displayClusters.length === 0 ? (
+      {/* Empty Search / Filter Result State */}
+      {displayClusters.length === 0 ? (
         <div style={{
           width: '100%',
           height: '100%',
@@ -169,58 +328,28 @@ export default function FleetUniverseOrbit({ clusters, rawClusters, searchQuery,
           alignItems: 'center',
           justifyContent: 'center',
           gap: '12px',
-          background: 'rgba(7, 10, 18, 0.7)'
+          background: 'rgba(7, 10, 18, 0.75)',
+          padding: '24px',
+          textAlign: 'center'
         }}>
-          <SearchX size={44} color="var(--accent-purple)" />
-          <h4 style={{ fontSize: '1.1rem', color: '#FFFFFF' }}>No Clusters Found</h4>
-          <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-            No Kubernetes or OpenShift clusters match the query "{searchQuery}".
+          <Filter size={40} color="var(--accent-purple)" />
+          <h4 style={{ fontSize: '1.1rem', color: '#FFFFFF' }}>No Clusters in Filter View</h4>
+          <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', maxWidth: '380px' }}>
+            {hasActiveSearch 
+              ? `No clusters match the query "${searchQuery}".`
+              : `No clusters currently in ${statusFilter} state.`}
           </p>
-          {onClearSearch && (
-            <button 
-              className="btn btn-secondary" 
-              onClick={() => { soundFx.playClick(); onClearSearch(); }}
-              style={{ fontSize: '0.8rem', padding: '6px 14px' }}
-            >
-              Clear Search Query
-            </button>
-          )}
-        </div>
-      ) : displayClusters.length === 0 ? (
-        <div style={{
-          width: '100%',
-          height: '100%',
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          justifyContent: 'center',
-          gap: '14px',
-          background: 'radial-gradient(circle at center, rgba(139, 92, 246, 0.05) 0%, rgba(7, 10, 18, 0.8) 70%)',
-          textAlign: 'center',
-          padding: '24px'
-        }}>
-          <div style={{
-            width: '64px',
-            height: '64px',
-            borderRadius: '50%',
-            background: 'rgba(139, 92, 246, 0.12)',
-            border: '1px solid rgba(139, 92, 246, 0.3)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            boxShadow: '0 0 30px rgba(139, 92, 246, 0.2)'
-          }}>
-            <Orbit size={32} color="var(--accent-purple)" />
-          </div>
-          <div>
-            <h4 style={{ fontSize: '1.25rem', fontWeight: 700, color: '#FFFFFF', marginBottom: '6px' }}>No Clusters Connected</h4>
-            <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', maxWidth: '420px', lineHeight: '1.4' }}>
-              Run the outbound agent in your cluster terminal with <code style={{ color: '#A7F3D0' }}>python3 agent.py</code> or connect directly with Kubeconfig.
-            </p>
-          </div>
+          <button 
+            className="btn btn-secondary" 
+            onClick={handleResetView}
+            style={{ fontSize: '0.8rem', padding: '6px 14px' }}
+          >
+            Show All Clusters
+          </button>
         </div>
       ) : is3DMode ? (
         <FleetUniverse3D 
+          key={`3d-${resetCount}`}
           clusters={displayClusters} 
           onSelectCluster={handleClusterClick} 
           searchQuery={searchQuery} 
@@ -268,10 +397,11 @@ export default function FleetUniverseOrbit({ clusters, rawClusters, searchQuery,
             <circle cx="50%" cy="50%" r="14" fill="#FFFFFF" opacity="0.95" />
           </svg>
 
-          {/* Orbiting Cluster Polyhedrons with Auto-LOD */}
-          {displayClusters.map((c) => {
+          {/* Orbiting Cluster Polyhedrons with Auto-LOD & Cloud Provider Badges */}
+          {displayClusters.map((c, idx) => {
             const isHovered = hoveredClusterId === (c.cluster_id || c.name);
-            const showFullBadge = !isHighDensity || c.isCritical || c.isWarning || c.isMatch || isHovered;
+            const isKeyboardSelected = selectedClusterIndex === idx;
+            const showFullBadge = !isHighDensity || c.isCritical || c.isWarning || c.isMatch || isHovered || isKeyboardSelected;
 
             return (
               <div 
@@ -283,14 +413,15 @@ export default function FleetUniverseOrbit({ clusters, rawClusters, searchQuery,
                   position: 'absolute',
                   top: `${c.y}%`,
                   left: `${c.x}%`,
-                  transform: 'translate(-50%, -50%)',
+                  transform: `translate(-50%, -50%) scale(${isHovered || isKeyboardSelected ? 1.15 : 1})`,
                   display: 'flex',
                   alignItems: 'center',
                   gap: '6px',
                   cursor: 'pointer',
-                  zIndex: c.isCritical ? 40 : (isHovered ? 50 : 20),
-                  transition: 'transform 0.2s ease'
+                  zIndex: c.isCritical ? 40 : (isHovered || isKeyboardSelected ? 50 : 20),
+                  transition: 'transform 0.18s cubic-bezier(0.16, 1, 0.3, 1)'
                 }}
+                title={`Click to inspect ${c.name} (${c.overall_status})`}
               >
                 {/* Node Gem / Star */}
                 <div style={{
@@ -302,35 +433,48 @@ export default function FleetUniverseOrbit({ clusters, rawClusters, searchQuery,
                   boxShadow: c.isCritical 
                     ? `0 0 20px #EF4444, 0 0 40px rgba(239, 68, 68, 0.7)`
                     : (c.isMatch ? `0 0 25px #38BDF8` : `0 0 14px ${c.color}`),
-                  border: c.isCritical ? '2px solid #FFFFFF' : (c.isMatch ? '2px solid #38BDF8' : '1.5px solid rgba(255,255,255,0.9)'),
+                  border: isKeyboardSelected 
+                    ? '2px solid #C084FC' 
+                    : (c.isCritical ? '2px solid #FFFFFF' : (c.isMatch ? '2px solid #38BDF8' : '1.5px solid rgba(255,255,255,0.9)')),
                   animation: c.isCritical ? 'pulseGlow 1.5s infinite' : 'none'
                 }} />
 
                 {/* Auto-LOD Badge / Expansion */}
                 {showFullBadge && (
                   <div style={{
-                    background: c.isCritical 
-                      ? 'rgba(239, 68, 68, 0.25)' 
-                      : (c.isMatch ? 'rgba(14, 165, 233, 0.25)' : 'rgba(15, 23, 42, 0.85)'),
-                    border: c.isCritical ? '1px solid #EF4444' : (c.isMatch ? '1px solid #38BDF8' : '1px solid var(--border-color)'),
-                    padding: '2px 7px',
+                    background: isKeyboardSelected 
+                      ? 'rgba(139, 92, 246, 0.5)'
+                      : (c.isCritical 
+                          ? 'rgba(239, 68, 68, 0.3)' 
+                          : (c.isMatch ? 'rgba(14, 165, 233, 0.3)' : 'rgba(15, 23, 42, 0.88)')),
+                    border: isKeyboardSelected 
+                      ? '1px solid #C084FC' 
+                      : (c.isCritical ? '1px solid #EF4444' : (c.isMatch ? '1px solid #38BDF8' : '1px solid var(--border-color)')),
+                    padding: '3px 8px',
                     borderRadius: '6px',
                     fontSize: '0.72rem',
                     fontWeight: 700,
                     color: '#FFFFFF',
                     display: 'flex',
-                    alignItems: 'center',
-                    gap: '5px',
+                    flexDirection: 'column',
+                    gap: '2px',
                     backdropFilter: 'blur(8px)',
-                    boxShadow: c.isCritical ? '0 0 15px rgba(239, 68, 68, 0.4)' : 'none',
+                    boxShadow: isKeyboardSelected ? '0 0 15px rgba(192, 132, 252, 0.5)' : (c.isCritical ? '0 0 15px rgba(239, 68, 68, 0.4)' : 'none'),
                     whiteSpace: 'nowrap'
                   }}>
-                    {c.isCritical && <AlertTriangle size={11} color="#EF4444" />}
-                    <span>{c.name}</span>
-                    {c.problematic_pods_count > 0 && (
-                      <span style={{ color: '#EF4444', fontSize: '0.68rem', fontWeight: 800 }}>
-                        ({c.problematic_pods_count} crash)
-                      </span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+                      {c.isCritical && <AlertTriangle size={11} color="#EF4444" />}
+                      <span>{c.name}</span>
+                      {c.problematic_pods_count > 0 && (
+                        <span style={{ color: '#EF4444', fontSize: '0.68rem', fontWeight: 800 }}>
+                          ({c.problematic_pods_count} crash)
+                        </span>
+                      )}
+                    </div>
+                    {c.provider && (
+                      <div style={{ fontSize: '0.62rem', color: '#94A3B8', fontWeight: 500 }}>
+                        {c.provider}
+                      </div>
                     )}
                   </div>
                 )}
