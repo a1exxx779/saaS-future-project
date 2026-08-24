@@ -170,23 +170,12 @@ export default function InteractiveDemoShowcase({ onClose, onOpenUpgrade, onOpen
             </button>
 
             <div style={{ display: 'flex', gap: '12px' }}>
-              {activeSlide === 3 && onOpenTerminal && (
-                <button 
-                  className="btn btn-secondary" 
-                  onClick={() => { onClose(); onOpenTerminal(); }}
-                  style={{ borderColor: 'rgba(16, 185, 129, 0.4)', color: '#34D399' }}
-                >
-                  <Terminal size={14} />
-                  <span>Try Live Terminal</span>
-                </button>
-              )}
-
               <button 
                 className="btn btn-primary" 
                 onClick={nextSlide}
-                style={{ background: `linear-gradient(135deg, ${current.highlightColor}, #3B82F6)`, color: '#FFFFFF' }}
+                style={{ background: `linear-gradient(135deg, ${current.highlightColor}, #3B82F6)`, color: '#FFFFFF', padding: '10px 18px' }}
               >
-                <span>{activeSlide === slides.length - 1 ? 'Finish Presentation' : 'Next Feature'}</span>
+                <span>{activeSlide === slides.length - 1 ? 'Enter Dashboard' : 'Next Feature'}</span>
                 <ArrowRight size={16} />
               </button>
             </div>
