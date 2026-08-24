@@ -89,14 +89,14 @@ export default function Header({
             <span>GitOps</span>
           </button>
 
-          {/* Executive SLA & FinOps Report Button */}
+          {/* Executive SLA & FinOps Command Center */}
           <button 
             className="header-action-btn report-btn" 
             onClick={() => { soundFx.playClick(); onOpenReportModal && onOpenReportModal(); }}
-            title="Executive Fleet SLA & FinOps Health Report"
+            title="Executive Fleet SLA & FinOps Cost Radar"
           >
             <FileText size={14} />
-            <span>SLA Report</span>
+            <span>SLA & FinOps</span>
           </button>
 
           {/* Live Kubernetes Web Terminal */}
@@ -117,16 +117,6 @@ export default function Header({
           >
             <Shield size={14} />
             <span>Security</span>
-          </button>
-
-          {/* FinOps Cost Radar */}
-          <button 
-            className="header-action-btn cost-btn" 
-            onClick={() => { soundFx.playClick(); onOpenCostRadarModal(); }} 
-            title="FinOps Cloud Waste & Cost Radar"
-          >
-            <DollarSign size={14} />
-            <span>Cost</span>
           </button>
         </div>
 
