@@ -390,7 +390,7 @@ export default function App() {
       {/* Modals */}
       {selectedCluster && (
         <ClusterDetailModal 
-          cluster={selectedCluster} 
+          cluster={clusters.find(c => (c.cluster_id || c.id) === (selectedCluster.cluster_id || selectedCluster.id)) || selectedCluster} 
           onClose={() => setSelectedCluster(null)} 
           onDeleteCluster={handleDeleteCluster}
         />

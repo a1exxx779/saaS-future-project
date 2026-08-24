@@ -306,6 +306,7 @@ def register_cluster(req: ClusterAddRequest, db: Session = Depends(get_db), user
                     "event": "CLUSTER_CREATED",
                     "cluster_id": new_id,
                     "cluster_name": req.name,
+                    "cluster_data": overview.model_dump(),
                     "timestamp": datetime.now(timezone.utc).isoformat(),
                 })
             )

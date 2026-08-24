@@ -79,6 +79,26 @@ def trigger_self_healing(
             db.add(remediation_db)
             db.commit()
 
+            # Broadcast real-time remediation triggered event to all UI clients for instant optimistic update
+            try:
+                import asyncio
+
+                from app.api.telemetry_routes import broadcaster
+                loop = asyncio.get_event_loop()
+                if loop.is_running():
+                    asyncio.create_task(
+                        broadcaster.broadcast({
+                            "event": "REMEDIATION_TRIGGERED",
+                            "cluster_id": cluster_id,
+                            "pod_name": resolved_pod,
+                            "namespace": namespace,
+                            "action": resolved_action,
+                            "timestamp": datetime.now(timezone.utc).isoformat(),
+                        })
+                    )
+            except Exception:
+                pass
+
     res = execute_self_healing(
         cluster_id=cluster_id,
         pod_name=resolved_pod,

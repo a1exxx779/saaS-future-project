@@ -33,16 +33,66 @@ export function useClusters(token, triggerToast) {
     eventSource.onmessage = (event) => {
       try {
         const payload = JSON.parse(event.data);
-        if (
-          payload.event === 'CLUSTER_TELEMETRY_UPDATED' ||
-          payload.event === 'CLUSTER_CREATED' ||
-          payload.event === 'CLUSTER_DELETED'
-        ) {
-          fetchClusters();
+
+        // 1. Live Telemetry Update: 0ms in-memory merge
+        if (payload.event === 'CLUSTER_TELEMETRY_UPDATED') {
+          if (payload.cluster_data) {
+            const incoming = payload.cluster_data;
+            setClusters((prev) => {
+              const idx = prev.findIndex((c) => (c.cluster_id || c.id) === (incoming.cluster_id || incoming.id));
+              if (idx >= 0) {
+                const next = [...prev];
+                next[idx] = { ...next[idx], ...incoming, is_remediating: false };
+                return next;
+              }
+              return [...prev, incoming];
+            });
+          } else {
+            fetchClusters();
+          }
           soundFx.playOrbitPing();
-          if (payload.cluster_name && payload.event === 'CLUSTER_TELEMETRY_UPDATED' && triggerToast) {
+          if (payload.cluster_name && triggerToast) {
             triggerToast(`📡 Real-time telemetry synchronized: ${payload.cluster_name}`, 'info');
           }
+        }
+
+        // 2. Cluster Registration: Instant append
+        else if (payload.event === 'CLUSTER_CREATED') {
+          if (payload.cluster_data) {
+            const newCluster = payload.cluster_data;
+            setClusters((prev) => {
+              const exists = prev.some((c) => (c.cluster_id || c.id) === (newCluster.cluster_id || newCluster.id));
+              if (exists) return prev;
+              return [...prev, newCluster];
+            });
+          } else {
+            fetchClusters();
+          }
+          soundFx.playOrbitPing();
+        }
+
+        // 3. Cluster Deletion: Instant filter
+        else if (payload.event === 'CLUSTER_DELETED') {
+          if (payload.cluster_id === 'all') {
+            setClusters([]);
+          } else {
+            setClusters((prev) => prev.filter((c) => (c.cluster_id || c.id) !== payload.cluster_id));
+          }
+          soundFx.playClick();
+        }
+
+        // 4. Optimistic Remediation: Instant status feedback
+        else if (payload.event === 'REMEDIATION_TRIGGERED') {
+          setClusters((prev) => prev.map((c) => {
+            if ((c.cluster_id || c.id) === payload.cluster_id) {
+              return {
+                ...c,
+                is_remediating: true,
+                remediating_pod: payload.pod_name
+              };
+            }
+            return c;
+          }));
         }
       } catch (e) {
         // Heartbeat or malformed payload

@@ -261,6 +261,25 @@ def ingest_agent_telemetry(
     db.commit()
     response_cache.clear()
 
+    # Full serialized cluster dictionary for 0ms zero-refresh frontend state injection
+    cluster_dict = {
+        "id": cluster.id,
+        "cluster_id": cluster.id,
+        "name": cluster.name,
+        "provider": cluster.provider,
+        "overall_status": cluster.overall_status,
+        "ready_nodes": cluster.ready_nodes,
+        "total_nodes": cluster.total_nodes,
+        "total_pods": cluster.total_pods,
+        "problematic_pods_count": cluster.problematic_pods_count,
+        "nodes": payload.nodes or [],
+        "issues": payload.issues or [],
+        "namespaces": payload.namespaces or [],
+        "last_telemetry_pushed_at": cluster.last_telemetry_pushed_at,
+        "kubeconfig_content": cluster.kubeconfig_content,
+        "is_mock": cluster.is_mock,
+    }
+
     # Instant sub-millisecond SSE broadcast to all connected UI clients
     try:
         loop = asyncio.get_event_loop()
@@ -272,6 +291,7 @@ def ingest_agent_telemetry(
                     "cluster_name": payload.cluster_name,
                     "overall_status": payload.overall_status,
                     "problematic_pods_count": payload.problematic_pods_count,
+                    "cluster_data": cluster_dict,
                     "timestamp": datetime.now(timezone.utc).isoformat(),
                 })
             )
