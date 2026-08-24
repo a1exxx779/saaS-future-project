@@ -12,6 +12,7 @@ export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster
 
   const isDraggingRef = useRef(false);
   const mouseDownPosRef = useRef({ x: 0, y: 0 });
+  const mouseDownTargetRef = useRef(null);
   const lastMousePosRef = useRef({ x: 0, y: 0 });
   const hasMovedRef = useRef(false);
   const projectedClustersRef = useRef([]);
@@ -36,16 +37,28 @@ export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster
   const totalClusters = displayClusters.length;
   const isHighDensity = totalClusters > 15;
 
-  // Hit test helper with fast distance calculation
+  // Hit test helper prioritizing front-most planets and including both sphere & label badge
   const hitTestCluster = useCallback((screenX, screenY) => {
     let closest = null;
     let minDistance = Infinity;
 
-    for (const p of projectedClustersRef.current) {
+    // Sort by depth (closest to camera first)
+    const sorted = [...projectedClustersRef.current].sort((a, b) => a.finalZ - b.finalZ);
+
+    for (const p of sorted) {
       const dist = Math.hypot(screenX - p.screenX, screenY - p.screenY);
-      // Generous 30px hit radius or 2.2x planet visual size
-      const hitRadius = Math.max(30, p.planetSize * 2.2);
-      if (dist <= hitRadius && dist < minDistance) {
+      // Generous 36px hit radius or 2.5x planet visual size
+      const hitRadius = Math.max(36, p.planetSize * 2.5);
+      const isWithinSphere = dist <= hitRadius;
+
+      // Check if clicking directly on the cluster's text badge below the planet
+      const isWithinLabelBadge = p.pillX !== undefined && 
+        screenX >= p.pillX - 6 && 
+        screenX <= p.pillX + p.pillWidth + 6 && 
+        screenY >= p.pillY - 4 && 
+        screenY <= p.pillY + p.pillHeight + 6;
+
+      if ((isWithinSphere || isWithinLabelBadge) && dist < minDistance) {
         minDistance = dist;
         closest = p.cluster;
       }
@@ -53,15 +66,23 @@ export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster
     return closest;
   }, []);
 
-  // Mouse Down: Start tracking click/drag intent
+  // Mouse Down: Start tracking click/drag intent and lock initial target
   const handleMouseDown = (e) => {
+    const canvas = canvasRef.current;
+    if (canvas) {
+      const rect = canvas.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+      mouseDownTargetRef.current = hitTestCluster(mx, my);
+    }
+
     mouseDownPosRef.current = { x: e.clientX, y: e.clientY };
     lastMousePosRef.current = { x: e.clientX, y: e.clientY };
     hasMovedRef.current = false;
     isDraggingRef.current = false;
   };
 
-  // Mouse Move: Only drag camera if moved > 5px (Drag Threshold Guard)
+  // Mouse Move: Only drag camera if moved > 12px (Micro-drag tolerance)
   const handleMouseMove = (e) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -72,7 +93,7 @@ export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster
 
     const moveDist = Math.hypot(e.clientX - mouseDownPosRef.current.x, e.clientY - mouseDownPosRef.current.y);
 
-    if (e.buttons === 1 && moveDist > 5) {
+    if (e.buttons === 1 && moveDist > 12) {
       isDraggingRef.current = true;
       hasMovedRef.current = true;
 
@@ -94,16 +115,17 @@ export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster
   // Mouse Up: Direct click resolution if drag threshold wasn't breached
   const handleMouseUp = (e) => {
     const wasDrag = hasMovedRef.current;
+    const moveDist = Math.hypot(e.clientX - mouseDownPosRef.current.x, e.clientY - mouseDownPosRef.current.y);
     isDraggingRef.current = false;
     hasMovedRef.current = false;
 
-    if (!wasDrag) {
+    if (!wasDrag || moveDist < 12) {
       const canvas = canvasRef.current;
       if (canvas) {
         const rect = canvas.getBoundingClientRect();
         const clickX = e.clientX - rect.left;
         const clickY = e.clientY - rect.top;
-        const targetCluster = hitTestCluster(clickX, clickY) || hoveredCluster;
+        const targetCluster = mouseDownTargetRef.current || hitTestCluster(clickX, clickY) || hoveredCluster;
 
         if (targetCluster && onSelectCluster) {
           soundFx.playOrbitPing();
@@ -111,6 +133,7 @@ export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster
         }
       }
     }
+    mouseDownTargetRef.current = null;
   };
 
   useEffect(() => {
@@ -188,7 +211,8 @@ export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster
       ctx.fill();
 
       // 3. Draw 3D Fibonacci Galaxy Spiral Orbits (Frustum & Depth Culled)
-      angleOffset += (hoveredCluster ? 0.0006 : 0.0025);
+      // Magnetic Hover Pause: When hovering over a cluster, completely freeze orbital rotation so target is stationary
+      angleOffset += (hoveredCluster ? 0 : 0.0025);
       const radiusBase = Math.min(width, height) * 0.36;
       const goldenAngle = Math.PI * (3 - Math.sqrt(5)); // ~137.5 degrees (Fibonacci Phyllotaxis)
 
@@ -251,12 +275,27 @@ export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster
 
         const color = isCritical ? '#EF4444' : (isWarning ? '#F59E0B' : '#10B981');
 
+        const labelText = isCritical && c.problematic_pods_count > 0 
+          ? `${c.name} (${c.problematic_pods_count} crash)` 
+          : `${c.name}`;
+        ctx.font = `bold ${Math.round((isHovered ? 12 : 11) * perspective)}px Outfit, sans-serif`;
+        const textWidth = ctx.measureText(labelText).width;
+        
+        const pillX = screenX - textWidth / 2 - 7;
+        const pillY = screenY + planetSize + 5;
+        const pillWidth = textWidth + 14;
+        const pillHeight = 18 * perspective;
+
         projected.push({
           cluster: c,
           screenX,
           screenY,
           planetSize,
-          finalZ
+          finalZ,
+          pillX,
+          pillY,
+          pillWidth,
+          pillHeight
         });
 
         // 3a. Draw Connecting Laser Beam to Core
@@ -301,16 +340,8 @@ export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster
           ctx.strokeStyle = isHovered ? '#C084FC' : (isCritical ? '#EF4444' : (hasActiveSearch ? '#38BDF8' : 'rgba(255, 255, 255, 0.2)'));
           ctx.lineWidth = isHovered ? 1.5 : 1;
           
-          const labelText = isCritical && c.problematic_pods_count > 0 
-            ? `${c.name} (${c.problematic_pods_count} crash)` 
-            : `${c.name}`;
-          ctx.font = `bold ${Math.round((isHovered ? 12 : 11) * perspective)}px Outfit, sans-serif`;
-          const textWidth = ctx.measureText(labelText).width;
-          
-          const pillX = screenX - textWidth / 2 - 7;
-          const pillY = screenY + planetSize + 5;
           ctx.beginPath();
-          ctx.roundRect(pillX, pillY, textWidth + 14, 18 * perspective, 5);
+          ctx.roundRect(pillX, pillY, pillWidth, pillHeight, 5);
           ctx.fill();
           ctx.stroke();
 
@@ -332,7 +363,7 @@ export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster
 
   return (
     <div 
-      style={{ width: '100%', height: '100%', position: 'relative', cursor: isDraggingRef.current ? 'grabbing' : 'grab' }}
+      style={{ width: '100%', height: '100%', position: 'relative', cursor: isDraggingRef.current ? 'grabbing' : (hoveredCluster ? 'pointer' : 'grab') }}
       onMouseDown={handleMouseDown}
       onMouseMove={handleMouseMove}
       onMouseUp={handleMouseUp}
