@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.10.0](https://github.com/a1exxx779/saaS-future-project/compare/zelqora-v1.9.0...zelqora-v1.10.0) (2026-08-24)
+
+
+### Features
+
+* **ui:** add focus lens filter pills, camera reset button, and keyboard cycling to universe orbit HUD ([dba0259](https://github.com/a1exxx779/saaS-future-project/commit/dba025927a20e84697f07c1a3ac5a9502637beb2))
+* **ui:** add searchable ClusterCombobox dynamic finder to 2D and 3D Universe HUD ([24e71f9](https://github.com/a1exxx779/saaS-future-project/commit/24e71f9a964ca9f85afc65736f7871aa95939140))
+* **ui:** upgrade 3D universe selection with 5px drag guard, 30px magnetic hitbox, and quick-dock HUD ribbon ([7e5c1d9](https://github.com/a1exxx779/saaS-future-project/commit/7e5c1d97cb7a8e31b3ee799d0f6ccddff07aea4a))
+
+
+### Bug Fixes
+
+* **ui:** remove 3D pill row clutter and fix combobox popup clipping in bottom dock ([e2d2538](https://github.com/a1exxx779/saaS-future-project/commit/e2d2538d059d660d17caad877e8492a133fd2200))
+
+
+### Performance Improvements
+
+* **3d:** implement 3D frustum culling, gradient caching, and background tab visibility throttler ([bdbb397](https://github.com/a1exxx779/saaS-future-project/commit/bdbb3978f81e7e7fb8d4b79cc1c610b6c4fb13f6))
+
 ## [1.9.0](https://github.com/a1exxx779/saaS-future-project/compare/zelqora-v1.8.0...zelqora-v1.9.0) (2026-08-22)
 
 
