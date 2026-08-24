@@ -1,4 +1,5 @@
 import uuid
+
 from fastapi.testclient import TestClient
 
 from app.db.database import SessionLocal
@@ -6,6 +7,7 @@ from app.db.models import RemediationActionDB
 from app.main import app
 
 client = TestClient(app)
+
 
 def test_two_way_remote_self_healing_dispatch():
     cluster_id = f"cluster-airgap-test-{uuid.uuid4().hex[:8]}"
@@ -23,8 +25,8 @@ def test_two_way_remote_self_healing_dispatch():
             "pod_name": "payment-processor-7b89f5d69-x92kl",
             "namespace": "finance",
             "action": "restart",
-            "dry_run": False
-        }
+            "dry_run": False,
+        },
     )
     assert res.status_code == 200
     data = res.json()
@@ -32,10 +34,14 @@ def test_two_way_remote_self_healing_dispatch():
     assert data["remote_agent_queued"] is True
 
     db = SessionLocal()
-    pending = db.query(RemediationActionDB).filter(
-        RemediationActionDB.cluster_id == cluster_id,
-        RemediationActionDB.status == "PENDING"
-    ).all()
+    pending = (
+        db.query(RemediationActionDB)
+        .filter(
+            RemediationActionDB.cluster_id == cluster_id,
+            RemediationActionDB.status == "PENDING",
+        )
+        .all()
+    )
     assert len(pending) == 1
     db.close()
 
@@ -50,12 +56,12 @@ def test_two_way_remote_self_healing_dispatch():
         "problematic_pods_count": 0,
         "nodes": [],
         "issues": [],
-        "namespaces": []
+        "namespaces": [],
     }
     push_res = client.post(
         "/api/v1/telemetry/push",
         json=push_payload,
-        headers={"X-Zelqora-Agent-Token": "zelqora-agent-secret-token-v1"}
+        headers={"X-Zelqora-Agent-Token": "zelqora-agent-secret-token-v1"},
     )
     assert push_res.status_code == 200
     push_data = push_res.json()

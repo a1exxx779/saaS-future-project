@@ -124,13 +124,13 @@ export default function FleetReportModal({ clusters = [], onClose }) {
             </div>
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <h2 style={{ fontSize: '1.3rem', fontWeight: 800, color: '#FFFFFF', margin: 0 }}>Executive SLA & FinOps Command Center</h2>
+                <h2 style={{ fontSize: '1.3rem', fontWeight: 800, color: '#FFFFFF', margin: 0 }}>Executive Fleet Health & FinOps Report</h2>
                 <span className="badge" style={{ background: 'rgba(16, 185, 129, 0.2)', border: '1px solid rgba(16, 185, 129, 0.4)', color: '#34D399', fontSize: '0.72rem' }}>
                   Enterprise Certified
                 </span>
               </div>
               <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '4px 0 0 0' }}>
-                Unified intelligence covering fleet SLA uptime, MTTR metrics, and cloud cost waste radar
+                Unified intelligence covering fleet availability, MTTR metrics, and cloud cost waste radar
               </p>
             </div>
           </div>
