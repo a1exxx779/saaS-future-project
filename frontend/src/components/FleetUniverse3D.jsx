@@ -16,12 +16,27 @@ export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster
   const hasMovedRef = useRef(false);
   const projectedClustersRef = useRef([]);
 
+  // Static persistent stars buffer (Zero-allocation)
+  const starsRef = useRef(null);
+  if (!starsRef.current) {
+    starsRef.current = Array.from({ length: 150 }, () => ({
+      x: (Math.random() - 0.5) * 1200,
+      y: (Math.random() - 0.5) * 1200,
+      z: Math.random() * 900 + 100,
+      size: Math.random() * 1.5 + 0.5
+    }));
+  }
+
+  // Cached gradient and dimensions
+  const cachedGradRef = useRef(null);
+  const lastDimensionsRef = useRef({ width: 0, height: 0 });
+
   const hasActiveSearch = Boolean(searchQuery && searchQuery.trim().length > 0);
   const displayClusters = (clusters && clusters.length > 0) ? clusters : [];
   const totalClusters = displayClusters.length;
   const isHighDensity = totalClusters > 15;
 
-  // Hit test helper
+  // Hit test helper with fast distance calculation
   const hitTestCluster = useCallback((screenX, screenY) => {
     let closest = null;
     let minDistance = Infinity;
@@ -98,47 +113,51 @@ export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster
     }
   };
 
-  const handleClusterPillClick = (c, e) => {
-    e.stopPropagation();
-    soundFx.playOrbitPing();
-    if (onSelectCluster) {
-      onSelectCluster(c);
-    }
-  };
-
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', { alpha: true, desynchronized: true });
     let animationFrameId;
     let angleOffset = 0;
+    let isTabVisible = !document.hidden;
 
-    // Generate 150 background 3D stars
-    const stars = Array.from({ length: 150 }, () => ({
-      x: (Math.random() - 0.5) * 1200,
-      y: (Math.random() - 0.5) * 1200,
-      z: Math.random() * 900 + 100,
-      size: Math.random() * 1.5 + 0.5
-    }));
+    // Background tab visibility throttler (0% CPU when tab is hidden)
+    const handleVisibilityChange = () => {
+      isTabVisible = !document.hidden;
+      if (isTabVisible) {
+        animationFrameId = requestAnimationFrame(render);
+      } else {
+        cancelAnimationFrame(animationFrameId);
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    const stars = starsRef.current;
 
     const render = () => {
+      if (!isTabVisible) return;
+
       const width = canvas.clientWidth;
       const height = canvas.clientHeight;
       if (canvas.width !== width || canvas.height !== height) {
         canvas.width = width;
         canvas.height = height;
+        lastDimensionsRef.current = { width, height };
+        cachedGradRef.current = null; // Rebuild gradient on resize
       }
 
       ctx.clearRect(0, 0, width, height);
       const centerX = width / 2;
       const centerY = height / 2;
 
-      // 1. Draw 3D Background Stars
+      // 1. Draw 3D Background Stars (Frustum Culled)
       stars.forEach((star) => {
         const perspective = 450 / (star.z + 1);
         const sx = centerX + star.x * perspective;
         const sy = centerY + star.y * perspective;
-        if (sx >= 0 && sx <= width && sy >= 0 && sy <= height) {
+        
+        // Frustum Cull off-screen stars
+        if (sx >= -10 && sx <= width + 10 && sy >= -10 && sy <= height + 10) {
           const alpha = Math.min(1, Math.max(0.1, 1 - star.z / 1000));
           ctx.fillStyle = `rgba(192, 132, 252, ${alpha * 0.6})`;
           ctx.beginPath();
@@ -147,14 +166,17 @@ export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster
         }
       });
 
-      // 2. Draw 3D Central Core (ZELQORA Intelligence Hub)
-      const coreGrad = ctx.createRadialGradient(centerX, centerY, 0, centerX, centerY, 60);
-      coreGrad.addColorStop(0, '#FFFFFF');
-      coreGrad.addColorStop(0.25, '#C084FC');
-      coreGrad.addColorStop(0.6, '#8B5CF6');
-      coreGrad.addColorStop(1, 'rgba(59, 130, 246, 0)');
+      // 2. Draw 3D Central Core with Cached Gradient
+      if (!cachedGradRef.current) {
+        const coreGrad = ctx.createRadialGradient(centerX, centerY, 0, centerX, centerY, 60);
+        coreGrad.addColorStop(0, '#FFFFFF');
+        coreGrad.addColorStop(0.25, '#C084FC');
+        coreGrad.addColorStop(0.6, '#8B5CF6');
+        coreGrad.addColorStop(1, 'rgba(59, 130, 246, 0)');
+        cachedGradRef.current = coreGrad;
+      }
 
-      ctx.fillStyle = coreGrad;
+      ctx.fillStyle = cachedGradRef.current;
       ctx.beginPath();
       ctx.arc(centerX, centerY, 60, 0, Math.PI * 2);
       ctx.fill();
@@ -165,8 +187,7 @@ export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster
       ctx.arc(centerX, centerY, 14, 0, Math.PI * 2);
       ctx.fill();
 
-      // 3. Draw 3D Fibonacci Galaxy Spiral Orbits
-      // Orbit slows down by 80% when hovering a planet so it is stable under cursor
+      // 3. Draw 3D Fibonacci Galaxy Spiral Orbits (Frustum & Depth Culled)
       angleOffset += (hoveredCluster ? 0.0006 : 0.0025);
       const radiusBase = Math.min(width, height) * 0.36;
       const goldenAngle = Math.PI * (3 - Math.sqrt(5)); // ~137.5 degrees (Fibonacci Phyllotaxis)
@@ -179,6 +200,12 @@ export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster
         const bCrit = b.overall_status === 'Critical' ? 1 : 0;
         return bCrit - aCrit;
       });
+
+      // Precalculate camera trig matrices
+      const cosX = Math.cos(rotation.x);
+      const sinX = Math.sin(rotation.x);
+      const cosY = Math.cos(rotation.y);
+      const sinY = Math.sin(rotation.y);
 
       sortedClusters.forEach((c, idx) => {
         const isCritical = c.overall_status === 'Critical' || (c.problematic_pods_count || 0) > 2;
@@ -203,19 +230,19 @@ export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster
         const rawY = Math.sin(angle * 2.5 + idx) * 35;
 
         // Apply 3D Camera Rotation Matrix
-        const cosX = Math.cos(rotation.x);
-        const sinX = Math.sin(rotation.x);
-        const cosY = Math.cos(rotation.y);
-        const sinY = Math.sin(rotation.y);
-
         const rotX = rawX * cosY - rawZ * sinY;
         const rotZ = rawX * sinY + rawZ * cosY;
         const rotY = rawY * cosX - rotZ * sinX;
         const finalZ = rawY * sinX + rotZ * cosX + 500;
 
+        // 3D Depth & Frustum Culling: Skip if behind camera or far offscreen
+        if (finalZ < 60) return;
+
         const perspective = 500 / Math.max(100, finalZ);
         const screenX = centerX + rotX * perspective;
         const screenY = centerY + rotY * perspective;
+
+        if (screenX < -80 || screenX > width + 80 || screenY < -80 || screenY > height + 80) return;
         
         // Base planet size + hover magnification (+35%)
         let baseSize = (isCritical ? 16 : (isHighDensity ? 8 : 12)) * perspective;
@@ -297,7 +324,10 @@ export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster
     };
 
     render();
-    return () => cancelAnimationFrame(animationFrameId);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      cancelAnimationFrame(animationFrameId);
+    };
   }, [displayClusters, rotation, hasActiveSearch, hoveredCluster, totalClusters, isHighDensity]);
 
   return (
