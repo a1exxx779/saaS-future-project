@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import FleetUniverse3D from './FleetUniverse3D';
 import InUniverseClusterHUD from './InUniverseClusterHUD';
+import ClusterCombobox from './ClusterCombobox';
 import { soundFx } from '../utils/audioFx';
 
 export default function FleetUniverseOrbit({ clusters, rawClusters, searchQuery, onClearSearch, onSelectCluster }) {
@@ -191,8 +192,14 @@ export default function FleetUniverseOrbit({ clusters, rawClusters, searchQuery,
           </p>
         </div>
 
-        {/* Focus Lens Status Filter Bar */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+        {/* Focus Lens Status Filter Bar & Searchable Combobox */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+          <ClusterCombobox 
+            clusters={rawList} 
+            onSelectCluster={handleClusterClick} 
+            placeholder="Find cluster by name, cloud, status..."
+          />
+
           <button
             onClick={() => { soundFx.playClick(); setStatusFilter('ALL'); }}
             style={{

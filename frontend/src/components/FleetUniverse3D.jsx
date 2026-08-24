@@ -1,5 +1,6 @@
 import React, { useRef, useEffect, useState, useCallback } from 'react';
 import { SearchX, AlertTriangle, CheckCircle2, AlertCircle, Layers, Server } from 'lucide-react';
+import ClusterCombobox from './ClusterCombobox';
 import { soundFx } from '../utils/audioFx';
 
 export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster }) {
@@ -369,8 +370,16 @@ export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster
         }}>
           <div style={{ fontSize: '0.7rem', color: '#94A3B8', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.5px', whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: '4px' }}>
             <Layers size={13} color="#C084FC" />
-            <span>Select Cluster:</span>
+            <span>Select:</span>
           </div>
+
+          <ClusterCombobox
+            clusters={displayClusters}
+            selectedCluster={hoveredCluster}
+            onSelectCluster={onSelectCluster}
+            align="top"
+            placeholder="Search 3D galaxy..."
+          />
 
           <div style={{ display: 'flex', gap: '6px', overflowX: 'auto', padding: '2px 0' }}>
             {displayClusters.map((c) => {
