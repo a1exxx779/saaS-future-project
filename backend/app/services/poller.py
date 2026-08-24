@@ -1,7 +1,6 @@
 import asyncio
 import json
 import logging
-import random
 from datetime import datetime, timezone
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
