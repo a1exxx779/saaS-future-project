@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { 
   Search, 
   HelpCircle, 
@@ -12,13 +12,9 @@ import {
   ChevronUp, 
   Copy, 
   Check, 
-  Terminal, 
   ExternalLink,
-  MessageSquare,
-  Lock,
-  Cpu,
   Layers,
-  Server
+  ArrowRight
 } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 
@@ -70,13 +66,13 @@ const FAQ_DATA = [
     badgeBorder: 'rgba(59, 130, 246, 0.4)',
     badgeText: '#60A5FA',
     question: 'How do I navigate the 3D Galaxy View and search for specific clusters?',
-    tags: ['3d', 'galaxy', 'controls', 'orbit', 'navigation', 'search'],
-    answer: `The 3D Universe HUD provides full spatial navigation across all connected infrastructure:`,
+    tags: ['3d', 'galaxy', 'controls', 'orbit', 'navigation', 'search', 'magnetic'],
+    answer: `The 3D Universe HUD provides smooth spatial navigation across all connected infrastructure:`,
     bulletPoints: [
       '**Rotate Camera:** Click and drag anywhere on the 3D canvas with your mouse.',
-      '**Hover Tooltip:** Hover over any cluster planet to inspect its real-time nodes, total pods, and active crash loops.',
-      '**Select & Inspect:** Click directly on any planet to open the full Telemetry Inspector modal.',
-      '**Instant Search:** Use the search dock at the bottom to filter planets by name, cloud provider, or health status.'
+      '**Magnetic Hover Pause:** Hovering over any planet freezes its orbit in place so you can inspect and click it effortlessly.',
+      '**Select & Inspect:** Click directly on any planet sphere or its text name badge to open the full Telemetry Inspector modal.',
+      '**Instant Search Dock:** Use the search dock at the bottom to filter planets by name, cloud provider, or health status.'
     ]
   },
   {
@@ -95,27 +91,10 @@ const FAQ_DATA = [
       '🔴 **Critical (Red):** Severe outage risk detected (multiple pods in CrashLoopBackOff, memory OOMKilled, or node offline).'
     ]
   },
-  {
-    id: 'web-terminal',
-    category: 'getting-started',
-    categoryLabel: '🚀 Getting Started',
-    badgeColor: 'rgba(59, 130, 246, 0.2)',
-    badgeBorder: 'rgba(59, 130, 246, 0.4)',
-    badgeText: '#60A5FA',
-    question: 'Can I execute manual kubectl commands directly from ZELQORA?',
-    tags: ['terminal', 'kubectl', 'shell', 'cli', 'debug'],
-    answer: `**Yes.** Click **"Terminal"** in the top navigation bar to open the **ZELQORA Fleet Shell**. You can inspect running pods across namespaces, view live logs, and test remediation commands without needing SSH access or local kubectl installation.`,
-    steps: [
-      {
-        title: 'Example Terminal Commands',
-        code: 'kubectl get pods -A\nkubectl describe pod payment-service -n production\nself-heal cluster-01'
-      }
-    ]
-  },
 
   // 2. SECURITY & RBAC
   {
-    id: 'rce-backdoor-security',
+    id: 'rce-and-security',
     category: 'security',
     categoryLabel: '🔒 Security & RBAC',
     badgeColor: 'rgba(16, 185, 129, 0.2)',
@@ -123,11 +102,12 @@ const FAQ_DATA = [
     badgeText: '#34D399',
     question: 'Is the Outbound Push Agent a security risk or backdoor for Remote Code Execution (RCE)?',
     tags: ['security', 'rce', 'backdoor', 'ciso', 'infosec', 'whitelist'],
-    answer: `**No.** ZELQORA enforces a strict, non-evaluating action whitelist. The in-cluster agent physically cannot execute arbitrary shell commands, scripts, or \`kubectl exec\`. It only accepts three hardcoded operational actions:`,
+    answer: `**No.** ZELQORA enforces a strict, non-evaluating action whitelist. The in-cluster agent physically cannot execute arbitrary shell commands, scripts, or \`kubectl exec\`. It only accepts specific, hardcoded operational actions:`,
     bulletPoints: [
-      '**1. \`rollout restart\`:** Graceful, zero-downtime container recycling using native Kubernetes rolling restart.',
-      '**2. \`set resources\`:** Safely scaling container memory or CPU limits to remediate active OOM crashes.',
-      '**3. \`rollout undo\`:** Rolling back a failed deployment to its previous stable revision.'
+      '**1. `rollout restart`:** Graceful, zero-downtime container recycling using native Kubernetes rolling restart.',
+      '**2. `set resources`:** Safely scaling container memory or CPU limits to remediate active OOM crashes.',
+      '**3. `rollout undo`:** Rolling back a failed deployment to its previous stable revision.',
+      '**4. `patch finalizers`:** Clearing unmounted storage locks on stuck terminating pods.'
     ],
     tip: 'All outbound communication is strictly authenticated with per-cluster SHA-256 tokens over TLS 1.3.'
   },
@@ -156,20 +136,50 @@ const FAQ_DATA = [
 
   // 3. SELF-HEALING & AUTOMATION
   {
-    id: 'self-healing-safeguards',
+    id: 'self-healing-tailored-scenarios',
     category: 'self-healing',
     categoryLabel: '⚡ 1-Click Self-Healing',
     badgeColor: 'rgba(245, 158, 11, 0.2)',
     badgeBorder: 'rgba(245, 158, 11, 0.4)',
     badgeText: '#FBBF24',
-    question: 'How does 1-Click Self-Healing prevent cascading outages or accidental downtime?',
-    tags: ['self-healing', 'pdb', 'rolling', 'safeguards', 'blast-radius'],
-    answer: `Every remediation action adheres to native Kubernetes resilience safeguards:`,
+    question: 'What specific failure scenarios does 1-Click Self-Healing automatically resolve?',
+    tags: ['scenarios', 'oom', 'exit 137', 'imagepullbackoff', 'finalizers', 'terminating', 'coredns', 'dns', 'crashloop', 'self-healing'],
+    answer: `ZELQORA's deterministic engine inspects native Kubernetes container failure codes and automatically tailors the exact non-destructive fix:`,
     bulletPoints: [
-      '**Human-in-the-Loop Control:** Actions are queued for explicit engineer approval on the dashboard.',
-      '**PodDisruptionBudget Compliance:** Rolling restarts respect your cluster\'s \`PodDisruptionBudgets\` (\`maxUnavailable: 25%\`), guaranteeing application availability during container cycling.',
-      '**Anti-Flapping Backoff:** If a pod continues crashing after remediation, automated alerts trigger an exponential backoff to prevent restart loops.'
+      '💥 **OOMKilled (Exit Code 137):** Dynamically scales container memory (+50% RAM buffer) and performs a rolling update.',
+      '🚫 **ImagePullBackOff / ErrImagePull:** Instantly rolls back deployment to the last stable container image revision (`kubectl rollout undo`).',
+      '🧟 **Stuck "Terminating" Pods:** Clears unmounted storage volume locks (`finalizers`) and force-recycles the hung pod.',
+      '🌐 **CoreDNS 502 / Stale Routing:** Flushes and reloads CoreDNS routing tables across the cluster.',
+      '🔄 **CrashLoopBackOff / Deadlocks:** Executes a graceful rolling restart across all replica pods without dropping active traffic.'
     ]
+  },
+  {
+    id: 'self-healing-cluster-safety',
+    category: 'self-healing',
+    categoryLabel: '⚡ 1-Click Self-Healing',
+    badgeColor: 'rgba(245, 158, 11, 0.2)',
+    badgeBorder: 'rgba(245, 158, 11, 0.4)',
+    badgeText: '#FBBF24',
+    question: 'Could clicking 1-Click Self-Heal ever cause downtime or crash my Kubernetes cluster?',
+    tags: ['safety', 'pdb', 'rolling restart', 'downtime', 'rbac', 'idempotency', 'guardrails', 'blast-radius'],
+    answer: `**No.** Every remediation action is strictly non-destructive and guarded by 4 built-in architectural safety layers:`,
+    bulletPoints: [
+      '**Zero-Downtime Rolling Restarts:** Kubernetes spins up fresh replacement pods and confirms they pass `ReadinessProbes` before stopping old containers—**zero traffic is dropped**.',
+      '**PodDisruptionBudget Protection:** Restarts strictly respect your configured minimum replica thresholds (`maxUnavailable: 25%`).',
+      '**Backend Idempotency Deduplication:** Clicking the button multiple times will only queue 1 single remediation task, preventing thundering herds.',
+      '**Strict Least-Privilege RBAC:** The agent cannot delete namespaces, read secrets, or touch persistent database disks (PVCs).'
+    ]
+  },
+  {
+    id: 'self-healing-deterministic-engine',
+    category: 'self-healing',
+    categoryLabel: '⚡ 1-Click Self-Healing',
+    badgeColor: 'rgba(245, 158, 11, 0.2)',
+    badgeBorder: 'rgba(245, 158, 11, 0.4)',
+    badgeText: '#FBBF24',
+    question: 'How does ZELQORA detect the exact failure reason without relying on external AI?',
+    tags: ['deterministic', 'exitcode', 'kubelet', 'accuracy', 'offline', 'speed', 'subsecond'],
+    answer: `Kubernetes Kubelet automatically records exact failure signatures in pod metadata (such as \`exitCode: 137\` for memory OOM, or \`reason: 'ImagePullBackOff'\`). ZELQORA reads this structured status directly from the cluster API in **< 1ms with 100% mathematical accuracy**, with zero reliance on external LLMs or third-party APIs.`
   },
   {
     id: 'gitops-argocd-drift',
@@ -202,48 +212,49 @@ const FAQ_DATA = [
     badgeColor: 'rgba(139, 92, 246, 0.2)',
     badgeBorder: 'rgba(139, 92, 246, 0.4)',
     badgeText: '#A78BFA',
-    question: 'What happens when an agent loses network connectivity or powers down?',
-    tags: ['heartbeat', 'sentinel', 'disconnect', 'offline', 'timeout'],
-    answer: `ZELQORA operates a continuous **Heartbeat Liveness Sentinel**. If a cluster stops reporting telemetry past the configured heartbeat threshold, the platform dynamically flags the cluster as \`Disconnected (Heartbeat Lost)\` and broadcasts a real-time event to the dashboard and notification webhooks without requiring manual pinging.`
+    question: 'What happens if a cluster loses network connection or the agent daemon is stopped?',
+    tags: ['disconnect', 'offline', 'heartbeat', 'alert', 'timeout'],
+    answer: `If an agent heartbeat is missed for more than **30 seconds**, ZELQORA triggers the **Incident Siren Sentinel** (audio alert profile + visual screen-edge strobe). The cluster turns amber in the 3D starfield, and the dashboard provides instant reconnect diagnostics.`
   },
 
-  // 5. FINOPS & PERFORMANCE
+  // 5. FINOPS & SLA ENGINE
   {
     id: 'finops-cost-calculation',
     category: 'finops',
     categoryLabel: '💰 FinOps Cost Engine',
-    badgeColor: 'rgba(6, 182, 212, 0.2)',
-    badgeBorder: 'rgba(6, 182, 212, 0.4)',
-    badgeText: '#22D3EE',
-    question: 'How does ZELQORA dynamically calculate FinOps Cloud Waste and Cost Leaks?',
-    tags: ['finops', 'cost', 'waste', 'pvc', 'loadbalancer', 'savings'],
-    answer: `The FinOps Radar dynamically evaluates live cluster state against provider resource rates:`,
-    bulletPoints: [
-      '**Unattached Persistent Volumes (PVCs):** Identifies provisioned storage disks not mounted by any running pod, calculating waste based on disk type and allocated capacity ($/GB/month).',
-      '**Over-Provisioned Resource Requests:** Analyzes the delta between requested CPU/Memory limits versus actual container utilization.',
-      '**Unused Cloud LoadBalancers:** Scans for cloud LoadBalancer services that have zero active backend pod endpoints.'
-    ]
+    badgeColor: 'rgba(16, 185, 129, 0.2)',
+    badgeBorder: 'rgba(16, 185, 129, 0.4)',
+    badgeText: '#34D399',
+    question: 'How does ZELQORA calculate FinOps Cloud Waste and Idle Resource Savings?',
+    tags: ['finops', 'cost', 'savings', 'cpu', 'memory', 'pricing', 'idle'],
+    answer: `The FinOps Engine analyzes real-time CPU & Memory **Requests vs Actual Usage** across every namespace. If workloads request 4 Cores and 8 GB RAM but consume only 0.2 Cores and 1 GB RAM over a 14-day window, ZELQORA computes the over-provisioned cost delta based on standard cloud node pricing (AWS EC2 / Azure AKS / GCP GKE baseline rates) and generates right-sizing recommendations.`
   },
   {
-    id: 'agent-overhead',
+    id: 'executive-sla-reporting',
     category: 'finops',
     categoryLabel: '💰 FinOps Cost Engine',
-    badgeColor: 'rgba(6, 182, 212, 0.2)',
-    badgeBorder: 'rgba(6, 182, 212, 0.4)',
-    badgeText: '#22D3EE',
-    question: 'What is the CPU and memory footprint of running the agent inside our cluster?',
-    tags: ['overhead', 'cpu', 'memory', 'performance', 'footprint'],
-    answer: `The agent is a zero-dependency, lightweight daemon written in native Python standard library:`,
-    bulletPoints: [
-      '**Memory Consumption:** Minimal execution footprint (sub-30MB).',
-      '**CPU Consumption:** Less than 0.5% CPU (sleeps between scanning intervals).',
-      '**Zero External Dependencies:** Requires no \`pip install\` or third-party binaries beyond standard \`kubectl\`.'
-    ]
+    badgeColor: 'rgba(16, 185, 129, 0.2)',
+    badgeBorder: 'rgba(16, 185, 129, 0.4)',
+    badgeText: '#34D399',
+    question: 'How is the Fleet SLA Uptime Percentage (e.g. 99.98%) computed?',
+    tags: ['sla', 'uptime', 'executive', 'report', 'sli', 'slo'],
+    answer: `Fleet SLA Uptime is calculated as a composite Service Level Indicator (SLI) across all connected clusters: \`SLI = (Ready Nodes / Total Nodes) * 0.4 + (Running Pods / Total Pods) * 0.6\`. This ensures both node infrastructure health and application container reliability are reflected in executive reporting.`
   },
 
   // 6. AI SRE COPILOT
   {
-    id: 'ai-diagnostics-privacy',
+    id: 'ai-copilot-model',
+    category: 'ai-copilot',
+    categoryLabel: '🤖 AI SRE Copilot',
+    badgeColor: 'rgba(236, 72, 153, 0.2)',
+    badgeBorder: 'rgba(236, 72, 153, 0.4)',
+    badgeText: '#F472B6',
+    question: 'Which LLM models power the Autonomous AI SRE Copilot?',
+    tags: ['groq', 'llama3', 'kimi', 'openai', 'llm', 'copilot', 'models'],
+    answer: `ZELQORA features a resilient multi-provider AI Gateway that supports **Groq LLaMA 3.3 70B Versatile**, **Moonshot Kimi K2**, **OpenAI GPT-4o**, and **DeepSeek R1**. If API keys are absent or an external provider rate limits, ZELQORA automatically switches to its local **Built-in SRE Reasoning Engine** with zero external dependencies.`
+  },
+  {
+    id: 'ai-privacy-and-logs',
     category: 'ai-copilot',
     categoryLabel: '🤖 AI SRE Copilot',
     badgeColor: 'rgba(236, 72, 153, 0.2)',
@@ -257,9 +268,9 @@ const FAQ_DATA = [
 
 const CATEGORIES = [
   { id: 'all', label: 'All FAQs', icon: Layers, count: FAQ_DATA.length },
-  { id: 'getting-started', label: '🚀 Getting Started', icon: Rocket, count: FAQ_DATA.filter(f => f.category === 'getting-started').length },
-  { id: 'security', label: '🔒 Security & RBAC', icon: ShieldCheck, count: FAQ_DATA.filter(f => f.category === 'security').length },
   { id: 'self-healing', label: '⚡ Self-Healing', icon: Zap, count: FAQ_DATA.filter(f => f.category === 'self-healing').length },
+  { id: 'security', label: '🔒 Security & RBAC', icon: ShieldCheck, count: FAQ_DATA.filter(f => f.category === 'security').length },
+  { id: 'getting-started', label: '🚀 Getting Started', icon: Rocket, count: FAQ_DATA.filter(f => f.category === 'getting-started').length },
   { id: 'connectivity', label: '🌐 Multi-Cloud', icon: Globe, count: FAQ_DATA.filter(f => f.category === 'connectivity').length },
   { id: 'finops', label: '💰 FinOps Radar', icon: DollarSign, count: FAQ_DATA.filter(f => f.category === 'finops').length },
   { id: 'ai-copilot', label: '🤖 AI Copilot', icon: Bot, count: FAQ_DATA.filter(f => f.category === 'ai-copilot').length },
@@ -268,8 +279,12 @@ const CATEGORIES = [
 export default function FaqPage({ onOpenCopilot, onOpenDocs }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('all');
-  const [expandedId, setExpandedId] = useState('connect-first-cluster');
+  const [expandedId, setExpandedId] = useState('self-healing-tailored-scenarios');
   const [copiedCodeId, setCopiedCodeId] = useState(null);
+  const [isComboboxOpen, setIsComboboxOpen] = useState(false);
+  const [focusedIndex, setFocusedIndex] = useState(-1);
+
+  const comboboxRef = useRef(null);
 
   const toggleAccordion = (id) => {
     soundFx.playClick();
@@ -283,6 +298,7 @@ export default function FaqPage({ onOpenCopilot, onOpenDocs }) {
     setTimeout(() => setCopiedCodeId(null), 2000);
   };
 
+  // Filter questions for display
   const filteredFaqs = useMemo(() => {
     return FAQ_DATA.filter(faq => {
       const matchesCategory = selectedCategory === 'all' || faq.category === selectedCategory;
@@ -297,6 +313,62 @@ export default function FaqPage({ onOpenCopilot, onOpenDocs }) {
       return matchesCategory && matchesSearch;
     });
   }, [selectedCategory, searchQuery]);
+
+  // Suggestions for interactive combobox dropdown (Top 6 matches)
+  const suggestions = useMemo(() => {
+    const q = searchQuery.toLowerCase().trim();
+    if (!q) return [];
+    return FAQ_DATA.filter(faq => 
+      faq.question.toLowerCase().includes(q) ||
+      faq.tags.some(tag => tag.toLowerCase().includes(q))
+    ).slice(0, 6);
+  }, [searchQuery]);
+
+  // Handle selecting a question directly from the combobox
+  const handleSelectSuggestion = (faq) => {
+    soundFx.playClick();
+    setSelectedCategory('all');
+    setExpandedId(faq.id);
+    setIsComboboxOpen(false);
+    setSearchQuery('');
+    setTimeout(() => {
+      const elem = document.getElementById(`faq-card-${faq.id}`);
+      if (elem) {
+        elem.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 100);
+  };
+
+  // Keyboard navigation for combobox
+  const handleKeyDown = (e) => {
+    if (!isComboboxOpen || suggestions.length === 0) return;
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setFocusedIndex(prev => (prev < suggestions.length - 1 ? prev + 1 : 0));
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setFocusedIndex(prev => (prev > 0 ? prev - 1 : suggestions.length - 1));
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (focusedIndex >= 0 && focusedIndex < suggestions.length) {
+        handleSelectSuggestion(suggestions[focusedIndex]);
+      }
+    } else if (e.key === 'Escape') {
+      setIsComboboxOpen(false);
+    }
+  };
+
+  // Close combobox on outside click
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (comboboxRef.current && !comboboxRef.current.contains(e.target)) {
+        setIsComboboxOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
@@ -347,8 +419,8 @@ export default function FaqPage({ onOpenCopilot, onOpenDocs }) {
               Enterprise Certified
             </span>
           </div>
-          <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', margin: 0, maxWidth: '650px', lineHeight: '1.45' }}>
-            Authoritative answers on security, zero-inbound egress architecture, 1-click self-healing, multi-cloud setup, and FinOps cost optimization.
+          <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', margin: 0, maxWidth: '680px', lineHeight: '1.45' }}>
+            Authoritative, jargon-free answers on security, zero-downtime 1-click self-healing, multi-cloud egress, and FinOps cost radar.
           </p>
         </div>
 
@@ -377,38 +449,49 @@ export default function FaqPage({ onOpenCopilot, onOpenDocs }) {
         </div>
       </div>
 
-      {/* Search Bar & Category Filter Strip */}
-      <div style={{
-        background: 'var(--bg-card)',
-        border: '1px solid var(--border-color)',
-        borderRadius: '16px',
-        padding: '20px 24px',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '16px'
-      }}>
-        {/* Search Input */}
+      {/* Interactive Searchable Combobox & Category Filter Strip */}
+      <div 
+        ref={comboboxRef}
+        style={{
+          background: 'var(--bg-card)',
+          border: '1px solid var(--border-color)',
+          borderRadius: '16px',
+          padding: '20px 24px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '16px',
+          position: 'relative'
+        }}
+      >
+        {/* Search Input with Combobox Dropdown */}
         <div style={{ position: 'relative', width: '100%' }}>
           <Search size={18} color="var(--text-muted)" style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)' }} />
           <input 
             type="text"
-            placeholder="Search FAQs (e.g. 'RCE backdoor', 'secrets', 'helm', 'ArgoCD drift', 'disconnect')..."
+            placeholder="Search questions, exit codes (137), kubectl commands, or topics (e.g. 'OOM', 'RCE', 'drift')..."
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            onFocus={() => setIsComboboxOpen(true)}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              setIsComboboxOpen(true);
+              setFocusedIndex(-1);
+            }}
+            onKeyDown={handleKeyDown}
             style={{
               width: '100%',
               padding: '12px 14px 12px 42px',
               background: '#090D16',
-              border: '1px solid var(--border-color)',
-              borderRadius: '10px',
+              border: isComboboxOpen && suggestions.length > 0 ? '1px solid var(--accent-cyan)' : '1px solid var(--border-color)',
+              borderRadius: isComboboxOpen && suggestions.length > 0 ? '10px 10px 0 0' : '10px',
               color: '#FFFFFF',
               fontSize: '0.9rem',
-              outline: 'none'
+              outline: 'none',
+              transition: 'border 0.2s ease'
             }}
           />
           {searchQuery && (
             <button 
-              onClick={() => setSearchQuery('')}
+              onClick={() => { setSearchQuery(''); setIsComboboxOpen(false); }}
               style={{
                 position: 'absolute',
                 right: '12px',
@@ -424,9 +507,61 @@ export default function FaqPage({ onOpenCopilot, onOpenDocs }) {
               Clear
             </button>
           )}
+
+          {/* Floating Searchable Combobox Dropdown */}
+          {isComboboxOpen && suggestions.length > 0 && (
+            <div style={{
+              position: 'absolute',
+              top: '100%',
+              left: 0,
+              right: 0,
+              background: 'rgba(10, 15, 29, 0.98)',
+              backdropFilter: 'blur(16px)',
+              border: '1px solid var(--accent-cyan)',
+              borderTop: 'none',
+              borderRadius: '0 0 12px 12px',
+              boxShadow: '0 15px 35px rgba(0, 0, 0, 0.7), 0 0 20px rgba(56, 189, 248, 0.2)',
+              zIndex: 1000,
+              maxHeight: '320px',
+              overflowY: 'auto'
+            }}>
+              <div style={{ padding: '6px 12px', fontSize: '0.72rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
+                Matching Questions ({suggestions.length}) • Press Enter or Click to Jump
+              </div>
+              {suggestions.map((faq, idx) => (
+                <div
+                  key={faq.id}
+                  onClick={() => handleSelectSuggestion(faq)}
+                  onMouseEnter={() => setFocusedIndex(idx)}
+                  style={{
+                    padding: '10px 14px',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    cursor: 'pointer',
+                    background: focusedIndex === idx ? 'rgba(56, 189, 248, 0.12)' : 'transparent',
+                    borderBottom: idx < suggestions.length - 1 ? '1px solid rgba(255,255,255,0.04)' : 'none',
+                    transition: 'background 0.15s ease'
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', overflow: 'hidden' }}>
+                    <span style={{ fontSize: '0.85rem', color: focusedIndex === idx ? '#38BDF8' : '#F1F5F9', fontWeight: 600, whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflow: 'hidden' }}>
+                      {faq.question}
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+                    <span className="badge" style={{ background: faq.badgeColor, color: faq.badgeText, border: `1px solid ${faq.badgeBorder}`, fontSize: '0.68rem', padding: '2px 8px' }}>
+                      {faq.categoryLabel.split(' ')[1]}
+                    </span>
+                    <ArrowRight size={14} color={focusedIndex === idx ? '#38BDF8' : 'var(--text-muted)'} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
-        {/* Category Filter Pills */}
+        {/* Category Filter Pills with Live Counts */}
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
           {CATEGORIES.map(cat => {
             const Icon = cat.icon;
@@ -448,16 +583,16 @@ export default function FaqPage({ onOpenCopilot, onOpenDocs }) {
                   alignItems: 'center',
                   gap: '8px',
                   transition: 'all 0.2s ease',
-                  boxShadow: isSelected ? '0 0 12px rgba(139, 92, 246, 0.3)' : 'none'
+                  boxShadow: isSelected ? '0 0 15px rgba(139, 92, 246, 0.35)' : 'none'
                 }}
               >
-                <Icon size={14} />
+                <Icon size={14} color={isSelected ? '#FFFFFF' : 'var(--text-muted)'} />
                 <span>{cat.label}</span>
                 <span style={{
+                  fontSize: '0.72rem',
                   background: isSelected ? 'rgba(255,255,255,0.2)' : 'rgba(255,255,255,0.06)',
-                  borderRadius: '10px',
                   padding: '1px 6px',
-                  fontSize: '0.7rem'
+                  borderRadius: '10px'
                 }}>
                   {cat.count}
                 </span>
@@ -472,70 +607,80 @@ export default function FaqPage({ onOpenCopilot, onOpenDocs }) {
         {filteredFaqs.length === 0 ? (
           <div style={{
             background: 'var(--bg-card)',
-            border: '1px solid var(--border-color)',
+            border: '1px dashed var(--border-color)',
             borderRadius: '16px',
-            padding: '40px',
+            padding: '48px 24px',
             textAlign: 'center'
           }}>
-            <HelpCircle size={36} color="var(--text-muted)" style={{ margin: '0 auto 12px auto' }} />
-            <h4 style={{ color: '#FFFFFF', margin: '0 0 6px 0' }}>No matching questions found</h4>
-            <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', margin: '0 0 16px 0' }}>
-              Try searching with different terms or ask the AI SRE Copilot directly.
+            <HelpCircle size={40} color="var(--text-muted)" style={{ margin: '0 auto 12px' }} />
+            <h3 style={{ color: '#FFFFFF', fontSize: '1.1rem', marginBottom: '6px' }}>No matching questions found</h3>
+            <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginBottom: '16px' }}>
+              Try searching with different terms or ask the Autonomous AI Copilot directly.
             </p>
-            {onOpenCopilot && (
+            <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
               <button 
-                className="btn btn-primary"
-                onClick={() => { soundFx.playClick(); onOpenCopilot(); }}
-                style={{ padding: '8px 16px', fontSize: '0.85rem' }}
+                className="btn btn-secondary"
+                onClick={() => { setSearchQuery(''); setSelectedCategory('all'); }}
+                style={{ fontSize: '0.82rem' }}
               >
-                Ask AI Copilot
+                Reset Filters
               </button>
-            )}
+              {onOpenCopilot && (
+                <button 
+                  className="btn btn-primary"
+                  onClick={onOpenCopilot}
+                  style={{ fontSize: '0.82rem', display: 'flex', alignItems: 'center', gap: '6px' }}
+                >
+                  <Bot size={14} />
+                  <span>Ask AI Copilot</span>
+                </button>
+              )}
+            </div>
           </div>
         ) : (
-          filteredFaqs.map(faq => {
+          filteredFaqs.map((faq) => {
             const isExpanded = expandedId === faq.id;
             return (
-              <div
+              <div 
+                id={`faq-card-${faq.id}`}
                 key={faq.id}
                 style={{
-                  background: 'var(--bg-card)',
-                  border: isExpanded ? '1px solid rgba(139, 92, 246, 0.5)' : '1px solid var(--border-color)',
-                  borderRadius: '12px',
+                  background: isExpanded ? 'rgba(15, 23, 42, 0.95)' : 'var(--bg-card)',
+                  border: isExpanded ? `1px solid ${faq.badgeBorder}` : '1px solid var(--border-color)',
+                  borderRadius: '14px',
                   overflow: 'hidden',
-                  transition: 'border-color 0.2s ease, box-shadow 0.2s ease',
-                  boxShadow: isExpanded ? '0 4px 20px rgba(0,0,0,0.3)' : 'none'
+                  transition: 'all 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
+                  boxShadow: isExpanded ? `0 10px 30px rgba(0,0,0,0.5), 0 0 20px ${faq.badgeColor}` : 'none'
                 }}
               >
-                {/* Accordion Question Header */}
-                <div
+                {/* Accordion Header */}
+                <div 
                   onClick={() => toggleAccordion(faq.id)}
                   style={{
                     padding: '18px 24px',
                     display: 'flex',
-                    alignItems: 'center',
                     justifyContent: 'space-between',
+                    alignItems: 'center',
                     cursor: 'pointer',
                     userSelect: 'none',
-                    background: isExpanded ? 'rgba(139, 92, 246, 0.05)' : 'transparent'
+                    background: isExpanded ? 'rgba(255,255,255,0.02)' : 'transparent'
                   }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flex: 1, paddingRight: '12px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: 1, paddingRight: '16px' }}>
                     <span 
-                      style={{
-                        background: faq.badgeColor,
+                      className="badge" 
+                      style={{ 
+                        background: faq.badgeColor, 
+                        color: faq.badgeText, 
                         border: `1px solid ${faq.badgeBorder}`,
-                        color: faq.badgeText,
                         fontSize: '0.72rem',
                         fontWeight: 700,
-                        padding: '3px 8px',
-                        borderRadius: '6px',
-                        whiteSpace: 'nowrap'
+                        flexShrink: 0
                       }}
                     >
                       {faq.categoryLabel}
                     </span>
-                    <h4 style={{ 
+                    <h3 style={{ 
                       fontSize: '0.96rem', 
                       fontWeight: 700, 
                       color: isExpanded ? '#FFFFFF' : '#E2E8F0', 
@@ -543,108 +688,147 @@ export default function FaqPage({ onOpenCopilot, onOpenDocs }) {
                       lineHeight: '1.4'
                     }}>
                       {faq.question}
-                    </h4>
+                    </h3>
                   </div>
 
-                  <div style={{ color: isExpanded ? 'var(--accent-cyan)' : 'var(--text-muted)' }}>
-                    {isExpanded ? <ChevronUp size={20} /> : <ChevronDown size={20} />}
+                  <div style={{
+                    width: '28px',
+                    height: '28px',
+                    borderRadius: '8px',
+                    background: isExpanded ? 'rgba(255,255,255,0.1)' : 'rgba(255,255,255,0.04)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    color: isExpanded ? '#FFFFFF' : 'var(--text-muted)',
+                    flexShrink: 0
+                  }}>
+                    {isExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
                   </div>
                 </div>
 
-                {/* Accordion Expanded Content */}
+                {/* Accordion Body */}
                 {isExpanded && (
                   <div style={{
                     padding: '0 24px 24px 24px',
-                    borderTop: '1px solid rgba(255, 255, 255, 0.05)',
-                    color: '#CBD5E1',
-                    fontSize: '0.88rem',
-                    lineHeight: '1.6'
+                    borderTop: '1px solid rgba(255,255,255,0.05)',
+                    paddingTop: '18px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '16px'
                   }}>
-                    <p style={{ margin: '16px 0 12px 0' }}>
-                      {faq.answer}
-                    </p>
+                    {/* Plain Text Answer */}
+                    <div style={{ 
+                      fontSize: '0.9rem', 
+                      color: '#CBD5E1', 
+                      lineHeight: '1.65',
+                      letterSpacing: '0.01em'
+                    }}>
+                      {faq.answer.split('\n\n').map((paragraph, pIdx) => (
+                        <p key={pIdx} style={{ margin: pIdx === 0 ? 0 : '10px 0 0 0' }}>
+                          {paragraph}
+                        </p>
+                      ))}
+                    </div>
 
-                    {/* Bullet Points if any */}
+                    {/* Bullet Points */}
                     {faq.bulletPoints && (
-                      <ul style={{ margin: '8px 0 14px 20px', padding: 0 }}>
-                        {faq.bulletPoints.map((pt, idx) => (
-                          <li key={idx} style={{ marginBottom: '6px' }}>
-                            <span dangerouslySetInnerHTML={{ 
-                              __html: pt.replace(/\*\*(.*?)\*\*/g, '<strong style="color: #FFFFFF;">$1</strong>') 
-                            }} />
-                          </li>
+                      <div style={{
+                        background: 'rgba(0,0,0,0.3)',
+                        border: '1px solid rgba(255,255,255,0.05)',
+                        borderRadius: '10px',
+                        padding: '14px 18px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '10px'
+                      }}>
+                        {faq.bulletPoints.map((pt, ptIdx) => (
+                          <div key={ptIdx} style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', fontSize: '0.86rem', color: '#E2E8F0', lineHeight: '1.5' }}>
+                            <span style={{ color: faq.badgeText, fontSize: '1rem', lineHeight: '1.2' }}>•</span>
+                            <span>
+                              {pt.startsWith('**') ? (
+                                <>
+                                  <strong style={{ color: '#FFFFFF' }}>{pt.split('**')[1]}</strong>
+                                  {pt.split('**')[2]}
+                                </>
+                              ) : pt}
+                            </span>
+                          </div>
                         ))}
-                      </ul>
-                    )}
-
-                    {/* Steps / Code Snippets if any */}
-                    {faq.steps && (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginTop: '12px' }}>
-                        {faq.steps.map((step, idx) => {
-                          const codeKey = `${faq.id}-${idx}`;
-                          const isCopied = copiedCodeId === codeKey;
-                          return (
-                            <div key={idx} style={{
-                              background: '#090D16',
-                              border: '1px solid var(--border-color)',
-                              borderRadius: '8px',
-                              padding: '12px 16px'
-                            }}>
-                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                                <span style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--accent-cyan)' }}>
-                                  {step.title}
-                                </span>
-                                <button
-                                  onClick={(e) => { e.stopPropagation(); copyCode(step.code, codeKey); }}
-                                  style={{
-                                    background: isCopied ? 'rgba(16, 185, 129, 0.2)' : 'rgba(255, 255, 255, 0.06)',
-                                    border: isCopied ? '1px solid #10B981' : '1px solid var(--border-color)',
-                                    color: isCopied ? '#34D399' : 'var(--text-muted)',
-                                    borderRadius: '6px',
-                                    padding: '4px 8px',
-                                    fontSize: '0.72rem',
-                                    cursor: 'pointer',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    gap: '4px'
-                                  }}
-                                >
-                                  {isCopied ? <Check size={12} /> : <Copy size={12} />}
-                                  <span>{isCopied ? 'Copied' : 'Copy'}</span>
-                                </button>
-                              </div>
-                              <pre style={{
-                                margin: 0,
-                                fontFamily: 'monospace',
-                                fontSize: '0.8rem',
-                                color: '#A7F3D0',
-                                overflowX: 'auto',
-                                whiteSpace: 'pre-wrap',
-                                wordBreak: 'break-all'
-                              }}>
-                                {step.code}
-                              </pre>
-                            </div>
-                          );
-                        })}
                       </div>
                     )}
 
-                    {/* Pro Tip / Security Note */}
+                    {/* Interactive Code Snippets / Steps */}
+                    {faq.steps && (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                        {faq.steps.map((step, sIdx) => (
+                          <div 
+                            key={sIdx}
+                            style={{
+                              background: '#070A12',
+                              border: '1px solid var(--border-color)',
+                              borderRadius: '10px',
+                              overflow: 'hidden'
+                            }}
+                          >
+                            <div style={{
+                              padding: '8px 14px',
+                              background: '#0D1322',
+                              borderBottom: '1px solid rgba(255,255,255,0.06)',
+                              fontSize: '0.78rem',
+                              fontWeight: 600,
+                              color: '#94A3B8',
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center'
+                            }}>
+                              <span>{step.title}</span>
+                              <button
+                                onClick={() => copyCode(step.code, `${faq.id}-step-${sIdx}`)}
+                                style={{
+                                  background: 'transparent',
+                                  border: 'none',
+                                  color: copiedCodeId === `${faq.id}-step-${sIdx}` ? '#10B981' : '#64748B',
+                                  cursor: 'pointer',
+                                  fontSize: '0.74rem',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: '4px'
+                                }}
+                              >
+                                {copiedCodeId === `${faq.id}-step-${sIdx}` ? <Check size={12} /> : <Copy size={12} />}
+                                <span>{copiedCodeId === `${faq.id}-step-${sIdx}` ? 'Copied' : 'Copy'}</span>
+                              </button>
+                            </div>
+                            <pre style={{
+                              margin: 0,
+                              padding: '12px 14px',
+                              color: '#A7F3D0',
+                              fontSize: '0.82rem',
+                              fontFamily: 'monospace',
+                              overflowX: 'auto',
+                              lineHeight: '1.4'
+                            }}>
+                              <code>{step.code}</code>
+                            </pre>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Pro Tip */}
                     {faq.tip && (
                       <div style={{
-                        marginTop: '14px',
                         background: 'rgba(59, 130, 246, 0.08)',
                         border: '1px solid rgba(59, 130, 246, 0.25)',
-                        borderRadius: '8px',
-                        padding: '10px 14px',
+                        borderRadius: '10px',
+                        padding: '12px 16px',
+                        fontSize: '0.84rem',
+                        color: '#93C5FD',
                         display: 'flex',
                         alignItems: 'center',
-                        gap: '10px',
-                        fontSize: '0.82rem',
-                        color: '#93C5FD'
+                        gap: '10px'
                       }}>
-                        <ShieldCheck size={16} color="#60A5FA" style={{ flexShrink: 0 }} />
+                        <span style={{ fontSize: '1rem' }}>💡</span>
                         <span>{faq.tip}</span>
                       </div>
                     )}
@@ -653,53 +837,6 @@ export default function FaqPage({ onOpenCopilot, onOpenDocs }) {
               </div>
             );
           })
-        )}
-      </div>
-
-      {/* Bottom CTA Card */}
-      <div style={{
-        background: 'linear-gradient(135deg, rgba(139, 92, 246, 0.15), rgba(59, 130, 246, 0.15))',
-        border: '1px solid rgba(139, 92, 246, 0.3)',
-        borderRadius: '16px',
-        padding: '24px 32px',
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        flexWrap: 'wrap',
-        gap: '16px'
-      }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-          <div style={{
-            width: '42px',
-            height: '42px',
-            borderRadius: '12px',
-            background: 'linear-gradient(135deg, #8B5CF6, #EC4899)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            boxShadow: '0 0 15px rgba(236, 72, 153, 0.4)'
-          }}>
-            <MessageSquare size={20} color="#FFFFFF" />
-          </div>
-          <div>
-            <h4 style={{ fontSize: '1.05rem', fontWeight: 800, color: '#FFFFFF', margin: 0 }}>
-              Have a custom cluster question?
-            </h4>
-            <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', margin: '4px 0 0 0' }}>
-              The AI SRE Copilot is grounded in your active telemetry to answer real-time questions about your workloads.
-            </p>
-          </div>
-        </div>
-
-        {onOpenCopilot && (
-          <button 
-            className="btn btn-primary"
-            onClick={() => { soundFx.playClick(); onOpenCopilot(); }}
-            style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 18px', fontSize: '0.85rem' }}
-          >
-            <Bot size={16} />
-            <span>Open SRE Copilot</span>
-          </button>
         )}
       </div>
     </div>
