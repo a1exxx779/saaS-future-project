@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
+from app.api.telemetry_routes import broadcaster
 from app.db.database import SessionLocal
 from app.db.models import AlertConfigDB, ClusterDB, IncidentDB
 from app.k8s.collector import K8sClusterCollector
@@ -16,20 +17,17 @@ logger = logging.getLogger("cluster_poller")
 
 
 class ClusterPollerService:
-    def __init__(self, poll_interval_seconds: int = 60):
+    def __init__(self, poll_interval_seconds: int = 15):
         self.poll_interval = poll_interval_seconds
         self.scheduler = AsyncIOScheduler()
         self.is_running = False
 
     def start(self):
         if not self.is_running:
-            jitter_seconds = random.uniform(-5, 5)
-            effective_interval = max(30, int(self.poll_interval + jitter_seconds))
-
-            self.scheduler.add_job(self.poll_all_clusters, "interval", seconds=effective_interval, id="k8s_cluster_poller", replace_existing=True)
+            self.scheduler.add_job(self.poll_all_clusters, "interval", seconds=self.poll_interval, id="k8s_cluster_poller", replace_existing=True)
             self.scheduler.start()
             self.is_running = True
-            logger.info(f"Started ClusterPollerService with staggered jitter interval: {effective_interval}s")
+            logger.info(f"Started ClusterPollerService with fast liveness interval: {self.poll_interval}s")
 
     def stop(self):
         if self.is_running:
@@ -41,7 +39,6 @@ class ClusterPollerService:
         db = SessionLocal()
         try:
             clusters = db.query(ClusterDB).all()
-            logger.info(f"Background Poller: evaluating health for {len(clusters)} clusters...")
 
             for cluster in clusters:
                 try:
@@ -58,15 +55,38 @@ class ClusterPollerService:
     async def _evaluate_cluster_health(self, db, cluster: ClusterDB):
         now = datetime.now(timezone.utc)
 
-        # Deadman's Switch Heartbeat Monitor for Agent Clusters (> 3 mins disconnected)
+        # Heartbeat Liveness Monitor for Agent Clusters (> 45s disconnected)
         if not cluster.is_mock and cluster.kubeconfig_content == "agent-push":
             if cluster.last_telemetry_pushed_at:
                 try:
-                    last_push = datetime.fromisoformat(cluster.last_telemetry_pushed_at)
-                    if (now - last_push).total_seconds() > 180:
-                        logger.warning(f"Deadman's Switch: Private Agent {cluster.name} missed heartbeats for > 3 mins.")
-                        cluster.overall_status = "Critical"
-                        await self._dispatch_deadmans_alert(db, cluster)
+                    pushed_str = cluster.last_telemetry_pushed_at.replace("Z", "+00:00")
+                    if " " in pushed_str and "+" not in pushed_str:
+                        last_push = datetime.strptime(pushed_str.split(" UTC")[0], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+                    else:
+                        last_push = datetime.fromisoformat(pushed_str)
+
+                    age_sec = (now - last_push).total_seconds()
+                    if age_sec > 45:
+                        new_status = "Warning" if age_sec < 90 else "Critical"
+                        status_changed = cluster.overall_status != new_status
+                        cluster.overall_status = new_status
+
+                        if status_changed:
+                            logger.warning(f"Heartbeat Sentinel: Agent {cluster.name} missed heartbeats ({int(age_sec)}s). Status -> {new_status}")
+                            try:
+                                await broadcaster.broadcast({
+                                    "event": "CLUSTER_TELEMETRY_UPDATED",
+                                    "cluster_id": cluster.id,
+                                    "cluster_name": cluster.name,
+                                    "overall_status": new_status,
+                                    "problematic_pods_count": max(cluster.problematic_pods_count or 0, 1),
+                                    "timestamp": now.isoformat(),
+                                })
+                            except Exception:
+                                pass
+
+                        if age_sec > 180:
+                            await self._dispatch_deadmans_alert(db, cluster)
                         return
                 except Exception as ex:
                     logger.warning(f"Error parsing last_telemetry_pushed_at: {ex}")

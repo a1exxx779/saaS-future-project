@@ -108,10 +108,37 @@ def list_clusters(db: Session = Depends(get_db), user: Optional[UserDB] = Depend
             c.total_nodes = overview.total_nodes
             c.problematic_pods_count = overview.problematic_pods_count
 
+        # Heartbeat Liveness Sentinel for Outbound Agent Clusters (> 45s since last push)
+        if not c.is_mock and c.kubeconfig_content == "agent-push" and c.last_telemetry_pushed_at:
+            try:
+                pushed_str = c.last_telemetry_pushed_at.replace("Z", "+00:00")
+                if " " in pushed_str and "+" not in pushed_str:
+                    pushed_dt = datetime.strptime(pushed_str.split(" UTC")[0], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+                else:
+                    pushed_dt = datetime.fromisoformat(pushed_str)
+
+                age_sec = (datetime.now(timezone.utc) - pushed_dt).total_seconds()
+                if age_sec > 45:
+                    overview.overall_status = "Warning" if age_sec < 90 else "Critical"
+                    c.overall_status = overview.overall_status
+                    disconnect_issue = PodIssue(
+                        namespace="zelqora-agent",
+                        pod_name="outbound-daemon",
+                        status="HeartbeatLost",
+                        reason="Agent Disconnected",
+                        message=f"No telemetry received for {int(age_sec)}s. Verify agent.py is running in cluster.",
+                        restart_count=0
+                    )
+                    overview.issues.insert(0, disconnect_issue)
+                    overview.problematic_pods_count = max(overview.problematic_pods_count, 1)
+                    c.problematic_pods_count = overview.problematic_pods_count
+            except Exception:
+                pass
+
         overviews.append(overview)
 
     db.commit()
-    response_cache.set(cache_key, overviews, ttl_seconds=10)
+    response_cache.set(cache_key, overviews, ttl_seconds=5)
     return overviews
 
 

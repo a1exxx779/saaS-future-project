@@ -210,9 +210,9 @@ export default function App() {
         {/* Top Summary Banner */}
         {(() => {
           const totalClustersCount = clusters.length;
-          const healthyClustersCount = clusters.filter(c => (c.problematic_pods_count || 0) === 0 && (c.ready_nodes || 0) > 0).length;
-          const warningClustersCount = clusters.filter(c => (c.problematic_pods_count || 0) > 0 && (c.problematic_pods_count || 0) <= 2).length;
-          const criticalClustersCount = clusters.filter(c => (c.problematic_pods_count || 0) > 2 || ((c.ready_nodes || 0) < (c.total_nodes || 0) && (c.total_nodes || 0) > 0)).length;
+          const criticalClustersCount = clusters.filter(c => c.overall_status === 'Critical' || (c.problematic_pods_count || 0) > 2 || ((c.ready_nodes || 0) < (c.total_nodes || 0) && (c.total_nodes || 0) > 0)).length;
+          const warningClustersCount = clusters.filter(c => (c.overall_status === 'Warning' || ((c.problematic_pods_count || 0) > 0 && (c.problematic_pods_count || 0) <= 2)) && c.overall_status !== 'Critical').length;
+          const healthyClustersCount = clusters.filter(c => c.overall_status === 'Healthy' && (c.problematic_pods_count || 0) === 0 && (c.ready_nodes || 0) > 0).length;
           const fleetHealthPct = totalClustersCount === 0 ? 100 : Math.round((healthyClustersCount / totalClustersCount) * 100);
 
           return (
