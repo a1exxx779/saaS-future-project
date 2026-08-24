@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.11.0](https://github.com/a1exxx779/saaS-future-project/compare/zelqora-v1.10.0...zelqora-v1.11.0) (2026-08-24)
+
+
+### Features
+
+* **3d:** add magnetic hover pause, pointer cursor, and full badge hitbox selection ([5d9c35b](https://github.com/a1exxx779/saaS-future-project/commit/5d9c35b29b5bf8f3bedd0ff5307a5a969d54c57a))
+* **db:** add db:reset npm script for 1-click clean database slate ([cb69e14](https://github.com/a1exxx779/saaS-future-project/commit/cb69e14837cedf31c08e88d109773da6b5c8e7a1))
+* **faq:** add interactive FAQ and enterprise security knowledge base to frontend ([a6d231b](https://github.com/a1exxx779/saaS-future-project/commit/a6d231b58210cf6eb7cbc08603b672305c7b09f5))
+* **faq:** add searchable combobox dropdown and tailored self-healing safety entries ([8794e80](https://github.com/a1exxx779/saaS-future-project/commit/8794e806cc750ef27a68d0e23373d5f074e87e94))
+* **realtime:** implement 0ms zero-refresh direct in-memory SSE telemetry state merger ([c094921](https://github.com/a1exxx779/saaS-future-project/commit/c09492159da1ae97cf1975198c7f032ff0cae2fa))
+* **self-heal:** implement scenario-tailored 1-click self-healing across frontend, backend, and agent ([e89482c](https://github.com/a1exxx779/saaS-future-project/commit/e89482ce97018be393dcfdfa79b12ed7e10e3a6e))
+
+
+### Bug Fixes
+
+* **demo:** remove try live terminal action on slide 4 to streamline presentation completion ([9af0958](https://github.com/a1exxx779/saaS-future-project/commit/9af095867a9bbaa692cb07a97624e2ca3e27f153))
+* **sync:** standardize KPI counters by overall_status and add 45s heartbeat liveness sentinel with SSE broadcast ([899fcbd](https://github.com/a1exxx779/saaS-future-project/commit/899fcbd34d2d71b7cd6c7b1ab9bb9ff9dd9947f0))
+
 ## [1.10.0](https://github.com/a1exxx779/saaS-future-project/compare/zelqora-v1.9.0...zelqora-v1.10.0) (2026-08-24)
 
 
