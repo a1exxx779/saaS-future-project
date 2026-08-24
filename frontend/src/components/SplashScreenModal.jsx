@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { Sparkles, Terminal, BookOpen, Orbit, Bot, Shield, Zap, X, Check, ArrowRight, Play, Activity } from 'lucide-react';
+import { BookOpen, Orbit, Shield, Zap, DollarSign, X, ArrowRight, Play, Activity } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 
-export default function SplashScreenModal({ onClose, onOpenTerminal, onOpenDocs, onOpenPresentation }) {
+export default function SplashScreenModal({ onClose, onOpenDocs, onOpenPresentation }) {
   const [dontShowAgain, setDontShowAgain] = useState(false);
 
   const handleDismiss = () => {
@@ -14,14 +14,14 @@ export default function SplashScreenModal({ onClose, onOpenTerminal, onOpenDocs,
   };
 
   return (
-    <div className="modal-overlay" onClick={handleDismiss} style={{ backdropFilter: 'blur(12px)', zIndex: 4000 }}>
+    <div className="modal-overlay" onClick={handleDismiss} style={{ backdropFilter: 'blur(14px)', zIndex: 4000 }}>
       <div 
         className="modal-content" 
         style={{ 
-          maxWidth: '860px', 
+          maxWidth: '880px', 
           background: 'linear-gradient(135deg, #070A12 0%, #0F172A 100%)', 
-          border: '1px solid rgba(139, 92, 246, 0.4)',
-          boxShadow: '0 0 60px rgba(139, 92, 246, 0.3)',
+          border: '1px solid rgba(139, 92, 246, 0.45)',
+          boxShadow: '0 0 70px rgba(139, 92, 246, 0.35)',
           padding: '36px',
           borderRadius: '24px',
           position: 'relative',
@@ -32,11 +32,11 @@ export default function SplashScreenModal({ onClose, onOpenTerminal, onOpenDocs,
         {/* Background Ambient Glow */}
         <div style={{
           position: 'absolute',
-          top: '-80px',
-          right: '-80px',
-          width: '260px',
-          height: '260px',
-          background: 'radial-gradient(circle, rgba(139, 92, 246, 0.25) 0%, transparent 70%)',
+          top: '-90px',
+          right: '-90px',
+          width: '280px',
+          height: '280px',
+          background: 'radial-gradient(circle, rgba(139, 92, 246, 0.28) 0%, transparent 70%)',
           pointerEvents: 'none'
         }} />
 
@@ -44,8 +44,8 @@ export default function SplashScreenModal({ onClose, onOpenTerminal, onOpenDocs,
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '20px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
             <div style={{
-              width: '44px',
-              height: '44px',
+              width: '46px',
+              height: '46px',
               borderRadius: '12px',
               background: 'linear-gradient(135deg, #3B82F6, #8B5CF6)',
               display: 'flex',
@@ -73,54 +73,65 @@ export default function SplashScreenModal({ onClose, onOpenTerminal, onOpenDocs,
           borderLeft: '4px solid var(--accent-purple)',
           padding: '16px 20px',
           borderRadius: '0 12px 12px 0',
-          marginBottom: '28px'
+          marginBottom: '26px'
         }}>
           <h3 style={{ fontSize: '1.15rem', color: '#FFFFFF', fontWeight: 700, marginBottom: '6px' }}>
             "From Pod Crashes to Autonomous Fleet Harmony in Sub-10ms."
           </h3>
-          <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)', margin: 0, lineHeight: '1.5' }}>
-            ZELQORA unifies multi-cluster observability across Azure AKS, AWS EKS, Google GKE, and Red Hat OpenShift into a single interactive 3D planetary topology with AI-powered zero-downtime auto-healing.
+          <p style={{ fontSize: '0.86rem', color: 'var(--text-secondary)', margin: 0, lineHeight: '1.5' }}>
+            ZELQORA unifies multi-cluster observability across Azure AKS, AWS EKS, Google GKE, OpenShift, and on-premise bare-metal into an interactive 3D planetary topology with real-time autonomous self-healing and zero-inbound security.
           </p>
         </div>
 
-        {/* Feature Grid */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '16px', marginBottom: '32px' }}>
-          {/* Card 1 */}
-          <div style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', borderRadius: '14px', padding: '18px' }}>
-            <div style={{ width: '32px', height: '32px', borderRadius: '8px', background: 'rgba(6, 182, 212, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '12px' }}>
+        {/* 4-Pillar Modern Feature Grid */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '14px', marginBottom: '28px' }}>
+          {/* Card 1: 3D Universe */}
+          <div style={{ background: 'rgba(0,0,0,0.35)', border: '1px solid var(--border-color)', borderRadius: '14px', padding: '16px' }}>
+            <div style={{ width: '32px', height: '32px', borderRadius: '8px', background: 'rgba(6, 182, 212, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '10px' }}>
               <Orbit size={18} color="var(--accent-cyan)" />
             </div>
-            <h4 style={{ fontSize: '0.95rem', color: '#FFFFFF', fontWeight: 700, marginBottom: '6px' }}>3D Fleet Universe</h4>
-            <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', lineHeight: '1.4', margin: 0 }}>
-              Live planetary orbital canvas rendering cluster health, node capacity, and energy particle streams in real time.
+            <h4 style={{ fontSize: '0.9rem', color: '#FFFFFF', fontWeight: 700, marginBottom: '6px' }}>3D Fleet Galaxy</h4>
+            <p style={{ fontSize: '0.76rem', color: 'var(--text-muted)', lineHeight: '1.4', margin: 0 }}>
+              Real-time 60 FPS orbital HUD displaying planetary cluster health, node capacity, and instant search.
             </p>
           </div>
 
-          {/* Card 2 */}
-          <div style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', borderRadius: '14px', padding: '18px' }}>
-            <div style={{ width: '32px', height: '32px', borderRadius: '8px', background: 'rgba(139, 92, 246, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '12px' }}>
-              <Bot size={18} color="var(--accent-purple)" />
+          {/* Card 2: 1-Click Self-Healing */}
+          <div style={{ background: 'rgba(0,0,0,0.35)', border: '1px solid var(--border-color)', borderRadius: '14px', padding: '16px' }}>
+            <div style={{ width: '32px', height: '32px', borderRadius: '8px', background: 'rgba(245, 158, 11, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '10px' }}>
+              <Zap size={18} color="#F59E0B" />
             </div>
-            <h4 style={{ fontSize: '0.95rem', color: '#FFFFFF', fontWeight: 700, marginBottom: '6px' }}>AI 1-Liner Fixes</h4>
-            <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', lineHeight: '1.4', margin: 0 }}>
-              Instant diagnosis of OOMKilled, CrashLoopBackOff, and ImagePullBackOff with 1-click zero-downtime kubectl fixes.
+            <h4 style={{ fontSize: '0.9rem', color: '#FFFFFF', fontWeight: 700, marginBottom: '6px' }}>1-Click Self-Heal</h4>
+            <p style={{ fontSize: '0.76rem', color: 'var(--text-muted)', lineHeight: '1.4', margin: 0 }}>
+              Instantly resolve CrashLoopBackOff and OOMKilled via rolling restarts and dynamic memory limit scaling.
             </p>
           </div>
 
-          {/* Card 3 */}
-          <div style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', borderRadius: '14px', padding: '18px' }}>
-            <div style={{ width: '32px', height: '32px', borderRadius: '8px', background: 'rgba(16, 185, 129, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '12px' }}>
+          {/* Card 3: Zero-Inbound Security */}
+          <div style={{ background: 'rgba(0,0,0,0.35)', border: '1px solid var(--border-color)', borderRadius: '14px', padding: '16px' }}>
+            <div style={{ width: '32px', height: '32px', borderRadius: '8px', background: 'rgba(16, 185, 129, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '10px' }}>
               <Shield size={18} color="#10B981" />
             </div>
-            <h4 style={{ fontSize: '0.95rem', color: '#FFFFFF', fontWeight: 700, marginBottom: '6px' }}>Zero-Port Egress</h4>
-            <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', lineHeight: '1.4', margin: 0 }}>
-              Deploy into private enterprise VNets and OpenShift clusters without opening dangerous inbound firewall ports.
+            <h4 style={{ fontSize: '0.9rem', color: '#FFFFFF', fontWeight: 700, marginBottom: '6px' }}>Zero-Port Egress</h4>
+            <p style={{ fontSize: '0.76rem', color: 'var(--text-muted)', lineHeight: '1.4', margin: 0 }}>
+              Outbound-only HTTPS polling with zero open inbound firewall ports, VPNs, or cluster secret exposure.
+            </p>
+          </div>
+
+          {/* Card 4: FinOps & SLA */}
+          <div style={{ background: 'rgba(0,0,0,0.35)', border: '1px solid var(--border-color)', borderRadius: '14px', padding: '16px' }}>
+            <div style={{ width: '32px', height: '32px', borderRadius: '8px', background: 'rgba(139, 92, 246, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '10px' }}>
+              <DollarSign size={18} color="var(--accent-purple)" />
+            </div>
+            <h4 style={{ fontSize: '0.9rem', color: '#FFFFFF', fontWeight: 700, marginBottom: '6px' }}>FinOps & SLA</h4>
+            <p style={{ fontSize: '0.76rem', color: 'var(--text-muted)', lineHeight: '1.4', margin: 0 }}>
+              Dynamic cloud waste radar detecting unattached storage and idle pods alongside 99.98% SLA certification.
             </p>
           </div>
         </div>
 
         {/* Action CTA Buttons */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid var(--border-color)', paddingTop: '24px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid var(--border-color)', paddingTop: '22px' }}>
           <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem', color: 'var(--text-muted)', cursor: 'pointer' }}>
             <input 
               type="checkbox" 
@@ -143,15 +154,6 @@ export default function SplashScreenModal({ onClose, onOpenTerminal, onOpenDocs,
 
             <button 
               className="btn btn-secondary" 
-              onClick={() => { soundFx.playClick(); onOpenTerminal(); }}
-              style={{ fontSize: '0.82rem', padding: '10px 14px', borderColor: 'rgba(16, 185, 129, 0.4)', color: '#34D399', display: 'flex', alignItems: 'center', gap: '6px' }}
-            >
-              <Terminal size={15} />
-              <span>Web Terminal</span>
-            </button>
-
-            <button 
-              className="btn btn-secondary" 
               onClick={() => { soundFx.playClick(); onOpenPresentation(); }}
               style={{ fontSize: '0.82rem', padding: '10px 14px', borderColor: 'rgba(6, 182, 212, 0.4)', color: 'var(--accent-cyan)', display: 'flex', alignItems: 'center', gap: '6px' }}
             >
@@ -162,7 +164,7 @@ export default function SplashScreenModal({ onClose, onOpenTerminal, onOpenDocs,
             <button 
               className="btn btn-primary" 
               onClick={handleDismiss}
-              style={{ fontSize: '0.82rem', padding: '10px 16px', background: 'linear-gradient(135deg, #8B5CF6, #06B6D4)' }}
+              style={{ fontSize: '0.82rem', padding: '10px 18px', background: 'linear-gradient(135deg, #8B5CF6, #06B6D4)', display: 'flex', alignItems: 'center', gap: '6px' }}
             >
               <span>Enter Dashboard</span>
               <ArrowRight size={15} />
