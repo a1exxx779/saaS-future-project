@@ -12,8 +12,9 @@ export default function InUniverseClusterHUD({
 
   if (!cluster) return null;
 
-  const isHealthy = cluster.overall_status === 'Healthy' && (cluster.problematic_pods_count || 0) === 0 && !remediated;
-  const isCritical = cluster.overall_status === 'Critical' || (cluster.problematic_pods_count || 0) > 2;
+  const isOffline = cluster.overall_status === 'Offline';
+  const isHealthy = !isOffline && cluster.overall_status === 'Healthy' && (cluster.problematic_pods_count || 0) === 0 && !remediated;
+  const isCritical = !isOffline && (cluster.overall_status === 'Critical' || (cluster.problematic_pods_count || 0) > 2);
 
   const handleSelfHeal = async () => {
     soundFx.playClick();
@@ -119,8 +120,8 @@ export default function InUniverseClusterHUD({
       <div style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '18px', flex: 1 }}>
         {/* Status Banner */}
         <div style={{
-          background: (remediated || isHealthy) ? 'rgba(16, 185, 129, 0.12)' : 'rgba(239, 68, 68, 0.15)',
-          border: `1px solid ${(remediated || isHealthy) ? 'rgba(16, 185, 129, 0.4)' : 'rgba(239, 68, 68, 0.4)'}`,
+          background: isOffline ? 'rgba(100, 116, 139, 0.15)' : ((remediated || isHealthy) ? 'rgba(16, 185, 129, 0.12)' : 'rgba(239, 68, 68, 0.15)'),
+          border: `1px solid ${isOffline ? 'rgba(100, 116, 139, 0.4)' : ((remediated || isHealthy) ? 'rgba(16, 185, 129, 0.4)' : 'rgba(239, 68, 68, 0.4)')}`,
           borderRadius: '12px',
           padding: '14px 16px',
           display: 'flex',
@@ -128,22 +129,24 @@ export default function InUniverseClusterHUD({
           alignItems: 'center'
         }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            {(remediated || isHealthy) ? (
+            {isOffline ? (
+              <Server size={22} color="#94A3B8" />
+            ) : (remediated || isHealthy) ? (
               <ShieldCheck size={22} color="#10B981" />
             ) : (
               <AlertTriangle size={22} color="#EF4444" />
             )}
             <div>
-              <div style={{ fontWeight: 700, fontSize: '0.9rem', color: (remediated || isHealthy) ? '#A7F3D0' : '#FECACA' }}>
-                {remediated ? 'Cluster Successfully Healed' : (isHealthy ? 'Operational & Healthy' : 'Degraded Cluster Health')}
+              <div style={{ fontWeight: 700, fontSize: '0.9rem', color: isOffline ? '#94A3B8' : ((remediated || isHealthy) ? '#A7F3D0' : '#FECACA') }}>
+                {isOffline ? 'Cluster Offline / Dormant' : (remediated ? 'Cluster Successfully Healed' : (isHealthy ? 'Operational & Healthy' : 'Degraded Cluster Health'))}
               </div>
               <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                {remediated ? 'Zero-downtime rolling restart applied' : (isHealthy ? 'All pods passing readiness probes' : `${cluster.problematic_pods_count || 1} pod crash incident detected`)}
+                {isOffline ? 'No agent heartbeat received (>90s). Sandbox or agent disconnected.' : (remediated ? 'Zero-downtime rolling restart applied' : (isHealthy ? 'All pods passing readiness probes' : `${cluster.problematic_pods_count || 1} pod crash incident detected`))}
               </div>
             </div>
           </div>
 
-          <span className={`badge ${(remediated || isHealthy) ? 'badge-healthy' : 'badge-critical'}`} style={{ fontSize: '0.72rem' }}>
+          <span className={`badge ${isOffline ? 'badge-offline' : ((remediated || isHealthy) ? 'badge-healthy' : 'badge-critical')}`} style={{ fontSize: '0.72rem' }}>
             {remediated ? 'Healthy' : cluster.overall_status}
           </span>
         </div>
@@ -152,15 +155,15 @@ export default function InUniverseClusterHUD({
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
           <div style={{ background: '#070A12', border: '1px solid var(--border-color)', borderRadius: '10px', padding: '12px' }}>
             <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginBottom: '4px' }}>Nodes Ready</div>
-            <div style={{ fontSize: '1.25rem', fontWeight: 800, color: '#38BDF8' }}>
+            <div style={{ fontSize: '1.25rem', fontWeight: 800, color: isOffline ? '#64748B' : '#38BDF8' }}>
               {cluster.ready_nodes} / {cluster.total_nodes}
             </div>
-            <div style={{ fontSize: '0.68rem', color: '#10B981' }}>100% Control Plane Up</div>
+            <div style={{ fontSize: '0.68rem', color: isOffline ? '#64748B' : '#10B981' }}>{isOffline ? 'Offline' : '100% Control Plane Up'}</div>
           </div>
 
           <div style={{ background: '#070A12', border: '1px solid var(--border-color)', borderRadius: '10px', padding: '12px' }}>
             <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginBottom: '4px' }}>Total Fleet Pods</div>
-            <div style={{ fontSize: '1.25rem', fontWeight: 800, color: '#A7F3D0' }}>
+            <div style={{ fontSize: '1.25rem', fontWeight: 800, color: isOffline ? '#64748B' : '#A7F3D0' }}>
               {cluster.total_pods || 0}
             </div>
             <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>Active Microservices</div>
@@ -168,11 +171,11 @@ export default function InUniverseClusterHUD({
 
           <div style={{ background: '#070A12', border: '1px solid var(--border-color)', borderRadius: '10px', padding: '12px' }}>
             <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginBottom: '4px' }}>Pod Issues</div>
-            <div style={{ fontSize: '1.25rem', fontWeight: 800, color: remediated ? '#10B981' : ((cluster.problematic_pods_count || 0) > 0 ? '#EF4444' : '#10B981') }}>
-              {remediated ? 0 : (cluster.problematic_pods_count || 0)}
+            <div style={{ fontSize: '1.25rem', fontWeight: 800, color: isOffline ? '#64748B' : (remediated ? '#10B981' : ((cluster.problematic_pods_count || 0) > 0 ? '#EF4444' : '#10B981')) }}>
+              {isOffline ? '—' : (remediated ? 0 : (cluster.problematic_pods_count || 0))}
             </div>
-            <div style={{ fontSize: '0.68rem', color: remediated ? '#10B981' : '#FCA5A5' }}>
-              {remediated ? '0 Failing' : `${cluster.problematic_pods_count || 0} Requiring Action`}
+            <div style={{ fontSize: '0.68rem', color: isOffline ? '#64748B' : (remediated ? '#10B981' : '#FCA5A5') }}>
+              {isOffline ? 'Cluster Dormant' : (remediated ? '0 Failing' : `${cluster.problematic_pods_count || 0} Requiring Action`)}
             </div>
           </div>
 

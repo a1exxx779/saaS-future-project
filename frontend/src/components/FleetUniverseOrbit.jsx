@@ -25,14 +25,17 @@ export default function FleetUniverseOrbit({ clusters, rawClusters, searchQuery,
 
   // Filter clusters by health status lens
   const displayList = rawList.filter((c) => {
+    if (statusFilter === 'OFFLINE') {
+      return c.overall_status === 'Offline';
+    }
     if (statusFilter === 'CRITICAL') {
-      return c.overall_status === 'Critical' || (c.problematic_pods_count || 0) > 2;
+      return (c.overall_status === 'Critical' || (c.problematic_pods_count || 0) > 2) && c.overall_status !== 'Offline';
     }
     if (statusFilter === 'WARNING') {
-      return (c.overall_status === 'Warning' || ((c.problematic_pods_count || 0) > 0 && (c.problematic_pods_count || 0) <= 2)) && c.overall_status !== 'Critical';
+      return (c.overall_status === 'Warning' || ((c.problematic_pods_count || 0) > 0 && (c.problematic_pods_count || 0) <= 2)) && c.overall_status !== 'Critical' && c.overall_status !== 'Offline';
     }
     if (statusFilter === 'HEALTHY') {
-      return c.overall_status === 'Healthy' && (c.problematic_pods_count || 0) === 0;
+      return c.overall_status === 'Healthy' && (c.problematic_pods_count || 0) === 0 && c.overall_status !== 'Offline';
     }
     return true;
   });
@@ -42,9 +45,10 @@ export default function FleetUniverseOrbit({ clusters, rawClusters, searchQuery,
 
   // Counts for filter pills
   const totalCount = rawList.length;
-  const criticalCount = rawList.filter(c => c.overall_status === 'Critical' || (c.problematic_pods_count || 0) > 2).length;
-  const warningCount = rawList.filter(c => (c.overall_status === 'Warning' || ((c.problematic_pods_count || 0) > 0 && (c.problematic_pods_count || 0) <= 2)) && c.overall_status !== 'Critical').length;
-  const healthyCount = rawList.filter(c => c.overall_status === 'Healthy' && (c.problematic_pods_count || 0) === 0).length;
+  const offlineCount = rawList.filter(c => c.overall_status === 'Offline').length;
+  const criticalCount = rawList.filter(c => (c.overall_status === 'Critical' || (c.problematic_pods_count || 0) > 2) && c.overall_status !== 'Offline').length;
+  const warningCount = rawList.filter(c => (c.overall_status === 'Warning' || ((c.problematic_pods_count || 0) > 0 && (c.problematic_pods_count || 0) <= 2)) && c.overall_status !== 'Critical' && c.overall_status !== 'Offline').length;
+  const healthyCount = rawList.filter(c => c.overall_status === 'Healthy' && (c.problematic_pods_count || 0) === 0 && c.overall_status !== 'Offline').length;
 
   // Listen to fullscreen changes from browser (e.g. user pressed Esc)
   useEffect(() => {
@@ -88,9 +92,10 @@ export default function FleetUniverseOrbit({ clusters, rawClusters, searchQuery,
   }, [activeFullscreenCluster, displayList, selectedClusterIndex]);
 
   // --- MATHEMATICAL MULTI-TIER FIBONACCI ORBITAL LAYOUT ---
-  const criticalClusters = displayList.filter(c => c.overall_status === 'Critical' || (c.problematic_pods_count || 0) > 2);
-  const warningClusters = displayList.filter(c => (c.overall_status === 'Warning' || ((c.problematic_pods_count || 0) > 0 && (c.problematic_pods_count || 0) <= 2)) && !criticalClusters.includes(c));
-  const healthyClusters = displayList.filter(c => !criticalClusters.includes(c) && !warningClusters.includes(c));
+  const offlineClusters = displayList.filter(c => c.overall_status === 'Offline');
+  const criticalClusters = displayList.filter(c => (c.overall_status === 'Critical' || (c.problematic_pods_count || 0) > 2) && c.overall_status !== 'Offline');
+  const warningClusters = displayList.filter(c => (c.overall_status === 'Warning' || ((c.problematic_pods_count || 0) > 0 && (c.problematic_pods_count || 0) <= 2)) && !criticalClusters.includes(c) && c.overall_status !== 'Offline');
+  const healthyClusters = displayList.filter(c => !criticalClusters.includes(c) && !warningClusters.includes(c) && c.overall_status !== 'Offline');
 
   const displayClusters = [];
 
@@ -100,15 +105,17 @@ export default function FleetUniverseOrbit({ clusters, rawClusters, searchQuery,
       const angle = (idx / (count || 1)) * 2 * Math.PI + angleOffset;
       const x = 50 + Math.cos(angle) * rx;
       const y = 50 + Math.sin(angle) * ry;
-      const color = colorOverride || (c.overall_status === 'Healthy' ? '#10B981' : (c.overall_status === 'Warning' ? '#F59E0B' : '#EF4444'));
+      const isOff = c.overall_status === 'Offline';
+      const color = colorOverride || (isOff ? '#64748B' : (c.overall_status === 'Healthy' ? '#10B981' : (c.overall_status === 'Warning' ? '#F59E0B' : '#EF4444')));
       displayClusters.push({
         ...c,
         x: Math.max(6, Math.min(94, x)),
         y: Math.max(10, Math.min(90, y)),
         color,
         isMatch: hasActiveSearch,
-        isCritical: c.overall_status === 'Critical' || (c.problematic_pods_count || 0) > 2,
-        isWarning: c.overall_status === 'Warning' || (c.problematic_pods_count || 0) > 0
+        isOffline: isOff,
+        isCritical: !isOff && (c.overall_status === 'Critical' || (c.problematic_pods_count || 0) > 2),
+        isWarning: !isOff && (c.overall_status === 'Warning' || (c.problematic_pods_count || 0) > 0)
       });
     });
   };
@@ -129,6 +136,9 @@ export default function FleetUniverseOrbit({ clusters, rawClusters, searchQuery,
     placeOnRing(ringA, 38, 26, 1.2);
     placeOnRing(ringB, 46, 32, 0.4);
   }
+
+  // Tier 4: Offline / Dormant (Outer Quiet Orbit)
+  placeOnRing(offlineClusters, 47, 33, 2.1, '#64748B');
 
   const handleZoomIn = () => { soundFx.playClick(); setZoomLevel((prev) => Math.min(prev + 0.25, 2.2)); };
   const handleZoomOut = () => { soundFx.playClick(); setZoomLevel((prev) => Math.max(prev - 0.25, 0.6)); };
@@ -288,6 +298,29 @@ export default function FleetUniverseOrbit({ clusters, rawClusters, searchQuery,
               <span>({healthyCount})</span>
             </button>
           )}
+
+          {offlineCount > 0 && (
+            <button
+              onClick={() => { soundFx.playClick(); setStatusFilter('OFFLINE'); }}
+              style={{
+                background: statusFilter === 'OFFLINE' ? 'rgba(100, 116, 139, 0.35)' : 'rgba(15, 23, 42, 0.65)',
+                border: `1px solid ${statusFilter === 'OFFLINE' ? '#94A3B8' : 'rgba(100, 116, 139, 0.3)'}`,
+                borderRadius: '16px',
+                padding: '3px 10px',
+                fontSize: '0.72rem',
+                fontWeight: 700,
+                color: statusFilter === 'OFFLINE' ? '#FFFFFF' : '#94A3B8',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '5px'
+              }}
+            >
+              <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#64748B' }} />
+              <span>Offline</span>
+              <span>({offlineCount})</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -379,10 +412,10 @@ export default function FleetUniverseOrbit({ clusters, rawClusters, searchQuery,
                 y1={`${c.y}%`} 
                 x2="50%" 
                 y2="50%" 
-                stroke={c.isMatch ? '#38BDF8' : c.color} 
-                strokeWidth={c.isMatch ? "2" : (c.isCritical ? "1.8" : "0.8")} 
-                strokeOpacity={c.isMatch ? "0.8" : (c.isCritical ? "0.7" : "0.25")} 
-                strokeDasharray={c.isCritical ? "none" : "4 6"} 
+                stroke={c.isMatch ? '#38BDF8' : (c.isOffline ? 'rgba(100, 116, 139, 0.25)' : c.color)} 
+                strokeWidth={c.isMatch ? "2" : (c.isOffline ? "0.6" : (c.isCritical ? "1.8" : "0.8"))} 
+                strokeOpacity={c.isMatch ? "0.8" : (c.isOffline ? "0.2" : (c.isCritical ? "0.7" : "0.25"))} 
+                strokeDasharray={c.isOffline ? "2 6" : (c.isCritical ? "none" : "4 6")} 
               />
             ))}
 
@@ -432,18 +465,22 @@ export default function FleetUniverseOrbit({ clusters, rawClusters, searchQuery,
               >
                 {/* Node Gem / Star */}
                 <div style={{
-                  width: c.isCritical ? '22px' : (isHighDensity ? '14px' : '18px'),
-                  height: c.isCritical ? '22px' : (isHighDensity ? '14px' : '18px'),
-                  borderRadius: c.isCritical ? '50%' : '4px',
-                  transform: c.isCritical ? 'none' : 'rotate(45deg)',
+                  width: c.isOffline ? '12px' : (c.isCritical ? '22px' : (isHighDensity ? '14px' : '18px')),
+                  height: c.isOffline ? '12px' : (c.isCritical ? '22px' : (isHighDensity ? '14px' : '18px')),
+                  borderRadius: (c.isCritical || c.isOffline) ? '50%' : '4px',
+                  transform: (c.isCritical || c.isOffline) ? 'none' : 'rotate(45deg)',
                   background: c.color,
-                  boxShadow: c.isCritical 
-                    ? `0 0 20px #EF4444, 0 0 40px rgba(239, 68, 68, 0.7)`
-                    : (c.isMatch ? `0 0 25px #38BDF8` : `0 0 14px ${c.color}`),
+                  boxShadow: c.isOffline
+                    ? 'none'
+                    : (c.isCritical 
+                        ? `0 0 20px #EF4444, 0 0 40px rgba(239, 68, 68, 0.7)`
+                        : (c.isMatch ? `0 0 25px #38BDF8` : `0 0 14px ${c.color}`)),
                   border: isKeyboardSelected 
                     ? '2px solid #C084FC' 
-                    : (c.isCritical ? '2px solid #FFFFFF' : (c.isMatch ? '2px solid #38BDF8' : '1.5px solid rgba(255,255,255,0.9)')),
-                  animation: c.isCritical ? 'pulseGlow 1.5s infinite' : 'none'
+                    : (c.isOffline
+                        ? '1px solid rgba(148, 163, 184, 0.4)'
+                        : (c.isCritical ? '2px solid #FFFFFF' : (c.isMatch ? '2px solid #38BDF8' : '1.5px solid rgba(255,255,255,0.9)'))),
+                  animation: (c.isCritical && !c.isOffline) ? 'pulseGlow 1.5s infinite' : 'none'
                 }} />
 
                 {/* Auto-LOD Badge / Expansion */}
@@ -451,12 +488,16 @@ export default function FleetUniverseOrbit({ clusters, rawClusters, searchQuery,
                   <div style={{
                     background: isKeyboardSelected 
                       ? 'rgba(139, 92, 246, 0.5)'
-                      : (c.isCritical 
-                          ? 'rgba(239, 68, 68, 0.3)' 
-                          : (c.isMatch ? 'rgba(14, 165, 233, 0.3)' : 'rgba(15, 23, 42, 0.88)')),
+                      : (c.isOffline
+                          ? 'rgba(15, 23, 42, 0.85)'
+                          : (c.isCritical 
+                              ? 'rgba(239, 68, 68, 0.3)' 
+                              : (c.isMatch ? 'rgba(14, 165, 233, 0.3)' : 'rgba(15, 23, 42, 0.88)'))),
                     border: isKeyboardSelected 
                       ? '1px solid #C084FC' 
-                      : (c.isCritical ? '1px solid #EF4444' : (c.isMatch ? '1px solid #38BDF8' : '1px solid var(--border-color)')),
+                      : (c.isOffline
+                          ? '1px solid rgba(100, 116, 139, 0.3)'
+                          : (c.isCritical ? '1px solid #EF4444' : (c.isMatch ? '1px solid #38BDF8' : '1px solid var(--border-color)'))),
                     padding: '3px 8px',
                     borderRadius: '6px',
                     fontSize: '0.72rem',
@@ -470,9 +511,15 @@ export default function FleetUniverseOrbit({ clusters, rawClusters, searchQuery,
                     whiteSpace: 'nowrap'
                   }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+                      {c.isOffline && <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#64748B' }} />}
                       {c.isCritical && <AlertTriangle size={11} color="#EF4444" />}
                       <span>{c.name}</span>
-                      {c.problematic_pods_count > 0 && (
+                      {c.isOffline && (
+                        <span style={{ color: '#94A3B8', fontSize: '0.65rem', fontWeight: 600 }}>
+                          (Offline)
+                        </span>
+                      )}
+                      {!c.isOffline && c.problematic_pods_count > 0 && (
                         <span style={{ color: '#EF4444', fontSize: '0.68rem', fontWeight: 800 }}>
                           ({c.problematic_pods_count} crash)
                         </span>

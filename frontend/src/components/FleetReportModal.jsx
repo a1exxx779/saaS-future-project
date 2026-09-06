@@ -95,8 +95,9 @@ export default function FleetReportModal({ clusters = [], onClose }) {
     cluster_id: c.cluster_id || c.id,
     cluster_name: c.name,
     provider: c.provider || 'Kubernetes Cluster',
-    availability_pct: c.overall_status === 'Healthy' ? 100.0 : (c.overall_status === 'Warning' ? 99.92 : (c.overall_status === 'Critical' ? 98.40 : 0.0)),
-    health_score: c.overall_status === 'Healthy' ? 99 : (c.overall_status === 'Warning' ? 88 : (c.overall_status === 'Critical' ? 62 : 0)),
+    is_offline: c.overall_status === 'Offline',
+    availability_pct: c.overall_status === 'Healthy' ? 100.0 : (c.overall_status === 'Warning' ? 99.92 : (c.overall_status === 'Critical' ? 98.40 : null)),
+    health_score: c.overall_status === 'Healthy' ? 99 : (c.overall_status === 'Warning' ? 88 : (c.overall_status === 'Critical' ? 62 : null)),
     crashes_prevented: c.is_mock ? 4 : (c.problematic_pods_count || 0),
     finops_savings_usd: c.total_nodes > 0 ? (c.total_nodes * 350 + (c.total_pods || 0) * 15) : (c.is_mock ? 1450 : 0)
   }));
@@ -313,12 +314,12 @@ export default function FleetReportModal({ clusters = [], onClose }) {
                       <tr key={row.cluster_id || row.cluster_name}>
                         <td style={{ fontWeight: 600, color: '#FFFFFF' }}>{row.cluster_name}</td>
                         <td style={{ color: 'var(--text-muted)' }}>{row.provider}</td>
-                        <td style={{ color: row.availability_pct >= 99.9 ? 'var(--accent-green)' : (row.availability_pct >= 98.0 ? 'var(--accent-amber)' : 'var(--accent-red)'), fontWeight: 700 }}>
-                          {row.availability_pct}%
+                        <td style={{ color: row.is_offline ? '#64748B' : (row.availability_pct >= 99.9 ? 'var(--accent-green)' : (row.availability_pct >= 98.0 ? 'var(--accent-amber)' : 'var(--accent-red)')), fontWeight: 700 }}>
+                          {row.is_offline ? 'Dormant' : `${row.availability_pct}%`}
                         </td>
                         <td>
-                          <span className={`badge ${row.health_score >= 90 ? 'badge-healthy' : (row.health_score >= 70 ? 'badge-warning' : 'badge-critical')}`}>
-                            {row.health_score}/100
+                          <span className={`badge ${row.is_offline ? 'badge-offline' : (row.health_score >= 90 ? 'badge-healthy' : (row.health_score >= 70 ? 'badge-warning' : 'badge-critical'))}`}>
+                            {row.is_offline ? 'Offline' : `${row.health_score}/100`}
                           </span>
                         </td>
                         <td style={{ color: 'var(--accent-cyan)', fontWeight: 600 }}>{row.crashes_prevented} incidents</td>
@@ -441,8 +442,9 @@ function getFallbackReportData(clusters) {
     clusters_breakdown: clusters.map((c) => ({
       cluster_name: c.name,
       provider: c.provider || 'Kubernetes',
-      availability_pct: c.overall_status === 'Healthy' ? 100.0 : (c.overall_status === 'Warning' ? 99.92 : 98.40),
-      health_score: c.overall_status === 'Healthy' ? 99 : (c.overall_status === 'Warning' ? 88 : 62),
+      availability_pct: c.overall_status === 'Healthy' ? 100.0 : (c.overall_status === 'Warning' ? 99.92 : (c.overall_status === 'Offline' ? 0.0 : 98.40)),
+      health_score: c.overall_status === 'Healthy' ? 99 : (c.overall_status === 'Warning' ? 88 : (c.overall_status === 'Offline' ? 0 : 62)),
+      status: c.overall_status,
       crashes_prevented: c.is_mock ? 4 : (c.problematic_pods_count || 0),
       finops_savings_usd: c.total_nodes > 0 ? (c.total_nodes * 350 + (c.total_pods || 0) * 15) : 1450
     }))

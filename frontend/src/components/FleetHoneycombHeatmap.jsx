@@ -24,9 +24,10 @@ export default function FleetHoneycombHeatmap({ clusters, onSelectCluster }) {
     if (onSelectCluster) onSelectCluster(cluster);
   };
 
+  const offlineCount = clusters.filter(c => c.overall_status === 'Offline').length;
   const healthyCount = clusters.filter(c => c.overall_status === 'Healthy' && (c.problematic_pods_count || 0) === 0).length;
-  const warningCount = clusters.filter(c => c.overall_status === 'Warning' || (c.problematic_pods_count > 0 && c.problematic_pods_count <= 2)).length;
-  const criticalCount = clusters.filter(c => c.overall_status === 'Critical' || c.problematic_pods_count > 2).length;
+  const warningCount = clusters.filter(c => (c.overall_status === 'Warning' || (c.problematic_pods_count > 0 && c.problematic_pods_count <= 2)) && c.overall_status !== 'Offline').length;
+  const criticalCount = clusters.filter(c => (c.overall_status === 'Critical' || c.problematic_pods_count > 2) && c.overall_status !== 'Offline').length;
 
   return (
     <div style={{
@@ -66,6 +67,12 @@ export default function FleetHoneycombHeatmap({ clusters, onSelectCluster }) {
             <span style={{ width: '10px', height: '10px', borderRadius: '2px', background: '#EF4444', animation: 'pulse 1.5s infinite' }}></span>
             <span>Critical / Degraded ({criticalCount})</span>
           </div>
+          {offlineCount > 0 && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <span style={{ width: '10px', height: '10px', borderRadius: '2px', background: '#64748B' }}></span>
+              <span>Offline / Dormant ({offlineCount})</span>
+            </div>
+          )}
         </div>
       </div>
 
@@ -82,15 +89,20 @@ export default function FleetHoneycombHeatmap({ clusters, onSelectCluster }) {
         border: '1px solid rgba(255, 255, 255, 0.05)'
       }}>
         {clusters.map((c) => {
-          const isHealthy = c.overall_status === 'Healthy' && (c.problematic_pods_count || 0) === 0;
-          const isWarning = c.overall_status === 'Warning' || (c.problematic_pods_count > 0 && c.problematic_pods_count <= 2);
-          const isCritical = c.overall_status === 'Critical' || c.problematic_pods_count > 2;
+          const isOffline = c.overall_status === 'Offline';
+          const isHealthy = !isOffline && c.overall_status === 'Healthy' && (c.problematic_pods_count || 0) === 0;
+          const isWarning = !isOffline && (c.overall_status === 'Warning' || (c.problematic_pods_count > 0 && c.problematic_pods_count <= 2));
+          const isCritical = !isOffline && (c.overall_status === 'Critical' || c.problematic_pods_count > 2);
 
           let bg = '#10B981';
           let border = 'rgba(16, 185, 129, 0.4)';
           let shadow = '0 0 8px rgba(16, 185, 129, 0.2)';
 
-          if (isWarning) {
+          if (isOffline) {
+            bg = '#64748B';
+            border = 'rgba(100, 116, 139, 0.4)';
+            shadow = 'none';
+          } else if (isWarning) {
             bg = '#F59E0B';
             border = 'rgba(245, 158, 11, 0.5)';
             shadow = '0 0 10px rgba(245, 158, 11, 0.3)';
@@ -124,14 +136,14 @@ export default function FleetHoneycombHeatmap({ clusters, onSelectCluster }) {
                 transform: isCritical ? 'scale(1.04)' : 'scale(1)',
                 animation: isCritical ? 'pulseGlow 2s infinite' : 'none'
               }}
-              title={c.name}
+              title={`${c.name} (${c.overall_status})`}
             >
               <div style={{
                 width: '8px',
                 height: '8px',
                 borderRadius: '50%',
                 background: bg,
-                boxShadow: `0 0 6px ${bg}`
+                boxShadow: isOffline ? 'none' : `0 0 6px ${bg}`
               }}></div>
             </button>
           );
@@ -158,7 +170,7 @@ export default function FleetHoneycombHeatmap({ clusters, onSelectCluster }) {
         }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
             <strong style={{ color: '#FFFFFF', fontSize: '0.85rem' }}>{hoveredCluster.name}</strong>
-            <span className={`badge ${hoveredCluster.overall_status === 'Healthy' ? 'badge-healthy' : 'badge-critical'}`} style={{ fontSize: '0.68rem', padding: '2px 6px' }}>
+            <span className={`badge ${hoveredCluster.overall_status === 'Offline' ? 'badge-offline' : (hoveredCluster.overall_status === 'Healthy' ? 'badge-healthy' : (hoveredCluster.overall_status === 'Warning' ? 'badge-warning' : 'badge-critical'))}`} style={{ fontSize: '0.68rem', padding: '2px 6px' }}>
               {hoveredCluster.overall_status}
             </span>
           </div>
@@ -166,9 +178,9 @@ export default function FleetHoneycombHeatmap({ clusters, onSelectCluster }) {
             {hoveredCluster.provider}
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', fontSize: '0.72rem', background: '#070A12', padding: '6px 8px', borderRadius: '6px' }}>
-            <div>Nodes: <span style={{ color: '#38BDF8', fontWeight: 700 }}>{hoveredCluster.ready_nodes}/{hoveredCluster.total_nodes}</span></div>
-            <div>Pods: <span style={{ color: '#A7F3D0', fontWeight: 700 }}>{hoveredCluster.total_pods}</span></div>
-            <div>Failing: <span style={{ color: hoveredCluster.problematic_pods_count > 0 ? '#EF4444' : '#10B981', fontWeight: 700 }}>{hoveredCluster.problematic_pods_count || 0}</span></div>
+            <div>Nodes: <span style={{ color: hoveredCluster.overall_status === 'Offline' ? '#64748B' : '#38BDF8', fontWeight: 700 }}>{hoveredCluster.ready_nodes}/{hoveredCluster.total_nodes}</span></div>
+            <div>Pods: <span style={{ color: hoveredCluster.overall_status === 'Offline' ? '#64748B' : '#A7F3D0', fontWeight: 700 }}>{hoveredCluster.total_pods}</span></div>
+            <div>Failing: <span style={{ color: hoveredCluster.overall_status === 'Offline' ? '#64748B' : (hoveredCluster.problematic_pods_count > 0 ? '#EF4444' : '#10B981'), fontWeight: 700 }}>{hoveredCluster.overall_status === 'Offline' ? '—' : (hoveredCluster.problematic_pods_count || 0)}</span></div>
             <div>Action: <span style={{ color: '#C084FC', fontWeight: 600 }}>Click to Inspect</span></div>
           </div>
         </div>

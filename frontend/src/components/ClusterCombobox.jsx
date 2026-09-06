@@ -181,8 +181,9 @@ export default function ClusterCombobox({
               filteredClusters.map((c, index) => {
                 const isSelected = selectedCluster && (selectedCluster.cluster_id || selectedCluster.name) === (c.cluster_id || c.name);
                 const isHighlighted = index === highlightedIndex;
-                const isCrit = c.overall_status === 'Critical' || (c.problematic_pods_count || 0) > 2;
-                const isWarn = c.overall_status === 'Warning' || (c.problematic_pods_count || 0) > 0;
+                const isOffline = c.overall_status === 'Offline';
+                const isCrit = !isOffline && (c.overall_status === 'Critical' || (c.problematic_pods_count || 0) > 2);
+                const isWarn = !isOffline && (c.overall_status === 'Warning' || (c.problematic_pods_count || 0) > 0);
 
                 return (
                   <div
@@ -209,7 +210,7 @@ export default function ClusterCombobox({
                         height: '7px',
                         borderRadius: '50%',
                         flexShrink: 0,
-                        background: isCrit ? '#EF4444' : (isWarn ? '#F59E0B' : '#10B981'),
+                        background: isOffline ? '#64748B' : (isCrit ? '#EF4444' : (isWarn ? '#F59E0B' : '#10B981')),
                         boxShadow: isCrit ? '0 0 6px #EF4444' : 'none'
                       }} />
                       <div style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>

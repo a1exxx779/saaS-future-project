@@ -25,9 +25,10 @@ export default function FleetCompactTable({
 
   // Status filtering
   let filtered = clusters.filter(c => {
-    if (statusFilter === 'CRITICAL') return c.overall_status === 'Critical' || (c.problematic_pods_count || 0) > 2;
-    if (statusFilter === 'WARNING') return c.overall_status === 'Warning' || ((c.problematic_pods_count || 0) > 0 && (c.problematic_pods_count || 0) <= 2);
-    if (statusFilter === 'HEALTHY') return c.overall_status === 'Healthy' && (c.problematic_pods_count || 0) === 0;
+    if (statusFilter === 'OFFLINE') return c.overall_status === 'Offline';
+    if (statusFilter === 'CRITICAL') return (c.overall_status === 'Critical' || (c.problematic_pods_count || 0) > 2) && c.overall_status !== 'Offline';
+    if (statusFilter === 'WARNING') return (c.overall_status === 'Warning' || ((c.problematic_pods_count || 0) > 0 && (c.problematic_pods_count || 0) <= 2)) && c.overall_status !== 'Offline';
+    if (statusFilter === 'HEALTHY') return c.overall_status === 'Healthy' && (c.problematic_pods_count || 0) === 0 && c.overall_status !== 'Offline';
     return true;
   });
 
@@ -47,6 +48,8 @@ export default function FleetCompactTable({
     return sortAsc ? valA - valB : valB - valA;
   });
 
+  const offlineCount = clusters.filter(c => c.overall_status === 'Offline').length;
+
   return (
     <div style={{
       background: 'var(--bg-card)',
@@ -65,7 +68,7 @@ export default function FleetCompactTable({
         flexWrap: 'wrap',
         gap: '12px'
       }}>
-        <div style={{ display: 'flex', gap: '8px' }}>
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
           <button
             className={`btn ${statusFilter === 'ALL' ? 'btn-primary' : 'btn-secondary'}`}
             onClick={() => { soundFx.playClick(); setStatusFilter('ALL'); }}
@@ -78,22 +81,31 @@ export default function FleetCompactTable({
             onClick={() => { soundFx.playClick(); setStatusFilter('CRITICAL'); }}
             style={{ fontSize: '0.75rem', padding: '4px 10px', borderColor: statusFilter === 'CRITICAL' ? '#EF4444' : 'rgba(239, 68, 68, 0.4)', color: '#FCA5A5' }}
           >
-            🔴 Critical Only ({clusters.filter(c => c.overall_status === 'Critical' || (c.problematic_pods_count || 0) > 2).length})
+            🔴 Critical Only ({clusters.filter(c => (c.overall_status === 'Critical' || (c.problematic_pods_count || 0) > 2) && c.overall_status !== 'Offline').length})
           </button>
           <button
             className={`btn ${statusFilter === 'WARNING' ? 'btn-primary' : 'btn-secondary'}`}
             onClick={() => { soundFx.playClick(); setStatusFilter('WARNING'); }}
             style={{ fontSize: '0.75rem', padding: '4px 10px', borderColor: statusFilter === 'WARNING' ? '#F59E0B' : 'rgba(245, 158, 11, 0.4)', color: '#FDE68A' }}
           >
-            🟡 Warnings ({clusters.filter(c => c.overall_status === 'Warning' || ((c.problematic_pods_count || 0) > 0 && (c.problematic_pods_count || 0) <= 2)).length})
+            🟡 Warnings ({clusters.filter(c => (c.overall_status === 'Warning' || ((c.problematic_pods_count || 0) > 0 && (c.problematic_pods_count || 0) <= 2)) && c.overall_status !== 'Offline').length})
           </button>
           <button
             className={`btn ${statusFilter === 'HEALTHY' ? 'btn-primary' : 'btn-secondary'}`}
             onClick={() => { soundFx.playClick(); setStatusFilter('HEALTHY'); }}
             style={{ fontSize: '0.75rem', padding: '4px 10px', color: '#A7F3D0' }}
           >
-            🟢 Healthy ({clusters.filter(c => c.overall_status === 'Healthy' && (c.problematic_pods_count || 0) === 0).length})
+            🟢 Healthy ({clusters.filter(c => c.overall_status === 'Healthy' && (c.problematic_pods_count || 0) === 0 && c.overall_status !== 'Offline').length})
           </button>
+          {offlineCount > 0 && (
+            <button
+              className={`btn ${statusFilter === 'OFFLINE' ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => { soundFx.playClick(); setStatusFilter('OFFLINE'); }}
+              style={{ fontSize: '0.75rem', padding: '4px 10px', borderColor: statusFilter === 'OFFLINE' ? '#64748B' : 'rgba(100, 116, 139, 0.4)', color: '#94A3B8' }}
+            >
+              ⚪ Offline ({offlineCount})
+            </button>
+          )}
         </div>
 
         <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
@@ -147,8 +159,12 @@ export default function FleetCompactTable({
             </tr>
           ) : (
             filtered.map((c) => {
-              const isHealthy = c.overall_status === 'Healthy';
-              const isWarning = c.overall_status === 'Warning';
+              const isOffline = c.overall_status === 'Offline';
+              const isHealthy = !isOffline && c.overall_status === 'Healthy';
+              const isWarning = !isOffline && c.overall_status === 'Warning';
+              const dotColor = isOffline ? '#64748B' : (isHealthy ? '#10B981' : (isWarning ? '#F59E0B' : '#EF4444'));
+              const badgeClass = isOffline ? 'badge-offline' : (isHealthy ? 'badge-healthy' : (isWarning ? 'badge-warning' : 'badge-critical'));
+
               return (
                 <tr 
                   key={c.cluster_id || c.id}
@@ -161,31 +177,31 @@ export default function FleetCompactTable({
                         width: '8px',
                         height: '8px',
                         borderRadius: '50%',
-                        background: isHealthy ? '#10B981' : (isWarning ? '#F59E0B' : '#EF4444'),
-                        boxShadow: `0 0 6px ${isHealthy ? '#10B981' : (isWarning ? '#F59E0B' : '#EF4444')}`
+                        background: dotColor,
+                        boxShadow: isOffline ? 'none' : `0 0 6px ${dotColor}`
                       }} />
                       <span>{c.name}</span>
                     </div>
                   </td>
                   <td>
-                    <span className={`badge ${isHealthy ? 'badge-healthy' : (isWarning ? 'badge-warning' : 'badge-critical')}`}>
+                    <span className={`badge ${badgeClass}`}>
                       {c.overall_status}
                     </span>
                   </td>
                   <td style={{ color: 'var(--text-muted)', fontSize: '0.8rem' }}>{c.provider}</td>
-                  <td style={{ color: c.ready_nodes === c.total_nodes ? '#10B981' : '#F59E0B', fontWeight: 600 }}>
+                  <td style={{ color: isOffline ? '#64748B' : (c.ready_nodes === c.total_nodes ? '#10B981' : '#F59E0B'), fontWeight: 600 }}>
                     {c.ready_nodes} / {c.total_nodes}
                   </td>
-                  <td style={{ color: '#E2E8F0', fontWeight: 600 }}>{c.total_pods}</td>
+                  <td style={{ color: isOffline ? '#64748B' : '#E2E8F0', fontWeight: 600 }}>{c.total_pods}</td>
                   <td>
                     <span style={{
                       fontWeight: 800,
-                      color: c.problematic_pods_count > 0 ? '#EF4444' : '#10B981',
-                      background: c.problematic_pods_count > 0 ? 'rgba(239, 68, 68, 0.12)' : 'transparent',
-                      padding: c.problematic_pods_count > 0 ? '2px 8px' : '0',
+                      color: isOffline ? '#64748B' : (c.problematic_pods_count > 0 ? '#EF4444' : '#10B981'),
+                      background: (!isOffline && c.problematic_pods_count > 0) ? 'rgba(239, 68, 68, 0.12)' : 'transparent',
+                      padding: (!isOffline && c.problematic_pods_count > 0) ? '2px 8px' : '0',
                       borderRadius: '4px'
                     }}>
-                      {c.problematic_pods_count || 0}
+                      {isOffline ? '—' : (c.problematic_pods_count || 0)}
                     </span>
                   </td>
                   <td onClick={(e) => e.stopPropagation()}>
