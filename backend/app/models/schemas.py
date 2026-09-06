@@ -42,11 +42,19 @@ class PodIssue(BaseModel):
     pod_name: str
     namespace: str
     status: str  # "CrashLoopBackOff", "OOMKilled", "ImagePullBackOff", "Pending", "Error"
-    restart_count: int
-    container_name: str
+    restart_count: int = 0
+    container_name: Optional[str] = "main"
     message: Optional[str] = None
     last_reason: Optional[str] = None
     node_name: Optional[str] = None
+    log_tail: Optional[str] = None
+    recent_events: Optional[list[str]] = None
+    ai_provider: Optional[str] = None
+    root_cause: Optional[str] = None
+    suggested_action: Optional[str] = None
+    kubectl_fix_cmd: Optional[str] = None
+    blast_radius: Optional[list[str]] = None
+    confidence_score: Optional[float] = None
 
 
 class NamespaceUsage(BaseModel):

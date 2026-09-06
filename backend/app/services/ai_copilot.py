@@ -2,7 +2,14 @@ import re
 
 
 def diagnose_pod_issue(
-    pod_name: str, namespace: str, status: str, last_reason: str | None = None, message: str | None = None, container_name: str | None = None
+    pod_name: str,
+    namespace: str,
+    status: str,
+    last_reason: str | None = None,
+    message: str | None = None,
+    container_name: str | None = None,
+    log_tail: str | None = None,
+    recent_events: list[str] | None = None,
 ) -> dict:
     """Analyzes Kubernetes pod failures and generates instant root-cause diagnoses and copy-paste kubectl 1-liner fix commands."""
 
@@ -13,9 +20,21 @@ def diagnose_pod_issue(
 
     container_ref = container_name or "main-container"
 
+    # Analyze log tail for specific exception signatures if present
+    extracted_error = None
+    if log_tail:
+        for line in reversed(log_tail.strip().split("\n")):
+            line_s = line.strip()
+            if any(err_kw in line_s for err_kw in ["Error:", "Exception:", "panic:", "FATAL:", "Traceback", "failed to connect", "SIGSEGV"]):
+                extracted_error = line_s[:160]
+                break
+
     if status in ["OOMKilled", "CrashLoopBackOff"] and ("137" in str(last_reason) or "OOM" in str(message) or "OOMKilled" in str(status)):
+        rc = f"Container '{container_ref}' exceeded its allocated RAM limit during execution."
+        if extracted_error:
+            rc += f" Detected trace: `{extracted_error}`"
         return {
-            "root_cause": f"Container '{container_ref}' exceeded its allocated RAM limit during execution.",
+            "root_cause": rc,
             "suggested_action": "Increase memory limits in Deployment resource specifications.",
             "kubectl_fix_cmd": f"kubectl set resources deployment/{deployment_name} -n {namespace} --limits=memory=1Gi --requests=memory=512Mi",
             "blast_radius": ["Payment Gateway", "Checkout API", "Billing Sync"],
@@ -38,9 +57,14 @@ def diagnose_pod_issue(
         }
 
     else:
+        rc = f"Pod encountered state '{status}'."
+        if extracted_error:
+            rc += f" Stack trace: `{extracted_error}`."
+        else:
+            rc += " Container exited with error code."
         return {
-            "root_cause": f"Pod encountered state '{status}'. Container exited with error code.",
+            "root_cause": rc,
             "suggested_action": f"Inspect container logs for '{container_ref}' to view application stack trace.",
-            "kubectl_fix_cmd": f"kubectl logs deployment/{deployment_name} -n {namespace} --tail=50 --previous",
+            "kubectl_fix_cmd": f"kubectl rollout restart deployment/{deployment_name} -n {namespace}",
             "blast_radius": ["Internal Microservice"],
         }

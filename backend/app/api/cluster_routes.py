@@ -19,6 +19,7 @@ from app.db.models import ClusterDB, ClusterTokenDB, IncidentDB, UserDB
 from app.k8s.collector import K8sClusterCollector, validate_kubeconfig_connection
 from app.models.schemas import ClusterOverview, ClusterTokenResponse, NamespaceUsage, NodeStatus, PodIssue
 from app.services.ai_copilot import diagnose_pod_issue
+from app.services.ai_gateway import _AI_CONFIG, call_custom_ai_copilot
 from app.services.metrics_trend import generate_24h_metrics_trend
 
 router = APIRouter()
@@ -194,7 +195,7 @@ def discover_local_kubeconfig_clusters():
 
 
 @router.get("/clusters/{cluster_id}", response_model=ClusterOverview)
-def get_cluster_detail(cluster_id: str, db: Session = Depends(get_db)):
+async def get_cluster_detail(cluster_id: str, db: Session = Depends(get_db)):
     cache_key = f"cluster_detail_{cluster_id}"
     cached = response_cache.get(cache_key)
     if cached:
@@ -233,8 +234,53 @@ def get_cluster_detail(cluster_id: str, db: Session = Depends(get_db)):
         overview.token_prefix = token_pfx
 
     for issue in overview.issues:
-        diag = diagnose_pod_issue(pod_name=issue.pod_name, namespace=issue.namespace, status=issue.status, last_reason=issue.last_reason, message=issue.message)
-        issue.message = f"{issue.message or ''} [AI Diagnosis: {diag['root_cause']}] (Fix: {diag['kubectl_fix_cmd']})"
+        diag = None
+        if _AI_CONFIG.get("enabled") and _AI_CONFIG.get("api_key"):
+            diag_cache_k = f"ai_diag_{cluster_id}_{issue.pod_name}_{issue.status}_{issue.restart_count}"
+            cached_diag = response_cache.get(diag_cache_k)
+            if cached_diag:
+                diag = cached_diag
+            else:
+                try:
+                    diag = await call_custom_ai_copilot(
+                        pod_name=issue.pod_name,
+                        namespace=issue.namespace,
+                        status=issue.status,
+                        last_reason=issue.last_reason,
+                        message=issue.message,
+                        container_name=issue.container_name,
+                        restart_count=issue.restart_count,
+                        log_tail=issue.log_tail,
+                        recent_events=issue.recent_events,
+                    )
+                    if diag:
+                        response_cache.set(diag_cache_k, diag, ttl_seconds=300)
+                except Exception:
+                    diag = None
+
+        if not diag:
+            diag = diagnose_pod_issue(
+                pod_name=issue.pod_name,
+                namespace=issue.namespace,
+                status=issue.status,
+                last_reason=issue.last_reason,
+                message=issue.message,
+                container_name=issue.container_name,
+                log_tail=issue.log_tail,
+                recent_events=issue.recent_events,
+            )
+            diag["ai_provider"] = "Deterministic SRE Engine (Built-in)"
+            diag["confidence_score"] = 0.92
+
+        issue.root_cause = diag.get("root_cause")
+        issue.suggested_action = diag.get("suggested_action")
+        issue.kubectl_fix_cmd = diag.get("kubectl_fix_cmd")
+        br = diag.get("blast_radius")
+        issue.blast_radius = br if isinstance(br, list) else ([br] if br else [])
+        issue.confidence_score = diag.get("confidence_score")
+        issue.ai_provider = diag.get("ai_provider")
+        if not issue.message or "AI Diagnosis:" not in issue.message:
+            issue.message = f"{issue.message or ''} [AI Diagnosis: {diag.get('root_cause')}] (Fix: {diag.get('kubectl_fix_cmd')})".strip()
 
     response_cache.set(cache_key, overview, ttl_seconds=10)
     return overview

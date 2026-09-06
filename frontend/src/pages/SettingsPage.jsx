@@ -322,6 +322,27 @@ export default function SettingsPage({
                     style={{ width: '100%', padding: '9px 12px', background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', color: '#A7F3D0', borderRadius: '8px', fontSize: '0.82rem', fontFamily: 'monospace' }}
                   />
                 )}
+                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '6px' }}>
+                  {(aiProvider === 'openai' ? ['gpt-4o', 'gpt-4o-mini', 'o1-mini'] : ['openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'qwen/qwen3.6-27b']).map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setAiModel(preset)}
+                      style={{
+                        background: aiModel === preset ? 'rgba(139, 92, 246, 0.3)' : 'rgba(255, 255, 255, 0.05)',
+                        border: `1px solid ${aiModel === preset ? '#A78BFA' : 'rgba(255, 255, 255, 0.1)'}`,
+                        color: aiModel === preset ? '#EDE9FE' : '#94A3B8',
+                        fontSize: '0.7rem',
+                        padding: '2px 7px',
+                        borderRadius: '4px',
+                        cursor: 'pointer',
+                        fontFamily: 'monospace'
+                      }}
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
 

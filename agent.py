@@ -32,6 +32,58 @@ def run_kubectl_json(cmd_args: list[str]):
         return {"items": []}
 
 
+def redact_sensitive_strings(text: str) -> str:
+    """Masks authorization tokens, passwords, and secrets from log traces."""
+    if not text:
+        return ""
+    import re
+    text = re.sub(r"(?i)(password|passwd|secret|token|api_?key|auth)\s*[:=]\s*['\"]?[^\s'\"]+['\"]?", r"\1=***REDACTED***", text)
+    text = re.sub(r"(?i)Bearer\s+[A-Za-z0-9\-\._~\+\/]+=*", "Bearer ***REDACTED***", text)
+    return text
+
+
+def fetch_pod_logs(pod_name: str, namespace: str, container_name: str | None = None, lines: int = 35) -> str:
+    """Fetches recent container crash logs using kubectl logs with fallback to --previous."""
+    base_cmd = ["kubectl", "logs", pod_name, "-n", namespace, f"--tail={lines}"]
+    if container_name:
+        base_cmd += ["-c", container_name]
+
+    # Try --previous first for crashed containers
+    try:
+        res = subprocess.run(base_cmd + ["--previous"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=3.5)
+        if res.returncode == 0 and res.stdout.strip():
+            return redact_sensitive_strings(res.stdout.strip())
+    except Exception:
+        pass
+
+    # Fallback to live container stdout/stderr
+    try:
+        res = subprocess.run(base_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=3.5)
+        if res.returncode == 0 and res.stdout.strip():
+            return redact_sensitive_strings(res.stdout.strip())
+    except Exception:
+        pass
+    return ""
+
+
+def fetch_pod_events(pod_name: str, namespace: str, limit: int = 4) -> list[str]:
+    """Fetches recent event messages for the failing pod."""
+    try:
+        res = subprocess.run(
+            ["kubectl", "get", "events", "-n", namespace, f"--field-selector=involvedObject.name={pod_name}", "--sort-by=.metadata.creationTimestamp"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=3.5,
+        )
+        if res.returncode == 0 and res.stdout.strip():
+            lines = [line.strip() for line in res.stdout.strip().split("\n") if line.strip() and not line.startswith("LAST SEEN")]
+            return lines[-limit:]
+    except Exception:
+        pass
+    return []
+
+
 def collect_cluster_telemetry(cluster_name: str):
     nodes_data = run_kubectl_json(["get", "nodes"])
     pods_data = run_kubectl_json(["get", "pods", "-A"])
@@ -96,6 +148,8 @@ def collect_cluster_telemetry(cluster_name: str):
                 reason = waiting.get("reason", "Waiting")
                 if reason in ["CrashLoopBackOff", "ImagePullBackOff", "ErrImagePull", "OOMKilled", "CreateContainerConfigError", "InvalidImageName"]:
                     seen_pods.add(pod_name)
+                    log_tail = fetch_pod_logs(pod_name, ns, c_name, lines=35)
+                    events = fetch_pod_events(pod_name, ns, limit=3)
                     issues.append({
                         "pod_name": pod_name,
                         "namespace": ns,
@@ -104,7 +158,9 @@ def collect_cluster_telemetry(cluster_name: str):
                         "container_name": c_name,
                         "message": waiting.get("message") or f"Container {c_name} in {reason}",
                         "last_reason": reason,
-                        "node_name": p.get("spec", {}).get("nodeName", "node")
+                        "node_name": p.get("spec", {}).get("nodeName", "node"),
+                        "log_tail": log_tail or None,
+                        "recent_events": events or None,
                     })
 
             terminated = state.get("terminated")
@@ -112,6 +168,8 @@ def collect_cluster_telemetry(cluster_name: str):
                 exit_code = terminated.get("exitCode")
                 reason = "OOMKilled" if exit_code == 137 else (terminated.get("reason") or "TerminatedError")
                 seen_pods.add(pod_name)
+                log_tail = fetch_pod_logs(pod_name, ns, c_name, lines=35)
+                events = fetch_pod_events(pod_name, ns, limit=3)
                 issues.append({
                     "pod_name": pod_name,
                     "namespace": ns,
@@ -120,7 +178,9 @@ def collect_cluster_telemetry(cluster_name: str):
                     "container_name": c_name,
                     "message": f"Exit code {exit_code}: {terminated.get('reason', 'Failed')}",
                     "last_reason": f"Exit code {exit_code}",
-                    "node_name": p.get("spec", {}).get("nodeName", "node")
+                    "node_name": p.get("spec", {}).get("nodeName", "node"),
+                    "log_tail": log_tail or None,
+                    "recent_events": events or None,
                 })
 
     namespaces = []

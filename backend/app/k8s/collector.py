@@ -348,6 +348,28 @@ class K8sClusterCollector:
                         msg = f"Container has restarted {cs.restart_count} times"
 
                 if is_issue:
+                    log_tail = None
+                    try:
+                        log_tail = self.core_v1.read_namespaced_pod_log(
+                            name=pod.metadata.name,
+                            namespace=ns,
+                            container=cs.name,
+                            tail_lines=35,
+                            previous=True,
+                            _request_timeout=(1, 2),
+                        )
+                    except Exception:
+                        try:
+                            log_tail = self.core_v1.read_namespaced_pod_log(
+                                name=pod.metadata.name,
+                                namespace=ns,
+                                container=cs.name,
+                                tail_lines=35,
+                                _request_timeout=(1, 2),
+                            )
+                        except Exception:
+                            log_tail = None
+
                     issues.append(
                         PodIssue(
                             pod_name=pod.metadata.name,
@@ -358,6 +380,7 @@ class K8sClusterCollector:
                             message=msg,
                             last_reason=last_reason,
                             node_name=pod.spec.node_name,
+                            log_tail=log_tail,
                         )
                     )
 

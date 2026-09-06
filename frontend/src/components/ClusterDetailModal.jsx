@@ -512,15 +512,18 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }
                       {cluster.issues.map((issue, idx) => {
                         const issueRemediation = classifyRemediationAction(issue);
                         const baseName = issue.pod_name.split('-')[0];
-                        let fixCmd = `kubectl rollout restart deployment/${baseName} -n ${issue.namespace}`;
-                        if (issueRemediation.action === 'scale_memory') {
-                          fixCmd = `kubectl set resources deployment/${baseName} -n ${issue.namespace} --limits=memory=1024Mi --requests=memory=512Mi && kubectl rollout restart deployment/${baseName} -n ${issue.namespace}`;
-                        } else if (issueRemediation.action === 'rollback') {
-                          fixCmd = `kubectl rollout undo deployment/${baseName} -n ${issue.namespace}`;
-                        } else if (issueRemediation.action === 'clear_finalizers') {
-                          fixCmd = `kubectl patch pod ${issue.pod_name} -n ${issue.namespace} -p '{"metadata":{"finalizers":null}}'`;
-                        } else if (issueRemediation.action === 'coredns_reload') {
-                          fixCmd = `kubectl rollout restart deployment/coredns -n kube-system`;
+                        let fixCmd = issue.kubectl_fix_cmd;
+                        if (!fixCmd) {
+                          fixCmd = `kubectl rollout restart deployment/${baseName} -n ${issue.namespace}`;
+                          if (issueRemediation.action === 'scale_memory') {
+                            fixCmd = `kubectl set resources deployment/${baseName} -n ${issue.namespace} --limits=memory=1024Mi --requests=memory=512Mi && kubectl rollout restart deployment/${baseName} -n ${issue.namespace}`;
+                          } else if (issueRemediation.action === 'rollback') {
+                            fixCmd = `kubectl rollout undo deployment/${baseName} -n ${issue.namespace}`;
+                          } else if (issueRemediation.action === 'clear_finalizers') {
+                            fixCmd = `kubectl patch pod ${issue.pod_name} -n ${issue.namespace} -p '{"metadata":{"finalizers":null}}'`;
+                          } else if (issueRemediation.action === 'coredns_reload') {
+                            fixCmd = `kubectl rollout restart deployment/coredns -n kube-system`;
+                          }
                         }
 
                         return (
@@ -562,13 +565,77 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }
                               padding: '14px',
                               marginTop: '12px'
                             }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.85rem', color: '#60A5FA', fontWeight: 600, marginBottom: '6px' }}>
-                                <Bot size={18} color="var(--accent-cyan)" />
-                                AI Copilot Root-Cause Diagnosis & 1-Liner Fix:
+                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.85rem', color: '#60A5FA', fontWeight: 600 }}>
+                                  <Bot size={18} color="var(--accent-cyan)" />
+                                  AI Root-Cause Diagnosis & SRE Action:
+                                </div>
+                                {issue.ai_provider && (
+                                  <span style={{
+                                    fontSize: '0.72rem',
+                                    fontWeight: 600,
+                                    background: 'rgba(99, 102, 241, 0.2)',
+                                    border: '1px solid rgba(99, 102, 241, 0.4)',
+                                    color: '#A5B4FC',
+                                    padding: '2px 8px',
+                                    borderRadius: '12px',
+                                  }}>
+                                    ✨ {issue.ai_provider}
+                                  </span>
+                                )}
                               </div>
-                              <p style={{ fontSize: '0.85rem', color: 'var(--text-primary)', marginBottom: '10px' }}>
-                                {issue.message || "Container exceeded memory allocation during runtime. Heap memory limits reached."}
-                              </p>
+
+                              {issue.root_cause ? (
+                                <div style={{ marginBottom: '10px', fontSize: '0.85rem', lineHeight: '1.45' }}>
+                                  <div style={{ color: '#E2E8F0', marginBottom: '4px' }}>
+                                    <strong style={{ color: '#93C5FD' }}>Root Cause:</strong> {issue.root_cause}
+                                  </div>
+                                  {issue.suggested_action && (
+                                    <div style={{ color: '#CBD5E1' }}>
+                                      <strong style={{ color: '#86EFAC' }}>Action:</strong> {issue.suggested_action}
+                                    </div>
+                                  )}
+                                  {issue.blast_radius && issue.blast_radius.length > 0 && (
+                                    <div style={{ marginTop: '4px', fontSize: '0.78rem', color: '#F87171' }}>
+                                      ⚠️ <strong>Blast Radius:</strong> {Array.isArray(issue.blast_radius) ? issue.blast_radius.join(', ') : issue.blast_radius}
+                                    </div>
+                                  )}
+                                </div>
+                              ) : (
+                                <p style={{ fontSize: '0.85rem', color: 'var(--text-primary)', marginBottom: '10px' }}>
+                                  {issue.message || "Container exceeded memory allocation during runtime. Heap memory limits reached."}
+                                </p>
+                              )}
+
+                              {/* Container Crash Logs Tail Viewer */}
+                              {issue.log_tail && (
+                                <details style={{ marginBottom: '10px', background: 'rgba(0,0,0,0.5)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', overflow: 'hidden' }}>
+                                  <summary style={{ padding: '7px 10px', cursor: 'pointer', fontSize: '0.78rem', color: '#F59E0B', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px', userSelect: 'none' }}>
+                                    📋 Live Container Crash Logs ({issue.container_name || 'container'} stdout/stderr tail)
+                                  </summary>
+                                  <div style={{ padding: '8px 10px', background: '#070A13', borderTop: '1px solid rgba(255,255,255,0.06)' }}>
+                                    <pre style={{ margin: 0, fontSize: '0.75rem', fontFamily: 'monospace', color: '#F87171', maxHeight: '160px', overflowY: 'auto', whiteSpace: 'pre-wrap', wordBreak: 'break-all', lineHeight: '1.3' }}>
+                                      {issue.log_tail}
+                                    </pre>
+                                  </div>
+                                </details>
+                              )}
+
+                              {/* Recent Pod Events */}
+                              {issue.recent_events && issue.recent_events.length > 0 && (
+                                <details style={{ marginBottom: '10px', background: 'rgba(0,0,0,0.35)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '6px', overflow: 'hidden' }}>
+                                  <summary style={{ padding: '6px 10px', cursor: 'pointer', fontSize: '0.76rem', color: '#94A3B8', fontWeight: 500, display: 'flex', alignItems: 'center', gap: '6px', userSelect: 'none' }}>
+                                    ⏱️ Recent Pod Events ({issue.recent_events.length})
+                                  </summary>
+                                  <div style={{ padding: '8px 10px', background: '#070A13', borderTop: '1px solid rgba(255,255,255,0.06)' }}>
+                                    <ul style={{ margin: 0, paddingLeft: '16px', fontSize: '0.74rem', color: '#CBD5E1', lineHeight: '1.4' }}>
+                                      {issue.recent_events.map((evt, eIdx) => (
+                                        <li key={eIdx}>{evt}</li>
+                                      ))}
+                                    </ul>
+                                  </div>
+                                </details>
+                              )}
 
                               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'rgba(0,0,0,0.6)', padding: '10px 14px', borderRadius: '6px' }}>
                                 <code style={{ fontSize: '0.82rem', color: '#A7F3D0', fontFamily: 'monospace' }}>

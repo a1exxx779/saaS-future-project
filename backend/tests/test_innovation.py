@@ -36,3 +36,44 @@ def test_cost_radar_calculation():
     assert report["total_monthly_waste_usd"] > 0
     assert len(report["leaks"]) > 0
     assert report["leaks"][0]["monthly_waste_usd"] > 0
+
+
+def test_ai_copilot_crash_log_grounding():
+    log_sample = """
+    2026-09-06T14:22:01.120Z [INFO] Initializing server...
+    2026-09-06T14:22:03.441Z [ERROR] panic: runtime error: invalid memory address or nil pointer dereference
+    [signal SIGSEGV: code=0x1 addr=0x0 pc=0x83e201]
+    """
+    diag = diagnose_pod_issue(
+        pod_name="auth-service-789a-xyz",
+        namespace="default",
+        status="CrashLoopBackOff",
+        last_reason="Error",
+        log_tail=log_sample,
+        recent_events=["Back-off restarting failed container auth-service in pod auth-service-789a-xyz_default"],
+    )
+    assert "Stack trace" in diag["root_cause"]
+    assert "kubectl" in diag["kubectl_fix_cmd"]
+    assert "auth-service" in diag["kubectl_fix_cmd"]
+
+
+def test_pod_issue_schema_ai_fields():
+    from app.models.schemas import PodIssue
+    issue = PodIssue(
+        pod_name="worker-pod-1",
+        namespace="prod",
+        status="CrashLoopBackOff",
+        log_tail="FATAL: database connection refused at 10.0.1.5:5432",
+        recent_events=["Warning BackOff Back-off restarting failed container"],
+        ai_provider="OpenAI (gpt-4o)",
+        root_cause="Database unreachable",
+        suggested_action="Verify database pod is running",
+        kubectl_fix_cmd="kubectl rollout restart deployment/worker-pod -n prod",
+        blast_radius=["Data Pipeline"],
+        confidence_score=0.98,
+    )
+    assert issue.log_tail.startswith("FATAL:")
+    assert issue.ai_provider == "OpenAI (gpt-4o)"
+    assert issue.confidence_score == 0.98
+    assert len(issue.blast_radius) == 1
+

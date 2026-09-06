@@ -211,8 +211,12 @@ async def call_custom_ai_copilot(
     status: str,
     last_reason: Optional[str] = None,
     message: Optional[str] = None,
+    container_name: Optional[str] = None,
+    log_tail: Optional[str] = None,
+    recent_events: Optional[List[str]] = None,
+    restart_count: Optional[int] = None,
 ) -> Optional[Dict[str, Any]]:
-    """Dispatches a diagnostic query to the customer's custom AI model with structured SRE output."""
+    """Dispatches a diagnostic query to the customer's custom AI model with structured SRE output, grounded in live logs and events."""
     if not _AI_CONFIG["enabled"] or not _AI_CONFIG["api_key"]:
         return None
 
@@ -226,16 +230,36 @@ async def call_custom_ai_copilot(
 
     system_prompt = (
         "You are ZELQORA Autonomous SRE Copilot, an elite Kubernetes Site Reliability Engineer.\n"
-        "Analyze the Kubernetes workload failure and output ONLY valid JSON matching this schema:\n"
+        "Analyze the Kubernetes workload failure, crash logs, and events.\n"
+        "If crash logs are provided, perform surgical Root Cause Analysis (identify the exact code exception, bad query, or missing secret).\n"
+        "Output ONLY valid JSON matching this schema:\n"
         "{\n"
-        '  "root_cause": "Clear, technical explanation of failure mechanism (e.g. Linux kernel cgroup memory ceiling breached)",\n'
-        '  "suggested_action": "High-level architectural recommendation",\n'
+        '  "root_cause": "Clear, precise technical explanation of the failure mechanism with log references if applicable",\n'
+        '  "suggested_action": "Targeted architectural or operational recommendation",\n'
         '  "kubectl_fix_cmd": "Single-line or combined zero-downtime kubectl command (e.g. kubectl set resources ... && kubectl rollout restart ...)",\n'
         '  "blast_radius": ["List of affected services and databases"],\n'
-        '  "severity": "CRITICAL" | "HIGH" | "MEDIUM"\n'
+        '  "severity": "CRITICAL" | "HIGH" | "MEDIUM",\n'
+        '  "confidence_score": 95\n'
         "}"
     )
-    user_prompt = f"Pod: {pod_name}\nNamespace: {namespace}\nStatus: {status}\nExitReason: {last_reason}\nErrorMessage: {message}"
+
+    user_prompt_parts = [
+        f"Pod: {pod_name}",
+        f"Namespace: {namespace}",
+        f"Container: {container_name or 'main'}",
+        f"Status: {status}",
+        f"ExitReason: {last_reason or 'Unknown'}",
+        f"ErrorMessage: {message or 'None'}",
+        f"RestartCount: {restart_count or 0}",
+    ]
+    if recent_events:
+        events_str = "\n".join([f"  - {e}" for e in recent_events])
+        user_prompt_parts.append(f"Recent Kubernetes Events:\n{events_str}")
+    if log_tail:
+        clean_logs = log_tail.strip()[-2000:]
+        user_prompt_parts.append(f"Container Crash Logs (stdout/stderr):\n```\n{clean_logs}\n```")
+
+    user_prompt = "\n".join(user_prompt_parts)
 
     payload = {
         "model": _AI_CONFIG["model_name"],
@@ -246,8 +270,11 @@ async def call_custom_ai_copilot(
         "temperature": 0.1,
     }
 
+    prov_label = _AI_CONFIG.get("provider", "openai").title()
+    provider_name = f"{prov_label} ({_AI_CONFIG['model_name']})"
+
     try:
-        async with httpx.AsyncClient(timeout=4.0) as client:
+        async with httpx.AsyncClient(timeout=6.0) as client:
             resp = await client.post(endpoint, headers=headers, json=payload)
             if resp.status_code == 200:
                 data = resp.json()
@@ -256,7 +283,7 @@ async def call_custom_ai_copilot(
                 if "```" in content:
                     content = content.split("```json")[-1].split("```")[0].strip()
                 parsed = json.loads(content)
-                parsed["ai_provider"] = f"Custom Enterprise AI ({_AI_CONFIG['model_name']})"
+                parsed["ai_provider"] = provider_name
                 return parsed
             elif resp.status_code == 404:
                 # Auto-heal deprecated model
@@ -271,7 +298,7 @@ async def call_custom_ai_copilot(
                         if "```" in content:
                             content = content.split("```json")[-1].split("```")[0].strip()
                         parsed = json.loads(content)
-                        parsed["ai_provider"] = f"Custom Enterprise AI ({_AI_CONFIG['model_name']})"
+                        parsed["ai_provider"] = f"{prov_label} ({_AI_CONFIG['model_name']}) [Auto-Recovered]"
                         return parsed
     except Exception as ex:
         logger.warning(f"Custom AI call tripped circuit breaker ({ex}), falling back to heuristic.")
