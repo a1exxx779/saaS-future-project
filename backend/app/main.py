@@ -1,8 +1,9 @@
 import time
 from collections import defaultdict
 from contextlib import asynccontextmanager
+from pathlib import Path
 
-from fastapi import Depends, FastAPI, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from sqlalchemy import text
@@ -185,3 +186,18 @@ zelqora_fleet_health_score_pct {health_score}
 zelqora_active_incidents {active_incidents}
 """
     return Response(content=metrics_text, media_type="text/plain")
+
+
+@app.get("/agent.py", tags=["agent"])
+@app.get("/api/v1/agent.py", tags=["agent"])
+def download_agent_script():
+    """Serves the zero-dependency Python push agent directly from the ZELQORA server."""
+    candidate_paths = [
+        Path(__file__).resolve().parent.parent.parent / "agent.py",
+        Path(__file__).resolve().parent / "agent" / "push_agent.py",
+        Path("agent.py"),
+    ]
+    for p in candidate_paths:
+        if p.exists():
+            return Response(content=p.read_text(encoding="utf-8"), media_type="text/x-python")
+    raise HTTPException(status_code=404, detail="agent.py not found on server")
