@@ -117,7 +117,7 @@ def test_poller_service_eval():
     poller = ClusterPollerService(poll_interval_seconds=60)
     try:
         asyncio.run(poller._evaluate_cluster_health(db, c))
-        assert c.overall_status in ["Healthy", "Warning", "Critical"]
+        assert c.overall_status in ["Healthy", "Warning", "Critical", "Offline"]
     finally:
         db.delete(c)
         db.commit()

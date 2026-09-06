@@ -7,12 +7,13 @@ export default function ClusterCard({ cluster, onSelect, triggerToast }) {
   const [healing, setHealing] = useState(false);
   const [healed, setHealed] = useState(false);
 
-  const hasIssues = cluster.issues && cluster.issues.length > 0 && !healed;
-  const isHealthy = (cluster.overall_status === 'Healthy' && (cluster.problematic_pods_count || 0) === 0) || healed;
-  const isWarning = cluster.overall_status === 'Warning' && !healed;
+  const isOffline = cluster.overall_status === 'Offline';
+  const hasIssues = cluster.issues && cluster.issues.length > 0 && !healed && !isOffline;
+  const isHealthy = ((cluster.overall_status === 'Healthy' && (cluster.problematic_pods_count || 0) === 0) || healed) && !isOffline;
+  const isWarning = cluster.overall_status === 'Warning' && !healed && !isOffline;
 
-  const badgeClass = isHealthy ? 'badge-healthy' : (isWarning ? 'badge-warning' : 'badge-critical');
-  const dotClass = isHealthy ? 'healthy' : (isWarning ? 'warning' : 'critical');
+  const badgeClass = isOffline ? 'badge-offline' : (isHealthy ? 'badge-healthy' : (isWarning ? 'badge-warning' : 'badge-critical'));
+  const dotClass = isOffline ? 'offline' : (isHealthy ? 'healthy' : (isWarning ? 'warning' : 'critical'));
 
   const remediation = classifyRemediationAction(cluster.issues && cluster.issues[0]);
 
@@ -63,26 +64,31 @@ export default function ClusterCard({ cluster, onSelect, triggerToast }) {
 
         <div className="cluster-metrics-row">
           <div className="metric-box">
-            <div className="metric-box-val" style={{ color: cluster.ready_nodes === cluster.total_nodes ? '#10B981' : '#F59E0B' }}>
+            <div className="metric-box-val" style={{ color: isOffline ? '#64748B' : (cluster.ready_nodes === cluster.total_nodes ? '#10B981' : '#F59E0B') }}>
               {cluster.ready_nodes} / {cluster.total_nodes}
             </div>
             <div className="metric-box-lbl">Nodes Ready</div>
           </div>
 
           <div className="metric-box">
-            <div className="metric-box-val">{cluster.total_pods}</div>
+            <div className="metric-box-val" style={{ color: isOffline ? '#64748B' : 'inherit' }}>{cluster.total_pods}</div>
             <div className="metric-box-lbl">Total Pods</div>
           </div>
 
           <div className="metric-box">
-            <div className="metric-box-val" style={{ color: (cluster.problematic_pods_count > 0 && !healed) ? '#EF4444' : '#10B981' }}>
+            <div className="metric-box-val" style={{ color: isOffline ? '#64748B' : ((cluster.problematic_pods_count > 0 && !healed) ? '#EF4444' : '#10B981') }}>
               {healed ? 0 : cluster.problematic_pods_count}
             </div>
             <div className="metric-box-lbl">Pod Issues</div>
           </div>
         </div>
 
-        {hasIssues ? (
+        {isOffline ? (
+          <div className="pod-crash-alert" style={{ background: 'rgba(100, 116, 139, 0.1)', border: '1px solid rgba(148, 163, 184, 0.25)', color: '#94A3B8' }}>
+            <Server size={18} color="#64748B" />
+            <div>Cluster is currently offline • Outbound agent disconnected</div>
+          </div>
+        ) : hasIssues ? (
           <div className="pod-crash-alert">
             <AlertTriangle size={18} color="#EF4444" />
             <div>
@@ -101,37 +107,43 @@ export default function ClusterCard({ cluster, onSelect, triggerToast }) {
         <span>Last checked: {cluster.last_checked_at}</span>
         
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <button
-            className="btn"
-            onClick={handleQuickHeal}
-            disabled={healing}
-            style={{
-              padding: '4px 10px',
-              fontSize: '0.75rem',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '5px',
-              background: healed 
-                ? 'rgba(16, 185, 129, 0.2)' 
-                : hasIssues 
-                  ? 'linear-gradient(135deg, #EF4444, #F59E0B)' 
-                  : 'linear-gradient(135deg, #10B981, #059669)',
-              color: '#FFFFFF',
-              border: healed ? '1px solid #10B981' : 'none',
-              boxShadow: hasIssues ? '0 0 12px rgba(239, 68, 68, 0.4)' : 'none',
-              cursor: healing ? 'not-allowed' : 'pointer'
-            }}
-            title={remediation.description}
-          >
-            {healing ? (
-              <RefreshCw size={12} className="spin" />
-            ) : healed ? (
-              <Check size={12} color="#34D399" />
-            ) : (
-              <Zap size={12} />
-            )}
-            <span>{healing ? 'Healing...' : (healed ? 'Remediated' : remediation.label)}</span>
-          </button>
+          {isOffline ? (
+            <span style={{ fontSize: '0.75rem', color: '#64748B', display: 'flex', alignItems: 'center', gap: '4px', padding: '4px 8px' }}>
+              ⚪ Dormant
+            </span>
+          ) : (
+            <button
+              className="btn"
+              onClick={handleQuickHeal}
+              disabled={healing}
+              style={{
+                padding: '4px 10px',
+                fontSize: '0.75rem',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '5px',
+                background: healed 
+                  ? 'rgba(16, 185, 129, 0.2)' 
+                  : hasIssues 
+                    ? 'linear-gradient(135deg, #EF4444, #F59E0B)' 
+                    : 'linear-gradient(135deg, #10B981, #059669)',
+                color: '#FFFFFF',
+                border: healed ? '1px solid #10B981' : 'none',
+                boxShadow: hasIssues ? '0 0 12px rgba(239, 68, 68, 0.4)' : 'none',
+                cursor: healing ? 'not-allowed' : 'pointer'
+              }}
+              title={remediation.description}
+            >
+              {healing ? (
+                <RefreshCw size={12} className="spin" />
+              ) : healed ? (
+                <Check size={12} color="#34D399" />
+              ) : (
+                <Zap size={12} />
+              )}
+              <span>{healing ? 'Healing...' : (healed ? 'Remediated' : remediation.label)}</span>
+            </button>
+          )}
 
           <button className="btn btn-secondary" style={{ padding: '4px 10px', fontSize: '0.75rem' }}>
             Inspect →

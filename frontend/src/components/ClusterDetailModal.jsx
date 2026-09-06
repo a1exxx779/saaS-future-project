@@ -110,7 +110,7 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }
           <div>
             <h2 style={{ fontSize: '1.4rem' }}>{cluster.name} — Fleet Telemetry Inspector</h2>
             <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-              Provider: {cluster.provider} • ID: {cluster.cluster_id} • Status: <span style={{ color: cluster.overall_status === 'Healthy' ? '#10B981' : '#EF4444', fontWeight: 600 }}>{cluster.overall_status}</span>
+              Provider: {cluster.provider} • ID: {cluster.cluster_id} • Status: <span style={{ color: cluster.overall_status === 'Healthy' ? '#10B981' : (cluster.overall_status === 'Warning' ? '#F59E0B' : (cluster.overall_status === 'Offline' ? '#94A3B8' : '#EF4444')), fontWeight: 600 }}>{cluster.overall_status}</span>
             </p>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -130,21 +130,24 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }
                 display: 'flex',
                 alignItems: 'center',
                 gap: '6px',
-                background: (cluster.issues && cluster.issues.length > 0)
-                  ? topRemediation.badgeColor
-                  : 'linear-gradient(135deg, #10B981, #059669)',
-                boxShadow: (cluster.issues && cluster.issues.length > 0)
+                background: cluster.overall_status === 'Offline'
+                  ? 'linear-gradient(135deg, #64748B, #475569)'
+                  : ((cluster.issues && cluster.issues.length > 0)
+                      ? topRemediation.badgeColor
+                      : 'linear-gradient(135deg, #10B981, #059669)'),
+                boxShadow: (cluster.issues && cluster.issues.length > 0 && cluster.overall_status !== 'Offline')
                   ? topRemediation.boxShadow
-                  : '0 0 12px rgba(16, 185, 129, 0.25)',
-                color: '#FFFFFF'
+                  : 'none',
+                color: '#FFFFFF',
+                cursor: healingLoading ? 'not-allowed' : 'pointer'
               }}
-              title={topRemediation.description}
+              title={cluster.overall_status === 'Offline' ? 'Queue self-healing task for next agent reconnect' : topRemediation.description}
             >
               {healingLoading ? <RefreshCw size={14} className="spin" /> : <Zap size={14} />}
               <span>
                 {healingLoading 
                   ? 'Healing...' 
-                  : (cluster.issues && cluster.issues.length > 0 
+                  : ((cluster.issues && cluster.issues.length > 0) 
                       ? topRemediation.label
                       : '⚡ 1-Click Self-Heal')}
               </span>
@@ -159,8 +162,7 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }
                     onClose();
                   }
                 }}
-                style={{ borderColor: 'rgba(239, 68, 68, 0.4)', color: '#FCA5A5', padding: '6px 12px', fontSize: '0.8rem' }}
-                title="Disconnect and remove cluster from ZELQORA fleet"
+                style={{ padding: '6px 12px', fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '6px', color: '#F87171' }}
               >
                 <Trash2 size={14} />
                 <span>Disconnect Cluster</span>
@@ -171,6 +173,27 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }
             </button>
           </div>
         </div>
+
+        {/* Offline Cluster Notification Banner */}
+        {cluster.overall_status === 'Offline' && (
+          <div style={{
+            background: 'rgba(100, 116, 139, 0.12)',
+            border: '1px solid rgba(148, 163, 184, 0.25)',
+            color: '#CBD5E1',
+            padding: '12px 18px',
+            borderRadius: '10px',
+            marginBottom: '20px',
+            fontSize: '0.85rem',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '10px'
+          }}>
+            <Server size={18} color="#94A3B8" />
+            <div>
+              <strong>Cluster is Currently Offline:</strong> Outbound push agent disconnected or environment is dormant. Showing last recorded telemetry state.
+            </div>
+          </div>
+        )}
 
         {/* Self-Healing Loading Banner */}
         {healingLoading && (

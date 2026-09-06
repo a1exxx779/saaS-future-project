@@ -624,6 +624,39 @@ body {
   border: 1px solid rgba(239, 68, 68, 0.3);
 }
 
+.badge-offline {
+  background: rgba(100, 116, 139, 0.15);
+  color: #94A3B8;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+}
+
+.pulse-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.pulse-dot.healthy {
+  background: #10B981;
+  box-shadow: 0 0 6px rgba(16, 185, 129, 0.6);
+}
+
+.pulse-dot.warning {
+  background: #F59E0B;
+  box-shadow: 0 0 6px rgba(245, 158, 11, 0.6);
+}
+
+.pulse-dot.critical {
+  background: #EF4444;
+  box-shadow: 0 0 6px rgba(239, 68, 68, 0.6);
+}
+
+.pulse-dot.offline {
+  background: #64748B;
+  box-shadow: none;
+}
+
 .btn {
   display: inline-flex;
   align-items: center;

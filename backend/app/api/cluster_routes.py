@@ -119,19 +119,20 @@ def list_clusters(db: Session = Depends(get_db), user: Optional[UserDB] = Depend
 
                 age_sec = (datetime.now(timezone.utc) - pushed_dt).total_seconds()
                 if age_sec > 45:
-                    overview.overall_status = "Warning" if age_sec < 90 else "Critical"
+                    overview.overall_status = "Warning" if age_sec < 90 else "Offline"
                     c.overall_status = overview.overall_status
                     disconnect_issue = PodIssue(
                         namespace="zelqora-agent",
                         pod_name="outbound-daemon",
-                        status="HeartbeatLost",
-                        reason="Agent Disconnected",
-                        message=f"No telemetry received for {int(age_sec)}s. Verify agent.py is running in cluster.",
+                        status="HeartbeatLost" if age_sec < 90 else "Offline",
+                        reason="Agent Disconnected" if age_sec < 90 else "Cluster Dormant",
+                        message=f"No telemetry received for {int(age_sec)}s. Environment is dormant or agent.py is stopped.",
                         restart_count=0
                     )
                     overview.issues.insert(0, disconnect_issue)
-                    overview.problematic_pods_count = max(overview.problematic_pods_count, 1)
-                    c.problematic_pods_count = overview.problematic_pods_count
+                    if overview.overall_status != "Offline":
+                        overview.problematic_pods_count = max(overview.problematic_pods_count, 1)
+                        c.problematic_pods_count = overview.problematic_pods_count
             except Exception:
                 pass
 

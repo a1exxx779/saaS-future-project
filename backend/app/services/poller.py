@@ -66,7 +66,7 @@ class ClusterPollerService:
 
                     age_sec = (now - last_push).total_seconds()
                     if age_sec > 45:
-                        new_status = "Warning" if age_sec < 90 else "Critical"
+                        new_status = "Warning" if age_sec < 90 else "Offline"
                         status_changed = cluster.overall_status != new_status
                         cluster.overall_status = new_status
 
@@ -78,13 +78,13 @@ class ClusterPollerService:
                                     "cluster_id": cluster.id,
                                     "cluster_name": cluster.name,
                                     "overall_status": new_status,
-                                    "problematic_pods_count": max(cluster.problematic_pods_count or 0, 1),
+                                    "problematic_pods_count": max(cluster.problematic_pods_count or 0, 1) if new_status != "Offline" else 0,
                                     "timestamp": now.isoformat(),
                                 })
                             except Exception:
                                 pass
 
-                        if age_sec > 180:
+                        if age_sec > 180 and status_changed:
                             await self._dispatch_deadmans_alert(db, cluster)
                         return
                 except Exception as ex:

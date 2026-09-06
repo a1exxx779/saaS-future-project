@@ -218,10 +218,10 @@ export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster
 
       const projected = [];
 
-      // Sort clusters so critical ones rotate closer to center and render on top
+      // Sort clusters so critical ones rotate closer to center and render on top, offline at bottom
       const sortedClusters = [...displayClusters].sort((a, b) => {
-        const aCrit = a.overall_status === 'Critical' ? 1 : 0;
-        const bCrit = b.overall_status === 'Critical' ? 1 : 0;
+        const aCrit = a.overall_status === 'Critical' ? 2 : (a.overall_status === 'Warning' ? 1 : (a.overall_status === 'Offline' ? -1 : 0));
+        const bCrit = b.overall_status === 'Critical' ? 2 : (b.overall_status === 'Warning' ? 1 : (b.overall_status === 'Offline' ? -1 : 0));
         return bCrit - aCrit;
       });
 
@@ -232,8 +232,9 @@ export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster
       const sinY = Math.sin(rotation.y);
 
       sortedClusters.forEach((c, idx) => {
-        const isCritical = c.overall_status === 'Critical' || (c.problematic_pods_count || 0) > 2;
-        const isWarning = c.overall_status === 'Warning' || (c.problematic_pods_count || 0) > 0;
+        const isOffline = c.overall_status === 'Offline';
+        const isCritical = (c.overall_status === 'Critical' || (c.problematic_pods_count || 0) > 2) && !isOffline;
+        const isWarning = (c.overall_status === 'Warning' || (c.problematic_pods_count || 0) > 0) && !isOffline;
         const isHovered = hoveredCluster && (hoveredCluster.cluster_id || hoveredCluster.name) === (c.cluster_id || c.name);
 
         // Fibonacci Spiral Math for Collision-Free Distribution
@@ -242,6 +243,8 @@ export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster
           rRatio = 0.45 + (idx % 3) * 0.1; // Inner Core Orbit
         } else if (isWarning) {
           rRatio = 0.7 + (idx % 4) * 0.08; // Mid Orbit
+        } else if (isOffline) {
+          rRatio = 1.25 + (idx % 3) * 0.08; // Outer Dormant Orbit
         } else {
           rRatio = 0.85 + Math.sqrt(idx / (totalClusters || 1)) * 0.4; // Outer Spiral Arms
         }
@@ -273,11 +276,13 @@ export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster
         if (isHovered) baseSize *= 1.35;
         const planetSize = Math.max(isCritical ? 10 : 5, baseSize);
 
-        const color = isCritical ? '#EF4444' : (isWarning ? '#F59E0B' : '#10B981');
+        const color = isOffline ? '#64748B' : (isCritical ? '#EF4444' : (isWarning ? '#F59E0B' : '#10B981'));
 
-        const labelText = isCritical && c.problematic_pods_count > 0 
-          ? `${c.name} (${c.problematic_pods_count} crash)` 
-          : `${c.name}`;
+        const labelText = isOffline
+          ? `${c.name} (Offline)`
+          : (isCritical && c.problematic_pods_count > 0 
+              ? `${c.name} (${c.problematic_pods_count} crash)` 
+              : `${c.name}`);
         ctx.font = `bold ${Math.round((isHovered ? 12 : 11) * perspective)}px Outfit, sans-serif`;
         const textWidth = ctx.measureText(labelText).width;
         
@@ -301,8 +306,10 @@ export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster
         // 3a. Draw Connecting Laser Beam to Core
         ctx.strokeStyle = hasActiveSearch 
           ? `rgba(56, 189, 248, ${0.7 * perspective})` 
-          : (isCritical ? `rgba(239, 68, 68, ${0.7 * perspective})` : `rgba(16, 185, 129, ${0.18 * perspective})`);
-        ctx.lineWidth = (hasActiveSearch ? 2 : (isCritical ? 1.8 : 0.8)) * perspective;
+          : (isOffline 
+              ? `rgba(100, 116, 139, ${0.15 * perspective})` 
+              : (isCritical ? `rgba(239, 68, 68, ${0.7 * perspective})` : `rgba(16, 185, 129, ${0.18 * perspective})`));
+        ctx.lineWidth = (hasActiveSearch ? 2 : (isOffline ? 0.6 : (isCritical ? 1.8 : 0.8))) * perspective;
         ctx.beginPath();
         ctx.moveTo(centerX, centerY);
         ctx.lineTo(screenX, screenY);
@@ -321,7 +328,7 @@ export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster
         ctx.fill();
 
         // Pulsing alert ring for critical or hovered nodes
-        if (isCritical || isHovered) {
+        if (!isOffline && (isCritical || isHovered)) {
           ctx.strokeStyle = isHovered ? '#C084FC' : `rgba(239, 68, 68, ${0.8 * perspective})`;
           ctx.lineWidth = (isHovered ? 2.5 : 1.5) * perspective;
           ctx.beginPath();
@@ -393,7 +400,7 @@ export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster
         }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
             <strong style={{ color: '#FFFFFF', fontSize: '0.88rem' }}>{hoveredCluster.name}</strong>
-            <span className={`badge ${hoveredCluster.overall_status === 'Healthy' ? 'badge-healthy' : 'badge-critical'}`} style={{ fontSize: '0.68rem', padding: '2px 6px' }}>
+            <span className={`badge ${hoveredCluster.overall_status === 'Offline' ? 'badge-offline' : (hoveredCluster.overall_status === 'Healthy' ? 'badge-healthy' : (hoveredCluster.overall_status === 'Warning' ? 'badge-warning' : 'badge-critical'))}`} style={{ fontSize: '0.68rem', padding: '2px 6px' }}>
               {hoveredCluster.overall_status}
             </span>
           </div>
