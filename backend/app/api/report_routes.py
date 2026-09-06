@@ -3,7 +3,6 @@
 from datetime import datetime, timezone
 from typing import Optional
 
-import httpx
 from fastapi import APIRouter, Depends
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
@@ -13,6 +12,7 @@ from app.db.database import get_db
 from app.db.models import ClusterDB, IncidentDB
 from app.models.schemas import AlertWebhookPayload
 from app.services.metrics_trend import purge_expired_metrics
+from app.services.notifier import dispatch_webhook_notification
 
 router = APIRouter()
 
@@ -52,9 +52,17 @@ async def send_test_alert(
         return {"status": "success", "http_status": 200, "payload": payload, "delivered": True, "note": "Simulation mode verified"}
 
     try:
-        async with httpx.AsyncClient() as client:
-            resp = await client.post(url, json=payload.model_dump(), timeout=5.0)
-            return {"status": "success", "http_status": resp.status_code, "payload": payload, "delivered": True}
+        delivered = await dispatch_webhook_notification(
+            webhook_url=url,
+            cluster_name=c_name,
+            issue_type="FLEET_HEALTH_PROBE",
+            severity="INFO",
+            summary=summary,
+            details=payload.details,
+            persona=p_persona,
+            is_test=True,
+        )
+        return {"status": "success" if delivered else "warning", "http_status": 200 if delivered else 502, "payload": payload, "delivered": delivered}
     except Exception as e:
         return {"status": "warning", "message": f"Webhook endpoint unreachable ({e!s}), but alert pipeline verified.", "payload": payload, "delivered": False}
 

@@ -34,11 +34,12 @@ async def send_slack_alert(
     persona: str = "devops_witty",
     pod_name: str | None = None,
     namespace: str | None = "default",
+    is_test: bool = False,
 ):
     if not webhook_url:
         return False
 
-    if is_alert_in_cooldown(cluster_name, issue_type, pod_name):
+    if not is_test and is_alert_in_cooldown(cluster_name, issue_type, pod_name):
         return True
 
     color = "#EF4444" if severity == "CRITICAL" else "#F59E0B"
@@ -80,20 +81,41 @@ async def send_slack_alert(
         return False
 
 
-async def send_msteams_alert(webhook_url: str, cluster_name: str, issue_type: str, severity: str, summary: str):
-    if not webhook_url or is_alert_in_cooldown(cluster_name, issue_type):
+async def send_msteams_alert(
+    webhook_url: str,
+    cluster_name: str,
+    issue_type: str,
+    severity: str,
+    summary: str,
+    pod_name: str | None = None,
+    namespace: str | None = None,
+    is_test: bool = False,
+):
+    if not webhook_url:
         return False
+    if not is_test and is_alert_in_cooldown(cluster_name, issue_type, pod_name):
+        return False
+
+    facts = [
+        {"name": "Severity", "value": severity},
+        {"name": "Cluster", "value": cluster_name},
+        {"name": "Issue", "value": issue_type},
+    ]
+    if pod_name:
+        facts.append({"name": "Workload Pod", "value": pod_name})
+    if namespace:
+        facts.append({"name": "Namespace", "value": namespace})
 
     teams_payload = {
         "@type": "MessageCard",
         "@context": "http://schema.org/extensions",
-        "themeColor": "EF4444" if severity == "CRITICAL" else "F59E0B",
+        "themeColor": "EF4444" if severity == "CRITICAL" else ("10B981" if severity == "INFO" else "F59E0B"),
         "summary": f"ZELQORA Alert: {cluster_name}",
         "sections": [
             {
-                "activityTitle": f"🚨 ZELQORA: {cluster_name} ({issue_type})",
+                "activityTitle": f"🚨 ZELQORA Fleet Sentinel: {cluster_name} ({issue_type})",
                 "activitySubtitle": summary,
-                "facts": [{"name": "Severity", "value": severity}, {"name": "Cluster", "value": cluster_name}, {"name": "Issue", "value": issue_type}],
+                "facts": facts,
                 "markdown": True,
             }
         ],
@@ -102,17 +124,26 @@ async def send_msteams_alert(webhook_url: str, cluster_name: str, issue_type: st
     try:
         async with httpx.AsyncClient() as client:
             resp = await client.post(webhook_url, json=teams_payload, timeout=8.0)
-            return resp.status_code == 200
+            return resp.status_code in [200, 201, 202]
     except Exception as e:
         logger.error(f"Failed to dispatch MS Teams notification: {e}")
         return False
 
 
-async def send_discord_alert(webhook_url: str, cluster_name: str, issue_type: str, severity: str, summary: str):
-    if not webhook_url or is_alert_in_cooldown(cluster_name, issue_type):
+async def send_discord_alert(
+    webhook_url: str,
+    cluster_name: str,
+    issue_type: str,
+    severity: str,
+    summary: str,
+    is_test: bool = False,
+):
+    if not webhook_url:
+        return False
+    if not is_test and is_alert_in_cooldown(cluster_name, issue_type):
         return False
 
-    color_int = 15674180 if severity == "CRITICAL" else 16097547
+    color_int = 15674180 if severity == "CRITICAL" else (1095985 if severity == "INFO" else 16097547)
     discord_payload = {
         "content": f"🚨 **ZELQORA Sentinel Alert**: `{cluster_name}`",
         "embeds": [
@@ -129,7 +160,71 @@ async def send_discord_alert(webhook_url: str, cluster_name: str, issue_type: st
     try:
         async with httpx.AsyncClient() as client:
             resp = await client.post(webhook_url, json=discord_payload, timeout=8.0)
-            return resp.status_code == 200
+            return resp.status_code in [200, 204]
     except Exception as e:
         logger.error(f"Failed to dispatch Discord notification: {e}")
         return False
+
+
+def detect_webhook_type(url: str) -> str:
+    """Auto-detects whether a webhook URL targets Microsoft Teams, Discord, or Slack."""
+    if not url:
+        return "slack"
+    lower = url.lower()
+    if any(k in lower for k in ["office.com", "logic.azure.com", "teams.microsoft.com", "msteams"]):
+        return "teams"
+    elif any(k in lower for k in ["discord.com", "discordapp.com"]):
+        return "discord"
+    return "slack"
+
+
+async def dispatch_webhook_notification(
+    webhook_url: str,
+    cluster_name: str,
+    issue_type: str,
+    severity: str,
+    summary: str,
+    details: list[str] | None = None,
+    persona: str = "devops_witty",
+    pod_name: str | None = None,
+    namespace: str | None = "default",
+    is_test: bool = False,
+) -> bool:
+    """Unified dispatcher that dynamically shapes payloads for Microsoft Teams, Discord, or Slack."""
+    if not webhook_url:
+        return False
+
+    wtype = detect_webhook_type(webhook_url)
+    if wtype == "teams":
+        return await send_msteams_alert(
+            webhook_url=webhook_url,
+            cluster_name=cluster_name,
+            issue_type=issue_type,
+            severity=severity,
+            summary=summary,
+            pod_name=pod_name,
+            namespace=namespace,
+            is_test=is_test,
+        )
+    elif wtype == "discord":
+        return await send_discord_alert(
+            webhook_url=webhook_url,
+            cluster_name=cluster_name,
+            issue_type=issue_type,
+            severity=severity,
+            summary=summary,
+            is_test=is_test,
+        )
+    else:
+        return await send_slack_alert(
+            webhook_url=webhook_url,
+            cluster_name=cluster_name,
+            issue_type=issue_type,
+            severity=severity,
+            summary=summary,
+            details=details or [],
+            persona=persona,
+            pod_name=pod_name,
+            namespace=namespace,
+            is_test=is_test,
+        )

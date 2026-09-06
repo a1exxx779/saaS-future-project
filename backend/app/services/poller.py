@@ -10,7 +10,7 @@ from app.db.database import SessionLocal
 from app.db.models import AlertConfigDB, ClusterDB, IncidentDB
 from app.k8s.collector import K8sClusterCollector
 from app.models.schemas import ClusterOverview, NamespaceUsage, NodeStatus, PodIssue
-from app.services.notifier import send_slack_alert
+from app.services.notifier import dispatch_webhook_notification
 
 logger = logging.getLogger("cluster_poller")
 
@@ -145,7 +145,7 @@ class ClusterPollerService:
     async def _dispatch_deadmans_alert(self, db, cluster: ClusterDB):
         alerts = db.query(AlertConfigDB).filter(AlertConfigDB.cluster_id == cluster.id, AlertConfigDB.enabled).all()
         tasks = [
-            send_slack_alert(
+            dispatch_webhook_notification(
                 webhook_url=alert.webhook_url,
                 cluster_name=cluster.name,
                 issue_type="AGENT_DISCONNECTED",
@@ -162,7 +162,7 @@ class ClusterPollerService:
     async def _dispatch_incident_alerts(self, db, cluster: ClusterDB, issue):
         alerts = db.query(AlertConfigDB).filter(AlertConfigDB.cluster_id == cluster.id, AlertConfigDB.enabled).all()
         tasks = [
-            send_slack_alert(
+            dispatch_webhook_notification(
                 webhook_url=alert.webhook_url,
                 cluster_name=cluster.name,
                 issue_type=issue.status,

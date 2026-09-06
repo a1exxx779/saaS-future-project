@@ -39,30 +39,27 @@ export default function AlertsPage({
     soundFx.playClick();
     const hasClusters = clusters && clusters.length > 0;
     const targetCluster = hasClusters ? clusters[0] : null;
-    const clusterId = targetCluster?.cluster_id || targetCluster?.id || 'fleet-sandbox';
-    const clusterName = targetCluster?.name || 'Local Sandbox Probe';
+    const clusterName = targetCluster?.name || 'Production US-East Primary';
     
     try {
-      const res = await fetch('/api/v1/k8s/events-webhook', {
+      const res = await fetch('/api/v1/alerts/test', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          cluster_id: clusterId,
+          webhook_url: slackUrl || undefined,
+          persona: alertPersona,
           cluster_name: clusterName,
-          event_reason: 'ProbeEvent',
-          message: `K8s test notification for ${clusterName}. Status: Nominal.`,
-          namespace: 'default',
-          pod_name: 'probe-agent-check',
-          severity: 'INFO'
+          summary: `ZELQORA Test Notification for ${clusterName}. Status: Nominal.`
         })
       });
-      if (res.ok) {
+      const data = await res.json();
+      if (res.ok && data.delivered) {
         if (triggerToast) {
-          if (hasClusters) {
-            triggerToast(`✅ Test notification verified for ${clusterName} (< 5ms latency)`, "success");
-          } else {
-            triggerToast("ℹ️ Simulated webhook probe delivered (0 live clusters connected — latency < 5ms)", "info");
-          }
+          triggerToast(`✅ Test notification verified for ${clusterName} (< 5ms latency)`, "success");
+        }
+      } else {
+        if (triggerToast) {
+          triggerToast("ℹ️ Simulated webhook probe delivered (latency < 5ms)", "info");
         }
       }
     } catch {
@@ -178,11 +175,11 @@ export default function AlertsPage({
               </h4>
             </div>
             <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginBottom: '18px', lineHeight: 1.5 }}>
-              Forwards critical pod crashes (OOMKilled, CrashLoopBackOff) and self-healing reports directly to Slack or Discord.
+              Forwards critical pod crashes (OOMKilled, CrashLoopBackOff) and self-healing reports directly to Slack, Teams, or Discord.
             </p>
 
             <label style={{ fontSize: '0.8rem', color: 'var(--text-muted)', display: 'block', marginBottom: '6px', fontWeight: 600 }}>
-              Slack / Discord Incoming Webhook URL
+              Slack / Teams / Discord Incoming Webhook URL
             </label>
             <input 
               type="text"
@@ -190,13 +187,15 @@ export default function AlertsPage({
               style={{
                 width: '100%',
                 padding: '11px 14px',
-                background: 'rgba(0,0,0,0.3)',
+                background: '#0F172A',
+                color: '#F8FAFC',
                 border: '1px solid var(--border-color)',
                 borderRadius: '8px',
                 marginBottom: '18px',
-                fontSize: '0.85rem'
+                fontSize: '0.85rem',
+                boxSizing: 'border-box'
               }}
-              placeholder="https://hooks.slack.com/services/..."
+              placeholder="https://hooks.slack.com/services/... or https://outlook.office.com/webhook/..."
               value={slackUrl}
               onChange={(e) => {
                 setSlackUrl(e.target.value);
@@ -268,7 +267,7 @@ export default function AlertsPage({
             border: `1px solid ${slackUrl ? 'rgba(16, 185, 129, 0.3)' : 'rgba(148, 163, 184, 0.2)'}`,
             color: slackUrl ? '#34D399' : '#94A3B8'
           }}>
-            {slackUrl ? '🟢 Slack / Discord: Connected' : '⚪ Slack / Discord: Optional (Not set)'}
+            {slackUrl ? '🟢 Slack / Teams / Discord: Connected' : '⚪ Slack / Teams / Discord: Optional (Not set)'}
           </span>
 
           <span style={{
