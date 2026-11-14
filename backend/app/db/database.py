@@ -41,8 +41,16 @@ def get_engine_kwargs(db_url: str) -> Dict[str, Any]:
 RAW_DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./k8s_pulse.db")
 DATABASE_URL = normalize_database_url(RAW_DATABASE_URL)
 
+
+def sqlalchemy_engine_url(db_url: str) -> str:
+    """Ensures postgresql:// URLs explicitly use the installed psycopg2 driver."""
+    if db_url.startswith("postgresql://"):
+        return db_url.replace("postgresql://", "postgresql+psycopg2://", 1)
+    return db_url
+
+
 engine_kwargs = get_engine_kwargs(DATABASE_URL)
-engine = create_engine(DATABASE_URL, **engine_kwargs)
+engine = create_engine(sqlalchemy_engine_url(DATABASE_URL), **engine_kwargs)
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()

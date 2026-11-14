@@ -11,7 +11,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 
 import app.db.models  # noqa: F401 (load all models for autogenerate)
 from app.config import settings
-from app.db.database import Base
+from app.db.database import Base, normalize_database_url, sqlalchemy_engine_url
 
 # Alembic Config object
 config = context.config
@@ -24,7 +24,7 @@ target_metadata = Base.metadata
 
 
 def get_url():
-    return os.getenv("DATABASE_URL", settings.DATABASE_URL)
+    return sqlalchemy_engine_url(normalize_database_url(os.getenv("DATABASE_URL", settings.DATABASE_URL)))
 
 
 def run_migrations_offline() -> None:
