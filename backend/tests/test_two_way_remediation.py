@@ -1,81 +1,94 @@
+import hashlib
 import uuid
 
 from fastapi.testclient import TestClient
 
 from app.db.database import SessionLocal
-from app.db.models import RemediationActionDB
+from app.db.models import ClusterDB, ClusterTokenDB, IncidentDB, RemediationActionDB
 from app.main import app
 
 client = TestClient(app)
 
 
+def _setup_test_cluster_and_token(db, cluster_id: str, cluster_name: str) -> str:
+    raw_token = f"zq_live_{uuid.uuid4().hex[:24]}"
+    t_hash = hashlib.sha256(raw_token.encode()).hexdigest()
+    cluster = ClusterDB(id=cluster_id, name=cluster_name, is_mock=False, kubeconfig_content="agent-push")
+    token_rec = ClusterTokenDB(cluster_id=cluster_id, token_hash=t_hash, is_revoked=False)
+    db.add(cluster)
+    db.add(token_rec)
+    db.commit()
+    return raw_token
+
+
 def test_two_way_remote_self_healing_dispatch():
     cluster_id = f"cluster-airgap-test-{uuid.uuid4().hex[:8]}"
-
-    # Clean up any potential stale records for isolation
     db = SessionLocal()
-    db.query(RemediationActionDB).filter(RemediationActionDB.cluster_id == cluster_id).delete()
-    db.commit()
+    agent_token = _setup_test_cluster_and_token(db, cluster_id, "Airgap Cluster")
     db.close()
 
-    # 1. Trigger self-healing from SaaS dashboard
-    res = client.post(
-        f"/api/v1/clusters/{cluster_id}/self-heal",
-        params={
-            "pod_name": "payment-processor-7b89f5d69-x92kl",
-            "namespace": "finance",
-            "action": "restart",
-            "dry_run": False,
-        },
-    )
-    assert res.status_code == 200
-    data = res.json()
-    assert data["status"] == "SUCCESS"
-    assert data["remote_agent_queued"] is True
-
-    db = SessionLocal()
-    pending = (
-        db.query(RemediationActionDB)
-        .filter(
-            RemediationActionDB.cluster_id == cluster_id,
-            RemediationActionDB.status == "PENDING",
+    try:
+        # 1. Trigger self-healing from SaaS dashboard
+        res = client.post(
+            f"/api/v1/clusters/{cluster_id}/self-heal",
+            params={
+                "pod_name": "payment-processor-7b89f5d69-x92kl",
+                "namespace": "finance",
+                "action": "restart",
+                "dry_run": False,
+            },
         )
-        .all()
-    )
-    assert len(pending) == 1
-    db.close()
+        assert res.status_code == 200
+        data = res.json()
+        assert data["status"] == "SUCCESS"
+        assert data["remote_agent_queued"] is True
+        assert data["verification_state"] == "QUEUED_FOR_AGENT"
 
-    # 2. Outbound agent sends its regular heartbeat telemetry push
-    push_payload = {
-        "cluster_id": cluster_id,
-        "cluster_name": "Airgap Cluster",
-        "overall_status": "Healthy",
-        "total_nodes": 2,
-        "ready_nodes": 2,
-        "total_pods": 8,
-        "problematic_pods_count": 0,
-        "nodes": [],
-        "issues": [],
-        "namespaces": [],
-    }
-    push_res = client.post(
-        "/api/v1/telemetry/push",
-        json=push_payload,
-        headers={"X-Zelqora-Agent-Token": "zelqora-agent-secret-token-v1"},
-    )
-    assert push_res.status_code == 200
-    push_data = push_res.json()
-    assert push_data["status"] == "success"
-    assert "pending_actions" in push_data
-    assert len(push_data["pending_actions"]) == 1
-    assert push_data["pending_actions"][0]["pod_name"] == "payment-processor-7b89f5d69-x92kl"
-    assert push_data["pending_actions"][0]["action_type"] == "restart"
+        db = SessionLocal()
+        pending = (
+            db.query(RemediationActionDB)
+            .filter(
+                RemediationActionDB.cluster_id == cluster_id,
+                RemediationActionDB.status == "PENDING",
+            )
+            .all()
+        )
+        assert len(pending) == 1
+        db.close()
 
-    # Clean up after test
-    db = SessionLocal()
-    db.query(RemediationActionDB).filter(RemediationActionDB.cluster_id == cluster_id).delete()
-    db.commit()
-    db.close()
+        # 2. Outbound agent sends its regular heartbeat telemetry push with verified cluster token
+        push_payload = {
+            "cluster_id": cluster_id,
+            "cluster_name": "Airgap Cluster",
+            "overall_status": "Healthy",
+            "total_nodes": 2,
+            "ready_nodes": 2,
+            "total_pods": 8,
+            "problematic_pods_count": 0,
+            "nodes": [],
+            "issues": [],
+            "namespaces": [],
+        }
+        push_res = client.post(
+            "/api/v1/telemetry/push",
+            json=push_payload,
+            headers={"X-Zelqora-Agent-Token": agent_token},
+        )
+        assert push_res.status_code == 200
+        push_data = push_res.json()
+        assert push_data["status"] == "success"
+        assert "pending_actions" in push_data
+        assert len(push_data["pending_actions"]) == 1
+        assert push_data["pending_actions"][0]["pod_name"] == "payment-processor-7b89f5d69-x92kl"
+        assert push_data["pending_actions"][0]["action_type"] == "restart"
+
+    finally:
+        db = SessionLocal()
+        db.query(RemediationActionDB).filter(RemediationActionDB.cluster_id == cluster_id).delete()
+        db.query(ClusterTokenDB).filter(ClusterTokenDB.cluster_id == cluster_id).delete()
+        db.query(ClusterDB).filter(ClusterDB.id == cluster_id).delete()
+        db.commit()
+        db.close()
 
 
 def test_tailored_action_execution_types():
@@ -104,7 +117,6 @@ def test_tailored_action_execution_types():
 
 def test_closed_loop_autonomous_ai_scan_and_verification_ack():
     from app.agent.push_agent import infer_deployment_name
-    from app.db.models import ClusterDB, IncidentDB
     from app.services.ai_gateway import _AI_CONFIG
 
     # Verify smart deployment name inference from pod names
@@ -113,6 +125,10 @@ def test_closed_loop_autonomous_ai_scan_and_verification_ack():
     assert infer_deployment_name("coredns") == "coredns"
 
     cluster_id = f"cluster-ai-loop-{uuid.uuid4().hex[:8]}"
+    db = SessionLocal()
+    agent_token = _setup_test_cluster_and_token(db, cluster_id, "AI Autonomous Cluster")
+    db.close()
+
     orig_enabled = _AI_CONFIG.get("enabled")
     orig_auto_heal = _AI_CONFIG.get("auto_heal")
 
@@ -120,14 +136,14 @@ def test_closed_loop_autonomous_ai_scan_and_verification_ack():
         _AI_CONFIG["enabled"] = True
         _AI_CONFIG["auto_heal"] = True
 
-        # 1. Push telemetry with an OOMKilled pod -> AI diagnoses & auto-queues scale_memory
+        # 1. Agent pushes an issue with memory leak
         push_payload = {
             "cluster_id": cluster_id,
             "cluster_name": "AI Autonomous Cluster",
             "overall_status": "Critical",
             "total_nodes": 3,
             "ready_nodes": 3,
-            "total_pods": 12,
+            "total_pods": 15,
             "problematic_pods_count": 1,
             "nodes": [],
             "issues": [
@@ -135,8 +151,7 @@ def test_closed_loop_autonomous_ai_scan_and_verification_ack():
                     "pod_name": "billing-worker-6f89b7c4d-k92lm",
                     "namespace": "production",
                     "status": "OOMKilled",
-                    "last_reason": "OOMKilled",
-                    "restart_count": 5,
+                    "restart_count": 4,
                     "message": "Container exceeded memory limit (512Mi)",
                 }
             ],
@@ -145,7 +160,7 @@ def test_closed_loop_autonomous_ai_scan_and_verification_ack():
         push_res = client.post(
             "/api/v1/telemetry/push",
             json=push_payload,
-            headers={"X-Zelqora-Agent-Token": "zelqora-agent-secret-token-v1"},
+            headers={"X-Zelqora-Agent-Token": agent_token},
         )
         assert push_res.status_code == 200
         push_data = push_res.json()
@@ -169,7 +184,7 @@ def test_closed_loop_autonomous_ai_scan_and_verification_ack():
         assert scan_data["issues_scanned"] == 1
         assert scan_data["scan_results"][0]["action_type"] == "scale_memory"
 
-        # 4. Agent executes kubectl and sends post-heal verification ack
+        # 4. Agent executes kubectl and sends post-heal verification ack with valid token
         ack_res = client.post(
             "/api/v1/telemetry/remediation-ack",
             json={
@@ -185,6 +200,7 @@ def test_closed_loop_autonomous_ai_scan_and_verification_ack():
                 "verification_details": "Old crashing pod terminated and replaced by controller.",
                 "executed_command": "kubectl set resources deployment/billing-worker -n production --limits=memory=1024Mi",
             },
+            headers={"X-Zelqora-Agent-Token": agent_token},
         )
         assert ack_res.status_code == 200
         ack_data = ack_res.json()
@@ -209,6 +225,7 @@ def test_closed_loop_autonomous_ai_scan_and_verification_ack():
         db = SessionLocal()
         db.query(RemediationActionDB).filter(RemediationActionDB.cluster_id == cluster_id).delete()
         db.query(IncidentDB).filter(IncidentDB.cluster_id == cluster_id).delete()
+        db.query(ClusterTokenDB).filter(ClusterTokenDB.cluster_id == cluster_id).delete()
         db.query(ClusterDB).filter(ClusterDB.id == cluster_id).delete()
         db.commit()
         db.close()
@@ -216,18 +233,23 @@ def test_closed_loop_autonomous_ai_scan_and_verification_ack():
 
 def test_system_settings_persistence_and_auto_heal_cooldown_guard():
     from app.api.telemetry_routes import is_auto_heal_throttled
-    from app.db.models import ClusterDB, IncidentDB, load_persisted_setting, save_persisted_setting
+    from app.db.models import load_persisted_setting, save_persisted_setting
     from app.services.ai_gateway import _AI_CONFIG
 
-    # 1. Verify database persistence of settings across restarts
-    save_persisted_setting("test_setting_key", {"enabled": True, "model_name": "gpt-4o", "auto_heal": False})
+    # 1. Verify database persistence of settings across restarts with crypto encryption
+    save_persisted_setting("test_setting_key", {"enabled": True, "model_name": "gpt-4o", "auto_heal": False, "api_key": "gsk_test123"})
     loaded = load_persisted_setting("test_setting_key", {"enabled": False})
     assert loaded["enabled"] is True
     assert loaded["model_name"] == "gpt-4o"
     assert loaded["auto_heal"] is False
+    assert loaded["api_key"] == "gsk_test123"
 
     # 2. Verify auto-heal cooldown guard throttles after 2 attempts in 10 minutes
     cluster_id = f"cluster-cooldown-{uuid.uuid4().hex[:8]}"
+    db = SessionLocal()
+    agent_token = _setup_test_cluster_and_token(db, cluster_id, "Cooldown Guard Cluster")
+    db.close()
+
     orig_enabled = _AI_CONFIG.get("enabled")
     orig_auto_heal = _AI_CONFIG.get("auto_heal")
 
@@ -271,13 +293,13 @@ def test_system_settings_persistence_and_auto_heal_cooldown_guard():
         r1 = client.post(
             "/api/v1/telemetry/push",
             json=base_payload,
-            headers={"X-Zelqora-Agent-Token": "zelqora-agent-secret-token-v1"},
+            headers={"X-Zelqora-Agent-Token": agent_token},
         )
         assert r1.status_code == 200
         assert len(r1.json()["pending_actions"]) == 1
         act1_id = r1.json()["pending_actions"][0]["action_id"]
 
-        # Complete Attempt 1 via remediation-ack
+        # Complete Attempt 1 via remediation-ack with token
         client.post(
             "/api/v1/telemetry/remediation-ack",
             json={
@@ -290,13 +312,14 @@ def test_system_settings_persistence_and_auto_heal_cooldown_guard():
                 "status": "COMPLETED",
                 "verified": True,
             },
+            headers={"X-Zelqora-Agent-Token": agent_token},
         )
 
         # Attempt 2 -> Still allowed (2nd attempt within 10m)
         r2 = client.post(
             "/api/v1/telemetry/push",
             json=base_payload,
-            headers={"X-Zelqora-Agent-Token": "zelqora-agent-secret-token-v1"},
+            headers={"X-Zelqora-Agent-Token": agent_token},
         )
         assert r2.status_code == 200
         assert len(r2.json()["pending_actions"]) == 1
@@ -314,6 +337,7 @@ def test_system_settings_persistence_and_auto_heal_cooldown_guard():
                 "status": "COMPLETED",
                 "verified": True,
             },
+            headers={"X-Zelqora-Agent-Token": agent_token},
         )
 
         # Attempt 3 -> Cooldown guard activates! Zero new pending_actions queued
@@ -324,7 +348,7 @@ def test_system_settings_persistence_and_auto_heal_cooldown_guard():
         r3 = client.post(
             "/api/v1/telemetry/push",
             json=base_payload,
-            headers={"X-Zelqora-Agent-Token": "zelqora-agent-secret-token-v1"},
+            headers={"X-Zelqora-Agent-Token": agent_token},
         )
         assert r3.status_code == 200
         assert len(r3.json()["pending_actions"]) == 0
@@ -335,10 +359,7 @@ def test_system_settings_persistence_and_auto_heal_cooldown_guard():
         db = SessionLocal()
         db.query(RemediationActionDB).filter(RemediationActionDB.cluster_id == cluster_id).delete()
         db.query(IncidentDB).filter(IncidentDB.cluster_id == cluster_id).delete()
+        db.query(ClusterTokenDB).filter(ClusterTokenDB.cluster_id == cluster_id).delete()
         db.query(ClusterDB).filter(ClusterDB.id == cluster_id).delete()
         db.commit()
         db.close()
-
-
-
-

@@ -15,11 +15,16 @@ logger = logging.getLogger("auth_routes")
 security_bearer = HTTPBearer(auto_error=False)
 
 
-def get_current_user(auth: HTTPAuthorizationCredentials = Depends(security_bearer), db: Session = Depends(get_db)) -> UserDB | None:
-    if not auth or not auth.credentials:
+def get_current_user(
+    auth: HTTPAuthorizationCredentials | None = Depends(security_bearer),
+    token: str | None = None,
+    db: Session = Depends(get_db),
+) -> UserDB | None:
+    raw_token = auth.credentials if (auth and auth.credentials) else token
+    if not raw_token:
         return None
 
-    payload = decode_access_token(auth.credentials)
+    payload = decode_access_token(raw_token)
     if not payload or "sub" not in payload:
         return None
 
@@ -60,10 +65,10 @@ def login_user(req: UserLogin, db: Session = Depends(get_db)):
         raise HTTPException(status_code=401, detail="Invalid email or password.")
 
     token = create_access_token(data={"sub": user.id, "email": user.email})
-    user_resp = UserResponse(id=user.id, email=user.email, full_name=user.full_name, created_at=user.created_at)
+    user_resp = UserResponse(id=user.id, email=user.email, full_name=user.full_name, created_at=user.created_at or "")
     return TokenResponse(access_token=token, user=user_resp)
 
 
 @router.get("/me", response_model=UserResponse)
 def get_user_profile(user: UserDB = Depends(require_current_user)):
-    return UserResponse(id=user.id, email=user.email, full_name=user.full_name, created_at=user.created_at)
+    return UserResponse(id=user.id, email=user.email, full_name=user.full_name, created_at=user.created_at or "")

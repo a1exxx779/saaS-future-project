@@ -106,7 +106,7 @@ class ClusterTokenDB(Base):
     id = Column(String, primary_key=True, index=True, default=lambda: gen_uuid("tok"))
     cluster_id = Column(String, ForeignKey("clusters.id"), nullable=False, unique=True, index=True)
     token_hash = Column(String, nullable=False, index=True)
-    token_prefix = Column(String, nullable=False)
+    token_prefix = Column(String, nullable=True, default="")
     created_at = Column(String, default=utc_now_str)
     last_used_at = Column(String, nullable=True)
     is_revoked = Column(Boolean, default=False)
@@ -141,9 +141,10 @@ class SystemSettingDB(Base):
 
 
 def load_persisted_setting(key: str, default: dict) -> dict:
-    """Loads a persisted JSON dictionary setting from the database with safe fallback."""
+    """Loads a persisted JSON dictionary setting from the database with safe fallback and decryption."""
     import json
 
+    from app.core.crypto import decrypt_secret
     from app.db.database import SessionLocal, engine
 
     try:
@@ -156,6 +157,8 @@ def load_persisted_setting(key: str, default: dict) -> dict:
                 if isinstance(loaded, dict):
                     merged = dict(default)
                     merged.update(loaded)
+                    if "api_key" in merged and merged["api_key"]:
+                        merged["api_key"] = decrypt_secret(merged["api_key"]) or ""
                     return merged
         finally:
             db.close()
@@ -165,16 +168,20 @@ def load_persisted_setting(key: str, default: dict) -> dict:
 
 
 def save_persisted_setting(key: str, data: dict) -> None:
-    """Persists a JSON dictionary setting to the database."""
+    """Persists a JSON dictionary setting to the database with sensitive field encryption."""
     import json
 
+    from app.core.crypto import encrypt_secret
     from app.db.database import SessionLocal, engine
 
     try:
         Base.metadata.create_all(bind=engine, tables=[SystemSettingDB.__table__], checkfirst=True)
         db = SessionLocal()
         try:
-            payload_str = json.dumps(data)
+            to_save = dict(data)
+            if "api_key" in to_save and to_save["api_key"]:
+                to_save["api_key"] = encrypt_secret(to_save["api_key"])
+            payload_str = json.dumps(to_save)
             row = db.query(SystemSettingDB).filter(SystemSettingDB.key == key).first()
             if row:
                 row.value_json = payload_str

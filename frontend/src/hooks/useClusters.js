@@ -28,7 +28,8 @@ export function useClusters(token, triggerToast) {
     fetchClusters();
 
     // Instant Real-Time Server-Sent Events (SSE) Stream
-    const eventSource = new EventSource('/api/v1/stream/events');
+    const sseToken = token || localStorage.getItem('zelqora_token') || '';
+    const eventSource = new EventSource('/api/v1/stream/events' + (sseToken ? `?token=${encodeURIComponent(sseToken)}` : ''));
 
     eventSource.onmessage = (event) => {
       try {

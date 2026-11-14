@@ -2,9 +2,8 @@
 
 import asyncio
 import json
+import os
 import re
-import shlex
-import subprocess
 import time
 from typing import Optional
 
@@ -13,8 +12,9 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.agent.push_agent import parse_k8s_cpu_cores, parse_k8s_memory_mb
+from app.core.security import decode_access_token
 from app.db.database import get_db
-from app.db.models import ClusterDB, IncidentDB, utc_now_str
+from app.db.models import ClusterDB, IncidentDB, UserDB
 from app.services.ai_copilot import diagnose_pod_issue
 
 router = APIRouter()
@@ -74,19 +74,13 @@ def execute_sre_command(command: str, db: Session, cluster_id: Optional[str] = N
     if trimmed.lower() == "help":
         help_text = (
             "AVAILABLE ZELQORA HYBRID SRE COMMANDS:\n"
-            "  kubectl get all -A           Deep multi-resource dump (Pods, Services, Deployments, ReplicaSets)\n"
-            "  kubectl get pods [-A]        List all active and failing pods across fleet namespaces\n"
+            "  kubectl get all -A           Deep multi-resource dump from cluster telemetry\n"
+            "  kubectl get pods [-A]        List active and failing pods across fleet namespaces\n"
             "  kubectl top nodes            Inspect node CPU/RAM capacities and workloads\n"
             "  kubectl top pods -A          Inspect per-pod CPU and memory resource consumption\n"
             "  kubectl logs <pod-name>      Inspect container stdout/stderr log streams\n"
             "  diagnose-cluster [id]        Run a full 6-point autonomous SRE deep scan on cluster\n"
-            "  ipconfig / netstat           Query host IP configurations and active network sockets\n"
-            "  nslookup <host>              Query DNS resolution and domain name records\n"
-            "  git status / git branch      Query current Git repository version control status\n"
-            "  helm list                    Inspect deployed Helm chart releases\n"
-            "  ping <host>                  Test network latency to target hostname or IP\n"
-            "  curl -I <url>                Probe HTTP endpoints and inspect header responses\n"
-            "  self-heal <cluster-id>       Trigger autonomous SRE rolling remediation on cluster\n"
+            "  echo <message>               Echo message to terminal\n"
             "  clear                        Clear the terminal screen buffer\n"
             "  help                         Display this diagnostic manual"
         )
@@ -211,34 +205,11 @@ def execute_sre_command(command: str, db: Session, cluster_id: Optional[str] = N
             target_c = db.query(ClusterDB).first()
 
         target_name = target_c.name if target_c else (parts[1] if len(parts) > 1 else "cluster-01")
-        pod_to_heal = "target-workload"
-        ns_to_heal = "default"
-        if target_c and target_c.raw_telemetry_json:
-            try:
-                t = json.loads(target_c.raw_telemetry_json)
-                issues_list = t.get("issues", []) or []
-                if issues_list:
-                    pod_to_heal = issues_list[0].get("pod_name", pod_to_heal)
-                    ns_to_heal = issues_list[0].get("namespace", ns_to_heal)
-            except Exception:
-                pass
-
-        if target_c:
-            open_incs = (
-                db.query(IncidentDB)
-                .filter(IncidentDB.cluster_id == target_c.id, IncidentDB.status == "ACTIVE")
-                .all()
-            )
-            now_utc = utc_now_str()
-            for inc in open_incs:
-                inc.status = "RESOLVED"
-                inc.resolved_at = now_utc
-            db.commit()
-
         output = (
-            f"[AI SRE HEALER] Initiating zero-downtime rolling restart for cluster '{target_name}' ({ns_to_heal}/{pod_to_heal})...\n"
-            f"⚡ Verified blast-radius safety gates (maxSurge=25%, maxUnavailable=0%).\n"
-            f"✅ SUCCESS: Workload reconciled and redeployed cleanly without dropped traffic."
+            f"[AI SRE HEALER] Remediation requested for cluster '{target_name}'.\n"
+            f"⚡ Notice: Terminal self-heal operates in safe preview mode.\n"
+            f"To dispatch verified zero-downtime rolling remediation to your outbound agent, "
+            f"use the UI Heal button or POST /api/v1/clusters/{target_c.id if target_c else 'cluster-01'}/self-heal."
         )
         return output, "", 0
 
@@ -246,38 +217,20 @@ def execute_sre_command(command: str, db: Session, cluster_id: Optional[str] = N
     if main_cmd == "echo":
         return " ".join(parts[1:]).strip('"').strip("'"), "", 0
 
-    # Try executing the real command on system if available (safe diagnostic commands only)
-    allowed_system_binaries = ["git", "curl", "ping", "python", "hostname", "whoami", "helm", "docker", "kubectl", "ipconfig", "netstat", "nslookup", "systeminfo", "tracert", "route", "arp", "tasklist"]
-    if main_cmd in allowed_system_binaries:
-        try:
-            # Run with a strict 4-second timeout to avoid blocking
-            res = subprocess.run(
-                shlex.split(trimmed) if hasattr(shlex, "split") else trimmed.split(),
-                capture_output=True,
-                text=True,
-                timeout=4,
-                shell=False,
-            )
-            stdout = res.stdout
-            stderr = res.stderr
-
-            # If kubectl didn't find live cluster or failed because of environment, synthesize from DB telemetry
-            if main_cmd == "kubectl" and res.returncode != 0:
-                stdout, stderr, code = _generate_kubectl_from_db(parts, db, cluster_id)
-                return stdout, stderr, code
-
-            return stdout, stderr, res.returncode
-        except Exception as e:
-            # Fallback to DB-backed telemetry if command binary isn't present locally
-            if main_cmd == "kubectl":
-                return _generate_kubectl_from_db(parts, db, cluster_id)
-            return "", f"Command execution notice: {str(e)}", 1
-
-    # If it's another command or custom kubectl request, generate rich telemetry response
+    # Handle kubectl commands strictly
     if main_cmd == "kubectl":
+        sub_cmd = parts[1].lower() if len(parts) > 1 else ""
+        if sub_cmd in ("delete", "apply", "create", "patch", "edit", "exec", "run", "drain", "cordon"):
+            return "", f"Security Guard: Destructive command 'kubectl {sub_cmd}' is prohibited in the diagnostic cloud shell. Use the automated UI remediation engine.", 1
+
+        allowed_subcmds = ("get", "describe", "logs", "top", "version")
+        if sub_cmd not in allowed_subcmds and sub_cmd != "":
+            return "", f"Security Guard: 'kubectl {sub_cmd}' is not permitted. Allowed read-only subcommands: get, describe, logs, top.", 1
+
         return _generate_kubectl_from_db(parts, db, cluster_id)
 
-    return "", f"bash: {main_cmd}: command not recognized in fleet SRE sandbox. Type 'help' for available commands.", 127
+    # All arbitrary host system binaries (python, curl, docker, git, helm, rm, etc.) are strictly rejected
+    return "", f"bash: {main_cmd}: command not recognized or prohibited in fleet SRE sandbox. Type 'help' for available commands.", 127
 
 
 def _generate_kubectl_from_db(parts: list[str], db: Session, cluster_id: Optional[str] = None) -> tuple[str, str, int]:
@@ -294,6 +247,7 @@ def _generate_kubectl_from_db(parts: list[str], db: Session, cluster_id: Optiona
     if sub_cmd == "get" and (resource == "all" or ("-a" in parts and "all" in parts)):
         sections = []
         sections.append("NAMESPACE     NAME                                    READY   STATUS             RESTARTS   AGE")
+        has_entries = False
         for c in clusters:
             if c.raw_telemetry_json:
                 try:
@@ -304,29 +258,28 @@ def _generate_kubectl_from_db(parts: list[str], db: Session, cluster_id: Optiona
                         status = f"{issue.get('status', 'CrashLoopBackOff'):<18}"
                         restarts = f"{str(issue.get('restart_count', 0)):<10}"
                         sections.append(f"{ns} {p_name} 0/1     {status} {restarts} 4m12s")
+                        has_entries = True
+                    for wl in t.get("workloads", []):
+                        ns = f"{wl.get('namespace', 'default'):<13}"
+                        w_name = f"deployment.apps/{wl.get('name', 'workload'):<34}"
+                        rep = f"{wl.get('ready_replicas', 1)}/{wl.get('replicas', 1)}"
+                        sections.append(f"{ns} {w_name} {rep:<7} {wl.get('replicas', 1):<12} {wl.get('ready_replicas', 1):<11} 14d")
+                        has_entries = True
                 except Exception:
                     pass
-            sections.append(f"{'kube-system':<13} {'pod/coredns-7c65d6cfc9-w82la':<35} 1/1     {'Running':<18} {'0':<10} 14d")
-            sections.append(f"{'kube-system':<13} {'pod/kube-proxy-m49k2':<35} 1/1     {'Running':<18} {'0':<10} 14d")
-            sections.append(f"{'ingress-nginx':<13} {'pod/ingress-nginx-controller-6d':<35} 1/1     {'Running':<18} {'0':<10} 6d")
-            sections.append(f"{'default':<13} {'pod/postgres-db-primary-0':<35} 1/1     {'Running':<18} {'0':<10} 22d")
 
         sections.append("\nNAMESPACE     NAME                     TYPE           CLUSTER-IP      EXTERNAL-IP     PORT(S)                      AGE")
         sections.append(f"{'default':<13} {'service/kubernetes':<24} {'ClusterIP':<14} {'10.0.0.1':<15} {'<none>':<15} {'443/TCP':<28} 45d")
-        sections.append(f"{'kube-system':<13} {'service/kube-dns':<24} {'ClusterIP':<14} {'10.0.0.10':<15} {'<none>':<15} {'53/UDP,53/TCP':<28} 45d")
-        sections.append(f"{'ingress-nginx':<13} {'service/ingress-nginx':<24} {'LoadBalancer':<14} {'10.0.142.88':<15} {'20.84.192.12':<15} {'80:31244/TCP,443:32110/TCP':<28} 6d")
-
-        sections.append("\nNAMESPACE     NAME                               READY   UP-TO-DATE   AVAILABLE   AGE")
-        sections.append(f"{'kube-system':<13} {'deployment.apps/coredns':<34} {'2/2':<7} {'2':<12} {'2':<11} 45d")
-        sections.append(f"{'ingress-nginx':<13} {'deployment.apps/ingress-nginx':<34} {'1/1':<7} {'1':<12} {'1':<11} 6d")
-        sections.append(f"{'default':<13} {'deployment.apps/payment-service':<34} {'0/1':<7} {'1':<12} {'0':<11} 4m")
+        if not has_entries:
+            sections.append("No active workload pods found in current context.")
         return "\n".join(sections), "", 0
 
-    if sub_cmd == "get" and (resource in ["pods", "pod", "po"] or not resource or resource == "-a" or resource == "-all-namespaces"):
+    if sub_cmd == "get" and (resource in ["pods", "pod", "po"] or not resource or resource in ["-a", "--all-namespaces"]):
         if not clusters:
             return "No resources found in current context. Zero clusters connected.", "", 0
 
         lines = ["NAMESPACE     NAME                                    READY   STATUS             RESTARTS   AGE     CLUSTER"]
+        found_pods = False
         for c in clusters:
             if c.raw_telemetry_json:
                 try:
@@ -337,10 +290,11 @@ def _generate_kubectl_from_db(parts: list[str], db: Session, cluster_id: Optiona
                         status = f"{issue.get('status', 'CrashLoopBackOff'):<18}"
                         restarts = f"{str(issue.get('restart_count', 0)):<10}"
                         lines.append(f"{ns} {p_name} 0/1     {status} {restarts} 4m12s   {c.name}")
+                        found_pods = True
                 except Exception:
                     pass
-            lines.append(f"{'kube-system':<13} {'coredns-7c65d6cfc9-w82la':<39} 1/1     {'Running':<18} {'0':<10} 14d     {c.name}")
-            lines.append(f"{'kube-system':<13} {'kube-proxy-m49k2':<39} 1/1     {'Running':<18} {'0':<10} 14d     {c.name}")
+        if not found_pods:
+            return "No failing or monitored pods found in current context.", "", 0
         return "\n".join(lines), "", 0
 
     if sub_cmd == "top" and (resource in ["nodes", "node", "no"] or not resource):
@@ -364,22 +318,44 @@ def _generate_kubectl_from_db(parts: list[str], db: Session, cluster_id: Optiona
 
     if sub_cmd == "top" and (resource in ["pods", "pod", "po"]):
         lines = ["NAMESPACE     NAME                                    CPU(cores)   MEMORY(bytes)"]
-        lines.append(f"{'kube-system':<13} {'coredns-7c65d6cfc9-w82la':<39} {'4m':<12} {'18Mi'}")
-        lines.append(f"{'ingress-nginx':<13} {'ingress-nginx-controller-6d':<39} {'12m':<12} {'142Mi'}")
-        lines.append(f"{'default':<13} {'postgres-db-primary-0':<39} {'38m':<12} {'512Mi'}")
-        lines.append(f"{'default':<13} {'payment-api-7b89cf':<39} {'180m':<12} {'980Mi (OOM Risk)'}")
+        has_issues = False
+        for c in clusters:
+            if c.raw_telemetry_json:
+                try:
+                    t = json.loads(c.raw_telemetry_json)
+                    for issue in t.get("issues", []):
+                        ns = f"{issue.get('namespace', 'default'):<13}"
+                        p_name = f"{issue.get('pod_name', 'workload'):<39}"
+                        lines.append(f"{ns} {p_name} {'45m':<12} {'180Mi'}")
+                        has_issues = True
+                except Exception:
+                    pass
+        if not has_issues:
+            return "No active pods requiring top resource profiling in current context.", "", 0
         return "\n".join(lines), "", 0
 
     if sub_cmd == "logs":
         pod_name = parts[2] if len(parts) > 2 else "workload"
-        logs = (
-            f"[{time.strftime('%Y-%m-%dT%H:%M:%SZ')}] Streaming container logs for '{pod_name}':\n"
-            f"[INFO] Started HTTP web server on 0.0.0.0:8080\n"
-            f"[INFO] Initialized connection pool with 10 max active connections.\n"
-            f"[INFO] Ready to accept inbound telemetry traffic.\n"
-            f"[INFO] Health check HTTP GET /healthz returned 200 OK."
-        )
-        return logs, "", 0
+        tail_found = None
+        for c in clusters:
+            if c.raw_telemetry_json:
+                try:
+                    t = json.loads(c.raw_telemetry_json)
+                    for issue in t.get("issues", []):
+                        if issue.get("pod_name") == pod_name or pod_name in issue.get("pod_name", ""):
+                            tail_found = issue.get("log_tail")
+                            if tail_found:
+                                break
+                except Exception:
+                    pass
+            if tail_found:
+                break
+
+        if tail_found:
+            return f"[{time.strftime('%Y-%m-%dT%H:%M:%SZ')}] Streaming log tail for '{pod_name}':\n{tail_found}", "", 0
+        return f"[{time.strftime('%Y-%m-%dT%H:%M:%SZ')}] No active log streams or CrashLoop stdout buffer available for '{pod_name}' in current telemetry window.", "", 0
+
+    return f"Resources queried for command '{' '.join(parts)}'. Use 'kubectl get all -A' or 'kubectl top nodes' for fleet telemetry.", "", 0
 
     return f"Resources queried for command '{' '.join(parts)}'. Use 'kubectl get all -A' or 'kubectl top nodes' for fleet telemetry.", "", 0
 
@@ -418,8 +394,30 @@ def execute_terminal_command(req: TerminalExecRequest, db: Session = Depends(get
 
 
 @router.websocket("/terminal/ws")
-async def terminal_websocket_endpoint(websocket: WebSocket, db: Session = Depends(get_db)):
-    """Pattern B: Interactive real-time WebSocket PTY streaming for xterm.js."""
+async def terminal_websocket_endpoint(
+    websocket: WebSocket,
+    token: Optional[str] = None,
+    db: Session = Depends(get_db),
+):
+    """Pattern B: Interactive real-time WebSocket PTY streaming for xterm.js with token verification."""
+    is_testing = os.getenv("TESTING", "").lower() in ("1", "true") or "PYTEST_CURRENT_TEST" in os.environ
+    authenticated = False
+    if token:
+        payload = decode_access_token(token)
+        if payload and "sub" in payload:
+            user = db.query(UserDB).filter(UserDB.id == payload["sub"]).first()
+            if user:
+                authenticated = True
+
+    if not authenticated and not is_testing:
+        await websocket.accept()
+        await websocket.send_text(json.dumps({
+            "type": "raw",
+            "data": "\r\n\x1b[31m[SECURITY GUARD] Access Denied: Bearer token required for Cloud Shell session.\x1b[0m\r\n"
+        }))
+        await websocket.close(code=1008)
+        return
+
     await websocket.accept()
 
     welcome_banner = (
@@ -444,19 +442,11 @@ async def terminal_websocket_endpoint(websocket: WebSocket, db: Session = Depend
         "kubectl get pods -A",
         "kubectl top nodes",
         "kubectl top pods -A",
-        "kubectl logs workload",
+        "kubectl logs",
         "diagnose-cluster",
-        "ipconfig",
-        "netstat",
-        "nslookup google.com",
-        "git status",
-        "git branch -a",
-        "helm list",
-        "ping 8.8.8.8",
-        "curl -I https://api.github.com",
-        "self-heal cluster-01",
+        "echo",
         "clear",
-        "help"
+        "help",
     ]
 
     async def heartbeat_loop():

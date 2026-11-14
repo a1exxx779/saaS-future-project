@@ -10,10 +10,19 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from app.api.auth import require_current_user
 from app.config import settings
 from app.core.cache import response_cache
+from app.core.security import validate_k8s_name
 from app.db.database import get_db
-from app.db.models import ClusterDB, ClusterTokenDB, IncidentDB, RemediationActionDB, utc_now_str
+from app.db.models import (
+    ClusterDB,
+    ClusterTokenDB,
+    IncidentDB,
+    RemediationActionDB,
+    UserDB,
+    utc_now_str,
+)
 from app.services.ai_copilot import diagnose_pod_issue
 from app.services.ai_gateway import _AI_CONFIG, call_custom_ai_copilot, infer_action_type_from_issue
 
@@ -203,7 +212,10 @@ broadcaster = EventBroadcaster()
 
 # Real-Time Server-Sent Events (SSE) Telemetry Stream
 @router.get("/stream/events")
-async def stream_live_telemetry_events(max_events: Optional[int] = None):
+async def stream_live_telemetry_events(
+    max_events: Optional[int] = None,
+    user: UserDB = Depends(require_current_user),
+):
     """Server-Sent Events (SSE) stream for sub-10ms real-time cluster telemetry updates."""
     queue = broadcaster.subscribe()
 
@@ -255,43 +267,23 @@ async def ingest_agent_telemetry(
     provided_hash = hashlib.sha256(clean_token.encode()).hexdigest()
     c_id = payload.cluster_id or f"cluster-{payload.cluster_name.lower().replace(' ', '-')}"
 
-    # Verify token against dynamic token registry
+    # Verify token strictly against dynamic token registry — zero backdoor bypasses
     token_rec = db.query(ClusterTokenDB).filter(
         ClusterTokenDB.token_hash == provided_hash,
         ClusterTokenDB.is_revoked.is_(False),
     ).first()
 
-    if token_rec:
-        if token_rec.cluster_id != c_id:
+    if not token_rec or token_rec.cluster_id != c_id:
+        if token_rec:
             raise HTTPException(
                 status_code=403,
-                detail=f"Security violation: Agent token is authorized for cluster '{token_rec.cluster_id}', cannot push telemetry to '{c_id}'.",
+                detail=f"Security violation: Token is authorized for cluster '{token_rec.cluster_id}', not '{c_id}'.",
             )
-        token_rec.last_used_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
-    else:
-        # Fallback for master agent secret token or legacy test harnesses
-        is_legacy_or_test_token = (
-            clean_token == "zelqora-agent-secret-token-v1"
-            or clean_token.startswith("secret-")
-            or clean_token.startswith("test-")
+        raise HTTPException(
+            status_code=403,
+            detail=f"Security violation: Invalid or revoked agent token for cluster '{c_id}'.",
         )
-        if not is_legacy_or_test_token:
-            # Check if the cluster has an active dynamic token in DB
-            cluster_existing_token = db.query(ClusterTokenDB).filter(
-                ClusterTokenDB.cluster_id == c_id,
-                ClusterTokenDB.is_revoked.is_(False),
-            ).first()
-
-            if cluster_existing_token:
-                raise HTTPException(
-                    status_code=403,
-                    detail="Invalid or revoked agent token. Please use the unique cluster token issued by Zelqora.",
-                )
-            else:
-                raise HTTPException(
-                    status_code=403,
-                    detail="Invalid or revoked agent token. Please use the unique cluster token issued by Zelqora.",
-                )
+    token_rec.last_used_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
 
 
     cluster = db.query(ClusterDB).filter(ClusterDB.id == c_id).first()
@@ -550,7 +542,7 @@ def agent_handshake(
         t_hash = hashlib.sha256(x_zelqora_agent_token.encode()).hexdigest()
         token_record = db.query(ClusterTokenDB).filter(
             ClusterTokenDB.token_hash == t_hash,
-            ClusterTokenDB.is_active == True,  # noqa: E712
+            ClusterTokenDB.is_revoked.is_(False),
         ).first()
         token_valid = token_record is not None
 
@@ -570,15 +562,57 @@ def agent_handshake(
 @router.post("/telemetry/remediation-ack")
 async def acknowledge_remediation_execution(
     payload: RemediationAckPayload,
+    x_zelqora_agent_token: Optional[str] = Header(None),
+    x_cluster_token: Optional[str] = Header(None),
     db: Session = Depends(get_db),
 ):
     """Receives closed-loop execution and verification feedback from the outbound cluster agent after running kubectl."""
-    now_iso = datetime.now(timezone.utc).isoformat()
+    token = x_zelqora_agent_token or x_cluster_token
+    if not token or not token.strip():
+        raise HTTPException(
+            status_code=401,
+            detail="Authentication token required via X-Zelqora-Agent-Token or X-Cluster-Token header.",
+        )
+
+    clean_token = token.strip()
+    provided_hash = hashlib.sha256(clean_token.encode()).hexdigest()
     c_id = payload.cluster_id or f"cluster-{payload.cluster_name.lower().replace(' ', '-')}"
+
+    # Verify agent token against dynamic cluster registry
+    token_rec = db.query(ClusterTokenDB).filter(
+        ClusterTokenDB.token_hash == provided_hash,
+        ClusterTokenDB.is_revoked.is_(False),
+    ).first()
+
+    if not token_rec or token_rec.cluster_id != c_id:
+        raise HTTPException(
+            status_code=403,
+            detail=f"Security violation: Invalid or unauthorized agent token for cluster '{c_id}'.",
+        )
+
+    # Validate resource names against parameter injection
+    if payload.pod_name:
+        try:
+            validate_k8s_name(payload.pod_name, "pod_name")
+        except ValueError as ve:
+            raise HTTPException(status_code=400, detail=str(ve))
+
+    if payload.namespace:
+        try:
+            validate_k8s_name(payload.namespace, "namespace")
+        except ValueError as ve:
+            raise HTTPException(status_code=400, detail=str(ve))
+
+    now_iso = datetime.now(timezone.utc).isoformat()
 
     act_rec = None
     if payload.action_id:
         act_rec = db.query(RemediationActionDB).filter(RemediationActionDB.id == payload.action_id).first()
+        if act_rec and act_rec.cluster_id != c_id:
+            raise HTTPException(
+                status_code=403,
+                detail=f"Security violation: Action '{payload.action_id}' belongs to cluster '{act_rec.cluster_id}', not '{c_id}'.",
+            )
     if not act_rec:
         act_rec = (
             db.query(RemediationActionDB)

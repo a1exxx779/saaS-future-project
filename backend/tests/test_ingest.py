@@ -11,7 +11,14 @@ def test_telemetry_push_missing_header():
 
 
 def test_telemetry_push_successful_ingestion():
+    reg = client.post("/api/v1/clusters", json={"name": "Private VNet AKS", "is_mock": True})
+    assert reg.status_code == 200
+    reg_data = reg.json()
+    token = reg_data["agent_token"]
+    cluster_id = reg_data["cluster_id"]
+
     payload = {
+        "cluster_id": cluster_id,
         "cluster_name": "Private VNet AKS",
         "overall_status": "Warning",
         "total_nodes": 3,
@@ -23,7 +30,7 @@ def test_telemetry_push_successful_ingestion():
         "namespaces": [],
     }
 
-    headers = {"X-Cluster-Token": "secret-agent-token-test-123"}
+    headers = {"X-Cluster-Token": token}
     resp = client.post("/api/v1/telemetry/push", json=payload, headers=headers)
 
     assert resp.status_code == 200
