@@ -21,6 +21,48 @@ router = APIRouter()
 _AI_DIAG_CACHE: dict[str, dict] = {}
 
 
+def is_auto_heal_throttled(
+    db: Session,
+    cluster_id: str,
+    pod_name: str,
+    namespace: str,
+    max_attempts: int = 2,
+    window_seconds: int = 600,
+) -> bool:
+    """Prevents infinite remediation loops by throttling auto-heal if >= max_attempts occurred within window_seconds."""
+    now = datetime.now(timezone.utc)
+    recent_actions = (
+        db.query(RemediationActionDB)
+        .filter(
+            RemediationActionDB.cluster_id == cluster_id,
+            RemediationActionDB.pod_name == pod_name,
+            RemediationActionDB.namespace == namespace,
+            RemediationActionDB.status.in_(["COMPLETED", "FAILED", "DISPATCHED"]),
+        )
+        .order_by(RemediationActionDB.queued_at.desc())
+        .limit(max_attempts + 2)
+        .all()
+    )
+    within_window = 0
+    for act in recent_actions:
+        ts_str = act.queued_at
+        if not ts_str:
+            continue
+        try:
+            s = ts_str.strip().replace("Z", "+00:00")
+            if s.endswith(" UTC"):
+                dt = datetime.strptime(s[:-4].strip(), "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+            else:
+                dt = datetime.fromisoformat(s)
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+            if 0 <= (now - dt).total_seconds() <= window_seconds:
+                within_window += 1
+        except Exception:
+            continue
+    return within_window >= max_attempts
+
+
 # Pydantic Schemas
 class TelemetryPushPayload(BaseModel):
     cluster_id: Optional[str] = None
@@ -33,6 +75,7 @@ class TelemetryPushPayload(BaseModel):
     nodes: Optional[List[Any]] = None
     issues: Optional[List[Any]] = None
     namespaces: Optional[List[Any]] = None
+    workloads: Optional[List[Any]] = None
 
 
 class RemediationAckPayload(BaseModel):
@@ -356,19 +399,28 @@ async def ingest_agent_telemetry(
                 .first()
             )
             if not existing_rem:
-                auto_act_id = f"act-ai-{uuid.uuid4().hex[:8]}"
-                db.add(
-                    RemediationActionDB(
-                        id=auto_act_id,
-                        cluster_id=c_id,
-                        action_type=resolved_act_type,
-                        pod_name=p_name,
-                        namespace=p_ns,
-                        status="PENDING",
-                        queued_at=now_iso,
+                if is_auto_heal_throttled(db, c_id, p_name, p_ns):
+                    iss_dict["auto_heal_throttled"] = True
+                    base_sug = iss_dict.get("suggested_action") or ""
+                    if "Cooldown Active" not in base_sug:
+                        iss_dict["suggested_action"] = (
+                            f"{base_sug} [⚠️ Auto-Heal Cooldown Active: Escalated to SRE after 2 attempts in 10m]".strip()
+                        )
+                else:
+                    iss_dict["auto_heal_throttled"] = False
+                    auto_act_id = f"act-ai-{uuid.uuid4().hex[:8]}"
+                    db.add(
+                        RemediationActionDB(
+                            id=auto_act_id,
+                            cluster_id=c_id,
+                            action_type=resolved_act_type,
+                            pod_name=p_name,
+                            namespace=p_ns,
+                            status="PENDING",
+                            queued_at=now_iso,
+                        )
                     )
-                )
-                auto_queued_actions.append({"action_id": auto_act_id, "pod_name": p_name, "action_type": resolved_act_type})
+                    auto_queued_actions.append({"action_id": auto_act_id, "pod_name": p_name, "action_type": resolved_act_type})
 
     if payload.issues is not None:
         payload.issues = enriched_issues
@@ -437,6 +489,7 @@ async def ingest_agent_telemetry(
         "nodes": payload.nodes or [],
         "issues": payload.issues or [],
         "namespaces": payload.namespaces or [],
+        "workloads": payload.workloads or [],
         "last_telemetry_pushed_at": cluster.last_telemetry_pushed_at,
         "kubeconfig_content": cluster.kubeconfig_content,
         "is_mock": cluster.is_mock,

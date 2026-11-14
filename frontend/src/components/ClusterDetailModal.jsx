@@ -586,7 +586,11 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }
             issueRef: issue
           }));
 
-          const allWorkloads = [...failingWorkloads, ...baseHealthyWorkloads];
+          const healthyWorkloads = (cluster.workloads && cluster.workloads.length > 0)
+            ? cluster.workloads
+            : (cluster.is_mock !== false ? baseHealthyWorkloads : []);
+
+          const allWorkloads = [...failingWorkloads, ...healthyWorkloads];
           const filteredWorkloads = allWorkloads.filter((w) => {
             if (!workloadSearch.trim()) return true;
             const q = workloadSearch.toLowerCase();
@@ -746,6 +750,25 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }
                                   </span>
                                 )}
                               </div>
+
+                              {issue.auto_heal_throttled && (
+                                <div style={{
+                                  background: 'rgba(245, 158, 11, 0.14)',
+                                  border: '1px solid rgba(245, 158, 11, 0.4)',
+                                  borderRadius: '6px',
+                                  padding: '6px 10px',
+                                  marginBottom: '8px',
+                                  fontSize: '0.76rem',
+                                  color: '#FBBF24',
+                                  fontWeight: 600,
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: '6px'
+                                }}>
+                                  <AlertTriangle size={13} color="#F59E0B" />
+                                  <span>Auto-Heal Cooldown Active: Pod escalated to SRE after repeated crashes within 10m</span>
+                                </div>
+                              )}
 
                               {issue.root_cause ? (
                                 <div style={{ marginBottom: '10px', fontSize: '0.85rem', lineHeight: '1.45' }}>

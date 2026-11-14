@@ -214,4 +214,131 @@ def test_closed_loop_autonomous_ai_scan_and_verification_ack():
         db.close()
 
 
+def test_system_settings_persistence_and_auto_heal_cooldown_guard():
+    from app.api.telemetry_routes import is_auto_heal_throttled
+    from app.db.models import ClusterDB, IncidentDB, load_persisted_setting, save_persisted_setting
+    from app.services.ai_gateway import _AI_CONFIG
+
+    # 1. Verify database persistence of settings across restarts
+    save_persisted_setting("test_setting_key", {"enabled": True, "model_name": "gpt-4o", "auto_heal": False})
+    loaded = load_persisted_setting("test_setting_key", {"enabled": False})
+    assert loaded["enabled"] is True
+    assert loaded["model_name"] == "gpt-4o"
+    assert loaded["auto_heal"] is False
+
+    # 2. Verify auto-heal cooldown guard throttles after 2 attempts in 10 minutes
+    cluster_id = f"cluster-cooldown-{uuid.uuid4().hex[:8]}"
+    orig_enabled = _AI_CONFIG.get("enabled")
+    orig_auto_heal = _AI_CONFIG.get("auto_heal")
+
+    try:
+        _AI_CONFIG["enabled"] = True
+        _AI_CONFIG["auto_heal"] = True
+
+        base_payload = {
+            "cluster_id": cluster_id,
+            "cluster_name": "Cooldown Guard Cluster",
+            "overall_status": "Critical",
+            "total_nodes": 2,
+            "ready_nodes": 2,
+            "total_pods": 5,
+            "problematic_pods_count": 1,
+            "nodes": [],
+            "issues": [
+                {
+                    "pod_name": "flapping-api-9d8f7-abcde",
+                    "namespace": "default",
+                    "status": "CrashLoopBackOff",
+                    "restart_count": 8,
+                    "message": "Back-off restarting failed container",
+                }
+            ],
+            "namespaces": [],
+            "workloads": [
+                {
+                    "namespace": "default",
+                    "pod_name": "healthy-web-12345",
+                    "ready": "1/1",
+                    "status": "Running",
+                    "memory_pct": 34,
+                    "restart_count": 0,
+                    "age": "live",
+                }
+            ],
+        }
+
+        # Attempt 1 -> Queued & Dispatched
+        r1 = client.post(
+            "/api/v1/telemetry/push",
+            json=base_payload,
+            headers={"X-Zelqora-Agent-Token": "zelqora-agent-secret-token-v1"},
+        )
+        assert r1.status_code == 200
+        assert len(r1.json()["pending_actions"]) == 1
+        act1_id = r1.json()["pending_actions"][0]["action_id"]
+
+        # Complete Attempt 1 via remediation-ack
+        client.post(
+            "/api/v1/telemetry/remediation-ack",
+            json={
+                "action_id": act1_id,
+                "cluster_id": cluster_id,
+                "cluster_name": "Cooldown Guard Cluster",
+                "pod_name": "flapping-api-9d8f7-abcde",
+                "namespace": "default",
+                "action_type": "restart",
+                "status": "COMPLETED",
+                "verified": True,
+            },
+        )
+
+        # Attempt 2 -> Still allowed (2nd attempt within 10m)
+        r2 = client.post(
+            "/api/v1/telemetry/push",
+            json=base_payload,
+            headers={"X-Zelqora-Agent-Token": "zelqora-agent-secret-token-v1"},
+        )
+        assert r2.status_code == 200
+        assert len(r2.json()["pending_actions"]) == 1
+        act2_id = r2.json()["pending_actions"][0]["action_id"]
+
+        client.post(
+            "/api/v1/telemetry/remediation-ack",
+            json={
+                "action_id": act2_id,
+                "cluster_id": cluster_id,
+                "cluster_name": "Cooldown Guard Cluster",
+                "pod_name": "flapping-api-9d8f7-abcde",
+                "namespace": "default",
+                "action_type": "restart",
+                "status": "COMPLETED",
+                "verified": True,
+            },
+        )
+
+        # Attempt 3 -> Cooldown guard activates! Zero new pending_actions queued
+        db = SessionLocal()
+        assert is_auto_heal_throttled(db, cluster_id, "flapping-api-9d8f7-abcde", "default") is True
+        db.close()
+
+        r3 = client.post(
+            "/api/v1/telemetry/push",
+            json=base_payload,
+            headers={"X-Zelqora-Agent-Token": "zelqora-agent-secret-token-v1"},
+        )
+        assert r3.status_code == 200
+        assert len(r3.json()["pending_actions"]) == 0
+
+    finally:
+        _AI_CONFIG["enabled"] = orig_enabled
+        _AI_CONFIG["auto_heal"] = orig_auto_heal
+        db = SessionLocal()
+        db.query(RemediationActionDB).filter(RemediationActionDB.cluster_id == cluster_id).delete()
+        db.query(IncidentDB).filter(IncidentDB.cluster_id == cluster_id).delete()
+        db.query(ClusterDB).filter(ClusterDB.id == cluster_id).delete()
+        db.commit()
+        db.close()
+
+
+
 

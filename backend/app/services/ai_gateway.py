@@ -6,10 +6,12 @@ from typing import Any, Dict, List, Optional
 
 import httpx
 
+from app.db.models import load_persisted_setting, save_persisted_setting
+
 logger = logging.getLogger("ai_gateway")
 
-# In-memory thread-safe enterprise AI gateway configuration
-_AI_CONFIG: Dict[str, Any] = {
+# Enterprise AI gateway configuration (backed by SystemSettingDB + O(1) in-memory cache)
+_DEFAULT_AI_CONFIG: Dict[str, Any] = {
     "enabled": False,
     "provider": "groq",
     "base_url": "https://api.groq.com/openai/v1",
@@ -17,6 +19,7 @@ _AI_CONFIG: Dict[str, Any] = {
     "model_name": "openai/gpt-oss-120b",
     "auto_heal": True,
 }
+_AI_CONFIG: Dict[str, Any] = load_persisted_setting("ai_config", _DEFAULT_AI_CONFIG)
 
 
 def infer_action_type_from_issue(
@@ -75,7 +78,7 @@ def update_ai_config(
     model_name: str = "openai/gpt-oss-120b",
     auto_heal: Optional[bool] = None,
 ) -> Dict[str, Any]:
-    """Updates the enterprise AI gateway settings."""
+    """Updates and persists the enterprise AI gateway settings."""
     _AI_CONFIG["enabled"] = enabled
     _AI_CONFIG["provider"] = provider
     _AI_CONFIG["base_url"] = base_url.rstrip("/") if base_url else "https://api.groq.com/openai/v1"
@@ -84,6 +87,7 @@ def update_ai_config(
     _AI_CONFIG["model_name"] = model_name.strip() if model_name else "openai/gpt-oss-120b"
     if auto_heal is not None:
         _AI_CONFIG["auto_heal"] = bool(auto_heal)
+    save_persisted_setting("ai_config", _AI_CONFIG)
     return get_ai_config()
 
 

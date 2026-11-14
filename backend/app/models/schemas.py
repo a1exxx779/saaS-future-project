@@ -51,10 +51,24 @@ class PodIssue(BaseModel):
     recent_events: Optional[list[str]] = None
     ai_provider: Optional[str] = None
     root_cause: Optional[str] = None
+    action_type: Optional[str] = None
     suggested_action: Optional[str] = None
     kubectl_fix_cmd: Optional[str] = None
     blast_radius: Optional[list[str]] = None
     confidence_score: Optional[float] = None
+    auto_heal_throttled: Optional[bool] = False
+
+
+class WorkloadSummary(BaseModel):
+    namespace: str = "default"
+    pod_name: str
+    ready: str = "1/1"
+    status: str = "Running"
+    memory_pct: int = 25
+    restart_count: int = 0
+    age: str = "1d"
+    isWarning: Optional[bool] = False
+    warningMsg: Optional[str] = None
 
 
 class NamespaceUsage(BaseModel):
@@ -78,9 +92,11 @@ class ClusterOverview(BaseModel):
     nodes: list[NodeStatus] = []
     issues: list[PodIssue] = []
     namespaces: list[NamespaceUsage] = []
+    workloads: list[WorkloadSummary] = []
     last_checked_at: str
     agent_token: Optional[str] = None
     token_prefix: Optional[str] = None
+    is_mock: Optional[bool] = False
 
 
 class ClusterTokenResponse(BaseModel):

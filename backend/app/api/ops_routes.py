@@ -11,7 +11,14 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
-from app.db.models import ClusterDB, IncidentDB, RemediationActionDB, utc_now_str
+from app.db.models import (
+    ClusterDB,
+    IncidentDB,
+    RemediationActionDB,
+    load_persisted_setting,
+    save_persisted_setting,
+    utc_now_str,
+)
 from app.services.ai_copilot import diagnose_pod_issue
 from app.services.ai_gateway import _AI_CONFIG, call_custom_ai_copilot, infer_action_type_from_issue
 from app.services.cost_radar import calculate_idle_cost_leaks
@@ -481,7 +488,7 @@ def ingest_kubernetes_event_webhook(payload: K8sEventWebhookPayload, db: Session
     }
 
 
-_GITOPS_CONFIG = {
+_DEFAULT_GITOPS_CONFIG = {
     "repo_url": "https://github.com/a1exxx779/saaS-future-project",
     "target_branch": "main",
     "available_branches": ["main", "develop", "master", "staging", "release/v1.0"],
@@ -489,6 +496,7 @@ _GITOPS_CONFIG = {
     "auto_sync_interval_sec": 30,
     "auth_token_configured": False,
 }
+_GITOPS_CONFIG = load_persisted_setting("gitops_config", _DEFAULT_GITOPS_CONFIG)
 
 
 def _get_active_git_commit(branch: str = "main") -> str:
@@ -566,6 +574,7 @@ def connect_gitops_repository(req: GitOpsConnectRequest):
     _GITOPS_CONFIG["available_branches"] = discovered_branches
     if req.auth_token:
         _GITOPS_CONFIG["auth_token_configured"] = True
+    save_persisted_setting("gitops_config", _GITOPS_CONFIG)
 
     return {
         "ok": True,
@@ -611,6 +620,7 @@ def update_gitops_configuration(body: GitOpsConfigUpdate):
         _GITOPS_CONFIG["auto_sync_interval_sec"] = body.auto_sync_interval_sec
     if body.auth_token is not None and body.auth_token.strip():
         _GITOPS_CONFIG["auth_token_configured"] = True
+    save_persisted_setting("gitops_config", _GITOPS_CONFIG)
 
     return get_gitops_configuration()
 
