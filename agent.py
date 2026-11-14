@@ -535,10 +535,15 @@ def main():
 
     parser = argparse.ArgumentParser(description="ZELQORA Zero-Dependency Outbound Push Agent")
     parser.add_argument("--url", default=os.getenv("SERVER_URL"), help="ZELQORA Ingest API endpoint (e.g. http://<ip>:8000/api/v1/telemetry/push)")
-    parser.add_argument("--token", default=os.getenv("AGENT_TOKEN", "zelqora-agent-secret-token-v1"), help="Agent secret authorization token")
+    parser.add_argument("--token", default=os.getenv("AGENT_TOKEN", ""), help="Per-cluster dynamic agent authorization token")
     parser.add_argument("--cluster", default=os.getenv("CLUSTER_NAME", "Killercoda-Live-Cluster"), help="Cluster display name")
+    parser.add_argument("--cluster-id", default=os.getenv("CLUSTER_ID", ""), help="Registered ZELQORA cluster ID")
     parser.add_argument("--interval", type=int, default=int(os.getenv("SCAN_INTERVAL", "15")), help="Telemetry scan interval in seconds")
     args = parser.parse_args()
+
+    if args.url and not args.token:
+        logger.error("AGENT_TOKEN / --token is required when pushing telemetry to a ZELQORA server.")
+        sys.exit(1)
 
     logger.info("=" * 65)
     logger.info("🌌 ZELQORA Zero-Dependency Kubernetes Outbound Agent Started")
@@ -552,6 +557,8 @@ def main():
         sleep_time = float(args.interval)
         try:
             telemetry = collect_cluster_telemetry(args.cluster)
+            if args.cluster_id:
+                telemetry["cluster_id"] = args.cluster_id
             logger.info(f"📡 Scanned {telemetry['total_nodes']} Nodes ({telemetry['ready_nodes']} Ready), {telemetry['total_pods']} Pods, {telemetry['problematic_pods_count']} Incidents.")
 
             if telemetry["issues"]:

@@ -12,55 +12,79 @@ async function ensureReady(page) {
 }
 
 test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite', () => {
+  let jwtToken = '';
+  let seededClusterId = 'cluster-01';
+  let agentToken = '';
 
   test.beforeAll(async ({ request }) => {
-    // Seed initial cluster into backend database so tests have a live cluster card to interact with
-    try {
-      await request.post('http://127.0.0.1:8000/api/v1/telemetry/push', {
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Zelqora-Agent-Token': 'zelqora-agent-secret-token-v1'
-        },
-        data: {
-          cluster_name: 'Production US-East Primary',
-          cluster_id: 'cluster-01',
-          overall_status: 'Warning',
-          total_nodes: 3,
-          ready_nodes: 3,
-          total_pods: 12,
-          problematic_pods_count: 1,
-          nodes: [
-            { name: 'node-01', status: 'Ready', roles: ['control-plane'], cpu: '4', memory: '16Gi', k8s_version: 'v1.30.0' },
-            { name: 'node-02', status: 'Ready', roles: ['worker'], cpu: '8', memory: '32Gi', k8s_version: 'v1.30.0' }
-          ],
-          issues: [
-            {
-              id: 'iss-01',
-              pod: 'payment-processor-7b89f5d69-x92kl',
-              namespace: 'finance',
-              type: 'CrashLoopBackOff',
-              severity: 'Critical',
-              message: 'Back-off restarting failed container',
-              restarts: 14,
-              blast_radius: 'payment-gateway',
-              cost_impact: '$42/hr'
-            }
-          ],
-          namespaces: [
-            { name: 'finance', pods: 6, status: 'Warning', cpu_limit: '8', memory_limit: '16Gi' },
-            { name: 'production', pods: 6, status: 'Healthy', cpu_limit: '16', memory_limit: '32Gi' }
-          ],
-          pushed_at: new Date().toISOString()
-        }
-      });
-    } catch {}
+    // 1. Register & login E2E operator to obtain valid Bearer JWT
+    const email = `e2e-operator-${Date.now()}@zelqora.io`;
+    const password = 'ZelqoraE2EPassword2026!';
+    await request.post('http://127.0.0.1:8000/api/v1/auth/register', {
+      data: { email, password, full_name: 'E2E Operator' }
+    });
+    const loginRes = await request.post('http://127.0.0.1:8000/api/v1/auth/login', {
+      data: { email, password }
+    });
+    const loginData = await loginRes.json();
+    jwtToken = loginData.access_token || '';
+
+    // 2. Register cluster via authenticated API to receive dynamic per-cluster agent token
+    const regRes = await request.post('http://127.0.0.1:8000/api/v1/clusters', {
+      headers: { Authorization: `Bearer ${jwtToken}` },
+      data: { name: 'Production US-East Primary', is_mock: false, kubeconfig_content: 'agent-push' }
+    });
+    const regData = await regRes.json();
+    seededClusterId = regData.cluster_id || seededClusterId;
+    agentToken = regData.agent_token || '';
+
+    // 3. Seed initial cluster telemetry using the issued dynamic agent token
+    await request.post('http://127.0.0.1:8000/api/v1/telemetry/push', {
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Zelqora-Agent-Token': agentToken
+      },
+      data: {
+        cluster_name: 'Production US-East Primary',
+        cluster_id: seededClusterId,
+        overall_status: 'Warning',
+        total_nodes: 3,
+        ready_nodes: 3,
+        total_pods: 12,
+        problematic_pods_count: 1,
+        nodes: [
+          { name: 'node-01', status: 'Ready', roles: ['control-plane'], cpu: '4', memory: '16Gi', k8s_version: 'v1.30.0' },
+          { name: 'node-02', status: 'Ready', roles: ['worker'], cpu: '8', memory: '32Gi', k8s_version: 'v1.30.0' }
+        ],
+        issues: [
+          {
+            id: 'iss-01',
+            pod: 'payment-processor-7b89f5d69-x92kl',
+            namespace: 'finance',
+            type: 'CrashLoopBackOff',
+            severity: 'Critical',
+            message: 'Back-off restarting failed container',
+            restarts: 14,
+            blast_radius: 'payment-gateway',
+            cost_impact: '$42/hr'
+          }
+        ],
+        namespaces: [
+          { name: 'finance', pods: 6, status: 'Warning', cpu_limit: '8', memory_limit: '16Gi' },
+          { name: 'production', pods: 6, status: 'Healthy', cpu_limit: '16', memory_limit: '32Gi' }
+        ],
+        pushed_at: new Date().toISOString()
+      }
+    });
   });
 
   test.beforeEach(async ({ page }) => {
-    await page.addInitScript(() => {
+    const token = jwtToken;
+    await page.addInitScript((t) => {
       localStorage.setItem('zelqora_hide_splash', 'true');
       localStorage.setItem('zelqora_audio_muted', 'true');
-    });
+      if (t) localStorage.setItem('zelqora_token', t);
+    }, token);
   });
 
   // ---------------------------------------------------------------------------
@@ -82,7 +106,9 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
   });
 
   test('Clusters API returns valid Kubernetes cluster list', async ({ request }) => {
-    const response = await request.get('http://127.0.0.1:8000/api/v1/clusters');
+    const response = await request.get('http://127.0.0.1:8000/api/v1/clusters', {
+      headers: { Authorization: `Bearer ${jwtToken}` }
+    });
     expect(response.status()).toBe(200);
     const data = await response.json();
     expect(Array.isArray(data)).toBeTruthy();
@@ -91,7 +117,8 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
 
   test('Self-healing API executes dynamic rolling restart and memory scaling', async ({ request }) => {
     // 1. Test Rolling Restart
-    const resRestart = await request.post('http://127.0.0.1:8000/api/v1/clusters/cluster-01/self-heal', {
+    const resRestart = await request.post(`http://127.0.0.1:8000/api/v1/clusters/${seededClusterId}/self-heal`, {
+      headers: { Authorization: `Bearer ${jwtToken}` },
       params: {
         pod_name: 'payment-processor-7b89f5d69-x92kl',
         namespace: 'finance',
@@ -105,7 +132,8 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
     expect(dataRestart.blast_radius).toContain('Zero downtime');
 
     // 2. Test OOM Memory Scaling
-    const resOom = await request.post('http://127.0.0.1:8000/api/v1/clusters/cluster-01/self-heal', {
+    const resOom = await request.post(`http://127.0.0.1:8000/api/v1/clusters/${seededClusterId}/self-heal`, {
+      headers: { Authorization: `Bearer ${jwtToken}` },
       params: {
         pod_name: 'payment-processor-7b89f5d69-x92kl',
         namespace: 'finance',
@@ -120,6 +148,7 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
 
   test('Copilot chat API processes inquiries with live telemetry grounding', async ({ request }) => {
     const response = await request.post('http://127.0.0.1:8000/api/v1/copilot/chat', {
+      headers: { Authorization: `Bearer ${jwtToken}` },
       data: {
         messages: [{ role: 'user', content: 'What is the current health of my clusters?' }],
         fleet_context: {

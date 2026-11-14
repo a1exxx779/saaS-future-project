@@ -193,6 +193,3 @@ def save_persisted_setting(key: str, data: dict) -> None:
             db.close()
     except Exception:
         pass
-
-
-

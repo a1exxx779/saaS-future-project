@@ -292,3 +292,15 @@ def test_report_routes_removes_fabricated_compliance_claims():
     body = res.text
     assert "ISO 27001 / SOC2 Type II" not in body
     assert "Continuous Kubernetes CIS Benchmark & Policy Audit" in body
+
+
+def test_terminal_websocket_no_httpbearer_crash():
+    """Verifies WebSocket /terminal/ws connects without HTTPBearer TypeError when auth override is absent."""
+    saved_overrides = dict(app.dependency_overrides)
+    app.dependency_overrides.clear()
+    try:
+        with client.websocket_connect("/api/v1/terminal/ws?token=invalid") as ws:
+            msg = ws.receive_text()
+            assert "ZELQORA" in msg or "Access Denied" in msg
+    finally:
+        app.dependency_overrides.update(saved_overrides)

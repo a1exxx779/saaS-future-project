@@ -167,10 +167,10 @@ export default function DocsModal({ onClose }) {
                   # 2. Install agent into your cluster<br />
                   helm install zelqora-agent zelqora/k8s-pulse \<br />
                   &nbsp;&nbsp;--set serverUrl="http://127.0.0.1:8000" \<br />
-                  &nbsp;&nbsp;--set agentToken="zelqora-agent-secret-token-v1" \<br />
+                  &nbsp;&nbsp;--set agentToken="&lt;YOUR_CLUSTER_AGENT_TOKEN&gt;" \<br />
                   &nbsp;&nbsp;--set clusterName="Production-EKS-Cluster"
                   <button 
-                    onClick={() => copyToClipboard('helm repo add zelqora https://charts.zelqora.io\nhelm repo update\nhelm install zelqora-agent zelqora/k8s-pulse \\\n  --set serverUrl="http://127.0.0.1:8000" \\\n  --set agentToken="zelqora-agent-secret-token-v1" \\\n  --set clusterName="Production-EKS-Cluster"', 'helm')}
+                    onClick={() => copyToClipboard('helm repo add zelqora https://charts.zelqora.io\nhelm repo update\nhelm install zelqora-agent zelqora/k8s-pulse \\\n  --set serverUrl="http://127.0.0.1:8000" \\\n  --set agentToken="<YOUR_CLUSTER_AGENT_TOKEN>" \\\n  --set clusterName="Production-EKS-Cluster"', 'helm')}
                     style={{ position: 'absolute', top: '10px', right: '10px', background: 'rgba(255,255,255,0.1)', border: 'none', color: '#FFFFFF', padding: '4px 10px', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '5px', fontSize: '0.75rem' }}
                   >
                     {copiedSnippet === 'helm' ? <Check size={12} color="#10B981" /> : <Copy size={12} />}
@@ -313,10 +313,10 @@ export default function DocsModal({ onClose }) {
                   python3 agent.py \<br />
                   &nbsp;&nbsp;--cluster="Private-VPC-Fleet" \<br />
                   &nbsp;&nbsp;--url="http://127.0.0.1:8000" \<br />
-                  &nbsp;&nbsp;--token="zelqora-agent-secret-token-v1" \<br />
+                  &nbsp;&nbsp;--token="&lt;YOUR_CLUSTER_AGENT_TOKEN&gt;" \<br />
                   &nbsp;&nbsp;--interval=10
                   <button 
-                    onClick={() => copyToClipboard('python3 agent.py --cluster="Private-VPC-Fleet" --url="http://127.0.0.1:8000" --token="zelqora-agent-secret-token-v1" --interval=10', 'pyagent')}
+                    onClick={() => copyToClipboard('python3 agent.py --cluster="Private-VPC-Fleet" --url="http://127.0.0.1:8000" --token="<YOUR_CLUSTER_AGENT_TOKEN>" --interval=10', 'pyagent')}
                     style={{ position: 'absolute', top: '10px', right: '10px', background: 'rgba(255,255,255,0.1)', border: 'none', color: '#FFFFFF', padding: '4px 10px', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '5px', fontSize: '0.75rem' }}
                   >
                     {copiedSnippet === 'pyagent' ? <Check size={12} color="#10B981" /> : <Copy size={12} />}

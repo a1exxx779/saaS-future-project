@@ -555,25 +555,17 @@ export default function SettingsPage({
 
         {/* CARD 2: Security & Retention Settings */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-          {/* Agent Secret Token Box */}
+          {/* Agent Secret Token Policy */}
           <div style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '20px' }}>
             <div style={{ fontSize: '0.9rem', fontWeight: 700, color: '#FFFFFF', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '8px' }}>
               <Key size={16} color="var(--accent-purple)" />
-              Agent Telemetry Secret Token (`X-Zelqora-Agent-Token`)
+              Per-Cluster Dynamic Agent Tokens (`X-Zelqora-Agent-Token`)
             </div>
-            <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '12px' }}>
-              Pass this token in HTTP headers when sending private telemetry pushes to `POST /api/v1/telemetry/push`.
+            <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '10px', lineHeight: 1.5 }}>
+              Global master tokens are disabled for zero-trust security. Every cluster receives a unique SHA-256 hashed dynamic agent token upon registration.
             </p>
-            <div style={{ display: 'flex', gap: '10px' }}>
-              <input 
-                type="text" 
-                readOnly 
-                value="zelqora-agent-secret-token-v1" 
-                style={{ flex: 1, padding: '8px 12px', background: '#0F172A', border: '1px solid var(--border-color)', color: '#A7F3D0', fontFamily: 'monospace', borderRadius: '8px', fontSize: '0.85rem' }} 
-              />
-              <button className="btn btn-secondary" onClick={() => { soundFx.playClick(); navigator.clipboard.writeText("zelqora-agent-secret-token-v1"); if (triggerToast) triggerToast("Agent Secret Token copied!", "success"); }}>
-                Copy
-              </button>
+            <div style={{ padding: '10px 12px', background: 'rgba(139, 92, 246, 0.08)', border: '1px solid rgba(139, 92, 246, 0.25)', borderRadius: '8px', fontSize: '0.76rem', color: '#DDD6FE' }}>
+              To view or rotate a cluster&apos;s agent token, open <strong>Clusters → Inspect → Agent Token</strong>.
             </div>
           </div>
 

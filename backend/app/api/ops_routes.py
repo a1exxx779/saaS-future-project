@@ -182,17 +182,20 @@ def trigger_self_healing(
                 import asyncio
 
                 from app.api.telemetry_routes import broadcaster
+
                 loop = asyncio.get_event_loop()
                 if loop.is_running():
                     asyncio.create_task(
-                        broadcaster.broadcast({
-                            "event": "REMEDIATION_TRIGGERED",
-                            "cluster_id": cluster_id,
-                            "pod_name": resolved_pod,
-                            "namespace": namespace,
-                            "action": resolved_action,
-                            "timestamp": datetime.now(timezone.utc).isoformat(),
-                        })
+                        broadcaster.broadcast(
+                            {
+                                "event": "REMEDIATION_TRIGGERED",
+                                "cluster_id": cluster_id,
+                                "pod_name": resolved_pod,
+                                "namespace": namespace,
+                                "action": resolved_action,
+                                "timestamp": datetime.now(timezone.utc).isoformat(),
+                            }
+                        )
                     )
             except Exception:
                 pass
@@ -209,18 +212,10 @@ def trigger_self_healing(
     # For live agent clusters, do NOT falsely resolve incidents at queue time.
     # Incidents are resolved ONLY upon verified agent acknowledgement or healthy telemetry.
     if not dry_run and res.get("status") == "SUCCESS" and not is_live_agent:
-        open_incs = (
-            db.query(IncidentDB)
-            .filter(IncidentDB.cluster_id == cluster_id, IncidentDB.status == "ACTIVE")
-            .all()
-        )
+        open_incs = db.query(IncidentDB).filter(IncidentDB.cluster_id == cluster_id, IncidentDB.status == "ACTIVE").all()
         now_utc = utc_now_str()
         for inc in open_incs:
-            if (
-                resolved_pod in ["target-workload", "all"]
-                or inc.pod_name == resolved_pod
-                or (inc.pod_name and inc.pod_name.startswith(resolved_pod))
-            ):
+            if resolved_pod in ["target-workload", "all"] or inc.pod_name == resolved_pod or (inc.pod_name and inc.pod_name.startswith(resolved_pod)):
                 inc.status = "RESOLVED"
                 inc.resolved_at = now_utc
         db.commit()
@@ -238,13 +233,7 @@ def trigger_self_healing(
 @router.get("/clusters/{cluster_id}/remediation-status")
 def get_cluster_remediation_status(cluster_id: str, db: Session = Depends(get_db)):
     """Returns the latest remediation actions and their live verification status for a cluster."""
-    actions = (
-        db.query(RemediationActionDB)
-        .filter(RemediationActionDB.cluster_id == cluster_id)
-        .order_by(RemediationActionDB.queued_at.desc())
-        .limit(10)
-        .all()
-    )
+    actions = db.query(RemediationActionDB).filter(RemediationActionDB.cluster_id == cluster_id).order_by(RemediationActionDB.queued_at.desc()).limit(10).all()
     return {
         "cluster_id": cluster_id,
         "actions": [
@@ -330,9 +319,7 @@ async def trigger_autonomous_ai_cluster_scan(
             diag["ai_provider"] = "Deterministic SRE Engine (Built-in)"
             diag["confidence_score"] = 0.92
 
-        resolved_act = diag.get("action_type") or infer_action_type_from_issue(
-            p_status, p_reason, p_msg, diag.get("kubectl_fix_cmd")
-        )
+        resolved_act = diag.get("action_type") or infer_action_type_from_issue(p_status, p_reason, p_msg, diag.get("kubectl_fix_cmd"))
         iss["root_cause"] = diag.get("root_cause")
         iss["action_type"] = resolved_act
         iss["suggested_action"] = diag.get("suggested_action")
@@ -370,27 +357,31 @@ async def trigger_autonomous_ai_cluster_scan(
                         queued_at=now_iso,
                     )
                 )
-            actions_queued.append({
-                "action_id": act_id,
+            actions_queued.append(
+                {
+                    "action_id": act_id,
+                    "pod_name": p_name,
+                    "namespace": p_ns,
+                    "action_type": resolved_act,
+                    "kubectl_fix_cmd": diag.get("kubectl_fix_cmd"),
+                    "status": "PENDING",
+                }
+            )
+
+        diagnoses.append(
+            {
                 "pod_name": p_name,
                 "namespace": p_ns,
+                "status": p_status,
+                "root_cause": diag.get("root_cause"),
                 "action_type": resolved_act,
                 "kubectl_fix_cmd": diag.get("kubectl_fix_cmd"),
-                "status": "PENDING",
-            })
-
-        diagnoses.append({
-            "pod_name": p_name,
-            "namespace": p_ns,
-            "status": p_status,
-            "root_cause": diag.get("root_cause"),
-            "action_type": resolved_act,
-            "kubectl_fix_cmd": diag.get("kubectl_fix_cmd"),
-            "kubectl_command": diag.get("kubectl_fix_cmd"),
-            "queued_action_id": act_id,
-            "ai_provider": diag.get("ai_provider"),
-            "confidence_score": diag.get("confidence_score", 0.92),
-        })
+                "kubectl_command": diag.get("kubectl_fix_cmd"),
+                "queued_action_id": act_id,
+                "ai_provider": diag.get("ai_provider"),
+                "confidence_score": diag.get("confidence_score", 0.92),
+            }
+        )
 
     if telemetry_dict and updated_issues:
         telemetry_dict["issues"] = updated_issues
@@ -401,7 +392,9 @@ async def trigger_autonomous_ai_cluster_scan(
         "status": "SCAN_COMPLETE",
         "cluster_id": cluster_id,
         "cluster_name": cluster.name,
-        "ai_provider": diagnoses[0]["ai_provider"] if diagnoses else (
+        "ai_provider": diagnoses[0]["ai_provider"]
+        if diagnoses
+        else (
             f"{_AI_CONFIG['provider'].title()} ({_AI_CONFIG['model_name']})"
             if (_AI_CONFIG.get("enabled") and _AI_CONFIG.get("api_key"))
             else "Deterministic SRE Engine (Built-in)"
@@ -453,13 +446,7 @@ def get_cluster_scorecard(cluster_id: str, db: Session = Depends(get_db)):
 @router.get("/incidents")
 def list_incidents(db: Session = Depends(get_db)):
     # Only return incidents for existing clusters in ClusterDB
-    incidents = (
-        db.query(IncidentDB)
-        .join(ClusterDB, IncidentDB.cluster_id == ClusterDB.id)
-        .order_by(IncidentDB.created_at.desc())
-        .limit(50)
-        .all()
-    )
+    incidents = db.query(IncidentDB).join(ClusterDB, IncidentDB.cluster_id == ClusterDB.id).order_by(IncidentDB.created_at.desc()).limit(50).all()
     return [
         {
             "id": inc.id,
@@ -521,6 +508,7 @@ _GITOPS_CONFIG = load_persisted_setting("gitops_config", _DEFAULT_GITOPS_CONFIG)
 def _get_active_git_commit(branch: str = "main") -> str:
     """Retrieves the latest local commit SHA or a simulated Git reference for the target branch."""
     import subprocess
+
     try:
         res = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, timeout=2)
         if res.returncode == 0 and res.stdout.strip():
@@ -559,6 +547,7 @@ def _discover_remote_branches(repo_url: str, auth_token: Optional[str] = None) -
     discovered_branches = []
     try:
         import subprocess
+
         res = subprocess.run(["git", "ls-remote", "--heads", clean_url], capture_output=True, text=True, timeout=4)
         if res.returncode == 0 and res.stdout.strip():
             for line in res.stdout.strip().splitlines():
@@ -583,6 +572,7 @@ def connect_gitops_repository(req: GitOpsConnectRequest):
     repo = req.repo_url.strip()
     if not repo:
         from fastapi import HTTPException
+
         raise HTTPException(status_code=400, detail="Repository URL is required.")
 
     discovered_branches = _discover_remote_branches(repo, req.auth_token)
@@ -665,7 +655,7 @@ def detect_gitops_drift(
     drifts = []
     total_workloads = 0
     for idx, c in enumerate(clusters):
-        total_workloads += (c.total_pods or 0)
+        total_workloads += c.total_pods or 0
         if c.raw_telemetry_json:
             try:
                 t = json.loads(c.raw_telemetry_json)
@@ -673,22 +663,24 @@ def detect_gitops_drift(
                     p_name = issue.get("pod_name", "workload")
                     ns = issue.get("namespace", "default")
                     reason = issue.get("status", "Mismatch")
-                    drifts.append({
-                        "deployment": p_name,
-                        "resource_name": p_name,
-                        "resource_type": "Deployment",
-                        "namespace": ns,
-                        "cluster_name": c.name,
-                        "cluster": c.name,
-                        "drift_type": f"BRANCH_SPEC_DRIFT ({active_branch})",
-                        "git_declared": f"branch '{active_branch}' declared: Running (1/1 replica)",
-                        "live_cluster_state": f"status: {reason} ({issue.get('message', 'Failure')})",
-                        "live_value": f"status: {reason} (Out of Sync with {active_branch})",
-                        "git_value": f"branch: {active_branch} ({active_path})",
-                        "severity": "CRITICAL" if reason in ["CrashLoopBackOff", "OOMKilled"] else "WARNING",
-                        "gitops_sync_command": f"kubectl rollout restart deployment/{p_name} -n {ns}",
-                        "status": "Drift Detected",
-                    })
+                    drifts.append(
+                        {
+                            "deployment": p_name,
+                            "resource_name": p_name,
+                            "resource_type": "Deployment",
+                            "namespace": ns,
+                            "cluster_name": c.name,
+                            "cluster": c.name,
+                            "drift_type": f"BRANCH_SPEC_DRIFT ({active_branch})",
+                            "git_declared": f"branch '{active_branch}' declared: Running (1/1 replica)",
+                            "live_cluster_state": f"status: {reason} ({issue.get('message', 'Failure')})",
+                            "live_value": f"status: {reason} (Out of Sync with {active_branch})",
+                            "git_value": f"branch: {active_branch} ({active_path})",
+                            "severity": "CRITICAL" if reason in ["CrashLoopBackOff", "OOMKilled"] else "WARNING",
+                            "gitops_sync_command": f"kubectl rollout restart deployment/{p_name} -n {ns}",
+                            "status": "Drift Detected",
+                        }
+                    )
             except Exception:
                 pass
 
@@ -713,4 +705,3 @@ def detect_gitops_drift(
         "fleet_sync_status": f"{pct}% Synced",
         "drifts": drifts,
     }
-
