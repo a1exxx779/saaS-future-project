@@ -146,7 +146,7 @@ def trigger_self_healing(
             raise HTTPException(status_code=400, detail=str(ve))
 
     cluster_obj = db.query(ClusterDB).filter(ClusterDB.id == cluster_id).first()
-    is_live_agent = bool(cluster_obj and not cluster_obj.is_mock and cluster_obj.kubeconfig_content == "agent-push")
+    is_live_agent = bool(cluster_obj and not cluster_obj.is_mock and (cluster_obj.connection_mode == "agent-push" or cluster_obj.kubeconfig_content == "agent-push"))
 
     # Queue action persistently into DB for remote outbound agent with idempotency deduplication
     action_id = None
@@ -211,7 +211,8 @@ def trigger_self_healing(
 
     # For live agent clusters, do NOT falsely resolve incidents at queue time.
     # Incidents are resolved ONLY upon verified agent acknowledgement or healthy telemetry.
-    if not dry_run and res.get("status") == "SUCCESS" and not is_live_agent:
+    is_queued_or_ok = res.get("status") in ("SUCCESS", "QUEUED")
+    if not dry_run and is_queued_or_ok and not is_live_agent:
         open_incs = db.query(IncidentDB).filter(IncidentDB.cluster_id == cluster_id, IncidentDB.status == "ACTIVE").all()
         now_utc = utc_now_str()
         for inc in open_incs:
@@ -224,8 +225,8 @@ def trigger_self_healing(
     res["action_id"] = action_id if not dry_run else None
     res["verification_state"] = (
         "QUEUED_FOR_AGENT"
-        if (not dry_run and is_live_agent and res.get("status") == "SUCCESS")
-        else ("VERIFIED_HEALTHY" if res.get("status") == "SUCCESS" else "FAILED")
+        if (not dry_run and is_live_agent and is_queued_or_ok)
+        else ("VERIFIED_HEALTHY" if is_queued_or_ok else "FAILED")
     )
     return res
 

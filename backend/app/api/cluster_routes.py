@@ -39,6 +39,7 @@ class ClusterAddRequest(BaseModel):
     provider: str = "Azure AKS"
     kubeconfig_content: Optional[str] = None
     is_mock: bool = True
+    connection_mode: Optional[str] = None
 
 
 @router.post("/clusters/validate")
@@ -121,7 +122,7 @@ def list_clusters(db: Session = Depends(get_db), user: Optional[UserDB] = Depend
             c.problematic_pods_count = overview.problematic_pods_count
 
         # Heartbeat Liveness Sentinel for Outbound Agent Clusters (> 45s since last push)
-        if not c.is_mock and c.kubeconfig_content == "agent-push" and c.last_telemetry_pushed_at:
+        if not c.is_mock and (c.connection_mode == "agent-push" or c.kubeconfig_content == "agent-push") and c.last_telemetry_pushed_at:
             try:
                 pushed_str = c.last_telemetry_pushed_at.replace("Z", "+00:00")
                 if " " in pushed_str and "+" not in pushed_str:
@@ -299,10 +300,13 @@ async def get_cluster_detail(cluster_id: str, db: Session = Depends(get_db)):
 
 @router.post("/clusters", response_model=ClusterOverview)
 def register_cluster(req: ClusterAddRequest, db: Session = Depends(get_db), user: Optional[UserDB] = Depends(get_current_user)):
+    # Resolve explicit connection_mode instead of overloading kubeconfig_content
+    raw_kc = (req.kubeconfig_content or "").strip()
+    conn_mode = req.connection_mode or ("mock" if req.is_mock else ("agent-push" if raw_kc == "agent-push" else "direct"))
+
     # Pre-flight validation when live direct-kubeconfig mode is requested (skip for outbound agent-push clusters)
-    is_agent_push = (req.kubeconfig_content or "").strip() == "agent-push"
-    if not req.is_mock and not is_agent_push:
-        if not req.kubeconfig_content or not req.kubeconfig_content.strip():
+    if not req.is_mock and conn_mode != "agent-push":
+        if not raw_kc:
             raise HTTPException(
                 status_code=400,
                 detail="Kubeconfig content is required for live cluster registration. To test without credentials, enable Simulated Demo mode.",
@@ -316,13 +320,15 @@ def register_cluster(req: ClusterAddRequest, db: Session = Depends(get_db), user
             )
 
     new_id = f"cluster-{uuid.uuid4().hex[:8]}"
+    stored_kubeconfig = None if conn_mode == "agent-push" or not raw_kc else encrypt_secret(req.kubeconfig_content)
 
     new_cluster = ClusterDB(
         id=new_id,
         owner_id=user.id if user else None,
         name=req.name,
         provider=req.provider,
-        kubeconfig_content=encrypt_secret(req.kubeconfig_content) if req.kubeconfig_content else None,
+        connection_mode=conn_mode,
+        kubeconfig_content=stored_kubeconfig,
         is_mock=req.is_mock,
         overall_status="Healthy",
     )
@@ -341,10 +347,11 @@ def register_cluster(req: ClusterAddRequest, db: Session = Depends(get_db), user
         is_revoked=False,
     )
     db.add(token_rec)
-    collector = K8sClusterCollector(kubeconfig_str=req.kubeconfig_content, is_mock=new_cluster.is_mock)
+    collector = K8sClusterCollector(kubeconfig_str=None if conn_mode == "agent-push" else req.kubeconfig_content, is_mock=new_cluster.is_mock)
     overview = collector.get_cluster_overview(cluster_id=new_id, name=req.name)
     overview.agent_token = raw_token
     overview.token_prefix = token_prefix
+    overview.connection_mode = conn_mode
 
     if new_cluster.is_mock:
         new_cluster.raw_telemetry_json = json.dumps(overview.model_dump())

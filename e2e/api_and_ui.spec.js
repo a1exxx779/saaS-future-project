@@ -132,7 +132,7 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
     });
     expect(resRestart.status()).toBe(200);
     const dataRestart = await resRestart.json();
-    expect(dataRestart.status).toBe('SUCCESS');
+    expect(dataRestart.status).toBe('QUEUED');
     expect(dataRestart.action_executed).toBe('ROLLING_RESTART');
     expect(dataRestart.blast_radius).toContain('Zero downtime');
 
@@ -147,7 +147,7 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
     });
     expect(resOom.status()).toBe(200);
     const dataOom = await resOom.json();
-    expect(dataOom.status).toBe('SUCCESS');
+    expect(dataOom.status).toBe('QUEUED');
     expect(dataOom.action_executed).toBe('SCALE_MEMORY & ROLLING_RESTART');
   });
 

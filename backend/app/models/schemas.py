@@ -97,6 +97,7 @@ class ClusterOverview(BaseModel):
     agent_token: Optional[str] = None
     token_prefix: Optional[str] = None
     is_mock: Optional[bool] = False
+    connection_mode: Optional[str] = None
 
 
 class ClusterTokenResponse(BaseModel):
@@ -113,6 +114,7 @@ class ClusterAddRequest(BaseModel):
     provider: str = "Generic K8s"
     kubeconfig_content: Optional[str] = None
     is_mock: bool = False
+    connection_mode: Optional[str] = None
 
 
 class AlertWebhookPayload(BaseModel):

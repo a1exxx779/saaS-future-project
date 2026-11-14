@@ -39,7 +39,6 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         is_testing = (
             os.getenv("TESTING", "").lower() in ("1", "true")
             or "PYTEST_CURRENT_TEST" in os.environ
-            or client_ip in ("testclient", "test")
         )
 
         if is_testing:

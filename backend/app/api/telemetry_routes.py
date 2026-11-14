@@ -422,12 +422,14 @@ async def ingest_agent_telemetry(
             total_nodes=payload.total_nodes,
             total_pods=payload.total_pods,
             problematic_pods_count=payload.problematic_pods_count,
-            kubeconfig_content="agent-push",
+            connection_mode="agent-push",
+            kubeconfig_content=None,
             raw_telemetry_json=raw_data_str,
             is_mock=False,
         )
         db.add(cluster)
     else:
+        cluster.connection_mode = "agent-push"
         cluster.overall_status = payload.overall_status
         cluster.ready_nodes = payload.ready_nodes
         cluster.total_nodes = payload.total_nodes
