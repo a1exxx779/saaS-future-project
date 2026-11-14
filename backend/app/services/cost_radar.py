@@ -1,11 +1,51 @@
 """
 Dynamic Cost Radar Service
-Calculates cloud resource wastage and over-provisioning from live cluster namespaces.
+Calculates cloud resource wastage and over-provisioning from live cluster namespaces
+using provider-specific compute pricing (AWS EKS, Azure AKS, Google GKE, or default).
 """
+
+import json
+
+PROVIDER_PRICING_USD = {
+    "aws": {"cpu_core_usd": 31.5, "mem_gb_usd": 4.2, "label": "AWS EKS"},
+    "aks": {"cpu_core_usd": 29.0, "mem_gb_usd": 3.9, "label": "Azure AKS"},
+    "gke": {"cpu_core_usd": 28.5, "mem_gb_usd": 3.8, "label": "Google GKE"},
+    "default": {"cpu_core_usd": 24.0, "mem_gb_usd": 3.5, "label": "Standard Cloud Compute"},
+}
+
+
+def _resolve_provider_pricing(raw_provider: str | None) -> dict:
+    """Maps a cluster's cloud_provider label to its monthly CPU/memory rate table."""
+    val = (raw_provider or "").strip().lower()
+    if any(k in val for k in ("aws", "eks")):
+        return PROVIDER_PRICING_USD["aws"]
+    if any(k in val for k in ("aks", "azure")):
+        return PROVIDER_PRICING_USD["aks"]
+    if any(k in val for k in ("gke", "gcp", "google")):
+        return PROVIDER_PRICING_USD["gke"]
+    return PROVIDER_PRICING_USD["default"]
+
+
+def _load_raw_telemetry(cluster: object) -> dict:
+    """Safely decodes ClusterDB.raw_telemetry_json if present."""
+    raw_json = getattr(cluster, "raw_telemetry_json", None)
+    if not raw_json or not isinstance(raw_json, str):
+        return {}
+    try:
+        parsed = json.loads(raw_json)
+        return parsed if isinstance(parsed, dict) else {}
+    except (ValueError, TypeError):
+        return {}
+
+
+def _ns_field(ns_obj: object, key: str, default: object) -> object:
+    if isinstance(ns_obj, dict):
+        return ns_obj.get(key, default)
+    return getattr(ns_obj, key, default)
 
 
 def calculate_idle_cost_leaks(clusters: list) -> dict:
-    """Detects orphaned persistent volumes, idle deployments, and unattached cloud storage across live K8s clusters."""
+    """Detects CPU and memory over-provisioning leaks across live K8s clusters using provider-aware pricing."""
     if not clusters:
         return {
             "total_monthly_waste_usd": 0.0,
@@ -17,24 +57,61 @@ def calculate_idle_cost_leaks(clusters: list) -> dict:
     cost_leaks = []
     for idx, c in enumerate(clusters):
         c_name = getattr(c, "name", "Cluster")
-        namespaces = getattr(c, "namespaces", []) or []
+        raw_telemetry = _load_raw_telemetry(c)
+        provider_pricing = _resolve_provider_pricing(
+            getattr(c, "provider", None)
+            or getattr(c, "cloud_provider", None)
+            or raw_telemetry.get("provider")
+            or raw_telemetry.get("cloud_provider")
+        )
+
+        namespaces = list(getattr(c, "namespaces", []) or [])
+        if not namespaces and isinstance(raw_telemetry.get("namespaces"), list):
+            namespaces = raw_telemetry["namespaces"]
+
         for n_idx, ns in enumerate(namespaces):
-            ns_name = getattr(ns, "namespace", "default")
-            req_cores = getattr(ns, "cpu_request_cores", 0.0)
-            use_cores = getattr(ns, "cpu_usage_cores", 0.0)
-            # If requested CPU is more than 2x utilized, flag over-provisioning leak
+            ns_name = str(_ns_field(ns, "namespace", "default"))
+            req_cores = float(_ns_field(ns, "cpu_request_cores", 0.0) or 0.0)
+            use_cores = float(_ns_field(ns, "cpu_usage_cores", 0.0) or 0.0)
+            req_mem_mb = float(_ns_field(ns, "memory_request_mb", 0.0) or 0.0)
+            use_mem_mb = float(_ns_field(ns, "memory_usage_mb", 0.0) or 0.0)
+
             if req_cores > (use_cores * 2) and req_cores > 0.4:
-                waste = round((req_cores - use_cores) * 24.0, 2)
+                target_cores = max(0.05, round(use_cores * 1.2, 2))
+                waste_cpu = round((req_cores - use_cores) * provider_pricing["cpu_core_usd"], 2)
                 cost_leaks.append({
                     "id": f"leak-{idx + 1:02d}-{n_idx + 1:02d}",
                     "cluster_name": c_name,
+                    "provider": provider_pricing["label"],
                     "resource_type": "Over-Provisioned CPU Allocation",
                     "resource_name": f"{ns_name}-workload-pool",
                     "namespace": ns_name,
-                    "monthly_waste_usd": waste,
-                    "recommendation": f"Right-size requested CPU in namespace '{ns_name}' from {req_cores} to {round(use_cores * 1.2, 2)} cores.",
-                    "kubectl_cleanup_cmd": f"kubectl set resources deployment -n {ns_name} --requests=cpu={round(use_cores * 1.2, 2)}",
+                    "monthly_waste_usd": waste_cpu,
+                    "recommendation": (
+                        f"Right-size requested CPU in namespace '{ns_name}' from "
+                        f"{req_cores} to {target_cores} cores ({provider_pricing['label']})."
+                    ),
+                    "kubectl_cleanup_cmd": f"kubectl set resources deployment -n {ns_name} --requests=cpu={target_cores}",
                 })
+
+            if req_mem_mb > (use_mem_mb * 2) and req_mem_mb > 512.0:
+                target_mem_mb = max(64, int(round(use_mem_mb * 1.2)))
+                waste_mem = round(((req_mem_mb - use_mem_mb) / 1024.0) * provider_pricing["mem_gb_usd"], 2)
+                if waste_mem > 0:
+                    cost_leaks.append({
+                        "id": f"leak-mem-{idx + 1:02d}-{n_idx + 1:02d}",
+                        "cluster_name": c_name,
+                        "provider": provider_pricing["label"],
+                        "resource_type": "Over-Provisioned Memory Allocation",
+                        "resource_name": f"{ns_name}-memory-pool",
+                        "namespace": ns_name,
+                        "monthly_waste_usd": waste_mem,
+                        "recommendation": (
+                            f"Right-size requested memory in namespace '{ns_name}' from "
+                            f"{round(req_mem_mb, 1)}Mi to {target_mem_mb}Mi ({provider_pricing['label']})."
+                        ),
+                        "kubectl_cleanup_cmd": f"kubectl set resources deployment -n {ns_name} --requests=memory={target_mem_mb}Mi",
+                    })
 
     total_monthly_waste = sum(leak["monthly_waste_usd"] for leak in cost_leaks)
 

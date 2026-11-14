@@ -189,6 +189,7 @@ def collect_cluster_telemetry(cluster_name: str):
 
     issues = []
     workloads = []
+    security_findings = []
     seen_pods = set()
     ns_counts = {}
     ns_cpu_req = {}
@@ -237,6 +238,9 @@ def collect_cluster_telemetry(cluster_name: str):
         # Skip successfully completed batch jobs or pods
         if phase in ["Succeeded", "Completed"]:
             continue
+
+        if len(security_findings) < 50:
+            security_findings.extend(_extract_pod_security_findings(pod_name, ns, spec, containers))
 
         # Combine standard containerStatuses and initContainerStatuses
         all_containers = status.get("containerStatuses", []) + status.get("initContainerStatuses", [])
@@ -330,8 +334,98 @@ def collect_cluster_telemetry(cluster_name: str):
         "issues": issues,
         "namespaces": namespaces,
         "workloads": workloads,
+        "security_findings": security_findings[:50],
         "pushed_at": datetime.now(timezone.utc).isoformat()
     }
+
+
+def _extract_pod_security_findings(pod_name: str, ns: str, spec: dict, containers: list) -> list[dict]:
+    """Extracts Pod Security Standards (PSS) and CIS Benchmark findings from a live PodSpec."""
+    findings = []
+    pod_sc = spec.get("securityContext") or {}
+
+    def _add(severity: str, check_id: str, category: str, description: str, recommendation: str, container: str = "pod") -> None:
+        findings.append({
+            "pod_name": pod_name,
+            "namespace": ns,
+            "container_name": container,
+            "severity": severity,
+            "check_id": check_id,
+            "category": category,
+            "description": description,
+            "recommendation": recommendation,
+        })
+
+    if spec.get("hostNetwork") is True:
+        _add(
+            "CRITICAL",
+            "PSS-HOST-NET",
+            "Host Network Sharing",
+            f"Pod '{pod_name}' sets hostNetwork=true, bypassing CNI network isolation.",
+            "Disable spec.hostNetwork unless running a CNI/ingress daemon.",
+        )
+    if spec.get("hostPID") is True:
+        _add(
+            "CRITICAL",
+            "PSS-HOST-PID",
+            "Host PID Sharing",
+            f"Pod '{pod_name}' sets hostPID=true, exposing host processes to containers.",
+            "Set spec.hostPID: false to enforce PID namespace isolation.",
+        )
+
+    for c in containers:
+        if not isinstance(c, dict):
+            continue
+        c_name = c.get("name", "app")
+        c_sc = c.get("securityContext") or {}
+        if c_sc.get("privileged") is True:
+            _add(
+                "CRITICAL",
+                "CIS-5.2.1",
+                "Privileged Container",
+                f"Container '{c_name}' in '{pod_name}' runs in privileged mode with full host kernel capabilities.",
+                "Set securityContext.privileged: false and drop unnecessary capabilities.",
+                container=c_name,
+            )
+
+        run_as_user = c_sc.get("runAsUser", pod_sc.get("runAsUser"))
+        run_as_non_root = c_sc.get("runAsNonRoot", pod_sc.get("runAsNonRoot"))
+        if run_as_user == 0 or run_as_non_root is False:
+            _add(
+                "HIGH",
+                "CIS-5.2.6",
+                "Root User Execution",
+                f"Container '{c_name}' in '{pod_name}' allows UID 0 (root) execution.",
+                "Enforce securityContext.runAsNonRoot: true and a non-zero runAsUser UID.",
+                container=c_name,
+            )
+
+        res_obj = c.get("resources") or {}
+        lims = res_obj.get("limits") or {}
+        if not lims.get("cpu") or not lims.get("memory"):
+            _add(
+                "MEDIUM",
+                "CIS-5.1",
+                "Missing Resource Limits",
+                f"Container '{c_name}' in '{pod_name}' lacks strict CPU or memory limits.",
+                "Define explicit resources.limits.cpu and resources.limits.memory to prevent noisy-neighbor DoS.",
+                container=c_name,
+            )
+
+        image = (c.get("image") or "").strip()
+        if image and "@sha256:" not in image:
+            tag_part = image.split("/")[-1]
+            if ":" not in tag_part or tag_part.endswith(":latest"):
+                _add(
+                    "MEDIUM",
+                    "PSS-IMG-TAG",
+                    "Mutable Image Tag",
+                    f"Container '{c_name}' in '{pod_name}' uses mutable image '{image}' (:latest or untagged).",
+                    "Pin container images to immutable release tags or SHA256 digests.",
+                    container=c_name,
+                )
+
+    return findings
 
 
 def infer_deployment_name(pod_name: str) -> str:

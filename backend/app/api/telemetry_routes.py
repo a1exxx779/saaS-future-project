@@ -24,6 +24,7 @@ from app.db.models import (
     utc_now_str,
 )
 from app.services.ai_copilot import diagnose_pod_issue
+from app.services.ai_learning import generate_error_signature, record_healing_feedback
 from app.services.analysis_worker import (
     analysis_worker,
     apply_diagnosis_to_issue,
@@ -675,22 +676,42 @@ async def acknowledge_remediation_execution(
     else:
         final_status = "COMPLETED"
 
+    open_incs = db.query(IncidentDB).filter(IncidentDB.cluster_id == c_id, IncidentDB.status == "ACTIVE").all()
+    matched_incs = [
+        inc
+        for inc in open_incs
+        if inc.pod_name == payload.pod_name or (inc.pod_name and inc.pod_name.startswith(payload.pod_name))
+    ]
+    latest_inc = matched_incs[0] if matched_incs else (
+        db.query(IncidentDB)
+        .filter(IncidentDB.cluster_id == c_id, IncidentDB.pod_name == payload.pod_name)
+        .order_by(IncidentDB.created_at.desc())
+        .first()
+    )
+    before_status = (
+        latest_inc.issue_type
+        if latest_inc
+        else (act_rec.action_type if act_rec else (payload.action_type or "Unknown"))
+    )
+    after_status = payload.post_heal_pod_status or ("RolledBack" if rolled_back else final_status)
+    evidence_prefix = f"[Before -> After: {before_status} -> {after_status}]"
+    raw_details = (payload.verification_details or payload.stderr or "").strip()
+    combined_details = f"{evidence_prefix} {raw_details}".strip()
+
     if act_rec:
         act_rec.status = final_status
         act_rec.completed_at = now_iso
         act_rec.rolled_back = rolled_back
-        act_rec.verification_details = payload.verification_details or payload.stderr
+        act_rec.verification_details = combined_details
 
     cluster_obj = db.query(ClusterDB).filter(ClusterDB.id == c_id).first()
     ack_org_id = cluster_obj.org_id if cluster_obj and cluster_obj.org_id else "org-default"
 
     if final_status == "COMPLETED":
-        open_incs = db.query(IncidentDB).filter(IncidentDB.cluster_id == c_id, IncidentDB.status == "ACTIVE").all()
         now_utc = utc_now_str()
-        for inc in open_incs:
-            if inc.pod_name == payload.pod_name or (inc.pod_name and inc.pod_name.startswith(payload.pod_name)):
-                inc.status = "RESOLVED"
-                inc.resolved_at = now_utc
+        for inc in matched_incs:
+            inc.status = "RESOLVED"
+            inc.resolved_at = now_utc
 
     record_incident_event(
         db,
@@ -699,11 +720,16 @@ async def acknowledge_remediation_execution(
         pod_name=payload.pod_name,
         namespace=payload.namespace,
         event_type="ROLLED_BACK" if rolled_back else ("VERIFIED" if final_status == "COMPLETED" else "FAILED"),
-        details=payload.verification_details or f"action={payload.action_type}, verified={payload.verified}, rolled_back={rolled_back}",
+        details=combined_details or f"action={payload.action_type}, verified={payload.verified}, rolled_back={rolled_back}",
         ts=now_iso,
     )
 
     db.commit()
+    sig = generate_error_signature(
+        latest_inc.issue_type if latest_inc else (payload.action_type or "Unknown"),
+        message=(latest_inc.message if latest_inc else (act_rec.reason if act_rec else raw_details)),
+    )
+    record_healing_feedback(db, sig, was_successful=(final_status == "COMPLETED" and not rolled_back))
     response_cache.invalidate_cluster(c_id, ack_org_id)
 
     record_audit_event(
@@ -730,7 +756,7 @@ async def acknowledge_remediation_execution(
         "verified": payload.verified,
         "rolled_back": rolled_back,
         "post_heal_pod_status": payload.post_heal_pod_status,
-        "verification_details": payload.verification_details,
+        "verification_details": combined_details or payload.verification_details,
         "executed_command": payload.executed_command,
         "stdout": payload.stdout,
         "stderr": payload.stderr,
