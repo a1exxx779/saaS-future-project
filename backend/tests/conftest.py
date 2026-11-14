@@ -28,10 +28,29 @@ def isolated_test_database():
 def default_auth_override():
     """Provides a default authenticated test operator for functional tests while allowing security tests to clear overrides."""
     from app.api.auth import require_current_user
+    from app.db.database import SessionLocal
     from app.db.models import UserDB
     from app.main import app
 
-    test_user = UserDB(id="usr-test-runner", email="test@zelqora.io", full_name="Test Operator", org_id="org-default", role="admin")
+    db = SessionLocal()
+    try:
+        test_user = db.query(UserDB).filter(UserDB.id == "usr-test-runner").first()
+        if not test_user:
+            test_user = UserDB(
+                id="usr-test-runner",
+                email="test@zelqora.io",
+                hashed_password="test-hashed-password",
+                full_name="Test Operator",
+                org_id="org-default",
+                role="admin",
+            )
+            db.add(test_user)
+            db.commit()
+            db.refresh(test_user)
+        db.expunge(test_user)
+    finally:
+        db.close()
+
     app.dependency_overrides[require_current_user] = lambda: test_user
     yield
     app.dependency_overrides.pop(require_current_user, None)

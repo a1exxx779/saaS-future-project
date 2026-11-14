@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from fastapi.testclient import TestClient
 
 from app.api.auth import require_current_user
+from app.db.database import SessionLocal
 from app.db.models import UserDB
 from app.main import app
 
@@ -13,6 +14,23 @@ client = TestClient(app)
 
 @contextmanager
 def _as_user(user: UserDB):
+    db = SessionLocal()
+    try:
+        existing = db.query(UserDB).filter(UserDB.id == user.id).first()
+        if not existing:
+            db_user = UserDB(
+                id=user.id,
+                email=user.email,
+                hashed_password="test-hashed-password",
+                full_name=user.full_name,
+                org_id=user.org_id,
+                role=user.role,
+            )
+            db.add(db_user)
+            db.commit()
+    finally:
+        db.close()
+
     prev = dict(app.dependency_overrides)
     app.dependency_overrides[require_current_user] = lambda: user
     try:
