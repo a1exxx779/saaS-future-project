@@ -20,7 +20,7 @@ Incident detected → ZELQORA
 
 ---
 
-## 🚀 Key Features
+## Key Features
 
 - **Fleet Health "Traffic Light" Intelligence**: Instant visual status (Healthy / Warning / Critical) across all registered Kubernetes clusters.
 - **GitOps Drift Sentinel**: Continuous multi-cluster drift detection and automated reconciliation via ArgoCD & Flux Engine.
@@ -36,7 +36,7 @@ Incident detected → ZELQORA
 
 ---
 
-## 🛠️ Architecture
+## Architecture
 
 ```
 ┌────────────────────────────────────────────────────────────────────────┐
@@ -58,7 +58,7 @@ Incident detected → ZELQORA
 
 ---
 
-## 📦 Quick Start (Local Development)
+## Quick Start (Local Development)
 
 ### 1. Run via Docker Compose (Recommended)
 ```bash
