@@ -353,19 +353,42 @@ export default function AiChatWindow({
         );
       }
 
-      // Format bold and line breaks for normal text
+      // Safe React inline markdown renderer (zero dangerouslySetInnerHTML / XSS risk)
+      const renderInlineTokens = (lineText) => {
+        const tokens = lineText.split(/(\*\*.*?\*\*|`[^`]+`)/g);
+        return tokens.map((tok, tIdx) => {
+          if (tok.startsWith('**') && tok.endsWith('**') && tok.length > 4) {
+            return <strong key={tIdx}>{tok.slice(2, -2)}</strong>;
+          }
+          if (tok.startsWith('`') && tok.endsWith('`') && tok.length > 2) {
+            return (
+              <code
+                key={tIdx}
+                style={{
+                  background: 'rgba(139, 92, 246, 0.18)',
+                  padding: '1px 5px',
+                  borderRadius: '4px',
+                  fontFamily: 'monospace',
+                  fontSize: '0.82em',
+                }}
+              >
+                {tok.slice(1, -1)}
+              </code>
+            );
+          }
+          return <React.Fragment key={tIdx}>{tok}</React.Fragment>;
+        });
+      };
+
       const lines = part.split('\n');
       return (
         <div key={pIdx} style={{ lineHeight: '1.55' }}>
-          {lines.map((line, lIdx) => {
-            const formattedLine = line.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
-            return (
-              <span key={lIdx}>
-                <span dangerouslySetInnerHTML={{ __html: formattedLine }} />
-                {lIdx < lines.length - 1 && <br />}
-              </span>
-            );
-          })}
+          {lines.map((line, lIdx) => (
+            <span key={lIdx}>
+              <span>{renderInlineTokens(line)}</span>
+              {lIdx < lines.length - 1 && <br />}
+            </span>
+          ))}
         </div>
       );
     });

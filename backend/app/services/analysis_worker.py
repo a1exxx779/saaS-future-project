@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.core.cache import response_cache
 from app.db.database import SessionLocal
-from app.db.models import ClusterDB, IncidentDB, utc_now_str
+from app.db.models import ClusterDB, IncidentDB, IncidentEventDB, utc_now_str
 from app.services.ai_copilot import diagnose_pod_issue
 from app.services.ai_gateway import _AI_CONFIG, call_custom_ai_copilot, infer_action_type_from_issue
 from app.services.remediation_policy import evaluate_and_queue_remediation, record_incident_event
@@ -123,8 +123,23 @@ async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None
             p_container = iss_dict.get("container_name")
             p_restarts = int(iss_dict.get("restart_count") or 0)
             p_logs = iss_dict.get("log_tail")
-            p_events = iss_dict.get("recent_events")
+            p_events = list(iss_dict.get("recent_events") or [])
             current_mem_mb = iss_dict.get("memory_limit_mb")
+
+            # Step 20.5: Feed recent tracked image/ConfigMap/revision diffs into AI context
+            recent_changes = (
+                db.query(IncidentEventDB)
+                .filter(
+                    IncidentEventDB.cluster_id == cluster_id,
+                    IncidentEventDB.event_type == "CHANGE_TRACKED",
+                )
+                .order_by(IncidentEventDB.ts.desc())
+                .limit(3)
+                .all()
+            )
+            for chg in recent_changes:
+                if not chg.pod_name or chg.pod_name == p_name or p_name.startswith(chg.pod_name):
+                    p_events.append(f"[Recent Change] {chg.details}")
 
             diag = get_cached_diagnosis(cluster_id, p_name, p_status, p_restarts)
             if not diag and _AI_CONFIG.get("enabled") and _AI_CONFIG.get("api_key"):

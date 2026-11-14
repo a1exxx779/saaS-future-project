@@ -167,7 +167,7 @@ async def send_discord_alert(
 
 
 def detect_webhook_type(url: str) -> str:
-    """Auto-detects whether a webhook URL targets Microsoft Teams, Discord, or Slack."""
+    """Auto-detects whether a webhook URL targets Microsoft Teams, Discord, PagerDuty, Opsgenie, or Slack."""
     if not url:
         return "slack"
     lower = url.lower()
@@ -175,7 +175,73 @@ def detect_webhook_type(url: str) -> str:
         return "teams"
     elif any(k in lower for k in ["discord.com", "discordapp.com"]):
         return "discord"
+    elif "pagerduty.com" in lower:
+        return "pagerduty"
+    elif "opsgenie.com" in lower:
+        return "opsgenie"
     return "slack"
+
+
+async def send_pagerduty_alert(
+    webhook_url: str,
+    cluster_name: str,
+    issue_type: str,
+    severity: str,
+    summary: str,
+    pod_name: str | None = None,
+    namespace: str | None = "default",
+    is_test: bool = False,
+) -> bool:
+    if not webhook_url:
+        return False
+    if not is_test and is_alert_in_cooldown(cluster_name, issue_type, pod_name):
+        return False
+    pd_payload = {
+        "event_action": "trigger",
+        "payload": {
+            "summary": f"[{cluster_name}] {issue_type}: {summary}",
+            "severity": "critical" if severity == "CRITICAL" else "warning",
+            "source": cluster_name,
+            "component": pod_name or "cluster",
+            "group": namespace or "default",
+        },
+    }
+    try:
+        async with httpx.AsyncClient() as client:
+            resp = await client.post(webhook_url, json=pd_payload, timeout=8.0)
+            return resp.status_code in [200, 201, 202]
+    except Exception as e:
+        logger.error(f"Failed to dispatch PagerDuty notification: {e}")
+        return False
+
+
+async def send_opsgenie_alert(
+    webhook_url: str,
+    cluster_name: str,
+    issue_type: str,
+    severity: str,
+    summary: str,
+    pod_name: str | None = None,
+    namespace: str | None = "default",
+    is_test: bool = False,
+) -> bool:
+    if not webhook_url:
+        return False
+    if not is_test and is_alert_in_cooldown(cluster_name, issue_type, pod_name):
+        return False
+    og_payload = {
+        "message": f"[{cluster_name}] {issue_type} on {namespace}/{pod_name or 'cluster'}",
+        "description": summary,
+        "priority": "P1" if severity == "CRITICAL" else "P3",
+        "tags": ["zelqora", cluster_name, issue_type],
+    }
+    try:
+        async with httpx.AsyncClient() as client:
+            resp = await client.post(webhook_url, json=og_payload, timeout=8.0)
+            return resp.status_code in [200, 201, 202]
+    except Exception as e:
+        logger.error(f"Failed to dispatch Opsgenie notification: {e}")
+        return False
 
 
 async def dispatch_webhook_notification(
@@ -213,6 +279,28 @@ async def dispatch_webhook_notification(
             issue_type=issue_type,
             severity=severity,
             summary=summary,
+            is_test=is_test,
+        )
+    elif wtype == "pagerduty":
+        return await send_pagerduty_alert(
+            webhook_url=webhook_url,
+            cluster_name=cluster_name,
+            issue_type=issue_type,
+            severity=severity,
+            summary=summary,
+            pod_name=pod_name,
+            namespace=namespace,
+            is_test=is_test,
+        )
+    elif wtype == "opsgenie":
+        return await send_opsgenie_alert(
+            webhook_url=webhook_url,
+            cluster_name=cluster_name,
+            issue_type=issue_type,
+            severity=severity,
+            summary=summary,
+            pod_name=pod_name,
+            namespace=namespace,
             is_test=is_test,
         )
     else:
