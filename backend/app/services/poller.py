@@ -5,12 +5,14 @@ from datetime import datetime, timezone
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
-from app.api.telemetry_routes import broadcaster
+from app.api.telemetry_routes import broadcaster, is_auto_heal_throttled
 from app.db.database import SessionLocal
-from app.db.models import AlertConfigDB, ClusterDB, IncidentDB, utc_now_str
+from app.db.models import AlertConfigDB, ClusterDB, IncidentDB, RemediationActionDB, utc_now_str
 from app.k8s.collector import K8sClusterCollector
 from app.models.schemas import ClusterOverview, NamespaceUsage, NodeStatus, PodIssue
+from app.services.ai_gateway import _AI_CONFIG, infer_action_type_from_issue
 from app.services.notifier import dispatch_webhook_notification
+from app.services.self_healing import execute_self_healing
 
 logger = logging.getLogger("cluster_poller")
 
@@ -86,7 +88,8 @@ class ClusterPollerService:
 
                         if age_sec > 180 and status_changed:
                             await self._dispatch_deadmans_alert(db, cluster)
-                        return
+                    # Outbound push clusters already process incidents & auto-heal in real time during /telemetry/push
+                    return
                 except Exception as ex:
                     logger.warning(f"Error parsing last_telemetry_pushed_at: {ex}")
 
@@ -143,6 +146,33 @@ class ClusterPollerService:
                     db.add(inc)
 
                     await self._dispatch_incident_alerts(db, cluster, issue)
+
+                # Autonomous AI Auto-Heal for pull-based Kubeconfig clusters
+                if _AI_CONFIG.get("enabled") and _AI_CONFIG.get("auto_heal", True):
+                    p_ns = issue.namespace or "default"
+                    if not is_auto_heal_throttled(db, cluster.id, issue.pod_name, p_ns):
+                        act_type = issue.action_type or infer_action_type_from_issue(
+                            issue.status, issue.last_reason, issue.message, issue.kubectl_fix_cmd
+                        )
+                        heal_res = execute_self_healing(
+                            cluster_id=cluster.id,
+                            pod_name=issue.pod_name,
+                            namespace=p_ns,
+                            action=act_type,
+                            dry_run=False,
+                        )
+                        now_iso = datetime.now(timezone.utc).isoformat()
+                        db.add(
+                            RemediationActionDB(
+                                cluster_id=cluster.id,
+                                action_type=act_type,
+                                pod_name=issue.pod_name,
+                                namespace=p_ns,
+                                status="COMPLETED" if heal_res.get("status") == "SUCCESS" else "FAILED",
+                                queued_at=now_iso,
+                                completed_at=now_iso,
+                            )
+                        )
 
         open_incidents = (
             db.query(IncidentDB)

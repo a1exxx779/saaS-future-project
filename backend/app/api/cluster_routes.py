@@ -17,7 +17,14 @@ from app.core.cache import response_cache
 from app.db.database import get_db
 from app.db.models import ClusterDB, ClusterTokenDB, IncidentDB, UserDB
 from app.k8s.collector import K8sClusterCollector, validate_kubeconfig_connection
-from app.models.schemas import ClusterOverview, ClusterTokenResponse, NamespaceUsage, NodeStatus, PodIssue
+from app.models.schemas import (
+    ClusterOverview,
+    ClusterTokenResponse,
+    NamespaceUsage,
+    NodeStatus,
+    PodIssue,
+    WorkloadSummary,
+)
 from app.services.ai_copilot import diagnose_pod_issue
 from app.services.ai_gateway import _AI_CONFIG, call_custom_ai_copilot
 from app.services.metrics_trend import generate_24h_metrics_trend
@@ -88,11 +95,13 @@ def list_clusters(db: Session = Depends(get_db), user: Optional[UserDB] = Depend
                     ready_nodes=c.ready_nodes,
                     total_pods=c.total_pods,
                     problematic_pods_count=c.problematic_pods_count,
-                    nodes=[NodeStatus(**n) for n in t.get("nodes", [])],
-                    issues=[PodIssue(**i) for i in t.get("issues", [])],
-                    namespaces=[NamespaceUsage(**ns) for ns in t.get("namespaces", [])],
+                    nodes=[NodeStatus(**n) for n in t.get("nodes", []) if isinstance(n, dict)],
+                    issues=[PodIssue(**i) for i in t.get("issues", []) if isinstance(i, dict)],
+                    namespaces=[NamespaceUsage(**ns) for ns in t.get("namespaces", []) if isinstance(ns, dict)],
+                    workloads=[WorkloadSummary(**w) for w in t.get("workloads", []) if isinstance(w, dict)],
                     last_checked_at=c.last_telemetry_pushed_at or datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
                     token_prefix=token_pfx,
+                    is_mock=c.is_mock,
                 )
             except Exception:
                 collector = K8sClusterCollector(kubeconfig_str=c.kubeconfig_content, is_mock=c.is_mock)

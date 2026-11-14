@@ -188,6 +188,7 @@ def collect_cluster_telemetry(cluster_name: str):
         })
 
     issues = []
+    workloads = []
     seen_pods = set()
     ns_counts = {}
     ns_cpu_req = {}
@@ -287,6 +288,26 @@ def collect_cluster_telemetry(cluster_name: str):
                     "recent_events": events or None,
                 })
 
+        if pod_name not in seen_pods and len(workloads) < 50:
+            total_c = max(len(status.get("containerStatuses", [])) or len(containers), 1)
+            ready_c = sum(1 for cs in status.get("containerStatuses", []) if cs.get("ready", True))
+            if not status.get("containerStatuses"):
+                ready_c = total_c if phase == "Running" else 0
+            total_restarts = sum(int(cs.get("restartCount", 0)) for cs in all_containers)
+            mem_pct = min(99, max(5, int(round((pod_mem_use / max(pod_mem_req, 1.0)) * 100))))
+            is_warn = mem_pct >= 85
+            workloads.append({
+                "namespace": ns,
+                "pod_name": pod_name,
+                "ready": f"{ready_c}/{total_c}",
+                "status": "Warning" if is_warn else phase,
+                "memory_pct": mem_pct,
+                "restart_count": total_restarts,
+                "age": "live",
+                "isWarning": is_warn,
+                "warningMsg": f"High OOM Risk (Memory at {mem_pct}% of spec)" if is_warn else None,
+            })
+
     namespaces = []
     for ns, cnt in ns_counts.items():
         namespaces.append({
@@ -308,6 +329,7 @@ def collect_cluster_telemetry(cluster_name: str):
         "nodes": nodes,
         "issues": issues,
         "namespaces": namespaces,
+        "workloads": workloads,
         "pushed_at": datetime.now(timezone.utc).isoformat()
     }
 
@@ -456,11 +478,13 @@ def execute_and_verify_remediation(task: dict, cluster_name: str, target_push_ur
 
 
 def main():
+    import os
+
     parser = argparse.ArgumentParser(description="ZELQORA Zero-Dependency Outbound Push Agent")
-    parser.add_argument("--url", default=None, help="ZELQORA Ingest API endpoint (e.g. http://<ip>:8000/api/v1/telemetry/push)")
-    parser.add_argument("--token", default="zelqora-agent-secret-token-v1", help="Agent secret authorization token")
-    parser.add_argument("--cluster", default="Killercoda-Live-Cluster", help="Cluster display name")
-    parser.add_argument("--interval", type=int, default=15, help="Telemetry scan interval in seconds")
+    parser.add_argument("--url", default=os.getenv("SERVER_URL"), help="ZELQORA Ingest API endpoint (e.g. http://<ip>:8000/api/v1/telemetry/push)")
+    parser.add_argument("--token", default=os.getenv("AGENT_TOKEN", "zelqora-agent-secret-token-v1"), help="Agent secret authorization token")
+    parser.add_argument("--cluster", default=os.getenv("CLUSTER_NAME", "Killercoda-Live-Cluster"), help="Cluster display name")
+    parser.add_argument("--interval", type=int, default=int(os.getenv("SCAN_INTERVAL", "15")), help="Telemetry scan interval in seconds")
     args = parser.parse_args()
 
     logger.info("=" * 65)

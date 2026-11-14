@@ -132,3 +132,60 @@ class IncidentMemoryDB(Base):
     last_applied_at = Column(String, default=utc_now_str)
 
 
+class SystemSettingDB(Base):
+    __tablename__ = "system_settings"
+
+    key = Column(String, primary_key=True, index=True)
+    value_json = Column(Text, nullable=False)
+    updated_at = Column(String, default=utc_now_str, onupdate=utc_now_str)
+
+
+def load_persisted_setting(key: str, default: dict) -> dict:
+    """Loads a persisted JSON dictionary setting from the database with safe fallback."""
+    import json
+
+    from app.db.database import SessionLocal, engine
+
+    try:
+        Base.metadata.create_all(bind=engine, tables=[SystemSettingDB.__table__], checkfirst=True)
+        db = SessionLocal()
+        try:
+            row = db.query(SystemSettingDB).filter(SystemSettingDB.key == key).first()
+            if row and row.value_json:
+                loaded = json.loads(row.value_json)
+                if isinstance(loaded, dict):
+                    merged = dict(default)
+                    merged.update(loaded)
+                    return merged
+        finally:
+            db.close()
+    except Exception:
+        pass
+    return dict(default)
+
+
+def save_persisted_setting(key: str, data: dict) -> None:
+    """Persists a JSON dictionary setting to the database."""
+    import json
+
+    from app.db.database import SessionLocal, engine
+
+    try:
+        Base.metadata.create_all(bind=engine, tables=[SystemSettingDB.__table__], checkfirst=True)
+        db = SessionLocal()
+        try:
+            payload_str = json.dumps(data)
+            row = db.query(SystemSettingDB).filter(SystemSettingDB.key == key).first()
+            if row:
+                row.value_json = payload_str
+                row.updated_at = utc_now_str()
+            else:
+                db.add(SystemSettingDB(key=key, value_json=payload_str, updated_at=utc_now_str()))
+            db.commit()
+        finally:
+            db.close()
+    except Exception:
+        pass
+
+
+
