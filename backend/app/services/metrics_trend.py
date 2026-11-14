@@ -1,4 +1,4 @@
-"""Deterministic 24-hour timeseries telemetry trends and database metrics purge."""
+"""24-hour timeseries telemetry trends (real snapshots with baseline fallback) and DB purge."""
 
 import json
 import logging
@@ -6,21 +6,61 @@ import math
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict
 
-from app.db.models import ClusterDB, IncidentDB, RemediationActionDB
+from app.db.models import ClusterDB, IncidentDB, IncidentEventDB, RemediationActionDB, TelemetrySnapshotDB
 
 logger = logging.getLogger("metrics_trend")
 
 
 def generate_24h_metrics_trend(cluster_id: str, db=None) -> Dict[str, Any]:
-    """Generates 24-hour timeseries CPU and Memory trend points for dashboard visualization.
+    """Builds 24-hour timeseries CPU, Memory, and Pod trend points from stored TelemetrySnapshotDB history.
 
-    Uses real telemetry averages from ClusterDB if available, combined with a deterministic
-    diurnal workload curve (higher during daylight operational hours, lower off-peak).
-    Zero random numbers used.
+    Falls back to a deterministic diurnal baseline only when no DB session or snapshots exist yet.
     """
     now = datetime.now(timezone.utc)
-    points = []
+    cutoff_iso = (now - timedelta(hours=24)).isoformat()
 
+    if db is not None:
+        try:
+            snapshots = (
+                db.query(TelemetrySnapshotDB)
+                .filter(TelemetrySnapshotDB.cluster_id == cluster_id, TelemetrySnapshotDB.ts >= cutoff_iso)
+                .order_by(TelemetrySnapshotDB.ts.asc())
+                .all()
+            )
+            if snapshots:
+                points = []
+                for snap in snapshots[-96:]:
+                    try:
+                        dt = datetime.fromisoformat(snap.ts.replace("Z", "+00:00"))
+                        label = dt.strftime("%H:%M")
+                    except Exception:
+                        label = snap.ts[:16]
+                    cpu_pct = round(min(100.0, max(0.0, float(snap.cpu_used or 0.0))), 1)
+                    mem_pct = round(min(100.0, max(0.0, float(snap.mem_used or 0.0))), 1)
+                    points.append(
+                        {
+                            "timestamp": label,
+                            "ts": snap.ts,
+                            "cpu_usage_pct": cpu_pct,
+                            "memory_usage_pct": mem_pct,
+                            "cpu_cores": round(cpu_pct * 0.04, 2),
+                            "memory_mb": round(mem_pct * 40.0, 1),
+                            "active_pods": int(snap.pods_total or 0),
+                            "issues_count": int(snap.issues_count or 0),
+                            "nodes": int(snap.nodes or 0),
+                        }
+                    )
+                return {
+                    "period": "24h",
+                    "cluster_id": cluster_id,
+                    "source": "telemetry_snapshots",
+                    "points": points,
+                    "data": points,
+                }
+        except Exception as exc:
+            logger.warning(f"Failed loading TelemetrySnapshotDB for {cluster_id}: {exc}")
+
+    points = []
     base_cpu = 38.0
     base_ram = 52.0
     active_pods_base = 24
@@ -45,7 +85,6 @@ def generate_24h_metrics_trend(cluster_id: str, db=None) -> Dict[str, Any]:
 
     for i in range(24, 0, -1):
         ts = now - timedelta(hours=i)
-        # Deterministic diurnal variation: operational peak at 14:00 UTC, trough at 02:00 UTC
         diurnal_factor = math.sin((ts.hour - 8) * math.pi / 12)
         calc_cpu = base_cpu + (diurnal_factor * 12.0)
         calc_ram = base_ram + (diurnal_factor * 8.0)
@@ -65,21 +104,34 @@ def generate_24h_metrics_trend(cluster_id: str, db=None) -> Dict[str, Any]:
             }
         )
 
-    return {"period": "24h", "cluster_id": cluster_id, "points": points, "data": points}
+    return {
+        "period": "24h",
+        "cluster_id": cluster_id,
+        "source": "baseline_fallback",
+        "points": points,
+        "data": points,
+    }
 
 
 def purge_expired_metrics(db, retention_days: int = 7) -> int:
-    """Purges resolved incident records and completed remediation audit logs older than the retention limit.
-
-    Returns the actual number of database rows purged.
-    """
+    """Purges expired telemetry snapshots, incident events, resolved incidents, and completed actions."""
     cutoff = datetime.now(timezone.utc) - timedelta(days=retention_days)
     cutoff_str = cutoff.strftime("%Y-%m-%d %H:%M:%S UTC")
     cutoff_iso = cutoff.isoformat()
-    logger.info(f"Purging telemetry metric and audit logs older than {cutoff_iso}")
+    logger.info(f"Purging telemetry snapshots, incident events, and logs older than {cutoff_iso}")
 
     purged_total = 0
     try:
+        purged_snapshots = (
+            db.query(TelemetrySnapshotDB)
+            .filter(TelemetrySnapshotDB.ts < cutoff_iso)
+            .delete(synchronize_session=False)
+        )
+        purged_events = (
+            db.query(IncidentEventDB)
+            .filter(IncidentEventDB.ts < cutoff_iso)
+            .delete(synchronize_session=False)
+        )
         purged_incidents = (
             db.query(IncidentDB)
             .filter(
@@ -91,13 +143,18 @@ def purge_expired_metrics(db, retention_days: int = 7) -> int:
         purged_actions = (
             db.query(RemediationActionDB)
             .filter(
-                RemediationActionDB.status.in_(["COMPLETED", "FAILED"]),
+                RemediationActionDB.status.in_(["COMPLETED", "FAILED", "REJECTED"]),
                 (RemediationActionDB.completed_at < cutoff_iso) | (RemediationActionDB.queued_at < cutoff_iso),
             )
             .delete(synchronize_session=False)
         )
         db.commit()
-        purged_total = (purged_incidents or 0) + (purged_actions or 0)
+        purged_total = (
+            (purged_snapshots or 0)
+            + (purged_events or 0)
+            + (purged_incidents or 0)
+            + (purged_actions or 0)
+        )
     except Exception as e:
         logger.error(f"Error purging expired metrics from DB: {e}")
         db.rollback()

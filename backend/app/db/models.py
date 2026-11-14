@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, Column, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import Boolean, Column, Float, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.orm import relationship
 
 from app.db.database import Base
@@ -98,12 +98,62 @@ class RemediationActionDB(Base):
     action_type = Column(String, nullable=False)
     pod_name = Column(String, nullable=False)
     namespace = Column(String, default="default")
-    status = Column(String, default="PENDING", index=True)  # PENDING, DISPATCHED, COMPLETED, FAILED
+    status = Column(String, default="PENDING", index=True)  # PENDING_APPROVAL, PENDING, DISPATCHED, COMPLETED, FAILED, REJECTED
+    proposed_command = Column(Text, nullable=True)
+    reason = Column(Text, nullable=True)
+    target_memory_limit = Column(String, nullable=True)
+    approved_by = Column(String, nullable=True)
+    approved_at = Column(String, nullable=True)
+    verification_details = Column(Text, nullable=True)
+    rolled_back = Column(Boolean, default=False)
     queued_at = Column(String, default=utc_now_str)
     dispatched_at = Column(String, nullable=True)
     completed_at = Column(String, nullable=True)
 
     __table_args__ = (Index("idx_remediation_cluster_status", "cluster_id", "status"),)
+
+
+class TelemetrySnapshotDB(Base):
+    __tablename__ = "telemetry_snapshots"
+
+    id = Column(String, primary_key=True, index=True, default=lambda: gen_uuid("snap"))
+    cluster_id = Column(String, ForeignKey("clusters.id"), nullable=False, index=True)
+    org_id = Column(String, nullable=True, default="org-default", index=True)
+    ts = Column(String, nullable=False, index=True, default=lambda: datetime.now(timezone.utc).isoformat())
+    nodes = Column(Integer, default=0)
+    pods_total = Column(Integer, default=0)
+    issues_count = Column(Integer, default=0)
+    cpu_used = Column(Float, default=0.0)
+    mem_used = Column(Float, default=0.0)
+
+    __table_args__ = (Index("idx_telemetry_snap_cluster_ts", "cluster_id", "ts"),)
+
+
+class IncidentEventDB(Base):
+    __tablename__ = "incident_events"
+
+    id = Column(String, primary_key=True, index=True, default=lambda: gen_uuid("ievt"))
+    incident_id = Column(String, ForeignKey("incidents.id"), nullable=True, index=True)
+    cluster_id = Column(String, ForeignKey("clusters.id"), nullable=False, index=True)
+    org_id = Column(String, nullable=True, default="org-default", index=True)
+    pod_name = Column(String, nullable=True, index=True)
+    namespace = Column(String, default="default")
+    event_type = Column(String, nullable=False, index=True)
+    details = Column(Text, nullable=True)
+    ts = Column(String, nullable=False, index=True, default=lambda: datetime.now(timezone.utc).isoformat())
+
+
+class RemediationPolicyDB(Base):
+    __tablename__ = "remediation_policies"
+
+    id = Column(String, primary_key=True, index=True, default=lambda: gen_uuid("pol"))
+    cluster_id = Column(String, ForeignKey("clusters.id"), nullable=False, unique=True, index=True)
+    org_id = Column(String, nullable=True, default="org-default", index=True)
+    mode = Column(String, nullable=False, default="auto")  # auto | approve | off
+    allowed_actions_json = Column(Text, nullable=False, default='["restart","scale_memory","rollback","delete","clear_finalizers","coredns_reload"]')
+    allowed_namespaces_json = Column(Text, nullable=False, default='["*"]')
+    max_actions_per_hour = Column(Integer, nullable=False, default=6)
+    updated_at = Column(String, default=utc_now_str, onupdate=utc_now_str)
 
 
 class ClusterTokenDB(Base):

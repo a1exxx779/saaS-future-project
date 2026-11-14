@@ -15,6 +15,7 @@ from app.api.routes import router
 from app.api.telemetry_routes import broadcaster
 from app.db.database import get_db, init_db
 from app.db.models import ClusterDB, IncidentDB
+from app.services.analysis_worker import analysis_worker
 from app.services.poller import ClusterPollerService
 
 poller_service = ClusterPollerService(poll_interval_seconds=60)
@@ -69,7 +70,9 @@ async def lifespan(app: FastAPI):
     init_db()
     poller_service.start()
     await broadcaster.start()
+    await analysis_worker.start()
     yield
+    await analysis_worker.stop()
     poller_service.stop()
     await broadcaster.close()
 

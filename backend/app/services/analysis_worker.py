@@ -1,0 +1,337 @@
+"""Async AI analysis worker moving LLM calls off the HTTP request path.
+
+Supports Redis queue (`zelqora:analysis:queue`) when REDIS_URL is configured, with an
+in-process asyncio.Queue worker fallback so single-container deployments work seamlessly.
+"""
+
+import asyncio
+import json
+import logging
+from typing import Any, Optional
+
+from sqlalchemy.orm import Session
+
+from app.config import settings
+from app.core.cache import response_cache
+from app.db.database import SessionLocal
+from app.db.models import ClusterDB, IncidentDB, utc_now_str
+from app.services.ai_copilot import diagnose_pod_issue
+from app.services.ai_gateway import _AI_CONFIG, call_custom_ai_copilot, infer_action_type_from_issue
+from app.services.remediation_policy import evaluate_and_queue_remediation, record_incident_event
+
+logger = logging.getLogger("analysis_worker")
+
+_DIAGNOSIS_CACHE: dict[str, dict[str, Any]] = {}
+ANALYSIS_QUEUE_KEY = "zelqora:analysis:queue"
+DIAG_CACHE_PREFIX = "zelqora:diag:"
+
+
+def compute_restart_bucket(restart_count: int) -> int:
+    """Groups restart counts into buckets to avoid redundant LLM calls on every push."""
+    count = max(0, int(restart_count or 0))
+    if count == 0:
+        return 0
+    if count <= 3:
+        return 1
+    if count <= 10:
+        return 4
+    return 11
+
+
+def build_diag_cache_key(cluster_id: str, pod_name: str, status: str, restart_count: int) -> str:
+    bucket = compute_restart_bucket(restart_count)
+    return f"{cluster_id}:{pod_name}:{status}:{bucket}"
+
+
+def get_cached_diagnosis(cluster_id: str, pod_name: str, status: str, restart_count: int) -> Optional[dict[str, Any]]:
+    key = build_diag_cache_key(cluster_id, pod_name, status, restart_count)
+    cached = _DIAGNOSIS_CACHE.get(key)
+    if cached:
+        return cached
+    if settings.REDIS_URL:
+        try:
+            import redis
+
+            client = redis.from_url(settings.REDIS_URL, socket_connect_timeout=1.0, socket_timeout=1.0)
+            raw = client.get(f"{DIAG_CACHE_PREFIX}{key}")
+            client.close()
+            if raw:
+                parsed = json.loads(raw)
+                _DIAGNOSIS_CACHE[key] = parsed
+                return parsed
+        except Exception:
+            pass
+    return None
+
+
+def set_cached_diagnosis(cluster_id: str, pod_name: str, status: str, restart_count: int, diag: dict[str, Any]):
+    key = build_diag_cache_key(cluster_id, pod_name, status, restart_count)
+    _DIAGNOSIS_CACHE[key] = diag
+    if settings.REDIS_URL:
+        try:
+            import redis
+
+            client = redis.from_url(settings.REDIS_URL, socket_connect_timeout=1.0, socket_timeout=1.0)
+            client.setex(f"{DIAG_CACHE_PREFIX}{key}", 600, json.dumps(diag))
+            client.close()
+        except Exception:
+            pass
+
+
+def apply_diagnosis_to_issue(iss_dict: dict[str, Any], diag: dict[str, Any]) -> dict[str, Any]:
+    p_status = iss_dict.get("status", "CrashLoopBackOff")
+    p_reason = iss_dict.get("last_reason")
+    p_msg = iss_dict.get("message") or ""
+    resolved_act_type = diag.get("action_type") or infer_action_type_from_issue(
+        p_status, p_reason, p_msg, diag.get("kubectl_fix_cmd")
+    )
+    iss_dict["root_cause"] = diag.get("root_cause")
+    iss_dict["action_type"] = resolved_act_type
+    iss_dict["suggested_action"] = diag.get("suggested_action")
+    iss_dict["kubectl_fix_cmd"] = diag.get("kubectl_fix_cmd")
+    br = diag.get("blast_radius")
+    iss_dict["blast_radius"] = br if isinstance(br, list) else ([br] if br else [])
+    iss_dict["confidence_score"] = diag.get("confidence_score", 0.92)
+    iss_dict["ai_provider"] = diag.get("ai_provider")
+    return iss_dict
+
+
+async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None) -> dict[str, Any]:
+    """Runs LLM/SRE diagnosis for queued telemetry issues, caches results, and applies remediation policy."""
+    own_db = db is None
+    if own_db:
+        db = SessionLocal()
+
+    cluster_id = job["cluster_id"]
+    cluster_name = job.get("cluster_name", cluster_id)
+    org_id = job.get("org_id", "org-default")
+    issues = job.get("issues", [])
+    diagnosed_count = 0
+    queued_actions: list[dict[str, Any]] = []
+
+    try:
+        enriched_by_pod: dict[str, dict[str, Any]] = {}
+        for raw_iss in issues:
+            iss_dict = dict(raw_iss)
+            p_name = iss_dict.get("pod_name")
+            if not p_name:
+                continue
+            p_ns = iss_dict.get("namespace", "default")
+            p_status = iss_dict.get("status", "CrashLoopBackOff")
+            p_msg = iss_dict.get("message") or f"Pod {p_name} entered status {p_status}"
+            p_reason = iss_dict.get("last_reason")
+            p_container = iss_dict.get("container_name")
+            p_restarts = int(iss_dict.get("restart_count") or 0)
+            p_logs = iss_dict.get("log_tail")
+            p_events = iss_dict.get("recent_events")
+            current_mem_mb = iss_dict.get("memory_limit_mb")
+
+            diag = get_cached_diagnosis(cluster_id, p_name, p_status, p_restarts)
+            if not diag and _AI_CONFIG.get("enabled") and _AI_CONFIG.get("api_key"):
+                try:
+                    diag = await call_custom_ai_copilot(
+                        pod_name=p_name,
+                        namespace=p_ns,
+                        status=p_status,
+                        last_reason=p_reason,
+                        message=p_msg,
+                        container_name=p_container,
+                        log_tail=p_logs,
+                        recent_events=p_events,
+                        restart_count=p_restarts,
+                    )
+                except Exception as exc:
+                    logger.warning(f"Async AI copilot call failed for {cluster_id}/{p_name}: {exc}")
+                    diag = None
+
+            if not diag:
+                diag = diagnose_pod_issue(
+                    pod_name=p_name,
+                    namespace=p_ns,
+                    status=p_status,
+                    last_reason=p_reason,
+                    message=p_msg,
+                    container_name=p_container,
+                    log_tail=p_logs,
+                    recent_events=p_events,
+                )
+                diag["ai_provider"] = "Deterministic SRE Engine (Built-in)"
+                diag["confidence_score"] = 0.92
+
+            set_cached_diagnosis(cluster_id, p_name, p_status, p_restarts, diag)
+            apply_diagnosis_to_issue(iss_dict, diag)
+            diagnosed_count += 1
+
+            # Ensure incident exists and has root cause
+            inc = (
+                db.query(IncidentDB)
+                .filter(IncidentDB.cluster_id == cluster_id, IncidentDB.pod_name == p_name, IncidentDB.status == "ACTIVE")
+                .first()
+            )
+            if not inc:
+                inc = IncidentDB(
+                    cluster_id=cluster_id,
+                    org_id=org_id,
+                    cluster_name=cluster_name,
+                    issue_type=p_status,
+                    namespace=p_ns,
+                    pod_name=p_name,
+                    severity="CRITICAL" if p_status in ["CrashLoopBackOff", "OOMKilled"] else "WARNING",
+                    message=f"{p_msg} [AI Root Cause: {diag.get('root_cause')}]",
+                    status="ACTIVE",
+                    created_at=utc_now_str(),
+                )
+                db.add(inc)
+                db.flush()
+            elif "[AI Root Cause:" not in (inc.message or ""):
+                inc.message = f"{p_msg} [AI Root Cause: {diag.get('root_cause')}]"
+
+            record_incident_event(
+                db,
+                incident_id=inc.id,
+                cluster_id=cluster_id,
+                org_id=org_id,
+                pod_name=p_name,
+                namespace=p_ns,
+                event_type="DIAGNOSED",
+                details=f"provider={diag.get('ai_provider')}, action={iss_dict['action_type']}, root_cause={diag.get('root_cause')}",
+            )
+
+            # Evaluate per-cluster remediation policy
+            pol_res = evaluate_and_queue_remediation(
+                db=db,
+                cluster_id=cluster_id,
+                org_id=org_id,
+                pod_name=p_name,
+                namespace=p_ns,
+                action_type=iss_dict["action_type"],
+                reason=diag.get("root_cause") or p_msg,
+                current_memory_mb=current_mem_mb,
+                respect_ai_toggle=True,
+            )
+            if pol_res.get("throttled"):
+                iss_dict["auto_heal_throttled"] = True
+                base_sug = iss_dict.get("suggested_action") or ""
+                if "Cooldown Active" not in base_sug and "policy limit" not in base_sug:
+                    iss_dict["suggested_action"] = f"{base_sug} [⚠️ {pol_res.get('reason')}]".strip()
+            else:
+                iss_dict["auto_heal_throttled"] = False
+                if pol_res.get("queued") or pol_res.get("pending_approval"):
+                    queued_actions.append(pol_res)
+
+            enriched_by_pod[p_name] = iss_dict
+
+        # Update stored cluster telemetry JSON with enriched diagnoses
+        cluster = db.query(ClusterDB).filter(ClusterDB.id == cluster_id).first()
+        if cluster and cluster.raw_telemetry_json and enriched_by_pod:
+            try:
+                raw_obj = json.loads(cluster.raw_telemetry_json)
+                existing_issues = raw_obj.get("issues", [])
+                if isinstance(existing_issues, list):
+                    raw_obj["issues"] = [
+                        enriched_by_pod.get(i.get("pod_name"), i) if isinstance(i, dict) else i
+                        for i in existing_issues
+                    ]
+                    cluster.raw_telemetry_json = json.dumps(raw_obj)
+            except Exception:
+                pass
+
+        db.commit()
+        response_cache.invalidate_cluster(cluster_id, org_id)
+        return {
+            "cluster_id": cluster_id,
+            "diagnosed_count": diagnosed_count,
+            "queued_actions": queued_actions,
+        }
+    except Exception as exc:
+        logger.error(f"Error processing analysis job for {cluster_id}: {exc}")
+        db.rollback()
+        return {"cluster_id": cluster_id, "diagnosed_count": 0, "queued_actions": [], "error": str(exc)}
+    finally:
+        if own_db:
+            db.close()
+
+
+class AnalysisWorker:
+    """Background worker consuming telemetry analysis jobs from Redis or local asyncio.Queue."""
+
+    def __init__(self):
+        self._queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+        self._task: Optional[asyncio.Task] = None
+        self._running = False
+        self._redis = None
+
+    def is_running(self) -> bool:
+        return self._running and self._task is not None and not self._task.done()
+
+    async def start(self):
+        if self._running:
+            return
+        self._running = True
+        self._task = asyncio.create_task(self._worker_loop())
+
+    async def stop(self):
+        self._running = False
+        if self._task:
+            self._task.cancel()
+            try:
+                await self._task
+            except (asyncio.CancelledError, Exception):
+                pass
+            self._task = None
+        if self._redis:
+            try:
+                await self._redis.close()
+            except Exception:
+                pass
+            self._redis = None
+
+    async def enqueue(self, job: dict[str, Any]) -> str:
+        """Enqueues a telemetry analysis job to Redis (if configured) or local asyncio.Queue."""
+        if settings.REDIS_URL:
+            try:
+                import redis.asyncio as aioredis
+
+                if not self._redis:
+                    self._redis = aioredis.from_url(settings.REDIS_URL, socket_connect_timeout=1.0, socket_timeout=1.0)
+                await self._redis.lpush(ANALYSIS_QUEUE_KEY, json.dumps(job))
+                return "redis"
+            except Exception:
+                pass
+
+        await self._queue.put(job)
+        return "asyncio"
+
+    async def _worker_loop(self):
+        while self._running:
+            try:
+                job = None
+                if settings.REDIS_URL:
+                    try:
+                        import redis.asyncio as aioredis
+
+                        if not self._redis:
+                            self._redis = aioredis.from_url(settings.REDIS_URL, socket_connect_timeout=1.0, socket_timeout=1.0)
+                        item = await self._redis.rpop(ANALYSIS_QUEUE_KEY)
+                        if item:
+                            raw = item.decode("utf-8") if isinstance(item, bytes) else item
+                            job = json.loads(raw)
+                    except Exception:
+                        job = None
+
+                if job is None:
+                    try:
+                        job = await asyncio.wait_for(self._queue.get(), timeout=1.0)
+                    except asyncio.TimeoutError:
+                        continue
+
+                if job:
+                    await process_analysis_job(job)
+            except asyncio.CancelledError:
+                break
+            except Exception as exc:
+                logger.warning(f"Analysis worker loop error: {exc}")
+                await asyncio.sleep(0.5)
+
+
+analysis_worker = AnalysisWorker()

@@ -360,6 +360,41 @@ def validate_k8s_name(name: str | None, field_name: str = "resource_name") -> st
     return clean
 
 
+def compute_scaled_memory_for_deployment(dep: str, ns: str, target_memory_limit: str | None = None) -> tuple[str, str]:
+    """Computes dynamic memory limit = max(current*1.5, current+256Mi) from live deployment spec or server hint."""
+    if target_memory_limit and str(target_memory_limit).endswith("Mi"):
+        try:
+            lim_mb = max(256, int(float(str(target_memory_limit)[:-2])))
+            req_mb = max(128, int(round(lim_mb * 0.5)))
+            return f"{lim_mb}Mi", f"{req_mb}Mi"
+        except Exception:
+            pass
+
+    current_mb = 256.0
+    try:
+        res = subprocess.run(
+            ["kubectl", "get", "deployment", dep, "-n", ns, "-o", "json"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        if res.returncode == 0 and res.stdout.strip():
+            dep_obj = json.loads(res.stdout)
+            containers = dep_obj.get("spec", {}).get("template", {}).get("spec", {}).get("containers", []) or []
+            if containers:
+                resources = containers[0].get("resources", {}) or {}
+                mem_raw = (resources.get("limits") or {}).get("memory") or (resources.get("requests") or {}).get("memory")
+                parsed = parse_k8s_memory_mb(mem_raw)
+                if parsed > 0:
+                    current_mb = parsed
+    except Exception:
+        pass
+
+    new_lim_mb = int(round(max(current_mb * 1.5, current_mb + 256.0)))
+    new_req_mb = max(128, int(round(new_lim_mb * 0.5)))
+    return f"{new_lim_mb}Mi", f"{new_req_mb}Mi"
+
+
 def execute_and_verify_remediation(task: dict, cluster_name: str, target_push_url: str | None = None, token: str = "") -> dict:
     """Executes a remote self-healing kubectl task, verifies pod state, and sends remediation-ack callback."""
     act_id = task.get("action_id")
@@ -408,18 +443,24 @@ def execute_and_verify_remediation(task: dict, cluster_name: str, target_push_ur
     stdout_str = ""
     stderr_str = ""
     exec_ok = False
+    rolled_back = False
+    verification_details = None
+    used_deployment_rollout = False
 
     try:
         if act_type in ["scale_memory", "oom_remediate", "scale_and_restart"]:
-            cmd1 = ["kubectl", "set", "resources", f"deployment/{dep}", "-n", ns, "--limits=memory=1024Mi", "--requests=memory=512Mi"]
+            mem_limit, mem_request = compute_scaled_memory_for_deployment(dep, ns, task.get("target_memory_limit"))
+            cmd1 = ["kubectl", "set", "resources", f"deployment/{dep}", "-n", ns, f"--limits=memory={mem_limit}", f"--requests=memory={mem_request}"]
             r1 = subprocess.run(cmd1, capture_output=True, text=True, timeout=8)
             cmd2 = ["kubectl", "rollout", "restart", f"deployment/{dep}", "-n", ns]
             r = subprocess.run(cmd2, capture_output=True, text=True, timeout=8)
             executed_cmd_str = " ".join(cmd1) + " && " + " ".join(cmd2)
+            used_deployment_rollout = r.returncode == 0
             if r.returncode != 0:
                 fallback_cmd = ["kubectl", "delete", "pod", "-n", ns, "--", pod]
                 r = subprocess.run(fallback_cmd, capture_output=True, text=True, timeout=8)
                 executed_cmd_str = " ".join(fallback_cmd)
+                used_deployment_rollout = False
             exec_ok = r.returncode == 0
             stdout_str = (r1.stdout + "\n" + r.stdout).strip()
             stderr_str = (r1.stderr + "\n" + r.stderr).strip()
@@ -459,10 +500,12 @@ def execute_and_verify_remediation(task: dict, cluster_name: str, target_push_ur
             cmd = ["kubectl", "rollout", "restart", f"deployment/{dep}", "-n", ns]
             r = subprocess.run(cmd, capture_output=True, text=True, timeout=8)
             executed_cmd_str = " ".join(cmd)
+            used_deployment_rollout = r.returncode == 0
             if r.returncode != 0:
                 cmd = ["kubectl", "delete", "pod", "-n", ns, "--", pod]
                 r = subprocess.run(cmd, capture_output=True, text=True, timeout=8)
                 executed_cmd_str = " ".join(cmd)
+                used_deployment_rollout = False
             exec_ok = r.returncode == 0
             stdout_str = r.stdout.strip()
             stderr_str = r.stderr.strip()
@@ -470,9 +513,39 @@ def execute_and_verify_remediation(task: dict, cluster_name: str, target_push_ur
         stderr_str = str(ex)
         exec_ok = False
 
-    # Post-heal verification check
+    # Post-heal rollout status verification & auto-rollback on timeout/failure
     verified = exec_ok
-    if exec_ok and pod:
+    if exec_ok and used_deployment_rollout:
+        import os
+
+        rollout_timeout = int(os.getenv("ROLLOUT_VERIFY_TIMEOUT", "30"))
+        try:
+            rollout_chk = subprocess.run(
+                ["kubectl", "rollout", "status", f"deployment/{dep}", "-n", ns, f"--timeout={rollout_timeout}s"],
+                capture_output=True,
+                text=True,
+                timeout=rollout_timeout + 5,
+            )
+            if rollout_chk.returncode != 0:
+                undo_res = subprocess.run(
+                    ["kubectl", "rollout", "undo", f"deployment/{dep}", "-n", ns],
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                )
+                rolled_back = True
+                verified = False
+                exec_ok = False
+                verification_details = (
+                    f"Rollout verification failed ({rollout_chk.stderr.strip() or rollout_chk.stdout.strip()}). "
+                    f"Auto-rollback executed: {undo_res.stdout.strip() or undo_res.stderr.strip()}"
+                )
+                stderr_str = f"{stderr_str}\n{verification_details}".strip()
+            else:
+                verification_details = rollout_chk.stdout.strip() or "Deployment rollout verified Ready."
+        except Exception as rollout_ex:
+            verification_details = f"Rollout status check skipped/errored: {rollout_ex}"
+    elif exec_ok and pod:
         try:
             chk = subprocess.run(
                 ["kubectl", "get", "pod", "-n", ns, "--", pod, "-o", "json"],
@@ -500,8 +573,10 @@ def execute_and_verify_remediation(task: dict, cluster_name: str, target_push_ur
         "pod_name": pod,
         "namespace": ns,
         "action_type": act_type,
-        "status": "COMPLETED" if exec_ok else "FAILED",
+        "status": "COMPLETED" if (exec_ok and not rolled_back) else "FAILED",
         "verified": verified,
+        "rolled_back": rolled_back,
+        "verification_details": verification_details,
         "executed_command": executed_cmd_str,
         "stdout": stdout_str or "Completed",
         "stderr": stderr_str or None,
