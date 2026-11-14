@@ -17,24 +17,24 @@ permissions:
 
 jobs:
   deploy-containers:
-    name: Build, Scan & Push SaaS Images to GHCR
+    name: Build, Scan & Push (${{ matrix.component }})
     if: ${{ github.event_name == 'workflow_dispatch' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: true
+      matrix:
+        component: [backend, frontend, agent]
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
-      - name: Set lower case repository name
-        id: repo_name
+      - name: Set image coordinates
         run: |
           IMAGE_SHA="${{ github.event.workflow_run.head_sha || github.sha }}"
-          echo "REPO_LOWER=$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')" >> $GITHUB_ENV
-          echo "IMAGE_SHA=${IMAGE_SHA}" >> $GITHUB_ENV
-
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
+          REPO_LOWER=$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')
+          echo "IMAGE_TAG=ghcr.io/${REPO_LOWER}/${{ matrix.component }}:${IMAGE_SHA}" >> $GITHUB_ENV
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -46,56 +46,25 @@ jobs:
           username: ${{ github.repository_owner }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build Backend Container (for Trivy Scan)
+      - name: Build ${{ matrix.component }} Container (with GHA Cache)
         uses: docker/build-push-action@v5
         with:
-          context: ./backend
-          file: ./backend/Dockerfile
+          context: ./${{ matrix.component }}
+          file: ./${{ matrix.component }}/Dockerfile
           load: true
           push: false
-          tags: ghcr.io/${{ env.REPO_LOWER }}/backend:${{ env.IMAGE_SHA }}
+          tags: ${{ env.IMAGE_TAG }}
+          cache-from: type=gha,scope=${{ matrix.component }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.component }}
 
-      - name: Trivy Vulnerability Scan (Backend)
+      - name: Trivy Vulnerability Scan (${{ matrix.component }})
         uses: aquasecurity/trivy-action@v0.36.0
         with:
-          image-ref: ghcr.io/${{ env.REPO_LOWER }}/backend:${{ env.IMAGE_SHA }}
+          image-ref: ${{ env.IMAGE_TAG }}
           format: 'table'
           exit-code: '1'
           ignore-unfixed: true
           severity: 'CRITICAL'
 
-      - name: Push Backend Container
-        uses: docker/build-push-action@v5
-        with:
-          context: ./backend
-          file: ./backend/Dockerfile
-          push: true
-          tags: |
-            ghcr.io/${{ env.REPO_LOWER }}/backend:${{ env.IMAGE_SHA }}
-
-      - name: Build Frontend Container (for Trivy Scan)
-        uses: docker/build-push-action@v5
-        with:
-          context: ./frontend
-          file: ./frontend/Dockerfile
-          load: true
-          push: false
-          tags: ghcr.io/${{ env.REPO_LOWER }}/frontend:${{ env.IMAGE_SHA }}
-
-      - name: Trivy Vulnerability Scan (Frontend)
-        uses: aquasecurity/trivy-action@v0.36.0
-        with:
-          image-ref: ghcr.io/${{ env.REPO_LOWER }}/frontend:${{ env.IMAGE_SHA }}
-          format: 'table'
-          exit-code: '1'
-          ignore-unfixed: true
-          severity: 'CRITICAL'
-
-      - name: Push Frontend Container
-        uses: docker/build-push-action@v5
-        with:
-          context: ./frontend
-          file: ./frontend/Dockerfile
-          push: true
-          tags: |
-            ghcr.io/${{ env.REPO_LOWER }}/frontend:${{ env.IMAGE_SHA }}
+      - name: Push ${{ matrix.component }} Container to GHCR
+        run: docker push "${{ env.IMAGE_TAG }}"
