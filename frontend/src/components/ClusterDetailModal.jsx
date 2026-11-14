@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Server, AlertOctagon, Layers, X, Cpu, HardDrive, AlertTriangle, Bot, Copy, Check, ShieldAlert, ShieldCheck, Zap, Clock, XCircle, Terminal, ChevronDown, ChevronUp, Trash2, Key, Lock, RefreshCw, Shield, Search, Activity, CheckCircle2, AlertCircle, ArrowUpRight, PlusCircle } from 'lucide-react';
+import { Server, AlertOctagon, Layers, X, AlertTriangle, Bot, Copy, Check, ShieldAlert, ShieldCheck, Zap, Clock, XCircle, Terminal, ChevronDown, ChevronUp, Trash2, Key, RefreshCw, Search, Activity, CheckCircle2, PlusCircle } from 'lucide-react';
 import { classifyRemediationAction } from '../utils/remediationClassifier';
 import {
   ClusterEventsTab,

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X, AlertOctagon, CheckCircle2, Clock, ShieldAlert, FileText } from 'lucide-react';
+import { X, CheckCircle2, ShieldAlert, FileText } from 'lucide-react';
 
 export default function IncidentHistoryModal({ onClose }) {
   const [incidents, setIncidents] = useState([]);
