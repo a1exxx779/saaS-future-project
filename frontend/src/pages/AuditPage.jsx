@@ -1,0 +1,142 @@
+import React, { useEffect, useState } from 'react';
+import { ShieldCheck, RefreshCw, Filter } from 'lucide-react';
+
+export default function AuditPage() {
+  const [logs, setLogs] = useState([]);
+  const [orgId, setOrgId] = useState('');
+  const [actionFilter, setActionFilter] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const fetchLogs = async (selectedAction = actionFilter) => {
+    setLoading(true);
+    setError('');
+    try {
+      const params = new URLSearchParams({ limit: '100' });
+      if (selectedAction) params.set('action', selectedAction);
+      const token = localStorage.getItem('zelqora_token') || localStorage.getItem('access_token');
+      const headers = token ? { Authorization: `Bearer ${token}` } : {};
+      const res = await fetch(`/api/v1/audit-logs?${params.toString()}`, { headers });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.detail || `HTTP ${res.status}`);
+      }
+      setLogs(data.logs || []);
+      setOrgId(data.org_id || '');
+    } catch (err) {
+      setError(err.message || 'Unable to load audit logs (Admin role required).');
+      setLogs([]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchLogs();
+  }, []);
+
+  return (
+    <div style={{ padding: '4px 0' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+        <div>
+          <h2 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
+            <ShieldCheck size={20} /> Immutable Audit Log
+          </h2>
+          <p style={{ margin: '4px 0 0', opacity: 0.7, fontSize: '0.85rem' }}>
+            Organization-scoped security &amp; operational trail {orgId ? `(${orgId})` : ''}
+          </p>
+        </div>
+
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <Filter size={14} />
+            <select
+              value={actionFilter}
+              onChange={(e) => {
+                setActionFilter(e.target.value);
+                fetchLogs(e.target.value);
+              }}
+              className="btn-secondary"
+              style={{ padding: '6px 10px' }}
+            >
+              <option value="">All Actions</option>
+              <option value="AUTH_LOGIN">AUTH_LOGIN</option>
+              <option value="AUTH_REGISTER">AUTH_REGISTER</option>
+              <option value="CLUSTER_REGISTER">CLUSTER_REGISTER</option>
+              <option value="CLUSTER_DELETE">CLUSTER_DELETE</option>
+              <option value="TOKEN_ROTATE">TOKEN_ROTATE</option>
+              <option value="REMEDIATION_REQUEST">REMEDIATION_REQUEST</option>
+              <option value="REMEDIATION_ACK">REMEDIATION_ACK</option>
+              <option value="SETTINGS_AI_CONFIG_UPDATE">SETTINGS_AI_CONFIG_UPDATE</option>
+              <option value="TERMINAL_EXEC">TERMINAL_EXEC</option>
+            </select>
+          </div>
+          <button className="btn-secondary" onClick={() => fetchLogs()} disabled={loading}>
+            <RefreshCw size={14} style={{ marginRight: 6 }} /> Refresh
+          </button>
+        </div>
+      </div>
+
+      {error && (
+        <div className="panel" style={{ padding: 16, borderColor: '#ef4444', color: '#fca5a5', marginBottom: 16 }}>
+          {error}
+        </div>
+      )}
+
+      <div className="panel" style={{ padding: 0, overflowX: 'auto' }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
+          <thead>
+            <tr style={{ textAlign: 'left', borderBottom: '1px solid var(--border-color, #27272a)' }}>
+              <th style={{ padding: '10px 12px' }}>Timestamp</th>
+              <th style={{ padding: '10px 12px' }}>Action</th>
+              <th style={{ padding: '10px 12px' }}>Actor</th>
+              <th style={{ padding: '10px 12px' }}>Target</th>
+              <th style={{ padding: '10px 12px' }}>Result</th>
+              <th style={{ padding: '10px 12px' }}>IP</th>
+              <th style={{ padding: '10px 12px' }}>Details</th>
+            </tr>
+          </thead>
+          <tbody>
+            {loading ? (
+              <tr>
+                <td colSpan={7} style={{ padding: 20, textAlign: 'center', opacity: 0.7 }}>
+                  Loading audit trail...
+                </td>
+              </tr>
+            ) : logs.length === 0 ? (
+              <tr>
+                <td colSpan={7} style={{ padding: 20, textAlign: 'center', opacity: 0.7 }}>
+                  No audit events recorded yet.
+                </td>
+              </tr>
+            ) : (
+              logs.map((entry) => (
+                <tr key={entry.id} style={{ borderBottom: '1px solid var(--border-color, #27272a)' }}>
+                  <td style={{ padding: '9px 12px', whiteSpace: 'nowrap', opacity: 0.8 }}>{entry.created_at}</td>
+                  <td style={{ padding: '9px 12px', fontFamily: 'monospace' }}>{entry.action}</td>
+                  <td style={{ padding: '9px 12px' }}>{entry.actor_email || entry.actor_id || 'system'}</td>
+                  <td style={{ padding: '9px 12px', fontFamily: 'monospace' }}>{entry.target || '-'}</td>
+                  <td style={{ padding: '9px 12px' }}>
+                    <span
+                      style={{
+                        padding: '2px 8px',
+                        borderRadius: 4,
+                        fontSize: '0.75rem',
+                        background: entry.result === 'SUCCESS' || entry.result === 'COMPLETED' ? 'rgba(16,185,129,0.15)' : 'rgba(239,68,68,0.15)',
+                        color: entry.result === 'SUCCESS' || entry.result === 'COMPLETED' ? '#34d399' : '#f87171',
+                      }}
+                    >
+                      {entry.result}
+                    </span>
+                  </td>
+                  <td style={{ padding: '9px 12px', opacity: 0.8 }}>{entry.ip_address || '-'}</td>
+                  <td style={{ padding: '9px 12px', opacity: 0.85 }}>{entry.details || '-'}</td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}

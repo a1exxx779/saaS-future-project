@@ -5,7 +5,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, List, Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -25,6 +25,7 @@ from app.db.models import (
 )
 from app.services.ai_copilot import diagnose_pod_issue
 from app.services.ai_gateway import _AI_CONFIG, call_custom_ai_copilot, infer_action_type_from_issue
+from app.services.audit import get_client_ip, record_audit_event
 
 router = APIRouter()
 _AI_DIAG_CACHE: dict[str, dict] = {}
@@ -562,6 +563,7 @@ def agent_handshake(
 @router.post("/telemetry/remediation-ack")
 async def acknowledge_remediation_execution(
     payload: RemediationAckPayload,
+    request: Request,
     x_zelqora_agent_token: Optional[str] = Header(None),
     x_cluster_token: Optional[str] = Header(None),
     db: Session = Depends(get_db),
@@ -644,6 +646,19 @@ async def acknowledge_remediation_execution(
 
     db.commit()
     response_cache.clear()
+
+    cluster_obj = db.query(ClusterDB).filter(ClusterDB.id == c_id).first()
+    record_audit_event(
+        db,
+        action="REMEDIATION_ACK",
+        org_id=(cluster_obj.org_id if cluster_obj and cluster_obj.org_id else "org-default"),
+        actor_id=f"agent:{c_id}",
+        actor_email=None,
+        target=f"{c_id}/{payload.pod_name}",
+        result=final_status,
+        ip_address=get_client_ip(request),
+        details=f"action={payload.action_type}, verified={payload.verified}",
+    )
 
     event_payload = {
         "event": "REMEDIATION_VERIFIED",

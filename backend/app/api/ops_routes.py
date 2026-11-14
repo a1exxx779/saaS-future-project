@@ -6,22 +6,25 @@ import uuid
 from datetime import datetime, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from app.core.rbac import get_scoped_cluster, require_role, scoped_query
 from app.core.security import validate_k8s_name
 from app.db.database import get_db
 from app.db.models import (
     ClusterDB,
     IncidentDB,
     RemediationActionDB,
+    UserDB,
     load_persisted_setting,
     save_persisted_setting,
     utc_now_str,
 )
 from app.services.ai_copilot import diagnose_pod_issue
 from app.services.ai_gateway import _AI_CONFIG, call_custom_ai_copilot, infer_action_type_from_issue
+from app.services.audit import get_client_ip, record_audit_event
 from app.services.cost_radar import calculate_idle_cost_leaks
 from app.services.security_audit import run_cluster_security_audit
 from app.services.self_healing import execute_self_healing
@@ -111,8 +114,8 @@ class K8sEventWebhookPayload(BaseModel):
 
 
 @router.get("/security-audit")
-def get_security_audit(db: Session = Depends(get_db)):
-    clusters = db.query(ClusterDB).all()
+def get_security_audit(db: Session = Depends(get_db), user: UserDB = Depends(require_role("viewer"))):
+    clusters = scoped_query(db, ClusterDB, user).all()
     return run_cluster_security_audit(clusters)
 
 
@@ -120,6 +123,7 @@ def get_security_audit(db: Session = Depends(get_db)):
 @router.post("/clusters/{cluster_id}/heal")
 def trigger_self_healing(
     cluster_id: str,
+    request: Request,
     pod_name: Optional[str] = None,
     target_resource: Optional[str] = None,
     namespace: str = "default",
@@ -128,6 +132,7 @@ def trigger_self_healing(
     dry_run: bool = False,
     simulate_error: Optional[str] = None,
     db: Session = Depends(get_db),
+    user: UserDB = Depends(require_role("operator")),
 ):
     resolved_pod = pod_name or target_resource or "target-workload"
     resolved_action = action or action_type or "restart"
@@ -146,6 +151,8 @@ def trigger_self_healing(
             raise HTTPException(status_code=400, detail=str(ve))
 
     cluster_obj = db.query(ClusterDB).filter(ClusterDB.id == cluster_id).first()
+    if cluster_obj and cluster_obj.org_id and cluster_obj.org_id != user.org_id:
+        raise HTTPException(status_code=404, detail=f"Cluster '{cluster_id}' not found.")
     is_live_agent = bool(cluster_obj and not cluster_obj.is_mock and (cluster_obj.connection_mode == "agent-push" or cluster_obj.kubeconfig_content == "agent-push"))
 
     # Queue action persistently into DB for remote outbound agent with idempotency deduplication
@@ -168,6 +175,7 @@ def trigger_self_healing(
             remediation_db = RemediationActionDB(
                 id=action_id,
                 cluster_id=cluster_id,
+                org_id=user.org_id,
                 action_type=resolved_action,
                 pod_name=resolved_pod,
                 namespace=namespace,
@@ -228,12 +236,28 @@ def trigger_self_healing(
         if (not dry_run and is_live_agent and is_queued_or_ok)
         else ("VERIFIED_HEALTHY" if is_queued_or_ok else "FAILED")
     )
+    record_audit_event(
+        db,
+        action="REMEDIATION_REQUEST",
+        org_id=user.org_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        target=f"{cluster_id}/{resolved_pod}",
+        result=res.get("status", "SUCCESS") if isinstance(res, dict) else "SUCCESS",
+        ip_address=get_client_ip(request),
+        details=f"action={resolved_action}, dry_run={dry_run}",
+    )
     return res
 
 
 @router.get("/clusters/{cluster_id}/remediation-status")
-def get_cluster_remediation_status(cluster_id: str, db: Session = Depends(get_db)):
+def get_cluster_remediation_status(
+    cluster_id: str,
+    db: Session = Depends(get_db),
+    user: UserDB = Depends(require_role("viewer")),
+):
     """Returns the latest remediation actions and their live verification status for a cluster."""
+    get_scoped_cluster(db, cluster_id, user)
     actions = db.query(RemediationActionDB).filter(RemediationActionDB.cluster_id == cluster_id).order_by(RemediationActionDB.queued_at.desc()).limit(10).all()
     return {
         "cluster_id": cluster_id,
@@ -256,11 +280,13 @@ def get_cluster_remediation_status(cluster_id: str, db: Session = Depends(get_db
 @router.post("/clusters/{cluster_id}/ai-scan")
 async def trigger_autonomous_ai_cluster_scan(
     cluster_id: str,
+    request: Request,
     auto_heal: bool = True,
     db: Session = Depends(get_db),
+    user: UserDB = Depends(require_role("operator")),
 ):
     """Actively scans the cluster with the connected AI agent (or built-in SRE engine), diagnoses every failing pod, and queues verified self-healing."""
-    cluster = db.query(ClusterDB).filter(ClusterDB.id == cluster_id).first()
+    cluster = scoped_query(db, ClusterDB, user).filter(ClusterDB.id == cluster_id).first()
     if not cluster:
         return {"status": "NOT_FOUND", "cluster_id": cluster_id, "issues_scanned": 0, "diagnoses": [], "actions_queued": []}
 
@@ -414,14 +440,16 @@ async def trigger_autonomous_ai_cluster_scan(
 
 
 @router.get("/cost-radar")
-def get_cost_radar_analysis(db: Session = Depends(get_db)):
-    clusters = db.query(ClusterDB).all()
+def get_cost_radar_analysis(db: Session = Depends(get_db), user: UserDB = Depends(require_role("viewer"))):
+    clusters = scoped_query(db, ClusterDB, user).all()
     return calculate_idle_cost_leaks(clusters)
 
 
 @router.get("/scorecard/{cluster_id}")
-def get_cluster_scorecard(cluster_id: str, db: Session = Depends(get_db)):
+def get_cluster_scorecard(cluster_id: str, db: Session = Depends(get_db), user: UserDB = Depends(require_role("viewer"))):
     cluster = db.query(ClusterDB).filter(ClusterDB.id == cluster_id).first()
+    if cluster and cluster.org_id and cluster.org_id != user.org_id:
+        raise HTTPException(status_code=404, detail=f"Cluster '{cluster_id}' not found.")
     cluster_name = cluster.name if cluster else "Cluster"
 
     incidents = db.query(IncidentDB).filter(IncidentDB.cluster_id == cluster_id).all()
@@ -445,9 +473,16 @@ def get_cluster_scorecard(cluster_id: str, db: Session = Depends(get_db)):
 
 
 @router.get("/incidents")
-def list_incidents(db: Session = Depends(get_db)):
-    # Only return incidents for existing clusters in ClusterDB
-    incidents = db.query(IncidentDB).join(ClusterDB, IncidentDB.cluster_id == ClusterDB.id).order_by(IncidentDB.created_at.desc()).limit(50).all()
+def list_incidents(db: Session = Depends(get_db), user: UserDB = Depends(require_role("viewer"))):
+    # Only return incidents for existing clusters in the user's organization
+    incidents = (
+        db.query(IncidentDB)
+        .join(ClusterDB, IncidentDB.cluster_id == ClusterDB.id)
+        .filter(ClusterDB.org_id == user.org_id)
+        .order_by(IncidentDB.created_at.desc())
+        .limit(50)
+        .all()
+    )
     return [
         {
             "id": inc.id,
@@ -568,7 +603,12 @@ def _discover_remote_branches(repo_url: str, auth_token: Optional[str] = None) -
 
 
 @router.post("/gitops/repository/connect")
-def connect_gitops_repository(req: GitOpsConnectRequest):
+def connect_gitops_repository(
+    req: GitOpsConnectRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: UserDB = Depends(require_role("admin")),
+):
     """Probes a remote Git repository (GitHub/GitLab/Bitbucket), validates reachability, and discovers live remote branches."""
     repo = req.repo_url.strip()
     if not repo:
@@ -596,7 +636,7 @@ def connect_gitops_repository(req: GitOpsConnectRequest):
 
 
 @router.get("/gitops/config")
-def get_gitops_configuration():
+def get_gitops_configuration(user: UserDB = Depends(require_role("viewer"))):
     """Returns the active GitOps target repository, branch, and available branches."""
     active_repo = _GITOPS_CONFIG["repo_url"]
     branches = _GITOPS_CONFIG.get("available_branches") or _discover_remote_branches(active_repo)
@@ -616,7 +656,12 @@ def get_gitops_configuration():
 
 
 @router.post("/gitops/config")
-def update_gitops_configuration(body: GitOpsConfigUpdate):
+def update_gitops_configuration(
+    body: GitOpsConfigUpdate,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: UserDB = Depends(require_role("admin")),
+):
     """Updates the default GitOps repository, target branch, and overlay path."""
     if body.repo_url is not None and body.repo_url.strip():
         new_repo = body.repo_url.strip()
@@ -631,8 +676,19 @@ def update_gitops_configuration(body: GitOpsConfigUpdate):
     if body.auth_token is not None and body.auth_token.strip():
         _GITOPS_CONFIG["auth_token_configured"] = True
     save_persisted_setting("gitops_config", _GITOPS_CONFIG)
+    record_audit_event(
+        db,
+        action="GITOPS_CONFIG_UPDATE",
+        org_id=user.org_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        target=_GITOPS_CONFIG["repo_url"],
+        result="SUCCESS",
+        ip_address=get_client_ip(request),
+        details=f"branch={_GITOPS_CONFIG['target_branch']}",
+    )
 
-    return get_gitops_configuration()
+    return get_gitops_configuration(user=user)
 
 
 @router.get("/gitops/drift")
@@ -642,13 +698,14 @@ def detect_gitops_drift(
     repo_url: Optional[str] = None,
     manifest_path: Optional[str] = None,
     db: Session = Depends(get_db),
+    user: UserDB = Depends(require_role("viewer")),
 ):
     """Detects configuration drift between live cluster state and the target GitOps branch/repository."""
     active_branch = (branch or _GITOPS_CONFIG["target_branch"]).strip()
     active_repo = (repo_url or _GITOPS_CONFIG["repo_url"]).strip()
     active_path = (manifest_path or _GITOPS_CONFIG["manifest_path"]).strip()
 
-    query = db.query(ClusterDB)
+    query = scoped_query(db, ClusterDB, user)
     if cluster_id:
         query = query.filter(ClusterDB.id == cluster_id)
     clusters = query.all()

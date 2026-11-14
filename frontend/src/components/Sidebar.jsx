@@ -14,6 +14,7 @@ export default function Sidebar({ activeTab, setActiveTab }) {
     { id: 'resources', label: 'RESOURCES', icon: Activity },
     { id: 'alerts', label: 'ALERTS', icon: Bell },
     { id: 'faq', label: 'FAQ & SECURITY', icon: HelpCircle },
+    { id: 'audit', label: 'AUDIT LOG', icon: ShieldCheck },
     { id: 'settings', label: 'SETTINGS', icon: Settings },
   ];
 

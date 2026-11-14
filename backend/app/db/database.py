@@ -58,28 +58,37 @@ def get_db():
 
 
 def init_db():
-    """Initializes tables and configures engine-specific optimizations (e.g. SQLite WAL mode)."""
-    import app.db.models  # noqa: F401
+    """Initializes database schema via Alembic (single source of truth) and configures SQLite WAL mode."""
+    from pathlib import Path
 
-    Base.metadata.create_all(bind=engine)
+    from sqlalchemy import inspect
+
+    import app.db.models  # noqa: F401
 
     if DATABASE_URL.startswith("sqlite"):
         with engine.connect() as conn:
             try:
-                # Enable WAL mode for zero-locking concurrent read/write throughput
                 conn.execute(text("PRAGMA journal_mode=WAL;"))
                 conn.execute(text("PRAGMA synchronous=NORMAL;"))
                 conn.execute(text("PRAGMA busy_timeout=30000;"))
                 conn.commit()
             except Exception:
                 pass
-            try:
-                conn.execute(text("ALTER TABLE clusters ADD COLUMN raw_telemetry_json TEXT"))
-                conn.commit()
-            except Exception:
-                pass
-            try:
-                conn.execute(text("ALTER TABLE clusters ADD COLUMN connection_mode TEXT DEFAULT 'direct'"))
-                conn.commit()
-            except Exception:
-                pass
+
+    env = os.getenv("ENVIRONMENT", "development").lower()
+    if env == "production":
+        # Production relies strictly on `alembic upgrade head` (run before app startup).
+        return
+
+    inspector = inspect(engine)
+    if not inspector.has_table("users"):
+        alembic_ini = Path(__file__).resolve().parents[2] / "alembic.ini"
+        if alembic_ini.exists():
+            from alembic.config import Config
+
+            from alembic import command
+
+            cfg = Config(str(alembic_ini))
+            command.upgrade(cfg, "head")
+        else:
+            Base.metadata.create_all(bind=engine)

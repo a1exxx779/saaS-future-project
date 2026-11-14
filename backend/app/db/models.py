@@ -22,6 +22,8 @@ class UserDB(Base):
     email = Column(String, unique=True, index=True, nullable=False)
     hashed_password = Column(String, nullable=False)
     full_name = Column(String, nullable=True)
+    org_id = Column(String, nullable=False, default="org-default", index=True)
+    role = Column(String, nullable=False, default="admin")  # viewer | operator | admin
     is_active = Column(Boolean, default=True)
     created_at = Column(String, default=utc_now_str)
 
@@ -33,6 +35,7 @@ class ClusterDB(Base):
 
     id = Column(String, primary_key=True, index=True, default=lambda: gen_uuid("cluster"))
     owner_id = Column(String, ForeignKey("users.id"), nullable=True, index=True)
+    org_id = Column(String, nullable=True, default="org-default", index=True)
     name = Column(String, nullable=False, index=True)
     provider = Column(String, default="Azure AKS")
     connection_mode = Column(String, default="direct")  # "mock", "agent-push", "direct"
@@ -58,6 +61,7 @@ class IncidentDB(Base):
 
     id = Column(String, primary_key=True, index=True, default=lambda: gen_uuid("inc"))
     cluster_id = Column(String, ForeignKey("clusters.id"), nullable=False, index=True)
+    org_id = Column(String, nullable=True, default="org-default", index=True)
     cluster_name = Column(String, nullable=False)
     issue_type = Column(String, nullable=False)
     namespace = Column(String, nullable=True)
@@ -90,6 +94,7 @@ class RemediationActionDB(Base):
 
     id = Column(String, primary_key=True, index=True, default=lambda: gen_uuid("act"))
     cluster_id = Column(String, ForeignKey("clusters.id"), nullable=False, index=True)
+    org_id = Column(String, nullable=True, default="org-default", index=True)
     action_type = Column(String, nullable=False)
     pod_name = Column(String, nullable=False)
     namespace = Column(String, default="default")
@@ -139,6 +144,21 @@ class SystemSettingDB(Base):
     key = Column(String, primary_key=True, index=True)
     value_json = Column(Text, nullable=False)
     updated_at = Column(String, default=utc_now_str, onupdate=utc_now_str)
+
+
+class AuditLogDB(Base):
+    __tablename__ = "audit_logs"
+
+    id = Column(String, primary_key=True, index=True, default=lambda: gen_uuid("aud"))
+    org_id = Column(String, nullable=False, default="org-default", index=True)
+    actor_id = Column(String, nullable=True, index=True)
+    actor_email = Column(String, nullable=True)
+    action = Column(String, nullable=False, index=True)
+    target = Column(String, nullable=True)
+    result = Column(String, nullable=False, default="SUCCESS")
+    ip_address = Column(String, nullable=True)
+    details = Column(Text, nullable=True)
+    created_at = Column(String, default=utc_now_str, index=True)
 
 
 def load_persisted_setting(key: str, default: dict) -> dict:

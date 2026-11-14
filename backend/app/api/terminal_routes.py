@@ -7,15 +7,17 @@ import re
 import time
 from typing import Optional
 
-from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.agent.push_agent import parse_k8s_cpu_cores, parse_k8s_memory_mb
+from app.core.rbac import require_role
 from app.core.security import decode_access_token
 from app.db.database import get_db
 from app.db.models import ClusterDB, IncidentDB, UserDB
 from app.services.ai_copilot import diagnose_pod_issue
+from app.services.audit import get_client_ip, record_audit_event
 
 router = APIRouter()
 ws_router = APIRouter()
@@ -362,14 +364,35 @@ def _generate_kubectl_from_db(parts: list[str], db: Session, cluster_id: Optiona
 
 
 @router.post("/terminal/exec", response_model=TerminalExecResponse)
-def execute_terminal_command(req: TerminalExecRequest, db: Session = Depends(get_db)):
+def execute_terminal_command(
+    req: TerminalExecRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: UserDB = Depends(require_role("admin")),
+):
     """Pattern A: Fast SRE command execution with safety evaluation and execution telemetry."""
     start_time = time.perf_counter()
     cmd = req.command.strip()
 
+    if req.cluster_id:
+        cluster_obj = db.query(ClusterDB).filter(ClusterDB.id == req.cluster_id).first()
+        if cluster_obj and cluster_obj.org_id and cluster_obj.org_id != user.org_id:
+            raise HTTPException(status_code=404, detail=f"Cluster '{req.cluster_id}' not found.")
+
     is_safe, reason = is_command_safe(cmd)
     if not is_safe:
         elapsed = (time.perf_counter() - start_time) * 1000
+        record_audit_event(
+            db,
+            action="TERMINAL_EXEC",
+            org_id=user.org_id,
+            actor_id=user.id,
+            actor_email=user.email,
+            target=req.cluster_id or "fleet",
+            result="DENIED",
+            ip_address=get_client_ip(request),
+            details=cmd[:200],
+        )
         return TerminalExecResponse(
             command=cmd,
             stdout="",
@@ -382,6 +405,18 @@ def execute_terminal_command(req: TerminalExecRequest, db: Session = Depends(get
 
     stdout, stderr, exit_code = execute_sre_command(cmd, db, req.cluster_id)
     elapsed = (time.perf_counter() - start_time) * 1000
+
+    record_audit_event(
+        db,
+        action="TERMINAL_EXEC",
+        org_id=user.org_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        target=req.cluster_id or "fleet",
+        result="SUCCESS" if exit_code == 0 else "ERROR",
+        ip_address=get_client_ip(request),
+        details=cmd[:200],
+    )
 
     return TerminalExecResponse(
         command=cmd,

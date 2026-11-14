@@ -3,15 +3,17 @@
 from datetime import datetime, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.api.ops_routes import compute_incident_mttr_and_uptime
+from app.core.rbac import require_role, scoped_query
 from app.db.database import get_db
-from app.db.models import ClusterDB, IncidentDB
+from app.db.models import AuditLogDB, ClusterDB, IncidentDB, UserDB
 from app.models.schemas import AlertWebhookPayload
+from app.services.audit import get_client_ip, record_audit_event
 from app.services.metrics_trend import purge_expired_metrics
 from app.services.notifier import dispatch_webhook_notification
 
@@ -31,11 +33,12 @@ async def send_test_alert(
     webhook_url: Optional[str] = None,
     persona: Optional[str] = None,
     db: Session = Depends(get_db),
+    user: UserDB = Depends(require_role("operator")),
 ):
     url = (body.webhook_url if body else None) or webhook_url or "https://hooks.slack.com/services/test"
     p_persona = (body.persona if body else None) or persona or "devops_witty"
 
-    first_cluster = db.query(ClusterDB).first()
+    first_cluster = scoped_query(db, ClusterDB, user).first()
     c_name = (body.cluster_name if body and body.cluster_name else None) or (first_cluster.name if first_cluster else "Baseline Fleet Core")
     summary = (body.summary if body and body.summary else None) or f"Alert probe verified for {c_name}. Status: Nominal."
 
@@ -84,23 +87,44 @@ class AIVerifyBody(BaseModel):
 
 
 @router.post("/system/purge-metrics")
-def purge_system_metrics(days: int = 7, db: Session = Depends(get_db)):
+def purge_system_metrics(
+    request: Request,
+    days: int = 7,
+    db: Session = Depends(get_db),
+    user: UserDB = Depends(require_role("admin")),
+):
     purged = purge_expired_metrics(db, retention_days=days)
+    record_audit_event(
+        db,
+        action="SYSTEM_PURGE_METRICS",
+        org_id=user.org_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        target="metrics",
+        result="SUCCESS",
+        ip_address=get_client_ip(request),
+        details=f"days={days}, purged={purged}",
+    )
     return {"status": "SUCCESS", "purged_records": purged, "retention_days": days}
 
 
 @router.get("/settings/ai-config")
-def get_enterprise_ai_settings():
+def get_enterprise_ai_settings(user: UserDB = Depends(require_role("admin"))):
     """Returns the current enterprise AI integration settings."""
     from app.services.ai_gateway import get_ai_config
     return get_ai_config()
 
 
 @router.post("/settings/ai-config")
-def update_enterprise_ai_settings(body: AIConfigUpdateBody):
+def update_enterprise_ai_settings(
+    body: AIConfigUpdateBody,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: UserDB = Depends(require_role("admin")),
+):
     """Updates the enterprise AI key, endpoint, and model configuration."""
     from app.services.ai_gateway import update_ai_config
-    return update_ai_config(
+    res = update_ai_config(
         enabled=body.enabled,
         provider=body.provider,
         base_url=body.base_url,
@@ -108,6 +132,18 @@ def update_enterprise_ai_settings(body: AIConfigUpdateBody):
         model_name=body.model_name,
         auto_heal=body.auto_heal,
     )
+    record_audit_event(
+        db,
+        action="SETTINGS_AI_CONFIG_UPDATE",
+        org_id=user.org_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        target=f"{body.provider}:{body.model_name}",
+        result="SUCCESS",
+        ip_address=get_client_ip(request),
+        details=f"enabled={body.enabled}, auto_heal={body.auto_heal}",
+    )
+    return res
 
 
 class AIModelFetchBody(BaseModel):
@@ -117,7 +153,7 @@ class AIModelFetchBody(BaseModel):
 
 
 @router.post("/settings/ai-config/verify")
-async def verify_enterprise_ai_key(body: AIVerifyBody):
+async def verify_enterprise_ai_key(body: AIVerifyBody, user: UserDB = Depends(require_role("admin"))):
     """Verifies that the provided API key and model endpoint respond successfully."""
     from app.services.ai_gateway import verify_ai_connection
     return await verify_ai_connection(
@@ -128,7 +164,7 @@ async def verify_enterprise_ai_key(body: AIVerifyBody):
 
 
 @router.post("/settings/ai-config/models")
-async def get_available_ai_models(body: AIModelFetchBody):
+async def get_available_ai_models(body: AIModelFetchBody, user: UserDB = Depends(require_role("admin"))):
     """Dynamically queries the AI provider's API to fetch the active available model list."""
     from app.services.ai_gateway import fetch_available_models
     return await fetch_available_models(
@@ -149,7 +185,11 @@ class CopilotChatRequestBody(BaseModel):
 
 
 @router.post("/copilot/chat")
-async def copilot_conversational_chat(body: CopilotChatRequestBody, db: Session = Depends(get_db)):
+async def copilot_conversational_chat(
+    body: CopilotChatRequestBody,
+    db: Session = Depends(get_db),
+    user: UserDB = Depends(require_role("viewer")),
+):
     """Processes multi-turn conversational SRE inquiries using the customer's connected LLM or the built-in fleet copilot."""
     from app.services.ai_gateway import call_copilot_chat
 
@@ -158,26 +198,61 @@ async def copilot_conversational_chat(body: CopilotChatRequestBody, db: Session 
 
 
 @router.get("/copilot/learning-stats")
-def get_ai_learning_statistics(db: Session = Depends(get_db)):
+def get_ai_learning_statistics(db: Session = Depends(get_db), user: UserDB = Depends(require_role("viewer"))):
     """Returns episodic memory statistics and reinforcement accuracy scores."""
     from app.services.ai_learning import get_learning_memory_stats
     return get_learning_memory_stats(db)
 
 
-
+@router.get("/audit-logs")
+def list_audit_logs(
+    action: Optional[str] = None,
+    limit: int = 100,
+    db: Session = Depends(get_db),
+    user: UserDB = Depends(require_role("admin")),
+):
+    """Returns organization-scoped immutable audit log records for administrators."""
+    query = scoped_query(db, AuditLogDB, user)
+    if action:
+        query = query.filter(AuditLogDB.action == action)
+    rows = query.order_by(AuditLogDB.created_at.desc()).limit(min(max(limit, 1), 500)).all()
+    return {
+        "org_id": user.org_id,
+        "count": len(rows),
+        "logs": [
+            {
+                "id": r.id,
+                "org_id": r.org_id,
+                "actor_id": r.actor_id,
+                "actor_email": r.actor_email,
+                "action": r.action,
+                "target": r.target,
+                "result": r.result,
+                "ip_address": r.ip_address,
+                "details": r.details,
+                "created_at": r.created_at,
+            }
+            for r in rows
+        ],
+    }
 
 
 @router.get("/reports/fleet-summary")
-def generate_executive_fleet_summary_report(format: str = "json", db: Session = Depends(get_db)):
+def generate_executive_fleet_summary_report(
+    format: str = "json",
+    db: Session = Depends(get_db),
+    user: UserDB = Depends(require_role("viewer")),
+):
     """Generates an executive SLA compliance, cost savings, and MTTR health report from real/sandbox cluster fleet data."""
-    clusters = db.query(ClusterDB).all()
+    clusters = scoped_query(db, ClusterDB, user).all()
     total_clusters = len(clusters)
     if total_clusters == 0:
         active_incidents = 0
         resolved_incidents = 0
     else:
-        active_incidents = db.query(IncidentDB).filter(IncidentDB.status == "ACTIVE").count()
-        resolved_incidents = db.query(IncidentDB).filter(IncidentDB.status == "RESOLVED").count()
+        cluster_ids = [c.id for c in clusters]
+        active_incidents = db.query(IncidentDB).filter(IncidentDB.cluster_id.in_(cluster_ids), IncidentDB.status == "ACTIVE").count()
+        resolved_incidents = db.query(IncidentDB).filter(IncidentDB.cluster_id.in_(cluster_ids), IncidentDB.status == "RESOLVED").count()
 
     clusters_breakdown = []
     total_waste_prevented = 0.0
