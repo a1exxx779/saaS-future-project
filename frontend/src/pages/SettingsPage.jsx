@@ -9,6 +9,7 @@ export default function SettingsPage({
   triggerToast
 }) {
   const [aiEnabled, setAiEnabled] = useState(false);
+  const [aiAutoHeal, setAiAutoHeal] = useState(true);
   const [aiProvider, setAiProvider] = useState('openai');
   const [aiBaseUrl, setAiBaseUrl] = useState('https://api.openai.com/v1');
   const [aiApiKey, setAiApiKey] = useState('');
@@ -31,6 +32,7 @@ export default function SettingsPage({
       .then(data => {
         if (data) {
           setAiEnabled(data.enabled ?? false);
+          setAiAutoHeal(data.auto_heal ?? true);
           setAiProvider(data.provider || 'groq');
           setAiBaseUrl(data.base_url || 'https://api.groq.com/openai/v1');
           setAiModel(data.model_name || 'openai/gpt-oss-120b');
@@ -132,6 +134,7 @@ export default function SettingsPage({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           enabled: aiEnabled,
+          auto_heal: aiAutoHeal,
           provider: aiProvider,
           base_url: aiBaseUrl,
           api_key: aiApiKey.includes('...') ? null : aiApiKey,
@@ -231,9 +234,38 @@ export default function SettingsPage({
               </label>
             </div>
 
-            <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginBottom: '16px', lineHeight: 1.5 }}>
+            <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginBottom: '12px', lineHeight: 1.5 }}>
               Plug in your organization's private API Key (OpenAI, Azure OpenAI, Claude, or local Ollama) for custom autonomous diagnostics.
             </p>
+
+            {/* Autonomous Closed-Loop Self-Heal Toggle */}
+            <div style={{
+              background: aiAutoHeal ? 'rgba(16, 185, 129, 0.1)' : 'rgba(255, 255, 255, 0.04)',
+              border: `1px solid ${aiAutoHeal ? 'rgba(16, 185, 129, 0.35)' : 'rgba(255, 255, 255, 0.1)'}`,
+              borderRadius: '10px',
+              padding: '10px 14px',
+              marginBottom: '14px',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: '12px'
+            }}>
+              <div>
+                <div style={{ fontSize: '0.82rem', fontWeight: 700, color: aiAutoHeal ? '#34D399' : '#E2E8F0', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <Zap size={14} color={aiAutoHeal ? '#10B981' : '#94A3B8'} />
+                  <span>Autonomous Closed-Loop Auto-Heal</span>
+                </div>
+                <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+                  Automatically scan pushed telemetry, classify root cause, dispatch kubectl fixes, and verify pod recovery
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={aiAutoHeal}
+                onChange={(e) => setAiAutoHeal(e.target.checked)}
+                style={{ accentColor: '#10B981', width: '16px', height: '16px', cursor: 'pointer' }}
+              />
+            </div>
 
             {/* Provider & Endpoint */}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.2fr', gap: '12px', marginBottom: '12px' }}>

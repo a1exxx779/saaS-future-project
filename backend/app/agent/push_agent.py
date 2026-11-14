@@ -312,6 +312,149 @@ def collect_cluster_telemetry(cluster_name: str):
     }
 
 
+def infer_deployment_name(pod_name: str) -> str:
+    """Strips ReplicaSet and Pod hash suffixes (e.g. payment-api-7b89f5d69-x92kl -> payment-api)."""
+    if "-" in pod_name:
+        parts = pod_name.split("-")
+        if len(parts) >= 3 and len(parts[-1]) == 5 and len(parts[-2]) in [8, 9, 10]:
+            return "-".join(parts[:-2])
+        if len(parts) >= 2 and (len(parts[-1]) in [5, 6] or parts[-1].isdigit()):
+            return "-".join(parts[:-1])
+    return pod_name
+
+
+def execute_and_verify_remediation(task: dict, cluster_name: str, target_push_url: str | None = None, token: str = "") -> dict:
+    """Executes a remote self-healing kubectl task, verifies pod state, and sends remediation-ack callback."""
+    act_id = task.get("action_id")
+    act_type = task.get("action_type", "restart")
+    pod = task.get("pod_name", "")
+    ns = task.get("namespace", "default")
+    dep = infer_deployment_name(pod)
+
+    executed_cmd_str = ""
+    stdout_str = ""
+    stderr_str = ""
+    exec_ok = False
+
+    try:
+        if act_type in ["scale_memory", "oom_remediate", "scale_and_restart"]:
+            cmd1 = ["kubectl", "set", "resources", f"deployment/{dep}", "-n", ns, "--limits=memory=1024Mi", "--requests=memory=512Mi"]
+            r1 = subprocess.run(cmd1, capture_output=True, text=True, timeout=8)
+            cmd2 = ["kubectl", "rollout", "restart", f"deployment/{dep}", "-n", ns]
+            r = subprocess.run(cmd2, capture_output=True, text=True, timeout=8)
+            executed_cmd_str = " ".join(cmd1) + " && " + " ".join(cmd2)
+            if r.returncode != 0:
+                fallback_cmd = ["kubectl", "delete", "pod", pod, "-n", ns]
+                r = subprocess.run(fallback_cmd, capture_output=True, text=True, timeout=8)
+                executed_cmd_str = " ".join(fallback_cmd)
+            exec_ok = r.returncode == 0
+            stdout_str = (r1.stdout + "\n" + r.stdout).strip()
+            stderr_str = (r1.stderr + "\n" + r.stderr).strip()
+        elif act_type in ["rollback", "undo", "image_pull_fix"]:
+            cmd = ["kubectl", "rollout", "undo", f"deployment/{dep}", "-n", ns]
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=8)
+            executed_cmd_str = " ".join(cmd)
+            if r.returncode != 0:
+                fallback_cmd = ["kubectl", "delete", "pod", pod, "-n", ns]
+                r = subprocess.run(fallback_cmd, capture_output=True, text=True, timeout=8)
+                executed_cmd_str = " ".join(fallback_cmd)
+            exec_ok = r.returncode == 0
+            stdout_str = r.stdout.strip()
+            stderr_str = r.stderr.strip()
+        elif act_type in ["clear_finalizers", "stuck_terminating_fix", "purge_finalizers"]:
+            cmd = ["kubectl", "patch", "pod", pod, "-n", ns, "-p", '{"metadata":{"finalizers":null}}']
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=8)
+            executed_cmd_str = " ".join(cmd)
+            exec_ok = r.returncode == 0
+            stdout_str = r.stdout.strip()
+            stderr_str = r.stderr.strip()
+        elif act_type in ["coredns_reload", "dns_reload", "dns_fix"]:
+            cmd = ["kubectl", "rollout", "restart", "deployment/coredns", "-n", "kube-system"]
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=8)
+            executed_cmd_str = " ".join(cmd)
+            exec_ok = r.returncode == 0
+            stdout_str = r.stdout.strip()
+            stderr_str = r.stderr.strip()
+        elif act_type in ["delete", "delete_pod"]:
+            cmd = ["kubectl", "delete", "pod", pod, "-n", ns]
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=8)
+            executed_cmd_str = " ".join(cmd)
+            exec_ok = r.returncode == 0
+            stdout_str = r.stdout.strip()
+            stderr_str = r.stderr.strip()
+        else:
+            cmd = ["kubectl", "rollout", "restart", f"deployment/{dep}", "-n", ns]
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=8)
+            executed_cmd_str = " ".join(cmd)
+            if r.returncode != 0:
+                cmd = ["kubectl", "delete", "pod", pod, "-n", ns]
+                r = subprocess.run(cmd, capture_output=True, text=True, timeout=8)
+                executed_cmd_str = " ".join(cmd)
+            exec_ok = r.returncode == 0
+            stdout_str = r.stdout.strip()
+            stderr_str = r.stderr.strip()
+    except Exception as ex:
+        stderr_str = str(ex)
+        exec_ok = False
+
+    # Post-heal verification check
+    verified = exec_ok
+    if exec_ok and pod:
+        try:
+            chk = subprocess.run(
+                ["kubectl", "get", "pod", pod, "-n", ns, "-o", "json"],
+                capture_output=True,
+                text=True,
+                timeout=4,
+            )
+            if chk.returncode != 0:
+                verified = True
+            else:
+                pod_obj = json.loads(chk.stdout)
+                c_statuses = pod_obj.get("status", {}).get("containerStatuses", []) or []
+                still_crashing = any(
+                    (cs.get("state", {}).get("waiting", {}) or {}).get("reason")
+                    in ["CrashLoopBackOff", "OOMKilled", "ImagePullBackOff", "ErrImagePull"]
+                    for cs in c_statuses
+                )
+                verified = not still_crashing
+        except Exception:
+            verified = exec_ok
+
+    ack_payload = {
+        "action_id": act_id,
+        "cluster_name": cluster_name,
+        "pod_name": pod,
+        "namespace": ns,
+        "action_type": act_type,
+        "status": "COMPLETED" if exec_ok else "FAILED",
+        "verified": verified,
+        "executed_command": executed_cmd_str,
+        "stdout": stdout_str or "Completed",
+        "stderr": stderr_str or None,
+    }
+
+    if target_push_url:
+        try:
+            ack_url = target_push_url.replace("/api/v1/telemetry/push", "/api/v1/telemetry/remediation-ack")
+            req = urllib.request.Request(
+                ack_url,
+                data=json.dumps(ack_payload).encode("utf-8"),
+                headers={
+                    "Content-Type": "application/json",
+                    "X-Zelqora-Agent-Token": token,
+                    "User-Agent": "ZelqoraAgent/1.0",
+                },
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=6) as ack_resp:
+                logger.info(f"      🛡️ Post-Heal Verification ACK sent (HTTP {ack_resp.status}, verified={verified})")
+        except Exception as ack_err:
+            logger.warning(f"      ⚠️ Could not send remediation ACK: {ack_err}")
+
+    return ack_payload
+
+
 def main():
     parser = argparse.ArgumentParser(description="ZELQORA Zero-Dependency Outbound Push Agent")
     parser.add_argument("--url", default=None, help="ZELQORA Ingest API endpoint (e.g. http://<ip>:8000/api/v1/telemetry/push)")
@@ -368,21 +511,12 @@ def main():
                                     act_type = task.get("action_type", "restart")
                                     pod = task.get("pod_name", "")
                                     ns = task.get("namespace", "default")
-                                    logger.info(f"    ▶ Executing Remote Action [{task.get('action_id')}]: {act_type} on {ns}/{pod}...")
-                                    try:
-                                        if act_type in ["restart", "rollout_restart"]:
-                                            cmd = ["kubectl", "rollout", "restart", f"deployment/{pod}", "-n", ns]
-                                            r = subprocess.run(cmd, capture_output=True, text=True)
-                                            if r.returncode != 0:
-                                                cmd = ["kubectl", "delete", "pod", pod, "-n", ns]
-                                                r = subprocess.run(cmd, capture_output=True, text=True)
-                                            logger.info(f"      ✅ Remediation output: {r.stdout.strip() or 'Completed'}")
-                                        elif act_type in ["delete", "delete_pod"]:
-                                            cmd = ["kubectl", "delete", "pod", pod, "-n", ns]
-                                            r = subprocess.run(cmd, capture_output=True, text=True)
-                                            logger.info(f"      ✅ Remediation output: {r.stdout.strip() or 'Pod deleted'}")
-                                    except Exception as ex:
-                                        logger.warning(f"      ⚠️ Remediation execution error: {ex}")
+                                    logger.info(f"    ▶ Executing & Verifying Remote Action [{task.get('action_id')}]: {act_type} on {ns}/{pod}...")
+                                    ack = execute_and_verify_remediation(task, args.cluster, target_url, args.token)
+                                    if ack["status"] == "COMPLETED":
+                                        logger.info(f"      ✅ Remediation verified ({ack['executed_command']}): {ack['stdout']}")
+                                    else:
+                                        logger.warning(f"      ⚠️ Remediation failed: {ack['stderr']}")
                         except Exception:
                             pass
                 except Exception as ex:

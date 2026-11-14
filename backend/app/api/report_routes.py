@@ -74,6 +74,7 @@ class AIConfigUpdateBody(BaseModel):
     base_url: str = "https://api.openai.com/v1"
     api_key: Optional[str] = None
     model_name: str = "gpt-4o"
+    auto_heal: Optional[bool] = True
 
 
 class AIVerifyBody(BaseModel):
@@ -105,6 +106,7 @@ def update_enterprise_ai_settings(body: AIConfigUpdateBody):
         base_url=body.base_url,
         api_key=body.api_key,
         model_name=body.model_name,
+        auto_heal=body.auto_heal,
     )
 
 

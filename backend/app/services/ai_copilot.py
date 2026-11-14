@@ -35,22 +35,34 @@ def diagnose_pod_issue(
             rc += f" Detected trace: `{extracted_error}`"
         return {
             "root_cause": rc,
+            "action_type": "scale_memory",
             "suggested_action": "Increase memory limits in Deployment resource specifications.",
             "kubectl_fix_cmd": f"kubectl set resources deployment/{deployment_name} -n {namespace} --limits=memory=1Gi --requests=memory=512Mi",
             "blast_radius": ["Payment Gateway", "Checkout API", "Billing Sync"],
         }
 
-    elif status in ["ImagePullBackOff", "ErrImagePull"]:
+    elif status in ["ImagePullBackOff", "ErrImagePull", "InvalidImageName"]:
         return {
             "root_cause": f"Kubelet failed to pull image for container '{container_ref}'. Wrong image tag or missing image pull secret.",
-            "suggested_action": "Verify container image tag exists in container registry or update image pull secret.",
-            "kubectl_fix_cmd": f"kubectl set image deployment/{deployment_name} {container_ref}=nginx:latest -n {namespace}",
+            "action_type": "rollback",
+            "suggested_action": "Verify container image tag exists in container registry or roll back deployment.",
+            "kubectl_fix_cmd": f"kubectl rollout undo deployment/{deployment_name} -n {namespace}",
             "blast_radius": ["Authentication Worker", "Session Store"],
+        }
+
+    elif status in ["Terminating", "Unknown"] or (message and "finalizer" in str(message).lower()):
+        return {
+            "root_cause": f"Pod '{pod_name}' is stuck in Terminating state due to a hung finalizer lock.",
+            "action_type": "clear_finalizers",
+            "suggested_action": "Clear metadata finalizers so the ReplicaSet can spawn a clean replacement pod.",
+            "kubectl_fix_cmd": f"kubectl patch pod {pod_name} -n {namespace} -p '{{\"metadata\":{{\"finalizers\":null}}}}'",
+            "blast_radius": ["Stateful Workload Volume Lock"],
         }
 
     elif status in ["Pending"]:
         return {
             "root_cause": "Pod cannot be scheduled on any node due to insufficient CPU/RAM capacity or unmatching node selectors.",
+            "action_type": "restart",
             "suggested_action": "Scale node pool capacity or reduce pod CPU/memory request requirements.",
             "kubectl_fix_cmd": f"kubectl set resources deployment/{deployment_name} -n {namespace} --requests=cpu=100m,memory=256Mi",
             "blast_radius": ["Background Queue Worker"],
@@ -64,7 +76,8 @@ def diagnose_pod_issue(
             rc += " Container exited with error code."
         return {
             "root_cause": rc,
-            "suggested_action": f"Inspect container logs for '{container_ref}' to view application stack trace.",
+            "action_type": "restart",
+            "suggested_action": f"Inspect container logs for '{container_ref}' and perform a rolling restart.",
             "kubectl_fix_cmd": f"kubectl rollout restart deployment/{deployment_name} -n {namespace}",
             "blast_radius": ["Internal Microservice"],
         }

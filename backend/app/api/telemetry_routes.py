@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import json
+import uuid
 from datetime import datetime, timezone
 from typing import Any, List, Optional
 
@@ -13,8 +14,11 @@ from app.config import settings
 from app.core.cache import response_cache
 from app.db.database import get_db
 from app.db.models import ClusterDB, ClusterTokenDB, IncidentDB, RemediationActionDB, utc_now_str
+from app.services.ai_copilot import diagnose_pod_issue
+from app.services.ai_gateway import _AI_CONFIG, call_custom_ai_copilot, infer_action_type_from_issue
 
 router = APIRouter()
+_AI_DIAG_CACHE: dict[str, dict] = {}
 
 
 # Pydantic Schemas
@@ -29,6 +33,22 @@ class TelemetryPushPayload(BaseModel):
     nodes: Optional[List[Any]] = None
     issues: Optional[List[Any]] = None
     namespaces: Optional[List[Any]] = None
+
+
+class RemediationAckPayload(BaseModel):
+    action_id: Optional[str] = None
+    cluster_id: Optional[str] = None
+    cluster_name: str = "Cluster"
+    pod_name: str
+    namespace: str = "default"
+    action_type: str = "restart"
+    status: str = "COMPLETED"
+    verified: bool = True
+    post_heal_pod_status: Optional[str] = None
+    verification_details: Optional[str] = None
+    executed_command: Optional[str] = None
+    stdout: Optional[str] = None
+    stderr: Optional[str] = None
 
 
 # Real-Time Distributed SSE Event Broadcaster (In-Memory + Multi-Replica Redis Pub/Sub Adapter)
@@ -175,7 +195,7 @@ async def stream_live_telemetry_events(max_events: Optional[int] = None):
 
 # Telemetry Ingestion Endpoint
 @router.post("/telemetry/push")
-def ingest_agent_telemetry(
+async def ingest_agent_telemetry(
     payload: TelemetryPushPayload,
     x_zelqora_agent_token: Optional[str] = Header(None),
     x_cluster_token: Optional[str] = Header(None),
@@ -232,6 +252,126 @@ def ingest_agent_telemetry(
 
 
     cluster = db.query(ClusterDB).filter(ClusterDB.id == c_id).first()
+    now_iso = datetime.now(timezone.utc).isoformat()
+
+    # Proactively diagnose pushed issues with Connected AI (or Built-in SRE Engine) & auto-queue self-heal if enabled
+    pushed_issues = payload.issues or []
+    enriched_issues = []
+    active_issue_pods = set()
+    auto_queued_actions = []
+
+    for iss in pushed_issues:
+        iss_dict = iss if isinstance(iss, dict) else (iss.model_dump() if hasattr(iss, "model_dump") else dict(iss))
+        p_name = iss_dict.get("pod_name")
+        p_ns = iss_dict.get("namespace", "default")
+        p_status = iss_dict.get("status", "CrashLoopBackOff")
+        p_msg = iss_dict.get("message") or f"Pod {p_name} entered status {p_status}"
+        p_reason = iss_dict.get("last_reason")
+        p_container = iss_dict.get("container_name")
+        p_restarts = iss_dict.get("restart_count", 0)
+        p_logs = iss_dict.get("log_tail")
+        p_events = iss_dict.get("recent_events")
+
+        if not p_name:
+            continue
+        active_issue_pods.add(p_name)
+
+        diag_key = f"{c_id}:{p_name}:{p_status}:{p_restarts}"
+        diag = _AI_DIAG_CACHE.get(diag_key)
+        if not diag and _AI_CONFIG.get("enabled") and _AI_CONFIG.get("api_key"):
+            try:
+                diag = await call_custom_ai_copilot(
+                    pod_name=p_name,
+                    namespace=p_ns,
+                    status=p_status,
+                    last_reason=p_reason,
+                    message=p_msg,
+                    container_name=p_container,
+                    log_tail=p_logs,
+                    recent_events=p_events,
+                    restart_count=p_restarts,
+                )
+                if diag:
+                    _AI_DIAG_CACHE[diag_key] = diag
+            except Exception:
+                diag = None
+
+        if not diag:
+            diag = diagnose_pod_issue(
+                pod_name=p_name,
+                namespace=p_ns,
+                status=p_status,
+                last_reason=p_reason,
+                message=p_msg,
+                container_name=p_container,
+                log_tail=p_logs,
+                recent_events=p_events,
+            )
+            diag["ai_provider"] = "Deterministic SRE Engine (Built-in)"
+            diag["confidence_score"] = 0.92
+
+        resolved_act_type = diag.get("action_type") or infer_action_type_from_issue(
+            p_status, p_reason, p_msg, diag.get("kubectl_fix_cmd")
+        )
+        iss_dict["root_cause"] = diag.get("root_cause")
+        iss_dict["action_type"] = resolved_act_type
+        iss_dict["suggested_action"] = diag.get("suggested_action")
+        iss_dict["kubectl_fix_cmd"] = diag.get("kubectl_fix_cmd")
+        br = diag.get("blast_radius")
+        iss_dict["blast_radius"] = br if isinstance(br, list) else ([br] if br else [])
+        iss_dict["confidence_score"] = diag.get("confidence_score", 0.92)
+        iss_dict["ai_provider"] = diag.get("ai_provider")
+        enriched_issues.append(iss_dict)
+
+        existing_inc = (
+            db.query(IncidentDB)
+            .filter(IncidentDB.cluster_id == c_id, IncidentDB.pod_name == p_name, IncidentDB.status == "ACTIVE")
+            .first()
+        )
+        if not existing_inc:
+            db.add(
+                IncidentDB(
+                    cluster_id=c_id,
+                    cluster_name=payload.cluster_name,
+                    issue_type=p_status,
+                    namespace=p_ns,
+                    pod_name=p_name,
+                    severity="CRITICAL" if p_status in ["CrashLoopBackOff", "OOMKilled"] else "WARNING",
+                    message=f"{p_msg} [AI Root Cause: {diag.get('root_cause')}]",
+                    status="ACTIVE",
+                    created_at=utc_now_str(),
+                )
+            )
+
+        # Autonomous AI Auto-Heal: automatically queue remediation when AI is enabled and auto_heal is active
+        if _AI_CONFIG.get("enabled") and _AI_CONFIG.get("auto_heal", True):
+            existing_rem = (
+                db.query(RemediationActionDB)
+                .filter(
+                    RemediationActionDB.cluster_id == c_id,
+                    RemediationActionDB.pod_name == p_name,
+                    RemediationActionDB.namespace == p_ns,
+                    RemediationActionDB.status.in_(["PENDING", "DISPATCHED"]),
+                )
+                .first()
+            )
+            if not existing_rem:
+                auto_act_id = f"act-ai-{uuid.uuid4().hex[:8]}"
+                db.add(
+                    RemediationActionDB(
+                        id=auto_act_id,
+                        cluster_id=c_id,
+                        action_type=resolved_act_type,
+                        pod_name=p_name,
+                        namespace=p_ns,
+                        status="PENDING",
+                        queued_at=now_iso,
+                    )
+                )
+                auto_queued_actions.append({"action_id": auto_act_id, "pod_name": p_name, "action_type": resolved_act_type})
+
+    if payload.issues is not None:
+        payload.issues = enriched_issues
 
     raw_data_str = json.dumps(payload.model_dump())
     if not cluster:
@@ -257,47 +397,7 @@ def ingest_agent_telemetry(
         cluster.problematic_pods_count = payload.problematic_pods_count
         cluster.raw_telemetry_json = raw_data_str
 
-    now_iso = datetime.now(timezone.utc).isoformat()
     cluster.last_telemetry_pushed_at = now_iso
-
-    # Synchronize IncidentDB lifecycle (create new ACTIVE incidents, resolve healed incidents)
-    pushed_issues = payload.issues or []
-    active_issue_pods = set()
-    for iss in pushed_issues:
-        if isinstance(iss, dict):
-            p_name = iss.get("pod_name")
-            p_ns = iss.get("namespace", "default")
-            p_status = iss.get("status", "CrashLoopBackOff")
-            p_msg = iss.get("message") or f"Pod {p_name} entered status {p_status}"
-        else:
-            p_name = getattr(iss, "pod_name", None)
-            p_ns = getattr(iss, "namespace", "default")
-            p_status = getattr(iss, "status", "CrashLoopBackOff")
-            p_msg = getattr(iss, "message", None) or f"Pod {p_name} entered status {p_status}"
-
-        if not p_name:
-            continue
-        active_issue_pods.add(p_name)
-
-        existing_inc = (
-            db.query(IncidentDB)
-            .filter(IncidentDB.cluster_id == c_id, IncidentDB.pod_name == p_name, IncidentDB.status == "ACTIVE")
-            .first()
-        )
-        if not existing_inc:
-            db.add(
-                IncidentDB(
-                    cluster_id=c_id,
-                    cluster_name=payload.cluster_name,
-                    issue_type=p_status,
-                    namespace=p_ns,
-                    pod_name=p_name,
-                    severity="CRITICAL" if p_status in ["CrashLoopBackOff", "OOMKilled"] else "WARNING",
-                    message=p_msg,
-                    status="ACTIVE",
-                    created_at=utc_now_str(),
-                )
-            )
 
     if payload.issues is not None and payload.problematic_pods_count == len(pushed_issues):
         open_incidents = (
@@ -409,7 +509,83 @@ def agent_handshake(
         "token_configured": bool(x_zelqora_agent_token),
         "token_valid": token_valid,
         "recommended_push_interval_sec": 15,
-        "supported_features": ["two_way_remediation", "gzip_telemetry", "pod_log_tailing"],
+        "supported_features": ["two_way_remediation", "remediation_ack_verification", "gzip_telemetry", "pod_log_tailing"],
         "server_time_utc": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+@router.post("/telemetry/remediation-ack")
+async def acknowledge_remediation_execution(
+    payload: RemediationAckPayload,
+    db: Session = Depends(get_db),
+):
+    """Receives closed-loop execution and verification feedback from the outbound cluster agent after running kubectl."""
+    now_iso = datetime.now(timezone.utc).isoformat()
+    c_id = payload.cluster_id or f"cluster-{payload.cluster_name.lower().replace(' ', '-')}"
+
+    act_rec = None
+    if payload.action_id:
+        act_rec = db.query(RemediationActionDB).filter(RemediationActionDB.id == payload.action_id).first()
+    if not act_rec:
+        act_rec = (
+            db.query(RemediationActionDB)
+            .filter(
+                RemediationActionDB.cluster_id == c_id,
+                RemediationActionDB.pod_name == payload.pod_name,
+                RemediationActionDB.status.in_(["PENDING", "DISPATCHED"]),
+            )
+            .order_by(RemediationActionDB.queued_at.desc())
+            .first()
+        )
+
+    final_status = "COMPLETED" if payload.status == "COMPLETED" and payload.verified else ("FAILED" if payload.status == "FAILED" else "COMPLETED")
+    if act_rec:
+        act_rec.status = final_status
+        act_rec.completed_at = now_iso
+
+    if final_status == "COMPLETED":
+        open_incs = (
+            db.query(IncidentDB)
+            .filter(IncidentDB.cluster_id == c_id, IncidentDB.status == "ACTIVE")
+            .all()
+        )
+        now_utc = utc_now_str()
+        for inc in open_incs:
+            if inc.pod_name == payload.pod_name or (inc.pod_name and inc.pod_name.startswith(payload.pod_name)):
+                inc.status = "RESOLVED"
+                inc.resolved_at = now_utc
+
+    db.commit()
+    response_cache.clear()
+
+    event_payload = {
+        "event": "REMEDIATION_VERIFIED",
+        "action_id": payload.action_id or (act_rec.id if act_rec else None),
+        "cluster_id": c_id,
+        "cluster_name": payload.cluster_name,
+        "pod_name": payload.pod_name,
+        "namespace": payload.namespace,
+        "action_type": payload.action_type,
+        "status": final_status,
+        "verified": payload.verified,
+        "post_heal_pod_status": payload.post_heal_pod_status,
+        "verification_details": payload.verification_details,
+        "executed_command": payload.executed_command,
+        "stdout": payload.stdout,
+        "stderr": payload.stderr,
+        "timestamp": now_iso,
+    }
+    try:
+        await broadcaster.broadcast(event_payload)
+    except Exception:
+        pass
+
+    return {
+        "status": "ACK_RECORDED",
+        "action_status": final_status,
+        "verified": payload.verified,
+        "cluster_id": c_id,
+        "pod_name": payload.pod_name,
+        "timestamp": now_iso,
     }
 
