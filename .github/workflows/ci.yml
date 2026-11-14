@@ -34,6 +34,11 @@ jobs:
         run: |
           ruff check backend/
 
+      - name: Run Python Dependency Security Audit
+        run: |
+          pip install --quiet pip-audit
+          pip-audit -r backend/requirements.txt --progress-spinner=off
+
       - name: Run Pytest Test Suite
         run: |
           export PYTHONPATH=backend
@@ -65,7 +70,7 @@ jobs:
       - name: Install Dependencies & Build Frontend
         run: |
           npm install --no-package-lock
-          cd frontend && npm install --no-package-lock && npm run build && cd ..
+          cd frontend && npm install --no-package-lock && npm audit --omit=dev --audit-level=critical && npm run build && cd ..
           npx playwright install chromium --with-deps
 
       - name: Start Servers & Run Playwright E2E Tests
@@ -222,6 +227,10 @@ jobs:
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
+
+      - name: Validate Docker Compose Configuration
+        run: |
+          docker compose config -q
 
       - name: Build Backend Image
         uses: docker/build-push-action@v5

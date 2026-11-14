@@ -1,8 +1,15 @@
 name: Deploy Pipeline
 
 on:
-  push:
+  workflow_run:
+    workflows: ["CI Pipeline — Backend Pytest & Playwright Unified API/UI"]
+    types: [completed]
     branches: [ main ]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -10,15 +17,20 @@ permissions:
 
 jobs:
   deploy-containers:
-    name: Build & Push SaaS Images to GHCR
+    name: Build, Scan & Push SaaS Images to GHCR
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
       - name: Set lower case repository name
         id: repo_name
         run: |
+          IMAGE_SHA="${{ github.event.workflow_run.head_sha || github.sha }}"
           echo "REPO_LOWER=$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')" >> $GITHUB_ENV
+          echo "IMAGE_SHA=${IMAGE_SHA}" >> $GITHUB_ENV
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
@@ -33,22 +45,56 @@ jobs:
           username: ${{ github.repository_owner }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build & Push Backend Container
+      - name: Build Backend Container (for Trivy Scan)
+        uses: docker/build-push-action@v5
+        with:
+          context: ./backend
+          file: ./backend/Dockerfile
+          load: true
+          push: false
+          tags: ghcr.io/${{ env.REPO_LOWER }}/backend:${{ env.IMAGE_SHA }}
+
+      - name: Trivy Vulnerability Scan (Backend)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ghcr.io/${{ env.REPO_LOWER }}/backend:${{ env.IMAGE_SHA }}
+          format: 'table'
+          exit-code: '1'
+          ignore-unfixed: true
+          severity: 'CRITICAL'
+
+      - name: Push Backend Container
         uses: docker/build-push-action@v5
         with:
           context: ./backend
           file: ./backend/Dockerfile
           push: true
           tags: |
-            ghcr.io/${{ env.REPO_LOWER }}/backend:${{ github.sha }}
-            ghcr.io/${{ env.REPO_LOWER }}/backend:latest
+            ghcr.io/${{ env.REPO_LOWER }}/backend:${{ env.IMAGE_SHA }}
 
-      - name: Build & Push Frontend Container
+      - name: Build Frontend Container (for Trivy Scan)
+        uses: docker/build-push-action@v5
+        with:
+          context: ./frontend
+          file: ./frontend/Dockerfile
+          load: true
+          push: false
+          tags: ghcr.io/${{ env.REPO_LOWER }}/frontend:${{ env.IMAGE_SHA }}
+
+      - name: Trivy Vulnerability Scan (Frontend)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ghcr.io/${{ env.REPO_LOWER }}/frontend:${{ env.IMAGE_SHA }}
+          format: 'table'
+          exit-code: '1'
+          ignore-unfixed: true
+          severity: 'CRITICAL'
+
+      - name: Push Frontend Container
         uses: docker/build-push-action@v5
         with:
           context: ./frontend
           file: ./frontend/Dockerfile
           push: true
           tags: |
-            ghcr.io/${{ env.REPO_LOWER }}/frontend:${{ github.sha }}
-            ghcr.io/${{ env.REPO_LOWER }}/frontend:latest
+            ghcr.io/${{ env.REPO_LOWER }}/frontend:${{ env.IMAGE_SHA }}

@@ -39,12 +39,17 @@ services:
       - "8000:8000"
     environment:
       - PORT=8000
-      - MOCK_K8S_MODE=true
+      - MOCK_K8S_MODE=${MOCK_K8S_MODE:-false}
       - DATABASE_URL=postgresql://postgres:${DB_PASSWORD:-postgres_secret}@postgres:5432/k8s_pulse
       - REDIS_URL=redis://redis:6379/0
       - JWT_SECRET_KEY=${JWT_SECRET_KEY:-zelqora_prod_jwt_secret_change_me_in_env}
       - ZELQORA_ENC_KEY=${ZELQORA_ENC_KEY:-}
       - CORS_ORIGINS=http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
     depends_on:
       postgres:
         condition: service_healthy
@@ -58,9 +63,10 @@ services:
       dockerfile: Dockerfile
     container_name: k8s-pulse-frontend
     ports:
-      - "3000:80"
+      - "3000:8080"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     restart: unless-stopped
 
 volumes:
