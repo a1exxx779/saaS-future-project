@@ -101,7 +101,7 @@ class EventBroadcaster:
         self._is_closing = False
 
     def subscribe(self) -> asyncio.Queue:
-        q: asyncio.Queue = asyncio.Queue()
+        q: asyncio.Queue = asyncio.Queue(maxsize=256)
         self._listeners.add(q)
         return q
 
@@ -154,7 +154,12 @@ class EventBroadcaster:
     async def _fanout_local(self, event_data: dict):
         for q in list(self._listeners):
             try:
-                await q.put(event_data)
+                if q.full():
+                    try:
+                        q.get_nowait()
+                    except Exception:
+                        pass
+                q.put_nowait(event_data)
             except Exception:
                 pass
 

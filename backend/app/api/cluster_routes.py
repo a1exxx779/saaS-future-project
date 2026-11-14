@@ -240,6 +240,7 @@ async def get_cluster_detail(cluster_id: str, db: Session = Depends(get_db), use
                 nodes=[NodeStatus(**n) for n in t.get("nodes", [])],
                 issues=[PodIssue(**i) for i in t.get("issues", [])],
                 namespaces=[NamespaceUsage(**ns) for ns in t.get("namespaces", [])],
+                workloads=t.get("workloads", []),
                 last_checked_at=cluster.last_telemetry_pushed_at or datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
                 token_prefix=token_pfx,
             )
