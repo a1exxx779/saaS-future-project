@@ -160,19 +160,35 @@ jobs:
             exit 1
           fi
 
-          # 2. Start ZELQORA Outbound Agent
-          python -u agent.py --cluster="Live KinD Fleet" --url=http://127.0.0.1:8000/api/v1/telemetry/push --interval=2 > agent.log 2>&1 &
+          # 2. Authenticate CI Operator & Register Live KinD Cluster to receive dynamic agent token
+          curl -s -X POST http://127.0.0.1:8000/api/v1/auth/register \
+            -H "Content-Type: application/json" \
+            -d '{"email":"ci-operator@zelqora.io","password":"ZelqoraCI2026!","full_name":"CI Operator"}' > /dev/null
+          JWT_TOKEN=$(curl -s -X POST http://127.0.0.1:8000/api/v1/auth/login \
+            -H "Content-Type: application/json" \
+            -d '{"email":"ci-operator@zelqora.io","password":"ZelqoraCI2026!"}' | python3 -c "import sys,json; print(json.load(sys.stdin)['access_token'])")
+
+          REG_RES=$(curl -s -X POST http://127.0.0.1:8000/api/v1/clusters \
+            -H "Authorization: Bearer $JWT_TOKEN" \
+            -H "Content-Type: application/json" \
+            -d '{"name":"Live KinD Fleet","is_mock":false,"kubeconfig_content":"agent-push"}')
+          CLUSTER_ID=$(echo "$REG_RES" | python3 -c "import sys,json; print(json.load(sys.stdin)['cluster_id'])")
+          AGENT_TOKEN=$(echo "$REG_RES" | python3 -c "import sys,json; print(json.load(sys.stdin)['agent_token'])")
+
+          # 3. Start ZELQORA Outbound Agent with dynamic per-cluster token
+          python -u agent.py --cluster="Live KinD Fleet" --cluster-id="$CLUSTER_ID" --token="$AGENT_TOKEN" --url=http://127.0.0.1:8000/api/v1/telemetry/push --interval=2 > agent.log 2>&1 &
           AGENT_PID=$!
           
           sleep 5
 
           echo "=== DISCOVERED CLUSTERS FROM REAL K8S ==="
-          curl -s http://127.0.0.1:8000/api/v1/clusters
+          curl -s -H "Authorization: Bearer $JWT_TOKEN" http://127.0.0.1:8000/api/v1/clusters
           echo ""
 
           echo "=== DISPATCHING ZERO-DOWNTIME SELF-HEAL TO LIVE CLUSTER ==="
-          HEAL_RES=$(curl -s -X POST "http://127.0.0.1:8000/api/v1/clusters/cluster-live-kind-fleet/self-heal?pod_name=payment-service&namespace=production&action=restart")
+          HEAL_RES=$(curl -s -X POST -H "Authorization: Bearer $JWT_TOKEN" "http://127.0.0.1:8000/api/v1/clusters/$CLUSTER_ID/self-heal?pod_name=payment-service&namespace=production&action=restart")
           echo "Self-Heal Response: $HEAL_RES"
+          echo "$HEAL_RES" | grep -q "QUEUED_FOR_AGENT" || { echo "❌ Self-heal failed to queue!"; cat agent.log || true; exit 1; }
           
           # Wait for agent to pull task and execute kubectl rollout restart
           sleep 6

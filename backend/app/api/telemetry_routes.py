@@ -209,7 +209,6 @@ class EventBroadcaster:
 broadcaster = EventBroadcaster()
 
 
-
 # Real-Time Server-Sent Events (SSE) Telemetry Stream
 @router.get("/stream/events")
 async def stream_live_telemetry_events(
@@ -268,10 +267,14 @@ async def ingest_agent_telemetry(
     c_id = payload.cluster_id or f"cluster-{payload.cluster_name.lower().replace(' ', '-')}"
 
     # Verify token strictly against dynamic token registry — zero backdoor bypasses
-    token_rec = db.query(ClusterTokenDB).filter(
-        ClusterTokenDB.token_hash == provided_hash,
-        ClusterTokenDB.is_revoked.is_(False),
-    ).first()
+    token_rec = (
+        db.query(ClusterTokenDB)
+        .filter(
+            ClusterTokenDB.token_hash == provided_hash,
+            ClusterTokenDB.is_revoked.is_(False),
+        )
+        .first()
+    )
 
     if not token_rec or token_rec.cluster_id != c_id:
         if token_rec:
@@ -284,7 +287,6 @@ async def ingest_agent_telemetry(
             detail=f"Security violation: Invalid or revoked agent token for cluster '{c_id}'.",
         )
     token_rec.last_used_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
-
 
     cluster = db.query(ClusterDB).filter(ClusterDB.id == c_id).first()
     now_iso = datetime.now(timezone.utc).isoformat()
@@ -345,9 +347,7 @@ async def ingest_agent_telemetry(
             diag["ai_provider"] = "Deterministic SRE Engine (Built-in)"
             diag["confidence_score"] = 0.92
 
-        resolved_act_type = diag.get("action_type") or infer_action_type_from_issue(
-            p_status, p_reason, p_msg, diag.get("kubectl_fix_cmd")
-        )
+        resolved_act_type = diag.get("action_type") or infer_action_type_from_issue(p_status, p_reason, p_msg, diag.get("kubectl_fix_cmd"))
         iss_dict["root_cause"] = diag.get("root_cause")
         iss_dict["action_type"] = resolved_act_type
         iss_dict["suggested_action"] = diag.get("suggested_action")
@@ -358,11 +358,7 @@ async def ingest_agent_telemetry(
         iss_dict["ai_provider"] = diag.get("ai_provider")
         enriched_issues.append(iss_dict)
 
-        existing_inc = (
-            db.query(IncidentDB)
-            .filter(IncidentDB.cluster_id == c_id, IncidentDB.pod_name == p_name, IncidentDB.status == "ACTIVE")
-            .first()
-        )
+        existing_inc = db.query(IncidentDB).filter(IncidentDB.cluster_id == c_id, IncidentDB.pod_name == p_name, IncidentDB.status == "ACTIVE").first()
         if not existing_inc:
             db.add(
                 IncidentDB(
@@ -395,9 +391,7 @@ async def ingest_agent_telemetry(
                     iss_dict["auto_heal_throttled"] = True
                     base_sug = iss_dict.get("suggested_action") or ""
                     if "Cooldown Active" not in base_sug:
-                        iss_dict["suggested_action"] = (
-                            f"{base_sug} [⚠️ Auto-Heal Cooldown Active: Escalated to SRE after 2 attempts in 10m]".strip()
-                        )
+                        iss_dict["suggested_action"] = f"{base_sug} [⚠️ Auto-Heal Cooldown Active: Escalated to SRE after 2 attempts in 10m]".strip()
                 else:
                     iss_dict["auto_heal_throttled"] = False
                     auto_act_id = f"act-ai-{uuid.uuid4().hex[:8]}"
@@ -444,21 +438,13 @@ async def ingest_agent_telemetry(
     cluster.last_telemetry_pushed_at = now_iso
 
     if payload.issues is not None and payload.problematic_pods_count == len(pushed_issues):
-        open_incidents = (
-            db.query(IncidentDB)
-            .filter(IncidentDB.cluster_id == c_id, IncidentDB.status == "ACTIVE")
-            .all()
-        )
+        open_incidents = db.query(IncidentDB).filter(IncidentDB.cluster_id == c_id, IncidentDB.status == "ACTIVE").all()
         for inc in open_incidents:
             if inc.pod_name not in active_issue_pods:
                 inc.status = "RESOLVED"
                 inc.resolved_at = utc_now_str()
 
-        dispatched_actions = (
-            db.query(RemediationActionDB)
-            .filter(RemediationActionDB.cluster_id == c_id, RemediationActionDB.status == "DISPATCHED")
-            .all()
-        )
+        dispatched_actions = db.query(RemediationActionDB).filter(RemediationActionDB.cluster_id == c_id, RemediationActionDB.status == "DISPATCHED").all()
         for d_act in dispatched_actions:
             if d_act.pod_name not in active_issue_pods:
                 d_act.status = "COMPLETED"
@@ -492,33 +478,41 @@ async def ingest_agent_telemetry(
         loop = asyncio.get_event_loop()
         if loop.is_running():
             asyncio.create_task(
-                broadcaster.broadcast({
-                    "event": "CLUSTER_TELEMETRY_UPDATED",
-                    "cluster_id": c_id,
-                    "cluster_name": payload.cluster_name,
-                    "overall_status": payload.overall_status,
-                    "problematic_pods_count": payload.problematic_pods_count,
-                    "cluster_data": cluster_dict,
-                    "timestamp": datetime.now(timezone.utc).isoformat(),
-                })
+                broadcaster.broadcast(
+                    {
+                        "event": "CLUSTER_TELEMETRY_UPDATED",
+                        "cluster_id": c_id,
+                        "cluster_name": payload.cluster_name,
+                        "overall_status": payload.overall_status,
+                        "problematic_pods_count": payload.problematic_pods_count,
+                        "cluster_data": cluster_dict,
+                        "timestamp": datetime.now(timezone.utc).isoformat(),
+                    }
+                )
             )
     except Exception:
         pass
 
     # Dispatch pending two-way remediation actions to agent (from DB)
-    pending_actions_db = db.query(RemediationActionDB).filter(
-        RemediationActionDB.cluster_id == c_id,
-        RemediationActionDB.status == "PENDING",
-    ).all()
+    pending_actions_db = (
+        db.query(RemediationActionDB)
+        .filter(
+            RemediationActionDB.cluster_id == c_id,
+            RemediationActionDB.status == "PENDING",
+        )
+        .all()
+    )
     pending_actions = []
     for act in pending_actions_db:
-        pending_actions.append({
-            "action_id": act.id,
-            "action_type": act.action_type,
-            "pod_name": act.pod_name,
-            "namespace": act.namespace,
-            "queued_at": act.queued_at,
-        })
+        pending_actions.append(
+            {
+                "action_id": act.id,
+                "action_type": act.action_type,
+                "pod_name": act.pod_name,
+                "namespace": act.namespace,
+                "queued_at": act.queued_at,
+            }
+        )
         act.status = "DISPATCHED"
         act.dispatched_at = datetime.now(timezone.utc).isoformat()
     db.commit()
@@ -540,10 +534,14 @@ def agent_handshake(
     token_valid = False
     if x_zelqora_agent_token:
         t_hash = hashlib.sha256(x_zelqora_agent_token.encode()).hexdigest()
-        token_record = db.query(ClusterTokenDB).filter(
-            ClusterTokenDB.token_hash == t_hash,
-            ClusterTokenDB.is_revoked.is_(False),
-        ).first()
+        token_record = (
+            db.query(ClusterTokenDB)
+            .filter(
+                ClusterTokenDB.token_hash == t_hash,
+                ClusterTokenDB.is_revoked.is_(False),
+            )
+            .first()
+        )
         token_valid = token_record is not None
 
     return {
@@ -579,10 +577,14 @@ async def acknowledge_remediation_execution(
     c_id = payload.cluster_id or f"cluster-{payload.cluster_name.lower().replace(' ', '-')}"
 
     # Verify agent token against dynamic cluster registry
-    token_rec = db.query(ClusterTokenDB).filter(
-        ClusterTokenDB.token_hash == provided_hash,
-        ClusterTokenDB.is_revoked.is_(False),
-    ).first()
+    token_rec = (
+        db.query(ClusterTokenDB)
+        .filter(
+            ClusterTokenDB.token_hash == provided_hash,
+            ClusterTokenDB.is_revoked.is_(False),
+        )
+        .first()
+    )
 
     if not token_rec or token_rec.cluster_id != c_id:
         raise HTTPException(
@@ -631,11 +633,7 @@ async def acknowledge_remediation_execution(
         act_rec.completed_at = now_iso
 
     if final_status == "COMPLETED":
-        open_incs = (
-            db.query(IncidentDB)
-            .filter(IncidentDB.cluster_id == c_id, IncidentDB.status == "ACTIVE")
-            .all()
-        )
+        open_incs = db.query(IncidentDB).filter(IncidentDB.cluster_id == c_id, IncidentDB.status == "ACTIVE").all()
         now_utc = utc_now_str()
         for inc in open_incs:
             if inc.pod_name == payload.pod_name or (inc.pod_name and inc.pod_name.startswith(payload.pod_name)):
@@ -675,4 +673,3 @@ async def acknowledge_remediation_execution(
         "pod_name": payload.pod_name,
         "timestamp": now_iso,
     }
-

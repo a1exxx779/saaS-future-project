@@ -18,6 +18,7 @@ from app.db.models import ClusterDB, IncidentDB, UserDB
 from app.services.ai_copilot import diagnose_pod_issue
 
 router = APIRouter()
+ws_router = APIRouter()
 
 BLOCKED_PATTERNS = [
     r"\brm\s+-[rfRF]{1,4}\b",
@@ -90,11 +91,7 @@ def execute_sre_command(command: str, db: Session, cluster_id: Optional[str] = N
         arg_target = parts[1] if len(parts) > 1 else cluster_id
         target_c = None
         if arg_target:
-            target_c = (
-                db.query(ClusterDB)
-                .filter((ClusterDB.id == arg_target) | (ClusterDB.name.ilike(f"%{arg_target}%")))
-                .first()
-            )
+            target_c = db.query(ClusterDB).filter((ClusterDB.id == arg_target) | (ClusterDB.name.ilike(f"%{arg_target}%"))).first()
         if not target_c:
             target_c = db.query(ClusterDB).first()
 
@@ -196,11 +193,7 @@ def execute_sre_command(command: str, db: Session, cluster_id: Optional[str] = N
         arg_target = parts[1] if len(parts) > 1 else cluster_id
         target_c = None
         if arg_target:
-            target_c = (
-                db.query(ClusterDB)
-                .filter((ClusterDB.id == arg_target) | (ClusterDB.name.ilike(f"%{arg_target}%")))
-                .first()
-            )
+            target_c = db.query(ClusterDB).filter((ClusterDB.id == arg_target) | (ClusterDB.name.ilike(f"%{arg_target}%"))).first()
         if not target_c:
             target_c = db.query(ClusterDB).first()
 
@@ -221,7 +214,11 @@ def execute_sre_command(command: str, db: Session, cluster_id: Optional[str] = N
     if main_cmd == "kubectl":
         sub_cmd = parts[1].lower() if len(parts) > 1 else ""
         if sub_cmd in ("delete", "apply", "create", "patch", "edit", "exec", "run", "drain", "cordon"):
-            return "", f"Security Guard: Destructive command 'kubectl {sub_cmd}' is prohibited in the diagnostic cloud shell. Use the automated UI remediation engine.", 1
+            return (
+                "",
+                f"Security Guard: Destructive command 'kubectl {sub_cmd}' is prohibited in the diagnostic cloud shell. Use the automated UI remediation engine.",
+                1,
+            )
 
         allowed_subcmds = ("get", "describe", "logs", "top", "version")
         if sub_cmd not in allowed_subcmds and sub_cmd != "":
@@ -353,7 +350,11 @@ def _generate_kubectl_from_db(parts: list[str], db: Session, cluster_id: Optiona
 
         if tail_found:
             return f"[{time.strftime('%Y-%m-%dT%H:%M:%SZ')}] Streaming log tail for '{pod_name}':\n{tail_found}", "", 0
-        return f"[{time.strftime('%Y-%m-%dT%H:%M:%SZ')}] No active log streams or CrashLoop stdout buffer available for '{pod_name}' in current telemetry window.", "", 0
+        return (
+            f"[{time.strftime('%Y-%m-%dT%H:%M:%SZ')}] No active log streams or CrashLoop stdout buffer available for '{pod_name}' in current telemetry window.",
+            "",
+            0,
+        )
 
     return f"Resources queried for command '{' '.join(parts)}'. Use 'kubectl get all -A' or 'kubectl top nodes' for fleet telemetry.", "", 0
 
@@ -393,7 +394,7 @@ def execute_terminal_command(req: TerminalExecRequest, db: Session = Depends(get
     )
 
 
-@router.websocket("/terminal/ws")
+@ws_router.websocket("/terminal/ws")
 async def terminal_websocket_endpoint(
     websocket: WebSocket,
     token: Optional[str] = None,
@@ -411,10 +412,9 @@ async def terminal_websocket_endpoint(
 
     if not authenticated and not is_testing:
         await websocket.accept()
-        await websocket.send_text(json.dumps({
-            "type": "raw",
-            "data": "\r\n\x1b[31m[SECURITY GUARD] Access Denied: Bearer token required for Cloud Shell session.\x1b[0m\r\n"
-        }))
+        await websocket.send_text(
+            json.dumps({"type": "raw", "data": "\r\n\x1b[31m[SECURITY GUARD] Access Denied: Bearer token required for Cloud Shell session.\x1b[0m\r\n"})
+        )
         await websocket.close(code=1008)
         return
 
@@ -430,11 +430,7 @@ async def terminal_websocket_endpoint(
     prompt_str = "\r\n\x1b[38;2;192;132;252mzelqora@fleet-sre\x1b[0m:\x1b[38;2;6;182;212m/k8s\x1b[0m$ "
 
     # Send initial welcome and prompt
-    await websocket.send_text(json.dumps({
-        "type": "raw",
-        "data": welcome_banner + prompt_str,
-        "text": welcome_banner + prompt_str
-    }))
+    await websocket.send_text(json.dumps({"type": "raw", "data": welcome_banner + prompt_str, "text": welcome_banner + prompt_str}))
 
     current_line = ""
     autocomplete_candidates = [
@@ -481,41 +477,28 @@ async def terminal_websocket_endpoint(
 
             if is_json and command_to_exec:
                 # Echo the pill command to screen
-                await websocket.send_text(json.dumps({
-                    "type": "raw",
-                    "data": f"{command_to_exec}\r\n"
-                }))
+                await websocket.send_text(json.dumps({"type": "raw", "data": f"{command_to_exec}\r\n"}))
 
                 if command_to_exec.lower() == "clear":
-                    await websocket.send_text(json.dumps({
-                        "type": "raw",
-                        "data": "\x1b[2J\x1b[H" + prompt_str
-                    }))
+                    await websocket.send_text(json.dumps({"type": "raw", "data": "\x1b[2J\x1b[H" + prompt_str}))
                     current_line = ""
                     continue
 
                 is_safe, reason = is_command_safe(command_to_exec)
                 if not is_safe:
-                    await websocket.send_text(json.dumps({
-                        "type": "raw",
-                        "data": f"\x1b[38;2;239;68;68m❌ BLOCKED BY SRE GUARD: {reason}\x1b[0m\r\n" + prompt_str
-                    }))
+                    await websocket.send_text(
+                        json.dumps({"type": "raw", "data": f"\x1b[38;2;239;68;68m❌ BLOCKED BY SRE GUARD: {reason}\x1b[0m\r\n" + prompt_str})
+                    )
                     current_line = ""
                     continue
 
                 loop = asyncio.get_event_loop()
-                stdout, stderr, exit_code = await loop.run_in_executor(
-                    None, execute_sre_command, command_to_exec, db, None
-                )
+                stdout, stderr, exit_code = await loop.run_in_executor(None, execute_sre_command, command_to_exec, db, None)
                 output_text = stdout if exit_code == 0 else (stderr or stdout)
                 formatted_lines = output_text.replace("\n", "\r\n")
                 color_code = "\x1b[38;2;167;243;208m" if exit_code == 0 else "\x1b[38;2;248;113;113m"
 
-                await websocket.send_text(json.dumps({
-                    "type": "raw",
-                    "data": f"{color_code}{formatted_lines}\x1b[0m\r\n" + prompt_str,
-                    "text": output_text
-                }))
+                await websocket.send_text(json.dumps({"type": "raw", "data": f"{color_code}{formatted_lines}\x1b[0m\r\n" + prompt_str, "text": output_text}))
                 current_line = ""
                 continue
 
@@ -532,52 +515,38 @@ async def terminal_websocket_endpoint(
                         continue
 
                     if trimmed_cmd.lower() == "clear":
-                        await websocket.send_text(json.dumps({
-                            "type": "raw",
-                            "data": "\x1b[2J\x1b[H" + prompt_str
-                        }))
+                        await websocket.send_text(json.dumps({"type": "raw", "data": "\x1b[2J\x1b[H" + prompt_str}))
                         current_line = ""
                         continue
 
                     is_safe, reason = is_command_safe(trimmed_cmd)
                     if not is_safe:
-                        await websocket.send_text(json.dumps({
-                            "type": "raw",
-                            "data": f"\x1b[38;2;239;68;68m❌ BLOCKED BY SRE GUARD: {reason}\x1b[0m\r\n" + prompt_str
-                        }))
+                        await websocket.send_text(
+                            json.dumps({"type": "raw", "data": f"\x1b[38;2;239;68;68m❌ BLOCKED BY SRE GUARD: {reason}\x1b[0m\r\n" + prompt_str})
+                        )
                         current_line = ""
                         continue
 
                     loop = asyncio.get_event_loop()
-                    stdout, stderr, exit_code = await loop.run_in_executor(
-                        None, execute_sre_command, trimmed_cmd, db, None
-                    )
+                    stdout, stderr, exit_code = await loop.run_in_executor(None, execute_sre_command, trimmed_cmd, db, None)
                     output_text = stdout if exit_code == 0 else (stderr or stdout)
                     formatted_lines = output_text.replace("\n", "\r\n")
                     color_code = "\x1b[38;2;167;243;208m" if exit_code == 0 else "\x1b[38;2;248;113;113m"
 
-                    await websocket.send_text(json.dumps({
-                        "type": "raw",
-                        "data": f"{color_code}{formatted_lines}\x1b[0m\r\n" + prompt_str,
-                        "text": output_text
-                    }))
+                    await websocket.send_text(
+                        json.dumps({"type": "raw", "data": f"{color_code}{formatted_lines}\x1b[0m\r\n" + prompt_str, "text": output_text})
+                    )
                     current_line = ""
 
                 # Backspace (\x7f or \x08)
                 elif char in ("\x7f", "\x08"):
                     if len(current_line) > 0:
                         current_line = current_line[:-1]
-                        await websocket.send_text(json.dumps({
-                            "type": "raw",
-                            "data": "\b \b"
-                        }))
+                        await websocket.send_text(json.dumps({"type": "raw", "data": "\b \b"}))
 
                 # Ctrl + C (\x03)
                 elif char == "\x03":
-                    await websocket.send_text(json.dumps({
-                        "type": "raw",
-                        "data": "^C\r\n" + prompt_str
-                    }))
+                    await websocket.send_text(json.dumps({"type": "raw", "data": "^C\r\n" + prompt_str}))
                     current_line = ""
 
                 # Tab Key Autocompletion (\t)
@@ -585,26 +554,17 @@ async def terminal_websocket_endpoint(
                     if current_line:
                         matches = [c for c in autocomplete_candidates if c.startswith(current_line)]
                         if len(matches) == 1:
-                            completion = matches[0][len(current_line):]
+                            completion = matches[0][len(current_line) :]
                             current_line = matches[0]
-                            await websocket.send_text(json.dumps({
-                                "type": "raw",
-                                "data": completion
-                            }))
+                            await websocket.send_text(json.dumps({"type": "raw", "data": completion}))
                         elif len(matches) > 1:
                             suggestions = "\r\n" + "   ".join(matches) + "\r\n" + prompt_str + current_line
-                            await websocket.send_text(json.dumps({
-                                "type": "raw",
-                                "data": suggestions
-                            }))
+                            await websocket.send_text(json.dumps({"type": "raw", "data": suggestions}))
 
                 # Printable Characters
                 elif ord(char) >= 32:
                     current_line += char
-                    await websocket.send_text(json.dumps({
-                        "type": "raw",
-                        "data": char
-                    }))
+                    await websocket.send_text(json.dumps({"type": "raw", "data": char}))
 
     except WebSocketDisconnect:
         pass
