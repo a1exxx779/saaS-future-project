@@ -1,3 +1,5 @@
+import hashlib
+import logging
 import os
 import time
 from collections import defaultdict
@@ -7,6 +9,7 @@ from pathlib import Path
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -62,6 +65,15 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
 
         req_times.append(now)
         self.requests[client_ip] = req_times
+        if len(self.requests) > 1000:
+            self.requests = defaultdict(
+                list,
+                {
+                    k: [t for t in v if now - t < window]
+                    for k, v in self.requests.items()
+                    if any(now - t < window for t in v)
+                },
+            )
         return await call_next(request)
 
 
@@ -168,19 +180,20 @@ def readiness_probe(db: Session = Depends(get_db)):
         db.execute(text("SELECT 1"))
         db_status = "healthy"
     except Exception as ex:
-        db_status = f"unhealthy: {ex}"
+        logging.getLogger("zelqora").warning("Readiness DB check failed: %s", ex)
+        db_status = "unhealthy"
 
     is_ready = db_status == "healthy"
     status_code = 200 if is_ready else 503
 
-    return Response(
-        content=(
-            f'{{"status": "{"pass" if is_ready else "fail"}", "database": "{db_status}", '
-            f'"poller": "{"running" if poller_service.is_running else "stopped"}", '
-            f'"uptime_seconds": {round(time.time() - _STARTUP_TIME, 1)}}}'
-        ),
+    return JSONResponse(
         status_code=status_code,
-        media_type="application/json",
+        content={
+            "status": "pass" if is_ready else "fail",
+            "database": db_status,
+            "poller": "running" if poller_service.is_running else "stopped",
+            "uptime_seconds": round(time.time() - _STARTUP_TIME, 1),
+        },
     )
 
 
@@ -216,10 +229,8 @@ zelqora_active_incidents {active_incidents}
     return Response(content=metrics_text, media_type="text/plain")
 
 
-@app.get("/agent.py", tags=["agent"])
-@app.get("/api/v1/agent.py", tags=["agent"])
-def download_agent_script():
-    """Serves the zero-dependency Python push agent directly from the ZELQORA server."""
+def _resolve_agent_script_content() -> tuple[str, str]:
+    """Resolves the canonical outbound agent script and its SHA-256 hex digest."""
     candidate_paths = [
         Path(__file__).resolve().parent.parent.parent / "agent.py",
         Path(__file__).resolve().parent / "agent" / "push_agent.py",
@@ -227,5 +238,26 @@ def download_agent_script():
     ]
     for p in candidate_paths:
         if p.exists():
-            return Response(content=p.read_text(encoding="utf-8"), media_type="text/x-python")
+            content = p.read_text(encoding="utf-8")
+            sha256_hex = hashlib.sha256(content.encode("utf-8")).hexdigest()
+            return content, sha256_hex
     raise HTTPException(status_code=404, detail="agent.py not found on server")
+
+
+@app.get("/agent.py", tags=["agent"])
+@app.get("/api/v1/agent.py", tags=["agent"])
+def download_agent_script():
+    """Serves the zero-dependency Python push agent directly from the ZELQORA server."""
+    content, sha256_hex = _resolve_agent_script_content()
+    return Response(
+        content=content,
+        media_type="text/x-python",
+        headers={"X-Agent-SHA256": sha256_hex},
+    )
+
+
+@app.get("/api/v1/agent/checksum", tags=["agent"])
+def get_agent_checksum():
+    """Returns the SHA-256 checksum of the served outbound agent script."""
+    _, sha256_hex = _resolve_agent_script_content()
+    return {"sha256": sha256_hex, "algorithm": "SHA-256"}

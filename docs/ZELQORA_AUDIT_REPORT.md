@@ -426,25 +426,25 @@ Each step is sized to be **one PR**, has a concrete scope, and a **done-when** c
 
 ## Quick-start checklist (copy into your issue tracker)
 
-- [ ] 1 Auth deny-by-default + `apiFetch`
-- [ ] 2 Remove host terminal; strict kubectl allow-list
-- [ ] 3 Remediation input validation (server + agent)
-- [ ] 4 Per-cluster agent tokens only; auth on `remediation-ack`
-- [ ] 5 Mandatory `JWT_SECRET_KEY`, env CORS, close DB/Redis ports
-- [ ] 6 Encrypt kubeconfigs + AI key; `connection_mode` column
-- [ ] 7 Honest remediation (revert poller auto-heal; no fake SUCCESS)
-- [ ] 8 Remove fabricated metrics & compliance labels
-- [ ] 9 Roles + tenancy
-- [ ] 10 Audit log
-- [ ] 11 Alembic only
-- [ ] 12 Single agent source, working Docker/Helm
-- [ ] 13 Async AI worker
-- [ ] 14 Snapshot history + real trends
-- [ ] 15 Policy engine + approvals + auto-rollback
-- [ ] 16 CI gates & image hardening
-- [ ] 17 Router, TS, safe markdown, component split
-- [ ] 18 Real direct-mode + coverage ≥80%
-- [ ] 19 Onboarding + incident timeline
-- [ ] 20 Integrations
+- [x] 1 Auth deny-by-default + `apiFetch`
+- [x] 2 Remove host terminal; strict kubectl allow-list
+- [x] 3 Remediation input validation (server + agent)
+- [x] 4 Per-cluster agent tokens only; auth on `remediation-ack`
+- [x] 5 Mandatory `JWT_SECRET_KEY`, env CORS, close DB/Redis ports
+- [x] 6 Encrypt kubeconfigs + AI key; `connection_mode` column
+- [x] 7 Honest remediation (revert poller auto-heal; no fake SUCCESS)
+- [x] 8 Remove fabricated metrics & compliance labels
+- [x] 9 Roles + tenancy
+- [x] 10 Audit log
+- [x] 11 Alembic only
+- [x] 12 Single agent source, working Docker/Helm
+- [x] 13 Async AI worker
+- [x] 14 Snapshot history + real trends
+- [x] 15 Policy engine + approvals + auto-rollback
+- [x] 16 CI gates & image hardening
+- [x] 17 Router, TS, safe markdown, component split
+- [x] 18 Real direct-mode + coverage ≥80%
+- [x] 19 Onboarding + incident timeline
+- [x] 20 Integrations
 
 > **Tip:** do Steps 1–8 as eight small PRs (or one PR per step group 1–4, 5–6, 7–8). Each is independently testable and removes a verified finding from the audit.
