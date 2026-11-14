@@ -55,7 +55,7 @@ jobs:
           tags: ghcr.io/${{ env.REPO_LOWER }}/backend:${{ env.IMAGE_SHA }}
 
       - name: Trivy Vulnerability Scan (Backend)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: ghcr.io/${{ env.REPO_LOWER }}/backend:${{ env.IMAGE_SHA }}
           format: 'table'
@@ -82,7 +82,7 @@ jobs:
           tags: ghcr.io/${{ env.REPO_LOWER }}/frontend:${{ env.IMAGE_SHA }}
 
       - name: Trivy Vulnerability Scan (Frontend)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: ghcr.io/${{ env.REPO_LOWER }}/frontend:${{ env.IMAGE_SHA }}
           format: 'table'
