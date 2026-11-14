@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Bot, Send, Trash2, X, Minimize2, Maximize2, Sparkles, Check, Copy, Terminal, Shield, Cpu, RefreshCw, Zap, ShieldAlert, CheckCircle2, XCircle } from 'lucide-react';
+import { Bot, Send, Trash2, X, Minimize2, Maximize2, Check, Copy, Terminal, RefreshCw, Zap, ShieldAlert, CheckCircle2, XCircle } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 
 export default function AiChatWindow({

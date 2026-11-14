@@ -80,7 +80,9 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           OWNER="${{ github.repository_owner }}"
-          PKG_NAME=$(echo "${{ github.event.repository.name }}/${{ matrix.component }}" | tr '[:upper:]' '[:lower:]')
+          REPO_LOWER=$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')
+          REPO_NAME="${REPO_LOWER#*/}"
+          PKG_NAME="${REPO_NAME}/${{ matrix.component }}"
           ENCODED_PKG=$(python3 -c "import urllib.parse, sys; print(urllib.parse.quote(sys.argv[1], safe=''))" "$PKG_NAME")
           echo "Pruning GHCR package versions for ${OWNER}/${PKG_NAME}..."
           VERSIONS_JSON=$(gh api "/users/${OWNER}/packages/container/${ENCODED_PKG}/versions?per_page=100" 2>/dev/null || echo "[]")
