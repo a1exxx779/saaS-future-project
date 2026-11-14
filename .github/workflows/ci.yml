@@ -225,14 +225,12 @@ jobs:
 
   build-containers:
     name: Docker Build Verification
+    if: github.event_name == 'pull_request'
     needs: [playwright-e2e, live-kind-k8s-e2e]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -248,6 +246,8 @@ jobs:
           file: ./backend/Dockerfile
           push: false
           tags: k8s-pulse-backend:ci
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
 
       - name: Build Frontend Image
         uses: docker/build-push-action@v5
@@ -256,6 +256,8 @@ jobs:
           file: ./frontend/Dockerfile
           push: false
           tags: k8s-pulse-frontend:ci
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
 
       - name: Build Agent Image
         uses: docker/build-push-action@v5
@@ -264,3 +266,5 @@ jobs:
           file: ./agent/Dockerfile
           push: false
           tags: k8s-pulse-agent:ci
+          cache-from: type=gha,scope=agent
+          cache-to: type=gha,mode=max,scope=agent
