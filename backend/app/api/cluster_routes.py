@@ -7,14 +7,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from app.api.auth import get_current_user
 from app.api.telemetry_routes import broadcaster
 from app.core.cache import response_cache
 from app.core.crypto import decrypt_secret, encrypt_secret
+from app.core.rbac import get_scoped_cluster, require_role, scoped_query
 from app.db.database import get_db
 from app.db.models import ClusterDB, ClusterTokenDB, IncidentDB, UserDB
 from app.k8s.collector import K8sClusterCollector, validate_kubeconfig_connection
@@ -28,6 +28,7 @@ from app.models.schemas import (
 )
 from app.services.ai_copilot import diagnose_pod_issue
 from app.services.ai_gateway import _AI_CONFIG, call_custom_ai_copilot
+from app.services.audit import get_client_ip, record_audit_event
 from app.services.metrics_trend import generate_24h_metrics_trend
 
 router = APIRouter()
@@ -43,7 +44,7 @@ class ClusterAddRequest(BaseModel):
 
 
 @router.post("/clusters/validate")
-def validate_cluster_credentials(req: ClusterAddRequest):
+def validate_cluster_credentials(req: ClusterAddRequest, user: UserDB = Depends(require_role("operator"))):
     """Pre-flight connection probe to test Kubeconfig validity and network reachability without saving to database."""
     if req.is_mock:
         return {
@@ -72,16 +73,13 @@ def health_check():
 
 
 @router.get("/clusters", response_model=list[ClusterOverview])
-def list_clusters(db: Session = Depends(get_db), user: Optional[UserDB] = Depends(get_current_user)):
-    cache_key = f"clusters_list_{user.id if user else 'public'}"
+def list_clusters(db: Session = Depends(get_db), user: UserDB = Depends(require_role("viewer"))):
+    cache_key = f"clusters_list_{user.org_id}"
     cached = response_cache.get(cache_key)
     if cached:
         return cached
 
-    if user:
-        clusters_db = db.query(ClusterDB).filter((ClusterDB.owner_id == user.id) | (ClusterDB.owner_id.is_(None))).all()
-    else:
-        clusters_db = db.query(ClusterDB).all()
+    clusters_db = scoped_query(db, ClusterDB, user).all()
 
     overviews = []
     for c in clusters_db:
@@ -158,7 +156,7 @@ def list_clusters(db: Session = Depends(get_db), user: Optional[UserDB] = Depend
 
 # 1-Click Multi-Context Kubeconfig Auto-Discovery
 @router.get("/clusters/discover")
-def discover_local_kubeconfig_clusters():
+def discover_local_kubeconfig_clusters(user: UserDB = Depends(require_role("operator"))):
     """Scans ~/.kube/config for available contexts and returns discoverable clusters."""
     home_dir = Path.home()
     kubeconfig_path = home_dir / ".kube" / "config"
@@ -207,15 +205,13 @@ def discover_local_kubeconfig_clusters():
 
 
 @router.get("/clusters/{cluster_id}", response_model=ClusterOverview)
-async def get_cluster_detail(cluster_id: str, db: Session = Depends(get_db)):
-    cache_key = f"cluster_detail_{cluster_id}"
+async def get_cluster_detail(cluster_id: str, db: Session = Depends(get_db), user: UserDB = Depends(require_role("viewer"))):
+    cache_key = f"cluster_detail_{user.org_id}_{cluster_id}"
     cached = response_cache.get(cache_key)
     if cached:
         return cached
 
-    cluster = db.query(ClusterDB).filter(ClusterDB.id == cluster_id).first()
-    if not cluster:
-        raise HTTPException(status_code=404, detail="Cluster not found in database")
+    cluster = get_scoped_cluster(db, cluster_id, user)
 
     token_pfx = cluster.token.token_prefix if cluster.token and not cluster.token.is_revoked else None
     if cluster.raw_telemetry_json:
@@ -299,7 +295,12 @@ async def get_cluster_detail(cluster_id: str, db: Session = Depends(get_db)):
 
 
 @router.post("/clusters", response_model=ClusterOverview)
-def register_cluster(req: ClusterAddRequest, db: Session = Depends(get_db), user: Optional[UserDB] = Depends(get_current_user)):
+def register_cluster(
+    req: ClusterAddRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: UserDB = Depends(require_role("operator")),
+):
     # Resolve explicit connection_mode instead of overloading kubeconfig_content
     raw_kc = (req.kubeconfig_content or "").strip()
     conn_mode = req.connection_mode or ("mock" if req.is_mock else ("agent-push" if raw_kc == "agent-push" else "direct"))
@@ -324,7 +325,8 @@ def register_cluster(req: ClusterAddRequest, db: Session = Depends(get_db), user
 
     new_cluster = ClusterDB(
         id=new_id,
-        owner_id=user.id if user else None,
+        owner_id=user.id,
+        org_id=user.org_id,
         name=req.name,
         provider=req.provider,
         connection_mode=conn_mode,
@@ -364,6 +366,18 @@ def register_cluster(req: ClusterAddRequest, db: Session = Depends(get_db), user
     db.commit()
     response_cache.clear()
 
+    record_audit_event(
+        db,
+        action="CLUSTER_REGISTER",
+        org_id=user.org_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        target=new_id,
+        result="SUCCESS",
+        ip_address=get_client_ip(request),
+        details=f"name={req.name}, mode={conn_mode}",
+    )
+
     try:
         loop = asyncio.get_event_loop()
         if loop.is_running():
@@ -387,15 +401,10 @@ def register_cluster(req: ClusterAddRequest, db: Session = Depends(get_db), user
 def get_cluster_token_info(
     cluster_id: str,
     db: Session = Depends(get_db),
-    user: Optional[UserDB] = Depends(get_current_user),
+    user: UserDB = Depends(require_role("admin")),
 ):
     """Retrieve security metadata and prefix for a cluster's agent token."""
-    cluster = db.query(ClusterDB).filter(ClusterDB.id == cluster_id).first()
-    if not cluster:
-        raise HTTPException(status_code=404, detail="Cluster not found in database")
-
-    if user and cluster.owner_id and cluster.owner_id != user.id:
-        raise HTTPException(status_code=403, detail="Not authorized to view token for this cluster")
+    get_scoped_cluster(db, cluster_id, user)
 
     token_rec = db.query(ClusterTokenDB).filter(
         ClusterTokenDB.cluster_id == cluster_id,
@@ -437,16 +446,12 @@ def get_cluster_token_info(
 @router.post("/clusters/{cluster_id}/token/rotate", response_model=ClusterTokenResponse)
 def rotate_cluster_token(
     cluster_id: str,
+    request: Request,
     db: Session = Depends(get_db),
-    user: Optional[UserDB] = Depends(get_current_user),
+    user: UserDB = Depends(require_role("admin")),
 ):
     """Revoke existing cluster agent token and generate a fresh cryptographic token."""
-    cluster = db.query(ClusterDB).filter(ClusterDB.id == cluster_id).first()
-    if not cluster:
-        raise HTTPException(status_code=404, detail="Cluster not found in database")
-
-    if user and cluster.owner_id and cluster.owner_id != user.id:
-        raise HTTPException(status_code=403, detail="Not authorized to rotate token for this cluster")
+    get_scoped_cluster(db, cluster_id, user)
 
     raw_token = f"zq_live_{secrets.token_urlsafe(24)}"
     token_hash = hashlib.sha256(raw_token.encode()).hexdigest()
@@ -472,6 +477,18 @@ def rotate_cluster_token(
     db.commit()
     response_cache.clear()
 
+    record_audit_event(
+        db,
+        action="TOKEN_ROTATE",
+        org_id=user.org_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        target=cluster_id,
+        result="SUCCESS",
+        ip_address=get_client_ip(request),
+        details=f"prefix={token_prefix}",
+    )
+
     return ClusterTokenResponse(
         cluster_id=cluster_id,
         token_prefix=token_prefix,
@@ -485,18 +502,15 @@ def rotate_cluster_token(
 
 @router.delete("/clusters")
 def delete_all_clusters(
+    request: Request,
     db: Session = Depends(get_db),
-    user: Optional[UserDB] = Depends(get_current_user),
+    user: UserDB = Depends(require_role("admin")),
 ):
     """Bulk disconnect and remove all clusters and their telemetry records from the fleet."""
-    if user:
-        clusters = db.query(ClusterDB).filter((ClusterDB.owner_id == user.id) | (ClusterDB.owner_id.is_(None))).all()
-        cluster_ids = [c.id for c in clusters]
-        if cluster_ids:
-            db.query(IncidentDB).filter(IncidentDB.cluster_id.in_(cluster_ids)).delete(synchronize_session=False)
-    else:
-        clusters = db.query(ClusterDB).all()
-        db.query(IncidentDB).delete()
+    clusters = scoped_query(db, ClusterDB, user).all()
+    cluster_ids = [c.id for c in clusters]
+    if cluster_ids:
+        db.query(IncidentDB).filter(IncidentDB.cluster_id.in_(cluster_ids)).delete(synchronize_session=False)
 
     count = len(clusters)
     for c in clusters:
@@ -504,6 +518,18 @@ def delete_all_clusters(
 
     db.commit()
     response_cache.clear()
+
+    record_audit_event(
+        db,
+        action="CLUSTER_DELETE_ALL",
+        org_id=user.org_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        target="all",
+        result="SUCCESS",
+        ip_address=get_client_ip(request),
+        details=f"deleted_count={count}",
+    )
 
     try:
         loop = asyncio.get_event_loop()
@@ -529,22 +555,30 @@ def delete_all_clusters(
 @router.delete("/clusters/{cluster_id}")
 def delete_cluster(
     cluster_id: str,
+    request: Request,
     db: Session = Depends(get_db),
-    user: Optional[UserDB] = Depends(get_current_user),
+    user: UserDB = Depends(require_role("operator")),
 ):
     """Disconnect and remove a cluster and its associated incident records from the fleet database."""
-    cluster = db.query(ClusterDB).filter(ClusterDB.id == cluster_id).first()
-    if not cluster:
-        raise HTTPException(status_code=404, detail="Cluster not found in database")
-
-    if user and cluster.owner_id and cluster.owner_id != user.id:
-        raise HTTPException(status_code=403, detail="Not authorized to remove this cluster")
+    cluster = get_scoped_cluster(db, cluster_id, user)
 
     cluster_name = cluster.name
     db.query(IncidentDB).filter(IncidentDB.cluster_id == cluster_id).delete(synchronize_session=False)
     db.delete(cluster)
     db.commit()
     response_cache.clear()
+
+    record_audit_event(
+        db,
+        action="CLUSTER_DELETE",
+        org_id=user.org_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        target=cluster_id,
+        result="SUCCESS",
+        ip_address=get_client_ip(request),
+        details=f"name={cluster_name}",
+    )
 
 
     try:
@@ -571,8 +605,8 @@ def delete_cluster(
 
 
 @router.get("/clusters/{cluster_id}/events")
-def get_cluster_events(cluster_id: str, db: Session = Depends(get_db)):
-    cluster = db.query(ClusterDB).filter(ClusterDB.id == cluster_id).first()
+def get_cluster_events(cluster_id: str, db: Session = Depends(get_db), user: UserDB = Depends(require_role("viewer"))):
+    cluster = get_scoped_cluster(db, cluster_id, user)
     events = []
     if cluster and cluster.raw_telemetry_json:
         try:
@@ -602,5 +636,6 @@ def get_cluster_events(cluster_id: str, db: Session = Depends(get_db)):
 
 
 @router.get("/clusters/{cluster_id}/trends")
-def get_cluster_trends(cluster_id: str):
+def get_cluster_trends(cluster_id: str, db: Session = Depends(get_db), user: UserDB = Depends(require_role("viewer"))):
+    get_scoped_cluster(db, cluster_id, user)
     return generate_24h_metrics_trend(cluster_id)

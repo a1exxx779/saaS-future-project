@@ -24,6 +24,7 @@ import OverviewPage from './pages/OverviewPage';
 import ClustersPage from './pages/ClustersPage';
 import AlertsPage from './pages/AlertsPage';
 import SettingsPage from './pages/SettingsPage';
+import AuditPage from './pages/AuditPage';
 import GitOpsPage from './pages/GitOpsPage';
 import ReportsPage from './pages/ReportsPage';
 import PodsPage from './pages/PodsPage';
@@ -369,6 +370,9 @@ export default function App() {
             onOpenDocs={() => setShowDocsModal(true)}
           />
         )}
+
+        {/* Tab 8b: AUDIT LOG */}
+        {activeTab === 'audit' && <AuditPage />}
 
         {/* Tab 9: SETTINGS */}
         {activeTab === 'settings' && (

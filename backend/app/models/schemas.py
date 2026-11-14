@@ -7,6 +7,7 @@ class UserRegister(BaseModel):
     email: str
     password: str
     full_name: Optional[str] = None
+    org_id: Optional[str] = None
 
 
 class UserLogin(BaseModel):
@@ -18,6 +19,8 @@ class UserResponse(BaseModel):
     id: str
     email: str
     full_name: Optional[str] = None
+    org_id: str = "org-default"
+    role: str = "admin"
     created_at: Optional[str] = None
 
 

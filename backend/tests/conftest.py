@@ -31,7 +31,7 @@ def default_auth_override():
     from app.db.models import UserDB
     from app.main import app
 
-    test_user = UserDB(id="usr-test-runner", email="test@zelqora.io", full_name="Test Operator")
+    test_user = UserDB(id="usr-test-runner", email="test@zelqora.io", full_name="Test Operator", org_id="org-default", role="admin")
     app.dependency_overrides[require_current_user] = lambda: test_user
     yield
     app.dependency_overrides.pop(require_current_user, None)

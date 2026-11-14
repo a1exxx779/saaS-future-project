@@ -60,11 +60,14 @@ def test_event_broadcaster_distributed_redis_pubsub():
     asyncio.run(_run_async_test())
 
 
-def test_alembic_configuration_validity():
+def test_alembic_configuration_validity(tmp_path, monkeypatch):
     import os
 
     from alembic.config import Config
     from alembic.script import ScriptDirectory
+    from sqlalchemy import create_engine, inspect
+
+    from alembic import command
 
     alembic_ini_path = os.path.join(os.path.dirname(__file__), "..", "alembic.ini")
     assert os.path.exists(alembic_ini_path)
@@ -72,4 +75,18 @@ def test_alembic_configuration_validity():
     cfg = Config(alembic_ini_path)
     script = ScriptDirectory.from_config(cfg)
     head_rev = script.get_current_head()
-    assert head_rev in ["001_initial_schema", "002_cluster_tokens"]
+    assert head_rev == "003_rbac_audit_and_missing_tables"
+
+    # Verify full migration chain (001 -> 002 -> 003) applies cleanly on a fresh SQLite DB
+    db_file = tmp_path / "alembic_e2e_test.db"
+    db_url = f"sqlite:///{db_file.as_posix()}"
+    monkeypatch.setenv("DATABASE_URL", db_url)
+    command.upgrade(cfg, "head")
+
+    eng = create_engine(db_url)
+    insp = inspect(eng)
+    tables = set(insp.get_table_names())
+    assert {"users", "clusters", "incidents", "remediation_actions", "cluster_tokens", "system_settings", "audit_logs", "incident_memories"}.issubset(tables)
+    user_cols = {c["name"] for c in insp.get_columns("users")}
+    assert {"org_id", "role"}.issubset(user_cols)
+    eng.dispose()
