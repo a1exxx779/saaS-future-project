@@ -31,6 +31,14 @@ ERROR_CLASSIFICATIONS = {
 }
 
 
+def compute_scaled_memory_limit(current_memory_mb: Optional[float] = None) -> tuple[str, str]:
+    """Computes dynamic memory limit: new_limit = max(current * 1.5, current + 256Mi)."""
+    base_mb = float(current_memory_mb) if current_memory_mb and current_memory_mb > 0 else 256.0
+    new_limit_mb = int(round(max(base_mb * 1.5, base_mb + 256.0)))
+    new_req_mb = max(128, int(round(new_limit_mb * 0.5)))
+    return f"{new_limit_mb}Mi", f"{new_req_mb}Mi"
+
+
 def execute_self_healing(
     cluster_id: str,
     pod_name: str,
@@ -38,6 +46,7 @@ def execute_self_healing(
     action: str = "restart",
     dry_run: bool = False,
     simulate_error: Optional[str] = None,
+    current_memory_mb: Optional[float] = None,
 ) -> Dict[str, Any]:
     """Executes or dry-runs an automated Kubernetes remediation action with structured error trapping."""
 
@@ -54,13 +63,14 @@ def execute_self_healing(
     blast_radius = "Zero downtime. Rolling update confirmed across all replica pods."
 
     if action in ["scale_memory", "oom_remediate", "scale_and_restart"]:
+        mem_limit, mem_request = compute_scaled_memory_limit(current_memory_mb)
         action_type_upper = "SCALE_MEMORY & ROLLING_RESTART"
         proposed_command = (
             f"kubectl set resources deployment/{deployment_name} -n {namespace} "
-            f"--limits=memory=1024Mi --requests=memory=512Mi && "
+            f"--limits=memory={mem_limit} --requests=memory={mem_request} && "
             f"kubectl rollout restart deployment/{deployment_name} -n {namespace}"
         )
-        blast_radius = "Zero downtime. Cgroup memory limit scaled to 1024Mi with rolling surge."
+        blast_radius = f"Zero downtime. Cgroup memory limit scaled to {mem_limit} with rolling surge."
     elif action in ["rollback", "undo", "image_pull_fix"]:
         action_type_upper = "ROLLBACK_STABLE_IMAGE"
         proposed_command = f"kubectl rollout undo deployment/{deployment_name} -n {namespace}"

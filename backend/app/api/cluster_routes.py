@@ -16,7 +16,16 @@ from app.core.cache import response_cache
 from app.core.crypto import decrypt_secret, encrypt_secret
 from app.core.rbac import get_scoped_cluster, require_role, scoped_query
 from app.db.database import get_db
-from app.db.models import ClusterDB, ClusterTokenDB, IncidentDB, UserDB
+from app.db.models import (
+    ClusterDB,
+    ClusterTokenDB,
+    IncidentDB,
+    IncidentEventDB,
+    RemediationActionDB,
+    RemediationPolicyDB,
+    TelemetrySnapshotDB,
+    UserDB,
+)
 from app.k8s.collector import K8sClusterCollector, validate_kubeconfig_connection
 from app.models.schemas import (
     ClusterOverview,
@@ -27,7 +36,7 @@ from app.models.schemas import (
     WorkloadSummary,
 )
 from app.services.ai_copilot import diagnose_pod_issue
-from app.services.ai_gateway import _AI_CONFIG, call_custom_ai_copilot
+from app.services.analysis_worker import get_cached_diagnosis
 from app.services.audit import get_client_ip, record_audit_event
 from app.services.metrics_trend import generate_24h_metrics_trend
 
@@ -242,30 +251,11 @@ async def get_cluster_detail(cluster_id: str, db: Session = Depends(get_db), use
         overview.token_prefix = token_pfx
 
     for issue in overview.issues:
-        diag = None
-        if _AI_CONFIG.get("enabled") and _AI_CONFIG.get("api_key"):
-            diag_cache_k = f"ai_diag_{cluster_id}_{issue.pod_name}_{issue.status}_{issue.restart_count}"
-            cached_diag = response_cache.get(diag_cache_k)
-            if cached_diag:
-                diag = cached_diag
-            else:
-                try:
-                    diag = await call_custom_ai_copilot(
-                        pod_name=issue.pod_name,
-                        namespace=issue.namespace,
-                        status=issue.status,
-                        last_reason=issue.last_reason,
-                        message=issue.message,
-                        container_name=issue.container_name,
-                        restart_count=issue.restart_count,
-                        log_tail=issue.log_tail,
-                        recent_events=issue.recent_events,
-                    )
-                    if diag:
-                        response_cache.set(diag_cache_k, diag, ttl_seconds=300)
-                except Exception:
-                    diag = None
+        # Step 13: GET /clusters/{id} reads stored/cached diagnoses (zero LLM calls on GET path)
+        if issue.root_cause and issue.suggested_action:
+            continue
 
+        diag = get_cached_diagnosis(cluster_id, issue.pod_name, issue.status, issue.restart_count)
         if not diag:
             diag = diagnose_pod_issue(
                 pod_name=issue.pod_name,
@@ -364,7 +354,7 @@ def register_cluster(
         new_cluster.problematic_pods_count = overview.problematic_pods_count
 
     db.commit()
-    response_cache.clear()
+    response_cache.invalidate_cluster(new_id, user.org_id)
 
     record_audit_event(
         db,
@@ -475,7 +465,7 @@ def rotate_cluster_token(
         token_rec.is_revoked = False
 
     db.commit()
-    response_cache.clear()
+    response_cache.invalidate_cluster(cluster_id, user.org_id)
 
     record_audit_event(
         db,
@@ -510,6 +500,10 @@ def delete_all_clusters(
     clusters = scoped_query(db, ClusterDB, user).all()
     cluster_ids = [c.id for c in clusters]
     if cluster_ids:
+        db.query(IncidentEventDB).filter(IncidentEventDB.cluster_id.in_(cluster_ids)).delete(synchronize_session=False)
+        db.query(TelemetrySnapshotDB).filter(TelemetrySnapshotDB.cluster_id.in_(cluster_ids)).delete(synchronize_session=False)
+        db.query(RemediationPolicyDB).filter(RemediationPolicyDB.cluster_id.in_(cluster_ids)).delete(synchronize_session=False)
+        db.query(RemediationActionDB).filter(RemediationActionDB.cluster_id.in_(cluster_ids)).delete(synchronize_session=False)
         db.query(IncidentDB).filter(IncidentDB.cluster_id.in_(cluster_ids)).delete(synchronize_session=False)
 
     count = len(clusters)
@@ -517,7 +511,8 @@ def delete_all_clusters(
         db.delete(c)
 
     db.commit()
-    response_cache.clear()
+    for cid in cluster_ids:
+        response_cache.invalidate_cluster(cid, user.org_id)
 
     record_audit_event(
         db,
@@ -563,10 +558,14 @@ def delete_cluster(
     cluster = get_scoped_cluster(db, cluster_id, user)
 
     cluster_name = cluster.name
+    db.query(IncidentEventDB).filter(IncidentEventDB.cluster_id == cluster_id).delete(synchronize_session=False)
+    db.query(TelemetrySnapshotDB).filter(TelemetrySnapshotDB.cluster_id == cluster_id).delete(synchronize_session=False)
+    db.query(RemediationPolicyDB).filter(RemediationPolicyDB.cluster_id == cluster_id).delete(synchronize_session=False)
+    db.query(RemediationActionDB).filter(RemediationActionDB.cluster_id == cluster_id).delete(synchronize_session=False)
     db.query(IncidentDB).filter(IncidentDB.cluster_id == cluster_id).delete(synchronize_session=False)
     db.delete(cluster)
     db.commit()
-    response_cache.clear()
+    response_cache.invalidate_cluster(cluster_id, user.org_id)
 
     record_audit_event(
         db,
@@ -608,6 +607,25 @@ def delete_cluster(
 def get_cluster_events(cluster_id: str, db: Session = Depends(get_db), user: UserDB = Depends(require_role("viewer"))):
     cluster = get_scoped_cluster(db, cluster_id, user)
     events = []
+
+    persisted_events = (
+        db.query(IncidentEventDB)
+        .filter(IncidentEventDB.cluster_id == cluster_id)
+        .order_by(IncidentEventDB.ts.desc())
+        .limit(50)
+        .all()
+    )
+    for ev in persisted_events:
+        events.append({
+            "id": ev.id,
+            "timestamp": ev.ts,
+            "type": "Warning" if ev.event_type in ("DETECTED", "FAILED", "ROLLED_BACK") else "Normal",
+            "reason": ev.event_type,
+            "object": f"pod/{ev.pod_name}" if ev.pod_name else f"cluster/{cluster_id}",
+            "namespace": ev.namespace,
+            "message": ev.details or ev.event_type,
+        })
+
     if cluster and cluster.raw_telemetry_json:
         try:
             t = json.loads(cluster.raw_telemetry_json)
@@ -638,4 +656,13 @@ def get_cluster_events(cluster_id: str, db: Session = Depends(get_db), user: Use
 @router.get("/clusters/{cluster_id}/trends")
 def get_cluster_trends(cluster_id: str, db: Session = Depends(get_db), user: UserDB = Depends(require_role("viewer"))):
     get_scoped_cluster(db, cluster_id, user)
-    return generate_24h_metrics_trend(cluster_id)
+    return generate_24h_metrics_trend(cluster_id, db=db)
+
+
+@router.get("/clusters/{cluster_id}/mttr")
+def get_cluster_mttr_breakdown(cluster_id: str, db: Session = Depends(get_db), user: UserDB = Depends(require_role("viewer"))):
+    from app.api.ops_routes import compute_mttr_breakdown
+
+    get_scoped_cluster(db, cluster_id, user)
+    incidents = db.query(IncidentDB).filter(IncidentDB.cluster_id == cluster_id).all()
+    return {"cluster_id": cluster_id, **compute_mttr_breakdown(incidents)}

@@ -1,7 +1,6 @@
 import asyncio
 import hashlib
 import json
-import uuid
 from datetime import datetime, timezone
 from typing import Any, List, Optional
 
@@ -20,15 +19,25 @@ from app.db.models import (
     ClusterTokenDB,
     IncidentDB,
     RemediationActionDB,
+    TelemetrySnapshotDB,
     UserDB,
     utc_now_str,
 )
 from app.services.ai_copilot import diagnose_pod_issue
-from app.services.ai_gateway import _AI_CONFIG, call_custom_ai_copilot, infer_action_type_from_issue
+from app.services.ai_gateway import _AI_CONFIG
+from app.services.analysis_worker import (
+    analysis_worker,
+    apply_diagnosis_to_issue,
+    get_cached_diagnosis,
+)
 from app.services.audit import get_client_ip, record_audit_event
+from app.services.remediation_policy import (
+    evaluate_and_queue_remediation,
+    is_action_throttled,
+    record_incident_event,
+)
 
 router = APIRouter()
-_AI_DIAG_CACHE: dict[str, dict] = {}
 
 
 def is_auto_heal_throttled(
@@ -39,38 +48,15 @@ def is_auto_heal_throttled(
     max_attempts: int = 2,
     window_seconds: int = 600,
 ) -> bool:
-    """Prevents infinite remediation loops by throttling auto-heal if >= max_attempts occurred within window_seconds."""
-    now = datetime.now(timezone.utc)
-    recent_actions = (
-        db.query(RemediationActionDB)
-        .filter(
-            RemediationActionDB.cluster_id == cluster_id,
-            RemediationActionDB.pod_name == pod_name,
-            RemediationActionDB.namespace == namespace,
-            RemediationActionDB.status.in_(["COMPLETED", "FAILED", "DISPATCHED"]),
-        )
-        .order_by(RemediationActionDB.queued_at.desc())
-        .limit(max_attempts + 2)
-        .all()
+    """Prevents infinite remediation loops by delegating to the policy throttle check."""
+    throttled, _ = is_action_throttled(
+        db,
+        cluster_id=cluster_id,
+        pod_name=pod_name,
+        namespace=namespace,
+        max_pod_attempts_10m=max_attempts,
     )
-    within_window = 0
-    for act in recent_actions:
-        ts_str = act.queued_at
-        if not ts_str:
-            continue
-        try:
-            s = ts_str.strip().replace("Z", "+00:00")
-            if s.endswith(" UTC"):
-                dt = datetime.strptime(s[:-4].strip(), "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
-            else:
-                dt = datetime.fromisoformat(s)
-                if dt.tzinfo is None:
-                    dt = dt.replace(tzinfo=timezone.utc)
-            if 0 <= (now - dt).total_seconds() <= window_seconds:
-                within_window += 1
-        except Exception:
-            continue
-    return within_window >= max_attempts
+    return throttled
 
 
 # Pydantic Schemas
@@ -97,6 +83,7 @@ class RemediationAckPayload(BaseModel):
     action_type: str = "restart"
     status: str = "COMPLETED"
     verified: bool = True
+    rolled_back: Optional[bool] = False
     post_heal_pod_status: Optional[str] = None
     verification_details: Optional[str] = None
     executed_command: Optional[str] = None
@@ -290,13 +277,34 @@ async def ingest_agent_telemetry(
     token_rec.last_used_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
 
     cluster = db.query(ClusterDB).filter(ClusterDB.id == c_id).first()
+    org_id = cluster.org_id if cluster and cluster.org_id else "org-default"
     now_iso = datetime.now(timezone.utc).isoformat()
 
-    # Proactively diagnose pushed issues with Connected AI (or Built-in SRE Engine) & auto-queue self-heal if enabled
+    # Compute cluster-wide CPU & Memory usage percentages for historical snapshot
+    cpu_used_pct = 0.0
+    mem_used_pct = 0.0
+    if payload.namespaces:
+        total_cpu_req = sum(float(n.get("cpu_request_cores", 0) or 0) for n in payload.namespaces if isinstance(n, dict))
+        total_cpu_use = sum(float(n.get("cpu_usage_cores", 0) or 0) for n in payload.namespaces if isinstance(n, dict))
+        total_mem_req = sum(float(n.get("memory_request_mb", 0) or 0) for n in payload.namespaces if isinstance(n, dict))
+        total_mem_use = sum(float(n.get("memory_usage_mb", 0) or 0) for n in payload.namespaces if isinstance(n, dict))
+        if total_cpu_req > 0:
+            cpu_used_pct = round(min(100.0, (total_cpu_use / total_cpu_req) * 100.0), 1)
+        if total_mem_req > 0:
+            mem_used_pct = round(min(100.0, (total_mem_use / total_mem_req) * 100.0), 1)
+    elif payload.nodes:
+        cpu_vals = [float(n.get("cpu_usage_percent", 0)) for n in payload.nodes if isinstance(n, dict) and "cpu_usage_percent" in n]
+        mem_vals = [float(n.get("memory_usage_percent", 0)) for n in payload.nodes if isinstance(n, dict) and "memory_usage_percent" in n]
+        if cpu_vals:
+            cpu_used_pct = round(sum(cpu_vals) / len(cpu_vals), 1)
+        if mem_vals:
+            mem_used_pct = round(sum(mem_vals) / len(mem_vals), 1)
+
     pushed_issues = payload.issues or []
     enriched_issues = []
     active_issue_pods = set()
-    auto_queued_actions = []
+    issues_for_worker = []
+    run_inline_policy = (not analysis_worker.is_running()) and (not settings.REDIS_URL)
 
     for iss in pushed_issues:
         iss_dict = iss if isinstance(iss, dict) else (iss.model_dump() if hasattr(iss, "model_dump") else dict(iss))
@@ -306,34 +314,17 @@ async def ingest_agent_telemetry(
         p_msg = iss_dict.get("message") or f"Pod {p_name} entered status {p_status}"
         p_reason = iss_dict.get("last_reason")
         p_container = iss_dict.get("container_name")
-        p_restarts = iss_dict.get("restart_count", 0)
+        p_restarts = int(iss_dict.get("restart_count") or 0)
         p_logs = iss_dict.get("log_tail")
         p_events = iss_dict.get("recent_events")
 
         if not p_name:
             continue
         active_issue_pods.add(p_name)
+        issues_for_worker.append(dict(iss_dict))
 
-        diag_key = f"{c_id}:{p_name}:{p_status}:{p_restarts}"
-        diag = _AI_DIAG_CACHE.get(diag_key)
-        if not diag and _AI_CONFIG.get("enabled") and _AI_CONFIG.get("api_key"):
-            try:
-                diag = await call_custom_ai_copilot(
-                    pod_name=p_name,
-                    namespace=p_ns,
-                    status=p_status,
-                    last_reason=p_reason,
-                    message=p_msg,
-                    container_name=p_container,
-                    log_tail=p_logs,
-                    recent_events=p_events,
-                    restart_count=p_restarts,
-                )
-                if diag:
-                    _AI_DIAG_CACHE[diag_key] = diag
-            except Exception:
-                diag = None
-
+        # Use cached diagnosis or fast deterministic SRE fallback; never block request path on LLM calls
+        diag = get_cached_diagnosis(c_id, p_name, p_status, p_restarts)
         if not diag:
             diag = diagnose_pod_issue(
                 pod_name=p_name,
@@ -348,66 +339,57 @@ async def ingest_agent_telemetry(
             diag["ai_provider"] = "Deterministic SRE Engine (Built-in)"
             diag["confidence_score"] = 0.92
 
-        resolved_act_type = diag.get("action_type") or infer_action_type_from_issue(p_status, p_reason, p_msg, diag.get("kubectl_fix_cmd"))
-        iss_dict["root_cause"] = diag.get("root_cause")
-        iss_dict["action_type"] = resolved_act_type
-        iss_dict["suggested_action"] = diag.get("suggested_action")
-        iss_dict["kubectl_fix_cmd"] = diag.get("kubectl_fix_cmd")
-        br = diag.get("blast_radius")
-        iss_dict["blast_radius"] = br if isinstance(br, list) else ([br] if br else [])
-        iss_dict["confidence_score"] = diag.get("confidence_score", 0.92)
-        iss_dict["ai_provider"] = diag.get("ai_provider")
-        enriched_issues.append(iss_dict)
+        apply_diagnosis_to_issue(iss_dict, diag)
 
         existing_inc = db.query(IncidentDB).filter(IncidentDB.cluster_id == c_id, IncidentDB.pod_name == p_name, IncidentDB.status == "ACTIVE").first()
         if not existing_inc:
-            db.add(
-                IncidentDB(
-                    cluster_id=c_id,
-                    cluster_name=payload.cluster_name,
-                    issue_type=p_status,
-                    namespace=p_ns,
-                    pod_name=p_name,
-                    severity="CRITICAL" if p_status in ["CrashLoopBackOff", "OOMKilled"] else "WARNING",
-                    message=f"{p_msg} [AI Root Cause: {diag.get('root_cause')}]",
-                    status="ACTIVE",
-                    created_at=utc_now_str(),
-                )
+            inc = IncidentDB(
+                cluster_id=c_id,
+                org_id=org_id,
+                cluster_name=payload.cluster_name,
+                issue_type=p_status,
+                namespace=p_ns,
+                pod_name=p_name,
+                severity="CRITICAL" if p_status in ["CrashLoopBackOff", "OOMKilled"] else "WARNING",
+                message=f"{p_msg} [AI Root Cause: {diag.get('root_cause')}]",
+                status="ACTIVE",
+                created_at=utc_now_str(),
+            )
+            db.add(inc)
+            db.flush()
+            record_incident_event(
+                db,
+                incident_id=inc.id,
+                cluster_id=c_id,
+                org_id=org_id,
+                pod_name=p_name,
+                namespace=p_ns,
+                event_type="DETECTED",
+                details=f"status={p_status}, restarts={p_restarts}",
+                ts=now_iso,
             )
 
-        # Autonomous AI Auto-Heal: automatically queue remediation when AI is enabled and auto_heal is active
-        if _AI_CONFIG.get("enabled") and _AI_CONFIG.get("auto_heal", True):
-            existing_rem = (
-                db.query(RemediationActionDB)
-                .filter(
-                    RemediationActionDB.cluster_id == c_id,
-                    RemediationActionDB.pod_name == p_name,
-                    RemediationActionDB.namespace == p_ns,
-                    RemediationActionDB.status.in_(["PENDING", "DISPATCHED"]),
-                )
-                .first()
+        if run_inline_policy:
+            pol_res = evaluate_and_queue_remediation(
+                db=db,
+                cluster_id=c_id,
+                org_id=org_id,
+                pod_name=p_name,
+                namespace=p_ns,
+                action_type=iss_dict["action_type"],
+                reason=diag.get("root_cause") or p_msg,
+                current_memory_mb=iss_dict.get("memory_limit_mb"),
+                respect_ai_toggle=True,
             )
-            if not existing_rem:
-                if is_auto_heal_throttled(db, c_id, p_name, p_ns):
-                    iss_dict["auto_heal_throttled"] = True
-                    base_sug = iss_dict.get("suggested_action") or ""
-                    if "Cooldown Active" not in base_sug:
-                        iss_dict["suggested_action"] = f"{base_sug} [⚠️ Auto-Heal Cooldown Active: Escalated to SRE after 2 attempts in 10m]".strip()
-                else:
-                    iss_dict["auto_heal_throttled"] = False
-                    auto_act_id = f"act-ai-{uuid.uuid4().hex[:8]}"
-                    db.add(
-                        RemediationActionDB(
-                            id=auto_act_id,
-                            cluster_id=c_id,
-                            action_type=resolved_act_type,
-                            pod_name=p_name,
-                            namespace=p_ns,
-                            status="PENDING",
-                            queued_at=now_iso,
-                        )
-                    )
-                    auto_queued_actions.append({"action_id": auto_act_id, "pod_name": p_name, "action_type": resolved_act_type})
+            if pol_res.get("throttled"):
+                iss_dict["auto_heal_throttled"] = True
+                base_sug = iss_dict.get("suggested_action") or ""
+                if "Cooldown Active" not in base_sug and "policy limit" not in base_sug:
+                    iss_dict["suggested_action"] = f"{base_sug} [⚠️ {pol_res.get('reason')}]".strip()
+            else:
+                iss_dict["auto_heal_throttled"] = False
+
+        enriched_issues.append(iss_dict)
 
     if payload.issues is not None:
         payload.issues = enriched_issues
@@ -416,6 +398,7 @@ async def ingest_agent_telemetry(
     if not cluster:
         cluster = ClusterDB(
             id=c_id,
+            org_id=org_id,
             name=payload.cluster_name,
             provider="Outbound Agent",
             overall_status=payload.overall_status,
@@ -429,6 +412,7 @@ async def ingest_agent_telemetry(
             is_mock=False,
         )
         db.add(cluster)
+        db.flush()
     else:
         cluster.connection_mode = "agent-push"
         cluster.overall_status = payload.overall_status
@@ -440,12 +424,37 @@ async def ingest_agent_telemetry(
 
     cluster.last_telemetry_pushed_at = now_iso
 
+    # Store historical telemetry snapshot
+    db.add(
+        TelemetrySnapshotDB(
+            cluster_id=c_id,
+            org_id=org_id,
+            ts=now_iso,
+            nodes=payload.total_nodes,
+            pods_total=payload.total_pods,
+            issues_count=payload.problematic_pods_count,
+            cpu_used=cpu_used_pct,
+            mem_used=mem_used_pct,
+        )
+    )
+
     if payload.issues is not None and payload.problematic_pods_count == len(pushed_issues):
         open_incidents = db.query(IncidentDB).filter(IncidentDB.cluster_id == c_id, IncidentDB.status == "ACTIVE").all()
         for inc in open_incidents:
             if inc.pod_name not in active_issue_pods:
                 inc.status = "RESOLVED"
                 inc.resolved_at = utc_now_str()
+                record_incident_event(
+                    db,
+                    incident_id=inc.id,
+                    cluster_id=c_id,
+                    org_id=org_id,
+                    pod_name=inc.pod_name,
+                    namespace=inc.namespace or "default",
+                    event_type="RESOLVED",
+                    details="Resolved by healthy telemetry push",
+                    ts=now_iso,
+                )
 
         dispatched_actions = db.query(RemediationActionDB).filter(RemediationActionDB.cluster_id == c_id, RemediationActionDB.status == "DISPATCHED").all()
         for d_act in dispatched_actions:
@@ -454,7 +463,18 @@ async def ingest_agent_telemetry(
                 d_act.completed_at = now_iso
 
     db.commit()
-    response_cache.clear()
+    response_cache.invalidate_cluster(c_id, org_id)
+
+    # Enqueue async AI analysis & policy evaluation off the request path
+    if issues_for_worker and not run_inline_policy:
+        await analysis_worker.enqueue(
+            {
+                "cluster_id": c_id,
+                "cluster_name": payload.cluster_name,
+                "org_id": org_id,
+                "issues": issues_for_worker,
+            }
+        )
 
     # Full serialized cluster dictionary for 0ms zero-refresh frontend state injection
     cluster_dict = {
@@ -513,11 +533,21 @@ async def ingest_agent_telemetry(
                 "action_type": act.action_type,
                 "pod_name": act.pod_name,
                 "namespace": act.namespace,
+                "target_memory_limit": act.target_memory_limit,
                 "queued_at": act.queued_at,
             }
         )
         act.status = "DISPATCHED"
         act.dispatched_at = datetime.now(timezone.utc).isoformat()
+        record_incident_event(
+            db,
+            cluster_id=c_id,
+            org_id=org_id,
+            pod_name=act.pod_name,
+            namespace=act.namespace,
+            event_type="DISPATCHED",
+            details=f"action_id={act.id}, action_type={act.action_type}",
+        )
     db.commit()
 
     return {
@@ -631,10 +661,24 @@ async def acknowledge_remediation_execution(
             .first()
         )
 
-    final_status = "COMPLETED" if payload.status == "COMPLETED" and payload.verified else ("FAILED" if payload.status == "FAILED" else "COMPLETED")
+    rolled_back = bool(payload.rolled_back)
+    if rolled_back:
+        final_status = "FAILED"
+    elif payload.status == "COMPLETED" and payload.verified:
+        final_status = "COMPLETED"
+    elif payload.status == "FAILED":
+        final_status = "FAILED"
+    else:
+        final_status = "COMPLETED"
+
     if act_rec:
         act_rec.status = final_status
         act_rec.completed_at = now_iso
+        act_rec.rolled_back = rolled_back
+        act_rec.verification_details = payload.verification_details or payload.stderr
+
+    cluster_obj = db.query(ClusterDB).filter(ClusterDB.id == c_id).first()
+    ack_org_id = cluster_obj.org_id if cluster_obj and cluster_obj.org_id else "org-default"
 
     if final_status == "COMPLETED":
         open_incs = db.query(IncidentDB).filter(IncidentDB.cluster_id == c_id, IncidentDB.status == "ACTIVE").all()
@@ -644,20 +688,30 @@ async def acknowledge_remediation_execution(
                 inc.status = "RESOLVED"
                 inc.resolved_at = now_utc
 
-    db.commit()
-    response_cache.clear()
+    record_incident_event(
+        db,
+        cluster_id=c_id,
+        org_id=ack_org_id,
+        pod_name=payload.pod_name,
+        namespace=payload.namespace,
+        event_type="ROLLED_BACK" if rolled_back else ("VERIFIED" if final_status == "COMPLETED" else "FAILED"),
+        details=payload.verification_details or f"action={payload.action_type}, verified={payload.verified}, rolled_back={rolled_back}",
+        ts=now_iso,
+    )
 
-    cluster_obj = db.query(ClusterDB).filter(ClusterDB.id == c_id).first()
+    db.commit()
+    response_cache.invalidate_cluster(c_id, ack_org_id)
+
     record_audit_event(
         db,
         action="REMEDIATION_ACK",
-        org_id=(cluster_obj.org_id if cluster_obj and cluster_obj.org_id else "org-default"),
+        org_id=ack_org_id,
         actor_id=f"agent:{c_id}",
         actor_email=None,
         target=f"{c_id}/{payload.pod_name}",
         result=final_status,
         ip_address=get_client_ip(request),
-        details=f"action={payload.action_type}, verified={payload.verified}",
+        details=f"action={payload.action_type}, verified={payload.verified}, rolled_back={rolled_back}",
     )
 
     event_payload = {
@@ -670,6 +724,7 @@ async def acknowledge_remediation_execution(
         "action_type": payload.action_type,
         "status": final_status,
         "verified": payload.verified,
+        "rolled_back": rolled_back,
         "post_heal_pod_status": payload.post_heal_pod_status,
         "verification_details": payload.verification_details,
         "executed_command": payload.executed_command,

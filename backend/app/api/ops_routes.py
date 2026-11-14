@@ -26,6 +26,11 @@ from app.services.ai_copilot import diagnose_pod_issue
 from app.services.ai_gateway import _AI_CONFIG, call_custom_ai_copilot, infer_action_type_from_issue
 from app.services.audit import get_client_ip, record_audit_event
 from app.services.cost_radar import calculate_idle_cost_leaks
+from app.services.remediation_policy import (
+    get_cluster_policy,
+    record_incident_event,
+    upsert_cluster_policy,
+)
 from app.services.security_audit import run_cluster_security_audit
 from app.services.self_healing import execute_self_healing
 
@@ -100,6 +105,48 @@ def compute_incident_mttr_and_uptime(incidents: list[IncidentDB], window_days: i
         "mttr_str": mttr_str,
         "uptime_pct": uptime_pct,
         "uptime_str": f"{uptime_pct:.2f}%",
+    }
+
+
+def compute_mttr_breakdown(incidents: list[IncidentDB]) -> dict:
+    """Computes overall MTTR plus per-namespace and per-pod MTTR breakdowns from resolved incidents."""
+    overall = compute_incident_mttr_and_uptime(incidents)
+    ns_durations: dict[str, list[float]] = {}
+    pod_durations: dict[str, list[float]] = {}
+
+    for inc in incidents:
+        if inc.status != "RESOLVED":
+            continue
+        created_dt = parse_incident_dt(inc.created_at)
+        resolved_dt = parse_incident_dt(inc.resolved_at)
+        dur = max(1.0, (resolved_dt - created_dt).total_seconds()) if (created_dt and resolved_dt and resolved_dt >= created_dt) else 90.0
+        ns = inc.namespace or "default"
+        pod = inc.pod_name or "unknown"
+        ns_durations.setdefault(ns, []).append(dur)
+        pod_durations.setdefault(f"{ns}/{pod}", []).append(dur)
+
+    by_namespace = [
+        {
+            "namespace": ns,
+            "resolved_count": len(durs),
+            "avg_mttr_sec": round(sum(durs) / len(durs), 2),
+            "mttr_minutes": round((sum(durs) / len(durs)) / 60.0, 2),
+        }
+        for ns, durs in sorted(ns_durations.items())
+    ]
+    by_pod = [
+        {
+            "pod": pod_key,
+            "resolved_count": len(durs),
+            "avg_mttr_sec": round(sum(durs) / len(durs), 2),
+            "mttr_minutes": round((sum(durs) / len(durs)) / 60.0, 2),
+        }
+        for pod_key, durs in sorted(pod_durations.items())
+    ]
+    return {
+        **overall,
+        "by_namespace": by_namespace,
+        "by_pod": by_pod,
     }
 
 
@@ -268,6 +315,13 @@ def get_cluster_remediation_status(
                 "pod_name": a.pod_name,
                 "namespace": a.namespace,
                 "status": a.status,
+                "proposed_command": a.proposed_command,
+                "reason": a.reason,
+                "target_memory_limit": a.target_memory_limit,
+                "approved_by": a.approved_by,
+                "approved_at": a.approved_at,
+                "verification_details": a.verification_details,
+                "rolled_back": bool(a.rolled_back),
                 "queued_at": a.queued_at,
                 "dispatched_at": a.dispatched_at,
                 "completed_at": a.completed_at,
@@ -275,6 +329,185 @@ def get_cluster_remediation_status(
             for a in actions
         ],
     }
+
+
+class RemediationPolicyUpdate(BaseModel):
+    mode: str = "auto"  # auto | approve | off
+    allowed_actions: list[str] = ["restart", "scale_memory", "rollback", "delete", "clear_finalizers", "coredns_reload"]
+    allowed_namespaces: list[str] = ["*"]
+    max_actions_per_hour: int = 6
+
+
+@router.get("/clusters/{cluster_id}/policy")
+def get_cluster_remediation_policy(
+    cluster_id: str,
+    db: Session = Depends(get_db),
+    user: UserDB = Depends(require_role("viewer")),
+):
+    cluster = get_scoped_cluster(db, cluster_id, user)
+    return get_cluster_policy(db, cluster_id, cluster.org_id)
+
+
+@router.put("/clusters/{cluster_id}/policy")
+def update_cluster_remediation_policy(
+    cluster_id: str,
+    body: RemediationPolicyUpdate,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: UserDB = Depends(require_role("operator")),
+):
+    cluster = get_scoped_cluster(db, cluster_id, user)
+    try:
+        updated = upsert_cluster_policy(
+            db,
+            cluster_id=cluster_id,
+            org_id=cluster.org_id or user.org_id,
+            mode=body.mode,
+            allowed_actions=body.allowed_actions,
+            allowed_namespaces=body.allowed_namespaces,
+            max_actions_per_hour=body.max_actions_per_hour,
+        )
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+
+    record_audit_event(
+        db,
+        action="POLICY_UPDATE",
+        org_id=user.org_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        target=cluster_id,
+        result="SUCCESS",
+        ip_address=get_client_ip(request),
+        details=f"mode={updated['mode']}, max_actions_per_hour={updated['max_actions_per_hour']}",
+    )
+    return updated
+
+
+@router.get("/remediations/approvals")
+def list_remediation_approvals(
+    status: Optional[str] = None,
+    db: Session = Depends(get_db),
+    user: UserDB = Depends(require_role("viewer")),
+):
+    """Returns pending approval actions and recent reviewed remediations for the user's organization."""
+    q = scoped_query(db, RemediationActionDB, user)
+    if status:
+        q = q.filter(RemediationActionDB.status == status)
+    else:
+        q = q.filter(RemediationActionDB.status.in_(["PENDING_APPROVAL", "PENDING", "DISPATCHED", "COMPLETED", "FAILED", "REJECTED"]))
+    rows = q.order_by(RemediationActionDB.queued_at.desc()).limit(50).all()
+
+    cluster_names = {c.id: c.name for c in scoped_query(db, ClusterDB, user).all()}
+    return {
+        "approvals": [
+            {
+                "action_id": a.id,
+                "cluster_id": a.cluster_id,
+                "cluster_name": cluster_names.get(a.cluster_id, a.cluster_id),
+                "action_type": a.action_type,
+                "pod_name": a.pod_name,
+                "namespace": a.namespace,
+                "status": a.status,
+                "proposed_command": a.proposed_command,
+                "reason": a.reason,
+                "target_memory_limit": a.target_memory_limit,
+                "approved_by": a.approved_by,
+                "approved_at": a.approved_at,
+                "rolled_back": bool(a.rolled_back),
+                "verification_details": a.verification_details,
+                "queued_at": a.queued_at,
+                "completed_at": a.completed_at,
+            }
+            for a in rows
+        ],
+        "pending_count": sum(1 for a in rows if a.status == "PENDING_APPROVAL"),
+    }
+
+
+@router.post("/remediations/{action_id}/approve")
+def approve_remediation_action(
+    action_id: str,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: UserDB = Depends(require_role("operator")),
+):
+    act = db.query(RemediationActionDB).filter(RemediationActionDB.id == action_id).first()
+    if not act or (act.org_id and act.org_id != user.org_id):
+        raise HTTPException(status_code=404, detail=f"Remediation action '{action_id}' not found.")
+    if act.status != "PENDING_APPROVAL":
+        raise HTTPException(status_code=400, detail=f"Action '{action_id}' is in status '{act.status}', expected PENDING_APPROVAL.")
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    act.status = "PENDING"
+    act.approved_by = user.email
+    act.approved_at = now_iso
+    record_incident_event(
+        db,
+        cluster_id=act.cluster_id,
+        org_id=act.org_id or user.org_id,
+        pod_name=act.pod_name,
+        namespace=act.namespace,
+        event_type="APPROVED",
+        details=f"Approved by {user.email} ({act.action_type})",
+        ts=now_iso,
+    )
+    db.commit()
+    record_audit_event(
+        db,
+        action="REMEDIATION_APPROVE",
+        org_id=user.org_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        target=f"{act.cluster_id}/{act.pod_name}",
+        result="SUCCESS",
+        ip_address=get_client_ip(request),
+        details=f"action_id={act.id}, action_type={act.action_type}",
+    )
+    return {"status": "APPROVED", "action_id": act.id, "next_status": "PENDING", "approved_by": user.email, "approved_at": now_iso}
+
+
+@router.post("/remediations/{action_id}/reject")
+def reject_remediation_action(
+    action_id: str,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: UserDB = Depends(require_role("operator")),
+):
+    act = db.query(RemediationActionDB).filter(RemediationActionDB.id == action_id).first()
+    if not act or (act.org_id and act.org_id != user.org_id):
+        raise HTTPException(status_code=404, detail=f"Remediation action '{action_id}' not found.")
+    if act.status != "PENDING_APPROVAL":
+        raise HTTPException(status_code=400, detail=f"Action '{action_id}' is in status '{act.status}', expected PENDING_APPROVAL.")
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    act.status = "REJECTED"
+    act.approved_by = user.email
+    act.approved_at = now_iso
+    act.completed_at = now_iso
+    record_incident_event(
+        db,
+        cluster_id=act.cluster_id,
+        org_id=act.org_id or user.org_id,
+        pod_name=act.pod_name,
+        namespace=act.namespace,
+        event_type="REJECTED",
+        details=f"Rejected by {user.email} ({act.action_type})",
+        ts=now_iso,
+    )
+    db.commit()
+    record_audit_event(
+        db,
+        action="REMEDIATION_REJECT",
+        org_id=user.org_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        target=f"{act.cluster_id}/{act.pod_name}",
+        result="REJECTED",
+        ip_address=get_client_ip(request),
+        details=f"action_id={act.id}, action_type={act.action_type}",
+    )
+    return {"status": "REJECTED", "action_id": act.id, "rejected_by": user.email, "rejected_at": now_iso}
 
 
 @router.post("/clusters/{cluster_id}/ai-scan")

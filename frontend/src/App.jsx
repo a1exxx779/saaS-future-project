@@ -23,6 +23,7 @@ import RecentIncidentsFeed from './components/RecentIncidentsFeed';
 import OverviewPage from './pages/OverviewPage';
 import ClustersPage from './pages/ClustersPage';
 import AlertsPage from './pages/AlertsPage';
+import ApprovalsPage from './pages/ApprovalsPage';
 import SettingsPage from './pages/SettingsPage';
 import AuditPage from './pages/AuditPage';
 import GitOpsPage from './pages/GitOpsPage';
@@ -373,6 +374,11 @@ export default function App() {
 
         {/* Tab 8b: AUDIT LOG */}
         {activeTab === 'audit' && <AuditPage />}
+
+        {/* Tab 8c: REMEDIATION APPROVALS & POLICY */}
+        {activeTab === 'approvals' && (
+          <ApprovalsPage clusters={clusters} triggerToast={triggerToast} />
+        )}
 
         {/* Tab 9: SETTINGS */}
         {activeTab === 'settings' && (

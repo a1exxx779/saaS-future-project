@@ -24,6 +24,23 @@ class InMemoryCache:
         expires_at = time.time() + ttl
         self._cache[key] = (value, expires_at)
 
+    def delete(self, key: str):
+        self._cache.pop(key, None)
+
+    def invalidate_cluster(self, cluster_id: str, org_id: Optional[str] = None):
+        """Invalidates only cache entries belonging to a specific cluster (and its org's list view)."""
+        list_key = f"clusters_list_{org_id}" if org_id else None
+        keys_to_delete = [
+            k
+            for k in list(self._cache.keys())
+            if k.endswith(f"_{cluster_id}")
+            or f"_{cluster_id}_" in k
+            or (list_key and k == list_key)
+            or (list_key is None and k.startswith("clusters_list_"))
+        ]
+        for k in keys_to_delete:
+            self._cache.pop(k, None)
+
     def clear(self):
         self._cache.clear()
 

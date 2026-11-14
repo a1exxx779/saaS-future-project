@@ -1,5 +1,5 @@
 import React from 'react';
-import { LayoutGrid, Server, AlertOctagon, Layers, Cpu, Bell, Settings, Activity, ShieldCheck, GitBranch, FileText, HelpCircle } from 'lucide-react';
+import { LayoutGrid, Server, AlertOctagon, Layers, Cpu, Bell, Settings, Activity, ShieldCheck, GitBranch, FileText, HelpCircle, CheckSquare } from 'lucide-react';
 
 export default function Sidebar({ activeTab, setActiveTab }) {
   const menuItems = [
@@ -8,6 +8,7 @@ export default function Sidebar({ activeTab, setActiveTab }) {
     { id: 'gitops', label: 'GITOPS DRIFT', icon: GitBranch },
     { id: 'reports', label: 'SLA REPORTS', icon: FileText },
     { id: 'incidents', label: 'INCIDENTS', icon: AlertOctagon },
+    { id: 'approvals', label: 'APPROVALS', icon: CheckSquare },
     { id: 'pods', label: 'PODS', icon: Layers },
     { id: 'nodes', label: 'NODES', icon: Cpu },
     { id: 'namespaces', label: 'NAMESPACES', icon: Layers },

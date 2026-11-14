@@ -1,0 +1,303 @@
+"""Per-cluster remediation policy engine, dynamic memory scaling, and approval workflow helpers."""
+
+import json
+import uuid
+from datetime import datetime, timezone
+from typing import Any, Optional
+
+from sqlalchemy.orm import Session
+
+from app.db.models import IncidentEventDB, RemediationActionDB, RemediationPolicyDB
+from app.services.ai_gateway import _AI_CONFIG
+from app.services.self_healing import compute_scaled_memory_limit, execute_self_healing
+
+DEFAULT_ALLOWED_ACTIONS = [
+    "restart",
+    "scale_memory",
+    "rollback",
+    "delete",
+    "clear_finalizers",
+    "coredns_reload",
+]
+
+_ACTION_ALIASES = {
+    "rolling_restart": "restart",
+    "oom_remediate": "scale_memory",
+    "scale_and_restart": "scale_memory",
+    "undo": "rollback",
+    "image_pull_fix": "rollback",
+    "delete_pod": "delete",
+    "stuck_terminating_fix": "clear_finalizers",
+    "purge_finalizers": "clear_finalizers",
+    "dns_reload": "coredns_reload",
+    "dns_fix": "coredns_reload",
+}
+
+
+def normalize_action_name(action: str) -> str:
+    clean = (action or "restart").strip().lower()
+    return _ACTION_ALIASES.get(clean, clean)
+
+
+def _parse_iso_or_utc(ts_str: Optional[str]) -> Optional[datetime]:
+    if not ts_str or not isinstance(ts_str, str):
+        return None
+    s = ts_str.strip().replace("Z", "+00:00")
+    try:
+        if s.endswith(" UTC"):
+            return datetime.strptime(s[:-4].strip(), "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+        dt = datetime.fromisoformat(s)
+        return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+    except Exception:
+        return None
+
+
+def get_cluster_policy(db: Session, cluster_id: str, org_id: Optional[str] = None) -> dict[str, Any]:
+    """Returns the effective remediation policy for a cluster, falling back to safe defaults."""
+    row = db.query(RemediationPolicyDB).filter(RemediationPolicyDB.cluster_id == cluster_id).first()
+    if not row:
+        return {
+            "cluster_id": cluster_id,
+            "org_id": org_id or "org-default",
+            "mode": "auto",
+            "allowed_actions": list(DEFAULT_ALLOWED_ACTIONS),
+            "allowed_namespaces": ["*"],
+            "max_actions_per_hour": 6,
+            "updated_at": None,
+        }
+
+    try:
+        allowed_actions = json.loads(row.allowed_actions_json)
+    except Exception:
+        allowed_actions = list(DEFAULT_ALLOWED_ACTIONS)
+    try:
+        allowed_namespaces = json.loads(row.allowed_namespaces_json)
+    except Exception:
+        allowed_namespaces = ["*"]
+
+    return {
+        "cluster_id": row.cluster_id,
+        "org_id": row.org_id or org_id or "org-default",
+        "mode": row.mode if row.mode in ("auto", "approve", "off") else "auto",
+        "allowed_actions": allowed_actions if isinstance(allowed_actions, list) else list(DEFAULT_ALLOWED_ACTIONS),
+        "allowed_namespaces": allowed_namespaces if isinstance(allowed_namespaces, list) else ["*"],
+        "max_actions_per_hour": max(1, int(row.max_actions_per_hour or 6)),
+        "updated_at": row.updated_at,
+    }
+
+
+def upsert_cluster_policy(
+    db: Session,
+    cluster_id: str,
+    org_id: str,
+    mode: str,
+    allowed_actions: list[str],
+    allowed_namespaces: list[str],
+    max_actions_per_hour: int,
+) -> dict[str, Any]:
+    """Creates or updates a cluster's remediation policy."""
+    if mode not in ("auto", "approve", "off"):
+        raise ValueError("Policy mode must be one of: 'auto', 'approve', 'off'.")
+
+    clean_actions = [normalize_action_name(a) for a in allowed_actions if str(a).strip()] or list(DEFAULT_ALLOWED_ACTIONS)
+    clean_namespaces = [str(ns).strip() for ns in allowed_namespaces if str(ns).strip()] or ["*"]
+    capped_rate = max(1, min(100, int(max_actions_per_hour)))
+
+    row = db.query(RemediationPolicyDB).filter(RemediationPolicyDB.cluster_id == cluster_id).first()
+    now_iso = datetime.now(timezone.utc).isoformat()
+    if not row:
+        row = RemediationPolicyDB(
+            cluster_id=cluster_id,
+            org_id=org_id,
+            mode=mode,
+            allowed_actions_json=json.dumps(clean_actions),
+            allowed_namespaces_json=json.dumps(clean_namespaces),
+            max_actions_per_hour=capped_rate,
+            updated_at=now_iso,
+        )
+        db.add(row)
+    else:
+        row.org_id = org_id
+        row.mode = mode
+        row.allowed_actions_json = json.dumps(clean_actions)
+        row.allowed_namespaces_json = json.dumps(clean_namespaces)
+        row.max_actions_per_hour = capped_rate
+        row.updated_at = now_iso
+    db.commit()
+    return get_cluster_policy(db, cluster_id, org_id)
+
+
+def is_action_throttled(
+    db: Session,
+    cluster_id: str,
+    pod_name: str,
+    namespace: str,
+    max_actions_per_hour: int = 6,
+    max_pod_attempts_10m: int = 2,
+) -> tuple[bool, str]:
+    """Checks both cluster-wide hourly quota and per-pod 10-minute loop guard."""
+    now = datetime.now(timezone.utc)
+    recent_cluster_actions = (
+        db.query(RemediationActionDB)
+        .filter(
+            RemediationActionDB.cluster_id == cluster_id,
+            RemediationActionDB.status.in_(["COMPLETED", "FAILED", "DISPATCHED", "PENDING"]),
+        )
+        .order_by(RemediationActionDB.queued_at.desc())
+        .limit(max(max_actions_per_hour + 5, 25))
+        .all()
+    )
+
+    cluster_last_hour = 0
+    pod_last_10m = 0
+    for act in recent_cluster_actions:
+        dt = _parse_iso_or_utc(act.queued_at)
+        if not dt:
+            continue
+        age_sec = (now - dt).total_seconds()
+        if 0 <= age_sec <= 3600:
+            cluster_last_hour += 1
+            if age_sec <= 600 and act.pod_name == pod_name and act.namespace == namespace:
+                pod_last_10m += 1
+
+    if pod_last_10m >= max_pod_attempts_10m:
+        return True, f"Cooldown Active: Escalated to SRE after {max_pod_attempts_10m} attempts in 10m"
+    if cluster_last_hour >= max_actions_per_hour:
+        return True, f"Cluster hourly policy limit reached ({max_actions_per_hour} actions/hour)"
+    return False, ""
+
+
+def record_incident_event(
+    db: Session,
+    cluster_id: str,
+    event_type: str,
+    pod_name: Optional[str] = None,
+    namespace: str = "default",
+    details: Optional[str] = None,
+    incident_id: Optional[str] = None,
+    org_id: Optional[str] = None,
+    ts: Optional[str] = None,
+):
+    db.add(
+        IncidentEventDB(
+            incident_id=incident_id,
+            cluster_id=cluster_id,
+            org_id=org_id or "org-default",
+            pod_name=pod_name,
+            namespace=namespace,
+            event_type=event_type,
+            details=details,
+            ts=ts or datetime.now(timezone.utc).isoformat(),
+        )
+    )
+
+
+def evaluate_and_queue_remediation(
+    db: Session,
+    cluster_id: str,
+    org_id: str,
+    pod_name: str,
+    namespace: str,
+    action_type: str,
+    reason: str = "",
+    current_memory_mb: Optional[float] = None,
+    respect_ai_toggle: bool = True,
+) -> dict[str, Any]:
+    """Evaluates per-cluster policy and queues either PENDING (auto) or PENDING_APPROVAL (approve)."""
+    if respect_ai_toggle and not (_AI_CONFIG.get("enabled") and _AI_CONFIG.get("auto_heal", True)):
+        return {"queued": False, "status": "SKIPPED", "reason": "AI auto-heal disabled"}
+
+    policy = get_cluster_policy(db, cluster_id, org_id)
+    mode = policy["mode"]
+    if mode == "off":
+        return {"queued": False, "status": "BLOCKED_BY_POLICY", "reason": "Cluster remediation policy mode is 'off'"}
+
+    allowed_ns = policy["allowed_namespaces"]
+    if "*" not in allowed_ns and namespace not in allowed_ns:
+        return {
+            "queued": False,
+            "status": "BLOCKED_BY_POLICY",
+            "reason": f"Namespace '{namespace}' is not in policy allowed_namespaces",
+        }
+
+    canonical_action = normalize_action_name(action_type)
+    allowed_acts = {normalize_action_name(a) for a in policy["allowed_actions"]}
+    if "*" not in policy["allowed_actions"] and canonical_action not in allowed_acts:
+        return {
+            "queued": False,
+            "status": "BLOCKED_BY_POLICY",
+            "reason": f"Action '{canonical_action}' is not in policy allowed_actions",
+        }
+
+    existing_rem = (
+        db.query(RemediationActionDB)
+        .filter(
+            RemediationActionDB.cluster_id == cluster_id,
+            RemediationActionDB.pod_name == pod_name,
+            RemediationActionDB.namespace == namespace,
+            RemediationActionDB.status.in_(["PENDING", "PENDING_APPROVAL", "DISPATCHED"]),
+        )
+        .first()
+    )
+    if existing_rem:
+        return {"queued": False, "status": existing_rem.status, "action_id": existing_rem.id, "deduplicated": True}
+
+    throttled, throttle_msg = is_action_throttled(
+        db,
+        cluster_id=cluster_id,
+        pod_name=pod_name,
+        namespace=namespace,
+        max_actions_per_hour=policy["max_actions_per_hour"],
+    )
+    if throttled:
+        return {"queued": False, "status": "THROTTLED", "throttled": True, "reason": throttle_msg}
+
+    target_limit, _ = compute_scaled_memory_limit(current_memory_mb) if canonical_action == "scale_memory" else (None, None)
+    preview = execute_self_healing(
+        cluster_id=cluster_id,
+        pod_name=pod_name,
+        namespace=namespace,
+        action=action_type,
+        dry_run=True,
+        current_memory_mb=current_memory_mb,
+    )
+    proposed_cmd = preview.get("proposed_command") or preview.get("executed_command")
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    act_status = "PENDING_APPROVAL" if mode == "approve" else "PENDING"
+    act_id = f"act-ai-{uuid.uuid4().hex[:8]}"
+
+    db.add(
+        RemediationActionDB(
+            id=act_id,
+            cluster_id=cluster_id,
+            org_id=org_id,
+            action_type=action_type,
+            pod_name=pod_name,
+            namespace=namespace,
+            status=act_status,
+            proposed_command=proposed_cmd,
+            reason=reason or f"Autonomous remediation for {pod_name}",
+            target_memory_limit=target_limit,
+            queued_at=now_iso,
+        )
+    )
+    record_incident_event(
+        db,
+        cluster_id=cluster_id,
+        org_id=org_id,
+        pod_name=pod_name,
+        namespace=namespace,
+        event_type="PENDING_APPROVAL" if act_status == "PENDING_APPROVAL" else "QUEUED",
+        details=f"action={action_type}, mode={mode}, cmd={proposed_cmd}",
+        ts=now_iso,
+    )
+    return {
+        "queued": act_status == "PENDING",
+        "pending_approval": act_status == "PENDING_APPROVAL",
+        "action_id": act_id,
+        "action_type": action_type,
+        "status": act_status,
+        "target_memory_limit": target_limit,
+        "proposed_command": proposed_cmd,
+    }
