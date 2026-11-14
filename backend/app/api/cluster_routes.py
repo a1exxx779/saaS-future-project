@@ -31,6 +31,7 @@ from app.services.ai_gateway import _AI_CONFIG, call_custom_ai_copilot
 from app.services.metrics_trend import generate_24h_metrics_trend
 
 router = APIRouter()
+public_router = APIRouter()
 
 
 class ClusterAddRequest(BaseModel):
@@ -62,7 +63,7 @@ def validate_cluster_credentials(req: ClusterAddRequest):
     return validate_kubeconfig_connection(req.kubeconfig_content)
 
 
-@router.get("/health")
+@public_router.get("/health")
 def health_check():
     from app.config import settings
 
