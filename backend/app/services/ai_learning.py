@@ -51,16 +51,15 @@ def get_or_learn_diagnosis(
     ).first()
 
     if existing:
-        existing.success_count += 1
         existing.last_applied_at = utc_now_str()
-        # Compute confidence score dynamically based on success vs fail
         total = existing.success_count + existing.fail_count
-        existing.confidence_score = min(99, max(75, int((existing.success_count / total) * 100)))
+        if total > 0:
+            existing.confidence_score = min(99, max(50, int((existing.success_count / total) * 100)))
         db.commit()
 
         learned_insight = (
-            f"🧠 Self-Learned Resolution (Applied {existing.success_count}x with {existing.confidence_score}% historical confidence): "
-            f"Workload stabilized within 4.2s MTTR."
+            f"🧠 Self-Learned Resolution (Verified {existing.success_count}x with {existing.confidence_score}% historical confidence): "
+            f"{existing.success_count}/{max(1, total)} remediations succeeded cleanly."
         )
 
         return {
@@ -127,9 +126,30 @@ def record_healing_feedback(db: Session, error_signature: str, was_successful: b
         else:
             record.fail_count += 1
 
+        record.last_applied_at = utc_now_str()
         total = record.success_count + record.fail_count
         record.confidence_score = min(99, max(50, int((record.success_count / total) * 100)))
         db.commit()
+
+
+def lookup_learned_confidence(
+    db: Session,
+    status: str,
+    last_reason: Optional[str] = None,
+    message: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    """Looks up historical reinforcement-learning confidence for an incident signature without mutating counts."""
+    sig = generate_error_signature(status, last_reason, message)
+    record = db.query(IncidentMemoryDB).filter(IncidentMemoryDB.error_signature == sig).first()
+    if not record:
+        return None
+    return {
+        "error_signature": sig,
+        "confidence_score": record.confidence_score,
+        "success_count": record.success_count,
+        "fail_count": record.fail_count,
+        "suggested_action": record.suggested_action,
+    }
 
 
 def get_learning_memory_stats(db: Session) -> Dict[str, Any]:
