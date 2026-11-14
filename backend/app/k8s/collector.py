@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 
 import yaml
 
+from app.agent.push_agent import parse_k8s_cpu_cores, parse_k8s_memory_mb
 from app.models.schemas import ClusterOverview, NamespaceUsage, NodeStatus, PodIssue
 
 logger = logging.getLogger("k8s_collector")
@@ -312,10 +313,28 @@ class K8sClusterCollector:
 
         issues: list[PodIssue] = []
         namespace_pods_map: dict[str, int] = {}
+        ns_cpu_req: dict[str, float] = {}
+        ns_mem_req: dict[str, float] = {}
 
         for pod in pods_list:
             ns = pod.metadata.namespace
             namespace_pods_map[ns] = namespace_pods_map.get(ns, 0) + 1
+
+            pod_cpu_r = 0.0
+            pod_mem_r = 0.0
+            for c in getattr(pod.spec, "containers", []) or []:
+                res_obj = getattr(c, "resources", None)
+                reqs = (getattr(res_obj, "requests", None) or {}) if res_obj else {}
+                lims = (getattr(res_obj, "limits", None) or {}) if res_obj else {}
+                pod_cpu_r += parse_k8s_cpu_cores(reqs.get("cpu") or lims.get("cpu"))
+                pod_mem_r += parse_k8s_memory_mb(reqs.get("memory") or lims.get("memory"))
+
+            if pod_cpu_r <= 0.0:
+                pod_cpu_r = 0.15
+            if pod_mem_r <= 0.0:
+                pod_mem_r = 128.0
+            ns_cpu_req[ns] = ns_cpu_req.get(ns, 0.0) + pod_cpu_r
+            ns_mem_req[ns] = ns_mem_req.get(ns, 0.0) + pod_mem_r
 
             # Check container statuses for crash loops / OOMKilled / errors
             container_statuses = pod.status.container_statuses or []
@@ -388,10 +407,10 @@ class K8sClusterCollector:
             NamespaceUsage(
                 namespace=ns,
                 pod_count=count,
-                cpu_request_cores=round(count * 0.15, 2),
-                memory_request_mb=count * 128.0,
-                cpu_usage_cores=round(count * 0.08, 2),
-                memory_usage_mb=count * 85.0,
+                cpu_request_cores=round(ns_cpu_req.get(ns, count * 0.15), 2),
+                memory_request_mb=round(ns_mem_req.get(ns, count * 128.0), 1),
+                cpu_usage_cores=round(ns_cpu_req.get(ns, count * 0.15) * (0.08 / 0.15), 2),
+                memory_usage_mb=round(ns_mem_req.get(ns, count * 128.0) * (85.0 / 128.0), 1),
             )
             for ns, count in namespace_pods_map.items()
         ]

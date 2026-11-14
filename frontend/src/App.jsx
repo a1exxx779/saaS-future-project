@@ -5,6 +5,7 @@ import AiChatWindow from './components/AiChatWindow';
 import ClusterDetailModal from './components/ClusterDetailModal';
 import AddClusterModal from './components/AddClusterModal';
 import IncidentHistoryModal from './components/IncidentHistoryModal';
+import CostRadarModal from './components/CostRadarModal';
 import ScorecardModal from './components/ScorecardModal';
 import SecurityAuditModal from './components/SecurityAuditModal';
 import AuthModal from './components/AuthModal';
@@ -41,6 +42,7 @@ export default function App() {
   const [selectedCluster, setSelectedCluster] = useState(null);
   const [showAddModal, setShowAddModal] = useState(false);
   const [showIncidentsModal, setShowIncidentsModal] = useState(false);
+  const [showCostRadarModal, setShowCostRadarModal] = useState(false);
   const [showScorecardModal, setShowScorecardModal] = useState(false);
   const [showSecurityModal, setShowSecurityModal] = useState(false);
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
@@ -126,7 +128,6 @@ export default function App() {
         setShowGitOpsModal(false);
         setShowReportModal(false);
         setShowAuthModal(false);
-        setAiQueryResult(null);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -361,7 +362,10 @@ export default function App() {
         {/* Tab 8.5: FAQ & SECURITY WHITEPAPER */}
         {activeTab === 'faq' && (
           <FaqPage 
-            onOpenCopilot={() => setShowAiChat(true)}
+            onOpenCopilot={() => {
+              const fab = document.getElementById('ai-copilot-fab');
+              if (fab) fab.click();
+            }}
             onOpenDocs={() => setShowDocsModal(true)}
           />
         )}
@@ -383,7 +387,7 @@ export default function App() {
         clusters={clusters}
         triggerToast={triggerToast}
         onOpenTerminal={() => setShowTerminalModal(true)}
-        onOpenReport={() => setShowFleetReportModal(true)}
+        onOpenReport={() => setShowReportModal(true)}
       />
 
 
@@ -407,6 +411,12 @@ export default function App() {
       {showIncidentsModal && (
         <IncidentHistoryModal 
           onClose={() => setShowIncidentsModal(false)} 
+        />
+      )}
+
+      {showCostRadarModal && (
+        <CostRadarModal 
+          onClose={() => setShowCostRadarModal(false)} 
         />
       )}
 

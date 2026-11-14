@@ -84,9 +84,80 @@ def fetch_pod_events(pod_name: str, namespace: str, limit: int = 4) -> list[str]
     return []
 
 
+def parse_k8s_cpu_cores(val) -> float:
+    """Parses Kubernetes CPU quantity string (e.g. '250m', '0.5', '2', '100000n') into float cores."""
+    if val is None or val == "":
+        return 0.0
+    try:
+        s = str(val).strip()
+        if not s:
+            return 0.0
+        if s.endswith("n"):
+            return float(s[:-1]) / 1_000_000_000.0
+        if s.endswith("u"):
+            return float(s[:-1]) / 1_000_000.0
+        if s.endswith("m"):
+            return float(s[:-1]) / 1000.0
+        return float(s)
+    except (ValueError, TypeError):
+        return 0.0
+
+
+def parse_k8s_memory_mb(val) -> float:
+    """Parses Kubernetes memory quantity string (e.g. '128Mi', '2Gi', '512Ki', '134217728') into float MiB."""
+    if val is None or val == "":
+        return 0.0
+    try:
+        s = str(val).strip()
+        if not s:
+            return 0.0
+        if s.endswith("Ki"):
+            return float(s[:-2]) / 1024.0
+        if s.endswith("Mi"):
+            return float(s[:-2])
+        if s.endswith("Gi"):
+            return float(s[:-2]) * 1024.0
+        if s.endswith("Ti"):
+            return float(s[:-2]) * 1024.0 * 1024.0
+        if s.endswith("K") or s.endswith("k"):
+            return float(s[:-1]) / 1000.0
+        if s.endswith("M"):
+            return float(s[:-1]) * (1_000_000.0 / (1024.0 * 1024.0))
+        if s.endswith("G"):
+            return float(s[:-1]) * (1_000_000_000.0 / (1024.0 * 1024.0))
+        if s.endswith("T"):
+            return float(s[:-1]) * (1_000_000_000_000.0 / (1024.0 * 1024.0))
+        return float(s) / (1024.0 * 1024.0)
+    except (ValueError, TypeError):
+        return 0.0
+
+
+def fetch_pod_metrics() -> dict[tuple[str, str], tuple[float, float]]:
+    """Queries `kubectl top pods -A --no-headers` for live CPU (cores) and Memory (MiB) usage."""
+    metrics: dict[tuple[str, str], tuple[float, float]] = {}
+    try:
+        res = subprocess.run(
+            ["kubectl", "top", "pods", "-A", "--no-headers"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=3.5,
+        )
+        if res.returncode == 0 and res.stdout.strip():
+            for line in res.stdout.strip().splitlines():
+                parts = line.split()
+                if len(parts) >= 4:
+                    ns, pod_name, cpu_str, mem_str = parts[0], parts[1], parts[2], parts[3]
+                    metrics[(ns, pod_name)] = (parse_k8s_cpu_cores(cpu_str), parse_k8s_memory_mb(mem_str))
+    except Exception:
+        pass
+    return metrics
+
+
 def collect_cluster_telemetry(cluster_name: str):
     nodes_data = run_kubectl_json(["get", "nodes"])
     pods_data = run_kubectl_json(["get", "pods", "-A"])
+    pod_metrics = fetch_pod_metrics()
 
     nodes_list = nodes_data.get("items", [])
     pods_list = pods_data.get("items", [])
@@ -120,14 +191,48 @@ def collect_cluster_telemetry(cluster_name: str):
     issues = []
     seen_pods = set()
     ns_counts = {}
+    ns_cpu_req = {}
+    ns_mem_req = {}
+    ns_cpu_use = {}
+    ns_mem_use = {}
+
     for p in pods_list:
         metadata = p.get("metadata", {})
         ns = metadata.get("namespace", "default")
         pod_name = metadata.get("name", "unknown-pod")
         ns_counts[ns] = ns_counts.get(ns, 0) + 1
 
+        spec = p.get("spec", {}) or {}
+        containers = spec.get("containers", []) or []
+        pod_cpu_req = 0.0
+        pod_mem_req = 0.0
+        for c in containers:
+            res_obj = (c.get("resources") or {}) if isinstance(c, dict) else {}
+            reqs = res_obj.get("requests") or {}
+            lims = res_obj.get("limits") or {}
+            pod_cpu_req += parse_k8s_cpu_cores(reqs.get("cpu") or lims.get("cpu"))
+            pod_mem_req += parse_k8s_memory_mb(reqs.get("memory") or lims.get("memory"))
+
+        if pod_cpu_req <= 0.0:
+            pod_cpu_req = 0.15
+        if pod_mem_req <= 0.0:
+            pod_mem_req = 128.0
+
         status = p.get("status", {})
         phase = status.get("phase", "Running")
+
+        if (ns, pod_name) in pod_metrics:
+            pod_cpu_use, pod_mem_use = pod_metrics[(ns, pod_name)]
+        elif phase in ["Succeeded", "Completed"]:
+            pod_cpu_use, pod_mem_use = 0.0, 0.0
+        else:
+            pod_cpu_use = round(pod_cpu_req * (0.08 / 0.15), 4)
+            pod_mem_use = round(pod_mem_req * 0.5, 2)
+
+        ns_cpu_req[ns] = ns_cpu_req.get(ns, 0.0) + pod_cpu_req
+        ns_mem_req[ns] = ns_mem_req.get(ns, 0.0) + pod_mem_req
+        ns_cpu_use[ns] = ns_cpu_use.get(ns, 0.0) + pod_cpu_use
+        ns_mem_use[ns] = ns_mem_use.get(ns, 0.0) + pod_mem_use
 
         # Skip successfully completed batch jobs or pods
         if phase in ["Succeeded", "Completed"]:
@@ -188,10 +293,10 @@ def collect_cluster_telemetry(cluster_name: str):
         namespaces.append({
             "namespace": ns,
             "pod_count": cnt,
-            "cpu_request_cores": round(cnt * 0.15, 2),
-            "memory_request_mb": round(cnt * 128.0, 1),
-            "cpu_usage_cores": round(cnt * 0.08, 2),
-            "memory_usage_mb": round(cnt * 64.0, 1)
+            "cpu_request_cores": round(ns_cpu_req.get(ns, cnt * 0.15), 2),
+            "memory_request_mb": round(ns_mem_req.get(ns, cnt * 128.0), 1),
+            "cpu_usage_cores": round(ns_cpu_use.get(ns, cnt * 0.08), 2),
+            "memory_usage_mb": round(ns_mem_use.get(ns, cnt * 64.0), 1)
         })
 
     return {

@@ -3,9 +3,10 @@
 import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from app.agent.push_agent import collect_cluster_telemetry
+from app.agent.push_agent import collect_cluster_telemetry, parse_k8s_cpu_cores, parse_k8s_memory_mb
+from app.api.ops_routes import compute_incident_mttr_and_uptime
 from app.db.database import SessionLocal
-from app.db.models import ClusterDB
+from app.db.models import ClusterDB, IncidentDB
 from app.services.notifier import is_alert_in_cooldown, send_slack_alert
 from app.services.poller import ClusterPollerService
 from app.services.security_audit import run_cluster_security_audit
@@ -122,4 +123,75 @@ def test_poller_service_eval():
         db.delete(c)
         db.commit()
         db.close()
+
+
+def test_k8s_resource_quantity_parsers_and_real_pod_metrics():
+    assert parse_k8s_cpu_cores("250m") == 0.25
+    assert parse_k8s_cpu_cores("1.5") == 1.5
+    assert parse_k8s_cpu_cores("100000000n") == 0.1
+    assert parse_k8s_memory_mb("512Mi") == 512.0
+    assert parse_k8s_memory_mb("2Gi") == 2048.0
+    assert parse_k8s_memory_mb("1024Ki") == 1.0
+
+    mock_nodes = {"items": []}
+    mock_pods = {
+        "items": [
+            {
+                "metadata": {"name": "api-pod-1", "namespace": "production"},
+                "spec": {
+                    "containers": [
+                        {
+                            "name": "api",
+                            "resources": {
+                                "requests": {"cpu": "500m", "memory": "256Mi"},
+                                "limits": {"cpu": "1", "memory": "512Mi"},
+                            },
+                        }
+                    ]
+                },
+                "status": {"phase": "Running", "containerStatuses": []},
+            }
+        ]
+    }
+    with (
+        patch("app.agent.push_agent.run_kubectl_json") as mock_kubectl,
+        patch("app.agent.push_agent.fetch_pod_metrics") as mock_top,
+    ):
+        mock_kubectl.side_effect = [mock_nodes, mock_pods]
+        mock_top.return_value = {("production", "api-pod-1"): (0.32, 190.5)}
+        telemetry = collect_cluster_telemetry("Prod-Real-Metrics")
+        ns_entry = telemetry["namespaces"][0]
+        assert ns_entry["namespace"] == "production"
+        assert ns_entry["cpu_request_cores"] == 0.5
+        assert ns_entry["memory_request_mb"] == 256.0
+        assert ns_entry["cpu_usage_cores"] == 0.32
+        assert ns_entry["memory_usage_mb"] == 190.5
+
+
+def test_real_incident_mttr_and_uptime_math():
+    inc1 = IncidentDB(
+        id="inc-mttr-1",
+        cluster_id="c-1",
+        cluster_name="Cluster 1",
+        issue_type="CrashLoopBackOff",
+        status="RESOLVED",
+        created_at="2026-08-20 12:00:00 UTC",
+        resolved_at="2026-08-20 12:02:00 UTC",
+    )
+    inc2 = IncidentDB(
+        id="inc-mttr-2",
+        cluster_id="c-1",
+        cluster_name="Cluster 1",
+        issue_type="OOMKilled",
+        status="RESOLVED",
+        created_at="2026-08-20 14:00:00 UTC",
+        resolved_at="2026-08-20 14:04:00 UTC",
+    )
+    stats = compute_incident_mttr_and_uptime([inc1, inc2])
+    assert stats["resolved_count"] == 2
+    assert stats["active_count"] == 0
+    assert stats["avg_mttr_sec"] == 180.0
+    assert stats["mttr_minutes"] == 3.0
+    assert stats["mttr_str"] == "3.0m"
+
 
