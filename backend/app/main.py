@@ -170,9 +170,20 @@ def readiness_probe(db: Session = Depends(get_db)):
 @app.get("/metrics", tags=["system"])
 def prometheus_metrics(db: Session = Depends(get_db)):
     """Exposes native Prometheus metrics for ZELQORA API and Cluster Agent Fleet monitoring."""
-    total_clusters = db.query(ClusterDB).count()
+    clusters = db.query(ClusterDB).all()
+    total_clusters = len(clusters)
     active_incidents = db.query(IncidentDB).filter(IncidentDB.status == "ACTIVE").count()
-    health_score = 100.0 if total_clusters == 0 else (100.0 if active_incidents == 0 else 94.2)
+    if total_clusters == 0:
+        health_score = 100.0
+    else:
+        healthy_clusters = sum(
+            1
+            for c in clusters
+            if c.overall_status == "Healthy" and (c.problematic_pods_count or 0) == 0
+        )
+        base_ratio = (healthy_clusters / total_clusters) * 100.0
+        incident_penalty = min(40.0, active_incidents * 2.5)
+        health_score = round(max(0.0, min(100.0, base_ratio - incident_penalty if active_incidents > 0 else base_ratio)), 1)
     metrics_text = f"""# HELP zelqora_active_clusters Total monitored Kubernetes clusters
 # TYPE zelqora_active_clusters gauge
 zelqora_active_clusters {total_clusters}

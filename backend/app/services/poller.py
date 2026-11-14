@@ -7,7 +7,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 from app.api.telemetry_routes import broadcaster
 from app.db.database import SessionLocal
-from app.db.models import AlertConfigDB, ClusterDB, IncidentDB
+from app.db.models import AlertConfigDB, ClusterDB, IncidentDB, utc_now_str
 from app.k8s.collector import K8sClusterCollector
 from app.models.schemas import ClusterOverview, NamespaceUsage, NodeStatus, PodIssue
 from app.services.notifier import dispatch_webhook_notification
@@ -119,8 +119,10 @@ class ClusterPollerService:
         cluster.total_nodes = overview.total_nodes
         cluster.problematic_pods_count = overview.problematic_pods_count
 
+        active_issue_pods = set()
         if overview.issues:
             for issue in overview.issues:
+                active_issue_pods.add(issue.pod_name)
                 active_inc = (
                     db.query(IncidentDB)
                     .filter(IncidentDB.cluster_id == cluster.id, IncidentDB.pod_name == issue.pod_name, IncidentDB.status == "ACTIVE")
@@ -141,6 +143,16 @@ class ClusterPollerService:
                     db.add(inc)
 
                     await self._dispatch_incident_alerts(db, cluster, issue)
+
+        open_incidents = (
+            db.query(IncidentDB)
+            .filter(IncidentDB.cluster_id == cluster.id, IncidentDB.status == "ACTIVE")
+            .all()
+        )
+        for inc in open_incidents:
+            if inc.pod_name not in active_issue_pods:
+                inc.status = "RESOLVED"
+                inc.resolved_at = utc_now_str()
 
     async def _dispatch_deadmans_alert(self, db, cluster: ClusterDB):
         alerts = db.query(AlertConfigDB).filter(AlertConfigDB.cluster_id == cluster.id, AlertConfigDB.enabled).all()

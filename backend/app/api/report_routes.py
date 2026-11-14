@@ -8,6 +8,7 @@ from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from app.api.ops_routes import compute_incident_mttr_and_uptime
 from app.db.database import get_db
 from app.db.models import ClusterDB, IncidentDB
 from app.models.schemas import AlertWebhookPayload
@@ -227,11 +228,21 @@ def generate_executive_fleet_summary_report(format: str = "json", db: Session = 
         })
 
     if total_clusters > 0:
+        all_incidents = db.query(IncidentDB).all()
+        fleet_inc_stats = compute_incident_mttr_and_uptime(all_incidents)
         sla_uptime = round(total_availability_sum / total_clusters, 2)
+        if sla_uptime == 100.0 and fleet_inc_stats["uptime_pct"] < 100.0:
+            sla_uptime = fleet_inc_stats["uptime_pct"]
         health_score = round(sum(item["health_score"] for item in clusters_breakdown) / total_clusters, 1)
         mttd = 3.8
-        mttr = "14.2s" if (resolved_incidents > 0 or any(c["is_mock"] for c in clusters_breakdown)) else "0.0s"
-        healing_rate = 100.0
+        if resolved_incidents > 0 and fleet_inc_stats["avg_mttr_sec"] > 0:
+            mttr = fleet_inc_stats["mttr_str"]
+        elif any(c["is_mock"] for c in clusters_breakdown):
+            mttr = "14.2s"
+        else:
+            mttr = "0.0s"
+        total_detected = active_incidents + resolved_incidents
+        healing_rate = round((resolved_incidents / total_detected) * 100.0, 1) if total_detected > 0 else 100.0
         total_crashes_prevented = resolved_incidents if resolved_incidents > 0 else sum(item["crashes_prevented"] for item in clusters_breakdown)
     else:
         sla_uptime = 100.0

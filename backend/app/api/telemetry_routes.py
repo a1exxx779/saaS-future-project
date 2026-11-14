@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.core.cache import response_cache
 from app.db.database import get_db
-from app.db.models import ClusterDB, ClusterTokenDB, RemediationActionDB
+from app.db.models import ClusterDB, ClusterTokenDB, IncidentDB, RemediationActionDB, utc_now_str
 
 router = APIRouter()
 
@@ -257,7 +257,69 @@ def ingest_agent_telemetry(
         cluster.problematic_pods_count = payload.problematic_pods_count
         cluster.raw_telemetry_json = raw_data_str
 
-    cluster.last_telemetry_pushed_at = datetime.now(timezone.utc).isoformat()
+    now_iso = datetime.now(timezone.utc).isoformat()
+    cluster.last_telemetry_pushed_at = now_iso
+
+    # Synchronize IncidentDB lifecycle (create new ACTIVE incidents, resolve healed incidents)
+    pushed_issues = payload.issues or []
+    active_issue_pods = set()
+    for iss in pushed_issues:
+        if isinstance(iss, dict):
+            p_name = iss.get("pod_name")
+            p_ns = iss.get("namespace", "default")
+            p_status = iss.get("status", "CrashLoopBackOff")
+            p_msg = iss.get("message") or f"Pod {p_name} entered status {p_status}"
+        else:
+            p_name = getattr(iss, "pod_name", None)
+            p_ns = getattr(iss, "namespace", "default")
+            p_status = getattr(iss, "status", "CrashLoopBackOff")
+            p_msg = getattr(iss, "message", None) or f"Pod {p_name} entered status {p_status}"
+
+        if not p_name:
+            continue
+        active_issue_pods.add(p_name)
+
+        existing_inc = (
+            db.query(IncidentDB)
+            .filter(IncidentDB.cluster_id == c_id, IncidentDB.pod_name == p_name, IncidentDB.status == "ACTIVE")
+            .first()
+        )
+        if not existing_inc:
+            db.add(
+                IncidentDB(
+                    cluster_id=c_id,
+                    cluster_name=payload.cluster_name,
+                    issue_type=p_status,
+                    namespace=p_ns,
+                    pod_name=p_name,
+                    severity="CRITICAL" if p_status in ["CrashLoopBackOff", "OOMKilled"] else "WARNING",
+                    message=p_msg,
+                    status="ACTIVE",
+                    created_at=utc_now_str(),
+                )
+            )
+
+    if payload.issues is not None and payload.problematic_pods_count == len(pushed_issues):
+        open_incidents = (
+            db.query(IncidentDB)
+            .filter(IncidentDB.cluster_id == c_id, IncidentDB.status == "ACTIVE")
+            .all()
+        )
+        for inc in open_incidents:
+            if inc.pod_name not in active_issue_pods:
+                inc.status = "RESOLVED"
+                inc.resolved_at = utc_now_str()
+
+        dispatched_actions = (
+            db.query(RemediationActionDB)
+            .filter(RemediationActionDB.cluster_id == c_id, RemediationActionDB.status == "DISPATCHED")
+            .all()
+        )
+        for d_act in dispatched_actions:
+            if d_act.pod_name not in active_issue_pods:
+                d_act.status = "COMPLETED"
+                d_act.completed_at = now_iso
+
     db.commit()
     response_cache.clear()
 
