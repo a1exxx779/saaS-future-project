@@ -1,9 +1,9 @@
 import os
 from pathlib import Path
 
-# Force isolated SQLite database for all Pytest test runs before DB engine initialization
+# Force isolated SQLite database for local Pytest runs unless TEST_DATABASE_URL (e.g. Postgres CI) is provided
 TEST_DB_FILE = Path(__file__).parent.parent / "test_k8s_pulse_isolated.db"
-os.environ["DATABASE_URL"] = f"sqlite:///{TEST_DB_FILE.as_posix()}"
+os.environ["DATABASE_URL"] = os.getenv("TEST_DATABASE_URL") or f"sqlite:///{TEST_DB_FILE.as_posix()}"
 
 import pytest  # noqa: E402
 
