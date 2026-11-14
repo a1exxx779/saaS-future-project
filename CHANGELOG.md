@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.12.0](https://github.com/a1exxx779/saaS-future-project/compare/zelqora-v1.11.0...zelqora-v1.12.0) (2026-11-14)
+
+
+### Features
+
+* **agent:** serve agent.py directly from API for one-liner bootstrap ([4ccc9ba](https://github.com/a1exxx779/saaS-future-project/commit/4ccc9ba5899ac8da3a3ddde7e5665cb59617150b))
+* **ai:** ground plug-and-play AI in live container crash logs, events, and precision RCA ([d10525a](https://github.com/a1exxx779/saaS-future-project/commit/d10525a0f55d81c57986e98e86c8e2242d260d21))
+* **ai:** implement closed-loop autonomous AI scanning, auto-heal dispatch, and agent verification ack ([6215172](https://github.com/a1exxx779/saaS-future-project/commit/62151726b75c1a453876ba84280f9215c4b8199e))
+* **alerts:** add Microsoft Teams webhook support and high-contrast input styling ([9196f0a](https://github.com/a1exxx779/saaS-future-project/commit/9196f0ae9b5201573fe42a67482613421249ab3e))
+* **core:** replace heuristic telemetry, MTTR math, and CLI diagnostics with real cluster metrics ([15cc1ea](https://github.com/a1exxx779/saaS-future-project/commit/15cc1ea54b0ffd14fd0c88e0ae6c19674dc6a694))
+* **fleet:** implement offline dormant cluster status with cool gray UI styling ([62cb37b](https://github.com/a1exxx779/saaS-future-project/commit/62cb37bbea691d1654764895cc0fbfeedb51863d))
+* **reliability:** add DB settings persistence, auto-heal cooldown guard, real workloads, and unified agent ([59a84b3](https://github.com/a1exxx779/saaS-future-project/commit/59a84b3fdbe65fb28d86eb0cf63d9f35b664473b))
+
+
+### Bug Fixes
+
+* **ui:** unify offline dormant status across 2D Orbit, Honeycomb, Table, and HUD views ([a530662](https://github.com/a1exxx779/saaS-future-project/commit/a5306625a12547ef108f0b01037965b8ddc2bbbd))
+* Update README.md ([3b934f8](https://github.com/a1exxx779/saaS-future-project/commit/3b934f8fdb53a9d214033f0e17cc07456f3bca1e))
+
 ## [1.11.0](https://github.com/a1exxx779/saaS-future-project/compare/zelqora-v1.10.0...zelqora-v1.11.0) (2026-08-24)
 
 
