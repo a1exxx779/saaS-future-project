@@ -34,7 +34,9 @@ jobs:
         run: |
           IMAGE_SHA="${{ github.event.workflow_run.head_sha || github.sha }}"
           REPO_LOWER=$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')
+          echo "IMAGE_REPO=ghcr.io/${REPO_LOWER}/${{ matrix.component }}" >> $GITHUB_ENV
           echo "IMAGE_TAG=ghcr.io/${REPO_LOWER}/${{ matrix.component }}:${IMAGE_SHA}" >> $GITHUB_ENV
+          echo "IMAGE_LATEST=ghcr.io/${REPO_LOWER}/${{ matrix.component }}:latest" >> $GITHUB_ENV
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
@@ -53,7 +55,9 @@ jobs:
           file: ./${{ matrix.component }}/Dockerfile
           load: true
           push: false
-          tags: ${{ env.IMAGE_TAG }}
+          tags: |
+            ${{ env.IMAGE_TAG }}
+            ${{ env.IMAGE_LATEST }}
           cache-from: type=gha,scope=${{ matrix.component }}
           cache-to: type=gha,mode=max,scope=${{ matrix.component }}
 
@@ -67,4 +71,40 @@ jobs:
           severity: 'CRITICAL'
 
       - name: Push ${{ matrix.component }} Container to GHCR
-        run: docker push "${{ env.IMAGE_TAG }}"
+        run: |
+          docker push "${{ env.IMAGE_TAG }}"
+          docker push "${{ env.IMAGE_LATEST }}"
+
+      - name: Prune old GHCR versions (keep latest 3 + delete untagged)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          OWNER="${{ github.repository_owner }}"
+          PKG_NAME=$(echo "${{ github.event.repository.name }}/${{ matrix.component }}" | tr '[:upper:]' '[:lower:]')
+          ENCODED_PKG=$(python3 -c "import urllib.parse, sys; print(urllib.parse.quote(sys.argv[1], safe=''))" "$PKG_NAME")
+          echo "Pruning GHCR package versions for ${OWNER}/${PKG_NAME}..."
+          VERSIONS_JSON=$(gh api "/users/${OWNER}/packages/container/${ENCODED_PKG}/versions?per_page=100" 2>/dev/null || echo "[]")
+          IDS_TO_DELETE=$(python3 -c '
+          import json, sys
+          versions = json.loads(sys.stdin.read() or "[]")
+          if not isinstance(versions, list):
+              sys.exit(0)
+          versions.sort(key=lambda v: v.get("created_at", ""), reverse=True)
+          kept_tagged = 0
+          for v in versions:
+              vid = v.get("id")
+              tags = (v.get("metadata", {}).get("container", {}).get("tags") or [])
+              if "latest" in tags:
+                  kept_tagged += 1
+                  continue
+              if not tags:
+                  print(vid)
+              elif kept_tagged < 3:
+                  kept_tagged += 1
+              else:
+                  print(vid)
+          ' <<< "$VERSIONS_JSON")
+          for vid in $IDS_TO_DELETE; do
+            echo "Deleting old GHCR version ID ${vid}..."
+            gh api --method DELETE "/users/${OWNER}/packages/container/${ENCODED_PKG}/versions/${vid}" || true
+          done
