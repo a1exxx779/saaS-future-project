@@ -299,8 +299,9 @@ async def get_cluster_detail(cluster_id: str, db: Session = Depends(get_db)):
 
 @router.post("/clusters", response_model=ClusterOverview)
 def register_cluster(req: ClusterAddRequest, db: Session = Depends(get_db), user: Optional[UserDB] = Depends(get_current_user)):
-    # Pre-flight validation when live mode is requested
-    if not req.is_mock:
+    # Pre-flight validation when live direct-kubeconfig mode is requested (skip for outbound agent-push clusters)
+    is_agent_push = (req.kubeconfig_content or "").strip() == "agent-push"
+    if not req.is_mock and not is_agent_push:
         if not req.kubeconfig_content or not req.kubeconfig_content.strip():
             raise HTTPException(
                 status_code=400,
