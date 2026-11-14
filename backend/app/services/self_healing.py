@@ -128,9 +128,9 @@ def execute_self_healing(
             "message": f"Remediation dry-run preview generated for {pod_name}.",
         }
 
-    logger.info(f"[EXECUTING] Running self-healing action {action} on {cluster_id}/{namespace}/{deployment_name}")
+    logger.info(f"[QUEUED] Planned self-healing action {action} on {cluster_id}/{namespace}/{deployment_name}")
     return {
-        "status": "SUCCESS",
+        "status": "QUEUED",
         "cluster_id": cluster_id,
         "action": action,
         "action_executed": action_type_upper,
@@ -139,7 +139,7 @@ def execute_self_healing(
         "dry_run": False,
         "executed_command": proposed_command,
         "blast_radius": blast_radius,
-        "message": f"Successfully applied zero-downtime {action} remediation to {pod_name}.",
+        "message": f"Queued zero-downtime {action} remediation for {pod_name}.",
     }
 
 

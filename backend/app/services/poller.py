@@ -56,7 +56,7 @@ class ClusterPollerService:
         now = datetime.now(timezone.utc)
 
         # Heartbeat Liveness Monitor for Agent Clusters (> 45s disconnected)
-        if not cluster.is_mock and cluster.kubeconfig_content == "agent-push":
+        if not cluster.is_mock and (cluster.connection_mode == "agent-push" or cluster.kubeconfig_content == "agent-push"):
             if cluster.last_telemetry_pushed_at:
                 try:
                     pushed_str = cluster.last_telemetry_pushed_at.replace("Z", "+00:00")
@@ -74,14 +74,16 @@ class ClusterPollerService:
                         if status_changed:
                             logger.warning(f"Heartbeat Sentinel: Agent {cluster.name} missed heartbeats ({int(age_sec)}s). Status -> {new_status}")
                             try:
-                                await broadcaster.broadcast({
-                                    "event": "CLUSTER_TELEMETRY_UPDATED",
-                                    "cluster_id": cluster.id,
-                                    "cluster_name": cluster.name,
-                                    "overall_status": new_status,
-                                    "problematic_pods_count": max(cluster.problematic_pods_count or 0, 1) if new_status != "Offline" else 0,
-                                    "timestamp": now.isoformat(),
-                                })
+                                await broadcaster.broadcast(
+                                    {
+                                        "event": "CLUSTER_TELEMETRY_UPDATED",
+                                        "cluster_id": cluster.id,
+                                        "cluster_name": cluster.name,
+                                        "overall_status": new_status,
+                                        "problematic_pods_count": max(cluster.problematic_pods_count or 0, 1) if new_status != "Offline" else 0,
+                                        "timestamp": now.isoformat(),
+                                    }
+                                )
                             except Exception:
                                 pass
 
@@ -150,9 +152,7 @@ class ClusterPollerService:
                 if _AI_CONFIG.get("enabled") and _AI_CONFIG.get("auto_heal", True):
                     p_ns = issue.namespace or "default"
                     if not is_auto_heal_throttled(db, cluster.id, issue.pod_name, p_ns):
-                        act_type = issue.action_type or infer_action_type_from_issue(
-                            issue.status, issue.last_reason, issue.message, issue.kubectl_fix_cmd
-                        )
+                        act_type = issue.action_type or infer_action_type_from_issue(issue.status, issue.last_reason, issue.message, issue.kubectl_fix_cmd)
                         now_iso = datetime.now(timezone.utc).isoformat()
                         # Always record action honestly as PENDING until confirmed by agent/collector
                         existing_pending = (
@@ -177,11 +177,7 @@ class ClusterPollerService:
                                 )
                             )
 
-        open_incidents = (
-            db.query(IncidentDB)
-            .filter(IncidentDB.cluster_id == cluster.id, IncidentDB.status == "ACTIVE")
-            .all()
-        )
+        open_incidents = db.query(IncidentDB).filter(IncidentDB.cluster_id == cluster.id, IncidentDB.status == "ACTIVE").all()
         for inc in open_incidents:
             if inc.pod_name not in active_issue_pods:
                 inc.status = "RESOLVED"

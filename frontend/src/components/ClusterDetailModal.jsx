@@ -366,10 +366,13 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }
         )}
 
         {/* Self-Healing Diagnostic Feedback Card */}
-        {healingResult && (
+        {healingResult && (() => {
+          const isOk = healingResult.status === 'SUCCESS' || healingResult.status === 'QUEUED';
+          const isQueued = healingResult.status === 'QUEUED';
+          return (
           <div style={{
-            background: healingResult.status === 'SUCCESS' ? 'rgba(16, 185, 129, 0.12)' : 'rgba(239, 68, 68, 0.12)',
-            border: `1px solid ${healingResult.status === 'SUCCESS' ? '#10B981' : '#EF4444'}`,
+            background: isOk ? 'rgba(16, 185, 129, 0.12)' : 'rgba(239, 68, 68, 0.12)',
+            border: `1px solid ${isOk ? '#10B981' : '#EF4444'}`,
             borderRadius: '12px',
             padding: '16px 20px',
             marginBottom: '20px',
@@ -377,16 +380,16 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }
           }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                {healingResult.status === 'SUCCESS' ? (
+                {isOk ? (
                   <Zap size={20} color="#10B981" />
                 ) : (
                   <XCircle size={20} color="#EF4444" />
                 )}
                 <div>
-                  <h4 style={{ margin: 0, fontSize: '0.95rem', color: healingResult.status === 'SUCCESS' ? '#A7F3D0' : '#FCA5A5', fontWeight: 700 }}>
-                    {healingResult.status === 'SUCCESS' ? 'Remediation Applied Successfully' : `Remediation Blocked: ${healingResult.error_category || 'Execution Error'}`}
+                  <h4 style={{ margin: 0, fontSize: '0.95rem', color: isOk ? '#A7F3D0' : '#FCA5A5', fontWeight: 700 }}>
+                    {isQueued ? 'Remediation Queued for Agent Execution' : (isOk ? 'Remediation Applied Successfully' : `Remediation Blocked: ${healingResult.error_category || 'Execution Error'}`)}
                   </h4>
-                  <p style={{ margin: '4px 0 0 0', fontSize: '0.84rem', color: healingResult.status === 'SUCCESS' ? '#E2E8F0' : '#FECACA' }}>
+                  <p style={{ margin: '4px 0 0 0', fontSize: '0.84rem', color: isOk ? '#E2E8F0' : '#FECACA' }}>
                     {healingResult.message || healingResult.error_message}
                   </p>
                 </div>
@@ -409,8 +412,8 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }
                 marginTop: '12px',
                 padding: '8px 12px',
                 borderRadius: '6px',
-                background: healingResult.status === 'SUCCESS' ? 'rgba(16, 185, 129, 0.15)' : 'rgba(59, 130, 246, 0.15)',
-                color: healingResult.status === 'SUCCESS' ? '#6EE7B7' : '#93C5FD',
+                background: isOk ? 'rgba(16, 185, 129, 0.15)' : 'rgba(59, 130, 246, 0.15)',
+                color: isOk ? '#6EE7B7' : '#93C5FD',
                 fontSize: '0.8rem',
                 fontWeight: 600
               }}>
@@ -482,7 +485,8 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }
               </div>
             )}
           </div>
-        )}
+          );
+        })()}
 
         {/* Blast Radius Dependency Chain */}
         {cluster.issues && cluster.issues.length > 0 && (

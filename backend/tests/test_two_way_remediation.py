@@ -40,7 +40,7 @@ def test_two_way_remote_self_healing_dispatch():
         )
         assert res.status_code == 200
         data = res.json()
-        assert data["status"] == "SUCCESS"
+        assert data["status"] == "QUEUED"
         assert data["remote_agent_queued"] is True
         assert data["verification_state"] == "QUEUED_FOR_AGENT"
 

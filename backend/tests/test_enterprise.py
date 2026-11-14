@@ -12,7 +12,7 @@ def test_security_audit_scoring():
 
 def test_self_healing_execution():
     result = execute_self_healing(cluster_id="cluster-01", pod_name="failing-pod-x", namespace="default", action="restart")
-    assert result["status"] == "SUCCESS"
+    assert result["status"] == "QUEUED"
     assert "ROLLING_RESTART" in result["action_executed"]
     assert "Zero downtime" in result["blast_radius"]
 

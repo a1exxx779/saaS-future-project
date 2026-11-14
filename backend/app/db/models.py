@@ -35,6 +35,7 @@ class ClusterDB(Base):
     owner_id = Column(String, ForeignKey("users.id"), nullable=True, index=True)
     name = Column(String, nullable=False, index=True)
     provider = Column(String, default="Azure AKS")
+    connection_mode = Column(String, default="direct")  # "mock", "agent-push", "direct"
     kubeconfig_content = Column(Text, nullable=True)
     is_mock = Column(Boolean, default=False)
     overall_status = Column(String, default="Healthy", index=True)

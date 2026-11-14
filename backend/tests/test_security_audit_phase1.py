@@ -254,10 +254,10 @@ def test_crypto_secrets_encryption_at_rest():
 
 
 def test_remediation_honesty_live_agent_queued_not_resolved():
-    """Verifies that triggering self-heal on a live agent cluster leaves state as QUEUED_FOR_AGENT."""
+    """Verifies that triggering self-heal on a live agent cluster returns QUEUED and leaves state as QUEUED_FOR_AGENT."""
     c_id = f"c-live-{uuid.uuid4().hex[:6]}"
     db = SessionLocal()
-    db.add(ClusterDB(id=c_id, name="Live Cluster", is_mock=False, kubeconfig_content="agent-push"))
+    db.add(ClusterDB(id=c_id, name="Live Cluster", is_mock=False, connection_mode="agent-push", kubeconfig_content=None))
     db.add(IncidentDB(id=f"inc-{uuid.uuid4().hex[:6]}", cluster_id=c_id, cluster_name="Live Cluster", issue_type="CrashLoopBackOff", pod_name="live-pod", status="ACTIVE"))
     db.commit()
     db.close()
@@ -269,6 +269,7 @@ def test_remediation_honesty_live_agent_queued_not_resolved():
         )
         assert res.status_code == 200
         data = res.json()
+        assert data["status"] == "QUEUED"
         assert data["verification_state"] == "QUEUED_FOR_AGENT"
 
         # Incident must REMAIN active in DB until verified ACK arrives

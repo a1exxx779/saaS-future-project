@@ -78,3 +78,8 @@ def init_db():
                 conn.commit()
             except Exception:
                 pass
+            try:
+                conn.execute(text("ALTER TABLE clusters ADD COLUMN connection_mode TEXT DEFAULT 'direct'"))
+                conn.commit()
+            except Exception:
+                pass
