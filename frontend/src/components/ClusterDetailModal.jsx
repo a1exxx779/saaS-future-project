@@ -9,6 +9,9 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }
   const [copiedCmd, setCopiedCmd] = useState(null);
   const [healingResult, setHealingResult] = useState(null);
   const [healingLoading, setHealingLoading] = useState(false);
+  const [aiScanLoading, setAiScanLoading] = useState(false);
+  const [aiScanResult, setAiScanResult] = useState(null);
+  const [remediationHistory, setRemediationHistory] = useState([]);
   const [showRawStderr, setShowRawStderr] = useState(false);
   const [copiedFix, setCopiedFix] = useState(false);
   const [events, setEvents] = useState([]);
@@ -26,8 +29,45 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }
         .then((data) => setEvents(data))
         .catch(() => setEvents(getFallbackEvents()));
       fetchTokenInfo();
+      fetchRemediationStatus();
     }
   }, [cluster]);
+
+  const fetchRemediationStatus = async () => {
+    if (!cluster) return;
+    try {
+      const res = await fetch(`/api/v1/clusters/${cluster.cluster_id}/remediation-status`);
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.actions) {
+          setRemediationHistory(data.actions);
+        }
+      }
+    } catch {
+      // Ignore network errors
+    }
+  };
+
+  const handleAiScanAndHeal = async () => {
+    if (!cluster) return;
+    setAiScanLoading(true);
+    setAiScanResult(null);
+    try {
+      const res = await fetch(`/api/v1/clusters/${cluster.cluster_id}/ai-scan?auto_heal=true`, {
+        method: 'POST'
+      });
+      const data = await res.json();
+      setAiScanResult(data);
+      fetchRemediationStatus();
+    } catch (e) {
+      setAiScanResult({
+        status: 'FAILED',
+        message: e.message || 'Failed to execute autonomous AI scan.'
+      });
+    } finally {
+      setAiScanLoading(false);
+    }
+  };
 
   const fetchTokenInfo = async () => {
     try {
@@ -87,6 +127,7 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }
       });
       const data = await res.json();
       setHealingResult(data);
+      fetchRemediationStatus();
     } catch (e) {
       setHealingResult({
         status: 'FAILED',
@@ -114,6 +155,27 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }
             </p>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <button
+              className="btn btn-secondary"
+              onClick={handleAiScanAndHeal}
+              disabled={aiScanLoading || healingLoading}
+              style={{
+                padding: '6px 14px',
+                fontSize: '0.8rem',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                background: 'linear-gradient(135deg, rgba(139, 92, 246, 0.25), rgba(6, 182, 212, 0.25))',
+                border: '1px solid rgba(139, 92, 246, 0.5)',
+                color: '#E9D5FF',
+                cursor: (aiScanLoading || healingLoading) ? 'not-allowed' : 'pointer'
+              }}
+              title="Run connected AI Agent to scan cluster telemetry, diagnose failing pods, and queue verified self-healing"
+            >
+              {aiScanLoading ? <RefreshCw size={14} className="spin" /> : <Bot size={14} color="#C084FC" />}
+              <span>{aiScanLoading ? 'AI Scanning...' : '🤖 AI Scan & Heal'}</span>
+            </button>
+
             <button
               className="btn btn-primary"
               onClick={() => {
@@ -200,6 +262,106 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }
           <div style={{ background: 'rgba(59, 130, 246, 0.15)', border: '1px solid #3B82F6', color: '#93C5FD', padding: '14px 18px', borderRadius: '10px', marginBottom: '20px', fontSize: '0.88rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '10px' }}>
             <Zap size={18} color="#60A5FA" className="animate-spin" />
             <span>Dispatching zero-downtime remediation to <strong>{cluster.name}</strong>...</span>
+          </div>
+        )}
+
+        {/* Autonomous AI Scan & Closed-Loop Verification Banner */}
+        {aiScanResult && (
+          <div style={{
+            background: 'linear-gradient(135deg, rgba(139, 92, 246, 0.14), rgba(6, 182, 212, 0.12))',
+            border: '1px solid rgba(139, 92, 246, 0.45)',
+            borderRadius: '12px',
+            padding: '16px 20px',
+            marginBottom: '20px'
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <Bot size={20} color="#C084FC" />
+                <div>
+                  <h4 style={{ margin: 0, fontSize: '0.95rem', color: '#E9D5FF', fontWeight: 700 }}>
+                    Autonomous AI Scan Completed ({aiScanResult.ai_provider || 'Built-in SRE Engine'})
+                  </h4>
+                  <p style={{ margin: '4px 0 0 0', fontSize: '0.84rem', color: '#CBD5E1' }}>
+                    {aiScanResult.message}
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setAiScanResult(null)}
+                style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '4px' }}
+                title="Dismiss"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            {aiScanResult.scan_results && aiScanResult.scan_results.length > 0 && (
+              <div style={{ marginTop: '12px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                {aiScanResult.scan_results.map((sr, i) => (
+                  <div key={i} style={{ background: 'rgba(0,0,0,0.45)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '8px', padding: '10px 12px', fontSize: '0.8rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
+                      <strong style={{ color: '#F8FAFC' }}>{sr.namespace}/{sr.pod_name} ({sr.status})</strong>
+                      <span style={{ color: '#34D399', fontWeight: 600, fontSize: '0.75rem' }}>
+                        Action: {sr.action_type} {sr.queued_action_id ? `• Queued (#${sr.queued_action_id})` : ''}
+                      </span>
+                    </div>
+                    <div style={{ color: '#93C5FD' }}><strong>Root Cause:</strong> {sr.root_cause}</div>
+                    <div style={{ color: '#A7F3D0', fontFamily: 'monospace', fontSize: '0.75rem', marginTop: '4px' }}>{sr.kubectl_command}</div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Recent Closed-Loop Remediation Verification Status */}
+        {remediationHistory && remediationHistory.length > 0 && (
+          <div style={{
+            background: 'rgba(15, 23, 42, 0.75)',
+            border: '1px solid rgba(59, 130, 246, 0.25)',
+            borderRadius: '10px',
+            padding: '12px 16px',
+            marginBottom: '20px',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: '10px'
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.82rem' }}>
+              <Activity size={16} color="#38BDF8" />
+              <div>
+                <strong style={{ color: '#F8FAFC' }}>Latest Closed-Loop Remediation:</strong>{' '}
+                <span style={{ color: '#CBD5E1', fontFamily: 'monospace' }}>
+                  {remediationHistory[0].namespace}/{remediationHistory[0].pod_name} ({remediationHistory[0].action_type})
+                </span>
+              </div>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <span style={{
+                padding: '3px 10px',
+                borderRadius: '12px',
+                fontSize: '0.74rem',
+                fontWeight: 700,
+                background: remediationHistory[0].status === 'COMPLETED'
+                  ? 'rgba(16, 185, 129, 0.2)'
+                  : (remediationHistory[0].status === 'FAILED' ? 'rgba(239, 68, 68, 0.2)' : 'rgba(245, 158, 11, 0.2)'),
+                color: remediationHistory[0].status === 'COMPLETED'
+                  ? '#34D399'
+                  : (remediationHistory[0].status === 'FAILED' ? '#F87171' : '#FBBF24'),
+                border: `1px solid ${remediationHistory[0].status === 'COMPLETED' ? '#10B981' : (remediationHistory[0].status === 'FAILED' ? '#EF4444' : '#F59E0B')}`
+              }}>
+                {remediationHistory[0].status === 'COMPLETED'
+                  ? '✅ VERIFIED HEALTHY'
+                  : (remediationHistory[0].status === 'FAILED' ? '❌ VERIFICATION FAILED' : '⏳ QUEUED FOR AGENT EXECUTION')}
+              </span>
+              <button
+                onClick={fetchRemediationStatus}
+                style={{ background: 'transparent', border: 'none', color: '#94A3B8', cursor: 'pointer', display: 'flex', alignItems: 'center' }}
+                title="Refresh verification status"
+              >
+                <RefreshCw size={13} />
+              </button>
+            </div>
           </div>
         )}
 

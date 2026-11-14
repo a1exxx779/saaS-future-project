@@ -15,7 +15,39 @@ _AI_CONFIG: Dict[str, Any] = {
     "base_url": "https://api.groq.com/openai/v1",
     "api_key": "",
     "model_name": "openai/gpt-oss-120b",
+    "auto_heal": True,
 }
+
+
+def infer_action_type_from_issue(
+    status: str = "",
+    last_reason: Optional[str] = None,
+    message: Optional[str] = None,
+    kubectl_fix_cmd: Optional[str] = None,
+) -> str:
+    """Deterministically maps a Kubernetes failure signature or kubectl fix command to an agent action_type."""
+    cmd_lower = (kubectl_fix_cmd or "").lower()
+    if "set resources" in cmd_lower or "limits=memory" in cmd_lower:
+        return "scale_memory"
+    if "rollout undo" in cmd_lower:
+        return "rollback"
+    if "finalizers" in cmd_lower:
+        return "clear_finalizers"
+    if "coredns" in cmd_lower:
+        return "coredns_reload"
+    if "delete pod" in cmd_lower:
+        return "delete"
+
+    st = (status or "").strip()
+    lr = str(last_reason or "")
+    msg = str(message or "")
+    if st in ["OOMKilled"] or "137" in lr or "OOM" in msg:
+        return "scale_memory"
+    if st in ["ImagePullBackOff", "ErrImagePull", "InvalidImageName"]:
+        return "rollback"
+    if st in ["Terminating"] or "finalizer" in msg.lower():
+        return "clear_finalizers"
+    return "restart"
 
 
 def get_ai_config() -> Dict[str, Any]:
@@ -31,6 +63,7 @@ def get_ai_config() -> Dict[str, Any]:
         "api_key_configured": bool(_AI_CONFIG["api_key"]),
         "masked_api_key": masked_key,
         "model_name": _AI_CONFIG["model_name"],
+        "auto_heal": _AI_CONFIG.get("auto_heal", True),
     }
 
 
@@ -40,6 +73,7 @@ def update_ai_config(
     base_url: str = "https://api.groq.com/openai/v1",
     api_key: Optional[str] = None,
     model_name: str = "openai/gpt-oss-120b",
+    auto_heal: Optional[bool] = None,
 ) -> Dict[str, Any]:
     """Updates the enterprise AI gateway settings."""
     _AI_CONFIG["enabled"] = enabled
@@ -48,6 +82,8 @@ def update_ai_config(
     if api_key is not None and api_key != "":
         _AI_CONFIG["api_key"] = api_key.strip()
     _AI_CONFIG["model_name"] = model_name.strip() if model_name else "openai/gpt-oss-120b"
+    if auto_heal is not None:
+        _AI_CONFIG["auto_heal"] = bool(auto_heal)
     return get_ai_config()
 
 
@@ -232,9 +268,12 @@ async def call_custom_ai_copilot(
         "You are ZELQORA Autonomous SRE Copilot, an elite Kubernetes Site Reliability Engineer.\n"
         "Analyze the Kubernetes workload failure, crash logs, and events.\n"
         "If crash logs are provided, perform surgical Root Cause Analysis (identify the exact code exception, bad query, or missing secret).\n"
+        "Select the exact remediation `action_type` from: 'scale_memory' (for OOMKilled/exit 137), 'rollback' (for ImagePullBackOff/ErrImagePull), "
+        "'clear_finalizers' (for stuck Terminating pods), 'coredns_reload' (for DNS failures), or 'restart' (for CrashLoopBackOff/panics).\n"
         "Output ONLY valid JSON matching this schema:\n"
         "{\n"
         '  "root_cause": "Clear, precise technical explanation of the failure mechanism with log references if applicable",\n'
+        '  "action_type": "scale_memory" | "rollback" | "clear_finalizers" | "coredns_reload" | "restart",\n'
         '  "suggested_action": "Targeted architectural or operational recommendation",\n'
         '  "kubectl_fix_cmd": "Single-line or combined zero-downtime kubectl command (e.g. kubectl set resources ... && kubectl rollout restart ...)",\n'
         '  "blast_radius": ["List of affected services and databases"],\n'
@@ -283,6 +322,10 @@ async def call_custom_ai_copilot(
                 if "```" in content:
                     content = content.split("```json")[-1].split("```")[0].strip()
                 parsed = json.loads(content)
+                if not parsed.get("action_type"):
+                    parsed["action_type"] = infer_action_type_from_issue(
+                        status, last_reason, message, parsed.get("kubectl_fix_cmd")
+                    )
                 parsed["ai_provider"] = provider_name
                 return parsed
             elif resp.status_code == 404:
@@ -298,6 +341,10 @@ async def call_custom_ai_copilot(
                         if "```" in content:
                             content = content.split("```json")[-1].split("```")[0].strip()
                         parsed = json.loads(content)
+                        if not parsed.get("action_type"):
+                            parsed["action_type"] = infer_action_type_from_issue(
+                                status, last_reason, message, parsed.get("kubectl_fix_cmd")
+                            )
                         parsed["ai_provider"] = f"{prov_label} ({_AI_CONFIG['model_name']}) [Auto-Recovered]"
                         return parsed
     except Exception as ex:

@@ -94,6 +94,27 @@ export function useClusters(token, triggerToast) {
             return c;
           }));
         }
+
+        // 5. Post-Heal Agent Verification Ack
+        else if (payload.event === 'REMEDIATION_VERIFIED') {
+          fetchClusters();
+          if (payload.status === 'COMPLETED') {
+            soundFx.playSuccess();
+            if (triggerToast) {
+              triggerToast(
+                `✅ Self-Heal Verified on ${payload.cluster_name || payload.cluster_id}: ${payload.namespace}/${payload.pod_name} (${payload.post_heal_pod_status || 'Healthy'})`,
+                'success'
+              );
+            }
+          } else {
+            if (triggerToast) {
+              triggerToast(
+                `⚠️ Self-Heal Verification Failed on ${payload.cluster_name || payload.cluster_id}: ${payload.verification_details || 'Check pod state'}`,
+                'error'
+              );
+            }
+          }
+        }
       } catch (e) {
         // Heartbeat or malformed payload
       }
