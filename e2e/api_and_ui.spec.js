@@ -18,7 +18,7 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
 
   test.beforeAll(async ({ request }) => {
     // 1. Register & login E2E operator to obtain valid Bearer JWT
-    const email = `e2e-operator-${Date.now()}@zelqora.io`;
+    const email = 'e2e-operator@zelqora.io';
     const password = 'ZelqoraE2EPassword2026!';
     await request.post('http://127.0.0.1:8000/api/v1/auth/register', {
       data: { email, password, full_name: 'E2E Operator' }
@@ -26,20 +26,25 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
     const loginRes = await request.post('http://127.0.0.1:8000/api/v1/auth/login', {
       data: { email, password }
     });
+    expect(loginRes.status()).toBe(200);
     const loginData = await loginRes.json();
     jwtToken = loginData.access_token || '';
+    expect(jwtToken).toBeTruthy();
 
     // 2. Register cluster via authenticated API to receive dynamic per-cluster agent token
     const regRes = await request.post('http://127.0.0.1:8000/api/v1/clusters', {
       headers: { Authorization: `Bearer ${jwtToken}` },
       data: { name: 'Production US-East Primary', is_mock: false, kubeconfig_content: 'agent-push' }
     });
+    expect(regRes.status()).toBe(200);
     const regData = await regRes.json();
-    seededClusterId = regData.cluster_id || seededClusterId;
-    agentToken = regData.agent_token || '';
+    seededClusterId = regData.cluster_id;
+    agentToken = regData.agent_token;
+    expect(seededClusterId).toBeTruthy();
+    expect(agentToken).toBeTruthy();
 
     // 3. Seed initial cluster telemetry using the issued dynamic agent token
-    await request.post('http://127.0.0.1:8000/api/v1/telemetry/push', {
+    const pushRes = await request.post('http://127.0.0.1:8000/api/v1/telemetry/push', {
       headers: {
         'Content-Type': 'application/json',
         'X-Zelqora-Agent-Token': agentToken
