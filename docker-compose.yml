@@ -5,9 +5,10 @@ services:
     environment:
       - POSTGRES_DB=k8s_pulse
       - POSTGRES_USER=postgres
-      - POSTGRES_PASSWORD=postgres_secret
-    ports:
-      - "5432:5432"
+      - POSTGRES_PASSWORD=${DB_PASSWORD:-postgres_secret}
+    # Security: Database port is isolated within the internal Docker bridge network
+    # ports:
+    #   - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -19,8 +20,9 @@ services:
   redis:
     image: redis:7-alpine
     container_name: k8s-pulse-redis
-    ports:
-      - "6379:6379"
+    # Security: Redis cache port is isolated within the internal Docker bridge network
+    # ports:
+    #   - "127.0.0.1:6379:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -38,8 +40,11 @@ services:
     environment:
       - PORT=8000
       - MOCK_K8S_MODE=true
-      - DATABASE_URL=postgresql://postgres:postgres_secret@postgres:5432/k8s_pulse
+      - DATABASE_URL=postgresql://postgres:${DB_PASSWORD:-postgres_secret}@postgres:5432/k8s_pulse
       - REDIS_URL=redis://redis:6379/0
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY:-zelqora_prod_jwt_secret_change_me_in_env}
+      - ZELQORA_ENC_KEY=${ZELQORA_ENC_KEY:-}
+      - CORS_ORIGINS=http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173
     depends_on:
       postgres:
         condition: service_healthy

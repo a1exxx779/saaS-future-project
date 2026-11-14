@@ -345,12 +345,63 @@ def infer_deployment_name(pod_name: str) -> str:
     return pod_name
 
 
+def validate_k8s_name(name: str | None, field_name: str = "resource_name") -> str:
+    """Validates that a Kubernetes resource name conforms to RFC 1123 and blocks flag/argument injection."""
+    if not name or not isinstance(name, str):
+        raise ValueError(f"{field_name} must be a non-empty string.")
+    clean = name.strip()
+    if clean.startswith("-"):
+        raise ValueError(f"Security Guard: {field_name} '{clean}' cannot begin with a dash or flag argument.")
+    if len(clean) > 253:
+        raise ValueError(f"{field_name} cannot exceed 253 characters.")
+    import re
+    if not re.match(r"^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$", clean):
+        raise ValueError(f"Security Guard: {field_name} '{clean}' contains invalid characters.")
+    return clean
+
+
 def execute_and_verify_remediation(task: dict, cluster_name: str, target_push_url: str | None = None, token: str = "") -> dict:
     """Executes a remote self-healing kubectl task, verifies pod state, and sends remediation-ack callback."""
     act_id = task.get("action_id")
     act_type = task.get("action_type", "restart")
     pod = task.get("pod_name", "")
     ns = task.get("namespace", "default")
+
+    # Strict parameter sanitization and flag injection defense
+    try:
+        pod = validate_k8s_name(pod, "pod_name")
+        ns = validate_k8s_name(ns, "namespace")
+    except ValueError as ve:
+        logger.error(f"[SECURITY] Remediation target blocked by RFC 1123 validator: {ve}")
+        ack_payload = {
+            "action_id": act_id,
+            "cluster_name": cluster_name,
+            "pod_name": str(pod),
+            "namespace": str(ns),
+            "action_type": act_type,
+            "status": "FAILED",
+            "verified": False,
+            "stderr": f"Security Guard: {ve}",
+        }
+        if target_push_url:
+            try:
+                ack_url = target_push_url.replace("/api/v1/telemetry/push", "/api/v1/telemetry/remediation-ack")
+                req = urllib.request.Request(
+                    ack_url,
+                    data=json.dumps(ack_payload).encode("utf-8"),
+                    headers={
+                        "Content-Type": "application/json",
+                        "X-Zelqora-Agent-Token": token,
+                        "User-Agent": "ZelqoraAgent/1.0",
+                    },
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=6):
+                    pass
+            except Exception:
+                pass
+        return ack_payload
+
     dep = infer_deployment_name(pod)
 
     executed_cmd_str = ""
@@ -366,7 +417,7 @@ def execute_and_verify_remediation(task: dict, cluster_name: str, target_push_ur
             r = subprocess.run(cmd2, capture_output=True, text=True, timeout=8)
             executed_cmd_str = " ".join(cmd1) + " && " + " ".join(cmd2)
             if r.returncode != 0:
-                fallback_cmd = ["kubectl", "delete", "pod", pod, "-n", ns]
+                fallback_cmd = ["kubectl", "delete", "pod", "-n", ns, "--", pod]
                 r = subprocess.run(fallback_cmd, capture_output=True, text=True, timeout=8)
                 executed_cmd_str = " ".join(fallback_cmd)
             exec_ok = r.returncode == 0
@@ -377,14 +428,14 @@ def execute_and_verify_remediation(task: dict, cluster_name: str, target_push_ur
             r = subprocess.run(cmd, capture_output=True, text=True, timeout=8)
             executed_cmd_str = " ".join(cmd)
             if r.returncode != 0:
-                fallback_cmd = ["kubectl", "delete", "pod", pod, "-n", ns]
+                fallback_cmd = ["kubectl", "delete", "pod", "-n", ns, "--", pod]
                 r = subprocess.run(fallback_cmd, capture_output=True, text=True, timeout=8)
                 executed_cmd_str = " ".join(fallback_cmd)
             exec_ok = r.returncode == 0
             stdout_str = r.stdout.strip()
             stderr_str = r.stderr.strip()
         elif act_type in ["clear_finalizers", "stuck_terminating_fix", "purge_finalizers"]:
-            cmd = ["kubectl", "patch", "pod", pod, "-n", ns, "-p", '{"metadata":{"finalizers":null}}']
+            cmd = ["kubectl", "patch", "pod", "-n", ns, "--", pod, "-p", '{"metadata":{"finalizers":null}}']
             r = subprocess.run(cmd, capture_output=True, text=True, timeout=8)
             executed_cmd_str = " ".join(cmd)
             exec_ok = r.returncode == 0
@@ -398,7 +449,7 @@ def execute_and_verify_remediation(task: dict, cluster_name: str, target_push_ur
             stdout_str = r.stdout.strip()
             stderr_str = r.stderr.strip()
         elif act_type in ["delete", "delete_pod"]:
-            cmd = ["kubectl", "delete", "pod", pod, "-n", ns]
+            cmd = ["kubectl", "delete", "pod", "-n", ns, "--", pod]
             r = subprocess.run(cmd, capture_output=True, text=True, timeout=8)
             executed_cmd_str = " ".join(cmd)
             exec_ok = r.returncode == 0
@@ -409,7 +460,7 @@ def execute_and_verify_remediation(task: dict, cluster_name: str, target_push_ur
             r = subprocess.run(cmd, capture_output=True, text=True, timeout=8)
             executed_cmd_str = " ".join(cmd)
             if r.returncode != 0:
-                cmd = ["kubectl", "delete", "pod", pod, "-n", ns]
+                cmd = ["kubectl", "delete", "pod", "-n", ns, "--", pod]
                 r = subprocess.run(cmd, capture_output=True, text=True, timeout=8)
                 executed_cmd_str = " ".join(cmd)
             exec_ok = r.returncode == 0
@@ -424,7 +475,7 @@ def execute_and_verify_remediation(task: dict, cluster_name: str, target_push_ur
     if exec_ok and pod:
         try:
             chk = subprocess.run(
-                ["kubectl", "get", "pod", pod, "-n", ns, "-o", "json"],
+                ["kubectl", "get", "pod", "-n", ns, "--", pod, "-o", "json"],
                 capture_output=True,
                 text=True,
                 timeout=4,

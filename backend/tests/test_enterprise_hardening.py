@@ -13,15 +13,21 @@ def test_prometheus_metrics_endpoint():
 
 
 def test_agent_telemetry_push_token_auth():
+    reg = client.post("/api/v1/clusters", json={"name": "test-agent-cluster", "is_mock": True})
+    assert reg.status_code == 200
+    reg_data = reg.json()
+    cluster_id = reg_data["cluster_id"]
+    agent_token = reg_data["agent_token"]
+
     payload = {
-        "cluster_id": "test-agent-01",
+        "cluster_id": cluster_id,
         "cluster_name": "test-agent-cluster",
         "overall_status": "Healthy",
         "total_nodes": 2,
         "ready_nodes": 2,
         "problematic_pods_count": 0,
     }
-    headers = {"X-Zelqora-Agent-Token": "secret-token-123"}
+    headers = {"X-Zelqora-Agent-Token": agent_token}
     response = client.post("/api/v1/telemetry/push", json=payload, headers=headers)
     assert response.status_code == 200
     data = response.json()

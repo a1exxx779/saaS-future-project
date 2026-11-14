@@ -69,8 +69,10 @@ export default function TerminalModal({ clusters = [], onClose }) {
     const hostname = window.location.hostname;
     const host = window.location.host;
 
-    const primaryWsUrl = (import.meta.env && import.meta.env.VITE_WS_URL) || `${protocol}//${host}/api/v1/terminal/ws`;
-    const fallbackWsUrl = `${protocol}//${hostname}:8000/api/v1/terminal/ws`;
+    const token = localStorage.getItem('zelqora_token') || '';
+    const tokenParam = token ? `?token=${encodeURIComponent(token)}` : '';
+    const primaryWsUrl = ((import.meta.env && import.meta.env.VITE_WS_URL) || `${protocol}//${host}/api/v1/terminal/ws`) + tokenParam;
+    const fallbackWsUrl = `${protocol}//${hostname}:8000/api/v1/terminal/ws` + tokenParam;
 
     let reconnectAttempts = 0;
     let reconnectTimer = null;

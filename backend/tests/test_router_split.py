@@ -10,6 +10,8 @@ client = TestClient(app)
 
 
 def test_auth_routes_modular():
+    from app.api.auth import require_current_user
+    app.dependency_overrides.pop(require_current_user, None)
     # Test register and login
     email = "modular_test@zelqora.io"
     client.post("/api/v1/auth/register", json={"email": email, "password": "SecurePassword123!"})

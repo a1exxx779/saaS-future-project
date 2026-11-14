@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.api.auth import get_current_user
 from app.api.telemetry_routes import broadcaster
 from app.core.cache import response_cache
+from app.core.crypto import decrypt_secret, encrypt_secret
 from app.db.database import get_db
 from app.db.models import ClusterDB, ClusterTokenDB, IncidentDB, UserDB
 from app.k8s.collector import K8sClusterCollector, validate_kubeconfig_connection
@@ -104,11 +105,11 @@ def list_clusters(db: Session = Depends(get_db), user: Optional[UserDB] = Depend
                     is_mock=c.is_mock,
                 )
             except Exception:
-                collector = K8sClusterCollector(kubeconfig_str=c.kubeconfig_content, is_mock=c.is_mock)
+                collector = K8sClusterCollector(kubeconfig_str=decrypt_secret(c.kubeconfig_content), is_mock=c.is_mock)
                 overview = collector.get_cluster_overview(cluster_id=c.id, name=c.name)
                 overview.token_prefix = token_pfx
         else:
-            collector = K8sClusterCollector(kubeconfig_str=c.kubeconfig_content, is_mock=c.is_mock)
+            collector = K8sClusterCollector(kubeconfig_str=decrypt_secret(c.kubeconfig_content), is_mock=c.is_mock)
             overview = collector.get_cluster_overview(cluster_id=c.id, name=c.name)
             overview.provider = c.provider
             overview.token_prefix = token_pfx
@@ -234,11 +235,11 @@ async def get_cluster_detail(cluster_id: str, db: Session = Depends(get_db)):
                 token_prefix=token_pfx,
             )
         except Exception:
-            collector = K8sClusterCollector(kubeconfig_str=cluster.kubeconfig_content, is_mock=cluster.is_mock)
+            collector = K8sClusterCollector(kubeconfig_str=decrypt_secret(cluster.kubeconfig_content), is_mock=cluster.is_mock)
             overview = collector.get_cluster_overview(cluster_id=cluster.id, name=cluster.name)
             overview.token_prefix = token_pfx
     else:
-        collector = K8sClusterCollector(kubeconfig_str=cluster.kubeconfig_content, is_mock=cluster.is_mock)
+        collector = K8sClusterCollector(kubeconfig_str=decrypt_secret(cluster.kubeconfig_content), is_mock=cluster.is_mock)
         overview = collector.get_cluster_overview(cluster_id=cluster.id, name=cluster.name)
         overview.token_prefix = token_pfx
 
@@ -319,7 +320,7 @@ def register_cluster(req: ClusterAddRequest, db: Session = Depends(get_db), user
         owner_id=user.id if user else None,
         name=req.name,
         provider=req.provider,
-        kubeconfig_content=req.kubeconfig_content,
+        kubeconfig_content=encrypt_secret(req.kubeconfig_content) if req.kubeconfig_content else None,
         is_mock=req.is_mock,
         overall_status="Healthy",
     )

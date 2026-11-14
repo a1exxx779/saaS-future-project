@@ -22,3 +22,16 @@ def isolated_test_database():
             TEST_DB_FILE.unlink(missing_ok=True)
         except Exception:
             pass
+
+
+@pytest.fixture(autouse=True)
+def default_auth_override():
+    """Provides a default authenticated test operator for functional tests while allowing security tests to clear overrides."""
+    from app.api.auth import require_current_user
+    from app.db.models import UserDB
+    from app.main import app
+
+    test_user = UserDB(id="usr-test-runner", email="test@zelqora.io", full_name="Test Operator")
+    app.dependency_overrides[require_current_user] = lambda: test_user
+    yield
+    app.dependency_overrides.pop(require_current_user, None)

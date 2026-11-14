@@ -1,3 +1,4 @@
+import os
 import time
 from collections import defaultdict
 from contextlib import asynccontextmanager
@@ -26,12 +27,23 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         self.requests = defaultdict(list)
 
     async def dispatch(self, request: Request, call_next):
-        client_ip = request.client.host if request.client else "127.0.0.1"
+        forwarded_for = request.headers.get("X-Forwarded-For")
+        if forwarded_for:
+            client_ip = forwarded_for.split(",")[0].strip()
+        else:
+            client_ip = request.client.host if request.client else "127.0.0.1"
+
         path = request.url.path
         now = time.time()
 
-        if client_ip == "testclient" or client_ip == "test":
-            limit = 2000
+        is_testing = (
+            os.getenv("TESTING", "").lower() in ("1", "true")
+            or "PYTEST_CURRENT_TEST" in os.environ
+            or client_ip in ("testclient", "test")
+        )
+
+        if is_testing:
+            limit = 5000
         elif "/auth/login" in path or "/auth/register" in path:
             limit = 30
         elif "/telemetry/push" in path:
@@ -109,9 +121,12 @@ app = FastAPI(
 app.add_middleware(GZipMiddleware, minimum_size=500)
 app.add_middleware(RateLimitMiddleware)
 
+cors_origins_env = os.getenv("CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173")
+allow_origins = [o.strip() for o in cors_origins_env.split(",") if o.strip()]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=allow_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

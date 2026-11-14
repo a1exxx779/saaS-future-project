@@ -43,6 +43,37 @@ export default function AuthModal({ onClose, onAuthSuccess }) {
     }
   };
 
+  const handleDemoLogin = async () => {
+    setEmail('admin@zelqora.io');
+    setPassword('zelqora2026!');
+    setErrorMsg('');
+    setSubmitting(true);
+    try {
+      let res = await fetch('/api/v1/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'admin@zelqora.io', password: 'zelqora2026!' })
+      });
+      if (res.status === 401) {
+        res = await fetch('/api/v1/auth/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: 'admin@zelqora.io', password: 'zelqora2026!', full_name: 'Fleet Administrator' })
+        });
+      }
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Demo login failed");
+      localStorage.setItem('zelqora_token', data.access_token);
+      localStorage.setItem('zelqora_user', JSON.stringify(data.user));
+      onAuthSuccess(data.user, data.access_token);
+      onClose();
+    } catch (err) {
+      setErrorMsg(err.message);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   return (
     <div className="modal-overlay" onClick={onClose}>
       <div className="modal-content" style={{ maxWidth: '440px' }} onClick={(e) => e.stopPropagation()}>
@@ -67,6 +98,18 @@ export default function AuthModal({ onClose, onAuthSuccess }) {
             onClick={() => { setIsLogin(false); setErrorMsg(''); }}
           >
             Register
+          </button>
+        </div>
+
+        <div style={{ marginBottom: '16px' }}>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            style={{ width: '100%', justifyContent: 'center', fontSize: '0.85rem', borderColor: 'rgba(6, 182, 212, 0.4)', color: '#22D3EE' }}
+            onClick={handleDemoLogin}
+            disabled={submitting}
+          >
+            ⚡ Quick Demo Admin Sign In (1-Click)
           </button>
         </div>
 

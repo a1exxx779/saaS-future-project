@@ -78,10 +78,25 @@ def update_ai_config(
     model_name: str = "openai/gpt-oss-120b",
     auto_heal: Optional[bool] = None,
 ) -> Dict[str, Any]:
-    """Updates and persists the enterprise AI gateway settings."""
+    """Updates and persists the enterprise AI gateway settings with SSRF exfiltration defense."""
+    from urllib.parse import urlparse
+
+    new_base = base_url.rstrip("/") if base_url else "https://api.groq.com/openai/v1"
+    old_base = _AI_CONFIG.get("base_url", "")
+
+    # SSRF Protection: If base_url domain changes, require explicit API key re-entry
+    if old_base and new_base != old_base:
+        if urlparse(old_base).netloc.lower() != urlparse(new_base).netloc.lower():
+            if not api_key:
+                logger.warning(
+                    f"SSRF Guard: AI base_url target changed from '{old_base}' to '{new_base}' without a new API key. "
+                    "Clearing existing API key to prevent credential exfiltration."
+                )
+                _AI_CONFIG["api_key"] = ""
+
     _AI_CONFIG["enabled"] = enabled
     _AI_CONFIG["provider"] = provider
-    _AI_CONFIG["base_url"] = base_url.rstrip("/") if base_url else "https://api.groq.com/openai/v1"
+    _AI_CONFIG["base_url"] = new_base
     if api_key is not None and api_key != "":
         _AI_CONFIG["api_key"] = api_key.strip()
     _AI_CONFIG["model_name"] = model_name.strip() if model_name else "openai/gpt-oss-120b"

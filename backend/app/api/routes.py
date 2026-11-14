@@ -1,7 +1,8 @@
 """Aggregated API router combining domain routers for auth, clusters, telemetry, operations, and reporting."""
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
+from app.api.auth import require_current_user
 from app.api.auth import router as auth_router
 from app.api.cluster_routes import router as cluster_router
 from app.api.ops_routes import router as ops_router
@@ -12,13 +13,17 @@ from app.api.terminal_routes import router as terminal_router
 
 router = APIRouter()
 
-# Include all modular sub-routers
+# Public auth endpoints (/login, /register, /me)
 router.include_router(auth_router, prefix="/auth", tags=["auth"])
-router.include_router(cluster_router, tags=["clusters"])
+
+# Protected operational endpoints with deny-by-default Bearer JWT enforcement
+router.include_router(cluster_router, tags=["clusters"], dependencies=[Depends(require_current_user)])
+router.include_router(ops_router, tags=["operations"], dependencies=[Depends(require_current_user)])
+router.include_router(report_router, tags=["reports"], dependencies=[Depends(require_current_user)])
+router.include_router(terminal_router, tags=["terminal"], dependencies=[Depends(require_current_user)])
+
+# Telemetry router: /stream/events is JWT-authenticated; /telemetry/push & /telemetry/remediation-ack are agent-token authenticated
 router.include_router(telemetry_router, tags=["telemetry"])
-router.include_router(ops_router, tags=["operations"])
-router.include_router(report_router, tags=["reports"])
-router.include_router(terminal_router, tags=["terminal"])
 
 # Compatibility export
 __all__ = ["router", "broadcaster"]
