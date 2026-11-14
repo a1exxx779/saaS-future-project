@@ -66,20 +66,22 @@ jobs:
               if (content) ruffReport = content;
             }
 
-            const body = `## 🤖 PR Automated Quality & Coverage Audit
-
-### 📊 Backend Test Coverage Report
-\`\`\`text
-${covReport}
-\`\`\`
-
-### 🛡️ Ruff Code Quality & Security Scan
-\`\`\`text
-${ruffReport}
-\`\`\`
-
----
-*Automated review posted by K8s Pulse CI Sentinel.*`;
+            const body = [
+              "## 🤖 PR Automated Quality & Coverage Audit",
+              "",
+              "### 📊 Backend Test Coverage Report",
+              "```text",
+              covReport,
+              "```",
+              "",
+              "### 🛡️ Ruff Code Quality & Security Scan",
+              "```text",
+              ruffReport,
+              "```",
+              "",
+              "---",
+              "*Automated review posted by K8s Pulse CI Sentinel.*"
+            ].join("\n");
 
             await github.rest.issues.createComment({
               issue_number: prNumber,
