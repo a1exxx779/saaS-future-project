@@ -24,7 +24,6 @@ from app.db.models import (
     utc_now_str,
 )
 from app.services.ai_copilot import diagnose_pod_issue
-from app.services.ai_gateway import _AI_CONFIG
 from app.services.analysis_worker import (
     analysis_worker,
     apply_diagnosis_to_issue,
