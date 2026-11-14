@@ -24,6 +24,10 @@ spec:
               value: {{ .Values.saasUrl | quote }}
             - name: CLUSTER_TOKEN
               value: {{ .Values.clusterToken | quote }}
+            {{- if .Values.clusterId }}
+            - name: CLUSTER_ID
+              value: {{ .Values.clusterId | quote }}
+            {{- end }}
             - name: CLUSTER_NAME
               value: {{ .Values.clusterName | quote }}
             - name: POLL_INTERVAL

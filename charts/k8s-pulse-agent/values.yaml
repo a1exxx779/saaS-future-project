@@ -2,8 +2,13 @@
 
 saasUrl: "https://your-k8s-pulse-app.fly.dev"
 clusterToken: ""  # Set to the dynamic token issued upon cluster registration
+clusterId: ""     # Optional registered cluster ID
 clusterName: "Private-AKS-VNet-Cluster"
 pollInterval: "30"
+
+rbac:
+  # "readonly" (default, safest) | "remediation" (grants pod delete & deployment patch for self-healing)
+  profile: "readonly"
 
 image:
   repository: ghcr.io/a1exxx779/saas-future-project/agent

@@ -532,15 +532,15 @@ def main():
     import os
 
     parser = argparse.ArgumentParser(description="ZELQORA Zero-Dependency Outbound Push Agent")
-    parser.add_argument("--url", default=os.getenv("SERVER_URL"), help="ZELQORA Ingest API endpoint (e.g. http://<ip>:8000/api/v1/telemetry/push)")
-    parser.add_argument("--token", default=os.getenv("AGENT_TOKEN", ""), help="Per-cluster dynamic agent authorization token")
+    parser.add_argument("--url", default=os.getenv("SAAS_URL") or os.getenv("SERVER_URL"), help="ZELQORA SaaS base URL or ingest API endpoint")
+    parser.add_argument("--token", default=os.getenv("CLUSTER_TOKEN") or os.getenv("AGENT_TOKEN", ""), help="Per-cluster dynamic agent authorization token")
     parser.add_argument("--cluster", default=os.getenv("CLUSTER_NAME", "Killercoda-Live-Cluster"), help="Cluster display name")
     parser.add_argument("--cluster-id", default=os.getenv("CLUSTER_ID", ""), help="Registered ZELQORA cluster ID")
-    parser.add_argument("--interval", type=int, default=int(os.getenv("SCAN_INTERVAL", "15")), help="Telemetry scan interval in seconds")
+    parser.add_argument("--interval", type=int, default=int(os.getenv("POLL_INTERVAL") or os.getenv("SCAN_INTERVAL", "15")), help="Telemetry scan interval in seconds")
     args = parser.parse_args()
 
     if args.url and not args.token:
-        logger.error("AGENT_TOKEN / --token is required when pushing telemetry to a ZELQORA server.")
+        logger.error("CLUSTER_TOKEN / --token is required when pushing telemetry to a ZELQORA server.")
         sys.exit(1)
 
     logger.info("=" * 65)

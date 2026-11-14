@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [ main ]
 
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -200,15 +203,21 @@ jobs:
 
           # 3. Dynamic polling loop for live KinD rolling restart
           echo "Waiting for live KinD cluster deployment to complete rollout..."
+          ROLLED_OUT=false
           for i in {1..20}; do
             STATUS=$(kubectl rollout status deployment/payment-service -n production --timeout=5s 2>&1 || true)
             echo "Rollout Check ($i/20): $STATUS"
             if echo "$STATUS" | grep -q "successfully rolled out"; then
               echo "✅ Live Kubernetes deployment successfully remediated and verified live in KinD cluster!"
+              ROLLED_OUT=true
               break
             fi
             sleep 2
           done
+          if [ "$ROLLED_OUT" != "true" ]; then
+            echo "❌ KinD rollout verification timed out!"
+            exit 1
+          fi
           
           kubectl get pods -n production -o wide
           
@@ -247,3 +256,11 @@ jobs:
           file: ./frontend/Dockerfile
           push: false
           tags: k8s-pulse-frontend:ci
+
+      - name: Build Agent Image
+        uses: docker/build-push-action@v5
+        with:
+          context: ./agent
+          file: ./agent/Dockerfile
+          push: false
+          tags: k8s-pulse-agent:ci
