@@ -6,6 +6,7 @@ from app.api.auth import require_current_user
 from app.api.auth import router as auth_router
 from app.api.cluster_routes import public_router as cluster_public_router
 from app.api.cluster_routes import router as cluster_router
+from app.api.integration_routes import router as integration_router
 from app.api.ops_routes import router as ops_router
 from app.api.report_routes import router as report_router
 from app.api.telemetry_routes import broadcaster
@@ -22,6 +23,7 @@ router.include_router(cluster_public_router, tags=["health"])
 # Protected operational endpoints with deny-by-default Bearer JWT enforcement
 router.include_router(cluster_router, tags=["clusters"], dependencies=[Depends(require_current_user)])
 router.include_router(ops_router, tags=["operations"], dependencies=[Depends(require_current_user)])
+router.include_router(integration_router, tags=["operations"], dependencies=[Depends(require_current_user)])
 router.include_router(report_router, tags=["reports"], dependencies=[Depends(require_current_user)])
 router.include_router(terminal_router, tags=["terminal"], dependencies=[Depends(require_current_user)])
 router.include_router(terminal_ws_router, tags=["terminal"])

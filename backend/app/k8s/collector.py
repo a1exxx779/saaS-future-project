@@ -123,56 +123,88 @@ class K8sClusterCollector:
         self.kubeconfig_str = kubeconfig_str
         self.api_client = None
         self.core_v1 = None
+        self.connection_error: str | None = None
 
         if not self.is_mock:
-            if not self.kubeconfig_str or self.kubeconfig_str.strip() in ["", "agent-push"]:
-                self.is_mock = True
+            if self.kubeconfig_str and self.kubeconfig_str.strip() == "agent-push":
+                self.connection_error = None
+            elif (not self.kubeconfig_str or not self.kubeconfig_str.strip()) and not (
+                self.kubeconfig_path and os.path.exists(self.kubeconfig_path)
+            ):
+                self.connection_error = "No valid Kubeconfig provided for direct cluster connection."
             else:
                 self._init_k8s_client()
 
     def _init_k8s_client(self):
-        """Initializes the official Kubernetes Python Client SDK."""
+        """Initializes the official Kubernetes Python Client SDK without falling back to mock data."""
+        temp_path = None
         try:
             from kubernetes import client, config
 
-            if self.kubeconfig_str:
-                # Load from raw string config
-                import tempfile
-
+            if self.kubeconfig_str and self.kubeconfig_str.strip():
                 with tempfile.NamedTemporaryFile(mode="w", delete=False) as temp_file:
                     temp_file.write(self.kubeconfig_str)
                     temp_path = temp_file.name
                 config.load_kube_config(config_file=temp_path)
-                os.remove(temp_path)
             elif self.kubeconfig_path and os.path.exists(self.kubeconfig_path):
                 config.load_kube_config(config_file=self.kubeconfig_path)
             else:
-                self.is_mock = True
+                self.connection_error = "Kubeconfig file not found."
                 return
 
             self.core_v1 = client.CoreV1Api()
             logger.info("Successfully connected to Kubernetes API Server.")
         except Exception as e:
-            logger.warning(f"Could not connect to K8s cluster: {e!s}. Falling back to mock data.")
-            self.is_mock = True
+            logger.warning(f"Could not connect to K8s cluster: {e!s}. Returning explicit Unreachable state.")
+            self.connection_error = str(e)
+            self.core_v1 = None
+        finally:
+            if temp_path and os.path.exists(temp_path):
+                try:
+                    os.remove(temp_path)
+                except Exception:
+                    pass
 
     def get_cluster_overview(self, cluster_id: str = "cluster-01", name: str = "Production Cluster") -> ClusterOverview:
         if self.is_mock:
             return self._generate_empty_or_mock_overview(cluster_id, name)
 
+        if self.kubeconfig_str and self.kubeconfig_str.strip() == "agent-push":
+            return ClusterOverview(
+                cluster_id=cluster_id,
+                name=name,
+                provider="Outbound Agent",
+                overall_status="Healthy",
+                total_nodes=0,
+                ready_nodes=0,
+                total_pods=0,
+                problematic_pods_count=0,
+                nodes=[],
+                issues=[],
+                namespaces=[],
+                last_checked_at=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
+            )
+
+        if self.connection_error or self.core_v1 is None:
+            return self._generate_unreachable_overview(
+                cluster_id,
+                name,
+                self.connection_error or "Kubernetes API client is not initialized.",
+            )
+
         try:
             return self._collect_live_overview(cluster_id, name)
         except Exception as e:
-            logger.warning(f"Error connecting to cluster {cluster_id} live API ({e!s}). Reporting real offline status.")
+            logger.warning(f"Error connecting to cluster {cluster_id} live API ({e!s}). Reporting explicit Unreachable status.")
             return self._generate_unreachable_overview(cluster_id, name, str(e))
 
     def _generate_unreachable_overview(self, cluster_id: str, name: str, error_detail: str) -> ClusterOverview:
-        """Returns clean disconnected status when API is unreachable without injecting fake nodes/pods."""
+        """Returns explicit Unreachable status when direct API is unreachable without injecting fake nodes/pods."""
         return ClusterOverview(
             cluster_id=cluster_id,
             name=name,
             provider="Kubernetes Cluster",
-            overall_status="Offline",
+            overall_status="Unreachable",
             total_nodes=0,
             ready_nodes=0,
             total_pods=0,

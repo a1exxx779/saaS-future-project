@@ -114,11 +114,13 @@ def list_clusters(db: Session = Depends(get_db), user: UserDB = Depends(require_
                     is_mock=c.is_mock,
                 )
             except Exception:
-                collector = K8sClusterCollector(kubeconfig_str=decrypt_secret(c.kubeconfig_content), is_mock=c.is_mock)
+                kc_str = "agent-push" if c.connection_mode == "agent-push" else decrypt_secret(c.kubeconfig_content)
+                collector = K8sClusterCollector(kubeconfig_str=kc_str, is_mock=c.is_mock)
                 overview = collector.get_cluster_overview(cluster_id=c.id, name=c.name)
                 overview.token_prefix = token_pfx
         else:
-            collector = K8sClusterCollector(kubeconfig_str=decrypt_secret(c.kubeconfig_content), is_mock=c.is_mock)
+            kc_str = "agent-push" if c.connection_mode == "agent-push" else decrypt_secret(c.kubeconfig_content)
+            collector = K8sClusterCollector(kubeconfig_str=kc_str, is_mock=c.is_mock)
             overview = collector.get_cluster_overview(cluster_id=c.id, name=c.name)
             overview.provider = c.provider
             overview.token_prefix = token_pfx
@@ -242,11 +244,13 @@ async def get_cluster_detail(cluster_id: str, db: Session = Depends(get_db), use
                 token_prefix=token_pfx,
             )
         except Exception:
-            collector = K8sClusterCollector(kubeconfig_str=decrypt_secret(cluster.kubeconfig_content), is_mock=cluster.is_mock)
+            kc_str = "agent-push" if cluster.connection_mode == "agent-push" else decrypt_secret(cluster.kubeconfig_content)
+            collector = K8sClusterCollector(kubeconfig_str=kc_str, is_mock=cluster.is_mock)
             overview = collector.get_cluster_overview(cluster_id=cluster.id, name=cluster.name)
             overview.token_prefix = token_pfx
     else:
-        collector = K8sClusterCollector(kubeconfig_str=decrypt_secret(cluster.kubeconfig_content), is_mock=cluster.is_mock)
+        kc_str = "agent-push" if cluster.connection_mode == "agent-push" else decrypt_secret(cluster.kubeconfig_content)
+        collector = K8sClusterCollector(kubeconfig_str=kc_str, is_mock=cluster.is_mock)
         overview = collector.get_cluster_overview(cluster_id=cluster.id, name=cluster.name)
         overview.token_prefix = token_pfx
 
@@ -339,7 +343,10 @@ def register_cluster(
         is_revoked=False,
     )
     db.add(token_rec)
-    collector = K8sClusterCollector(kubeconfig_str=None if conn_mode == "agent-push" else req.kubeconfig_content, is_mock=new_cluster.is_mock)
+    collector = K8sClusterCollector(
+        kubeconfig_str="agent-push" if conn_mode == "agent-push" else req.kubeconfig_content,
+        is_mock=new_cluster.is_mock,
+    )
     overview = collector.get_cluster_overview(cluster_id=new_id, name=req.name)
     overview.agent_token = raw_token
     overview.token_prefix = token_prefix

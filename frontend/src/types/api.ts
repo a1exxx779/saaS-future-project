@@ -1,0 +1,132 @@
+/**
+ * TypeScript API contracts mirroring backend/app/models/schemas.py and operational endpoints.
+ */
+
+export type ClusterStatus = 'Healthy' | 'Warning' | 'Critical' | 'Offline' | 'Unreachable';
+export type ConnectionMode = 'mock' | 'agent-push' | 'direct';
+export type UserRole = 'viewer' | 'operator' | 'admin';
+export type PolicyMode = 'auto' | 'approve' | 'off';
+
+export interface UserResponse {
+  id: string;
+  email: string;
+  full_name?: string | null;
+  org_id: string;
+  role: UserRole;
+  created_at?: string | null;
+}
+
+export interface NodeStatus {
+  name: string;
+  status: 'Ready' | 'NotReady' | 'Unknown';
+  role: 'control-plane' | 'worker';
+  kubelet_version: string;
+  cpu_capacity: string;
+  memory_capacity: string;
+  container_runtime: string;
+  created_at?: string | null;
+}
+
+export interface PodIssue {
+  pod_name: string;
+  namespace: string;
+  status: string;
+  restart_count: number;
+  container_name?: string | null;
+  message?: string | null;
+  last_reason?: string | null;
+  node_name?: string | null;
+  log_tail?: string | null;
+  recent_events?: string[] | null;
+  ai_provider?: string | null;
+  root_cause?: string | null;
+  action_type?: string | null;
+  suggested_action?: string | null;
+  kubectl_fix_cmd?: string | null;
+  blast_radius?: string[] | null;
+  confidence_score?: number | null;
+  auto_heal_throttled?: boolean;
+}
+
+export interface NamespaceUsage {
+  namespace: string;
+  pod_count: number;
+  cpu_request_cores: number;
+  memory_request_mb: number;
+  cpu_usage_cores?: number;
+  memory_usage_mb?: number;
+}
+
+export interface WorkloadSummary {
+  namespace: string;
+  pod_name: string;
+  ready: string;
+  status: string;
+  memory_pct: number;
+  restart_count: number;
+  age: string;
+  isWarning?: boolean;
+  warningMsg?: string | null;
+}
+
+export interface ClusterOverview {
+  cluster_id: string;
+  name: string;
+  provider: string;
+  overall_status: ClusterStatus;
+  total_nodes: number;
+  ready_nodes: number;
+  total_pods: number;
+  problematic_pods_count: number;
+  nodes: NodeStatus[];
+  issues: PodIssue[];
+  namespaces: NamespaceUsage[];
+  workloads: WorkloadSummary[];
+  last_checked_at: string;
+  agent_token?: string | null;
+  token_prefix?: string | null;
+  is_mock?: boolean;
+  connection_mode?: ConnectionMode | null;
+}
+
+export interface RemediationPolicy {
+  cluster_id: string;
+  org_id: string;
+  mode: PolicyMode;
+  allowed_actions: string[];
+  allowed_namespaces: string[];
+  max_actions_per_hour: number;
+  updated_at?: string | null;
+}
+
+export interface RemediationAction {
+  action_id: string;
+  cluster_id: string;
+  cluster_name?: string;
+  action_type: string;
+  pod_name: string;
+  namespace: string;
+  status: 'PENDING_APPROVAL' | 'PENDING' | 'DISPATCHED' | 'COMPLETED' | 'FAILED' | 'REJECTED';
+  proposed_command?: string | null;
+  reason?: string | null;
+  target_memory_limit?: string | null;
+  approved_by?: string | null;
+  approved_at?: string | null;
+  rolled_back?: boolean;
+  verification_details?: string | null;
+  queued_at: string;
+  dispatched_at?: string | null;
+  completed_at?: string | null;
+}
+
+export interface TelemetryTrendPoint {
+  timestamp: string;
+  ts?: string;
+  cpu_usage_pct: number;
+  memory_usage_pct: number;
+  cpu_cores: number;
+  memory_mb: number;
+  active_pods: number;
+  issues_count?: number;
+  nodes?: number;
+}

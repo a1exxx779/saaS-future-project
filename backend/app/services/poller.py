@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 from app.api.telemetry_routes import broadcaster, is_auto_heal_throttled
+from app.core.crypto import decrypt_secret
 from app.db.database import SessionLocal
 from app.db.models import AlertConfigDB, ClusterDB, IncidentDB, RemediationActionDB, utc_now_str
 from app.k8s.collector import K8sClusterCollector
@@ -112,10 +113,12 @@ class ClusterPollerService:
                     last_checked_at=cluster.last_telemetry_pushed_at or datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
                 )
             except Exception:
-                collector = K8sClusterCollector(kubeconfig_str=cluster.kubeconfig_content, is_mock=cluster.is_mock)
+                kc_str = "agent-push" if cluster.connection_mode == "agent-push" else decrypt_secret(cluster.kubeconfig_content)
+                collector = K8sClusterCollector(kubeconfig_str=kc_str, is_mock=cluster.is_mock)
                 overview = collector.get_cluster_overview(cluster_id=cluster.id, name=cluster.name)
         else:
-            collector = K8sClusterCollector(kubeconfig_str=cluster.kubeconfig_content, is_mock=cluster.is_mock)
+            kc_str = "agent-push" if cluster.connection_mode == "agent-push" else decrypt_secret(cluster.kubeconfig_content)
+            collector = K8sClusterCollector(kubeconfig_str=kc_str, is_mock=cluster.is_mock)
             overview = collector.get_cluster_overview(cluster_id=cluster.id, name=cluster.name)
 
         cluster.overall_status = overview.overall_status

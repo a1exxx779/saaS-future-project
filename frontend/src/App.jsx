@@ -36,6 +36,7 @@ import FaqPage from './pages/FaqPage';
 // Custom Hooks
 import { useClusters } from './hooks/useClusters';
 import { useAlerts } from './hooks/useAlerts';
+import { useUrlRouter } from './hooks/useUrlRouter';
 import { Activity, Bot } from 'lucide-react';
 import { soundFx } from './utils/audioFx';
 
@@ -89,6 +90,14 @@ export default function App() {
     handleDeleteCluster,
     handleDeleteAllClusters
   } = useClusters(token, triggerToast);
+
+  useUrlRouter({
+    activeTab,
+    setActiveTab,
+    selectedCluster,
+    setSelectedCluster,
+    clusters,
+  });
 
   const {
     sirenActive,

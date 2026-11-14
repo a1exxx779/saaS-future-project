@@ -1,9 +1,27 @@
 import React, { useState, useEffect } from 'react';
-import { X, AlertOctagon, CheckCircle2, Clock, ShieldAlert } from 'lucide-react';
+import { X, AlertOctagon, CheckCircle2, Clock, ShieldAlert, FileText } from 'lucide-react';
 
 export default function IncidentHistoryModal({ onClose }) {
   const [incidents, setIncidents] = useState([]);
   const [loading, setLoading] = useState(true);
+
+  const handleExportPostmortem = async (incId) => {
+    try {
+      const res = await fetch(`/api/v1/incidents/${incId}/postmortem?format=md`);
+      if (res.ok) {
+        const mdText = await res.text();
+        const blob = new Blob([mdText], { type: 'text/markdown;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `postmortem-${incId}.md`;
+        a.click();
+        URL.revokeObjectURL(url);
+      }
+    } catch {
+      // handled gracefully
+    }
+  };
 
   useEffect(() => {
     fetch('/api/v1/incidents')
@@ -53,6 +71,7 @@ export default function IncidentHistoryModal({ onClose }) {
                 <th>Failure Reason</th>
                 <th>Incident Status</th>
                 <th>Detected At</th>
+                <th>Postmortem</th>
               </tr>
             </thead>
             <tbody>
@@ -84,6 +103,17 @@ export default function IncidentHistoryModal({ onClose }) {
                   </td>
                   <td style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
                     {inc.created_at}
+                  </td>
+                  <td>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      onClick={() => handleExportPostmortem(inc.id)}
+                      style={{ padding: '4px 10px', fontSize: '0.74rem', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                    >
+                      <FileText size={12} />
+                      <span>Export .md</span>
+                    </button>
                   </td>
                 </tr>
               ))}

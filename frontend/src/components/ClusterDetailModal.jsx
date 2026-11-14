@@ -1,6 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { Server, AlertOctagon, Layers, X, Cpu, HardDrive, AlertTriangle, Bot, Copy, Check, ShieldAlert, ShieldCheck, Zap, Clock, XCircle, Terminal, ChevronDown, ChevronUp, Trash2, Key, Lock, RefreshCw, Shield, Search, Activity, CheckCircle2, AlertCircle, ArrowUpRight, PlusCircle } from 'lucide-react';
 import { classifyRemediationAction } from '../utils/remediationClassifier';
+import {
+  ClusterEventsTab,
+  ClusterNamespacesTab,
+  ClusterNodesTab,
+  ClusterSecurityTab,
+} from './cluster-detail/ClusterDetailTabs';
 
 export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }) {
   const [activeTab, setActiveTab] = useState('issues');
@@ -961,213 +967,27 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }
         })()}
 
         {/* Tab Content: Events Timeline */}
-        {activeTab === 'events' && (
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Timestamp</th>
-                <th>Type</th>
-                <th>Reason</th>
-                <th>Target Resource</th>
-                <th>Event Log Message</th>
-              </tr>
-            </thead>
-            <tbody>
-              {events.map((ev, idx) => (
-                <tr key={idx}>
-                  <td style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>{ev.timestamp}</td>
-                  <td><span className="badge badge-warning">{ev.type}</span></td>
-                  <td style={{ color: '#EF4444', fontWeight: 700 }}>{ev.reason}</td>
-                  <td style={{ fontWeight: 600 }}>{ev.object}</td>
-                  <td style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>{ev.message}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
+        {activeTab === 'events' && <ClusterEventsTab events={events} />}
 
         {/* Tab Content: Nodes */}
-        {activeTab === 'nodes' && (
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Node Name</th>
-                <th>Status</th>
-                <th>Role</th>
-                <th>Kubelet Version</th>
-                <th>CPU Capacity</th>
-                <th>RAM Capacity</th>
-              </tr>
-            </thead>
-            <tbody>
-              {cluster.nodes.map((node, idx) => (
-                <tr key={idx}>
-                  <td style={{ fontWeight: 600 }}>{node.name}</td>
-                  <td>
-                    <span className={`badge ${node.status === 'Ready' ? 'badge-healthy' : 'badge-critical'}`}>
-                      {node.status}
-                    </span>
-                  </td>
-                  <td>{node.role}</td>
-                  <td>{node.kubelet_version}</td>
-                  <td>{node.cpu_capacity} cores</td>
-                  <td>{node.memory_capacity}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
+        {activeTab === 'nodes' && <ClusterNodesTab nodes={cluster.nodes || []} />}
 
         {/* Tab Content: Namespaces Usage */}
-        {activeTab === 'namespaces' && (
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Namespace</th>
-                <th>Pod Count</th>
-                <th>CPU Request / Usage</th>
-                <th>Memory Request / Usage</th>
-              </tr>
-            </thead>
-            <tbody>
-              {cluster.namespaces && cluster.namespaces.map((ns, idx) => (
-                <tr key={idx}>
-                  <td style={{ fontWeight: 600 }}>{ns.namespace}</td>
-                  <td>{ns.pod_count} pods</td>
-                  <td>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <Cpu size={14} color="var(--accent-blue)" />
-                      <span>{ns.cpu_usage_cores} cores / {ns.cpu_request_cores} requested</span>
-                    </div>
-                  </td>
-                  <td>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <HardDrive size={14} color="var(--accent-purple)" />
-                      <span>{ns.memory_usage_mb} MB / {ns.memory_request_mb} MB</span>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
+        {activeTab === 'namespaces' && <ClusterNamespacesTab namespaces={cluster.namespaces || []} />}
 
         {/* Tab Content: Security & Agent Token Registry */}
         {activeTab === 'security' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-            <div style={{
-              background: 'rgba(15, 23, 42, 0.8)',
-              border: '1px solid rgba(6, 182, 212, 0.3)',
-              borderRadius: '12px',
-              padding: '20px'
-            }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <Shield size={22} color="var(--accent-cyan)" />
-                  <div>
-                    <h3 style={{ fontSize: '1.1rem', margin: 0 }}>Cluster Cryptographic Agent Authentication</h3>
-                    <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '4px 0 0 0' }}>
-                      Cryptographic SHA-256 token isolation ensures telemetry is only accepted for this specific cluster ID ({cluster.cluster_id}).
-                    </p>
-                  </div>
-                </div>
-                <button
-                  className="btn btn-secondary"
-                  onClick={handleRotateToken}
-                  disabled={rotatingToken}
-                  style={{ fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '6px' }}
-                >
-                  <RefreshCw size={14} className={rotatingToken ? 'spin' : ''} />
-                  <span>{rotatingToken ? 'Rotating...' : 'Rotate Token'}</span>
-                </button>
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px', marginTop: '16px' }}>
-                <div style={{ background: 'rgba(0,0,0,0.4)', padding: '12px 16px', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
-                  <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Token Prefix:</span>
-                  <div style={{ fontSize: '0.95rem', fontWeight: 600, color: '#38BDF8', marginTop: '4px', fontFamily: 'monospace' }}>
-                    {tokenInfo ? tokenInfo.token_prefix : (cluster.token_prefix || 'zq_live_••••••••')}
-                  </div>
-                </div>
-
-                <div style={{ background: 'rgba(0,0,0,0.4)', padding: '12px 16px', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
-                  <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Token Status:</span>
-                  <div style={{ fontSize: '0.95rem', fontWeight: 600, color: '#4ADE80', marginTop: '4px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <Lock size={14} />
-                    <span>Active & Cryptographically Isolated</span>
-                  </div>
-                </div>
-              </div>
-
-              {freshToken && (
-                <div style={{
-                  marginTop: '16px',
-                  padding: '14px',
-                  borderRadius: '8px',
-                  background: 'rgba(34, 197, 94, 0.1)',
-                  border: '1px solid rgba(34, 197, 94, 0.4)'
-                }}>
-                  <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#4ADE80', marginBottom: '6px' }}>
-                    🔑 Newly Issued Plaintext Token (Copy now — not stored in plaintext):
-                  </div>
-                  <div style={{
-                    background: 'rgba(0,0,0,0.6)',
-                    padding: '8px 12px',
-                    borderRadius: '6px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    fontFamily: 'monospace',
-                    fontSize: '0.85rem',
-                    color: '#FDE047'
-                  }}>
-                    <span>{freshToken}</span>
-                    <button
-                      className="btn btn-secondary"
-                      onClick={() => {
-                        navigator.clipboard.writeText(freshToken);
-                        setCopiedToken(true);
-                        setTimeout(() => setCopiedToken(false), 2000);
-                      }}
-                      style={{ padding: '3px 8px', fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '4px' }}
-                    >
-                      {copiedToken ? <Check size={12} color="#4ADE80" /> : <Copy size={12} />}
-                      <span>{copiedToken ? 'Copied' : 'Copy Token'}</span>
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* Agent Command Snippet */}
-              <div style={{ marginTop: '18px' }}>
-                <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '6px' }}>
-                  Run Outbound Agent with this Cluster:
-                </div>
-                <div style={{
-                  background: 'rgba(0,0,0,0.6)',
-                  padding: '10px 14px',
-                  borderRadius: '8px',
-                  border: '1px solid var(--border-color)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  fontFamily: 'monospace',
-                  fontSize: '0.8rem',
-                  color: '#38BDF8'
-                }}>
-                  <span>python3 agent.py --cluster "{cluster.name}" --interval 10</span>
-                  <button
-                    className="btn btn-secondary"
-                    onClick={() => handleCopyCmd(`python3 agent.py --cluster "${cluster.name}" --interval 10`, 'agent_run_cmd')}
-                    style={{ padding: '3px 8px', fontSize: '0.75rem' }}
-                  >
-                    {copiedCmd === 'agent_run_cmd' ? <Check size={12} color="#4ADE80" /> : <Copy size={12} />}
-                    <span>{copiedCmd === 'agent_run_cmd' ? 'Copied' : 'Copy'}</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
+          <ClusterSecurityTab
+            cluster={cluster}
+            tokenInfo={tokenInfo}
+            rotatingToken={rotatingToken}
+            handleRotateToken={handleRotateToken}
+            freshToken={freshToken}
+            copiedToken={copiedToken}
+            setCopiedToken={setCopiedToken}
+            copiedCmd={copiedCmd}
+            handleCopyCmd={handleCopyCmd}
+          />
         )}
       </div>
     </div>
