@@ -71,8 +71,10 @@ def validate_outbound_url(url: str, *, allow_local_ollama: bool = False) -> str:
     port = parsed.port or (443 if scheme == "https" else 80)
     try:
         addr_info = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
-    except socket.gaierror:
-        # DNS may be unavailable in offline unit tests; literal/hostname checks above still apply.
+    except socket.gaierror as exc:
+        if env_name in ("production", "prod"):
+            raise ValueError(f"SSRF Guard: unable to resolve outbound host '{host}'.") from exc
+        # DNS may be unavailable in offline dev/unit tests; literal/hostname checks above still apply.
         return cleaned
 
     for _, _, _, _, sockaddr in addr_info:

@@ -328,3 +328,19 @@ def test_rate_limiter_ignores_untrusted_forwarded_for(monkeypatch):
     trusted_req.headers = {"X-Forwarded-For": "203.0.113.99, 10.0.0.1"}
     assert RateLimitMiddleware._resolve_client_ip(trusted_req) == "203.0.113.99"
     assert get_client_ip(trusted_req) == "203.0.113.99"
+
+
+def test_egress_guard_fails_closed_on_dns_error_in_production(monkeypatch):
+    import socket
+
+    def _fail_dns(*args, **kwargs):
+        raise socket.gaierror("DNS lookup failed")
+
+    monkeypatch.setattr(socket, "getaddrinfo", _fail_dns)
+
+    monkeypatch.setenv("ENVIRONMENT", "development")
+    assert validate_outbound_url("https://nonexistent.example-test.invalid/v1").startswith("https://")
+
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    with pytest.raises(ValueError, match="unable to resolve"):
+        validate_outbound_url("https://nonexistent.example-test.invalid/v1")

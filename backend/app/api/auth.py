@@ -1,5 +1,6 @@
 import hashlib
 import logging
+import os
 import secrets
 import time
 import uuid
@@ -22,6 +23,61 @@ logger = logging.getLogger("auth_routes")
 security_bearer = HTTPBearer(auto_error=False)
 _LOGIN_FAILURES: dict[str, list[float]] = defaultdict(list)
 _LOGIN_LOCKOUT_UNTIL: dict[str, float] = {}
+
+
+def _get_redis_client():
+    """Returns a short-timeout sync Redis client when configured, or None to fall back to memory."""
+    redis_url = os.getenv("REDIS_URL", "").strip()
+    if not redis_url:
+        return None
+    try:
+        import redis
+
+        return redis.Redis.from_url(redis_url, socket_connect_timeout=0.3, socket_timeout=0.3)
+    except Exception:
+        return None
+
+
+def _is_login_locked(email_key: str, now_ts: float) -> bool:
+    r = _get_redis_client()
+    if r is not None:
+        try:
+            if r.get(f"zelqora:auth_lock:{email_key}"):
+                return True
+        except Exception:
+            pass
+    return _LOGIN_LOCKOUT_UNTIL.get(email_key, 0.0) > now_ts
+
+
+def _record_login_failure(email_key: str, now_ts: float) -> None:
+    r = _get_redis_client()
+    if r is not None:
+        try:
+            fail_key = f"zelqora:auth_fail:{email_key}"
+            count = r.incr(fail_key)
+            if count == 1:
+                r.expire(fail_key, 300)
+            if count >= 5:
+                r.setex(f"zelqora:auth_lock:{email_key}", 60, "1")
+            return
+        except Exception:
+            pass
+    recent = [t for t in _LOGIN_FAILURES[email_key] if now_ts - t < 300.0]
+    recent.append(now_ts)
+    _LOGIN_FAILURES[email_key] = recent
+    if len(recent) >= 5:
+        _LOGIN_LOCKOUT_UNTIL[email_key] = now_ts + 60.0
+
+
+def _clear_login_failures(email_key: str) -> None:
+    r = _get_redis_client()
+    if r is not None:
+        try:
+            r.delete(f"zelqora:auth_fail:{email_key}", f"zelqora:auth_lock:{email_key}")
+        except Exception:
+            pass
+    _LOGIN_FAILURES.pop(email_key, None)
+    _LOGIN_LOCKOUT_UNTIL.pop(email_key, None)
 
 
 def get_current_user(
@@ -77,7 +133,14 @@ def register_user(req: UserRegister, request: Request, db: Session = Depends(get
             raise HTTPException(status_code=403, detail="Invite token is bound to a different email address.")
         org_id = invite_row.org_id
         assigned_role = invite_row.role if invite_row.role in ("viewer", "operator", "admin") else "viewer"
-        invite_row.used_at = now_iso
+        claimed = (
+            db.query(OrgInviteDB)
+            .filter(OrgInviteDB.id == invite_row.id, OrgInviteDB.used_at.is_(None))
+            .update({"used_at": now_iso}, synchronize_session=False)
+        )
+        if claimed != 1:
+            db.rollback()
+            raise HTTPException(status_code=400, detail="Organization invite token has already been used.")
     else:
         # Always isolate self-registered accounts into a brand-new organization (ignore client org_id)
         org_id = f"org-{uuid.uuid4().hex[:8]}"
@@ -123,8 +186,7 @@ def register_user(req: UserRegister, request: Request, db: Session = Depends(get
 def login_user(req: UserLogin, request: Request, db: Session = Depends(get_db)):
     email_key = req.email.lower().strip()
     now_ts = time.time()
-    lock_until = _LOGIN_LOCKOUT_UNTIL.get(email_key, 0.0)
-    if lock_until > now_ts:
+    if _is_login_locked(email_key, now_ts):
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Too many failed login attempts. Please wait before retrying.",
@@ -132,11 +194,7 @@ def login_user(req: UserLogin, request: Request, db: Session = Depends(get_db)):
 
     user = db.query(UserDB).filter(UserDB.email == email_key).first()
     if not user or not verify_password(req.password, user.hashed_password):
-        recent = [t for t in _LOGIN_FAILURES[email_key] if now_ts - t < 300.0]
-        recent.append(now_ts)
-        _LOGIN_FAILURES[email_key] = recent
-        if len(recent) >= 5:
-            _LOGIN_LOCKOUT_UNTIL[email_key] = now_ts + 60.0
+        _record_login_failure(email_key, now_ts)
         record_audit_event(
             db,
             action="AUTH_LOGIN",
@@ -149,8 +207,7 @@ def login_user(req: UserLogin, request: Request, db: Session = Depends(get_db)):
         )
         raise HTTPException(status_code=401, detail="Invalid email or password.")
 
-    _LOGIN_FAILURES.pop(email_key, None)
-    _LOGIN_LOCKOUT_UNTIL.pop(email_key, None)
+    _clear_login_failures(email_key)
 
     record_audit_event(
         db,
