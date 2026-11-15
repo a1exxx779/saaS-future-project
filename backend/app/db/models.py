@@ -228,6 +228,21 @@ class RevokedTokenDB(Base):
     revoked_at = Column(String, default=utc_now_str)
 
 
+class IntegrationConfigDB(Base):
+    __tablename__ = "integration_configs"
+
+    id = Column(String, primary_key=True, index=True, default=lambda: gen_uuid("intg"))
+    org_id = Column(String, nullable=False, default="org-default", index=True)
+    provider = Column(String, nullable=False, index=True)  # slack | pagerduty | opsgenie | alertmanager
+    name = Column(String, nullable=False)
+    token_hash = Column(String, nullable=False, unique=True, index=True)
+    signing_secret_enc = Column(Text, nullable=True)
+    created_by = Column(String, nullable=True)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(String, default=utc_now_str)
+    last_used_at = Column(String, nullable=True)
+
+
 class AuditLogDB(Base):
     __tablename__ = "audit_logs"
 
