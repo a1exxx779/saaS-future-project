@@ -17,7 +17,7 @@ from app.db.database import SessionLocal
 from app.db.models import ClusterDB, IncidentDB, IncidentEventDB, utc_now_str
 from app.services.ai_copilot import diagnose_pod_issue
 from app.services.ai_gateway import call_custom_ai_copilot, infer_action_type_from_issue, is_custom_ai_ready
-from app.services.ai_learning import lookup_learned_confidence
+from app.services.ai_learning import enrich_deterministic_diagnosis_with_memory
 from app.services.remediation_policy import evaluate_and_queue_remediation, record_incident_event
 
 logger = logging.getLogger("analysis_worker")
@@ -171,17 +171,7 @@ async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None
                     log_tail=p_logs,
                     recent_events=p_events,
                 )
-                learned = lookup_learned_confidence(db, p_status, p_reason, p_msg)
-                if learned:
-                    raw_conf = float(learned["confidence_score"])
-                    norm_conf = round(raw_conf / 100.0, 2) if raw_conf > 1.0 else round(raw_conf, 2)
-                    diag["ai_provider"] = (
-                        f"Deterministic SRE Engine + Learned Memory ({learned['success_count']}x)"
-                    )
-                    diag["confidence_score"] = norm_conf
-                else:
-                    diag["ai_provider"] = "Deterministic SRE Engine (Built-in)"
-                    diag["confidence_score"] = 0.92
+                enrich_deterministic_diagnosis_with_memory(db, diag, p_status, p_reason, p_msg)
 
             set_cached_diagnosis(cluster_id, p_name, p_status, p_restarts, diag)
             apply_diagnosis_to_issue(iss_dict, diag)

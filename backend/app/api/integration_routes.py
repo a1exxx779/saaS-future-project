@@ -24,7 +24,7 @@ from app.db.models import (
     utc_now_str,
 )
 from app.services.audit import get_client_ip, record_audit_event
-from app.services.remediation_policy import record_incident_event
+from app.services.remediation_policy import derive_incident_assignee, record_incident_event
 
 router = APIRouter()
 
@@ -59,13 +59,7 @@ def get_cluster_onboarding_heartbeat_status(
 
 
 def _derive_incident_assignee(timeline: list[IncidentEventDB]) -> str:
-    assignee = "unassigned"
-    for ev in timeline:
-        if ev.event_type == "ASSIGNED" and ev.details:
-            raw = ev.details
-            if "assigned_to=" in raw:
-                assignee = raw.split("assigned_to=", 1)[1].split(" (by ", 1)[0].strip() or "unassigned"
-    return assignee
+    return derive_incident_assignee(timeline)
 
 
 def _build_incident_postmortem_markdown(

@@ -453,15 +453,11 @@ async def call_copilot_chat(
         "6. TONE & STYLE: Professional, concise, authoritative, and direct. Explain the root cause in 2 sentences, then provide the exact fix."
     )
 
-    # 1. Try Custom Enterprise AI if configured
-    if _AI_CONFIG["enabled"] and _AI_CONFIG["api_key"]:
+    # 1. Try Custom Enterprise AI / Local Ollama if configured
+    if is_custom_ai_ready():
         cleaned_base = _AI_CONFIG["base_url"].rstrip("/")
         endpoint = f"{cleaned_base}/chat/completions"
-        headers = {
-            "Authorization": f"Bearer {_AI_CONFIG['api_key']}",
-            "Content-Type": "application/json",
-            "User-Agent": "ZelqoraCopilot/1.0",
-        }
+        headers = _build_ai_headers(_AI_CONFIG.get("api_key"))
 
         chat_payload_messages = [{"role": "system", "content": system_prompt}]
         for m in messages[-10:]:
@@ -474,8 +470,11 @@ async def call_copilot_chat(
             "max_tokens": 900,
         }
 
+        prov_label = (_AI_CONFIG.get("provider") or "openai").strip().lower()
+        chat_timeout = 12.0 if prov_label == "ollama" else 8.0
+        provider_display = f"{prov_label.title()} ({_AI_CONFIG['model_name']})"
         try:
-            async with httpx.AsyncClient(timeout=8.0) as client:
+            async with httpx.AsyncClient(timeout=chat_timeout) as client:
                 resp = await client.post(endpoint, headers=headers, json=payload)
                 if resp.status_code == 200:
                     data = resp.json()
@@ -483,13 +482,13 @@ async def call_copilot_chat(
                     return {
                         "role": "assistant",
                         "content": content,
-                        "provider": f"Custom Enterprise AI ({_AI_CONFIG['model_name']})",
+                        "provider": provider_display,
                         "model": _AI_CONFIG["model_name"],
                     }
                 elif resp.status_code == 404:
-                    # Model not found or deprecated on Groq/OpenAI -> Auto-recover with active model
+                    # Model not found or deprecated -> Auto-recover with active model
                     logger.info(f"Model {_AI_CONFIG['model_name']} not found (404). Auto-discovering active models...")
-                    models_info = await fetch_available_models(_AI_CONFIG["api_key"], cleaned_base, _AI_CONFIG["provider"])
+                    models_info = await fetch_available_models(_AI_CONFIG.get("api_key") or "", cleaned_base, prov_label)
                     available = models_info.get("models", [])
                     if available:
                         active_model = available[0]
@@ -502,7 +501,7 @@ async def call_copilot_chat(
                             return {
                                 "role": "assistant",
                                 "content": content,
-                                "provider": f"Custom Enterprise AI ({active_model}) [Auto-Recovered]",
+                                "provider": f"{prov_label.title()} ({active_model}) [Auto-Recovered]",
                                 "model": active_model,
                             }
                 else:

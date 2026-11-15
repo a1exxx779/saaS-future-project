@@ -167,6 +167,25 @@ def is_action_throttled(
     return False, ""
 
 
+def parse_assigned_to_detail(details: Optional[str]) -> Optional[str]:
+    """Extracts the assignee identifier from an ASSIGNED incident event's details string."""
+    if not details or "assigned_to=" not in details:
+        return None
+    val = details.split("assigned_to=", 1)[1].split(" (by ", 1)[0].strip()
+    return val or None
+
+
+def derive_incident_assignee(timeline: list[IncidentEventDB]) -> str:
+    """Derives the latest incident owner from chronological IncidentEventDB records."""
+    assignee = "unassigned"
+    for ev in timeline:
+        if ev.event_type == "ASSIGNED":
+            parsed = parse_assigned_to_detail(ev.details)
+            if parsed:
+                assignee = parsed
+    return assignee
+
+
 def record_incident_event(
     db: Session,
     cluster_id: str,

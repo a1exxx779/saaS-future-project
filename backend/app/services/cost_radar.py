@@ -44,6 +44,28 @@ def _ns_field(ns_obj: object, key: str, default: object) -> object:
     return getattr(ns_obj, key, default)
 
 
+def _infer_provider_from_telemetry(cluster: object, raw_telemetry: dict) -> str | None:
+    """Resolves explicit cloud provider or infers EKS/AKS/GKE from node telemetry when generic."""
+    explicit = (
+        getattr(cluster, "provider", None)
+        or getattr(cluster, "cloud_provider", None)
+        or raw_telemetry.get("provider")
+        or raw_telemetry.get("cloud_provider")
+    )
+    if _resolve_provider_pricing(explicit) is not PROVIDER_PRICING_USD["default"]:
+        return explicit
+
+    nodes = raw_telemetry.get("nodes") or []
+    if isinstance(nodes, list):
+        for n in nodes:
+            hint = " ".join(
+                str(_ns_field(n, k, "") or "") for k in ("kubelet_version", "name", "provider_id", "os_image")
+            )
+            if _resolve_provider_pricing(hint) is not PROVIDER_PRICING_USD["default"]:
+                return hint
+    return explicit
+
+
 def calculate_idle_cost_leaks(clusters: list) -> dict:
     """Detects CPU and memory over-provisioning leaks across live K8s clusters using provider-aware pricing."""
     if not clusters:
@@ -58,12 +80,7 @@ def calculate_idle_cost_leaks(clusters: list) -> dict:
     for idx, c in enumerate(clusters):
         c_name = getattr(c, "name", "Cluster")
         raw_telemetry = _load_raw_telemetry(c)
-        provider_pricing = _resolve_provider_pricing(
-            getattr(c, "provider", None)
-            or getattr(c, "cloud_provider", None)
-            or raw_telemetry.get("provider")
-            or raw_telemetry.get("cloud_provider")
-        )
+        provider_pricing = _resolve_provider_pricing(_infer_provider_from_telemetry(c, raw_telemetry))
 
         namespaces = list(getattr(c, "namespaces", []) or [])
         if not namespaces and isinstance(raw_telemetry.get("namespaces"), list):
