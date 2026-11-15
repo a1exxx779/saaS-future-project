@@ -147,13 +147,21 @@ class DistributedLeaderLock:
                     db.commit()
                     return True
 
-                payload = self._parse_payload(row.value_json)
+                raw_existing = row.value_json
+                payload = self._parse_payload(raw_existing)
                 current_owner = payload.get("owner_id")
                 current_exp = float(payload.get("expires_at") or 0.0)
                 if current_owner == self.owner_id or current_exp <= now:
-                    row.value_json = encoded
+                    updated = (
+                        db.query(SystemSettingDB)
+                        .filter(
+                            SystemSettingDB.key == self._db_key,
+                            SystemSettingDB.value_json == raw_existing,
+                        )
+                        .update({"value_json": encoded}, synchronize_session=False)
+                    )
                     db.commit()
-                    return True
+                    return updated == 1
                 return False
             except IntegrityError:
                 db.rollback()

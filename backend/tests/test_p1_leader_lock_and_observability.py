@@ -143,6 +143,10 @@ def test_request_id_propagation_and_metrics_endpoint():
         assert resp2.status_code == 200
         assert resp2.headers.get("X-Request-ID")
 
+        # Unmatched routes are bucketed to avoid unbounded metric cardinality
+        not_found = client.get("/does-not-exist-random-404-scan")
+        assert not_found.status_code == 404
+
         # /metrics exposes self-metrics
         metrics_resp = client.get("/metrics")
         assert metrics_resp.status_code == 200
@@ -150,6 +154,8 @@ def test_request_id_propagation_and_metrics_endpoint():
         assert "zelqora_http_requests_total" in body
         assert "zelqora_http_request_duration_seconds_sum" in body
         assert "zelqora_poller_runs_total" in body
+        assert 'path="__unmatched__"' in body
+        assert "/does-not-exist-random-404-scan" not in body
 
 
 def test_json_log_formatter_includes_request_id():
