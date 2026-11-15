@@ -81,8 +81,8 @@ def generate_24h_metrics_trend(cluster_id: str, db=None) -> Dict[str, Any]:
                         base_ram = sum(ram_vals) / len(ram_vals)
                 if cluster.total_pods:
                     active_pods_base = cluster.total_pods
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("Failed to parse cluster telemetry for baseline metrics: %s", exc)
 
     for i in range(24, 0, -1):
         ts = now - timedelta(hours=i)

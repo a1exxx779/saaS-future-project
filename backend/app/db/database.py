@@ -1,9 +1,12 @@
+import logging
 import os
 import re
 from typing import Any, Dict
 
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import declarative_base, sessionmaker
+
+logger = logging.getLogger(__name__)
 
 
 def normalize_database_url(raw_url: str) -> str:
@@ -80,8 +83,8 @@ def init_db():
                 conn.execute(text("PRAGMA synchronous=NORMAL;"))
                 conn.execute(text("PRAGMA busy_timeout=30000;"))
                 conn.commit()
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning("Failed to apply SQLite WAL/busy_timeout pragmas: %s", exc)
 
     env = os.getenv("ENVIRONMENT", "development").lower()
     if env == "production":

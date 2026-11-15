@@ -242,8 +242,10 @@ class EventBroadcaster:
                 if q.full():
                     try:
                         q.get_nowait()
-                    except Exception:
+                    except asyncio.QueueEmpty:
                         pass
+                    except Exception as exc:
+                        logging.getLogger(__name__).debug("Failed to drop oldest SSE event from full queue: %s", exc)
                 q.put_nowait(event_data)
             except Exception as exc:
                 logging.getLogger(__name__).warning("Redis pubsub publish failed: %s", exc)
@@ -273,8 +275,10 @@ class EventBroadcaster:
             self._listen_task.cancel()
             try:
                 await self._listen_task
-            except (asyncio.CancelledError, Exception):
+            except asyncio.CancelledError:
                 pass
+            except Exception as exc:
+                logging.getLogger(__name__).warning("SSE Redis listener task raised on close: %s", exc)
             self._listen_task = None
 
         if self._redis_client:

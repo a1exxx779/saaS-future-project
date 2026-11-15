@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import logging
 import os
 import re
 import time
@@ -130,8 +131,8 @@ def execute_sre_command(
                 telemetry_nodes = t.get("nodes", []) or []
                 telemetry_issues = t.get("issues", []) or []
                 telemetry_ns = t.get("namespaces", []) or []
-            except Exception:
-                pass
+            except Exception as exc:
+                logging.getLogger(__name__).warning("Terminal telemetry parse failed: %s", exc)
 
         issue_count = len(telemetry_issues) if telemetry_issues else (target_c.problematic_pods_count if target_c else 0)
         is_offline = bool(target_c and target_c.overall_status == "Offline")
@@ -289,8 +290,8 @@ def _generate_kubectl_from_db(
                         rep = f"{wl.get('ready_replicas', 1)}/{wl.get('replicas', 1)}"
                         sections.append(f"{ns} {w_name} {rep:<7} {wl.get('replicas', 1):<12} {wl.get('ready_replicas', 1):<11} 14d")
                         has_entries = True
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logging.getLogger(__name__).warning("Terminal snapshot parse failed: %s", exc)
 
         sections.append("\nNAMESPACE     NAME                     TYPE           CLUSTER-IP      EXTERNAL-IP     PORT(S)                      AGE")
         sections.append(f"{'default':<13} {'service/kubernetes':<24} {'ClusterIP':<14} {'10.0.0.1':<15} {'<none>':<15} {'443/TCP':<28} 45d")
@@ -315,8 +316,8 @@ def _generate_kubectl_from_db(
                         restarts = f"{str(issue.get('restart_count', 0)):<10}"
                         lines.append(f"{ns} {p_name} 0/1     {status} {restarts} 4m12s   {c.name}")
                         found_pods = True
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logging.getLogger(__name__).warning("Terminal snapshot parse failed: %s", exc)
         if not found_pods:
             return "No failing or monitored pods found in current context.", "", 0
         return "\n".join(lines), "", 0
@@ -333,8 +334,8 @@ def _generate_kubectl_from_db(
                     if nodes_data and isinstance(nodes_data, list):
                         cpu_pct = int(nodes_data[0].get("cpu_usage_percent", 28))
                         mem_pct = int(nodes_data[0].get("memory_usage_percent", 45))
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logging.getLogger(__name__).warning("Terminal snapshot parse failed: %s", exc)
             cpu_cores = f"{round(cpu_pct * 40)}m"
             mem_bytes = f"{round(mem_pct * 160)}Mi"
             lines.append(f"{f'{c.name}-worker-01':<38} {cpu_cores:<12} {cpu_pct}%    {mem_bytes:<15} {mem_pct}%       {c.name}")
@@ -352,8 +353,8 @@ def _generate_kubectl_from_db(
                         p_name = f"{issue.get('pod_name', 'workload'):<39}"
                         lines.append(f"{ns} {p_name} {'45m':<12} {'180Mi'}")
                         has_issues = True
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logging.getLogger(__name__).warning("Terminal snapshot parse failed: %s", exc)
         if not has_issues:
             return "No active pods requiring top resource profiling in current context.", "", 0
         return "\n".join(lines), "", 0
@@ -370,8 +371,8 @@ def _generate_kubectl_from_db(
                             tail_found = issue.get("log_tail")
                             if tail_found:
                                 break
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logging.getLogger(__name__).warning("Terminal snapshot parse failed: %s", exc)
             if tail_found:
                 break
 
@@ -520,8 +521,8 @@ async def terminal_websocket_endpoint(
             while True:
                 await asyncio.sleep(15)
                 await websocket.send_text(json.dumps({"type": "ping"}))
-        except Exception:
-            pass
+        except Exception as exc:
+            logging.getLogger(__name__).debug("Terminal WebSocket heartbeat stopped: %s", exc)
 
     heartbeat_task = asyncio.create_task(heartbeat_loop())
 
@@ -637,7 +638,7 @@ async def terminal_websocket_endpoint(
 
     except WebSocketDisconnect:
         pass
-    except Exception:
-        pass
+    except Exception as exc:
+        logging.getLogger(__name__).warning("Terminal WebSocket session error: %s", exc)
     finally:
         heartbeat_task.cancel()

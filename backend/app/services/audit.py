@@ -58,6 +58,6 @@ def record_audit_event(
         logger.warning(f"Failed to write audit event '{action}': {exc}")
         try:
             db.rollback()
-        except Exception:
-            pass
+        except Exception as rb_exc:
+            logger.debug("Audit DB rollback failed: %s", rb_exc)
         return None

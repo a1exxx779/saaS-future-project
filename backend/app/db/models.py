@@ -1,3 +1,4 @@
+import logging
 import uuid
 from typing import Optional
 
@@ -286,8 +287,8 @@ def get_persisted_setting_raw(key: str) -> Optional[str]:
                 return row.value_json
         finally:
             db.close()
-    except Exception:
-        pass
+    except Exception as exc:
+        logging.getLogger(__name__).warning("Persisted setting DB operation failed: %s", exc)
     return None
 
 
@@ -299,8 +300,8 @@ def load_persisted_setting_with_raw(key: str, default: dict) -> tuple[dict, Opti
             decoded = _decode_persisted_row(raw_json, default)
             if decoded is not None:
                 return decoded, raw_json
-        except Exception:
-            pass
+        except Exception as exc:
+            logging.getLogger(__name__).warning("Failed to decode persisted setting row: %s", exc)
     return dict(default), None
 
 
@@ -327,8 +328,8 @@ def sync_persisted_setting(key: str, default: dict, target: dict, last_raw: Opti
                     return row.value_json
         finally:
             db.close()
-    except Exception:
-        pass
+    except Exception as exc:
+        logging.getLogger(__name__).warning("Persisted setting DB operation failed: %s", exc)
     return last_raw
 
 
@@ -357,8 +358,8 @@ def save_persisted_setting(key: str, data: dict) -> Optional[str]:
             return payload_str
         finally:
             db.close()
-    except Exception:
-        pass
+    except Exception as exc:
+        logging.getLogger(__name__).warning("Persisted setting DB operation failed: %s", exc)
     return None
 
 
@@ -375,8 +376,8 @@ def load_org_setting(org_id: str, key: str, default: dict, db=None) -> Optional[
         row = db.query(OrgSettingDB).filter(OrgSettingDB.org_id == org_id, OrgSettingDB.key == key).first()
         if row and row.value_json:
             return _decode_persisted_row(row.value_json, default)
-    except Exception:
-        pass
+    except Exception as exc:
+        logging.getLogger(__name__).warning("Persisted setting DB operation failed: %s", exc)
     finally:
         if close_after and db is not None:
             db.close()
@@ -408,8 +409,8 @@ def save_org_setting(org_id: str, key: str, data: dict, db=None) -> Optional[str
             db.add(OrgSettingDB(org_id=org_id, key=key, value_json=payload_str, updated_at=utc_now()))
         db.commit()
         return payload_str
-    except Exception:
-        pass
+    except Exception as exc:
+        logging.getLogger(__name__).warning("Persisted setting DB operation failed: %s", exc)
     finally:
         if close_after and db is not None:
             db.close()
