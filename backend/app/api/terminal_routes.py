@@ -12,7 +12,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.agent.push_agent import parse_k8s_cpu_cores, parse_k8s_memory_mb
-from app.core.rbac import require_role
+from app.core.rbac import ROLE_LEVELS, require_role
 from app.core.security import decode_access_token
 from app.db.database import get_db
 from app.db.models import ClusterDB, IncidentDB, UserDB
@@ -64,7 +64,23 @@ def is_command_safe(command: str) -> tuple[bool, str]:
     return True, ""
 
 
-def execute_sre_command(command: str, db: Session, cluster_id: Optional[str] = None) -> tuple[str, str, int]:
+def _org_cluster_query(db: Session, org_id: Optional[str]):
+    """Returns a ClusterDB query filtered by org_id when tenant context is supplied."""
+    q = db.query(ClusterDB)
+    if org_id:
+        if org_id == "org-default":
+            q = q.filter((ClusterDB.org_id == org_id) | (ClusterDB.org_id.is_(None)))
+        else:
+            q = q.filter(ClusterDB.org_id == org_id)
+    return q
+
+
+def execute_sre_command(
+    command: str,
+    db: Session,
+    cluster_id: Optional[str] = None,
+    org_id: Optional[str] = None,
+) -> tuple[str, str, int]:
     """Executes a dynamic SRE diagnostic command safely, with fallback to cluster telemetry context."""
     trimmed = command.strip()
     parts = trimmed.split()
@@ -93,9 +109,11 @@ def execute_sre_command(command: str, db: Session, cluster_id: Optional[str] = N
         arg_target = parts[1] if len(parts) > 1 else cluster_id
         target_c = None
         if arg_target:
-            target_c = db.query(ClusterDB).filter((ClusterDB.id == arg_target) | (ClusterDB.name.ilike(f"%{arg_target}%"))).first()
+            target_c = _org_cluster_query(db, org_id).filter(
+                (ClusterDB.id == arg_target) | (ClusterDB.name.ilike(f"%{arg_target}%"))
+            ).first()
         if not target_c:
-            target_c = db.query(ClusterDB).first()
+            target_c = _org_cluster_query(db, org_id).first()
 
         target_name = target_c.name if target_c else (parts[1] if len(parts) > 1 else "cluster-01")
         provider_name = target_c.provider if target_c else "Azure AKS"
@@ -195,9 +213,11 @@ def execute_sre_command(command: str, db: Session, cluster_id: Optional[str] = N
         arg_target = parts[1] if len(parts) > 1 else cluster_id
         target_c = None
         if arg_target:
-            target_c = db.query(ClusterDB).filter((ClusterDB.id == arg_target) | (ClusterDB.name.ilike(f"%{arg_target}%"))).first()
+            target_c = _org_cluster_query(db, org_id).filter(
+                (ClusterDB.id == arg_target) | (ClusterDB.name.ilike(f"%{arg_target}%"))
+            ).first()
         if not target_c:
-            target_c = db.query(ClusterDB).first()
+            target_c = _org_cluster_query(db, org_id).first()
 
         target_name = target_c.name if target_c else (parts[1] if len(parts) > 1 else "cluster-01")
         output = (
@@ -226,15 +246,20 @@ def execute_sre_command(command: str, db: Session, cluster_id: Optional[str] = N
         if sub_cmd not in allowed_subcmds and sub_cmd != "":
             return "", f"Security Guard: 'kubectl {sub_cmd}' is not permitted. Allowed read-only subcommands: get, describe, logs, top.", 1
 
-        return _generate_kubectl_from_db(parts, db, cluster_id)
+        return _generate_kubectl_from_db(parts, db, cluster_id, org_id)
 
     # All arbitrary host system binaries (python, curl, docker, git, helm, rm, etc.) are strictly rejected
     return "", f"bash: {main_cmd}: command not recognized or prohibited in fleet SRE sandbox. Type 'help' for available commands.", 127
 
 
-def _generate_kubectl_from_db(parts: list[str], db: Session, cluster_id: Optional[str] = None) -> tuple[str, str, int]:
+def _generate_kubectl_from_db(
+    parts: list[str],
+    db: Session,
+    cluster_id: Optional[str] = None,
+    org_id: Optional[str] = None,
+) -> tuple[str, str, int]:
     """Generates real-time kubectl formatted output from the active cluster database."""
-    query = db.query(ClusterDB)
+    query = _org_cluster_query(db, org_id)
     if cluster_id:
         query = query.filter(ClusterDB.id == cluster_id)
     clusters = query.all()
@@ -360,8 +385,6 @@ def _generate_kubectl_from_db(parts: list[str], db: Session, cluster_id: Optiona
 
     return f"Resources queried for command '{' '.join(parts)}'. Use 'kubectl get all -A' or 'kubectl top nodes' for fleet telemetry.", "", 0
 
-    return f"Resources queried for command '{' '.join(parts)}'. Use 'kubectl get all -A' or 'kubectl top nodes' for fleet telemetry.", "", 0
-
 
 @router.post("/terminal/exec", response_model=TerminalExecResponse)
 def execute_terminal_command(
@@ -403,7 +426,7 @@ def execute_terminal_command(
             mode="REST_CLI",
         )
 
-    stdout, stderr, exit_code = execute_sre_command(cmd, db, req.cluster_id)
+    stdout, stderr, exit_code = execute_sre_command(cmd, db, req.cluster_id, user.org_id)
     elapsed = (time.perf_counter() - start_time) * 1000
 
     record_audit_event(
@@ -438,12 +461,16 @@ async def terminal_websocket_endpoint(
     """Pattern B: Interactive real-time WebSocket PTY streaming for xterm.js with token verification."""
     is_testing = os.getenv("TESTING", "").lower() in ("1", "true") or "PYTEST_CURRENT_TEST" in os.environ
     authenticated = False
+    ws_org_id: Optional[str] = None
     if token:
         payload = decode_access_token(token)
         if payload and "sub" in payload:
             user = db.query(UserDB).filter(UserDB.id == payload["sub"]).first()
             if user:
-                authenticated = True
+                user_role = (getattr(user, "role", None) or "viewer").lower()
+                if ROLE_LEVELS.get(user_role, 0) >= ROLE_LEVELS["admin"]:
+                    authenticated = True
+                    ws_org_id = user.org_id
 
     if not authenticated and not is_testing:
         await websocket.accept()
@@ -528,7 +555,7 @@ async def terminal_websocket_endpoint(
                     continue
 
                 loop = asyncio.get_event_loop()
-                stdout, stderr, exit_code = await loop.run_in_executor(None, execute_sre_command, command_to_exec, db, None)
+                stdout, stderr, exit_code = await loop.run_in_executor(None, execute_sre_command, command_to_exec, db, None, ws_org_id)
                 output_text = stdout if exit_code == 0 else (stderr or stdout)
                 formatted_lines = output_text.replace("\n", "\r\n")
                 color_code = "\x1b[38;2;167;243;208m" if exit_code == 0 else "\x1b[38;2;248;113;113m"
@@ -563,7 +590,7 @@ async def terminal_websocket_endpoint(
                         continue
 
                     loop = asyncio.get_event_loop()
-                    stdout, stderr, exit_code = await loop.run_in_executor(None, execute_sre_command, trimmed_cmd, db, None)
+                    stdout, stderr, exit_code = await loop.run_in_executor(None, execute_sre_command, trimmed_cmd, db, None, ws_org_id)
                     output_text = stdout if exit_code == 0 else (stderr or stdout)
                     formatted_lines = output_text.replace("\n", "\r\n")
                     color_code = "\x1b[38;2;167;243;208m" if exit_code == 0 else "\x1b[38;2;248;113;113m"

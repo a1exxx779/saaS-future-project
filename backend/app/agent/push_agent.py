@@ -10,6 +10,8 @@ import hashlib
 import hmac
 import json
 import logging
+import os
+import shutil
 import subprocess
 import sys
 import time
@@ -155,6 +157,106 @@ def fetch_pod_metrics() -> dict[tuple[str, str], tuple[float, float]]:
     except Exception:
         pass
     return metrics
+
+
+def collect_pvc_claims(pods_list: list | None = None) -> list[dict]:
+    """Collects PersistentVolumeClaims and flags Pending, Lost, or unmounted/orphaned PVCs."""
+    mounted_claims: set[tuple[str, str]] = set()
+    for p in pods_list or []:
+        if not isinstance(p, dict):
+            continue
+        p_ns = p.get("metadata", {}).get("namespace", "default")
+        for vol in p.get("spec", {}).get("volumes", []) or []:
+            pvc_ref = (vol or {}).get("persistentVolumeClaim") if isinstance(vol, dict) else None
+            if isinstance(pvc_ref, dict) and pvc_ref.get("claimName"):
+                mounted_claims.add((p_ns, str(pvc_ref["claimName"])))
+
+    pvcs_out: list[dict] = []
+    try:
+        res = subprocess.run(
+            ["kubectl", "get", "pvc", "-A", "-o", "json"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=3.5,
+        )
+        if res.returncode != 0 or not res.stdout.strip():
+            return []
+        data = json.loads(res.stdout)
+        for item in data.get("items", []) or []:
+            meta = item.get("metadata") or {}
+            spec = item.get("spec") or {}
+            status = item.get("status") or {}
+            pvc_name = str(meta.get("name") or "")
+            if not pvc_name:
+                continue
+            pvc_ns = str(meta.get("namespace") or "default")
+            phase = str(status.get("phase") or "Unknown")
+            cap_str = (
+                (status.get("capacity") or {}).get("storage")
+                or ((spec.get("resources") or {}).get("requests") or {}).get("storage")
+                or "10Gi"
+            )
+            cap_gb = round(parse_k8s_memory_mb(cap_str) / 1024.0, 2) or 10.0
+            is_orphaned = (phase in ("Pending", "Lost", "Available")) or ((pvc_ns, pvc_name) not in mounted_claims)
+            pvcs_out.append({
+                "name": pvc_name,
+                "namespace": pvc_ns,
+                "phase": phase,
+                "capacity_gb": cap_gb,
+                "storage_class": str(spec.get("storageClassName") or "default"),
+                "is_orphaned": is_orphaned,
+            })
+    except Exception:
+        return []
+    return pvcs_out
+
+
+def scan_images_with_trivy(workloads: list[dict]) -> list[dict]:
+    """Optionally scans unique workload container images when ENABLE_TRIVY_SCAN=true and `trivy` is installed."""
+    if os.getenv("ENABLE_TRIVY_SCAN", "false").lower() not in ("1", "true", "yes"):
+        return []
+    if not shutil.which("trivy"):
+        return []
+
+    findings: list[dict] = []
+    seen_images: set[str] = set()
+    for wl in workloads or []:
+        if not isinstance(wl, dict):
+            continue
+        img = (wl.get("image") or "").strip()
+        if not img or img in seen_images:
+            continue
+        seen_images.add(img)
+        if len(seen_images) > 5:
+            break
+        try:
+            res = subprocess.run(
+                ["trivy", "image", "--quiet", "--severity", "HIGH,CRITICAL", "--format", "json", img],
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            if res.returncode != 0 or not res.stdout.strip():
+                continue
+            report = json.loads(res.stdout)
+            for result in report.get("Results", []) or []:
+                for vuln in (result.get("Vulnerabilities") or [])[:3]:
+                    sev = str(vuln.get("Severity") or "HIGH").upper()
+                    cve_id = vuln.get("VulnerabilityID") or "CVE"
+                    findings.append({
+                        "pod_name": wl.get("pod_name", "workload"),
+                        "namespace": wl.get("namespace", "default"),
+                        "severity": sev if sev in ("CRITICAL", "HIGH") else "HIGH",
+                        "check_id": "TRIVY_CVE",
+                        "category": "Container Image CVE (Trivy)",
+                        "title": f"{cve_id} in {img}",
+                        "description": vuln.get("Title") or f"Vulnerability {cve_id} detected in container image {img}.",
+                        "recommendation": f"Upgrade {vuln.get('PkgName', 'package')} to fixed version {vuln.get('FixedVersion', 'latest')}.",
+                    })
+        except Exception:
+            continue
+    return findings
 
 
 def collect_cluster_telemetry(cluster_name: str):
@@ -336,6 +438,11 @@ def collect_cluster_telemetry(cluster_name: str):
             "memory_usage_mb": round(ns_mem_use.get(ns, cnt * 64.0), 1)
         })
 
+    pvcs = collect_pvc_claims(pods_list)
+    trivy_findings = scan_images_with_trivy(workloads)
+    if trivy_findings:
+        security_findings.extend(trivy_findings)
+
     return {
         "cluster_name": cluster_name,
         "agent_version": AGENT_VERSION,
@@ -348,6 +455,7 @@ def collect_cluster_telemetry(cluster_name: str):
         "issues": issues,
         "namespaces": namespaces,
         "workloads": workloads,
+        "pvcs": pvcs,
         "security_findings": security_findings[:50],
         "pushed_at": datetime.now(timezone.utc).isoformat()
     }

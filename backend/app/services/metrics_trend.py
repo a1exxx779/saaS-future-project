@@ -4,7 +4,7 @@ import json
 import logging
 import math
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from app.db.models import ClusterDB, IncidentDB, IncidentEventDB, RemediationActionDB, TelemetrySnapshotDB
 
@@ -113,41 +113,98 @@ def generate_24h_metrics_trend(cluster_id: str, db=None) -> Dict[str, Any]:
     }
 
 
-def purge_expired_metrics(db, retention_days: int = 7) -> int:
-    """Purges expired telemetry snapshots, incident events, resolved incidents, and completed actions."""
+def purge_expired_metrics(db, retention_days: int = 7, org_id: Optional[str] = None) -> int:
+    """Purges expired telemetry snapshots, incident events, resolved incidents, and completed actions.
+
+    When org_id is supplied (tenant-triggered manual purge), deletions are strictly scoped to
+    that organization's records and owned clusters.
+    """
     cutoff = datetime.now(timezone.utc) - timedelta(days=retention_days)
     cutoff_str = cutoff.strftime("%Y-%m-%d %H:%M:%S UTC")
     cutoff_iso = cutoff.isoformat()
-    logger.info(f"Purging telemetry snapshots, incident events, and logs older than {cutoff_iso}")
+    logger.info(f"Purging telemetry snapshots, incident events, and logs older than {cutoff_iso} (org_id={org_id or 'ALL'})")
 
     purged_total = 0
     try:
-        purged_snapshots = (
-            db.query(TelemetrySnapshotDB)
-            .filter(TelemetrySnapshotDB.ts < cutoff_iso)
-            .delete(synchronize_session=False)
-        )
-        purged_events = (
-            db.query(IncidentEventDB)
-            .filter(IncidentEventDB.ts < cutoff_iso)
-            .delete(synchronize_session=False)
-        )
-        purged_incidents = (
-            db.query(IncidentDB)
-            .filter(
-                IncidentDB.status == "RESOLVED",
-                (IncidentDB.resolved_at < cutoff_str) | (IncidentDB.resolved_at < cutoff_iso),
+        if org_id:
+            org_cluster_ids = [r[0] for r in db.query(ClusterDB.id).filter(ClusterDB.org_id == org_id).all()]
+            snap_filter = (
+                (TelemetrySnapshotDB.org_id == org_id) | (TelemetrySnapshotDB.cluster_id.in_(org_cluster_ids))
+                if org_cluster_ids
+                else (TelemetrySnapshotDB.org_id == org_id)
             )
-            .delete(synchronize_session=False)
-        )
-        purged_actions = (
-            db.query(RemediationActionDB)
-            .filter(
-                RemediationActionDB.status.in_(["COMPLETED", "FAILED", "REJECTED"]),
-                (RemediationActionDB.completed_at < cutoff_iso) | (RemediationActionDB.queued_at < cutoff_iso),
+            purged_snapshots = (
+                db.query(TelemetrySnapshotDB)
+                .filter(TelemetrySnapshotDB.ts < cutoff_iso, snap_filter)
+                .delete(synchronize_session=False)
             )
-            .delete(synchronize_session=False)
-        )
+
+            org_inc_filter = (
+                (IncidentDB.org_id == org_id) | (IncidentDB.cluster_id.in_(org_cluster_ids))
+                if org_cluster_ids
+                else (IncidentDB.org_id == org_id)
+            )
+            org_incident_ids = [r[0] for r in db.query(IncidentDB.id).filter(org_inc_filter).all()]
+            ev_filter = (
+                (IncidentEventDB.org_id == org_id) | (IncidentEventDB.incident_id.in_(org_incident_ids))
+                if org_incident_ids
+                else (IncidentEventDB.org_id == org_id)
+            )
+            purged_events = (
+                db.query(IncidentEventDB)
+                .filter(IncidentEventDB.ts < cutoff_iso, ev_filter)
+                .delete(synchronize_session=False)
+            )
+            purged_incidents = (
+                db.query(IncidentDB)
+                .filter(
+                    IncidentDB.status == "RESOLVED",
+                    (IncidentDB.resolved_at < cutoff_str) | (IncidentDB.resolved_at < cutoff_iso),
+                    org_inc_filter,
+                )
+                .delete(synchronize_session=False)
+            )
+            act_filter = (
+                (RemediationActionDB.org_id == org_id) | (RemediationActionDB.cluster_id.in_(org_cluster_ids))
+                if org_cluster_ids
+                else (RemediationActionDB.org_id == org_id)
+            )
+            purged_actions = (
+                db.query(RemediationActionDB)
+                .filter(
+                    RemediationActionDB.status.in_(["COMPLETED", "FAILED", "REJECTED"]),
+                    (RemediationActionDB.completed_at < cutoff_iso) | (RemediationActionDB.queued_at < cutoff_iso),
+                    act_filter,
+                )
+                .delete(synchronize_session=False)
+            )
+        else:
+            purged_snapshots = (
+                db.query(TelemetrySnapshotDB)
+                .filter(TelemetrySnapshotDB.ts < cutoff_iso)
+                .delete(synchronize_session=False)
+            )
+            purged_events = (
+                db.query(IncidentEventDB)
+                .filter(IncidentEventDB.ts < cutoff_iso)
+                .delete(synchronize_session=False)
+            )
+            purged_incidents = (
+                db.query(IncidentDB)
+                .filter(
+                    IncidentDB.status == "RESOLVED",
+                    (IncidentDB.resolved_at < cutoff_str) | (IncidentDB.resolved_at < cutoff_iso),
+                )
+                .delete(synchronize_session=False)
+            )
+            purged_actions = (
+                db.query(RemediationActionDB)
+                .filter(
+                    RemediationActionDB.status.in_(["COMPLETED", "FAILED", "REJECTED"]),
+                    (RemediationActionDB.completed_at < cutoff_iso) | (RemediationActionDB.queued_at < cutoff_iso),
+                )
+                .delete(synchronize_session=False)
+            )
         db.commit()
         purged_total = (
             (purged_snapshots or 0)

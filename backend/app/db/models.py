@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime, timezone
+from typing import Optional
 
 from sqlalchemy import Boolean, Column, Float, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.orm import relationship
@@ -211,11 +212,23 @@ class AuditLogDB(Base):
     created_at = Column(String, default=utc_now_str, index=True)
 
 
-def load_persisted_setting(key: str, default: dict) -> dict:
-    """Loads a persisted JSON dictionary setting from the database with safe fallback and decryption."""
+def _decode_persisted_row(raw_json: str, default: dict) -> Optional[dict]:
     import json
 
     from app.core.crypto import decrypt_secret
+
+    loaded = json.loads(raw_json)
+    if not isinstance(loaded, dict):
+        return None
+    merged = dict(default)
+    merged.update(loaded)
+    if "api_key" in merged and merged["api_key"]:
+        merged["api_key"] = decrypt_secret(merged["api_key"]) or ""
+    return merged
+
+
+def get_persisted_setting_raw(key: str) -> Optional[str]:
+    """Returns the raw JSON string stored in SystemSettingDB for key, if any."""
     from app.db.database import SessionLocal, engine
 
     try:
@@ -224,21 +237,56 @@ def load_persisted_setting(key: str, default: dict) -> dict:
         try:
             row = db.query(SystemSettingDB).filter(SystemSettingDB.key == key).first()
             if row and row.value_json:
-                loaded = json.loads(row.value_json)
-                if isinstance(loaded, dict):
-                    merged = dict(default)
-                    merged.update(loaded)
-                    if "api_key" in merged and merged["api_key"]:
-                        merged["api_key"] = decrypt_secret(merged["api_key"]) or ""
-                    return merged
+                return row.value_json
         finally:
             db.close()
     except Exception:
         pass
-    return dict(default)
+    return None
 
 
-def save_persisted_setting(key: str, data: dict) -> None:
+def load_persisted_setting_with_raw(key: str, default: dict) -> tuple[dict, Optional[str]]:
+    """Loads a persisted setting along with its raw JSON snapshot for multi-worker change detection."""
+    raw_json = get_persisted_setting_raw(key)
+    if raw_json:
+        try:
+            decoded = _decode_persisted_row(raw_json, default)
+            if decoded is not None:
+                return decoded, raw_json
+        except Exception:
+            pass
+    return dict(default), None
+
+
+def load_persisted_setting(key: str, default: dict) -> dict:
+    """Loads a persisted JSON dictionary setting from the database with safe fallback and decryption."""
+    decoded, _ = load_persisted_setting_with_raw(key, default)
+    return decoded
+
+
+def sync_persisted_setting(key: str, default: dict, target: dict, last_raw: Optional[str]) -> Optional[str]:
+    """Refreshes an in-memory setting dict from DB only when SystemSettingDB changed on disk (multi-worker sync)."""
+    from app.db.database import SessionLocal, engine
+
+    try:
+        Base.metadata.create_all(bind=engine, tables=[SystemSettingDB.__table__], checkfirst=True)
+        db = SessionLocal()
+        try:
+            row = db.query(SystemSettingDB).filter(SystemSettingDB.key == key).first()
+            if row and row.value_json and row.value_json != last_raw:
+                decoded = _decode_persisted_row(row.value_json, default)
+                if decoded is not None:
+                    target.clear()
+                    target.update(decoded)
+                    return row.value_json
+        finally:
+            db.close()
+    except Exception:
+        pass
+    return last_raw
+
+
+def save_persisted_setting(key: str, data: dict) -> Optional[str]:
     """Persists a JSON dictionary setting to the database with sensitive field encryption."""
     import json
 
@@ -260,7 +308,9 @@ def save_persisted_setting(key: str, data: dict) -> None:
             else:
                 db.add(SystemSettingDB(key=key, value_json=payload_str, updated_at=utc_now_str()))
             db.commit()
+            return payload_str
         finally:
             db.close()
     except Exception:
         pass
+    return None

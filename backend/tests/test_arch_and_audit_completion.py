@@ -576,3 +576,199 @@ def test_post_audit_fixes_security_cost_ollama_and_scan_policy():
         response_cache.invalidate_cluster(c_id, "org-default")
         _cleanup_cluster(db, c_id)
         db.close()
+
+
+def test_terminal_and_purge_multitenant_isolation():
+    """Terminal queries and manual purge_expired_metrics must remain strictly scoped to the caller's org_id."""
+    import uuid
+    from datetime import datetime, timedelta, timezone
+
+    from app.api.terminal_routes import execute_sre_command
+    from app.services.metrics_trend import purge_expired_metrics
+
+    db = SessionLocal()
+    sfx = uuid.uuid4().hex[:6]
+    c_alpha = f"c-term-alpha-{sfx}"
+    c_beta = f"c-term-beta-{sfx}"
+    old_ts = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()
+    try:
+        db.add(
+            ClusterDB(
+                id=c_alpha,
+                org_id="org-alpha",
+                name=f"alpha-term-{sfx}",
+                raw_telemetry_json=json.dumps({
+                    "issues": [{"pod_name": f"alpha-pod-{sfx}", "namespace": "default", "status": "CrashLoopBackOff"}]
+                }),
+                is_mock=False,
+            )
+        )
+        db.add(
+            ClusterDB(
+                id=c_beta,
+                org_id="org-beta",
+                name=f"beta-secret-{sfx}",
+                raw_telemetry_json=json.dumps({
+                    "issues": [{"pod_name": f"beta-secret-pod-{sfx}", "namespace": "default", "status": "OOMKilled"}]
+                }),
+                is_mock=False,
+            )
+        )
+        db.add(TelemetrySnapshotDB(cluster_id=c_alpha, org_id="org-alpha", ts=old_ts, nodes=1, pods_total=2, issues_count=1))
+        db.add(TelemetrySnapshotDB(cluster_id=c_beta, org_id="org-beta", ts=old_ts, nodes=1, pods_total=2, issues_count=1))
+        db.commit()
+
+        stdout, _, rc = execute_sre_command("kubectl get pods", db, cluster_id=None, org_id="org-alpha")
+        assert rc == 0
+        assert f"alpha-pod-{sfx}" in stdout
+        assert f"beta-secret-pod-{sfx}" not in stdout
+
+        purged = purge_expired_metrics(db, retention_days=7, org_id="org-alpha")
+        assert purged >= 1
+        assert db.query(TelemetrySnapshotDB).filter(TelemetrySnapshotDB.cluster_id == c_alpha).count() == 0
+        assert db.query(TelemetrySnapshotDB).filter(TelemetrySnapshotDB.cluster_id == c_beta).count() == 1
+    finally:
+        _cleanup_cluster(db, c_alpha)
+        _cleanup_cluster(db, c_beta)
+        db.close()
+
+
+def test_self_heal_endpoint_respects_remediation_policy_approve_and_off():
+    """POST /clusters/{id}/self-heal must delegate to policy engine (approve -> PENDING_APPROVAL)."""
+    import uuid
+
+    db = SessionLocal()
+    client = TestClient(app)
+    c_id = f"c-pol-heal-{uuid.uuid4().hex[:6]}"
+    try:
+        db.add(ClusterDB(id=c_id, org_id="org-default", name="PolicyHealCluster", connection_mode="agent-push", is_mock=False))
+        db.add(
+            RemediationPolicyDB(
+                cluster_id=c_id,
+                org_id="org-default",
+                mode="approve",
+                allowed_actions_json=json.dumps(["restart", "scale_memory"]),
+                allowed_namespaces_json=json.dumps(["*"]),
+                max_actions_per_hour=5,
+            )
+        )
+        db.commit()
+
+        resp = client.post(
+            f"/api/v1/clusters/{c_id}/self-heal",
+            params={"pod_name": "api-pod-7b89f5d69-abcde", "namespace": "default", "action": "restart"},
+        )
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["status"] == "PENDING_APPROVAL"
+        assert body["verification_state"] == "PENDING_APPROVAL"
+        assert body["remote_agent_queued"] is False
+        act = db.query(RemediationActionDB).filter(RemediationActionDB.cluster_id == c_id).first()
+        assert act is not None
+        assert act.status == "PENDING_APPROVAL"
+    finally:
+        _cleanup_cluster(db, c_id)
+        db.close()
+
+
+def test_metrics_bearer_token_and_cost_security_metadata(monkeypatch):
+    """Verifies optional METRICS_BEARER_TOKEN guard on /metrics, orphaned PVC billing, and security scanner_mode."""
+    client = TestClient(app)
+
+    monkeypatch.setenv("METRICS_BEARER_TOKEN", "scrape-secret-99")
+    assert client.get("/metrics").status_code == 401
+    ok_res = client.get("/metrics", headers={"Authorization": "Bearer scrape-secret-99"})
+    assert ok_res.status_code == 200
+    assert "zelqora_active_clusters" in ok_res.text
+
+    pvc_cluster = SimpleNamespace(
+        name="pvc-audit-cluster",
+        provider="AWS EKS",
+        total_pods=3,
+        raw_telemetry_json=json.dumps({
+            "namespaces": [],
+            "pvcs": [
+                {"name": "orphaned-db-vol", "namespace": "prod", "phase": "Available", "capacity_gb": 50.0, "is_orphaned": True}
+            ],
+            "security_findings": [
+                {
+                    "pod_name": "api",
+                    "namespace": "prod",
+                    "severity": "CRITICAL",
+                    "check_id": "TRIVY_CVE",
+                    "category": "Container Image CVE (Trivy)",
+                    "description": "CVE-2026-0001",
+                    "recommendation": "Upgrade OpenSSL",
+                }
+            ],
+        }),
+    )
+    cost_res = calculate_idle_cost_leaks([pvc_cluster])
+    assert cost_res["pricing_source"] == "CLOUD_LIST_RATES"
+    assert len(cost_res["orphaned_pvcs"]) == 1
+    assert cost_res["orphaned_pvcs"][0]["name"] == "orphaned-db-vol"
+    assert cost_res["total_monthly_waste_usd"] == 5.0
+
+    sec_res = run_cluster_security_audit([pvc_cluster])
+    assert sec_res["scanner_mode"] == "PSS_RBAC_AND_TRIVY"
+    assert sec_res["critical_vulnerabilities"] == 1
+
+
+def test_gitops_live_manifest_diff_with_mocked_raw_yaml():
+    """GET /api/v1/gitops/drift compares live workloads against fetched YAML Deployment manifests."""
+    import uuid
+
+    db = SessionLocal()
+    client = TestClient(app)
+    c_id = f"c-git-live-{uuid.uuid4().hex[:6]}"
+    yaml_manifest = """
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payment-api
+  namespace: prod
+spec:
+  replicas: 2
+  template:
+    spec:
+      containers:
+        - name: app
+          image: ghcr.io/zelqora/payment-api:v2.0.0
+"""
+    try:
+        db.add(
+            ClusterDB(
+                id=c_id,
+                org_id="org-default",
+                name="GitOpsLiveCluster",
+                total_pods=2,
+                raw_telemetry_json=json.dumps({
+                    "nodes": [],
+                    "issues": [],
+                    "workloads": [
+                        {"namespace": "prod", "pod_name": "payment-api-7b89f5d69-x92kl", "image": "ghcr.io/zelqora/payment-api:v1.9.0"}
+                    ],
+                }),
+                is_mock=False,
+            )
+        )
+        db.commit()
+
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.text = yaml_manifest
+
+        with patch("app.api.ops_routes.httpx.get", return_value=mock_resp):
+            res = client.get(
+                f"/api/v1/gitops/drift?cluster_id={c_id}&repo_url=https://github.com/acme/fleet-manifests&manifest_path=apps/prod/deployment.yaml&branch=main"
+            )
+        assert res.status_code == 200
+        data = res.json()
+        assert data["git_manifest_source"] == "LIVE_GIT_FETCH"
+        assert any(
+            d["deployment"] == "payment-api" and "GIT_IMAGE_MISMATCH" in d["drift_type"]
+            for d in data["drifts"]
+        )
+    finally:
+        _cleanup_cluster(db, c_id)
+        db.close()

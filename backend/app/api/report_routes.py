@@ -102,7 +102,7 @@ def purge_system_metrics(
     db: Session = Depends(get_db),
     user: UserDB = Depends(require_role("admin")),
 ):
-    purged = purge_expired_metrics(db, retention_days=days)
+    purged = purge_expired_metrics(db, retention_days=days, org_id=user.org_id)
     record_audit_event(
         db,
         action="SYSTEM_PURGE_METRICS",

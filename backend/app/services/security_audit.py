@@ -58,6 +58,7 @@ def run_cluster_security_audit(clusters: list) -> dict:
             "low_severity_count": 0,
             "total_findings": 0,
             "total_images_scanned": 0,
+            "scanner_mode": "PSS_AND_RBAC_POSTURE",
             "findings": [],
         }
 
@@ -108,6 +109,11 @@ def run_cluster_security_audit(clusters: list) -> dict:
     score = max(20, 100 - (critical_count * 20 + high_count * 12 + medium_count * 5))
     grade = "A+" if score >= 90 else ("B" if score >= 75 else "C")
 
+    has_trivy = any(
+        f.get("check_id") == "TRIVY_CVE" or "trivy" in str(f.get("category", "")).lower()
+        for f in findings
+    )
+
     return {
         "security_score": score,
         "security_grade": grade,
@@ -120,5 +126,6 @@ def run_cluster_security_audit(clusters: list) -> dict:
         "low_severity_count": 0,
         "total_findings": len(findings),
         "total_images_scanned": max(len(findings), sum(getattr(c, "total_pods", 0) or 0 for c in clusters)),
+        "scanner_mode": "PSS_RBAC_AND_TRIVY" if has_trivy else "PSS_AND_RBAC_POSTURE",
         "findings": findings,
     }

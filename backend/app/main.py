@@ -5,6 +5,7 @@ import time
 from collections import defaultdict
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Optional
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -240,11 +241,27 @@ def readiness_probe(db: Session = Depends(get_db)):
 
 
 @app.get("/metrics", tags=["system"])
-def prometheus_metrics(db: Session = Depends(get_db)):
-    """Exposes native Prometheus metrics for ZELQORA API and Cluster Agent Fleet monitoring."""
-    clusters = db.query(ClusterDB).all()
+def prometheus_metrics(
+    request: Request,
+    org_id: Optional[str] = None,
+    db: Session = Depends(get_db),
+):
+    """Exposes native Prometheus metrics with optional METRICS_BEARER_TOKEN guard and org scoping."""
+    expected_token = os.getenv("METRICS_BEARER_TOKEN", "").strip()
+    if expected_token:
+        auth_header = (request.headers.get("Authorization") or "").strip()
+        if auth_header != f"Bearer {expected_token}":
+            raise HTTPException(status_code=401, detail="Invalid or missing metrics bearer token.")
+
+    cluster_q = db.query(ClusterDB)
+    incident_q = db.query(IncidentDB).filter(IncidentDB.status == "ACTIVE")
+    if org_id:
+        cluster_q = cluster_q.filter(ClusterDB.org_id == org_id)
+        incident_q = incident_q.filter(IncidentDB.org_id == org_id)
+
+    clusters = cluster_q.all()
     total_clusters = len(clusters)
-    active_incidents = db.query(IncidentDB).filter(IncidentDB.status == "ACTIVE").count()
+    active_incidents = incident_q.count()
     if total_clusters == 0:
         health_score = 100.0
     else:

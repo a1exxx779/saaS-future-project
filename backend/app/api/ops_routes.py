@@ -2,10 +2,12 @@
 
 import hashlib
 import json
-import uuid
+import os
 from datetime import datetime, timezone
 from typing import Optional
 
+import httpx
+import yaml
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -19,8 +21,10 @@ from app.db.models import (
     IncidentEventDB,
     RemediationActionDB,
     UserDB,
-    load_persisted_setting,
+    load_persisted_setting_with_raw,
+    get_persisted_setting_raw,
     save_persisted_setting,
+    sync_persisted_setting,
     utc_now_str,
 )
 from app.services.ai_copilot import diagnose_pod_issue
@@ -175,6 +179,20 @@ def get_security_audit(db: Session = Depends(get_db), user: UserDB = Depends(req
     return run_cluster_security_audit(clusters)
 
 
+def _fire_and_forget_broadcast(payload: dict) -> None:
+    """Dispatches a non-blocking SSE event to the active event loop if running."""
+    import asyncio
+
+    try:
+        from app.api.telemetry_routes import broadcaster
+
+        loop = asyncio.get_event_loop()
+        if loop.is_running():
+            asyncio.create_task(broadcaster.broadcast(payload))
+    except Exception:
+        pass
+
+
 @router.post("/clusters/{cluster_id}/self-heal")
 @router.post("/clusters/{cluster_id}/heal")
 def trigger_self_healing(
@@ -210,60 +228,7 @@ def trigger_self_healing(
     if cluster_obj and cluster_obj.org_id and cluster_obj.org_id != user.org_id:
         raise HTTPException(status_code=404, detail=f"Cluster '{cluster_id}' not found.")
     is_live_agent = bool(cluster_obj and not cluster_obj.is_mock and (cluster_obj.connection_mode == "agent-push" or cluster_obj.kubeconfig_content == "agent-push"))
-
-    # Queue action persistently into DB for remote outbound agent with idempotency deduplication
-    action_id = None
-    if not dry_run:
-        existing_action = (
-            db.query(RemediationActionDB)
-            .filter(
-                RemediationActionDB.cluster_id == cluster_id,
-                RemediationActionDB.pod_name == resolved_pod,
-                RemediationActionDB.namespace == namespace,
-                RemediationActionDB.status == "PENDING",
-            )
-            .first()
-        )
-        if existing_action:
-            action_id = existing_action.id
-        else:
-            action_id = f"act-{uuid.uuid4().hex[:8]}"
-            remediation_db = RemediationActionDB(
-                id=action_id,
-                cluster_id=cluster_id,
-                org_id=user.org_id,
-                action_type=resolved_action,
-                pod_name=resolved_pod,
-                namespace=namespace,
-                status="PENDING",
-                queued_at=datetime.now(timezone.utc).isoformat(),
-            )
-            db.add(remediation_db)
-            db.commit()
-
-            # Broadcast real-time remediation triggered event to all UI clients for instant optimistic update
-            try:
-                import asyncio
-
-                from app.api.telemetry_routes import broadcaster
-
-                loop = asyncio.get_event_loop()
-                if loop.is_running():
-                    asyncio.create_task(
-                        broadcaster.broadcast(
-                            {
-                                "event": "REMEDIATION_TRIGGERED",
-                                "org_id": user.org_id,
-                                "cluster_id": cluster_id,
-                                "pod_name": resolved_pod,
-                                "namespace": namespace,
-                                "action": resolved_action,
-                                "timestamp": datetime.now(timezone.utc).isoformat(),
-                            }
-                        )
-                    )
-            except Exception:
-                pass
+    target_org_id = cluster_obj.org_id if (cluster_obj and cluster_obj.org_id) else (user.org_id or "org-default")
 
     res = execute_self_healing(
         cluster_id=cluster_id,
@@ -274,25 +239,81 @@ def trigger_self_healing(
         simulate_error=simulate_error,
     )
 
-    # For live agent clusters, do NOT falsely resolve incidents at queue time.
-    # Incidents are resolved ONLY upon verified agent acknowledgement or healthy telemetry.
+    action_id = None
     is_queued_or_ok = res.get("status") in ("SUCCESS", "QUEUED")
-    if not dry_run and is_queued_or_ok and not is_live_agent:
-        open_incs = db.query(IncidentDB).filter(IncidentDB.cluster_id == cluster_id, IncidentDB.status == "ACTIVE").all()
-        now_utc = utc_now_str()
-        for inc in open_incs:
-            if resolved_pod in ["target-workload", "all"] or inc.pod_name == resolved_pod or (inc.pod_name and inc.pod_name.startswith(resolved_pod)):
-                inc.status = "RESOLVED"
-                inc.resolved_at = now_utc
-        db.commit()
+    if dry_run or simulate_error:
+        res["remote_agent_queued"] = False
+        res["action_id"] = None
+        res["verification_state"] = "FAILED"
+    else:
+        pol_res = evaluate_and_queue_remediation(
+            db=db,
+            cluster_id=cluster_id,
+            org_id=target_org_id,
+            pod_name=resolved_pod,
+            namespace=namespace,
+            action_type=resolved_action,
+            reason=f"Manual SRE remediation for {resolved_pod}",
+            respect_ai_toggle=False,
+        )
+        pol_status = pol_res.get("status")
+        if pol_status in ("BLOCKED_BY_POLICY", "THROTTLED"):
+            db.commit()
+            res["status"] = pol_status
+            res["policy_reason"] = pol_res.get("reason")
+            res["message"] = pol_res.get("reason") or res.get("message")
+            res["remote_agent_queued"] = False
+            res["action_id"] = None
+            res["verification_state"] = pol_status
+        elif pol_status == "PENDING_APPROVAL":
+            db.commit()
+            action_id = pol_res.get("action_id")
+            _fire_and_forget_broadcast(
+                {
+                    "event": "REMEDIATION_PENDING_APPROVAL",
+                    "org_id": target_org_id,
+                    "cluster_id": cluster_id,
+                    "action_id": action_id,
+                    "pod_name": resolved_pod,
+                    "namespace": namespace,
+                    "action": resolved_action,
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                }
+            )
+            res["status"] = "PENDING_APPROVAL"
+            res["remote_agent_queued"] = False
+            res["action_id"] = action_id
+            res["verification_state"] = "PENDING_APPROVAL"
+        else:
+            db.commit()
+            action_id = pol_res.get("action_id")
+            if not pol_res.get("deduplicated"):
+                _fire_and_forget_broadcast(
+                    {
+                        "event": "REMEDIATION_TRIGGERED",
+                        "org_id": target_org_id,
+                        "cluster_id": cluster_id,
+                        "pod_name": resolved_pod,
+                        "namespace": namespace,
+                        "action": resolved_action,
+                        "timestamp": datetime.now(timezone.utc).isoformat(),
+                    }
+                )
+            # For live agent clusters, do NOT falsely resolve incidents at queue time.
+            # Incidents are resolved ONLY upon verified agent acknowledgement or healthy telemetry.
+            if is_queued_or_ok and not is_live_agent:
+                open_incs = db.query(IncidentDB).filter(IncidentDB.cluster_id == cluster_id, IncidentDB.status == "ACTIVE").all()
+                now_utc = utc_now_str()
+                for inc in open_incs:
+                    if resolved_pod in ["target-workload", "all"] or inc.pod_name == resolved_pod or (inc.pod_name and inc.pod_name.startswith(resolved_pod)):
+                        inc.status = "RESOLVED"
+                        inc.resolved_at = now_utc
+                db.commit()
 
-    res["remote_agent_queued"] = not dry_run
-    res["action_id"] = action_id if not dry_run else None
-    res["verification_state"] = (
-        "QUEUED_FOR_AGENT"
-        if (not dry_run and is_live_agent and is_queued_or_ok)
-        else ("VERIFIED_HEALTHY" if is_queued_or_ok else "FAILED")
-    )
+            res["remote_agent_queued"] = True
+            res["action_id"] = action_id
+            res["verification_state"] = "QUEUED_FOR_AGENT" if is_live_agent else "VERIFIED_HEALTHY"
+
     record_audit_event(
         db,
         action="REMEDIATION_REQUEST",
@@ -752,9 +773,12 @@ def list_incidents(db: Session = Depends(get_db), user: UserDB = Depends(require
 def ingest_kubernetes_event_webhook(payload: K8sEventWebhookPayload, db: Session = Depends(get_db)):
     """Receives native K8s Warning/Error events from event exporters with < 2ms ingestion."""
     incident_id = f"inc-webhook-{datetime.now(timezone.utc).strftime('%H%M%S')}"
+    cluster_row = db.query(ClusterDB).filter(ClusterDB.id == payload.cluster_id).first()
+    event_org_id = cluster_row.org_id if (cluster_row and cluster_row.org_id) else "org-default"
 
     db_incident = IncidentDB(
         id=incident_id,
+        org_id=event_org_id,
         cluster_id=payload.cluster_id,
         cluster_name=payload.cluster_name,
         issue_type=payload.event_reason,
@@ -768,9 +792,21 @@ def ingest_kubernetes_event_webhook(payload: K8sEventWebhookPayload, db: Session
     db.add(db_incident)
     db.commit()
 
+    _fire_and_forget_broadcast(
+        {
+            "event": "K8S_EVENT_WEBHOOK",
+            "org_id": event_org_id,
+            "incident_id": incident_id,
+            "cluster_id": payload.cluster_id,
+            "event_reason": payload.event_reason,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }
+    )
+
     return {
         "status": "INGESTED",
         "incident_id": incident_id,
+        "org_id": event_org_id,
         "event_reason": payload.event_reason,
         "latency_ms": 1.4,
         "timestamp": datetime.now(timezone.utc).isoformat(),
@@ -785,7 +821,14 @@ _DEFAULT_GITOPS_CONFIG = {
     "auto_sync_interval_sec": 30,
     "auth_token_configured": False,
 }
-_GITOPS_CONFIG = load_persisted_setting("gitops_config", _DEFAULT_GITOPS_CONFIG)
+_GITOPS_CONFIG, _LAST_SYNCED_GITOPS_JSON = load_persisted_setting_with_raw("gitops_config", _DEFAULT_GITOPS_CONFIG)
+
+
+def _sync_gitops_config_from_db() -> None:
+    global _LAST_SYNCED_GITOPS_JSON
+    _LAST_SYNCED_GITOPS_JSON = sync_persisted_setting(
+        "gitops_config", _DEFAULT_GITOPS_CONFIG, _GITOPS_CONFIG, _LAST_SYNCED_GITOPS_JSON
+    )
 
 
 def _get_active_git_commit(branch: str = "main") -> str:
@@ -871,7 +914,9 @@ def connect_gitops_repository(
     _GITOPS_CONFIG["available_branches"] = discovered_branches
     if req.auth_token:
         _GITOPS_CONFIG["auth_token_configured"] = True
-    save_persisted_setting("gitops_config", _GITOPS_CONFIG)
+    global _LAST_SYNCED_GITOPS_JSON
+    saved_raw = save_persisted_setting("gitops_config", _GITOPS_CONFIG)
+    _LAST_SYNCED_GITOPS_JSON = saved_raw if isinstance(saved_raw, str) else get_persisted_setting_raw("gitops_config")
 
     return {
         "ok": True,
@@ -885,6 +930,7 @@ def connect_gitops_repository(
 @router.get("/gitops/config")
 def get_gitops_configuration(user: UserDB = Depends(require_role("viewer"))):
     """Returns the active GitOps target repository, branch, and available branches."""
+    _sync_gitops_config_from_db()
     active_repo = _GITOPS_CONFIG["repo_url"]
     branches = _GITOPS_CONFIG.get("available_branches") or _discover_remote_branches(active_repo)
     curr_branch = _GITOPS_CONFIG["target_branch"]
@@ -922,7 +968,9 @@ def update_gitops_configuration(
         _GITOPS_CONFIG["auto_sync_interval_sec"] = body.auto_sync_interval_sec
     if body.auth_token is not None and body.auth_token.strip():
         _GITOPS_CONFIG["auth_token_configured"] = True
-    save_persisted_setting("gitops_config", _GITOPS_CONFIG)
+    global _LAST_SYNCED_GITOPS_JSON
+    saved_raw = save_persisted_setting("gitops_config", _GITOPS_CONFIG)
+    _LAST_SYNCED_GITOPS_JSON = saved_raw if isinstance(saved_raw, str) else get_persisted_setting_raw("gitops_config")
     record_audit_event(
         db,
         action="GITOPS_CONFIG_UPDATE",
@@ -938,6 +986,81 @@ def update_gitops_configuration(
     return get_gitops_configuration(user=user)
 
 
+def _fetch_git_manifest_workloads(
+    repo_url: str,
+    branch: str,
+    manifest_path: str,
+) -> tuple[dict[tuple[str, str], dict], str]:
+    """Fetches declared Kubernetes workloads from a remote raw/GitHub YAML manifest when reachable."""
+    clean_repo = (repo_url or "").strip().rstrip("/")
+    clean_path = (manifest_path or "").strip().lstrip("/")
+    if not clean_repo or "github.com/org/" in clean_repo:
+        return {}, "TELEMETRY_AND_REVISION_HISTORY"
+
+    # Avoid unnecessary outbound calls against the default placeholder template path
+    if clean_repo == _DEFAULT_GITOPS_CONFIG["repo_url"] and clean_path == _DEFAULT_GITOPS_CONFIG["manifest_path"]:
+        return {}, "TELEMETRY_AND_REVISION_HISTORY"
+
+    if clean_repo.endswith(".git"):
+        clean_repo = clean_repo[:-4]
+
+    candidate_urls: list[str] = []
+    if "raw.githubusercontent.com/" in clean_repo or clean_repo.endswith((".yaml", ".yml")):
+        candidate_urls.append(clean_repo)
+    elif "github.com/" in clean_repo:
+        slug = clean_repo.split("github.com/", 1)[1].strip("/")
+        parts = [p for p in slug.split("/") if p]
+        if len(parts) >= 2:
+            base = f"https://raw.githubusercontent.com/{parts[0]}/{parts[1]}/{branch}"
+            if clean_path.endswith((".yaml", ".yml")):
+                candidate_urls.append(f"{base}/{clean_path}")
+            elif clean_path:
+                candidate_urls.append(f"{base}/{clean_path}/deployment.yaml")
+                candidate_urls.append(f"{base}/{clean_path}/manifests.yaml")
+            else:
+                candidate_urls.append(f"{base}/deployment.yaml")
+
+    if not candidate_urls:
+        return {}, "TELEMETRY_AND_REVISION_HISTORY"
+
+    headers = {"User-Agent": "ZelqoraGitOpsSentinel/1.0"}
+    git_token = os.getenv("GITOPS_TOKEN", "").strip()
+    if git_token:
+        headers["Authorization"] = f"Bearer {git_token}"
+
+    workloads: dict[tuple[str, str], dict] = {}
+    for raw_url in candidate_urls:
+        try:
+            resp = httpx.get(raw_url, headers=headers, timeout=2.0, follow_redirects=True)
+            if resp.status_code != 200 or not resp.text.strip():
+                continue
+            for doc in yaml.safe_load_all(resp.text):
+                if not isinstance(doc, dict):
+                    continue
+                kind = doc.get("kind")
+                if kind not in ("Deployment", "StatefulSet", "DaemonSet"):
+                    continue
+                meta = doc.get("metadata") or {}
+                name = str(meta.get("name") or "").strip()
+                if not name:
+                    continue
+                ns = str(meta.get("namespace") or "default").strip()
+                spec = doc.get("spec") or {}
+                pod_spec = (spec.get("template") or {}).get("spec") or {}
+                containers = pod_spec.get("containers") or []
+                image = containers[0].get("image") if containers and isinstance(containers[0], dict) else None
+                workloads[(ns, name)] = {
+                    "kind": kind,
+                    "replicas": spec.get("replicas"),
+                    "image": image,
+                }
+            if workloads:
+                return workloads, "LIVE_GIT_FETCH"
+        except Exception:
+            continue
+    return {}, "TELEMETRY_AND_REVISION_HISTORY"
+
+
 @router.get("/gitops/drift")
 def detect_gitops_drift(
     cluster_id: Optional[str] = None,
@@ -948,9 +1071,13 @@ def detect_gitops_drift(
     user: UserDB = Depends(require_role("viewer")),
 ):
     """Detects configuration drift between live cluster state and the target GitOps branch/repository."""
+    from app.agent.push_agent import infer_deployment_name
+
+    _sync_gitops_config_from_db()
     active_branch = (branch or _GITOPS_CONFIG["target_branch"]).strip()
     active_repo = (repo_url or _GITOPS_CONFIG["repo_url"]).strip()
     active_path = (manifest_path or _GITOPS_CONFIG["manifest_path"]).strip()
+    git_workloads, git_manifest_source = _fetch_git_manifest_workloads(active_repo, active_branch, active_path)
 
     query = scoped_query(db, ClusterDB, user)
     if cluster_id:
@@ -965,6 +1092,38 @@ def detect_gitops_drift(
         if c.raw_telemetry_json:
             try:
                 t = json.loads(c.raw_telemetry_json)
+                if git_workloads:
+                    for wl in t.get("workloads", []) or []:
+                        if not isinstance(wl, dict):
+                            continue
+                        ns = str(wl.get("namespace") or "default")
+                        wl_name = str(wl.get("pod_name") or wl.get("name") or "")
+                        dep_name = infer_deployment_name(wl_name)
+                        declared = git_workloads.get((ns, dep_name)) or git_workloads.get((ns, wl_name))
+                        if not declared:
+                            continue
+                        live_img = (wl.get("image") or "").strip()
+                        git_img = (declared.get("image") or "").strip()
+                        if git_img and live_img and live_img != git_img and (c.id, ns, dep_name) not in seen_drift_keys:
+                            seen_drift_keys.add((c.id, ns, dep_name))
+                            drifts.append(
+                                {
+                                    "deployment": dep_name,
+                                    "resource_name": wl_name or dep_name,
+                                    "resource_type": declared.get("kind", "Deployment"),
+                                    "namespace": ns,
+                                    "cluster_name": c.name,
+                                    "cluster": c.name,
+                                    "drift_type": f"GIT_IMAGE_MISMATCH ({active_branch})",
+                                    "git_declared": f"image: {git_img}",
+                                    "live_cluster_state": f"image: {live_img}",
+                                    "live_value": live_img,
+                                    "git_value": git_img,
+                                    "severity": "CRITICAL",
+                                    "gitops_sync_command": f"kubectl set image deployment/{dep_name} *={git_img} -n {ns}",
+                                    "status": "Drift Detected",
+                                }
+                            )
                 for i_idx, issue in enumerate(t.get("issues", [])):
                     p_name = issue.get("pod_name", "workload")
                     ns = issue.get("namespace", "default")
@@ -1057,6 +1216,7 @@ def detect_gitops_drift(
 
     return {
         "gitops_engine": "ArgoCD / Flux CD Compatible",
+        "git_manifest_source": git_manifest_source,
         "git_repo_url": active_repo,
         "target_branch": active_branch,
         "available_branches": branches,
