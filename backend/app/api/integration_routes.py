@@ -7,6 +7,7 @@ import base64
 import hashlib
 import hmac
 import json
+import logging
 import os
 import secrets
 import time
@@ -23,6 +24,7 @@ from sqlalchemy.orm import Session
 from app.api.auth import get_current_user, require_current_user, security_bearer
 from app.api.telemetry_routes import broadcaster
 from app.core.crypto import decrypt_secret, encrypt_secret
+from app.core.observability import metrics_registry
 from app.core.rbac import ROLE_LEVELS, get_scoped_cluster, require_role, scoped_query
 from app.db.database import get_db
 from app.db.models import (
@@ -863,8 +865,9 @@ async def ingest_prometheus_alertmanager_webhook(
                 "timestamp": now_iso,
             }
         )
-    except Exception:
-        pass
+    except Exception as exc:
+        logging.getLogger(__name__).warning("Failed to broadcast Alertmanager webhook event: %s", exc)
+        metrics_registry.inc_error("integration_broadcast")
 
     return {
         "status": "INGESTED",
@@ -937,8 +940,9 @@ async def ingest_pagerduty_webhook(
                 "timestamp": now_iso,
             }
         )
-    except Exception:
-        pass
+    except Exception as exc:
+        logging.getLogger(__name__).warning("Failed to broadcast Alertmanager webhook event: %s", exc)
+        metrics_registry.inc_error("integration_broadcast")
 
     return {
         "status": "INGESTED",
@@ -1012,8 +1016,9 @@ async def ingest_opsgenie_webhook(
                 "timestamp": now_iso,
             }
         )
-    except Exception:
-        pass
+    except Exception as exc:
+        logging.getLogger(__name__).warning("Failed to broadcast Alertmanager webhook event: %s", exc)
+        metrics_registry.inc_error("integration_broadcast")
 
     return {
         "status": "INGESTED",

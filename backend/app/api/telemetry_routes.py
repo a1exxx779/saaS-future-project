@@ -2,6 +2,7 @@ import asyncio
 import hashlib
 import hmac
 import json
+import logging
 import re
 from datetime import datetime, timezone
 from typing import Any, List, Optional
@@ -14,6 +15,7 @@ from sqlalchemy.orm import Session
 from app.api.auth import require_stream_user
 from app.config import settings
 from app.core.cache import response_cache
+from app.core.observability import metrics_registry
 from app.core.security import validate_k8s_name
 from app.db.database import get_db
 from app.db.models import (
@@ -242,8 +244,9 @@ class EventBroadcaster:
                     except Exception:
                         pass
                 q.put_nowait(event_data)
-            except Exception:
-                pass
+            except Exception as exc:
+                logging.getLogger(__name__).warning("Redis pubsub publish failed: %s", exc)
+                metrics_registry.inc_error("telemetry_redis_pubsub")
 
     async def broadcast(self, event_data: dict):
         # 1. Immediate sub-millisecond local fanout
@@ -258,8 +261,9 @@ class EventBroadcaster:
                     self._redis_client = aioredis.from_url(self.redis_url)
                     await self.start()
                 await self._redis_client.publish(self._channel_name, json.dumps(event_data))
-            except Exception:
-                pass
+            except Exception as exc:
+                logging.getLogger(__name__).warning("Redis pubsub publish failed: %s", exc)
+                metrics_registry.inc_error("telemetry_redis_pubsub")
 
     async def close(self):
         """Gracefully cancels listener tasks and disconnects the Redis client."""
@@ -275,8 +279,9 @@ class EventBroadcaster:
         if self._redis_client:
             try:
                 await self._redis_client.close()
-            except Exception:
-                pass
+            except Exception as exc:
+                logging.getLogger(__name__).warning("Redis pubsub publish failed: %s", exc)
+                metrics_registry.inc_error("telemetry_redis_pubsub")
             self._redis_client = None
 
 
@@ -631,8 +636,9 @@ async def ingest_agent_telemetry(
                     }
                 )
             )
-    except Exception:
-        pass
+    except Exception as exc:
+        logging.getLogger(__name__).warning("Failed to broadcast telemetry event: %s", exc)
+        metrics_registry.inc_error("telemetry_broadcast")
 
     # Dispatch pending two-way remediation actions to agent (from DB)
     pending_actions_db = (
@@ -879,8 +885,9 @@ async def acknowledge_remediation_execution(
     }
     try:
         await broadcaster.broadcast(event_payload)
-    except Exception:
-        pass
+    except Exception as exc:
+        logging.getLogger(__name__).warning("Failed to broadcast telemetry event: %s", exc)
+        metrics_registry.inc_error("telemetry_broadcast")
 
     return {
         "status": "ACK_RECORDED",

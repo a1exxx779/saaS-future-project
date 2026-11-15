@@ -2,6 +2,7 @@ import hashlib
 import logging
 import os
 import time
+import uuid
 from collections import defaultdict
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -17,13 +18,50 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.api.routes import router
 from app.api.telemetry_routes import broadcaster
+from app.core.observability import (
+    configure_structured_logging,
+    init_opentelemetry,
+    metrics_registry,
+    reset_request_id,
+    set_request_id,
+)
 from app.db.database import get_db, init_db
 from app.db.models import ClusterDB, IncidentDB
 from app.services.analysis_worker import analysis_worker
 from app.services.poller import ClusterPollerService
 
+configure_structured_logging()
+logger = logging.getLogger("zelqora.api")
+
 poller_service = ClusterPollerService(poll_interval_seconds=60)
 _STARTUP_TIME = time.time()
+
+
+class ObservabilityMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request: Request, call_next):
+        request_id = (request.headers.get("X-Request-ID") or "").strip() or uuid.uuid4().hex
+        token = set_request_id(request_id)
+        start = time.perf_counter()
+        status_code = 500
+        try:
+            response = await call_next(request)
+            status_code = response.status_code
+            response.headers["X-Request-ID"] = request_id
+            return response
+        finally:
+            duration = time.perf_counter() - start
+            route = request.scope.get("route")
+            route_path = getattr(route, "path", None) or request.url.path
+            metrics_registry.inc_http_request(request.method, route_path, status_code, duration)
+            if route_path != "/healthz":
+                logger.info(
+                    "http_request method=%s path=%s status=%s duration_ms=%.2f",
+                    request.method,
+                    route_path,
+                    status_code,
+                    duration * 1000.0,
+                )
+            reset_request_id(token)
 
 
 class RateLimitMiddleware(BaseHTTPMiddleware):
@@ -54,7 +92,9 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             if count == 1:
                 await self._redis.expire(key, window + 2)
             return int(count) > limit
-        except Exception:
+        except Exception as exc:
+            logger.warning("Redis rate limiter unavailable (%s); falling back to in-memory bucket", exc)
+            metrics_registry.inc_error("rate_limit_redis")
             self._redis = None
             return None
 
@@ -179,6 +219,8 @@ app = FastAPI(
 # Gzip compression middleware (compress API responses > 500 bytes)
 app.add_middleware(GZipMiddleware, minimum_size=500)
 app.add_middleware(RateLimitMiddleware)
+app.add_middleware(ObservabilityMiddleware)
+init_opentelemetry(app)
 
 cors_origins_env = os.getenv("CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173")
 allow_origins = [o.strip() for o in cors_origins_env.split(",") if o.strip()]
@@ -287,6 +329,7 @@ zelqora_fleet_health_score_pct {health_score}
 # TYPE zelqora_active_incidents gauge
 zelqora_active_incidents {active_incidents}
 """
+    metrics_text += metrics_registry.render_prometheus()
     return Response(content=metrics_text, media_type="text/plain")
 
 
