@@ -51,7 +51,7 @@ class ObservabilityMiddleware(BaseHTTPMiddleware):
         finally:
             duration = time.perf_counter() - start
             route = request.scope.get("route")
-            route_path = getattr(route, "path", None) or request.url.path
+            route_path = getattr(route, "path", None) or "__unmatched__"
             metrics_registry.inc_http_request(request.method, route_path, status_code, duration)
             if route_path != "/healthz":
                 logger.info(
