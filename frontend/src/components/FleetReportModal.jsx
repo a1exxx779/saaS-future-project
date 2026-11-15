@@ -254,7 +254,7 @@ export default function FleetReportModal({ clusters = [], onClose }) {
                     <span>Fleet SLA Uptime</span>
                   </div>
                   <div style={{ fontSize: '1.8rem', fontWeight: 800, color: 'var(--accent-green)', margin: '4px 0' }}>
-                    {summary.sla_uptime_pct}%
+                    {summary.sla_uptime_pct != null ? `${summary.sla_uptime_pct}%` : 'N/A'}
                   </div>
                   <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Target: 99.90% (Passed)</div>
                 </div>

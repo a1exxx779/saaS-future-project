@@ -71,7 +71,9 @@ export default function ScorecardModal({ clusterId, onClose }) {
 
               <div style={{ background: 'rgba(0,0,0,0.3)', padding: '16px', borderRadius: '10px', border: '1px solid var(--border-color)' }}>
                 <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Mean Time to Detect (MTTD)</div>
-                <div style={{ fontSize: '1.6rem', fontWeight: 700, color: 'var(--accent-cyan)' }}>{scorecard.mean_time_to_detect_seconds}s</div>
+                <div style={{ fontSize: '1.6rem', fontWeight: 700, color: 'var(--accent-cyan)' }}>
+                  {scorecard.mean_time_to_detect_seconds != null ? `${scorecard.mean_time_to_detect_seconds}s` : 'N/A'}
+                </div>
               </div>
 
               <div style={{ background: 'rgba(0,0,0,0.3)', padding: '16px', borderRadius: '10px', border: '1px solid var(--border-color)' }}>
@@ -80,17 +82,19 @@ export default function ScorecardModal({ clusterId, onClose }) {
               </div>
             </div>
 
-            {/* Shareable Link Box */}
-            <div style={{ background: 'var(--bg-card-hover)', padding: '16px', borderRadius: '12px', border: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <div>
-                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Shareable Client Status Link:</div>
-                <code style={{ fontSize: '0.85rem', color: 'var(--accent-blue)' }}>{scorecard.shareable_url}</code>
+            {/* Shareable Link Box (only rendered when a real public status URL is configured) */}
+            {scorecard.shareable_url && (
+              <div style={{ background: 'var(--bg-card-hover)', padding: '16px', borderRadius: '12px', border: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div>
+                  <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Shareable Client Status Link:</div>
+                  <code style={{ fontSize: '0.85rem', color: 'var(--accent-blue)' }}>{scorecard.shareable_url}</code>
+                </div>
+                <button className="btn btn-primary" onClick={handleCopyLink} style={{ padding: '8px 14px', fontSize: '0.82rem' }}>
+                  <Copy size={14} />
+                  <span>{copied ? 'Copied Link!' : 'Copy Shareable Link'}</span>
+                </button>
               </div>
-              <button className="btn btn-primary" onClick={handleCopyLink} style={{ padding: '8px 14px', fontSize: '0.82rem' }}>
-                <Copy size={14} />
-                <span>{copied ? 'Copied Link!' : 'Copy Shareable Link'}</span>
-              </button>
-            </div>
+            )}
           </div>
         ) : (
           <div style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>Generating scorecard...</div>
@@ -105,12 +109,12 @@ function getFallbackScorecard(id) {
   return {
     cluster_id: cId,
     cluster_name: cId.toUpperCase(),
-    uptime_percentage: "100.00%",
-    sla_status: "MEETING_SLA",
+    uptime_percentage: "N/A",
+    sla_status: "UNKNOWN",
     monthly_incidents_auto_detected: 0,
     incidents_resolved: 0,
-    mean_time_to_detect_seconds: 0,
+    mean_time_to_detect_seconds: null,
     mean_time_to_recover_minutes: 0,
-    shareable_url: `https://zelqora.io/status/${cId}`
+    shareable_url: null
   };
 }
