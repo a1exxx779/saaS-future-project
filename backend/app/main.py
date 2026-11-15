@@ -137,7 +137,7 @@ async def lifespan(app: FastAPI):
 tags_metadata = [
     {
         "name": "terminal",
-        "description": "Dual-engine SRE terminal: Mode 1 Fast REST CLI and Mode 2 live raw xterm.js PTY WebSocket streaming.",
+        "description": "Dual-engine SRE terminal: Mode 1 snapshot-backed REST CLI and Mode 2 WebSocket terminal stream.",
     },
     {
         "name": "clusters",

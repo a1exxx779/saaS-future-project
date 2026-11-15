@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import uuid
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -302,9 +303,10 @@ def trigger_self_healing(
                         "timestamp": datetime.now(timezone.utc).isoformat(),
                     }
                 )
-            # For live agent clusters, do NOT falsely resolve incidents at queue time.
+            # For live agent clusters (or real non-mock clusters), do NOT falsely resolve incidents at queue time.
             # Incidents are resolved ONLY upon verified agent acknowledgement or healthy telemetry.
-            if is_queued_or_ok and not is_live_agent:
+            is_mock_cluster = bool(cluster_obj and cluster_obj.is_mock)
+            if is_queued_or_ok and not is_live_agent and is_mock_cluster:
                 open_incs = db.query(IncidentDB).filter(IncidentDB.cluster_id == cluster_id, IncidentDB.status == "ACTIVE").all()
                 now_utc = utc_now_str()
                 for inc in open_incs:
@@ -315,7 +317,12 @@ def trigger_self_healing(
 
             res["remote_agent_queued"] = True
             res["action_id"] = action_id
-            res["verification_state"] = "QUEUED_FOR_AGENT" if is_live_agent else "VERIFIED_HEALTHY"
+            if is_live_agent:
+                res["verification_state"] = "QUEUED_FOR_AGENT"
+            elif is_mock_cluster:
+                res["verification_state"] = "VERIFIED_HEALTHY"
+            else:
+                res["verification_state"] = "EXECUTED_DIRECT" if res.get("executed") else "QUEUED_NO_AGENT"
 
     record_audit_event(
         db,
@@ -723,10 +730,10 @@ def get_cluster_scorecard(cluster_id: str, db: Session = Depends(get_db), user: 
         "sla_status": "MEETING_SLA" if active_count == 0 else "DEGRADED",
         "monthly_incidents_auto_detected": total_detected,
         "incidents_resolved": resolved_count,
-        "mean_time_to_detect_seconds": 3.8 if total_detected > 0 else 0,
+        "mean_time_to_detect_seconds": None,
         "mean_time_to_recover_minutes": stats["mttr_minutes"] if resolved_count > 0 else 0,
         "report_generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
-        "shareable_url": f"https://zelqora.io/status/{cluster_id}",
+        "shareable_url": None,
     }
 
 
@@ -780,7 +787,7 @@ def ingest_kubernetes_event_webhook(
     user: UserDB = Depends(require_role("operator")),
 ):
     """Receives native K8s Warning/Error events from event exporters with < 2ms ingestion."""
-    incident_id = f"inc-webhook-{datetime.now(timezone.utc).strftime('%H%M%S')}"
+    incident_id = f"inc-webhook-{uuid.uuid4().hex[:10]}"
     cluster_row = db.query(ClusterDB).filter(ClusterDB.id == payload.cluster_id).first()
     user_org_id = getattr(user, "org_id", None)
     if cluster_row and user_org_id and cluster_row.org_id and cluster_row.org_id != user_org_id:

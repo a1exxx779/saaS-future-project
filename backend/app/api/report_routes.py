@@ -309,41 +309,35 @@ def generate_executive_fleet_summary_report(
     total_waste_prevented = 0.0
     total_availability_sum = 0.0
 
+    all_cluster_incidents: dict[str, list[IncidentDB]] = {}
+    if total_clusters > 0:
+        for inc in db.query(IncidentDB).filter(IncidentDB.cluster_id.in_(cluster_ids)).all():
+            all_cluster_incidents.setdefault(inc.cluster_id, []).append(inc)
+
     for c in clusters:
-        # Determine availability and health score based on cluster status
-        if c.overall_status == "Healthy":
-            avail = 100.0 if (c.total_nodes > 0 and c.ready_nodes == c.total_nodes) else 99.98
-            health_score = 99 if c.problematic_pods_count == 0 else 92
-        elif c.overall_status == "Warning":
-            avail = 99.92
-            health_score = 88 if c.problematic_pods_count <= 2 else 76
-        elif c.overall_status == "Critical":
-            avail = 98.40
-            health_score = 62
-        else:
+        c_incs = all_cluster_incidents.get(c.id, [])
+        c_stats = compute_incident_mttr_and_uptime(c_incs)
+
+        if c.overall_status == "Offline":
             avail = 0.0
             health_score = 0
+        else:
+            avail = float(c_stats["uptime_pct"])
+            node_penalty = (
+                30.0 * (1.0 - (float(c.ready_nodes) / float(c.total_nodes)))
+                if c.total_nodes and c.total_nodes > 0
+                else 0.0
+            )
+            pod_penalty = min(40.0, float(c.problematic_pods_count or 0) * 8.0)
+            health_score = int(round(max(0.0, min(100.0, 100.0 - node_penalty - pod_penalty))))
 
         total_availability_sum += avail
 
-        # Resolved crashes for this cluster
-        crashes_prevented = db.query(IncidentDB).filter(
-            IncidentDB.cluster_id == c.id,
-            IncidentDB.status == "RESOLVED",
-        ).count()
-        if c.is_mock and crashes_prevented == 0:
-            crashes_prevented = 4
+        # Resolved crashes for this cluster (strictly from real IncidentDB records)
+        crashes_prevented = sum(1 for inc in c_incs if inc.status == "RESOLVED")
 
-        # Dynamic FinOps calculation (prefer real idle cost radar telemetry when present)
-        real_waste = float(calculate_idle_cost_leaks([c]).get("total_monthly_waste_usd", 0.0))
-        if real_waste > 0:
-            cluster_waste_saved = real_waste
-        elif c.total_nodes > 0:
-            cluster_waste_saved = round(float(c.total_nodes) * 350.0 + float(c.total_pods) * 15.0, 2)
-        elif c.is_mock:
-            cluster_waste_saved = 1450.0
-        else:
-            cluster_waste_saved = 0.0
+        # Dynamic FinOps calculation strictly from real idle cost radar telemetry
+        cluster_waste_saved = float(calculate_idle_cost_leaks([c]).get("total_monthly_waste_usd", 0.0))
 
         total_waste_prevented += cluster_waste_saved
 
@@ -367,14 +361,12 @@ def generate_executive_fleet_summary_report(
             sla_uptime = fleet_inc_stats["uptime_pct"]
         health_score = round(sum(item["health_score"] for item in clusters_breakdown) / total_clusters, 1)
 
-        # Real MTTD: average time between first detection and incident log, or 0.0 if not recorded
-        mttd = 0.0
+        # Real MTTD/MTTR: only report measured values (never fabricated demo constants)
+        mttd = None
         if resolved_incidents > 0 and fleet_inc_stats["avg_mttr_sec"] > 0:
             mttr = fleet_inc_stats["mttr_str"]
-        elif any(c["is_mock"] for c in clusters_breakdown):
-            mttr = "14.2s (Demo Simulation)"
         else:
-            mttr = "0.0s"
+            mttr = "N/A"
         total_detected = active_incidents + resolved_incidents
         healing_rate = round((resolved_incidents / total_detected) * 100.0, 1) if total_detected > 0 else 100.0
         total_crashes_prevented = resolved_incidents
@@ -454,7 +446,7 @@ def generate_executive_fleet_summary_report(
 **Report ID**: `{report_data["report_id"]}`
 **Generated At**: `{report_data["generated_at"]}`
 **Fleet Scope**: {total_clusters} Monitored Kubernetes & OpenShift Clusters
-**Audit Standard**: Continuous Kubernetes CIS Benchmark & Policy Audit
+**Audit Standard**: Continuous Kubernetes CIS Benchmark & Policy Audit (PodSpec/PSS & Trivy Scope)
 
 ---
 
