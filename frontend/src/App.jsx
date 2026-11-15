@@ -145,9 +145,20 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
     soundFx.playClick();
+    const refreshTok = localStorage.getItem('zelqora_refresh_token');
+    if (localStorage.getItem('zelqora_token')) {
+      try {
+        await fetch('/api/v1/auth/logout', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refresh_token: refreshTok || null }),
+        });
+      } catch {}
+    }
     localStorage.removeItem('zelqora_token');
+    localStorage.removeItem('zelqora_refresh_token');
     localStorage.removeItem('zelqora_user');
     setUser(null);
     setToken(null);

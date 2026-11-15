@@ -11,7 +11,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.api.auth import require_current_user
+from app.api.auth import require_current_user, require_stream_user
 from app.config import settings
 from app.core.cache import response_cache
 from app.core.security import validate_k8s_name
@@ -287,7 +287,7 @@ broadcaster = EventBroadcaster()
 @router.get("/stream/events")
 async def stream_live_telemetry_events(
     max_events: Optional[int] = None,
-    user: UserDB = Depends(require_current_user),
+    user: UserDB = Depends(require_stream_user),
 ):
     """Server-Sent Events (SSE) stream for sub-10ms real-time org-scoped cluster telemetry updates."""
     user_org_id = getattr(user, "org_id", None) or "org-default"

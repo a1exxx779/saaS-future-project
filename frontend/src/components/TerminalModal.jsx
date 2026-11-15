@@ -69,10 +69,27 @@ export default function TerminalModal({ clusters = [], onClose }) {
     const hostname = window.location.hostname;
     const host = window.location.host;
 
-    const token = localStorage.getItem('zelqora_token') || '';
-    const tokenParam = token ? `?token=${encodeURIComponent(token)}` : '';
-    const primaryWsUrl = ((import.meta.env && import.meta.env.VITE_WS_URL) || `${protocol}//${host}/api/v1/terminal/ws`) + tokenParam;
-    const fallbackWsUrl = `${protocol}//${hostname}:8000/api/v1/terminal/ws` + tokenParam;
+    const startTerminalSocket = async () => {
+      const bearer = localStorage.getItem('zelqora_token') || '';
+      let streamToken = '';
+      if (bearer) {
+        try {
+          const stRes = await fetch('/api/v1/auth/stream-token', {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${bearer}` },
+          });
+          if (stRes.ok) {
+            const stData = await stRes.json();
+            streamToken = stData?.stream_token || '';
+          }
+        } catch {}
+      }
+      if (isDisposed) return;
+      const tokenParam = streamToken ? `?token=${encodeURIComponent(streamToken)}` : '';
+      const primaryWsUrl = ((import.meta.env && import.meta.env.VITE_WS_URL) || `${protocol}//${host}/api/v1/terminal/ws`) + tokenParam;
+      const fallbackWsUrl = `${protocol}//${hostname}:8000/api/v1/terminal/ws` + tokenParam;
+      connectSocket(primaryWsUrl, false, fallbackWsUrl);
+    };
 
     let reconnectAttempts = 0;
     let reconnectTimer = null;
@@ -80,7 +97,7 @@ export default function TerminalModal({ clusters = [], onClose }) {
 
     setWsStatus('connecting');
 
-    const connectSocket = (targetUrl, isFallback = false) => {
+    const connectSocket = (targetUrl, isFallback = false, fallbackUrl = null) => {
       if (isDisposed) return;
       try {
         const ws = new WebSocket(targetUrl);

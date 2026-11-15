@@ -11,10 +11,28 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
-from app.core.security import create_access_token, decode_access_token, get_password_hash, verify_password
+from app.core.security import (
+    STREAM_TOKEN_EXPIRE_SECONDS,
+    create_access_token,
+    create_refresh_token,
+    create_stream_token,
+    decode_access_token,
+    get_password_hash,
+    is_token_revoked,
+    revoke_token,
+    verify_password,
+)
 from app.db.database import get_db
 from app.db.models import OrgInviteDB, UserDB
-from app.models.schemas import OrgInviteCreate, TokenResponse, UserLogin, UserRegister, UserResponse
+from app.models.schemas import (
+    LogoutRequest,
+    OrgInviteCreate,
+    RefreshTokenRequest,
+    TokenResponse,
+    UserLogin,
+    UserRegister,
+    UserResponse,
+)
 from app.services.audit import get_client_ip, record_audit_event
 
 router = APIRouter()
@@ -80,27 +98,57 @@ def _clear_login_failures(email_key: str) -> None:
     _LOGIN_LOCKOUT_UNTIL.pop(email_key, None)
 
 
+def _resolve_user_from_payload(payload: dict | None, db: Session) -> UserDB | None:
+    if not payload or "sub" not in payload:
+        return None
+    if is_token_revoked(payload.get("jti"), db):
+        return None
+    return db.query(UserDB).filter(UserDB.id == payload["sub"]).first()
+
+
 def get_current_user(
     auth: HTTPAuthorizationCredentials | None = Depends(security_bearer),
-    token: str | None = None,
     db: Session = Depends(get_db),
 ) -> UserDB | None:
-    raw_token = auth.credentials if (auth and auth.credentials) else token
+    """Authenticates REST requests strictly via Authorization: Bearer access token (never query-string ?token=)."""
+    raw_token = auth.credentials if (auth and auth.credentials) else None
     if not raw_token:
         return None
 
     payload = decode_access_token(raw_token)
-    if not payload or "sub" not in payload:
+    if not payload or payload.get("token_type") not in (None, "access"):
         return None
-
-    user_id = payload["sub"]
-    user = db.query(UserDB).filter(UserDB.id == user_id).first()
-    return user
+    return _resolve_user_from_payload(payload, db)
 
 
 def require_current_user(user: UserDB | None = Depends(get_current_user)) -> UserDB:
     if not user:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required. Please provide a valid Bearer token.")
+    return user
+
+
+def get_stream_user(
+    auth: HTTPAuthorizationCredentials | None = Depends(security_bearer),
+    token: str | None = None,
+    db: Session = Depends(get_db),
+) -> UserDB | None:
+    """Authenticates SSE streams via Bearer header or short-lived ?token=<stream_token>."""
+    if auth and auth.credentials:
+        payload = decode_access_token(auth.credentials)
+        if not payload or payload.get("token_type") not in (None, "access", "stream"):
+            return None
+        return _resolve_user_from_payload(payload, db)
+    if token:
+        payload = decode_access_token(token)
+        if not payload or payload.get("token_type") != "stream":
+            return None
+        return _resolve_user_from_payload(payload, db)
+    return None
+
+
+def require_stream_user(user: UserDB | None = Depends(get_stream_user)) -> UserDB:
+    if not user:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Stream authentication required.")
     return user
 
 
@@ -170,7 +218,9 @@ def register_user(req: UserRegister, request: Request, db: Session = Depends(get
         details=f"role={new_user.role}",
     )
 
-    token = create_access_token(data={"sub": new_user.id, "email": new_user.email, "org_id": new_user.org_id, "role": new_user.role})
+    claims = {"sub": new_user.id, "email": new_user.email, "org_id": new_user.org_id, "role": new_user.role}
+    token = create_access_token(data=claims)
+    refresh_tok = create_refresh_token(data=claims)
     user_resp = UserResponse(
         id=new_user.id,
         email=new_user.email,
@@ -179,7 +229,7 @@ def register_user(req: UserRegister, request: Request, db: Session = Depends(get
         role=new_user.role,
         created_at=new_user.created_at,
     )
-    return TokenResponse(access_token=token, user=user_resp)
+    return TokenResponse(access_token=token, refresh_token=refresh_tok, user=user_resp)
 
 
 @router.post("/login", response_model=TokenResponse)
@@ -220,9 +270,9 @@ def login_user(req: UserLogin, request: Request, db: Session = Depends(get_db)):
         ip_address=get_client_ip(request),
     )
 
-    token = create_access_token(
-        data={"sub": user.id, "email": user.email, "org_id": user.org_id or "org-default", "role": user.role or "viewer"}
-    )
+    claims = {"sub": user.id, "email": user.email, "org_id": user.org_id or "org-default", "role": user.role or "viewer"}
+    token = create_access_token(data=claims)
+    refresh_tok = create_refresh_token(data=claims)
     user_resp = UserResponse(
         id=user.id,
         email=user.email,
@@ -231,7 +281,67 @@ def login_user(req: UserLogin, request: Request, db: Session = Depends(get_db)):
         role=user.role or "viewer",
         created_at=user.created_at or "",
     )
-    return TokenResponse(access_token=token, user=user_resp)
+    return TokenResponse(access_token=token, refresh_token=refresh_tok, user=user_resp)
+
+
+@router.post("/stream-token")
+def issue_stream_token(user: UserDB = Depends(require_current_user)):
+    """Issues a short-lived (<=5m) scoped token for SSE/WebSocket query-string connections."""
+    claims = {
+        "sub": user.id,
+        "email": user.email,
+        "org_id": user.org_id or "org-default",
+        "role": user.role or "viewer",
+    }
+    stream_tok = create_stream_token(data=claims, expires_seconds=STREAM_TOKEN_EXPIRE_SECONDS)
+    return {"stream_token": stream_tok, "expires_in": STREAM_TOKEN_EXPIRE_SECONDS}
+
+
+@router.post("/refresh", response_model=TokenResponse)
+def refresh_access_token(body: RefreshTokenRequest, db: Session = Depends(get_db)):
+    """Rotates a valid, unrevoked refresh token into a fresh access + refresh token pair."""
+    payload = decode_access_token(body.refresh_token)
+    if not payload or payload.get("token_type") != "refresh" or "sub" not in payload:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid refresh token.")
+    if is_token_revoked(payload.get("jti"), db):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Refresh token has been revoked.")
+
+    user = db.query(UserDB).filter(UserDB.id == payload["sub"]).first()
+    if not user:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found.")
+
+    revoke_token(payload.get("jti"), payload.get("exp"), db)
+    claims = {"sub": user.id, "email": user.email, "org_id": user.org_id or "org-default", "role": user.role or "viewer"}
+    new_access = create_access_token(data=claims)
+    new_refresh = create_refresh_token(data=claims)
+    user_resp = UserResponse(
+        id=user.id,
+        email=user.email,
+        full_name=user.full_name,
+        org_id=user.org_id or "org-default",
+        role=user.role or "viewer",
+        created_at=user.created_at or "",
+    )
+    return TokenResponse(access_token=new_access, refresh_token=new_refresh, user=user_resp)
+
+
+@router.post("/logout")
+def logout_user(
+    body: LogoutRequest | None = None,
+    auth: HTTPAuthorizationCredentials | None = Depends(security_bearer),
+    db: Session = Depends(get_db),
+    user: UserDB = Depends(require_current_user),
+):
+    """Revokes the caller's access token (and optional refresh token) server-side."""
+    if auth and auth.credentials:
+        acc_payload = decode_access_token(auth.credentials)
+        if acc_payload:
+            revoke_token(acc_payload.get("jti"), acc_payload.get("exp"), db)
+    if body and body.refresh_token:
+        ref_payload = decode_access_token(body.refresh_token)
+        if ref_payload and ref_payload.get("sub") == user.id:
+            revoke_token(ref_payload.get("jti"), ref_payload.get("exp"), db)
+    return {"ok": True, "message": "Session revoked."}
 
 
 @router.get("/me", response_model=UserResponse)

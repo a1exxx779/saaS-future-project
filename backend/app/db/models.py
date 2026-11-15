@@ -220,6 +220,14 @@ class OrgInviteDB(Base):
     created_at = Column(String, default=utc_now_str)
 
 
+class RevokedTokenDB(Base):
+    __tablename__ = "revoked_tokens"
+
+    jti = Column(String, primary_key=True, index=True)
+    expires_at = Column(String, nullable=False)
+    revoked_at = Column(String, default=utc_now_str)
+
+
 class AuditLogDB(Base):
     __tablename__ = "audit_logs"
 

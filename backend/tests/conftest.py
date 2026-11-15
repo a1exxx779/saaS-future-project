@@ -27,7 +27,7 @@ def isolated_test_database():
 @pytest.fixture(autouse=True)
 def default_auth_override():
     """Provides a default authenticated test operator for functional tests while allowing security tests to clear overrides."""
-    from app.api.auth import require_current_user
+    from app.api.auth import require_current_user, require_stream_user
     from app.db.database import SessionLocal
     from app.db.models import UserDB
     from app.main import app
@@ -52,5 +52,7 @@ def default_auth_override():
         db.close()
 
     app.dependency_overrides[require_current_user] = lambda: test_user
+    app.dependency_overrides[require_stream_user] = lambda: test_user
     yield
     app.dependency_overrides.pop(require_current_user, None)
+    app.dependency_overrides.pop(require_stream_user, None)

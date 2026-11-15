@@ -27,11 +27,28 @@ export function useClusters(token, triggerToast) {
   useEffect(() => {
     fetchClusters();
 
-    // Instant Real-Time Server-Sent Events (SSE) Stream
-    const sseToken = token || localStorage.getItem('zelqora_token') || '';
-    const eventSource = new EventSource('/api/v1/stream/events' + (sseToken ? `?token=${encodeURIComponent(sseToken)}` : ''));
+    // Instant Real-Time Server-Sent Events (SSE) Stream using short-lived scoped stream token
+    let eventSource = null;
+    let cancelled = false;
 
-    eventSource.onmessage = (event) => {
+    const startStream = async () => {
+      const bearerToken = token || localStorage.getItem('zelqora_token') || '';
+      let streamToken = '';
+      if (bearerToken) {
+        try {
+          const stRes = await fetch('/api/v1/auth/stream-token', {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${bearerToken}` },
+          });
+          if (stRes.ok) {
+            const stData = await stRes.json();
+            streamToken = stData?.stream_token || '';
+          }
+        } catch {}
+      }
+      if (cancelled) return;
+      eventSource = new EventSource('/api/v1/stream/events' + (streamToken ? `?token=${encodeURIComponent(streamToken)}` : ''));
+      eventSource.onmessage = (event) => {
       try {
         const payload = JSON.parse(event.data);
 
@@ -121,13 +138,17 @@ export function useClusters(token, triggerToast) {
       }
     };
 
-    eventSource.onerror = () => {
-      // Automatic browser SSE reconnection
+      eventSource.onerror = () => {
+        // Automatic browser SSE reconnection
+      };
     };
+
+    startStream();
 
     const interval = setInterval(fetchClusters, 30000);
     return () => {
-      eventSource.close();
+      cancelled = true;
+      if (eventSource) eventSource.close();
       clearInterval(interval);
     };
   }, [token]);

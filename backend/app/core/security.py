@@ -1,6 +1,8 @@
 import logging
 import os
 import re
+import time
+import uuid
 from datetime import datetime, timedelta, timezone
 
 import bcrypt
@@ -19,7 +21,11 @@ if ENV_NAME in ("production", "prod"):
         )
 
 ALGORITHM = "HS256"
-ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24 * 7  # 7 days
+ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "60"))  # 1 hour
+REFRESH_TOKEN_EXPIRE_DAYS = int(os.getenv("REFRESH_TOKEN_EXPIRE_DAYS", "7"))
+STREAM_TOKEN_EXPIRE_SECONDS = min(int(os.getenv("STREAM_TOKEN_EXPIRE_SECONDS", "300")), 300)  # <= 5 min
+
+_REVOKED_JTIS: dict[str, float] = {}
 
 # RFC 1123 DNS Subdomain pattern for Kubernetes resource names
 K8S_NAME_REGEX = re.compile(r"^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$")
@@ -62,9 +68,104 @@ def create_access_token(data: dict, expires_delta: timedelta | None = None) -> s
         expire = datetime.now(timezone.utc) + expires_delta
     else:
         expire = datetime.now(timezone.utc) + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
+    to_encode.setdefault("jti", uuid.uuid4().hex)
+    to_encode.setdefault("token_type", "access")
     to_encode.update({"exp": expire})
-    encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
-    return encoded_jwt
+    return jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
+
+
+def create_refresh_token(data: dict, expires_delta: timedelta | None = None) -> str:
+    to_encode = data.copy()
+    expire = datetime.now(timezone.utc) + (expires_delta or timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS))
+    to_encode["jti"] = uuid.uuid4().hex
+    to_encode["token_type"] = "refresh"
+    to_encode["exp"] = expire
+    return jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
+
+
+def create_stream_token(data: dict, expires_seconds: int = STREAM_TOKEN_EXPIRE_SECONDS) -> str:
+    ttl = min(max(int(expires_seconds), 10), 300)
+    to_encode = data.copy()
+    to_encode["jti"] = uuid.uuid4().hex
+    to_encode["token_type"] = "stream"
+    to_encode["exp"] = datetime.now(timezone.utc) + timedelta(seconds=ttl)
+    return jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
+
+
+def _get_revocation_redis():
+    redis_url = os.getenv("REDIS_URL", "").strip()
+    if not redis_url:
+        return None
+    try:
+        import redis
+
+        return redis.Redis.from_url(redis_url, socket_connect_timeout=0.3, socket_timeout=0.3)
+    except Exception:
+        return None
+
+
+def revoke_token(jti: str | None, exp_ts: float | int | None = None, db=None) -> None:
+    """Revokes a token JTI across memory, Redis (if configured), and DB (if session provided)."""
+    if not jti:
+        return
+    now_ts = time.time()
+    ttl = max(int((float(exp_ts) - now_ts)) if exp_ts else 60 * 60 * 24 * 7, 60)
+    _REVOKED_JTIS[jti] = now_ts + ttl
+    if len(_REVOKED_JTIS) > 5000:
+        expired = [k for k, v in _REVOKED_JTIS.items() if v <= now_ts]
+        for k in expired:
+            _REVOKED_JTIS.pop(k, None)
+
+    r = _get_revocation_redis()
+    if r is not None:
+        try:
+            r.setex(f"zelqora:revoked_jti:{jti}", ttl, "1")
+        except Exception:
+            pass
+
+    if db is not None:
+        try:
+            from app.db.models import RevokedTokenDB
+
+            if not db.query(RevokedTokenDB).filter(RevokedTokenDB.jti == jti).first():
+                exp_iso = datetime.fromtimestamp(now_ts + ttl, tz=timezone.utc).isoformat()
+                db.add(RevokedTokenDB(jti=jti, expires_at=exp_iso))
+                db.commit()
+        except Exception:
+            try:
+                db.rollback()
+            except Exception:
+                pass
+
+
+def is_token_revoked(jti: str | None, db=None) -> bool:
+    """Checks whether a token JTI has been revoked."""
+    if not jti:
+        return False
+    now_ts = time.time()
+    mem_exp = _REVOKED_JTIS.get(jti)
+    if mem_exp is not None:
+        if mem_exp > now_ts:
+            return True
+        _REVOKED_JTIS.pop(jti, None)
+
+    r = _get_revocation_redis()
+    if r is not None:
+        try:
+            if r.get(f"zelqora:revoked_jti:{jti}"):
+                return True
+        except Exception:
+            pass
+
+    if db is not None:
+        try:
+            from app.db.models import RevokedTokenDB
+
+            if db.query(RevokedTokenDB).filter(RevokedTokenDB.jti == jti).first() is not None:
+                return True
+        except Exception:
+            pass
+    return False
 
 
 def decode_access_token(token: str) -> dict | None:
