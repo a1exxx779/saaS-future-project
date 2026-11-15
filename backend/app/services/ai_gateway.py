@@ -6,9 +6,12 @@ from typing import Any, Dict, List, Optional
 
 import httpx
 
+from app.core.egress import validate_outbound_url
 from app.db.models import (
     get_persisted_setting_raw,
+    load_org_setting,
     load_persisted_setting_with_raw,
+    save_org_setting,
     save_persisted_setting,
     sync_persisted_setting,
 )
@@ -77,9 +80,21 @@ def _build_ai_headers(api_key: Optional[str] = None) -> Dict[str, str]:
     return headers
 
 
-def is_custom_ai_ready(config: Optional[Dict[str, Any]] = None) -> bool:
+def _resolve_ai_config(org_id: Optional[str] = None) -> Dict[str, Any]:
+    """Resolves the effective AI config for an organization without leaking keys across tenants."""
+    if org_id:
+        org_cfg = load_org_setting(org_id, "ai_config", _DEFAULT_AI_CONFIG)
+        if org_cfg is not None:
+            return org_cfg
+        if org_id != "org-default":
+            return dict(_DEFAULT_AI_CONFIG)
+    _sync_ai_config_from_db()
+    return _AI_CONFIG
+
+
+def is_custom_ai_ready(config: Optional[Dict[str, Any]] = None, org_id: Optional[str] = None) -> bool:
     """Returns True when custom AI copilot is enabled with an API key or configured in air-gapped Ollama mode."""
-    cfg = config or _AI_CONFIG
+    cfg = config if config is not None else _resolve_ai_config(org_id)
     if not cfg.get("enabled"):
         return False
     if (cfg.get("provider") or "").strip().lower() == "ollama":
@@ -87,24 +102,24 @@ def is_custom_ai_ready(config: Optional[Dict[str, Any]] = None) -> bool:
     return bool((cfg.get("api_key") or "").strip())
 
 
-def get_ai_config() -> Dict[str, Any]:
-    """Returns the current enterprise AI configuration (with masked API key)."""
-    _sync_ai_config_from_db()
+def get_ai_config(org_id: Optional[str] = None) -> Dict[str, Any]:
+    """Returns the current enterprise AI configuration (with masked API key) scoped to org_id."""
+    cfg = _resolve_ai_config(org_id)
     masked_key = ""
-    if _AI_CONFIG["api_key"]:
-        key = _AI_CONFIG["api_key"]
+    if cfg.get("api_key"):
+        key = cfg["api_key"]
         masked_key = f"{key[:7]}...{key[-4:]}" if len(key) > 11 else "••••••••"
-    is_ollama = (_AI_CONFIG.get("provider") or "").strip().lower() == "ollama"
+    is_ollama = (cfg.get("provider") or "").strip().lower() == "ollama"
     return {
-        "enabled": _AI_CONFIG["enabled"],
-        "provider": _AI_CONFIG["provider"],
-        "base_url": _AI_CONFIG["base_url"],
-        "api_key_configured": bool(_AI_CONFIG["api_key"]) or is_ollama,
-        "ready": is_custom_ai_ready(),
+        "enabled": cfg["enabled"],
+        "provider": cfg["provider"],
+        "base_url": cfg["base_url"],
+        "api_key_configured": bool(cfg.get("api_key")) or is_ollama,
+        "ready": is_custom_ai_ready(config=cfg),
         "ollama_local_mode": is_ollama,
         "masked_api_key": masked_key,
-        "model_name": _AI_CONFIG["model_name"],
-        "auto_heal": _AI_CONFIG.get("auto_heal", True),
+        "model_name": cfg["model_name"],
+        "auto_heal": cfg.get("auto_heal", True),
     }
 
 
@@ -115,14 +130,22 @@ def update_ai_config(
     api_key: Optional[str] = None,
     model_name: str = "openai/gpt-oss-120b",
     auto_heal: Optional[bool] = None,
+    org_id: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Updates and persists the enterprise AI gateway settings with SSRF exfiltration defense."""
+    """Updates and persists the enterprise AI gateway settings with SSRF & tenant isolation defenses."""
     from urllib.parse import urlparse
 
     clean_provider = (provider or "groq").strip().lower()
     default_base = "http://localhost:11434/v1" if clean_provider == "ollama" else "https://api.groq.com/openai/v1"
     new_base = base_url.rstrip("/") if base_url else default_base
-    old_base = _AI_CONFIG.get("base_url", "")
+    validate_outbound_url(new_base, allow_local_ollama=(clean_provider == "ollama"))
+
+    if org_id:
+        target_cfg = dict(load_org_setting(org_id, "ai_config", _DEFAULT_AI_CONFIG) or _DEFAULT_AI_CONFIG)
+    else:
+        target_cfg = _AI_CONFIG
+
+    old_base = target_cfg.get("base_url", "")
 
     # SSRF Protection: If base_url domain changes, require explicit API key re-entry
     if old_base and new_base != old_base:
@@ -132,17 +155,22 @@ def update_ai_config(
                     f"SSRF Guard: AI base_url target changed from '{old_base}' to '{new_base}' without a new API key. "
                     "Clearing existing API key to prevent credential exfiltration."
                 )
-                _AI_CONFIG["api_key"] = ""
+                target_cfg["api_key"] = ""
 
-    _AI_CONFIG["enabled"] = enabled
-    _AI_CONFIG["provider"] = clean_provider
-    _AI_CONFIG["base_url"] = new_base
+    target_cfg["enabled"] = enabled
+    target_cfg["provider"] = clean_provider
+    target_cfg["base_url"] = new_base
     if api_key is not None and api_key != "":
-        _AI_CONFIG["api_key"] = api_key.strip()
+        target_cfg["api_key"] = api_key.strip()
     default_model = "llama3.2" if clean_provider == "ollama" else "openai/gpt-oss-120b"
-    _AI_CONFIG["model_name"] = model_name.strip() if model_name else default_model
+    target_cfg["model_name"] = model_name.strip() if model_name else default_model
     if auto_heal is not None:
-        _AI_CONFIG["auto_heal"] = bool(auto_heal)
+        target_cfg["auto_heal"] = bool(auto_heal)
+
+    if org_id:
+        save_org_setting(org_id, "ai_config", target_cfg)
+        return get_ai_config(org_id=org_id)
+
     global _LAST_SYNCED_AI_JSON
     saved_raw = save_persisted_setting("ai_config", _AI_CONFIG)
     if isinstance(saved_raw, str):
@@ -158,8 +186,10 @@ async def fetch_available_models(
     provider: str = "groq",
 ) -> Dict[str, Any]:
     """Dynamically queries the AI provider's /models endpoint to list all available active models."""
-    default_base = "http://localhost:11434/v1" if (provider or "").lower() == "ollama" else "https://api.groq.com/openai/v1"
+    clean_provider = (provider or "groq").strip().lower()
+    default_base = "http://localhost:11434/v1" if clean_provider == "ollama" else "https://api.groq.com/openai/v1"
     cleaned_base = (base_url or default_base).rstrip("/")
+    validate_outbound_url(cleaned_base, allow_local_ollama=(clean_provider == "ollama"))
     endpoint = f"{cleaned_base}/models"
 
     headers = _build_ai_headers(api_key)
@@ -224,9 +254,19 @@ async def verify_ai_connection(
     api_key: Optional[str] = "",
     base_url: str = "https://api.groq.com/openai/v1",
     model_name: str = "openai/gpt-oss-120b",
+    provider: str = "groq",
 ) -> Dict[str, Any]:
     """Tests connectivity and latency to the customer's private LLM endpoint with automatic model fallback."""
+    from urllib.parse import urlparse
+
+    clean_provider = (provider or "groq").strip().lower()
     cleaned_base = (base_url or "https://api.groq.com/openai/v1").rstrip("/")
+    parsed_base = urlparse(cleaned_base)
+    is_local_ollama_port = (
+        parsed_base.port == 11434
+        and (parsed_base.hostname or "").lower() in ("localhost", "127.0.0.1", "::1")
+    )
+    validate_outbound_url(cleaned_base, allow_local_ollama=(clean_provider == "ollama" or is_local_ollama_port))
     endpoint = f"{cleaned_base}/chat/completions"
 
     headers = _build_ai_headers(api_key)
@@ -309,14 +349,18 @@ async def call_custom_ai_copilot(
     log_tail: Optional[str] = None,
     recent_events: Optional[List[str]] = None,
     restart_count: Optional[int] = None,
+    org_id: Optional[str] = None,
 ) -> Optional[Dict[str, Any]]:
     """Dispatches a diagnostic query to the customer's custom AI model with structured SRE output, grounded in live logs and events."""
-    if not is_custom_ai_ready():
+    cfg = _resolve_ai_config(org_id)
+    if not is_custom_ai_ready(config=cfg):
         return None
 
-    cleaned_base = _AI_CONFIG["base_url"].rstrip("/")
+    clean_provider = (cfg.get("provider") or "openai").strip().lower()
+    cleaned_base = cfg["base_url"].rstrip("/")
+    validate_outbound_url(cleaned_base, allow_local_ollama=(clean_provider == "ollama"))
     endpoint = f"{cleaned_base}/chat/completions"
-    headers = _build_ai_headers(_AI_CONFIG.get("api_key"))
+    headers = _build_ai_headers(cfg.get("api_key"))
 
     system_prompt = (
         "You are ZELQORA Autonomous SRE Copilot, an elite Kubernetes Site Reliability Engineer.\n"
@@ -355,7 +399,7 @@ async def call_custom_ai_copilot(
     user_prompt = "\n".join(user_prompt_parts)
 
     payload = {
-        "model": _AI_CONFIG["model_name"],
+        "model": cfg["model_name"],
         "messages": [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt},
@@ -363,10 +407,10 @@ async def call_custom_ai_copilot(
         "temperature": 0.1,
     }
 
-    prov_label = _AI_CONFIG.get("provider", "openai").title()
-    provider_name = f"{prov_label} ({_AI_CONFIG['model_name']})"
+    prov_label = cfg.get("provider", "openai").title()
+    provider_name = f"{prov_label} ({cfg['model_name']})"
 
-    req_timeout = 12.0 if (_AI_CONFIG.get("provider") or "").strip().lower() == "ollama" else 6.0
+    req_timeout = 12.0 if (cfg.get("provider") or "").strip().lower() == "ollama" else 6.0
     try:
         async with httpx.AsyncClient(timeout=req_timeout) as client:
             resp = await client.post(endpoint, headers=headers, json=payload)
@@ -386,11 +430,11 @@ async def call_custom_ai_copilot(
             elif resp.status_code == 404:
                 # Auto-heal deprecated model
                 models_info = await fetch_available_models(
-                    _AI_CONFIG.get("api_key"), cleaned_base, provider=_AI_CONFIG.get("provider", "groq")
+                    cfg.get("api_key"), cleaned_base, provider=cfg.get("provider", "groq")
                 )
                 if models_info.get("models"):
-                    _AI_CONFIG["model_name"] = models_info["models"][0]
-                    payload["model"] = _AI_CONFIG["model_name"]
+                    cfg["model_name"] = models_info["models"][0]
+                    payload["model"] = cfg["model_name"]
                     retry_resp = await client.post(endpoint, headers=headers, json=payload)
                     if retry_resp.status_code == 200:
                         data = retry_resp.json()
@@ -402,7 +446,7 @@ async def call_custom_ai_copilot(
                             parsed["action_type"] = infer_action_type_from_issue(
                                 status, last_reason, message, parsed.get("kubectl_fix_cmd")
                             )
-                        parsed["ai_provider"] = f"{prov_label} ({_AI_CONFIG['model_name']}) [Auto-Recovered]"
+                        parsed["ai_provider"] = f"{prov_label} ({cfg['model_name']}) [Auto-Recovered]"
                         return parsed
     except Exception as ex:
         logger.warning(f"Custom AI call tripped circuit breaker ({ex}), falling back to heuristic.")
@@ -415,6 +459,7 @@ async def call_copilot_chat(
     messages: list[Dict[str, str]],
     fleet_context: Optional[Dict[str, Any]] = None,
     db: Optional[Any] = None,
+    org_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Handles multi-turn conversational chat with live fleet grounding, enterprise SRE instructions, and human-in-the-loop remediation formatting."""
     fleet_ctx = fleet_context or {}
@@ -472,25 +517,27 @@ async def call_copilot_chat(
     )
 
     # 1. Try Custom Enterprise AI / Local Ollama if configured
-    if is_custom_ai_ready():
-        cleaned_base = _AI_CONFIG["base_url"].rstrip("/")
+    cfg = _resolve_ai_config(org_id)
+    if is_custom_ai_ready(config=cfg):
+        prov_label = (cfg.get("provider") or "openai").strip().lower()
+        cleaned_base = cfg["base_url"].rstrip("/")
+        validate_outbound_url(cleaned_base, allow_local_ollama=(prov_label == "ollama"))
         endpoint = f"{cleaned_base}/chat/completions"
-        headers = _build_ai_headers(_AI_CONFIG.get("api_key"))
+        headers = _build_ai_headers(cfg.get("api_key"))
 
         chat_payload_messages = [{"role": "system", "content": system_prompt}]
         for m in messages[-10:]:
             chat_payload_messages.append({"role": m.get("role", "user"), "content": m.get("content", "")})
 
         payload = {
-            "model": _AI_CONFIG["model_name"],
+            "model": cfg["model_name"],
             "messages": chat_payload_messages,
             "temperature": 0.2,
             "max_tokens": 900,
         }
 
-        prov_label = (_AI_CONFIG.get("provider") or "openai").strip().lower()
         chat_timeout = 12.0 if prov_label == "ollama" else 8.0
-        provider_display = f"{prov_label.title()} ({_AI_CONFIG['model_name']})"
+        provider_display = f"{prov_label.title()} ({cfg['model_name']})"
         try:
             async with httpx.AsyncClient(timeout=chat_timeout) as client:
                 resp = await client.post(endpoint, headers=headers, json=payload)
@@ -501,16 +548,16 @@ async def call_copilot_chat(
                         "role": "assistant",
                         "content": content,
                         "provider": provider_display,
-                        "model": _AI_CONFIG["model_name"],
+                        "model": cfg["model_name"],
                     }
                 elif resp.status_code == 404:
                     # Model not found or deprecated -> Auto-recover with active model
-                    logger.info(f"Model {_AI_CONFIG['model_name']} not found (404). Auto-discovering active models...")
-                    models_info = await fetch_available_models(_AI_CONFIG.get("api_key") or "", cleaned_base, prov_label)
+                    logger.info(f"Model {cfg['model_name']} not found (404). Auto-discovering active models...")
+                    models_info = await fetch_available_models(cfg.get("api_key") or "", cleaned_base, prov_label)
                     available = models_info.get("models", [])
                     if available:
                         active_model = available[0]
-                        _AI_CONFIG["model_name"] = active_model
+                        cfg["model_name"] = active_model
                         payload["model"] = active_model
                         retry_resp = await client.post(endpoint, headers=headers, json=payload)
                         if retry_resp.status_code == 200:

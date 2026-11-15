@@ -260,6 +260,13 @@ async def dispatch_webhook_notification(
     if not webhook_url:
         return False
 
+    try:
+        from app.core.egress import validate_outbound_url
+
+        validate_outbound_url(webhook_url, allow_local_ollama=False)
+    except ValueError:
+        return False
+
     wtype = detect_webhook_type(webhook_url)
     if wtype == "teams":
         return await send_msteams_alert(

@@ -8,6 +8,7 @@ class UserRegister(BaseModel):
     password: str
     full_name: Optional[str] = None
     org_id: Optional[str] = None
+    invite_token: Optional[str] = None
 
     @field_validator("email")
     @classmethod
@@ -23,6 +24,12 @@ class UserRegister(BaseModel):
         if len(v) < 8:
             raise ValueError("Password must be at least 8 characters long.")
         return v
+
+
+class OrgInviteCreate(BaseModel):
+    email: Optional[str] = None
+    role: str = "viewer"
+    expires_hours: int = 72
 
 
 class UserLogin(BaseModel):

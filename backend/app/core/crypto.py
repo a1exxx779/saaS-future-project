@@ -11,14 +11,30 @@ from cryptography.fernet import Fernet, InvalidToken
 logger = logging.getLogger("crypto")
 
 ENC_PREFIX = "enc:v1:"
+_DEV_FALLBACK_ENC_KEY = "zelqora_dev_only_encryption_key_do_not_use_in_prod"
+
+
+def _validate_prod_enc_config() -> None:
+    env_name = os.getenv("ENVIRONMENT", os.getenv("ENV", "development")).lower()
+    if env_name in ("production", "prod"):
+        raw_key = os.getenv("ZELQORA_ENC_KEY", "")
+        if not raw_key:
+            raise RuntimeError(
+                "Critical Security Error: ZELQORA_ENC_KEY must be configured in production environments."
+            )
+        jwt_key = os.getenv("JWT_SECRET_KEY", "")
+        if jwt_key and raw_key == jwt_key:
+            raise RuntimeError(
+                "Critical Security Error: ZELQORA_ENC_KEY must be distinct from JWT_SECRET_KEY."
+            )
+
+
+_validate_prod_enc_config()
 
 
 def _derive_fernet_key() -> bytes:
-    raw_key = os.getenv("ZELQORA_ENC_KEY")
-    if not raw_key:
-        # Fallback to JWT_SECRET_KEY or deterministic local key
-        jwt_key = os.getenv("JWT_SECRET_KEY", "zelqora_default_encryption_secret_key_32b")
-        raw_key = jwt_key
+    _validate_prod_enc_config()
+    raw_key = os.getenv("ZELQORA_ENC_KEY") or _DEV_FALLBACK_ENC_KEY
 
     # Hash to 32 bytes and base64-encode to standard url-safe Fernet key format
     digest = hashlib.sha256(raw_key.encode("utf-8")).digest()
@@ -51,7 +67,7 @@ def encrypt_secret(plain_text: Optional[str]) -> Optional[str]:
         return f"{ENC_PREFIX}{encrypted_bytes.decode('utf-8')}"
     except Exception as e:
         logger.error(f"Failed to encrypt secret: {e}")
-        return plain_text
+        raise RuntimeError("Failed to encrypt sensitive secret.") from e
 
 
 def decrypt_secret(cipher_text: Optional[str]) -> Optional[str]:

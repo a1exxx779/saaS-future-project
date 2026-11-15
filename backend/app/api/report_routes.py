@@ -4,12 +4,13 @@ import json
 from datetime import datetime, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.api.ops_routes import compute_incident_mttr_and_uptime
+from app.core.egress import validate_outbound_url
 from app.core.rbac import require_role, scoped_query
 from app.db.database import get_db
 from app.db.models import (
@@ -46,6 +47,10 @@ async def send_test_alert(
     user: UserDB = Depends(require_role("operator")),
 ):
     url = (body.webhook_url if body else None) or webhook_url or "https://hooks.slack.com/services/test"
+    try:
+        url = validate_outbound_url(url)
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
     p_persona = (body.persona if body else None) or persona or "devops_witty"
 
     first_cluster = scoped_query(db, ClusterDB, user).first()
@@ -122,7 +127,7 @@ def purge_system_metrics(
 def get_enterprise_ai_settings(user: UserDB = Depends(require_role("admin"))):
     """Returns the current enterprise AI integration settings."""
     from app.services.ai_gateway import get_ai_config
-    return get_ai_config()
+    return get_ai_config(org_id=user.org_id)
 
 
 @router.post("/settings/ai-config")
@@ -134,14 +139,18 @@ def update_enterprise_ai_settings(
 ):
     """Updates the enterprise AI key, endpoint, and model configuration."""
     from app.services.ai_gateway import update_ai_config
-    res = update_ai_config(
-        enabled=body.enabled,
-        provider=body.provider,
-        base_url=body.base_url,
-        api_key=body.api_key,
-        model_name=body.model_name,
-        auto_heal=body.auto_heal,
-    )
+    try:
+        res = update_ai_config(
+            enabled=body.enabled,
+            provider=body.provider,
+            base_url=body.base_url,
+            api_key=body.api_key,
+            model_name=body.model_name,
+            auto_heal=body.auto_heal,
+            org_id=user.org_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     record_audit_event(
         db,
         action="SETTINGS_AI_CONFIG_UPDATE",
@@ -166,22 +175,28 @@ class AIModelFetchBody(BaseModel):
 async def verify_enterprise_ai_key(body: AIVerifyBody, user: UserDB = Depends(require_role("admin"))):
     """Verifies that the provided API key and model endpoint respond successfully."""
     from app.services.ai_gateway import verify_ai_connection
-    return await verify_ai_connection(
-        api_key=body.api_key or "",
-        base_url=body.base_url,
-        model_name=body.model_name,
-    )
+    try:
+        return await verify_ai_connection(
+            api_key=body.api_key or "",
+            base_url=body.base_url,
+            model_name=body.model_name,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.post("/settings/ai-config/models")
 async def get_available_ai_models(body: AIModelFetchBody, user: UserDB = Depends(require_role("admin"))):
     """Dynamically queries the AI provider's API to fetch the active available model list."""
     from app.services.ai_gateway import fetch_available_models
-    return await fetch_available_models(
-        api_key=body.api_key or "",
-        base_url=body.base_url,
-        provider=body.provider,
-    )
+    try:
+        return await fetch_available_models(
+            api_key=body.api_key or "",
+            base_url=body.base_url,
+            provider=body.provider,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 class ChatMessageItem(BaseModel):
@@ -229,7 +244,7 @@ async def copilot_conversational_chat(
         }
 
     msgs = [{"role": m.role, "content": m.content} for m in body.messages]
-    return await call_copilot_chat(messages=msgs, fleet_context=fleet_ctx, db=db)
+    return await call_copilot_chat(messages=msgs, fleet_context=fleet_ctx, db=db, org_id=user.org_id)
 
 
 @router.get("/copilot/learning-stats")

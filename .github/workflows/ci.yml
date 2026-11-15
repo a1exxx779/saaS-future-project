@@ -281,6 +281,9 @@ jobs:
         uses: docker/setup-buildx-action@v4
 
       - name: Validate Docker Compose Configuration
+        env:
+          JWT_SECRET_KEY: ci-compose-validate-jwt-secret
+          ZELQORA_ENC_KEY: ci-compose-validate-enc-secret
         run: |
           docker compose config -q
 
@@ -317,6 +320,7 @@ jobs:
       - name: Docker Compose Runtime Smoke Test
         run: |
           export JWT_SECRET_KEY="ci-compose-smoke-secret"
+          export ZELQORA_ENC_KEY="ci-compose-smoke-enc-key"
           docker compose up -d --build
           for i in {1..30}; do
             if curl -fsS http://127.0.0.1:8000/healthz && curl -fsS http://127.0.0.1:3000/api/v1/health; then
