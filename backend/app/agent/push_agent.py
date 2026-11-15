@@ -6,6 +6,8 @@ No pip install or external packages required!
 """
 
 import argparse
+import hashlib
+import hmac
 import json
 import logging
 import subprocess
@@ -13,6 +15,8 @@ import sys
 import time
 import urllib.request
 from datetime import datetime, timezone
+
+AGENT_VERSION = "1.1.0"
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("zelqora-agent")
@@ -244,6 +248,12 @@ def collect_cluster_telemetry(cluster_name: str):
 
         # Combine standard containerStatuses and initContainerStatuses
         all_containers = status.get("containerStatuses", []) + status.get("initContainerStatuses", [])
+        container_images = {
+            c.get("name", "app"): (c.get("image") or "").strip()
+            for c in containers
+            if isinstance(c, dict)
+        }
+        primary_image = (containers[0].get("image") or "").strip() if containers and isinstance(containers[0], dict) else ""
 
         for cs in all_containers:
             if pod_name in seen_pods:
@@ -265,6 +275,7 @@ def collect_cluster_telemetry(cluster_name: str):
                         "status": reason,
                         "restart_count": restarts,
                         "container_name": c_name,
+                        "image": container_images.get(c_name, primary_image),
                         "message": waiting.get("message") or f"Container {c_name} in {reason}",
                         "last_reason": reason,
                         "node_name": p.get("spec", {}).get("nodeName", "node"),
@@ -285,6 +296,7 @@ def collect_cluster_telemetry(cluster_name: str):
                     "status": reason,
                     "restart_count": restarts,
                     "container_name": c_name,
+                    "image": container_images.get(c_name, primary_image),
                     "message": f"Exit code {exit_code}: {terminated.get('reason', 'Failed')}",
                     "last_reason": f"Exit code {exit_code}",
                     "node_name": p.get("spec", {}).get("nodeName", "node"),
@@ -303,6 +315,7 @@ def collect_cluster_telemetry(cluster_name: str):
             workloads.append({
                 "namespace": ns,
                 "pod_name": pod_name,
+                "image": primary_image,
                 "ready": f"{ready_c}/{total_c}",
                 "status": "Warning" if is_warn else phase,
                 "memory_pct": mem_pct,
@@ -325,6 +338,7 @@ def collect_cluster_telemetry(cluster_name: str):
 
     return {
         "cluster_name": cluster_name,
+        "agent_version": AGENT_VERSION,
         "overall_status": "Critical" if len(issues) > 3 else ("Warning" if len(issues) > 0 else "Healthy"),
         "total_nodes": len(nodes),
         "ready_nodes": ready_nodes,
@@ -489,12 +503,71 @@ def compute_scaled_memory_for_deployment(dep: str, ns: str, target_memory_limit:
     return f"{new_lim_mb}Mi", f"{new_req_mb}Mi"
 
 
+def compute_action_signature(task: dict, token_hash: str) -> str:
+    """Computes HMAC-SHA256 signature over canonical remediation action fields using the cluster token SHA-256 hash."""
+    msg = (
+        f"{task.get('action_id') or ''}:"
+        f"{task.get('action_type') or 'restart'}:"
+        f"{task.get('namespace') or 'default'}:"
+        f"{task.get('pod_name') or ''}:"
+        f"{task.get('target_memory_limit') or ''}"
+    )
+    return hmac.new(token_hash.encode("utf-8"), msg.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def verify_action_signature(task: dict, token: str) -> bool:
+    """Verifies the HMAC-SHA256 signature on a dispatched remediation action."""
+    sig = str(task.get("signature") or "").strip()
+    if not sig or not token or not token.strip():
+        return False
+    token_hash = hashlib.sha256(token.strip().encode("utf-8")).hexdigest()
+    expected = compute_action_signature(task, token_hash)
+    return hmac.compare_digest(sig, expected)
+
+
+def _post_remediation_ack(target_push_url: str | None, ack_payload: dict, token: str) -> None:
+    if not target_push_url:
+        return
+    try:
+        ack_url = target_push_url.replace("/api/v1/telemetry/push", "/api/v1/telemetry/remediation-ack")
+        req = urllib.request.Request(
+            ack_url,
+            data=json.dumps(ack_payload).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "X-Zelqora-Agent-Token": token,
+                "User-Agent": "ZelqoraAgent/1.0",
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=6):
+            pass
+    except Exception:
+        pass
+
+
 def execute_and_verify_remediation(task: dict, cluster_name: str, target_push_url: str | None = None, token: str = "") -> dict:
     """Executes a remote self-healing kubectl task, verifies pod state, and sends remediation-ack callback."""
     act_id = task.get("action_id")
     act_type = task.get("action_type", "restart")
     pod = task.get("pod_name", "")
     ns = task.get("namespace", "default")
+
+    if (token and token.strip()) or ("signature" in task):
+        if not verify_action_signature(task, token):
+            logger.error(f"[SECURITY] Remediation action '{act_id}' rejected: Invalid or missing HMAC signature.")
+            ack_payload = {
+                "action_id": act_id,
+                "cluster_name": cluster_name,
+                "pod_name": str(pod),
+                "namespace": str(ns),
+                "action_type": act_type,
+                "status": "FAILED",
+                "verified": False,
+                "stderr": "Security Guard: Invalid or missing HMAC action signature.",
+            }
+            _post_remediation_ack(target_push_url, ack_payload, token)
+            return ack_payload
 
     # Strict parameter sanitization and flag injection defense
     try:
@@ -512,23 +585,7 @@ def execute_and_verify_remediation(task: dict, cluster_name: str, target_push_ur
             "verified": False,
             "stderr": f"Security Guard: {ve}",
         }
-        if target_push_url:
-            try:
-                ack_url = target_push_url.replace("/api/v1/telemetry/push", "/api/v1/telemetry/remediation-ack")
-                req = urllib.request.Request(
-                    ack_url,
-                    data=json.dumps(ack_payload).encode("utf-8"),
-                    headers={
-                        "Content-Type": "application/json",
-                        "X-Zelqora-Agent-Token": token,
-                        "User-Agent": "ZelqoraAgent/1.0",
-                    },
-                    method="POST",
-                )
-                with urllib.request.urlopen(req, timeout=6):
-                    pass
-            except Exception:
-                pass
+        _post_remediation_ack(target_push_url, ack_payload, token)
         return ack_payload
 
     dep = infer_deployment_name(pod)

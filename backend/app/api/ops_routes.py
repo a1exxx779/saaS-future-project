@@ -16,6 +16,7 @@ from app.db.database import get_db
 from app.db.models import (
     ClusterDB,
     IncidentDB,
+    IncidentEventDB,
     RemediationActionDB,
     UserDB,
     load_persisted_setting,
@@ -944,6 +945,7 @@ def detect_gitops_drift(
     clusters = query.all()
 
     drifts = []
+    seen_drift_keys = set()
     total_workloads = 0
     for idx, c in enumerate(clusters):
         total_workloads += c.total_pods or 0
@@ -954,6 +956,7 @@ def detect_gitops_drift(
                     p_name = issue.get("pod_name", "workload")
                     ns = issue.get("namespace", "default")
                     reason = issue.get("status", "Mismatch")
+                    seen_drift_keys.add((c.id, ns, p_name))
                     drifts.append(
                         {
                             "deployment": p_name,
@@ -972,8 +975,64 @@ def detect_gitops_drift(
                             "status": "Drift Detected",
                         }
                     )
+                for sf in t.get("security_findings", []) or []:
+                    if isinstance(sf, dict) and sf.get("check_id") == "PSS-IMG-TAG":
+                        p_name = sf.get("pod_name", "workload")
+                        ns = sf.get("namespace", "default")
+                        if (c.id, ns, p_name) not in seen_drift_keys:
+                            seen_drift_keys.add((c.id, ns, p_name))
+                            drifts.append(
+                                {
+                                    "deployment": p_name,
+                                    "resource_name": p_name,
+                                    "resource_type": "Deployment",
+                                    "namespace": ns,
+                                    "cluster_name": c.name,
+                                    "cluster": c.name,
+                                    "drift_type": f"UNPINNED_IMAGE_DRIFT ({active_branch})",
+                                    "git_declared": f"branch '{active_branch}' immutable image tag ({active_path})",
+                                    "live_cluster_state": sf.get("description", "Mutable container image detected."),
+                                    "live_value": sf.get("description", "Mutable image tag (:latest/untagged)"),
+                                    "git_value": f"branch: {active_branch} ({active_path})",
+                                    "severity": "WARNING",
+                                    "gitops_sync_command": f"kubectl rollout history deployment/{p_name} -n {ns}",
+                                    "status": "Drift Detected",
+                                }
+                            )
             except Exception:
                 pass
+
+        tracked_changes = (
+            db.query(IncidentEventDB)
+            .filter(IncidentEventDB.cluster_id == c.id, IncidentEventDB.event_type == "CHANGE_TRACKED")
+            .order_by(IncidentEventDB.ts.desc())
+            .limit(25)
+            .all()
+        )
+        for chg in tracked_changes:
+            workload_name = chg.pod_name or "workload"
+            ns = chg.namespace or "default"
+            if (c.id, ns, workload_name) in seen_drift_keys:
+                continue
+            seen_drift_keys.add((c.id, ns, workload_name))
+            drifts.append(
+                {
+                    "deployment": workload_name,
+                    "resource_name": workload_name,
+                    "resource_type": "Deployment",
+                    "namespace": ns,
+                    "cluster_name": c.name,
+                    "cluster": c.name,
+                    "drift_type": f"WORKLOAD_SPEC_DIFF ({active_branch})",
+                    "git_declared": f"branch '{active_branch}' ({active_path})",
+                    "live_cluster_state": chg.details or "Workload spec changed",
+                    "live_value": chg.details or "Workload spec changed",
+                    "git_value": f"branch: {active_branch} ({active_path})",
+                    "severity": "WARNING",
+                    "gitops_sync_command": f"kubectl rollout status deployment/{workload_name} -n {ns}",
+                    "status": "Drift Detected",
+                }
+            )
 
     total_audited = max(len(drifts), total_workloads)
     synced = max(0, total_audited - len(drifts))

@@ -11,7 +11,15 @@ from sqlalchemy.orm import Session
 from app.api.ops_routes import compute_incident_mttr_and_uptime
 from app.core.rbac import require_role, scoped_query
 from app.db.database import get_db
-from app.db.models import AuditLogDB, ClusterDB, IncidentDB, UserDB
+from app.db.models import (
+    AuditLogDB,
+    ClusterDB,
+    IncidentDB,
+    IncidentMemoryDB,
+    RemediationActionDB,
+    RemediationPolicyDB,
+    UserDB,
+)
 from app.models.schemas import AlertWebhookPayload
 from app.services.audit import get_client_ip, record_audit_event
 from app.services.metrics_trend import purge_expired_metrics
@@ -428,5 +436,130 @@ def generate_executive_fleet_summary_report(
         return PlainTextResponse(md_text, media_type="text/markdown")
 
     return report_data
+
+
+@router.get("/system/export")
+def export_tenant_backup_bundle(
+    request: Request,
+    db: Session = Depends(get_db),
+    user: UserDB = Depends(require_role("admin")),
+):
+    """Exports an org-scoped JSON backup bundle of clusters, policies, incidents, actions, memories, and audit logs."""
+    org_id = getattr(user, "org_id", None) or "org-default"
+    clusters = scoped_query(db, ClusterDB, user).all()
+    cluster_ids = {c.id for c in clusters}
+    policies = scoped_query(db, RemediationPolicyDB, user).all()
+    incidents = scoped_query(db, IncidentDB, user).all()
+    actions = scoped_query(db, RemediationActionDB, user).all()
+    memories = (
+        db.query(IncidentMemoryDB).filter(IncidentMemoryDB.cluster_id.in_(cluster_ids)).all()
+        if cluster_ids
+        else []
+    )
+    audit_logs = (
+        scoped_query(db, AuditLogDB, user).order_by(AuditLogDB.created_at.desc()).limit(500).all()
+    )
+
+    exported_at = datetime.now(timezone.utc).isoformat()
+    record_audit_event(
+        db,
+        action="SYSTEM_DATA_EXPORT",
+        org_id=org_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        target=f"org:{org_id}",
+        result="SUCCESS",
+        ip_address=get_client_ip(request),
+        details=f"clusters={len(clusters)}, incidents={len(incidents)}, actions={len(actions)}",
+    )
+
+    return {
+        "org_id": org_id,
+        "exported_at": exported_at,
+        "counts": {
+            "clusters": len(clusters),
+            "policies": len(policies),
+            "incidents": len(incidents),
+            "remediation_actions": len(actions),
+            "learned_memories": len(memories),
+            "audit_logs": len(audit_logs),
+        },
+        "clusters": [
+            {
+                "id": c.id,
+                "name": c.name,
+                "provider": c.provider,
+                "connection_mode": c.connection_mode,
+                "overall_status": c.overall_status,
+                "total_nodes": c.total_nodes,
+                "total_pods": c.total_pods,
+                "last_telemetry_pushed_at": c.last_telemetry_pushed_at,
+            }
+            for c in clusters
+        ],
+        "policies": [
+            {
+                "id": p.id,
+                "cluster_id": p.cluster_id,
+                "mode": p.mode,
+                "max_actions_per_hour": p.max_actions_per_hour,
+                "updated_at": p.updated_at,
+            }
+            for p in policies
+        ],
+        "incidents": [
+            {
+                "id": i.id,
+                "cluster_id": i.cluster_id,
+                "issue_type": i.issue_type,
+                "namespace": i.namespace,
+                "pod_name": i.pod_name,
+                "severity": i.severity,
+                "status": i.status,
+                "created_at": i.created_at,
+                "resolved_at": i.resolved_at,
+            }
+            for i in incidents
+        ],
+        "remediation_actions": [
+            {
+                "id": a.id,
+                "cluster_id": a.cluster_id,
+                "action_type": a.action_type,
+                "pod_name": a.pod_name,
+                "namespace": a.namespace,
+                "status": a.status,
+                "rolled_back": a.rolled_back,
+                "verification_details": a.verification_details,
+                "queued_at": a.queued_at,
+                "completed_at": a.completed_at,
+            }
+            for a in actions
+        ],
+        "learned_memories": [
+            {
+                "id": m.id,
+                "cluster_id": m.cluster_id,
+                "error_signature": m.error_signature,
+                "success_count": m.success_count,
+                "fail_count": m.fail_count,
+                "confidence_score": m.confidence_score,
+                "last_applied_at": m.last_applied_at,
+            }
+            for m in memories
+        ],
+        "audit_logs": [
+            {
+                "id": log.id,
+                "action": log.action,
+                "actor_id": log.actor_id,
+                "actor_email": log.actor_email,
+                "target": log.target,
+                "result": log.result,
+                "created_at": log.created_at,
+            }
+            for log in audit_logs
+        ],
+    }
 
 

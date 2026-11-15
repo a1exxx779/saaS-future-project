@@ -1,0 +1,395 @@
+import asyncio
+import hashlib
+import json
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock, patch
+
+from fastapi.testclient import TestClient
+
+from app.agent.push_agent import (
+    compute_action_signature,
+    execute_and_verify_remediation,
+    verify_action_signature,
+)
+from app.api.telemetry_routes import (
+    broadcaster,
+    sign_remediation_action,
+    stream_live_telemetry_events,
+)
+from app.db.database import SessionLocal
+from app.db.models import (
+    AuditLogDB,
+    ClusterDB,
+    ClusterTokenDB,
+    IncidentDB,
+    IncidentEventDB,
+    IncidentMemoryDB,
+    RemediationActionDB,
+    RemediationPolicyDB,
+    TelemetrySnapshotDB,
+)
+from app.main import RateLimitMiddleware, app
+
+
+def _cleanup_cluster(db, cluster_id: str, sig: str | None = None):
+    db.query(TelemetrySnapshotDB).filter(TelemetrySnapshotDB.cluster_id == cluster_id).delete()
+    db.query(IncidentEventDB).filter(IncidentEventDB.cluster_id == cluster_id).delete()
+    db.query(RemediationActionDB).filter(RemediationActionDB.cluster_id == cluster_id).delete()
+    db.query(RemediationPolicyDB).filter(RemediationPolicyDB.cluster_id == cluster_id).delete()
+    if sig:
+        db.query(IncidentMemoryDB).filter(IncidentMemoryDB.error_signature == sig).delete()
+    db.query(IncidentMemoryDB).filter(IncidentMemoryDB.cluster_id == cluster_id).delete()
+    db.query(IncidentDB).filter(IncidentDB.cluster_id == cluster_id).delete()
+    db.query(ClusterTokenDB).filter(ClusterTokenDB.cluster_id == cluster_id).delete()
+    db.query(ClusterDB).filter(ClusterDB.id == cluster_id).delete()
+    db.commit()
+
+
+def test_sse_stream_filters_by_org_id():
+    """SSE stream must drop events from other orgs and deliver matching org_id events."""
+
+    async def _run():
+        user = SimpleNamespace(org_id="org-alpha")
+        resp = await stream_live_telemetry_events(max_events=2, user=user)
+
+        async def _produce():
+            await asyncio.sleep(0.05)
+            await broadcaster._fanout_local({"event": "LEAK_TEST", "org_id": "org-beta"})
+            await broadcaster._fanout_local({"event": "SAFE_TEST", "org_id": "org-alpha"})
+
+        producer = asyncio.create_task(_produce())
+        chunks = []
+        async for chunk in resp.body_iterator:
+            text = chunk.decode("utf-8") if isinstance(chunk, bytes) else chunk
+            if text.startswith("data: "):
+                chunks.append(json.loads(text[6:].strip()))
+        await producer
+        return chunks
+
+    events = asyncio.run(_run())
+    event_names = [e["event"] for e in events]
+    assert event_names == ["CONNECTED", "SAFE_TEST"]
+
+
+def test_hmac_action_signing_and_agent_verification():
+    """Server signs pending actions with HMAC-SHA256 and agent rejects unsigned/tampered tasks."""
+    client = TestClient(app)
+    db = SessionLocal()
+    c_id = "cluster-hmac-test"
+    raw_token = "tok_hmac_secret_987654"
+    token_hash = hashlib.sha256(raw_token.encode()).hexdigest()
+
+    try:
+        _cleanup_cluster(db, c_id)
+        db.add(ClusterDB(id=c_id, name="hmac-cluster", org_id="org-default"))
+        db.add(
+            ClusterTokenDB(
+                cluster_id=c_id,
+                token_hash=token_hash,
+                token_prefix=raw_token[:8],
+                is_revoked=False,
+            )
+        )
+        db.add(
+            RemediationActionDB(
+                id="act-hmac-1",
+                cluster_id=c_id,
+                org_id="org-default",
+                action_type="restart",
+                pod_name="checkout-1",
+                namespace="default",
+                status="PENDING",
+            )
+        )
+        db.commit()
+
+        resp = client.post(
+            "/api/v1/telemetry/push",
+            headers={"X-Zelqora-Agent-Token": raw_token},
+            json={
+                "cluster_id": c_id,
+                "cluster_name": "hmac-cluster",
+                "agent_version": "1.1.0",
+                "overall_status": "Healthy",
+                "total_nodes": 1,
+                "ready_nodes": 1,
+                "total_pods": 1,
+                "problematic_pods_count": 0,
+                "issues": [],
+            },
+        )
+        assert resp.status_code == 200
+        pending = resp.json()["pending_actions"]
+        assert len(pending) == 1
+        task = pending[0]
+        assert task["signature"] == sign_remediation_action(task, token_hash)
+        assert verify_action_signature(task, raw_token) is True
+        assert compute_action_signature(task, token_hash) == task["signature"]
+
+        # Valid signed task executes kubectl
+        fake_ok = MagicMock(returncode=0, stdout="restarted", stderr="")
+        with patch("app.agent.push_agent.subprocess.run", return_value=fake_ok) as mock_sub:
+            ack_ok = execute_and_verify_remediation(task, cluster_name="hmac-cluster", target_push_url=None, token=raw_token)
+        assert ack_ok["status"] == "COMPLETED"
+        assert mock_sub.called
+
+        # Tampered pod_name fails HMAC verification before touching subprocess
+        tampered = dict(task, pod_name="evil-pod")
+        with patch("app.agent.push_agent.subprocess.run") as mock_tamper_sub:
+            ack_bad = execute_and_verify_remediation(
+                tampered,
+                cluster_name="hmac-cluster",
+                target_push_url=None,
+                token=raw_token,
+            )
+        assert ack_bad["status"] == "FAILED"
+        assert "HMAC action signature" in ack_bad["stderr"]
+        assert not mock_tamper_sub.called
+
+        # Missing signature when token is supplied also fails HMAC verification
+        unsigned = {"action_id": "act-unsigned", "action_type": "restart", "pod_name": "checkout-1", "namespace": "default"}
+        ack_unsigned = execute_and_verify_remediation(
+            unsigned,
+            cluster_name="hmac-cluster",
+            target_push_url=None,
+            token=raw_token,
+        )
+        assert ack_unsigned["status"] == "FAILED"
+        assert "HMAC action signature" in ack_unsigned["stderr"]
+    finally:
+        _cleanup_cluster(db, c_id)
+        db.close()
+
+
+def test_redis_rate_limiter_enforces_limit_and_falls_back():
+    """RateLimitMiddleware should check Redis INCR/EXPIRE when configured and fall back to None on errors."""
+    mw = RateLimitMiddleware(app)
+
+    fake_redis = AsyncMock()
+    fake_redis.incr = AsyncMock(side_effect=[1, 601])
+    fake_redis.expire = AsyncMock(return_value=True)
+
+    async def _run_redis():
+        with (
+            patch("app.config.settings.REDIS_URL", "redis://localhost:6379/0"),
+            patch("redis.asyncio.from_url", return_value=fake_redis),
+        ):
+            first = await mw._is_redis_rate_limited("10.0.0.5", "api", 600, 60)
+            second = await mw._is_redis_rate_limited("10.0.0.5", "api", 600, 60)
+        return first, second
+
+    first, second = asyncio.run(_run_redis())
+    assert first is False
+    assert second is True
+    fake_redis.expire.assert_awaited_once()
+
+    # Fallback on connection error returns None so in-memory limiter takes over
+    failing_redis = AsyncMock()
+    failing_redis.incr = AsyncMock(side_effect=RuntimeError("redis down"))
+    mw._redis = None
+
+    async def _run_fallback():
+        with (
+            patch("app.config.settings.REDIS_URL", "redis://localhost:6379/0"),
+            patch("redis.asyncio.from_url", return_value=failing_redis),
+        ):
+            return await mw._is_redis_rate_limited("10.0.0.5", "api", 600, 60)
+
+    assert asyncio.run(_run_fallback()) is None
+
+
+def test_auto_change_tracking_on_push_and_gitops_drift_and_version():
+    """Telemetry push should detect image changes across pushes, report agent_version, and feed GitOps drift."""
+    client = TestClient(app)
+    db = SessionLocal()
+    c_id = "cluster-change-diff-test"
+    raw_token = "tok_change_diff_4455"
+
+    try:
+        _cleanup_cluster(db, c_id)
+        db.add(ClusterDB(id=c_id, name="change-cluster", org_id="org-default"))
+        db.add(
+            ClusterTokenDB(
+                cluster_id=c_id,
+                token_hash=hashlib.sha256(raw_token.encode()).hexdigest(),
+                token_prefix=raw_token[:8],
+                is_revoked=False,
+            )
+        )
+        db.commit()
+
+        # Push 1: initial image tag + argocd/flux-system namespaces
+        r1 = client.post(
+            "/api/v1/telemetry/push",
+            headers={"X-Zelqora-Agent-Token": raw_token},
+            json={
+                "cluster_id": c_id,
+                "cluster_name": "change-cluster",
+                "agent_version": "1.1.0",
+                "overall_status": "Healthy",
+                "total_nodes": 2,
+                "ready_nodes": 2,
+                "total_pods": 5,
+                "problematic_pods_count": 0,
+                "namespaces": [{"namespace": "argocd", "pod_count": 2}, {"namespace": "flux-system", "pod_count": 2}],
+                "workloads": [{"namespace": "prod", "pod_name": "billing-api-7d9c4b8a1f-abcde", "image": "ghcr.io/zelqora/billing:v1.0.0"}],
+                "issues": [],
+            },
+        )
+        assert r1.status_code == 200
+        assert r1.json()["agent_version"] == "1.1.0"
+        c_row = db.query(ClusterDB).filter(ClusterDB.id == c_id).first()
+        assert json.loads(c_row.raw_telemetry_json)["agent_version"] == "1.1.0"
+
+        # Push 2: upgraded image tag on replacement pod triggers automatic CHANGE_TRACKED event
+        r2 = client.post(
+            "/api/v1/telemetry/push",
+            headers={"X-Zelqora-Agent-Token": raw_token},
+            json={
+                "cluster_id": c_id,
+                "cluster_name": "change-cluster",
+                "agent_version": "1.1.0",
+                "overall_status": "Healthy",
+                "total_nodes": 2,
+                "ready_nodes": 2,
+                "total_pods": 5,
+                "problematic_pods_count": 0,
+                "namespaces": [{"namespace": "argocd", "pod_count": 2}, {"namespace": "flux-system", "pod_count": 2}],
+                "workloads": [{"namespace": "prod", "pod_name": "billing-api-6c2f1d9b4a-fghij", "image": "ghcr.io/zelqora/billing:v1.2.0"}],
+                "issues": [],
+            },
+        )
+        assert r2.status_code == 200
+
+        chg = (
+            db.query(IncidentEventDB)
+            .filter(IncidentEventDB.cluster_id == c_id, IncidentEventDB.event_type == "CHANGE_TRACKED")
+            .first()
+        )
+        assert chg is not None
+        assert "image_update: ghcr.io/zelqora/billing:v1.0.0 -> ghcr.io/zelqora/billing:v1.2.0" in chg.details
+
+        drift_resp = client.get(f"/api/v1/gitops/drift?cluster_id={c_id}")
+        assert drift_resp.status_code == 200
+        drift_items = drift_resp.json()["drifts"]
+        assert any("WORKLOAD_SPEC_DIFF" in d["drift_type"] and "billing:v1.2.0" in d["live_cluster_state"] for d in drift_items)
+
+        ctrl_resp = client.get("/api/v1/integrations/gitops/controllers")
+        assert ctrl_resp.status_code == 200
+        match = [c for c in ctrl_resp.json()["controllers"] if c["cluster_id"] == c_id]
+        assert match and match[0]["argocd"]["namespace_detected"] is True
+        assert match[0]["flux"]["namespace_detected"] is True
+    finally:
+        _cleanup_cluster(db, c_id)
+        db.close()
+
+
+def test_incident_ownership_pagerduty_opsgenie_and_tenant_export():
+    """Incident assignment, PagerDuty/Opsgenie webhooks, and /system/export backup bundle must work end-to-end."""
+    client = TestClient(app)
+    db = SessionLocal()
+    c_id = "cluster-integ-export-test"
+
+    try:
+        _cleanup_cluster(db, c_id)
+        db.add(ClusterDB(id=c_id, name="integ-cluster", org_id="org-default"))
+        inc = IncidentDB(
+            id="inc-assign-1",
+            cluster_id=c_id,
+            org_id="org-default",
+            cluster_name="integ-cluster",
+            issue_type="CrashLoopBackOff",
+            namespace="default",
+            pod_name="auth-pod-1",
+            status="ACTIVE",
+            message="Crash loop",
+        )
+        db.add(inc)
+        db.add(RemediationPolicyDB(cluster_id=c_id, org_id="org-default", mode="approve", max_actions_per_hour=5))
+        db.commit()
+
+        assign_resp = client.patch(
+            "/api/v1/incidents/inc-assign-1/assign",
+            json={"assigned_to": "oncall-alice@zelqora.io"},
+        )
+        assert assign_resp.status_code == 200
+        assert assign_resp.json()["assigned_to"] == "oncall-alice@zelqora.io"
+
+        detail_resp = client.get("/api/v1/incidents/inc-assign-1")
+        assert detail_resp.status_code == 200
+        assert detail_resp.json()["assigned_to"] == "oncall-alice@zelqora.io"
+        assert "oncall-alice@zelqora.io" in detail_resp.json()["postmortem_markdown"]
+
+        # PagerDuty trigger -> resolve lifecycle
+        pd_trig = client.post(
+            "/api/v1/integrations/pagerduty/webhook",
+            json={
+                "event_action": "trigger",
+                "cluster_id": c_id,
+                "payload": {
+                    "summary": "High error rate on cart-svc",
+                    "severity": "critical",
+                    "component": "cart-svc",
+                    "custom_details": {"pod": "cart-pod-1", "namespace": "shop"},
+                },
+            },
+        )
+        assert pd_trig.status_code == 200
+        assert len(pd_trig.json()["created_incidents"]) == 1
+
+        pd_res = client.post(
+            "/api/v1/integrations/pagerduty/webhook",
+            json={
+                "event_action": "resolve",
+                "cluster_id": c_id,
+                "payload": {
+                    "component": "cart-svc",
+                    "custom_details": {"pod": "cart-pod-1", "namespace": "shop"},
+                },
+            },
+        )
+        assert pd_res.status_code == 200
+        assert len(pd_res.json()["resolved_incidents"]) == 1
+
+        # Opsgenie Create -> Close lifecycle
+        og_create = client.post(
+            "/api/v1/integrations/opsgenie/webhook",
+            json={
+                "action": "Create",
+                "cluster_id": c_id,
+                "alert": {
+                    "message": "Redis latency spike",
+                    "priority": "P1",
+                    "entity": "redis-master",
+                    "details": {"pod": "redis-0", "namespace": "cache"},
+                },
+            },
+        )
+        assert og_create.status_code == 200
+        assert len(og_create.json()["created_incidents"]) == 1
+
+        og_close = client.post(
+            "/api/v1/integrations/opsgenie/webhook",
+            json={
+                "action": "Close",
+                "cluster_id": c_id,
+                "alert": {
+                    "entity": "redis-master",
+                    "details": {"pod": "redis-0", "namespace": "cache"},
+                },
+            },
+        )
+        assert og_close.status_code == 200
+        assert len(og_close.json()["resolved_incidents"]) == 1
+
+        export_resp = client.get("/api/v1/system/export")
+        assert export_resp.status_code == 200
+        bundle = export_resp.json()
+        assert bundle["org_id"] == "org-default"
+        assert any(c["id"] == c_id for c in bundle["clusters"])
+        assert any(i["id"] == "inc-assign-1" for i in bundle["incidents"])
+        assert any(p["cluster_id"] == c_id for p in bundle["policies"])
+    finally:
+        db.query(AuditLogDB).filter(AuditLogDB.action.in_(["INCIDENT_ASSIGN", "PAGERDUTY_WEBHOOK_INGEST", "OPSGENIE_WEBHOOK_INGEST", "SYSTEM_DATA_EXPORT"])).delete()
+        _cleanup_cluster(db, c_id)
+        db.close()
