@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { apiFetch } from '../api/client';
 import { Server, AlertTriangle, ShieldCheck, Cpu, HardDrive, Zap, Check, RefreshCw } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 import { classifyRemediationAction } from '../utils/remediationClassifier';
@@ -28,7 +29,7 @@ export default function ClusterCard({ cluster, onSelect, triggerToast }) {
     const action = remediation.action;
 
     try {
-      const res = await fetch(`/api/v1/clusters/${cluster.cluster_id}/self-heal?pod_name=${podName}&namespace=${namespace}&action=${action}`, {
+      const res = await apiFetch(`/api/v1/clusters/${cluster.cluster_id}/self-heal?pod_name=${podName}&namespace=${namespace}&action=${action}`, {
         method: 'POST'
       });
       if (res.ok) {

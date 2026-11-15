@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { apiFetch } from '../api/client';
 import { X, ShieldCheck, AlertOctagon, ShieldAlert, CheckCircle2, Lock } from 'lucide-react';
 
 export default function SecurityAuditModal({ onClose }) {
@@ -6,7 +7,7 @@ export default function SecurityAuditModal({ onClose }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetch('/api/v1/security-audit')
+    apiFetch('/api/v1/security-audit')
       .then((res) => res.json())
       .then((data) => {
         setAudit(data);

@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { soundFx } from '../utils/audioFx';
+import { apiFetch } from '../api/client';
 
 export function useClusters(token, triggerToast) {
   const [clusters, setClusters] = useState([]);
@@ -12,7 +13,7 @@ export function useClusters(token, triggerToast) {
       if (token) {
         headers['Authorization'] = `Bearer ${token}`;
       }
-      const res = await fetch('/api/v1/clusters', { headers });
+      const res = await apiFetch('/api/v1/clusters', { headers });
       if (res.ok) {
         const data = await res.json();
         setClusters(data);
@@ -38,7 +39,7 @@ export function useClusters(token, triggerToast) {
       let streamToken = '';
       if (bearerToken) {
         try {
-          const stRes = await fetch('/api/v1/auth/stream-token', {
+          const stRes = await apiFetch('/api/v1/auth/stream-token', {
             method: 'POST',
             headers: { Authorization: `Bearer ${bearerToken}` },
           });
@@ -179,7 +180,7 @@ export function useClusters(token, triggerToast) {
         headers['Authorization'] = `Bearer ${token}`;
       }
 
-      const res = await fetch('/api/v1/clusters', {
+      const res = await apiFetch('/api/v1/clusters', {
         method: 'POST',
         headers,
         body: JSON.stringify(newClusterData)
@@ -207,7 +208,7 @@ export function useClusters(token, triggerToast) {
     try {
       const headers = {};
       if (token) headers['Authorization'] = `Bearer ${token}`;
-      const res = await fetch(`/api/v1/clusters/${clusterId}`, {
+      const res = await apiFetch(`/api/v1/clusters/${clusterId}`, {
         method: 'DELETE',
         headers
       });
@@ -230,7 +231,7 @@ export function useClusters(token, triggerToast) {
     try {
       const headers = {};
       if (token) headers['Authorization'] = `Bearer ${token}`;
-      const res = await fetch('/api/v1/clusters', {
+      const res = await apiFetch('/api/v1/clusters', {
         method: 'DELETE',
         headers
       });

@@ -1,6 +1,7 @@
-import { useEffect } from 'react';
+import { useEffect, useCallback } from 'react';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 
-const VALID_TABS = new Set([
+export const VALID_TABS = new Set([
   'overview',
   'clusters',
   'gitops',
@@ -18,51 +19,83 @@ const VALID_TABS = new Set([
 ]);
 
 /**
- * Synchronizes active dashboard tab and selected cluster/incident deep links with browser URL.
+ * Resolve the active tab from a react-router location pathname or ?tab= query param.
+ * @param {string} pathname
+ * @param {URLSearchParams} searchParams
+ * @returns {string}
+ */
+export function resolveTabFromLocation(pathname, searchParams) {
+  const pathSegment = (pathname || '/').replace(/^\/+|\/+$/g, '').split('/')[0];
+  if (pathSegment && VALID_TABS.has(pathSegment)) {
+    return pathSegment;
+  }
+  const queryTab = searchParams.get('tab');
+  if (queryTab && VALID_TABS.has(queryTab)) {
+    return queryTab;
+  }
+  return 'overview';
+}
+
+/**
+ * React Router-backed URL synchronization for active tab and selected cluster.
  */
 export function useUrlRouter({ activeTab, setActiveTab, selectedCluster, setSelectedCluster, clusters }) {
-  // Parse initial URL on mount and listen to browser back/forward navigation
-  useEffect(() => {
-    const syncFromUrl = () => {
-      const params = new URLSearchParams(window.location.search);
-      const tabParam = params.get('tab') || window.location.hash.replace(/^#\/?/, '').split('?')[0];
-      if (tabParam && VALID_TABS.has(tabParam)) {
-        setActiveTab(tabParam);
-      }
-      const clusterIdParam = params.get('cluster');
-      if (clusterIdParam && clusters && clusters.length > 0) {
-        const found = clusters.find((c) => c.cluster_id === clusterIdParam || c.id === clusterIdParam);
-        if (found) {
-          setSelectedCluster(found);
-        }
-      }
-    };
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
 
-    syncFromUrl();
-    window.addEventListener('popstate', syncFromUrl);
-    return () => window.removeEventListener('popstate', syncFromUrl);
-  }, [clusters, setActiveTab, setSelectedCluster]);
-
-  // Push URL state when activeTab or selectedCluster changes
+  // Sync URL -> state on mount and navigation (including browser back/forward)
   useEffect(() => {
-    try {
-      const url = new URL(window.location.href);
-      if (activeTab && activeTab !== 'overview') {
-        url.searchParams.set('tab', activeTab);
-      } else {
-        url.searchParams.delete('tab');
-      }
-      const cid = selectedCluster?.cluster_id || selectedCluster?.id;
-      if (cid) {
-        url.searchParams.set('cluster', cid);
-      } else {
-        url.searchParams.delete('cluster');
-      }
-      if (url.search !== window.location.search) {
-        window.history.replaceState({}, '', url.toString());
-      }
-    } catch {
-      // ignore in headless/non-standard URL environments
+    const resolvedTab = resolveTabFromLocation(location.pathname, searchParams);
+    if (resolvedTab !== activeTab) {
+      setActiveTab(resolvedTab);
     }
-  }, [activeTab, selectedCluster]);
+
+    const urlCluster = searchParams.get('cluster');
+    if (urlCluster && clusters.length > 0 && (!selectedCluster || selectedCluster.cluster_id !== urlCluster)) {
+      const match = clusters.find((c) => c.cluster_id === urlCluster);
+      if (match) setSelectedCluster(match);
+    } else if (!urlCluster && selectedCluster) {
+      setSelectedCluster(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.pathname, location.search, clusters]);
+
+  // Helper to navigate via react-router-dom when tab or cluster changes
+  const navigateToTab = useCallback(
+    (tab, clusterId = selectedCluster?.cluster_id || null) => {
+      const nextTab = VALID_TABS.has(tab) ? tab : 'overview';
+      setActiveTab(nextTab);
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete('tab');
+      if (clusterId) {
+        nextParams.set('cluster', clusterId);
+      } else {
+        nextParams.delete('cluster');
+      }
+      const nextSearch = nextParams.toString();
+      const nextPath = nextTab === 'overview' ? '/' : `/${nextTab}`;
+      navigate(`${nextPath}${nextSearch ? `?${nextSearch}` : ''}`, { replace: false });
+    },
+    [navigate, searchParams, selectedCluster, setActiveTab]
+  );
+
+  // Sync selectedCluster changes into ?cluster= query param
+  useEffect(() => {
+    const currentCluster = searchParams.get('cluster') || null;
+    const nextCluster = selectedCluster?.cluster_id || null;
+    if (currentCluster === nextCluster) return;
+
+    const nextParams = new URLSearchParams(searchParams);
+    if (nextCluster) {
+      nextParams.set('cluster', nextCluster);
+    } else {
+      nextParams.delete('cluster');
+    }
+    const nextSearch = nextParams.toString();
+    navigate(`${location.pathname}${nextSearch ? `?${nextSearch}` : ''}`, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedCluster]);
+
+  return { navigateToTab };
 }

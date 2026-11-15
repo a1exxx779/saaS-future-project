@@ -1,4 +1,5 @@
 import React from 'react';
+import { apiFetch } from '../api/client';
 import { Bell, Volume2, Send, CheckCircle, ShieldCheck, Radio } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 
@@ -42,7 +43,7 @@ export default function AlertsPage({
     const clusterName = targetCluster?.name || 'Production US-East Primary';
     
     try {
-      const res = await fetch('/api/v1/alerts/test', {
+      const res = await apiFetch('/api/v1/alerts/test', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

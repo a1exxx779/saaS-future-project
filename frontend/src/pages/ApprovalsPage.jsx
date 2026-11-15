@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { apiFetch } from '../api/client';
 import { CheckCircle, XCircle, ShieldAlert, Sliders, RefreshCw, RotateCcw } from 'lucide-react';
 
 const ALL_ACTIONS = ['restart', 'scale_memory', 'rollback', 'delete', 'clear_finalizers', 'coredns_reload'];
@@ -19,7 +20,7 @@ export default function ApprovalsPage({ clusters = [], triggerToast }) {
   const loadApprovals = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/v1/remediations/approvals');
+      const res = await apiFetch('/api/v1/remediations/approvals');
       if (res.ok) {
         const data = await res.json();
         setApprovals(data.approvals || []);
@@ -34,7 +35,7 @@ export default function ApprovalsPage({ clusters = [], triggerToast }) {
   const loadPolicy = useCallback(async (cid) => {
     if (!cid) return;
     try {
-      const res = await fetch(`/api/v1/clusters/${cid}/policy`);
+      const res = await apiFetch(`/api/v1/clusters/${cid}/policy`);
       if (res.ok) {
         const data = await res.json();
         setPolicy(data);
@@ -63,7 +64,7 @@ export default function ApprovalsPage({ clusters = [], triggerToast }) {
 
   const handleDecision = async (actionId, decision) => {
     try {
-      const res = await fetch(`/api/v1/remediations/${actionId}/${decision}`, { method: 'POST' });
+      const res = await apiFetch(`/api/v1/remediations/${actionId}/${decision}`, { method: 'POST' });
       const data = await res.json();
       if (res.ok) {
         if (triggerToast) {
@@ -102,7 +103,7 @@ export default function ApprovalsPage({ clusters = [], triggerToast }) {
         .split(',')
         .map((s) => s.trim())
         .filter(Boolean);
-      const res = await fetch(`/api/v1/clusters/${selectedClusterId}/policy`, {
+      const res = await apiFetch(`/api/v1/clusters/${selectedClusterId}/policy`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

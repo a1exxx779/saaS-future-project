@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { apiFetch } from '../api/client';
 import { X, Server, AlertTriangle, ShieldCheck, Zap, Activity, ExternalLink, RefreshCw, Cpu, Layers } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 
@@ -20,7 +21,7 @@ export default function InUniverseClusterHUD({
     soundFx.playClick();
     setIsRemediating(true);
     try {
-      const resp = await fetch(`/api/v1/clusters/${cluster.cluster_id || cluster.id}/heal`, {
+      const resp = await apiFetch(`/api/v1/clusters/${cluster.cluster_id || cluster.id}/heal`, {
         method: 'POST'
       });
       if (resp.ok) {

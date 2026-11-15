@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { apiFetch } from '../api/client';
 import { Bot, Send, Trash2, X, Minimize2, Maximize2, Check, Copy, Terminal, RefreshCw, Zap, ShieldAlert, CheckCircle2, XCircle } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 
@@ -28,7 +29,7 @@ export default function AiChatWindow({
 
   // Fetch configured AI provider
   useEffect(() => {
-    fetch('/api/v1/settings/ai-config')
+    apiFetch('/api/v1/settings/ai-config')
       .then(res => res.json())
       .then(data => {
         if (data && data.enabled && (data.api_key_configured || data.provider === 'ollama' || data.ready)) {
@@ -84,7 +85,7 @@ export default function AiChatWindow({
     };
 
     try {
-      const res = await fetch('/api/v1/copilot/chat', {
+      const res = await apiFetch('/api/v1/copilot/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -165,7 +166,7 @@ export default function AiChatWindow({
     const clusterId = matchingCluster.cluster_id || matchingCluster.id;
 
     try {
-      const res = await fetch(`/api/v1/clusters/${clusterId}/self-heal?pod_name=${encodeURIComponent(targetName)}&namespace=${encodeURIComponent(namespace)}&action=${encodeURIComponent(action)}`, {
+      const res = await apiFetch(`/api/v1/clusters/${clusterId}/self-heal?pod_name=${encodeURIComponent(targetName)}&namespace=${encodeURIComponent(namespace)}&action=${encodeURIComponent(action)}`, {
         method: 'POST'
       });
       const data = await res.json().catch(() => ({}));

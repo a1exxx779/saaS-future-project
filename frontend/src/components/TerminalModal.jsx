@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { apiFetch } from '../api/client';
 import { Terminal as TerminalIcon, X, Copy, Check, Trash2, ArrowUpRight, ShieldCheck, Activity } from 'lucide-react';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
@@ -74,7 +75,7 @@ export default function TerminalModal({ clusters = [], onClose }) {
       let streamToken = '';
       if (bearer) {
         try {
-          const stRes = await fetch('/api/v1/auth/stream-token', {
+          const stRes = await apiFetch('/api/v1/auth/stream-token', {
             method: 'POST',
             headers: { Authorization: `Bearer ${bearer}` },
           });

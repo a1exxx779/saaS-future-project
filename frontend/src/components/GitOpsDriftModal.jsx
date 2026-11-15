@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { apiFetch } from '../api/client';
 import { X, GitBranch, RefreshCw, CheckCircle2, AlertTriangle, ArrowRight, ShieldCheck, Terminal, Sparkles, ExternalLink, GitCommit, FolderGit2, Plug, Lock, Check } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 import BranchCombobox from './BranchCombobox';
@@ -23,7 +24,7 @@ export default function GitOpsDriftModal({ onClose }) {
   const fetchDrift = async (branchToFetch = targetBranch) => {
     setLoading(true);
     try {
-      const res = await fetch(`/api/v1/gitops/drift?branch=${encodeURIComponent(branchToFetch)}`);
+      const res = await apiFetch(`/api/v1/gitops/drift?branch=${encodeURIComponent(branchToFetch)}`);
       if (res.ok) {
         const data = await res.json();
         setDriftData(data);
@@ -54,7 +55,7 @@ export default function GitOpsDriftModal({ onClose }) {
     soundFx.playClick();
 
     try {
-      const res = await fetch('/api/v1/gitops/repository/connect', {
+      const res = await apiFetch('/api/v1/gitops/repository/connect', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

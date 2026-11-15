@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { Routes, Route, Navigate } from 'react-router-dom';
 import Sidebar from './components/Sidebar';
 import Header from './components/Header';
 import AiChatWindow from './components/AiChatWindow';
@@ -39,6 +40,7 @@ import { useAlerts } from './hooks/useAlerts';
 import { useUrlRouter } from './hooks/useUrlRouter';
 import { Activity, Bot } from 'lucide-react';
 import { soundFx } from './utils/audioFx';
+import { apiFetch } from './api/client';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('overview');
@@ -91,7 +93,7 @@ export default function App() {
     handleDeleteAllClusters
   } = useClusters(token, triggerToast);
 
-  useUrlRouter({
+  const { navigateToTab } = useUrlRouter({
     activeTab,
     setActiveTab,
     selectedCluster,
@@ -160,7 +162,7 @@ export default function App() {
     const refreshTok = localStorage.getItem('zelqora_refresh_token');
     if (localStorage.getItem('zelqora_token') || refreshTok) {
       try {
-        await fetch('/api/v1/auth/logout', {
+        await apiFetch('/api/v1/auth/logout', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ refresh_token: refreshTok || null }),
@@ -191,7 +193,7 @@ export default function App() {
   return (
     <div className={`app-layout ${sirenActive ? 'siren-active' : ''}`}>
       {/* Left Navigation Sidebar */}
-      <Sidebar activeTab={activeTab} setActiveTab={(tab) => { soundFx.playClick(); setActiveTab(tab); }} />
+      <Sidebar activeTab={activeTab} setActiveTab={(tab) => { soundFx.playClick(); navigateToTab(tab); }} />
 
       {/* Main View Area */}
       <main className="main-content">
@@ -199,7 +201,7 @@ export default function App() {
           user={user}
           clustersCount={clusters.length}
           onRefresh={fetchClusters} 
-          onBackToOverview={() => setActiveTab('overview')}
+          onBackToOverview={() => navigateToTab('overview')}
           onOpenAddModal={() => setShowAddModal(true)} 
           onOpenIncidentsModal={() => setShowIncidentsModal(true)}
           onOpenCostRadarModal={() => setShowCostRadarModal(true)}
@@ -251,7 +253,7 @@ export default function App() {
 
           return (
             <div className="stats-banner">
-              <div className="stat-card" style={{ gridColumn: 'span 2', cursor: 'pointer' }} onClick={() => { soundFx.playClick(); setActiveTab('overview'); }}>
+              <div className="stat-card" style={{ gridColumn: 'span 2', cursor: 'pointer' }} onClick={() => { soundFx.playClick(); navigateToTab('overview'); }}>
                 <div className="stat-title">Fleet Universe</div>
                 <div className="stat-value" style={{ color: '#FFFFFF', fontSize: '1.8rem' }}>
                   Real-time Health
@@ -261,25 +263,25 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => { soundFx.playClick(); setActiveTab('clusters'); }}>
+              <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => { soundFx.playClick(); navigateToTab('clusters'); }}>
                 <div className="stat-title">Total Clusters</div>
                 <div className="stat-value" style={{ color: 'var(--accent-cyan)' }}>{totalClustersCount}</div>
                 <div style={{ height: '4px', background: 'linear-gradient(90deg, #06B6D4, transparent)', borderRadius: '2px', marginTop: '6px' }} />
               </div>
 
-              <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => { soundFx.playClick(); setActiveTab('clusters'); }}>
+              <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => { soundFx.playClick(); navigateToTab('clusters'); }}>
                 <div className="stat-title">Healthy</div>
                 <div className="stat-value" style={{ color: '#10B981' }}>{healthyClustersCount}</div>
                 <div style={{ height: '4px', background: 'linear-gradient(90deg, #10B981, transparent)', borderRadius: '2px', marginTop: '6px' }} />
               </div>
 
-              <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => { soundFx.playClick(); setActiveTab('incidents'); }}>
+              <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => { soundFx.playClick(); navigateToTab('incidents'); }}>
                 <div className="stat-title">Warning</div>
                 <div className="stat-value" style={{ color: '#F59E0B' }}>{warningClustersCount}</div>
                 <div style={{ height: '4px', background: 'linear-gradient(90deg, #F59E0B, transparent)', borderRadius: '2px', marginTop: '6px' }} />
               </div>
 
-              <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => { soundFx.playClick(); setActiveTab('incidents'); }}>
+              <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => { soundFx.playClick(); navigateToTab('incidents'); }}>
                 <div className="stat-title">Critical</div>
                 <div className="stat-value" style={{ color: '#EF4444' }}>{criticalClustersCount}</div>
                 <div style={{ height: '4px', background: 'linear-gradient(90deg, #EF4444, transparent)', borderRadius: '2px', marginTop: '6px' }} />
@@ -300,125 +302,118 @@ export default function App() {
           );
         })()}
 
-        {/* Tab 1: OVERVIEW */}
-        {activeTab === 'overview' && (
-          <OverviewPage 
-            widgetOrder={widgetOrder}
-            setWidgetOrder={setWidgetOrder}
-            draggedWidget={draggedWidget}
-            setDraggedWidget={setDraggedWidget}
-            filteredClusters={filteredClusters}
-            clusters={clusters}
-            searchQuery={searchQuery}
-            setSearchQuery={setSearchQuery}
-            setSelectedCluster={setSelectedCluster}
-            setShowIncidentsModal={setShowIncidentsModal}
-            triggerToast={triggerToast}
-          />
-        )}
-
-        {/* Tab 2: CLUSTERS */}
-        {activeTab === 'clusters' && (
-          <ClustersPage 
-            filteredClusters={filteredClusters}
-            searchQuery={searchQuery}
-            setSearchQuery={setSearchQuery}
-            setSelectedCluster={setSelectedCluster}
-            setShowAddModal={setShowAddModal}
-            handleDeleteCluster={handleDeleteCluster}
-            handleDeleteAllClusters={handleDeleteAllClusters}
-          />
-        )}
-
-        {/* Tab 2.1: GITOPS DRIFT VIEW */}
-        {activeTab === 'gitops' && (
-          <GitOpsPage 
-            clusters={clusters} 
-            setShowGitOpsModal={setShowGitOpsModal} 
-          />
-        )}
-
-        {/* Tab 2.2: SLA REPORTS VIEW */}
-        {activeTab === 'reports' && (
-          <ReportsPage 
-            clusters={clusters} 
-            setShowReportModal={setShowReportModal} 
-          />
-        )}
-
-        {/* Tab 3: INCIDENTS */}
-        {activeTab === 'incidents' && (
-          <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '24px' }}>
-            <h3 style={{ fontSize: '1.2rem', marginBottom: '16px' }}>Active Incident Audit Log</h3>
-            <RecentIncidentsFeed 
-              searchQuery={searchQuery}
+        {(() => {
+          const overviewElement = (
+            <OverviewPage
+              widgetOrder={widgetOrder}
+              setWidgetOrder={setWidgetOrder}
+              draggedWidget={draggedWidget}
+              setDraggedWidget={setDraggedWidget}
+              filteredClusters={filteredClusters}
               clusters={clusters}
-              onOpenIncidentsModal={() => { soundFx.playClick(); setShowIncidentsModal(true); }} 
+              searchQuery={searchQuery}
+              setSearchQuery={setSearchQuery}
+              setSelectedCluster={setSelectedCluster}
+              setShowIncidentsModal={setShowIncidentsModal}
+              triggerToast={triggerToast}
             />
-          </div>
-        )}
+          );
+          const clustersElement = (
+            <ClustersPage
+              filteredClusters={filteredClusters}
+              searchQuery={searchQuery}
+              setSearchQuery={setSearchQuery}
+              setSelectedCluster={setSelectedCluster}
+              setShowAddModal={setShowAddModal}
+              handleDeleteCluster={handleDeleteCluster}
+              handleDeleteAllClusters={handleDeleteAllClusters}
+            />
+          );
+          const gitopsElement = <GitOpsPage clusters={clusters} setShowGitOpsModal={setShowGitOpsModal} />;
+          const reportsElement = <ReportsPage clusters={clusters} setShowReportModal={setShowReportModal} />;
+          const incidentsElement = (
+            <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '24px' }}>
+              <h3 style={{ fontSize: '1.2rem', marginBottom: '16px' }}>Active Incident Audit Log</h3>
+              <RecentIncidentsFeed
+                searchQuery={searchQuery}
+                clusters={clusters}
+                onOpenIncidentsModal={() => { soundFx.playClick(); setShowIncidentsModal(true); }}
+              />
+            </div>
+          );
+          const podsElement = <PodsPage clusters={clusters} />;
+          const nodesElement = <NodesPage clusters={clusters} />;
+          const namespacesElement = <NamespacesView clusters={clusters} />;
+          const resourcesElement = <ResourcesPage clusters={clusters} />;
+          const alertsElement = (
+            <AlertsPage
+              slackUrl={slackUrl}
+              setSlackUrl={setSlackUrl}
+              alertPersona={alertPersona}
+              setAlertPersona={setAlertPersona}
+              clusters={clusters}
+              handleSoundTest={handleSoundTest}
+              triggerToast={triggerToast}
+            />
+          );
+          const faqElement = (
+            <FaqPage
+              onOpenCopilot={() => {
+                const fab = document.getElementById('ai-copilot-fab');
+                if (fab) fab.click();
+              }}
+              onOpenDocs={() => setShowDocsModal(true)}
+            />
+          );
+          const auditElement = <AuditPage />;
+          const approvalsElement = <ApprovalsPage clusters={clusters} triggerToast={triggerToast} />;
+          const settingsElement = (
+            <SettingsPage
+              retentionDays={retentionDays}
+              setRetentionDays={setRetentionDays}
+              handlePurgeMetrics={handlePurgeMetrics}
+              triggerToast={triggerToast}
+            />
+          );
 
-        {/* Tab 4: PODS */}
-        {activeTab === 'pods' && (
-          <PodsPage clusters={clusters} />
-        )}
+          const tabElements = {
+            overview: overviewElement,
+            clusters: clustersElement,
+            gitops: gitopsElement,
+            reports: reportsElement,
+            incidents: incidentsElement,
+            pods: podsElement,
+            nodes: nodesElement,
+            namespaces: namespacesElement,
+            resources: resourcesElement,
+            alerts: alertsElement,
+            faq: faqElement,
+            audit: auditElement,
+            approvals: approvalsElement,
+            settings: settingsElement,
+          };
 
-        {/* Tab 5: NODES */}
-        {activeTab === 'nodes' && (
-          <NodesPage clusters={clusters} />
-        )}
-
-        {/* Tab 6: NAMESPACES */}
-        {activeTab === 'namespaces' && (
-          <NamespacesView clusters={clusters} />
-        )}
-
-        {/* Tab 7: RESOURCES */}
-        {activeTab === 'resources' && (
-          <ResourcesPage clusters={clusters} />
-        )}
-
-        {/* Tab 8: ALERTS */}
-        {activeTab === 'alerts' && (
-          <AlertsPage 
-            slackUrl={slackUrl}
-            setSlackUrl={setSlackUrl}
-            alertPersona={alertPersona}
-            setAlertPersona={setAlertPersona}
-            clusters={clusters}
-            handleSoundTest={handleSoundTest}
-            triggerToast={triggerToast}
-          />
-        )}
-
-        {/* Tab 8.5: FAQ & SECURITY WHITEPAPER */}
-        {activeTab === 'faq' && (
-          <FaqPage 
-            onOpenCopilot={() => {
-              const fab = document.getElementById('ai-copilot-fab');
-              if (fab) fab.click();
-            }}
-            onOpenDocs={() => setShowDocsModal(true)}
-          />
-        )}
-
-        {/* Tab 8b: AUDIT LOG */}
-        {activeTab === 'audit' && <AuditPage />}
-
-        {/* Tab 8c: REMEDIATION APPROVALS & POLICY */}
-        {activeTab === 'approvals' && (
-          <ApprovalsPage clusters={clusters} triggerToast={triggerToast} />
-        )}
-
-        {/* Tab 9: SETTINGS */}
-        {activeTab === 'settings' && (
-          <SettingsPage 
-            retentionDays={retentionDays}
-            setRetentionDays={setRetentionDays}
-            handlePurgeMetrics={handlePurgeMetrics}
-            triggerToast={triggerToast}
-          />
-        )}
+          return (
+            <Routes>
+              <Route path="/" element={tabElements[activeTab] || overviewElement} />
+              <Route path="/overview" element={overviewElement} />
+              <Route path="/clusters" element={clustersElement} />
+              <Route path="/gitops" element={gitopsElement} />
+              <Route path="/reports" element={reportsElement} />
+              <Route path="/incidents" element={incidentsElement} />
+              <Route path="/pods" element={podsElement} />
+              <Route path="/nodes" element={nodesElement} />
+              <Route path="/namespaces" element={namespacesElement} />
+              <Route path="/resources" element={resourcesElement} />
+              <Route path="/alerts" element={alertsElement} />
+              <Route path="/faq" element={faqElement} />
+              <Route path="/audit" element={auditElement} />
+              <Route path="/approvals" element={approvalsElement} />
+              <Route path="/settings" element={settingsElement} />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          );
+        })()}
 
       </main>
 

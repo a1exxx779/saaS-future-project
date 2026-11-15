@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { apiFetch } from '../api/client';
 import { X, DollarSign, Trash2, Zap, AlertCircle } from 'lucide-react';
 
 export default function CostRadarModal({ onClose }) {
@@ -6,7 +7,7 @@ export default function CostRadarModal({ onClose }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetch('/api/v1/cost-radar')
+    apiFetch('/api/v1/cost-radar')
       .then((res) => res.json())
       .then((data) => {
         setReport(data);

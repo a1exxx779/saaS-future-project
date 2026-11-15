@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { apiFetch } from '../api/client';
 import { Settings, Key, Trash2, Shield, Bot, Sparkles, Check, AlertCircle, Eye, EyeOff, Zap, FolderGit2, Plug, GitBranch, RefreshCw, Download } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 
@@ -27,7 +28,7 @@ export default function SettingsPage({
   const [savingGitops, setSavingGitops] = useState(false);
 
   useEffect(() => {
-    fetch('/api/v1/settings/ai-config')
+    apiFetch('/api/v1/settings/ai-config')
       .then(res => res.json())
       .then(data => {
         if (data) {
@@ -43,7 +44,7 @@ export default function SettingsPage({
       })
       .catch(() => {});
 
-    fetch('/api/v1/gitops/config')
+    apiFetch('/api/v1/gitops/config')
       .then(res => res.json())
       .then(data => {
         if (data.repo_url) setGitopsRepoUrl(data.repo_url);
@@ -61,7 +62,7 @@ export default function SettingsPage({
     soundFx.playClick();
     setLoadingModels(true);
     try {
-      const res = await fetch('/api/v1/settings/ai-config/models', {
+      const res = await apiFetch('/api/v1/settings/ai-config/models', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -96,7 +97,7 @@ export default function SettingsPage({
     setVerifying(true);
     setVerifyStatus(null);
     try {
-      const res = await fetch('/api/v1/settings/ai-config/verify', {
+      const res = await apiFetch('/api/v1/settings/ai-config/verify', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -129,7 +130,7 @@ export default function SettingsPage({
   const handleSaveAI = async () => {
     soundFx.playClick();
     try {
-      const res = await fetch('/api/v1/settings/ai-config', {
+      const res = await apiFetch('/api/v1/settings/ai-config', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -153,7 +154,7 @@ export default function SettingsPage({
     soundFx.playClick();
     setSavingGitops(true);
     try {
-      const res = await fetch('/api/v1/gitops/repository/connect', {
+      const res = await apiFetch('/api/v1/gitops/repository/connect', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -178,7 +179,7 @@ export default function SettingsPage({
   const handleExportBackup = async () => {
     soundFx.playClick();
     try {
-      const res = await fetch('/api/v1/system/export');
+      const res = await apiFetch('/api/v1/system/export');
       if (!res.ok) {
         if (triggerToast) triggerToast("Failed to export tenant backup.", "error");
         return;

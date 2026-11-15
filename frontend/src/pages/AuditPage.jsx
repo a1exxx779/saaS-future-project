@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { apiFetch } from '../api/client';
 import { ShieldCheck, RefreshCw, Filter } from 'lucide-react';
 
 export default function AuditPage() {
@@ -16,7 +17,7 @@ export default function AuditPage() {
       if (selectedAction) params.set('action', selectedAction);
       const token = localStorage.getItem('zelqora_token') || localStorage.getItem('access_token');
       const headers = token ? { Authorization: `Bearer ${token}` } : {};
-      const res = await fetch(`/api/v1/audit-logs?${params.toString()}`, { headers });
+      const res = await apiFetch(`/api/v1/audit-logs?${params.toString()}`, { headers });
       const data = await res.json();
       if (!res.ok) {
         throw new Error(data.detail || `HTTP ${res.status}`);

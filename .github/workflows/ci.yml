@@ -47,9 +47,37 @@ jobs:
           export PYTHONPATH=backend
           python -m pytest
 
+  test-frontend:
+    name: Frontend ESLint, Vitest & Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 20
+
+      - name: Install Frontend Dependencies
+        run: |
+          cd frontend && npm ci
+
+      - name: Run ESLint
+        run: |
+          cd frontend && npm run lint
+
+      - name: Run Vitest Unit Tests
+        run: |
+          cd frontend && npm run test
+
+      - name: Build Frontend
+        run: |
+          cd frontend && npm run build
+
   playwright-e2e:
     name: Playwright Unified API & UI E2E
-    needs: test-backend
+    needs: [test-backend, test-frontend]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
