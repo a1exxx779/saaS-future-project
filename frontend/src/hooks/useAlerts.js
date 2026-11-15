@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { soundFx } from '../utils/audioFx';
+import { apiFetch } from '../api/client';
 
 export function useAlerts(clusters = [], externalTriggerToast = null) {
   const [alertToast, setAlertToast] = useState(null);
@@ -43,7 +44,7 @@ export function useAlerts(clusters = [], externalTriggerToast = null) {
       const topIssue = allLiveIssues[0];
       triggerToast(`🚨 Alert dispatched: Pod ${topIssue.pod_name} is ${topIssue.status} in ${topIssue.namespace} (${topIssue.cluster_name})`, "warning");
       try {
-        await fetch('/api/v1/alerts/test', {
+        await apiFetch('/api/v1/alerts/test', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -61,7 +62,7 @@ export function useAlerts(clusters = [], externalTriggerToast = null) {
       const firstCluster = activeClusters[0];
       triggerToast(`✅ All ${activeClusters.length} connected cluster(s) are 100% healthy. Test alert signal dispatched.`, "success");
       try {
-        await fetch('/api/v1/alerts/test', {
+        await apiFetch('/api/v1/alerts/test', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -80,7 +81,7 @@ export function useAlerts(clusters = [], externalTriggerToast = null) {
   const handlePurgeMetrics = async () => {
     soundFx.playClick();
     try {
-      const res = await fetch(`/api/v1/system/purge-metrics?days=${retentionDays}`, { method: 'POST' });
+      const res = await apiFetch(`/api/v1/system/purge-metrics?days=${retentionDays}`, { method: 'POST' });
       if (res.ok) {
         triggerToast(`Purged telemetry log entries older than ${retentionDays} days!`, "success");
       } else {

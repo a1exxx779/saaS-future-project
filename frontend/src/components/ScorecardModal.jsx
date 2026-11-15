@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { apiFetch } from '../api/client';
 import { X, Award, CheckCircle2, Copy, ExternalLink, ShieldCheck } from 'lucide-react';
 
 export default function ScorecardModal({ clusterId, onClose }) {
@@ -6,7 +7,7 @@ export default function ScorecardModal({ clusterId, onClose }) {
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
-    fetch(`/api/v1/scorecard/${clusterId || 'cluster-01'}`)
+    apiFetch(`/api/v1/scorecard/${clusterId || 'cluster-01'}`)
       .then((res) => res.json())
       .then((data) => setScorecard(data))
       .catch(() => setScorecard(getFallbackScorecard(clusterId)));

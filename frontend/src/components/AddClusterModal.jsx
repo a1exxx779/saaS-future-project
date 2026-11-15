@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { X, Upload, Server, Sparkles, CheckCircle, AlertCircle, RefreshCw, Terminal, Shield, Copy, Check, Radio } from 'lucide-react';
+import { Upload, Server, Sparkles, CheckCircle, AlertCircle, RefreshCw, Terminal, Shield, Copy, Check, Radio } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
+import Modal from './Modal';
+import { apiFetch } from '../api/client';
 
 export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
   const [activeTab, setActiveTab] = useState('direct'); // 'direct' | 'agent' | 'demo'
@@ -22,7 +24,7 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
 
   const fetchDiscoveredContexts = async () => {
     try {
-      const res = await fetch('/api/v1/clusters/discover');
+      const res = await apiFetch('/api/v1/clusters/discover');
       if (res.ok) {
         const data = await res.json();
         setDiscoveredClusters(data.discovered_clusters || []);
@@ -57,7 +59,7 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
     soundFx.playClick();
 
     try {
-      const res = await fetch('/api/v1/clusters/validate', {
+      const res = await apiFetch('/api/v1/clusters/validate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -134,15 +136,17 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
   };
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-content" style={{ maxWidth: '680px' }} onClick={(e) => e.stopPropagation()}>
-        <div className="modal-header">
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <Server size={22} color="var(--accent-cyan)" />
-            <h2>Connect & Register Kubernetes Cluster</h2>
-          </div>
-          <button className="close-btn" onClick={onClose}><X size={20} /></button>
+    <Modal
+      onClose={onClose}
+      maxWidth="680px"
+      ariaLabelledBy="add-cluster-modal-title"
+      headerContent={(
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <Server size={22} color="var(--accent-cyan)" />
+          <h2 id="add-cluster-modal-title">Connect & Register Kubernetes Cluster</h2>
         </div>
+      )}
+    >
 
         {/* Mode Selector Tabs */}
         <div style={{
@@ -514,7 +518,6 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
             </div>
           </div>
         </form>
-      </div>
-    </div>
+    </Modal>
   );
 }

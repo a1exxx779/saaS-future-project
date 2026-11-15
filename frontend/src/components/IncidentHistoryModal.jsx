@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { apiFetch } from '../api/client';
 import { X, CheckCircle2, ShieldAlert, FileText } from 'lucide-react';
 
 export default function IncidentHistoryModal({ onClose }) {
@@ -8,7 +9,7 @@ export default function IncidentHistoryModal({ onClose }) {
   const handleAssignIncident = async (incId, currentOwner) => {
     const nextOwner = currentOwner && currentOwner !== 'unassigned' ? 'unassigned' : 'sre-oncall@zelqora.io';
     try {
-      const res = await fetch(`/api/v1/incidents/${incId}/assign`, {
+      const res = await apiFetch(`/api/v1/incidents/${incId}/assign`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ assigned_to: nextOwner }),
@@ -25,7 +26,7 @@ export default function IncidentHistoryModal({ onClose }) {
 
   const handleExportPostmortem = async (incId) => {
     try {
-      const res = await fetch(`/api/v1/incidents/${incId}/postmortem?format=md`);
+      const res = await apiFetch(`/api/v1/incidents/${incId}/postmortem?format=md`);
       if (res.ok) {
         const mdText = await res.text();
         const blob = new Blob([mdText], { type: 'text/markdown;charset=utf-8' });
@@ -42,7 +43,7 @@ export default function IncidentHistoryModal({ onClose }) {
   };
 
   useEffect(() => {
-    fetch('/api/v1/incidents')
+    apiFetch('/api/v1/incidents')
       .then((res) => res.json())
       .then((data) => {
         setIncidents(data);

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { apiFetch } from '../api/client';
 import { GitBranch, GitCommit, RefreshCw, FolderGit2, CheckCircle2 } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 import BranchCombobox from '../components/BranchCombobox';
@@ -9,7 +10,7 @@ export default function GitOpsPage({ clusters, setShowGitOpsModal }) {
   const [availableBranches, setAvailableBranches] = useState(['main', 'develop', 'master', 'staging', 'release/v1.0']);
 
   useEffect(() => {
-    fetch('/api/v1/gitops/config')
+    apiFetch('/api/v1/gitops/config')
       .then(res => res.json())
       .then(data => {
         if (data.target_branch) setActiveBranch(data.target_branch);
@@ -22,7 +23,7 @@ export default function GitOpsPage({ clusters, setShowGitOpsModal }) {
   const handleSwitchBranch = (branch) => {
     soundFx.playClick();
     setActiveBranch(branch);
-    fetch('/api/v1/gitops/config', {
+    apiFetch('/api/v1/gitops/config', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ target_branch: branch })

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { apiFetch } from '../api/client';
 import { X, FileText, Download, TrendingUp, ShieldCheck, DollarSign, Clock, Zap, CheckCircle2, Copy, AlertTriangle, Trash2, ArrowRight } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 
@@ -19,7 +20,7 @@ export default function FleetReportModal({ clusters = [], onClose }) {
     setLoading(true);
     try {
       // Fetch JSON summary
-      const resJson = await fetch(`/api/v1/reports/fleet-summary?format=json&_t=${Date.now()}`, { cache: 'no-store' });
+      const resJson = await apiFetch(`/api/v1/reports/fleet-summary?format=json&_t=${Date.now()}`, { cache: 'no-store' });
       if (resJson.ok) {
         const data = await resJson.json();
         setReportData(data);
@@ -28,7 +29,7 @@ export default function FleetReportModal({ clusters = [], onClose }) {
       }
 
       // Fetch Raw Markdown
-      const resMd = await fetch(`/api/v1/reports/fleet-summary?format=markdown&_t=${Date.now()}`, { cache: 'no-store' });
+      const resMd = await apiFetch(`/api/v1/reports/fleet-summary?format=markdown&_t=${Date.now()}`, { cache: 'no-store' });
       if (resMd.ok) {
         const text = await resMd.text();
         setRawMarkdown(text);
@@ -46,7 +47,7 @@ export default function FleetReportModal({ clusters = [], onClose }) {
 
   const fetchCostRadar = async () => {
     try {
-      const res = await fetch('/api/v1/cost-radar');
+      const res = await apiFetch('/api/v1/cost-radar');
       if (res.ok) {
         const data = await res.json();
         setCostRadarData(data);

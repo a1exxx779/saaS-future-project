@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
-import { X, ShieldCheck } from 'lucide-react';
+import { ShieldCheck } from 'lucide-react';
+import Modal from './Modal';
+import { apiFetch } from '../api/client';
 
 export default function AuthModal({ onClose, onAuthSuccess }) {
   const [isLogin, setIsLogin] = useState(true);
@@ -21,7 +23,7 @@ export default function AuthModal({ onClose, onAuthSuccess }) {
       : { email, password, full_name: fullName, invite_token: inviteToken.trim() || undefined };
 
     try {
-      const res = await fetch(endpoint, {
+      const res = await apiFetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
@@ -51,13 +53,13 @@ export default function AuthModal({ onClose, onAuthSuccess }) {
     setErrorMsg('');
     setSubmitting(true);
     try {
-      let res = await fetch('/api/v1/auth/login', {
+      let res = await apiFetch('/api/v1/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: 'admin@zelqora.io', password: 'zelqora2026!' })
       });
       if (res.status === 401) {
-        res = await fetch('/api/v1/auth/register', {
+        res = await apiFetch('/api/v1/auth/register', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ email: 'admin@zelqora.io', password: 'zelqora2026!', full_name: 'Fleet Administrator' })
@@ -78,12 +80,11 @@ export default function AuthModal({ onClose, onAuthSuccess }) {
   };
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-content" style={{ maxWidth: '440px' }} onClick={(e) => e.stopPropagation()}>
-        <div className="modal-header">
-          <h2>{isLogin ? 'Sign In to ZELQORA' : 'Create ZELQORA Account'}</h2>
-          <button className="close-btn" onClick={onClose}><X size={20} /></button>
-        </div>
+    <Modal
+      onClose={onClose}
+      title={isLogin ? 'Sign In to ZELQORA' : 'Create ZELQORA Account'}
+      maxWidth="440px"
+    >
 
         <div style={{ display: 'flex', gap: '8px', marginBottom: '20px', background: 'rgba(0,0,0,0.3)', padding: '4px', borderRadius: '8px' }}>
           <button 
@@ -178,7 +179,6 @@ export default function AuthModal({ onClose, onAuthSuccess }) {
             <span>{submitting ? 'Authenticating...' : (isLogin ? 'Sign In' : 'Create Account')}</span>
           </button>
         </form>
-      </div>
-    </div>
+    </Modal>
   );
 }

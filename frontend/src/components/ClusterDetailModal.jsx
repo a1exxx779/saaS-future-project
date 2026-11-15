@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { apiFetch } from '../api/client';
 import { Server, AlertOctagon, Layers, X, AlertTriangle, Bot, Copy, Check, ShieldAlert, ShieldCheck, Zap, Clock, XCircle, Terminal, ChevronDown, ChevronUp, Trash2, Key, RefreshCw, Search, Activity, CheckCircle2, PlusCircle } from 'lucide-react';
 import { classifyRemediationAction } from '../utils/remediationClassifier';
 import {
@@ -30,7 +31,7 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }
 
   useEffect(() => {
     if (cluster) {
-      fetch(`/api/v1/clusters/${cluster.cluster_id}/events`)
+      apiFetch(`/api/v1/clusters/${cluster.cluster_id}/events`)
         .then((res) => res.json())
         .then((data) => setEvents(data))
         .catch(() => setEvents(getFallbackEvents()));
@@ -42,7 +43,7 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }
   const fetchRemediationStatus = async () => {
     if (!cluster) return;
     try {
-      const res = await fetch(`/api/v1/clusters/${cluster.cluster_id}/remediation-status`);
+      const res = await apiFetch(`/api/v1/clusters/${cluster.cluster_id}/remediation-status`);
       if (res.ok) {
         const data = await res.json();
         if (data && data.actions) {
@@ -59,7 +60,7 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }
     setAiScanLoading(true);
     setAiScanResult(null);
     try {
-      const res = await fetch(`/api/v1/clusters/${cluster.cluster_id}/ai-scan?auto_heal=true`, {
+      const res = await apiFetch(`/api/v1/clusters/${cluster.cluster_id}/ai-scan?auto_heal=true`, {
         method: 'POST'
       });
       const data = await res.json();
@@ -77,7 +78,7 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }
 
   const fetchTokenInfo = async () => {
     try {
-      const res = await fetch(`/api/v1/clusters/${cluster.cluster_id}/token`);
+      const res = await apiFetch(`/api/v1/clusters/${cluster.cluster_id}/token`);
       if (res.ok) {
         const data = await res.json();
         setTokenInfo(data);
@@ -96,7 +97,7 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }
     }
     setRotatingToken(true);
     try {
-      const res = await fetch(`/api/v1/clusters/${cluster.cluster_id}/token/rotate`, { method: 'POST' });
+      const res = await apiFetch(`/api/v1/clusters/${cluster.cluster_id}/token/rotate`, { method: 'POST' });
       if (res.ok) {
         const data = await res.json();
         setTokenInfo(data);
@@ -128,7 +129,7 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }
     setHealingLoading(true);
     setHealingResult(null);
     try {
-      const res = await fetch(`/api/v1/clusters/${cluster.cluster_id}/self-heal?pod_name=${podName}&namespace=${namespace}&action=${action}`, {
+      const res = await apiFetch(`/api/v1/clusters/${cluster.cluster_id}/self-heal?pod_name=${podName}&namespace=${namespace}&action=${action}`, {
         method: 'POST'
       });
       const data = await res.json();
