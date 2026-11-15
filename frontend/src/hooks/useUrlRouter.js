@@ -85,6 +85,8 @@ export function useUrlRouter({ activeTab, setActiveTab, selectedCluster, setSele
     const currentCluster = searchParams.get('cluster') || null;
     const nextCluster = selectedCluster?.cluster_id || null;
     if (currentCluster === nextCluster) return;
+    // Preserve deep-linked ?cluster= on initial load until clusters have loaded
+    if (!nextCluster && currentCluster && clusters.length === 0) return;
 
     const nextParams = new URLSearchParams(searchParams);
     if (nextCluster) {
