@@ -192,7 +192,7 @@ def _fire_and_forget_broadcast(payload: dict) -> None:
         if loop.is_running():
             asyncio.create_task(broadcaster.broadcast(payload))
     except Exception as exc:
-        logging.getLogger(__name__).warning("Background operational operation failed: %s", exc)
+        logging.getLogger(__name__).warning("Remote Git branch discovery failed (%s)", type(exc).__name__)
 
 
 @router.post("/clusters/{cluster_id}/self-heal")
@@ -901,7 +901,7 @@ def _get_active_git_commit(branch: str = "main") -> str:
         if res.returncode == 0 and res.stdout.strip():
             return f"{branch} @ {res.stdout.strip()}"
     except Exception as exc:
-        logging.getLogger(__name__).warning("Background operational operation failed: %s", exc)
+        logging.getLogger(__name__).warning("Remote Git branch discovery failed (%s)", type(exc).__name__)
     return f"{branch} @ commit-{hashlib.md5(branch.encode()).hexdigest()[:7]}"
 
 
@@ -949,7 +949,7 @@ def _discover_remote_branches(repo_url: str, auth_token: Optional[str] = None) -
                     if b_name and b_name not in discovered_branches:
                         discovered_branches.append(b_name)
     except Exception as exc:
-        logging.getLogger(__name__).warning("Background operational operation failed: %s", exc)
+        logging.getLogger(__name__).warning("Remote Git branch discovery failed (%s)", type(exc).__name__)
 
     if not discovered_branches:
         # Fallback if offline or invalid repo
