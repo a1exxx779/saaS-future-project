@@ -1,5 +1,43 @@
 # Changelog
 
+## [1.13.0](https://github.com/a1exxx779/saaS-future-project/compare/zelqora-v1.12.0...zelqora-v1.13.0) (2026-11-15)
+
+
+### Features
+
+* **agent,ci:** unify agent single source of truth, Helm RBAC profiles, and CI polish (Step 12) ([a5e5afb](https://github.com/a1exxx779/saaS-future-project/commit/a5e5afb53ee8b7996302f4e0b9c011b9576a9494))
+* **ci:** add parallel PostgreSQL integration job, Compose smoke test, and github-script@v9 ([639771d](https://github.com/a1exxx779/saaS-future-project/commit/639771dbbdb76e348bb492ee242bfe3a972cd782))
+* complete target architecture §13 and essential audit gaps §11 ([5939194](https://github.com/a1exxx779/saaS-future-project/commit/59391944f7551021da1cfcc5da75d579592c97b2))
+* **devops:** gate deploy on CI, add nginx /api proxy, harden Dockerfiles, and untrack test-results ([8907514](https://github.com/a1exxx779/saaS-future-project/commit/89075149bc80b9d61a2b3c7d4a89af0e42096c60))
+* implement phase 4 differentiators for security, finops, rl, and ollama ([2a5b895](https://github.com/a1exxx779/saaS-future-project/commit/2a5b8952dd57fb96165953899d729c4847502613))
+* **phase1:** add connection_mode column, return QUEUED on self-heal, and remove testclient IP rate-limit bypass ([d4dac6c](https://github.com/a1exxx779/saaS-future-project/commit/d4dac6caa2c7f7ace8c12a255217c601b419e5c0))
+* **phase3:** frontend foundation, real direct-mode, onboarding UX, and enterprise integrations (Steps 17-20) ([ac038c4](https://github.com/a1exxx779/saaS-future-project/commit/ac038c4cfd48a13046b48ebbf8d510fe0ed054b5))
+* **security:** add RBAC, multi-tenant org scoping, audit log, and Alembic migration 003 ([ba1d7a3](https://github.com/a1exxx779/saaS-future-project/commit/ba1d7a33a71489cd8864f778de9894ff64c3143a))
+* **security:** close API auth gaps, eliminate terminal RCE, validate inputs, and encrypt secrets at rest ([55ccc6a](https://github.com/a1exxx779/saaS-future-project/commit/55ccc6a1f77927317552f846dcd8b48a12bb04e0))
+* **sre:** async AI worker, snapshot history, policy engine & auto-rollback (Steps 13-15) ([f82daa4](https://github.com/a1exxx779/saaS-future-project/commit/f82daa4612f5fca60c046bf65be65b4c7e61c381))
+
+
+### Bug Fixes
+
+* **api:** keep /api/v1/health public for CI, Docker, and load balancer probes ([54c2d50](https://github.com/a1exxx779/saaS-future-project/commit/54c2d50b4616ca1dff7a5948dee2832d646f13c7))
+* **ci,security:** add cryptography dep, fix WS auth, remove legacy token defaults, and update E2E/CI auth ([8613826](https://github.com/a1exxx779/saaS-future-project/commit/86138266e13e97c79fa991947f87cbc28331e629))
+* **ci:** fix unindented block scalar in pr-bot.yml and use step outputs in deploy.yml ([65eb943](https://github.com/a1exxx779/saaS-future-project/commit/65eb943c22224b782929657ca8af292b3406d625))
+* **ci:** use valid aquasecurity/trivy-action@v0.36.0 tag in deploy.yml ([4053de0](https://github.com/a1exxx779/saaS-future-project/commit/4053de091fe17d27fd4465299e397b6a6b891d62))
+* **clusters,e2e:** allow agent-push cluster registration without kubeconfig YAML probe and serialize E2E setup ([4f3283e](https://github.com/a1exxx779/saaS-future-project/commit/4f3283ea07bf08b004bbf47615a31a6807596769))
+* complete executive report, schema metadata, org SSE, and UI evidence polish ([48d9a85](https://github.com/a1exxx779/saaS-future-project/commit/48d9a85b268c29f5aed478832818429639c12a42))
+* **db:** explicitly select psycopg2 driver for postgresql:// URLs in SQLAlchemy and Alembic ([9d5f486](https://github.com/a1exxx779/saaS-future-project/commit/9d5f486ad133b14037d4d9a18c29e1bb80e5772e))
+* **migrations:** shorten revision id 003_rbac_audit_schema to fit Postgres VARCHAR(32) ([450ee6a](https://github.com/a1exxx779/saaS-future-project/commit/450ee6a0de2235a3ab58bddd90d5ca0e129a24a1))
+* resolve post-audit UI-to-backend, Ollama keyless, and scan policy gaps ([186b8b5](https://github.com/a1exxx779/saaS-future-project/commit/186b8b5b6b6ce3cc7edf2bd8b13ec92ba4de8c11))
+* **security,tenant,telemetry:** harden multi-tenant isolation, policy enforcement, live GitOps YAML diff, PVC waste, and Trivy scanner integration ([7fcd77b](https://github.com/a1exxx779/saaS-future-project/commit/7fcd77b67d79fde7182a4e5998365a5a3c794211))
+* **security:** bump pinned kubectl to v1.37.2 in agent image to patch CVE-2025-68121 ([73343f9](https://github.com/a1exxx779/saaS-future-project/commit/73343f979ec5697a7ca41d4ae931144bb67fc9c6))
+* **security:** upgrade Alpine packages in frontend image to patch CVE-2026-111497 ([dbb3c03](https://github.com/a1exxx779/saaS-future-project/commit/dbb3c03777358d49b0d072b1425e036e3501cd92))
+* serve standalone push_agent.py and enforce org scoping on webhook & copilot stats ([2e3559d](https://github.com/a1exxx779/saaS-future-project/commit/2e3559da02ae46df0513df4df4a4d5df417234dc))
+
+
+### Performance Improvements
+
+* **ci,deploy:** parallelize matrix deploys, add Buildx GHA cache, and remove duplicate builds ([888a25c](https://github.com/a1exxx779/saaS-future-project/commit/888a25cce1608c95d8f03a3b2b4462c5117285aa))
+
 ## [1.12.0](https://github.com/a1exxx779/saaS-future-project/compare/zelqora-v1.11.0...zelqora-v1.12.0) (2026-11-14)
 
 
