@@ -5,7 +5,7 @@ clusterToken: ""  # Set to the dynamic token issued upon cluster registration
 clusterId: ""     # Optional registered cluster ID
 clusterName: "Private-AKS-VNet-Cluster"
 pollInterval: "30"
-autoUpdateAgent: "false"
+# Upgrades are performed via `helm upgrade --set image.tag=<version>` (or `/api/v1/agent/checksum` SHA-256 verification for standalone installs).
 
 rbac:
   # "readonly" (default, safest) | "remediation" (grants pod delete & deployment patch for self-healing)

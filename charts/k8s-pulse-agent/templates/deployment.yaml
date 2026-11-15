@@ -32,8 +32,6 @@ spec:
               value: {{ .Values.clusterName | quote }}
             - name: POLL_INTERVAL
               value: {{ .Values.pollInterval | quote }}
-            - name: AUTO_UPDATE_AGENT
-              value: {{ .Values.autoUpdateAgent | default "false" | quote }}
           resources:
             limits:
               cpu: {{ .Values.resources.limits.cpu }}

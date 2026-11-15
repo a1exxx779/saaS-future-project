@@ -33,6 +33,7 @@ export default function AuthModal({ onClose, onAuthSuccess }) {
       }
 
       localStorage.setItem('zelqora_token', data.access_token);
+      if (data.refresh_token) localStorage.setItem('zelqora_refresh_token', data.refresh_token);
       localStorage.setItem('zelqora_user', JSON.stringify(data.user));
 
       onAuthSuccess(data.user, data.access_token);
@@ -65,6 +66,7 @@ export default function AuthModal({ onClose, onAuthSuccess }) {
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Demo login failed");
       localStorage.setItem('zelqora_token', data.access_token);
+      if (data.refresh_token) localStorage.setItem('zelqora_refresh_token', data.refresh_token);
       localStorage.setItem('zelqora_user', JSON.stringify(data.user));
       onAuthSuccess(data.user, data.access_token);
       onClose();

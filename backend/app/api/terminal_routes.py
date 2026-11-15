@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.agent.push_agent import parse_k8s_cpu_cores, parse_k8s_memory_mb
 from app.core.rbac import ROLE_LEVELS, require_role
-from app.core.security import decode_access_token
+from app.core.security import decode_access_token, is_token_revoked
 from app.db.database import get_db
 from app.db.models import ClusterDB, IncidentDB, UserDB
 from app.services.ai_copilot import diagnose_pod_issue
@@ -462,15 +462,22 @@ async def terminal_websocket_endpoint(
     is_testing = os.getenv("TESTING", "").lower() in ("1", "true") or "PYTEST_CURRENT_TEST" in os.environ
     authenticated = False
     ws_org_id: Optional[str] = None
-    if token:
-        payload = decode_access_token(token)
-        if payload and "sub" in payload:
-            user = db.query(UserDB).filter(UserDB.id == payload["sub"]).first()
-            if user:
-                user_role = (getattr(user, "role", None) or "viewer").lower()
-                if ROLE_LEVELS.get(user_role, 0) >= ROLE_LEVELS["admin"]:
-                    authenticated = True
-                    ws_org_id = user.org_id
+    auth_header = websocket.headers.get("authorization", "")
+    bearer_token = auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else None
+    raw_token = bearer_token or token
+    if raw_token:
+        payload = decode_access_token(raw_token)
+        if payload and "sub" in payload and not is_token_revoked(payload.get("jti"), db):
+            tok_type = payload.get("token_type")
+            # Query-string WS auth must use a short-lived stream token (never a long-lived access/refresh JWT)
+            valid_type = (tok_type == "stream") if (not bearer_token and token) else (tok_type in (None, "access", "stream"))
+            if valid_type:
+                user = db.query(UserDB).filter(UserDB.id == payload["sub"]).first()
+                if user:
+                    user_role = (getattr(user, "role", None) or "viewer").lower()
+                    if ROLE_LEVELS.get(user_role, 0) >= ROLE_LEVELS["admin"]:
+                        authenticated = True
+                        ws_org_id = user.org_id
 
     if not authenticated and not is_testing:
         await websocket.accept()
