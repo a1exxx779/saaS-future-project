@@ -4,14 +4,18 @@ import logging
 from datetime import datetime, timezone
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
+from starlette.concurrency import run_in_threadpool
 
 from app.api.telemetry_routes import broadcaster, is_auto_heal_throttled
 from app.core.crypto import decrypt_secret
+from app.core.leader_lock import DistributedLeaderLock
+from app.core.observability import metrics_registry
 from app.db.database import SessionLocal
 from app.db.models import AlertConfigDB, ClusterDB, IncidentDB, RemediationActionDB, utc_now_str
 from app.k8s.collector import K8sClusterCollector
 from app.models.schemas import ClusterOverview, NamespaceUsage, NodeStatus, PodIssue
 from app.services.ai_gateway import _AI_CONFIG, infer_action_type_from_issue
+from app.services.metrics_trend import purge_expired_metrics
 from app.services.notifier import dispatch_webhook_notification
 
 logger = logging.getLogger("cluster_poller")
@@ -22,10 +26,13 @@ class ClusterPollerService:
         self.poll_interval = poll_interval_seconds
         self.scheduler = AsyncIOScheduler()
         self.is_running = False
+        self.leader_lock = DistributedLeaderLock("cluster_poller", ttl_seconds=max(30, poll_interval_seconds * 3))
+        self.purge_lock = DistributedLeaderLock("metrics_purge", ttl_seconds=300)
 
     def start(self):
         if not self.is_running:
             self.scheduler.add_job(self.poll_all_clusters, "interval", seconds=self.poll_interval, id="k8s_cluster_poller", replace_existing=True)
+            self.scheduler.add_job(self.purge_expired_metrics_job, "interval", hours=6, id="metrics_retention_purge", replace_existing=True)
             self.scheduler.start()
             self.is_running = True
             logger.info(f"Started ClusterPollerService with fast liveness interval: {self.poll_interval}s")
@@ -36,22 +43,57 @@ class ClusterPollerService:
             self.is_running = False
             logger.info("Stopped ClusterPollerService.")
 
-    async def poll_all_clusters(self):
+    @staticmethod
+    def _load_clusters_sync(db):
+        return db.query(ClusterDB).all()
+
+    @staticmethod
+    def _run_purge_sync() -> int:
         db = SessionLocal()
         try:
-            clusters = db.query(ClusterDB).all()
+            return purge_expired_metrics(db)
+        finally:
+            db.close()
+
+    async def purge_expired_metrics_job(self):
+        acquired = await run_in_threadpool(self.purge_lock.try_acquire)
+        if not acquired:
+            return 0
+        try:
+            return await run_in_threadpool(self._run_purge_sync)
+        except Exception as exc:
+            logger.error("Error in purge_expired_metrics_job: %s", exc)
+            metrics_registry.inc_error("metrics_purge")
+            return 0
+        finally:
+            await run_in_threadpool(self.purge_lock.release)
+
+    async def poll_all_clusters(self):
+        acquired = await run_in_threadpool(self.leader_lock.try_acquire)
+        if not acquired:
+            metrics_registry.inc_poller_run("skipped_not_leader")
+            return
+
+        db = SessionLocal()
+        try:
+            clusters = await run_in_threadpool(self._load_clusters_sync, db)
 
             for cluster in clusters:
                 try:
                     await self._evaluate_cluster_health(db, cluster)
                 except Exception as e:
                     logger.error(f"Error evaluating cluster {cluster.name}: {e}")
+                    metrics_registry.inc_error("poller_cluster")
 
-            db.commit()
+            await run_in_threadpool(db.commit)
+            metrics_registry.inc_poller_run("success")
         except Exception as e:
             logger.error(f"Error in poll_all_clusters loop: {e}")
+            metrics_registry.inc_poller_run("error")
+            metrics_registry.inc_error("poller")
         finally:
-            db.close()
+            await run_in_threadpool(db.close)
+            await run_in_threadpool(self.leader_lock.release)
 
     async def _evaluate_cluster_health(self, db, cluster: ClusterDB):
         now = datetime.now(timezone.utc)
@@ -86,8 +128,9 @@ class ClusterPollerService:
                                         "timestamp": now.isoformat(),
                                     }
                                 )
-                            except Exception:
-                                pass
+                            except Exception as exc:
+                                logger.warning("Failed to broadcast cluster telemetry update for %s: %s", cluster.id, exc)
+                                metrics_registry.inc_error("poller_broadcast")
 
                         if age_sec > 180 and status_changed:
                             await self._dispatch_deadmans_alert(db, cluster)
