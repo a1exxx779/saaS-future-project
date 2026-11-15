@@ -36,6 +36,7 @@ from app.models.schemas import (
     WorkloadSummary,
 )
 from app.services.ai_copilot import diagnose_pod_issue
+from app.services.ai_learning import enrich_deterministic_diagnosis_with_memory
 from app.services.analysis_worker import get_cached_diagnosis
 from app.services.audit import get_client_ip, record_audit_event
 from app.services.metrics_trend import generate_24h_metrics_trend
@@ -81,6 +82,30 @@ def health_check():
     return {"status": "healthy", "service": settings.PROJECT_NAME, "timestamp": datetime.now(timezone.utc).isoformat()}
 
 
+def _build_overview_from_telemetry(c: ClusterDB, telemetry: dict, token_pfx: Optional[str]) -> ClusterOverview:
+    """Builds a ClusterOverview response DTO from stored JSON telemetry without dropping agent metadata."""
+    return ClusterOverview(
+        cluster_id=c.id,
+        name=c.name,
+        provider=c.provider,
+        overall_status=c.overall_status,
+        total_nodes=c.total_nodes,
+        ready_nodes=c.ready_nodes,
+        total_pods=c.total_pods,
+        problematic_pods_count=c.problematic_pods_count,
+        nodes=[NodeStatus(**n) for n in telemetry.get("nodes", []) if isinstance(n, dict)],
+        issues=[PodIssue(**i) for i in telemetry.get("issues", []) if isinstance(i, dict)],
+        namespaces=[NamespaceUsage(**ns) for ns in telemetry.get("namespaces", []) if isinstance(ns, dict)],
+        workloads=[WorkloadSummary(**w) for w in telemetry.get("workloads", []) if isinstance(w, dict)],
+        security_findings=[sf for sf in (telemetry.get("security_findings") or []) if isinstance(sf, dict)],
+        last_checked_at=c.last_telemetry_pushed_at or datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
+        agent_version=telemetry.get("agent_version"),
+        token_prefix=token_pfx,
+        is_mock=c.is_mock,
+        connection_mode=c.connection_mode,
+    )
+
+
 @router.get("/clusters", response_model=list[ClusterOverview])
 def list_clusters(db: Session = Depends(get_db), user: UserDB = Depends(require_role("viewer"))):
     cache_key = f"clusters_list_{user.org_id}"
@@ -96,23 +121,7 @@ def list_clusters(db: Session = Depends(get_db), user: UserDB = Depends(require_
         if c.raw_telemetry_json:
             try:
                 t = json.loads(c.raw_telemetry_json)
-                overview = ClusterOverview(
-                    cluster_id=c.id,
-                    name=c.name,
-                    provider=c.provider,
-                    overall_status=c.overall_status,
-                    total_nodes=c.total_nodes,
-                    ready_nodes=c.ready_nodes,
-                    total_pods=c.total_pods,
-                    problematic_pods_count=c.problematic_pods_count,
-                    nodes=[NodeStatus(**n) for n in t.get("nodes", []) if isinstance(n, dict)],
-                    issues=[PodIssue(**i) for i in t.get("issues", []) if isinstance(i, dict)],
-                    namespaces=[NamespaceUsage(**ns) for ns in t.get("namespaces", []) if isinstance(ns, dict)],
-                    workloads=[WorkloadSummary(**w) for w in t.get("workloads", []) if isinstance(w, dict)],
-                    last_checked_at=c.last_telemetry_pushed_at or datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
-                    token_prefix=token_pfx,
-                    is_mock=c.is_mock,
-                )
+                overview = _build_overview_from_telemetry(c, t, token_pfx)
             except Exception:
                 kc_str = "agent-push" if c.connection_mode == "agent-push" else decrypt_secret(c.kubeconfig_content)
                 collector = K8sClusterCollector(kubeconfig_str=kc_str, is_mock=c.is_mock)
@@ -228,22 +237,7 @@ async def get_cluster_detail(cluster_id: str, db: Session = Depends(get_db), use
     if cluster.raw_telemetry_json:
         try:
             t = json.loads(cluster.raw_telemetry_json)
-            overview = ClusterOverview(
-                cluster_id=cluster.id,
-                name=cluster.name,
-                provider=cluster.provider,
-                overall_status=cluster.overall_status,
-                total_nodes=cluster.total_nodes,
-                ready_nodes=cluster.ready_nodes,
-                total_pods=cluster.total_pods,
-                problematic_pods_count=cluster.problematic_pods_count,
-                nodes=[NodeStatus(**n) for n in t.get("nodes", [])],
-                issues=[PodIssue(**i) for i in t.get("issues", [])],
-                namespaces=[NamespaceUsage(**ns) for ns in t.get("namespaces", [])],
-                workloads=t.get("workloads", []),
-                last_checked_at=cluster.last_telemetry_pushed_at or datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
-                token_prefix=token_pfx,
-            )
+            overview = _build_overview_from_telemetry(cluster, t, token_pfx)
         except Exception:
             kc_str = "agent-push" if cluster.connection_mode == "agent-push" else decrypt_secret(cluster.kubeconfig_content)
             collector = K8sClusterCollector(kubeconfig_str=kc_str, is_mock=cluster.is_mock)
@@ -272,8 +266,13 @@ async def get_cluster_detail(cluster_id: str, db: Session = Depends(get_db), use
                 log_tail=issue.log_tail,
                 recent_events=issue.recent_events,
             )
-            diag["ai_provider"] = "Deterministic SRE Engine (Built-in)"
-            diag["confidence_score"] = 0.92
+            enrich_deterministic_diagnosis_with_memory(
+                db,
+                diag,
+                issue.status,
+                issue.last_reason,
+                issue.message,
+            )
 
         issue.root_cause = diag.get("root_cause")
         issue.suggested_action = diag.get("suggested_action")
@@ -382,6 +381,7 @@ def register_cluster(
             asyncio.create_task(
                 broadcaster.broadcast({
                     "event": "CLUSTER_CREATED",
+                    "org_id": user.org_id,
                     "cluster_id": new_id,
                     "cluster_name": req.name,
                     "cluster_data": overview.model_dump(),
@@ -540,6 +540,7 @@ def delete_all_clusters(
             asyncio.create_task(
                 broadcaster.broadcast({
                     "event": "CLUSTER_DELETED",
+                    "org_id": user.org_id,
                     "cluster_id": "all",
                     "cluster_name": "all",
                     "timestamp": datetime.now(timezone.utc).isoformat(),
@@ -594,6 +595,7 @@ def delete_cluster(
             asyncio.create_task(
                 broadcaster.broadcast({
                     "event": "CLUSTER_DELETED",
+                    "org_id": user.org_id,
                     "cluster_id": cluster_id,
                     "cluster_name": cluster_name,
                     "timestamp": datetime.now(timezone.utc).isoformat(),

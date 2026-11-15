@@ -253,6 +253,7 @@ def trigger_self_healing(
                         broadcaster.broadcast(
                             {
                                 "event": "REMEDIATION_TRIGGERED",
+                                "org_id": user.org_id,
                                 "cluster_id": cluster_id,
                                 "pod_name": resolved_pod,
                                 "namespace": namespace,
