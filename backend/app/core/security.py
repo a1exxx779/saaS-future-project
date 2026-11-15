@@ -139,11 +139,11 @@ def revoke_token(jti: str | None, exp_ts: float | int | None = None, db=None) ->
         try:
             from app.db.models import RevokedTokenDB
 
-            now_iso = datetime.fromtimestamp(now_ts, tz=timezone.utc).isoformat()
-            db.query(RevokedTokenDB).filter(RevokedTokenDB.expires_at <= now_iso).delete(synchronize_session=False)
+            now_dt = datetime.fromtimestamp(now_ts, tz=timezone.utc)
+            db.query(RevokedTokenDB).filter(RevokedTokenDB.expires_at <= now_dt).delete(synchronize_session=False)
             if not db.query(RevokedTokenDB).filter(RevokedTokenDB.jti == jti).first():
-                exp_iso = datetime.fromtimestamp(now_ts + ttl, tz=timezone.utc).isoformat()
-                db.add(RevokedTokenDB(jti=jti, expires_at=exp_iso))
+                exp_dt = datetime.fromtimestamp(now_ts + ttl, tz=timezone.utc)
+                db.add(RevokedTokenDB(jti=jti, expires_at=exp_dt))
             db.commit()
         except Exception:
             try:

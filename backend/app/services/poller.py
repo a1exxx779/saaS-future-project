@@ -10,6 +10,7 @@ from app.api.telemetry_routes import broadcaster, is_auto_heal_throttled
 from app.core.crypto import decrypt_secret
 from app.core.leader_lock import DistributedLeaderLock
 from app.core.observability import metrics_registry
+from app.core.time_utils import format_utc_display, parse_utc_datetime
 from app.db.database import SessionLocal
 from app.db.models import AlertConfigDB, ClusterDB, IncidentDB, RemediationActionDB, utc_now_str
 from app.k8s.collector import K8sClusterCollector
@@ -102,11 +103,9 @@ class ClusterPollerService:
         if not cluster.is_mock and (cluster.connection_mode == "agent-push" or cluster.kubeconfig_content == "agent-push"):
             if cluster.last_telemetry_pushed_at:
                 try:
-                    pushed_str = cluster.last_telemetry_pushed_at.replace("Z", "+00:00")
-                    if " " in pushed_str and "+" not in pushed_str:
-                        last_push = datetime.strptime(pushed_str.split(" UTC")[0], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
-                    else:
-                        last_push = datetime.fromisoformat(pushed_str)
+                    last_push = parse_utc_datetime(cluster.last_telemetry_pushed_at)
+                    if last_push is None:
+                        raise ValueError("Empty last_telemetry_pushed_at")
 
                     age_sec = (now - last_push).total_seconds()
                     if age_sec > 45:
@@ -154,7 +153,7 @@ class ClusterPollerService:
                     nodes=[NodeStatus(**n) for n in t.get("nodes", [])],
                     issues=[PodIssue(**i) for i in t.get("issues", [])],
                     namespaces=[NamespaceUsage(**ns) for ns in t.get("namespaces", [])],
-                    last_checked_at=cluster.last_telemetry_pushed_at or datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
+                    last_checked_at=format_utc_display(cluster.last_telemetry_pushed_at) or datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
                 )
             except Exception:
                 kc_str = "agent-push" if cluster.connection_mode == "agent-push" else decrypt_secret(cluster.kubeconfig_content)
