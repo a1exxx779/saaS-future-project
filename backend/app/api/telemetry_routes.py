@@ -348,6 +348,12 @@ async def ingest_agent_telemetry(
                 )
         except ValueError:
             pass
+    raw_body = await request.body()
+    if len(raw_body) > _MAX_TELEMETRY_PUSH_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail="Telemetry payload exceeds maximum allowed size (5 MiB).",
+        )
     token = x_zelqora_agent_token or x_cluster_token
     if not token or not token.strip():
         raise HTTPException(

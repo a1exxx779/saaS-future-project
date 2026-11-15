@@ -442,6 +442,7 @@ def generate_executive_fleet_summary_report(
         else:
             rec_text = "1. Connect a live Kubernetes cluster or launch a Demo Sandbox to begin real-time SLA and FinOps tracking."
 
+        mttd_display = f"{report_data['executive_summary']['mean_time_to_detect_seconds']}s" if report_data["executive_summary"]["mean_time_to_detect_seconds"] is not None else "N/A"
         md_text = f"""# 🌌 ZELQORA Executive Fleet Health & FinOps Report
 **Report ID**: `{report_data["report_id"]}`
 **Generated At**: `{report_data["generated_at"]}`
@@ -456,7 +457,7 @@ def generate_executive_fleet_summary_report(
 * **Total Clusters Monitored**: **{report_data["executive_summary"]["total_clusters_monitored"]} Fleets**
 * **Active Pod Incidents**: **{report_data["executive_summary"]["active_incidents"]}**
 * **Incidents Auto-Healed by AI**: **{report_data["executive_summary"]["healed_by_ai_count"]} Workloads**
-* **Mean Time to Remediation (MTTR)**: **{report_data["executive_summary"]["mean_time_to_remediation_mttr"]}** (MTTD: {report_data["executive_summary"]["mean_time_to_detect_seconds"]}s)
+* **Mean Time to Remediation (MTTR)**: **{report_data["executive_summary"]["mean_time_to_remediation_mttr"]}** (MTTD: {mttd_display})
 
 ---
 
