@@ -31,8 +31,12 @@ export default function AiChatWindow({
     fetch('/api/v1/settings/ai-config')
       .then(res => res.json())
       .then(data => {
-        if (data && data.enabled && data.api_key_configured) {
-          const provName = data.provider === 'groq' ? '⚡ Groq (Llama 3.3 70B)' : `Enterprise AI (${data.model_name || 'gpt-4o'})`;
+        if (data && data.enabled && (data.api_key_configured || data.provider === 'ollama' || data.ready)) {
+          const provName = data.provider === 'groq'
+            ? '⚡ Groq (Llama 3.3 70B)'
+            : data.provider === 'ollama'
+              ? `🦙 Local Ollama (${data.model_name || 'llama3.2'})`
+              : `Enterprise AI (${data.model_name || 'gpt-4o'})`;
           setAiProviderLabel(provName);
         } else {
           setAiProviderLabel('Built-in SRE Engine');

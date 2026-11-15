@@ -1,5 +1,6 @@
 """Reporting, executive SLA generation, and system alert test endpoints."""
 
+import json
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -202,15 +203,41 @@ async def copilot_conversational_chat(
     """Processes multi-turn conversational SRE inquiries using the customer's connected LLM or the built-in fleet copilot."""
     from app.services.ai_gateway import call_copilot_chat
 
+    fleet_ctx = body.fleet_context
+    if not fleet_ctx:
+        org_clusters = scoped_query(db, ClusterDB, user).all()
+        crashing_pods = []
+        for c in org_clusters:
+            if c.raw_telemetry_json:
+                try:
+                    raw = json.loads(c.raw_telemetry_json)
+                    for iss in raw.get("issues", []):
+                        crashing_pods.append(
+                            {
+                                "pod_name": iss.get("pod_name") or iss.get("pod") or "workload",
+                                "namespace": iss.get("namespace") or "default",
+                                "status": iss.get("status") or "Error",
+                            }
+                        )
+                except Exception:
+                    pass
+        fleet_ctx = {
+            "total_clusters": len(org_clusters),
+            "total_pods": sum((c.total_pods or 0) for c in org_clusters),
+            "crashing_pods": crashing_pods,
+            "clusters_summary": ", ".join(f"{c.name} ({c.overall_status})" for c in org_clusters),
+        }
+
     msgs = [{"role": m.role, "content": m.content} for m in body.messages]
-    return await call_copilot_chat(messages=msgs, fleet_context=body.fleet_context, db=db)
+    return await call_copilot_chat(messages=msgs, fleet_context=fleet_ctx, db=db)
 
 
 @router.get("/copilot/learning-stats")
 def get_ai_learning_statistics(db: Session = Depends(get_db), user: UserDB = Depends(require_role("viewer"))):
     """Returns episodic memory statistics and reinforcement accuracy scores."""
     from app.services.ai_learning import get_learning_memory_stats
-    return get_learning_memory_stats(db)
+
+    return get_learning_memory_stats(db, org_id=getattr(user, "org_id", None))
 
 
 @router.get("/audit-logs")

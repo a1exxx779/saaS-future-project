@@ -291,8 +291,9 @@ zelqora_active_incidents {active_incidents}
 def _resolve_agent_script_content() -> tuple[str, str]:
     """Resolves the canonical outbound agent script and its SHA-256 hex digest."""
     candidate_paths = [
-        Path(__file__).resolve().parent.parent.parent / "agent.py",
         Path(__file__).resolve().parent / "agent" / "push_agent.py",
+        Path(__file__).resolve().parent.parent.parent / "agent" / "main.py",
+        Path(__file__).resolve().parent.parent.parent / "agent.py",
         Path("agent.py"),
     ]
     for p in candidate_paths:
