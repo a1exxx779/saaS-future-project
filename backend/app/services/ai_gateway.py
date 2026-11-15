@@ -297,7 +297,11 @@ async def verify_ai_connection(
                 }
             elif resp.status_code == 404:
                 # Model was deprecated or not found -> Auto-discover active models
-                models_info = await fetch_available_models(api_key, cleaned_base)
+                models_info = await fetch_available_models(
+                    api_key,
+                    cleaned_base,
+                    provider="ollama" if is_local_ollama_port else clean_provider,
+                )
                 available = models_info.get("models", [])
                 if available:
                     rec = available[0]

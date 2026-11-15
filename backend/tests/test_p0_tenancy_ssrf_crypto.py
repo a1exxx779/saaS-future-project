@@ -313,14 +313,18 @@ def test_crypto_fails_closed_in_production(monkeypatch):
 
 
 def test_rate_limiter_ignores_untrusted_forwarded_for(monkeypatch):
+    from app.services.audit import get_client_ip
+
     monkeypatch.setenv("TRUSTED_PROXY_IPS", "127.0.0.1")
 
     untrusted_req = MagicMock()
     untrusted_req.client = MagicMock(host="198.51.100.42")
     untrusted_req.headers = {"X-Forwarded-For": "203.0.113.99"}
     assert RateLimitMiddleware._resolve_client_ip(untrusted_req) == "198.51.100.42"
+    assert get_client_ip(untrusted_req) == "198.51.100.42"
 
     trusted_req = MagicMock()
     trusted_req.client = MagicMock(host="127.0.0.1")
     trusted_req.headers = {"X-Forwarded-For": "203.0.113.99, 10.0.0.1"}
     assert RateLimitMiddleware._resolve_client_ip(trusted_req) == "203.0.113.99"
+    assert get_client_ip(trusted_req) == "203.0.113.99"

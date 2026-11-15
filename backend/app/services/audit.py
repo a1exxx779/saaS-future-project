@@ -1,4 +1,5 @@
 import logging
+import os
 from typing import Optional
 
 from fastapi import Request
@@ -10,13 +11,19 @@ logger = logging.getLogger("zelqora.audit")
 
 
 def get_client_ip(request: Optional[Request]) -> Optional[str]:
-    """Extracts the client IP address from the request headers or socket."""
+    """Extracts the client IP address, honoring X-Forwarded-For only from trusted proxies."""
     if not request:
         return None
+    peer_ip = request.client.host if request.client else None
+    trusted_proxies = {
+        p.strip()
+        for p in os.getenv("TRUSTED_PROXY_IPS", "127.0.0.1,::1").split(",")
+        if p.strip()
+    }
     forwarded = request.headers.get("X-Forwarded-For")
-    if forwarded:
+    if forwarded and peer_ip and ("*" in trusted_proxies or peer_ip in trusted_proxies):
         return forwarded.split(",")[0].strip()
-    return request.client.host if request.client else None
+    return peer_ip
 
 
 def record_audit_event(
