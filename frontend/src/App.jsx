@@ -142,13 +142,23 @@ export default function App() {
       }
     };
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    const handleSessionExpired = () => {
+      localStorage.removeItem('zelqora_user');
+      setUser(null);
+      setToken(null);
+      triggerToast("Session expired — please sign in again.", "warning");
+    };
+    window.addEventListener('zelqora:session-expired', handleSessionExpired);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('zelqora:session-expired', handleSessionExpired);
+    };
   }, []);
 
   const handleLogout = async () => {
     soundFx.playClick();
     const refreshTok = localStorage.getItem('zelqora_refresh_token');
-    if (localStorage.getItem('zelqora_token')) {
+    if (localStorage.getItem('zelqora_token') || refreshTok) {
       try {
         await fetch('/api/v1/auth/logout', {
           method: 'POST',

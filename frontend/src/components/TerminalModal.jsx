@@ -134,8 +134,8 @@ export default function TerminalModal({ clusters = [], onClose }) {
         };
 
         ws.onerror = () => {
-          if (!isFallback && fallbackUrl && targetUrl !== fallbackUrl && !isDisposed) {
-            connectSocket(fallbackUrl, true, fallbackUrl);
+          if (!isFallback && targetUrl !== fallbackWsUrl && !isDisposed) {
+            connectSocket(fallbackWsUrl, true);
           } else {
             setWsStatus('disconnected');
           }
@@ -150,7 +150,7 @@ export default function TerminalModal({ clusters = [], onClose }) {
             reconnectTimer = setTimeout(() => {
               if (!isDisposed) {
                 setWsStatus('connecting');
-                startTerminalSocket();
+                connectSocket(fallbackWsUrl, true);
               }
             }, delay);
           }
@@ -162,15 +162,15 @@ export default function TerminalModal({ clusters = [], onClose }) {
           }
         });
       } catch {
-        if (!isFallback && fallbackUrl && targetUrl !== fallbackUrl && !isDisposed) {
-          connectSocket(fallbackUrl, true, fallbackUrl);
+        if (!isFallback && targetUrl !== fallbackWsUrl && !isDisposed) {
+          connectSocket(fallbackWsUrl, true);
         } else {
           setWsStatus('disconnected');
         }
       }
     };
 
-    startTerminalSocket();
+    connectSocket(primaryWsUrl);
 
     return () => {
       isDisposed = true;

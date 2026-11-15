@@ -21,6 +21,7 @@ async function _refreshAccessToken() {
       if (!r.ok) {
         localStorage.removeItem('zelqora_token');
         localStorage.removeItem('zelqora_refresh_token');
+        window.dispatchEvent(new Event('zelqora:session-expired'));
         return null;
       }
       const d = await r.json();
@@ -49,7 +50,7 @@ window.fetch = async (input, init = {}) => {
     }
   }
   const resp = await _nativeFetch(input, init);
-  if (resp.status === 401 && isApi && !isPublicAuth && !init._retriedAuth) {
+  if (resp.status === 401 && isApi && !isPublicAuth && !url.startsWith('/api/v1/auth/logout') && !init._retriedAuth) {
     const newAccess = await _refreshAccessToken();
     if (newAccess) {
       const retryHeaders = new Headers(init.headers || {});
