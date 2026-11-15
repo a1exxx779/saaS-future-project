@@ -24,7 +24,7 @@ router.include_router(cluster_public_router, tags=["health"])
 # Protected operational endpoints with deny-by-default Bearer JWT enforcement
 router.include_router(cluster_router, tags=["clusters"], dependencies=[Depends(require_current_user)])
 router.include_router(ops_router, tags=["operations"], dependencies=[Depends(require_current_user)])
-router.include_router(integration_router, tags=["operations"], dependencies=[Depends(require_current_user)])
+router.include_router(integration_router, tags=["operations"])
 router.include_router(report_router, tags=["reports"], dependencies=[Depends(require_current_user)])
 router.include_router(terminal_router, tags=["terminal"], dependencies=[Depends(require_current_user)])
 router.include_router(terminal_ws_router, tags=["terminal"])

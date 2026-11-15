@@ -3,22 +3,33 @@ Slack interactive approvals, Prometheus Alertmanager webhook ingest, Argo CD / F
 and Kubernetes workload change tracking (image / ConfigMap / revision diffs).
 """
 
+import base64
+import hashlib
+import hmac
 import json
+import os
+import secrets
+import time
 from datetime import datetime, timezone
 from typing import Any, Optional
+from urllib.parse import parse_qs
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import PlainTextResponse
+from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from app.api.auth import get_current_user, require_current_user, security_bearer
 from app.api.telemetry_routes import broadcaster
-from app.core.rbac import get_scoped_cluster, require_role, scoped_query
+from app.core.crypto import decrypt_secret, encrypt_secret
+from app.core.rbac import ROLE_LEVELS, get_scoped_cluster, require_role, scoped_query
 from app.db.database import get_db
 from app.db.models import (
     ClusterDB,
     IncidentDB,
     IncidentEventDB,
+    IntegrationConfigDB,
     RemediationActionDB,
     UserDB,
     utc_now_str,
@@ -256,32 +267,293 @@ def export_incident_postmortem(
 # ---------------------------------------------------------------------------
 
 
+_ALLOWED_INTEGRATION_PROVIDERS = ("slack", "pagerduty", "opsgenie", "alertmanager")
+
+
+class IntegrationConfigCreate(BaseModel):
+    provider: str
+    name: str
+    signing_secret: Optional[str] = None
+
+
+@router.post("/integrations/configs")
+def create_integration_config(
+    payload: IntegrationConfigCreate,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: UserDB = Depends(require_role("admin")),
+):
+    """Creates a per-integration webhook token and optional encrypted provider signing secret (admin only)."""
+    provider = (payload.provider or "").strip().lower()
+    if provider not in _ALLOWED_INTEGRATION_PROVIDERS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported provider '{provider}'. Must be one of: {', '.join(_ALLOWED_INTEGRATION_PROVIDERS)}.",
+        )
+    name = (payload.name or "").strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Integration name must be non-empty.")
+
+    raw_token = f"zq_int_{secrets.token_urlsafe(24)}"
+    token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+    secret_enc = encrypt_secret(payload.signing_secret.strip()) if payload.signing_secret and payload.signing_secret.strip() else None
+
+    cfg = IntegrationConfigDB(
+        org_id=user.org_id or "org-default",
+        provider=provider,
+        name=name,
+        token_hash=token_hash,
+        signing_secret_enc=secret_enc,
+        created_by=user.email,
+        is_active=True,
+    )
+    db.add(cfg)
+    db.commit()
+    db.refresh(cfg)
+    record_audit_event(
+        db,
+        action="INTEGRATION_CONFIG_CREATE",
+        org_id=cfg.org_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        target=f"{provider}:{name}",
+        result="SUCCESS",
+        ip_address=get_client_ip(request),
+        details=f"config_id={cfg.id}, has_signing_secret={bool(secret_enc)}",
+    )
+    return {
+        "id": cfg.id,
+        "org_id": cfg.org_id,
+        "provider": cfg.provider,
+        "name": cfg.name,
+        "has_signing_secret": bool(cfg.signing_secret_enc),
+        "webhook_token": raw_token,
+        "created_at": cfg.created_at,
+    }
+
+
+@router.get("/integrations/configs")
+def list_integration_configs(
+    db: Session = Depends(get_db),
+    user: UserDB = Depends(require_role("admin")),
+):
+    """Lists active and revoked per-integration webhook configs for the caller's org (admin only)."""
+    org_id = user.org_id or "org-default"
+    rows = db.query(IntegrationConfigDB).filter(IntegrationConfigDB.org_id == org_id).order_by(IntegrationConfigDB.created_at.desc()).all()
+    return {
+        "org_id": org_id,
+        "configs": [
+            {
+                "id": r.id,
+                "provider": r.provider,
+                "name": r.name,
+                "has_signing_secret": bool(r.signing_secret_enc),
+                "is_active": bool(r.is_active),
+                "created_by": r.created_by,
+                "created_at": r.created_at,
+                "last_used_at": r.last_used_at,
+            }
+            for r in rows
+        ],
+    }
+
+
+@router.delete("/integrations/configs/{config_id}")
+def revoke_integration_config(
+    config_id: str,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: UserDB = Depends(require_role("admin")),
+):
+    """Revokes a per-integration webhook token (admin only)."""
+    cfg = scoped_query(db, IntegrationConfigDB, user).filter(IntegrationConfigDB.id == config_id).first()
+    if not cfg:
+        raise HTTPException(status_code=404, detail=f"Integration config '{config_id}' not found.")
+    cfg.is_active = False
+    db.commit()
+    record_audit_event(
+        db,
+        action="INTEGRATION_CONFIG_REVOKE",
+        org_id=cfg.org_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        target=f"{cfg.provider}:{cfg.name}",
+        result="SUCCESS",
+        ip_address=get_client_ip(request),
+        details=f"config_id={cfg.id}",
+    )
+    return {"ok": True, "id": cfg.id, "is_active": False}
+
+
+def _verify_slack_signature(raw_body: bytes, timestamp: str | None, signature: str | None, secret: str) -> bool:
+    if not timestamp or not signature or not secret:
+        return False
+    try:
+        ts_int = int(timestamp)
+    except ValueError:
+        return False
+    if abs(time.time() - ts_int) > 300:
+        return False
+    base = f"v0:{timestamp}:".encode("utf-8") + raw_body
+    expected = "v0=" + hmac.new(secret.encode("utf-8"), base, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, signature.strip())
+
+
+def _verify_pagerduty_signature(raw_body: bytes, sig_header: str | None, secret: str) -> bool:
+    if not sig_header or not secret:
+        return False
+    expected = "v1=" + hmac.new(secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
+    for part in sig_header.split(","):
+        if hmac.compare_digest(expected, part.strip()):
+            return True
+    return False
+
+
+def _verify_opsgenie_signature(raw_body: bytes, sig_header: str | None, secret: str) -> bool:
+    if not sig_header or not secret:
+        return False
+    digest = hmac.new(secret.encode("utf-8"), raw_body, hashlib.sha256).digest()
+    expected_hex = digest.hex()
+    expected_b64 = base64.b64encode(digest).decode("utf-8")
+    candidate = sig_header.strip()
+    return hmac.compare_digest(expected_hex, candidate) or hmac.compare_digest(expected_b64, candidate)
+
+
+def _has_provider_sig_header(request: Request, provider: str) -> bool:
+    if provider == "slack":
+        return bool(request.headers.get("x-slack-signature"))
+    if provider == "pagerduty":
+        return bool(request.headers.get("x-pagerduty-signature"))
+    if provider == "opsgenie":
+        return bool(request.headers.get("x-opsgenie-signature") or request.headers.get("x-genie-signature"))
+    return False
+
+
+def _verify_provider_signature(request: Request, raw_body: bytes, provider: str, secret: str) -> bool:
+    if provider == "slack":
+        return _verify_slack_signature(
+            raw_body,
+            request.headers.get("x-slack-request-timestamp"),
+            request.headers.get("x-slack-signature"),
+            secret,
+        )
+    if provider == "pagerduty":
+        return _verify_pagerduty_signature(raw_body, request.headers.get("x-pagerduty-signature"), secret)
+    if provider == "opsgenie":
+        sig = request.headers.get("x-opsgenie-signature") or request.headers.get("x-genie-signature")
+        return _verify_opsgenie_signature(raw_body, sig, secret)
+    return False
+
+
+def _resolve_integration_principal(
+    request: Request,
+    raw_body: bytes,
+    provider: str,
+    db: Session,
+    auth: HTTPAuthorizationCredentials | None,
+) -> UserDB:
+    """Authenticates inbound webhooks via per-integration token, provider HMAC signature, or operator JWT."""
+    bearer_val = auth.credentials.strip() if (auth and auth.credentials) else None
+    intg_token = (
+        request.headers.get("x-zelqora-integration-token", "").strip()
+        or (bearer_val if (bearer_val and bearer_val.startswith("zq_int_")) else "")
+    )
+    if intg_token:
+        tok_hash = hashlib.sha256(intg_token.encode("utf-8")).hexdigest()
+        cfg = (
+            db.query(IntegrationConfigDB)
+            .filter(
+                IntegrationConfigDB.token_hash == tok_hash,
+                IntegrationConfigDB.provider == provider,
+                IntegrationConfigDB.is_active.is_(True),
+            )
+            .first()
+        )
+        if not cfg:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or revoked integration token.")
+        secret = decrypt_secret(cfg.signing_secret_enc) if cfg.signing_secret_enc else None
+        if secret or _has_provider_sig_header(request, provider):
+            if not secret or not _verify_provider_signature(request, raw_body, provider, secret):
+                raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=f"Invalid {provider} webhook signature.")
+        cfg.last_used_at = utc_now_str()
+        return UserDB(
+            id=cfg.id,
+            email=f"integration:{provider}:{cfg.name}",
+            hashed_password="",
+            org_id=cfg.org_id,
+            role="operator",
+        )
+
+    if _has_provider_sig_header(request, provider):
+        env_secret_map = {
+            "slack": os.getenv("SLACK_SIGNING_SECRET", "").strip(),
+            "pagerduty": os.getenv("PAGERDUTY_WEBHOOK_SECRET", "").strip(),
+            "opsgenie": os.getenv("OPSGENIE_WEBHOOK_SECRET", "").strip(),
+        }
+        secret = env_secret_map.get(provider, "")
+        org_id = request.headers.get("x-zelqora-org-id", "").strip() or "org-default"
+        actor_id = f"webhook-{provider}"
+        actor_email = f"webhook:{provider}"
+        cfg_id = request.headers.get("x-zelqora-integration-id", "").strip()
+        if cfg_id:
+            cfg = (
+                db.query(IntegrationConfigDB)
+                .filter(
+                    IntegrationConfigDB.id == cfg_id,
+                    IntegrationConfigDB.provider == provider,
+                    IntegrationConfigDB.is_active.is_(True),
+                )
+                .first()
+            )
+            if not cfg or not cfg.signing_secret_enc:
+                raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Integration signing config not found.")
+            secret = decrypt_secret(cfg.signing_secret_enc) or ""
+            org_id = cfg.org_id
+            actor_id = cfg.id
+            actor_email = f"integration:{provider}:{cfg.name}"
+            cfg.last_used_at = utc_now_str()
+        if not secret or not _verify_provider_signature(request, raw_body, provider, secret):
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=f"Invalid {provider} webhook signature.")
+        return UserDB(id=actor_id, email=actor_email, hashed_password="", org_id=org_id, role="operator")
+
+    # Fallback: operator Bearer JWT (or test dependency override on require_current_user)
+    override = request.app.dependency_overrides.get(require_current_user)
+    user = override() if override is not None else get_current_user(auth=auth, db=db)
+    if not user:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required for integration webhook.")
+    user_role = (getattr(user, "role", None) or "viewer").lower()
+    if ROLE_LEVELS.get(user_role, 0) < ROLE_LEVELS["operator"]:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Requires 'operator' role or higher.")
+    return user
+
+
 class SlackInteractiveApprovalPayload(BaseModel):
     action_id: str
     decision: str  # "approve" | "reject"
     slack_user: str = "slack-operator"
 
 
-@router.post("/integrations/slack/actions")
-def handle_slack_interactive_approval(
-    payload: SlackInteractiveApprovalPayload,
+def _apply_slack_action_decision(
+    *,
+    action_id: str,
+    decision_raw: str,
+    slack_user: str,
     request: Request,
-    db: Session = Depends(get_db),
-    user: UserDB = Depends(require_role("operator")),
-):
-    """Handles Slack interactive button callbacks to approve or reject PENDING_APPROVAL remediations."""
-    act = scoped_query(db, RemediationActionDB, user).filter(RemediationActionDB.id == payload.action_id).first()
+    db: Session,
+    user: UserDB,
+) -> dict[str, Any]:
+    act = scoped_query(db, RemediationActionDB, user).filter(RemediationActionDB.id == action_id).first()
     if not act:
-        raise HTTPException(status_code=404, detail=f"Remediation action '{payload.action_id}' not found.")
+        raise HTTPException(status_code=404, detail=f"Remediation action '{action_id}' not found.")
     if act.status != "PENDING_APPROVAL":
-        raise HTTPException(status_code=400, detail=f"Action '{payload.action_id}' is in status '{act.status}'.")
+        raise HTTPException(status_code=400, detail=f"Action '{action_id}' is in status '{act.status}'.")
 
-    decision = payload.decision.strip().lower()
+    decision = (decision_raw or "").strip().lower()
     if decision not in ("approve", "reject"):
         raise HTTPException(status_code=400, detail="decision must be 'approve' or 'reject'.")
 
     now_iso = datetime.now(timezone.utc).isoformat()
-    actor_label = f"slack:{payload.slack_user} ({user.email})"
+    actor_label = f"slack:{slack_user} ({user.email})"
     if decision == "approve":
         act.status = "PENDING"
         act.approved_by = actor_label
@@ -301,7 +573,7 @@ def handle_slack_interactive_approval(
         pod_name=act.pod_name,
         namespace=act.namespace,
         event_type=evt_type,
-        details=f"Slack interactive {decision} by {payload.slack_user}",
+        details=f"Slack interactive {decision} by {slack_user}",
         ts=now_iso,
     )
     db.commit()
@@ -314,13 +586,105 @@ def handle_slack_interactive_approval(
         target=f"{act.cluster_id}/{act.pod_name}",
         result="SUCCESS" if decision == "approve" else "REJECTED",
         ip_address=get_client_ip(request),
-        details=f"action_id={act.id}, slack_user={payload.slack_user}",
+        details=f"action_id={act.id}, slack_user={slack_user}",
     )
     return {
         "status": evt_type,
         "action_id": act.id,
         "next_status": act.status,
         "approved_by": actor_label,
+    }
+
+
+def _parse_slack_action_body(raw_body: bytes, content_type: str) -> SlackInteractiveApprovalPayload:
+    if "application/x-www-form-urlencoded" in content_type.lower():
+        form = parse_qs(raw_body.decode("utf-8"), keep_blank_values=True)
+        if "payload" in form and form["payload"]:
+            try:
+                inter = json.loads(form["payload"][0])
+            except json.JSONDecodeError as exc:
+                raise HTTPException(status_code=400, detail="Invalid Slack form payload JSON.") from exc
+            actions = inter.get("actions") or []
+            if not actions or not isinstance(actions, list):
+                raise HTTPException(status_code=400, detail="Missing actions in Slack interactive payload.")
+            first_act = actions[0] if isinstance(actions[0], dict) else {}
+            val = str(first_act.get("value") or "")
+            action_id = ""
+            decision = ""
+            if val.startswith("{"):
+                try:
+                    parsed_val = json.loads(val)
+                    action_id = str(parsed_val.get("action_id") or "")
+                    decision = str(parsed_val.get("decision") or "")
+                except json.JSONDecodeError:
+                    pass
+            elif ":" in val:
+                decision, action_id = val.split(":", 1)
+            else:
+                decision = str(first_act.get("action_id") or "")
+                action_id = val
+            user_obj = inter.get("user") if isinstance(inter.get("user"), dict) else {}
+            slack_user = str(user_obj.get("username") or user_obj.get("name") or user_obj.get("id") or "slack-operator")
+            return SlackInteractiveApprovalPayload(action_id=action_id, decision=decision, slack_user=slack_user)
+        raise HTTPException(status_code=400, detail="Missing 'payload' field in Slack form submission.")
+
+    try:
+        data = json.loads(raw_body.decode("utf-8") or "{}")
+    except json.JSONDecodeError as exc:
+        raise HTTPException(status_code=400, detail="Invalid JSON payload.") from exc
+    return SlackInteractiveApprovalPayload(**data)
+
+
+@router.post("/integrations/slack/actions")
+async def handle_slack_interactive_approval(
+    request: Request,
+    db: Session = Depends(get_db),
+    auth: HTTPAuthorizationCredentials | None = Depends(security_bearer),
+):
+    """Handles Slack interactive callbacks (native form-urlencoded or JSON) with signature/token verification."""
+    raw_body = await request.body()
+    user = _resolve_integration_principal(request, raw_body, "slack", db, auth)
+    payload = _parse_slack_action_body(raw_body, request.headers.get("content-type", ""))
+    return _apply_slack_action_decision(
+        action_id=payload.action_id,
+        decision_raw=payload.decision,
+        slack_user=payload.slack_user,
+        request=request,
+        db=db,
+        user=user,
+    )
+
+
+@router.post("/integrations/slack/commands")
+async def handle_slack_slash_command(
+    request: Request,
+    db: Session = Depends(get_db),
+    auth: HTTPAuthorizationCredentials | None = Depends(security_bearer),
+):
+    """Handles native Slack slash commands (e.g. `/zelqora approve <action_id>`) with Slack signature verification."""
+    raw_body = await request.body()
+    user = _resolve_integration_principal(request, raw_body, "slack", db, auth)
+    form = parse_qs(raw_body.decode("utf-8"), keep_blank_values=True)
+    text = (form.get("text") or [""])[0].strip()
+    slack_user = (form.get("user_name") or form.get("user_id") or ["slack-operator"])[0].strip()
+    parts = text.split()
+    if len(parts) < 2 or parts[0].lower() not in ("approve", "reject"):
+        return {
+            "response_type": "ephemeral",
+            "text": "Usage: `/zelqora approve <action_id>` or `/zelqora reject <action_id>`",
+        }
+    result = _apply_slack_action_decision(
+        action_id=parts[1],
+        decision_raw=parts[0].lower(),
+        slack_user=slack_user,
+        request=request,
+        db=db,
+        user=user,
+    )
+    return {
+        "response_type": "in_channel",
+        "text": f"Action `{result['action_id']}` -> `{result['status']}` (next: `{result['next_status']}`) by `{slack_user}`",
+        **result,
     }
 
 
@@ -437,11 +801,17 @@ def _sync_external_alert_incident(
 
 @router.post("/integrations/alertmanager/webhook")
 async def ingest_prometheus_alertmanager_webhook(
-    payload: AlertmanagerWebhookPayload,
+    request: Request,
     db: Session = Depends(get_db),
-    user: UserDB = Depends(require_role("operator")),
+    auth: HTTPAuthorizationCredentials | None = Depends(security_bearer),
 ):
     """Ingests standard Prometheus Alertmanager v4 webhook alerts into ZELQORA incidents & timeline."""
+    raw_body = await request.body()
+    user = _resolve_integration_principal(request, raw_body, "alertmanager", db, auth)
+    try:
+        payload = AlertmanagerWebhookPayload(**json.loads(raw_body.decode("utf-8") or "{}"))
+    except json.JSONDecodeError as exc:
+        raise HTTPException(status_code=400, detail="Invalid JSON payload.") from exc
     created_ids: list[str] = []
     resolved_ids: list[str] = []
     now_iso = datetime.now(timezone.utc).isoformat()
@@ -503,12 +873,17 @@ class PagerDutyWebhookPayload(BaseModel):
 
 @router.post("/integrations/pagerduty/webhook")
 async def ingest_pagerduty_webhook(
-    body: PagerDutyWebhookPayload,
     request: Request,
     db: Session = Depends(get_db),
-    user: UserDB = Depends(require_role("operator")),
+    auth: HTTPAuthorizationCredentials | None = Depends(security_bearer),
 ):
-    """Ingests PagerDuty Events v2 webhooks (trigger/acknowledge/resolve) into ZELQORA incidents."""
+    """Ingests PagerDuty Events v2 webhooks (trigger/acknowledge/resolve) with signature/token verification."""
+    raw_body = await request.body()
+    user = _resolve_integration_principal(request, raw_body, "pagerduty", db, auth)
+    try:
+        body = PagerDutyWebhookPayload(**json.loads(raw_body.decode("utf-8") or "{}"))
+    except json.JSONDecodeError as exc:
+        raise HTTPException(status_code=400, detail="Invalid JSON payload.") from exc
     pd_data = body.payload or {}
     custom = pd_data.get("custom_details") if isinstance(pd_data.get("custom_details"), dict) else {}
     c_id = body.cluster_id or custom.get("cluster_id") or "cluster-01"
@@ -576,12 +951,17 @@ class OpsgenieWebhookPayload(BaseModel):
 
 @router.post("/integrations/opsgenie/webhook")
 async def ingest_opsgenie_webhook(
-    body: OpsgenieWebhookPayload,
     request: Request,
     db: Session = Depends(get_db),
-    user: UserDB = Depends(require_role("operator")),
+    auth: HTTPAuthorizationCredentials | None = Depends(security_bearer),
 ):
-    """Ingests Opsgenie alert webhooks (Create/Acknowledge/Close) into ZELQORA incidents."""
+    """Ingests Opsgenie alert webhooks (Create/Acknowledge/Close) with signature/token verification."""
+    raw_body = await request.body()
+    user = _resolve_integration_principal(request, raw_body, "opsgenie", db, auth)
+    try:
+        body = OpsgenieWebhookPayload(**json.loads(raw_body.decode("utf-8") or "{}"))
+    except json.JSONDecodeError as exc:
+        raise HTTPException(status_code=400, detail="Invalid JSON payload.") from exc
     alert = body.alert or {}
     details = alert.get("details") if isinstance(alert.get("details"), dict) else {}
     c_id = body.cluster_id or details.get("cluster_id") or "cluster-01"
