@@ -4,23 +4,41 @@ import logging
 logger = logging.getLogger("security_audit")
 
 
+def _parse_raw_telemetry(cluster: object) -> dict:
+    """Safely decodes ClusterDB.raw_telemetry_json if present."""
+    raw_json = getattr(cluster, "raw_telemetry_json", None)
+    if not raw_json or not isinstance(raw_json, str):
+        return {}
+    try:
+        parsed = json.loads(raw_json)
+        return parsed if isinstance(parsed, dict) else {}
+    except (ValueError, TypeError):
+        return {}
+
+
 def _extract_raw_security_findings(cluster: object) -> list[dict]:
     """Extracts pre-collected PSS/CIS security findings from cluster attributes or raw_telemetry_json."""
     direct = getattr(cluster, "security_findings", None)
     if isinstance(direct, list):
         return [f for f in direct if isinstance(f, dict)]
 
-    raw_json = getattr(cluster, "raw_telemetry_json", None)
-    if not raw_json or not isinstance(raw_json, str):
-        return []
-    try:
-        parsed = json.loads(raw_json)
-    except (ValueError, TypeError):
-        return []
-    if not isinstance(parsed, dict):
-        return []
-    sec = parsed.get("security_findings") or []
+    sec = _parse_raw_telemetry(cluster).get("security_findings") or []
     return [f for f in sec if isinstance(f, dict)]
+
+
+def _extract_cluster_issues(cluster: object) -> list:
+    """Extracts active runtime pod issues from cluster.issues or raw_telemetry_json['issues']."""
+    direct = getattr(cluster, "issues", None)
+    if isinstance(direct, list) and direct:
+        return direct
+    raw_issues = _parse_raw_telemetry(cluster).get("issues") or []
+    return raw_issues if isinstance(raw_issues, list) else []
+
+
+def _issue_field(issue: object, key: str, default: object) -> object:
+    if isinstance(issue, dict):
+        return issue.get(key, default)
+    return getattr(issue, key, default)
 
 
 def run_cluster_security_audit(clusters: list) -> dict:
@@ -34,6 +52,10 @@ def run_cluster_security_audit(clusters: list) -> dict:
             "critical_vulnerabilities": 0,
             "high_risks": 0,
             "medium_risks": 0,
+            "critical_severity_count": 0,
+            "high_severity_count": 0,
+            "medium_severity_count": 0,
+            "low_severity_count": 0,
             "total_findings": 0,
             "total_images_scanned": 0,
             "findings": [],
@@ -62,19 +84,20 @@ def run_cluster_security_audit(clusters: list) -> dict:
                 "remediation": pf.get("recommendation") or pf.get("remediation") or "Apply restricted Pod Security Standards.",
             })
 
-        issues = getattr(c, "issues", []) or []
+        issues = _extract_cluster_issues(c)
         for i_idx, issue in enumerate(issues):
-            p_name = getattr(issue, "pod_name", "pod")
-            ns = getattr(issue, "namespace", "default")
+            p_name = _issue_field(issue, "pod_name", "pod")
+            ns = _issue_field(issue, "namespace", "default")
+            issue_status = _issue_field(issue, "status", "Warning")
             findings.append({
                 "id": f"sec-{idx + 1:02d}-{i_idx + 1:02d}",
-                "severity": "HIGH" if getattr(issue, "status", "") in ["CrashLoopBackOff", "OOMKilled"] else "MEDIUM",
+                "severity": "HIGH" if issue_status in ["CrashLoopBackOff", "OOMKilled"] else "MEDIUM",
                 "category": "Runtime Container Health Risk",
                 "cluster_name": c_name,
                 "namespace": ns,
                 "resource": f"pod/{p_name}",
-                "title": f"Active failure condition in {p_name} ({getattr(issue, 'status', 'Warning')})",
-                "description": getattr(issue, "message", "Container failure detected in cluster."),
+                "title": f"Active failure condition in {p_name} ({issue_status})",
+                "description": _issue_field(issue, "message", "Container failure detected in cluster."),
                 "remediation": f"Inspect container logs and apply resource limits: `kubectl describe pod {p_name} -n {ns}`",
             })
 
@@ -91,7 +114,11 @@ def run_cluster_security_audit(clusters: list) -> dict:
         "critical_vulnerabilities": critical_count,
         "high_risks": high_count,
         "medium_risks": medium_count,
+        "critical_severity_count": critical_count,
+        "high_severity_count": high_count,
+        "medium_severity_count": medium_count,
+        "low_severity_count": 0,
         "total_findings": len(findings),
-        "total_images_scanned": max(len(findings), sum(getattr(c, "total_pods", 0) for c in clusters)),
+        "total_images_scanned": max(len(findings), sum(getattr(c, "total_pods", 0) or 0 for c in clusters)),
         "findings": findings,
     }

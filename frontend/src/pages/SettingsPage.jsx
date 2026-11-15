@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Settings, Key, Trash2, Shield, Bot, Sparkles, Check, AlertCircle, Eye, EyeOff, Zap, FolderGit2, Plug, GitBranch, RefreshCw } from 'lucide-react';
+import { Settings, Key, Trash2, Shield, Bot, Sparkles, Check, AlertCircle, Eye, EyeOff, Zap, FolderGit2, Plug, GitBranch, RefreshCw, Download } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 
 export default function SettingsPage({
@@ -54,7 +54,7 @@ export default function SettingsPage({
   }, []);
 
   const handleFetchModels = async () => {
-    if (!aiApiKey) {
+    if (!aiApiKey && aiProvider !== 'ollama') {
       if (triggerToast) triggerToast("Please enter an API Key first to discover models.", "warning");
       return;
     }
@@ -65,7 +65,7 @@ export default function SettingsPage({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          api_key: aiApiKey,
+          api_key: aiApiKey || '',
           base_url: aiBaseUrl,
           provider: aiProvider
         })
@@ -88,7 +88,7 @@ export default function SettingsPage({
   };
 
   const handleVerifyAI = async () => {
-    if (!aiApiKey) {
+    if (!aiApiKey && aiProvider !== 'ollama') {
       if (triggerToast) triggerToast("Please enter an AI API Key to test.", "warning");
       return;
     }
@@ -100,7 +100,7 @@ export default function SettingsPage({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          api_key: aiApiKey,
+          api_key: aiApiKey || '',
           base_url: aiBaseUrl,
           model_name: aiModel
         })
@@ -172,6 +172,28 @@ export default function SettingsPage({
       if (triggerToast) triggerToast("Network error connecting to Git repository.", "error");
     } finally {
       setSavingGitops(false);
+    }
+  };
+
+  const handleExportBackup = async () => {
+    soundFx.playClick();
+    try {
+      const res = await fetch('/api/v1/system/export');
+      if (!res.ok) {
+        if (triggerToast) triggerToast("Failed to export tenant backup.", "error");
+        return;
+      }
+      const bundle = await res.json();
+      const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `zelqora-backup-${bundle.org_id || 'tenant'}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      if (triggerToast) triggerToast("Tenant JSON backup downloaded!", "success");
+    } catch {
+      if (triggerToast) triggerToast("Failed to export tenant backup.", "error");
     }
   };
 
@@ -309,20 +331,20 @@ export default function SettingsPage({
                   <button
                     type="button"
                     onClick={handleFetchModels}
-                    disabled={loadingModels || !aiApiKey}
+                    disabled={loadingModels || (!aiApiKey && aiProvider !== 'ollama')}
                     style={{
                       background: 'transparent',
                       border: 'none',
                       color: '#C084FC',
                       fontSize: '0.72rem',
-                      cursor: (loadingModels || !aiApiKey) ? 'not-allowed' : 'pointer',
+                      cursor: (loadingModels || (!aiApiKey && aiProvider !== 'ollama')) ? 'not-allowed' : 'pointer',
                       display: 'flex',
                       alignItems: 'center',
                       gap: '4px',
-                      opacity: (loadingModels || !aiApiKey) ? 0.5 : 1,
+                      opacity: (loadingModels || (!aiApiKey && aiProvider !== 'ollama')) ? 0.5 : 1,
                       padding: 0
                     }}
-                    title="Auto-discover live active models for this API key"
+                    title="Auto-discover live active models for this AI endpoint"
                   >
                     <RefreshCw size={11} className={loadingModels ? 'spin' : ''} />
                     <span>{loadingModels ? 'Scanning...' : 'Auto-Detect'}</span>
@@ -355,7 +377,12 @@ export default function SettingsPage({
                   />
                 )}
                 <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '6px' }}>
-                  {(aiProvider === 'openai' ? ['gpt-4o', 'gpt-4o-mini', 'o1-mini'] : ['openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'qwen/qwen3.6-27b']).map((preset) => (
+                  {(aiProvider === 'openai'
+                    ? ['gpt-4o', 'gpt-4o-mini', 'o1-mini']
+                    : aiProvider === 'ollama'
+                      ? ['llama3.2', 'qwen2.5-coder', 'mistral', 'deepseek-r1']
+                      : ['openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'qwen/qwen3.6-27b']
+                  ).map((preset) => (
                     <button
                       key={preset}
                       type="button"
@@ -578,7 +605,7 @@ export default function SettingsPage({
             <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '12px' }}>
               Prune raw metric timeseries entries older than retention limit.
             </p>
-            <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
+            <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
               <select 
                 value={retentionDays} 
                 onChange={(e) => setRetentionDays(Number(e.target.value))}
@@ -590,6 +617,15 @@ export default function SettingsPage({
               </select>
               <button className="btn btn-secondary" onClick={handlePurgeMetrics} style={{ borderColor: 'rgba(239, 68, 68, 0.4)', color: '#FCA5A5' }}>
                 Purge Stale Metrics
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={handleExportBackup}
+                style={{ borderColor: 'rgba(59, 130, 246, 0.4)', color: '#93C5FD', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+              >
+                <Download size={14} />
+                <span>Export Backup (.json)</span>
               </button>
             </div>
           </div>

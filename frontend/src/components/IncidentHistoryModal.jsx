@@ -5,6 +5,24 @@ export default function IncidentHistoryModal({ onClose }) {
   const [incidents, setIncidents] = useState([]);
   const [loading, setLoading] = useState(true);
 
+  const handleAssignIncident = async (incId, currentOwner) => {
+    const nextOwner = currentOwner && currentOwner !== 'unassigned' ? 'unassigned' : 'sre-oncall@zelqora.io';
+    try {
+      const res = await fetch(`/api/v1/incidents/${incId}/assign`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ assigned_to: nextOwner }),
+      });
+      if (res.ok) {
+        setIncidents((prev) =>
+          prev.map((item) => (item.id === incId ? { ...item, assigned_to: nextOwner } : item))
+        );
+      }
+    } catch {
+      // handled gracefully
+    }
+  };
+
   const handleExportPostmortem = async (incId) => {
     try {
       const res = await fetch(`/api/v1/incidents/${incId}/postmortem?format=md`);
@@ -70,6 +88,7 @@ export default function IncidentHistoryModal({ onClose }) {
                 <th>Pod / Resource</th>
                 <th>Failure Reason</th>
                 <th>Incident Status</th>
+                <th>Owner</th>
                 <th>Detected At</th>
                 <th>Postmortem</th>
               </tr>
@@ -100,6 +119,21 @@ export default function IncidentHistoryModal({ onClose }) {
                         RESOLVED
                       </span>
                     )}
+                  </td>
+                  <td>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', alignItems: 'flex-start' }}>
+                      <span style={{ fontSize: '0.76rem', color: inc.assigned_to && inc.assigned_to !== 'unassigned' ? '#A7F3D0' : 'var(--text-muted)' }}>
+                        {inc.assigned_to && inc.assigned_to !== 'unassigned' ? inc.assigned_to : 'Unassigned'}
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        onClick={() => handleAssignIncident(inc.id, inc.assigned_to)}
+                        style={{ padding: '2px 8px', fontSize: '0.7rem' }}
+                      >
+                        {inc.assigned_to && inc.assigned_to !== 'unassigned' ? 'Unassign' : 'Claim'}
+                      </button>
+                    </div>
                   </td>
                   <td style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
                     {inc.created_at}

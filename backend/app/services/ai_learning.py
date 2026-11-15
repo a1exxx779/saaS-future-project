@@ -152,6 +152,27 @@ def lookup_learned_confidence(
     }
 
 
+def enrich_deterministic_diagnosis_with_memory(
+    db: Session,
+    diag: Dict[str, Any],
+    status: str,
+    last_reason: Optional[str] = None,
+    message: Optional[str] = None,
+    default_confidence: float = 0.92,
+) -> Dict[str, Any]:
+    """Attaches learned-memory confidence and provider attribution to a deterministic diagnosis dict."""
+    learned = lookup_learned_confidence(db, status, last_reason, message)
+    if learned:
+        raw_conf = float(learned["confidence_score"])
+        norm_conf = round(raw_conf / 100.0, 2) if raw_conf > 1.0 else round(raw_conf, 2)
+        diag["ai_provider"] = f"Deterministic SRE Engine + Learned Memory ({learned['success_count']}x)"
+        diag["confidence_score"] = norm_conf
+    else:
+        diag["ai_provider"] = "Deterministic SRE Engine (Built-in)"
+        diag["confidence_score"] = default_confidence
+    return diag
+
+
 def get_learning_memory_stats(db: Session) -> Dict[str, Any]:
     """Returns global autonomous learning engine telemetry."""
     memories: List[IncidentMemoryDB] = db.query(IncidentMemoryDB).all()

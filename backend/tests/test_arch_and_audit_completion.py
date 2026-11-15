@@ -29,6 +29,9 @@ from app.db.models import (
     TelemetrySnapshotDB,
 )
 from app.main import RateLimitMiddleware, app
+from app.services.ai_gateway import _AI_CONFIG, call_copilot_chat, update_ai_config
+from app.services.cost_radar import calculate_idle_cost_leaks
+from app.services.security_audit import run_cluster_security_audit
 
 
 def _cleanup_cluster(db, cluster_id: str, sig: str | None = None):
@@ -320,6 +323,11 @@ def test_incident_ownership_pagerduty_opsgenie_and_tenant_export():
         assert detail_resp.json()["assigned_to"] == "oncall-alice@zelqora.io"
         assert "oncall-alice@zelqora.io" in detail_resp.json()["postmortem_markdown"]
 
+        list_resp = client.get("/api/v1/incidents")
+        assert list_resp.status_code == 200
+        listed = [item for item in list_resp.json() if item["id"] == "inc-assign-1"]
+        assert listed and listed[0]["assigned_to"] == "oncall-alice@zelqora.io"
+
         # PagerDuty trigger -> resolve lifecycle
         pd_trig = client.post(
             "/api/v1/integrations/pagerduty/webhook",
@@ -391,5 +399,139 @@ def test_incident_ownership_pagerduty_opsgenie_and_tenant_export():
         assert any(p["cluster_id"] == c_id for p in bundle["policies"])
     finally:
         db.query(AuditLogDB).filter(AuditLogDB.action.in_(["INCIDENT_ASSIGN", "PAGERDUTY_WEBHOOK_INGEST", "OPSGENIE_WEBHOOK_INGEST", "SYSTEM_DATA_EXPORT"])).delete()
+        _cleanup_cluster(db, c_id)
+        db.close()
+
+
+def test_post_audit_fixes_security_cost_ollama_and_scan_policy():
+    """Verifies ClusterDB security issue extraction, EKS telemetry inference, keyless Ollama, and scan policy gating."""
+    client = TestClient(app)
+    db = SessionLocal()
+    c_id = "cluster-post-audit-test"
+    orig_cfg = dict(_AI_CONFIG)
+
+    try:
+        _cleanup_cluster(db, c_id)
+        raw_telemetry = json.dumps(
+            {
+                "nodes": [{"name": "ip-10-0-1-12", "kubelet_version": "v1.29.3-eks-ae9a62a"}],
+                "namespaces": [
+                    {
+                        "namespace": "payments",
+                        "cpu_request_cores": 4.0,
+                        "cpu_usage_cores": 1.0,
+                        "memory_request_mb": 256.0,
+                        "memory_usage_mb": 128.0,
+                    }
+                ],
+                "issues": [
+                    {
+                        "pod_name": "checkout-worker-0",
+                        "namespace": "payments",
+                        "status": "OOMKilled",
+                        "message": "Container killed with exit 137",
+                    }
+                ],
+                "security_findings": [
+                    {
+                        "pod_name": "checkout-worker-0",
+                        "namespace": "payments",
+                        "severity": "CRITICAL",
+                        "check_id": "CIS-5.2.1",
+                        "category": "Privileged Container",
+                    }
+                ],
+            }
+        )
+        cluster_row = ClusterDB(
+            id=c_id,
+            name="post-audit-cluster",
+            org_id="org-default",
+            provider="Outbound Agent",
+            total_pods=4,
+            raw_telemetry_json=raw_telemetry,
+        )
+        db.add(cluster_row)
+        db.add(RemediationPolicyDB(cluster_id=c_id, org_id="org-default", mode="approve", max_actions_per_hour=5))
+        db.commit()
+        db.refresh(cluster_row)
+
+        # 1. Security audit extracts BOTH PSS findings and raw_telemetry issues on a real ClusterDB row + UI keys
+        sec_report = run_cluster_security_audit([cluster_row])
+        assert sec_report["critical_vulnerabilities"] == 1
+        assert sec_report["high_risks"] == 1
+        assert sec_report["high_severity_count"] == 1
+        assert sec_report["critical_severity_count"] == 1
+
+        # 2. Cost radar infers AWS EKS from nodes[].kubelet_version when provider is "Outbound Agent"
+        cost_report = calculate_idle_cost_leaks([cluster_row])
+        assert cost_report["total_leaks_found"] == 1
+        assert cost_report["leaks"][0]["provider"] == "AWS EKS"
+
+        # 3. Keyless Ollama works for /settings/ai-config/models, /settings/ai-config/verify, and call_copilot_chat
+        update_ai_config(
+            enabled=True,
+            provider="ollama",
+            base_url="http://localhost:11434/v1",
+            api_key="",
+            model_name="llama3.2",
+        )
+        mock_http = AsyncMock()
+        mock_http.get = AsyncMock(return_value=MagicMock(status_code=200, json=lambda: {"data": [{"id": "llama3.2"}]}))
+        mock_http.post = AsyncMock(
+            side_effect=[
+                MagicMock(status_code=200, json=lambda: {"choices": [{"message": {"content": "PONG"}}]}),
+                MagicMock(status_code=200, json=lambda: {"choices": [{"message": {"content": "Ollama SRE reply"}}]}),
+            ]
+        )
+        ctx = AsyncMock()
+        ctx.__aenter__.return_value = mock_http
+        ctx.__aexit__.return_value = False
+
+        with patch("app.services.ai_gateway.httpx.AsyncClient", return_value=ctx):
+            models_resp = client.post(
+                "/api/v1/settings/ai-config/models",
+                json={"api_key": "", "base_url": "http://localhost:11434/v1", "provider": "ollama"},
+            )
+            assert models_resp.status_code == 200
+            assert models_resp.json()["success"] is True
+
+            verify_resp = client.post(
+                "/api/v1/settings/ai-config/verify",
+                json={"api_key": "", "base_url": "http://localhost:11434/v1", "model_name": "llama3.2"},
+            )
+            assert verify_resp.status_code == 200
+            assert verify_resp.json()["success"] is True
+
+            chat_res = asyncio.run(
+                call_copilot_chat(
+                    [{"role": "user", "content": "Why is checkout-worker OOM?"}],
+                    {"total_clusters": 1, "total_pods": 4, "crashing_pods": []},
+                )
+            )
+            assert chat_res["content"] == "Ollama SRE reply"
+            assert "Ollama" in chat_res["provider"]
+
+        # 4. /clusters/{id}/ai-scan routes through remediation_policy.py (mode="approve" -> PENDING_APPROVAL + org_id)
+        _AI_CONFIG["enabled"] = False
+        scan_resp = client.post(f"/api/v1/clusters/{c_id}/ai-scan?auto_heal=true")
+        assert scan_resp.status_code == 200
+        scan_data = scan_resp.json()
+        assert scan_data["issues_scanned"] == 1
+        assert scan_data["actions_queued"][0]["status"] == "PENDING_APPROVAL"
+        queued_act = db.query(RemediationActionDB).filter(RemediationActionDB.cluster_id == c_id).first()
+        assert queued_act is not None
+        assert queued_act.status == "PENDING_APPROVAL"
+        assert queued_act.org_id == "org-default"
+    finally:
+        update_ai_config(
+            enabled=orig_cfg.get("enabled", False),
+            provider=orig_cfg.get("provider", "groq"),
+            base_url=orig_cfg.get("base_url", "https://api.groq.com/openai/v1"),
+            api_key=orig_cfg.get("api_key", ""),
+            model_name=orig_cfg.get("model_name", "openai/gpt-oss-120b"),
+            auto_heal=orig_cfg.get("auto_heal", True),
+        )
+        _AI_CONFIG["api_key"] = orig_cfg.get("api_key", "")
         _cleanup_cluster(db, c_id)
         db.close()

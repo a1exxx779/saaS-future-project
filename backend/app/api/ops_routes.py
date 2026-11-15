@@ -24,11 +24,19 @@ from app.db.models import (
     utc_now_str,
 )
 from app.services.ai_copilot import diagnose_pod_issue
-from app.services.ai_gateway import _AI_CONFIG, call_custom_ai_copilot, infer_action_type_from_issue
+from app.services.ai_gateway import (
+    _AI_CONFIG,
+    call_custom_ai_copilot,
+    infer_action_type_from_issue,
+    is_custom_ai_ready,
+)
+from app.services.ai_learning import enrich_deterministic_diagnosis_with_memory
 from app.services.audit import get_client_ip, record_audit_event
 from app.services.cost_radar import calculate_idle_cost_leaks
 from app.services.remediation_policy import (
+    evaluate_and_queue_remediation,
     get_cluster_policy,
+    parse_assigned_to_detail,
     record_incident_event,
     upsert_cluster_policy,
 )
@@ -550,7 +558,7 @@ async def trigger_autonomous_ai_cluster_scan(
         p_events = iss.get("recent_events")
 
         diag = None
-        if _AI_CONFIG.get("enabled") and _AI_CONFIG.get("api_key"):
+        if is_custom_ai_ready():
             try:
                 diag = await call_custom_ai_copilot(
                     pod_name=p_name,
@@ -577,8 +585,7 @@ async def trigger_autonomous_ai_cluster_scan(
                 log_tail=p_logs,
                 recent_events=p_events,
             )
-            diag["ai_provider"] = "Deterministic SRE Engine (Built-in)"
-            diag["confidence_score"] = 0.92
+            enrich_deterministic_diagnosis_with_memory(db, diag, p_status, p_reason, p_msg)
 
         resolved_act = diag.get("action_type") or infer_action_type_from_issue(p_status, p_reason, p_msg, diag.get("kubectl_fix_cmd"))
         iss["root_cause"] = diag.get("root_cause")
@@ -592,42 +599,32 @@ async def trigger_autonomous_ai_cluster_scan(
         updated_issues.append(iss)
 
         act_id = None
+        policy_status = None
         if auto_heal:
-            existing_rem = (
-                db.query(RemediationActionDB)
-                .filter(
-                    RemediationActionDB.cluster_id == cluster_id,
-                    RemediationActionDB.pod_name == p_name,
-                    RemediationActionDB.namespace == p_ns,
-                    RemediationActionDB.status.in_(["PENDING", "DISPATCHED"]),
-                )
-                .first()
+            pol_res = evaluate_and_queue_remediation(
+                db=db,
+                cluster_id=cluster_id,
+                org_id=cluster.org_id or user.org_id or "org-default",
+                pod_name=p_name,
+                namespace=p_ns,
+                action_type=resolved_act,
+                reason=diag.get("root_cause") or f"Autonomous AI scan remediation for {p_name}",
+                current_memory_mb=iss.get("memory_usage_mb"),
+                respect_ai_toggle=False,
             )
-            if existing_rem:
-                act_id = existing_rem.id
-            else:
-                act_id = f"act-scan-{uuid.uuid4().hex[:8]}"
-                db.add(
-                    RemediationActionDB(
-                        id=act_id,
-                        cluster_id=cluster_id,
-                        action_type=resolved_act,
-                        pod_name=p_name,
-                        namespace=p_ns,
-                        status="PENDING",
-                        queued_at=now_iso,
-                    )
+            policy_status = pol_res.get("status")
+            if pol_res.get("action_id"):
+                act_id = pol_res["action_id"]
+                actions_queued.append(
+                    {
+                        "action_id": act_id,
+                        "pod_name": p_name,
+                        "namespace": p_ns,
+                        "action_type": resolved_act,
+                        "kubectl_fix_cmd": pol_res.get("proposed_command") or diag.get("kubectl_fix_cmd"),
+                        "status": policy_status or "PENDING",
+                    }
                 )
-            actions_queued.append(
-                {
-                    "action_id": act_id,
-                    "pod_name": p_name,
-                    "namespace": p_ns,
-                    "action_type": resolved_act,
-                    "kubectl_fix_cmd": diag.get("kubectl_fix_cmd"),
-                    "status": "PENDING",
-                }
-            )
 
         diagnoses.append(
             {
@@ -639,6 +636,7 @@ async def trigger_autonomous_ai_cluster_scan(
                 "kubectl_fix_cmd": diag.get("kubectl_fix_cmd"),
                 "kubectl_command": diag.get("kubectl_fix_cmd"),
                 "queued_action_id": act_id,
+                "policy_status": policy_status,
                 "ai_provider": diag.get("ai_provider"),
                 "confidence_score": diag.get("confidence_score", 0.92),
             }
@@ -657,7 +655,7 @@ async def trigger_autonomous_ai_cluster_scan(
         if diagnoses
         else (
             f"{_AI_CONFIG['provider'].title()} ({_AI_CONFIG['model_name']})"
-            if (_AI_CONFIG.get("enabled") and _AI_CONFIG.get("api_key"))
+            if is_custom_ai_ready()
             else "Deterministic SRE Engine (Built-in)"
         ),
         "message": (
@@ -717,6 +715,19 @@ def list_incidents(db: Session = Depends(get_db), user: UserDB = Depends(require
         .limit(50)
         .all()
     )
+    assign_events = (
+        db.query(IncidentEventDB)
+        .filter(IncidentEventDB.org_id == user.org_id, IncidentEventDB.event_type == "ASSIGNED")
+        .order_by(IncidentEventDB.ts.asc())
+        .all()
+    )
+    assignee_by_inc: dict[str, str] = {}
+    for ev in assign_events:
+        if ev.incident_id:
+            parsed = parse_assigned_to_detail(ev.details)
+            if parsed:
+                assignee_by_inc[ev.incident_id] = parsed
+
     return [
         {
             "id": inc.id,
@@ -728,6 +739,7 @@ def list_incidents(db: Session = Depends(get_db), user: UserDB = Depends(require
             "severity": inc.severity,
             "message": inc.message,
             "status": inc.status,
+            "assigned_to": assignee_by_inc.get(inc.id, "unassigned"),
             "created_at": inc.created_at,
             "resolved_at": inc.resolved_at,
         }

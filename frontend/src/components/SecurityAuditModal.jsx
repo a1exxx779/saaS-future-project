@@ -65,18 +65,24 @@ export default function SecurityAuditModal({ onClose }) {
 
               <div style={{ display: 'flex', gap: '16px', textAlign: 'center' }}>
                 <div style={{ background: 'rgba(239, 68, 68, 0.15)', padding: '12px 18px', borderRadius: '10px', border: '1px solid rgba(239, 68, 68, 0.3)' }}>
-                  <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#EF4444' }}>{audit.high_severity_count}</div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>High Severity</div>
+                  <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#EF4444' }}>
+                    {audit.critical_vulnerabilities ?? audit.critical_severity_count ?? 0}
+                  </div>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Critical</div>
                 </div>
 
                 <div style={{ background: 'rgba(245, 158, 11, 0.15)', padding: '12px 18px', borderRadius: '10px', border: '1px solid rgba(245, 158, 11, 0.3)' }}>
-                  <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#F59E0B' }}>{audit.medium_severity_count}</div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Medium</div>
+                  <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#F59E0B' }}>
+                    {audit.high_risks ?? audit.high_severity_count ?? 0}
+                  </div>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>High Risk</div>
                 </div>
 
                 <div style={{ background: 'rgba(59, 130, 246, 0.15)', padding: '12px 18px', borderRadius: '10px', border: '1px solid rgba(59, 130, 246, 0.3)' }}>
-                  <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#60A5FA' }}>{audit.low_severity_count}</div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Low</div>
+                  <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#60A5FA' }}>
+                    {audit.medium_risks ?? audit.medium_severity_count ?? 0}
+                  </div>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Medium</div>
                 </div>
               </div>
             </div>
@@ -95,7 +101,7 @@ export default function SecurityAuditModal({ onClose }) {
                 {audit.findings.map((item) => (
                   <tr key={item.id}>
                     <td>
-                      <span className={`badge ${item.severity === 'HIGH' ? 'badge-critical' : 'badge-warning'}`}>
+                      <span className={`badge ${item.severity === 'CRITICAL' || item.severity === 'HIGH' ? 'badge-critical' : 'badge-warning'}`}>
                         {item.severity}
                       </span>
                     </td>
@@ -127,6 +133,10 @@ function getFallbackAudit() {
     security_score: 100,
     security_grade: "A+",
     total_findings: 0,
+    critical_vulnerabilities: 0,
+    high_risks: 0,
+    medium_risks: 0,
+    critical_severity_count: 0,
     high_severity_count: 0,
     medium_severity_count: 0,
     low_severity_count: 0,

@@ -89,7 +89,7 @@ class AIConfigUpdateBody(BaseModel):
 
 
 class AIVerifyBody(BaseModel):
-    api_key: str
+    api_key: Optional[str] = ""
     base_url: str = "https://api.openai.com/v1"
     model_name: str = "gpt-4o"
 
@@ -155,7 +155,7 @@ def update_enterprise_ai_settings(
 
 
 class AIModelFetchBody(BaseModel):
-    api_key: str
+    api_key: Optional[str] = ""
     base_url: str = "https://api.groq.com/openai/v1"
     provider: str = "groq"
 
@@ -165,7 +165,7 @@ async def verify_enterprise_ai_key(body: AIVerifyBody, user: UserDB = Depends(re
     """Verifies that the provided API key and model endpoint respond successfully."""
     from app.services.ai_gateway import verify_ai_connection
     return await verify_ai_connection(
-        api_key=body.api_key,
+        api_key=body.api_key or "",
         base_url=body.base_url,
         model_name=body.model_name,
     )
@@ -176,7 +176,7 @@ async def get_available_ai_models(body: AIModelFetchBody, user: UserDB = Depends
     """Dynamically queries the AI provider's API to fetch the active available model list."""
     from app.services.ai_gateway import fetch_available_models
     return await fetch_available_models(
-        api_key=body.api_key,
+        api_key=body.api_key or "",
         base_url=body.base_url,
         provider=body.provider,
     )
