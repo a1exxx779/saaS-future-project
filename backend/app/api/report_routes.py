@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from app.api.ops_routes import compute_incident_mttr_and_uptime
 from app.core.egress import validate_outbound_url
@@ -209,6 +210,31 @@ class CopilotChatRequestBody(BaseModel):
     fleet_context: Optional[dict] = None
 
 
+def _build_fleet_context_sync(db: Session, user: UserDB) -> dict:
+    org_clusters = scoped_query(db, ClusterDB, user).all()
+    crashing_pods = []
+    for c in org_clusters:
+        if c.raw_telemetry_json:
+            try:
+                raw = json.loads(c.raw_telemetry_json)
+                for iss in raw.get("issues", []):
+                    crashing_pods.append(
+                        {
+                            "pod_name": iss.get("pod_name") or iss.get("pod") or "workload",
+                            "namespace": iss.get("namespace") or "default",
+                            "status": iss.get("status") or "Error",
+                        }
+                    )
+            except Exception:
+                pass
+    return {
+        "total_clusters": len(org_clusters),
+        "total_pods": sum((c.total_pods or 0) for c in org_clusters),
+        "crashing_pods": crashing_pods,
+        "clusters_summary": ", ".join(f"{c.name} ({c.overall_status})" for c in org_clusters),
+    }
+
+
 @router.post("/copilot/chat")
 async def copilot_conversational_chat(
     body: CopilotChatRequestBody,
@@ -220,28 +246,7 @@ async def copilot_conversational_chat(
 
     fleet_ctx = body.fleet_context
     if not fleet_ctx:
-        org_clusters = scoped_query(db, ClusterDB, user).all()
-        crashing_pods = []
-        for c in org_clusters:
-            if c.raw_telemetry_json:
-                try:
-                    raw = json.loads(c.raw_telemetry_json)
-                    for iss in raw.get("issues", []):
-                        crashing_pods.append(
-                            {
-                                "pod_name": iss.get("pod_name") or iss.get("pod") or "workload",
-                                "namespace": iss.get("namespace") or "default",
-                                "status": iss.get("status") or "Error",
-                            }
-                        )
-                except Exception:
-                    pass
-        fleet_ctx = {
-            "total_clusters": len(org_clusters),
-            "total_pods": sum((c.total_pods or 0) for c in org_clusters),
-            "crashing_pods": crashing_pods,
-            "clusters_summary": ", ".join(f"{c.name} ({c.overall_status})" for c in org_clusters),
-        }
+        fleet_ctx = await run_in_threadpool(_build_fleet_context_sync, db, user)
 
     msgs = [{"role": m.role, "content": m.content} for m in body.messages]
     return await call_copilot_chat(messages=msgs, fleet_context=fleet_ctx, db=db, org_id=user.org_id)
