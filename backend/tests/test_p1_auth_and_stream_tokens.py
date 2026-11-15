@@ -157,3 +157,17 @@ def test_logout_revokes_access_and_refresh_tokens():
         # Subsequent calls with either token must return 401
         assert client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {access_token}"}).status_code == 401
         assert client.post("/api/v1/auth/refresh", json={"refresh_token": refresh_token}).status_code == 401
+
+
+def test_logout_revokes_refresh_token_even_without_valid_access_token():
+    user_id, email = _create_test_user(role="admin")
+    refresh_token = create_refresh_token({"sub": user_id, "email": email, "role": "admin"})
+
+    with TestClient(app) as client:
+        # Unauthenticated logout with no valid access or refresh token returns 401
+        assert client.post("/api/v1/auth/logout", json={}).status_code == 401
+
+        # Logout with only a valid refresh_token (e.g., expired access token) succeeds and revokes it
+        res = client.post("/api/v1/auth/logout", json={"refresh_token": refresh_token})
+        assert res.status_code == 200
+        assert client.post("/api/v1/auth/refresh", json={"refresh_token": refresh_token}).status_code == 401

@@ -29,6 +29,8 @@ export function useClusters(token, triggerToast) {
 
     // Instant Real-Time Server-Sent Events (SSE) Stream using short-lived scoped stream token
     let eventSource = null;
+    let reconnectTimer = null;
+    let sseAttempts = 0;
     let cancelled = false;
 
     const startStream = async () => {
@@ -138,8 +140,23 @@ export function useClusters(token, triggerToast) {
       }
     };
 
+      eventSource.onopen = () => {
+        sseAttempts = 0;
+      };
+
       eventSource.onerror = () => {
-        // Automatic browser SSE reconnection
+        if (eventSource) {
+          eventSource.close();
+          eventSource = null;
+        }
+        if (!cancelled) {
+          const delay = Math.min(3000 * Math.pow(2, sseAttempts), 15000);
+          sseAttempts++;
+          clearTimeout(reconnectTimer);
+          reconnectTimer = setTimeout(() => {
+            if (!cancelled) startStream();
+          }, delay);
+        }
       };
     };
 
@@ -148,6 +165,7 @@ export function useClusters(token, triggerToast) {
     const interval = setInterval(fetchClusters, 30000);
     return () => {
       cancelled = true;
+      clearTimeout(reconnectTimer);
       if (eventSource) eventSource.close();
       clearInterval(interval);
     };

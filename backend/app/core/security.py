@@ -92,15 +92,27 @@ def create_stream_token(data: dict, expires_seconds: int = STREAM_TOKEN_EXPIRE_S
     return jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
 
 
+_REVOCATION_REDIS_URL: str | None = None
+_REVOCATION_REDIS_CLIENT = None
+
+
 def _get_revocation_redis():
+    global _REVOCATION_REDIS_URL, _REVOCATION_REDIS_CLIENT
     redis_url = os.getenv("REDIS_URL", "").strip()
     if not redis_url:
+        _REVOCATION_REDIS_URL = None
+        _REVOCATION_REDIS_CLIENT = None
         return None
+    if _REVOCATION_REDIS_CLIENT is not None and _REVOCATION_REDIS_URL == redis_url:
+        return _REVOCATION_REDIS_CLIENT
     try:
         import redis
 
-        return redis.Redis.from_url(redis_url, socket_connect_timeout=0.3, socket_timeout=0.3)
+        _REVOCATION_REDIS_URL = redis_url
+        _REVOCATION_REDIS_CLIENT = redis.Redis.from_url(redis_url, socket_connect_timeout=0.3, socket_timeout=0.3)
+        return _REVOCATION_REDIS_CLIENT
     except Exception:
+        _REVOCATION_REDIS_CLIENT = None
         return None
 
 
@@ -127,10 +139,12 @@ def revoke_token(jti: str | None, exp_ts: float | int | None = None, db=None) ->
         try:
             from app.db.models import RevokedTokenDB
 
+            now_iso = datetime.fromtimestamp(now_ts, tz=timezone.utc).isoformat()
+            db.query(RevokedTokenDB).filter(RevokedTokenDB.expires_at <= now_iso).delete(synchronize_session=False)
             if not db.query(RevokedTokenDB).filter(RevokedTokenDB.jti == jti).first():
                 exp_iso = datetime.fromtimestamp(now_ts + ttl, tz=timezone.utc).isoformat()
                 db.add(RevokedTokenDB(jti=jti, expires_at=exp_iso))
-                db.commit()
+            db.commit()
         except Exception:
             try:
                 db.rollback()

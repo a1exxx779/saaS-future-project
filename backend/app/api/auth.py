@@ -330,17 +330,30 @@ def logout_user(
     body: LogoutRequest | None = None,
     auth: HTTPAuthorizationCredentials | None = Depends(security_bearer),
     db: Session = Depends(get_db),
-    user: UserDB = Depends(require_current_user),
+    user: UserDB | None = Depends(get_current_user),
 ):
     """Revokes the caller's access token (and optional refresh token) server-side."""
-    if auth and auth.credentials:
+    revoked_any = False
+    target_sub = user.id if user else None
+
+    if user and auth and auth.credentials:
         acc_payload = decode_access_token(auth.credentials)
         if acc_payload:
             revoke_token(acc_payload.get("jti"), acc_payload.get("exp"), db)
+            revoked_any = True
+
     if body and body.refresh_token:
         ref_payload = decode_access_token(body.refresh_token)
-        if ref_payload and ref_payload.get("sub") == user.id:
-            revoke_token(ref_payload.get("jti"), ref_payload.get("exp"), db)
+        if ref_payload and ref_payload.get("token_type") == "refresh" and "sub" in ref_payload:
+            if target_sub is None or ref_payload.get("sub") == target_sub:
+                revoke_token(ref_payload.get("jti"), ref_payload.get("exp"), db)
+                revoked_any = True
+
+    if not revoked_any:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required to revoke session.",
+        )
     return {"ok": True, "message": "Session revoked."}
 
 
