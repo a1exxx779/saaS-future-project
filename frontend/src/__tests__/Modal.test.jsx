@@ -54,4 +54,23 @@ describe('Modal', () => {
     expect(document.activeElement).toBe(trigger);
     trigger.remove();
   });
+
+  it('does not steal focus from child inputs when onClose identity changes on re-render', () => {
+    const { rerender } = render(
+      <Modal onClose={() => {}} title="Input Focus Test">
+        <input aria-label="email-input" defaultValue="" />
+      </Modal>
+    );
+
+    const input = screen.getByLabelText('email-input');
+    input.focus();
+    expect(document.activeElement).toBe(input);
+
+    rerender(
+      <Modal onClose={() => {}} title="Input Focus Test">
+        <input aria-label="email-input" defaultValue="a" />
+      </Modal>
+    );
+    expect(document.activeElement).toBe(input);
+  });
 });

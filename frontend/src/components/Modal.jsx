@@ -28,6 +28,13 @@ export default function Modal({
   const resolvedTitleId = ariaLabelledBy || (title ? generatedTitleId : undefined);
   const dialogRef = useRef(null);
   const previousFocusRef = useRef(null);
+  const onCloseRef = useRef(onClose);
+  const closeOnEscapeRef = useRef(closeOnEscape);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+    closeOnEscapeRef.current = closeOnEscape;
+  });
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -39,9 +46,9 @@ export default function Modal({
     }
 
     const handleKeyDown = (event) => {
-      if (closeOnEscape && event.key === 'Escape' && typeof onClose === 'function') {
+      if (closeOnEscapeRef.current && event.key === 'Escape' && typeof onCloseRef.current === 'function') {
         event.stopPropagation();
-        onClose();
+        onCloseRef.current();
       }
     };
 
@@ -53,7 +60,7 @@ export default function Modal({
         prev.focus({ preventScroll: true });
       }
     };
-  }, [isOpen, closeOnEscape, onClose]);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
