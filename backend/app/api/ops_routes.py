@@ -770,11 +770,22 @@ def list_incidents(db: Session = Depends(get_db), user: UserDB = Depends(require
 
 
 @router.post("/k8s/events-webhook")
-def ingest_kubernetes_event_webhook(payload: K8sEventWebhookPayload, db: Session = Depends(get_db)):
+def ingest_kubernetes_event_webhook(
+    payload: K8sEventWebhookPayload,
+    db: Session = Depends(get_db),
+    user: UserDB = Depends(require_role("operator")),
+):
     """Receives native K8s Warning/Error events from event exporters with < 2ms ingestion."""
     incident_id = f"inc-webhook-{datetime.now(timezone.utc).strftime('%H%M%S')}"
     cluster_row = db.query(ClusterDB).filter(ClusterDB.id == payload.cluster_id).first()
-    event_org_id = cluster_row.org_id if (cluster_row and cluster_row.org_id) else "org-default"
+    user_org_id = getattr(user, "org_id", None)
+    if cluster_row and user_org_id and cluster_row.org_id and cluster_row.org_id != user_org_id:
+        raise HTTPException(status_code=404, detail="Cluster not found in your organization")
+    event_org_id = (
+        cluster_row.org_id
+        if (cluster_row and cluster_row.org_id)
+        else (user_org_id or "org-default")
+    )
 
     db_incident = IncidentDB(
         id=incident_id,

@@ -2,9 +2,10 @@ import logging
 import re
 from typing import Any, Dict, List, Optional
 
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
-from app.db.models import IncidentMemoryDB, utc_now_str
+from app.db.models import ClusterDB, IncidentMemoryDB, utc_now_str
 
 logger = logging.getLogger("ai_learning")
 
@@ -173,9 +174,20 @@ def enrich_deterministic_diagnosis_with_memory(
     return diag
 
 
-def get_learning_memory_stats(db: Session) -> Dict[str, Any]:
-    """Returns global autonomous learning engine telemetry."""
-    memories: List[IncidentMemoryDB] = db.query(IncidentMemoryDB).all()
+def get_learning_memory_stats(db: Session, org_id: Optional[str] = None) -> Dict[str, Any]:
+    """Returns autonomous learning engine telemetry scoped to an organization when provided."""
+    query = db.query(IncidentMemoryDB)
+    if org_id:
+        org_cluster_ids = [
+            c[0] for c in db.query(ClusterDB.id).filter(ClusterDB.org_id == org_id).all()
+        ]
+        if org_cluster_ids:
+            query = query.filter(
+                or_(IncidentMemoryDB.cluster_id.in_(org_cluster_ids), IncidentMemoryDB.cluster_id.is_(None))
+            )
+        else:
+            query = query.filter(IncidentMemoryDB.cluster_id.is_(None))
+    memories: List[IncidentMemoryDB] = query.all()
     total_patterns = len(memories)
     if total_patterns == 0:
         return {

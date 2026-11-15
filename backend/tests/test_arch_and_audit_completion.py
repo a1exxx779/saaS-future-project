@@ -772,3 +772,140 @@ spec:
     finally:
         _cleanup_cluster(db, c_id)
         db.close()
+
+
+def test_agent_download_serves_standalone_agent_and_copilot_org_scoping():
+    """Verifies standalone push_agent.py download, k8s webhook RBAC/tenant isolation, and Copilot org scoping."""
+    import uuid
+
+    from app.api.auth import require_current_user
+    from app.db.models import UserDB
+
+    client = TestClient(app)
+
+    # 1. GET /agent.py serves the full standalone push_agent.py rather than the 12-line root wrapper
+    script_res = client.get("/agent.py")
+    assert script_res.status_code == 200
+    assert len(script_res.text) > 10000
+    assert "AGENT_VERSION" in script_res.text
+    chk_res = client.get("/api/v1/agent/checksum")
+    assert chk_res.status_code == 200
+    assert script_res.headers.get("X-Agent-SHA256") == chk_res.json()["sha256"]
+
+    db = SessionLocal()
+    org_a_cid = f"c-org-a-{uuid.uuid4().hex[:6]}"
+    org_b_cid = f"c-org-b-{uuid.uuid4().hex[:6]}"
+    sig_a = f"SIG_ALPHA_{uuid.uuid4().hex[:6]}"
+    sig_b = f"SIG_BETA_{uuid.uuid4().hex[:6]}"
+    viewer_a = UserDB(id="u-view-a", email="view-a@zelqora.io", hashed_password="x", role="viewer", org_id="org-alpha")
+    op_a = UserDB(id="u-op-a", email="op-a@zelqora.io", hashed_password="x", role="operator", org_id="org-alpha")
+
+    try:
+        db.add_all(
+            [
+                ClusterDB(
+                    id=org_a_cid,
+                    org_id="org-alpha",
+                    name="AlphaProdCluster",
+                    overall_status="Degraded",
+                    total_pods=12,
+                    raw_telemetry_json=json.dumps(
+                        {
+                            "issues": [
+                                {"pod_name": "alpha-api-0", "namespace": "alpha-ns", "status": "CrashLoopBackOff"}
+                            ]
+                        }
+                    ),
+                ),
+                ClusterDB(
+                    id=org_b_cid,
+                    org_id="org-beta",
+                    name="BetaSecretCluster",
+                    overall_status="Critical",
+                    total_pods=99,
+                    raw_telemetry_json=json.dumps(
+                        {
+                            "issues": [
+                                {"pod_name": "beta-secret-0", "namespace": "beta-ns", "status": "OOMKilled"}
+                            ]
+                        }
+                    ),
+                ),
+                IncidentMemoryDB(
+                    cluster_id=org_a_cid,
+                    error_signature=sig_a,
+                    pod_name="alpha-api-0",
+                    namespace="alpha-ns",
+                    root_cause="Alpha crash",
+                    suggested_action="Restart",
+                    kubectl_fix_cmd="kubectl rollout restart deployment/alpha -n alpha-ns",
+                    confidence_score=91,
+                ),
+                IncidentMemoryDB(
+                    cluster_id=org_b_cid,
+                    error_signature=sig_b,
+                    pod_name="beta-secret-0",
+                    namespace="beta-ns",
+                    root_cause="Beta leak",
+                    suggested_action="Scale",
+                    kubectl_fix_cmd="kubectl set resources deployment/beta --limits=memory=2Gi -n beta-ns",
+                    confidence_score=88,
+                ),
+            ]
+        )
+        db.commit()
+
+        # 2. Webhook RBAC + tenant check
+        webhook_payload = {
+            "cluster_id": org_b_cid,
+            "cluster_name": "BetaSecretCluster",
+            "event_reason": "OOMKilled",
+            "message": "Pod exceeded limit",
+            "namespace": "beta-ns",
+            "pod_name": "beta-secret-0",
+            "severity": "CRITICAL",
+        }
+        app.dependency_overrides[require_current_user] = lambda: viewer_a
+        assert client.post("/api/v1/k8s/events-webhook", json=webhook_payload).status_code == 403
+
+        app.dependency_overrides[require_current_user] = lambda: op_a
+        assert client.post("/api/v1/k8s/events-webhook", json=webhook_payload).status_code == 404
+        ok_hook = client.post(
+            "/api/v1/k8s/events-webhook",
+            json={**webhook_payload, "cluster_id": org_a_cid, "cluster_name": "AlphaProdCluster"},
+        )
+        assert ok_hook.status_code == 200
+        assert ok_hook.json()["org_id"] == "org-alpha"
+
+        # 3. Copilot learning-stats scoped to org-alpha only
+        stats_res = client.get("/api/v1/copilot/learning-stats")
+        assert stats_res.status_code == 200
+        sigs = [p["signature"] for p in stats_res.json()["patterns"]]
+        assert sig_a in sigs
+        assert sig_b not in sigs
+
+        # 4. Copilot chat without fleet_context auto-populates org-alpha telemetry only
+        captured_ctx = {}
+
+        async def _fake_chat(messages, fleet_context=None, db=None):
+            captured_ctx.update(fleet_context or {})
+            return {"role": "assistant", "content": "ok", "provider": "Built-in"}
+
+        with patch("app.services.ai_gateway.call_copilot_chat", side_effect=_fake_chat):
+            chat_res = client.post(
+                "/api/v1/copilot/chat",
+                json={"messages": [{"role": "user", "content": "What is failing in my fleet?"}]},
+            )
+        assert chat_res.status_code == 200
+        assert captured_ctx["total_clusters"] == 1
+        assert captured_ctx["total_pods"] == 12
+        assert "AlphaProdCluster" in captured_ctx["clusters_summary"]
+        assert "BetaSecretCluster" not in captured_ctx["clusters_summary"]
+        assert any(p["pod_name"] == "alpha-api-0" for p in captured_ctx["crashing_pods"])
+        assert not any(p["pod_name"] == "beta-secret-0" for p in captured_ctx["crashing_pods"])
+    finally:
+        app.dependency_overrides.clear()
+        db.query(IncidentDB).filter(IncidentDB.cluster_id == org_a_cid).delete()
+        _cleanup_cluster(db, org_a_cid, sig=sig_a)
+        _cleanup_cluster(db, org_b_cid, sig=sig_b)
+        db.close()
