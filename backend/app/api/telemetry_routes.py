@@ -11,7 +11,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.api.auth import require_current_user, require_stream_user
+from app.api.auth import require_stream_user
 from app.config import settings
 from app.core.cache import response_cache
 from app.core.security import validate_k8s_name
