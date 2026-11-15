@@ -305,3 +305,64 @@ def test_pagerduty_and_opsgenie_webhook_signatures_and_revocation():
             ).status_code
             == 401
         )
+
+
+def test_slack_query_integration_id_without_custom_headers_and_422_validation():
+    org_id = f"org-{uuid.uuid4().hex[:8]}"
+    admin_tok = _seed_org_admin(org_id, role="admin")
+    slack_secret = "slack_secret_query_id_only"
+    c_id = f"cls-{uuid.uuid4().hex[:8]}"
+    act_id = f"rem-{uuid.uuid4().hex[:8]}"
+
+    db = SessionLocal()
+    try:
+        db.add(ClusterDB(id=c_id, name="slack-qid", org_id=org_id))
+        db.add(
+            RemediationActionDB(
+                id=act_id,
+                cluster_id=c_id,
+                org_id=org_id,
+                pod_name="web-1",
+                namespace="default",
+                action_type="ROLLING_RESTART",
+                status="PENDING_APPROVAL",
+            )
+        )
+        db.commit()
+    finally:
+        db.close()
+
+    with TestClient(app) as client:
+        cfg = client.post(
+            "/api/v1/integrations/configs",
+            headers={"Authorization": f"Bearer {admin_tok}"},
+            json={"provider": "slack", "name": "Slack Native URL", "signing_secret": slack_secret},
+        ).json()
+
+        # Real Slack slash command using ?integration_id=<id> and NO custom headers
+        ts = str(int(time.time()))
+        cmd_form = urlencode({"command": "/zelqora", "text": f"approve {act_id}", "user_name": "native.slack"}).encode("utf-8")
+        res = client.post(
+            f"/api/v1/integrations/slack/commands?integration_id={cfg['id']}",
+            content=cmd_form,
+            headers={
+                "Content-Type": "application/x-www-form-urlencoded",
+                "X-Slack-Request-Timestamp": ts,
+                "X-Slack-Signature": _slack_sig(slack_secret, ts, cmd_form),
+            },
+        )
+        assert res.status_code == 200
+        assert res.json()["next_status"] == "PENDING"
+
+        # Malformed JSON body missing required fields returns 422 instead of 500
+        bad_json = json.dumps({"decision": "approve"}).encode("utf-8")
+        res_422 = client.post(
+            f"/api/v1/integrations/slack/actions?integration_id={cfg['id']}",
+            content=bad_json,
+            headers={
+                "Content-Type": "application/json",
+                "X-Slack-Request-Timestamp": ts,
+                "X-Slack-Signature": _slack_sig(slack_secret, ts, bad_json),
+            },
+        )
+        assert res_422.status_code == 422

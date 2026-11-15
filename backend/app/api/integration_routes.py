@@ -17,7 +17,7 @@ from urllib.parse import parse_qs
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import PlainTextResponse
 from fastapi.security import HTTPAuthorizationCredentials
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from sqlalchemy.orm import Session
 
 from app.api.auth import get_current_user, require_current_user, security_bearer
@@ -494,7 +494,10 @@ def _resolve_integration_principal(
         org_id = request.headers.get("x-zelqora-org-id", "").strip() or "org-default"
         actor_id = f"webhook-{provider}"
         actor_email = f"webhook:{provider}"
-        cfg_id = request.headers.get("x-zelqora-integration-id", "").strip()
+        cfg_id = (
+            request.headers.get("x-zelqora-integration-id", "").strip()
+            or request.query_params.get("integration_id", "").strip()
+        )
         if cfg_id:
             cfg = (
                 db.query(IntegrationConfigDB)
@@ -596,6 +599,19 @@ def _apply_slack_action_decision(
     }
 
 
+def _parse_json_model(raw_body: bytes, model_cls: type[BaseModel]) -> Any:
+    try:
+        data = json.loads(raw_body.decode("utf-8") or "{}")
+    except json.JSONDecodeError as exc:
+        raise HTTPException(status_code=400, detail="Invalid JSON payload.") from exc
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=422, detail="JSON payload must be an object.")
+    try:
+        return model_cls(**data)
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail=exc.errors()) from exc
+
+
 def _parse_slack_action_body(raw_body: bytes, content_type: str) -> SlackInteractiveApprovalPayload:
     if "application/x-www-form-urlencoded" in content_type.lower():
         form = parse_qs(raw_body.decode("utf-8"), keep_blank_values=True)
@@ -628,11 +644,7 @@ def _parse_slack_action_body(raw_body: bytes, content_type: str) -> SlackInterac
             return SlackInteractiveApprovalPayload(action_id=action_id, decision=decision, slack_user=slack_user)
         raise HTTPException(status_code=400, detail="Missing 'payload' field in Slack form submission.")
 
-    try:
-        data = json.loads(raw_body.decode("utf-8") or "{}")
-    except json.JSONDecodeError as exc:
-        raise HTTPException(status_code=400, detail="Invalid JSON payload.") from exc
-    return SlackInteractiveApprovalPayload(**data)
+    return _parse_json_model(raw_body, SlackInteractiveApprovalPayload)
 
 
 @router.post("/integrations/slack/actions")
@@ -808,10 +820,7 @@ async def ingest_prometheus_alertmanager_webhook(
     """Ingests standard Prometheus Alertmanager v4 webhook alerts into ZELQORA incidents & timeline."""
     raw_body = await request.body()
     user = _resolve_integration_principal(request, raw_body, "alertmanager", db, auth)
-    try:
-        payload = AlertmanagerWebhookPayload(**json.loads(raw_body.decode("utf-8") or "{}"))
-    except json.JSONDecodeError as exc:
-        raise HTTPException(status_code=400, detail="Invalid JSON payload.") from exc
+    payload = _parse_json_model(raw_body, AlertmanagerWebhookPayload)
     created_ids: list[str] = []
     resolved_ids: list[str] = []
     now_iso = datetime.now(timezone.utc).isoformat()
@@ -880,10 +889,7 @@ async def ingest_pagerduty_webhook(
     """Ingests PagerDuty Events v2 webhooks (trigger/acknowledge/resolve) with signature/token verification."""
     raw_body = await request.body()
     user = _resolve_integration_principal(request, raw_body, "pagerduty", db, auth)
-    try:
-        body = PagerDutyWebhookPayload(**json.loads(raw_body.decode("utf-8") or "{}"))
-    except json.JSONDecodeError as exc:
-        raise HTTPException(status_code=400, detail="Invalid JSON payload.") from exc
+    body = _parse_json_model(raw_body, PagerDutyWebhookPayload)
     pd_data = body.payload or {}
     custom = pd_data.get("custom_details") if isinstance(pd_data.get("custom_details"), dict) else {}
     c_id = body.cluster_id or custom.get("cluster_id") or "cluster-01"
@@ -958,10 +964,7 @@ async def ingest_opsgenie_webhook(
     """Ingests Opsgenie alert webhooks (Create/Acknowledge/Close) with signature/token verification."""
     raw_body = await request.body()
     user = _resolve_integration_principal(request, raw_body, "opsgenie", db, auth)
-    try:
-        body = OpsgenieWebhookPayload(**json.loads(raw_body.decode("utf-8") or "{}"))
-    except json.JSONDecodeError as exc:
-        raise HTTPException(status_code=400, detail="Invalid JSON payload.") from exc
+    body = _parse_json_model(raw_body, OpsgenieWebhookPayload)
     alert = body.alert or {}
     details = alert.get("details") if isinstance(alert.get("details"), dict) else {}
     c_id = body.cluster_id or details.get("cluster_id") or "cluster-01"
