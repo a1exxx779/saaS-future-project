@@ -47,12 +47,12 @@ class TokenResponse(BaseModel):
 
 class NodeStatus(BaseModel):
     name: str
-    status: str  # "Ready", "NotReady", "Unknown"
-    role: str  # "control-plane", "worker"
-    kubelet_version: str
-    cpu_capacity: str
-    memory_capacity: str
-    container_runtime: str
+    status: str = "Ready"  # "Ready", "NotReady", "Unknown"
+    role: str = "worker"  # "control-plane", "worker"
+    kubelet_version: str = ""
+    cpu_capacity: str = "0"
+    memory_capacity: str = "0Mi"
+    container_runtime: str = "containerd"
     created_at: Optional[str] = None
 
 
@@ -80,6 +80,7 @@ class PodIssue(BaseModel):
 class WorkloadSummary(BaseModel):
     namespace: str = "default"
     pod_name: str
+    image: Optional[str] = None
     ready: str = "1/1"
     status: str = "Running"
     memory_pct: int = 25
@@ -91,9 +92,9 @@ class WorkloadSummary(BaseModel):
 
 class NamespaceUsage(BaseModel):
     namespace: str
-    pod_count: int
-    cpu_request_cores: float
-    memory_request_mb: float
+    pod_count: int = 0
+    cpu_request_cores: float = 0.0
+    memory_request_mb: float = 0.0
     cpu_usage_cores: Optional[float] = 0.0
     memory_usage_mb: Optional[float] = 0.0
 
@@ -111,7 +112,9 @@ class ClusterOverview(BaseModel):
     issues: list[PodIssue] = []
     namespaces: list[NamespaceUsage] = []
     workloads: list[WorkloadSummary] = []
+    security_findings: list[dict] = []
     last_checked_at: str
+    agent_version: Optional[str] = None
     agent_token: Optional[str] = None
     token_prefix: Optional[str] = None
     is_mock: Optional[bool] = False

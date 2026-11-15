@@ -136,7 +136,7 @@ export function ClusterSecurityTab({
           </button>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px', marginTop: '16px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '14px', marginTop: '16px' }}>
           <div style={{ background: 'rgba(0,0,0,0.4)', padding: '12px 16px', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
             <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Token Prefix:</span>
             <div style={{ fontSize: '0.95rem', fontWeight: 600, color: '#38BDF8', marginTop: '4px', fontFamily: 'monospace' }}>
@@ -149,6 +149,13 @@ export function ClusterSecurityTab({
             <div style={{ fontSize: '0.95rem', fontWeight: 600, color: '#4ADE80', marginTop: '4px', display: 'flex', alignItems: 'center', gap: '6px' }}>
               <Lock size={14} />
               <span>Active &amp; Cryptographically Isolated</span>
+            </div>
+          </div>
+
+          <div style={{ background: 'rgba(0,0,0,0.4)', padding: '12px 16px', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
+            <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Agent Version:</span>
+            <div style={{ fontSize: '0.95rem', fontWeight: 600, color: '#C084FC', marginTop: '4px', fontFamily: 'monospace' }}>
+              {cluster.agent_version ? `v${String(cluster.agent_version).replace(/^v/, '')}` : 'v1.1.0'}
             </div>
           </div>
         </div>

@@ -302,14 +302,21 @@ export default function ApprovalsPage({ clusters = [], triggerToast }) {
           </h4>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
             {historyItems.slice(0, 15).map((item) => (
-              <div key={item.action_id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 12px', borderRadius: '8px', background: 'rgba(255,255,255,0.02)', border: '1px solid var(--border-color)', fontSize: '0.82rem' }}>
+              <div key={item.action_id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', padding: '10px 12px', borderRadius: '8px', background: 'rgba(255,255,255,0.02)', border: '1px solid var(--border-color)', fontSize: '0.82rem' }}>
                 <div>
-                  <span style={{ fontWeight: 700, color: '#FFFFFF' }}>{item.namespace}/{item.pod_name}</span>
-                  <span style={{ color: 'var(--text-muted)', marginLeft: '8px' }}>{item.action_type}</span>
-                  {item.rolled_back && (
-                    <span style={{ marginLeft: '8px', color: '#FBBF24', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                      <RotateCcw size={12} /> Auto-Rolled Back
-                    </span>
+                  <div>
+                    <span style={{ fontWeight: 700, color: '#FFFFFF' }}>{item.namespace}/{item.pod_name}</span>
+                    <span style={{ color: 'var(--text-muted)', marginLeft: '8px' }}>{item.action_type}</span>
+                    {item.rolled_back && (
+                      <span style={{ marginLeft: '8px', color: '#FBBF24', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                        <RotateCcw size={12} /> Auto-Rolled Back
+                      </span>
+                    )}
+                  </div>
+                  {item.verification_details && (
+                    <div style={{ fontSize: '0.74rem', color: '#93C5FD', marginTop: '4px', fontFamily: 'monospace' }}>
+                      {item.verification_details}
+                    </div>
                   )}
                 </div>
                 <span style={{ fontWeight: 700, color: item.status === 'COMPLETED' ? '#34D399' : item.status === 'REJECTED' || item.status === 'FAILED' ? '#F87171' : '#93C5FD' }}>

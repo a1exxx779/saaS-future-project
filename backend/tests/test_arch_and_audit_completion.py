@@ -16,6 +16,7 @@ from app.api.telemetry_routes import (
     sign_remediation_action,
     stream_live_telemetry_events,
 )
+from app.core.cache import response_cache
 from app.db.database import SessionLocal
 from app.db.models import (
     AuditLogDB,
@@ -414,14 +415,33 @@ def test_post_audit_fixes_security_cost_ollama_and_scan_policy():
         _cleanup_cluster(db, c_id)
         raw_telemetry = json.dumps(
             {
-                "nodes": [{"name": "ip-10-0-1-12", "kubelet_version": "v1.29.3-eks-ae9a62a"}],
+                "agent_version": "1.1.0",
+                "nodes": [
+                    {
+                        "name": "ip-10-0-1-12",
+                        "status": "Ready",
+                        "role": "worker",
+                        "kubelet_version": "v1.29.3-eks-ae9a62a",
+                        "cpu_capacity": "4",
+                        "memory_capacity": "16Gi",
+                        "container_runtime": "containerd://1.7.1",
+                    }
+                ],
                 "namespaces": [
                     {
                         "namespace": "payments",
+                        "pod_count": 4,
                         "cpu_request_cores": 4.0,
                         "cpu_usage_cores": 1.0,
                         "memory_request_mb": 256.0,
                         "memory_usage_mb": 128.0,
+                    }
+                ],
+                "workloads": [
+                    {
+                        "namespace": "payments",
+                        "pod_name": "checkout-worker-0",
+                        "image": "ghcr.io/zelqora/checkout:v1",
                     }
                 ],
                 "issues": [
@@ -523,6 +543,26 @@ def test_post_audit_fixes_security_cost_ollama_and_scan_policy():
         assert queued_act is not None
         assert queued_act.status == "PENDING_APPROVAL"
         assert queued_act.org_id == "org-default"
+
+        # 5. ClusterOverview preserves agent_version, security_findings, and workload image
+        response_cache.invalidate_cluster(c_id, "org-default")
+        cluster_resp = client.get(f"/api/v1/clusters/{c_id}")
+        assert cluster_resp.status_code == 200
+        cluster_data = cluster_resp.json()
+        assert cluster_data["agent_version"] == "1.1.0"
+        assert len(cluster_data["security_findings"]) == 1
+        assert cluster_data["workloads"][0]["image"] == "ghcr.io/zelqora/checkout:v1"
+
+        # 6. Executive fleet-summary uses real security_score and cost_radar idle waste
+        rpt_resp = client.get("/api/v1/reports/fleet-summary?format=json")
+        assert rpt_resp.status_code == 200
+        rpt = rpt_resp.json()
+        expected_sec = float(
+            run_cluster_security_audit(db.query(ClusterDB).filter(ClusterDB.org_id == "org-default").all())["security_score"]
+        )
+        assert rpt["executive_summary"]["security_compliance_score_pct"] == expected_sec
+        row_match = [r for r in rpt["clusters_breakdown"] if r["cluster_id"] == c_id]
+        assert row_match and row_match[0]["finops_savings_usd"] == 94.5
     finally:
         update_ai_config(
             enabled=orig_cfg.get("enabled", False),
@@ -533,5 +573,6 @@ def test_post_audit_fixes_security_cost_ollama_and_scan_policy():
             auto_heal=orig_cfg.get("auto_heal", True),
         )
         _AI_CONFIG["api_key"] = orig_cfg.get("api_key", "")
+        response_cache.invalidate_cluster(c_id, "org-default")
         _cleanup_cluster(db, c_id)
         db.close()

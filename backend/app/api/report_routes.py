@@ -22,6 +22,7 @@ from app.db.models import (
 )
 from app.models.schemas import AlertWebhookPayload
 from app.services.audit import get_client_ip, record_audit_event
+from app.services.cost_radar import calculate_idle_cost_leaks
 from app.services.metrics_trend import purge_expired_metrics
 from app.services.notifier import dispatch_webhook_notification
 
@@ -291,12 +292,16 @@ def generate_executive_fleet_summary_report(
         if c.is_mock and crashes_prevented == 0:
             crashes_prevented = 4
 
-        # Dynamic FinOps calculation
-        cluster_waste_saved = 0.0
-        if c.total_nodes > 0:
+        # Dynamic FinOps calculation (prefer real idle cost radar telemetry when present)
+        real_waste = float(calculate_idle_cost_leaks([c]).get("total_monthly_waste_usd", 0.0))
+        if real_waste > 0:
+            cluster_waste_saved = real_waste
+        elif c.total_nodes > 0:
             cluster_waste_saved = round(float(c.total_nodes) * 350.0 + float(c.total_pods) * 15.0, 2)
         elif c.is_mock:
             cluster_waste_saved = 1450.0
+        else:
+            cluster_waste_saved = 0.0
 
         total_waste_prevented += cluster_waste_saved
 
@@ -313,7 +318,7 @@ def generate_executive_fleet_summary_report(
         })
 
     if total_clusters > 0:
-        all_incidents = db.query(IncidentDB).all()
+        all_incidents = db.query(IncidentDB).filter(IncidentDB.cluster_id.in_(cluster_ids)).all()
         fleet_inc_stats = compute_incident_mttr_and_uptime(all_incidents)
         sla_uptime = round(total_availability_sum / total_clusters, 2)
         if sla_uptime == 100.0 and fleet_inc_stats["uptime_pct"] < 100.0:
@@ -335,7 +340,9 @@ def generate_executive_fleet_summary_report(
         # Real security audit evaluation
         from app.services.security_audit import run_cluster_security_audit
         sec_audit = run_cluster_security_audit(clusters)
-        sec_score = float(sec_audit.get("overall_security_score", 100 if active_incidents == 0 else 92))
+        sec_score = float(
+            sec_audit.get("security_score", sec_audit.get("overall_security_score", 100 if active_incidents == 0 else 92))
+        )
     else:
         sla_uptime = 100.0
         health_score = 100.0
