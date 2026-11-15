@@ -8,7 +8,7 @@ from typing import Any, List, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.api.auth import require_current_user
@@ -71,12 +71,12 @@ class TelemetryPushPayload(BaseModel):
     ready_nodes: int = 3
     total_pods: int = 0
     problematic_pods_count: int = 0
-    nodes: Optional[List[Any]] = None
-    issues: Optional[List[Any]] = None
-    namespaces: Optional[List[Any]] = None
-    workloads: Optional[List[Any]] = None
-    security_findings: Optional[List[Any]] = None
-    pvcs: Optional[List[Any]] = None
+    nodes: Optional[List[Any]] = Field(default=None, max_length=500)
+    issues: Optional[List[Any]] = Field(default=None, max_length=1000)
+    namespaces: Optional[List[Any]] = Field(default=None, max_length=500)
+    workloads: Optional[List[Any]] = Field(default=None, max_length=2000)
+    security_findings: Optional[List[Any]] = Field(default=None, max_length=2000)
+    pvcs: Optional[List[Any]] = Field(default=None, max_length=1000)
 
 
 def sign_remediation_action(action_dict: dict, token_hash: str) -> str:
@@ -326,14 +326,28 @@ async def stream_live_telemetry_events(
     return StreamingResponse(event_generator(), media_type="text/event-stream")
 
 
+_MAX_TELEMETRY_PUSH_BYTES = 5 * 1024 * 1024
+
+
 # Telemetry Ingestion Endpoint
 @router.post("/telemetry/push")
 async def ingest_agent_telemetry(
     payload: TelemetryPushPayload,
+    request: Request,
     x_zelqora_agent_token: Optional[str] = Header(None),
     x_cluster_token: Optional[str] = Header(None),
     db: Session = Depends(get_db),
 ):
+    content_length = request.headers.get("content-length")
+    if content_length:
+        try:
+            if int(content_length) > _MAX_TELEMETRY_PUSH_BYTES:
+                raise HTTPException(
+                    status_code=413,
+                    detail="Telemetry payload exceeds maximum allowed size (5 MiB).",
+                )
+        except ValueError:
+            pass
     token = x_zelqora_agent_token or x_cluster_token
     if not token or not token.strip():
         raise HTTPException(

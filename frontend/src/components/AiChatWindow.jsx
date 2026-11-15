@@ -140,7 +140,7 @@ export default function AiChatWindow({
 
     // Extract target pod / deployment name
     const deployMatch = codeText.match(/deployment\/([a-zA-Z0-9_-]+)/) || codeText.match(/pod\/([a-zA-Z0-9_-]+)/) || codeText.match(/pod\s+([a-zA-Z0-9_-]+)/);
-    const targetName = deployMatch ? deployMatch[1] : 'workload-service';
+    const targetName = deployMatch ? deployMatch[1] : null;
 
     // Extract action type
     const isOom = codeText.includes('set resources') || codeText.includes('limits=memory');
@@ -148,25 +148,45 @@ export default function AiChatWindow({
     const isDelete = codeText.includes('delete pod');
     const action = isOom ? 'scale_memory' : isRollback ? 'rollback' : isDelete ? 'delete' : 'restart';
 
-    // Find cluster that owns this workload or default to first cluster
-    const matchingCluster = clusters.find(c => (c.issues || []).some(i => (i.pod_name || '').includes(targetName) || i.namespace === namespace)) || clusters[0];
-    const clusterId = matchingCluster ? matchingCluster.cluster_id : 'demo-sandbox';
+    // Find cluster that owns this workload
+    const matchingCluster = targetName
+      ? (clusters.find(c => (c.issues || []).some(i => (i.pod_name || '').includes(targetName) || i.namespace === namespace)) || clusters[0])
+      : null;
+
+    if (!targetName || !matchingCluster) {
+      const reason = !targetName
+        ? "Could not determine target workload from command."
+        : "No connected cluster available to execute remediation.";
+      setActionDecisions(prev => ({ ...prev, [codeId]: { status: 'FAILED', error: reason } }));
+      if (triggerToast) triggerToast(reason, "error");
+      return;
+    }
+
+    const clusterId = matchingCluster.cluster_id || matchingCluster.id;
 
     try {
-      const res = await fetch(`/api/v1/clusters/${clusterId}/self-heal?pod_name=${targetName}&namespace=${namespace}&action=${action}`, {
+      const res = await fetch(`/api/v1/clusters/${clusterId}/self-heal?pod_name=${encodeURIComponent(targetName)}&namespace=${encodeURIComponent(namespace)}&action=${encodeURIComponent(action)}`, {
         method: 'POST'
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data?.status === 'BLOCKED_BY_POLICY' || data?.status === 'THROTTLED' || data?.status === 'ERROR') {
+        const errMsg = data?.detail || data?.message || data?.policy_reason || `Remediation rejected (HTTP ${res.status})`;
+        setActionDecisions(prev => ({ ...prev, [codeId]: { status: 'FAILED', error: errMsg, result: data } }));
+        if (triggerToast) triggerToast(errMsg, "error");
+        return;
+      }
       soundFx.playHealSweep();
       setActionDecisions(prev => ({ ...prev, [codeId]: { status: 'APPROVED', result: data } }));
-      if (triggerToast) triggerToast(`⚡ Zero-downtime remediation applied to ${targetName}!`, "success");
+      if (triggerToast) {
+        const msg = data?.status === 'PENDING_APPROVAL'
+          ? `Remediation queued for approval on ${targetName}.`
+          : `Zero-downtime remediation triggered for ${targetName}.`;
+        triggerToast(msg, "success");
+      }
     } catch {
-      // Offline fallback simulation
-      setTimeout(() => {
-        soundFx.playHealSweep();
-        setActionDecisions(prev => ({ ...prev, [codeId]: { status: 'APPROVED', message: 'Executed zero-downtime rolling restart.' } }));
-        if (triggerToast) triggerToast(`⚡ Zero-downtime remediation applied to ${targetName}!`, "success");
-      }, 800);
+      const errMsg = "Network error while contacting backend for remediation.";
+      setActionDecisions(prev => ({ ...prev, [codeId]: { status: 'FAILED', error: errMsg } }));
+      if (triggerToast) triggerToast(errMsg, "error");
     }
   };
 
@@ -208,6 +228,7 @@ export default function AiChatWindow({
         const isExecuting = currentDecision?.status === 'EXECUTING';
         const isApproved = currentDecision?.status === 'APPROVED';
         const isDismissed = currentDecision?.status === 'DISMISSED';
+        const isFailed = currentDecision?.status === 'FAILED';
 
         return (
           <div key={pIdx} style={{
@@ -283,7 +304,12 @@ export default function AiChatWindow({
                 {isApproved ? (
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#34D399', fontSize: '0.78rem', fontWeight: 600 }}>
                     <CheckCircle2 size={15} color="#10B981" />
-                    <span>✅ Authorized by Engineer • Zero-downtime rolling remediation dispatched!</span>
+                    <span>✅ Authorized by Engineer • Remediation dispatched!</span>
+                  </div>
+                ) : isFailed ? (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#F87171', fontSize: '0.78rem', fontWeight: 600 }}>
+                    <XCircle size={15} color="#EF4444" />
+                    <span>{currentDecision?.error || 'Remediation failed.'}</span>
                   </div>
                 ) : isDismissed ? (
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-muted)', fontSize: '0.76rem' }}>

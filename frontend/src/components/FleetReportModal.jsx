@@ -82,11 +82,11 @@ export default function FleetReportModal({ clusters = [], onClose }) {
   };
 
   const summary = reportData?.executive_summary || {
-    sla_uptime_pct: clusters.length === 0 ? 100.0 : (clusters.every(c => c.overall_status === 'Healthy') ? 100.0 : 99.94),
-    mean_time_to_detect_seconds: clusters.length === 0 ? 0.0 : 3.8,
-    mean_time_to_remediate_seconds: clusters.length === 0 ? '0.0s' : '14.2s',
-    finops_cloud_waste_prevented_usd: clusters.reduce((acc, c) => acc + (c.total_nodes > 0 ? (c.total_nodes * 350 + (c.total_pods || 0) * 15) : (c.is_mock ? 1450 : 0)), 0),
-    self_healing_success_rate_pct: 100.0,
+    sla_uptime_pct: clusters.length === 0 ? 100.0 : null,
+    mean_time_to_detect_seconds: null,
+    mean_time_to_remediate_seconds: 'N/A',
+    finops_cloud_waste_prevented_usd: 0,
+    self_healing_success_rate_pct: null,
     total_monitored_clusters: clusters.length,
     total_active_incidents: clusters.reduce((acc, c) => acc + (c.problematic_pods_count || 0), 0)
   };
@@ -96,10 +96,10 @@ export default function FleetReportModal({ clusters = [], onClose }) {
     cluster_name: c.name,
     provider: c.provider || 'Kubernetes Cluster',
     is_offline: c.overall_status === 'Offline',
-    availability_pct: c.overall_status === 'Healthy' ? 100.0 : (c.overall_status === 'Warning' ? 99.92 : (c.overall_status === 'Critical' ? 98.40 : null)),
-    health_score: c.overall_status === 'Healthy' ? 99 : (c.overall_status === 'Warning' ? 88 : (c.overall_status === 'Critical' ? 62 : null)),
-    crashes_prevented: c.is_mock ? 4 : (c.problematic_pods_count || 0),
-    finops_savings_usd: c.total_nodes > 0 ? (c.total_nodes * 350 + (c.total_pods || 0) * 15) : (c.is_mock ? 1450 : 0)
+    availability_pct: null,
+    health_score: null,
+    crashes_prevented: 0,
+    finops_savings_usd: 0
   }));
 
   const costReport = costRadarData || getFallbackCostReport();
@@ -276,9 +276,11 @@ export default function FleetReportModal({ clusters = [], onClose }) {
                     <span>Mean Time Remediate</span>
                   </div>
                   <div style={{ fontSize: '1.8rem', fontWeight: 800, color: 'var(--accent-cyan)', margin: '4px 0' }}>
-                    {summary.mean_time_to_remediation_mttr || (summary.mean_time_to_remediate_seconds ? `${summary.mean_time_to_remediate_seconds}` : '14.2s')}
+                    {summary.mean_time_to_remediation_mttr || summary.mean_time_to_remediate_seconds || 'N/A'}
                   </div>
-                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>MTTD: {summary.mean_time_to_detect_seconds || 3.8}s</div>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                    MTTD: {summary.mean_time_to_detect_seconds != null ? `${summary.mean_time_to_detect_seconds}s` : 'N/A'}
+                  </div>
                 </div>
 
                 <div style={{ background: 'rgba(0, 0, 0, 0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '16px' }}>
@@ -287,7 +289,7 @@ export default function FleetReportModal({ clusters = [], onClose }) {
                     <span>Auto-Healing Rate</span>
                   </div>
                   <div style={{ fontSize: '1.8rem', fontWeight: 800, color: '#C084FC', margin: '4px 0' }}>
-                    {summary.self_healing_success_rate_pct}%
+                    {summary.self_healing_success_rate_pct != null ? `${summary.self_healing_success_rate_pct}%` : 'N/A'}
                   </div>
                   <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Zero human escalation</div>
                 </div>
@@ -314,12 +316,12 @@ export default function FleetReportModal({ clusters = [], onClose }) {
                       <tr key={row.cluster_id || row.cluster_name}>
                         <td style={{ fontWeight: 600, color: '#FFFFFF' }}>{row.cluster_name}</td>
                         <td style={{ color: 'var(--text-muted)' }}>{row.provider}</td>
-                        <td style={{ color: row.is_offline ? '#64748B' : (row.availability_pct >= 99.9 ? 'var(--accent-green)' : (row.availability_pct >= 98.0 ? 'var(--accent-amber)' : 'var(--accent-red)')), fontWeight: 700 }}>
-                          {row.is_offline ? 'Dormant' : `${row.availability_pct}%`}
+                        <td style={{ color: row.is_offline || row.availability_pct == null ? '#64748B' : (row.availability_pct >= 99.9 ? 'var(--accent-green)' : (row.availability_pct >= 98.0 ? 'var(--accent-amber)' : 'var(--accent-red)')), fontWeight: 700 }}>
+                          {row.is_offline ? 'Dormant' : (row.availability_pct != null ? `${row.availability_pct}%` : '—')}
                         </td>
                         <td>
-                          <span className={`badge ${row.is_offline ? 'badge-offline' : (row.health_score >= 90 ? 'badge-healthy' : (row.health_score >= 70 ? 'badge-warning' : 'badge-critical'))}`}>
-                            {row.is_offline ? 'Offline' : `${row.health_score}/100`}
+                          <span className={`badge ${row.is_offline || row.health_score == null ? 'badge-offline' : (row.health_score >= 90 ? 'badge-healthy' : (row.health_score >= 70 ? 'badge-warning' : 'badge-critical'))}`}>
+                            {row.is_offline ? 'Offline' : (row.health_score != null ? `${row.health_score}/100` : '—')}
                           </span>
                         </td>
                         <td style={{ color: 'var(--accent-cyan)', fontWeight: 600 }}>{row.crashes_prevented} incidents</td>
@@ -427,82 +429,58 @@ export default function FleetReportModal({ clusters = [], onClose }) {
   );
 }
 
-// Fallback Generators
+// Fallback Generators (no fabricated numbers when API data is unavailable)
 function getFallbackReportData(clusters) {
   return {
     executive_summary: {
-      sla_uptime_pct: clusters.length === 0 ? 100.0 : 99.94,
-      mean_time_to_detect_seconds: 3.8,
-      mean_time_to_remediate_seconds: "14.2s",
-      finops_cloud_waste_prevented_usd: clusters.reduce((acc, c) => acc + (c.total_nodes > 0 ? (c.total_nodes * 350 + (c.total_pods || 0) * 15) : 1450), 0),
-      self_healing_success_rate_pct: 100.0,
+      sla_uptime_pct: clusters.length === 0 ? 100.0 : null,
+      mean_time_to_detect_seconds: null,
+      mean_time_to_remediate_seconds: 'N/A',
+      finops_cloud_waste_prevented_usd: 0,
+      self_healing_success_rate_pct: null,
       total_monitored_clusters: clusters.length,
       total_active_incidents: clusters.reduce((acc, c) => acc + (c.problematic_pods_count || 0), 0)
     },
     clusters_breakdown: clusters.map((c) => ({
       cluster_name: c.name,
       provider: c.provider || 'Kubernetes',
-      availability_pct: c.overall_status === 'Healthy' ? 100.0 : (c.overall_status === 'Warning' ? 99.92 : (c.overall_status === 'Offline' ? 0.0 : 98.40)),
-      health_score: c.overall_status === 'Healthy' ? 99 : (c.overall_status === 'Warning' ? 88 : (c.overall_status === 'Offline' ? 0 : 62)),
+      availability_pct: null,
+      health_score: null,
       status: c.overall_status,
-      crashes_prevented: c.is_mock ? 4 : (c.problematic_pods_count || 0),
-      finops_savings_usd: c.total_nodes > 0 ? (c.total_nodes * 350 + (c.total_pods || 0) * 15) : 1450
+      crashes_prevented: 0,
+      finops_savings_usd: 0
     }))
   };
 }
 
 function getFallbackCostReport() {
   return {
-    total_monthly_waste_usd: 1450,
-    total_leaks_found: 3,
-    leaks: [
-      {
-        id: "leak-01",
-        cluster_name: "Production US-East Primary",
-        resource_name: "pvc-orphaned-analytics-db-vol",
-        resource_type: "Unattached PersistentVolumeClaim (EBS gp3)",
-        monthly_waste_usd: 620,
-        recommendation: "Reclaim 500GB unattached volume created 42 days ago.",
-        kubectl_cleanup_cmd: "kubectl delete pvc pvc-orphaned-analytics-db-vol -n analytics"
-      },
-      {
-        id: "leak-02",
-        cluster_name: "Finance & Payment Fleet",
-        resource_name: "staging-load-tester-deployment",
-        resource_type: "Over-provisioned Idle Staging Deployment",
-        monthly_waste_usd: 540,
-        recommendation: "Downscale idle replica count from 8 -> 1 during off-peak.",
-        kubectl_cleanup_cmd: "kubectl scale deployment staging-load-tester --replicas=1 -n staging"
-      },
-      {
-        id: "leak-03",
-        cluster_name: "Europe Central Edge",
-        resource_name: "unused-public-lb-service",
-        resource_type: "Unused Cloud LoadBalancer (AWS NLB)",
-        monthly_waste_usd: 290,
-        recommendation: "Delete unused LoadBalancer service with zero active endpoints.",
-        kubectl_cleanup_cmd: "kubectl delete svc legacy-ingress-lb -n ingress-nginx"
-      }
-    ]
+    total_monthly_waste_usd: 0,
+    total_leaks_found: 0,
+    leaks: []
   };
 }
 
-function generateFallbackMarkdown(data, clusters = []) {
+function generateFallbackMarkdown(data) {
   const sum = data?.executive_summary || {};
+  const avail = sum.sla_uptime_pct != null ? `${sum.sla_uptime_pct}%` : 'N/A';
+  const mttr = sum.mean_time_to_remediation_mttr || sum.mean_time_to_remediate_seconds || 'N/A';
+  const waste = Number(sum.finops_cloud_waste_prevented_usd || 0).toLocaleString();
+  const healRate = sum.self_healing_success_rate_pct != null ? `${sum.self_healing_success_rate_pct}%` : 'N/A';
   return `# 🌌 ZELQORA Executive Fleet Health & FinOps Report
 **Generated at:** ${new Date().toISOString()}  
 **Target SLA:** 99.90%  
-**Achieved Availability:** ${sum.sla_uptime_pct || 99.94}%  
-**Mean Time to Remediate (MTTR):** ${sum.mean_time_to_remediate_seconds || '14.2s'}  
-**FinOps Cloud Waste Prevented:** $${Number(sum.finops_cloud_waste_prevented_usd || 1450).toLocaleString()}/mo  
-**Autonomous Self-Healing Rate:** ${sum.self_healing_success_rate_pct || 100.0}%  
+**Achieved Availability:** ${avail}  
+**Mean Time to Remediate (MTTR):** ${mttr}  
+**FinOps Cloud Waste Prevented:** $${waste}/mo  
+**Autonomous Self-Healing Rate:** ${healRate}  
 
 ---
 
 ## 📊 Monitored Fleet Breakdown
 | Cluster Name | Provider | SLA Availability | Health Score | Crashes Prevented | FinOps Savings |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-${(data?.clusters_breakdown || []).map(r => `| **${r.cluster_name}** | ${r.provider} | ${r.availability_pct}% | ${r.health_score}/100 | ${r.crashes_prevented} | +$${Number(r.finops_savings_usd).toLocaleString()} |`).join('\n')}
+${(data?.clusters_breakdown || []).map(r => `| **${r.cluster_name}** | ${r.provider} | ${r.availability_pct != null ? `${r.availability_pct}%` : '—'} | ${r.health_score != null ? `${r.health_score}/100` : '—'} | ${r.crashes_prevented} | +$${Number(r.finops_savings_usd || 0).toLocaleString()} |`).join('\n')}
 
 ---
 *Report generated autonomously by ZELQORA Kubernetes Fleet Intelligence Engine.*`;
