@@ -60,8 +60,8 @@ def get_cached_diagnosis(cluster_id: str, pod_name: str, status: str, restart_co
                 parsed = json.loads(raw)
                 _DIAGNOSIS_CACHE[key] = parsed
                 return parsed
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("Redis diagnosis cache get failed (%s); falling back to memory", exc)
     return None
 
 
@@ -75,8 +75,8 @@ def set_cached_diagnosis(cluster_id: str, pod_name: str, status: str, restart_co
             client = redis.from_url(settings.REDIS_URL, socket_connect_timeout=1.0, socket_timeout=1.0)
             client.setex(f"{DIAG_CACHE_PREFIX}{key}", 600, json.dumps(diag))
             client.close()
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("Redis diagnosis cache get failed (%s); falling back to memory", exc)
 
 
 def apply_diagnosis_to_issue(iss_dict: dict[str, Any], diag: dict[str, Any]) -> dict[str, Any]:
@@ -249,8 +249,8 @@ async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None
                         for i in existing_issues
                     ]
                     cluster.raw_telemetry_json = json.dumps(raw_obj)
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning("Failed to update cluster raw_telemetry_json after analysis: %s", exc)
 
         db.commit()
         response_cache.invalidate_cluster(cluster_id, org_id)
@@ -292,14 +292,16 @@ class AnalysisWorker:
             self._task.cancel()
             try:
                 await self._task
-            except (asyncio.CancelledError, Exception):
+            except asyncio.CancelledError:
                 pass
+            except Exception as exc:
+                logger.warning("Analysis worker task raised on shutdown: %s", exc)
             self._task = None
         if self._redis:
             try:
                 await self._redis.close()
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning("Failed to update cluster raw_telemetry_json after analysis: %s", exc)
             self._redis = None
 
     async def enqueue(self, job: dict[str, Any]) -> str:
@@ -312,8 +314,8 @@ class AnalysisWorker:
                     self._redis = aioredis.from_url(settings.REDIS_URL, socket_connect_timeout=1.0, socket_timeout=1.0)
                 await self._redis.lpush(ANALYSIS_QUEUE_KEY, json.dumps(job))
                 return "redis"
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning("Failed to update cluster raw_telemetry_json after analysis: %s", exc)
 
         await self._queue.put(job)
         return "asyncio"

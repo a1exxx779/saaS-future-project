@@ -1,6 +1,7 @@
 """Reporting, executive SLA generation, and system alert test endpoints."""
 
 import json
+import logging
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -225,8 +226,8 @@ def _build_fleet_context_sync(db: Session, user: UserDB) -> dict:
                             "status": iss.get("status") or "Error",
                         }
                     )
-            except Exception:
-                pass
+            except Exception as exc:
+                logging.getLogger(__name__).warning("Failed to parse telemetry JSON for copilot context: %s", exc)
     return {
         "total_clusters": len(org_clusters),
         "total_pods": sum((c.total_pods or 0) for c in org_clusters),

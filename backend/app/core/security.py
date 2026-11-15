@@ -132,8 +132,8 @@ def revoke_token(jti: str | None, exp_ts: float | int | None = None, db=None) ->
     if r is not None:
         try:
             r.setex(f"zelqora:revoked_jti:{jti}", ttl, "1")
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("Failed to persist revoked JTI in Redis: %s", exc)
 
     if db is not None:
         try:
@@ -145,11 +145,12 @@ def revoke_token(jti: str | None, exp_ts: float | int | None = None, db=None) ->
                 exp_dt = datetime.fromtimestamp(now_ts + ttl, tz=timezone.utc)
                 db.add(RevokedTokenDB(jti=jti, expires_at=exp_dt))
             db.commit()
-        except Exception:
+        except Exception as exc:
+            logger.warning("Failed to persist revoked JTI in DB: %s", exc)
             try:
                 db.rollback()
-            except Exception:
-                pass
+            except Exception as rb_exc:
+                logger.debug("DB rollback failed after JTI persist error: %s", rb_exc)
 
 
 def is_token_revoked(jti: str | None, db=None) -> bool:
@@ -168,8 +169,8 @@ def is_token_revoked(jti: str | None, db=None) -> bool:
         try:
             if r.get(f"zelqora:revoked_jti:{jti}"):
                 return True
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("Redis revocation lookup failed: %s", exc)
 
     if db is not None:
         try:
@@ -177,8 +178,8 @@ def is_token_revoked(jti: str | None, db=None) -> bool:
 
             if db.query(RevokedTokenDB).filter(RevokedTokenDB.jti == jti).first() is not None:
                 return True
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("DB revocation lookup failed: %s", exc)
     return False
 
 

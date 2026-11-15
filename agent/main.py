@@ -58,16 +58,16 @@ def fetch_pod_logs(pod_name: str, namespace: str, container_name: str | None = N
         res = subprocess.run(base_cmd + ["--previous"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=3.5)
         if res.returncode == 0 and res.stdout.strip():
             return redact_sensitive_strings(res.stdout.strip())
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("Agent helper command failed: %s", exc)
 
     # Fallback to live container stdout/stderr
     try:
         res = subprocess.run(base_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=3.5)
         if res.returncode == 0 and res.stdout.strip():
             return redact_sensitive_strings(res.stdout.strip())
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("Agent helper command failed: %s", exc)
     return ""
 
 
@@ -84,8 +84,8 @@ def fetch_pod_events(pod_name: str, namespace: str, limit: int = 4) -> list[str]
         if res.returncode == 0 and res.stdout.strip():
             lines = [line.strip() for line in res.stdout.strip().split("\n") if line.strip() and not line.startswith("LAST SEEN")]
             return lines[-limit:]
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("Agent helper command failed: %s", exc)
     return []
 
 
@@ -154,8 +154,8 @@ def fetch_pod_metrics() -> dict[tuple[str, str], tuple[float, float]]:
                 if len(parts) >= 4:
                     ns, pod_name, cpu_str, mem_str = parts[0], parts[1], parts[2], parts[3]
                     metrics[(ns, pod_name)] = (parse_k8s_cpu_cores(cpu_str), parse_k8s_memory_mb(mem_str))
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("Agent helper command failed: %s", exc)
     return metrics
 
 
@@ -583,8 +583,8 @@ def compute_scaled_memory_for_deployment(dep: str, ns: str, target_memory_limit:
             lim_mb = max(256, int(float(str(target_memory_limit)[:-2])))
             req_mb = max(128, int(round(lim_mb * 0.5)))
             return f"{lim_mb}Mi", f"{req_mb}Mi"
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Failed to parse target_memory_limit: %s", exc)
 
     current_mb = 256.0
     try:
@@ -603,8 +603,8 @@ def compute_scaled_memory_for_deployment(dep: str, ns: str, target_memory_limit:
                 parsed = parse_k8s_memory_mb(mem_raw)
                 if parsed > 0:
                     current_mb = parsed
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("Agent helper command failed: %s", exc)
 
     new_lim_mb = int(round(max(current_mb * 1.5, current_mb + 256.0)))
     new_req_mb = max(128, int(round(new_lim_mb * 0.5)))
@@ -650,8 +650,8 @@ def _post_remediation_ack(target_push_url: str | None, ack_payload: dict, token:
         )
         with urllib.request.urlopen(req, timeout=6):
             pass
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("Agent helper command failed: %s", exc)
 
 
 def execute_and_verify_remediation(task: dict, cluster_name: str, target_push_url: str | None = None, token: str = "") -> dict:
@@ -933,8 +933,8 @@ def main():
                                         logger.info(f"      ✅ Remediation verified ({ack['executed_command']}): {ack['stdout']}")
                                     else:
                                         logger.warning(f"      ⚠️ Remediation failed: {ack['stderr']}")
-                        except Exception:
-                            pass
+                        except Exception as exc:
+                            logger.warning("Failed to execute or acknowledge remediation action: %s", exc)
                 except Exception as ex:
                     logger.warning(f"  ⚠️ Telemetry push failed: {ex}")
             else:

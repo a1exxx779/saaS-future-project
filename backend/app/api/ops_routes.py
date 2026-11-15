@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import logging
 import os
 import uuid
 from datetime import datetime, timezone
@@ -190,8 +191,8 @@ def _fire_and_forget_broadcast(payload: dict) -> None:
         loop = asyncio.get_event_loop()
         if loop.is_running():
             asyncio.create_task(broadcaster.broadcast(payload))
-    except Exception:
-        pass
+    except Exception as exc:
+        logging.getLogger(__name__).warning("Background operational operation failed: %s", exc)
 
 
 @router.post("/clusters/{cluster_id}/self-heal")
@@ -899,8 +900,8 @@ def _get_active_git_commit(branch: str = "main") -> str:
         res = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, timeout=2)
         if res.returncode == 0 and res.stdout.strip():
             return f"{branch} @ {res.stdout.strip()}"
-    except Exception:
-        pass
+    except Exception as exc:
+        logging.getLogger(__name__).warning("Background operational operation failed: %s", exc)
     return f"{branch} @ commit-{hashlib.md5(branch.encode()).hexdigest()[:7]}"
 
 
@@ -947,8 +948,8 @@ def _discover_remote_branches(repo_url: str, auth_token: Optional[str] = None) -
                     b_name = parts[1].replace("refs/heads/", "").strip()
                     if b_name and b_name not in discovered_branches:
                         discovered_branches.append(b_name)
-    except Exception:
-        pass
+    except Exception as exc:
+        logging.getLogger(__name__).warning("Background operational operation failed: %s", exc)
 
     if not discovered_branches:
         # Fallback if offline or invalid repo
@@ -1248,8 +1249,8 @@ def detect_gitops_drift(
                                     "status": "Drift Detected",
                                 }
                             )
-            except Exception:
-                pass
+            except Exception as exc:
+                logging.getLogger(__name__).warning("GitOps drift scan pod check failed: %s", exc)
 
         tracked_changes = (
             db.query(IncidentEventDB)

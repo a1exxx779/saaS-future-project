@@ -180,6 +180,26 @@ def test_json_log_formatter_includes_request_id():
         reset_request_id(token)
 
 
+def test_no_silent_except_exception_pass_blocks():
+    import ast
+    import pathlib
+
+    repo_root = pathlib.Path(__file__).resolve().parents[2]
+    targets = list((repo_root / "backend" / "app").rglob("*.py")) + [repo_root / "agent" / "main.py"]
+    violations = []
+    for p in targets:
+        src = p.read_text(encoding="utf-8")
+        lines = src.splitlines()
+        tree = ast.parse(src)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ExceptHandler) and len(node.body) == 1 and isinstance(node.body[0], ast.Pass):
+                hdr = lines[node.lineno - 1].strip()
+                if "Exception" in hdr or node.type is None:
+                    violations.append(f"{p.relative_to(repo_root)}:{node.lineno}")
+    assert violations == [], f"Found silent except Exception: pass blocks: {violations}"
+
+
+
 def test_purge_job_skips_when_purge_lock_held():
     fake_redis = _FakeRedis()
     other_owner = DistributedLeaderLock("metrics_purge", ttl_seconds=300, owner_id="other-pod", redis_client=fake_redis)

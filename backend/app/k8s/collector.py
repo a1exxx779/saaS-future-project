@@ -50,8 +50,8 @@ def validate_kubeconfig_connection(kubeconfig_str: str, timeout_seconds: int = 4
         clusters_list = parsed_yaml.get("clusters", [])
         if clusters_list and isinstance(clusters_list[0], dict):
             server_url = clusters_list[0].get("cluster", {}).get("server", server_url)
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("Could not extract server URL from kubeconfig YAML: %s", exc)
 
     temp_path = None
     try:
@@ -111,8 +111,8 @@ def validate_kubeconfig_connection(kubeconfig_str: str, timeout_seconds: int = 4
         if temp_path and os.path.exists(temp_path):
             try:
                 os.remove(temp_path)
-            except Exception:
-                pass
+            except Exception as rm_exc:
+                logger.debug("Failed to remove temporary kubeconfig %s: %s", temp_path, rm_exc)
 
 
 
@@ -162,8 +162,8 @@ class K8sClusterCollector:
             if temp_path and os.path.exists(temp_path):
                 try:
                     os.remove(temp_path)
-                except Exception:
-                    pass
+                except Exception as rm_exc:
+                    logger.debug("Failed to remove temporary kubeconfig %s: %s", temp_path, rm_exc)
 
     def get_cluster_overview(self, cluster_id: str = "cluster-01", name: str = "Production Cluster") -> ClusterOverview:
         if self.is_mock:

@@ -62,8 +62,8 @@ def _is_login_locked(email_key: str, now_ts: float) -> bool:
         try:
             if r.get(f"zelqora:auth_lock:{email_key}"):
                 return True
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("Redis login lock check failed (%s); using in-memory fallback", exc)
     return _LOGIN_LOCKOUT_UNTIL.get(email_key, 0.0) > now_ts
 
 
@@ -78,8 +78,8 @@ def _record_login_failure(email_key: str, now_ts: float) -> None:
             if count >= 5:
                 r.setex(f"zelqora:auth_lock:{email_key}", 60, "1")
             return
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("Redis login lock check failed (%s); using in-memory fallback", exc)
     recent = [t for t in _LOGIN_FAILURES[email_key] if now_ts - t < 300.0]
     recent.append(now_ts)
     _LOGIN_FAILURES[email_key] = recent
@@ -92,8 +92,8 @@ def _clear_login_failures(email_key: str) -> None:
     if r is not None:
         try:
             r.delete(f"zelqora:auth_fail:{email_key}", f"zelqora:auth_lock:{email_key}")
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("Redis login lock check failed (%s); using in-memory fallback", exc)
     _LOGIN_FAILURES.pop(email_key, None)
     _LOGIN_LOCKOUT_UNTIL.pop(email_key, None)
 

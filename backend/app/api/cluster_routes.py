@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import json
+import logging
 import secrets
 import uuid
 from datetime import datetime, timezone
@@ -163,8 +164,8 @@ def list_clusters(db: Session = Depends(get_db), user: UserDB = Depends(require_
                     if overview.overall_status != "Offline":
                         overview.problematic_pods_count = max(overview.problematic_pods_count, 1)
                         c.problematic_pods_count = overview.problematic_pods_count
-            except Exception:
-                pass
+            except Exception as exc:
+                logging.getLogger(__name__).warning("Cluster overview enrichment failed: %s", exc)
 
         overviews.append(overview)
 
@@ -217,8 +218,8 @@ def discover_local_kubeconfig_clusters(user: UserDB = Depends(require_role("oper
                             "status": "Ready to Connect",
                         }
                     )
-        except Exception:
-            pass
+        except Exception as exc:
+            logging.getLogger(__name__).warning("Cluster telemetry parsing failed: %s", exc)
 
     return {"count": len(discovered), "kubeconfig_found": kubeconfig_path.exists(), "discovered_clusters": discovered}
 
@@ -387,8 +388,8 @@ def register_cluster(
                     "timestamp": datetime.now(timezone.utc).isoformat(),
                 })
             )
-    except Exception:
-        pass
+    except Exception as exc:
+        logging.getLogger(__name__).warning("Cluster route background operation failed: %s", exc)
 
     return overview
 
@@ -545,8 +546,8 @@ def delete_all_clusters(
                     "timestamp": datetime.now(timezone.utc).isoformat(),
                 })
             )
-    except Exception:
-        pass
+    except Exception as exc:
+        logging.getLogger(__name__).warning("Cluster route background operation failed: %s", exc)
 
     return {
         "status": "ALL_DELETED",
@@ -600,8 +601,8 @@ def delete_cluster(
                     "timestamp": datetime.now(timezone.utc).isoformat(),
                 })
             )
-    except Exception:
-        pass
+    except Exception as exc:
+        logging.getLogger(__name__).warning("Cluster route background operation failed: %s", exc)
 
     return {
         "status": "DELETED",
@@ -646,8 +647,8 @@ def get_cluster_events(cluster_id: str, db: Session = Depends(get_db), user: Use
                     "object": f"pod/{issue.get('pod_name', 'pod')}",
                     "message": issue.get("message", f"Pod {issue.get('pod_name')} in {issue.get('status')}"),
                 })
-        except Exception:
-            pass
+        except Exception as exc:
+            logging.getLogger(__name__).warning("Cluster telemetry parsing failed: %s", exc)
 
     if not events:
         events = [
