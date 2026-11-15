@@ -1,15 +1,15 @@
 import uuid
-from datetime import datetime, timezone
 from typing import Optional
 
 from sqlalchemy import Boolean, Column, Float, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.orm import relationship
 
+from app.core.time_utils import UTCDateTime, format_utc_display, utc_now
 from app.db.database import Base
 
 
 def utc_now_str():
-    return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    return format_utc_display(utc_now())
 
 
 def gen_uuid(prefix: str = "id") -> str:
@@ -26,7 +26,7 @@ class UserDB(Base):
     org_id = Column(String, nullable=False, default="org-default", index=True)
     role = Column(String, nullable=False, default="admin")  # viewer | operator | admin
     is_active = Column(Boolean, default=True)
-    created_at = Column(String, default=utc_now_str)
+    created_at = Column(UTCDateTime, default=utc_now)
 
     clusters = relationship("ClusterDB", back_populates="owner", cascade="all, delete-orphan")
 
@@ -47,10 +47,10 @@ class ClusterDB(Base):
     ready_nodes = Column(Integer, default=0)
     total_pods = Column(Integer, default=0)
     problematic_pods_count = Column(Integer, default=0)
-    last_telemetry_pushed_at = Column(String, nullable=True)
+    last_telemetry_pushed_at = Column(UTCDateTime, nullable=True)
     raw_telemetry_json = Column(Text, nullable=True)
-    created_at = Column(String, default=utc_now_str)
-    updated_at = Column(String, default=utc_now_str, onupdate=utc_now_str)
+    created_at = Column(UTCDateTime, default=utc_now)
+    updated_at = Column(UTCDateTime, default=utc_now, onupdate=utc_now)
 
     owner = relationship("UserDB", back_populates="clusters")
     incidents = relationship("IncidentDB", back_populates="cluster", cascade="all, delete-orphan")
@@ -70,8 +70,8 @@ class IncidentDB(Base):
     severity = Column(String, default="CRITICAL")
     message = Column(Text, nullable=True)
     status = Column(String, default="ACTIVE", index=True)
-    created_at = Column(String, default=utc_now_str, index=True)
-    resolved_at = Column(String, nullable=True)
+    created_at = Column(UTCDateTime, default=utc_now, index=True)
+    resolved_at = Column(UTCDateTime, nullable=True)
 
     cluster = relationship("ClusterDB", back_populates="incidents")
 
@@ -104,12 +104,12 @@ class RemediationActionDB(Base):
     reason = Column(Text, nullable=True)
     target_memory_limit = Column(String, nullable=True)
     approved_by = Column(String, nullable=True)
-    approved_at = Column(String, nullable=True)
+    approved_at = Column(UTCDateTime, nullable=True)
     verification_details = Column(Text, nullable=True)
     rolled_back = Column(Boolean, default=False)
-    queued_at = Column(String, default=utc_now_str)
-    dispatched_at = Column(String, nullable=True)
-    completed_at = Column(String, nullable=True)
+    queued_at = Column(UTCDateTime, default=utc_now)
+    dispatched_at = Column(UTCDateTime, nullable=True)
+    completed_at = Column(UTCDateTime, nullable=True)
 
     __table_args__ = (Index("idx_remediation_cluster_status", "cluster_id", "status"),)
 
@@ -120,7 +120,7 @@ class TelemetrySnapshotDB(Base):
     id = Column(String, primary_key=True, index=True, default=lambda: gen_uuid("snap"))
     cluster_id = Column(String, ForeignKey("clusters.id"), nullable=False, index=True)
     org_id = Column(String, nullable=True, default="org-default", index=True)
-    ts = Column(String, nullable=False, index=True, default=lambda: datetime.now(timezone.utc).isoformat())
+    ts = Column(UTCDateTime, nullable=False, index=True, default=utc_now)
     nodes = Column(Integer, default=0)
     pods_total = Column(Integer, default=0)
     issues_count = Column(Integer, default=0)
@@ -141,7 +141,7 @@ class IncidentEventDB(Base):
     namespace = Column(String, default="default")
     event_type = Column(String, nullable=False, index=True)
     details = Column(Text, nullable=True)
-    ts = Column(String, nullable=False, index=True, default=lambda: datetime.now(timezone.utc).isoformat())
+    ts = Column(UTCDateTime, nullable=False, index=True, default=utc_now)
 
 
 class RemediationPolicyDB(Base):
@@ -154,7 +154,7 @@ class RemediationPolicyDB(Base):
     allowed_actions_json = Column(Text, nullable=False, default='["restart","scale_memory","rollback","delete","clear_finalizers","coredns_reload"]')
     allowed_namespaces_json = Column(Text, nullable=False, default='["*"]')
     max_actions_per_hour = Column(Integer, nullable=False, default=6)
-    updated_at = Column(String, default=utc_now_str, onupdate=utc_now_str)
+    updated_at = Column(UTCDateTime, default=utc_now, onupdate=utc_now)
 
 
 class ClusterTokenDB(Base):
@@ -164,8 +164,8 @@ class ClusterTokenDB(Base):
     cluster_id = Column(String, ForeignKey("clusters.id"), nullable=False, unique=True, index=True)
     token_hash = Column(String, nullable=False, index=True)
     token_prefix = Column(String, nullable=True, default="")
-    created_at = Column(String, default=utc_now_str)
-    last_used_at = Column(String, nullable=True)
+    created_at = Column(UTCDateTime, default=utc_now)
+    last_used_at = Column(UTCDateTime, nullable=True)
     is_revoked = Column(Boolean, default=False)
 
     cluster = relationship("ClusterDB", back_populates="token")
@@ -186,7 +186,7 @@ class IncidentMemoryDB(Base):
     fail_count = Column(Integer, default=0)
     confidence_score = Column(Integer, default=95)  # 0 - 100 %
     learned_insights = Column(Text, nullable=True)
-    last_applied_at = Column(String, default=utc_now_str)
+    last_applied_at = Column(UTCDateTime, default=utc_now)
 
 
 class SystemSettingDB(Base):
@@ -194,7 +194,7 @@ class SystemSettingDB(Base):
 
     key = Column(String, primary_key=True, index=True)
     value_json = Column(Text, nullable=False)
-    updated_at = Column(String, default=utc_now_str, onupdate=utc_now_str)
+    updated_at = Column(UTCDateTime, default=utc_now, onupdate=utc_now)
 
 
 class OrgSettingDB(Base):
@@ -203,7 +203,7 @@ class OrgSettingDB(Base):
     org_id = Column(String, primary_key=True, index=True)
     key = Column(String, primary_key=True, index=True)
     value_json = Column(Text, nullable=False)
-    updated_at = Column(String, default=utc_now_str, onupdate=utc_now_str)
+    updated_at = Column(UTCDateTime, default=utc_now, onupdate=utc_now)
 
 
 class OrgInviteDB(Base):
@@ -215,17 +215,17 @@ class OrgInviteDB(Base):
     role = Column(String, nullable=False, default="viewer")
     token_hash = Column(String, nullable=False, unique=True, index=True)
     created_by = Column(String, nullable=True)
-    expires_at = Column(String, nullable=False)
-    used_at = Column(String, nullable=True)
-    created_at = Column(String, default=utc_now_str)
+    expires_at = Column(UTCDateTime, nullable=False)
+    used_at = Column(UTCDateTime, nullable=True)
+    created_at = Column(UTCDateTime, default=utc_now)
 
 
 class RevokedTokenDB(Base):
     __tablename__ = "revoked_tokens"
 
     jti = Column(String, primary_key=True, index=True)
-    expires_at = Column(String, nullable=False)
-    revoked_at = Column(String, default=utc_now_str)
+    expires_at = Column(UTCDateTime, nullable=False)
+    revoked_at = Column(UTCDateTime, default=utc_now)
 
 
 class IntegrationConfigDB(Base):
@@ -239,8 +239,8 @@ class IntegrationConfigDB(Base):
     signing_secret_enc = Column(Text, nullable=True)
     created_by = Column(String, nullable=True)
     is_active = Column(Boolean, default=True)
-    created_at = Column(String, default=utc_now_str)
-    last_used_at = Column(String, nullable=True)
+    created_at = Column(UTCDateTime, default=utc_now)
+    last_used_at = Column(UTCDateTime, nullable=True)
 
 
 class AuditLogDB(Base):
@@ -255,7 +255,7 @@ class AuditLogDB(Base):
     result = Column(String, nullable=False, default="SUCCESS")
     ip_address = Column(String, nullable=True)
     details = Column(Text, nullable=True)
-    created_at = Column(String, default=utc_now_str, index=True)
+    created_at = Column(UTCDateTime, default=utc_now, index=True)
 
 
 def _decode_persisted_row(raw_json: str, default: dict) -> Optional[dict]:
@@ -350,9 +350,9 @@ def save_persisted_setting(key: str, data: dict) -> Optional[str]:
             row = db.query(SystemSettingDB).filter(SystemSettingDB.key == key).first()
             if row:
                 row.value_json = payload_str
-                row.updated_at = utc_now_str()
+                row.updated_at = utc_now()
             else:
-                db.add(SystemSettingDB(key=key, value_json=payload_str, updated_at=utc_now_str()))
+                db.add(SystemSettingDB(key=key, value_json=payload_str, updated_at=utc_now()))
             db.commit()
             return payload_str
         finally:
@@ -403,9 +403,9 @@ def save_org_setting(org_id: str, key: str, data: dict, db=None) -> Optional[str
         row = db.query(OrgSettingDB).filter(OrgSettingDB.org_id == org_id, OrgSettingDB.key == key).first()
         if row:
             row.value_json = payload_str
-            row.updated_at = utc_now_str()
+            row.updated_at = utc_now()
         else:
-            db.add(OrgSettingDB(org_id=org_id, key=key, value_json=payload_str, updated_at=utc_now_str()))
+            db.add(OrgSettingDB(org_id=org_id, key=key, value_json=payload_str, updated_at=utc_now()))
         db.commit()
         return payload_str
     except Exception:

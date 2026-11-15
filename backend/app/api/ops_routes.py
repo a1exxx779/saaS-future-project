@@ -54,17 +54,14 @@ from app.services.self_healing import execute_self_healing
 router = APIRouter()
 
 
-def parse_incident_dt(ts_str: Optional[str]) -> Optional[datetime]:
-    """Parses IncidentDB timestamp strings (UTC formatted or ISO-8601) into timezone-aware UTC datetimes."""
-    if not ts_str or not isinstance(ts_str, str):
+def parse_incident_dt(ts_str: Optional[object]) -> Optional[datetime]:
+    """Parses IncidentDB timestamps (datetime or string) into timezone-aware UTC datetimes."""
+    if not ts_str:
         return None
-    s = ts_str.strip()
     try:
-        if s.endswith(" UTC"):
-            return datetime.strptime(s[:-4], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
-        s_iso = s.replace("Z", "+00:00")
-        dt = datetime.fromisoformat(s_iso)
-        return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+        from app.core.time_utils import parse_utc_datetime
+
+        return parse_utc_datetime(ts_str)  # type: ignore[arg-type]
     except Exception:
         return None
 

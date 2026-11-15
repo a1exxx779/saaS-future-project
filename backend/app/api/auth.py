@@ -172,7 +172,9 @@ def register_user(req: UserRegister, request: Request, db: Session = Depends(get
         if invite_row.used_at:
             raise HTTPException(status_code=400, detail="Organization invite token has already been used.")
         try:
-            exp_dt = datetime.fromisoformat(invite_row.expires_at.replace("Z", "+00:00"))
+            from app.core.time_utils import parse_utc_datetime
+
+            exp_dt = parse_utc_datetime(invite_row.expires_at) or (now_dt - timedelta(seconds=1))
         except Exception:
             exp_dt = now_dt - timedelta(seconds=1)
         if exp_dt <= now_dt:

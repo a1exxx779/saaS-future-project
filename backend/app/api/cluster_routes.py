@@ -15,6 +15,7 @@ from app.api.telemetry_routes import broadcaster
 from app.core.cache import response_cache
 from app.core.crypto import decrypt_secret, encrypt_secret
 from app.core.rbac import get_scoped_cluster, require_role, scoped_query
+from app.core.time_utils import format_utc_display, parse_utc_datetime
 from app.db.database import get_db
 from app.db.models import (
     ClusterDB,
@@ -98,7 +99,7 @@ def _build_overview_from_telemetry(c: ClusterDB, telemetry: dict, token_pfx: Opt
         namespaces=[NamespaceUsage(**ns) for ns in telemetry.get("namespaces", []) if isinstance(ns, dict)],
         workloads=[WorkloadSummary(**w) for w in telemetry.get("workloads", []) if isinstance(w, dict)],
         security_findings=[sf for sf in (telemetry.get("security_findings") or []) if isinstance(sf, dict)],
-        last_checked_at=c.last_telemetry_pushed_at or datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
+        last_checked_at=format_utc_display(c.last_telemetry_pushed_at) or datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
         agent_version=telemetry.get("agent_version"),
         token_prefix=token_pfx,
         is_mock=c.is_mock,
@@ -142,11 +143,9 @@ def list_clusters(db: Session = Depends(get_db), user: UserDB = Depends(require_
         # Heartbeat Liveness Sentinel for Outbound Agent Clusters (> 45s since last push)
         if not c.is_mock and (c.connection_mode == "agent-push" or c.kubeconfig_content == "agent-push") and c.last_telemetry_pushed_at:
             try:
-                pushed_str = c.last_telemetry_pushed_at.replace("Z", "+00:00")
-                if " " in pushed_str and "+" not in pushed_str:
-                    pushed_dt = datetime.strptime(pushed_str.split(" UTC")[0], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
-                else:
-                    pushed_dt = datetime.fromisoformat(pushed_str)
+                pushed_dt = parse_utc_datetime(c.last_telemetry_pushed_at)
+                if pushed_dt is None:
+                    raise ValueError("Empty last_telemetry_pushed_at")
 
                 age_sec = (datetime.now(timezone.utc) - pushed_dt).total_seconds()
                 if age_sec > 45:

@@ -151,7 +151,12 @@ def is_action_throttled(
     cluster_last_hour = 0
     pod_last_10m = 0
     for act in recent_cluster_actions:
-        dt = _parse_iso_or_utc(act.queued_at)
+        from app.core.time_utils import parse_utc_datetime
+
+        try:
+            dt = parse_utc_datetime(act.queued_at)
+        except Exception:
+            dt = None
         if not dt:
             continue
         age_sec = (now - dt).total_seconds()

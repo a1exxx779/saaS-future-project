@@ -3,9 +3,10 @@
 import json
 import logging
 import math
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from typing import Any, Dict, Optional
 
+from app.core.time_utils import format_utc_iso, parse_utc_datetime, utc_now
 from app.db.models import ClusterDB, IncidentDB, IncidentEventDB, RemediationActionDB, TelemetrySnapshotDB
 
 logger = logging.getLogger("metrics_trend")
@@ -16,14 +17,14 @@ def generate_24h_metrics_trend(cluster_id: str, db=None) -> Dict[str, Any]:
 
     Falls back to a deterministic diurnal baseline only when no DB session or snapshots exist yet.
     """
-    now = datetime.now(timezone.utc)
-    cutoff_iso = (now - timedelta(hours=24)).isoformat()
+    now = utc_now()
+    cutoff_dt = now - timedelta(hours=24)
 
     if db is not None:
         try:
             snapshots = (
                 db.query(TelemetrySnapshotDB)
-                .filter(TelemetrySnapshotDB.cluster_id == cluster_id, TelemetrySnapshotDB.ts >= cutoff_iso)
+                .filter(TelemetrySnapshotDB.cluster_id == cluster_id, TelemetrySnapshotDB.ts >= cutoff_dt)
                 .order_by(TelemetrySnapshotDB.ts.asc())
                 .all()
             )
@@ -31,16 +32,16 @@ def generate_24h_metrics_trend(cluster_id: str, db=None) -> Dict[str, Any]:
                 points = []
                 for snap in snapshots[-96:]:
                     try:
-                        dt = datetime.fromisoformat(snap.ts.replace("Z", "+00:00"))
-                        label = dt.strftime("%H:%M")
+                        dt = parse_utc_datetime(snap.ts)
+                        label = dt.strftime("%H:%M") if dt else str(snap.ts)[:16]
                     except Exception:
-                        label = snap.ts[:16]
+                        label = str(snap.ts)[:16]
                     cpu_pct = round(min(100.0, max(0.0, float(snap.cpu_used or 0.0))), 1)
                     mem_pct = round(min(100.0, max(0.0, float(snap.mem_used or 0.0))), 1)
                     points.append(
                         {
                             "timestamp": label,
-                            "ts": snap.ts,
+                            "ts": format_utc_iso(snap.ts),
                             "cpu_usage_pct": cpu_pct,
                             "memory_usage_pct": mem_pct,
                             "cpu_cores": round(cpu_pct * 0.04, 2),
@@ -119,10 +120,8 @@ def purge_expired_metrics(db, retention_days: int = 7, org_id: Optional[str] = N
     When org_id is supplied (tenant-triggered manual purge), deletions are strictly scoped to
     that organization's records and owned clusters.
     """
-    cutoff = datetime.now(timezone.utc) - timedelta(days=retention_days)
-    cutoff_str = cutoff.strftime("%Y-%m-%d %H:%M:%S UTC")
-    cutoff_iso = cutoff.isoformat()
-    logger.info(f"Purging telemetry snapshots, incident events, and logs older than {cutoff_iso} (org_id={org_id or 'ALL'})")
+    cutoff = utc_now() - timedelta(days=retention_days)
+    logger.info(f"Purging telemetry snapshots, incident events, and logs older than {cutoff.isoformat()} (org_id={org_id or 'ALL'})")
 
     purged_total = 0
     try:
@@ -135,7 +134,7 @@ def purge_expired_metrics(db, retention_days: int = 7, org_id: Optional[str] = N
             )
             purged_snapshots = (
                 db.query(TelemetrySnapshotDB)
-                .filter(TelemetrySnapshotDB.ts < cutoff_iso, snap_filter)
+                .filter(TelemetrySnapshotDB.ts < cutoff, snap_filter)
                 .delete(synchronize_session=False)
             )
 
@@ -152,14 +151,14 @@ def purge_expired_metrics(db, retention_days: int = 7, org_id: Optional[str] = N
             )
             purged_events = (
                 db.query(IncidentEventDB)
-                .filter(IncidentEventDB.ts < cutoff_iso, ev_filter)
+                .filter(IncidentEventDB.ts < cutoff, ev_filter)
                 .delete(synchronize_session=False)
             )
             purged_incidents = (
                 db.query(IncidentDB)
                 .filter(
                     IncidentDB.status == "RESOLVED",
-                    (IncidentDB.resolved_at < cutoff_str) | (IncidentDB.resolved_at < cutoff_iso),
+                    IncidentDB.resolved_at < cutoff,
                     org_inc_filter,
                 )
                 .delete(synchronize_session=False)
@@ -173,7 +172,7 @@ def purge_expired_metrics(db, retention_days: int = 7, org_id: Optional[str] = N
                 db.query(RemediationActionDB)
                 .filter(
                     RemediationActionDB.status.in_(["COMPLETED", "FAILED", "REJECTED"]),
-                    (RemediationActionDB.completed_at < cutoff_iso) | (RemediationActionDB.queued_at < cutoff_iso),
+                    (RemediationActionDB.completed_at < cutoff) | (RemediationActionDB.queued_at < cutoff),
                     act_filter,
                 )
                 .delete(synchronize_session=False)
@@ -181,19 +180,19 @@ def purge_expired_metrics(db, retention_days: int = 7, org_id: Optional[str] = N
         else:
             purged_snapshots = (
                 db.query(TelemetrySnapshotDB)
-                .filter(TelemetrySnapshotDB.ts < cutoff_iso)
+                .filter(TelemetrySnapshotDB.ts < cutoff)
                 .delete(synchronize_session=False)
             )
             purged_events = (
                 db.query(IncidentEventDB)
-                .filter(IncidentEventDB.ts < cutoff_iso)
+                .filter(IncidentEventDB.ts < cutoff)
                 .delete(synchronize_session=False)
             )
             purged_incidents = (
                 db.query(IncidentDB)
                 .filter(
                     IncidentDB.status == "RESOLVED",
-                    (IncidentDB.resolved_at < cutoff_str) | (IncidentDB.resolved_at < cutoff_iso),
+                    IncidentDB.resolved_at < cutoff,
                 )
                 .delete(synchronize_session=False)
             )
@@ -201,7 +200,7 @@ def purge_expired_metrics(db, retention_days: int = 7, org_id: Optional[str] = N
                 db.query(RemediationActionDB)
                 .filter(
                     RemediationActionDB.status.in_(["COMPLETED", "FAILED", "REJECTED"]),
-                    (RemediationActionDB.completed_at < cutoff_iso) | (RemediationActionDB.queued_at < cutoff_iso),
+                    (RemediationActionDB.completed_at < cutoff) | (RemediationActionDB.queued_at < cutoff),
                 )
                 .delete(synchronize_session=False)
             )

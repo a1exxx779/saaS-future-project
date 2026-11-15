@@ -1,6 +1,9 @@
+from datetime import datetime
 from typing import Optional
 
 from pydantic import BaseModel, field_validator
+
+from app.core.time_utils import format_utc_iso
 
 
 class UserRegister(BaseModel):
@@ -44,6 +47,11 @@ class UserResponse(BaseModel):
     org_id: str = "org-default"
     role: str = "admin"
     created_at: Optional[str] = None
+
+    @field_validator("created_at", mode="before")
+    @classmethod
+    def _coerce_created_at(cls, v):
+        return format_utc_iso(v) if isinstance(v, datetime) else v
 
 
 class TokenResponse(BaseModel):
@@ -144,6 +152,11 @@ class ClusterTokenResponse(BaseModel):
     created_at: str
     last_used_at: Optional[str] = None
     is_revoked: bool = False
+
+    @field_validator("created_at", "last_used_at", mode="before")
+    @classmethod
+    def _coerce_dt_fields(cls, v):
+        return format_utc_iso(v) if isinstance(v, datetime) else v
 
 
 class ClusterAddRequest(BaseModel):
