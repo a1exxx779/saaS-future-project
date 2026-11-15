@@ -29,6 +29,33 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
     def __init__(self, app):
         super().__init__(app)
         self.requests = defaultdict(list)
+        self._redis = None
+
+    async def _is_redis_rate_limited(
+        self, client_ip: str, bucket: str, limit: int, window: int = 60
+    ) -> bool | None:
+        """Checks distributed Redis fixed-window rate limits, returning None if Redis is unavailable."""
+        from app.config import settings
+
+        if not settings.REDIS_URL:
+            return None
+        try:
+            import redis.asyncio as aioredis
+
+            if self._redis is None:
+                self._redis = aioredis.from_url(
+                    settings.REDIS_URL,
+                    socket_connect_timeout=0.5,
+                    socket_timeout=0.5,
+                )
+            key = f"zelqora:ratelimit:{bucket}:{client_ip}:{int(time.time() // window)}"
+            count = await self._redis.incr(key)
+            if count == 1:
+                await self._redis.expire(key, window + 2)
+            return int(count) > limit
+        except Exception:
+            self._redis = None
+            return None
 
     async def dispatch(self, request: Request, call_next):
         forwarded_for = request.headers.get("X-Forwarded-For")
@@ -54,7 +81,22 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         else:
             limit = 600
 
+        bucket = (
+            "auth"
+            if ("/auth/login" in path or "/auth/register" in path)
+            else ("push" if "/telemetry/push" in path else "api")
+        )
         window = 60.0
+        redis_limited = await self._is_redis_rate_limited(client_ip, bucket, limit, int(window))
+        if redis_limited is True:
+            return Response(
+                content='{"detail": "Rate limit exceeded. Please retry later."}',
+                status_code=429,
+                media_type="application/json",
+            )
+        if redis_limited is False:
+            return await call_next(request)
+
         req_times = [t for t in self.requests[client_ip] if now - t < window]
         if len(req_times) >= limit:
             return Response(

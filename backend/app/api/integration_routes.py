@@ -3,6 +3,7 @@ Slack interactive approvals, Prometheus Alertmanager webhook ingest, Argo CD / F
 and Kubernetes workload change tracking (image / ConfigMap / revision diffs).
 """
 
+import json
 from datetime import datetime, timezone
 from typing import Any, Optional
 
@@ -57,10 +58,21 @@ def get_cluster_onboarding_heartbeat_status(
     }
 
 
+def _derive_incident_assignee(timeline: list[IncidentEventDB]) -> str:
+    assignee = "unassigned"
+    for ev in timeline:
+        if ev.event_type == "ASSIGNED" and ev.details:
+            raw = ev.details
+            if "assigned_to=" in raw:
+                assignee = raw.split("assigned_to=", 1)[1].split(" (by ", 1)[0].strip() or "unassigned"
+    return assignee
+
+
 def _build_incident_postmortem_markdown(
     inc: IncidentDB,
     timeline: list[IncidentEventDB],
     actions: list[RemediationActionDB],
+    assigned_to: str = "unassigned",
 ) -> str:
     lines = [
         f"# Incident Postmortem: {inc.issue_type} on `{inc.namespace or 'default'}/{inc.pod_name or 'cluster'}`",
@@ -71,6 +83,7 @@ def _build_incident_postmortem_markdown(
         f"- **Target Workload:** `{inc.namespace or 'default'}/{inc.pod_name or 'N/A'}`",
         f"- **Severity:** `{inc.severity}`",
         f"- **Current Status:** `{inc.status}`",
+        f"- **Assigned Owner:** `{assigned_to}`",
         f"- **Detected At:** `{inc.created_at}`",
         f"- **Resolved At:** `{inc.resolved_at or 'Ongoing'}`",
         "",
@@ -141,7 +154,8 @@ def get_incident_detail_with_timeline(
         .order_by(RemediationActionDB.queued_at.desc())
         .all()
     )
-    markdown = _build_incident_postmortem_markdown(inc, timeline, actions)
+    assigned_to = _derive_incident_assignee(timeline)
+    markdown = _build_incident_postmortem_markdown(inc, timeline, actions, assigned_to=assigned_to)
 
     return {
         "id": inc.id,
@@ -153,6 +167,7 @@ def get_incident_detail_with_timeline(
         "severity": inc.severity,
         "message": inc.message,
         "status": inc.status,
+        "assigned_to": assigned_to,
         "created_at": inc.created_at,
         "resolved_at": inc.resolved_at,
         "shareable_url": f"/?tab=incidents&incident={inc.id}",
@@ -168,6 +183,59 @@ def get_incident_detail_with_timeline(
             for ev in timeline
         ],
         "postmortem_markdown": markdown,
+    }
+
+
+class IncidentAssignPayload(BaseModel):
+    assigned_to: str
+
+
+@router.patch("/incidents/{incident_id}/assign")
+def assign_incident_owner(
+    incident_id: str,
+    payload: IncidentAssignPayload,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: UserDB = Depends(require_role("operator")),
+):
+    """Assigns or claims ownership of an incident and logs an ASSIGNED timeline event + audit record."""
+    assignee = (payload.assigned_to or "").strip()
+    if not assignee:
+        raise HTTPException(status_code=400, detail="assigned_to must be non-empty.")
+
+    inc = scoped_query(db, IncidentDB, user).filter(IncidentDB.id == incident_id).first()
+    if not inc:
+        raise HTTPException(status_code=404, detail=f"Incident '{incident_id}' not found.")
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    record_incident_event(
+        db,
+        incident_id=inc.id,
+        cluster_id=inc.cluster_id,
+        org_id=user.org_id,
+        pod_name=inc.pod_name,
+        namespace=inc.namespace or "default",
+        event_type="ASSIGNED",
+        details=f"assigned_to={assignee} (by {user.email})",
+        ts=now_iso,
+    )
+    db.commit()
+    record_audit_event(
+        db,
+        action="INCIDENT_ASSIGN",
+        org_id=user.org_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        target=f"{inc.id}:{inc.pod_name or inc.cluster_id}",
+        result="SUCCESS",
+        ip_address=get_client_ip(request),
+        details=f"assigned_to={assignee}",
+    )
+    return {
+        "incident_id": inc.id,
+        "assigned_to": assignee,
+        "assigned_by": user.email,
+        "status": inc.status,
     }
 
 
@@ -275,6 +343,104 @@ class AlertmanagerWebhookPayload(BaseModel):
     alerts: list[AlertmanagerAlertItem] = []
 
 
+def _sync_external_alert_incident(
+    db: Session,
+    *,
+    user: UserDB,
+    source_name: str,
+    cluster_id: str,
+    pod_name: str,
+    namespace: str,
+    issue_type: str,
+    severity: str,
+    summary: str,
+    action: str,
+    now_iso: str,
+) -> tuple[list[str], list[str], list[str]]:
+    """Shared incident sync helper for Alertmanager, PagerDuty, and Opsgenie webhooks."""
+    created_ids: list[str] = []
+    resolved_ids: list[str] = []
+    acknowledged_ids: list[str] = []
+    cluster = scoped_query(db, ClusterDB, user).filter(ClusterDB.id == cluster_id).first()
+    c_name = cluster.name if cluster else cluster_id
+    act = (action or "trigger").strip().lower()
+
+    if act in ("resolved", "resolve", "close", "closed"):
+        open_incs = (
+            scoped_query(db, IncidentDB, user)
+            .filter(IncidentDB.cluster_id == cluster_id, IncidentDB.pod_name == pod_name, IncidentDB.status == "ACTIVE")
+            .all()
+        )
+        for inc in open_incs:
+            inc.status = "RESOLVED"
+            inc.resolved_at = utc_now_str()
+            resolved_ids.append(inc.id)
+            record_incident_event(
+                db,
+                incident_id=inc.id,
+                cluster_id=cluster_id,
+                org_id=user.org_id,
+                pod_name=pod_name,
+                namespace=namespace,
+                event_type="RESOLVED",
+                details=f"Resolved via {source_name} ({issue_type})",
+                ts=now_iso,
+            )
+    elif act in ("acknowledge", "acknowledged", "ack"):
+        open_incs = (
+            scoped_query(db, IncidentDB, user)
+            .filter(IncidentDB.cluster_id == cluster_id, IncidentDB.pod_name == pod_name, IncidentDB.status == "ACTIVE")
+            .all()
+        )
+        for inc in open_incs:
+            acknowledged_ids.append(inc.id)
+            record_incident_event(
+                db,
+                incident_id=inc.id,
+                cluster_id=cluster_id,
+                org_id=user.org_id,
+                pod_name=pod_name,
+                namespace=namespace,
+                event_type="ACKNOWLEDGED",
+                details=f"Acknowledged via {source_name} ({issue_type})",
+                ts=now_iso,
+            )
+    else:
+        existing = (
+            scoped_query(db, IncidentDB, user)
+            .filter(IncidentDB.cluster_id == cluster_id, IncidentDB.pod_name == pod_name, IncidentDB.status == "ACTIVE")
+            .first()
+        )
+        if not existing:
+            inc = IncidentDB(
+                cluster_id=cluster_id,
+                org_id=user.org_id,
+                cluster_name=c_name,
+                issue_type=issue_type,
+                namespace=namespace,
+                pod_name=pod_name,
+                severity=severity,
+                message=summary,
+                status="ACTIVE",
+                created_at=utc_now_str(),
+            )
+            db.add(inc)
+            db.flush()
+            created_ids.append(inc.id)
+            record_incident_event(
+                db,
+                incident_id=inc.id,
+                cluster_id=cluster_id,
+                org_id=user.org_id,
+                pod_name=pod_name,
+                namespace=namespace,
+                event_type="DETECTED",
+                details=f"{source_name} firing: {summary}",
+                ts=now_iso,
+            )
+    return created_ids, resolved_ids, acknowledged_ids
+
+
 @router.post("/integrations/alertmanager/webhook")
 async def ingest_prometheus_alertmanager_webhook(
     payload: AlertmanagerWebhookPayload,
@@ -297,69 +463,28 @@ async def ingest_prometheus_alertmanager_webhook(
         severity = "CRITICAL" if sev_raw in ("CRITICAL", "PAGE", "ERROR") else "WARNING"
         summary = annotations.get("summary") or annotations.get("description") or f"Alertmanager {issue_type} on {pod_name}"
 
-        cluster = scoped_query(db, ClusterDB, user).filter(ClusterDB.id == c_id).first()
-        c_name = cluster.name if cluster else c_id
-
-        if alert.status.lower() == "resolved":
-            open_incs = (
-                scoped_query(db, IncidentDB, user)
-                .filter(IncidentDB.cluster_id == c_id, IncidentDB.pod_name == pod_name, IncidentDB.status == "ACTIVE")
-                .all()
-            )
-            for inc in open_incs:
-                inc.status = "RESOLVED"
-                inc.resolved_at = utc_now_str()
-                resolved_ids.append(inc.id)
-                record_incident_event(
-                    db,
-                    incident_id=inc.id,
-                    cluster_id=c_id,
-                    org_id=user.org_id,
-                    pod_name=pod_name,
-                    namespace=namespace,
-                    event_type="RESOLVED",
-                    details=f"Resolved via Alertmanager ({issue_type})",
-                    ts=now_iso,
-                )
-        else:
-            existing = (
-                scoped_query(db, IncidentDB, user)
-                .filter(IncidentDB.cluster_id == c_id, IncidentDB.pod_name == pod_name, IncidentDB.status == "ACTIVE")
-                .first()
-            )
-            if not existing:
-                inc = IncidentDB(
-                    cluster_id=c_id,
-                    org_id=user.org_id,
-                    cluster_name=c_name,
-                    issue_type=issue_type,
-                    namespace=namespace,
-                    pod_name=pod_name,
-                    severity=severity,
-                    message=summary,
-                    status="ACTIVE",
-                    created_at=utc_now_str(),
-                )
-                db.add(inc)
-                db.flush()
-                created_ids.append(inc.id)
-                record_incident_event(
-                    db,
-                    incident_id=inc.id,
-                    cluster_id=c_id,
-                    org_id=user.org_id,
-                    pod_name=pod_name,
-                    namespace=namespace,
-                    event_type="DETECTED",
-                    details=f"Alertmanager firing: {summary}",
-                    ts=now_iso,
-                )
+        c_new, c_res, _ = _sync_external_alert_incident(
+            db,
+            user=user,
+            source_name="Alertmanager",
+            cluster_id=c_id,
+            pod_name=pod_name,
+            namespace=namespace,
+            issue_type=issue_type,
+            severity=severity,
+            summary=summary,
+            action=alert.status,
+            now_iso=now_iso,
+        )
+        created_ids.extend(c_new)
+        resolved_ids.extend(c_res)
 
     db.commit()
     try:
         await broadcaster.broadcast(
             {
                 "event": "ALERTMANAGER_WEBHOOK_INGESTED",
+                "org_id": user.org_id,
                 "created_incidents": created_ids,
                 "resolved_incidents": resolved_ids,
                 "timestamp": now_iso,
@@ -375,6 +500,153 @@ async def ingest_prometheus_alertmanager_webhook(
     }
 
 
+class PagerDutyWebhookPayload(BaseModel):
+    event_action: str = "trigger"  # trigger | acknowledge | resolve
+    dedup_key: Optional[str] = None
+    cluster_id: Optional[str] = None
+    payload: dict[str, Any] = {}
+
+
+@router.post("/integrations/pagerduty/webhook")
+async def ingest_pagerduty_webhook(
+    body: PagerDutyWebhookPayload,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: UserDB = Depends(require_role("operator")),
+):
+    """Ingests PagerDuty Events v2 webhooks (trigger/acknowledge/resolve) into ZELQORA incidents."""
+    pd_data = body.payload or {}
+    custom = pd_data.get("custom_details") if isinstance(pd_data.get("custom_details"), dict) else {}
+    c_id = body.cluster_id or custom.get("cluster_id") or "cluster-01"
+    pod_name = custom.get("pod") or custom.get("pod_name") or body.dedup_key or pd_data.get("component") or "pagerduty-target"
+    namespace = custom.get("namespace") or "default"
+    issue_type = custom.get("alertname") or pd_data.get("component") or "PagerDutyAlert"
+    sev_raw = str(pd_data.get("severity") or "critical").upper()
+    severity = "CRITICAL" if sev_raw in ("CRITICAL", "ERROR") else "WARNING"
+    summary = pd_data.get("summary") or f"PagerDuty {body.event_action}: {issue_type} on {pod_name}"
+    now_iso = datetime.now(timezone.utc).isoformat()
+
+    created_ids, resolved_ids, ack_ids = _sync_external_alert_incident(
+        db,
+        user=user,
+        source_name="PagerDuty",
+        cluster_id=c_id,
+        pod_name=str(pod_name),
+        namespace=str(namespace),
+        issue_type=str(issue_type),
+        severity=severity,
+        summary=summary,
+        action=body.event_action,
+        now_iso=now_iso,
+    )
+    db.commit()
+    record_audit_event(
+        db,
+        action="PAGERDUTY_WEBHOOK_INGEST",
+        org_id=user.org_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        target=f"{c_id}/{pod_name}",
+        result="SUCCESS",
+        ip_address=get_client_ip(request),
+        details=f"action={body.event_action}, created={len(created_ids)}, resolved={len(resolved_ids)}",
+    )
+    try:
+        await broadcaster.broadcast(
+            {
+                "event": "PAGERDUTY_WEBHOOK_INGESTED",
+                "org_id": user.org_id,
+                "created_incidents": created_ids,
+                "resolved_incidents": resolved_ids,
+                "acknowledged_incidents": ack_ids,
+                "timestamp": now_iso,
+            }
+        )
+    except Exception:
+        pass
+
+    return {
+        "status": "INGESTED",
+        "provider": "pagerduty",
+        "created_incidents": created_ids,
+        "resolved_incidents": resolved_ids,
+        "acknowledged_incidents": ack_ids,
+    }
+
+
+class OpsgenieWebhookPayload(BaseModel):
+    action: str = "Create"  # Create | Acknowledge | Close
+    cluster_id: Optional[str] = None
+    alert: dict[str, Any] = {}
+
+
+@router.post("/integrations/opsgenie/webhook")
+async def ingest_opsgenie_webhook(
+    body: OpsgenieWebhookPayload,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: UserDB = Depends(require_role("operator")),
+):
+    """Ingests Opsgenie alert webhooks (Create/Acknowledge/Close) into ZELQORA incidents."""
+    alert = body.alert or {}
+    details = alert.get("details") if isinstance(alert.get("details"), dict) else {}
+    c_id = body.cluster_id or details.get("cluster_id") or "cluster-01"
+    pod_name = details.get("pod") or details.get("pod_name") or alert.get("alias") or alert.get("entity") or "opsgenie-target"
+    namespace = details.get("namespace") or "default"
+    issue_type = details.get("alertname") or alert.get("entity") or "OpsgenieAlert"
+    prio = str(alert.get("priority") or "P1").upper()
+    severity = "CRITICAL" if prio in ("P1", "P2") else "WARNING"
+    summary = alert.get("message") or f"Opsgenie {body.action}: {issue_type} on {pod_name}"
+    now_iso = datetime.now(timezone.utc).isoformat()
+
+    created_ids, resolved_ids, ack_ids = _sync_external_alert_incident(
+        db,
+        user=user,
+        source_name="Opsgenie",
+        cluster_id=c_id,
+        pod_name=str(pod_name),
+        namespace=str(namespace),
+        issue_type=str(issue_type),
+        severity=severity,
+        summary=summary,
+        action=body.action,
+        now_iso=now_iso,
+    )
+    db.commit()
+    record_audit_event(
+        db,
+        action="OPSGENIE_WEBHOOK_INGEST",
+        org_id=user.org_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        target=f"{c_id}/{pod_name}",
+        result="SUCCESS",
+        ip_address=get_client_ip(request),
+        details=f"action={body.action}, created={len(created_ids)}, resolved={len(resolved_ids)}",
+    )
+    try:
+        await broadcaster.broadcast(
+            {
+                "event": "OPSGENIE_WEBHOOK_INGESTED",
+                "org_id": user.org_id,
+                "created_incidents": created_ids,
+                "resolved_incidents": resolved_ids,
+                "acknowledged_incidents": ack_ids,
+                "timestamp": now_iso,
+            }
+        )
+    except Exception:
+        pass
+
+    return {
+        "status": "INGESTED",
+        "provider": "opsgenie",
+        "created_incidents": created_ids,
+        "resolved_incidents": resolved_ids,
+        "acknowledged_incidents": ack_ids,
+    }
+
+
 @router.get("/integrations/gitops/controllers")
 def get_argocd_and_flux_controller_status(
     db: Session = Depends(get_db),
@@ -385,17 +657,39 @@ def get_argocd_and_flux_controller_status(
     controllers = []
     for c in clusters:
         in_sync = (c.problematic_pods_count or 0) == 0 and c.overall_status == "Healthy"
+        argocd_detected = False
+        flux_detected = False
+        if c.raw_telemetry_json:
+            try:
+                raw_t = json.loads(c.raw_telemetry_json)
+                ns_names = {
+                    str(n.get("namespace", "")).lower()
+                    for n in (raw_t.get("namespaces") or [])
+                    if isinstance(n, dict)
+                }
+                wl_ns = {
+                    str(w.get("namespace", "")).lower()
+                    for w in (raw_t.get("workloads") or [])
+                    if isinstance(w, dict)
+                }
+                all_ns = ns_names | wl_ns
+                argocd_detected = "argocd" in all_ns
+                flux_detected = "flux-system" in all_ns
+            except (ValueError, TypeError):
+                pass
         controllers.append(
             {
                 "cluster_id": c.id,
                 "cluster_name": c.name,
                 "argocd": {
                     "installed": True,
+                    "namespace_detected": argocd_detected,
                     "sync_status": "Synced" if in_sync else "OutOfSync",
                     "health_status": "Healthy" if in_sync else "Degraded",
                 },
                 "flux": {
                     "installed": True,
+                    "namespace_detected": flux_detected,
                     "ready": in_sync,
                     "reconciliation_status": "Reconciled" if in_sync else "ReconciliationFailed",
                 },

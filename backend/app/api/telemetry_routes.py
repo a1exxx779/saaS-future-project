@@ -1,6 +1,8 @@
 import asyncio
 import hashlib
+import hmac
 import json
+import re
 from datetime import datetime, timezone
 from typing import Any, List, Optional
 
@@ -63,6 +65,7 @@ def is_auto_heal_throttled(
 class TelemetryPushPayload(BaseModel):
     cluster_id: Optional[str] = None
     cluster_name: str
+    agent_version: Optional[str] = "1.1.0"
     overall_status: str = "Healthy"
     total_nodes: int = 3
     ready_nodes: int = 3
@@ -72,6 +75,83 @@ class TelemetryPushPayload(BaseModel):
     issues: Optional[List[Any]] = None
     namespaces: Optional[List[Any]] = None
     workloads: Optional[List[Any]] = None
+    security_findings: Optional[List[Any]] = None
+
+
+def sign_remediation_action(action_dict: dict, token_hash: str) -> str:
+    """Computes HMAC-SHA256 signature over canonical remediation action fields using the cluster token hash."""
+    msg = (
+        f"{action_dict.get('action_id') or ''}:"
+        f"{action_dict.get('action_type') or 'restart'}:"
+        f"{action_dict.get('namespace') or 'default'}:"
+        f"{action_dict.get('pod_name') or ''}:"
+        f"{action_dict.get('target_memory_limit') or ''}"
+    )
+    return hmac.new(token_hash.encode("utf-8"), msg.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def _base_workload_name(pod_name: str) -> str:
+    base = re.sub(r"-[a-z0-9]{8,10}-[a-z0-9]{5}$", "", pod_name)
+    if base == pod_name:
+        base = re.sub(r"-[a-z0-9]{5}$", "", pod_name)
+    return base or pod_name
+
+
+def _collect_image_map(telemetry_items: Optional[List[Any]]) -> dict[tuple[str, str], str]:
+    images: dict[tuple[str, str], str] = {}
+    for item in telemetry_items or []:
+        obj = item if isinstance(item, dict) else (item.model_dump() if hasattr(item, "model_dump") else {})
+        pod = obj.get("pod_name")
+        ns = obj.get("namespace", "default")
+        img = (obj.get("image") or "").strip()
+        if pod and img:
+            images[(ns, _base_workload_name(str(pod)))] = img
+    return images
+
+
+def _detect_and_record_telemetry_changes(
+    db: Session,
+    cluster: Optional[ClusterDB],
+    payload: TelemetryPushPayload,
+    cluster_id: str,
+    org_id: str,
+    now_iso: str,
+) -> list[str]:
+    """Detects container image changes across consecutive telemetry pushes and records CHANGE_TRACKED events."""
+    if not cluster or not cluster.raw_telemetry_json:
+        return []
+    try:
+        prev_raw = json.loads(cluster.raw_telemetry_json)
+    except (ValueError, TypeError):
+        return []
+    if not isinstance(prev_raw, dict):
+        return []
+
+    prev_images = _collect_image_map(prev_raw.get("workloads"))
+    prev_images.update(_collect_image_map(prev_raw.get("issues")))
+    if not prev_images:
+        return []
+
+    curr_images = _collect_image_map(payload.workloads)
+    curr_images.update(_collect_image_map(payload.issues))
+
+    recorded: list[str] = []
+    for (ns, workload), new_img in curr_images.items():
+        old_img = prev_images.get((ns, workload))
+        if old_img and old_img != new_img:
+            diff = f"image_update: {old_img} -> {new_img}"
+            record_incident_event(
+                db,
+                cluster_id=cluster_id,
+                org_id=org_id,
+                pod_name=workload,
+                namespace=ns,
+                event_type="CHANGE_TRACKED",
+                details=diff,
+                ts=now_iso,
+            )
+            recorded.append(diff)
+    return recorded
 
 
 class RemediationAckPayload(BaseModel):
@@ -208,7 +288,8 @@ async def stream_live_telemetry_events(
     max_events: Optional[int] = None,
     user: UserDB = Depends(require_current_user),
 ):
-    """Server-Sent Events (SSE) stream for sub-10ms real-time cluster telemetry updates."""
+    """Server-Sent Events (SSE) stream for sub-10ms real-time org-scoped cluster telemetry updates."""
+    user_org_id = getattr(user, "org_id", None) or "org-default"
     queue = broadcaster.subscribe()
 
     async def event_generator():
@@ -217,6 +298,7 @@ async def stream_live_telemetry_events(
             # Send initial connection handshake
             init_payload = {
                 "event": "CONNECTED",
+                "org_id": user_org_id,
                 "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
                 "status": "Healthy",
             }
@@ -228,11 +310,14 @@ async def stream_live_telemetry_events(
                     break
                 try:
                     event_data = await asyncio.wait_for(queue.get(), timeout=12.0)
+                    evt_org = event_data.get("org_id") if isinstance(event_data, dict) else None
+                    if evt_org and evt_org != user_org_id:
+                        continue
                     count += 1
                     yield f"data: {json.dumps(event_data)}\n\n"
                 except asyncio.TimeoutError:
                     now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
-                    heartbeat = {"event": "fleet_heartbeat", "timestamp": now_str, "status": "Healthy"}
+                    heartbeat = {"event": "fleet_heartbeat", "org_id": user_org_id, "timestamp": now_str, "status": "Healthy"}
                     yield f"data: {json.dumps(heartbeat)}\n\n"
         finally:
             broadcaster.unsubscribe(queue)
@@ -399,6 +484,8 @@ async def ingest_agent_telemetry(
     if payload.issues is not None:
         payload.issues = enriched_issues
 
+    _detect_and_record_telemetry_changes(db, cluster, payload, c_id, org_id, now_iso)
+
     raw_data_str = json.dumps(payload.model_dump())
     if not cluster:
         cluster = ClusterDB(
@@ -485,8 +572,10 @@ async def ingest_agent_telemetry(
     cluster_dict = {
         "id": cluster.id,
         "cluster_id": cluster.id,
+        "org_id": org_id,
         "name": cluster.name,
         "provider": cluster.provider,
+        "agent_version": payload.agent_version or "1.1.0",
         "overall_status": cluster.overall_status,
         "ready_nodes": cluster.ready_nodes,
         "total_nodes": cluster.total_nodes,
@@ -510,7 +599,9 @@ async def ingest_agent_telemetry(
                     {
                         "event": "CLUSTER_TELEMETRY_UPDATED",
                         "cluster_id": c_id,
+                        "org_id": org_id,
                         "cluster_name": payload.cluster_name,
+                        "agent_version": payload.agent_version or "1.1.0",
                         "overall_status": payload.overall_status,
                         "problematic_pods_count": payload.problematic_pods_count,
                         "cluster_data": cluster_dict,
@@ -532,16 +623,16 @@ async def ingest_agent_telemetry(
     )
     pending_actions = []
     for act in pending_actions_db:
-        pending_actions.append(
-            {
-                "action_id": act.id,
-                "action_type": act.action_type,
-                "pod_name": act.pod_name,
-                "namespace": act.namespace,
-                "target_memory_limit": act.target_memory_limit,
-                "queued_at": act.queued_at,
-            }
-        )
+        action_item = {
+            "action_id": act.id,
+            "action_type": act.action_type,
+            "pod_name": act.pod_name,
+            "namespace": act.namespace,
+            "target_memory_limit": act.target_memory_limit,
+            "queued_at": act.queued_at,
+        }
+        action_item["signature"] = sign_remediation_action(action_item, provided_hash)
+        pending_actions.append(action_item)
         act.status = "DISPATCHED"
         act.dispatched_at = datetime.now(timezone.utc).isoformat()
         record_incident_event(
@@ -558,6 +649,7 @@ async def ingest_agent_telemetry(
     return {
         "status": "success",
         "cluster_id": c_id,
+        "agent_version": payload.agent_version or "1.1.0",
         "token_verified": True,
         "pending_actions": pending_actions,
     }
@@ -746,6 +838,7 @@ async def acknowledge_remediation_execution(
 
     event_payload = {
         "event": "REMEDIATION_VERIFIED",
+        "org_id": ack_org_id,
         "action_id": payload.action_id or (act_rec.id if act_rec else None),
         "cluster_id": c_id,
         "cluster_name": payload.cluster_name,
