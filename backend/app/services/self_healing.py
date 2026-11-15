@@ -77,7 +77,7 @@ def execute_self_healing(
         blast_radius = "Zero downtime. Reverted deployment spec to previous stable replica state."
     elif action in ["clear_finalizers", "stuck_terminating_fix", "purge_finalizers"]:
         action_type_upper = "CLEAR_STUCK_FINALIZERS"
-        proposed_command = f"kubectl patch pod {pod_name} -n {namespace} -p '{{\"metadata\":{{\"finalizers\":null}}}}'"
+        proposed_command = f"kubectl patch pod -n {namespace} -- {pod_name} -p '{{\"metadata\":{{\"finalizers\":null}}}}'"
         blast_radius = "Zero downtime. Released hung storage lock; ReplicaSet immediately recycled pod."
     elif action in ["coredns_reload", "dns_reload", "dns_fix"]:
         action_type_upper = "COREDNS_ROUTING_RELOAD"
@@ -85,7 +85,7 @@ def execute_self_healing(
         blast_radius = "Zero downtime. Flushed CoreDNS upstream caching and reloaded routing tables."
     elif action in ["delete", "delete_pod"]:
         action_type_upper = "PURGE_CORRUPTED_POD"
-        proposed_command = f"kubectl delete pod {pod_name} -n {namespace}"
+        proposed_command = f"kubectl delete pod -n {namespace} -- {pod_name} --grace-period=30"
         blast_radius = "Zero downtime. ReplicaSet automatically spawned replacement pod in sub-second."
     else:
         action_type_upper = "ROLLING_RESTART"

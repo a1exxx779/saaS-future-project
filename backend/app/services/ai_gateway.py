@@ -6,7 +6,12 @@ from typing import Any, Dict, List, Optional
 
 import httpx
 
-from app.db.models import load_persisted_setting, save_persisted_setting
+from app.db.models import (
+    get_persisted_setting_raw,
+    load_persisted_setting_with_raw,
+    save_persisted_setting,
+    sync_persisted_setting,
+)
 
 logger = logging.getLogger("ai_gateway")
 
@@ -19,7 +24,14 @@ _DEFAULT_AI_CONFIG: Dict[str, Any] = {
     "model_name": "openai/gpt-oss-120b",
     "auto_heal": True,
 }
-_AI_CONFIG: Dict[str, Any] = load_persisted_setting("ai_config", _DEFAULT_AI_CONFIG)
+_AI_CONFIG: Dict[str, Any]
+_LAST_SYNCED_AI_JSON: Optional[str]
+_AI_CONFIG, _LAST_SYNCED_AI_JSON = load_persisted_setting_with_raw("ai_config", _DEFAULT_AI_CONFIG)
+
+
+def _sync_ai_config_from_db() -> None:
+    global _LAST_SYNCED_AI_JSON
+    _LAST_SYNCED_AI_JSON = sync_persisted_setting("ai_config", _DEFAULT_AI_CONFIG, _AI_CONFIG, _LAST_SYNCED_AI_JSON)
 
 
 def infer_action_type_from_issue(
@@ -77,6 +89,7 @@ def is_custom_ai_ready(config: Optional[Dict[str, Any]] = None) -> bool:
 
 def get_ai_config() -> Dict[str, Any]:
     """Returns the current enterprise AI configuration (with masked API key)."""
+    _sync_ai_config_from_db()
     masked_key = ""
     if _AI_CONFIG["api_key"]:
         key = _AI_CONFIG["api_key"]
@@ -130,7 +143,12 @@ def update_ai_config(
     _AI_CONFIG["model_name"] = model_name.strip() if model_name else default_model
     if auto_heal is not None:
         _AI_CONFIG["auto_heal"] = bool(auto_heal)
-    save_persisted_setting("ai_config", _AI_CONFIG)
+    global _LAST_SYNCED_AI_JSON
+    saved_raw = save_persisted_setting("ai_config", _AI_CONFIG)
+    if isinstance(saved_raw, str):
+        _LAST_SYNCED_AI_JSON = saved_raw
+    else:
+        _LAST_SYNCED_AI_JSON = get_persisted_setting_raw("ai_config")
     return get_ai_config()
 
 

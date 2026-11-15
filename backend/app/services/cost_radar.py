@@ -73,10 +73,13 @@ def calculate_idle_cost_leaks(clusters: list) -> dict:
             "total_monthly_waste_usd": 0.0,
             "total_leaks_found": 0,
             "currency": "USD",
+            "pricing_source": "CLOUD_LIST_RATES",
+            "orphaned_pvcs": [],
             "leaks": [],
         }
 
     cost_leaks = []
+    orphaned_pvcs = []
     for idx, c in enumerate(clusters):
         c_name = getattr(c, "name", "Cluster")
         raw_telemetry = _load_raw_telemetry(c)
@@ -130,11 +133,46 @@ def calculate_idle_cost_leaks(clusters: list) -> dict:
                         "kubectl_cleanup_cmd": f"kubectl set resources deployment -n {ns_name} --requests=memory={target_mem_mb}Mi",
                     })
 
+        pvcs = raw_telemetry.get("pvcs") or getattr(c, "pvcs", []) or []
+        for p_idx, pvc in enumerate(pvcs):
+            if not isinstance(pvc, dict):
+                continue
+            phase = str(pvc.get("phase") or "")
+            if pvc.get("is_orphaned") is True or phase in ("Pending", "Lost", "Available"):
+                pvc_name = str(pvc.get("name") or f"pvc-{p_idx + 1}")
+                pvc_ns = str(pvc.get("namespace") or "default")
+                cap_gb = float(pvc.get("capacity_gb", 10.0) or 10.0)
+                waste_pvc = round(max(1.0, cap_gb * 0.10), 2)
+                orphaned_pvcs.append({
+                    "cluster_name": c_name,
+                    "namespace": pvc_ns,
+                    "name": pvc_name,
+                    "phase": phase or "Unmounted",
+                    "capacity_gb": cap_gb,
+                    "monthly_waste_usd": waste_pvc,
+                })
+                cost_leaks.append({
+                    "id": f"leak-pvc-{idx + 1:02d}-{p_idx + 1:02d}",
+                    "cluster_name": c_name,
+                    "provider": provider_pricing["label"],
+                    "resource_type": "Orphaned PersistentVolumeClaim",
+                    "resource_name": pvc_name,
+                    "namespace": pvc_ns,
+                    "monthly_waste_usd": waste_pvc,
+                    "recommendation": (
+                        f"Delete orphaned PVC '{pvc_name}' ({cap_gb}Gi, {phase or 'Unmounted'}) "
+                        f"in namespace '{pvc_ns}' to reclaim ${waste_pvc}/mo storage spend."
+                    ),
+                    "kubectl_cleanup_cmd": f"kubectl delete pvc -n {pvc_ns} -- {pvc_name}",
+                })
+
     total_monthly_waste = sum(leak["monthly_waste_usd"] for leak in cost_leaks)
 
     return {
         "total_monthly_waste_usd": round(total_monthly_waste, 2),
         "total_leaks_found": len(cost_leaks),
         "currency": "USD",
+        "pricing_source": "CLOUD_LIST_RATES",
+        "orphaned_pvcs": orphaned_pvcs,
         "leaks": cost_leaks,
     }

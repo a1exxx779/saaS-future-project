@@ -76,6 +76,7 @@ class TelemetryPushPayload(BaseModel):
     namespaces: Optional[List[Any]] = None
     workloads: Optional[List[Any]] = None
     security_findings: Optional[List[Any]] = None
+    pvcs: Optional[List[Any]] = None
 
 
 def sign_remediation_action(action_dict: dict, token_hash: str) -> str:
@@ -585,6 +586,7 @@ async def ingest_agent_telemetry(
         "issues": payload.issues or [],
         "namespaces": payload.namespaces or [],
         "workloads": payload.workloads or [],
+        "pvcs": payload.pvcs or [],
         "last_telemetry_pushed_at": cluster.last_telemetry_pushed_at,
         "kubeconfig_content": cluster.kubeconfig_content,
         "is_mock": cluster.is_mock,
