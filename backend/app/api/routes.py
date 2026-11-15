@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, Depends
 
-from app.api.auth import require_current_user
+from app.api.auth import org_router, require_current_user
 from app.api.auth import router as auth_router
 from app.api.cluster_routes import public_router as cluster_public_router
 from app.api.cluster_routes import router as cluster_router
@@ -18,6 +18,7 @@ router = APIRouter()
 
 # Public auth & healthcheck endpoints (/auth/*, /health)
 router.include_router(auth_router, prefix="/auth", tags=["auth"])
+router.include_router(org_router, prefix="/org", tags=["auth"], dependencies=[Depends(require_current_user)])
 router.include_router(cluster_public_router, tags=["health"])
 
 # Protected operational endpoints with deny-by-default Bearer JWT enforcement

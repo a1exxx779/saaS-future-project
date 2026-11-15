@@ -6,6 +6,7 @@ export default function AuthModal({ onClose, onAuthSuccess }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
+  const [inviteToken, setInviteToken] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -17,7 +18,7 @@ export default function AuthModal({ onClose, onAuthSuccess }) {
     const endpoint = isLogin ? '/api/v1/auth/login' : '/api/v1/auth/register';
     const payload = isLogin 
       ? { email, password } 
-      : { email, password, full_name: fullName };
+      : { email, password, full_name: fullName, invite_token: inviteToken.trim() || undefined };
 
     try {
       const res = await fetch(endpoint, {
@@ -121,17 +122,29 @@ export default function AuthModal({ onClose, onAuthSuccess }) {
 
         <form onSubmit={handleSubmit}>
           {!isLogin && (
-            <div className="form-group">
-              <label className="form-label">Full Name</label>
-              <input 
-                type="text" 
-                className="form-input" 
-                placeholder="e.g. Alex Morgan" 
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-                required
-              />
-            </div>
+            <>
+              <div className="form-group">
+                <label className="form-label">Full Name</label>
+                <input 
+                  type="text" 
+                  className="form-input" 
+                  placeholder="e.g. Alex Morgan" 
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="form-group">
+                <label className="form-label">Organization Invite Token <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(optional)</span></label>
+                <input 
+                  type="text" 
+                  className="form-input" 
+                  placeholder="zq_inv_... (leave blank for new org)" 
+                  value={inviteToken}
+                  onChange={(e) => setInviteToken(e.target.value)}
+                />
+              </div>
+            </>
           )}
 
           <div className="form-group">

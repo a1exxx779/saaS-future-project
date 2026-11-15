@@ -143,7 +143,7 @@ async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None
                     p_events.append(f"[Recent Change] {chg.details}")
 
             diag = get_cached_diagnosis(cluster_id, p_name, p_status, p_restarts)
-            if not diag and is_custom_ai_ready():
+            if not diag and is_custom_ai_ready(org_id=org_id):
                 try:
                     diag = await call_custom_ai_copilot(
                         pod_name=p_name,
@@ -155,6 +155,7 @@ async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None
                         log_tail=p_logs,
                         recent_events=p_events,
                         restart_count=p_restarts,
+                        org_id=org_id,
                     )
                 except Exception as exc:
                     logger.warning(f"Async AI copilot call failed for {cluster_id}/{p_name}: {exc}")

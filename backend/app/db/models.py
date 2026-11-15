@@ -197,6 +197,29 @@ class SystemSettingDB(Base):
     updated_at = Column(String, default=utc_now_str, onupdate=utc_now_str)
 
 
+class OrgSettingDB(Base):
+    __tablename__ = "org_settings"
+
+    org_id = Column(String, primary_key=True, index=True)
+    key = Column(String, primary_key=True, index=True)
+    value_json = Column(Text, nullable=False)
+    updated_at = Column(String, default=utc_now_str, onupdate=utc_now_str)
+
+
+class OrgInviteDB(Base):
+    __tablename__ = "org_invites"
+
+    id = Column(String, primary_key=True, index=True, default=lambda: gen_uuid("inv"))
+    org_id = Column(String, nullable=False, index=True)
+    email = Column(String, nullable=True, index=True)
+    role = Column(String, nullable=False, default="viewer")
+    token_hash = Column(String, nullable=False, unique=True, index=True)
+    created_by = Column(String, nullable=True)
+    expires_at = Column(String, nullable=False)
+    used_at = Column(String, nullable=True)
+    created_at = Column(String, default=utc_now_str)
+
+
 class AuditLogDB(Base):
     __tablename__ = "audit_logs"
 
@@ -313,4 +336,58 @@ def save_persisted_setting(key: str, data: dict) -> Optional[str]:
             db.close()
     except Exception:
         pass
+    return None
+
+
+def load_org_setting(org_id: str, key: str, default: dict, db=None) -> Optional[dict]:
+    """Loads an organization-scoped JSON setting from org_settings, returning None if absent."""
+    from app.db.database import SessionLocal, engine
+
+    close_after = False
+    try:
+        Base.metadata.create_all(bind=engine, tables=[OrgSettingDB.__table__], checkfirst=True)
+        if db is None:
+            db = SessionLocal()
+            close_after = True
+        row = db.query(OrgSettingDB).filter(OrgSettingDB.org_id == org_id, OrgSettingDB.key == key).first()
+        if row and row.value_json:
+            return _decode_persisted_row(row.value_json, default)
+    except Exception:
+        pass
+    finally:
+        if close_after and db is not None:
+            db.close()
+    return None
+
+
+def save_org_setting(org_id: str, key: str, data: dict, db=None) -> Optional[str]:
+    """Persists an organization-scoped JSON setting to org_settings with sensitive field encryption."""
+    import json
+
+    from app.core.crypto import encrypt_secret
+    from app.db.database import SessionLocal, engine
+
+    close_after = False
+    try:
+        Base.metadata.create_all(bind=engine, tables=[OrgSettingDB.__table__], checkfirst=True)
+        if db is None:
+            db = SessionLocal()
+            close_after = True
+        to_save = dict(data)
+        if "api_key" in to_save and to_save["api_key"]:
+            to_save["api_key"] = encrypt_secret(to_save["api_key"])
+        payload_str = json.dumps(to_save)
+        row = db.query(OrgSettingDB).filter(OrgSettingDB.org_id == org_id, OrgSettingDB.key == key).first()
+        if row:
+            row.value_json = payload_str
+            row.updated_at = utc_now_str()
+        else:
+            db.add(OrgSettingDB(org_id=org_id, key=key, value_json=payload_str, updated_at=utc_now_str()))
+        db.commit()
+        return payload_str
+    except Exception:
+        pass
+    finally:
+        if close_after and db is not None:
+            db.close()
     return None

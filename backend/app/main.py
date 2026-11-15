@@ -58,12 +58,21 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             self._redis = None
             return None
 
-    async def dispatch(self, request: Request, call_next):
+    @staticmethod
+    def _resolve_client_ip(request: Request) -> str:
+        peer_ip = request.client.host if request.client else "127.0.0.1"
+        trusted_proxies = {
+            p.strip()
+            for p in os.getenv("TRUSTED_PROXY_IPS", "127.0.0.1,::1").split(",")
+            if p.strip()
+        }
         forwarded_for = request.headers.get("X-Forwarded-For")
-        if forwarded_for:
-            client_ip = forwarded_for.split(",")[0].strip()
-        else:
-            client_ip = request.client.host if request.client else "127.0.0.1"
+        if forwarded_for and ("*" in trusted_proxies or peer_ip in trusted_proxies):
+            return forwarded_for.split(",")[0].strip()
+        return peer_ip
+
+    async def dispatch(self, request: Request, call_next):
+        client_ip = self._resolve_client_ip(request)
 
         path = request.url.path
         now = time.time()

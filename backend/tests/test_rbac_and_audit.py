@@ -136,11 +136,33 @@ def test_registration_assigns_isolated_org_and_admin_first_user():
         d1 = r1.json()
         assert d1["user"]["role"] == "admin"
         org_id = d1["user"]["org_id"]
+        token1 = d1["access_token"]
 
-        # Second user joining the same existing org gets viewer role
+        # Uninvited signup passing client org_id must NOT join org_id; it gets a fresh isolated org
+        r_uninvited = client.post(
+            "/api/v1/auth/register",
+            json={"email": "stranger@acme-test.io", "password": "StrongPassword123!", "org_id": org_id},
+        )
+        assert r_uninvited.status_code == 200
+        assert r_uninvited.json()["user"]["org_id"] != org_id
+        assert r_uninvited.json()["user"]["role"] == "admin"
+
+        # Invited user joins the existing org with the invited role
+        inv = client.post(
+            "/api/v1/org/invites",
+            headers={"Authorization": f"Bearer {token1}"},
+            json={"email": "analyst@acme-test.io", "role": "viewer"},
+        )
+        assert inv.status_code == 200
+        invite_token = inv.json()["invite_token"]
+
         r2 = client.post(
             "/api/v1/auth/register",
-            json={"email": "analyst@acme-test.io", "password": "StrongPassword123!", "org_id": org_id},
+            json={
+                "email": "analyst@acme-test.io",
+                "password": "StrongPassword123!",
+                "invite_token": invite_token,
+            },
         )
         assert r2.status_code == 200
         assert r2.json()["user"]["role"] == "viewer"

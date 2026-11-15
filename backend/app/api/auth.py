@@ -1,5 +1,10 @@
+import hashlib
 import logging
+import secrets
+import time
 import uuid
+from collections import defaultdict
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -7,13 +12,16 @@ from sqlalchemy.orm import Session
 
 from app.core.security import create_access_token, decode_access_token, get_password_hash, verify_password
 from app.db.database import get_db
-from app.db.models import UserDB
-from app.models.schemas import TokenResponse, UserLogin, UserRegister, UserResponse
+from app.db.models import OrgInviteDB, UserDB
+from app.models.schemas import OrgInviteCreate, TokenResponse, UserLogin, UserRegister, UserResponse
 from app.services.audit import get_client_ip, record_audit_event
 
 router = APIRouter()
+org_router = APIRouter()
 logger = logging.getLogger("auth_routes")
 security_bearer = HTTPBearer(auto_error=False)
+_LOGIN_FAILURES: dict[str, list[float]] = defaultdict(list)
+_LOGIN_LOCKOUT_UNTIL: dict[str, float] = {}
 
 
 def get_current_user(
@@ -48,9 +56,32 @@ def register_user(req: UserRegister, request: Request, db: Session = Depends(get
 
     user_id = f"usr-{uuid.uuid4().hex[:8]}"
     hashed_pwd = get_password_hash(req.password)
-    org_id = (req.org_id or "").strip() or f"org-{uuid.uuid4().hex[:8]}"
-    org_has_users = db.query(UserDB).filter(UserDB.org_id == org_id).first() is not None
-    assigned_role = "viewer" if org_has_users else "admin"
+    now_dt = datetime.now(timezone.utc)
+    now_iso = now_dt.isoformat()
+
+    invite_row = None
+    if req.invite_token and req.invite_token.strip():
+        token_hash = hashlib.sha256(req.invite_token.strip().encode("utf-8")).hexdigest()
+        invite_row = db.query(OrgInviteDB).filter(OrgInviteDB.token_hash == token_hash).first()
+        if not invite_row:
+            raise HTTPException(status_code=400, detail="Invalid organization invite token.")
+        if invite_row.used_at:
+            raise HTTPException(status_code=400, detail="Organization invite token has already been used.")
+        try:
+            exp_dt = datetime.fromisoformat(invite_row.expires_at.replace("Z", "+00:00"))
+        except Exception:
+            exp_dt = now_dt - timedelta(seconds=1)
+        if exp_dt <= now_dt:
+            raise HTTPException(status_code=400, detail="Organization invite token has expired.")
+        if invite_row.email and invite_row.email.lower() != req.email.lower():
+            raise HTTPException(status_code=403, detail="Invite token is bound to a different email address.")
+        org_id = invite_row.org_id
+        assigned_role = invite_row.role if invite_row.role in ("viewer", "operator", "admin") else "viewer"
+        invite_row.used_at = now_iso
+    else:
+        # Always isolate self-registered accounts into a brand-new organization (ignore client org_id)
+        org_id = f"org-{uuid.uuid4().hex[:8]}"
+        assigned_role = "admin"
 
     new_user = UserDB(
         id=user_id,
@@ -90,19 +121,36 @@ def register_user(req: UserRegister, request: Request, db: Session = Depends(get
 
 @router.post("/login", response_model=TokenResponse)
 def login_user(req: UserLogin, request: Request, db: Session = Depends(get_db)):
-    user = db.query(UserDB).filter(UserDB.email == req.email.lower()).first()
+    email_key = req.email.lower().strip()
+    now_ts = time.time()
+    lock_until = _LOGIN_LOCKOUT_UNTIL.get(email_key, 0.0)
+    if lock_until > now_ts:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many failed login attempts. Please wait before retrying.",
+        )
+
+    user = db.query(UserDB).filter(UserDB.email == email_key).first()
     if not user or not verify_password(req.password, user.hashed_password):
+        recent = [t for t in _LOGIN_FAILURES[email_key] if now_ts - t < 300.0]
+        recent.append(now_ts)
+        _LOGIN_FAILURES[email_key] = recent
+        if len(recent) >= 5:
+            _LOGIN_LOCKOUT_UNTIL[email_key] = now_ts + 60.0
         record_audit_event(
             db,
             action="AUTH_LOGIN",
             org_id=user.org_id if user else "org-unknown",
             actor_id=user.id if user else None,
-            actor_email=req.email.lower(),
+            actor_email=email_key,
             target="session",
             result="FAILURE",
             ip_address=get_client_ip(request),
         )
         raise HTTPException(status_code=401, detail="Invalid email or password.")
+
+    _LOGIN_FAILURES.pop(email_key, None)
+    _LOGIN_LOCKOUT_UNTIL.pop(email_key, None)
 
     record_audit_event(
         db,
@@ -139,3 +187,82 @@ def get_user_profile(user: UserDB = Depends(require_current_user)):
         role=user.role or "viewer",
         created_at=user.created_at or "",
     )
+
+
+@org_router.post("/invites")
+def create_org_invite(
+    payload: OrgInviteCreate,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: UserDB = Depends(require_current_user),
+):
+    """Creates a single-use, expiring invite token for the caller's organization (admin only)."""
+    if (getattr(user, "role", None) or "viewer").lower() != "admin":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only organization admins can create invites.")
+
+    role_clean = (payload.role or "viewer").strip().lower()
+    if role_clean not in ("viewer", "operator", "admin"):
+        raise HTTPException(status_code=400, detail="Role must be viewer, operator, or admin.")
+
+    hours = min(max(int(payload.expires_hours or 72), 1), 720)
+    raw_token = f"zq_inv_{secrets.token_urlsafe(24)}"
+    token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+    expires_at = (datetime.now(timezone.utc) + timedelta(hours=hours)).isoformat()
+
+    inv = OrgInviteDB(
+        org_id=user.org_id or "org-default",
+        email=payload.email.strip().lower() if payload.email else None,
+        role=role_clean,
+        token_hash=token_hash,
+        created_by=user.email,
+        expires_at=expires_at,
+    )
+    db.add(inv)
+    db.commit()
+    db.refresh(inv)
+    record_audit_event(
+        db,
+        action="ORG_INVITE_CREATE",
+        org_id=user.org_id or "org-default",
+        actor_id=user.id,
+        actor_email=user.email,
+        target=inv.email or "any-email",
+        result="SUCCESS",
+        ip_address=get_client_ip(request),
+        details=f"role={role_clean}, invite_id={inv.id}",
+    )
+    return {
+        "invite_id": inv.id,
+        "org_id": inv.org_id,
+        "email": inv.email,
+        "role": inv.role,
+        "expires_at": inv.expires_at,
+        "invite_token": raw_token,
+    }
+
+
+@org_router.get("/invites")
+def list_org_invites(
+    db: Session = Depends(get_db),
+    user: UserDB = Depends(require_current_user),
+):
+    """Lists active and past invite tokens for the caller's organization (admin only)."""
+    if (getattr(user, "role", None) or "viewer").lower() != "admin":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only organization admins can view invites.")
+    org_id = user.org_id or "org-default"
+    rows = db.query(OrgInviteDB).filter(OrgInviteDB.org_id == org_id).order_by(OrgInviteDB.created_at.desc()).all()
+    return {
+        "org_id": org_id,
+        "invites": [
+            {
+                "id": r.id,
+                "email": r.email,
+                "role": r.role,
+                "created_by": r.created_by,
+                "expires_at": r.expires_at,
+                "used_at": r.used_at,
+                "created_at": r.created_at,
+            }
+            for r in rows
+        ],
+    }

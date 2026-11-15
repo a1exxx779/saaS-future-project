@@ -39,11 +39,12 @@ services:
       - "8000:8000"
     environment:
       - PORT=8000
+      - ENVIRONMENT=${ENVIRONMENT:-production}
       - MOCK_K8S_MODE=${MOCK_K8S_MODE:-false}
       - DATABASE_URL=postgresql://postgres:${DB_PASSWORD:-postgres_secret}@postgres:5432/k8s_pulse
       - REDIS_URL=redis://redis:6379/0
-      - JWT_SECRET_KEY=${JWT_SECRET_KEY:-zelqora_prod_jwt_secret_change_me_in_env}
-      - ZELQORA_ENC_KEY=${ZELQORA_ENC_KEY:-}
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in environment or .env}
+      - ZELQORA_ENC_KEY=${ZELQORA_ENC_KEY:?Set ZELQORA_ENC_KEY in environment or .env}
       - CORS_ORIGINS=http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')"]

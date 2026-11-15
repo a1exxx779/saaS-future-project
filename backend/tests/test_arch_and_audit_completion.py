@@ -887,7 +887,7 @@ def test_agent_download_serves_standalone_agent_and_copilot_org_scoping():
         # 4. Copilot chat without fleet_context auto-populates org-alpha telemetry only
         captured_ctx = {}
 
-        async def _fake_chat(messages, fleet_context=None, db=None):
+        async def _fake_chat(messages, fleet_context=None, db=None, org_id=None, **kwargs):
             captured_ctx.update(fleet_context or {})
             return {"role": "assistant", "content": "ok", "provider": "Built-in"}
 

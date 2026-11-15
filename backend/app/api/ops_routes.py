@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from app.core.egress import validate_outbound_url
 from app.core.rbac import get_scoped_cluster, require_role, scoped_query
 from app.core.security import validate_k8s_name
 from app.db.database import get_db
@@ -22,7 +23,9 @@ from app.db.models import (
     RemediationActionDB,
     UserDB,
     get_persisted_setting_raw,
+    load_org_setting,
     load_persisted_setting_with_raw,
+    save_org_setting,
     save_persisted_setting,
     sync_persisted_setting,
     utc_now_str,
@@ -580,7 +583,7 @@ async def trigger_autonomous_ai_cluster_scan(
         p_events = iss.get("recent_events")
 
         diag = None
-        if is_custom_ai_ready():
+        if is_custom_ai_ready(org_id=user.org_id):
             try:
                 diag = await call_custom_ai_copilot(
                     pod_name=p_name,
@@ -592,6 +595,7 @@ async def trigger_autonomous_ai_cluster_scan(
                     log_tail=p_logs,
                     recent_events=p_events,
                     restart_count=p_restarts,
+                    org_id=user.org_id,
                 )
             except Exception:
                 diag = None
@@ -842,6 +846,47 @@ def _sync_gitops_config_from_db() -> None:
     )
 
 
+def _get_org_gitops_config(org_id: Optional[str]) -> dict:
+    """Return GitOps configuration scoped to org_id, falling back to legacy defaults for org-default."""
+    target_org = org_id or "org-default"
+    if target_org == "org-default":
+        from app.db.database import SessionLocal
+        from app.db.models import OrgSettingDB
+
+        with SessionLocal() as db:
+            row = (
+                db.query(OrgSettingDB)
+                .filter(OrgSettingDB.org_id == target_org, OrgSettingDB.key == "gitops_config")
+                .first()
+            )
+            if row is not None:
+                return load_org_setting(target_org, "gitops_config", _DEFAULT_GITOPS_CONFIG) or dict(_DEFAULT_GITOPS_CONFIG)
+        _sync_gitops_config_from_db()
+        return dict(_GITOPS_CONFIG)
+    return load_org_setting(target_org, "gitops_config", _DEFAULT_GITOPS_CONFIG) or dict(_DEFAULT_GITOPS_CONFIG)
+
+
+def _save_org_gitops_config(org_id: Optional[str], cfg: dict) -> None:
+    """Persist GitOps configuration scoped to org_id."""
+    target_org = org_id or "org-default"
+    save_org_setting(target_org, "gitops_config", cfg)
+    if target_org == "org-default":
+        global _LAST_SYNCED_GITOPS_JSON
+        _GITOPS_CONFIG.update(cfg)
+        saved_raw = save_persisted_setting("gitops_config", _GITOPS_CONFIG)
+        _LAST_SYNCED_GITOPS_JSON = saved_raw if isinstance(saved_raw, str) else get_persisted_setting_raw("gitops_config")
+
+
+def _validate_gitops_repo_url(repo_url: str) -> str:
+    """Validate that a GitOps repository URL is a safe public HTTP(S) endpoint."""
+    clean = (repo_url or "").strip()
+    if not clean:
+        raise ValueError("Repository URL is required.")
+    candidate = clean if "://" in clean else f"https://{clean}"
+    validate_outbound_url(candidate, allow_local_ollama=False)
+    return clean
+
+
 def _get_active_git_commit(branch: str = "main") -> str:
     """Retrieves the latest local commit SHA or a simulated Git reference for the target branch."""
     import subprocess
@@ -875,8 +920,13 @@ def _discover_remote_branches(repo_url: str, auth_token: Optional[str] = None) -
         return ["main", "master", "develop", "staging", "release/v1.0"]
 
     clean_url = repo
-    if not clean_url.startswith("http://") and not clean_url.startswith("https://") and not clean_url.startswith("git@"):
+    if "://" not in clean_url and not clean_url.startswith("git@"):
         clean_url = f"https://{clean_url}"
+
+    try:
+        validate_outbound_url(clean_url, allow_local_ollama=False)
+    except ValueError:
+        return ["main", "master", "develop", "staging", "release/v1.0"]
 
     if auth_token and auth_token.strip() and "github.com" in clean_url and "@" not in clean_url:
         clean_url = clean_url.replace("https://", f"https://{auth_token.strip()}@")
@@ -911,23 +961,23 @@ def connect_gitops_repository(
     user: UserDB = Depends(require_role("admin")),
 ):
     """Probes a remote Git repository (GitHub/GitLab/Bitbucket), validates reachability, and discovers live remote branches."""
-    repo = req.repo_url.strip()
-    if not repo:
-        from fastapi import HTTPException
+    from fastapi import HTTPException
 
-        raise HTTPException(status_code=400, detail="Repository URL is required.")
+    try:
+        repo = _validate_gitops_repo_url(req.repo_url)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     discovered_branches = _discover_remote_branches(repo, req.auth_token)
     default_branch = "main" if "main" in discovered_branches else (discovered_branches[0] if discovered_branches else "main")
 
-    _GITOPS_CONFIG["repo_url"] = repo
-    _GITOPS_CONFIG["target_branch"] = default_branch
-    _GITOPS_CONFIG["available_branches"] = discovered_branches
+    cfg = _get_org_gitops_config(user.org_id)
+    cfg["repo_url"] = repo
+    cfg["target_branch"] = default_branch
+    cfg["available_branches"] = discovered_branches
     if req.auth_token:
-        _GITOPS_CONFIG["auth_token_configured"] = True
-    global _LAST_SYNCED_GITOPS_JSON
-    saved_raw = save_persisted_setting("gitops_config", _GITOPS_CONFIG)
-    _LAST_SYNCED_GITOPS_JSON = saved_raw if isinstance(saved_raw, str) else get_persisted_setting_raw("gitops_config")
+        cfg["auth_token_configured"] = True
+    _save_org_gitops_config(user.org_id, cfg)
 
     return {
         "ok": True,
@@ -941,10 +991,10 @@ def connect_gitops_repository(
 @router.get("/gitops/config")
 def get_gitops_configuration(user: UserDB = Depends(require_role("viewer"))):
     """Returns the active GitOps target repository, branch, and available branches."""
-    _sync_gitops_config_from_db()
-    active_repo = _GITOPS_CONFIG["repo_url"]
-    branches = _GITOPS_CONFIG.get("available_branches") or _discover_remote_branches(active_repo)
-    curr_branch = _GITOPS_CONFIG["target_branch"]
+    cfg = _get_org_gitops_config(user.org_id)
+    active_repo = cfg["repo_url"]
+    branches = list(cfg.get("available_branches") or _discover_remote_branches(active_repo))
+    curr_branch = cfg["target_branch"]
     if curr_branch not in branches:
         branches.insert(0, curr_branch)
 
@@ -952,9 +1002,9 @@ def get_gitops_configuration(user: UserDB = Depends(require_role("viewer"))):
         "repo_url": active_repo,
         "target_branch": curr_branch,
         "available_branches": branches,
-        "manifest_path": _GITOPS_CONFIG["manifest_path"],
-        "auto_sync_interval_sec": _GITOPS_CONFIG["auto_sync_interval_sec"],
-        "auth_token_configured": _GITOPS_CONFIG.get("auth_token_configured", False),
+        "manifest_path": cfg["manifest_path"],
+        "auto_sync_interval_sec": cfg["auto_sync_interval_sec"],
+        "auth_token_configured": cfg.get("auth_token_configured", False),
         "git_commit_head": _get_active_git_commit(curr_branch),
     }
 
@@ -967,31 +1017,35 @@ def update_gitops_configuration(
     user: UserDB = Depends(require_role("admin")),
 ):
     """Updates the default GitOps repository, target branch, and overlay path."""
+    from fastapi import HTTPException
+
+    cfg = _get_org_gitops_config(user.org_id)
     if body.repo_url is not None and body.repo_url.strip():
-        new_repo = body.repo_url.strip()
-        _GITOPS_CONFIG["repo_url"] = new_repo
-        _GITOPS_CONFIG["available_branches"] = _discover_remote_branches(new_repo, body.auth_token)
+        try:
+            new_repo = _validate_gitops_repo_url(body.repo_url)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        cfg["repo_url"] = new_repo
+        cfg["available_branches"] = _discover_remote_branches(new_repo, body.auth_token)
     if body.target_branch is not None:
-        _GITOPS_CONFIG["target_branch"] = body.target_branch.strip()
+        cfg["target_branch"] = body.target_branch.strip()
     if body.manifest_path is not None:
-        _GITOPS_CONFIG["manifest_path"] = body.manifest_path.strip()
+        cfg["manifest_path"] = body.manifest_path.strip()
     if body.auto_sync_interval_sec is not None:
-        _GITOPS_CONFIG["auto_sync_interval_sec"] = body.auto_sync_interval_sec
+        cfg["auto_sync_interval_sec"] = body.auto_sync_interval_sec
     if body.auth_token is not None and body.auth_token.strip():
-        _GITOPS_CONFIG["auth_token_configured"] = True
-    global _LAST_SYNCED_GITOPS_JSON
-    saved_raw = save_persisted_setting("gitops_config", _GITOPS_CONFIG)
-    _LAST_SYNCED_GITOPS_JSON = saved_raw if isinstance(saved_raw, str) else get_persisted_setting_raw("gitops_config")
+        cfg["auth_token_configured"] = True
+    _save_org_gitops_config(user.org_id, cfg)
     record_audit_event(
         db,
         action="GITOPS_CONFIG_UPDATE",
         org_id=user.org_id,
         actor_id=user.id,
         actor_email=user.email,
-        target=_GITOPS_CONFIG["repo_url"],
+        target=cfg["repo_url"],
         result="SUCCESS",
         ip_address=get_client_ip(request),
-        details=f"branch={_GITOPS_CONFIG['target_branch']}",
+        details=f"branch={cfg['target_branch']}",
     )
 
     return get_gitops_configuration(user=user)
@@ -1042,7 +1096,8 @@ def _fetch_git_manifest_workloads(
     workloads: dict[tuple[str, str], dict] = {}
     for raw_url in candidate_urls:
         try:
-            resp = httpx.get(raw_url, headers=headers, timeout=2.0, follow_redirects=True)
+            validate_outbound_url(raw_url, allow_local_ollama=False)
+            resp = httpx.get(raw_url, headers=headers, timeout=2.0, follow_redirects=False)
             if resp.status_code != 200 or not resp.text.strip():
                 continue
             for doc in yaml.safe_load_all(resp.text):
@@ -1082,12 +1137,19 @@ def detect_gitops_drift(
     user: UserDB = Depends(require_role("viewer")),
 ):
     """Detects configuration drift between live cluster state and the target GitOps branch/repository."""
+    from fastapi import HTTPException
+
     from app.agent.push_agent import infer_deployment_name
 
-    _sync_gitops_config_from_db()
-    active_branch = (branch or _GITOPS_CONFIG["target_branch"]).strip()
-    active_repo = (repo_url or _GITOPS_CONFIG["repo_url"]).strip()
-    active_path = (manifest_path or _GITOPS_CONFIG["manifest_path"]).strip()
+    cfg = _get_org_gitops_config(user.org_id)
+    active_branch = (branch or cfg["target_branch"]).strip()
+    active_repo = (repo_url or cfg["repo_url"]).strip()
+    if repo_url:
+        try:
+            active_repo = _validate_gitops_repo_url(active_repo)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+    active_path = (manifest_path or cfg["manifest_path"]).strip()
     git_workloads, git_manifest_source = _fetch_git_manifest_workloads(active_repo, active_branch, active_path)
 
     query = scoped_query(db, ClusterDB, user)
