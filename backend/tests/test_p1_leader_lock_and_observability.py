@@ -178,3 +178,32 @@ def test_json_log_formatter_includes_request_id():
         assert rendered["logger"] == "zelqora.test"
     finally:
         reset_request_id(token)
+
+
+def test_purge_job_skips_when_purge_lock_held():
+    fake_redis = _FakeRedis()
+    other_owner = DistributedLeaderLock("metrics_purge", ttl_seconds=300, owner_id="other-pod", redis_client=fake_redis)
+    assert other_owner.try_acquire() is True
+
+    poller = ClusterPollerService(poll_interval_seconds=15)
+    poller.purge_lock = DistributedLeaderLock("metrics_purge", ttl_seconds=300, owner_id="this-pod", redis_client=fake_redis)
+
+    called = {"count": 0}
+    poller._run_purge_sync = lambda: called.__setitem__("count", called["count"] + 1) or 5
+
+    res = asyncio.run(poller.purge_expired_metrics_job())
+    assert res == 0
+    assert called["count"] == 0
+
+
+def test_hot_routes_offload_sync_db_work():
+    import inspect
+
+    from app.api import cluster_routes, report_routes, telemetry_routes
+
+    assert not inspect.iscoroutinefunction(cluster_routes.get_cluster_detail)
+    assert hasattr(telemetry_routes, "_ingest_telemetry_db_sync")
+    assert hasattr(telemetry_routes, "_dispatch_pending_actions_sync")
+    assert hasattr(telemetry_routes, "_acknowledge_remediation_db_sync")
+    assert hasattr(report_routes, "_build_fleet_context_sync")
+

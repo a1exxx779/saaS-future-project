@@ -224,7 +224,7 @@ def discover_local_kubeconfig_clusters(user: UserDB = Depends(require_role("oper
 
 
 @router.get("/clusters/{cluster_id}", response_model=ClusterOverview)
-async def get_cluster_detail(cluster_id: str, db: Session = Depends(get_db), user: UserDB = Depends(require_role("viewer"))):
+def get_cluster_detail(cluster_id: str, db: Session = Depends(get_db), user: UserDB = Depends(require_role("viewer"))):
     cache_key = f"cluster_detail_{user.org_id}_{cluster_id}"
     cached = response_cache.get(cache_key)
     if cached:

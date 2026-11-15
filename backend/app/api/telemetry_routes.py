@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from app.api.auth import require_stream_user
 from app.config import settings
@@ -335,42 +336,14 @@ _MAX_TELEMETRY_PUSH_BYTES = 5 * 1024 * 1024
 
 
 # Telemetry Ingestion Endpoint
-@router.post("/telemetry/push")
-async def ingest_agent_telemetry(
+def _ingest_telemetry_db_sync(
+    db: Session,
     payload: TelemetryPushPayload,
-    request: Request,
-    x_zelqora_agent_token: Optional[str] = Header(None),
-    x_cluster_token: Optional[str] = Header(None),
-    db: Session = Depends(get_db),
-):
-    content_length = request.headers.get("content-length")
-    if content_length:
-        try:
-            if int(content_length) > _MAX_TELEMETRY_PUSH_BYTES:
-                raise HTTPException(
-                    status_code=413,
-                    detail="Telemetry payload exceeds maximum allowed size (5 MiB).",
-                )
-        except ValueError:
-            pass
-    raw_body = await request.body()
-    if len(raw_body) > _MAX_TELEMETRY_PUSH_BYTES:
-        raise HTTPException(
-            status_code=413,
-            detail="Telemetry payload exceeds maximum allowed size (5 MiB).",
-        )
-    token = x_zelqora_agent_token or x_cluster_token
-    if not token or not token.strip():
-        raise HTTPException(
-            status_code=401,
-            detail="Authentication token required via X-Zelqora-Agent-Token or X-Cluster-Token header.",
-        )
-
-    clean_token = token.strip()
-    provided_hash = hashlib.sha256(clean_token.encode()).hexdigest()
-    c_id = payload.cluster_id or f"cluster-{payload.cluster_name.lower().replace(' ', '-')}"
-
-    # Verify token strictly against dynamic token registry — zero backdoor bypasses
+    c_id: str,
+    provided_hash: str,
+    run_inline_policy: bool,
+) -> tuple[str, list[dict[str, Any]], dict[str, Any]]:
+    """Execute synchronous SQLAlchemy telemetry ingestion on a worker threadpool."""
     token_rec = (
         db.query(ClusterTokenDB)
         .filter(
@@ -396,7 +369,6 @@ async def ingest_agent_telemetry(
     org_id = cluster.org_id if cluster and cluster.org_id else "org-default"
     now_iso = datetime.now(timezone.utc).isoformat()
 
-    # Compute cluster-wide CPU & Memory usage percentages for historical snapshot
     cpu_used_pct = 0.0
     mem_used_pct = 0.0
     if payload.namespaces:
@@ -420,7 +392,6 @@ async def ingest_agent_telemetry(
     enriched_issues = []
     active_issue_pods = set()
     issues_for_worker = []
-    run_inline_policy = (not analysis_worker.is_running()) and (not settings.REDIS_URL)
 
     for iss in pushed_issues:
         iss_dict = iss if isinstance(iss, dict) else (iss.model_dump() if hasattr(iss, "model_dump") else dict(iss))
@@ -439,7 +410,6 @@ async def ingest_agent_telemetry(
         active_issue_pods.add(p_name)
         issues_for_worker.append(dict(iss_dict))
 
-        # Use cached diagnosis or fast deterministic SRE fallback; never block request path on LLM calls
         diag = get_cached_diagnosis(c_id, p_name, p_status, p_restarts)
         if not diag:
             diag = diagnose_pod_issue(
@@ -542,7 +512,6 @@ async def ingest_agent_telemetry(
 
     cluster.last_telemetry_pushed_at = now_iso
 
-    # Store historical telemetry snapshot
     db.add(
         TelemetrySnapshotDB(
             cluster_id=c_id,
@@ -583,18 +552,6 @@ async def ingest_agent_telemetry(
     db.commit()
     response_cache.invalidate_cluster(c_id, org_id)
 
-    # Enqueue async AI analysis & policy evaluation off the request path
-    if issues_for_worker and not run_inline_policy:
-        await analysis_worker.enqueue(
-            {
-                "cluster_id": c_id,
-                "cluster_name": payload.cluster_name,
-                "org_id": org_id,
-                "issues": issues_for_worker,
-            }
-        )
-
-    # Full serialized cluster dictionary for 0ms zero-refresh frontend state injection
     cluster_dict = {
         "id": cluster.id,
         "cluster_id": cluster.id,
@@ -616,31 +573,16 @@ async def ingest_agent_telemetry(
         "kubeconfig_content": cluster.kubeconfig_content,
         "is_mock": cluster.is_mock,
     }
+    return org_id, issues_for_worker, cluster_dict
 
-    # Instant sub-millisecond SSE broadcast to all connected UI clients
-    try:
-        loop = asyncio.get_event_loop()
-        if loop.is_running():
-            asyncio.create_task(
-                broadcaster.broadcast(
-                    {
-                        "event": "CLUSTER_TELEMETRY_UPDATED",
-                        "cluster_id": c_id,
-                        "org_id": org_id,
-                        "cluster_name": payload.cluster_name,
-                        "agent_version": payload.agent_version or "1.1.0",
-                        "overall_status": payload.overall_status,
-                        "problematic_pods_count": payload.problematic_pods_count,
-                        "cluster_data": cluster_dict,
-                        "timestamp": datetime.now(timezone.utc).isoformat(),
-                    }
-                )
-            )
-    except Exception as exc:
-        logging.getLogger(__name__).warning("Failed to broadcast telemetry event: %s", exc)
-        metrics_registry.inc_error("telemetry_broadcast")
 
-    # Dispatch pending two-way remediation actions to agent (from DB)
+def _dispatch_pending_actions_sync(
+    db: Session,
+    c_id: str,
+    org_id: str,
+    provided_hash: str,
+) -> list[dict[str, Any]]:
+    """Fetch, sign, and mark pending remediation actions as DISPATCHED in threadpool."""
     pending_actions_db = (
         db.query(RemediationActionDB)
         .filter(
@@ -673,6 +615,95 @@ async def ingest_agent_telemetry(
             details=f"action_id={act.id}, action_type={act.action_type}",
         )
     db.commit()
+    return pending_actions
+
+
+@router.post("/telemetry/push")
+async def ingest_agent_telemetry(
+    payload: TelemetryPushPayload,
+    request: Request,
+    x_zelqora_agent_token: Optional[str] = Header(None),
+    x_cluster_token: Optional[str] = Header(None),
+    db: Session = Depends(get_db),
+):
+    content_length = request.headers.get("content-length")
+    if content_length:
+        try:
+            if int(content_length) > _MAX_TELEMETRY_PUSH_BYTES:
+                raise HTTPException(
+                    status_code=413,
+                    detail="Telemetry payload exceeds maximum allowed size (5 MiB).",
+                )
+        except ValueError:
+            pass
+    raw_body = await request.body()
+    if len(raw_body) > _MAX_TELEMETRY_PUSH_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail="Telemetry payload exceeds maximum allowed size (5 MiB).",
+        )
+    token = x_zelqora_agent_token or x_cluster_token
+    if not token or not token.strip():
+        raise HTTPException(
+            status_code=401,
+            detail="Authentication token required via X-Zelqora-Agent-Token or X-Cluster-Token header.",
+        )
+
+    clean_token = token.strip()
+    provided_hash = hashlib.sha256(clean_token.encode()).hexdigest()
+    c_id = payload.cluster_id or f"cluster-{payload.cluster_name.lower().replace(' ', '-')}"
+    run_inline_policy = (not analysis_worker.is_running()) and (not settings.REDIS_URL)
+
+    org_id, issues_for_worker, cluster_dict = await run_in_threadpool(
+        _ingest_telemetry_db_sync,
+        db,
+        payload,
+        c_id,
+        provided_hash,
+        run_inline_policy,
+    )
+
+    # Enqueue async AI analysis & policy evaluation off the request path
+    if issues_for_worker and not run_inline_policy:
+        await analysis_worker.enqueue(
+            {
+                "cluster_id": c_id,
+                "cluster_name": payload.cluster_name,
+                "org_id": org_id,
+                "issues": issues_for_worker,
+            }
+        )
+
+    # Instant sub-millisecond SSE broadcast to all connected UI clients
+    try:
+        loop = asyncio.get_event_loop()
+        if loop.is_running():
+            asyncio.create_task(
+                broadcaster.broadcast(
+                    {
+                        "event": "CLUSTER_TELEMETRY_UPDATED",
+                        "cluster_id": c_id,
+                        "org_id": org_id,
+                        "cluster_name": payload.cluster_name,
+                        "agent_version": payload.agent_version or "1.1.0",
+                        "overall_status": payload.overall_status,
+                        "problematic_pods_count": payload.problematic_pods_count,
+                        "cluster_data": cluster_dict,
+                        "timestamp": datetime.now(timezone.utc).isoformat(),
+                    }
+                )
+            )
+    except Exception as exc:
+        logging.getLogger(__name__).warning("Failed to broadcast telemetry event: %s", exc)
+        metrics_registry.inc_error("telemetry_broadcast")
+
+    pending_actions = await run_in_threadpool(
+        _dispatch_pending_actions_sync,
+        db,
+        c_id,
+        org_id,
+        provided_hash,
+    )
 
     return {
         "status": "success",
@@ -715,27 +746,14 @@ def agent_handshake(
     }
 
 
-@router.post("/telemetry/remediation-ack")
-async def acknowledge_remediation_execution(
+def _acknowledge_remediation_db_sync(
+    db: Session,
     payload: RemediationAckPayload,
-    request: Request,
-    x_zelqora_agent_token: Optional[str] = Header(None),
-    x_cluster_token: Optional[str] = Header(None),
-    db: Session = Depends(get_db),
-):
-    """Receives closed-loop execution and verification feedback from the outbound cluster agent after running kubectl."""
-    token = x_zelqora_agent_token or x_cluster_token
-    if not token or not token.strip():
-        raise HTTPException(
-            status_code=401,
-            detail="Authentication token required via X-Zelqora-Agent-Token or X-Cluster-Token header.",
-        )
-
-    clean_token = token.strip()
-    provided_hash = hashlib.sha256(clean_token.encode()).hexdigest()
-    c_id = payload.cluster_id or f"cluster-{payload.cluster_name.lower().replace(' ', '-')}"
-
-    # Verify agent token against dynamic cluster registry
+    c_id: str,
+    provided_hash: str,
+    client_ip: str,
+) -> tuple[str, str, dict[str, Any]]:
+    """Execute synchronous SQLAlchemy remediation ack persistence on a worker threadpool."""
     token_rec = (
         db.query(ClusterTokenDB)
         .filter(
@@ -750,19 +768,6 @@ async def acknowledge_remediation_execution(
             status_code=403,
             detail=f"Security violation: Invalid or unauthorized agent token for cluster '{c_id}'.",
         )
-
-    # Validate resource names against parameter injection
-    if payload.pod_name:
-        try:
-            validate_k8s_name(payload.pod_name, "pod_name")
-        except ValueError as ve:
-            raise HTTPException(status_code=400, detail=str(ve))
-
-    if payload.namespace:
-        try:
-            validate_k8s_name(payload.namespace, "namespace")
-        except ValueError as ve:
-            raise HTTPException(status_code=400, detail=str(ve))
 
     now_iso = datetime.now(timezone.utc).isoformat()
 
@@ -860,7 +865,7 @@ async def acknowledge_remediation_execution(
         actor_email=None,
         target=f"{c_id}/{payload.pod_name}",
         result=final_status,
-        ip_address=get_client_ip(request),
+        ip_address=client_ip,
         details=f"action={payload.action_type}, verified={payload.verified}, rolled_back={rolled_back}",
     )
 
@@ -883,6 +888,51 @@ async def acknowledge_remediation_execution(
         "stderr": payload.stderr,
         "timestamp": now_iso,
     }
+    return final_status, now_iso, event_payload
+
+
+@router.post("/telemetry/remediation-ack")
+async def acknowledge_remediation_execution(
+    payload: RemediationAckPayload,
+    request: Request,
+    x_zelqora_agent_token: Optional[str] = Header(None),
+    x_cluster_token: Optional[str] = Header(None),
+    db: Session = Depends(get_db),
+):
+    """Receives closed-loop execution and verification feedback from the outbound cluster agent after running kubectl."""
+    token = x_zelqora_agent_token or x_cluster_token
+    if not token or not token.strip():
+        raise HTTPException(
+            status_code=401,
+            detail="Authentication token required via X-Zelqora-Agent-Token or X-Cluster-Token header.",
+        )
+
+    clean_token = token.strip()
+    provided_hash = hashlib.sha256(clean_token.encode()).hexdigest()
+    c_id = payload.cluster_id or f"cluster-{payload.cluster_name.lower().replace(' ', '-')}"
+
+    # Validate resource names against parameter injection
+    if payload.pod_name:
+        try:
+            validate_k8s_name(payload.pod_name, "pod_name")
+        except ValueError as ve:
+            raise HTTPException(status_code=400, detail=str(ve))
+
+    if payload.namespace:
+        try:
+            validate_k8s_name(payload.namespace, "namespace")
+        except ValueError as ve:
+            raise HTTPException(status_code=400, detail=str(ve))
+
+    final_status, now_iso, event_payload = await run_in_threadpool(
+        _acknowledge_remediation_db_sync,
+        db,
+        payload,
+        c_id,
+        provided_hash,
+        get_client_ip(request),
+    )
+
     try:
         await broadcaster.broadcast(event_payload)
     except Exception as exc:
