@@ -28,3 +28,12 @@ def test_helm_rbac_supports_readonly_and_remediation_profiles():
     assert "profile: \"readonly\"" in values_yaml
     assert "remediation" in rbac_yaml
     assert "{{ .Release.Namespace }}" in rbac_yaml
+
+
+def test_helm_cluster_token_uses_secret_key_ref():
+    deploy_yaml = (ROOT / "charts" / "k8s-pulse-agent" / "templates" / "deployment.yaml").read_text(encoding="utf-8")
+    secret_yaml = (ROOT / "charts" / "k8s-pulse-agent" / "templates" / "secret.yaml").read_text(encoding="utf-8")
+    assert "secretKeyRef:" in deploy_yaml
+    assert "value: {{ .Values.clusterToken" not in deploy_yaml
+    assert "kind: Secret" in secret_yaml
+    assert "k8s-pulse-agent-secret" in secret_yaml

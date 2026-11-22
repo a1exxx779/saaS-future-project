@@ -933,14 +933,34 @@ def _discover_remote_branches(repo_url: str, auth_token: Optional[str] = None) -
     except ValueError:
         return ["main", "master", "develop", "staging", "release/v1.0"]
 
-    if auth_token and auth_token.strip() and "github.com" in clean_url and "@" not in clean_url:
-        clean_url = clean_url.replace("https://", f"https://{auth_token.strip()}@")
+    import base64
+    from urllib.parse import urlparse
+
+    parsed_url = urlparse(clean_url)
+    git_env = os.environ.copy()
+    if (
+        auth_token
+        and auth_token.strip()
+        and parsed_url.scheme == "https"
+        and (parsed_url.hostname or "").lower() == "github.com"
+        and not parsed_url.username
+    ):
+        basic_creds = base64.b64encode(f"x-access-token:{auth_token.strip()}".encode("utf-8")).decode("ascii")
+        git_env["GIT_CONFIG_COUNT"] = "1"
+        git_env["GIT_CONFIG_KEY_0"] = "http.https://github.com/.extraheader"
+        git_env["GIT_CONFIG_VALUE_0"] = f"Authorization: Basic {basic_creds}"
 
     discovered_branches = []
     try:
         import subprocess
 
-        res = subprocess.run(["git", "ls-remote", "--heads", clean_url], capture_output=True, text=True, timeout=4)
+        res = subprocess.run(
+            ["git", "ls-remote", "--heads", clean_url],
+            capture_output=True,
+            text=True,
+            timeout=4,
+            env=git_env,
+        )
         if res.returncode == 0 and res.stdout.strip():
             for line in res.stdout.strip().splitlines():
                 parts = line.split("\t")

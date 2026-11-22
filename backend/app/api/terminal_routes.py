@@ -277,14 +277,14 @@ def _generate_kubectl_from_db(
             if c.raw_telemetry_json:
                 try:
                     t = json.loads(c.raw_telemetry_json)
-                    for issue in t.get("issues", []):
+                    for issue in t.get("issues") or []:
                         ns = f"{issue.get('namespace', 'default'):<13}"
                         p_name = f"pod/{issue.get('pod_name', 'workload'):<35}"
                         status = f"{issue.get('status', 'CrashLoopBackOff'):<18}"
                         restarts = f"{str(issue.get('restart_count', 0)):<10}"
                         sections.append(f"{ns} {p_name} 0/1     {status} {restarts} 4m12s")
                         has_entries = True
-                    for wl in t.get("workloads", []):
+                    for wl in t.get("workloads") or []:
                         ns = f"{wl.get('namespace', 'default'):<13}"
                         w_name = f"deployment.apps/{wl.get('name', 'workload'):<34}"
                         rep = f"{wl.get('ready_replicas', 1)}/{wl.get('replicas', 1)}"
@@ -309,7 +309,7 @@ def _generate_kubectl_from_db(
             if c.raw_telemetry_json:
                 try:
                     t = json.loads(c.raw_telemetry_json)
-                    for issue in t.get("issues", []):
+                    for issue in t.get("issues") or []:
                         ns = f"{issue.get('namespace', 'default'):<13}"
                         p_name = f"{issue.get('pod_name', 'workload'):<39}"
                         status = f"{issue.get('status', 'CrashLoopBackOff'):<18}"
@@ -319,7 +319,7 @@ def _generate_kubectl_from_db(
                 except Exception as exc:
                     logging.getLogger(__name__).warning("Terminal snapshot parse failed: %s", exc)
         if not found_pods:
-            return "No failing or monitored pods found in current context.", "", 0
+            return "No resources found in current context (no failing or monitored pods).", "", 0
         return "\n".join(lines), "", 0
 
     if sub_cmd == "top" and (resource in ["nodes", "node", "no"] or not resource):
@@ -330,7 +330,7 @@ def _generate_kubectl_from_db(
             if c.raw_telemetry_json:
                 try:
                     t = json.loads(c.raw_telemetry_json)
-                    nodes_data = t.get("nodes", [])
+                    nodes_data = t.get("nodes") or []
                     if nodes_data and isinstance(nodes_data, list):
                         cpu_pct = int(nodes_data[0].get("cpu_usage_percent", 28))
                         mem_pct = int(nodes_data[0].get("memory_usage_percent", 45))
@@ -348,7 +348,7 @@ def _generate_kubectl_from_db(
             if c.raw_telemetry_json:
                 try:
                     t = json.loads(c.raw_telemetry_json)
-                    for issue in t.get("issues", []):
+                    for issue in t.get("issues") or []:
                         ns = f"{issue.get('namespace', 'default'):<13}"
                         p_name = f"{issue.get('pod_name', 'workload'):<39}"
                         lines.append(f"{ns} {p_name} {'45m':<12} {'180Mi'}")
@@ -366,7 +366,7 @@ def _generate_kubectl_from_db(
             if c.raw_telemetry_json:
                 try:
                     t = json.loads(c.raw_telemetry_json)
-                    for issue in t.get("issues", []):
+                    for issue in t.get("issues") or []:
                         if issue.get("pod_name") == pod_name or pod_name in issue.get("pod_name", ""):
                             tail_found = issue.get("log_tail")
                             if tail_found:
@@ -493,7 +493,7 @@ async def terminal_websocket_endpoint(
     welcome_banner = (
         "\r\n\x1b[38;2;139;92;246m╔══════════════════════════════════════════════════════════════════════════╗\x1b[0m\r\n"
         "\x1b[38;2;139;92;246m║\x1b[0m  \x1b[1;38;2;6;182;212mZELQORA Interactive PTY Cloud Shell [xterm.js Engine v2.0]\x1b[0m            \x1b[38;2;139;92;246m║\x1b[0m\r\n"
-        "\x1b[38;2;139;92;246m║\x1b[0m  \x1b[38;2;167;243;208m• Live Character-by-Character PTY Keystroke Streaming Active\x1b[0m            \x1b[38;2;139;92;246m║\x1b[0m\r\n"
+        "\x1b[38;2;139;92;246m║\x1b[0m  \x1b[38;2;167;243;208m• Snapshot-Backed Fleet Console (Read-Only Telemetry Stream)\x1b[0m          \x1b[38;2;139;92;246m║\x1b[0m\r\n"
         "\x1b[38;2;139;92;246m║\x1b[0m  \x1b[38;2;148;163;184m• Press TAB for Autocomplete | Type 'help' for Fleet Commands\x1b[0m           \x1b[38;2;139;92;246m║\x1b[0m\r\n"
         "\x1b[38;2;139;92;246m╚══════════════════════════════════════════════════════════════════════════╝\x1b[0m\r\n"
     )

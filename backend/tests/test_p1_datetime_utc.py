@@ -1,6 +1,7 @@
 """Tests for P1-4: DateTime(timezone=True) columns, UTC normalization, and Alembic 008 migration."""
 
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
@@ -112,8 +113,9 @@ def test_alembic_008_migration_on_sqlite(tmp_path, monkeypatch):
     db_url = f"sqlite:///{db_file.as_posix()}"
     monkeypatch.setenv("DATABASE_URL", db_url)
 
-    cfg = Config("backend/alembic.ini")
-    cfg.set_main_option("script_location", "backend/alembic")
+    backend_dir = Path(__file__).resolve().parents[1]
+    cfg = Config(str(backend_dir / "alembic.ini"))
+    cfg.set_main_option("script_location", str(backend_dir / "alembic"))
     cfg.set_main_option("sqlalchemy.url", db_url)
 
     # Upgrade to 007 first, insert legacy string timestamps, then upgrade to 008

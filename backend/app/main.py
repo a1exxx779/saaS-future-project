@@ -1,8 +1,9 @@
 import hashlib
+import hmac
+import json
 import logging
 import os
 import time
-import uuid
 from collections import defaultdict
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -23,10 +24,12 @@ from app.core.observability import (
     init_opentelemetry,
     metrics_registry,
     reset_request_id,
+    sanitize_request_id,
     set_request_id,
 )
+from app.core.security import decode_access_token, is_token_revoked
 from app.db.database import get_db, init_db
-from app.db.models import ClusterDB, IncidentDB
+from app.db.models import ClusterDB, IncidentDB, UserDB
 from app.services.analysis_worker import analysis_worker
 from app.services.poller import ClusterPollerService
 
@@ -37,9 +40,29 @@ poller_service = ClusterPollerService(poll_interval_seconds=60)
 _STARTUP_TIME = time.time()
 
 
+def _resolve_app_version() -> str:
+    manifest_candidates = [
+        Path(__file__).resolve().parents[2] / ".github" / "release-please-manifest.json",
+        Path(".github") / "release-please-manifest.json",
+    ]
+    for candidate in manifest_candidates:
+        if candidate.exists():
+            try:
+                data = json.loads(candidate.read_text(encoding="utf-8"))
+                ver = str(data.get(".", "")).strip()
+                if ver:
+                    return ver
+            except Exception as exc:
+                logger.debug("Unable to read release-please manifest version: %s", exc)
+    return "1.13.0"
+
+
+APP_VERSION = _resolve_app_version()
+
+
 class ObservabilityMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
-        request_id = (request.headers.get("X-Request-ID") or "").strip() or uuid.uuid4().hex
+        request_id = sanitize_request_id(request.headers.get("X-Request-ID"))
         token = set_request_id(request_id)
         start = time.perf_counter()
         status_code = 500
@@ -211,7 +234,7 @@ app = FastAPI(
         "Enterprise Multi-Tenant Kubernetes Fleet Observability, Autonomous AI SRE Copilot & "
         "Automated Zero-Downtime Remediation Platform API."
     ),
-    version="1.0.0",
+    version=APP_VERSION,
     openapi_tags=tags_metadata,
     lifespan=lifespan,
 )
@@ -241,7 +264,7 @@ def root():
     """Root platform status and documentation pointer."""
     return {
         "app": "ZELQORA",
-        "version": "1.0.0",
+        "version": APP_VERSION,
         "status": "Operational",
         "uptime_seconds": round(time.time() - _STARTUP_TIME, 1),
         "docs_url": "/docs",
@@ -287,21 +310,40 @@ def readiness_probe(db: Session = Depends(get_db)):
 @app.get("/metrics", tags=["system"])
 def prometheus_metrics(
     request: Request,
-    org_id: Optional[str] = None,
     db: Session = Depends(get_db),
 ):
-    """Exposes native Prometheus metrics with optional METRICS_BEARER_TOKEN guard and org scoping."""
+    """Exposes Prometheus metrics guarded by METRICS_BEARER_TOKEN or an authenticated admin JWT."""
     expected_token = os.getenv("METRICS_BEARER_TOKEN", "").strip()
-    if expected_token:
-        auth_header = (request.headers.get("Authorization") or "").strip()
-        if auth_header != f"Bearer {expected_token}":
+    env_name = os.getenv("ENVIRONMENT", os.getenv("ENV", "development")).lower()
+    auth_header = (request.headers.get("Authorization") or "").strip()
+    bearer_token = auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else ""
+
+    scoped_org_id: Optional[str] = None
+    if expected_token and bearer_token and hmac.compare_digest(bearer_token, expected_token):
+        pass
+    elif bearer_token:
+        payload = decode_access_token(bearer_token)
+        if (
+            not payload
+            or payload.get("token_type") not in (None, "access")
+            or "sub" not in payload
+            or is_token_revoked(payload.get("jti"), db)
+        ):
             raise HTTPException(status_code=401, detail="Invalid or missing metrics bearer token.")
+        user = db.query(UserDB).filter(UserDB.id == payload["sub"]).first()
+        if not user:
+            raise HTTPException(status_code=401, detail="Invalid or missing metrics bearer token.")
+        if (getattr(user, "role", None) or "viewer").lower() != "admin":
+            raise HTTPException(status_code=403, detail="Admin role required to scrape organization metrics.")
+        scoped_org_id = user.org_id or "org-default"
+    elif expected_token or env_name in ("production", "prod"):
+        raise HTTPException(status_code=401, detail="Invalid or missing metrics bearer token.")
 
     cluster_q = db.query(ClusterDB)
     incident_q = db.query(IncidentDB).filter(IncidentDB.status == "ACTIVE")
-    if org_id:
-        cluster_q = cluster_q.filter(ClusterDB.org_id == org_id)
-        incident_q = incident_q.filter(IncidentDB.org_id == org_id)
+    if scoped_org_id:
+        cluster_q = cluster_q.filter(ClusterDB.org_id == scoped_org_id)
+        incident_q = incident_q.filter(IncidentDB.org_id == scoped_org_id)
 
     clusters = cluster_q.all()
     total_clusters = len(clusters)

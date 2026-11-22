@@ -5,7 +5,9 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import threading
+import uuid
 from collections import defaultdict
 from contextvars import ContextVar, Token
 from datetime import datetime, timezone
@@ -14,6 +16,15 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 _request_id_var: ContextVar[str] = ContextVar("request_id", default="-")
+_SAFE_REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
+
+
+def sanitize_request_id(raw_id: str | None) -> str:
+    """Validate and bound a client-supplied X-Request-ID, falling back to a generated UUID hex."""
+    cleaned = (raw_id or "").strip()
+    if cleaned and _SAFE_REQUEST_ID_RE.match(cleaned):
+        return cleaned
+    return uuid.uuid4().hex
 
 
 def get_request_id() -> str:
