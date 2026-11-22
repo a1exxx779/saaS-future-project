@@ -3,6 +3,8 @@ from datetime import datetime, timezone
 
 import httpx
 
+from app.core.egress import safe_async_http_client
+
 logger = logging.getLogger("multi_channel_notifier")
 
 # In-memory alert cooldown cache to prevent Slack alert storms
@@ -73,7 +75,7 @@ async def send_slack_alert(
     }
 
     try:
-        async with httpx.AsyncClient() as client:
+        async with safe_async_http_client(webhook_url, timeout=8.0, client_cls=httpx.AsyncClient) as client:
             resp = await client.post(webhook_url, json=slack_payload, timeout=8.0)
             return resp.status_code == 200
     except Exception as e:
@@ -122,7 +124,7 @@ async def send_msteams_alert(
     }
 
     try:
-        async with httpx.AsyncClient() as client:
+        async with safe_async_http_client(webhook_url, timeout=8.0, client_cls=httpx.AsyncClient) as client:
             resp = await client.post(webhook_url, json=teams_payload, timeout=8.0)
             return resp.status_code in [200, 201, 202]
     except Exception as e:
@@ -158,7 +160,7 @@ async def send_discord_alert(
     }
 
     try:
-        async with httpx.AsyncClient() as client:
+        async with safe_async_http_client(webhook_url, timeout=8.0, client_cls=httpx.AsyncClient) as client:
             resp = await client.post(webhook_url, json=discord_payload, timeout=8.0)
             return resp.status_code in [200, 204]
     except Exception as e:
@@ -207,7 +209,7 @@ async def send_pagerduty_alert(
         },
     }
     try:
-        async with httpx.AsyncClient() as client:
+        async with safe_async_http_client(webhook_url, timeout=8.0, client_cls=httpx.AsyncClient) as client:
             resp = await client.post(webhook_url, json=pd_payload, timeout=8.0)
             return resp.status_code in [200, 201, 202]
     except Exception as e:
@@ -236,7 +238,7 @@ async def send_opsgenie_alert(
         "tags": ["zelqora", cluster_name, issue_type],
     }
     try:
-        async with httpx.AsyncClient() as client:
+        async with safe_async_http_client(webhook_url, timeout=8.0, client_cls=httpx.AsyncClient) as client:
             resp = await client.post(webhook_url, json=og_payload, timeout=8.0)
             return resp.status_code in [200, 201, 202]
     except Exception as e:

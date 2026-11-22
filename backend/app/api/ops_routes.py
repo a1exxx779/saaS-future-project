@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from app.core.egress import validate_outbound_url
+from app.core.egress import pinned_dns_context, validate_outbound_url
 from app.core.rbac import get_scoped_cluster, require_role, scoped_query
 from app.core.security import validate_k8s_name
 from app.db.database import get_db
@@ -1121,8 +1121,8 @@ def _fetch_git_manifest_workloads(
     workloads: dict[tuple[str, str], dict] = {}
     for raw_url in candidate_urls:
         try:
-            validate_outbound_url(raw_url, allow_local_ollama=False)
-            resp = httpx.get(raw_url, headers=headers, timeout=2.0, follow_redirects=False)
+            with pinned_dns_context(raw_url, allow_local_ollama=False):
+                resp = httpx.get(raw_url, headers=headers, timeout=2.0, follow_redirects=False)
             if resp.status_code != 200 or not resp.text.strip():
                 continue
             for doc in yaml.safe_load_all(resp.text):

@@ -49,16 +49,22 @@ class DistributedLeaderLock:
         owner_id: str | None = None,
         redis_client: Any = None,
         session_factory: Callable[[], Any] | None = None,
+        allow_db_fallback: bool = False,
     ) -> None:
         self.lock_name = lock_name
         self.ttl_seconds = max(1, int(ttl_seconds))
         self.owner_id = owner_id or f"{os.getpid()}-{uuid.uuid4().hex[:12]}"
         self._redis_client = redis_client
         self._redis_init_attempted = redis_client is not None
+        self._explicit_redis = redis_client is not None
+        self._allow_db_fallback = bool(allow_db_fallback)
         self._session_factory = session_factory or SessionLocal
         self._local_mutex = threading.Lock()
         self._redis_key = f"zelqora:leader_lock:{lock_name}"
         self._db_key = f"leader_lock:{lock_name}"
+
+    def _is_redis_configured(self) -> bool:
+        return self._explicit_redis or bool(os.getenv("REDIS_URL", "").strip())
 
     def _get_redis(self) -> Any | None:
         if self._redis_client is not None:
@@ -85,7 +91,8 @@ class DistributedLeaderLock:
             return None
 
     def try_acquire(self) -> bool:
-        """Attempt to acquire or refresh the leader lease."""
+        """Attempt to acquire or refresh the leader lease. Fails closed when Redis is configured but unreachable."""
+        redis_configured = self._is_redis_configured()
         client = self._get_redis()
         if client is not None:
             try:
@@ -95,30 +102,59 @@ class DistributedLeaderLock:
                 # If we already hold the key, renew it so the same owner stays leader.
                 return bool(client.eval(_LUA_RENEW, 1, self._redis_key, self.owner_id, str(self.ttl_seconds)))
             except Exception as exc:
+                if not self._allow_db_fallback:
+                    logger.warning(
+                        "Redis leader lock acquire failed for %s (%s); failing closed to prevent split-brain",
+                        self.lock_name,
+                        exc,
+                    )
+                    return False
                 logger.warning("Redis leader lock acquire failed for %s (%s); falling back to DB lease", self.lock_name, exc)
+        elif redis_configured and not self._allow_db_fallback:
+            logger.warning(
+                "Redis leader lock %s unavailable while REDIS_URL is configured; failing closed",
+                self.lock_name,
+            )
+            return False
 
         return self._try_acquire_db()
 
     def renew(self) -> bool:
-        """Renew an already-held leader lease."""
+        """Renew an already-held leader lease. Fails closed when Redis is configured but unreachable."""
+        redis_configured = self._is_redis_configured()
         client = self._get_redis()
         if client is not None:
             try:
                 return bool(client.eval(_LUA_RENEW, 1, self._redis_key, self.owner_id, str(self.ttl_seconds)))
             except Exception as exc:
+                if not self._allow_db_fallback:
+                    logger.warning(
+                        "Redis leader lock renew failed for %s (%s); failing closed to prevent split-brain",
+                        self.lock_name,
+                        exc,
+                    )
+                    return False
                 logger.warning("Redis leader lock renew failed for %s (%s); falling back to DB lease", self.lock_name, exc)
+        elif redis_configured and not self._allow_db_fallback:
+            return False
 
         return self._renew_db()
 
     def release(self) -> None:
         """Release the leader lease if owned by this instance."""
+        redis_configured = self._is_redis_configured()
         client = self._get_redis()
         if client is not None:
             try:
                 client.eval(_LUA_RELEASE, 1, self._redis_key, self.owner_id)
                 return
             except Exception as exc:
+                if not self._allow_db_fallback:
+                    logger.warning("Redis leader lock release failed for %s (%s)", self.lock_name, exc)
+                    return
                 logger.warning("Redis leader lock release failed for %s (%s); falling back to DB lease", self.lock_name, exc)
+        elif redis_configured and not self._allow_db_fallback:
+            return
 
         self._release_db()
 

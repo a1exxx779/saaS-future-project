@@ -41,6 +41,13 @@ logger = logging.getLogger("auth_routes")
 security_bearer = HTTPBearer(auto_error=False)
 _LOGIN_FAILURES: dict[str, list[float]] = defaultdict(list)
 _LOGIN_LOCKOUT_UNTIL: dict[str, float] = {}
+_DUMMY_PASSWORD_HASH: str = get_password_hash("zelqora-constant-time-dummy-password-guard")
+
+
+def _build_login_lock_key(email_key: str, client_ip: str | None = None) -> str:
+    """Builds a composite (client_ip, email) lockout key so an attacker cannot DoS a victim email globally."""
+    ip_part = (client_ip or "unknown").strip() or "unknown"
+    return f"{ip_part}:{email_key.lower().strip()}"
 
 
 def _get_redis_client():
@@ -237,16 +244,20 @@ def register_user(req: UserRegister, request: Request, db: Session = Depends(get
 @router.post("/login", response_model=TokenResponse)
 def login_user(req: UserLogin, request: Request, db: Session = Depends(get_db)):
     email_key = req.email.lower().strip()
+    client_ip = get_client_ip(request)
+    lock_key = _build_login_lock_key(email_key, client_ip)
     now_ts = time.time()
-    if _is_login_locked(email_key, now_ts):
+    if _is_login_locked(lock_key, now_ts):
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Too many failed login attempts. Please wait before retrying.",
         )
 
     user = db.query(UserDB).filter(UserDB.email == email_key).first()
-    if not user or not verify_password(req.password, user.hashed_password):
-        _record_login_failure(email_key, now_ts)
+    target_hash = user.hashed_password if (user and user.hashed_password) else _DUMMY_PASSWORD_HASH
+    password_ok = verify_password(req.password, target_hash)
+    if not user or not password_ok:
+        _record_login_failure(lock_key, now_ts)
         record_audit_event(
             db,
             action="AUTH_LOGIN",
@@ -255,11 +266,11 @@ def login_user(req: UserLogin, request: Request, db: Session = Depends(get_db)):
             actor_email=email_key,
             target="session",
             result="FAILURE",
-            ip_address=get_client_ip(request),
+            ip_address=client_ip,
         )
         raise HTTPException(status_code=401, detail="Invalid email or password.")
 
-    _clear_login_failures(email_key)
+    _clear_login_failures(lock_key)
 
     record_audit_event(
         db,
@@ -269,7 +280,7 @@ def login_user(req: UserLogin, request: Request, db: Session = Depends(get_db)):
         actor_email=user.email,
         target="session",
         result="SUCCESS",
-        ip_address=get_client_ip(request),
+        ip_address=client_ip,
     )
 
     claims = {"sub": user.id, "email": user.email, "org_id": user.org_id or "org-default", "role": user.role or "viewer"}
