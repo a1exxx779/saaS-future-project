@@ -23,7 +23,10 @@ spec:
             - name: SAAS_URL
               value: {{ .Values.saasUrl | quote }}
             - name: CLUSTER_TOKEN
-              value: {{ .Values.clusterToken | quote }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.clusterTokenSecretName | default "k8s-pulse-agent-secret" | quote }}
+                  key: {{ .Values.clusterTokenSecretKey | default "cluster-token" | quote }}
             {{- if .Values.clusterId }}
             - name: CLUSTER_ID
               value: {{ .Values.clusterId | quote }}

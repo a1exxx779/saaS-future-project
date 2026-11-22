@@ -8,7 +8,6 @@ import hashlib
 import hmac
 import json
 import logging
-import os
 import secrets
 import time
 from datetime import datetime, timezone
@@ -487,39 +486,37 @@ def _resolve_integration_principal(
         )
 
     if _has_provider_sig_header(request, provider):
-        env_secret_map = {
-            "slack": os.getenv("SLACK_SIGNING_SECRET", "").strip(),
-            "pagerduty": os.getenv("PAGERDUTY_WEBHOOK_SECRET", "").strip(),
-            "opsgenie": os.getenv("OPSGENIE_WEBHOOK_SECRET", "").strip(),
-        }
-        secret = env_secret_map.get(provider, "")
-        org_id = request.headers.get("x-zelqora-org-id", "").strip() or "org-default"
-        actor_id = f"webhook-{provider}"
-        actor_email = f"webhook:{provider}"
         cfg_id = (
             request.headers.get("x-zelqora-integration-id", "").strip()
             or request.query_params.get("integration_id", "").strip()
         )
-        if cfg_id:
-            cfg = (
-                db.query(IntegrationConfigDB)
-                .filter(
-                    IntegrationConfigDB.id == cfg_id,
-                    IntegrationConfigDB.provider == provider,
-                    IntegrationConfigDB.is_active.is_(True),
-                )
-                .first()
+        if not cfg_id:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Tenant-bound integration_id or integration token is required for signed provider webhooks.",
             )
-            if not cfg or not cfg.signing_secret_enc:
-                raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Integration signing config not found.")
-            secret = decrypt_secret(cfg.signing_secret_enc) or ""
-            org_id = cfg.org_id
-            actor_id = cfg.id
-            actor_email = f"integration:{provider}:{cfg.name}"
-            cfg.last_used_at = utc_now_str()
+        cfg = (
+            db.query(IntegrationConfigDB)
+            .filter(
+                IntegrationConfigDB.id == cfg_id,
+                IntegrationConfigDB.provider == provider,
+                IntegrationConfigDB.is_active.is_(True),
+            )
+            .first()
+        )
+        if not cfg or not cfg.signing_secret_enc:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Integration signing config not found.")
+        secret = decrypt_secret(cfg.signing_secret_enc) or ""
         if not secret or not _verify_provider_signature(request, raw_body, provider, secret):
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=f"Invalid {provider} webhook signature.")
-        return UserDB(id=actor_id, email=actor_email, hashed_password="", org_id=org_id, role="operator")
+        cfg.last_used_at = utc_now_str()
+        return UserDB(
+            id=cfg.id,
+            email=f"integration:{provider}:{cfg.name}",
+            hashed_password="",
+            org_id=cfg.org_id,
+            role="operator",
+        )
 
     # Fallback: operator Bearer JWT (or test dependency override on require_current_user)
     override = request.app.dependency_overrides.get(require_current_user)
