@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Optional
 
 import httpx
 
-from app.core.egress import validate_outbound_url
+from app.core.egress import safe_async_http_client, validate_outbound_url
 from app.db.models import (
     get_persisted_setting_raw,
     load_org_setting,
@@ -195,7 +195,12 @@ async def fetch_available_models(
     headers = _build_ai_headers(api_key)
 
     try:
-        async with httpx.AsyncClient(timeout=8.0) as client:
+        async with safe_async_http_client(
+            endpoint,
+            timeout=8.0,
+            allow_local_ollama=(clean_provider == "ollama"),
+            client_cls=httpx.AsyncClient,
+        ) as client:
             resp = await client.get(endpoint, headers=headers)
             if resp.status_code == 200:
                 data = resp.json()
@@ -284,7 +289,12 @@ async def verify_ai_connection(
 
     start_t = time.perf_counter()
     try:
-        async with httpx.AsyncClient(timeout=10.0) as client:
+        async with safe_async_http_client(
+            endpoint,
+            timeout=10.0,
+            allow_local_ollama=(clean_provider == "ollama" or is_local_ollama_port),
+            client_cls=httpx.AsyncClient,
+        ) as client:
             resp = await client.post(endpoint, headers=headers, json=payload)
             elapsed_ms = round((time.perf_counter() - start_t) * 1000, 1)
 
@@ -416,7 +426,12 @@ async def call_custom_ai_copilot(
 
     req_timeout = 12.0 if (cfg.get("provider") or "").strip().lower() == "ollama" else 6.0
     try:
-        async with httpx.AsyncClient(timeout=req_timeout) as client:
+        async with safe_async_http_client(
+            endpoint,
+            timeout=req_timeout,
+            allow_local_ollama=(clean_provider == "ollama"),
+            client_cls=httpx.AsyncClient,
+        ) as client:
             resp = await client.post(endpoint, headers=headers, json=payload)
             if resp.status_code == 200:
                 data = resp.json()
@@ -543,7 +558,12 @@ async def call_copilot_chat(
         chat_timeout = 12.0 if prov_label == "ollama" else 8.0
         provider_display = f"{prov_label.title()} ({cfg['model_name']})"
         try:
-            async with httpx.AsyncClient(timeout=chat_timeout) as client:
+            async with safe_async_http_client(
+                endpoint,
+                timeout=chat_timeout,
+                allow_local_ollama=(prov_label == "ollama"),
+                client_cls=httpx.AsyncClient,
+            ) as client:
                 resp = await client.post(endpoint, headers=headers, json=payload)
                 if resp.status_code == 200:
                     data = resp.json()

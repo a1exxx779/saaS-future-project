@@ -1,9 +1,17 @@
-"""Outbound HTTP / SSRF egress guard for user-supplied webhook, AI, and GitOps URLs."""
+"""Outbound HTTP / SSRF egress guard with DNS-pinning and CGNAT block for user-supplied URLs."""
+
+from __future__ import annotations
 
 import ipaddress
 import os
 import socket
+import threading
+import time
+from contextlib import asynccontextmanager, contextmanager
+from typing import Any
 from urllib.parse import urlparse
+
+import httpx
 
 _BLOCKED_HOSTNAMES = {
     "localhost",
@@ -16,11 +24,21 @@ _BLOCKED_HOSTNAMES = {
 }
 
 _OLLAMA_LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", "ollama", "host.docker.internal"}
+_CGNAT_NETWORK = ipaddress.ip_network("100.64.0.0/10")
+
+_PIN_LOCK = threading.RLock()
+_PIN_TTL_SECONDS = 30.0
+_PINNED_DNS_CACHE: dict[tuple[str, int], tuple[float, list[Any]]] = {}
 
 
 def _is_disallowed_ip(ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    if isinstance(ip_obj, ipaddress.IPv6Address) and ip_obj.ipv4_mapped is not None:
+        ip_obj = ip_obj.ipv4_mapped
+    if isinstance(ip_obj, ipaddress.IPv4Address) and ip_obj in _CGNAT_NETWORK:
+        return True
     return (
-        ip_obj.is_private
+        not ip_obj.is_global
+        or ip_obj.is_private
         or ip_obj.is_loopback
         or ip_obj.is_link_local
         or ip_obj.is_multicast
@@ -29,8 +47,31 @@ def _is_disallowed_ip(ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address) -> 
     )
 
 
+def _resolve_and_validate_addrinfo(
+    host: str,
+    port: int,
+    *,
+    env_name: str,
+    addrinfo_fn=None,
+) -> list[Any]:
+    resolver = addrinfo_fn or socket.getaddrinfo
+    try:
+        addr_info = resolver(host, port, type=socket.SOCK_STREAM)
+    except socket.gaierror as exc:
+        if env_name in ("production", "prod"):
+            raise ValueError(f"SSRF Guard: unable to resolve outbound host '{host}'.") from exc
+        # DNS may be unavailable in offline dev/unit tests; literal/hostname checks still apply.
+        return []
+
+    for _, _, _, _, sockaddr in addr_info:
+        resolved_ip = ipaddress.ip_address(sockaddr[0].split("%")[0])
+        if _is_disallowed_ip(resolved_ip):
+            raise ValueError(f"SSRF Guard: host '{host}' resolved to non-public IP '{resolved_ip}'.")
+    return list(addr_info)
+
+
 def validate_outbound_url(url: str, *, allow_local_ollama: bool = False) -> str:
-    """Validates an outbound URL against SSRF targets (private, loopback, link-local, metadata IPs)."""
+    """Validates an outbound URL against SSRF targets (private, loopback, link-local, CGNAT, metadata IPs) and caches pinned DNS."""
     if not url or not isinstance(url, str):
         raise ValueError("Outbound URL must be a non-empty string.")
     cleaned = url.strip()
@@ -69,17 +110,77 @@ def validate_outbound_url(url: str, *, allow_local_ollama: bool = False) -> str:
         return cleaned
 
     port = parsed.port or (443 if scheme == "https" else 80)
-    try:
-        addr_info = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
-    except socket.gaierror as exc:
-        if env_name in ("production", "prod"):
-            raise ValueError(f"SSRF Guard: unable to resolve outbound host '{host}'.") from exc
-        # DNS may be unavailable in offline dev/unit tests; literal/hostname checks above still apply.
-        return cleaned
-
-    for _, _, _, _, sockaddr in addr_info:
-        resolved_ip = ipaddress.ip_address(sockaddr[0].split("%")[0])
-        if _is_disallowed_ip(resolved_ip):
-            raise ValueError(f"SSRF Guard: host '{host}' resolved to non-public IP '{resolved_ip}'.")
+    addr_info = _resolve_and_validate_addrinfo(host, port, env_name=env_name)
+    if addr_info:
+        with _PIN_LOCK:
+            _PINNED_DNS_CACHE[(host, int(port))] = (time.monotonic() + _PIN_TTL_SECONDS, addr_info)
 
     return cleaned
+
+
+@contextmanager
+def pinned_dns_context(url: str, *, allow_local_ollama: bool = False):
+    """Validates `url` once and pins `socket.getaddrinfo` for the validated (host, port) to prevent DNS-rebinding TOCTOU."""
+    cleaned = validate_outbound_url(url, allow_local_ollama=allow_local_ollama)
+    parsed = urlparse(cleaned)
+    scheme = (parsed.scheme or "").lower()
+    host = (parsed.hostname or "").strip().lower().rstrip(".")
+    port = int(parsed.port or (443 if scheme == "https" else 80))
+    ollama_local_allowed = allow_local_ollama and os.getenv("ALLOW_LOCAL_OLLAMA", "true").lower() in (
+        "1",
+        "true",
+        "yes",
+    )
+    is_local_ollama = ollama_local_allowed and host in _OLLAMA_LOCAL_HOSTS
+
+    with _PIN_LOCK:
+        cached = _PINNED_DNS_CACHE.get((host, port))
+        pinned_records = cached[1] if (cached and cached[0] > time.monotonic()) else None
+
+    real_getaddrinfo = socket.getaddrinfo
+
+    def _pinned_getaddrinfo(h, p, family=0, type=0, proto=0, flags=0):
+        norm_h = (str(h) if h is not None else "").strip().lower().rstrip(".")
+        try:
+            norm_p = int(p) if p is not None else port
+        except (TypeError, ValueError):
+            norm_p = port
+
+        if norm_h == host and norm_p == port and pinned_records:
+            return pinned_records
+
+        records = real_getaddrinfo(h, p, family, type, proto, flags)
+        if not (is_local_ollama and norm_h in _OLLAMA_LOCAL_HOSTS):
+            for _, _, _, _, sockaddr in records:
+                resolved_ip = ipaddress.ip_address(sockaddr[0].split("%")[0])
+                if _is_disallowed_ip(resolved_ip):
+                    raise ValueError(
+                        f"SSRF Guard: DNS rebinding blocked for host '{norm_h}' -> '{resolved_ip}'."
+                    )
+        return records
+
+    socket.getaddrinfo = _pinned_getaddrinfo
+    try:
+        yield cleaned
+    finally:
+        if socket.getaddrinfo is _pinned_getaddrinfo:
+            socket.getaddrinfo = real_getaddrinfo
+
+
+@asynccontextmanager
+async def safe_async_http_client(
+    url: str,
+    *,
+    timeout: float | None = 8.0,
+    allow_local_ollama: bool = False,
+    client_cls: Any = None,
+):
+    """Async context manager yielding an httpx.AsyncClient bound to a DNS-pinned egress context."""
+    cls = client_cls or httpx.AsyncClient
+    with pinned_dns_context(url, allow_local_ollama=allow_local_ollama):
+        if cls is httpx.AsyncClient:
+            client = cls(timeout=timeout, follow_redirects=False)
+        else:
+            client = cls(timeout=timeout) if timeout is not None else cls()
+        async with client as active_client:
+            yield active_client
