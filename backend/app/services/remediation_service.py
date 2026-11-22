@@ -1,0 +1,579 @@
+"""Domain service for self-healing orchestration, remediation approvals, policy updates, and autonomous AI scans."""
+
+from __future__ import annotations
+
+import json
+import logging
+from datetime import datetime, timezone
+from typing import Any, Callable, Optional
+
+from fastapi import HTTPException
+from sqlalchemy.orm import Session
+
+from app.core.rbac import scoped_query
+from app.core.security import validate_k8s_name
+from app.db.models import (
+    ClusterDB,
+    IncidentDB,
+    RemediationActionDB,
+    UserDB,
+    utc_now_str,
+)
+from app.services.ai_copilot import diagnose_pod_issue
+from app.services.ai_gateway import (
+    _AI_CONFIG,
+    call_custom_ai_copilot,
+    infer_action_type_from_issue,
+    is_custom_ai_ready,
+)
+from app.services.ai_learning import enrich_deterministic_diagnosis_with_memory
+from app.services.audit import record_audit_event
+from app.services.remediation_policy import (
+    evaluate_and_queue_remediation,
+    record_incident_event,
+    upsert_cluster_policy,
+)
+from app.services.self_healing import execute_self_healing
+
+logger = logging.getLogger(__name__)
+
+
+def fire_and_forget_broadcast(payload: dict[str, Any]) -> None:
+    """Dispatches a non-blocking SSE event to the active event loop if running."""
+    import asyncio
+
+    try:
+        from app.api.telemetry_routes import broadcaster
+
+        loop = asyncio.get_event_loop()
+        if loop.is_running():
+            asyncio.create_task(broadcaster.broadcast(payload))
+    except Exception as exc:
+        logger.warning("Non-blocking SSE broadcast failed (%s)", type(exc).__name__)
+
+
+def trigger_self_healing_service(
+    db: Session,
+    *,
+    cluster_id: str,
+    user: UserDB,
+    client_ip: Optional[str] = None,
+    pod_name: Optional[str] = None,
+    target_resource: Optional[str] = None,
+    namespace: str = "default",
+    action: Optional[str] = None,
+    action_type: Optional[str] = None,
+    dry_run: bool = False,
+    simulate_error: Optional[str] = None,
+    broadcast_fn: Callable[[dict[str, Any]], None] = fire_and_forget_broadcast,
+) -> dict[str, Any]:
+    """Validates inputs, evaluates cluster remediation policy, and dispatches or queues self-healing."""
+    resolved_pod = pod_name or target_resource or "target-workload"
+    resolved_action = action or action_type or "restart"
+
+    if resolved_pod not in ("target-workload", "all"):
+        try:
+            resolved_pod = validate_k8s_name(resolved_pod, "pod_name")
+        except ValueError as ve:
+            raise HTTPException(status_code=400, detail=str(ve))
+
+    if namespace:
+        try:
+            namespace = validate_k8s_name(namespace, "namespace")
+        except ValueError as ve:
+            raise HTTPException(status_code=400, detail=str(ve))
+
+    cluster_obj = db.query(ClusterDB).filter(ClusterDB.id == cluster_id).first()
+    if cluster_obj and cluster_obj.org_id and cluster_obj.org_id != user.org_id:
+        raise HTTPException(status_code=404, detail=f"Cluster '{cluster_id}' not found.")
+    is_live_agent = bool(
+        cluster_obj
+        and not cluster_obj.is_mock
+        and (cluster_obj.connection_mode == "agent-push" or cluster_obj.kubeconfig_content == "agent-push")
+    )
+    target_org_id = cluster_obj.org_id if (cluster_obj and cluster_obj.org_id) else (user.org_id or "org-default")
+
+    res = execute_self_healing(
+        cluster_id=cluster_id,
+        pod_name=resolved_pod,
+        namespace=namespace,
+        action=resolved_action,
+        dry_run=dry_run,
+        simulate_error=simulate_error,
+    )
+
+    action_id = None
+    is_queued_or_ok = res.get("status") in ("SUCCESS", "QUEUED")
+    if dry_run or simulate_error:
+        res["remote_agent_queued"] = False
+        res["action_id"] = None
+        res["verification_state"] = "FAILED"
+    else:
+        pol_res = evaluate_and_queue_remediation(
+            db=db,
+            cluster_id=cluster_id,
+            org_id=target_org_id,
+            pod_name=resolved_pod,
+            namespace=namespace,
+            action_type=resolved_action,
+            reason=f"Manual SRE remediation for {resolved_pod}",
+            respect_ai_toggle=False,
+        )
+        pol_status = pol_res.get("status")
+        if pol_status in ("BLOCKED_BY_POLICY", "THROTTLED"):
+            db.commit()
+            res["status"] = pol_status
+            res["policy_reason"] = pol_res.get("reason")
+            res["message"] = pol_res.get("reason") or res.get("message")
+            res["remote_agent_queued"] = False
+            res["action_id"] = None
+            res["verification_state"] = pol_status
+        elif pol_status == "PENDING_APPROVAL":
+            db.commit()
+            action_id = pol_res.get("action_id")
+            broadcast_fn(
+                {
+                    "event": "REMEDIATION_PENDING_APPROVAL",
+                    "org_id": target_org_id,
+                    "cluster_id": cluster_id,
+                    "action_id": action_id,
+                    "pod_name": resolved_pod,
+                    "namespace": namespace,
+                    "action": resolved_action,
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                }
+            )
+            res["status"] = "PENDING_APPROVAL"
+            res["remote_agent_queued"] = False
+            res["action_id"] = action_id
+            res["verification_state"] = "PENDING_APPROVAL"
+        else:
+            db.commit()
+            action_id = pol_res.get("action_id")
+            if not pol_res.get("deduplicated"):
+                broadcast_fn(
+                    {
+                        "event": "REMEDIATION_TRIGGERED",
+                        "org_id": target_org_id,
+                        "cluster_id": cluster_id,
+                        "pod_name": resolved_pod,
+                        "namespace": namespace,
+                        "action": resolved_action,
+                        "timestamp": datetime.now(timezone.utc).isoformat(),
+                    }
+                )
+            is_mock_cluster = bool(cluster_obj and cluster_obj.is_mock)
+            if is_queued_or_ok and not is_live_agent and is_mock_cluster:
+                open_incs = (
+                    db.query(IncidentDB)
+                    .filter(IncidentDB.cluster_id == cluster_id, IncidentDB.status == "ACTIVE")
+                    .all()
+                )
+                now_utc = utc_now_str()
+                for inc in open_incs:
+                    if (
+                        resolved_pod in ["target-workload", "all"]
+                        or inc.pod_name == resolved_pod
+                        or (inc.pod_name and inc.pod_name.startswith(resolved_pod))
+                    ):
+                        inc.status = "RESOLVED"
+                        inc.resolved_at = now_utc
+                db.commit()
+
+            res["remote_agent_queued"] = True
+            res["action_id"] = action_id
+            if is_live_agent:
+                res["verification_state"] = "QUEUED_FOR_AGENT"
+            elif is_mock_cluster:
+                res["verification_state"] = "VERIFIED_HEALTHY"
+            else:
+                res["verification_state"] = "EXECUTED_DIRECT" if res.get("executed") else "QUEUED_NO_AGENT"
+
+    record_audit_event(
+        db,
+        action="REMEDIATION_REQUEST",
+        org_id=user.org_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        target=f"{cluster_id}/{resolved_pod}",
+        result=res.get("status", "SUCCESS") if isinstance(res, dict) else "SUCCESS",
+        ip_address=client_ip,
+        details=f"action={resolved_action}, dry_run={dry_run}",
+    )
+    return res
+
+
+def get_cluster_remediation_status_service(db: Session, cluster_id: str) -> dict[str, Any]:
+    """Returns the latest remediation actions and their live verification status for a cluster."""
+    actions = (
+        db.query(RemediationActionDB)
+        .filter(RemediationActionDB.cluster_id == cluster_id)
+        .order_by(RemediationActionDB.queued_at.desc())
+        .limit(10)
+        .all()
+    )
+    return {
+        "cluster_id": cluster_id,
+        "actions": [
+            {
+                "action_id": a.id,
+                "action_type": a.action_type,
+                "pod_name": a.pod_name,
+                "namespace": a.namespace,
+                "status": a.status,
+                "proposed_command": a.proposed_command,
+                "reason": a.reason,
+                "target_memory_limit": a.target_memory_limit,
+                "approved_by": a.approved_by,
+                "approved_at": a.approved_at,
+                "verification_details": a.verification_details,
+                "rolled_back": bool(a.rolled_back),
+                "queued_at": a.queued_at,
+                "dispatched_at": a.dispatched_at,
+                "completed_at": a.completed_at,
+            }
+            for a in actions
+        ],
+    }
+
+
+def update_cluster_policy_service(
+    db: Session,
+    *,
+    cluster: ClusterDB,
+    user: UserDB,
+    client_ip: Optional[str],
+    mode: str,
+    allowed_actions: list[str],
+    allowed_namespaces: list[str],
+    max_actions_per_hour: int,
+) -> dict[str, Any]:
+    """Updates a cluster's remediation policy and writes an audit event."""
+    try:
+        updated = upsert_cluster_policy(
+            db,
+            cluster_id=cluster.id,
+            org_id=cluster.org_id or user.org_id,
+            mode=mode,
+            allowed_actions=allowed_actions,
+            allowed_namespaces=allowed_namespaces,
+            max_actions_per_hour=max_actions_per_hour,
+        )
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+
+    record_audit_event(
+        db,
+        action="POLICY_UPDATE",
+        org_id=user.org_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        target=cluster.id,
+        result="SUCCESS",
+        ip_address=client_ip,
+        details=f"mode={updated['mode']}, max_actions_per_hour={updated['max_actions_per_hour']}",
+    )
+    return updated
+
+
+def list_remediation_approvals_service(
+    db: Session,
+    user: UserDB,
+    status: Optional[str] = None,
+) -> dict[str, Any]:
+    """Returns pending approval actions and recent reviewed remediations for the user's organization."""
+    q = scoped_query(db, RemediationActionDB, user)
+    if status:
+        q = q.filter(RemediationActionDB.status == status)
+    else:
+        q = q.filter(
+            RemediationActionDB.status.in_(
+                ["PENDING_APPROVAL", "PENDING", "DISPATCHED", "COMPLETED", "FAILED", "REJECTED"]
+            )
+        )
+    rows = q.order_by(RemediationActionDB.queued_at.desc()).limit(50).all()
+
+    cluster_names = {c.id: c.name for c in scoped_query(db, ClusterDB, user).all()}
+    return {
+        "approvals": [
+            {
+                "action_id": a.id,
+                "cluster_id": a.cluster_id,
+                "cluster_name": cluster_names.get(a.cluster_id, a.cluster_id),
+                "action_type": a.action_type,
+                "pod_name": a.pod_name,
+                "namespace": a.namespace,
+                "status": a.status,
+                "proposed_command": a.proposed_command,
+                "reason": a.reason,
+                "target_memory_limit": a.target_memory_limit,
+                "approved_by": a.approved_by,
+                "approved_at": a.approved_at,
+                "rolled_back": bool(a.rolled_back),
+                "verification_details": a.verification_details,
+                "queued_at": a.queued_at,
+                "completed_at": a.completed_at,
+            }
+            for a in rows
+        ],
+        "pending_count": sum(1 for a in rows if a.status == "PENDING_APPROVAL"),
+    }
+
+
+def approve_remediation_action_service(
+    db: Session,
+    *,
+    action_id: str,
+    user: UserDB,
+    client_ip: Optional[str] = None,
+) -> dict[str, Any]:
+    """Approves a PENDING_APPROVAL remediation action so the outbound agent can execute it."""
+    act = db.query(RemediationActionDB).filter(RemediationActionDB.id == action_id).first()
+    if not act or (act.org_id and act.org_id != user.org_id):
+        raise HTTPException(status_code=404, detail=f"Remediation action '{action_id}' not found.")
+    if act.status != "PENDING_APPROVAL":
+        raise HTTPException(
+            status_code=400,
+            detail=f"Action '{action_id}' is in status '{act.status}', expected PENDING_APPROVAL.",
+        )
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    act.status = "PENDING"
+    act.approved_by = user.email
+    act.approved_at = now_iso
+    record_incident_event(
+        db,
+        cluster_id=act.cluster_id,
+        org_id=act.org_id or user.org_id,
+        pod_name=act.pod_name,
+        namespace=act.namespace,
+        event_type="APPROVED",
+        details=f"Approved by {user.email} ({act.action_type})",
+        ts=now_iso,
+    )
+    db.commit()
+    record_audit_event(
+        db,
+        action="REMEDIATION_APPROVE",
+        org_id=user.org_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        target=f"{act.cluster_id}/{act.pod_name}",
+        result="SUCCESS",
+        ip_address=client_ip,
+        details=f"action_id={act.id}, action_type={act.action_type}",
+    )
+    return {
+        "status": "APPROVED",
+        "action_id": act.id,
+        "next_status": "PENDING",
+        "approved_by": user.email,
+        "approved_at": now_iso,
+    }
+
+
+def reject_remediation_action_service(
+    db: Session,
+    *,
+    action_id: str,
+    user: UserDB,
+    client_ip: Optional[str] = None,
+) -> dict[str, Any]:
+    """Rejects a PENDING_APPROVAL remediation action."""
+    act = db.query(RemediationActionDB).filter(RemediationActionDB.id == action_id).first()
+    if not act or (act.org_id and act.org_id != user.org_id):
+        raise HTTPException(status_code=404, detail=f"Remediation action '{action_id}' not found.")
+    if act.status != "PENDING_APPROVAL":
+        raise HTTPException(
+            status_code=400,
+            detail=f"Action '{action_id}' is in status '{act.status}', expected PENDING_APPROVAL.",
+        )
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    act.status = "REJECTED"
+    act.approved_by = user.email
+    act.approved_at = now_iso
+    act.completed_at = now_iso
+    record_incident_event(
+        db,
+        cluster_id=act.cluster_id,
+        org_id=act.org_id or user.org_id,
+        pod_name=act.pod_name,
+        namespace=act.namespace,
+        event_type="REJECTED",
+        details=f"Rejected by {user.email} ({act.action_type})",
+        ts=now_iso,
+    )
+    db.commit()
+    record_audit_event(
+        db,
+        action="REMEDIATION_REJECT",
+        org_id=user.org_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        target=f"{act.cluster_id}/{act.pod_name}",
+        result="REJECTED",
+        ip_address=client_ip,
+        details=f"action_id={act.id}, action_type={act.action_type}",
+    )
+    return {"status": "REJECTED", "action_id": act.id, "rejected_by": user.email, "rejected_at": now_iso}
+
+
+async def run_autonomous_ai_cluster_scan_service(
+    db: Session,
+    *,
+    cluster_id: str,
+    user: UserDB,
+    auto_heal: bool = True,
+) -> dict[str, Any]:
+    """Actively scans a cluster with the connected AI agent (or built-in SRE engine) and queues verified self-healing."""
+    cluster = scoped_query(db, ClusterDB, user).filter(ClusterDB.id == cluster_id).first()
+    if not cluster:
+        return {
+            "status": "NOT_FOUND",
+            "cluster_id": cluster_id,
+            "issues_scanned": 0,
+            "diagnoses": [],
+            "actions_queued": [],
+        }
+
+    issues_list = []
+    telemetry_dict = {}
+    if cluster.raw_telemetry_json:
+        try:
+            telemetry_dict = json.loads(cluster.raw_telemetry_json)
+            issues_list = telemetry_dict.get("issues", []) or []
+        except Exception:
+            issues_list = []
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    diagnoses = []
+    actions_queued = []
+    updated_issues = []
+
+    for iss in issues_list:
+        p_name = iss.get("pod_name", "workload")
+        p_ns = iss.get("namespace", "default")
+        p_status = iss.get("status", "CrashLoopBackOff")
+        p_msg = iss.get("message")
+        p_reason = iss.get("last_reason")
+        p_container = iss.get("container_name")
+        p_restarts = iss.get("restart_count", 0)
+        p_logs = iss.get("log_tail")
+        p_events = iss.get("recent_events")
+
+        diag = None
+        if is_custom_ai_ready(org_id=user.org_id):
+            try:
+                diag = await call_custom_ai_copilot(
+                    pod_name=p_name,
+                    namespace=p_ns,
+                    status=p_status,
+                    last_reason=p_reason,
+                    message=p_msg,
+                    container_name=p_container,
+                    log_tail=p_logs,
+                    recent_events=p_events,
+                    restart_count=p_restarts,
+                    org_id=user.org_id,
+                )
+            except Exception:
+                diag = None
+
+        if not diag:
+            diag = diagnose_pod_issue(
+                pod_name=p_name,
+                namespace=p_ns,
+                status=p_status,
+                last_reason=p_reason,
+                message=p_msg,
+                container_name=p_container,
+                log_tail=p_logs,
+                recent_events=p_events,
+            )
+            enrich_deterministic_diagnosis_with_memory(db, diag, p_status, p_reason, p_msg)
+
+        resolved_act = diag.get("action_type") or infer_action_type_from_issue(
+            p_status, p_reason, p_msg, diag.get("kubectl_fix_cmd")
+        )
+        iss["root_cause"] = diag.get("root_cause")
+        iss["action_type"] = resolved_act
+        iss["suggested_action"] = diag.get("suggested_action")
+        iss["kubectl_fix_cmd"] = diag.get("kubectl_fix_cmd")
+        br = diag.get("blast_radius")
+        iss["blast_radius"] = br if isinstance(br, list) else ([br] if br else [])
+        iss["confidence_score"] = diag.get("confidence_score", 0.92)
+        iss["ai_provider"] = diag.get("ai_provider")
+        updated_issues.append(iss)
+
+        act_id = None
+        policy_status = None
+        if auto_heal:
+            pol_res = evaluate_and_queue_remediation(
+                db=db,
+                cluster_id=cluster_id,
+                org_id=cluster.org_id or user.org_id or "org-default",
+                pod_name=p_name,
+                namespace=p_ns,
+                action_type=resolved_act,
+                reason=diag.get("root_cause") or f"Autonomous AI scan remediation for {p_name}",
+                current_memory_mb=iss.get("memory_usage_mb"),
+                respect_ai_toggle=False,
+            )
+            policy_status = pol_res.get("status")
+            if pol_res.get("action_id"):
+                act_id = pol_res["action_id"]
+                actions_queued.append(
+                    {
+                        "action_id": act_id,
+                        "pod_name": p_name,
+                        "namespace": p_ns,
+                        "action_type": resolved_act,
+                        "kubectl_fix_cmd": pol_res.get("proposed_command") or diag.get("kubectl_fix_cmd"),
+                        "status": policy_status or "PENDING",
+                    }
+                )
+
+        diagnoses.append(
+            {
+                "pod_name": p_name,
+                "namespace": p_ns,
+                "status": p_status,
+                "root_cause": diag.get("root_cause"),
+                "action_type": resolved_act,
+                "kubectl_fix_cmd": diag.get("kubectl_fix_cmd"),
+                "kubectl_command": diag.get("kubectl_fix_cmd"),
+                "queued_action_id": act_id,
+                "policy_status": policy_status,
+                "ai_provider": diag.get("ai_provider"),
+                "confidence_score": diag.get("confidence_score", 0.92),
+            }
+        )
+
+    if telemetry_dict and updated_issues:
+        telemetry_dict["issues"] = updated_issues
+        cluster.raw_telemetry_json = json.dumps(telemetry_dict)
+    db.commit()
+
+    return {
+        "status": "SCAN_COMPLETE",
+        "cluster_id": cluster_id,
+        "cluster_name": cluster.name,
+        "ai_provider": diagnoses[0]["ai_provider"]
+        if diagnoses
+        else (
+            f"{_AI_CONFIG['provider'].title()} ({_AI_CONFIG['model_name']})"
+            if is_custom_ai_ready()
+            else "Deterministic SRE Engine (Built-in)"
+        ),
+        "message": (
+            f"Scanned {len(diagnoses)} failing workload(s) and queued {len(actions_queued)} verified self-healing action(s)."
+            if diagnoses
+            else "All workloads healthy. Zero failing pods detected."
+        ),
+        "issues_scanned": len(diagnoses),
+        "diagnoses": diagnoses,
+        "scan_results": diagnoses,
+        "actions_queued": actions_queued,
+        "scanned_at": now_iso,
+    }

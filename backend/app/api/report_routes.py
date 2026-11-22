@@ -11,7 +11,6 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
-from app.api.ops_routes import compute_incident_mttr_and_uptime
 from app.core.egress import validate_outbound_url
 from app.core.rbac import require_role, scoped_query
 from app.db.database import get_db
@@ -29,6 +28,7 @@ from app.services.audit import get_client_ip, record_audit_event
 from app.services.cost_radar import calculate_idle_cost_leaks
 from app.services.metrics_trend import purge_expired_metrics
 from app.services.notifier import dispatch_webhook_notification
+from app.services.scorecard_service import compute_incident_mttr_and_uptime
 
 router = APIRouter()
 
