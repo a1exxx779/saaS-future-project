@@ -671,7 +671,7 @@ def get_cluster_trends(cluster_id: str, db: Session = Depends(get_db), user: Use
 
 @router.get("/clusters/{cluster_id}/mttr")
 def get_cluster_mttr_breakdown(cluster_id: str, db: Session = Depends(get_db), user: UserDB = Depends(require_role("viewer"))):
-    from app.api.ops_routes import compute_mttr_breakdown
+    from app.services.scorecard_service import compute_mttr_breakdown
 
     get_scoped_cluster(db, cluster_id, user)
     incidents = db.query(IncidentDB).filter(IncidentDB.cluster_id == cluster_id).all()
