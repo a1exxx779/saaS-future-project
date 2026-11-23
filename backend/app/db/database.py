@@ -100,6 +100,21 @@ def init_db():
             from alembic import command
 
             cfg = Config(str(alembic_ini))
+            cfg.set_main_option("script_location", str(alembic_ini.parent / "alembic"))
             command.upgrade(cfg, "head")
         else:
             Base.metadata.create_all(bind=engine)
+    elif inspector.has_table("audit_logs"):
+        audit_cols = {c["name"] for c in inspector.get_columns("audit_logs")}
+        if "prev_hash" not in audit_cols or "entry_hash" not in audit_cols:
+            with engine.begin() as conn:
+                if "prev_hash" not in audit_cols:
+                    conn.execute(
+                        text("ALTER TABLE audit_logs ADD COLUMN prev_hash VARCHAR NOT NULL DEFAULT 'GENESIS'")
+                    )
+                if "entry_hash" not in audit_cols:
+                    conn.execute(text("ALTER TABLE audit_logs ADD COLUMN entry_hash VARCHAR"))
+            from app.services.audit import backfill_audit_hash_chain
+
+            with SessionLocal() as db:
+                backfill_audit_hash_chain(db)

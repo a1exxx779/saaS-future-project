@@ -283,6 +283,35 @@ export default function SettingsPage({
     }
   };
 
+  const handleImportBackup = async (event) => {
+    const file = event.target?.files?.[0];
+    if (!file) return;
+    soundFx.playClick();
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      const res = await apiFetch('/api/v1/system/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(parsed),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        const cCount = data.restored_counts?.clusters ?? 0;
+        const iCount = data.restored_counts?.incidents ?? 0;
+        if (triggerToast) {
+          triggerToast(`Restored backup (${cCount} clusters, ${iCount} incidents)!`, 'success');
+        }
+      } else {
+        if (triggerToast) triggerToast(data.detail || 'Failed to restore tenant backup.', 'error');
+      }
+    } catch (e) {
+      if (triggerToast) triggerToast(`Invalid backup JSON file: ${e.message}`, 'error');
+    } finally {
+      event.target.value = '';
+    }
+  };
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
       {/* Header */}
@@ -797,6 +826,13 @@ export default function SettingsPage({
                 <Download size={14} />
                 <span>Export Backup (.json)</span>
               </button>
+              <label
+                className="btn btn-secondary"
+                style={{ borderColor: 'rgba(16, 185, 129, 0.4)', color: '#6EE7B7', display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}
+              >
+                <span>Import Backup (.json)</span>
+                <input type="file" accept=".json,application/json" onChange={handleImportBackup} style={{ display: 'none' }} />
+              </label>
             </div>
           </div>
 
