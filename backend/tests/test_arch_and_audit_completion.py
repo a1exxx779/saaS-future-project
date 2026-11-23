@@ -19,7 +19,6 @@ from app.api.telemetry_routes import (
 from app.core.cache import response_cache
 from app.db.database import SessionLocal
 from app.db.models import (
-    AuditLogDB,
     ClusterDB,
     ClusterTokenDB,
     IncidentDB,
@@ -399,7 +398,6 @@ def test_incident_ownership_pagerduty_opsgenie_and_tenant_export():
         assert any(i["id"] == "inc-assign-1" for i in bundle["incidents"])
         assert any(p["cluster_id"] == c_id for p in bundle["policies"])
     finally:
-        db.query(AuditLogDB).filter(AuditLogDB.action.in_(["INCIDENT_ASSIGN", "PAGERDUTY_WEBHOOK_INGEST", "OPSGENIE_WEBHOOK_INGEST", "SYSTEM_DATA_EXPORT"])).delete()
         _cleanup_cluster(db, c_id)
         db.close()
 

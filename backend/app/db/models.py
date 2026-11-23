@@ -256,6 +256,8 @@ class AuditLogDB(Base):
     result = Column(String, nullable=False, default="SUCCESS")
     ip_address = Column(String, nullable=True)
     details = Column(Text, nullable=True)
+    prev_hash = Column(String, nullable=False, default="GENESIS")
+    entry_hash = Column(String, nullable=True, index=True)
     created_at = Column(UTCDateTime, default=utc_now, index=True)
 
 

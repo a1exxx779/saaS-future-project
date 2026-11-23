@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { apiFetch } from '../api/client';
-import { ShieldCheck, RefreshCw, Filter } from 'lucide-react';
+import { ShieldCheck, RefreshCw, Filter, CheckCircle2, AlertTriangle } from 'lucide-react';
 
 export default function AuditPage() {
   const [logs, setLogs] = useState([]);
@@ -8,6 +8,23 @@ export default function AuditPage() {
   const [actionFilter, setActionFilter] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [chainStatus, setChainStatus] = useState(null);
+  const [verifyingChain, setVerifyingChain] = useState(false);
+
+  const verifyHashChain = async () => {
+    setVerifyingChain(true);
+    try {
+      const res = await apiFetch('/api/v1/audit-logs/verify');
+      const data = await res.json();
+      if (res.ok) {
+        setChainStatus(data);
+      }
+    } catch {
+      // Ignore verification banner errors when unauthorized
+    } finally {
+      setVerifyingChain(false);
+    }
+  };
 
   const fetchLogs = async (selectedAction = actionFilter) => {
     setLoading(true);
@@ -24,6 +41,7 @@ export default function AuditPage() {
       }
       setLogs(data.logs || []);
       setOrgId(data.org_id || '');
+      verifyHashChain();
     } catch (err) {
       setError(err.message || 'Unable to load audit logs (Admin role required).');
       setLogs([]);
@@ -44,7 +62,7 @@ export default function AuditPage() {
             <ShieldCheck size={20} /> Immutable Audit Log
           </h2>
           <p style={{ margin: '4px 0 0', opacity: 0.7, fontSize: '0.85rem' }}>
-            Organization-scoped security &amp; operational trail {orgId ? `(${orgId})` : ''}
+            Append-only SHA-256 hash-chained security &amp; operational trail {orgId ? `(${orgId})` : ''}
           </p>
         </div>
 
@@ -69,14 +87,48 @@ export default function AuditPage() {
               <option value="REMEDIATION_REQUEST">REMEDIATION_REQUEST</option>
               <option value="REMEDIATION_ACK">REMEDIATION_ACK</option>
               <option value="SETTINGS_AI_CONFIG_UPDATE">SETTINGS_AI_CONFIG_UPDATE</option>
+              <option value="SETTINGS_OBSERVABILITY_CONTEXT_UPDATE">SETTINGS_OBSERVABILITY_CONTEXT_UPDATE</option>
+              <option value="SYSTEM_DATA_EXPORT">SYSTEM_DATA_EXPORT</option>
+              <option value="SYSTEM_DATA_IMPORT">SYSTEM_DATA_IMPORT</option>
               <option value="TERMINAL_EXEC">TERMINAL_EXEC</option>
             </select>
           </div>
+          <button className="btn-secondary" onClick={verifyHashChain} disabled={verifyingChain}>
+            <ShieldCheck size={14} style={{ marginRight: 6 }} />
+            {verifyingChain ? 'Verifying...' : 'Verify Chain'}
+          </button>
           <button className="btn-secondary" onClick={() => fetchLogs()} disabled={loading}>
             <RefreshCw size={14} style={{ marginRight: 6 }} /> Refresh
           </button>
         </div>
       </div>
+
+      {chainStatus && (
+        <div
+          className="panel"
+          style={{
+            padding: '10px 14px',
+            marginBottom: 14,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            borderColor: chainStatus.valid ? 'rgba(16,185,129,0.4)' : 'rgba(239,68,68,0.5)',
+            background: chainStatus.valid ? 'rgba(16,185,129,0.08)' : 'rgba(239,68,68,0.1)',
+            fontSize: '0.82rem',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: chainStatus.valid ? '#34d399' : '#fca5a5' }}>
+            {chainStatus.valid ? <CheckCircle2 size={16} /> : <AlertTriangle size={16} />}
+            <strong>{chainStatus.valid ? 'SHA-256 Hash Chain Verified' : 'Hash Chain Tampering Detected'}</strong>
+            <span style={{ opacity: 0.85 }}>— {chainStatus.message}</span>
+          </div>
+          {chainStatus.chain_head_hash && (
+            <code style={{ fontSize: '0.75rem', opacity: 0.8 }}>
+              head: {String(chainStatus.chain_head_hash).slice(0, 16)}…
+            </code>
+          )}
+        </div>
+      )}
 
       {error && (
         <div className="panel" style={{ padding: 16, borderColor: '#ef4444', color: '#fca5a5', marginBottom: 16 }}>
@@ -95,18 +147,19 @@ export default function AuditPage() {
               <th style={{ padding: '10px 12px' }}>Result</th>
               <th style={{ padding: '10px 12px' }}>IP</th>
               <th style={{ padding: '10px 12px' }}>Details</th>
+              <th style={{ padding: '10px 12px' }}>Chain Hash</th>
             </tr>
           </thead>
           <tbody>
             {loading ? (
               <tr>
-                <td colSpan={7} style={{ padding: 20, textAlign: 'center', opacity: 0.7 }}>
+                <td colSpan={8} style={{ padding: 20, textAlign: 'center', opacity: 0.7 }}>
                   Loading audit trail...
                 </td>
               </tr>
             ) : logs.length === 0 ? (
               <tr>
-                <td colSpan={7} style={{ padding: 20, textAlign: 'center', opacity: 0.7 }}>
+                <td colSpan={8} style={{ padding: 20, textAlign: 'center', opacity: 0.7 }}>
                   No audit events recorded yet.
                 </td>
               </tr>
@@ -132,6 +185,9 @@ export default function AuditPage() {
                   </td>
                   <td style={{ padding: '9px 12px', opacity: 0.8 }}>{entry.ip_address || '-'}</td>
                   <td style={{ padding: '9px 12px', opacity: 0.85 }}>{entry.details || '-'}</td>
+                  <td style={{ padding: '9px 12px', fontFamily: 'monospace', fontSize: '0.75rem', opacity: 0.8 }} title={entry.entry_hash || ''}>
+                    {entry.entry_hash ? `${String(entry.entry_hash).slice(0, 12)}…` : '-'}
+                  </td>
                 </tr>
               ))
             )}

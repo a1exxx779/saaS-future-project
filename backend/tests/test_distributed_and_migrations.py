@@ -75,9 +75,9 @@ def test_alembic_configuration_validity(tmp_path, monkeypatch):
     cfg = Config(alembic_ini_path)
     script = ScriptDirectory.from_config(cfg)
     head_rev = script.get_current_head()
-    assert head_rev == "008_datetime_utc_columns"
+    assert head_rev == "009_audit_hash_chain"
 
-    # Verify full migration chain (001 -> 002 -> 003) applies cleanly on a fresh SQLite DB
+    # Verify full migration chain (001 -> 009) applies cleanly on a fresh SQLite DB
     db_file = tmp_path / "alembic_e2e_test.db"
     db_url = f"sqlite:///{db_file.as_posix()}"
     monkeypatch.setenv("DATABASE_URL", db_url)
@@ -89,4 +89,6 @@ def test_alembic_configuration_validity(tmp_path, monkeypatch):
     assert {"users", "clusters", "incidents", "remediation_actions", "cluster_tokens", "system_settings", "audit_logs", "incident_memories"}.issubset(tables)
     user_cols = {c["name"] for c in insp.get_columns("users")}
     assert {"org_id", "role"}.issubset(user_cols)
+    audit_cols = {c["name"] for c in insp.get_columns("audit_logs")}
+    assert {"prev_hash", "entry_hash"}.issubset(audit_cols)
     eng.dispose()
