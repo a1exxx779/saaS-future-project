@@ -18,6 +18,7 @@ from app.services.cost_radar import calculate_idle_cost_leaks
 from app.services.gitops_service import (
     _DEFAULT_GITOPS_CONFIG,
     _GITOPS_CONFIG,
+    _sync_gitops_config_from_db,
     connect_gitops_repository_service,
     detect_gitops_drift_service,
     discover_remote_branches,
@@ -71,6 +72,7 @@ __all__ = [
     "_get_active_git_commit",
     "_get_org_gitops_config",
     "_save_org_gitops_config",
+    "_sync_gitops_config_from_db",
     "_validate_gitops_repo_url",
     "compute_incident_mttr_and_uptime",
     "compute_mttr_breakdown",

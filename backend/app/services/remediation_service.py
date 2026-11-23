@@ -21,8 +21,8 @@ from app.db.models import (
 )
 from app.services.ai_copilot import diagnose_pod_issue
 from app.services.ai_gateway import (
-    _AI_CONFIG,
     call_custom_ai_copilot,
+    get_ai_config,
     infer_action_type_from_issue,
     is_custom_ai_ready,
 )
@@ -555,6 +555,7 @@ async def run_autonomous_ai_cluster_scan_service(
         cluster.raw_telemetry_json = json.dumps(telemetry_dict)
     db.commit()
 
+    org_ai_cfg = get_ai_config(org_id=user.org_id)
     return {
         "status": "SCAN_COMPLETE",
         "cluster_id": cluster_id,
@@ -562,8 +563,8 @@ async def run_autonomous_ai_cluster_scan_service(
         "ai_provider": diagnoses[0]["ai_provider"]
         if diagnoses
         else (
-            f"{_AI_CONFIG['provider'].title()} ({_AI_CONFIG['model_name']})"
-            if is_custom_ai_ready()
+            f"{str(org_ai_cfg.get('provider', 'openai')).title()} ({org_ai_cfg.get('model_name', '')})"
+            if is_custom_ai_ready(org_id=user.org_id)
             else "Deterministic SRE Engine (Built-in)"
         ),
         "message": (
