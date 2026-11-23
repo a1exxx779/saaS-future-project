@@ -127,3 +127,51 @@ def test_v3_8_login_lockout_is_scoped_by_ip_and_email_and_runs_dummy_bcrypt(monk
         )
         assert unknown_res.status_code == 401
         assert verified_hashes == [auth_module._DUMMY_PASSWORD_HASH]
+
+
+def test_v3_post_merge_overlapping_pinned_dns_contexts_restore_cleanly(monkeypatch):
+    """Verifies that overlapping/out-of-order pinned_dns_context instances do not leak or chain socket.getaddrinfo wrappers."""
+    orig_fn = socket.getaddrinfo
+
+    def _fake_dns(host, port, family=0, type=0, proto=0, flags=0):
+        ip = "93.184.216.34" if "a.example" in str(host) else "93.184.216.35"
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, int(port or 443)))]
+
+    monkeypatch.setattr(socket, "getaddrinfo", _fake_dns)
+
+    ctx_a = pinned_dns_context("https://a.example.com/v1")
+    ctx_b = pinned_dns_context("https://b.example.com/v1")
+
+    ctx_a.__enter__()
+    ctx_b.__enter__()
+    # Exit out-of-order (A finishes before B)
+    ctx_a.__exit__(None, None, None)
+    ctx_b.__exit__(None, None, None)
+
+    assert socket.getaddrinfo is _fake_dns
+    monkeypatch.setattr(socket, "getaddrinfo", orig_fn)
+
+
+def test_v3_post_merge_leader_lock_recovers_after_transient_redis_outage(monkeypatch):
+    """Verifies that DistributedLeaderLock retries Redis initialization/acquisition after a transient Redis failure."""
+    state = {"healthy": False}
+
+    class _FlakyRedis:
+        def set(self, key, val, nx=False, ex=None):
+            if not state["healthy"]:
+                raise ConnectionError("Redis booting")
+            return True
+
+        def eval(self, *args, **kwargs):
+            return 1
+
+    monkeypatch.setenv("REDIS_URL", "redis://127.0.0.1:6379/0")
+    lock = DistributedLeaderLock("v3_recovery_lock", ttl_seconds=30, owner_id="pod-recover")
+    monkeypatch.setattr("redis.Redis.from_url", lambda *a, **kw: _FlakyRedis())
+
+    # First attempt fails closed while Redis is unhealthy
+    assert lock.try_acquire() is False
+    # Redis comes online -> next poll tick recovers and acquires leadership
+    state["healthy"] = True
+    assert lock.try_acquire() is True
+

@@ -92,6 +92,14 @@ def _record_login_failure(email_key: str, now_ts: float) -> None:
     _LOGIN_FAILURES[email_key] = recent
     if len(recent) >= 5:
         _LOGIN_LOCKOUT_UNTIL[email_key] = now_ts + 60.0
+    if len(_LOGIN_FAILURES) > 2000:
+        stale_fail_keys = [k for k, ts_list in _LOGIN_FAILURES.items() if not any(now_ts - t < 300.0 for t in ts_list)]
+        for k in stale_fail_keys:
+            _LOGIN_FAILURES.pop(k, None)
+    if len(_LOGIN_LOCKOUT_UNTIL) > 2000:
+        stale_lock_keys = [k for k, until_ts in _LOGIN_LOCKOUT_UNTIL.items() if until_ts <= now_ts]
+        for k in stale_lock_keys:
+            _LOGIN_LOCKOUT_UNTIL.pop(k, None)
 
 
 def _clear_login_failures(email_key: str) -> None:
