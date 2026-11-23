@@ -183,7 +183,6 @@ async def query_prometheus_pod_metrics(
     if not clean_base:
         return {"ok": False, "error": "prometheus_url not configured"}
 
-    validate_outbound_url(clean_base, allow_local_ollama=False)
     ns = sanitize_label_value(namespace, "default")
     pod = sanitize_label_value(pod_name, "workload")
     win = min(max(int(window_minutes or 15), 1), 1440)
@@ -202,6 +201,7 @@ async def query_prometheus_pod_metrics(
         "restarts_delta": None,
     }
     try:
+        validate_outbound_url(clean_base, allow_local_ollama=False)
         async with safe_async_http_client(
             endpoint,
             timeout=4.0,
@@ -241,7 +241,6 @@ async def query_loki_pod_logs(
     if not clean_base:
         return {"ok": False, "lines": [], "error": "loki_url not configured"}
 
-    validate_outbound_url(clean_base, allow_local_ollama=False)
     ns = sanitize_label_value(namespace, "default")
     pod = sanitize_label_value(pod_name, "workload")
     win = min(max(int(window_minutes or 15), 1), 1440)
@@ -254,6 +253,7 @@ async def query_loki_pod_logs(
     logql = f'{{namespace="{ns}",pod="{pod}"}}'
 
     try:
+        validate_outbound_url(clean_base, allow_local_ollama=False)
         async with safe_async_http_client(
             endpoint,
             timeout=4.0,
@@ -460,6 +460,13 @@ async def verify_observability_connections(
                 "latency_ms": round((time.perf_counter() - start) * 1000.0, 1),
                 "message": f"Loki unreachable: {exc}",
             }
+
+    if not prom_target and not loki_target:
+        return {
+            "success": False,
+            "message": "No Prometheus or Loki URL provided to verify.",
+            **results,
+        }
 
     overall_ok = any(
         isinstance(v, dict) and v.get("reachable") is True for v in (results["prometheus"], results["loki"])
