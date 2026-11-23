@@ -146,8 +146,9 @@ async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None
                 if not chg.pod_name or chg.pod_name == p_name or p_name.startswith(chg.pod_name):
                     p_events.append(f"[Recent Change] {chg.details}")
 
+            diag = get_cached_diagnosis(cluster_id, p_name, p_status, p_restarts)
             obs_ctx: Optional[dict[str, Any]] = None
-            if is_observability_context_enabled(org_id=org_id):
+            if not diag and is_observability_context_enabled(org_id=org_id):
                 obs_ctx = await fetch_pod_observability_context(
                     org_id=org_id,
                     namespace=p_ns,
@@ -155,10 +156,10 @@ async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None
                 )
                 for ann in obs_ctx.get("event_annotations") or []:
                     p_events.append(ann)
-                if not p_logs and obs_ctx.get("loki_log_tail"):
-                    p_logs = obs_ctx["loki_log_tail"]
+                loki_tail = obs_ctx.get("loki_log_tail") or ""
+                if loki_tail:
+                    p_logs = f"{p_logs}\n{loki_tail}".strip()[-2000:] if p_logs else loki_tail
 
-            diag = get_cached_diagnosis(cluster_id, p_name, p_status, p_restarts)
             if not diag and is_custom_ai_ready(org_id=org_id):
                 try:
                     diag = await call_custom_ai_copilot(

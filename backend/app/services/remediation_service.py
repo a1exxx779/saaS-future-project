@@ -475,8 +475,9 @@ async def run_autonomous_ai_cluster_scan_service(
             )
             for ann in obs_ctx.get("event_annotations") or []:
                 p_events.append(ann)
-            if not p_logs and obs_ctx.get("loki_log_tail"):
-                p_logs = obs_ctx["loki_log_tail"]
+            loki_tail = obs_ctx.get("loki_log_tail") or ""
+            if loki_tail:
+                p_logs = f"{p_logs}\n{loki_tail}".strip()[-2000:] if p_logs else loki_tail
 
         diag = None
         if is_custom_ai_ready(org_id=user.org_id):

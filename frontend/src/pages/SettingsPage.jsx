@@ -194,6 +194,8 @@ export default function SettingsPage({
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
+        if (data.masked_prometheus_token) setPromToken(data.masked_prometheus_token);
+        if (data.masked_loki_token) setLokiToken(data.masked_loki_token);
         if (triggerToast) triggerToast('Prometheus & Loki observability context saved!', 'success');
       } else {
         if (triggerToast) triggerToast(data.detail || 'Failed to save observability context.', 'error');
