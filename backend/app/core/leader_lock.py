@@ -69,9 +69,8 @@ class DistributedLeaderLock:
     def _get_redis(self) -> Any | None:
         if self._redis_client is not None:
             return self._redis_client
-        if self._redis_init_attempted:
+        if self._explicit_redis:
             return None
-        self._redis_init_attempted = True
         redis_url = os.getenv("REDIS_URL", "").strip()
         if not redis_url:
             return None
@@ -90,6 +89,10 @@ class DistributedLeaderLock:
             self._redis_client = None
             return None
 
+    def _reset_transient_redis_client(self) -> None:
+        if not self._explicit_redis:
+            self._redis_client = None
+
     def try_acquire(self) -> bool:
         """Attempt to acquire or refresh the leader lease. Fails closed when Redis is configured but unreachable."""
         redis_configured = self._is_redis_configured()
@@ -102,6 +105,7 @@ class DistributedLeaderLock:
                 # If we already hold the key, renew it so the same owner stays leader.
                 return bool(client.eval(_LUA_RENEW, 1, self._redis_key, self.owner_id, str(self.ttl_seconds)))
             except Exception as exc:
+                self._reset_transient_redis_client()
                 if not self._allow_db_fallback:
                     logger.warning(
                         "Redis leader lock acquire failed for %s (%s); failing closed to prevent split-brain",
@@ -127,6 +131,7 @@ class DistributedLeaderLock:
             try:
                 return bool(client.eval(_LUA_RENEW, 1, self._redis_key, self.owner_id, str(self.ttl_seconds)))
             except Exception as exc:
+                self._reset_transient_redis_client()
                 if not self._allow_db_fallback:
                     logger.warning(
                         "Redis leader lock renew failed for %s (%s); failing closed to prevent split-brain",
