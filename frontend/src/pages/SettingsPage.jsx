@@ -27,6 +27,16 @@ export default function SettingsPage({
   const [gitopsAuthToken, setGitopsAuthToken] = useState('');
   const [savingGitops, setSavingGitops] = useState(false);
 
+  const [promEnabled, setPromEnabled] = useState(false);
+  const [promUrl, setPromUrl] = useState('');
+  const [promToken, setPromToken] = useState('');
+  const [lokiEnabled, setLokiEnabled] = useState(false);
+  const [lokiUrl, setLokiUrl] = useState('');
+  const [lokiToken, setLokiToken] = useState('');
+  const [obsWindowMin, setObsWindowMin] = useState(15);
+  const [savingObs, setSavingObs] = useState(false);
+  const [verifyingObs, setVerifyingObs] = useState(false);
+
   useEffect(() => {
     apiFetch('/api/v1/settings/ai-config')
       .then(res => res.json())
@@ -50,6 +60,21 @@ export default function SettingsPage({
         if (data.repo_url) setGitopsRepoUrl(data.repo_url);
         if (data.target_branch) setGitopsTargetBranch(data.target_branch);
         if (data.available_branches) setGitopsAvailableBranches(data.available_branches);
+      })
+      .catch(() => {});
+
+    apiFetch('/api/v1/settings/observability-context')
+      .then(res => res.json())
+      .then(data => {
+        if (data) {
+          setPromEnabled(Boolean(data.prometheus_enabled));
+          setPromUrl(data.prometheus_url || '');
+          if (data.masked_prometheus_token) setPromToken(data.masked_prometheus_token);
+          setLokiEnabled(Boolean(data.loki_enabled));
+          setLokiUrl(data.loki_url || '');
+          if (data.masked_loki_token) setLokiToken(data.masked_loki_token);
+          if (data.query_window_minutes) setObsWindowMin(Number(data.query_window_minutes));
+        }
       })
       .catch(() => {});
   }, []);
@@ -147,6 +172,64 @@ export default function SettingsPage({
       }
     } catch {
       if (triggerToast) triggerToast("Failed to save AI configuration.", "error");
+    }
+  };
+
+  const handleSaveObservabilityContext = async () => {
+    soundFx.playClick();
+    setSavingObs(true);
+    try {
+      const res = await apiFetch('/api/v1/settings/observability-context', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          prometheus_enabled: promEnabled,
+          prometheus_url: promUrl,
+          prometheus_auth_token: promToken.includes('...') || promToken.includes('****') ? null : promToken,
+          loki_enabled: lokiEnabled,
+          loki_url: lokiUrl,
+          loki_auth_token: lokiToken.includes('...') || lokiToken.includes('****') ? null : lokiToken,
+          query_window_minutes: Number(obsWindowMin) || 15,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        if (triggerToast) triggerToast('Prometheus & Loki observability context saved!', 'success');
+      } else {
+        if (triggerToast) triggerToast(data.detail || 'Failed to save observability context.', 'error');
+      }
+    } catch (e) {
+      if (triggerToast) triggerToast(`Error saving observability context: ${e.message}`, 'error');
+    } finally {
+      setSavingObs(false);
+    }
+  };
+
+  const handleVerifyObservabilityContext = async () => {
+    soundFx.playClick();
+    setVerifyingObs(true);
+    try {
+      const res = await apiFetch('/api/v1/settings/observability-context/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          prometheus_url: promUrl,
+          prometheus_auth_token: promToken,
+          loki_url: lokiUrl,
+          loki_auth_token: lokiToken,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        if (triggerToast) triggerToast('Prometheus / Loki endpoints verified!', 'success');
+      } else {
+        const msg = data.detail || data.prometheus?.message || data.loki?.message || 'Verification failed.';
+        if (triggerToast) triggerToast(msg, 'warning');
+      }
+    } catch (e) {
+      if (triggerToast) triggerToast(`Verification error: ${e.message}`, 'error');
+    } finally {
+      setVerifyingObs(false);
     }
   };
 
@@ -583,6 +666,90 @@ export default function SettingsPage({
 
         {/* CARD 2: Security & Retention Settings */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+          {/* Prometheus & Loki Observability Context Enrichment */}
+          <div style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '20px' }}>
+            <div style={{ fontSize: '0.9rem', fontWeight: 700, color: '#FFFFFF', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <Zap size={16} color="var(--accent-cyan)" />
+              Prometheus & Loki AI Diagnosis Context
+            </div>
+            <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '12px', lineHeight: 1.5 }}>
+              Enrich AI root-cause diagnosis with live PromQL metrics (CPU rate, working-set RAM, restarts) and LogQL historical container logs.
+            </p>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '12px' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.8rem', color: '#E2E8F0' }}>
+                <input type="checkbox" checked={promEnabled} onChange={(e) => setPromEnabled(e.target.checked)} />
+                <span>Enable Prometheus Context (`PromQL`)</span>
+              </label>
+              <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '8px' }}>
+                <input
+                  type="text"
+                  placeholder="https://prometheus.example.com"
+                  value={promUrl}
+                  onChange={(e) => setPromUrl(e.target.value)}
+                  style={{ padding: '8px 10px', background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', color: '#A7F3D0', borderRadius: '8px', fontSize: '0.8rem', fontFamily: 'monospace' }}
+                />
+                <input
+                  type="password"
+                  placeholder="Bearer Token (Optional)"
+                  value={promToken}
+                  onChange={(e) => setPromToken(e.target.value)}
+                  style={{ padding: '8px 10px', background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', color: '#F8FAFC', borderRadius: '8px', fontSize: '0.8rem', fontFamily: 'monospace' }}
+                />
+              </div>
+
+              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.8rem', color: '#E2E8F0', marginTop: '4px' }}>
+                <input type="checkbox" checked={lokiEnabled} onChange={(e) => setLokiEnabled(e.target.checked)} />
+                <span>Enable Grafana Loki Context (`LogQL`)</span>
+              </label>
+              <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '8px' }}>
+                <input
+                  type="text"
+                  placeholder="https://loki.example.com"
+                  value={lokiUrl}
+                  onChange={(e) => setLokiUrl(e.target.value)}
+                  style={{ padding: '8px 10px', background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', color: '#A7F3D0', borderRadius: '8px', fontSize: '0.8rem', fontFamily: 'monospace' }}
+                />
+                <input
+                  type="password"
+                  placeholder="Bearer Token (Optional)"
+                  value={lokiToken}
+                  onChange={(e) => setLokiToken(e.target.value)}
+                  style={{ padding: '8px 10px', background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', color: '#F8FAFC', borderRadius: '8px', fontSize: '0.8rem', fontFamily: 'monospace' }}
+                />
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginTop: '4px' }}>
+                <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>Lookback Window (min):</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={1440}
+                  value={obsWindowMin}
+                  onChange={(e) => setObsWindowMin(Number(e.target.value))}
+                  style={{ width: '80px', padding: '6px 10px', background: '#0F172A', border: '1px solid var(--border-color)', color: '#FFFFFF', borderRadius: '8px', fontSize: '0.8rem' }}
+                />
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={handleVerifyObservabilityContext}
+                  disabled={verifyingObs}
+                  style={{ fontSize: '0.78rem', padding: '7px 12px' }}
+                >
+                  {verifyingObs ? 'Verifying...' : 'Verify Endpoints'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={handleSaveObservabilityContext}
+                  disabled={savingObs}
+                  style={{ fontSize: '0.78rem', padding: '7px 12px' }}
+                >
+                  {savingObs ? 'Saving...' : 'Save Context Config'}
+                </button>
+              </div>
+            </div>
+          </div>
+
           {/* Agent Secret Token Policy */}
           <div style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '20px' }}>
             <div style={{ fontSize: '0.9rem', fontWeight: 700, color: '#FFFFFF', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '8px' }}>

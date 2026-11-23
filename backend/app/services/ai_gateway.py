@@ -364,8 +364,9 @@ async def call_custom_ai_copilot(
     recent_events: Optional[List[str]] = None,
     restart_count: Optional[int] = None,
     org_id: Optional[str] = None,
+    observability_context: Optional[Dict[str, Any]] = None,
 ) -> Optional[Dict[str, Any]]:
-    """Dispatches a diagnostic query to the customer's custom AI model with structured SRE output, grounded in live logs and events."""
+    """Dispatches a diagnostic query to the customer's custom AI model with structured SRE output, grounded in live logs, events, and Prometheus/Loki context."""
     cfg = _resolve_ai_config(org_id)
     if not is_custom_ai_ready(config=cfg):
         return None
@@ -409,6 +410,8 @@ async def call_custom_ai_copilot(
     if log_tail:
         clean_logs = log_tail.strip()[-2000:]
         user_prompt_parts.append(f"Container Crash Logs (stdout/stderr):\n```\n{clean_logs}\n```")
+    if observability_context and observability_context.get("prompt_block"):
+        user_prompt_parts.append(str(observability_context["prompt_block"]))
 
     user_prompt = "\n".join(user_prompt_parts)
 
