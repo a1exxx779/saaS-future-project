@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from app.core.egress import validate_outbound_url
-from app.core.rbac import require_role, scoped_query
+from app.core.rbac import get_scoped_cluster, require_role, scoped_query
 from app.db.database import get_db
 from app.db.models import (
     AuditLogDB,
@@ -199,6 +199,121 @@ async def get_available_ai_models(body: AIModelFetchBody, user: UserDB = Depends
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+class ObservabilityContextConfigBody(BaseModel):
+    prometheus_enabled: Optional[bool] = None
+    prometheus_url: Optional[str] = None
+    prometheus_auth_token: Optional[str] = None
+    loki_enabled: Optional[bool] = None
+    loki_url: Optional[str] = None
+    loki_auth_token: Optional[str] = None
+    query_window_minutes: Optional[int] = None
+    max_log_lines: Optional[int] = None
+
+
+class ObservabilityContextVerifyBody(BaseModel):
+    prometheus_url: Optional[str] = None
+    prometheus_auth_token: Optional[str] = None
+    loki_url: Optional[str] = None
+    loki_auth_token: Optional[str] = None
+
+
+@router.get("/settings/observability-context")
+def get_observability_context_settings(user: UserDB = Depends(require_role("admin"))):
+    """Returns the organization's Prometheus & Loki AI context configuration (with masked tokens)."""
+    from app.services.observability_context_service import get_observability_context_config
+
+    return get_observability_context_config(org_id=user.org_id)
+
+
+@router.post("/settings/observability-context")
+def update_observability_context_settings(
+    body: ObservabilityContextConfigBody,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: UserDB = Depends(require_role("admin")),
+):
+    """Updates the organization's Prometheus & Loki AI context configuration."""
+    from app.services.observability_context_service import update_observability_context_config
+
+    try:
+        updated = update_observability_context_config(
+            org_id=user.org_id,
+            prometheus_enabled=body.prometheus_enabled,
+            prometheus_url=body.prometheus_url,
+            prometheus_auth_token=body.prometheus_auth_token,
+            loki_enabled=body.loki_enabled,
+            loki_url=body.loki_url,
+            loki_auth_token=body.loki_auth_token,
+            query_window_minutes=body.query_window_minutes,
+            max_log_lines=body.max_log_lines,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    record_audit_event(
+        db,
+        action="SETTINGS_OBSERVABILITY_CONTEXT_UPDATE",
+        org_id=user.org_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        target="prometheus_loki_context",
+        result="SUCCESS",
+        ip_address=get_client_ip(request),
+        details=(
+            f"prom_enabled={updated['prometheus_enabled']}, "
+            f"loki_enabled={updated['loki_enabled']}, "
+            f"window_min={updated['query_window_minutes']}"
+        ),
+    )
+    return updated
+
+
+@router.post("/settings/observability-context/verify")
+async def verify_observability_context_settings(
+    body: ObservabilityContextVerifyBody,
+    user: UserDB = Depends(require_role("admin")),
+):
+    """Probes Prometheus and/or Loki endpoints to verify reachability, credentials, and latency."""
+    from app.services.observability_context_service import verify_observability_connections
+
+    try:
+        return await verify_observability_connections(
+            org_id=user.org_id,
+            prometheus_url=body.prometheus_url,
+            prometheus_auth_token=body.prometheus_auth_token,
+            loki_url=body.loki_url,
+            loki_auth_token=body.loki_auth_token,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/clusters/{cluster_id}/observability-context")
+async def query_cluster_pod_observability_context(
+    cluster_id: str,
+    pod_name: str = "workload",
+    namespace: str = "default",
+    db: Session = Depends(get_db),
+    user: UserDB = Depends(require_role("viewer")),
+):
+    """Queries live Prometheus metrics and Loki historical log lines for a specific cluster workload."""
+    from app.services.observability_context_service import fetch_pod_observability_context
+
+    cluster = get_scoped_cluster(db, cluster_id, user)
+    ctx = await fetch_pod_observability_context(
+        org_id=cluster.org_id or user.org_id,
+        namespace=namespace,
+        pod_name=pod_name,
+    )
+    return {
+        "cluster_id": cluster.id,
+        "cluster_name": cluster.name,
+        "namespace": namespace,
+        "pod_name": pod_name,
+        **ctx,
+    }
 
 
 class ChatMessageItem(BaseModel):

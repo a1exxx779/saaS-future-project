@@ -18,6 +18,10 @@ from app.db.models import ClusterDB, IncidentDB, IncidentEventDB, utc_now_str
 from app.services.ai_copilot import diagnose_pod_issue
 from app.services.ai_gateway import call_custom_ai_copilot, infer_action_type_from_issue, is_custom_ai_ready
 from app.services.ai_learning import enrich_deterministic_diagnosis_with_memory
+from app.services.observability_context_service import (
+    fetch_pod_observability_context,
+    is_observability_context_enabled,
+)
 from app.services.remediation_policy import evaluate_and_queue_remediation, record_incident_event
 
 logger = logging.getLogger("analysis_worker")
@@ -142,6 +146,18 @@ async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None
                 if not chg.pod_name or chg.pod_name == p_name or p_name.startswith(chg.pod_name):
                     p_events.append(f"[Recent Change] {chg.details}")
 
+            obs_ctx: Optional[dict[str, Any]] = None
+            if is_observability_context_enabled(org_id=org_id):
+                obs_ctx = await fetch_pod_observability_context(
+                    org_id=org_id,
+                    namespace=p_ns,
+                    pod_name=p_name,
+                )
+                for ann in obs_ctx.get("event_annotations") or []:
+                    p_events.append(ann)
+                if not p_logs and obs_ctx.get("loki_log_tail"):
+                    p_logs = obs_ctx["loki_log_tail"]
+
             diag = get_cached_diagnosis(cluster_id, p_name, p_status, p_restarts)
             if not diag and is_custom_ai_ready(org_id=org_id):
                 try:
@@ -156,6 +172,7 @@ async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None
                         recent_events=p_events,
                         restart_count=p_restarts,
                         org_id=org_id,
+                        observability_context=obs_ctx,
                     )
                 except Exception as exc:
                     logger.warning(f"Async AI copilot call failed for {cluster_id}/{p_name}: {exc}")

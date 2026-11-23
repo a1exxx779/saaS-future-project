@@ -28,6 +28,10 @@ from app.services.ai_gateway import (
 )
 from app.services.ai_learning import enrich_deterministic_diagnosis_with_memory
 from app.services.audit import record_audit_event
+from app.services.observability_context_service import (
+    fetch_pod_observability_context,
+    is_observability_context_enabled,
+)
 from app.services.remediation_policy import (
     evaluate_and_queue_remediation,
     record_incident_event,
@@ -460,7 +464,19 @@ async def run_autonomous_ai_cluster_scan_service(
         p_container = iss.get("container_name")
         p_restarts = iss.get("restart_count", 0)
         p_logs = iss.get("log_tail")
-        p_events = iss.get("recent_events")
+        p_events = list(iss.get("recent_events") or [])
+
+        obs_ctx: Optional[dict[str, Any]] = None
+        if is_observability_context_enabled(org_id=user.org_id):
+            obs_ctx = await fetch_pod_observability_context(
+                org_id=user.org_id,
+                namespace=p_ns,
+                pod_name=p_name,
+            )
+            for ann in obs_ctx.get("event_annotations") or []:
+                p_events.append(ann)
+            if not p_logs and obs_ctx.get("loki_log_tail"):
+                p_logs = obs_ctx["loki_log_tail"]
 
         diag = None
         if is_custom_ai_ready(org_id=user.org_id):
@@ -476,6 +492,7 @@ async def run_autonomous_ai_cluster_scan_service(
                     recent_events=p_events,
                     restart_count=p_restarts,
                     org_id=user.org_id,
+                    observability_context=obs_ctx,
                 )
             except Exception:
                 diag = None
