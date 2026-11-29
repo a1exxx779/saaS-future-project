@@ -315,13 +315,19 @@ def test_argocd_and_flux_live_controller_config_verify_and_status(monkeypatch):
             # Viewer cannot view or modify controller config
             assert client.get("/api/v1/gitops/controllers/config", headers={"Authorization": f"Bearer {tok_viewer}"}).status_code == 403
 
-            # SSRF guard blocks metadata IP
+            # SSRF guard blocks metadata IP and RFC-1123 guard blocks flux_namespace path traversal
             bad = client.put(
                 "/api/v1/gitops/controllers/config",
                 headers={"Authorization": f"Bearer {tok_admin}"},
                 json={"argocd_enabled": True, "argocd_url": "http://169.254.169.254"},
             )
             assert bad.status_code == 400
+            bad_ns = client.put(
+                "/api/v1/gitops/controllers/config",
+                headers={"Authorization": f"Bearer {tok_admin}"},
+                json={"flux_enabled": True, "flux_url": "https://flux-api.acme.example", "flux_namespace": "../../secrets"},
+            )
+            assert bad_ns.status_code == 400
 
             # Save encrypted config
             save = client.put(
