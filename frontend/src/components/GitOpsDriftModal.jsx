@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { apiFetch } from '../api/client';
-import { X, GitBranch, RefreshCw, CheckCircle2, ShieldCheck, Sparkles, GitCommit, FolderGit2, Plug } from 'lucide-react';
+import { GitBranch, RefreshCw, CheckCircle2, ShieldCheck, Sparkles, GitCommit, FolderGit2, Plug } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 import BranchCombobox from './BranchCombobox';
+import Modal from './Modal';
 
 export default function GitOpsDriftModal({ onClose }) {
   const [loading, setLoading] = useState(true);
@@ -113,49 +114,53 @@ export default function GitOpsDriftModal({ onClose }) {
   };
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-content" style={{ maxWidth: '860px', width: '95%' }} onClick={(e) => e.stopPropagation()}>
-        {/* Header */}
-        <div className="modal-header" style={{ borderBottom: '1px solid var(--border-color)', paddingBottom: '16px', marginBottom: '20px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <div style={{
-              width: '40px',
-              height: '40px',
-              borderRadius: '12px',
-              background: 'linear-gradient(135deg, rgba(139, 92, 246, 0.3), rgba(6, 182, 212, 0.3))',
-              border: '1px solid rgba(139, 92, 246, 0.5)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              boxShadow: '0 0 15px rgba(139, 92, 246, 0.4)'
-            }}>
-              <GitBranch size={22} color="var(--accent-cyan)" />
-            </div>
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <h2 style={{ fontSize: '1.3rem', fontWeight: 800, color: '#FFFFFF', margin: 0 }}>GitOps Drift Sentinel</h2>
-                <span className="badge" style={{ background: 'rgba(139, 92, 246, 0.2)', border: '1px solid rgba(139, 92, 246, 0.4)', color: '#C084FC', fontSize: '0.72rem' }}>
-                  {driftData?.gitops_engine || 'ArgoCD / Flux Engine'}
-                </span>
-              </div>
-              <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', margin: 0, marginTop: '2px' }}>
-                Plug-and-play multi-branch reconciliation between custom Git manifests and live cluster state
-              </p>
-            </div>
+    <Modal
+      onClose={onClose}
+      maxWidth="860px"
+      contentStyle={{ width: '95%' }}
+      ariaLabelledBy="gitops-drift-modal-title"
+      headerStyle={{ borderBottom: '1px solid var(--border-color)', paddingBottom: '16px', marginBottom: '20px' }}
+      headerContent={(
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          <div style={{
+            width: '40px',
+            height: '40px',
+            borderRadius: '12px',
+            background: 'linear-gradient(135deg, rgba(139, 92, 246, 0.3), rgba(6, 182, 212, 0.3))',
+            border: '1px solid rgba(139, 92, 246, 0.5)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            boxShadow: '0 0 15px rgba(139, 92, 246, 0.4)'
+          }}>
+            <GitBranch size={22} color="var(--accent-cyan)" />
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <button 
-              className="btn btn-secondary" 
-              onClick={() => { soundFx.playClick(); fetchDrift(targetBranch); }}
-              style={{ padding: '6px 12px', fontSize: '0.8rem', color: 'var(--text-secondary)' }}
-              title="Refresh Drift Scan"
-            >
-              <RefreshCw size={14} className={loading ? "spin" : ""} />
-              <span>Rescan</span>
-            </button>
-            <button className="close-btn" onClick={onClose}><X size={20} /></button>
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <h2 id="gitops-drift-modal-title" style={{ fontSize: '1.3rem', fontWeight: 800, color: '#FFFFFF', margin: 0 }}>GitOps Drift Sentinel</h2>
+              <span className="badge" style={{ background: 'rgba(139, 92, 246, 0.2)', border: '1px solid rgba(139, 92, 246, 0.4)', color: '#C084FC', fontSize: '0.72rem' }}>
+                {driftData?.gitops_engine || 'ArgoCD / Flux Engine'}
+              </span>
+            </div>
+            <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', margin: 0, marginTop: '2px' }}>
+              Plug-and-play multi-branch reconciliation between custom Git manifests and live cluster state
+            </p>
           </div>
         </div>
+      )}
+      headerActions={(
+        <button
+          type="button"
+          className="btn btn-secondary"
+          onClick={() => { soundFx.playClick(); fetchDrift(targetBranch); }}
+          style={{ padding: '6px 12px', fontSize: '0.8rem', color: 'var(--text-secondary)' }}
+          title="Refresh Drift Scan"
+        >
+          <RefreshCw size={14} className={loading ? "spin" : ""} />
+          <span>Rescan</span>
+        </button>
+      )}
+    >
 
         {/* Plug & Play Repository Connector Ribbon */}
         <div style={{
@@ -454,8 +459,7 @@ export default function GitOpsDriftModal({ onClose }) {
             Close
           </button>
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 }
 

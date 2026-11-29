@@ -722,3 +722,35 @@ body {
   contain-intrinsic-size: 260px;
 }
 
+/* Keyboard Focus Indicators */
+.btn:focus-visible,
+.close-btn:focus-visible,
+.header-icon-btn:focus-visible,
+.header-action-btn:focus-visible,
+.header-upgrade-btn:focus-visible,
+.header-signin-btn:focus-visible,
+.header-logout-btn:focus-visible,
+.sidebar-item:focus-visible,
+.modal-content:focus-visible {
+  outline: 2px solid var(--accent-cyan);
+  outline-offset: 2px;
+}
+
+/* Respect OS / User Reduced Motion Preferences */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .live-dot,
+  .siren-active,
+  .spin {
+    animation: none !important;
+  }
+}
+

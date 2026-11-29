@@ -5,6 +5,7 @@ import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 import { soundFx } from '../utils/audioFx';
+import Modal from './Modal';
 
 export default function TerminalModal({ onClose }) {
   const [wsStatus, setWsStatus] = useState('connecting'); // 'connected', 'connecting', 'disconnected'
@@ -221,22 +222,22 @@ export default function TerminalModal({ onClose }) {
   ];
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
-      <div 
-        className="modal-content" 
-        style={{ 
-          maxWidth: '980px', 
-          height: '620px', 
-          display: 'flex', 
-          flexDirection: 'column', 
-          background: '#070A12', 
-          border: '1px solid rgba(139, 92, 246, 0.5)',
-          boxShadow: '0 0 50px rgba(139, 92, 246, 0.25)',
-          padding: '0',
-          overflow: 'hidden'
-        }} 
-        onClick={(e) => e.stopPropagation()}
-      >
+    <Modal
+      onClose={onClose}
+      maxWidth="980px"
+      ariaLabel="ZELQORA Fleet Shell"
+      showCloseButton={false}
+      contentStyle={{
+        height: '620px',
+        display: 'flex',
+        flexDirection: 'column',
+        background: '#070A12',
+        border: '1px solid rgba(139, 92, 246, 0.5)',
+        boxShadow: '0 0 50px rgba(139, 92, 246, 0.25)',
+        padding: '0',
+        overflow: 'hidden'
+      }}
+    >
         {/* Top Header Bar */}
         <div style={{
           background: '#0B0F1D',
@@ -307,7 +308,7 @@ export default function TerminalModal({ onClose }) {
             >
               <Trash2 size={13} />
             </button>
-            <button className="close-btn" onClick={onClose}><X size={16} /></button>
+            <button type="button" className="close-btn" onClick={onClose} aria-label="Close terminal"><X size={16} /></button>
           </div>
         </div>
 
@@ -374,7 +375,6 @@ export default function TerminalModal({ onClose }) {
             }} 
           />
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 }

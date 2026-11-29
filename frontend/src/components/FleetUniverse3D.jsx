@@ -7,6 +7,27 @@ export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster
   const [rotation, setRotation] = useState({ x: 0.2, y: 0 });
   const [hoveredCluster, setHoveredCluster] = useState(null);
   const [mousePos, setMousePos] = useState({ x: 0, y: 0 });
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+    return Boolean(window.matchMedia('(prefers-reduced-motion: reduce)')?.matches);
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined;
+    const mql = window.matchMedia('(prefers-reduced-motion: reduce)');
+    if (!mql) return undefined;
+    const handleChange = (event) => setPrefersReducedMotion(Boolean(event.matches));
+    setPrefersReducedMotion(Boolean(mql.matches));
+    if (typeof mql.addEventListener === 'function') {
+      mql.addEventListener('change', handleChange);
+      return () => mql.removeEventListener('change', handleChange);
+    }
+    if (typeof mql.addListener === 'function') {
+      mql.addListener(handleChange);
+      return () => mql.removeListener(handleChange);
+    }
+    return undefined;
+  }, []);
 
   const isDraggingRef = useRef(false);
   const mouseDownPosRef = useRef({ x: 0, y: 0 });
@@ -145,9 +166,9 @@ export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster
     // Background tab visibility throttler (0% CPU when tab is hidden)
     const handleVisibilityChange = () => {
       isTabVisible = !document.hidden;
-      if (isTabVisible) {
+      if (isTabVisible && !prefersReducedMotion) {
         animationFrameId = requestAnimationFrame(render);
-      } else {
+      } else if (animationFrameId) {
         cancelAnimationFrame(animationFrameId);
       }
     };
@@ -209,8 +230,10 @@ export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster
       ctx.fill();
 
       // 3. Draw 3D Fibonacci Galaxy Spiral Orbits (Frustum & Depth Culled)
-      // Magnetic Hover Pause: When hovering over a cluster, completely freeze orbital rotation so target is stationary
-      angleOffset += (hoveredCluster ? 0 : 0.0025);
+      // Magnetic Hover Pause & Reduced Motion: keep stationary when hovering or when reduced motion is enabled
+      if (!prefersReducedMotion && !hoveredCluster) {
+        angleOffset += 0.0025;
+      }
       const radiusBase = Math.min(width, height) * 0.36;
       const goldenAngle = Math.PI * (3 - Math.sqrt(5)); // ~137.5 degrees (Fibonacci Phyllotaxis)
 
@@ -356,15 +379,19 @@ export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster
       });
 
       projectedClustersRef.current = projected;
-      animationFrameId = requestAnimationFrame(render);
+      if (!prefersReducedMotion) {
+        animationFrameId = requestAnimationFrame(render);
+      }
     };
 
     render();
     return () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
-      cancelAnimationFrame(animationFrameId);
+      if (animationFrameId) {
+        cancelAnimationFrame(animationFrameId);
+      }
     };
-  }, [displayClusters, rotation, hasActiveSearch, hoveredCluster, totalClusters, isHighDensity]);
+  }, [displayClusters, rotation, hasActiveSearch, hoveredCluster, totalClusters, isHighDensity, prefersReducedMotion]);
 
   return (
     <div 

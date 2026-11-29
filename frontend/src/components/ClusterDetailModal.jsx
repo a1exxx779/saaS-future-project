@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { apiFetch } from '../api/client';
 import { Server, AlertOctagon, Layers, X, AlertTriangle, Bot, Copy, Check, ShieldAlert, ShieldCheck, Zap, Clock, XCircle, Terminal, ChevronDown, ChevronUp, Trash2, Key, RefreshCw, Search, Activity, CheckCircle2, PlusCircle } from 'lucide-react';
+import Modal from './Modal';
 import { classifyRemediationAction } from '../utils/remediationClassifier';
 import {
   ClusterEventsTab,
@@ -176,96 +177,101 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }
   };
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-content" style={{ maxWidth: '960px' }} onClick={(e) => e.stopPropagation()}>
-        <div className="modal-header">
-          <div>
-            <h2 style={{ fontSize: '1.4rem' }}>{cluster.name} — Fleet Telemetry Inspector</h2>
-            <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-              Provider: {cluster.provider} • ID: {cluster.cluster_id} • Status: <span style={{ color: cluster.overall_status === 'Healthy' ? '#10B981' : (cluster.overall_status === 'Warning' ? '#F59E0B' : (cluster.overall_status === 'Offline' ? '#94A3B8' : '#EF4444')), fontWeight: 600 }}>{cluster.overall_status}</span>
-            </p>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <button
-              className="btn btn-secondary"
-              onClick={handleAiScanAndHeal}
-              disabled={aiScanLoading || healingLoading}
-              style={{
-                padding: '6px 14px',
-                fontSize: '0.8rem',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                background: 'linear-gradient(135deg, rgba(139, 92, 246, 0.25), rgba(6, 182, 212, 0.25))',
-                border: '1px solid rgba(139, 92, 246, 0.5)',
-                color: '#E9D5FF',
-                cursor: (aiScanLoading || healingLoading) ? 'not-allowed' : 'pointer'
-              }}
-              title="Run connected AI Agent to scan cluster telemetry, diagnose failing pods, and queue verified self-healing"
-            >
-              {aiScanLoading ? <RefreshCw size={14} className="spin" /> : <Bot size={14} color="#C084FC" />}
-              <span>{aiScanLoading ? 'AI Scanning...' : '🤖 AI Scan & Heal'}</span>
-            </button>
-
-            <button
-              className="btn btn-primary"
-              onClick={() => {
-                const targetIssue = cluster.issues && cluster.issues[0];
-                const podName = targetIssue ? targetIssue.pod_name : (cluster.name.toLowerCase().replace(/\s+/g, '-') + '-api');
-                const namespace = targetIssue ? (targetIssue.namespace || 'default') : 'default';
-                const action = topRemediation.action;
-                handleSelfHeal(podName, namespace, action);
-              }}
-              disabled={healingLoading}
-              style={{
-                padding: '6px 14px',
-                fontSize: '0.8rem',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                background: cluster.overall_status === 'Offline'
-                  ? 'linear-gradient(135deg, #64748B, #475569)'
-                  : ((cluster.issues && cluster.issues.length > 0)
-                      ? topRemediation.badgeColor
-                      : 'linear-gradient(135deg, #10B981, #059669)'),
-                boxShadow: (cluster.issues && cluster.issues.length > 0 && cluster.overall_status !== 'Offline')
-                  ? topRemediation.boxShadow
-                  : 'none',
-                color: '#FFFFFF',
-                cursor: healingLoading ? 'not-allowed' : 'pointer'
-              }}
-              title={cluster.overall_status === 'Offline' ? 'Queue self-healing task for next agent reconnect' : topRemediation.description}
-            >
-              {healingLoading ? <RefreshCw size={14} className="spin" /> : <Zap size={14} />}
-              <span>
-                {healingLoading 
-                  ? 'Healing...' 
-                  : ((cluster.issues && cluster.issues.length > 0) 
-                      ? topRemediation.label
-                      : '⚡ 1-Click Self-Heal')}
-              </span>
-            </button>
-
-            {onDeleteCluster && (
-              <button 
-                className="btn btn-secondary" 
-                onClick={() => {
-                  if (window.confirm(`Disconnect and remove cluster '${cluster.name}' from your ZELQORA fleet?`)) {
-                    onDeleteCluster(cluster.cluster_id);
-                    onClose();
-                  }
-                }}
-                style={{ padding: '6px 12px', fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '6px', color: '#F87171' }}
-              >
-                <Trash2 size={14} />
-                <span>Disconnect Cluster</span>
-              </button>
-            )}
-            <button className="close-btn" onClick={onClose}>
-              <X size={20} />
-            </button>
-          </div>
+    <Modal
+      onClose={onClose}
+      maxWidth="960px"
+      ariaLabelledBy="cluster-detail-modal-title"
+      headerContent={(
+        <div>
+          <h2 id="cluster-detail-modal-title" style={{ fontSize: '1.4rem' }}>{cluster.name} — Fleet Telemetry Inspector</h2>
+          <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+            Provider: {cluster.provider} • ID: {cluster.cluster_id} • Status: <span style={{ color: cluster.overall_status === 'Healthy' ? '#10B981' : (cluster.overall_status === 'Warning' ? '#F59E0B' : (cluster.overall_status === 'Offline' ? '#94A3B8' : '#EF4444')), fontWeight: 600 }}>{cluster.overall_status}</span>
+          </p>
         </div>
+      )}
+      headerActions={(
+        <>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={handleAiScanAndHeal}
+            disabled={aiScanLoading || healingLoading}
+            style={{
+              padding: '6px 14px',
+              fontSize: '0.8rem',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              background: 'linear-gradient(135deg, rgba(139, 92, 246, 0.25), rgba(6, 182, 212, 0.25))',
+              border: '1px solid rgba(139, 92, 246, 0.5)',
+              color: '#E9D5FF',
+              cursor: (aiScanLoading || healingLoading) ? 'not-allowed' : 'pointer'
+            }}
+            title="Run connected AI Agent to scan cluster telemetry, diagnose failing pods, and queue verified self-healing"
+          >
+            {aiScanLoading ? <RefreshCw size={14} className="spin" /> : <Bot size={14} color="#C084FC" />}
+            <span>{aiScanLoading ? 'AI Scanning...' : '🤖 AI Scan & Heal'}</span>
+          </button>
+
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => {
+              const targetIssue = cluster.issues && cluster.issues[0];
+              const podName = targetIssue ? targetIssue.pod_name : (cluster.name.toLowerCase().replace(/\s+/g, '-') + '-api');
+              const namespace = targetIssue ? (targetIssue.namespace || 'default') : 'default';
+              const action = topRemediation.action;
+              handleSelfHeal(podName, namespace, action);
+            }}
+            disabled={healingLoading}
+            style={{
+              padding: '6px 14px',
+              fontSize: '0.8rem',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              background: cluster.overall_status === 'Offline'
+                ? 'linear-gradient(135deg, #64748B, #475569)'
+                : ((cluster.issues && cluster.issues.length > 0)
+                    ? topRemediation.badgeColor
+                    : 'linear-gradient(135deg, #10B981, #059669)'),
+              boxShadow: (cluster.issues && cluster.issues.length > 0 && cluster.overall_status !== 'Offline')
+                ? topRemediation.boxShadow
+                : 'none',
+              color: '#FFFFFF',
+              cursor: healingLoading ? 'not-allowed' : 'pointer'
+            }}
+            title={cluster.overall_status === 'Offline' ? 'Queue self-healing task for next agent reconnect' : topRemediation.description}
+          >
+            {healingLoading ? <RefreshCw size={14} className="spin" /> : <Zap size={14} />}
+            <span>
+              {healingLoading 
+                ? 'Healing...' 
+                : ((cluster.issues && cluster.issues.length > 0) 
+                    ? topRemediation.label
+                    : '⚡ 1-Click Self-Heal')}
+            </span>
+          </button>
+
+          {onDeleteCluster && (
+            <button 
+              type="button"
+              className="btn btn-secondary" 
+              onClick={() => {
+                if (window.confirm(`Disconnect and remove cluster '${cluster.name}' from your ZELQORA fleet?`)) {
+                  onDeleteCluster(cluster.cluster_id);
+                  onClose();
+                }
+              }}
+              style={{ padding: '6px 12px', fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '6px', color: '#F87171' }}
+            >
+              <Trash2 size={14} />
+              <span>Disconnect Cluster</span>
+            </button>
+          )}
+        </>
+      )}
+    >
 
         {/* Offline Cluster Notification Banner */}
         {cluster.overall_status === 'Offline' && (
@@ -1014,8 +1020,7 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }
             handleCopyCmd={handleCopyCmd}
           />
         )}
-      </div>
-    </div>
+    </Modal>
   );
 }
 

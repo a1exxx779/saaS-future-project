@@ -73,4 +73,86 @@ describe('Modal', () => {
     );
     expect(document.activeElement).toBe(input);
   });
+
+  it('traps Tab forward and Shift+Tab backward inside the modal', () => {
+    render(
+      <Modal onClose={vi.fn()} title="Focus Trap Test">
+        <button type="button">First Action</button>
+        <input aria-label="middle-input" />
+        <button type="button">Last Action</button>
+      </Modal>
+    );
+
+    const dialog = screen.getByRole('dialog');
+    const closeBtn = screen.getByLabelText('Close dialog');
+    const firstAction = screen.getByText('First Action');
+    const lastAction = screen.getByText('Last Action');
+
+    expect(document.activeElement).toBe(dialog);
+
+    // Tab from dialog container moves into first focusable (close button in header)
+    fireEvent.keyDown(document, { key: 'Tab' });
+    expect(document.activeElement).toBe(closeBtn);
+
+    // Shift+Tab from first focusable wraps to last focusable
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(lastAction);
+
+    // Tab from last focusable wraps back to first focusable
+    fireEvent.keyDown(document, { key: 'Tab' });
+    expect(document.activeElement).toBe(closeBtn);
+
+    // Explicitly move to first action and check dialog containment still holds
+    firstAction.focus();
+    expect(dialog.contains(document.activeElement)).toBe(true);
+  });
+
+  it('keeps Tab focus on the dialog container when no focusable descendants exist', () => {
+    render(
+      <Modal onClose={vi.fn()} showCloseButton={false} title="No Focusables">
+        <p>Read-only content</p>
+        <button type="button" disabled>
+          Disabled Button
+        </button>
+      </Modal>
+    );
+
+    const dialog = screen.getByRole('dialog');
+    expect(document.activeElement).toBe(dialog);
+
+    fireEvent.keyDown(document, { key: 'Tab' });
+    expect(document.activeElement).toBe(dialog);
+
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(dialog);
+  });
+
+  it('handles stacked modals so Escape and Tab affect only the topmost modal', () => {
+    const onCloseBottom = vi.fn();
+    const onCloseTop = vi.fn();
+
+    render(
+      <>
+        <Modal onClose={onCloseBottom} title="Bottom Modal">
+          <button type="button">Bottom Button</button>
+        </Modal>
+        <Modal onClose={onCloseTop} title="Top Modal">
+          <button type="button">Top Button</button>
+        </Modal>
+      </>
+    );
+
+    const topClose = screen.getAllByLabelText('Close dialog')[1];
+    const topButton = screen.getByText('Top Button');
+
+    // Tab wraps within Top Modal only
+    topButton.focus();
+    fireEvent.keyDown(document, { key: 'Tab' });
+    expect(document.activeElement).toBe(topClose);
+
+    // Escape closes only Top Modal, not Bottom Modal
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(onCloseTop).toHaveBeenCalledTimes(1);
+    expect(onCloseBottom).not.toHaveBeenCalled();
+  });
 });

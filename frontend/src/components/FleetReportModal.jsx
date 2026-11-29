@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { apiFetch } from '../api/client';
-import { X, FileText, Download, ShieldCheck, DollarSign, Clock, Zap, CheckCircle2, Copy } from 'lucide-react';
+import { FileText, Download, ShieldCheck, DollarSign, Clock, Zap, CheckCircle2, Copy } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
+import Modal from './Modal';
 
 export default function FleetReportModal({ clusters = [], onClose }) {
   const [activeView, setActiveView] = useState('dashboard'); // 'dashboard' | 'finops_radar' | 'markdown'
@@ -109,38 +110,41 @@ export default function FleetReportModal({ clusters = [], onClose }) {
   const costReport = costRadarData || getFallbackCostReport();
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-content" style={{ maxWidth: '900px', width: '95%', maxHeight: '88vh', display: 'flex', flexDirection: 'column' }} onClick={(e) => e.stopPropagation()}>
-        {/* Header */}
-        <div className="modal-header" style={{ borderBottom: '1px solid var(--border-color)', paddingBottom: '16px', marginBottom: '16px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <div style={{
-              width: '42px',
-              height: '42px',
-              borderRadius: '12px',
-              background: 'linear-gradient(135deg, rgba(6, 182, 212, 0.3), rgba(16, 185, 129, 0.3))',
-              border: '1px solid rgba(6, 182, 212, 0.5)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              boxShadow: '0 0 15px rgba(6, 182, 212, 0.4)'
-            }}>
-              <FileText size={22} color="var(--accent-cyan)" />
-            </div>
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <h2 style={{ fontSize: '1.3rem', fontWeight: 800, color: '#FFFFFF', margin: 0 }}>Executive Fleet Health & FinOps Report</h2>
-                <span className="badge" style={{ background: 'rgba(16, 185, 129, 0.2)', border: '1px solid rgba(16, 185, 129, 0.4)', color: '#34D399', fontSize: '0.72rem' }}>
-                  Enterprise Certified
-                </span>
-              </div>
-              <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '4px 0 0 0' }}>
-                Unified intelligence covering fleet availability, MTTR metrics, and cloud cost waste radar
-              </p>
-            </div>
+    <Modal
+      onClose={onClose}
+      maxWidth="900px"
+      contentStyle={{ width: '95%', maxHeight: '88vh', display: 'flex', flexDirection: 'column' }}
+      ariaLabelledBy="fleet-report-modal-title"
+      headerStyle={{ borderBottom: '1px solid var(--border-color)', paddingBottom: '16px', marginBottom: '16px' }}
+      headerContent={(
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          <div style={{
+            width: '42px',
+            height: '42px',
+            borderRadius: '12px',
+            background: 'linear-gradient(135deg, rgba(6, 182, 212, 0.3), rgba(16, 185, 129, 0.3))',
+            border: '1px solid rgba(6, 182, 212, 0.5)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            boxShadow: '0 0 15px rgba(6, 182, 212, 0.4)'
+          }}>
+            <FileText size={22} color="var(--accent-cyan)" />
           </div>
-          <button className="close-btn" onClick={onClose}><X size={20} /></button>
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <h2 id="fleet-report-modal-title" style={{ fontSize: '1.3rem', fontWeight: 800, color: '#FFFFFF', margin: 0 }}>Executive Fleet Health & FinOps Report</h2>
+              <span className="badge" style={{ background: 'rgba(16, 185, 129, 0.2)', border: '1px solid rgba(16, 185, 129, 0.4)', color: '#34D399', fontSize: '0.72rem' }}>
+                Enterprise Certified
+              </span>
+            </div>
+            <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '4px 0 0 0' }}>
+              Unified intelligence covering fleet availability, MTTR metrics, and cloud cost waste radar
+            </p>
+          </div>
         </div>
+      )}
+    >
 
         {/* View Switcher & Action Buttons */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '10px' }}>
@@ -427,9 +431,7 @@ export default function FleetReportModal({ clusters = [], onClose }) {
             </div>
           )}
         </div>
-
-      </div>
-    </div>
+    </Modal>
   );
 }
 

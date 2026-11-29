@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { BookOpen, Orbit, Shield, Zap, DollarSign, X, ArrowRight, Play, Activity } from 'lucide-react';
+import { BookOpen, Orbit, Shield, Zap, DollarSign, ArrowRight, Play, Activity } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
+import Modal from './Modal';
 
 export default function SplashScreenModal({ onClose, onOpenDocs, onOpenPresentation }) {
   const [dontShowAgain, setDontShowAgain] = useState(false);
@@ -14,21 +15,46 @@ export default function SplashScreenModal({ onClose, onOpenDocs, onOpenPresentat
   };
 
   return (
-    <div className="modal-overlay" onClick={handleDismiss} style={{ backdropFilter: 'blur(14px)', zIndex: 4000 }}>
-      <div 
-        className="modal-content" 
-        style={{ 
-          maxWidth: '880px', 
-          background: 'linear-gradient(135deg, #070A12 0%, #0F172A 100%)', 
-          border: '1px solid rgba(139, 92, 246, 0.45)',
-          boxShadow: '0 0 70px rgba(139, 92, 246, 0.35)',
-          padding: '36px',
-          borderRadius: '24px',
-          position: 'relative',
-          overflow: 'hidden'
-        }} 
-        onClick={(e) => e.stopPropagation()}
-      >
+    <Modal
+      onClose={handleDismiss}
+      maxWidth="880px"
+      ariaLabelledBy="splash-screen-modal-title"
+      overlayStyle={{ backdropFilter: 'blur(14px)', zIndex: 4000 }}
+      contentStyle={{
+        background: 'linear-gradient(135deg, #070A12 0%, #0F172A 100%)',
+        border: '1px solid rgba(139, 92, 246, 0.45)',
+        boxShadow: '0 0 70px rgba(139, 92, 246, 0.35)',
+        padding: '36px',
+        borderRadius: '24px',
+        position: 'relative',
+        overflow: 'hidden'
+      }}
+      headerStyle={{ alignItems: 'flex-start', marginBottom: '20px', position: 'relative', zIndex: 1 }}
+      headerContent={(
+        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+          <div style={{
+            width: '46px',
+            height: '46px',
+            borderRadius: '12px',
+            background: 'linear-gradient(135deg, #3B82F6, #8B5CF6)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            boxShadow: '0 0 20px rgba(139, 92, 246, 0.6)'
+          }}>
+            <Activity size={24} color="#FFFFFF" />
+          </div>
+          <div>
+            <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--accent-cyan)', letterSpacing: '0.1em', textTransform: 'uppercase' }}>
+              Fleet Intelligence & Autonomous Remediation
+            </div>
+            <h2 id="splash-screen-modal-title" style={{ fontSize: '1.8rem', fontWeight: 800, color: '#FFFFFF', letterSpacing: '0.02em', margin: 0 }}>
+              Welcome to ZELQORA
+            </h2>
+          </div>
+        </div>
+      )}
+    >
         {/* Background Ambient Glow */}
         <div style={{
           position: 'absolute',
@@ -39,33 +65,6 @@ export default function SplashScreenModal({ onClose, onOpenDocs, onOpenPresentat
           background: 'radial-gradient(circle, rgba(139, 92, 246, 0.28) 0%, transparent 70%)',
           pointerEvents: 'none'
         }} />
-
-        {/* Header with Close */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '20px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-            <div style={{
-              width: '46px',
-              height: '46px',
-              borderRadius: '12px',
-              background: 'linear-gradient(135deg, #3B82F6, #8B5CF6)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              boxShadow: '0 0 20px rgba(139, 92, 246, 0.6)'
-            }}>
-              <Activity size={24} color="#FFFFFF" />
-            </div>
-            <div>
-              <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--accent-cyan)', letterSpacing: '0.1em', textTransform: 'uppercase' }}>
-                Fleet Intelligence & Autonomous Remediation
-              </div>
-              <h2 style={{ fontSize: '1.8rem', fontWeight: 800, color: '#FFFFFF', letterSpacing: '0.02em', margin: 0 }}>
-                Welcome to ZELQORA
-              </h2>
-            </div>
-          </div>
-          <button className="close-btn" onClick={handleDismiss}><X size={20} /></button>
-        </div>
 
         {/* Hero Tagline & Slogan */}
         <div style={{
@@ -171,7 +170,6 @@ export default function SplashScreenModal({ onClose, onOpenDocs, onOpenPresentat
             </button>
           </div>
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 }

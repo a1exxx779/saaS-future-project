@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { apiFetch } from '../api/client';
-import { X, Award, Copy, ShieldCheck } from 'lucide-react';
+import { Award, Copy, ShieldCheck } from 'lucide-react';
+import Modal from './Modal';
 
 export default function ScorecardModal({ clusterId, onClose }) {
   const [scorecard, setScorecard] = useState(null);
@@ -22,20 +23,22 @@ export default function ScorecardModal({ clusterId, onClose }) {
   };
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-content" style={{ maxWidth: '650px' }} onClick={(e) => e.stopPropagation()}>
-        <div className="modal-header">
-          <div>
-            <h2 style={{ fontSize: '1.4rem', display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <Award color="#10B981" size={24} />
-              Cluster Health & SLA Scorecard
-            </h2>
-            <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginTop: '4px' }}>
-              Shareable client health report & uptime SLA certificate.
-            </p>
-          </div>
-          <button className="close-btn" onClick={onClose}><X size={20} /></button>
+    <Modal
+      onClose={onClose}
+      maxWidth="650px"
+      ariaLabelledBy="scorecard-modal-title"
+      headerContent={(
+        <div>
+          <h2 id="scorecard-modal-title" style={{ fontSize: '1.4rem', display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <Award color="#10B981" size={24} />
+            Cluster Health & SLA Scorecard
+          </h2>
+          <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginTop: '4px' }}>
+            Shareable client health report & uptime SLA certificate.
+          </p>
         </div>
+      )}
+    >
 
         {scorecard ? (
           <div>
@@ -100,8 +103,7 @@ export default function ScorecardModal({ clusterId, onClose }) {
         ) : (
           <div style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>Generating scorecard...</div>
         )}
-      </div>
-    </div>
+    </Modal>
   );
 }
 

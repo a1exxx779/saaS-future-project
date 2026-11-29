@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { apiFetch } from '../api/client';
-import { X, CheckCircle2, ShieldAlert, FileText } from 'lucide-react';
+import { CheckCircle2, ShieldAlert, FileText } from 'lucide-react';
+import Modal from './Modal';
 
 export default function IncidentHistoryModal({ onClose }) {
   const [incidents, setIncidents] = useState([]);
@@ -57,20 +58,22 @@ export default function IncidentHistoryModal({ onClose }) {
   }, []);
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-content" style={{ maxWidth: '980px' }} onClick={(e) => e.stopPropagation()}>
-        <div className="modal-header">
-          <div>
-            <h2 style={{ fontSize: '1.4rem', display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <ShieldAlert color="#EF4444" size={24} />
-              Cluster Incident Audit Log
-            </h2>
-            <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginTop: '4px' }}>
-              Real-time persistent audit log of all pod crashes, OOMKilled events, and node outages.
-            </p>
-          </div>
-          <button className="close-btn" onClick={onClose}><X size={20} /></button>
+    <Modal
+      onClose={onClose}
+      maxWidth="980px"
+      ariaLabelledBy="incident-history-modal-title"
+      headerContent={(
+        <div>
+          <h2 id="incident-history-modal-title" style={{ fontSize: '1.4rem', display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <ShieldAlert color="#EF4444" size={24} />
+            Cluster Incident Audit Log
+          </h2>
+          <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginTop: '4px' }}>
+            Real-time persistent audit log of all pod crashes, OOMKilled events, and node outages.
+          </p>
         </div>
+      )}
+    >
 
         {loading ? (
           <div style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>Loading incident audit history...</div>
@@ -155,8 +158,7 @@ export default function IncidentHistoryModal({ onClose }) {
             </tbody>
           </table>
         )}
-      </div>
-    </div>
+    </Modal>
   );
 }
 

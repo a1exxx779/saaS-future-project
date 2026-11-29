@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { ArrowRight, ArrowLeft, CheckCircle, X } from 'lucide-react';
+import { ArrowRight, ArrowLeft, CheckCircle } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
+import Modal from './Modal';
 
 export default function InteractiveDemoShowcase({ onClose }) {
   const [activeSlide, setActiveSlide] = useState(0);
@@ -79,40 +80,37 @@ export default function InteractiveDemoShowcase({ onClose }) {
   };
 
   return (
-    <div className="modal-overlay" onClick={onClose} style={{ backdropFilter: 'blur(16px)', zIndex: 4500 }}>
-      <div 
-        className="modal-content" 
-        style={{ 
-          maxWidth: '860px', 
-          background: '#070A12', 
-          border: `1px solid ${current.highlightColor}`,
-          boxShadow: `0 0 50px ${current.highlightColor}33`,
-          borderRadius: '24px',
-          padding: '0',
-          overflow: 'hidden',
-          transition: 'all 0.3s ease'
-        }} 
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Presentation Header Bar */}
-        <div style={{
-          background: '#0F172A',
-          padding: '16px 24px',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          borderBottom: '1px solid var(--border-color)'
-        }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <span className="badge" style={{ background: `${current.highlightColor}22`, color: current.highlightColor, border: `1px solid ${current.highlightColor}55`, fontWeight: 700 }}>
-              {current.badge}
-            </span>
-            <span style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-              Interactive Feature Demo • Step {activeSlide + 1} of {slides.length}
-            </span>
-          </div>
-          <button className="close-btn" onClick={onClose}><X size={18} /></button>
+    <Modal
+      onClose={onClose}
+      maxWidth="860px"
+      ariaLabel="Interactive Feature Demo"
+      overlayStyle={{ backdropFilter: 'blur(16px)', zIndex: 4500 }}
+      contentStyle={{
+        background: '#070A12',
+        border: `1px solid ${current.highlightColor}`,
+        boxShadow: `0 0 50px ${current.highlightColor}33`,
+        borderRadius: '24px',
+        padding: '0',
+        overflow: 'hidden',
+        transition: 'all 0.3s ease'
+      }}
+      headerStyle={{
+        background: '#0F172A',
+        padding: '16px 24px',
+        borderBottom: '1px solid var(--border-color)',
+        marginBottom: 0
+      }}
+      headerContent={(
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <span className="badge" style={{ background: `${current.highlightColor}22`, color: current.highlightColor, border: `1px solid ${current.highlightColor}55`, fontWeight: 700 }}>
+            {current.badge}
+          </span>
+          <span style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+            Interactive Feature Demo • Step {activeSlide + 1} of {slides.length}
+          </span>
         </div>
+      )}
+    >
 
         {/* Slide Body */}
         <div style={{ padding: '32px' }}>
@@ -181,7 +179,6 @@ export default function InteractiveDemoShowcase({ onClose }) {
             </div>
           </div>
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 }

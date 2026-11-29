@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Sparkles, Check, ShieldCheck, Zap, X } from 'lucide-react';
+import { Sparkles, Check, ShieldCheck, Zap } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
+import Modal from './Modal';
 
 export default function UpgradeModal({ onClose, onUpgradeSuccess }) {
   const [selectedPlan, setSelectedPlan] = useState('enterprise');
@@ -17,33 +18,36 @@ export default function UpgradeModal({ onClose, onUpgradeSuccess }) {
   };
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-content" style={{ maxWidth: '820px', padding: '32px', background: 'linear-gradient(135deg, #0F172A, #0B0F1D)', border: '1px solid rgba(139, 92, 246, 0.4)' }} onClick={(e) => e.stopPropagation()}>
-        <div className="modal-header">
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <div style={{
-              width: '40px',
-              height: '40px',
-              borderRadius: '12px',
-              background: 'linear-gradient(135deg, #8B5CF6, #06B6D4)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              boxShadow: '0 0 20px rgba(139, 92, 246, 0.5)'
-            }}>
-              <Sparkles size={22} color="#FFFFFF" />
-            </div>
-            <div>
-              <h2 style={{ fontSize: '1.4rem', fontWeight: 800, color: '#FFFFFF', fontFamily: 'var(--font-heading)' }}>
-                Upgrade to ZELQORA Enterprise Fleet
-              </h2>
-              <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-                Unlock AI 1-Liner Fixes, 99.98% SLA Certificates & Unlimited Cluster Monitoring
-              </p>
-            </div>
+    <Modal
+      onClose={onClose}
+      maxWidth="820px"
+      ariaLabelledBy="upgrade-modal-title"
+      contentStyle={{ padding: '32px', background: 'linear-gradient(135deg, #0F172A, #0B0F1D)', border: '1px solid rgba(139, 92, 246, 0.4)' }}
+      headerContent={(
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          <div style={{
+            width: '40px',
+            height: '40px',
+            borderRadius: '12px',
+            background: 'linear-gradient(135deg, #8B5CF6, #06B6D4)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            boxShadow: '0 0 20px rgba(139, 92, 246, 0.5)'
+          }}>
+            <Sparkles size={22} color="#FFFFFF" />
           </div>
-          <button className="close-btn" onClick={onClose}><X size={20} /></button>
+          <div>
+            <h2 id="upgrade-modal-title" style={{ fontSize: '1.4rem', fontWeight: 800, color: '#FFFFFF', fontFamily: 'var(--font-heading)' }}>
+              Upgrade to ZELQORA Enterprise Fleet
+            </h2>
+            <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+              Unlock AI 1-Liner Fixes, 99.98% SLA Certificates & Unlimited Cluster Monitoring
+            </p>
+          </div>
         </div>
+      )}
+    >
 
         {/* Pricing Cards Grid */}
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px', margin: '24px 0' }}>
@@ -117,7 +121,6 @@ export default function UpgradeModal({ onClose, onUpgradeSuccess }) {
             </button>
           </div>
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 }
