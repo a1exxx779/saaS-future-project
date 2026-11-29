@@ -207,9 +207,167 @@ def collect_pvc_claims(pods_list: list | None = None) -> list[dict]:
                 "storage_class": str(spec.get("storageClassName") or "default"),
                 "is_orphaned": is_orphaned,
             })
-    except Exception:
+    except Exception as exc:
+        logger.debug("PVC collection skipped: %s", exc)
         return []
     return pvcs_out
+
+
+def _extract_pod_configmap_refs(spec: dict | None) -> list[str]:
+    """Extracts sorted unique ConfigMap names mounted or injected into a PodSpec."""
+    if not isinstance(spec, dict):
+        return []
+    refs: set[str] = set()
+    for vol in spec.get("volumes") or []:
+        if not isinstance(vol, dict):
+            continue
+        cm = vol.get("configMap")
+        if isinstance(cm, dict) and cm.get("name"):
+            refs.add(str(cm["name"]))
+        proj = vol.get("projected")
+        if isinstance(proj, dict):
+            for src in proj.get("sources") or []:
+                if isinstance(src, dict) and isinstance(src.get("configMap"), dict) and src["configMap"].get("name"):
+                    refs.add(str(src["configMap"]["name"]))
+
+    all_ctrs = list(spec.get("containers") or []) + list(spec.get("initContainers") or [])
+    for ctr in all_ctrs:
+        if not isinstance(ctr, dict):
+            continue
+        for ef in ctr.get("envFrom") or []:
+            if isinstance(ef, dict) and isinstance(ef.get("configMapRef"), dict) and ef["configMapRef"].get("name"):
+                refs.add(str(ef["configMapRef"]["name"]))
+        for env_item in ctr.get("env") or []:
+            if not isinstance(env_item, dict):
+                continue
+            vf = env_item.get("valueFrom")
+            if isinstance(vf, dict) and isinstance(vf.get("configMapKeyRef"), dict) and vf["configMapKeyRef"].get("name"):
+                refs.add(str(vf["configMapKeyRef"]["name"]))
+    return sorted(refs)
+
+
+def _compute_pod_template_hash(spec: dict | None, containers: list | None) -> str:
+    """Computes an irreversible 12-char SHA-256 digest over PodSpec images, args, env keys/refs, and limits (never exporting plaintext env values)."""
+    canonical_ctrs = []
+    for c in containers or []:
+        if not isinstance(c, dict):
+            continue
+        env_fingerprints = []
+        for e in c.get("env") or []:
+            if not isinstance(e, dict):
+                continue
+            e_name = str(e.get("name") or "")
+            val_raw = str(e.get("value") or "")
+            vf_raw = json.dumps(e.get("valueFrom") or {}, sort_keys=True)
+            val_digest = hashlib.sha256(f"{val_raw}|{vf_raw}".encode("utf-8")).hexdigest()[:8]
+            env_fingerprints.append(f"{e_name}:{val_digest}")
+        canonical_ctrs.append({
+            "name": c.get("name", ""),
+            "image": c.get("image", ""),
+            "command": c.get("command") or [],
+            "args": c.get("args") or [],
+            "env": sorted(env_fingerprints),
+            "limits": ((c.get("resources") or {}).get("limits") or {}),
+        })
+    payload = {
+        "containers": canonical_ctrs,
+        "configmap_refs": _extract_pod_configmap_refs(spec),
+        "service_account": (spec or {}).get("serviceAccountName", ""),
+    }
+    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()[:12]
+
+
+def collect_deployment_revisions() -> list[dict]:
+    """Collects Deployment rollout revisions and referenced ConfigMaps across all namespaces."""
+    deployments_out: list[dict] = []
+    try:
+        res = subprocess.run(
+            ["kubectl", "get", "deployments", "-A", "-o", "json"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=3.5,
+        )
+        if res.returncode != 0 or not res.stdout.strip():
+            return []
+        data = json.loads(res.stdout)
+        for item in (data.get("items") or [])[:200]:
+            if not isinstance(item, dict):
+                continue
+            meta = item.get("metadata") or {}
+            spec = item.get("spec") or {}
+            status = item.get("status") or {}
+            name = str(meta.get("name") or "").strip()
+            if not name:
+                continue
+            ns = str(meta.get("namespace") or "default")
+            annotations = meta.get("annotations") or {}
+            revision = str(
+                annotations.get("deployment.kubernetes.io/revision")
+                or meta.get("generation")
+                or "1"
+            )
+            tmpl_spec = ((spec.get("template") or {}).get("spec") or {})
+            ctrs = tmpl_spec.get("containers") or []
+            deployments_out.append({
+                "name": name,
+                "namespace": ns,
+                "revision": revision,
+                "generation": int(meta.get("generation") or 1),
+                "replicas": int(spec.get("replicas") or 0),
+                "updated_replicas": int(status.get("updatedReplicas") or 0),
+                "ready_replicas": int(status.get("readyReplicas") or 0),
+                "configmap_refs": _extract_pod_configmap_refs(tmpl_spec),
+                "pod_template_hash": _compute_pod_template_hash(tmpl_spec, ctrs),
+            })
+    except Exception as exc:
+        logger.debug("Deployment revision collection skipped: %s", exc)
+        return []
+    return deployments_out
+
+
+def collect_configmap_hashes(referenced_cms: set[tuple[str, str]] | None = None) -> list[dict]:
+    """Computes local SHA-256 content hashes for ConfigMaps without transmitting raw ConfigMap data values."""
+    cms_out: list[dict] = []
+    try:
+        res = subprocess.run(
+            ["kubectl", "get", "configmaps", "-A", "-o", "json"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=3.5,
+        )
+        if res.returncode != 0 or not res.stdout.strip():
+            return []
+        data = json.loads(res.stdout)
+        for item in data.get("items") or []:
+            if not isinstance(item, dict):
+                continue
+            meta = item.get("metadata") or {}
+            name = str(meta.get("name") or "").strip()
+            ns = str(meta.get("namespace") or "default")
+            if not name:
+                continue
+            if name == "kube-root-ca.crt" and (not referenced_cms or (ns, name) not in referenced_cms):
+                continue
+            cm_data = item.get("data") if isinstance(item.get("data"), dict) else {}
+            bin_data = item.get("binaryData") if isinstance(item.get("binaryData"), dict) else {}
+            digest = hashlib.sha256(
+                json.dumps({"data": cm_data, "binaryData": bin_data}, sort_keys=True).encode("utf-8")
+            ).hexdigest()[:12]
+            cms_out.append({
+                "name": name,
+                "namespace": ns,
+                "data_hash": digest,
+                "key_count": len(cm_data) + len(bin_data),
+                "resource_version": str(meta.get("resourceVersion") or ""),
+            })
+            if len(cms_out) >= 200:
+                break
+    except Exception as exc:
+        logger.debug("ConfigMap hash collection skipped: %s", exc)
+        return []
+    return cms_out
 
 
 def scan_images_with_trivy(workloads: list[dict]) -> list[dict]:
@@ -302,6 +460,17 @@ def collect_cluster_telemetry(cluster_name: str):
     ns_mem_req = {}
     ns_cpu_use = {}
     ns_mem_use = {}
+    deployments = collect_deployment_revisions()
+    dep_rev_map = {
+        (d["namespace"], d["name"]): d["revision"]
+        for d in deployments
+        if d.get("name") and d.get("revision")
+    }
+    referenced_cms: set[tuple[str, str]] = {
+        (d["namespace"], cm)
+        for d in deployments
+        for cm in (d.get("configmap_refs") or [])
+    }
 
     for p in pods_list:
         metadata = p.get("metadata", {})
@@ -356,6 +525,11 @@ def collect_cluster_telemetry(cluster_name: str):
             if isinstance(c, dict)
         }
         primary_image = (containers[0].get("image") or "").strip() if containers and isinstance(containers[0], dict) else ""
+        pod_cm_refs = _extract_pod_configmap_refs(spec)
+        for cm_n in pod_cm_refs:
+            referenced_cms.add((ns, cm_n))
+        pod_tmpl_hash = _compute_pod_template_hash(spec, containers)
+        pod_dep_rev = dep_rev_map.get((ns, infer_deployment_name(pod_name)))
 
         for cs in all_containers:
             if pod_name in seen_pods:
@@ -378,6 +552,9 @@ def collect_cluster_telemetry(cluster_name: str):
                         "restart_count": restarts,
                         "container_name": c_name,
                         "image": container_images.get(c_name, primary_image),
+                        "deployment_revision": pod_dep_rev,
+                        "configmap_refs": pod_cm_refs,
+                        "pod_template_hash": pod_tmpl_hash,
                         "message": waiting.get("message") or f"Container {c_name} in {reason}",
                         "last_reason": reason,
                         "node_name": p.get("spec", {}).get("nodeName", "node"),
@@ -399,6 +576,9 @@ def collect_cluster_telemetry(cluster_name: str):
                     "restart_count": restarts,
                     "container_name": c_name,
                     "image": container_images.get(c_name, primary_image),
+                    "deployment_revision": pod_dep_rev,
+                    "configmap_refs": pod_cm_refs,
+                    "pod_template_hash": pod_tmpl_hash,
                     "message": f"Exit code {exit_code}: {terminated.get('reason', 'Failed')}",
                     "last_reason": f"Exit code {exit_code}",
                     "node_name": p.get("spec", {}).get("nodeName", "node"),
@@ -418,6 +598,9 @@ def collect_cluster_telemetry(cluster_name: str):
                 "namespace": ns,
                 "pod_name": pod_name,
                 "image": primary_image,
+                "deployment_revision": pod_dep_rev,
+                "configmap_refs": pod_cm_refs,
+                "pod_template_hash": pod_tmpl_hash,
                 "ready": f"{ready_c}/{total_c}",
                 "status": "Warning" if is_warn else phase,
                 "memory_pct": mem_pct,
@@ -439,6 +622,7 @@ def collect_cluster_telemetry(cluster_name: str):
         })
 
     pvcs = collect_pvc_claims(pods_list)
+    configmaps = collect_configmap_hashes(referenced_cms)
     trivy_findings = scan_images_with_trivy(workloads)
     if trivy_findings:
         security_findings.extend(trivy_findings)
@@ -455,6 +639,8 @@ def collect_cluster_telemetry(cluster_name: str):
         "issues": issues,
         "namespaces": namespaces,
         "workloads": workloads,
+        "deployments": deployments,
+        "configmaps": configmaps,
         "pvcs": pvcs,
         "security_findings": security_findings[:50],
         "pushed_at": datetime.now(timezone.utc).isoformat()
