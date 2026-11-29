@@ -117,6 +117,10 @@ class PodIssue(BaseModel):
     status: str  # "CrashLoopBackOff", "OOMKilled", "ImagePullBackOff", "Pending", "Error"
     restart_count: int = 0
     container_name: Optional[str] = "main"
+    image: Optional[str] = None
+    deployment_revision: Optional[str] = None
+    configmap_refs: Optional[list[str]] = None
+    pod_template_hash: Optional[str] = None
     message: Optional[str] = None
     last_reason: Optional[str] = None
     node_name: Optional[str] = None
@@ -170,6 +174,8 @@ class ClusterOverview(BaseModel):
     issues: list[PodIssue] = []
     namespaces: list[NamespaceUsage] = []
     workloads: list[WorkloadSummary] = []
+    deployments: list[dict] = []
+    configmaps: list[dict] = []
     security_findings: list[dict] = []
     last_checked_at: str
     agent_version: Optional[str] = None
