@@ -32,7 +32,10 @@ def _as_dict(item: Any) -> dict[str, Any]:
     return {}
 
 
-def _collect_image_map(items: Optional[list[Any]]) -> dict[tuple[str, str], str]:
+def _collect_image_map(
+    items: Optional[list[Any]],
+    deployments: Optional[list[Any]] = None,
+) -> dict[tuple[str, str], str]:
     images: dict[tuple[str, str], str] = {}
     for raw in items or []:
         obj = _as_dict(raw)
@@ -41,10 +44,21 @@ def _collect_image_map(items: Optional[list[Any]]) -> dict[tuple[str, str], str]
         img = str(obj.get("image") or "").strip()
         if pod and img:
             images[(ns, base_workload_name(str(pod)))] = img
+    # Authoritative Deployment spec image overrides transient multi-ReplicaSet pod ordering during rollouts
+    for raw in deployments or []:
+        obj = _as_dict(raw)
+        dep_name = str(obj.get("name") or "").strip()
+        ns = str(obj.get("namespace") or "default")
+        dep_img = str(obj.get("image") or "").strip()
+        if dep_name and dep_img:
+            images[(ns, dep_name)] = dep_img
     return images
 
 
-def _collect_template_hash_map(items: Optional[list[Any]]) -> dict[tuple[str, str], str]:
+def _collect_template_hash_map(
+    items: Optional[list[Any]],
+    deployments: Optional[list[Any]] = None,
+) -> dict[tuple[str, str], str]:
     hashes: dict[tuple[str, str], str] = {}
     for raw in items or []:
         obj = _as_dict(raw)
@@ -53,6 +67,14 @@ def _collect_template_hash_map(items: Optional[list[Any]]) -> dict[tuple[str, st
         th = str(obj.get("pod_template_hash") or "").strip()
         if pod and th:
             hashes[(ns, base_workload_name(str(pod)))] = th
+    # Authoritative Deployment pod_template_hash prevents rollout flip-flopping between old/new ReplicaSets
+    for raw in deployments or []:
+        obj = _as_dict(raw)
+        dep_name = str(obj.get("name") or "").strip()
+        ns = str(obj.get("namespace") or "default")
+        dep_th = str(obj.get("pod_template_hash") or "").strip()
+        if dep_name and dep_th:
+            hashes[(ns, dep_name)] = dep_th
     return hashes
 
 
@@ -129,11 +151,33 @@ def _collect_configmap_hashes(configmaps: Optional[list[Any]]) -> dict[tuple[str
 
 def _invalidate_diagnosis_cache_for_workload(cluster_id: str, workload: str) -> None:
     try:
-        from app.services.analysis_worker import _DIAGNOSIS_CACHE
+        from app.config import settings
+        from app.services.analysis_worker import DIAG_CACHE_PREFIX, _DIAGNOSIS_CACHE
 
-        stale_keys = [k for k in list(_DIAGNOSIS_CACHE.keys()) if k.startswith(f"{cluster_id}:{workload}")]
+        def _matches_workload_key(cache_key: str) -> bool:
+            # cache_key format: "{cluster_id}:{pod_name}:{status}:{bucket}"
+            parts = cache_key.split(":", 2)
+            if len(parts) < 2 or parts[0] != cluster_id:
+                return False
+            cached_pod = parts[1]
+            return cached_pod == workload or base_workload_name(cached_pod) == workload
+
+        stale_keys = [k for k in list(_DIAGNOSIS_CACHE.keys()) if _matches_workload_key(k)]
         for k in stale_keys:
             _DIAGNOSIS_CACHE.pop(k, None)
+
+        if settings.REDIS_URL:
+            import redis
+
+            client = redis.from_url(settings.REDIS_URL, socket_connect_timeout=0.5, socket_timeout=0.5)
+            try:
+                for rk in client.scan_iter(match=f"{DIAG_CACHE_PREFIX}{cluster_id}:{workload}*", count=50):
+                    rk_str = rk.decode("utf-8") if isinstance(rk, bytes) else str(rk)
+                    short_key = rk_str[len(DIAG_CACHE_PREFIX) :]
+                    if _matches_workload_key(short_key):
+                        client.delete(rk)
+            finally:
+                client.close()
     except Exception as exc:
         logger.debug("Diagnosis cache invalidation skipped: %s", exc)
 
@@ -180,9 +224,9 @@ def detect_and_record_telemetry_changes(
 
     # 1. Container image diffs
     prev_images = _collect_image_map(prev_raw.get("workloads"))
-    prev_images.update(_collect_image_map(prev_raw.get("issues")))
+    prev_images.update(_collect_image_map(prev_raw.get("issues"), prev_raw.get("deployments")))
     curr_images = _collect_image_map(curr_workloads)
-    curr_images.update(_collect_image_map(curr_issues))
+    curr_images.update(_collect_image_map(curr_issues, curr_deployments))
 
     for (ns, workload), new_img in curr_images.items():
         old_img = prev_images.get((ns, workload))
@@ -224,9 +268,9 @@ def detect_and_record_telemetry_changes(
 
     # 4. PodSpec template hash diffs (env/command/limits changes when image itself stayed identical)
     prev_th = _collect_template_hash_map(prev_raw.get("workloads"))
-    prev_th.update(_collect_template_hash_map(prev_raw.get("issues")))
+    prev_th.update(_collect_template_hash_map(prev_raw.get("issues"), prev_raw.get("deployments")))
     curr_th = _collect_template_hash_map(curr_workloads)
-    curr_th.update(_collect_template_hash_map(curr_issues))
+    curr_th.update(_collect_template_hash_map(curr_issues, curr_deployments))
     for (ns, workload), new_h in curr_th.items():
         if (ns, workload) in image_changed_workloads:
             continue

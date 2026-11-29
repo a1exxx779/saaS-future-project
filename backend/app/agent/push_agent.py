@@ -309,6 +309,7 @@ def collect_deployment_revisions() -> list[dict]:
             )
             tmpl_spec = ((spec.get("template") or {}).get("spec") or {})
             ctrs = tmpl_spec.get("containers") or []
+            dep_primary_img = (ctrs[0].get("image") or "").strip() if ctrs and isinstance(ctrs[0], dict) else ""
             deployments_out.append({
                 "name": name,
                 "namespace": ns,
@@ -317,6 +318,7 @@ def collect_deployment_revisions() -> list[dict]:
                 "replicas": int(spec.get("replicas") or 0),
                 "updated_replicas": int(status.get("updatedReplicas") or 0),
                 "ready_replicas": int(status.get("readyReplicas") or 0),
+                "image": dep_primary_img,
                 "configmap_refs": _extract_pod_configmap_refs(tmpl_spec),
                 "pod_template_hash": _compute_pod_template_hash(tmpl_spec, ctrs),
             })
@@ -340,6 +342,8 @@ def collect_configmap_hashes(referenced_cms: set[tuple[str, str]] | None = None)
         if res.returncode != 0 or not res.stdout.strip():
             return []
         data = json.loads(res.stdout)
+        referenced_items: list[dict] = []
+        other_items: list[dict] = []
         for item in data.get("items") or []:
             if not isinstance(item, dict):
                 continue
@@ -348,8 +352,15 @@ def collect_configmap_hashes(referenced_cms: set[tuple[str, str]] | None = None)
             ns = str(meta.get("namespace") or "default")
             if not name:
                 continue
-            if name == "kube-root-ca.crt" and (not referenced_cms or (ns, name) not in referenced_cms):
+            is_ref = bool(referenced_cms and (ns, name) in referenced_cms)
+            if name == "kube-root-ca.crt" and not is_ref:
                 continue
+            (referenced_items if is_ref else other_items).append(item)
+
+        for item in (referenced_items + other_items)[:200]:
+            meta = item.get("metadata") or {}
+            name = str(meta.get("name") or "").strip()
+            ns = str(meta.get("namespace") or "default")
             cm_data = item.get("data") if isinstance(item.get("data"), dict) else {}
             bin_data = item.get("binaryData") if isinstance(item.get("binaryData"), dict) else {}
             digest = hashlib.sha256(
@@ -362,8 +373,6 @@ def collect_configmap_hashes(referenced_cms: set[tuple[str, str]] | None = None)
                 "key_count": len(cm_data) + len(bin_data),
                 "resource_version": str(meta.get("resourceVersion") or ""),
             })
-            if len(cms_out) >= 200:
-                break
     except Exception as exc:
         logger.debug("ConfigMap hash collection skipped: %s", exc)
         return []

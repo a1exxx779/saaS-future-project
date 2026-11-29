@@ -131,20 +131,28 @@ async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None
             p_events = list(iss_dict.get("recent_events") or [])
             current_mem_mb = iss_dict.get("memory_limit_mb")
 
-            # Step 20.5: Feed recent tracked image/ConfigMap/revision diffs into AI context
+            # Step 20.5: Feed recent tracked image/ConfigMap/revision diffs (scoped to namespace + exact workload) into AI context
+            from app.services.change_tracking_service import base_workload_name
+
+            p_base = base_workload_name(p_name)
             recent_changes = (
                 db.query(IncidentEventDB)
                 .filter(
                     IncidentEventDB.cluster_id == cluster_id,
                     IncidentEventDB.event_type == "CHANGE_TRACKED",
+                    (IncidentEventDB.namespace == p_ns) | (IncidentEventDB.namespace.is_(None)),
                 )
                 .order_by(IncidentEventDB.ts.desc())
-                .limit(3)
+                .limit(10)
                 .all()
             )
+            matched_changes = 0
             for chg in recent_changes:
-                if not chg.pod_name or chg.pod_name == p_name or p_name.startswith(chg.pod_name):
+                if not chg.pod_name or chg.pod_name == p_name or chg.pod_name == p_base:
                     p_events.append(f"[Recent Change] {chg.details}")
+                    matched_changes += 1
+                    if matched_changes >= 3:
+                        break
 
             diag = get_cached_diagnosis(cluster_id, p_name, p_status, p_restarts)
             obs_ctx: Optional[dict[str, Any]] = None
