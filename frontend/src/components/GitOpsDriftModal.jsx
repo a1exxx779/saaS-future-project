@@ -1,6 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { apiFetch } from '../api/client';
-import { X, GitBranch, RefreshCw, CheckCircle2, AlertTriangle, ArrowRight, ShieldCheck, Terminal, Sparkles, ExternalLink, GitCommit, FolderGit2, Plug, Lock, Check } from 'lucide-react';
+import { X, GitBranch, RefreshCw, CheckCircle2, ShieldCheck, Sparkles, GitCommit, FolderGit2, Plug } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 import BranchCombobox from './BranchCombobox';
 
@@ -21,7 +21,7 @@ export default function GitOpsDriftModal({ onClose }) {
   const [targetBranch, setTargetBranch] = useState('main');
   const [availableBranches, setAvailableBranches] = useState(['main', 'develop', 'master', 'staging', 'release/v1.0']);
 
-  const fetchDrift = async (branchToFetch = targetBranch) => {
+  const fetchDrift = useCallback(async (branchToFetch = 'main') => {
     setLoading(true);
     try {
       const res = await apiFetch(`/api/v1/gitops/drift?branch=${encodeURIComponent(branchToFetch)}`);
@@ -30,7 +30,7 @@ export default function GitOpsDriftModal({ onClose }) {
         setDriftData(data);
         if (data.target_branch) setTargetBranch(data.target_branch);
         if (data.available_branches) setAvailableBranches(data.available_branches);
-        if (data.git_repo_url && !repoUrlInput) setRepoUrlInput(data.git_repo_url);
+        if (data.git_repo_url) setRepoUrlInput((prev) => prev || data.git_repo_url);
       } else {
         setDriftData(getFallbackDriftData(branchToFetch));
       }
@@ -40,11 +40,11 @@ export default function GitOpsDriftModal({ onClose }) {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    fetchDrift();
-  }, []);
+    fetchDrift('main');
+  }, [fetchDrift]);
 
   const handleConnectRepository = async (e) => {
     e.preventDefault();
@@ -74,7 +74,7 @@ export default function GitOpsDriftModal({ onClose }) {
       } else {
         setConnectMessage({ type: 'error', text: data.detail || 'Failed to connect to Git repository.' });
       }
-    } catch (e) {
+    } catch {
       setConnectMessage({ type: 'error', text: 'Network connection failed while connecting to repository.' });
     } finally {
       setIsConnectingRepo(false);

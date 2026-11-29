@@ -1,13 +1,11 @@
 import React, { useState } from 'react';
-import { Trash2, ShieldCheck, AlertTriangle, ArrowUpDown, Zap, Search } from 'lucide-react';
+import { Trash2, ArrowUpDown } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 
 export default function FleetCompactTable({
   clusters,
   onSelectCluster,
   handleDeleteCluster,
-  searchQuery,
-  setSearchQuery
 }) {
   const [sortField, setSortField] = useState('problematic_pods_count');
   const [sortAsc, setSortAsc] = useState(false); // Default: Failing clusters first!

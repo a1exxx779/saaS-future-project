@@ -1,15 +1,14 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { 
-  ZoomIn, ZoomOut, Maximize2, Minimize2, Orbit, Sparkles, SearchX, 
-  AlertTriangle, RotateCcw, Filter, CheckCircle2, AlertCircle, ShieldAlert,
-  Server, Cloud
+  ZoomIn, ZoomOut, Maximize2, Minimize2, Orbit, Sparkles,
+  AlertTriangle, RotateCcw, Filter
 } from 'lucide-react';
 import FleetUniverse3D from './FleetUniverse3D';
 import InUniverseClusterHUD from './InUniverseClusterHUD';
 import ClusterCombobox from './ClusterCombobox';
 import { soundFx } from '../utils/audioFx';
 
-export default function FleetUniverseOrbit({ clusters, rawClusters, searchQuery, onClearSearch, onSelectCluster }) {
+export default function FleetUniverseOrbit({ clusters, searchQuery, onSelectCluster }) {
   const [is3DMode, setIs3DMode] = useState(false);
   const [zoomLevel, setZoomLevel] = useState(1);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -21,10 +20,10 @@ export default function FleetUniverseOrbit({ clusters, rawClusters, searchQuery,
   const containerRef = useRef(null);
 
   const hasActiveSearch = Boolean(searchQuery && searchQuery.trim().length > 0);
-  const rawList = (clusters && clusters.length > 0) ? clusters : [];
+  const rawList = useMemo(() => ((clusters && clusters.length > 0) ? clusters : []), [clusters]);
 
   // Filter clusters by health status lens
-  const displayList = rawList.filter((c) => {
+  const displayList = useMemo(() => rawList.filter((c) => {
     if (statusFilter === 'OFFLINE') {
       return c.overall_status === 'Offline';
     }
@@ -38,7 +37,7 @@ export default function FleetUniverseOrbit({ clusters, rawClusters, searchQuery,
       return c.overall_status === 'Healthy' && (c.problematic_pods_count || 0) === 0 && c.overall_status !== 'Offline';
     }
     return true;
-  });
+  }), [rawList, statusFilter]);
 
   const totalClusters = displayList.length;
   const isHighDensity = totalClusters > 15;
@@ -49,6 +48,15 @@ export default function FleetUniverseOrbit({ clusters, rawClusters, searchQuery,
   const criticalCount = rawList.filter(c => (c.overall_status === 'Critical' || (c.problematic_pods_count || 0) > 2) && c.overall_status !== 'Offline').length;
   const warningCount = rawList.filter(c => (c.overall_status === 'Warning' || ((c.problematic_pods_count || 0) > 0 && (c.problematic_pods_count || 0) <= 2)) && c.overall_status !== 'Critical' && c.overall_status !== 'Offline').length;
   const healthyCount = rawList.filter(c => c.overall_status === 'Healthy' && (c.problematic_pods_count || 0) === 0 && c.overall_status !== 'Offline').length;
+
+  const handleClusterClick = useCallback((c) => {
+    soundFx.playOrbitPing();
+    if (isFullscreen) {
+      setActiveFullscreenCluster(c);
+    } else if (onSelectCluster) {
+      onSelectCluster(c);
+    }
+  }, [isFullscreen, onSelectCluster]);
 
   // Listen to fullscreen changes from browser (e.g. user pressed Esc)
   useEffect(() => {
@@ -89,7 +97,7 @@ export default function FleetUniverseOrbit({ clusters, rawClusters, searchQuery,
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [activeFullscreenCluster, displayList, selectedClusterIndex]);
+  }, [activeFullscreenCluster, displayList, selectedClusterIndex, handleClusterClick]);
 
   // --- MATHEMATICAL MULTI-TIER FIBONACCI ORBITAL LAYOUT ---
   const offlineClusters = displayList.filter(c => c.overall_status === 'Offline');
@@ -161,15 +169,6 @@ export default function FleetUniverseOrbit({ clusters, rawClusters, searchQuery,
       if (document.exitFullscreen) {
         document.exitFullscreen();
       }
-    }
-  };
-
-  const handleClusterClick = (c) => {
-    soundFx.playOrbitPing();
-    if (isFullscreen) {
-      setActiveFullscreenCluster(c);
-    } else if (onSelectCluster) {
-      onSelectCluster(c);
     }
   };
 

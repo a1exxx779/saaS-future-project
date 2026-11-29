@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { apiFetch } from '../api/client';
-import { X, Server, AlertTriangle, ShieldCheck, Zap, Activity, ExternalLink, RefreshCw, Cpu, Layers } from 'lucide-react';
+import { X, Server, AlertTriangle, ShieldCheck, Zap, ExternalLink, RefreshCw } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 
 export default function InUniverseClusterHUD({

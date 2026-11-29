@@ -1,12 +1,12 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { apiFetch } from '../api/client';
-import { Terminal as TerminalIcon, X, Copy, Check, Trash2, ArrowUpRight, ShieldCheck, Activity } from 'lucide-react';
+import { X, Copy, Check, Trash2, ArrowUpRight } from 'lucide-react';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 import { soundFx } from '../utils/audioFx';
 
-export default function TerminalModal({ clusters = [], onClose }) {
+export default function TerminalModal({ onClose }) {
   const [wsStatus, setWsStatus] = useState('connecting'); // 'connected', 'connecting', 'disconnected'
   const [copied, setCopied] = useState(false);
 

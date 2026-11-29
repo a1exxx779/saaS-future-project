@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Server, AlertTriangle, ShieldCheck, Activity } from 'lucide-react';
+import { Activity } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 
 export default function FleetHoneycombHeatmap({ clusters, onSelectCluster }) {
@@ -90,7 +90,6 @@ export default function FleetHoneycombHeatmap({ clusters, onSelectCluster }) {
       }}>
         {clusters.map((c) => {
           const isOffline = c.overall_status === 'Offline';
-          const isHealthy = !isOffline && c.overall_status === 'Healthy' && (c.problematic_pods_count || 0) === 0;
           const isWarning = !isOffline && (c.overall_status === 'Warning' || (c.problematic_pods_count > 0 && c.problematic_pods_count <= 2));
           const isCritical = !isOffline && (c.overall_status === 'Critical' || c.problematic_pods_count > 2);
 

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { Trash2, LayoutGrid, Table, Grid } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 import ClusterCard from '../components/ClusterCard';

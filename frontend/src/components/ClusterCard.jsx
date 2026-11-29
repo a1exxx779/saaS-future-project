@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { apiFetch } from '../api/client';
-import { Server, AlertTriangle, ShieldCheck, Cpu, HardDrive, Zap, Check, RefreshCw } from 'lucide-react';
+import { Server, AlertTriangle, ShieldCheck, Zap, Check, RefreshCw } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 import { classifyRemediationAction } from '../utils/remediationClassifier';
 

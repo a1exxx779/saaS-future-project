@@ -39,7 +39,7 @@ import FaqPage from './pages/FaqPage';
 import { useClusters } from './hooks/useClusters';
 import { useAlerts } from './hooks/useAlerts';
 import { useUrlRouter } from './hooks/useUrlRouter';
-import { Activity, Bot } from 'lucide-react';
+import { Activity } from 'lucide-react';
 import { soundFx } from './utils/audioFx';
 import { apiFetch } from './api/client';
 

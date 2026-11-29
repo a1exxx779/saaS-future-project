@@ -1,10 +1,6 @@
-import React, { useState } from 'react';
-import { Cpu, HardDrive, Wifi, Activity } from 'lucide-react';
-import { soundFx } from '../utils/audioFx';
+import React from 'react';
 
 export default function HealthMatrix({ clusters = [] }) {
-  const [resourceTab, setResourceTab] = useState('cpu');
-
   // Dynamic consumers from live clusters
   const consumerList = (clusters || []).flatMap(c => 
     (c.namespaces || []).map(ns => ({
@@ -16,16 +12,11 @@ export default function HealthMatrix({ clusters = [] }) {
     }))
   );
 
-  const handleTabChange = (tab) => {
-    soundFx.playClick();
-    setResourceTab(tab);
-  };
-
   return (
     <div className="analytics-card">
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
         <h4 style={{ fontSize: '0.95rem', fontWeight: 700, color: '#FFFFFF' }}>
-          Top Resource Consumers ({resourceTab.toUpperCase()})
+          Top Resource Consumers (CPU)
         </h4>
       </div>
 

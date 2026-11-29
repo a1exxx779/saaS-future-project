@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { apiFetch } from '../api/client';
 import { Server, AlertOctagon, Layers, X, AlertTriangle, Bot, Copy, Check, ShieldAlert, ShieldCheck, Zap, Clock, XCircle, Terminal, ChevronDown, ChevronUp, Trash2, Key, RefreshCw, Search, Activity, CheckCircle2, PlusCircle } from 'lucide-react';
 import { classifyRemediationAction } from '../utils/remediationClassifier';
@@ -27,23 +27,13 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }
   const [freshToken, setFreshToken] = useState(null);
   const [copiedToken, setCopiedToken] = useState(false);
 
+  const clusterId = cluster?.cluster_id;
   const topRemediation = classifyRemediationAction(cluster && cluster.issues && cluster.issues[0]);
 
-  useEffect(() => {
-    if (cluster) {
-      apiFetch(`/api/v1/clusters/${cluster.cluster_id}/events`)
-        .then((res) => res.json())
-        .then((data) => setEvents(data))
-        .catch(() => setEvents(getFallbackEvents()));
-      fetchTokenInfo();
-      fetchRemediationStatus();
-    }
-  }, [cluster]);
-
-  const fetchRemediationStatus = async () => {
-    if (!cluster) return;
+  const fetchRemediationStatus = useCallback(async () => {
+    if (!clusterId) return;
     try {
-      const res = await apiFetch(`/api/v1/clusters/${cluster.cluster_id}/remediation-status`);
+      const res = await apiFetch(`/api/v1/clusters/${clusterId}/remediation-status`);
       if (res.ok) {
         const data = await res.json();
         if (data && data.actions) {
@@ -53,7 +43,34 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }
     } catch {
       // Ignore network errors
     }
-  };
+  }, [clusterId]);
+
+  const fetchTokenInfo = useCallback(async () => {
+    if (!clusterId) return;
+    try {
+      const res = await apiFetch(`/api/v1/clusters/${clusterId}/token`);
+      if (res.ok) {
+        const data = await res.json();
+        setTokenInfo(data);
+        if (data.agent_token) {
+          setFreshToken(data.agent_token);
+        }
+      }
+    } catch (e) {
+      console.warn('Failed to fetch token info', e);
+    }
+  }, [clusterId]);
+
+  useEffect(() => {
+    if (clusterId) {
+      apiFetch(`/api/v1/clusters/${clusterId}/events`)
+        .then((res) => res.json())
+        .then((data) => setEvents(data))
+        .catch(() => setEvents(getFallbackEvents()));
+      fetchTokenInfo();
+      fetchRemediationStatus();
+    }
+  }, [clusterId, fetchTokenInfo, fetchRemediationStatus]);
 
   const handleAiScanAndHeal = async () => {
     if (!cluster) return;
@@ -73,21 +90,6 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }
       });
     } finally {
       setAiScanLoading(false);
-    }
-  };
-
-  const fetchTokenInfo = async () => {
-    try {
-      const res = await apiFetch(`/api/v1/clusters/${cluster.cluster_id}/token`);
-      if (res.ok) {
-        const data = await res.json();
-        setTokenInfo(data);
-        if (data.agent_token) {
-          setFreshToken(data.agent_token);
-        }
-      }
-    } catch (e) {
-      console.warn('Failed to fetch token info', e);
     }
   };
 

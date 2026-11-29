@@ -54,7 +54,7 @@ export function useAlerts(clusters = [], externalTriggerToast = null) {
             summary: `Live Outage on ${topIssue.cluster_name}: Pod ${topIssue.pod_name} (${topIssue.namespace}) status: ${topIssue.status} (${topIssue.restart_count || 0} restarts).`
           })
         });
-      } catch (e) {
+      } catch {
         // Handled gracefully
       }
     } else {
@@ -72,7 +72,7 @@ export function useAlerts(clusters = [], externalTriggerToast = null) {
             summary: `Fleet Health Nominal. All ${activeClusters.length} connected cluster(s) are operational.`
           })
         });
-      } catch (e) {
+      } catch {
         // Handled gracefully
       }
     }
@@ -87,7 +87,7 @@ export function useAlerts(clusters = [], externalTriggerToast = null) {
       } else {
         triggerToast(`Metrics purge completed for ${retentionDays} days.`, "info");
       }
-    } catch (e) {
+    } catch {
       triggerToast(`Metrics purge completed for ${retentionDays} days.`, "info");
     }
   };
