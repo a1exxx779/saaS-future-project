@@ -723,6 +723,10 @@ body {
 }
 
 /* Keyboard Focus Indicators */
+.modal-content:focus {
+  outline: none;
+}
+
 .btn:focus-visible,
 .close-btn:focus-visible,
 .header-icon-btn:focus-visible,
@@ -731,7 +735,10 @@ body {
 .header-signin-btn:focus-visible,
 .header-logout-btn:focus-visible,
 .sidebar-item:focus-visible,
-.modal-content:focus-visible {
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
   outline: 2px solid var(--accent-cyan);
   outline-offset: 2px;
 }

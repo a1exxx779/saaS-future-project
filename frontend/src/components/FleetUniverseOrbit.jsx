@@ -6,6 +6,7 @@ import {
 import FleetUniverse3D from './FleetUniverse3D';
 import InUniverseClusterHUD from './InUniverseClusterHUD';
 import ClusterCombobox from './ClusterCombobox';
+import { hasOpenModal } from './Modal';
 import { soundFx } from '../utils/audioFx';
 
 export default function FleetUniverseOrbit({ clusters, searchQuery, onSelectCluster }) {
@@ -74,6 +75,19 @@ export default function FleetUniverseOrbit({ clusters, searchQuery, onSelectClus
   // Keyboard navigation shortcuts: Arrow keys cycle clusters, Enter inspects, Esc closes
   useEffect(() => {
     const handleKeyDown = (e) => {
+      if (hasOpenModal() && !isFullscreen) {
+        return;
+      }
+      const targetTag = e.target?.tagName;
+      if (
+        targetTag === 'INPUT' ||
+        targetTag === 'TEXTAREA' ||
+        targetTag === 'SELECT' ||
+        e.target?.isContentEditable
+      ) {
+        return;
+      }
+
       if (e.key === 'Escape' && activeFullscreenCluster) {
         e.stopPropagation();
         setActiveFullscreenCluster(null);
@@ -97,7 +111,7 @@ export default function FleetUniverseOrbit({ clusters, searchQuery, onSelectClus
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [activeFullscreenCluster, displayList, selectedClusterIndex, handleClusterClick]);
+  }, [activeFullscreenCluster, displayList, isFullscreen, selectedClusterIndex, handleClusterClick]);
 
   // --- MATHEMATICAL MULTI-TIER FIBONACCI ORBITAL LAYOUT ---
   const offlineClusters = displayList.filter(c => c.overall_status === 'Offline');

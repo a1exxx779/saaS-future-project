@@ -20,8 +20,14 @@ export default function TerminalModal({ onClose }) {
   useEffect(() => {
     if (!xtermContainerRef.current) return;
 
+    const prefersReducedMotion = Boolean(
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)')?.matches
+    );
+
     const term = new Terminal({
-      cursorBlink: true,
+      cursorBlink: !prefersReducedMotion,
       cursorStyle: 'block',
       fontFamily: 'Consolas, Monaco, "Courier New", monospace',
       fontSize: 13,

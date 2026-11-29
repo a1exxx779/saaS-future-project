@@ -9,8 +9,8 @@ export default function ScorecardModal({ clusterId, onClose }) {
 
   useEffect(() => {
     apiFetch(`/api/v1/scorecard/${clusterId || 'cluster-01'}`)
-      .then((res) => res.json())
-      .then((data) => setScorecard(data))
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => setScorecard(data && data.uptime_percentage !== undefined ? data : getFallbackScorecard(clusterId)))
       .catch(() => setScorecard(getFallbackScorecard(clusterId)));
   }, [clusterId]);
 

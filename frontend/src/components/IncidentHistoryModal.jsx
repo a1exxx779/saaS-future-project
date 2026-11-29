@@ -45,9 +45,9 @@ export default function IncidentHistoryModal({ onClose }) {
 
   useEffect(() => {
     apiFetch('/api/v1/incidents')
-      .then((res) => res.json())
+      .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        setIncidents(data);
+        setIncidents(Array.isArray(data) ? data : getMockIncidents());
         setLoading(false);
       })
       .catch((err) => {

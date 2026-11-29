@@ -9,9 +9,9 @@ export default function SecurityAuditModal({ onClose }) {
 
   useEffect(() => {
     apiFetch('/api/v1/security-audit')
-      .then((res) => res.json())
+      .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        setAudit(data);
+        setAudit(data && Array.isArray(data.findings) ? data : getFallbackAudit());
         setLoading(false);
       })
       .catch(() => {
