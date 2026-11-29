@@ -1,5 +1,5 @@
 import React from 'react';
-import { ShieldCheck, AlertTriangle } from 'lucide-react';
+import { ShieldCheck } from 'lucide-react';
 
 export default function WorldHeatmap({ clusters = [] }) {
   // Aggregate all live issues

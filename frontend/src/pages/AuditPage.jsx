@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { apiFetch } from '../api/client';
 import { ShieldCheck, RefreshCw, Filter, CheckCircle2, AlertTriangle } from 'lucide-react';
 
@@ -11,7 +11,7 @@ export default function AuditPage() {
   const [chainStatus, setChainStatus] = useState(null);
   const [verifyingChain, setVerifyingChain] = useState(false);
 
-  const verifyHashChain = async () => {
+  const verifyHashChain = useCallback(async () => {
     setVerifyingChain(true);
     try {
       const res = await apiFetch('/api/v1/audit-logs/verify');
@@ -24,9 +24,9 @@ export default function AuditPage() {
     } finally {
       setVerifyingChain(false);
     }
-  };
+  }, []);
 
-  const fetchLogs = async (selectedAction = actionFilter) => {
+  const fetchLogs = useCallback(async (selectedAction = '') => {
     setLoading(true);
     setError('');
     try {
@@ -48,11 +48,11 @@ export default function AuditPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [verifyHashChain]);
 
   useEffect(() => {
-    fetchLogs();
-  }, []);
+    fetchLogs(actionFilter);
+  }, [actionFilter, fetchLogs]);
 
   return (
     <div style={{ padding: '4px 0' }}>
@@ -71,10 +71,7 @@ export default function AuditPage() {
             <Filter size={14} />
             <select
               value={actionFilter}
-              onChange={(e) => {
-                setActionFilter(e.target.value);
-                fetchLogs(e.target.value);
-              }}
+              onChange={(e) => setActionFilter(e.target.value)}
               className="btn-secondary"
               style={{ padding: '6px 10px' }}
             >
@@ -97,7 +94,7 @@ export default function AuditPage() {
             <ShieldCheck size={14} style={{ marginRight: 6 }} />
             {verifyingChain ? 'Verifying...' : 'Verify Chain'}
           </button>
-          <button className="btn-secondary" onClick={() => fetchLogs()} disabled={loading}>
+          <button className="btn-secondary" onClick={() => fetchLogs(actionFilter)} disabled={loading}>
             <RefreshCw size={14} style={{ marginRight: 6 }} /> Refresh
           </button>
         </div>

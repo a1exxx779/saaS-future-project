@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { apiFetch } from '../api/client';
-import { X, Award, CheckCircle2, Copy, ExternalLink, ShieldCheck } from 'lucide-react';
+import { X, Award, Copy, ShieldCheck } from 'lucide-react';
 
 export default function ScorecardModal({ clusterId, onClose }) {
   const [scorecard, setScorecard] = useState(null);

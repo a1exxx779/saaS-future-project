@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { apiFetch } from '../api/client';
-import { X, ShieldCheck, AlertOctagon, ShieldAlert, CheckCircle2, Lock } from 'lucide-react';
+import { X, ShieldAlert } from 'lucide-react';
 
 export default function SecurityAuditModal({ onClose }) {
   const [audit, setAudit] = useState(null);
@@ -13,7 +13,7 @@ export default function SecurityAuditModal({ onClose }) {
         setAudit(data);
         setLoading(false);
       })
-      .catch((err) => {
+      .catch(() => {
         setAudit(getFallbackAudit());
         setLoading(false);
       });

@@ -1,6 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { apiFetch } from '../api/client';
-import { X, FileText, Download, TrendingUp, ShieldCheck, DollarSign, Clock, Zap, CheckCircle2, Copy, AlertTriangle, Trash2, ArrowRight } from 'lucide-react';
+import { X, FileText, Download, ShieldCheck, DollarSign, Clock, Zap, CheckCircle2, Copy } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 
 export default function FleetReportModal({ clusters = [], onClose }) {
@@ -10,13 +10,11 @@ export default function FleetReportModal({ clusters = [], onClose }) {
   const [costRadarData, setCostRadarData] = useState(null);
   const [rawMarkdown, setRawMarkdown] = useState('');
   const [copied, setCopied] = useState(false);
+  const clustersRef = useRef(clusters);
+  clustersRef.current = clusters;
 
-  useEffect(() => {
-    fetchReport();
-    fetchCostRadar();
-  }, [clusters.length]);
-
-  const fetchReport = async () => {
+  const fetchReport = useCallback(async () => {
+    const currentClusters = clustersRef.current;
     setLoading(true);
     try {
       // Fetch JSON summary
@@ -25,7 +23,7 @@ export default function FleetReportModal({ clusters = [], onClose }) {
         const data = await resJson.json();
         setReportData(data);
       } else {
-        setReportData(getFallbackReportData(clusters));
+        setReportData(getFallbackReportData(currentClusters));
       }
 
       // Fetch Raw Markdown
@@ -34,18 +32,18 @@ export default function FleetReportModal({ clusters = [], onClose }) {
         const text = await resMd.text();
         setRawMarkdown(text);
       } else {
-        setRawMarkdown(generateFallbackMarkdown(getFallbackReportData(clusters), clusters));
+        setRawMarkdown(generateFallbackMarkdown(getFallbackReportData(currentClusters), currentClusters));
       }
     } catch (e) {
       console.warn("Report API offline, using fallback:", e);
-      setReportData(getFallbackReportData(clusters));
-      setRawMarkdown(generateFallbackMarkdown(getFallbackReportData(clusters), clusters));
+      setReportData(getFallbackReportData(currentClusters));
+      setRawMarkdown(generateFallbackMarkdown(getFallbackReportData(currentClusters), currentClusters));
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
-  const fetchCostRadar = async () => {
+  const fetchCostRadar = useCallback(async () => {
     try {
       const res = await apiFetch('/api/v1/cost-radar');
       if (res.ok) {
@@ -54,10 +52,15 @@ export default function FleetReportModal({ clusters = [], onClose }) {
       } else {
         setCostRadarData(getFallbackCostReport());
       }
-    } catch (e) {
+    } catch {
       setCostRadarData(getFallbackCostReport());
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    fetchReport();
+    fetchCostRadar();
+  }, [clusters.length, fetchReport, fetchCostRadar]);
 
   const handleDownload = () => {
     soundFx.playClick();

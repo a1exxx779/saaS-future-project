@@ -6,8 +6,6 @@ import { soundFx } from '../utils/audioFx';
 export default function AiChatWindow({
   clusters = [],
   triggerToast,
-  onOpenTerminal,
-  onOpenReport
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const [isMinimized, setIsMinimized] = useState(false);

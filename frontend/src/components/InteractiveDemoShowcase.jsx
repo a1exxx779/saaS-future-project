@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { Play, Sparkles, Orbit, Bot, Shield, Terminal, Volume2, ArrowRight, ArrowLeft, CheckCircle, X } from 'lucide-react';
+import { ArrowRight, ArrowLeft, CheckCircle, X } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 
-export default function InteractiveDemoShowcase({ onClose, onOpenUpgrade, onOpenTerminal }) {
+export default function InteractiveDemoShowcase({ onClose }) {
   const [activeSlide, setActiveSlide] = useState(0);
 
   const slides = [

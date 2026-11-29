@@ -1,19 +1,14 @@
 import React, { useState } from 'react';
 import { 
-  ChevronLeft, Search, Shield, DollarSign, User, LogOut, Volume2, VolumeX, 
-  Sparkles, Terminal, BookOpen, HelpCircle, FileText, GitBranch, Server 
+  ChevronLeft, Search, Shield, User, LogOut, Volume2, VolumeX, 
+  Sparkles, Terminal, BookOpen, HelpCircle, FileText, GitBranch
 } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 
 export default function Header({ 
   user, 
   clustersCount = 0,
-  onRefresh, 
   onBackToOverview,
-  onOpenAddModal, 
-  onOpenIncidentsModal, 
-  onOpenCostRadarModal,
-  onOpenScorecardModal,
   onOpenSecurityModal,
   onOpenUpgradeModal,
   onOpenTerminalModal,

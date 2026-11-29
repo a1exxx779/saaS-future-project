@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { BookOpen, X, Copy, Check, Terminal, Shield, Server, ArrowRight, Zap, CheckCircle2, AlertTriangle, Layers, Play, CheckCircle } from 'lucide-react';
+import { BookOpen, X, Copy, Check, Terminal, Shield, Server, ArrowRight, Zap, CheckCircle2 } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 
 export default function DocsModal({ onClose }) {

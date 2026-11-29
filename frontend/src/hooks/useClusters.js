@@ -1,12 +1,17 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { soundFx } from '../utils/audioFx';
 import { apiFetch } from '../api/client';
 
 export function useClusters(token, triggerToast) {
   const [clusters, setClusters] = useState([]);
   const [loading, setLoading] = useState(false);
+  const triggerToastRef = useRef(triggerToast);
 
-  const fetchClusters = async () => {
+  useEffect(() => {
+    triggerToastRef.current = triggerToast;
+  }, [triggerToast]);
+
+  const fetchClusters = useCallback(async () => {
     setLoading(true);
     try {
       const headers = {};
@@ -23,7 +28,7 @@ export function useClusters(token, triggerToast) {
     } finally {
       setLoading(false);
     }
-  };
+  }, [token]);
 
   useEffect(() => {
     fetchClusters();
@@ -72,8 +77,8 @@ export function useClusters(token, triggerToast) {
             fetchClusters();
           }
           soundFx.playOrbitPing();
-          if (payload.cluster_name && triggerToast) {
-            triggerToast(`📡 Real-time telemetry synchronized: ${payload.cluster_name}`, 'info');
+          if (payload.cluster_name && triggerToastRef.current) {
+            triggerToastRef.current(`📡 Real-time telemetry synchronized: ${payload.cluster_name}`, 'info');
           }
         }
 
@@ -121,22 +126,22 @@ export function useClusters(token, triggerToast) {
           fetchClusters();
           if (payload.status === 'COMPLETED') {
             soundFx.playSuccess();
-            if (triggerToast) {
-              triggerToast(
+            if (triggerToastRef.current) {
+              triggerToastRef.current(
                 `✅ Self-Heal Verified on ${payload.cluster_name || payload.cluster_id}: ${payload.namespace}/${payload.pod_name} (${payload.post_heal_pod_status || 'Healthy'})`,
                 'success'
               );
             }
           } else {
-            if (triggerToast) {
-              triggerToast(
+            if (triggerToastRef.current) {
+              triggerToastRef.current(
                 `⚠️ Self-Heal Verification Failed on ${payload.cluster_name || payload.cluster_id}: ${payload.verification_details || 'Check pod state'}`,
                 'error'
               );
             }
           }
         }
-      } catch (e) {
+      } catch {
         // Heartbeat or malformed payload
       }
     };
@@ -170,7 +175,7 @@ export function useClusters(token, triggerToast) {
       if (eventSource) eventSource.close();
       clearInterval(interval);
     };
-  }, [token]);
+  }, [token, fetchClusters]);
 
   const handleAddCluster = async (newClusterData) => {
     soundFx.playHealSweep();
@@ -220,7 +225,7 @@ export function useClusters(token, triggerToast) {
         setClusters((prev) => prev.filter((c) => (c.cluster_id || c.id) !== clusterId));
         if (triggerToast) triggerToast("Cluster removed from fleet view.", "info");
       }
-    } catch (err) {
+    } catch {
       setClusters((prev) => prev.filter((c) => (c.cluster_id || c.id) !== clusterId));
       if (triggerToast) triggerToast("Cluster removed.", "info");
     }
@@ -243,7 +248,7 @@ export function useClusters(token, triggerToast) {
         setClusters([]);
         if (triggerToast) triggerToast("Fleet cleared.", "info");
       }
-    } catch (err) {
+    } catch {
       setClusters([]);
       if (triggerToast) triggerToast("Fleet cleared.", "info");
     }

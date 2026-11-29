@@ -61,7 +61,7 @@ jobs:
 
       - name: Install Frontend Dependencies
         run: |
-          cd frontend && npm install --no-package-lock
+          cd frontend && npm ci
 
       - name: Run ESLint
         run: |
@@ -101,7 +101,7 @@ jobs:
       - name: Install Dependencies & Build Frontend
         run: |
           npm install --no-package-lock
-          cd frontend && npm install --no-package-lock && npm audit --omit=dev --audit-level=critical && npm run build && cd ..
+          cd frontend && npm ci && npm audit --omit=dev --audit-level=critical && npm run build && cd ..
           npx playwright install chromium --with-deps
 
       - name: Start Servers & Run Playwright E2E Tests

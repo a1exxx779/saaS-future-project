@@ -1,5 +1,4 @@
-import React, { useRef, useEffect, useState, useCallback } from 'react';
-import { SearchX, AlertTriangle, CheckCircle2, AlertCircle, Layers, Server } from 'lucide-react';
+import React, { useRef, useEffect, useState, useCallback, useMemo } from 'react';
 import ClusterCombobox from './ClusterCombobox';
 import { soundFx } from '../utils/audioFx';
 
@@ -8,7 +7,6 @@ export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster
   const [rotation, setRotation] = useState({ x: 0.2, y: 0 });
   const [hoveredCluster, setHoveredCluster] = useState(null);
   const [mousePos, setMousePos] = useState({ x: 0, y: 0 });
-  const [isHoveredOverCanvas, setIsHoveredOverCanvas] = useState(false);
 
   const isDraggingRef = useRef(false);
   const mouseDownPosRef = useRef({ x: 0, y: 0 });
@@ -33,7 +31,7 @@ export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster
   const lastDimensionsRef = useRef({ width: 0, height: 0 });
 
   const hasActiveSearch = Boolean(searchQuery && searchQuery.trim().length > 0);
-  const displayClusters = (clusters && clusters.length > 0) ? clusters : [];
+  const displayClusters = useMemo(() => ((clusters && clusters.length > 0) ? clusters : []), [clusters]);
   const totalClusters = displayClusters.length;
   const isHighDensity = totalClusters > 15;
 
@@ -374,8 +372,7 @@ export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster
       onMouseDown={handleMouseDown}
       onMouseMove={handleMouseMove}
       onMouseUp={handleMouseUp}
-      onMouseEnter={() => setIsHoveredOverCanvas(true)}
-      onMouseLeave={() => { setIsHoveredOverCanvas(false); setHoveredCluster(null); isDraggingRef.current = false; }}
+      onMouseLeave={() => { setHoveredCluster(null); isDraggingRef.current = false; }}
     >
       <canvas ref={canvasRef} style={{ width: '100%', height: '100%', display: 'block' }} />
 

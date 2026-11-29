@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Search, ChevronDown, Check, AlertTriangle, Layers, X, Server, Cloud } from 'lucide-react';
+import { Search, ChevronDown, Check, X } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 
 export default function ClusterCombobox({

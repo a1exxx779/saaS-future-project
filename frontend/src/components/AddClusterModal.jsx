@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Upload, Server, Sparkles, CheckCircle, AlertCircle, RefreshCw, Terminal, Shield, Copy, Check, Radio } from 'lucide-react';
+import { Server, Sparkles, CheckCircle, AlertCircle, RefreshCw, Terminal, Shield, Copy, Check } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 import Modal from './Modal';
 import { apiFetch } from '../api/client';
@@ -76,7 +76,7 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
       } else {
         soundFx.playCriticalAlert();
       }
-    } catch (err) {
+    } catch {
       setValidationResult({
         ok: false,
         code: 'NETWORK_ERROR',
