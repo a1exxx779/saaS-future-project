@@ -44,7 +44,17 @@ export default function BranchCombobox({
   };
 
   return (
-    <div ref={dropdownRef} style={{ position: 'relative', display: 'inline-block' }}>
+    <div
+      ref={dropdownRef}
+      onKeyDown={(e) => {
+        if (isOpen && e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          setIsOpen(false);
+        }
+      }}
+      style={{ position: 'relative', display: 'inline-block' }}
+    >
       {/* Trigger Button */}
       <button
         type="button"

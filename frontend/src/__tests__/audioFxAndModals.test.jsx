@@ -161,4 +161,30 @@ describe('migrated modals accessible dialog behavior', () => {
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it('falls back safely without crashing when API endpoints return non-2xx JSON error bodies', async () => {
+    apiFetch.mockResolvedValue({
+      ok: false,
+      status: 500,
+      json: () => Promise.resolve({ detail: 'Internal Server Error' }),
+    });
+
+    const { unmount: u1 } = render(<SecurityAuditModal onClose={vi.fn()} />);
+    await waitFor(() => {
+      expect(screen.getByText(/100 \/ 100/i)).toBeInTheDocument();
+    });
+    u1();
+
+    const { unmount: u2 } = render(<IncidentHistoryModal onClose={vi.fn()} />);
+    await waitFor(() => {
+      expect(screen.getByText(/Zero Active Incidents/i)).toBeInTheDocument();
+    });
+    u2();
+
+    const { unmount: u3 } = render(<ScorecardModal clusterId="prod-01" onClose={vi.fn()} />);
+    await waitFor(() => {
+      expect(screen.getByText('PROD-01')).toBeInTheDocument();
+    });
+    u3();
+  });
 });

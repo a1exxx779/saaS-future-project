@@ -155,4 +155,40 @@ describe('Modal', () => {
     expect(onCloseTop).toHaveBeenCalledTimes(1);
     expect(onCloseBottom).not.toHaveBeenCalled();
   });
+
+  it('does not dismiss on backdrop click when mousedown originated inside dialog content', () => {
+    const onClose = vi.fn();
+    render(
+      <Modal onClose={onClose} title="Drag Selection Test">
+        <input aria-label="drag-input" defaultValue="kubeconfig" />
+      </Modal>
+    );
+
+    const input = screen.getByLabelText('drag-input');
+    const backdrop = screen.getByTestId('modal-backdrop');
+
+    // Simulate user starting text selection inside input and releasing mouse over backdrop
+    fireEvent.mouseDown(input);
+    fireEvent.click(backdrop);
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Subsequent clean click directly on backdrop dismisses normally
+    fireEvent.mouseDown(backdrop);
+    fireEvent.click(backdrop);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('locks document.body overflow while open and restores on unmount', () => {
+    document.body.style.overflow = 'auto';
+    const { unmount } = render(
+      <Modal onClose={vi.fn()} title="Scroll Lock Test">
+        <p>Locked body</p>
+      </Modal>
+    );
+
+    expect(document.body.style.overflow).toBe('hidden');
+    unmount();
+    expect(document.body.style.overflow).toBe('auto');
+    document.body.style.overflow = '';
+  });
 });

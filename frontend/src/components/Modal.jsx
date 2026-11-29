@@ -16,6 +16,11 @@ const FOCUSABLE_SELECTOR = [
 ].join(', ');
 
 const openModalStack = [];
+let savedBodyOverflow = null;
+
+export function hasOpenModal() {
+  return openModalStack.length > 0;
+}
 
 function getFocusableElements(container) {
   if (!container) return [];
@@ -65,6 +70,7 @@ export default function Modal({
   const resolvedTitleId = ariaLabelledBy || (title ? generatedTitleId : undefined);
   const dialogRef = useRef(null);
   const previousFocusRef = useRef(null);
+  const mouseDownOnBackdropRef = useRef(null);
   const onCloseRef = useRef(onClose);
   const closeOnEscapeRef = useRef(closeOnEscape);
 
@@ -76,6 +82,10 @@ export default function Modal({
   useEffect(() => {
     if (!isOpen) return undefined;
 
+    if (openModalStack.length === 0 && typeof document !== 'undefined' && document.body) {
+      savedBodyOverflow = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+    }
     const stackToken = Symbol('modal');
     openModalStack.push(stackToken);
 
@@ -90,7 +100,12 @@ export default function Modal({
         return;
       }
 
-      if (closeOnEscapeRef.current && event.key === 'Escape' && typeof onCloseRef.current === 'function') {
+      if (
+        closeOnEscapeRef.current &&
+        event.key === 'Escape' &&
+        !event.defaultPrevented &&
+        typeof onCloseRef.current === 'function'
+      ) {
         event.preventDefault();
         event.stopPropagation();
         onCloseRef.current();
@@ -130,6 +145,10 @@ export default function Modal({
       if (stackIndex !== -1) {
         openModalStack.splice(stackIndex, 1);
       }
+      if (openModalStack.length === 0 && typeof document !== 'undefined' && document.body) {
+        document.body.style.overflow = savedBodyOverflow ?? '';
+        savedBodyOverflow = null;
+      }
       const prev = previousFocusRef.current;
       if (prev && typeof prev.focus === 'function' && document.contains(prev)) {
         prev.focus({ preventScroll: true });
@@ -156,11 +175,29 @@ export default function Modal({
 
   const shouldRenderHeader = Boolean(title || headerContent || headerActions || closeButtonElement);
 
+  const handleBackdropMouseDown = (event) => {
+    mouseDownOnBackdropRef.current = event.target === event.currentTarget;
+  };
+
+  const handleBackdropClick = (event) => {
+    const startedOnBackdrop = mouseDownOnBackdropRef.current;
+    mouseDownOnBackdropRef.current = null;
+    if (
+      closeOnBackdrop &&
+      typeof onClose === 'function' &&
+      event.target === event.currentTarget &&
+      startedOnBackdrop !== false
+    ) {
+      onClose();
+    }
+  };
+
   return (
     <div
       className={overlayClassName}
       style={overlayStyle}
-      onClick={closeOnBackdrop && typeof onClose === 'function' ? onClose : undefined}
+      onMouseDown={handleBackdropMouseDown}
+      onClick={handleBackdropClick}
       data-testid="modal-backdrop"
     >
       <div
