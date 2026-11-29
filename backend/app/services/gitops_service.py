@@ -32,6 +32,13 @@ from app.db.models import (
     sync_persisted_setting,
 )
 from app.services.audit import record_audit_event
+from app.services.gitops_controllers_service import (
+    fetch_live_argocd_applications,
+    fetch_live_flux_resources,
+    get_org_gitops_controllers_raw,
+    render_helm_workloads_from_base,
+    render_kustomize_workloads_from_base,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -292,6 +299,7 @@ def fetch_git_manifest_workloads(
         clean_repo = clean_repo[:-4]
 
     candidate_urls: list[str] = []
+    dir_base_url: Optional[str] = None
     if "raw.githubusercontent.com/" in clean_repo or clean_repo.endswith((".yaml", ".yml")):
         candidate_urls.append(clean_repo)
     elif "github.com/" in clean_repo:
@@ -302,18 +310,29 @@ def fetch_git_manifest_workloads(
             if clean_path.endswith((".yaml", ".yml")):
                 candidate_urls.append(f"{base}/{clean_path}")
             elif clean_path:
+                dir_base_url = f"{base}/{clean_path}"
                 candidate_urls.append(f"{base}/{clean_path}/deployment.yaml")
                 candidate_urls.append(f"{base}/{clean_path}/manifests.yaml")
             else:
+                dir_base_url = base
                 candidate_urls.append(f"{base}/deployment.yaml")
 
-    if not candidate_urls:
+    if not candidate_urls and not dir_base_url:
         return {}, "TELEMETRY_AND_REVISION_HISTORY"
 
     headers = {"User-Agent": "ZelqoraGitOpsSentinel/1.0"}
     git_token = os.getenv("GITOPS_TOKEN", "").strip()
     if git_token:
         headers["Authorization"] = f"Bearer {git_token}"
+
+    # 1. Rendered GitOps overlays: try Kustomize first, then Helm Chart/Values
+    if dir_base_url:
+        kust_workloads = render_kustomize_workloads_from_base(dir_base_url, headers, http_get_fn=http_get_fn)
+        if kust_workloads:
+            return kust_workloads, "KUSTOMIZE_RENDERED"
+        helm_workloads = render_helm_workloads_from_base(dir_base_url, headers, http_get_fn=http_get_fn)
+        if helm_workloads:
+            return helm_workloads, "HELM_RENDERED"
 
     workloads: dict[tuple[str, str], dict[str, Any]] = {}
     for raw_url in candidate_urls:
@@ -399,6 +418,7 @@ def detect_gitops_drift_service(
                             continue
                         live_img = (wl.get("image") or "").strip()
                         git_img = (declared.get("image") or "").strip()
+                        render_engine = str(declared.get("render_engine") or "raw_yaml")
                         if git_img and live_img and live_img != git_img and (c.id, ns, dep_name) not in seen_drift_keys:
                             seen_drift_keys.add((c.id, ns, dep_name))
                             drifts.append(
@@ -409,6 +429,7 @@ def detect_gitops_drift_service(
                                     "namespace": ns,
                                     "cluster_name": c.name,
                                     "cluster": c.name,
+                                    "render_engine": render_engine,
                                     "drift_type": f"GIT_IMAGE_MISMATCH ({active_branch})",
                                     "git_declared": f"image: {git_img}",
                                     "live_cluster_state": f"image: {live_img}",
@@ -416,6 +437,39 @@ def detect_gitops_drift_service(
                                     "git_value": git_img,
                                     "severity": "CRITICAL",
                                     "gitops_sync_command": f"kubectl set image deployment/{dep_name} *={git_img} -n {ns}",
+                                    "status": "Drift Detected",
+                                }
+                            )
+                        declared_replicas = declared.get("replicas")
+                        live_replicas_raw = wl.get("replicas")
+                        if live_replicas_raw is None and isinstance(wl.get("ready"), str) and "/" in wl["ready"]:
+                            try:
+                                live_replicas_raw = int(wl["ready"].split("/", 1)[1])
+                            except (ValueError, TypeError):
+                                live_replicas_raw = None
+                        if (
+                            declared_replicas is not None
+                            and live_replicas_raw is not None
+                            and int(live_replicas_raw) != int(declared_replicas)
+                            and (c.id, ns, f"{dep_name}:replicas") not in seen_drift_keys
+                        ):
+                            seen_drift_keys.add((c.id, ns, f"{dep_name}:replicas"))
+                            drifts.append(
+                                {
+                                    "deployment": dep_name,
+                                    "resource_name": wl_name or dep_name,
+                                    "resource_type": declared.get("kind", "Deployment"),
+                                    "namespace": ns,
+                                    "cluster_name": c.name,
+                                    "cluster": c.name,
+                                    "render_engine": render_engine,
+                                    "drift_type": f"GIT_REPLICA_DRIFT ({active_branch})",
+                                    "git_declared": f"replicas: {int(declared_replicas)}",
+                                    "live_cluster_state": f"replicas: {int(live_replicas_raw)}",
+                                    "live_value": str(int(live_replicas_raw)),
+                                    "git_value": str(int(declared_replicas)),
+                                    "severity": "WARNING",
+                                    "gitops_sync_command": f"kubectl scale deployment/{dep_name} --replicas={int(declared_replicas)} -n {ns}",
                                     "status": "Drift Detected",
                                 }
                             )
@@ -573,3 +627,41 @@ def get_argocd_and_flux_controller_status_service(db: Session, user: UserDB) -> 
             }
         )
     return {"controllers": controllers, "total_clusters": len(controllers)}
+
+
+async def get_live_argocd_and_flux_status_service(db: Session, user: UserDB) -> dict[str, Any]:
+    """Combines per-cluster controller detection with live Argo CD REST API & Flux v2 API reconciliation status."""
+    base = get_argocd_and_flux_controller_status_service(db, user)
+    org_id = user.org_id or "org-default"
+    cfg = get_org_gitops_controllers_raw(db, org_id)
+
+    argocd_live: dict[str, Any] = {
+        "enabled": cfg["argocd_enabled"],
+        "connected": False,
+        "total": 0,
+        "out_of_sync_count": 0,
+        "applications": [],
+        "error": None,
+    }
+    if cfg["argocd_enabled"] and cfg["argocd_url"]:
+        res = await fetch_live_argocd_applications(cfg["argocd_url"], cfg["argocd_token"])
+        argocd_live.update(res)
+
+    flux_live: dict[str, Any] = {
+        "enabled": cfg["flux_enabled"],
+        "connected": False,
+        "total": 0,
+        "failed_count": 0,
+        "resources": [],
+        "error": None,
+    }
+    if cfg["flux_enabled"] and cfg["flux_url"]:
+        res = await fetch_live_flux_resources(cfg["flux_url"], cfg["flux_token"], cfg["flux_namespace"])
+        flux_live.update(res)
+
+    return {
+        **base,
+        "org_id": org_id,
+        "argocd_live": argocd_live,
+        "flux_live": flux_live,
+    }
