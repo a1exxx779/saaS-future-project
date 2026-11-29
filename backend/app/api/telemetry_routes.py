@@ -325,6 +325,11 @@ def _ingest_telemetry_db_sync(
     org_id = cluster.org_id if cluster and cluster.org_id else "org-default"
     now_iso = datetime.now(timezone.utc).isoformat()
 
+    # Detect image, Deployment revision, ConfigMap hash, and PodSpec diffs FIRST so stale diagnosis cache entries are evicted before lookup
+    tracked_diffs = _detect_and_record_telemetry_changes(db, cluster, payload, c_id, org_id, now_iso)
+    if tracked_diffs:
+        db.flush()
+
     cpu_used_pct = 0.0
     mem_used_pct = 0.0
     if payload.namespaces:
@@ -435,8 +440,6 @@ def _ingest_telemetry_db_sync(
 
     if payload.issues is not None:
         payload.issues = enriched_issues
-
-    _detect_and_record_telemetry_changes(db, cluster, payload, c_id, org_id, now_iso)
 
     raw_data_str = json.dumps(payload.model_dump())
     if not cluster:

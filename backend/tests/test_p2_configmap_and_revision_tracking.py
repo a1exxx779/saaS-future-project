@@ -144,6 +144,18 @@ def test_agent_extracts_configmap_refs_hashes_without_leaking_values_and_deploym
     serialized_cm = json.dumps(cms[0])
     assert "internal.sensitive" not in serialized_cm
 
+    # Referenced ConfigMaps are prioritized even if >200 unrelated ConfigMaps appear earlier alphabetically
+    many_items = [
+        {"metadata": {"name": f"aaa-unreferenced-{i:03d}", "namespace": "kube-system"}, "data": {"k": str(i)}}
+        for i in range(210)
+    ] + [
+        {"metadata": {"name": "zzz-critical-referenced", "namespace": "payments"}, "data": {"PORT": "8443"}}
+    ]
+    with patch("app.agent.push_agent.subprocess.run", return_value=_Proc({"items": many_items})):
+        capped_cms = collect_configmap_hashes({("payments", "zzz-critical-referenced")})
+    assert len(capped_cms) == 200
+    assert capped_cms[0]["name"] == "zzz-critical-referenced"
+
 
 def test_telemetry_push_tracks_configmap_deployment_revision_template_and_image_changes():
     org_id, u_id, c_id, agent_tok, jwt_tok = _seed_admin_and_cluster()
@@ -226,6 +238,17 @@ def test_telemetry_push_tracks_configmap_deployment_revision_template_and_image_
             assert "spec_template_update" in types_by_row
             assert types_by_row["spec_template_update"]["previous_value"] == "sha256:aabbccddeeff"
             assert types_by_row["spec_template_update"]["new_value"] == "sha256:998877665544"
+
+            # Verify exact workload diagnosis cache eviction does not collide with prefix-sharing sibling workloads
+            from app.services.analysis_worker import _DIAGNOSIS_CACHE
+            from app.services.change_tracking_service import _invalidate_diagnosis_cache_for_workload
+
+            _DIAGNOSIS_CACHE[f"{c_id}:checkout-6c99a1b22-xyz99:CrashLoopBackOff:1"] = {"root_cause": "stale"}
+            _DIAGNOSIS_CACHE[f"{c_id}:checkout-gateway-11223344-abcde:CrashLoopBackOff:1"] = {"root_cause": "keep"}
+            _invalidate_diagnosis_cache_for_workload(c_id, "checkout")
+            assert f"{c_id}:checkout-6c99a1b22-xyz99:CrashLoopBackOff:1" not in _DIAGNOSIS_CACHE
+            assert f"{c_id}:checkout-gateway-11223344-abcde:CrashLoopBackOff:1" in _DIAGNOSIS_CACHE
+            _DIAGNOSIS_CACHE.pop(f"{c_id}:checkout-gateway-11223344-abcde:CrashLoopBackOff:1", None)
     finally:
         app.dependency_overrides.clear()
         app.dependency_overrides.update(prev)
