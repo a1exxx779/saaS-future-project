@@ -9,7 +9,7 @@ import threading
 from typing import Any, Optional
 
 from fastapi import Request
-from sqlalchemy import event, inspect
+from sqlalchemy import event, inspect, text
 from sqlalchemy.orm import Session
 
 from app.db.models import AuditLogDB, gen_uuid
@@ -67,15 +67,36 @@ def compute_audit_entry_hash(
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
-def _org_audit_rows_query(db: Session, org_id: str):
+def org_audit_rows_query(db: Session, org_id: str):
     if org_id == "org-default":
         return db.query(AuditLogDB).filter((AuditLogDB.org_id == org_id) | (AuditLogDB.org_id.is_(None)))
     return db.query(AuditLogDB).filter(AuditLogDB.org_id == org_id)
 
 
+_org_audit_rows_query = org_audit_rows_query
+
+
+def _audit_pg_lock_key(org_id: str) -> int:
+    """Derives a deterministic signed 63-bit PostgreSQL advisory lock key per organization."""
+    digest = hashlib.sha256(f"zelqora:audit:{org_id or 'org-default'}".encode("utf-8")).digest()
+    return int.from_bytes(digest[:8], "big") & 0x7FFFFFFFFFFFFFFF
+
+
+def _acquire_pg_audit_lock_if_needed(db: Session, org_id: str) -> None:
+    """Serializes multi-worker PostgreSQL audit hash-chain appends per org via transaction-scoped advisory lock."""
+    try:
+        bind = db.get_bind()
+        dialect_name = getattr(getattr(bind, "dialect", None), "name", "")
+    except Exception:
+        dialect_name = ""
+    if dialect_name == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": _audit_pg_lock_key(org_id)})
+
+
 def backfill_audit_hash_chain(db: Session, org_id: Optional[str] = None) -> int:
     """Backfills `prev_hash` and `entry_hash` for any legacy audit_logs rows missing `entry_hash`."""
     with _AUDIT_CHAIN_LOCK:
+        _acquire_pg_audit_lock_if_needed(db, org_id or "__all__")
         q = _org_audit_rows_query(db, org_id) if org_id else db.query(AuditLogDB)
         rows = q.order_by(AuditLogDB.created_at.asc(), AuditLogDB.id.asc()).all()
         if not rows or all(bool(r.entry_hash) for r in rows):
@@ -162,6 +183,7 @@ def record_audit_event(
     target_org = org_id or "org-default"
     with _AUDIT_CHAIN_LOCK:
         try:
+            _acquire_pg_audit_lock_if_needed(db, target_org)
             prev_hash = _resolve_org_chain_head_hash(db, target_org)
             entry_id = gen_uuid("aud")
             entry_hash = compute_audit_entry_hash(
