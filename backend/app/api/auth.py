@@ -26,7 +26,12 @@ from app.db.database import get_db
 from app.db.models import OrgInviteDB, UserDB
 from app.models.schemas import (
     LogoutRequest,
+    OidcCallbackRequest,
+    OidcStartRequest,
     OrgInviteCreate,
+    OrgMemberUpdate,
+    OrgOidcConfigUpdate,
+    OrgOidcVerifyRequest,
     RefreshTokenRequest,
     TokenResponse,
     UserLogin,
@@ -34,6 +39,20 @@ from app.models.schemas import (
     UserResponse,
 )
 from app.services.audit import get_client_ip, record_audit_event
+from app.services.oidc_service import (
+    complete_oidc_callback_service,
+    fetch_oidc_discovery,
+    get_org_oidc_config_masked,
+    get_org_oidc_config_raw,
+    save_org_oidc_config,
+    start_oidc_login_service,
+)
+from app.services.org_admin_service import (
+    list_org_members_service,
+    remove_org_member_service,
+    revoke_org_invite_service,
+    update_org_member_service,
+)
 
 router = APIRouter()
 org_router = APIRouter()
@@ -118,7 +137,10 @@ def _resolve_user_from_payload(payload: dict | None, db: Session) -> UserDB | No
         return None
     if is_token_revoked(payload.get("jti"), db):
         return None
-    return db.query(UserDB).filter(UserDB.id == payload["sub"]).first()
+    user = db.query(UserDB).filter(UserDB.id == payload["sub"]).first()
+    if not user or user.is_active is False:
+        return None
+    return user
 
 
 def get_current_user(
@@ -278,6 +300,23 @@ def login_user(req: UserLogin, request: Request, db: Session = Depends(get_db)):
         )
         raise HTTPException(status_code=401, detail="Invalid email or password.")
 
+    if user.is_active is False:
+        record_audit_event(
+            db,
+            action="AUTH_LOGIN",
+            org_id=user.org_id or "org-default",
+            actor_id=user.id,
+            actor_email=user.email,
+            target="session",
+            result="FAILURE",
+            ip_address=client_ip,
+            details="account_suspended",
+        )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Your account has been suspended by an organization administrator.",
+        )
+
     _clear_login_failures(lock_key)
 
     record_audit_event(
@@ -330,6 +369,11 @@ def refresh_access_token(body: RefreshTokenRequest, db: Session = Depends(get_db
     user = db.query(UserDB).filter(UserDB.id == payload["sub"]).first()
     if not user:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found.")
+    if user.is_active is False:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Your account has been suspended by an organization administrator.",
+        )
 
     revoke_token(payload.get("jti"), payload.get("exp"), db)
     claims = {"sub": user.id, "email": user.email, "org_id": user.org_id or "org-default", "role": user.role or "viewer"}
@@ -439,6 +483,169 @@ def create_org_invite(
         "role": inv.role,
         "expires_at": inv.expires_at,
         "invite_token": raw_token,
+    }
+
+
+@router.get("/oidc/providers")
+def get_oidc_provider_info(org_id: str = "org-default", db: Session = Depends(get_db)):
+    """Public discovery endpoint indicating whether OIDC SSO is enabled for a given organization."""
+    target_org = (org_id or "org-default").strip() or "org-default"
+    cfg = get_org_oidc_config_raw(db, target_org)
+    enabled = bool(cfg.get("enabled") and cfg.get("issuer_url") and cfg.get("client_id"))
+    return {
+        "org_id": target_org,
+        "enabled": enabled,
+        "provider_name": cfg.get("provider_name", "OIDC SSO") if enabled else None,
+    }
+
+
+@router.post("/oidc/start")
+async def start_oidc_login(payload: OidcStartRequest, db: Session = Depends(get_db)):
+    """Initiates an OIDC Authorization Code + PKCE login flow for the specified organization."""
+    return await start_oidc_login_service(
+        db,
+        org_id=payload.org_id,
+        redirect_uri=payload.redirect_uri,
+    )
+
+
+@router.post("/oidc/callback", response_model=TokenResponse)
+async def complete_oidc_callback(
+    payload: OidcCallbackRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """Exchanges the OIDC authorization code, verifies the ID token via JWKS, and returns a ZELQORA session."""
+    result = await complete_oidc_callback_service(
+        db,
+        code=payload.code,
+        state=payload.state,
+        client_ip=get_client_ip(request),
+    )
+    user = result["user"]
+    user_resp = UserResponse(
+        id=user.id,
+        email=user.email,
+        full_name=user.full_name,
+        org_id=user.org_id or "org-default",
+        role=user.role or "viewer",
+        created_at=user.created_at or "",
+    )
+    return TokenResponse(
+        access_token=result["access_token"],
+        refresh_token=result["refresh_token"],
+        user=user_resp,
+    )
+
+
+@org_router.get("/members")
+def list_org_members(
+    db: Session = Depends(get_db),
+    user: UserDB = Depends(require_current_user),
+):
+    """Lists all members in the caller's organization (admin only)."""
+    return list_org_members_service(db, actor=user)
+
+
+@org_router.patch("/members/{member_id}")
+def update_org_member(
+    member_id: str,
+    payload: OrgMemberUpdate,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: UserDB = Depends(require_current_user),
+):
+    """Updates an organization member's role or active status (admin only)."""
+    return update_org_member_service(
+        db,
+        actor=user,
+        member_id=member_id,
+        role=payload.role,
+        is_active=payload.is_active,
+        client_ip=get_client_ip(request),
+    )
+
+
+@org_router.delete("/members/{member_id}")
+def remove_org_member(
+    member_id: str,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: UserDB = Depends(require_current_user),
+):
+    """Removes a member from the caller's organization without deleting org clusters (admin only)."""
+    return remove_org_member_service(
+        db,
+        actor=user,
+        member_id=member_id,
+        client_ip=get_client_ip(request),
+    )
+
+
+@org_router.delete("/invites/{invite_id}")
+def revoke_org_invite(
+    invite_id: str,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: UserDB = Depends(require_current_user),
+):
+    """Revokes an unused organization invite token (admin only)."""
+    return revoke_org_invite_service(
+        db,
+        actor=user,
+        invite_id=invite_id,
+        client_ip=get_client_ip(request),
+    )
+
+
+@org_router.get("/sso/oidc")
+def get_org_oidc_settings(
+    db: Session = Depends(get_db),
+    user: UserDB = Depends(require_current_user),
+):
+    """Returns the organization's OIDC SSO configuration with secrets masked (admin only)."""
+    if (getattr(user, "role", None) or "viewer").lower() != "admin":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only organization admins can view SSO settings.")
+    return get_org_oidc_config_masked(db, user.org_id or "org-default")
+
+
+@org_router.put("/sso/oidc")
+def update_org_oidc_settings(
+    payload: OrgOidcConfigUpdate,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: UserDB = Depends(require_current_user),
+):
+    """Updates the organization's OIDC SSO configuration (admin only)."""
+    if (getattr(user, "role", None) or "viewer").lower() != "admin":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only organization admins can update SSO settings.")
+    return save_org_oidc_config(
+        db,
+        org_id=user.org_id or "org-default",
+        payload=payload.model_dump(),
+        actor=user,
+        client_ip=get_client_ip(request),
+    )
+
+
+@org_router.post("/sso/oidc/verify")
+async def verify_org_oidc_discovery(
+    payload: OrgOidcVerifyRequest,
+    db: Session = Depends(get_db),
+    user: UserDB = Depends(require_current_user),
+):
+    """Verifies OIDC discovery connectivity for the given or saved issuer URL (admin only)."""
+    if (getattr(user, "role", None) or "viewer").lower() != "admin":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only organization admins can verify SSO settings.")
+    org_id = user.org_id or "org-default"
+    issuer = (payload.issuer_url or "").strip() or get_org_oidc_config_raw(db, org_id).get("issuer_url", "")
+    doc = await fetch_oidc_discovery(issuer)
+    return {
+        "valid": True,
+        "issuer": doc.get("issuer"),
+        "authorization_endpoint": doc.get("authorization_endpoint"),
+        "token_endpoint": doc.get("token_endpoint"),
+        "jwks_uri": doc.get("jwks_uri"),
     }
 
 

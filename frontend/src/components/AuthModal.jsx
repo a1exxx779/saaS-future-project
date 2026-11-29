@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ShieldCheck } from 'lucide-react';
+import { ShieldCheck, KeyRound } from 'lucide-react';
 import Modal from './Modal';
 import { apiFetch } from '../api/client';
 
@@ -9,8 +9,33 @@ export default function AuthModal({ onClose, onAuthSuccess }) {
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
   const [inviteToken, setInviteToken] = useState('');
+  const [ssoOrgId, setSsoOrgId] = useState(() => localStorage.getItem('zelqora_oidc_org') || 'org-default');
+  const [showSsoForm, setShowSsoForm] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  const handleOidcLogin = async () => {
+    const targetOrg = (ssoOrgId || 'org-default').trim() || 'org-default';
+    setErrorMsg('');
+    setSubmitting(true);
+    try {
+      localStorage.setItem('zelqora_oidc_org', targetOrg);
+      const redirectUri = `${window.location.origin}/auth/oidc/callback`;
+      const res = await apiFetch('/api/v1/auth/oidc/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ org_id: targetOrg, redirect_uri: redirectUri }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.authorization_url) {
+        throw new Error(data.detail || `OIDC SSO is not enabled for organization '${targetOrg}'.`);
+      }
+      window.location.assign(data.authorization_url);
+    } catch (err) {
+      setErrorMsg(err.message);
+      setSubmitting(false);
+    }
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -105,7 +130,7 @@ export default function AuthModal({ onClose, onAuthSuccess }) {
           </button>
         </div>
 
-        <div style={{ marginBottom: '16px' }}>
+        <div style={{ marginBottom: '16px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
           <button
             type="button"
             className="btn btn-secondary"
@@ -115,6 +140,38 @@ export default function AuthModal({ onClose, onAuthSuccess }) {
           >
             ⚡ Quick Demo Admin Sign In (1-Click)
           </button>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            style={{ width: '100%', justifyContent: 'center', fontSize: '0.85rem', borderColor: 'rgba(139, 92, 246, 0.45)', color: '#C4B5FD' }}
+            onClick={() => { setShowSsoForm((prev) => !prev); setErrorMsg(''); }}
+            disabled={submitting}
+          >
+            <KeyRound size={15} /> Sign In with Enterprise SSO (OIDC)
+          </button>
+          {showSsoForm && (
+            <div style={{ background: 'rgba(139,92,246,0.08)', border: '1px solid rgba(139,92,246,0.28)', borderRadius: '10px', padding: '12px' }}>
+              <label className="form-label" style={{ fontSize: '0.78rem' }}>Organization ID</label>
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <input
+                  type="text"
+                  className="form-input"
+                  placeholder="org-default"
+                  value={ssoOrgId}
+                  onChange={(e) => setSsoOrgId(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  style={{ whiteSpace: 'nowrap' }}
+                  onClick={handleOidcLogin}
+                  disabled={submitting}
+                >
+                  Continue
+                </button>
+              </div>
+            </div>
+          )}
         </div>
 
         {errorMsg && (

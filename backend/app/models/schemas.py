@@ -35,6 +35,37 @@ class OrgInviteCreate(BaseModel):
     expires_hours: int = 72
 
 
+class OrgMemberUpdate(BaseModel):
+    role: Optional[str] = None
+    is_active: Optional[bool] = None
+
+
+class OrgOidcConfigUpdate(BaseModel):
+    enabled: bool = False
+    provider_name: str = "OIDC SSO"
+    issuer_url: str = ""
+    client_id: str = ""
+    client_secret: Optional[str] = None
+    scopes: str = "openid email profile"
+    allowed_domains: list[str] = []
+    default_role: str = "viewer"
+    auto_provision: bool = True
+
+
+class OrgOidcVerifyRequest(BaseModel):
+    issuer_url: Optional[str] = None
+
+
+class OidcStartRequest(BaseModel):
+    org_id: str = "org-default"
+    redirect_uri: str
+
+
+class OidcCallbackRequest(BaseModel):
+    code: str
+    state: str
+
+
 class UserLogin(BaseModel):
     email: str
     password: str
