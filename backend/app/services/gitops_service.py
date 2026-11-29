@@ -440,17 +440,26 @@ def detect_gitops_drift_service(
                                     "status": "Drift Detected",
                                 }
                             )
-                        declared_replicas = declared.get("replicas")
+                        declared_replicas = None
+                        if declared.get("replicas") is not None:
+                            try:
+                                declared_replicas = int(declared["replicas"])
+                            except (ValueError, TypeError):
+                                declared_replicas = None
                         live_replicas_raw = wl.get("replicas")
                         if live_replicas_raw is None and isinstance(wl.get("ready"), str) and "/" in wl["ready"]:
                             try:
                                 live_replicas_raw = int(wl["ready"].split("/", 1)[1])
                             except (ValueError, TypeError):
                                 live_replicas_raw = None
+                        try:
+                            live_replicas = int(live_replicas_raw) if live_replicas_raw is not None else None
+                        except (ValueError, TypeError):
+                            live_replicas = None
                         if (
                             declared_replicas is not None
-                            and live_replicas_raw is not None
-                            and int(live_replicas_raw) != int(declared_replicas)
+                            and live_replicas is not None
+                            and live_replicas != declared_replicas
                             and (c.id, ns, f"{dep_name}:replicas") not in seen_drift_keys
                         ):
                             seen_drift_keys.add((c.id, ns, f"{dep_name}:replicas"))
@@ -464,12 +473,12 @@ def detect_gitops_drift_service(
                                     "cluster": c.name,
                                     "render_engine": render_engine,
                                     "drift_type": f"GIT_REPLICA_DRIFT ({active_branch})",
-                                    "git_declared": f"replicas: {int(declared_replicas)}",
-                                    "live_cluster_state": f"replicas: {int(live_replicas_raw)}",
-                                    "live_value": str(int(live_replicas_raw)),
-                                    "git_value": str(int(declared_replicas)),
+                                    "git_declared": f"replicas: {declared_replicas}",
+                                    "live_cluster_state": f"replicas: {live_replicas}",
+                                    "live_value": str(live_replicas),
+                                    "git_value": str(declared_replicas),
                                     "severity": "WARNING",
-                                    "gitops_sync_command": f"kubectl scale deployment/{dep_name} --replicas={int(declared_replicas)} -n {ns}",
+                                    "gitops_sync_command": f"kubectl scale deployment/{dep_name} --replicas={declared_replicas} -n {ns}",
                                     "status": "Drift Detected",
                                 }
                             )

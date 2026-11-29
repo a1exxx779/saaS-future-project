@@ -76,18 +76,19 @@ async def verify_gitops_controllers_connection(
 ):
     """Tests live API connectivity against configured or supplied Argo CD and/or Flux endpoints (admin only)."""
     saved = get_org_gitops_controllers_raw(db, user.org_id or "org-default")
-    argocd_url = (body.argocd_url if body.argocd_url is not None else saved["argocd_url"]).strip()
-    argocd_tok = (
-        body.argocd_token
-        if (body.argocd_token and "..." not in body.argocd_token and "••" not in body.argocd_token)
-        else saved["argocd_token"]
-    )
-    flux_url = (body.flux_url if body.flux_url is not None else saved["flux_url"]).strip()
-    flux_tok = (
-        body.flux_token
-        if (body.flux_token and "..." not in body.flux_token and "••" not in body.flux_token)
-        else saved["flux_token"]
-    )
+    argocd_url = (body.argocd_url if body.argocd_url is not None else saved["argocd_url"]).strip().rstrip("/")
+    argocd_same_target = bool(argocd_url) and argocd_url == saved["argocd_url"].rstrip("/")
+    if body.argocd_token and "..." not in body.argocd_token and "••" not in body.argocd_token:
+        argocd_tok = body.argocd_token.strip()
+    else:
+        argocd_tok = saved["argocd_token"] if argocd_same_target else ""
+
+    flux_url = (body.flux_url if body.flux_url is not None else saved["flux_url"]).strip().rstrip("/")
+    flux_same_target = bool(flux_url) and flux_url == saved["flux_url"].rstrip("/")
+    if body.flux_token and "..." not in body.flux_token and "••" not in body.flux_token:
+        flux_tok = body.flux_token.strip()
+    else:
+        flux_tok = saved["flux_token"] if flux_same_target else ""
     flux_ns = (body.flux_namespace or saved["flux_namespace"] or "flux-system").strip()
 
     argocd_res = await fetch_live_argocd_applications(argocd_url, argocd_tok) if argocd_url else None

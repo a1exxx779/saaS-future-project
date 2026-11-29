@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.core.crypto import decrypt_secret, encrypt_secret
 from app.core.egress import pinned_dns_context, safe_async_http_client, validate_outbound_url
+from app.core.security import validate_k8s_name
 from app.db.models import UserDB, load_org_setting, save_org_setting
 from app.services.audit import record_audit_event
 
@@ -86,7 +87,11 @@ def save_org_gitops_controllers_config(
     argocd_url = str(payload.get("argocd_url", existing["argocd_url"]) or "").strip().rstrip("/")
     flux_enabled = bool(payload.get("flux_enabled", existing["flux_enabled"]))
     flux_url = str(payload.get("flux_url", existing["flux_url"]) or "").strip().rstrip("/")
-    flux_ns = str(payload.get("flux_namespace", existing["flux_namespace"]) or "flux-system").strip() or "flux-system"
+    flux_ns_raw = str(payload.get("flux_namespace", existing["flux_namespace"]) or "flux-system").strip() or "flux-system"
+    try:
+        flux_ns = validate_k8s_name(flux_ns_raw, "flux_namespace")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     for label, url_val in (("Argo CD", argocd_url), ("Flux", flux_url)):
         if url_val:
@@ -224,7 +229,11 @@ async def fetch_live_flux_resources(
     if not base:
         return {"connected": False, "resources": [], "error": "Flux API URL not configured."}
 
-    ns = (namespace or "flux-system").strip() or "flux-system"
+    ns_raw = (namespace or "flux-system").strip() or "flux-system"
+    try:
+        ns = validate_k8s_name(ns_raw, "flux_namespace")
+    except ValueError as exc:
+        return {"connected": False, "resources": [], "error": f"Invalid Flux namespace: {exc}"}
     endpoints = [
         ("Kustomization", f"{base}/apis/kustomize.toolkit.fluxcd.io/v1/namespaces/{ns}/kustomizations"),
         ("HelmRelease", f"{base}/apis/helm.toolkit.fluxcd.io/v2/namespaces/{ns}/helmreleases"),
@@ -255,12 +264,12 @@ async def fetch_live_flux_resources(
             last_error = f"Flux {kind_label} API returned HTTP {resp.status_code}."
             continue
 
-        any_ok = True
         try:
             items = (resp.json() or {}).get("items") or []
         except Exception:
             last_error = f"Flux {kind_label} API returned invalid JSON."
             continue
+        any_ok = True
 
         for item in items:
             if not isinstance(item, dict):
@@ -380,11 +389,16 @@ def render_kustomize_workloads_from_base(
         for r in (kust_doc.get("replicas") or [])
         if isinstance(r, dict) and r.get("name") and r.get("count") is not None
     }
-    resource_refs = [
-        str(r).strip().lstrip("./")
-        for r in (kust_doc.get("resources") or kust_doc.get("bases") or [])
-        if isinstance(r, str) and r.strip() and ".." not in r
-    ][:MAX_KUSTOMIZE_RESOURCE_FILES]
+    resource_refs = []
+    for raw_ref in kust_doc.get("resources") or kust_doc.get("bases") or []:
+        if not isinstance(raw_ref, str):
+            continue
+        cleaned_ref = re.sub(r"^\./+", "", raw_ref.strip()).lstrip("/")
+        if not cleaned_ref or ".." in cleaned_ref or "://" in cleaned_ref or any(ch in cleaned_ref for ch in ("?", "#", "\\")):
+            continue
+        resource_refs.append(cleaned_ref)
+        if len(resource_refs) >= MAX_KUSTOMIZE_RESOURCE_FILES:
+            break
 
     workloads: dict[tuple[str, str], dict[str, Any]] = {}
     for ref in resource_refs:
@@ -409,10 +423,12 @@ def render_kustomize_workloads_from_base(
                     wl["image"] = _apply_kustomize_image_override(wl["image"], image_overrides)
                 if wl.get("images"):
                     wl["images"] = [_apply_kustomize_image_override(img, image_overrides) for img in wl["images"]]
-                if raw_name in replica_overrides:
-                    wl["replicas"] = int(replica_overrides[raw_name])
-                elif final_name in replica_overrides:
-                    wl["replicas"] = int(replica_overrides[final_name])
+                override_rep = replica_overrides.get(raw_name, replica_overrides.get(final_name))
+                if override_rep is not None:
+                    try:
+                        wl["replicas"] = int(override_rep)
+                    except (ValueError, TypeError):
+                        pass
                 workloads[(final_ns, final_name)] = wl
         except Exception:
             continue
