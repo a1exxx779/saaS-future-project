@@ -168,21 +168,6 @@ export default function App() {
         e.preventDefault();
         setShowTerminalModal((prev) => !prev);
       }
-      if (e.key === 'Escape') {
-        setSelectedCluster(null);
-        setShowAddModal(false);
-        setShowIncidentsModal(false);
-        setShowCostRadarModal(false);
-        setShowScorecardModal(false);
-        setShowSecurityModal(false);
-        setShowUpgradeModal(false);
-        setShowTerminalModal(false);
-        setShowDocsModal(false);
-        setShowPresentationModal(false);
-        setShowGitOpsModal(false);
-        setShowReportModal(false);
-        setShowAuthModal(false);
-      }
     };
     window.addEventListener('keydown', handleKeyDown);
     const handleSessionExpired = () => {

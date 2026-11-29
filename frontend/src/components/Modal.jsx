@@ -1,10 +1,45 @@
 import React, { useEffect, useId, useRef } from 'react';
 import { X } from 'lucide-react';
 
+const FOCUSABLE_SELECTOR = [
+  'a[href]',
+  'area[href]',
+  'button:not([disabled])',
+  'input:not([disabled]):not([type="hidden"])',
+  'select:not([disabled])',
+  'textarea:not([disabled])',
+  'iframe',
+  'object',
+  'embed',
+  '[contenteditable]:not([contenteditable="false"])',
+  '[tabindex]:not([tabindex="-1"])',
+].join(', ');
+
+const openModalStack = [];
+
+function getFocusableElements(container) {
+  if (!container) return [];
+  const candidates = Array.from(container.querySelectorAll(FOCUSABLE_SELECTOR));
+  return candidates.filter((el) => {
+    if (el.hasAttribute('disabled') || el.getAttribute('aria-disabled') === 'true') {
+      return false;
+    }
+    if (el.closest('[inert], [hidden], [aria-hidden="true"]')) {
+      return false;
+    }
+    const style = window.getComputedStyle ? window.getComputedStyle(el) : null;
+    if (style && (style.display === 'none' || style.visibility === 'hidden')) {
+      return false;
+    }
+    return true;
+  });
+}
+
 /**
  * Accessible modal dialog primitive.
  * Provides role="dialog", aria-modal="true", Escape key dismissal,
- * backdrop click dismissal, and focus capture/restoration.
+ * backdrop click dismissal, Tab/Shift+Tab focus trap, modal stack
+ * arbitration, and focus capture/restoration.
  */
 export default function Modal({
   isOpen = true,
@@ -17,11 +52,13 @@ export default function Modal({
   contentClassName = 'modal-content',
   overlayStyle,
   contentStyle,
+  headerStyle,
   closeOnBackdrop = true,
   closeOnEscape = true,
   showCloseButton = true,
   closeButtonLabel = 'Close dialog',
   headerContent = null,
+  headerActions = null,
   children,
 }) {
   const generatedTitleId = useId();
@@ -39,6 +76,9 @@ export default function Modal({
   useEffect(() => {
     if (!isOpen) return undefined;
 
+    const stackToken = Symbol('modal');
+    openModalStack.push(stackToken);
+
     previousFocusRef.current = document.activeElement;
     const dialogEl = dialogRef.current;
     if (dialogEl && typeof dialogEl.focus === 'function') {
@@ -46,15 +86,50 @@ export default function Modal({
     }
 
     const handleKeyDown = (event) => {
+      if (openModalStack[openModalStack.length - 1] !== stackToken) {
+        return;
+      }
+
       if (closeOnEscapeRef.current && event.key === 'Escape' && typeof onCloseRef.current === 'function') {
+        event.preventDefault();
         event.stopPropagation();
         onCloseRef.current();
+        return;
+      }
+
+      if (event.key === 'Tab' && dialogEl) {
+        const focusables = getFocusableElements(dialogEl);
+        if (focusables.length === 0) {
+          event.preventDefault();
+          if (typeof dialogEl.focus === 'function') {
+            dialogEl.focus({ preventScroll: true });
+          }
+          return;
+        }
+
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement;
+
+        if (event.shiftKey) {
+          if (!dialogEl.contains(active) || active === dialogEl || active === first) {
+            event.preventDefault();
+            last.focus({ preventScroll: true });
+          }
+        } else if (!dialogEl.contains(active) || active === dialogEl || active === last) {
+          event.preventDefault();
+          first.focus({ preventScroll: true });
+        }
       }
     };
 
     document.addEventListener('keydown', handleKeyDown);
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
+      const stackIndex = openModalStack.lastIndexOf(stackToken);
+      if (stackIndex !== -1) {
+        openModalStack.splice(stackIndex, 1);
+      }
       const prev = previousFocusRef.current;
       if (prev && typeof prev.focus === 'function' && document.contains(prev)) {
         prev.focus({ preventScroll: true });
@@ -67,6 +142,19 @@ export default function Modal({
   const mergedContentStyle = maxWidth
     ? { maxWidth, ...contentStyle }
     : contentStyle;
+
+  const closeButtonElement = showCloseButton && typeof onClose === 'function' ? (
+    <button
+      type="button"
+      className="close-btn"
+      onClick={onClose}
+      aria-label={closeButtonLabel}
+    >
+      <X size={20} />
+    </button>
+  ) : null;
+
+  const shouldRenderHeader = Boolean(title || headerContent || headerActions || closeButtonElement);
 
   return (
     <div
@@ -86,18 +174,16 @@ export default function Modal({
         style={mergedContentStyle}
         onClick={(e) => e.stopPropagation()}
       >
-        {(title || headerContent || showCloseButton) && (
-          <div className="modal-header">
+        {shouldRenderHeader && (
+          <div className="modal-header" style={headerStyle}>
             {headerContent || (title ? <h2 id={resolvedTitleId}>{title}</h2> : <span />)}
-            {showCloseButton && typeof onClose === 'function' && (
-              <button
-                type="button"
-                className="close-btn"
-                onClick={onClose}
-                aria-label={closeButtonLabel}
-              >
-                <X size={20} />
-              </button>
+            {headerActions ? (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                {headerActions}
+                {closeButtonElement}
+              </div>
+            ) : (
+              closeButtonElement
             )}
           </div>
         )}

@@ -1,9 +1,19 @@
 // Web Audio API Synthesizer for Sci-Fi / Futuristic Sound Effects
 
+function readInitialSoundPreference() {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return false;
+    if (window.localStorage.getItem('zelqora_audio_muted') === 'true') return false;
+    return window.localStorage.getItem('zelqora_audio_enabled') === 'true';
+  } catch {
+    return false;
+  }
+}
+
 class SciFiAudioEngine {
   constructor() {
     this.audioCtx = null;
-    this.soundEnabled = true;
+    this.soundEnabled = readInitialSoundPreference();
   }
 
   initContext() {
@@ -18,9 +28,21 @@ class SciFiAudioEngine {
     }
   }
 
-  toggleSound() {
-    this.soundEnabled = !this.soundEnabled;
+  setSoundEnabled(enabled) {
+    this.soundEnabled = Boolean(enabled);
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.setItem('zelqora_audio_enabled', this.soundEnabled ? 'true' : 'false');
+        window.localStorage.setItem('zelqora_audio_muted', this.soundEnabled ? 'false' : 'true');
+      }
+    } catch {
+      // Ignore storage errors in restricted environments
+    }
     return this.soundEnabled;
+  }
+
+  toggleSound() {
+    return this.setSoundEnabled(!this.soundEnabled);
   }
 
   // Futuristic Laser Blip (Button Clicks)
@@ -259,6 +281,21 @@ class SciFiAudioEngine {
   // Emergency Incident Sci-Fi Siren Chime
   playIncidentAlarm() {
     this.playStandardSreSound();
+  }
+
+  // Critical Alert Alias (dispatched on validation/register errors)
+  playCriticalAlert() {
+    this.playStandardSreSound();
+  }
+
+  // Warning Siren Alias (dispatched on incident alert stream)
+  playWarningSiren() {
+    this.playStandardSreSound();
+  }
+
+  // Toggle Alias (dispatched on terminal quick actions)
+  playToggle() {
+    this.playClick();
   }
 }
 

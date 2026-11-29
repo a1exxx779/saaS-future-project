@@ -22,7 +22,7 @@ export default function Header({
   onSearchChange,
   searchInputRef
 }) {
-  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [soundEnabled, setSoundEnabled] = useState(() => soundFx.soundEnabled);
 
   const toggleAudio = () => {
     const newState = soundFx.toggleSound();
@@ -138,8 +138,11 @@ export default function Header({
 
           {/* Sci-Fi Sound FX Toggle */}
           <button 
+            type="button"
             className="header-icon-btn" 
             onClick={toggleAudio}
+            aria-pressed={soundEnabled}
+            aria-label={soundEnabled ? "Mute Sci-Fi Audio FX" : "Enable Sci-Fi Audio FX"}
             style={{ 
               borderColor: soundEnabled ? 'rgba(139, 92, 246, 0.4)' : 'var(--border-color)', 
               color: soundEnabled ? '#C084FC' : 'var(--text-muted)' 

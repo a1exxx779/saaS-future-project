@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { BookOpen, X, Copy, Check, Terminal, Shield, Server, ArrowRight, Zap, CheckCircle2 } from 'lucide-react';
+import { BookOpen, Copy, Check, Terminal, Shield, Server, ArrowRight, Zap, CheckCircle2 } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
+import Modal from './Modal';
 
 export default function DocsModal({ onClose }) {
   const [activeDocTab, setActiveDocTab] = useState('quickstart');
@@ -14,55 +15,51 @@ export default function DocsModal({ onClose }) {
   };
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
-      <div 
-        className="modal-content" 
-        style={{ 
-          maxWidth: '920px', 
-          maxHeight: '88vh', 
-          display: 'flex', 
-          flexDirection: 'column', 
-          background: '#0B0F19', 
-          border: '1px solid rgba(139, 92, 246, 0.45)',
-          boxShadow: '0 0 60px rgba(139, 92, 246, 0.3)',
-          padding: '0',
-          overflow: 'hidden'
-        }} 
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Modal Header */}
-        <div style={{
-          background: '#0F172A',
-          padding: '16px 24px',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          borderBottom: '1px solid var(--border-color)'
-        }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <div style={{
-              width: '34px',
-              height: '34px',
-              borderRadius: '8px',
-              background: 'linear-gradient(135deg, #3B82F6, #8B5CF6)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              boxShadow: '0 0 15px rgba(139, 92, 246, 0.4)'
-            }}>
-              <BookOpen size={18} color="#FFFFFF" />
-            </div>
-            <div>
-              <h3 style={{ fontSize: '1.2rem', color: '#FFFFFF', fontWeight: 800, fontFamily: 'var(--font-heading)' }}>
-                ZELQORA Setup & Live Cluster Manual
-              </h3>
-              <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                Accurate, step-by-step connection guides for Cloud, Local Dev, and Private Air-Gapped Fleets
-              </p>
-            </div>
+    <Modal
+      onClose={onClose}
+      maxWidth="920px"
+      ariaLabelledBy="docs-modal-title"
+      contentStyle={{
+        maxHeight: '88vh',
+        display: 'flex',
+        flexDirection: 'column',
+        background: '#0B0F19',
+        border: '1px solid rgba(139, 92, 246, 0.45)',
+        boxShadow: '0 0 60px rgba(139, 92, 246, 0.3)',
+        padding: '0',
+        overflow: 'hidden'
+      }}
+      headerStyle={{
+        background: '#0F172A',
+        padding: '16px 24px',
+        borderBottom: '1px solid var(--border-color)',
+        marginBottom: 0
+      }}
+      headerContent={(
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          <div style={{
+            width: '34px',
+            height: '34px',
+            borderRadius: '8px',
+            background: 'linear-gradient(135deg, #3B82F6, #8B5CF6)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            boxShadow: '0 0 15px rgba(139, 92, 246, 0.4)'
+          }}>
+            <BookOpen size={18} color="#FFFFFF" />
           </div>
-          <button className="close-btn" onClick={onClose}><X size={18} /></button>
+          <div>
+            <h3 id="docs-modal-title" style={{ fontSize: '1.2rem', color: '#FFFFFF', fontWeight: 800, fontFamily: 'var(--font-heading)' }}>
+              ZELQORA Setup & Live Cluster Manual
+            </h3>
+            <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+              Accurate, step-by-step connection guides for Cloud, Local Dev, and Private Air-Gapped Fleets
+            </p>
+          </div>
         </div>
+      )}
+    >
 
         {/* Tab Navigation */}
         <div style={{ display: 'flex', borderBottom: '1px solid var(--border-color)', background: '#090D16' }}>
@@ -384,8 +381,6 @@ export default function DocsModal({ onClose }) {
             <ArrowRight size={14} />
           </a>
         </div>
-
-      </div>
-    </div>
+    </Modal>
   );
 }

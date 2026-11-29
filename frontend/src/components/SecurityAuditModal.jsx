@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { apiFetch } from '../api/client';
-import { X, ShieldAlert } from 'lucide-react';
+import { ShieldAlert } from 'lucide-react';
+import Modal from './Modal';
 
 export default function SecurityAuditModal({ onClose }) {
   const [audit, setAudit] = useState(null);
@@ -20,20 +21,22 @@ export default function SecurityAuditModal({ onClose }) {
   }, []);
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-content" style={{ maxWidth: '900px' }} onClick={(e) => e.stopPropagation()}>
-        <div className="modal-header">
-          <div>
-            <h2 style={{ fontSize: '1.4rem', display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <ShieldAlert color="#3B82F6" size={24} />
-              ZELQORA Container Security & Vulnerability Audit
-            </h2>
-            <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginTop: '4px' }}>
-              Scans active cluster container images for root execution risks, missing limits, and CVE tags.
-            </p>
-          </div>
-          <button className="close-btn" onClick={onClose}><X size={20} /></button>
+    <Modal
+      onClose={onClose}
+      maxWidth="900px"
+      ariaLabelledBy="security-audit-modal-title"
+      headerContent={(
+        <div>
+          <h2 id="security-audit-modal-title" style={{ fontSize: '1.4rem', display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <ShieldAlert color="#3B82F6" size={24} />
+            ZELQORA Container Security & Vulnerability Audit
+          </h2>
+          <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginTop: '4px' }}>
+            Scans active cluster container images for root execution risks, missing limits, and CVE tags.
+          </p>
         </div>
+      )}
+    >
 
         {loading ? (
           <div style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>Running container security audit...</div>
@@ -124,8 +127,7 @@ export default function SecurityAuditModal({ onClose }) {
             </table>
           </div>
         )}
-      </div>
-    </div>
+    </Modal>
   );
 }
 

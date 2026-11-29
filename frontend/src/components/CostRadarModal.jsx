@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { apiFetch } from '../api/client';
-import { X, DollarSign, RefreshCw, Settings } from 'lucide-react';
+import { DollarSign, RefreshCw, Settings } from 'lucide-react';
+import Modal from './Modal';
 
 export default function CostRadarModal({ onClose }) {
   const [report, setReport] = useState(null);
@@ -115,39 +116,43 @@ export default function CostRadarModal({ onClose }) {
   const catalogEntries = ['aws', 'aks', 'gke'].map((k) => ({ key: k, ...(catalog[k] || {}) })).filter((e) => e.label);
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-content" style={{ maxWidth: '880px' }} onClick={(e) => e.stopPropagation()}>
-        <div className="modal-header">
-          <div>
-            <h2 style={{ fontSize: '1.4rem', display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <DollarSign color="#F59E0B" size={24} />
-              ZELQORA Cost Leak & Idle Resource Radar
-            </h2>
-            <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginTop: '4px' }}>
-              Live AWS Price List, Azure Retail Prices & GCP Cloud Billing lookups with automatic FinOps right-sizing
-            </p>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              style={{ padding: '6px 10px', fontSize: '0.78rem' }}
-              onClick={() => setShowConfig((prev) => !prev)}
-            >
-              <Settings size={14} /> Cloud Pricing APIs
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              style={{ padding: '6px 10px', fontSize: '0.78rem' }}
-              onClick={handleRefreshLiveRates}
-              disabled={refreshing}
-            >
-              <RefreshCw size={14} /> {refreshing ? 'Refreshing...' : 'Refresh Live Rates'}
-            </button>
-            <button className="close-btn" onClick={onClose}><X size={20} /></button>
-          </div>
+    <Modal
+      onClose={onClose}
+      maxWidth="880px"
+      ariaLabelledBy="cost-radar-modal-title"
+      headerContent={(
+        <div>
+          <h2 id="cost-radar-modal-title" style={{ fontSize: '1.4rem', display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <DollarSign color="#F59E0B" size={24} />
+            ZELQORA Cost Leak & Idle Resource Radar
+          </h2>
+          <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginTop: '4px' }}>
+            Live AWS Price List, Azure Retail Prices & GCP Cloud Billing lookups with automatic FinOps right-sizing
+          </p>
         </div>
+      )}
+      headerActions={(
+        <>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            style={{ padding: '6px 10px', fontSize: '0.78rem' }}
+            onClick={() => setShowConfig((prev) => !prev)}
+          >
+            <Settings size={14} /> Cloud Pricing APIs
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            style={{ padding: '6px 10px', fontSize: '0.78rem' }}
+            onClick={handleRefreshLiveRates}
+            disabled={refreshing}
+          >
+            <RefreshCw size={14} /> {refreshing ? 'Refreshing...' : 'Refresh Live Rates'}
+          </button>
+        </>
+      )}
+    >
 
         {showConfig && (
           <form
@@ -345,8 +350,7 @@ export default function CostRadarModal({ onClose }) {
             </table>
           </div>
         )}
-      </div>
-    </div>
+    </Modal>
   );
 }
 
