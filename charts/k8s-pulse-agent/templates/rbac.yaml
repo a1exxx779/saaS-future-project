@@ -9,7 +9,7 @@ metadata:
   name: k8s-pulse-agent-{{ .Values.rbac.profile | default "readonly" }}
 rules:
   - apiGroups: [""]
-    resources: ["nodes", "pods", "namespaces", "events"]
+    resources: ["nodes", "pods", "namespaces", "events", "configmaps"]
     verbs: ["get", "list", "watch"]
   - apiGroups: ["apps"]
     resources: ["deployments", "statefulsets", "daemonsets"]

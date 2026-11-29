@@ -136,6 +136,9 @@ class WorkloadSummary(BaseModel):
     namespace: str = "default"
     pod_name: str
     image: Optional[str] = None
+    deployment_revision: Optional[str] = None
+    configmap_refs: Optional[list[str]] = None
+    pod_template_hash: Optional[str] = None
     ready: str = "1/1"
     status: str = "Running"
     memory_pct: int = 25

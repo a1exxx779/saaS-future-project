@@ -485,7 +485,9 @@ def record_cluster_workload_change_service(
 
 
 def list_cluster_workload_changes_service(db: Session, cluster_id: str) -> dict[str, Any]:
-    """Lists tracked image/ConfigMap/revision diffs for a cluster."""
+    """Lists tracked image/ConfigMap/revision/template diffs for a cluster with structured fields."""
+    from app.services.change_tracking_service import parse_tracked_change_details
+
     rows = (
         db.query(IncidentEventDB)
         .filter(IncidentEventDB.cluster_id == cluster_id, IncidentEventDB.event_type == "CHANGE_TRACKED")
@@ -502,6 +504,7 @@ def list_cluster_workload_changes_service(db: Session, cluster_id: str) -> dict[
                 "namespace": r.namespace,
                 "diff": r.details,
                 "ts": r.ts,
+                **parse_tracked_change_details(r.details),
             }
             for r in rows
         ],

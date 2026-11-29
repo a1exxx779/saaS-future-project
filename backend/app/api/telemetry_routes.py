@@ -3,7 +3,6 @@ import hashlib
 import hmac
 import json
 import logging
-import re
 from datetime import datetime, timezone
 from typing import Any, List, Optional
 
@@ -36,6 +35,9 @@ from app.services.analysis_worker import (
     get_cached_diagnosis,
 )
 from app.services.audit import get_client_ip, record_audit_event
+from app.services.change_tracking_service import (
+    detect_and_record_telemetry_changes,
+)
 from app.services.remediation_policy import (
     evaluate_and_queue_remediation,
     is_action_throttled,
@@ -78,6 +80,8 @@ class TelemetryPushPayload(BaseModel):
     issues: Optional[List[Any]] = Field(default=None, max_length=1000)
     namespaces: Optional[List[Any]] = Field(default=None, max_length=500)
     workloads: Optional[List[Any]] = Field(default=None, max_length=2000)
+    deployments: Optional[List[Any]] = Field(default=None, max_length=500)
+    configmaps: Optional[List[Any]] = Field(default=None, max_length=500)
     security_findings: Optional[List[Any]] = Field(default=None, max_length=2000)
     pvcs: Optional[List[Any]] = Field(default=None, max_length=1000)
 
@@ -94,25 +98,6 @@ def sign_remediation_action(action_dict: dict, token_hash: str) -> str:
     return hmac.new(token_hash.encode("utf-8"), msg.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
-def _base_workload_name(pod_name: str) -> str:
-    base = re.sub(r"-[a-z0-9]{8,10}-[a-z0-9]{5}$", "", pod_name)
-    if base == pod_name:
-        base = re.sub(r"-[a-z0-9]{5}$", "", pod_name)
-    return base or pod_name
-
-
-def _collect_image_map(telemetry_items: Optional[List[Any]]) -> dict[tuple[str, str], str]:
-    images: dict[tuple[str, str], str] = {}
-    for item in telemetry_items or []:
-        obj = item if isinstance(item, dict) else (item.model_dump() if hasattr(item, "model_dump") else {})
-        pod = obj.get("pod_name")
-        ns = obj.get("namespace", "default")
-        img = (obj.get("image") or "").strip()
-        if pod and img:
-            images[(ns, _base_workload_name(str(pod)))] = img
-    return images
-
-
 def _detect_and_record_telemetry_changes(
     db: Session,
     cluster: Optional[ClusterDB],
@@ -121,41 +106,8 @@ def _detect_and_record_telemetry_changes(
     org_id: str,
     now_iso: str,
 ) -> list[str]:
-    """Detects container image changes across consecutive telemetry pushes and records CHANGE_TRACKED events."""
-    if not cluster or not cluster.raw_telemetry_json:
-        return []
-    try:
-        prev_raw = json.loads(cluster.raw_telemetry_json)
-    except (ValueError, TypeError):
-        return []
-    if not isinstance(prev_raw, dict):
-        return []
-
-    prev_images = _collect_image_map(prev_raw.get("workloads"))
-    prev_images.update(_collect_image_map(prev_raw.get("issues")))
-    if not prev_images:
-        return []
-
-    curr_images = _collect_image_map(payload.workloads)
-    curr_images.update(_collect_image_map(payload.issues))
-
-    recorded: list[str] = []
-    for (ns, workload), new_img in curr_images.items():
-        old_img = prev_images.get((ns, workload))
-        if old_img and old_img != new_img:
-            diff = f"image_update: {old_img} -> {new_img}"
-            record_incident_event(
-                db,
-                cluster_id=cluster_id,
-                org_id=org_id,
-                pod_name=workload,
-                namespace=ns,
-                event_type="CHANGE_TRACKED",
-                details=diff,
-                ts=now_iso,
-            )
-            recorded.append(diff)
-    return recorded
+    """Detects image, Deployment revision, ConfigMap hash, and PodSpec template changes across consecutive telemetry pushes."""
+    return detect_and_record_telemetry_changes(db, cluster, payload, cluster_id, org_id, now_iso)
 
 
 class RemediationAckPayload(BaseModel):
