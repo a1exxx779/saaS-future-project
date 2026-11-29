@@ -14,7 +14,7 @@ from app.core.rbac import get_scoped_cluster, require_role, scoped_query
 from app.db.database import get_db
 from app.db.models import ClusterDB, UserDB
 from app.services.audit import get_client_ip
-from app.services.cost_radar import calculate_idle_cost_leaks
+from app.services.cloud_pricing_service import get_org_cost_radar_report_service
 from app.services.gitops_service import (
     _DEFAULT_GITOPS_CONFIG,
     _GITOPS_CONFIG,
@@ -262,9 +262,8 @@ async def trigger_autonomous_ai_cluster_scan(
 
 
 @router.get("/cost-radar")
-def get_cost_radar_analysis(db: Session = Depends(get_db), user: UserDB = Depends(require_role("viewer"))):
-    clusters = scoped_query(db, ClusterDB, user).all()
-    return calculate_idle_cost_leaks(clusters)
+async def get_cost_radar_analysis(db: Session = Depends(get_db), user: UserDB = Depends(require_role("viewer"))):
+    return await get_org_cost_radar_report_service(db, user)
 
 
 @router.get("/scorecard/{cluster_id}")
