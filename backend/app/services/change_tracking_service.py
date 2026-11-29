@@ -9,12 +9,13 @@ from typing import Any, Optional
 
 from sqlalchemy.orm import Session
 
-from app.db.models import ClusterDB
+from app.db.models import ClusterDB, IncidentEventDB
 from app.services.remediation_policy import record_incident_event
 
 logger = logging.getLogger("zelqora.change_tracking")
 
 _REV_SUFFIX_RE = re.compile(r"\(rev\s+([^)]+)\)\s*$")
+MAX_TRACKED_CHANGES_PER_CLUSTER = 500
 
 
 def base_workload_name(pod_name: str) -> str:
@@ -277,6 +278,18 @@ def detect_and_record_telemetry_changes(
         old_h = prev_th.get((ns, workload))
         if old_h and old_h != new_h:
             _emit(ns, workload, f"spec_template_update: sha256:{old_h} -> sha256:{new_h}")
+
+    if recorded:
+        stale_rows = (
+            db.query(IncidentEventDB.id)
+            .filter(IncidentEventDB.cluster_id == cluster_id, IncidentEventDB.event_type == "CHANGE_TRACKED")
+            .order_by(IncidentEventDB.ts.desc())
+            .offset(MAX_TRACKED_CHANGES_PER_CLUSTER)
+            .all()
+        )
+        if stale_rows:
+            stale_ids = [r[0] for r in stale_rows]
+            db.query(IncidentEventDB).filter(IncidentEventDB.id.in_(stale_ids)).delete(synchronize_session=False)
 
     return recorded
 

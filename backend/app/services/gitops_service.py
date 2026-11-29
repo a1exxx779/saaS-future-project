@@ -545,11 +545,17 @@ def detect_gitops_drift_service(
             if (c.id, ns, workload_name) in seen_drift_keys:
                 continue
             seen_drift_keys.add((c.id, ns, workload_name))
+            is_cm_resource = workload_name.startswith("configmap/")
+            sync_cmd = (
+                f"kubectl get {workload_name} -n {ns} -o yaml"
+                if is_cm_resource
+                else f"kubectl rollout status deployment/{workload_name} -n {ns}"
+            )
             drifts.append(
                 {
                     "deployment": workload_name,
                     "resource_name": workload_name,
-                    "resource_type": "Deployment",
+                    "resource_type": "ConfigMap" if is_cm_resource else "Deployment",
                     "namespace": ns,
                     "cluster_name": c.name,
                     "cluster": c.name,
@@ -559,7 +565,7 @@ def detect_gitops_drift_service(
                     "live_value": chg.details or "Workload spec changed",
                     "git_value": f"branch: {active_branch} ({active_path})",
                     "severity": "WARNING",
-                    "gitops_sync_command": f"kubectl rollout status deployment/{workload_name} -n {ns}",
+                    "gitops_sync_command": sync_cmd,
                     "status": "Drift Detected",
                 }
             )

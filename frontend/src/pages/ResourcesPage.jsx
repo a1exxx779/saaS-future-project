@@ -15,7 +15,10 @@ export default function ResourcesPage({ clusters }) {
   const [changes, setChanges] = useState([]);
   const [loadingChanges, setLoadingChanges] = useState(false);
 
-  const effectiveClusterId = selectedClusterId || clusters?.[0]?.cluster_id || clusters?.[0]?.id || '';
+  const validSelectedId = clusters?.some((c) => (c.cluster_id || c.id) === selectedClusterId)
+    ? selectedClusterId
+    : '';
+  const effectiveClusterId = validSelectedId || clusters?.[0]?.cluster_id || clusters?.[0]?.id || '';
 
   const fetchChanges = useCallback(async () => {
     if (!effectiveClusterId) {
