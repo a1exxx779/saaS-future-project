@@ -6,6 +6,7 @@ import logging
 import re
 import time
 from typing import Any, Callable, Optional
+from urllib.parse import urlparse
 
 import httpx
 
@@ -105,6 +106,8 @@ def update_observability_context_config(
     """Validates URLs against SSRF, encrypts bearer tokens at rest, and saves per-org observability context settings."""
     target_org = org_id or "org-default"
     cfg = _resolve_raw_obs_config(target_org)
+    old_prom = str(cfg.get("prometheus_url") or "").strip().rstrip("/")
+    old_loki = str(cfg.get("loki_url") or "").strip().rstrip("/")
 
     if prometheus_enabled is not None:
         cfg["prometheus_enabled"] = bool(prometheus_enabled)
@@ -113,8 +116,19 @@ def update_observability_context_config(
         if clean_prom:
             validator_fn(clean_prom, allow_local_ollama=False)
         cfg["prometheus_url"] = clean_prom
-    if prometheus_auth_token is not None and "..." not in prometheus_auth_token and "****" not in prometheus_auth_token:
+    has_fresh_prom_tok = (
+        prometheus_auth_token is not None
+        and "..." not in prometheus_auth_token
+        and "****" not in prometheus_auth_token
+    )
+    if has_fresh_prom_tok:
         cfg["prometheus_auth_token"] = prometheus_auth_token.strip()
+    elif (
+        old_prom
+        and cfg.get("prometheus_url") != old_prom
+        and urlparse(old_prom).netloc.lower() != urlparse(str(cfg.get("prometheus_url") or "")).netloc.lower()
+    ):
+        cfg["prometheus_auth_token"] = ""
 
     if loki_enabled is not None:
         cfg["loki_enabled"] = bool(loki_enabled)
@@ -123,8 +137,19 @@ def update_observability_context_config(
         if clean_loki:
             validator_fn(clean_loki, allow_local_ollama=False)
         cfg["loki_url"] = clean_loki
-    if loki_auth_token is not None and "..." not in loki_auth_token and "****" not in loki_auth_token:
+    has_fresh_loki_tok = (
+        loki_auth_token is not None
+        and "..." not in loki_auth_token
+        and "****" not in loki_auth_token
+    )
+    if has_fresh_loki_tok:
         cfg["loki_auth_token"] = loki_auth_token.strip()
+    elif (
+        old_loki
+        and cfg.get("loki_url") != old_loki
+        and urlparse(old_loki).netloc.lower() != urlparse(str(cfg.get("loki_url") or "")).netloc.lower()
+    ):
+        cfg["loki_auth_token"] = ""
 
     if query_window_minutes is not None:
         cfg["query_window_minutes"] = min(max(int(query_window_minutes), 1), 1440)
@@ -392,16 +417,18 @@ async def verify_observability_connections(
 ) -> dict[str, Any]:
     """Probes Prometheus and/or Loki endpoints to verify reachability, credentials, and latency."""
     saved_cfg = _resolve_raw_obs_config(org_id)
-    prom_target = (prometheus_url if prometheus_url is not None else saved_cfg.get("prometheus_url") or "").strip().rstrip("/")
-    loki_target = (loki_url if loki_url is not None else saved_cfg.get("loki_url") or "").strip().rstrip("/")
+    saved_prom = str(saved_cfg.get("prometheus_url") or "").strip().rstrip("/")
+    saved_loki = str(saved_cfg.get("loki_url") or "").strip().rstrip("/")
+    prom_target = (prometheus_url if prometheus_url is not None else saved_prom).strip().rstrip("/")
+    loki_target = (loki_url if loki_url is not None else saved_loki).strip().rstrip("/")
 
     prom_tok = prometheus_auth_token
     if not prom_tok or "..." in prom_tok or "****" in prom_tok:
-        prom_tok = str(saved_cfg.get("prometheus_auth_token") or "")
+        prom_tok = str(saved_cfg.get("prometheus_auth_token") or "") if (prom_target and prom_target == saved_prom) else ""
 
     loki_tok = loki_auth_token
     if not loki_tok or "..." in loki_tok or "****" in loki_tok:
-        loki_tok = str(saved_cfg.get("loki_auth_token") or "")
+        loki_tok = str(saved_cfg.get("loki_auth_token") or "") if (loki_target and loki_target == saved_loki) else ""
 
     results: dict[str, Any] = {"prometheus": None, "loki": None}
 

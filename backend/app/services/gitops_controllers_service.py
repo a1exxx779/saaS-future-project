@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import re
 from typing import Any, Callable, Optional
+from urllib.parse import urlparse
 
 import httpx
 import yaml
@@ -105,16 +106,23 @@ def save_org_gitops_controllers_config(
     if flux_enabled and not flux_url:
         raise HTTPException(status_code=400, detail="flux_url is required when enabling Flux API integration.")
 
-    def _resolve_secret(incoming: Any, prev: str) -> str:
+    def _resolve_secret(incoming: Any, prev: str, old_url: str, new_url: str) -> str:
+        host_changed = (
+            bool(old_url)
+            and new_url != old_url
+            and urlparse(old_url).netloc.lower() != urlparse(new_url).netloc.lower()
+        )
         if incoming is None:
-            return prev
+            return "" if host_changed else prev
         s = str(incoming).strip()
         if "..." in s or "••" in s:
-            return prev
+            return "" if host_changed else prev
         return s
 
-    argocd_secret = _resolve_secret(payload.get("argocd_token"), existing.get("argocd_token") or "")
-    flux_secret = _resolve_secret(payload.get("flux_token"), existing.get("flux_token") or "")
+    old_argocd_url = str(existing.get("argocd_url") or "").strip().rstrip("/")
+    old_flux_url = str(existing.get("flux_url") or "").strip().rstrip("/")
+    argocd_secret = _resolve_secret(payload.get("argocd_token"), existing.get("argocd_token") or "", old_argocd_url, argocd_url)
+    flux_secret = _resolve_secret(payload.get("flux_token"), existing.get("flux_token") or "", old_flux_url, flux_url)
 
     to_persist = {
         "argocd_enabled": argocd_enabled,

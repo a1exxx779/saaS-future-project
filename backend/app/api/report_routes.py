@@ -21,7 +21,7 @@ from app.db.models import (
     UserDB,
 )
 from app.models.schemas import AlertWebhookPayload
-from app.services.audit import get_client_ip, record_audit_event
+from app.services.audit import get_client_ip, org_audit_rows_query, record_audit_event
 from app.services.cost_radar import calculate_idle_cost_leaks
 from app.services.metrics_trend import purge_expired_metrics
 from app.services.notifier import dispatch_webhook_notification
@@ -381,12 +381,13 @@ def list_audit_logs(
     user: UserDB = Depends(require_role("admin")),
 ):
     """Returns organization-scoped immutable audit log records for administrators."""
-    query = scoped_query(db, AuditLogDB, user)
+    target_org = getattr(user, "org_id", None) or "org-default"
+    query = org_audit_rows_query(db, target_org)
     if action:
         query = query.filter(AuditLogDB.action == action)
     rows = query.order_by(AuditLogDB.created_at.desc()).limit(min(max(limit, 1), 500)).all()
     return {
-        "org_id": user.org_id,
+        "org_id": target_org,
         "count": len(rows),
         "logs": [
             {

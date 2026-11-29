@@ -10,7 +10,7 @@ import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlparse
 
 import jwt
 from fastapi import HTTPException, status
@@ -173,8 +173,14 @@ def save_org_oidc_config(
         )
 
     incoming_secret = payload.get("client_secret")
+    old_issuer = str(existing.get("issuer_url") or "").strip().rstrip("/")
+    issuer_host_changed = (
+        bool(old_issuer)
+        and issuer_url != old_issuer
+        and urlparse(old_issuer).netloc.lower() != urlparse(issuer_url).netloc.lower()
+    )
     if incoming_secret is None or (isinstance(incoming_secret, str) and ("..." in incoming_secret or "••" in incoming_secret)):
-        final_secret_plain = existing.get("client_secret") or ""
+        final_secret_plain = "" if issuer_host_changed else (existing.get("client_secret") or "")
     else:
         final_secret_plain = str(incoming_secret).strip()
 
