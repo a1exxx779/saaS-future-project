@@ -242,6 +242,9 @@ def test_live_cloud_pricing_aws_sigv4_azure_gcp_caching_and_secret_hygiene(monke
             assert rot_res.status_code == 200
             assert rot_res.json()["has_aws_secret_key"] is False
             assert rot_res.json()["has_opencost_token"] is False
+            # Partial PUT preserves previously enabled provider flags that were omitted from the request body
+            assert rot_res.json()["aws_live_enabled"] is True
+            assert rot_res.json()["gcp_live_enabled"] is True
     finally:
         app.dependency_overrides.clear()
         app.dependency_overrides.update(prev)

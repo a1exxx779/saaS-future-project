@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
 import json
@@ -41,10 +42,20 @@ STATIC_PROVIDER_RATES: dict[str, dict[str, Any]] = {
 AWS_REGION_LOCATION_NAMES: dict[str, str] = {
     "us-east-1": "US East (N. Virginia)",
     "us-east-2": "US East (Ohio)",
+    "us-west-1": "US West (N. California)",
     "us-west-2": "US West (Oregon)",
+    "ca-central-1": "Canada (Central)",
     "eu-west-1": "EU (Ireland)",
+    "eu-west-2": "EU (London)",
+    "eu-west-3": "EU (Paris)",
     "eu-central-1": "EU (Frankfurt)",
+    "eu-north-1": "EU (Stockholm)",
+    "ap-south-1": "Asia Pacific (Mumbai)",
     "ap-southeast-1": "Asia Pacific (Singapore)",
+    "ap-southeast-2": "Asia Pacific (Sydney)",
+    "ap-northeast-1": "Asia Pacific (Tokyo)",
+    "ap-northeast-2": "Asia Pacific (Seoul)",
+    "sa-east-1": "South America (Sao Paulo)",
 }
 
 DEFAULT_CLOUD_PRICING_CONFIG: dict[str, Any] = {
@@ -367,46 +378,59 @@ async def fetch_aws_live_rates(
 
 
 async def fetch_gcp_live_rates(region: str, api_key: str) -> Optional[dict[str, Any]]:
-    """Queries Google Cloud Billing Catalog REST API v1 for N2 Core & RAM On-Demand SKUs in `region`."""
+    """Queries Google Cloud Billing Catalog REST API v1 (with bounded pagination) for N2/E2 Core & RAM On-Demand SKUs in `region`."""
     if not api_key:
         return None
     clean_region = (region or "us-central1").strip().lower()
-    url = f"https://cloudbilling.googleapis.com/v1/services/6F81-5844-456A/skus?{urlencode({'pageSize': 200})}"
+    base_sku_url = "https://cloudbilling.googleapis.com/v1/services/6F81-5844-456A/skus"
     try:
-        validate_outbound_url(url)
-        async with safe_async_http_client(url, timeout=4.5) as client:
-            resp = await client.get(url, headers={"Accept": "application/json", "X-Goog-Api-Key": api_key})
-        if resp.status_code != 200:
-            return None
-        skus = (resp.json() or {}).get("skus") or []
+        validate_outbound_url(base_sku_url)
         cpu_hourly: Optional[float] = None
         ram_hourly: Optional[float] = None
-        for sku in skus:
-            if not isinstance(sku, dict):
-                continue
-            cat = sku.get("category") or {}
-            if cat.get("usageType") != "OnDemand":
-                continue
-            regions = sku.get("serviceRegions") or []
-            if clean_region not in regions:
-                continue
-            desc = str(sku.get("description") or "").lower()
-            pricing_info = sku.get("pricingInfo") or []
-            if not pricing_info:
-                continue
-            rates = (((pricing_info[0].get("pricingExpression") or {}).get("tieredRates")) or [])
-            if not rates:
-                continue
-            up = rates[-1].get("unitPrice") or {}
-            hourly = float(up.get("units") or 0) + (float(up.get("nanos") or 0) / 1_000_000_000.0)
-            if hourly <= 0:
-                continue
-            if "n2 instance core" in desc and cpu_hourly is None:
-                cpu_hourly = hourly
-            elif "n2 instance ram" in desc and ram_hourly is None:
-                ram_hourly = hourly
-            if cpu_hourly and ram_hourly:
-                break
+        page_token: Optional[str] = None
+
+        async with safe_async_http_client(base_sku_url, timeout=4.5) as client:
+            for _ in range(5):
+                params: dict[str, Any] = {"pageSize": 500}
+                if page_token:
+                    params["pageToken"] = page_token
+                url = f"{base_sku_url}?{urlencode(params)}"
+                resp = await client.get(url, headers={"Accept": "application/json", "X-Goog-Api-Key": api_key})
+                if resp.status_code != 200:
+                    return None
+                body = resp.json() or {}
+                skus = body.get("skus") or []
+                for sku in skus:
+                    if not isinstance(sku, dict):
+                        continue
+                    cat = sku.get("category") or {}
+                    if cat.get("usageType") != "OnDemand":
+                        continue
+                    regions = sku.get("serviceRegions") or []
+                    if clean_region not in regions:
+                        continue
+                    desc = str(sku.get("description") or "").lower()
+                    pricing_info = sku.get("pricingInfo") or []
+                    if not pricing_info:
+                        continue
+                    rates = (((pricing_info[0].get("pricingExpression") or {}).get("tieredRates")) or [])
+                    if not rates:
+                        continue
+                    up = rates[-1].get("unitPrice") or {}
+                    hourly = float(up.get("units") or 0) + (float(up.get("nanos") or 0) / 1_000_000_000.0)
+                    if hourly <= 0:
+                        continue
+                    if ("n2 instance core" in desc or "e2 instance core" in desc) and cpu_hourly is None:
+                        cpu_hourly = hourly
+                    elif ("n2 instance ram" in desc or "e2 instance ram" in desc) and ram_hourly is None:
+                        ram_hourly = hourly
+                    if cpu_hourly and ram_hourly:
+                        break
+                if cpu_hourly and ram_hourly:
+                    break
+                page_token = body.get("nextPageToken")
+                if not page_token:
+                    break
 
         if cpu_hourly and ram_hourly:
             return {
@@ -457,6 +481,19 @@ async def fetch_opencost_live_rates(opencost_url: str, opencost_token: str = "")
     return None
 
 
+def get_cached_org_provider_rates(org_id: Optional[str]) -> tuple[dict[str, dict[str, Any]], str]:
+    """Synchronously returns warm cached live provider rates for `org_id` (falling back to static list rates)."""
+    target_org = (org_id or "org-default").strip() or "org-default"
+    rates = {k: dict(v) for k, v in STATIC_PROVIDER_RATES.items()}
+    now_mono = time.monotonic()
+    any_live = False
+    for (cached_org, prov_key, _region), (exp_mono, cached_rate, _fetched_at) in list(_LIVE_RATE_CACHE.items()):
+        if cached_org == target_org and exp_mono > now_mono:
+            rates[prov_key] = dict(cached_rate)
+            any_live = True
+    return rates, ("LIVE_CLOUD_PRICING_API" if any_live else "CLOUD_LIST_RATES")
+
+
 async def resolve_org_provider_rates(
     db: Optional[Session],
     org_id: str,
@@ -501,26 +538,35 @@ async def resolve_org_provider_rates(
             any_live = True
             last_refreshed_iso = fetched_at
 
+    tasks = []
     if cfg["azure_live_enabled"]:
-        await _get_or_fetch("aks", cfg["azure_region"], lambda: fetch_azure_live_rates(cfg["azure_region"]))
+        tasks.append(_get_or_fetch("aks", cfg["azure_region"], lambda: fetch_azure_live_rates(cfg["azure_region"])))
     if cfg["aws_live_enabled"] and cfg["aws_access_key_id"] and cfg["aws_secret_access_key"]:
-        await _get_or_fetch(
-            "aws",
-            cfg["aws_region"],
-            lambda: fetch_aws_live_rates(cfg["aws_region"], cfg["aws_access_key_id"], cfg["aws_secret_access_key"]),
+        tasks.append(
+            _get_or_fetch(
+                "aws",
+                cfg["aws_region"],
+                lambda: fetch_aws_live_rates(cfg["aws_region"], cfg["aws_access_key_id"], cfg["aws_secret_access_key"]),
+            )
         )
     if cfg["gcp_live_enabled"] and cfg["gcp_billing_api_key"]:
-        await _get_or_fetch(
-            "gke",
-            cfg["gcp_region"],
-            lambda: fetch_gcp_live_rates(cfg["gcp_region"], cfg["gcp_billing_api_key"]),
+        tasks.append(
+            _get_or_fetch(
+                "gke",
+                cfg["gcp_region"],
+                lambda: fetch_gcp_live_rates(cfg["gcp_region"], cfg["gcp_billing_api_key"]),
+            )
         )
     if cfg["opencost_enabled"] and cfg["opencost_url"]:
-        await _get_or_fetch(
-            "default",
-            "opencost",
-            lambda: fetch_opencost_live_rates(cfg["opencost_url"], cfg["opencost_token"]),
+        tasks.append(
+            _get_or_fetch(
+                "default",
+                "opencost",
+                lambda: fetch_opencost_live_rates(cfg["opencost_url"], cfg["opencost_token"]),
+            )
         )
+    if tasks:
+        await asyncio.gather(*tasks)
 
     pricing_source = "LIVE_CLOUD_PRICING_API" if any_live else "CLOUD_LIST_RATES"
     return rates, pricing_source, last_refreshed_iso

@@ -22,18 +22,18 @@ router = APIRouter()
 
 
 class CloudPricingConfigUpdate(BaseModel):
-    live_pricing_enabled: bool = False
-    azure_live_enabled: bool = True
-    azure_region: str = "eastus"
-    aws_live_enabled: bool = False
-    aws_region: str = "us-east-1"
-    aws_access_key_id: str = ""
+    live_pricing_enabled: Optional[bool] = None
+    azure_live_enabled: Optional[bool] = None
+    azure_region: Optional[str] = None
+    aws_live_enabled: Optional[bool] = None
+    aws_region: Optional[str] = None
+    aws_access_key_id: Optional[str] = None
     aws_secret_access_key: Optional[str] = None
-    gcp_live_enabled: bool = False
-    gcp_region: str = "us-central1"
+    gcp_live_enabled: Optional[bool] = None
+    gcp_region: Optional[str] = None
     gcp_billing_api_key: Optional[str] = None
-    opencost_enabled: bool = False
-    opencost_url: str = ""
+    opencost_enabled: Optional[bool] = None
+    opencost_url: Optional[str] = None
     opencost_token: Optional[str] = None
 
 
@@ -57,7 +57,7 @@ def update_cloud_pricing_config(
     return save_org_cloud_pricing_config(
         db,
         org_id=user.org_id or "org-default",
-        payload=body.model_dump(),
+        payload=body.model_dump(exclude_none=True),
         actor=user,
         client_ip=get_client_ip(request),
     )

@@ -446,6 +446,9 @@ def generate_executive_fleet_summary_report(
         for inc in db.query(IncidentDB).filter(IncidentDB.cluster_id.in_(cluster_ids)).all():
             all_cluster_incidents.setdefault(inc.cluster_id, []).append(inc)
 
+    from app.services.cloud_pricing_service import get_cached_org_provider_rates
+
+    warm_rates, warm_src = get_cached_org_provider_rates(getattr(user, "org_id", None))
     for c in clusters:
         c_incs = all_cluster_incidents.get(c.id, [])
         c_stats = compute_incident_mttr_and_uptime(c_incs)
@@ -468,8 +471,10 @@ def generate_executive_fleet_summary_report(
         # Resolved crashes for this cluster (strictly from real IncidentDB records)
         crashes_prevented = sum(1 for inc in c_incs if inc.status == "RESOLVED")
 
-        # Dynamic FinOps calculation strictly from real idle cost radar telemetry
-        cluster_waste_saved = float(calculate_idle_cost_leaks([c]).get("total_monthly_waste_usd", 0.0))
+        # Dynamic FinOps calculation strictly from real idle cost radar telemetry (reusing warm live cloud pricing when cached)
+        cluster_waste_saved = float(
+            calculate_idle_cost_leaks([c], provider_rates=warm_rates, pricing_source=warm_src).get("total_monthly_waste_usd", 0.0)
+        )
 
         total_waste_prevented += cluster_waste_saved
 
