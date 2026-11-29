@@ -7,23 +7,24 @@ using provider-specific compute pricing (AWS EKS, Azure AKS, Google GKE, or defa
 import json
 
 PROVIDER_PRICING_USD = {
-    "aws": {"cpu_core_usd": 31.5, "mem_gb_usd": 4.2, "label": "AWS EKS"},
-    "aks": {"cpu_core_usd": 29.0, "mem_gb_usd": 3.9, "label": "Azure AKS"},
-    "gke": {"cpu_core_usd": 28.5, "mem_gb_usd": 3.8, "label": "Google GKE"},
-    "default": {"cpu_core_usd": 24.0, "mem_gb_usd": 3.5, "label": "Standard Cloud Compute"},
+    "aws": {"cpu_core_usd": 31.5, "mem_gb_usd": 4.2, "storage_gb_usd": 0.10, "label": "AWS EKS", "source": "CLOUD_LIST_RATES"},
+    "aks": {"cpu_core_usd": 29.0, "mem_gb_usd": 3.9, "storage_gb_usd": 0.10, "label": "Azure AKS", "source": "CLOUD_LIST_RATES"},
+    "gke": {"cpu_core_usd": 28.5, "mem_gb_usd": 3.8, "storage_gb_usd": 0.10, "label": "Google GKE", "source": "CLOUD_LIST_RATES"},
+    "default": {"cpu_core_usd": 24.0, "mem_gb_usd": 3.5, "storage_gb_usd": 0.10, "label": "Standard Cloud Compute", "source": "CLOUD_LIST_RATES"},
 }
 
 
-def _resolve_provider_pricing(raw_provider: str | None) -> dict:
-    """Maps a cluster's cloud_provider label to its monthly CPU/memory rate table."""
+def _resolve_provider_pricing(raw_provider: str | None, rate_table: dict | None = None) -> dict:
+    """Maps a cluster's cloud_provider label to its monthly CPU/memory/storage rate table."""
+    table = rate_table or PROVIDER_PRICING_USD
     val = (raw_provider or "").strip().lower()
     if any(k in val for k in ("aws", "eks")):
-        return PROVIDER_PRICING_USD["aws"]
+        return table.get("aws", PROVIDER_PRICING_USD["aws"])
     if any(k in val for k in ("aks", "azure")):
-        return PROVIDER_PRICING_USD["aks"]
+        return table.get("aks", PROVIDER_PRICING_USD["aks"])
     if any(k in val for k in ("gke", "gcp", "google")):
-        return PROVIDER_PRICING_USD["gke"]
-    return PROVIDER_PRICING_USD["default"]
+        return table.get("gke", PROVIDER_PRICING_USD["gke"])
+    return table.get("default", PROVIDER_PRICING_USD["default"])
 
 
 def _load_raw_telemetry(cluster: object) -> dict:
@@ -66,14 +67,19 @@ def _infer_provider_from_telemetry(cluster: object, raw_telemetry: dict) -> str 
     return explicit
 
 
-def calculate_idle_cost_leaks(clusters: list) -> dict:
-    """Detects CPU and memory over-provisioning leaks across live K8s clusters using provider-aware pricing."""
+def calculate_idle_cost_leaks(
+    clusters: list,
+    *,
+    provider_rates: dict | None = None,
+    pricing_source: str = "CLOUD_LIST_RATES",
+) -> dict:
+    """Detects CPU, memory, and PVC over-provisioning leaks across live K8s clusters using live or static provider rates."""
     if not clusters:
         return {
             "total_monthly_waste_usd": 0.0,
             "total_leaks_found": 0,
             "currency": "USD",
-            "pricing_source": "CLOUD_LIST_RATES",
+            "pricing_source": pricing_source,
             "orphaned_pvcs": [],
             "leaks": [],
         }
@@ -83,7 +89,10 @@ def calculate_idle_cost_leaks(clusters: list) -> dict:
     for idx, c in enumerate(clusters):
         c_name = getattr(c, "name", "Cluster")
         raw_telemetry = _load_raw_telemetry(c)
-        provider_pricing = _resolve_provider_pricing(_infer_provider_from_telemetry(c, raw_telemetry))
+        provider_pricing = _resolve_provider_pricing(
+            _infer_provider_from_telemetry(c, raw_telemetry),
+            rate_table=provider_rates,
+        )
 
         namespaces = list(getattr(c, "namespaces", []) or [])
         if not namespaces and isinstance(raw_telemetry.get("namespaces"), list):
@@ -142,7 +151,8 @@ def calculate_idle_cost_leaks(clusters: list) -> dict:
                 pvc_name = str(pvc.get("name") or f"pvc-{p_idx + 1}")
                 pvc_ns = str(pvc.get("namespace") or "default")
                 cap_gb = float(pvc.get("capacity_gb", 10.0) or 10.0)
-                waste_pvc = round(max(1.0, cap_gb * 0.10), 2)
+                storage_rate = float(provider_pricing.get("storage_gb_usd", 0.10) or 0.10)
+                waste_pvc = round(max(1.0, cap_gb * storage_rate), 2)
                 orphaned_pvcs.append({
                     "cluster_name": c_name,
                     "namespace": pvc_ns,
@@ -172,7 +182,7 @@ def calculate_idle_cost_leaks(clusters: list) -> dict:
         "total_monthly_waste_usd": round(total_monthly_waste, 2),
         "total_leaks_found": len(cost_leaks),
         "currency": "USD",
-        "pricing_source": "CLOUD_LIST_RATES",
+        "pricing_source": pricing_source,
         "orphaned_pvcs": orphaned_pvcs,
         "leaks": cost_leaks,
     }

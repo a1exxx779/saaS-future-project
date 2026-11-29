@@ -9,6 +9,7 @@ from app.api.cluster_routes import router as cluster_router
 from app.api.gitops_routes import router as gitops_router
 from app.api.integration_routes import router as integration_router
 from app.api.ops_routes import router as ops_router
+from app.api.pricing_routes import router as pricing_router
 from app.api.report_routes import router as report_router
 from app.api.telemetry_routes import broadcaster
 from app.api.telemetry_routes import router as telemetry_router
@@ -26,6 +27,7 @@ router.include_router(cluster_public_router, tags=["health"])
 router.include_router(cluster_router, tags=["clusters"], dependencies=[Depends(require_current_user)])
 router.include_router(ops_router, tags=["operations"], dependencies=[Depends(require_current_user)])
 router.include_router(gitops_router, tags=["operations"], dependencies=[Depends(require_current_user)])
+router.include_router(pricing_router, tags=["operations"], dependencies=[Depends(require_current_user)])
 router.include_router(integration_router, tags=["operations"])
 router.include_router(report_router, tags=["reports"], dependencies=[Depends(require_current_user)])
 router.include_router(terminal_router, tags=["terminal"], dependencies=[Depends(require_current_user)])

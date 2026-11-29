@@ -1,28 +1,122 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { apiFetch } from '../api/client';
-import { X, DollarSign, Trash2, Zap, AlertCircle } from 'lucide-react';
+import { X, DollarSign, RefreshCw, Settings } from 'lucide-react';
 
 export default function CostRadarModal({ onClose }) {
   const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [showConfig, setShowConfig] = useState(false);
+  const [savingCfg, setSavingCfg] = useState(false);
+  const [cfgMsg, setCfgMsg] = useState(null);
+
+  const [liveEnabled, setLiveEnabled] = useState(false);
+  const [azureEnabled, setAzureEnabled] = useState(true);
+  const [azureRegion, setAzureRegion] = useState('eastus');
+  const [awsEnabled, setAwsEnabled] = useState(false);
+  const [awsRegion, setAwsRegion] = useState('us-east-1');
+  const [awsAccessKey, setAwsAccessKey] = useState('');
+  const [awsSecretKey, setAwsSecretKey] = useState('');
+  const [gcpEnabled, setGcpEnabled] = useState(false);
+  const [gcpRegion, setGcpRegion] = useState('us-central1');
+  const [gcpApiKey, setGcpApiKey] = useState('');
+
+  const loadReport = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await apiFetch('/api/v1/cost-radar');
+      if (res.ok) {
+        setReport(await res.json());
+      } else {
+        setReport(getFallbackCostReport());
+      }
+    } catch (err) {
+      console.warn('Serving fallback cost radar data:', err);
+      setReport(getFallbackCostReport());
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    apiFetch('/api/v1/cost-radar')
-      .then((res) => res.json())
-      .then((data) => {
-        setReport(data);
-        setLoading(false);
+    loadReport();
+    apiFetch('/api/v1/cost-radar/pricing/config')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((cfg) => {
+        if (!cfg) return;
+        setLiveEnabled(Boolean(cfg.live_pricing_enabled));
+        setAzureEnabled(Boolean(cfg.azure_live_enabled));
+        setAzureRegion(cfg.azure_region || 'eastus');
+        setAwsEnabled(Boolean(cfg.aws_live_enabled));
+        setAwsRegion(cfg.aws_region || 'us-east-1');
+        setAwsAccessKey(cfg.aws_access_key_id || '');
+        setAwsSecretKey(cfg.masked_aws_secret_key || '');
+        setGcpEnabled(Boolean(cfg.gcp_live_enabled));
+        setGcpRegion(cfg.gcp_region || 'us-central1');
+        setGcpApiKey(cfg.masked_gcp_billing_api_key || '');
       })
-      .catch((err) => {
-        console.warn("Serving fallback cost radar data:", err);
-        setReport(getFallbackCostReport());
-        setLoading(false);
+      .catch(() => {});
+  }, [loadReport]);
+
+  const handleRefreshLiveRates = async () => {
+    setRefreshing(true);
+    try {
+      const res = await apiFetch('/api/v1/cost-radar/pricing/refresh', { method: 'POST' });
+      if (res.ok) {
+        setReport(await res.json());
+      }
+    } catch (err) {
+      console.warn('Live cloud pricing refresh failed:', err);
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const handleSaveConfig = async (e) => {
+    e.preventDefault();
+    setSavingCfg(true);
+    setCfgMsg(null);
+    try {
+      const res = await apiFetch('/api/v1/cost-radar/pricing/config', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          live_pricing_enabled: liveEnabled,
+          azure_live_enabled: azureEnabled,
+          azure_region: azureRegion.trim() || 'eastus',
+          aws_live_enabled: awsEnabled,
+          aws_region: awsRegion.trim() || 'us-east-1',
+          aws_access_key_id: awsAccessKey.trim(),
+          aws_secret_access_key:
+            awsSecretKey.includes('...') || awsSecretKey.includes('••') ? null : awsSecretKey,
+          gcp_live_enabled: gcpEnabled,
+          gcp_region: gcpRegion.trim() || 'us-central1',
+          gcp_billing_api_key:
+            gcpApiKey.includes('...') || gcpApiKey.includes('••') ? null : gcpApiKey,
+        }),
       });
-  }, []);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setCfgMsg({ ok: false, text: data.detail || 'Failed to save cloud pricing config.' });
+      } else {
+        if (data.masked_aws_secret_key) setAwsSecretKey(data.masked_aws_secret_key);
+        if (data.masked_gcp_billing_api_key) setGcpApiKey(data.masked_gcp_billing_api_key);
+        setCfgMsg({ ok: true, text: 'Cloud pricing configuration saved.' });
+        loadReport();
+      }
+    } catch (err) {
+      setCfgMsg({ ok: false, text: err.message });
+    } finally {
+      setSavingCfg(false);
+    }
+  };
+
+  const catalog = report?.rate_catalog || {};
+  const catalogEntries = ['aws', 'aks', 'gke'].map((k) => ({ key: k, ...(catalog[k] || {}) })).filter((e) => e.label);
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-content" style={{ maxWidth: '850px' }} onClick={(e) => e.stopPropagation()}>
+      <div className="modal-content" style={{ maxWidth: '880px' }} onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div>
             <h2 style={{ fontSize: '1.4rem', display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -30,11 +124,129 @@ export default function CostRadarModal({ onClose }) {
               ZELQORA Cost Leak & Idle Resource Radar
             </h2>
             <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginTop: '4px' }}>
-              Detects orphaned persistent volumes, abandoned staging deployments, and unattached cloud storage.
+              Live AWS Price List, Azure Retail Prices & GCP Cloud Billing lookups with automatic FinOps right-sizing
             </p>
           </div>
-          <button className="close-btn" onClick={onClose}><X size={20} /></button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              style={{ padding: '6px 10px', fontSize: '0.78rem' }}
+              onClick={() => setShowConfig((prev) => !prev)}
+            >
+              <Settings size={14} /> Cloud Pricing APIs
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              style={{ padding: '6px 10px', fontSize: '0.78rem' }}
+              onClick={handleRefreshLiveRates}
+              disabled={refreshing}
+            >
+              <RefreshCw size={14} /> {refreshing ? 'Refreshing...' : 'Refresh Live Rates'}
+            </button>
+            <button className="close-btn" onClick={onClose}><X size={20} /></button>
+          </div>
         </div>
+
+        {showConfig && (
+          <form
+            onSubmit={handleSaveConfig}
+            style={{
+              background: 'rgba(15, 23, 42, 0.9)',
+              border: '1px solid rgba(245, 158, 11, 0.35)',
+              borderRadius: '12px',
+              padding: '14px 16px',
+              marginBottom: '18px',
+              display: 'grid',
+              gridTemplateColumns: 'repeat(3, 1fr)',
+              gap: '12px',
+            }}
+          >
+            <div style={{ gridColumn: 'span 3', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <strong style={{ fontSize: '0.88rem', color: '#FCD34D' }}>Live Cloud Pricing API Connectors</strong>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem' }}>
+                <input type="checkbox" checked={liveEnabled} onChange={(e) => setLiveEnabled(e.target.checked)} />
+                <span>Enable Live Cloud Pricing Lookups (6h cache)</span>
+              </label>
+            </div>
+
+            <div>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.8rem', marginBottom: '6px' }}>
+                <input type="checkbox" checked={azureEnabled} onChange={(e) => setAzureEnabled(e.target.checked)} />
+                <span>Azure Retail API (Keyless)</span>
+              </label>
+              <input
+                type="text"
+                className="form-input"
+                placeholder="eastus"
+                value={azureRegion}
+                onChange={(e) => setAzureRegion(e.target.value)}
+              />
+            </div>
+
+            <div>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.8rem', marginBottom: '6px' }}>
+                <input type="checkbox" checked={awsEnabled} onChange={(e) => setAwsEnabled(e.target.checked)} />
+                <span>AWS Price List API (SigV4)</span>
+              </label>
+              <input
+                type="text"
+                className="form-input"
+                placeholder="us-east-1"
+                value={awsRegion}
+                onChange={(e) => setAwsRegion(e.target.value)}
+                style={{ marginBottom: '6px' }}
+              />
+              <input
+                type="text"
+                className="form-input"
+                placeholder="AWS Access Key ID"
+                value={awsAccessKey}
+                onChange={(e) => setAwsAccessKey(e.target.value)}
+                style={{ marginBottom: '6px' }}
+              />
+              <input
+                type="password"
+                className="form-input"
+                placeholder="AWS Secret Access Key"
+                value={awsSecretKey}
+                onChange={(e) => setAwsSecretKey(e.target.value)}
+              />
+            </div>
+
+            <div>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.8rem', marginBottom: '6px' }}>
+                <input type="checkbox" checked={gcpEnabled} onChange={(e) => setGcpEnabled(e.target.checked)} />
+                <span>GCP Cloud Billing API</span>
+              </label>
+              <input
+                type="text"
+                className="form-input"
+                placeholder="us-central1"
+                value={gcpRegion}
+                onChange={(e) => setGcpRegion(e.target.value)}
+                style={{ marginBottom: '6px' }}
+              />
+              <input
+                type="password"
+                className="form-input"
+                placeholder="GCP Billing API Key"
+                value={gcpApiKey}
+                onChange={(e) => setGcpApiKey(e.target.value)}
+              />
+            </div>
+
+            <div style={{ gridColumn: 'span 3', display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <button type="submit" className="btn btn-primary" disabled={savingCfg}>
+                {savingCfg ? 'Saving...' : 'Save Pricing Config'}
+              </button>
+              {cfgMsg && (
+                <span style={{ fontSize: '0.82rem', color: cfgMsg.ok ? '#34D399' : '#FCA5A5' }}>{cfgMsg.text}</span>
+              )}
+            </div>
+          </form>
+        )}
 
         {loading ? (
           <div style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>Scanning clusters for cost leaks...</div>
@@ -47,9 +259,9 @@ export default function CostRadarModal({ onClose }) {
               borderRadius: '12px',
               padding: '20px 24px',
               display: 'flex',
-              justify: 'space-between',
+              justifyContent: 'space-between',
               alignItems: 'center',
-              marginBottom: '24px'
+              marginBottom: '16px'
             }}>
               <div>
                 <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
@@ -58,6 +270,9 @@ export default function CostRadarModal({ onClose }) {
                 <div style={{ fontSize: '2.4rem', fontWeight: 800, color: '#F59E0B', fontFamily: 'var(--font-heading)' }}>
                   ${report.total_monthly_waste_usd} / month
                 </div>
+                <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+                  Pricing Source: <code>{report.pricing_source || 'CLOUD_LIST_RATES'}</code>
+                </div>
               </div>
               <div style={{ textAlign: 'right' }}>
                 <span className="badge badge-warning" style={{ fontSize: '0.9rem' }}>
@@ -65,6 +280,37 @@ export default function CostRadarModal({ onClose }) {
                 </span>
               </div>
             </div>
+
+            {/* Active Provider Rate Catalog */}
+            {catalogEntries.length > 0 && (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px', marginBottom: '18px' }}>
+                {catalogEntries.map((entry) => {
+                  const isLive = entry.source === 'LIVE_API';
+                  return (
+                    <div
+                      key={entry.key}
+                      style={{
+                        background: 'rgba(0,0,0,0.28)',
+                        border: '1px solid var(--border-color)',
+                        borderRadius: '10px',
+                        padding: '10px 12px',
+                        fontSize: '0.78rem',
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
+                        <strong>{entry.label}</strong>
+                        <span style={{ color: isLive ? '#34D399' : '#94A3B8', fontWeight: 700, fontSize: '0.7rem' }}>
+                          {isLive ? 'LIVE API' : 'LIST RATE'}
+                        </span>
+                      </div>
+                      <div style={{ color: 'var(--text-muted)' }}>
+                        ${entry.cpu_core_usd}/vCPU-mo · ${entry.mem_gb_usd}/GiB-mo
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
 
             {/* Leaks Table */}
             <table className="data-table">
@@ -77,7 +323,7 @@ export default function CostRadarModal({ onClose }) {
                 </tr>
               </thead>
               <tbody>
-                {report.leaks.map((leak) => (
+                {(report.leaks || []).map((leak) => (
                   <tr key={leak.id}>
                     <td>
                       <div style={{ fontWeight: 600, color: '#F8FAFC' }}>{leak.resource_name}</div>
@@ -106,8 +352,9 @@ export default function CostRadarModal({ onClose }) {
 
 function getFallbackCostReport() {
   return {
-    total_monthly_waste_usd: 0.00,
+    total_monthly_waste_usd: 0.0,
     total_leaks_found: 0,
-    leaks: []
+    pricing_source: 'CLOUD_LIST_RATES',
+    leaks: [],
   };
 }
