@@ -152,7 +152,7 @@ def _collect_configmap_hashes(configmaps: Optional[list[Any]]) -> dict[tuple[str
 def _invalidate_diagnosis_cache_for_workload(cluster_id: str, workload: str) -> None:
     try:
         from app.config import settings
-        from app.services.analysis_worker import DIAG_CACHE_PREFIX, _DIAGNOSIS_CACHE
+        from app.services.analysis_worker import _DIAGNOSIS_CACHE, DIAG_CACHE_PREFIX
 
         def _matches_workload_key(cache_key: str) -> bool:
             # cache_key format: "{cluster_id}:{pod_name}:{status}:{bucket}"
