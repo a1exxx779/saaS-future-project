@@ -134,9 +134,10 @@ def remove_org_member_service(
             )
 
     member_email = member.email
-    # Detach owned clusters first so UserDB.clusters cascade='all, delete-orphan' never deletes org clusters
+    # Detach owned clusters first and expire the ORM relationship so UserDB.clusters cascade='all, delete-orphan' never deletes org clusters
     db.query(ClusterDB).filter(ClusterDB.owner_id == member.id).update({"owner_id": None}, synchronize_session=False)
     db.flush()
+    db.expire(member, ["clusters"])
     db.delete(member)
     db.commit()
 
