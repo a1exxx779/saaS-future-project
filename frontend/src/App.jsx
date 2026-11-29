@@ -43,6 +43,8 @@ import { Activity, Bot } from 'lucide-react';
 import { soundFx } from './utils/audioFx';
 import { apiFetch } from './api/client';
 
+let _oidcCallbackHandled = false;
+
 export default function App() {
   const [activeTab, setActiveTab] = useState('overview');
   const [selectedCluster, setSelectedCluster] = useState(null);
@@ -117,7 +119,8 @@ export default function App() {
 
   // Handle OIDC SSO callback redirect (/auth/oidc/callback?code=...&state=...)
   useEffect(() => {
-    if (window.location.pathname !== '/auth/oidc/callback') return;
+    if (_oidcCallbackHandled || window.location.pathname !== '/auth/oidc/callback') return;
+    _oidcCallbackHandled = true;
     const params = new URLSearchParams(window.location.search);
     const code = params.get('code');
     const state = params.get('state');

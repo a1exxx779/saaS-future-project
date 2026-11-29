@@ -290,6 +290,11 @@ def test_oidc_sso_config_discovery_pkce_callback_jwks_and_guards(monkeypatch):
             nonce = qs["nonce"][0]
             state = start_data["state"]
 
+            # Verify PKCE code_verifier is encrypted (not plaintext) inside the signed state JWT
+            unverified_state = jwt.decode(state, options={"verify_signature": False})
+            assert "code_verifier" not in unverified_state
+            assert unverified_state.get("code_verifier_enc", "").startswith("enc:v1:")
+
             # Issue RSA-2048 signed ID token for a brand-new user in allowed domain
             sso_email = f"sso-{uuid.uuid4().hex[:6]}@acme.test"
             issued_id_token_holder["token"] = jwt.encode(

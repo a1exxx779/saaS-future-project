@@ -242,6 +242,13 @@ async def fetch_oidc_discovery(issuer_url: str) -> dict[str, Any]:
             detail=f"OIDC discovery document missing required fields: {', '.join(missing)}.",
         )
 
+    discovered_issuer = str(doc["issuer"]).strip().rstrip("/")
+    if discovered_issuer != clean_issuer:
+        raise HTTPException(
+            status_code=502,
+            detail=f"OIDC discovery issuer mismatch: expected '{clean_issuer}', got '{discovered_issuer}'.",
+        )
+
     for url_key in ("authorization_endpoint", "token_endpoint", "jwks_uri"):
         try:
             validate_outbound_url(str(doc[url_key]))
@@ -269,7 +276,7 @@ def _encode_oidc_state(
         "jti": uuid.uuid4().hex,
         "org_id": org_id,
         "nonce": nonce,
-        "code_verifier": code_verifier,
+        "code_verifier_enc": encrypt_secret(code_verifier),
         "redirect_uri": redirect_uri,
         "iat": int(now.timestamp()),
         "exp": now + timedelta(seconds=OIDC_STATE_TTL_SECONDS),
@@ -291,6 +298,10 @@ def _decode_and_consume_oidc_state(state_token: str, db: Session) -> dict[str, A
         raise HTTPException(status_code=400, detail="OIDC state token has already been used.")
 
     revoke_token(payload.get("jti"), payload.get("exp"), db)
+    enc_verifier = payload.get("code_verifier_enc")
+    if not enc_verifier:
+        raise HTTPException(status_code=400, detail="Malformed OIDC state token: missing PKCE verifier.")
+    payload["code_verifier"] = decrypt_secret(str(enc_verifier))
     return payload
 
 
@@ -369,7 +380,12 @@ async def _verify_id_token_with_jwks(
     if jwks_resp.status_code != 200:
         raise HTTPException(status_code=502, detail=f"OIDC JWKS endpoint returned HTTP {jwks_resp.status_code}.")
 
-    keys = (jwks_resp.json() or {}).get("keys") or []
+    try:
+        jwks_body = jwks_resp.json() or {}
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail="OIDC JWKS endpoint returned invalid JSON.") from exc
+
+    keys = [k for k in (jwks_body.get("keys") or []) if isinstance(k, dict) and k.get("use") in (None, "sig")]
     matched_jwk = None
     for k in keys:
         if kid and k.get("kid") == kid:
@@ -447,7 +463,10 @@ async def complete_oidc_callback_service(
     if tok_resp.status_code != 200:
         raise HTTPException(status_code=401, detail=f"OIDC provider rejected token exchange (HTTP {tok_resp.status_code}).")
 
-    token_data = tok_resp.json() or {}
+    try:
+        token_data = tok_resp.json() or {}
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail="OIDC token endpoint returned invalid JSON.") from exc
     id_token = token_data.get("id_token")
     if not id_token:
         raise HTTPException(status_code=401, detail="OIDC provider did not return an id_token.")
@@ -463,7 +482,8 @@ async def complete_oidc_callback_service(
     email_raw = str(id_claims.get("email") or "").strip().lower()
     if not email_raw or "@" not in email_raw:
         raise HTTPException(status_code=401, detail="OIDC ID token did not include a valid email claim.")
-    if id_claims.get("email_verified") is False:
+    email_verified_val = id_claims.get("email_verified")
+    if email_verified_val is False or str(email_verified_val or "").strip().lower() == "false":
         raise HTTPException(status_code=403, detail="OIDC account email is not verified by the identity provider.")
 
     allowed_domains = cfg.get("allowed_domains") or []
