@@ -58,6 +58,22 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: 22
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Verify Lockfile Public Registry URLs
+        run: |
+          python3 - <<'PY'
+          import json
+          for path in ("package-lock.json", "frontend/package-lock.json"):
+              data = json.load(open(path, encoding="utf-8"))
+              bad = [
+                  (k, p.get("resolved", ""))
+                  for k, p in data.get("packages", {}).items()
+                  if k and not p.get("resolved", "").startswith("https://registry.npmjs.org/")
+              ]
+              assert not bad, f"Non-npmjs.org resolved URLs in {path}: {bad[:5]}"
+          PY
 
       - name: Install Frontend Dependencies
         run: |
@@ -97,10 +113,14 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: 20
+          cache: 'npm'
+          cache-dependency-path: |
+            package-lock.json
+            frontend/package-lock.json
 
       - name: Install Dependencies & Build Frontend
         run: |
-          npm install --no-package-lock
+          npm ci
           cd frontend && npm ci && npm audit --omit=dev --audit-level=critical && npm run build && cd ..
           npx playwright install chromium --with-deps
 
