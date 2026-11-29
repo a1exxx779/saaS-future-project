@@ -90,7 +90,6 @@ export default function App() {
 
   const {
     clusters,
-    fetchClusters,
     handleAddCluster,
     handleDeleteCluster,
     handleDeleteAllClusters
@@ -242,12 +241,7 @@ export default function App() {
         <Header 
           user={user}
           clustersCount={clusters.length}
-          onRefresh={fetchClusters} 
           onBackToOverview={() => navigateToTab('overview')}
-          onOpenAddModal={() => setShowAddModal(true)} 
-          onOpenIncidentsModal={() => setShowIncidentsModal(true)}
-          onOpenCostRadarModal={() => setShowCostRadarModal(true)}
-          onOpenScorecardModal={() => setShowScorecardModal(true)}
           onOpenSecurityModal={() => setShowSecurityModal(true)}
           onOpenUpgradeModal={() => setShowUpgradeModal(true)}
           onOpenTerminalModal={() => setShowTerminalModal(true)}
@@ -354,7 +348,6 @@ export default function App() {
               filteredClusters={filteredClusters}
               clusters={clusters}
               searchQuery={searchQuery}
-              setSearchQuery={setSearchQuery}
               setSelectedCluster={setSelectedCluster}
               setShowIncidentsModal={setShowIncidentsModal}
               triggerToast={triggerToast}
@@ -372,7 +365,13 @@ export default function App() {
             />
           );
           const gitopsElement = <GitOpsPage clusters={clusters} setShowGitOpsModal={setShowGitOpsModal} />;
-          const reportsElement = <ReportsPage clusters={clusters} setShowReportModal={setShowReportModal} />;
+          const reportsElement = (
+            <ReportsPage
+              clusters={clusters}
+              setShowReportModal={setShowReportModal}
+              setShowCostRadarModal={setShowCostRadarModal}
+            />
+          );
           const incidentsElement = (
             <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '24px' }}>
               <h3 style={{ fontSize: '1.2rem', marginBottom: '16px' }}>Active Incident Audit Log</h3>
@@ -467,8 +466,6 @@ export default function App() {
       <AiChatWindow 
         clusters={clusters}
         triggerToast={triggerToast}
-        onOpenTerminal={() => setShowTerminalModal(true)}
-        onOpenReport={() => setShowReportModal(true)}
       />
 
 
@@ -523,7 +520,6 @@ export default function App() {
 
       {showTerminalModal && (
         <TerminalModal 
-          clusters={clusters}
           onClose={() => {
             setShowTerminalModal(false);
             if (openedFromSplash) {
@@ -554,14 +550,6 @@ export default function App() {
               setOpenedFromSplash(false);
               setShowSplashTour(true);
             }
-          }}
-          onOpenTerminal={() => {
-            setShowPresentationModal(false);
-            setShowTerminalModal(true);
-          }}
-          onOpenUpgrade={() => {
-            setShowPresentationModal(false);
-            setShowUpgradeModal(true);
           }}
         />
       )}

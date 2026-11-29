@@ -178,8 +178,6 @@ export default function ClustersPage({
           clusters={filteredClusters}
           onSelectCluster={(c) => { soundFx.playOrbitPing(); setSelectedCluster(c); }}
           handleDeleteCluster={handleDeleteCluster}
-          searchQuery={searchQuery}
-          setSearchQuery={setSearchQuery}
         />
       )}
 

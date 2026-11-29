@@ -14,7 +14,6 @@ export default function OverviewPage({
   filteredClusters,
   clusters,
   searchQuery,
-  setSearchQuery,
   setSelectedCluster,
   setShowIncidentsModal,
   triggerToast
@@ -82,8 +81,7 @@ export default function OverviewPage({
               <FleetUniverseOrbit 
                 clusters={filteredClusters} 
                 searchQuery={searchQuery}
-                onClearSearch={() => setSearchQuery('')}
-                onSelectCluster={(c) => setSelectedCluster(c)} 
+                onSelectCluster={setSelectedCluster} 
               />
               <RecentIncidentsFeed 
                 searchQuery={searchQuery}

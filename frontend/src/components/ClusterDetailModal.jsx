@@ -27,16 +27,16 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }
   const [freshToken, setFreshToken] = useState(null);
   const [copiedToken, setCopiedToken] = useState(false);
 
-  const clusterId = cluster?.cluster_id;
+  const clusterId = cluster?.cluster_id || cluster?.id;
   const topRemediation = classifyRemediationAction(cluster && cluster.issues && cluster.issues[0]);
 
-  const fetchRemediationStatus = useCallback(async () => {
+  const fetchRemediationStatus = useCallback(async (isCancelled = () => false) => {
     if (!clusterId) return;
     try {
       const res = await apiFetch(`/api/v1/clusters/${clusterId}/remediation-status`);
       if (res.ok) {
         const data = await res.json();
-        if (data && data.actions) {
+        if (!isCancelled() && data && Array.isArray(data.actions)) {
           setRemediationHistory(data.actions);
         }
       }
@@ -45,15 +45,17 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }
     }
   }, [clusterId]);
 
-  const fetchTokenInfo = useCallback(async () => {
+  const fetchTokenInfo = useCallback(async (isCancelled = () => false) => {
     if (!clusterId) return;
     try {
       const res = await apiFetch(`/api/v1/clusters/${clusterId}/token`);
       if (res.ok) {
         const data = await res.json();
-        setTokenInfo(data);
-        if (data.agent_token) {
-          setFreshToken(data.agent_token);
+        if (!isCancelled()) {
+          setTokenInfo(data);
+          if (data.agent_token) {
+            setFreshToken(data.agent_token);
+          }
         }
       }
     } catch (e) {
@@ -62,14 +64,34 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }
   }, [clusterId]);
 
   useEffect(() => {
-    if (clusterId) {
-      apiFetch(`/api/v1/clusters/${clusterId}/events`)
-        .then((res) => res.json())
-        .then((data) => setEvents(data))
-        .catch(() => setEvents(getFallbackEvents()));
-      fetchTokenInfo();
-      fetchRemediationStatus();
-    }
+    if (!clusterId) return undefined;
+    let cancelled = false;
+    const isCancelled = () => cancelled;
+
+    setTokenInfo(null);
+    setFreshToken(null);
+    setRemediationHistory([]);
+    setAiScanResult(null);
+    setHealingResult(null);
+
+    apiFetch(`/api/v1/clusters/${clusterId}/events`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled) {
+          setEvents(Array.isArray(data) ? data : getFallbackEvents());
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setEvents(getFallbackEvents());
+        }
+      });
+    fetchTokenInfo(isCancelled);
+    fetchRemediationStatus(isCancelled);
+
+    return () => {
+      cancelled = true;
+    };
   }, [clusterId, fetchTokenInfo, fetchRemediationStatus]);
 
   const handleAiScanAndHeal = async () => {
