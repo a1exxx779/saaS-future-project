@@ -1,0 +1,186 @@
+"""Domain service for Organization Admin Console: member management, role updates, suspension, and invite revocation."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import HTTPException, status
+from sqlalchemy.orm import Session
+
+from app.core.time_utils import format_utc_iso
+from app.db.models import ClusterDB, OrgInviteDB, UserDB
+from app.services.audit import record_audit_event
+
+VALID_ROLES = ("viewer", "operator", "admin")
+
+
+def _require_org_admin(user: UserDB) -> str:
+    if (getattr(user, "role", None) or "viewer").lower() != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only organization admins can manage organization members and settings.",
+        )
+    return user.org_id or "org-default"
+
+
+def _serialize_member(u: UserDB) -> dict[str, Any]:
+    created_str = format_utc_iso(u.created_at) if u.created_at and not isinstance(u.created_at, str) else u.created_at
+    return {
+        "id": u.id,
+        "email": u.email,
+        "full_name": u.full_name,
+        "org_id": u.org_id or "org-default",
+        "role": (u.role or "viewer").lower(),
+        "is_active": True if u.is_active is None else bool(u.is_active),
+        "created_at": created_str,
+    }
+
+
+def _count_active_admins(db: Session, org_id: str) -> int:
+    rows = db.query(UserDB).filter(UserDB.org_id == org_id, UserDB.role == "admin").all()
+    return sum(1 for r in rows if r.is_active is not False)
+
+
+def list_org_members_service(db: Session, *, actor: UserDB) -> dict[str, Any]:
+    org_id = _require_org_admin(actor)
+    rows = (
+        db.query(UserDB)
+        .filter(UserDB.org_id == org_id)
+        .order_by(UserDB.created_at.asc(), UserDB.email.asc())
+        .all()
+    )
+    return {
+        "org_id": org_id,
+        "total": len(rows),
+        "members": [_serialize_member(u) for u in rows],
+    }
+
+
+def update_org_member_service(
+    db: Session,
+    *,
+    actor: UserDB,
+    member_id: str,
+    role: str | None = None,
+    is_active: bool | None = None,
+    client_ip: str | None = None,
+) -> dict[str, Any]:
+    org_id = _require_org_admin(actor)
+    member = db.query(UserDB).filter(UserDB.id == member_id, UserDB.org_id == org_id).first()
+    if not member:
+        raise HTTPException(status_code=404, detail=f"Member '{member_id}' not found in organization.")
+
+    new_role = (member.role or "viewer").lower()
+    if role is not None:
+        role_clean = role.strip().lower()
+        if role_clean not in VALID_ROLES:
+            raise HTTPException(status_code=400, detail="Role must be viewer, operator, or admin.")
+        new_role = role_clean
+
+    new_active = True if member.is_active is None else bool(member.is_active)
+    if is_active is not None:
+        new_active = bool(is_active)
+
+    was_active_admin = (member.role or "").lower() == "admin" and (member.is_active is not False)
+    will_be_active_admin = new_role == "admin" and new_active
+    if was_active_admin and not will_be_active_admin:
+        if _count_active_admins(db, org_id) <= 1:
+            raise HTTPException(
+                status_code=400,
+                detail="Cannot demote or suspend the last active admin of the organization.",
+            )
+
+    prev_role = member.role
+    prev_active = True if member.is_active is None else bool(member.is_active)
+    member.role = new_role
+    member.is_active = new_active
+    db.commit()
+    db.refresh(member)
+
+    record_audit_event(
+        db,
+        action="ORG_MEMBER_UPDATE",
+        org_id=org_id,
+        actor_id=actor.id,
+        actor_email=actor.email,
+        target=member.email,
+        result="SUCCESS",
+        ip_address=client_ip,
+        details=f"member_id={member.id}, role:{prev_role}->{new_role}, active:{prev_active}->{new_active}",
+    )
+    return _serialize_member(member)
+
+
+def remove_org_member_service(
+    db: Session,
+    *,
+    actor: UserDB,
+    member_id: str,
+    client_ip: str | None = None,
+) -> dict[str, Any]:
+    org_id = _require_org_admin(actor)
+    if member_id == actor.id:
+        raise HTTPException(status_code=400, detail="Admins cannot remove their own account from the organization.")
+
+    member = db.query(UserDB).filter(UserDB.id == member_id, UserDB.org_id == org_id).first()
+    if not member:
+        raise HTTPException(status_code=404, detail=f"Member '{member_id}' not found in organization.")
+
+    if (member.role or "").lower() == "admin" and (member.is_active is not False):
+        if _count_active_admins(db, org_id) <= 1:
+            raise HTTPException(
+                status_code=400,
+                detail="Cannot remove the last active admin of the organization.",
+            )
+
+    member_email = member.email
+    # Detach owned clusters first so UserDB.clusters cascade='all, delete-orphan' never deletes org clusters
+    db.query(ClusterDB).filter(ClusterDB.owner_id == member.id).update({"owner_id": None}, synchronize_session=False)
+    db.flush()
+    db.delete(member)
+    db.commit()
+
+    record_audit_event(
+        db,
+        action="ORG_MEMBER_REMOVE",
+        org_id=org_id,
+        actor_id=actor.id,
+        actor_email=actor.email,
+        target=member_email,
+        result="SUCCESS",
+        ip_address=client_ip,
+        details=f"member_id={member_id}",
+    )
+    return {"status": "REMOVED", "member_id": member_id, "email": member_email}
+
+
+def revoke_org_invite_service(
+    db: Session,
+    *,
+    actor: UserDB,
+    invite_id: str,
+    client_ip: str | None = None,
+) -> dict[str, Any]:
+    org_id = _require_org_admin(actor)
+    inv = db.query(OrgInviteDB).filter(OrgInviteDB.id == invite_id, OrgInviteDB.org_id == org_id).first()
+    if not inv:
+        raise HTTPException(status_code=404, detail=f"Invite '{invite_id}' not found.")
+    if inv.used_at:
+        raise HTTPException(status_code=400, detail="Cannot revoke an invite that has already been redeemed.")
+
+    target_label = inv.email or inv.id
+    db.delete(inv)
+    db.commit()
+
+    record_audit_event(
+        db,
+        action="ORG_INVITE_REVOKE",
+        org_id=org_id,
+        actor_id=actor.id,
+        actor_email=actor.email,
+        target=target_label,
+        result="SUCCESS",
+        ip_address=client_ip,
+        details=f"invite_id={invite_id}",
+    )
+    return {"status": "REVOKED", "invite_id": invite_id}

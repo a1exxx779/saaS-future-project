@@ -15,6 +15,7 @@ export const VALID_TABS = new Set([
   'alerts',
   'faq',
   'audit',
+  'organization',
   'settings',
 ]);
 

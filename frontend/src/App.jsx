@@ -27,6 +27,7 @@ import AlertsPage from './pages/AlertsPage';
 import ApprovalsPage from './pages/ApprovalsPage';
 import SettingsPage from './pages/SettingsPage';
 import AuditPage from './pages/AuditPage';
+import OrgAdminPage from './pages/OrgAdminPage';
 import GitOpsPage from './pages/GitOpsPage';
 import ReportsPage from './pages/ReportsPage';
 import PodsPage from './pages/PodsPage';
@@ -113,6 +114,44 @@ export default function App() {
     handlePurgeMetrics
   } = useAlerts(clusters, triggerToast);
 
+
+  // Handle OIDC SSO callback redirect (/auth/oidc/callback?code=...&state=...)
+  useEffect(() => {
+    if (window.location.pathname !== '/auth/oidc/callback') return;
+    const params = new URLSearchParams(window.location.search);
+    const code = params.get('code');
+    const state = params.get('state');
+    const errParam = params.get('error_description') || params.get('error');
+    window.history.replaceState({}, document.title, '/');
+
+    if (errParam) {
+      triggerToast(`OIDC Sign-In failed: ${errParam}`, 'error');
+      return;
+    }
+    if (!code || !state) return;
+
+    (async () => {
+      try {
+        const res = await apiFetch('/api/v1/auth/oidc/callback', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code, state }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.access_token) {
+          throw new Error(data.detail || 'OIDC callback verification failed.');
+        }
+        localStorage.setItem('zelqora_token', data.access_token);
+        if (data.refresh_token) localStorage.setItem('zelqora_refresh_token', data.refresh_token);
+        localStorage.setItem('zelqora_user', JSON.stringify(data.user));
+        setUser(data.user);
+        setToken(data.access_token);
+        triggerToast(`Signed in via SSO as ${data.user.email}`, 'success');
+      } catch (err) {
+        triggerToast(`OIDC SSO Error: ${err.message}`, 'error');
+      }
+    })();
+  }, []);
 
   // Global Keyboard Shortcuts
   useEffect(() => {
@@ -366,6 +405,7 @@ export default function App() {
             />
           );
           const auditElement = <AuditPage />;
+          const organizationElement = <OrgAdminPage user={user} triggerToast={triggerToast} />;
           const approvalsElement = <ApprovalsPage clusters={clusters} triggerToast={triggerToast} />;
           const settingsElement = (
             <SettingsPage
@@ -389,6 +429,7 @@ export default function App() {
             alerts: alertsElement,
             faq: faqElement,
             audit: auditElement,
+            organization: organizationElement,
             approvals: approvalsElement,
             settings: settingsElement,
           };
@@ -408,8 +449,10 @@ export default function App() {
               <Route path="/alerts" element={alertsElement} />
               <Route path="/faq" element={faqElement} />
               <Route path="/audit" element={auditElement} />
+              <Route path="/organization" element={organizationElement} />
               <Route path="/approvals" element={approvalsElement} />
               <Route path="/settings" element={settingsElement} />
+              <Route path="/auth/oidc/callback" element={overviewElement} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           );
