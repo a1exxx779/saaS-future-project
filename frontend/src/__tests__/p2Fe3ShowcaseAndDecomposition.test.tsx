@@ -4,6 +4,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import ShowcasePage from '../pages/ShowcasePage';
 import NodesPage from '../pages/NodesPage';
 import PodsPage from '../pages/PodsPage';
+import Sidebar from '../components/Sidebar';
 import ClusterDetailModal from '../components/ClusterDetailModal';
 import { classifyRemediationAction } from '../utils/remediationClassifier';
 import { useQueryCache, invalidateQueryCache } from '../hooks/useQueryCache';
@@ -151,5 +152,79 @@ describe('P2-FE3 — /showcase route, decomposed ClusterDetailModal, and TypeScr
     await waitFor(() => {
       expect(screen.getByText('cached-ok')).toBeInTheDocument();
     });
+  });
+
+  it('handles non-2xx AI scan errors and partial workload telemetry without crashing', async () => {
+    vi.mocked(apiFetch).mockImplementation((input) => {
+      const url = String(input);
+      if (url.includes('/ai-scan')) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ detail: 'Operator role required for AI scan' }), { status: 403 })
+        );
+      }
+      return Promise.resolve(new Response(JSON.stringify([]), { status: 200 }));
+    });
+
+    const partialCluster = {
+      ...SAMPLE_CLUSTER,
+      issues: [{ pod_name: '', namespace: 'payments', status: 'Pending', restart_count: 0 }],
+      workloads: [{ namespace: '', pod_name: '', ready: undefined as unknown as string, status: '', memory_pct: 10, restart_count: 0, age: '1m' }],
+    };
+
+    render(<ClusterDetailModal cluster={partialCluster} onClose={vi.fn()} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /AI Scan & Heal/i }));
+    await waitFor(() => {
+      expect(screen.getByText('Autonomous AI Scan Failed')).toBeInTheDocument();
+      expect(screen.getByText('Operator role required for AI scan')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /All Fleet Workloads/i }));
+    const search = screen.getByLabelText('Search workloads');
+    fireEvent.change(search, { target: { value: 'payments' } });
+    expect(screen.getByText('payments')).toBeInTheDocument();
+  });
+
+  it('prevents stale out-of-order useQueryCache responses and supports keyboard Sidebar navigation', async () => {
+    let resolveSlowA!: (val: string) => void;
+    const slowPromiseA = new Promise<string>((r) => {
+      resolveSlowA = r;
+    });
+
+    function KeySwitchHarness({ cacheKey }: { cacheKey: string }) {
+      const { data } = useQueryCache<string>(
+        cacheKey,
+        () => (cacheKey === 'key-a' ? slowPromiseA : Promise.resolve('fast-b'))
+      );
+      return <div data-testid="cache-val">{data ?? 'empty'}</div>;
+    }
+
+    const { rerender, unmount } = render(<KeySwitchHarness cacheKey="key-a" />);
+    rerender(<KeySwitchHarness cacheKey="key-b" />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('cache-val')).toHaveTextContent('fast-b');
+    });
+
+    // Resolve slow key-a AFTER key-b is active; must not overwrite key-b
+    resolveSlowA('stale-a');
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.getByTestId('cache-val')).toHaveTextContent('fast-b');
+    unmount();
+
+    // PodsPage preserves true 0 restart count & Sidebar supports Enter/Space on 3D SHOWCASE
+    const zeroRestartCluster: ClusterOverview = {
+      ...SAMPLE_CLUSTER,
+      issues: [{ pod_name: 'init-job-1', namespace: 'batch', status: 'ImagePullBackOff', restart_count: 0 }],
+    };
+    const { unmount: uPods } = render(<PodsPage clusters={[zeroRestartCluster]} />);
+    expect(screen.getByText('0')).toBeInTheDocument();
+    uPods();
+
+    const setActiveTab = vi.fn();
+    render(<Sidebar activeTab="overview" setActiveTab={setActiveTab} />);
+    const showcaseNav = screen.getByRole('button', { name: /3D SHOWCASE/i });
+    fireEvent.keyDown(showcaseNav, { key: 'Enter' });
+    expect(setActiveTab).toHaveBeenCalledWith('showcase');
   });
 });

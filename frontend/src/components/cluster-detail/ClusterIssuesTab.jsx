@@ -74,9 +74,9 @@ export function ClusterIssuesTab({
     if (!workloadSearch.trim()) return true;
     const q = workloadSearch.toLowerCase();
     return (
-      w.pod_name.toLowerCase().includes(q) ||
-      w.namespace.toLowerCase().includes(q) ||
-      w.status.toLowerCase().includes(q)
+      String(w.pod_name || '').toLowerCase().includes(q) ||
+      String(w.namespace || '').toLowerCase().includes(q) ||
+      String(w.status || '').toLowerCase().includes(q)
     );
   });
 
@@ -337,8 +337,8 @@ export function ClusterIssuesTab({
                     )}
                   </td>
                   <td style={{ fontSize: '0.82rem', fontFamily: 'var(--font-mono)' }}>
-                    <span style={{ color: w.ready.startsWith('0') ? 'var(--status-critical)' : 'var(--status-healthy-fg)', fontWeight: 600 }}>
-                      {w.ready}
+                    <span style={{ color: String(w.ready ?? '0/0').startsWith('0') ? 'var(--status-critical)' : 'var(--status-healthy-fg)', fontWeight: 600 }}>
+                      {w.ready ?? '0/0'}
                     </span>
                   </td>
                   <td>
@@ -413,7 +413,7 @@ export function ClusterIssuesTab({
                         className="btn btn-secondary"
                         onClick={() =>
                           handleCopyCmd(
-                            `kubectl set resources deployment/${w.pod_name.split('-')[0]} -n ${w.namespace} --limits=memory=2Gi`,
+                            `kubectl set resources deployment/${String(w.pod_name || 'workload').split('-')[0]} -n ${w.namespace || 'default'} --limits=memory=2Gi`,
                             idx
                           )
                         }

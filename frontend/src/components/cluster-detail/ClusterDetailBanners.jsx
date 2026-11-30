@@ -33,7 +33,7 @@ export function ClusterDetailBanners({
   const latestRemediation = remediationHistory && remediationHistory.length > 0 ? remediationHistory[0] : null;
   const affectedService =
     cluster.issues && cluster.issues[0]
-      ? cluster.issues[0].pod_name.split('-')[0] || 'Payment API'
+      ? (cluster.issues[0].pod_name || '').split('-')[0] || 'Payment API'
       : null;
 
   return (
@@ -56,63 +56,79 @@ export function ClusterDetailBanners({
         </div>
       )}
 
-      {aiScanResult && (
-        <div className="zq-banner zq-banner--ai">
-          <div className="zq-between-start">
-            <div className="zq-row">
-              <Bot size={20} color="#C084FC" />
-              <div>
-                <h4 style={{ margin: 0, fontSize: 'var(--text-base)', color: '#E9D5FF', fontWeight: 700 }}>
-                  Autonomous AI Scan Completed ({aiScanResult.ai_provider || 'Built-in SRE Engine'})
-                </h4>
-                <p style={{ margin: '4px 0 0 0', fontSize: 'var(--text-sm)', color: 'var(--status-offline-fg)' }}>
-                  {aiScanResult.message}
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              className="zq-icon-dismiss"
-              onClick={() => setAiScanResult(null)}
-              aria-label="Dismiss AI scan result"
-              title="Dismiss"
-            >
-              <X size={16} />
-            </button>
-          </div>
-          {aiScanResult.scan_results && aiScanResult.scan_results.length > 0 && (
-            <div className="zq-stack-sm" style={{ marginTop: 'var(--space-3)' }}>
-              {aiScanResult.scan_results.map((sr, i) => (
-                <div
-                  key={i}
-                  style={{
-                    background: 'var(--surface-inset)',
-                    border: '1px solid var(--border-color)',
-                    borderRadius: 'var(--radius-sm)',
-                    padding: 'var(--space-3)',
-                    fontSize: 'var(--text-xs)',
-                  }}
-                >
-                  <div className="zq-between" style={{ marginBottom: 'var(--space-1)' }}>
-                    <strong style={{ color: 'var(--text-primary)' }}>
-                      {sr.namespace}/{sr.pod_name} ({sr.status})
-                    </strong>
-                    <span style={{ color: 'var(--status-healthy-fg)', fontWeight: 600 }}>
-                      Action: {sr.action_type} {sr.queued_action_id ? `• Queued (#${sr.queued_action_id})` : ''}
-                    </span>
-                  </div>
-                  <div style={{ color: '#93C5FD' }}>
-                    <strong>Root Cause:</strong> {sr.root_cause}
-                  </div>
-                  <div style={{ color: 'var(--text-code)', fontFamily: 'var(--font-mono)', marginTop: 'var(--space-1)' }}>
-                    {sr.kubectl_command}
-                  </div>
+      {aiScanResult && (() => {
+        const isScanFailed = aiScanResult.status === 'FAILED';
+        return (
+          <div className={`zq-banner ${isScanFailed ? 'zq-banner--critical' : 'zq-banner--ai'}`}>
+            <div className="zq-between-start">
+              <div className="zq-row">
+                {isScanFailed ? (
+                  <XCircle size={20} color="var(--status-critical)" />
+                ) : (
+                  <Bot size={20} color="#C084FC" />
+                )}
+                <div>
+                  <h4
+                    style={{
+                      margin: 0,
+                      fontSize: 'var(--text-base)',
+                      color: isScanFailed ? 'var(--status-critical-fg)' : '#E9D5FF',
+                      fontWeight: 700,
+                    }}
+                  >
+                    {isScanFailed
+                      ? 'Autonomous AI Scan Failed'
+                      : `Autonomous AI Scan Completed (${aiScanResult.ai_provider || 'Built-in SRE Engine'})`}
+                  </h4>
+                  <p style={{ margin: '4px 0 0 0', fontSize: 'var(--text-sm)', color: isScanFailed ? '#FECACA' : 'var(--status-offline-fg)' }}>
+                    {aiScanResult.message || aiScanResult.detail || aiScanResult.error_message}
+                  </p>
                 </div>
-              ))}
+              </div>
+              <button
+                type="button"
+                className="zq-icon-dismiss"
+                onClick={() => setAiScanResult(null)}
+                aria-label="Dismiss AI scan result"
+                title="Dismiss"
+              >
+                <X size={16} />
+              </button>
             </div>
-          )}
-        </div>
-      )}
+            {aiScanResult.scan_results && aiScanResult.scan_results.length > 0 && (
+              <div className="zq-stack-sm" style={{ marginTop: 'var(--space-3)' }}>
+                {aiScanResult.scan_results.map((sr, i) => (
+                  <div
+                    key={i}
+                    style={{
+                      background: 'var(--surface-inset)',
+                      border: '1px solid var(--border-color)',
+                      borderRadius: 'var(--radius-sm)',
+                      padding: 'var(--space-3)',
+                      fontSize: 'var(--text-xs)',
+                    }}
+                  >
+                    <div className="zq-between" style={{ marginBottom: 'var(--space-1)' }}>
+                      <strong style={{ color: 'var(--text-primary)' }}>
+                        {sr.namespace}/{sr.pod_name} ({sr.status})
+                      </strong>
+                      <span style={{ color: 'var(--status-healthy-fg)', fontWeight: 600 }}>
+                        Action: {sr.action_type} {sr.queued_action_id ? `• Queued (#${sr.queued_action_id})` : ''}
+                      </span>
+                    </div>
+                    <div style={{ color: '#93C5FD' }}>
+                      <strong>Root Cause:</strong> {sr.root_cause}
+                    </div>
+                    <div style={{ color: 'var(--text-code)', fontFamily: 'var(--font-mono)', marginTop: 'var(--space-1)' }}>
+                      {sr.kubectl_command}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {latestRemediation && (
         <div className="zq-banner--subtle zq-between">

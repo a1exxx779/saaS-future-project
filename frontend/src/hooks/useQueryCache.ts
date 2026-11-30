@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 interface CacheEntry<T> {
   data: T;
@@ -28,41 +28,66 @@ export function invalidateQueryCache(prefix = ''): void {
 }
 
 /**
- * Lightweight stale-while-revalidate query hook with TTL caching and manual refetch.
+ * Lightweight stale-while-revalidate query hook with TTL caching, key-change
+ * synchronization, and out-of-order request cancellation safety.
  */
 export function useQueryCache<T>(
   key: string,
   fetcher: () => Promise<T>,
   { ttlMs = 15000, enabled = true }: QueryCacheOptions = {}
 ): QueryCacheResult<T> {
-  const cached = _QUERY_CACHE.get(key) as CacheEntry<T> | undefined;
-  const [data, setData] = useState<T | null>(cached ? cached.data : null);
-  const [loading, setLoading] = useState<boolean>(!cached);
+  const initialCached = key ? (_QUERY_CACHE.get(key) as CacheEntry<T> | undefined) : undefined;
+  const [data, setData] = useState<T | null>(initialCached ? initialCached.data : null);
+  const [loading, setLoading] = useState<boolean>(Boolean(enabled && key && !initialCached));
   const [error, setError] = useState<unknown>(null);
+
+  const latestKeyRef = useRef(key);
+  latestKeyRef.current = key;
+  const requestSeqRef = useRef(0);
 
   const refetch = useCallback(
     async (force = false): Promise<T | null> => {
-      if (!enabled || !key) return null;
-      const now = Date.now();
-      const entry = _QUERY_CACHE.get(key) as CacheEntry<T> | undefined;
-      if (!force && entry && now - entry.timestamp < ttlMs) {
-        setData(entry.data);
+      const requestKey = key;
+      if (!enabled || !requestKey) {
+        setData(null);
         setLoading(false);
+        return null;
+      }
+
+      const now = Date.now();
+      const entry = _QUERY_CACHE.get(requestKey) as CacheEntry<T> | undefined;
+      if (!force && entry && now - entry.timestamp < ttlMs) {
+        if (latestKeyRef.current === requestKey) {
+          setData(entry.data);
+          setError(null);
+          setLoading(false);
+        }
         return entry.data;
       }
 
-      setLoading(!entry);
+      const seq = ++requestSeqRef.current;
+      if (latestKeyRef.current === requestKey) {
+        setData(entry ? entry.data : null);
+        setLoading(!entry);
+      }
+
       try {
         const result = await fetcher();
-        _QUERY_CACHE.set(key, { data: result, timestamp: Date.now() });
-        setData(result);
-        setError(null);
+        _QUERY_CACHE.set(requestKey, { data: result, timestamp: Date.now() });
+        if (latestKeyRef.current === requestKey && requestSeqRef.current === seq) {
+          setData(result);
+          setError(null);
+        }
         return result;
       } catch (err) {
-        setError(err);
+        if (latestKeyRef.current === requestKey && requestSeqRef.current === seq) {
+          setError(err);
+        }
         return null;
       } finally {
-        setLoading(false);
+        if (latestKeyRef.current === requestKey && requestSeqRef.current === seq) {
+          setLoading(false);
+        }
       }
     },
     [enabled, fetcher, key, ttlMs]

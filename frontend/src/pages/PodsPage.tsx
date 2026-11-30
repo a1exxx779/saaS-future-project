@@ -9,8 +9,9 @@ interface FlattenedIssue extends PodIssue {
   clusterName: string;
 }
 
-export default function PodsPage({ clusters }: PodsPageProps) {
-  const issues: FlattenedIssue[] = clusters.flatMap((c) =>
+export default function PodsPage({ clusters = [] }: PodsPageProps) {
+  const safeClusters = Array.isArray(clusters) ? clusters : [];
+  const issues: FlattenedIssue[] = safeClusters.flatMap((c) =>
     (c.issues || []).map((i) => ({ ...i, clusterName: c.name }))
   );
 
@@ -45,7 +46,7 @@ export default function PodsPage({ clusters }: PodsPageProps) {
                   <span className="badge badge-critical">{pod.status}</span>
                 </td>
                 <td style={{ color: 'var(--status-critical)', fontWeight: 700 }}>
-                  {pod.restart_count || 1}
+                  {pod.restart_count ?? 0}
                 </td>
                 <td>
                   <code style={{ fontSize: 'var(--text-xs)', color: 'var(--text-code)', fontFamily: 'var(--font-mono)' }}>

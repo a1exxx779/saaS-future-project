@@ -22,7 +22,36 @@ import {
   ClusterSecurityTab,
 } from './cluster-detail/ClusterDetailTabs';
 
-export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }) {
+function safeCopyToClipboard(text) {
+  if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    navigator.clipboard.writeText(text).catch(() => {});
+    return;
+  }
+  if (typeof document !== 'undefined') {
+    try {
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.setAttribute('readonly', '');
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand('copy');
+      textarea.remove();
+    } catch {
+      // Ignore fallback copy failures in restricted environments
+    }
+  }
+}
+
+/**
+ * @param {{
+ *   cluster: import('../types/api').ClusterOverview | null | undefined;
+ *   onClose: () => void;
+ *   onDeleteCluster?: ((clusterId: string) => void) | null;
+ * }} props
+ */
+export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster = null }) {
   const [activeTab, setActiveTab] = useState('issues');
   const [workloadView, setWorkloadView] = useState('failing');
   const [workloadSearch, setWorkloadSearch] = useState('');
@@ -46,7 +75,7 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }
   const fetchRemediationStatus = useCallback(async (isCancelled = () => false) => {
     if (!clusterId) return;
     try {
-      const res = await apiFetch(`/api/v1/clusters/${clusterId}/remediation-status`);
+      const res = await apiFetch(`/api/v1/clusters/${encodeURIComponent(clusterId)}/remediation-status`);
       if (res.ok) {
         const data = await res.json();
         if (!isCancelled() && data && Array.isArray(data.actions)) {
@@ -61,7 +90,7 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }
   const fetchTokenInfo = useCallback(async (isCancelled = () => false) => {
     if (!clusterId) return;
     try {
-      const res = await apiFetch(`/api/v1/clusters/${clusterId}/token`);
+      const res = await apiFetch(`/api/v1/clusters/${encodeURIComponent(clusterId)}/token`);
       if (res.ok) {
         const data = await res.json();
         if (!isCancelled()) {
@@ -86,8 +115,10 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }
     setRemediationHistory([]);
     setAiScanResult(null);
     setHealingResult(null);
+    setShowRawStderr(false);
+    setWorkloadSearch('');
 
-    apiFetch(`/api/v1/clusters/${clusterId}/events`)
+    apiFetch(`/api/v1/clusters/${encodeURIComponent(clusterId)}/events`)
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (!cancelled) {
@@ -113,10 +144,17 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }
     setAiScanLoading(true);
     setAiScanResult(null);
     try {
-      const res = await apiFetch(`/api/v1/clusters/${clusterId}/ai-scan?auto_heal=true`, {
+      const res = await apiFetch(`/api/v1/clusters/${encodeURIComponent(clusterId)}/ai-scan?auto_heal=true`, {
         method: 'POST',
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setAiScanResult({
+          status: 'FAILED',
+          message: data?.detail || data?.message || `AI scan failed (HTTP ${res.status}).`,
+        });
+        return;
+      }
       setAiScanResult(data);
       fetchRemediationStatus();
     } catch (e) {
@@ -135,7 +173,7 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }
     }
     setRotatingToken(true);
     try {
-      const res = await apiFetch(`/api/v1/clusters/${clusterId}/token/rotate`, { method: 'POST' });
+      const res = await apiFetch(`/api/v1/clusters/${encodeURIComponent(clusterId)}/token/rotate`, { method: 'POST' });
       if (res.ok) {
         const data = await res.json();
         setTokenInfo(data);
@@ -149,13 +187,13 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }
   };
 
   const handleCopyCmd = (cmd, idx) => {
-    navigator.clipboard.writeText(cmd);
+    safeCopyToClipboard(cmd);
     setCopiedCmd(idx);
     setTimeout(() => setCopiedCmd(null), 3000);
   };
 
   const handleCopyFix = (cmd) => {
-    navigator.clipboard.writeText(cmd);
+    safeCopyToClipboard(cmd);
     setCopiedFix(true);
     setTimeout(() => setCopiedFix(false), 3000);
   };
@@ -165,10 +203,19 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }
     setHealingResult(null);
     try {
       const res = await apiFetch(
-        `/api/v1/clusters/${clusterId}/self-heal?pod_name=${encodeURIComponent(podName)}&namespace=${encodeURIComponent(namespace)}&action=${encodeURIComponent(action)}`,
+        `/api/v1/clusters/${encodeURIComponent(clusterId)}/self-heal?pod_name=${encodeURIComponent(podName)}&namespace=${encodeURIComponent(namespace)}&action=${encodeURIComponent(action)}`,
         { method: 'POST' }
       );
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setHealingResult({
+          status: 'FAILED',
+          error_category: data?.error_category || `HTTP ${res.status}`,
+          error_message: data?.error_message || data?.detail || data?.message || 'Remediation request failed.',
+          ...data,
+        });
+        return;
+      }
       setHealingResult(data);
       fetchRemediationStatus();
     } catch (e) {
@@ -179,7 +226,7 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster }
         error_message: 'Unable to reach backend telemetry API server.',
         raw_stderr: e.message || 'Network request failed',
         blast_radius: 'No changes sent. Existing cluster state intact.',
-        suggested_fix: `kubectl rollout restart deployment/${podName.split('-')[0]} -n ${namespace}`,
+        suggested_fix: `kubectl rollout restart deployment/${String(podName || 'workload').split('-')[0]} -n ${namespace || 'default'}`,
         message: 'Network connection dropped while dispatching remediation command.',
       });
     } finally {
