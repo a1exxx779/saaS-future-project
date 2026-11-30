@@ -220,10 +220,11 @@ export default function App() {
     triggerToast(`Welcome back to ZELQORA, ${userData.full_name || userData.email}!`, "success");
   };
 
-  const filteredClusters = clusters.filter(c => 
-    c.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    c.provider.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    c.overall_status.toLowerCase().includes(searchQuery.toLowerCase())
+  const qLower = searchQuery.toLowerCase();
+  const filteredClusters = clusters.filter((c) =>
+    String(c.name || '').toLowerCase().includes(qLower) ||
+    String(c.provider || '').toLowerCase().includes(qLower) ||
+    String(c.overall_status || '').toLowerCase().includes(qLower)
   );
 
   return (

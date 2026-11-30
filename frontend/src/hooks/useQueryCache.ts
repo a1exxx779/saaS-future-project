@@ -49,7 +49,9 @@ export function useQueryCache<T>(
     async (force = false): Promise<T | null> => {
       const requestKey = key;
       if (!enabled || !requestKey) {
+        requestSeqRef.current += 1;
         setData(null);
+        setError(null);
         setLoading(false);
         return null;
       }
@@ -57,6 +59,7 @@ export function useQueryCache<T>(
       const now = Date.now();
       const entry = _QUERY_CACHE.get(requestKey) as CacheEntry<T> | undefined;
       if (!force && entry && now - entry.timestamp < ttlMs) {
+        requestSeqRef.current += 1;
         if (latestKeyRef.current === requestKey) {
           setData(entry.data);
           setError(null);
