@@ -6,6 +6,23 @@ export type ClusterStatus = 'Healthy' | 'Warning' | 'Critical' | 'Offline' | 'Un
 export type ConnectionMode = 'mock' | 'agent-push' | 'direct';
 export type UserRole = 'viewer' | 'operator' | 'admin';
 export type PolicyMode = 'auto' | 'approve' | 'off';
+export type TabId =
+  | 'overview'
+  | 'showcase'
+  | 'clusters'
+  | 'gitops'
+  | 'reports'
+  | 'incidents'
+  | 'approvals'
+  | 'pods'
+  | 'nodes'
+  | 'namespaces'
+  | 'resources'
+  | 'alerts'
+  | 'faq'
+  | 'audit'
+  | 'organization'
+  | 'settings';
 
 export interface UserResponse {
   id: string;
@@ -71,6 +88,7 @@ export interface WorkloadSummary {
 
 export interface ClusterOverview {
   cluster_id: string;
+  id?: string;
   name: string;
   provider: string;
   overall_status: ClusterStatus;

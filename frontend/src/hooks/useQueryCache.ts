@@ -1,8 +1,25 @@
 import { useCallback, useEffect, useState } from 'react';
 
-const _QUERY_CACHE = new Map();
+interface CacheEntry<T> {
+  data: T;
+  timestamp: number;
+}
 
-export function invalidateQueryCache(prefix = '') {
+export interface QueryCacheOptions {
+  ttlMs?: number;
+  enabled?: boolean;
+}
+
+export interface QueryCacheResult<T> {
+  data: T | null;
+  loading: boolean;
+  error: unknown;
+  refetch: () => Promise<T | null>;
+}
+
+const _QUERY_CACHE = new Map<string, CacheEntry<unknown>>();
+
+export function invalidateQueryCache(prefix = ''): void {
   for (const key of Array.from(_QUERY_CACHE.keys())) {
     if (!prefix || key.startsWith(prefix)) {
       _QUERY_CACHE.delete(key);
@@ -13,17 +30,21 @@ export function invalidateQueryCache(prefix = '') {
 /**
  * Lightweight stale-while-revalidate query hook with TTL caching and manual refetch.
  */
-export function useQueryCache(key, fetcher, { ttlMs = 15000, enabled = true } = {}) {
-  const cached = _QUERY_CACHE.get(key);
-  const [data, setData] = useState(cached ? cached.data : null);
-  const [loading, setLoading] = useState(!cached);
-  const [error, setError] = useState(null);
+export function useQueryCache<T>(
+  key: string,
+  fetcher: () => Promise<T>,
+  { ttlMs = 15000, enabled = true }: QueryCacheOptions = {}
+): QueryCacheResult<T> {
+  const cached = _QUERY_CACHE.get(key) as CacheEntry<T> | undefined;
+  const [data, setData] = useState<T | null>(cached ? cached.data : null);
+  const [loading, setLoading] = useState<boolean>(!cached);
+  const [error, setError] = useState<unknown>(null);
 
   const refetch = useCallback(
-    async (force = false) => {
+    async (force = false): Promise<T | null> => {
       if (!enabled || !key) return null;
       const now = Date.now();
-      const entry = _QUERY_CACHE.get(key);
+      const entry = _QUERY_CACHE.get(key) as CacheEntry<T> | undefined;
       if (!force && entry && now - entry.timestamp < ttlMs) {
         setData(entry.data);
         setLoading(false);
@@ -48,7 +69,7 @@ export function useQueryCache(key, fetcher, { ttlMs = 15000, enabled = true } = 
   );
 
   useEffect(() => {
-    refetch(false);
+    void refetch(false);
   }, [refetch]);
 
   return { data, loading, error, refetch: () => refetch(true) };

@@ -1,8 +1,10 @@
 import { useEffect, useCallback } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import type { ClusterOverview, TabId } from '../types/api';
 
-export const VALID_TABS = new Set([
+export const VALID_TABS: ReadonlySet<string> = new Set<TabId>([
   'overview',
+  'showcase',
   'clusters',
   'gitops',
   'reports',
@@ -21,31 +23,41 @@ export const VALID_TABS = new Set([
 
 /**
  * Resolve the active tab from a react-router location pathname or ?tab= query param.
- * @param {string} pathname
- * @param {URLSearchParams} searchParams
- * @returns {string}
  */
-export function resolveTabFromLocation(pathname, searchParams) {
+export function resolveTabFromLocation(pathname: string, searchParams: URLSearchParams): TabId {
   const pathSegment = (pathname || '/').replace(/^\/+|\/+$/g, '').split('/')[0];
   if (pathSegment && VALID_TABS.has(pathSegment)) {
-    return pathSegment;
+    return pathSegment as TabId;
   }
   const queryTab = searchParams.get('tab');
   if (queryTab && VALID_TABS.has(queryTab)) {
-    return queryTab;
+    return queryTab as TabId;
   }
   return 'overview';
+}
+
+export interface UseUrlRouterParams<TCluster extends { cluster_id: string } = ClusterOverview> {
+  activeTab: string;
+  setActiveTab: (tab: string) => void;
+  selectedCluster: TCluster | null;
+  setSelectedCluster: (cluster: TCluster | null) => void;
+  clusters: TCluster[];
 }
 
 /**
  * React Router-backed URL synchronization for active tab and selected cluster.
  */
-export function useUrlRouter({ activeTab, setActiveTab, selectedCluster, setSelectedCluster, clusters }) {
+export function useUrlRouter<TCluster extends { cluster_id: string } = ClusterOverview>({
+  activeTab,
+  setActiveTab,
+  selectedCluster,
+  setSelectedCluster,
+  clusters,
+}: UseUrlRouterParams<TCluster>): { navigateToTab: (tab: string, clusterId?: string | null) => void } {
   const location = useLocation();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
-  // Sync URL -> state on mount and navigation (including browser back/forward)
   useEffect(() => {
     const resolvedTab = resolveTabFromLocation(location.pathname, searchParams);
     if (resolvedTab !== activeTab) {
@@ -62,9 +74,8 @@ export function useUrlRouter({ activeTab, setActiveTab, selectedCluster, setSele
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.pathname, location.search, clusters]);
 
-  // Helper to navigate via react-router-dom when tab or cluster changes
   const navigateToTab = useCallback(
-    (tab, clusterId = selectedCluster?.cluster_id || null) => {
+    (tab: string, clusterId: string | null = selectedCluster?.cluster_id || null) => {
       const nextTab = VALID_TABS.has(tab) ? tab : 'overview';
       setActiveTab(nextTab);
       const nextParams = new URLSearchParams(searchParams);
@@ -81,12 +92,10 @@ export function useUrlRouter({ activeTab, setActiveTab, selectedCluster, setSele
     [navigate, searchParams, selectedCluster, setActiveTab]
   );
 
-  // Sync selectedCluster changes into ?cluster= query param
   useEffect(() => {
     const currentCluster = searchParams.get('cluster') || null;
     const nextCluster = selectedCluster?.cluster_id || null;
     if (currentCluster === nextCluster) return;
-    // Preserve deep-linked ?cluster= on initial load until clusters have loaded
     if (!nextCluster && currentCluster && clusters.length === 0) return;
 
     const nextParams = new URLSearchParams(searchParams);

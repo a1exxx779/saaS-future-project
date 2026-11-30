@@ -1,9 +1,10 @@
 import React from 'react';
-import { LayoutGrid, Server, AlertOctagon, Layers, Cpu, Bell, Settings, Activity, ShieldCheck, GitBranch, FileText, HelpCircle, CheckSquare, Users } from 'lucide-react';
+import { LayoutGrid, Orbit, Server, AlertOctagon, Layers, Cpu, Bell, Settings, Activity, ShieldCheck, GitBranch, FileText, HelpCircle, CheckSquare, Users } from 'lucide-react';
 
 export default function Sidebar({ activeTab, setActiveTab }) {
   const menuItems = [
     { id: 'overview', label: 'OVERVIEW', icon: LayoutGrid },
+    { id: 'showcase', label: '3D SHOWCASE', icon: Orbit },
     { id: 'clusters', label: 'CLUSTERS', icon: Server },
     { id: 'gitops', label: 'GITOPS DRIFT', icon: GitBranch },
     { id: 'reports', label: 'SLA REPORTS', icon: FileText },
