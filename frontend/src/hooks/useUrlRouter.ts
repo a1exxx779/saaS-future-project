@@ -21,6 +21,15 @@ export const VALID_TABS: ReadonlySet<string> = new Set<TabId>([
   'settings',
 ]);
 
+type IdentifiableCluster = {
+  cluster_id?: string;
+  id?: string;
+};
+
+function getClusterIdentifier(cluster: IdentifiableCluster | null | undefined): string | null {
+  return cluster?.cluster_id || cluster?.id || null;
+}
+
 /**
  * Resolve the active tab from a react-router location pathname or ?tab= query param.
  */
@@ -36,7 +45,7 @@ export function resolveTabFromLocation(pathname: string, searchParams: URLSearch
   return 'overview';
 }
 
-export interface UseUrlRouterParams<TCluster extends { cluster_id: string } = ClusterOverview> {
+export interface UseUrlRouterParams<TCluster extends IdentifiableCluster = ClusterOverview> {
   activeTab: string;
   setActiveTab: (tab: string) => void;
   selectedCluster: TCluster | null;
@@ -47,7 +56,7 @@ export interface UseUrlRouterParams<TCluster extends { cluster_id: string } = Cl
 /**
  * React Router-backed URL synchronization for active tab and selected cluster.
  */
-export function useUrlRouter<TCluster extends { cluster_id: string } = ClusterOverview>({
+export function useUrlRouter<TCluster extends IdentifiableCluster = ClusterOverview>({
   activeTab,
   setActiveTab,
   selectedCluster,
@@ -65,8 +74,9 @@ export function useUrlRouter<TCluster extends { cluster_id: string } = ClusterOv
     }
 
     const urlCluster = searchParams.get('cluster');
-    if (urlCluster && clusters.length > 0 && (!selectedCluster || selectedCluster.cluster_id !== urlCluster)) {
-      const match = clusters.find((c) => c.cluster_id === urlCluster);
+    const selectedId = getClusterIdentifier(selectedCluster);
+    if (urlCluster && clusters.length > 0 && selectedId !== urlCluster) {
+      const match = clusters.find((c) => getClusterIdentifier(c) === urlCluster);
       if (match) setSelectedCluster(match);
     } else if (!urlCluster && selectedCluster) {
       setSelectedCluster(null);
@@ -75,7 +85,7 @@ export function useUrlRouter<TCluster extends { cluster_id: string } = ClusterOv
   }, [location.pathname, location.search, clusters]);
 
   const navigateToTab = useCallback(
-    (tab: string, clusterId: string | null = selectedCluster?.cluster_id || null) => {
+    (tab: string, clusterId: string | null = getClusterIdentifier(selectedCluster)) => {
       const nextTab = VALID_TABS.has(tab) ? tab : 'overview';
       setActiveTab(nextTab);
       const nextParams = new URLSearchParams(searchParams);
@@ -94,7 +104,7 @@ export function useUrlRouter<TCluster extends { cluster_id: string } = ClusterOv
 
   useEffect(() => {
     const currentCluster = searchParams.get('cluster') || null;
-    const nextCluster = selectedCluster?.cluster_id || null;
+    const nextCluster = getClusterIdentifier(selectedCluster);
     if (currentCluster === nextCluster) return;
     if (!nextCluster && currentCluster && clusters.length === 0) return;
 

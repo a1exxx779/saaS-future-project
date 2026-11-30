@@ -69,15 +69,24 @@ export default function App() {
 
   // User Authentication State
   const [user, setUser] = useState(() => {
-    const saved = localStorage.getItem('zelqora_user');
-    return saved ? JSON.parse(saved) : null;
+    try {
+      const saved = localStorage.getItem('zelqora_user');
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
   });
   const [token, setToken] = useState(() => localStorage.getItem('zelqora_token'));
 
   // Drag and Drop Widget Ordering State
   const [widgetOrder, setWidgetOrder] = useState(() => {
-    const saved = localStorage.getItem('zelqora_widget_order');
-    return saved ? JSON.parse(saved) : ['orbit_feed', 'matrix_map'];
+    try {
+      const saved = localStorage.getItem('zelqora_widget_order');
+      const parsed = saved ? JSON.parse(saved) : null;
+      return Array.isArray(parsed) ? parsed : ['orbit_feed', 'matrix_map'];
+    } catch {
+      return ['orbit_feed', 'matrix_map'];
+    }
   });
   const [draggedWidget, setDraggedWidget] = useState(null);
   const searchInputRef = useRef(null);

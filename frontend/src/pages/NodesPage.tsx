@@ -9,8 +9,9 @@ interface FlattenedNode extends NodeStatus {
   clusterName: string;
 }
 
-export default function NodesPage({ clusters }: NodesPageProps) {
-  const nodes: FlattenedNode[] = clusters.flatMap((c) =>
+export default function NodesPage({ clusters = [] }: NodesPageProps) {
+  const safeClusters = Array.isArray(clusters) ? clusters : [];
+  const nodes: FlattenedNode[] = safeClusters.flatMap((c) =>
     (c.nodes || []).map((n) => ({ ...n, clusterName: c.name }))
   );
 

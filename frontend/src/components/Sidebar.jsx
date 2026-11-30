@@ -51,8 +51,17 @@ export default function Sidebar({ activeTab, setActiveTab }) {
             return (
               <div 
                 key={item.id} 
+                role="button"
+                tabIndex={0}
+                aria-current={isActive ? 'page' : undefined}
                 className={`sidebar-item ${isActive ? 'active' : ''}`}
                 onClick={() => setActiveTab(item.id)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setActiveTab(item.id);
+                  }
+                }}
               >
                 <Icon size={18} color={isActive ? '#8B5CF6' : 'var(--text-muted)'} />
                 <span>{item.label}</span>

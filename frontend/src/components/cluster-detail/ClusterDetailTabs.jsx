@@ -184,9 +184,14 @@ export function ClusterSecurityTab({
             }}>
               <span>{freshToken}</span>
               <button
+                type="button"
                 className="btn btn-secondary"
                 onClick={() => {
-                  navigator.clipboard.writeText(freshToken);
+                  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+                    navigator.clipboard.writeText(freshToken).catch(() => {});
+                  } else {
+                    handleCopyCmd(freshToken, 'fresh_token_fallback');
+                  }
                   setCopiedToken(true);
                   setTimeout(() => setCopiedToken(false), 2000);
                 }}
