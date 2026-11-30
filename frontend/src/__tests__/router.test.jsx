@@ -7,9 +7,11 @@ import { resolveTabFromLocation, VALID_TABS, useUrlRouter } from '../hooks/useUr
 describe('URL router helpers and React Router integration', () => {
   it('resolves valid path segments and ?tab= query parameters', () => {
     expect(resolveTabFromLocation('/clusters', new URLSearchParams())).toBe('clusters');
+    expect(resolveTabFromLocation('/showcase', new URLSearchParams())).toBe('showcase');
     expect(resolveTabFromLocation('/', new URLSearchParams('tab=alerts'))).toBe('alerts');
     expect(resolveTabFromLocation('/unknown-route', new URLSearchParams())).toBe('overview');
     expect(VALID_TABS.has('settings')).toBe(true);
+    expect(VALID_TABS.has('showcase')).toBe(true);
   });
 
   it('renders the matching route inside MemoryRouter', () => {

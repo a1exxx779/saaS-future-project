@@ -1,6 +1,12 @@
 // Web Audio API Synthesizer for Sci-Fi / Futuristic Sound Effects
 
-function readInitialSoundPreference() {
+export type AlertPersona = 'devops_witty' | 'executive' | 'standard' | string;
+
+type WindowWithWebkitAudio = Window & {
+  webkitAudioContext?: typeof AudioContext;
+};
+
+function readInitialSoundPreference(): boolean {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return false;
     if (window.localStorage.getItem('zelqora_audio_muted') === 'true') return false;
@@ -10,25 +16,24 @@ function readInitialSoundPreference() {
   }
 }
 
-class SciFiAudioEngine {
-  constructor() {
-    this.audioCtx = null;
-    this.soundEnabled = readInitialSoundPreference();
-  }
+export class SciFiAudioEngine {
+  public audioCtx: AudioContext | null = null;
+  public soundEnabled: boolean = readInitialSoundPreference();
 
-  initContext() {
-    if (!this.audioCtx) {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  public initContext(): void {
+    if (!this.audioCtx && typeof window !== 'undefined') {
+      const win = window as WindowWithWebkitAudio;
+      const AudioCtx = window.AudioContext || win.webkitAudioContext;
       if (AudioCtx) {
         this.audioCtx = new AudioCtx();
       }
     }
     if (this.audioCtx && this.audioCtx.state === 'suspended') {
-      this.audioCtx.resume();
+      void this.audioCtx.resume();
     }
   }
 
-  setSoundEnabled(enabled) {
+  public setSoundEnabled(enabled: boolean): boolean {
     this.soundEnabled = Boolean(enabled);
     try {
       if (typeof window !== 'undefined' && window.localStorage) {
@@ -41,12 +46,11 @@ class SciFiAudioEngine {
     return this.soundEnabled;
   }
 
-  toggleSound() {
+  public toggleSound(): boolean {
     return this.setSoundEnabled(!this.soundEnabled);
   }
 
-  // Futuristic Laser Blip (Button Clicks)
-  playClick() {
+  public playClick(): void {
     if (!this.soundEnabled) return;
     this.initContext();
     if (!this.audioCtx) return;
@@ -68,12 +72,11 @@ class SciFiAudioEngine {
       osc.start();
       osc.stop(this.audioCtx.currentTime + 0.08);
     } catch (e) {
-      console.warn("Audio FX error:", e);
+      console.warn('Audio FX error:', e);
     }
   }
 
-  // Orbital Gem Radar Ping
-  playOrbitPing() {
+  public playOrbitPing(): void {
     if (!this.soundEnabled) return;
     this.initContext();
     if (!this.audioCtx) return;
@@ -95,21 +98,21 @@ class SciFiAudioEngine {
       osc.start();
       osc.stop(this.audioCtx.currentTime + 0.25);
     } catch (e) {
-      console.warn("Audio FX error:", e);
+      console.warn('Audio FX error:', e);
     }
   }
 
-  // Crisp Harmonic Success Chime
-  playSuccess() {
+  public playSuccess(): void {
     if (!this.soundEnabled) return;
     this.initContext();
-    if (!this.audioCtx) return;
+    const ctx = this.audioCtx;
+    if (!ctx) return;
 
     try {
-      const now = this.audioCtx.currentTime;
-      [587.33, 880].forEach((freq, idx) => { // D5 to A5
-        const osc = this.audioCtx.createOscillator();
-        const gain = this.audioCtx.createGain();
+      const now = ctx.currentTime;
+      [587.33, 880].forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
         osc.type = 'sine';
         osc.frequency.setValueAtTime(freq, now + idx * 0.08);
 
@@ -117,18 +120,17 @@ class SciFiAudioEngine {
         gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.08 + 0.3);
 
         osc.connect(gain);
-        gain.connect(this.audioCtx.destination);
+        gain.connect(ctx.destination);
 
         osc.start(now + idx * 0.08);
         osc.stop(now + idx * 0.08 + 0.3);
       });
     } catch (e) {
-      console.warn("Audio FX error:", e);
+      console.warn('Audio FX error:', e);
     }
   }
 
-  // Quantum Self-Healing Sweep
-  playHealSweep() {
+  public playHealSweep(): void {
     if (!this.soundEnabled) return;
     this.initContext();
     if (!this.audioCtx) return;
@@ -150,12 +152,11 @@ class SciFiAudioEngine {
       osc.start();
       osc.stop(this.audioCtx.currentTime + 0.4);
     } catch (e) {
-      console.warn("Audio FX error:", e);
+      console.warn('Audio FX error:', e);
     }
   }
 
-  // Cyberpunk AI Activation Hum
-  playAiActivate() {
+  public playAiActivate(): void {
     if (!this.soundEnabled) return;
     this.initContext();
     if (!this.audioCtx) return;
@@ -177,22 +178,22 @@ class SciFiAudioEngine {
       osc.start();
       osc.stop(this.audioCtx.currentTime + 0.3);
     } catch (e) {
-      console.warn("Audio FX error:", e);
+      console.warn('Audio FX error:', e);
     }
   }
 
-  // 1. Witty DevOps Persona Alert (Peaceful Futuristic Arpeggiated Chime)
-  playWittyDevopsSound() {
+  public playWittyDevopsSound(): void {
     if (!this.soundEnabled) return;
     this.initContext();
-    if (!this.audioCtx) return;
+    const ctx = this.audioCtx;
+    if (!ctx) return;
 
     try {
-      const now = this.audioCtx.currentTime;
-      const notes = [523.25, 659.25, 783.99, 1046.50]; // C5, E5, G5, C6 harmonic arpeggio
+      const now = ctx.currentTime;
+      const notes = [523.25, 659.25, 783.99, 1046.5];
       notes.forEach((freq, i) => {
-        const osc = this.audioCtx.createOscillator();
-        const gain = this.audioCtx.createGain();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
         osc.type = 'sine';
         osc.frequency.setValueAtTime(freq, now + i * 0.08);
 
@@ -200,28 +201,28 @@ class SciFiAudioEngine {
         gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.08 + 0.35);
 
         osc.connect(gain);
-        gain.connect(this.audioCtx.destination);
+        gain.connect(ctx.destination);
 
         osc.start(now + i * 0.08);
         osc.stop(now + i * 0.08 + 0.35);
       });
     } catch (e) {
-      console.warn("Audio FX error:", e);
+      console.warn('Audio FX error:', e);
     }
   }
 
-  // 2. Executive Summary Persona Alert (Deep, Calming Glass Chord)
-  playExecutiveSound() {
+  public playExecutiveSound(): void {
     if (!this.soundEnabled) return;
     this.initContext();
-    if (!this.audioCtx) return;
+    const ctx = this.audioCtx;
+    if (!ctx) return;
 
     try {
-      const now = this.audioCtx.currentTime;
-      const freqs = [220, 329.63, 440, 554.37]; // Warm A Major 9th chord
+      const now = ctx.currentTime;
+      const freqs = [220, 329.63, 440, 554.37];
       freqs.forEach((freq) => {
-        const osc = this.audioCtx.createOscillator();
-        const gain = this.audioCtx.createGain();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
         osc.type = 'sine';
         osc.frequency.setValueAtTime(freq, now);
 
@@ -229,27 +230,27 @@ class SciFiAudioEngine {
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.9);
 
         osc.connect(gain);
-        gain.connect(this.audioCtx.destination);
+        gain.connect(ctx.destination);
 
         osc.start(now);
         osc.stop(now + 0.9);
       });
     } catch (e) {
-      console.warn("Audio FX error:", e);
+      console.warn('Audio FX error:', e);
     }
   }
 
-  // 3. Standard SRE Persona Alert (Focused, Serious Dual Sonar Ping)
-  playStandardSreSound() {
+  public playStandardSreSound(): void {
     if (!this.soundEnabled) return;
     this.initContext();
-    if (!this.audioCtx) return;
+    const ctx = this.audioCtx;
+    if (!ctx) return;
 
     try {
-      const now = this.audioCtx.currentTime;
+      const now = ctx.currentTime;
       [660, 880].forEach((freq, idx) => {
-        const osc = this.audioCtx.createOscillator();
-        const gain = this.audioCtx.createGain();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
         osc.type = 'triangle';
         osc.frequency.setValueAtTime(freq, now + idx * 0.14);
 
@@ -257,18 +258,17 @@ class SciFiAudioEngine {
         gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.14 + 0.4);
 
         osc.connect(gain);
-        gain.connect(this.audioCtx.destination);
+        gain.connect(ctx.destination);
 
         osc.start(now + idx * 0.14);
         osc.stop(now + idx * 0.14 + 0.4);
       });
     } catch (e) {
-      console.warn("Audio FX error:", e);
+      console.warn('Audio FX error:', e);
     }
   }
 
-  // Dispatch appropriate persona sound
-  playPersonaAlarm(persona) {
+  public playPersonaAlarm(persona: AlertPersona): void {
     if (persona === 'devops_witty') {
       this.playWittyDevopsSound();
     } else if (persona === 'executive') {
@@ -278,23 +278,19 @@ class SciFiAudioEngine {
     }
   }
 
-  // Emergency Incident Sci-Fi Siren Chime
-  playIncidentAlarm() {
+  public playIncidentAlarm(): void {
     this.playStandardSreSound();
   }
 
-  // Critical Alert Alias (dispatched on validation/register errors)
-  playCriticalAlert() {
+  public playCriticalAlert(): void {
     this.playStandardSreSound();
   }
 
-  // Warning Siren Alias (dispatched on incident alert stream)
-  playWarningSiren() {
+  public playWarningSiren(): void {
     this.playStandardSreSound();
   }
 
-  // Toggle Alias (dispatched on terminal quick actions)
-  playToggle() {
+  public playToggle(): void {
     this.playClick();
   }
 }

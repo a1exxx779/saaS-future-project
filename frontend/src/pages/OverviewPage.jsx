@@ -1,9 +1,9 @@
 import React from 'react';
-import FleetUniverseOrbit from '../components/FleetUniverseOrbit';
+import { Orbit, RefreshCw, ArrowRight } from 'lucide-react';
+import FleetHoneycombHeatmap from '../components/FleetHoneycombHeatmap';
 import RecentIncidentsFeed from '../components/RecentIncidentsFeed';
 import HealthMatrix from '../components/HealthMatrix';
 import WorldHeatmap from '../components/WorldHeatmap';
-import { RefreshCw } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 
 export default function OverviewPage({
@@ -16,7 +16,8 @@ export default function OverviewPage({
   searchQuery,
   setSelectedCluster,
   setShowIncidentsModal,
-  triggerToast
+  onOpenShowcase,
+  triggerToast,
 }) {
   const handleDragStart = (e, index) => {
     setDraggedWidget(index);
@@ -44,27 +45,55 @@ export default function OverviewPage({
     const defaultOrder = ['orbit_feed', 'matrix_map'];
     setWidgetOrder(defaultOrder);
     localStorage.setItem('zelqora_widget_order', JSON.stringify(defaultOrder));
-    if (triggerToast) triggerToast("Dashboard widget layout reset to default!", "info");
+    if (triggerToast) triggerToast('Dashboard widget layout reset to default!', 'info');
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
-        <button 
-          className="btn btn-secondary" 
-          onClick={resetWidgetOrder}
-          style={{ fontSize: '0.75rem', padding: '4px 10px', color: 'var(--text-muted)' }}
-          title="Reset layout order"
-        >
-          <RefreshCw size={12} />
-          <span>Reset Widgets</span>
-        </button>
+    <div className="zq-stack" style={{ gap: 'var(--space-6)' }}>
+      <div className="zq-showcase-callout">
+        <div className="zq-row" style={{ gap: 'var(--space-3)' }}>
+          <Orbit size={22} color="var(--accent-cyan)" />
+          <div>
+            <div style={{ fontWeight: 700, fontSize: 'var(--text-base)', color: 'var(--text-primary)' }}>
+              3D Fleet Universe &amp; Orbital Starfield
+            </div>
+            <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)' }}>
+              Interactive 3D topology moved to dedicated <code>/showcase</code> route to keep operational triage lightweight.
+            </div>
+          </div>
+        </div>
+
+        <div className="zq-row-wrap">
+          {onOpenShowcase && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                soundFx.playClick();
+                onOpenShowcase();
+              }}
+            >
+              <span>Open 3D Showcase</span>
+              <ArrowRight size={15} />
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={resetWidgetOrder}
+            style={{ fontSize: '0.75rem', padding: '6px 10px', color: 'var(--text-muted)' }}
+            title="Reset layout order"
+          >
+            <RefreshCw size={12} />
+            <span>Reset Widgets</span>
+          </button>
+        </div>
       </div>
 
       {widgetOrder.map((widgetKey, idx) => {
         if (widgetKey === 'orbit_feed') {
           return (
-            <div 
+            <div
               key="orbit_feed"
               draggable
               onDragStart={(e) => handleDragStart(e, idx)}
@@ -72,21 +101,23 @@ export default function OverviewPage({
               onDragEnd={handleDragEnd}
               style={{
                 display: 'grid',
-                gridTemplateColumns: '2.5fr 1fr',
-                gap: '20px',
+                gridTemplateColumns: '2fr 1fr',
+                gap: 'var(--space-5)',
                 cursor: 'grab',
-                transition: 'transform 0.2s ease'
+                transition: 'transform 0.2s ease',
               }}
             >
-              <FleetUniverseOrbit 
-                clusters={filteredClusters} 
-                searchQuery={searchQuery}
-                onSelectCluster={setSelectedCluster} 
+              <FleetHoneycombHeatmap
+                clusters={filteredClusters}
+                onSelectCluster={setSelectedCluster}
               />
-              <RecentIncidentsFeed 
+              <RecentIncidentsFeed
                 searchQuery={searchQuery}
                 clusters={clusters}
-                onOpenIncidentsModal={() => { soundFx.playClick(); setShowIncidentsModal(true); }} 
+                onOpenIncidentsModal={() => {
+                  soundFx.playClick();
+                  setShowIncidentsModal(true);
+                }}
               />
             </div>
           );
@@ -94,7 +125,7 @@ export default function OverviewPage({
 
         if (widgetKey === 'matrix_map') {
           return (
-            <div 
+            <div
               key="matrix_map"
               draggable
               onDragStart={(e) => handleDragStart(e, idx)}

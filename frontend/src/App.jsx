@@ -22,6 +22,7 @@ import RecentIncidentsFeed from './components/RecentIncidentsFeed';
 
 // Modular Page Components
 import OverviewPage from './pages/OverviewPage';
+import ShowcasePage from './pages/ShowcasePage';
 import ClustersPage from './pages/ClustersPage';
 import AlertsPage from './pages/AlertsPage';
 import ApprovalsPage from './pages/ApprovalsPage';
@@ -335,7 +336,17 @@ export default function App() {
               searchQuery={searchQuery}
               setSelectedCluster={setSelectedCluster}
               setShowIncidentsModal={setShowIncidentsModal}
+              onOpenShowcase={() => navigateToTab('showcase')}
               triggerToast={triggerToast}
+            />
+          );
+          const showcaseElement = (
+            <ShowcasePage
+              filteredClusters={filteredClusters}
+              searchQuery={searchQuery}
+              setSelectedCluster={setSelectedCluster}
+              onOpenPresentation={() => setShowPresentationModal(true)}
+              onBackToOverview={() => navigateToTab('overview')}
             />
           );
           const clustersElement = (
@@ -405,6 +416,7 @@ export default function App() {
 
           const tabElements = {
             overview: overviewElement,
+            showcase: showcaseElement,
             clusters: clustersElement,
             gitops: gitopsElement,
             reports: reportsElement,
@@ -425,6 +437,7 @@ export default function App() {
             <Routes>
               <Route path="/" element={tabElements[activeTab] || overviewElement} />
               <Route path="/overview" element={overviewElement} />
+              <Route path="/showcase" element={showcaseElement} />
               <Route path="/clusters" element={clustersElement} />
               <Route path="/gitops" element={gitopsElement} />
               <Route path="/reports" element={reportsElement} />

@@ -1,26 +1,4 @@
-:root {
-  --bg-main: #070A12;
-  --bg-sidebar: #0B0F1D;
-  --bg-card: rgba(15, 23, 42, 0.7);
-  --bg-card-hover: rgba(30, 41, 59, 0.8);
-  --border-color: rgba(255, 255, 255, 0.08);
-  --border-glow: rgba(59, 130, 246, 0.3);
-  
-  --text-primary: #F8FAFC;
-  --text-secondary: #94A3B8;
-  --text-muted: #64748B;
-  
-  --accent-blue: #3B82F6;
-  --accent-purple: #8B5CF6;
-  --accent-cyan: #06B6D4;
-  
-  --status-healthy: #10B981;
-  --status-warning: #F59E0B;
-  --status-critical: #EF4444;
-
-  --font-body: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-heading: 'Outfit', sans-serif;
-}
+@import './styles/tokens.css';
 
 * {
   box-sizing: border-box;
