@@ -74,11 +74,12 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster =
 
   const fetchRemediationStatus = useCallback(async (isCancelled = () => false) => {
     if (!clusterId) return;
+    const checkCancelled = () => (typeof isCancelled === 'function' ? isCancelled() : false);
     try {
       const res = await apiFetch(`/api/v1/clusters/${encodeURIComponent(clusterId)}/remediation-status`);
       if (res.ok) {
         const data = await res.json();
-        if (!isCancelled() && data && Array.isArray(data.actions)) {
+        if (!checkCancelled() && data && Array.isArray(data.actions)) {
           setRemediationHistory(data.actions);
         }
       }
@@ -89,11 +90,12 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster =
 
   const fetchTokenInfo = useCallback(async (isCancelled = () => false) => {
     if (!clusterId) return;
+    const checkCancelled = () => (typeof isCancelled === 'function' ? isCancelled() : false);
     try {
       const res = await apiFetch(`/api/v1/clusters/${encodeURIComponent(clusterId)}/token`);
       if (res.ok) {
         const data = await res.json();
-        if (!isCancelled()) {
+        if (!checkCancelled()) {
           setTokenInfo(data);
           if (data.agent_token) {
             setFreshToken(data.agent_token);
@@ -209,10 +211,10 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster =
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setHealingResult({
+          ...data,
           status: 'FAILED',
           error_category: data?.error_category || `HTTP ${res.status}`,
           error_message: data?.error_message || data?.detail || data?.message || 'Remediation request failed.',
-          ...data,
         });
         return;
       }
@@ -285,9 +287,9 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster =
             className="btn btn-primary"
             onClick={() => {
               const targetIssue = cluster.issues && cluster.issues[0];
-              const podName = targetIssue
-                ? targetIssue.pod_name
-                : `${cluster.name.toLowerCase().replace(/\s+/g, '-')}-api`;
+              const podName =
+                (targetIssue && targetIssue.pod_name) ||
+                `${String(cluster.name || 'cluster').toLowerCase().replace(/\s+/g, '-')}-api`;
               const namespace = targetIssue ? targetIssue.namespace || 'default' : 'default';
               handleSelfHeal(podName, namespace, topRemediation.action);
             }}

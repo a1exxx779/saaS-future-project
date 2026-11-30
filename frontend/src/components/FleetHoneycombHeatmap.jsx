@@ -77,6 +77,19 @@ export default function FleetHoneycombHeatmap({ clusters, onSelectCluster }) {
       </div>
 
       {/* Honeycomb Tile Grid */}
+      {clusters.length === 0 ? (
+        <div style={{
+          padding: '36px 20px',
+          textAlign: 'center',
+          color: 'var(--text-muted)',
+          fontSize: '0.85rem',
+          background: 'rgba(15, 23, 42, 0.5)',
+          borderRadius: '12px',
+          border: '1px solid rgba(255, 255, 255, 0.05)'
+        }}>
+          No clusters connected or matching the active filter.
+        </div>
+      ) : (
       <div style={{
         display: 'grid',
         gridTemplateColumns: 'repeat(auto-fill, minmax(42px, 1fr))',
@@ -113,10 +126,12 @@ export default function FleetHoneycombHeatmap({ clusters, onSelectCluster }) {
 
           return (
             <button
+              type="button"
               key={c.cluster_id || c.id}
               onClick={() => handleClick(c)}
               onMouseEnter={(e) => handleMouseEnter(e, c)}
               onMouseLeave={handleMouseLeave}
+              aria-label={`${c.name} (${c.overall_status})`}
               style={{
                 height: '42px',
                 background: `linear-gradient(135deg, ${bg}22, ${bg}44)`,
@@ -148,6 +163,7 @@ export default function FleetHoneycombHeatmap({ clusters, onSelectCluster }) {
           );
         })}
       </div>
+      )}
 
       {/* Floating Live Telemetry Tooltip */}
       {hoveredCluster && (

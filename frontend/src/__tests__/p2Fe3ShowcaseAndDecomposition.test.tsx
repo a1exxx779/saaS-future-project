@@ -5,6 +5,7 @@ import ShowcasePage from '../pages/ShowcasePage';
 import NodesPage from '../pages/NodesPage';
 import PodsPage from '../pages/PodsPage';
 import Sidebar from '../components/Sidebar';
+import FleetHoneycombHeatmap from '../components/FleetHoneycombHeatmap';
 import ClusterDetailModal from '../components/ClusterDetailModal';
 import { classifyRemediationAction } from '../utils/remediationClassifier';
 import { useQueryCache, invalidateQueryCache } from '../hooks/useQueryCache';
@@ -154,12 +155,20 @@ describe('P2-FE3 — /showcase route, decomposed ClusterDetailModal, and TypeScr
     });
   });
 
-  it('handles non-2xx AI scan errors and partial workload telemetry without crashing', async () => {
+  it('handles non-2xx AI scan & self-heal errors and partial workload telemetry without crashing', async () => {
     vi.mocked(apiFetch).mockImplementation((input) => {
       const url = String(input);
       if (url.includes('/ai-scan')) {
         return Promise.resolve(
           new Response(JSON.stringify({ detail: 'Operator role required for AI scan' }), { status: 403 })
+        );
+      }
+      if (url.includes('/self-heal')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({ status: 'SUCCESS', detail: 'Rate limit exceeded on remediation' }),
+            { status: 429 }
+          )
         );
       }
       return Promise.resolve(new Response(JSON.stringify([]), { status: 200 }));
@@ -177,6 +186,13 @@ describe('P2-FE3 — /showcase route, decomposed ClusterDetailModal, and TypeScr
     await waitFor(() => {
       expect(screen.getByText('Autonomous AI Scan Failed')).toBeInTheDocument();
       expect(screen.getByText('Operator role required for AI scan')).toBeInTheDocument();
+    });
+
+    // Non-2xx self-heal must force status='FAILED' even if error payload contained a misleading status field
+    fireEvent.click(screen.getAllByRole('button', { name: /1-Click Self-Heal/i })[0]);
+    await waitFor(() => {
+      expect(screen.getByText(/Remediation Blocked: HTTP 429/i)).toBeInTheDocument();
+      expect(screen.getByText('Rate limit exceeded on remediation')).toBeInTheDocument();
     });
 
     fireEvent.click(screen.getByRole('button', { name: /All Fleet Workloads/i }));
@@ -226,5 +242,14 @@ describe('P2-FE3 — /showcase route, decomposed ClusterDetailModal, and TypeScr
     const showcaseNav = screen.getByRole('button', { name: /3D SHOWCASE/i });
     fireEvent.keyDown(showcaseNav, { key: 'Enter' });
     expect(setActiveTab).toHaveBeenCalledWith('showcase');
+
+    // FleetHoneycombHeatmap empty state & accessible tile aria-label
+    const { rerender: rerenderHoney } = render(
+      <FleetHoneycombHeatmap clusters={[]} onSelectCluster={vi.fn()} />
+    );
+    expect(screen.getByText(/No clusters connected or matching the active filter/i)).toBeInTheDocument();
+
+    rerenderHoney(<FleetHoneycombHeatmap clusters={[SAMPLE_CLUSTER]} onSelectCluster={vi.fn()} />);
+    expect(screen.getByRole('button', { name: 'EKS Production (Critical)' })).toBeInTheDocument();
   });
 });
