@@ -414,7 +414,7 @@ export default function App() {
           );
           const auditElement = <AuditPage />;
           const organizationElement = <OrgAdminPage user={user} triggerToast={triggerToast} />;
-          const approvalsElement = <ApprovalsPage clusters={clusters} triggerToast={triggerToast} />;
+          const approvalsElement = <ApprovalsPage clusters={clusters} user={user} triggerToast={triggerToast} />;
           const settingsElement = (
             <SettingsPage
               retentionDays={retentionDays}

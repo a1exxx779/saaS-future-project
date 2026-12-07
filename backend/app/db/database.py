@@ -140,3 +140,16 @@ def init_db():
                 conn.execute(
                     text("CREATE INDEX IF NOT EXISTS ix_incident_memories_org_id ON incident_memories (org_id)")
                 )
+                if inspector.has_table("clusters"):
+                    conn.execute(
+                        text(
+                            "UPDATE incident_memories "
+                            "SET org_id = COALESCE("
+                            "  (SELECT clusters.org_id FROM clusters "
+                            "   WHERE clusters.id = incident_memories.cluster_id "
+                            "     AND clusters.org_id IS NOT NULL AND clusters.org_id != ''), "
+                            "  'org-default'"
+                            ") "
+                            "WHERE org_id IS NULL OR org_id = '' OR (org_id = 'org-default' AND cluster_id IS NOT NULL)"
+                        )
+                    )

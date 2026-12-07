@@ -32,7 +32,11 @@ from app.db.models import (
     TelemetrySnapshotDB,
     UserDB,
 )
-from app.k8s.collector import K8sClusterCollector, validate_kubeconfig_connection
+from app.k8s.collector import (
+    K8sClusterCollector,
+    sanitize_and_validate_kubeconfig,
+    validate_kubeconfig_connection,
+)
 from app.models.schemas import (
     ClusterOverview,
     ClusterTokenResponse,
@@ -327,8 +331,19 @@ def register_cluster(
                 detail=f"Pre-flight probe failed [{val_result.get('code', 'ERROR')}]: {val_result.get('error')} — {val_result.get('suggestion', '')}",
             )
 
+    sanitized_kc_yaml: Optional[str] = None
+    if not req.is_mock and conn_mode == "direct":
+        import yaml
+
+        sanitized_dict, _ = sanitize_and_validate_kubeconfig(req.kubeconfig_content or "")
+        sanitized_kc_yaml = yaml.safe_dump(sanitized_dict)
+
     new_id = f"cluster-{uuid.uuid4().hex[:8]}"
-    stored_kubeconfig = None if conn_mode == "agent-push" or not raw_kc else encrypt_secret(req.kubeconfig_content)
+    stored_kubeconfig = (
+        None
+        if conn_mode == "agent-push" or not raw_kc
+        else encrypt_secret(sanitized_kc_yaml or req.kubeconfig_content)
+    )
 
     new_cluster = ClusterDB(
         id=new_id,
@@ -357,7 +372,7 @@ def register_cluster(
     )
     db.add(token_rec)
     collector = K8sClusterCollector(
-        kubeconfig_str="agent-push" if conn_mode == "agent-push" else req.kubeconfig_content,
+        kubeconfig_str="agent-push" if conn_mode == "agent-push" else (sanitized_kc_yaml or req.kubeconfig_content),
         is_mock=new_cluster.is_mock,
     )
     overview = collector.get_cluster_overview(cluster_id=new_id, name=req.name)
@@ -525,6 +540,8 @@ def delete_all_clusters(
         db.query(TelemetrySnapshotDB).filter(TelemetrySnapshotDB.cluster_id.in_(cluster_ids)).delete(synchronize_session=False)
         db.query(RemediationPolicyDB).filter(RemediationPolicyDB.cluster_id.in_(cluster_ids)).delete(synchronize_session=False)
         db.query(RemediationActionDB).filter(RemediationActionDB.cluster_id.in_(cluster_ids)).delete(synchronize_session=False)
+        db.query(AlertConfigDB).filter(AlertConfigDB.cluster_id.in_(cluster_ids)).delete(synchronize_session=False)
+        db.query(IncidentMemoryDB).filter(IncidentMemoryDB.cluster_id.in_(cluster_ids)).delete(synchronize_session=False)
         db.query(IncidentDB).filter(IncidentDB.cluster_id.in_(cluster_ids)).delete(synchronize_session=False)
 
     count = len(clusters)

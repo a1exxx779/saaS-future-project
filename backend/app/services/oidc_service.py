@@ -240,7 +240,14 @@ def _validate_oidc_redirect_uri(redirect_uri: str) -> str:
     scheme = (parsed.scheme or "").lower()
     if scheme not in ("http", "https"):
         raise HTTPException(status_code=400, detail="A valid http(s) redirect_uri is required.")
-    if is_strict_environment() and scheme != "https":
+    host_lower = (parsed.hostname or "").lower()
+    origin = f"{scheme}://{parsed.netloc.lower()}"
+    is_allowlisted_loopback_http = (
+        scheme == "http"
+        and host_lower in ("localhost", "127.0.0.1", "::1")
+        and origin in _allowed_redirect_origins()
+    )
+    if is_strict_environment() and scheme != "https" and not is_allowlisted_loopback_http:
         raise HTTPException(status_code=400, detail="OIDC redirect_uri must use https:// in production.")
     if (
         not parsed.netloc
@@ -587,7 +594,7 @@ async def complete_oidc_callback_service(
     id_claims = await _verify_id_token_with_jwks(
         id_token=str(id_token),
         jwks_uri=jwks_uri,
-        expected_issuer=str(discovery["issuer"]),
+        expected_issuer=str(discovery["issuer"]).strip(),
         expected_audience=cfg["client_id"],
         expected_nonce=nonce,
     )
@@ -625,6 +632,7 @@ async def complete_oidc_callback_service(
         )
         .first()
     )
+    matched_by_subject = user is not None
     if user is None:
         user = db.query(UserDB).filter(UserDB.email == email_raw).first()
 
@@ -644,9 +652,21 @@ async def complete_oidc_callback_service(
                 status_code=403,
                 detail="OIDC identity subject does not match the bound organization account.",
             )
+        dirty_user = False
         if not user.oidc_sub or user.oidc_issuer != expected_issuer:
             user.oidc_issuer = expected_issuer
             user.oidc_sub = idp_sub
+            dirty_user = True
+        if matched_by_subject and user.email != email_raw:
+            email_conflict = (
+                db.query(UserDB)
+                .filter(UserDB.email == email_raw, UserDB.id != user.id)
+                .first()
+            )
+            if email_conflict is None:
+                user.email = email_raw
+                dirty_user = True
+        if dirty_user:
             db.commit()
             db.refresh(user)
     else:

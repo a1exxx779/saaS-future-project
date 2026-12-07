@@ -1,7 +1,9 @@
-"""Outbound HTTP / SSRF egress guard with threadpool-safe IP-pinning, CGNAT block, and strict local Ollama port/URL rules."""
+"""Outbound HTTP / SSRF egress guard with threadpool-safe IP-pinning, dual-stack fallback, CGNAT block, and strict local Ollama rules."""
 
 from __future__ import annotations
 
+import asyncio
+import functools
 import ipaddress
 import os
 import socket
@@ -40,9 +42,6 @@ _PIN_TTL_SECONDS = 30.0
 _MAX_PIN_CACHE_ENTRIES = 256
 _PINNED_DNS_CACHE: dict[tuple[str, int], tuple[float, list[Any]]] = {}
 
-# Concurrency-safe ContextVar for synchronous/same-task callers AND thread-shared endpoint pin table
-# so asyncio's loop.getaddrinfo (which dispatches to ThreadPoolExecutor without copying ContextVars)
-# still enforces exact IP pinning and blocks DNS rebinding.
 _active_dns_pin_var: ContextVar[tuple[str, int, list[Any] | None, bool] | None] = ContextVar(
     "active_dns_pin", default=None
 )
@@ -75,6 +74,30 @@ def _normalize_hostname_arg(h: Any) -> str:
     else:
         raw_h = str(h)
     return raw_h.strip().lower().rstrip(".")
+
+
+def _trusted_infra_endpoints() -> set[tuple[str, int]]:
+    """Returns configured internal DB/Redis/OTLP (host, port) pairs so concurrent driver threads never trip pinned_dns_context."""
+    endpoints: set[tuple[str, int]] = set()
+    specs = (
+        (os.getenv("DATABASE_URL", ""), 5432),
+        (os.getenv("REDIS_URL", ""), 6379),
+        (os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT", ""), 4318),
+    )
+    for raw_url, default_port in specs:
+        cleaned = raw_url.strip()
+        if not cleaned or cleaned.startswith("sqlite"):
+            continue
+        parsed = urlparse(cleaned)
+        host = _normalize_hostname_arg(parsed.hostname)
+        if not host:
+            continue
+        try:
+            port = int(parsed.port or default_port)
+        except (TypeError, ValueError):
+            port = default_port
+        endpoints.add((host, port))
+    return endpoints
 
 
 def _is_disallowed_ip(ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
@@ -130,15 +153,16 @@ def _dispatch_pinned_getaddrinfo(h, p, family=0, type=0, proto=0, flags=0):
         eff_p = norm_p if norm_p is not None else port
         if norm_h == host and eff_p == port and pinned_records:
             return pinned_records
-        active_guard = True
-        allow_ollama_host = is_local_ollama and norm_h in _OLLAMA_LOCAL_HOSTS
+        allow_ollama_host = is_local_ollama and norm_h in _OLLAMA_LOCAL_HOSTS and eff_p == 11434
     else:
+        if norm_p is not None and (norm_h, norm_p) in _trusted_infra_endpoints():
+            return base_fn(h, p, family, type, proto, flags)
         active_guard, shared_records, shared_ollama = _lookup_shared_pin(norm_h, norm_p)
         if not active_guard:
             return base_fn(h, p, family, type, proto, flags)
         if shared_records:
             return shared_records
-        allow_ollama_host = shared_ollama and norm_h in _OLLAMA_LOCAL_HOSTS
+        allow_ollama_host = shared_ollama and norm_h in _OLLAMA_LOCAL_HOSTS and norm_p == 11434
 
     records = base_fn(h, p, family, type, proto, flags)
     if not allow_ollama_host:
@@ -164,7 +188,6 @@ def _resolve_and_validate_addrinfo(
     except socket.gaierror as exc:
         if is_strict_environment(env_name):
             raise ValueError(f"SSRF Guard: unable to resolve outbound host '{host}'.") from exc
-        # DNS may be unavailable in offline dev/unit tests; literal/hostname checks still apply.
         return []
 
     for _, _, _, _, sockaddr in addr_info:
@@ -185,6 +208,15 @@ def _store_pinned_dns(host: str, port: int, addr_info: list[Any]) -> None:
                 oldest_key = min(_PINNED_DNS_CACHE, key=lambda k: _PINNED_DNS_CACHE[k][0])
                 _PINNED_DNS_CACHE.pop(oldest_key, None)
         _PINNED_DNS_CACHE[(host, int(port))] = (now_mono + _PIN_TTL_SECONDS, addr_info)
+
+
+def _extract_unique_ips(records: list[Any] | None) -> list[str]:
+    ips: list[str] = []
+    for rec in records or []:
+        ip_str = rec[4][0].split("%")[0]
+        if ip_str not in ips:
+            ips.append(ip_str)
+    return ips
 
 
 def validate_outbound_url(url: str, *, allow_local_ollama: bool = False) -> str:
@@ -294,15 +326,39 @@ def pinned_dns_context(url: str, *, allow_local_ollama: bool = False):
 
 
 class _PinnedAsyncNetworkBackend(httpcore.AsyncNetworkBackend):
-    """Connects TCP directly to the validated pinned IP while preserving TLS SNI and Host verification."""
+    """Connects TCP directly to validated pinned IP(s) with dual-stack fallback while preserving TLS SNI and Host."""
 
-    def __init__(self, target_host: str, target_port: int, pinned_ip: str | None) -> None:
+    def __init__(
+        self,
+        target_host: str,
+        target_port: int,
+        pinned_ips: list[str],
+        *,
+        is_local_ollama: bool = False,
+    ) -> None:
         from httpcore._backends.anyio import AnyIOBackend
 
         self._inner = AnyIOBackend()
         self._target_host = target_host
         self._target_port = target_port
-        self._pinned_ip = pinned_ip
+        self._pinned_ips = list(pinned_ips)
+        self._is_local_ollama = is_local_ollama
+
+    async def _connect_candidates(
+        self,
+        candidates: list[str],
+        port: int,
+        kwargs: dict[str, Any],
+    ) -> httpcore.AsyncNetworkStream:
+        last_exc: Exception | None = None
+        for ip_candidate in candidates:
+            try:
+                return await self._inner.connect_tcp(ip_candidate, port, **kwargs)
+            except (OSError, httpcore.ConnectError, httpcore.ConnectTimeout) as exc:
+                last_exc = exc
+        if last_exc is not None:
+            raise last_exc
+        return await self._inner.connect_tcp(self._target_host, port, **kwargs)
 
     async def connect_tcp(
         self,
@@ -313,18 +369,47 @@ class _PinnedAsyncNetworkBackend(httpcore.AsyncNetworkBackend):
         socket_options=None,
     ) -> httpcore.AsyncNetworkStream:
         norm_h = _normalize_hostname_arg(host)
-        connect_host = host
-        if self._pinned_ip and norm_h == self._target_host and int(port) == self._target_port:
-            connect_host = self._pinned_ip
-        elif norm_h not in _OLLAMA_LOCAL_HOSTS:
-            env_name = os.getenv("ENVIRONMENT", os.getenv("ENV", "development")).lower()
-            validated = _resolve_and_validate_addrinfo(norm_h, int(port), env_name=env_name)
-            if validated:
-                connect_host = validated[0][4][0].split("%")[0]
+        eff_port = int(port)
         kwargs: dict[str, Any] = {"timeout": timeout, "local_address": local_address}
         if socket_options is not None:
             kwargs["socket_options"] = socket_options
-        return await self._inner.connect_tcp(connect_host, port, **kwargs)
+
+        if self._is_local_ollama and norm_h in _OLLAMA_LOCAL_HOSTS and eff_port == 11434:
+            return await self._inner.connect_tcp(host, eff_port, **kwargs)
+
+        if (
+            norm_h in _BLOCKED_HOSTNAMES
+            or norm_h in _OLLAMA_LOCAL_HOSTS
+            or norm_h.endswith(".local")
+            or norm_h.endswith(".internal")
+            or norm_h.endswith(".svc")
+            or norm_h.endswith(".cluster.local")
+        ):
+            raise ValueError(f"SSRF Guard: outbound access to internal host '{norm_h}' is blocked.")
+
+        if self._pinned_ips and norm_h == self._target_host and eff_port == self._target_port:
+            return await self._connect_candidates(self._pinned_ips, eff_port, kwargs)
+
+        try:
+            ip_literal = ipaddress.ip_address(norm_h)
+        except ValueError:
+            ip_literal = None
+
+        if ip_literal is not None:
+            if _is_disallowed_ip(ip_literal):
+                raise ValueError(f"SSRF Guard: outbound access to non-public IP '{norm_h}' is blocked.")
+            return await self._inner.connect_tcp(str(ip_literal), eff_port, **kwargs)
+
+        env_name = os.getenv("ENVIRONMENT", os.getenv("ENV", "development")).lower()
+        loop = asyncio.get_running_loop()
+        validated = await loop.run_in_executor(
+            None,
+            functools.partial(_resolve_and_validate_addrinfo, norm_h, eff_port, env_name=env_name),
+        )
+        candidates = _extract_unique_ips(validated)
+        if candidates:
+            return await self._connect_candidates(candidates, eff_port, kwargs)
+        return await self._inner.connect_tcp(host, eff_port, **kwargs)
 
     async def connect_unix_socket(self, path: str, timeout: float | None = None, socket_options=None):
         raise ValueError("SSRF Guard: unix domain sockets are disallowed for outbound HTTP.")
@@ -333,18 +418,35 @@ class _PinnedAsyncNetworkBackend(httpcore.AsyncNetworkBackend):
         await self._inner.sleep(seconds)
 
 
-def _build_pinned_async_transport(url: str) -> httpx.AsyncHTTPTransport:
+def _build_pinned_async_transport(url: str, *, allow_local_ollama: bool = False) -> httpx.AsyncHTTPTransport:
     parsed = urlparse(url)
     scheme = (parsed.scheme or "").lower()
     host = _normalize_hostname_arg(parsed.hostname)
     port = int(parsed.port or (443 if scheme == "https" else 80))
-    pinned_ip: str | None = None
-    with _PIN_LOCK:
-        cached = _PINNED_DNS_CACHE.get((host, port))
-        if cached and cached[0] > time.monotonic() and cached[1]:
-            pinned_ip = cached[1][0][4][0].split("%")[0]
+    env_name = os.getenv("ENVIRONMENT", os.getenv("ENV", "development")).lower()
+    is_local_ollama = _is_ollama_local_allowed(allow_local_ollama, env_name) and host in _OLLAMA_LOCAL_HOSTS
+
+    pinned_ips: list[str] = []
+    try:
+        ip_literal = ipaddress.ip_address(host)
+    except ValueError:
+        ip_literal = None
+
+    if ip_literal is not None and not _is_disallowed_ip(ip_literal):
+        pinned_ips = [str(ip_literal)]
+    else:
+        with _PIN_LOCK:
+            cached = _PINNED_DNS_CACHE.get((host, port))
+            if cached and cached[0] > time.monotonic() and cached[1]:
+                pinned_ips = _extract_unique_ips(cached[1])
+
     transport = httpx.AsyncHTTPTransport(retries=0)
-    transport._pool._network_backend = _PinnedAsyncNetworkBackend(host, port, pinned_ip)
+    transport._pool._network_backend = _PinnedAsyncNetworkBackend(
+        host,
+        port,
+        pinned_ips,
+        is_local_ollama=is_local_ollama,
+    )
     return transport
 
 
@@ -356,13 +458,21 @@ async def safe_async_http_client(
     allow_local_ollama: bool = False,
     client_cls: Any = None,
 ):
-    """Async context manager yielding an httpx.AsyncClient bound to an IP-pinned egress transport."""
+    """Async context manager yielding an httpx.AsyncClient bound to a per-client IP-pinned egress transport."""
     cls = client_cls or httpx.AsyncClient
-    with pinned_dns_context(url, allow_local_ollama=allow_local_ollama) as cleaned:
-        if cls is _ORIG_HTTPX_ASYNC_CLIENT:
-            transport = _build_pinned_async_transport(cleaned)
-            client = cls(timeout=timeout, follow_redirects=False, transport=transport)
-        else:
-            client = cls(timeout=timeout) if timeout is not None else cls()
+    if cls is _ORIG_HTTPX_ASYNC_CLIENT:
+        cleaned = validate_outbound_url(url, allow_local_ollama=allow_local_ollama)
+        transport = _build_pinned_async_transport(cleaned, allow_local_ollama=allow_local_ollama)
+        async with cls(
+            timeout=timeout,
+            follow_redirects=False,
+            transport=transport,
+            trust_env=False,
+        ) as active_client:
+            yield active_client
+        return
+
+    with pinned_dns_context(url, allow_local_ollama=allow_local_ollama):
+        client = cls(timeout=timeout) if timeout is not None else cls()
         async with client as active_client:
             yield active_client

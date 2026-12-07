@@ -165,71 +165,115 @@ def sanitize_and_validate_kubeconfig(kubeconfig_str: str) -> tuple[dict, str]:
             "Check that the full Kubeconfig YAML with clusters and contexts is included.",
         )
 
-    clean_clusters = []
-    primary_server = "Kubernetes API server"
-    for idx, entry in enumerate(raw_clusters):
-        if not isinstance(entry, dict) or not isinstance(entry.get("cluster"), dict):
-            raise KubeconfigSecurityError(
-                "INVALID_SCHEMA",
-                "Malformed cluster entry in Kubeconfig.",
-                "Ensure each cluster item contains 'name' and 'cluster'.",
-            )
-        c_dict = entry["cluster"]
-        forbidden_c = _FORBIDDEN_CLUSTER_KEYS.intersection(c_dict.keys())
-        if forbidden_c:
-            bad = ", ".join(sorted(forbidden_c))
-            raise KubeconfigSecurityError(
-                "FORBIDDEN_KUBECONFIG_DIRECTIVE",
-                f"Security Guard: Kubeconfig cluster directive(s) [{bad}] are prohibited.",
-                "Embed inline base64 'certificate-authority-data' instead of local file paths or proxy URLs.",
-            )
-        srv = _validate_k8s_server_url(str(c_dict.get("server") or ""))
-        if idx == 0:
-            primary_server = srv
-        filtered_c = {k: v for k, v in c_dict.items() if k in _ALLOWED_CLUSTER_KEYS}
-        filtered_c["server"] = srv
-        clean_clusters.append({"name": str(entry.get("name") or f"cluster-{idx}"), "cluster": filtered_c})
-
-    clean_contexts = []
+    all_contexts = []
     for idx, ctx_entry in enumerate(raw_contexts):
         if not isinstance(ctx_entry, dict) or not isinstance(ctx_entry.get("context"), dict):
             continue
         ctx_inner = ctx_entry["context"]
-        clean_ctx = {"cluster": str(ctx_inner.get("cluster") or "")}
-        if ctx_inner.get("user") is not None:
-            clean_ctx["user"] = str(ctx_inner["user"])
-        if ctx_inner.get("namespace") is not None:
-            clean_ctx["namespace"] = str(ctx_inner["namespace"])
-        clean_contexts.append({"name": str(ctx_entry.get("name") or f"ctx-{idx}"), "context": clean_ctx})
-
-    clean_users = []
-    for idx, u_entry in enumerate(parsed_yaml.get("users") or []):
-        if not isinstance(u_entry, dict):
+        clean_ctx = {"cluster": str(ctx_inner.get("cluster") or "").strip()}
+        if not clean_ctx["cluster"]:
             continue
-        u_dict = u_entry.get("user") or {}
-        if not isinstance(u_dict, dict):
+        if ctx_inner.get("user") is not None:
+            clean_ctx["user"] = str(ctx_inner["user"]).strip()
+        if ctx_inner.get("namespace") is not None:
+            clean_ctx["namespace"] = str(ctx_inner["namespace"]).strip()
+        all_contexts.append({"name": str(ctx_entry.get("name") or f"ctx-{idx}").strip(), "context": clean_ctx})
+
+    if not all_contexts:
+        raise KubeconfigSecurityError(
+            "INVALID_SCHEMA",
+            "Kubeconfig contains no valid context definitions.",
+            "Ensure 'contexts' maps a valid 'cluster' and 'user'.",
+        )
+
+    requested_ctx_name = str(parsed_yaml.get("current-context") or "").strip()
+    active_ctx = None
+    if requested_ctx_name:
+        for c_item in all_contexts:
+            if c_item["name"] == requested_ctx_name:
+                active_ctx = c_item
+                break
+        if active_ctx is None:
             raise KubeconfigSecurityError(
                 "INVALID_SCHEMA",
-                "Malformed user entry in Kubeconfig.",
-                "Ensure each user item contains a valid 'user' mapping.",
+                f"Kubeconfig current-context '{requested_ctx_name}' was not found in contexts.",
+                "Verify 'current-context' matches one of the defined context names.",
             )
-        forbidden_u = _FORBIDDEN_USER_KEYS.intersection(u_dict.keys())
-        if forbidden_u:
-            bad = ", ".join(sorted(forbidden_u))
-            raise KubeconfigSecurityError(
-                "FORBIDDEN_KUBECONFIG_DIRECTIVE",
-                f"Security Guard: Kubeconfig user directive(s) [{bad}] are prohibited on the server.",
-                "Use inline ServiceAccount 'token' or base64 'client-certificate-data'/'client-key-data' (or deploy the Outbound Agent).",
+    else:
+        active_ctx = all_contexts[0]
+
+    target_cluster_name = active_ctx["context"]["cluster"]
+    target_user_name = active_ctx["context"].get("user")
+
+    matched_cluster_entry = None
+    for entry in raw_clusters:
+        if isinstance(entry, dict) and str(entry.get("name") or "").strip() == target_cluster_name:
+            matched_cluster_entry = entry
+            break
+    if matched_cluster_entry is None and len(raw_clusters) == 1 and isinstance(raw_clusters[0], dict):
+        matched_cluster_entry = raw_clusters[0]
+    if matched_cluster_entry is None or not isinstance(matched_cluster_entry.get("cluster"), dict):
+        raise KubeconfigSecurityError(
+            "INVALID_SCHEMA",
+            f"Kubeconfig cluster '{target_cluster_name}' referenced by active context was not found.",
+            "Ensure the active context references a cluster present in 'clusters'.",
+        )
+
+    c_dict = matched_cluster_entry["cluster"]
+    forbidden_c = _FORBIDDEN_CLUSTER_KEYS.intersection(c_dict.keys())
+    if forbidden_c:
+        bad = ", ".join(sorted(forbidden_c))
+        raise KubeconfigSecurityError(
+            "FORBIDDEN_KUBECONFIG_DIRECTIVE",
+            f"Security Guard: Kubeconfig cluster directive(s) [{bad}] are prohibited.",
+            "Embed inline base64 'certificate-authority-data' instead of local file paths or proxy URLs.",
+        )
+    primary_server = _validate_k8s_server_url(str(c_dict.get("server") or ""))
+    filtered_c = {k: v for k, v in c_dict.items() if k in _ALLOWED_CLUSTER_KEYS}
+    filtered_c["server"] = primary_server
+    clean_clusters = [{"name": target_cluster_name, "cluster": filtered_c}]
+
+    clean_users = []
+    raw_users = parsed_yaml.get("users") or []
+    if isinstance(raw_users, list) and raw_users:
+        matched_user_entry = None
+        if target_user_name:
+            for u_entry in raw_users:
+                if isinstance(u_entry, dict) and str(u_entry.get("name") or "").strip() == target_user_name:
+                    matched_user_entry = u_entry
+                    break
+        if matched_user_entry is None and len(raw_users) == 1 and isinstance(raw_users[0], dict):
+            matched_user_entry = raw_users[0]
+        if matched_user_entry is not None:
+            u_dict = matched_user_entry.get("user") or {}
+            if not isinstance(u_dict, dict):
+                raise KubeconfigSecurityError(
+                    "INVALID_SCHEMA",
+                    "Malformed user entry in Kubeconfig.",
+                    "Ensure each user item contains a valid 'user' mapping.",
+                )
+            forbidden_u = _FORBIDDEN_USER_KEYS.intersection(u_dict.keys())
+            if forbidden_u:
+                bad = ", ".join(sorted(forbidden_u))
+                raise KubeconfigSecurityError(
+                    "FORBIDDEN_KUBECONFIG_DIRECTIVE",
+                    f"Security Guard: Kubeconfig user directive(s) [{bad}] are prohibited on the server.",
+                    "Use inline ServiceAccount 'token' or base64 'client-certificate-data'/'client-key-data' (or deploy the Outbound Agent).",
+                )
+            filtered_u = {k: v for k, v in u_dict.items() if k in _ALLOWED_USER_KEYS}
+            clean_users.append(
+                {
+                    "name": target_user_name or str(matched_user_entry.get("name") or "user-0"),
+                    "user": filtered_u,
+                }
             )
-        filtered_u = {k: v for k, v in u_dict.items() if k in _ALLOWED_USER_KEYS}
-        clean_users.append({"name": str(u_entry.get("name") or f"user-{idx}"), "user": filtered_u})
 
     sanitized = {
         "apiVersion": str(parsed_yaml.get("apiVersion") or "v1"),
         "kind": "Config",
         "clusters": clean_clusters,
-        "contexts": clean_contexts,
-        "current-context": str(parsed_yaml.get("current-context") or clean_contexts[0]["name"]),
+        "contexts": [active_ctx],
+        "current-context": active_ctx["name"],
         "users": clean_users,
         "preferences": {},
     }

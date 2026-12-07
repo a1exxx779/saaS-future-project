@@ -8,7 +8,7 @@ import json
 import logging
 import os
 from typing import Any, Callable, Optional
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 import httpx
 from fastapi import HTTPException
@@ -34,6 +34,7 @@ from app.db.models import (
 from app.services.audit import record_audit_event
 from app.services.gitops_controllers_service import (
     _extract_bounded_yaml_text,
+    bounded_sync_http_get,
     fetch_live_argocd_applications,
     fetch_live_flux_resources,
     get_org_gitops_controllers_raw,
@@ -235,8 +236,10 @@ def get_gitops_configuration_service(
     """Returns the active GitOps target repository, branch, and available branches for an organization."""
     cfg = get_org_gitops_config(org_id)
     active_repo = cfg["repo_url"]
+    stored_token = decrypt_secret(str(cfg.get("auth_token_enc") or "")) or ""
     branches = list(
-        cfg.get("available_branches") or discover_remote_branches(active_repo, validator_fn=validator_fn)
+        cfg.get("available_branches")
+        or discover_remote_branches(active_repo, stored_token or None, validator_fn=validator_fn)
     )
     curr_branch = cfg["target_branch"]
     if curr_branch not in branches:
@@ -269,21 +272,31 @@ def update_gitops_configuration_service(
     cfg = get_org_gitops_config(user.org_id)
     old_repo = str(cfg.get("repo_url") or "").strip().rstrip("/")
     repo_changed = False
+    has_fresh_token = bool(
+        auth_token is not None and auth_token.strip() and "..." not in auth_token and "••" not in auth_token
+    )
     if repo_url is not None and repo_url.strip():
         try:
             new_repo = validate_gitops_repo_url(repo_url, validator_fn=validator_fn)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         repo_changed = bool(old_repo) and old_repo != new_repo.rstrip("/")
+        effective_tok = (
+            auth_token.strip()
+            if has_fresh_token and auth_token is not None
+            else ("" if repo_changed else (decrypt_secret(str(cfg.get("auth_token_enc") or "")) or ""))
+        )
         cfg["repo_url"] = new_repo
-        cfg["available_branches"] = discover_remote_branches(new_repo, auth_token, validator_fn=validator_fn)
+        cfg["available_branches"] = discover_remote_branches(
+            new_repo, effective_tok or None, validator_fn=validator_fn
+        )
     if target_branch is not None:
         cfg["target_branch"] = target_branch.strip()
     if manifest_path is not None:
         cfg["manifest_path"] = manifest_path.strip()
     if auto_sync_interval_sec is not None:
         cfg["auto_sync_interval_sec"] = auto_sync_interval_sec
-    if auth_token is not None and auth_token.strip() and "..." not in auth_token and "••" not in auth_token:
+    if has_fresh_token and auth_token is not None:
         cfg["auth_token_enc"] = encrypt_secret(auth_token.strip())
         cfg["auth_token_configured"] = True
     elif repo_changed:
@@ -307,7 +320,9 @@ def update_gitops_configuration_service(
 def _is_safe_git_ref_or_subpath(val: str) -> bool:
     if not val:
         return True
-    return not (".." in val or "://" in val or any(ch in val for ch in ("?", "#", "\\", "\r", "\n", "\x00")))
+    if "%" in val or ".." in val or ".." in unquote(val):
+        return False
+    return not ("://" in val or any(ch in val for ch in ("?", "#", "\\", "\r", "\n", "\x00")))
 
 
 def fetch_git_manifest_workloads(
@@ -382,7 +397,13 @@ def fetch_git_manifest_workloads(
     for raw_url in candidate_urls:
         try:
             with pinned_dns_context(raw_url, allow_local_ollama=False):
-                resp = http_get_fn(raw_url, headers=headers, timeout=2.0, follow_redirects=False)
+                resp = bounded_sync_http_get(
+                    raw_url,
+                    http_get_fn=http_get_fn,
+                    headers=headers,
+                    timeout=2.0,
+                    follow_redirects=False,
+                )
             if resp.status_code != 200:
                 continue
             raw_manifest = _extract_bounded_yaml_text(resp)
@@ -637,8 +658,8 @@ def detect_gitops_drift_service(
     pct = round((synced / total_audited) * 100, 1) if total_audited > 0 else 100.0
 
     branches = list(
-        cfg.get("available_branches")
-        or discover_remote_branches(active_repo, validator_fn=validator_fn)
+        (cfg.get("available_branches") if is_configured_repo else None)
+        or discover_remote_branches(active_repo, org_token or None, validator_fn=validator_fn)
     )
     if active_branch not in branches:
         branches.insert(0, active_branch)
