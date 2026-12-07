@@ -110,6 +110,7 @@ def _build_overview_from_telemetry(c: ClusterDB, telemetry: dict, token_pfx: Opt
         deployments=[d for d in (telemetry.get("deployments") or []) if isinstance(d, dict)],
         configmaps=[cm for cm in (telemetry.get("configmaps") or []) if isinstance(cm, dict)],
         security_findings=[sf for sf in (telemetry.get("security_findings") or []) if isinstance(sf, dict)],
+        pvcs=[p for p in (telemetry.get("pvcs") or []) if isinstance(p, dict)],
         last_checked_at=format_utc_display(c.last_telemetry_pushed_at) or datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
         agent_version=telemetry.get("agent_version"),
         token_prefix=token_pfx,

@@ -644,13 +644,13 @@ def collect_cluster_telemetry(cluster_name: str):
         "ready_nodes": ready_nodes,
         "total_pods": len(pods_list),
         "problematic_pods_count": len(issues),
-        "nodes": nodes,
-        "issues": issues,
-        "namespaces": namespaces,
-        "workloads": workloads,
-        "deployments": deployments,
-        "configmaps": configmaps,
-        "pvcs": pvcs,
+        "nodes": nodes[:500],
+        "issues": issues[:1000],
+        "namespaces": namespaces[:500],
+        "workloads": workloads[:2000],
+        "deployments": deployments[:500],
+        "configmaps": configmaps[:500],
+        "pvcs": pvcs[:1000],
         "security_findings": security_findings[:50],
         "pushed_at": datetime.now(timezone.utc).isoformat()
     }
@@ -849,18 +849,26 @@ def _post_remediation_ack(target_push_url: str | None, ack_payload: dict, token:
         logger.debug("Agent helper command failed: %s", exc)
 
 
-def execute_and_verify_remediation(task: dict, cluster_name: str, target_push_url: str | None = None, token: str = "") -> dict:
+def execute_and_verify_remediation(
+    task: dict,
+    cluster_name: str,
+    target_push_url: str | None = None,
+    token: str = "",
+    cluster_id: str | None = None,
+) -> dict:
     """Executes a remote self-healing kubectl task, verifies pod state, and sends remediation-ack callback."""
     act_id = task.get("action_id")
     act_type = task.get("action_type", "restart")
     pod = task.get("pod_name", "")
     ns = task.get("namespace", "default")
+    resolved_cluster_id = (str(cluster_id or task.get("cluster_id") or "")).strip() or None
 
     if (token and token.strip()) or ("signature" in task):
         if not verify_action_signature(task, token):
             logger.error(f"[SECURITY] Remediation action '{act_id}' rejected: Invalid or missing HMAC signature.")
             ack_payload = {
                 "action_id": act_id,
+                "cluster_id": resolved_cluster_id,
                 "cluster_name": cluster_name,
                 "pod_name": str(pod),
                 "namespace": str(ns),
@@ -880,6 +888,7 @@ def execute_and_verify_remediation(task: dict, cluster_name: str, target_push_ur
         logger.error(f"[SECURITY] Remediation target blocked by RFC 1123 validator: {ve}")
         ack_payload = {
             "action_id": act_id,
+            "cluster_id": resolved_cluster_id,
             "cluster_name": cluster_name,
             "pod_name": str(pod),
             "namespace": str(ns),
@@ -1023,6 +1032,7 @@ def execute_and_verify_remediation(task: dict, cluster_name: str, target_push_ur
 
     ack_payload = {
         "action_id": act_id,
+        "cluster_id": resolved_cluster_id,
         "cluster_name": cluster_name,
         "pod_name": pod,
         "namespace": ns,
@@ -1115,6 +1125,7 @@ def main():
                         resp_body = resp.read().decode("utf-8")
                         try:
                             resp_data = json.loads(resp_body)
+                            effective_cluster_id = args.cluster_id or str(resp_data.get("cluster_id") or "")
                             pending = resp_data.get("pending_actions", [])
                             if pending:
                                 logger.info(f"  ⚡ Received {len(pending)} Remote Self-Healing Task(s) from ZELQORA Cloud:")
@@ -1123,7 +1134,13 @@ def main():
                                     pod = task.get("pod_name", "")
                                     ns = task.get("namespace", "default")
                                     logger.info(f"    ▶ Executing & Verifying Remote Action [{task.get('action_id')}]: {act_type} on {ns}/{pod}...")
-                                    ack = execute_and_verify_remediation(task, args.cluster, target_url, args.token)
+                                    ack = execute_and_verify_remediation(
+                                        task,
+                                        args.cluster,
+                                        target_url,
+                                        args.token,
+                                        cluster_id=effective_cluster_id,
+                                    )
                                     if ack["status"] == "COMPLETED":
                                         logger.info(f"      ✅ Remediation verified ({ack['executed_command']}): {ack['stdout']}")
                                     else:

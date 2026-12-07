@@ -325,7 +325,13 @@ async def fetch_aws_live_rates(
     if not access_key_id or not secret_access_key:
         return None
     clean_region = (region or "us-east-1").strip().lower()
-    location = AWS_REGION_LOCATION_NAMES.get(clean_region, "US East (N. Virginia)")
+    location = AWS_REGION_LOCATION_NAMES.get(clean_region)
+    if not location:
+        logger.warning(
+            "AWS region '%s' has no Price List location mapping; falling back to static list rates instead of us-east-1 pricing.",
+            clean_region,
+        )
+        return None
     endpoint = "https://api.pricing.us-east-1.amazonaws.com/"
     payload = {
         "ServiceCode": "AmazonEC2",
@@ -560,7 +566,7 @@ async def resolve_org_provider_rates(
     if cfg["opencost_enabled"] and cfg["opencost_url"]:
         tasks.append(
             _get_or_fetch(
-                "default",
+                "opencost",
                 "opencost",
                 lambda: fetch_opencost_live_rates(cfg["opencost_url"], cfg["opencost_token"]),
             )

@@ -2,6 +2,11 @@ FROM python:3.11-slim
 
 WORKDIR /app
 
+# git is required for GitOps `git ls-remote` branch discovery; ca-certificates for outbound TLS
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends git ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
 RUN addgroup --system appuser && adduser --system --ingroup appuser appuser
 
 COPY requirements.txt .
@@ -16,7 +21,8 @@ USER appuser
 
 EXPOSE 8000
 
-ENV PYTHONPATH=/app
+ENV PYTHONPATH=/app \
+    GIT_TERMINAL_PROMPT=0
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')" || exit 1
