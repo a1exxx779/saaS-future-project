@@ -199,6 +199,7 @@ def consume_token_jti_once(jti: str | None, exp_ts: float | int | None = None, d
         if mem_exp is not None and mem_exp > now_ts:
             return False
 
+        redis_claimed = False
         r = _get_revocation_redis()
         if r is not None:
             try:
@@ -206,6 +207,7 @@ def consume_token_jti_once(jti: str | None, exp_ts: float | int | None = None, d
                 if not was_set:
                     _REVOKED_JTIS[jti] = now_ts + ttl
                     return False
+                redis_claimed = True
             except Exception as exc:
                 logger.warning("Redis atomic JTI consume failed: %s", exc)
 
@@ -233,6 +235,8 @@ def consume_token_jti_once(jti: str | None, exp_ts: float | int | None = None, d
                     db.rollback()
                 except Exception as rb_exc:
                     logger.debug("DB rollback failed after JTI consume error: %s", rb_exc)
+                if not redis_claimed:
+                    return False
 
         _REVOKED_JTIS[jti] = now_ts + ttl
         if len(_REVOKED_JTIS) > 5000:

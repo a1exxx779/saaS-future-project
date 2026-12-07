@@ -164,7 +164,21 @@ def _resolve_org_chain_head_hash(db: Session, org_id: str) -> str:
     tips = [r for r in rows if r.entry_hash and r.entry_hash not in referenced_prev]
     if tips:
         return str(tips[-1].entry_hash)
-    return str(rows[-1].entry_hash or GENESIS_HASH)
+    last_row = rows[-1]
+    if last_row.entry_hash:
+        return str(last_row.entry_hash)
+    return compute_audit_entry_hash(
+        entry_id=last_row.id,
+        org_id=last_row.org_id or org_id,
+        actor_id=last_row.actor_id,
+        actor_email=last_row.actor_email,
+        action=last_row.action,
+        target=last_row.target,
+        result=last_row.result,
+        ip_address=last_row.ip_address,
+        details=last_row.details,
+        prev_hash=last_row.prev_hash or GENESIS_HASH,
+    )
 
 
 def record_audit_event(

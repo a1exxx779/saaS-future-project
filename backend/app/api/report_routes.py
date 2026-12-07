@@ -120,7 +120,7 @@ def purge_system_metrics(
         ip_address=get_client_ip(request),
         details=f"days={safe_days}, purged={purged}",
     )
-    return {"status": "SUCCESS", "purged_records": purged, "retention_days": days}
+    return {"status": "SUCCESS", "purged_records": purged, "retention_days": safe_days}
 
 
 @router.get("/settings/ai-config")
@@ -320,7 +320,7 @@ class ChatMessageItem(BaseModel):
 
 
 class CopilotChatRequestBody(BaseModel):
-    messages: list[ChatMessageItem] = Field(..., min_length=1, max_length=30)
+    messages: list[ChatMessageItem] = Field(..., min_length=1, max_length=100)
     fleet_context: Optional[dict] = None
 
 
@@ -361,7 +361,7 @@ async def copilot_conversational_chat(
     live_ctx = await run_in_threadpool(_build_fleet_context_sync, db, user)
     fleet_ctx = live_ctx if (live_ctx.get("total_clusters", 0) > 0 or not body.fleet_context) else body.fleet_context
 
-    msgs = [{"role": m.role, "content": m.content} for m in body.messages]
+    msgs = [{"role": m.role, "content": m.content} for m in body.messages[-20:]]
     return await call_copilot_chat(messages=msgs, fleet_context=fleet_ctx, db=db, org_id=user.org_id)
 
 

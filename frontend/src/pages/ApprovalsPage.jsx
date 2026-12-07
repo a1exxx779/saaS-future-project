@@ -4,7 +4,8 @@ import { CheckCircle, XCircle, ShieldAlert, Sliders, RefreshCw, RotateCcw } from
 
 const ALL_ACTIONS = ['restart', 'scale_memory', 'rollback', 'delete', 'clear_finalizers', 'coredns_reload'];
 
-export default function ApprovalsPage({ clusters = [], triggerToast }) {
+export default function ApprovalsPage({ clusters = [], user = null, triggerToast }) {
+  const isNonAdminUser = Boolean(user && String(user.role || '').toLowerCase() !== 'admin');
   const [approvals, setApprovals] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selectedClusterId, setSelectedClusterId] = useState(clusters[0]?.cluster_id || '');
@@ -120,6 +121,8 @@ export default function ApprovalsPage({ clusters = [], triggerToast }) {
       } else if (triggerToast) {
         triggerToast(data.detail || 'Failed to save policy.', 'error');
       }
+    } catch (err) {
+      if (triggerToast) triggerToast(err?.message || 'Failed to save policy.', 'error');
     } finally {
       setSavingPolicy(false);
     }
@@ -282,14 +285,29 @@ export default function ApprovalsPage({ clusters = [], triggerToast }) {
               </div>
             </div>
 
-            <div style={{ gridColumn: '1 / -1' }}>
+            <div style={{ gridColumn: '1 / -1', display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
               <button
                 type="submit"
-                disabled={savingPolicy}
-                style={{ padding: '10px 18px', borderRadius: '8px', background: 'linear-gradient(135deg, #8B5CF6, #3B82F6)', border: 'none', color: '#FFFFFF', fontWeight: 700, fontSize: '0.85rem', cursor: 'pointer' }}
+                disabled={savingPolicy || isNonAdminUser}
+                style={{
+                  padding: '10px 18px',
+                  borderRadius: '8px',
+                  background: isNonAdminUser ? 'rgba(148, 163, 184, 0.25)' : 'linear-gradient(135deg, #8B5CF6, #3B82F6)',
+                  border: 'none',
+                  color: '#FFFFFF',
+                  fontWeight: 700,
+                  fontSize: '0.85rem',
+                  cursor: savingPolicy || isNonAdminUser ? 'not-allowed' : 'pointer',
+                  opacity: isNonAdminUser ? 0.65 : 1,
+                }}
               >
                 {savingPolicy ? 'Saving...' : 'Save Policy'}
               </button>
+              {isNonAdminUser && (
+                <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                  Admin role required to modify cluster policy.
+                </span>
+              )}
             </div>
           </form>
         )}

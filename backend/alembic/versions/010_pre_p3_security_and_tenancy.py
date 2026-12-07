@@ -69,10 +69,13 @@ def upgrade() -> None:
                 sa.text(
                     "UPDATE incident_memories "
                     "SET org_id = COALESCE("
-                    "  (SELECT clusters.org_id FROM clusters WHERE clusters.id = incident_memories.cluster_id), "
+                    "  (SELECT clusters.org_id FROM clusters "
+                    "   WHERE clusters.id = incident_memories.cluster_id "
+                    "     AND clusters.org_id IS NOT NULL AND clusters.org_id != ''), "
+                    "  NULLIF(incident_memories.org_id, ''), "
                     "  'org-default'"
                     ") "
-                    "WHERE org_id IS NULL OR org_id = ''"
+                    "WHERE org_id IS NULL OR org_id = '' OR (org_id = 'org-default' AND cluster_id IS NOT NULL)"
                 )
             )
 
@@ -104,7 +107,7 @@ def upgrade() -> None:
             # Repair any legacy duplicate (org_id, prev_hash) forks before applying unique constraint
             dup_orgs = bind.execute(
                 sa.text(
-                    "SELECT org_id FROM audit_logs GROUP BY org_id, prev_hash HAVING COUNT(*) > 1"
+                    "SELECT DISTINCT org_id FROM audit_logs GROUP BY org_id, prev_hash HAVING COUNT(*) > 1"
                 )
             ).fetchall()
             for (dup_org,) in dup_orgs:

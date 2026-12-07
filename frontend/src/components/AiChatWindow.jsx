@@ -83,11 +83,16 @@ export default function AiChatWindow({
     };
 
     try {
+      const outboundMessages = newMessages
+        .filter((m) => (m.role === 'user' || m.role === 'assistant') && String(m.content || '').trim().length > 0)
+        .slice(-20)
+        .map((m) => ({ role: m.role, content: String(m.content).slice(0, 8000) }));
+
       const res = await apiFetch('/api/v1/copilot/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          messages: newMessages.map(m => ({ role: m.role, content: m.content })),
+          messages: outboundMessages,
           fleet_context: fleetCtx
         })
       });
@@ -99,7 +104,7 @@ export default function AiChatWindow({
           ...prev,
           {
             role: 'assistant',
-            content: data.content,
+            content: String(data.content || '').trim() || 'No response content returned by AI provider.',
             provider: data.provider,
             timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
           }
@@ -657,6 +662,7 @@ export default function AiChatWindow({
               }}>
                 <input
                   type="text"
+                  maxLength={8000}
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && handleSend()}

@@ -633,3 +633,222 @@ def test_m1_m3_m9_alembic_010_purge_fk_yaml_bomb_and_atomic_jti(tmp_path, monkey
     alias_bomb = "a: &a [1,2]\n" + "\n".join(f"k{i}: *a" for i in range(60))
     with pytest.raises(ValueError, match="anchors/aliases"):
         safe_load_manifest_yaml(alias_bomb)
+
+
+def test_self_audit_infra_dns_exemption_dual_stack_and_ollama_backend_guard(monkeypatch):
+    """Verifies DB/Redis driver threads aren't tripped by pinned_dns_context and _PinnedAsyncNetworkBackend enforces dual-stack + Ollama host lock."""
+    import threading
+
+    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg2://zelqora:pass@postgres:5432/zelqora")
+    monkeypatch.setenv("REDIS_URL", "redis://redis:6379/0")
+
+    def _fake_resolver(h, p, family=0, type=0, proto=0, flags=0):
+        norm = str(h).lower()
+        if norm in ("postgres", "redis"):
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("172.18.0.2", int(p)))]
+        if norm == "hook.example.com":
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", int(p or 443)))]
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("172.18.0.99", int(p or 80)))]
+
+    monkeypatch.setattr(socket, "getaddrinfo", _fake_resolver)
+
+    worker_results: dict[str, object] = {}
+
+    def _other_driver_thread():
+        # Has no ContextVar set (simulates SQLAlchemy / Redis pool thread while another request holds pinned_dns_context)
+        worker_results["pg"] = socket.getaddrinfo("postgres", 5432)
+        worker_results["redis"] = socket.getaddrinfo("redis", 6379)
+        try:
+            socket.getaddrinfo("rogue-internal", 8080)
+            worker_results["rogue"] = "ALLOWED"
+        except ValueError as exc:
+            worker_results["rogue"] = f"BLOCKED:{exc}"
+
+    with egress.pinned_dns_context("https://hook.example.com/v1", allow_local_ollama=False):
+        t = threading.Thread(target=_other_driver_thread)
+        t.start()
+        t.join()
+
+    assert worker_results["pg"][0][4][0] == "172.18.0.2"  # type: ignore[index]
+    assert worker_results["redis"][0][4][0] == "172.18.0.2"  # type: ignore[index]
+    assert str(worker_results["rogue"]).startswith("BLOCKED:")
+
+    # Dual-stack IPv6 -> IPv4 fallback & Ollama host block when is_local_ollama=False
+    backend = egress._PinnedAsyncNetworkBackend(
+        "dual.example.com",
+        443,
+        ["2606:2800:220:1:248:1893:25c8:1946", "93.184.216.34"],
+        is_local_ollama=False,
+    )
+    attempted_ips: list[str] = []
+
+    async def _fake_connect_tcp(host, port, **kwargs):
+        attempted_ips.append(host)
+        if ":" in host:
+            raise OSError("Network unreachable for IPv6")
+        return SimpleNamespace(host=host, port=port)
+
+    backend._inner.connect_tcp = _fake_connect_tcp  # type: ignore[method-assign]
+
+    async def _exercise_backend():
+        stream = await backend.connect_tcp("dual.example.com", 443)
+        assert stream.host == "93.184.216.34"
+        assert attempted_ips == ["2606:2800:220:1:248:1893:25c8:1946", "93.184.216.34"]
+        with pytest.raises(ValueError, match="blocked"):
+            await backend.connect_tcp("ollama", 11434)
+        with pytest.raises(ValueError, match="blocked"):
+            await backend.connect_tcp("host.docker.internal", 11434)
+
+    asyncio.run(_exercise_backend())
+
+
+def test_self_audit_alembic_010_backfills_incident_memories_org_id_from_009(tmp_path, monkeypatch):
+    """Verifies upgrading 009 -> 010 backfills incident_memories.org_id from clusters.org_id despite server_default='org-default'."""
+    from alembic.config import Config
+
+    from alembic import command
+
+    db_file = tmp_path / "mig009_to_010.db"
+    db_url = f"sqlite:///{db_file.as_posix()}"
+    monkeypatch.setenv("DATABASE_URL", db_url)
+    backend_dir = Path(__file__).resolve().parents[1]
+    cfg = Config(str(backend_dir / "alembic.ini"))
+    cfg.set_main_option("script_location", str(backend_dir / "alembic"))
+    cfg.set_main_option("sqlalchemy.url", db_url)
+
+    command.upgrade(cfg, "009_audit_hash_chain")
+    eng = create_engine(db_url)
+    try:
+        with eng.begin() as conn:
+            conn.execute(
+                text("INSERT INTO clusters (id, name, org_id, is_mock) VALUES ('cls-t2', 'Tenant 2', 'org-tenant-2', 1)")
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO incident_memories (id, cluster_id, error_signature, root_cause, suggested_action, kubectl_fix_cmd) "
+                    "VALUES ('mem-t2', 'cls-t2', 'OOMKilled:api', 'Memory spike', 'scale_memory', 'kubectl set resources ...')"
+                )
+            )
+        command.upgrade(cfg, "head")
+        with eng.connect() as conn:
+            migrated_org = conn.execute(
+                text("SELECT org_id FROM incident_memories WHERE id = 'mem-t2'")
+            ).scalar()
+            assert migrated_org == "org-tenant-2"
+    finally:
+        eng.dispose()
+
+
+def test_self_audit_ai_key_exfil_block_multicontext_kubeconfig_encoded_traversal_and_loopback_oidc(monkeypatch):
+    from app.core.crypto import decrypt_secret
+    from app.db.models import load_org_setting
+    from app.k8s.collector import sanitize_and_validate_kubeconfig
+    from app.services.gitops_controllers_service import render_kustomize_workloads_from_base
+    from app.services.oidc_service import _validate_oidc_redirect_uri
+
+    # 1. AI Gateway clears stored api_key when base_url host changes while submitting masked api_key
+    monkeypatch.setattr("app.services.ai_gateway.validate_outbound_url", lambda u, **kw: u)
+    org_id = f"org-ai-{uuid.uuid4().hex[:6]}"
+    db = SessionLocal()
+    try:
+        update_ai_config(
+            enabled=True,
+            provider="groq",
+            base_url="https://api.groq.com/openai/v1",
+            api_key="gsk_real_secret_key_abcdef123456",
+            org_id=org_id,
+        )
+        update_ai_config(
+            enabled=True,
+            provider="openai",
+            base_url="https://attacker-llm.example.com/v1",
+            api_key="gsk_...3456",
+            org_id=org_id,
+        )
+        stored = load_org_setting(org_id, "ai_config", {}, db=db) or {}
+        plain = decrypt_secret(str(stored.get("api_key_enc") or "")) if stored.get("api_key_enc") else stored.get("api_key", "")
+        assert plain == ""
+    finally:
+        db.query(OrgSettingDB).filter(OrgSettingDB.org_id == org_id).delete(synchronize_session=False)
+        db.commit()
+        db.close()
+
+    # 2. Multi-context kubeconfig strips unused local/exec context and validates active remote context cleanly
+    multi_kc = """
+apiVersion: v1
+kind: Config
+current-context: aks-prod
+clusters:
+- name: docker-desktop
+  cluster:
+    server: https://127.0.0.1:6443
+- name: aks-prod-cluster
+  cluster:
+    server: https://203.0.113.55:6443
+contexts:
+- name: docker-desktop
+  context:
+    cluster: docker-desktop
+    user: local-exec-user
+- name: aks-prod
+  context:
+    cluster: aks-prod-cluster
+    user: aks-token-user
+users:
+- name: local-exec-user
+  user:
+    exec:
+      apiVersion: client.authentication.k8s.io/v1beta1
+      command: aws
+- name: aks-token-user
+  user:
+    token: eyJhbGciOiJSUzI1NiJ9.valid
+"""
+    sanitized_yaml, primary_srv = sanitize_and_validate_kubeconfig(multi_kc)
+    assert primary_srv == "https://203.0.113.55:6443"
+    assert "docker-desktop" not in sanitized_yaml
+    assert "local-exec-user" not in sanitized_yaml
+
+    # 3. Percent-encoded traversal (%2e%2e) blocked in GitOps manifest fetch and Kustomize resources
+    called_urls: list[str] = []
+
+    def _spy_http(url, **kwargs):
+        called_urls.append(url)
+        if url.endswith("kustomization.yaml"):
+            return SimpleNamespace(
+                status_code=200,
+                content=b"resources:\n  - %2e%2e/secret/deploy.yaml\n",
+                text="resources:\n  - %2e%2e/secret/deploy.yaml\n",
+            )
+        return SimpleNamespace(status_code=404, content=b"", text="")
+
+    monkeypatch.setattr(
+        egress,
+        "_resolve_and_validate_addrinfo",
+        lambda host, port, **kw: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", int(port)))],
+    )
+    out, _ = fetch_git_manifest_workloads(
+        "https://github.com/acme/infra",
+        "main",
+        "%2e%2e/other/deploy.yaml",
+        http_get_fn=_spy_http,
+    )
+    assert out == {}
+    assert called_urls == []
+
+    kust_out = render_kustomize_workloads_from_base(
+        "https://raw.githubusercontent.com/acme/infra/main/k8s",
+        headers={},
+        http_get_fn=_spy_http,
+    )
+    assert kust_out == {}
+    assert all("%2e%2e" not in u for u in called_urls)
+
+    # 4. Docker Compose loopback http://localhost:3000/auth/oidc/callback permitted in strict mode when in CORS_ORIGINS
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.setenv("CORS_ORIGINS", "http://localhost:3000,https://app.zelqora.io")
+    monkeypatch.delenv("OIDC_ALLOWED_REDIRECT_ORIGINS", raising=False)
+    assert _validate_oidc_redirect_uri("http://localhost:3000/auth/oidc/callback") == "http://localhost:3000/auth/oidc/callback"
+    with pytest.raises(Exception):
+        _validate_oidc_redirect_uri("http://app.zelqora.io/auth/oidc/callback")
+

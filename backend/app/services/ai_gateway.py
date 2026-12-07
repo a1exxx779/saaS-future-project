@@ -145,16 +145,29 @@ def update_ai_config(
     validate_outbound_url(new_base, allow_local_ollama=(clean_provider == "ollama"))
 
     if org_id:
-        target_cfg = dict(load_org_setting(org_id, "ai_config", _DEFAULT_AI_CONFIG) or _DEFAULT_AI_CONFIG)
+        loaded_org_cfg = load_org_setting(org_id, "ai_config", _DEFAULT_AI_CONFIG)
+        if loaded_org_cfg is not None:
+            target_cfg = dict(loaded_org_cfg)
+        elif org_id == "org-default":
+            target_cfg = dict(_AI_CONFIG)
+        else:
+            target_cfg = dict(_DEFAULT_AI_CONFIG)
     else:
         target_cfg = _AI_CONFIG
 
     old_base = target_cfg.get("base_url", "")
+    has_new_api_key = bool(
+        api_key is not None
+        and api_key.strip() != ""
+        and "..." not in api_key
+        and "••" not in api_key
+        and "****" not in api_key
+    )
 
-    # SSRF Protection: If base_url domain changes, require explicit API key re-entry
+    # SSRF Protection: If base_url domain changes, require explicit new API key re-entry
     if old_base and new_base != old_base:
         if urlparse(old_base).netloc.lower() != urlparse(new_base).netloc.lower():
-            if not api_key:
+            if not has_new_api_key:
                 logger.warning(
                     f"SSRF Guard: AI base_url target changed from '{old_base}' to '{new_base}' without a new API key. "
                     "Clearing existing API key to prevent credential exfiltration."
@@ -164,13 +177,7 @@ def update_ai_config(
     target_cfg["enabled"] = enabled
     target_cfg["provider"] = clean_provider
     target_cfg["base_url"] = new_base
-    if (
-        api_key is not None
-        and api_key != ""
-        and "..." not in api_key
-        and "••" not in api_key
-        and "****" not in api_key
-    ):
+    if has_new_api_key and api_key is not None:
         target_cfg["api_key"] = api_key.strip()
     default_model = "llama3.2" if clean_provider == "ollama" else "openai/gpt-oss-120b"
     target_cfg["model_name"] = model_name.strip() if model_name else default_model
