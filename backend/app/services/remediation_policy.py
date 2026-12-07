@@ -8,7 +8,7 @@ from typing import Any, Optional
 from sqlalchemy.orm import Session
 
 from app.db.models import IncidentEventDB, RemediationActionDB, RemediationPolicyDB
-from app.services.ai_gateway import _AI_CONFIG
+from app.services.ai_gateway import _resolve_ai_config
 from app.services.self_healing import compute_scaled_memory_limit, execute_self_healing
 
 DEFAULT_ALLOWED_ACTIONS = [
@@ -228,7 +228,8 @@ def evaluate_and_queue_remediation(
     respect_ai_toggle: bool = True,
 ) -> dict[str, Any]:
     """Evaluates per-cluster policy and queues either PENDING (auto) or PENDING_APPROVAL (approve)."""
-    if respect_ai_toggle and not (_AI_CONFIG.get("enabled") and _AI_CONFIG.get("auto_heal", True)):
+    ai_cfg = _resolve_ai_config(org_id)
+    if respect_ai_toggle and not (ai_cfg.get("enabled") and ai_cfg.get("auto_heal", True)):
         return {"queued": False, "status": "SKIPPED", "reason": "AI auto-heal disabled"}
 
     policy = get_cluster_policy(db, cluster_id, org_id)

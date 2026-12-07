@@ -189,7 +189,7 @@ def update_cluster_remediation_policy(
     body: RemediationPolicyUpdate,
     request: Request,
     db: Session = Depends(get_db),
-    user: UserDB = Depends(require_role("operator")),
+    user: UserDB = Depends(require_role("admin")),
 ):
     cluster = get_scoped_cluster(db, cluster_id, user)
     return update_cluster_policy_service(

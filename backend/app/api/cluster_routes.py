@@ -2,6 +2,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import os
 import secrets
 import uuid
 from datetime import datetime, timezone
@@ -15,14 +16,17 @@ from sqlalchemy.orm import Session
 from app.api.telemetry_routes import broadcaster
 from app.core.cache import response_cache
 from app.core.crypto import decrypt_secret, encrypt_secret
+from app.core.egress import is_strict_environment
 from app.core.rbac import get_scoped_cluster, require_role, scoped_query
 from app.core.time_utils import format_utc_display, parse_utc_datetime
 from app.db.database import get_db
 from app.db.models import (
+    AlertConfigDB,
     ClusterDB,
     ClusterTokenDB,
     IncidentDB,
     IncidentEventDB,
+    IncidentMemoryDB,
     RemediationActionDB,
     RemediationPolicyDB,
     TelemetrySnapshotDB,
@@ -179,7 +183,13 @@ def list_clusters(db: Session = Depends(get_db), user: UserDB = Depends(require_
 # 1-Click Multi-Context Kubeconfig Auto-Discovery
 @router.get("/clusters/discover")
 def discover_local_kubeconfig_clusters(user: UserDB = Depends(require_role("operator"))):
-    """Scans ~/.kube/config for available contexts and returns discoverable clusters."""
+    """Scans ~/.kube/config for available contexts and returns discoverable clusters (local/dev only unless explicitly enabled)."""
+    local_disc_enabled = os.getenv("LOCAL_DISCOVERY_ENABLED", "false").strip().lower() in ("1", "true", "yes")
+    if is_strict_environment() and not local_disc_enabled:
+        raise HTTPException(
+            status_code=403,
+            detail="Local server kubeconfig discovery is disabled in non-development environments.",
+        )
     home_dir = Path.home()
     kubeconfig_path = home_dir / ".kube" / "config"
 
@@ -274,6 +284,7 @@ def get_cluster_detail(cluster_id: str, db: Session = Depends(get_db), user: Use
                 issue.status,
                 issue.last_reason,
                 issue.message,
+                org_id=cluster.org_id,
             )
 
         issue.root_cause = diag.get("root_cause")
@@ -573,6 +584,8 @@ def delete_cluster(
     db.query(TelemetrySnapshotDB).filter(TelemetrySnapshotDB.cluster_id == cluster_id).delete(synchronize_session=False)
     db.query(RemediationPolicyDB).filter(RemediationPolicyDB.cluster_id == cluster_id).delete(synchronize_session=False)
     db.query(RemediationActionDB).filter(RemediationActionDB.cluster_id == cluster_id).delete(synchronize_session=False)
+    db.query(AlertConfigDB).filter(AlertConfigDB.cluster_id == cluster_id).delete(synchronize_session=False)
+    db.query(IncidentMemoryDB).filter(IncidentMemoryDB.cluster_id == cluster_id).delete(synchronize_session=False)
     db.query(IncidentDB).filter(IncidentDB.cluster_id == cluster_id).delete(synchronize_session=False)
     db.delete(cluster)
     db.commit()
@@ -621,7 +634,7 @@ def get_cluster_events(cluster_id: str, db: Session = Depends(get_db), user: Use
     events = []
 
     persisted_events = (
-        db.query(IncidentEventDB)
+        scoped_query(db, IncidentEventDB, user)
         .filter(IncidentEventDB.cluster_id == cluster_id)
         .order_by(IncidentEventDB.ts.desc())
         .limit(50)
@@ -676,5 +689,5 @@ def get_cluster_mttr_breakdown(cluster_id: str, db: Session = Depends(get_db), u
     from app.services.scorecard_service import compute_mttr_breakdown
 
     get_scoped_cluster(db, cluster_id, user)
-    incidents = db.query(IncidentDB).filter(IncidentDB.cluster_id == cluster_id).all()
+    incidents = scoped_query(db, IncidentDB, user).filter(IncidentDB.cluster_id == cluster_id).all()
     return {"cluster_id": cluster_id, **compute_mttr_breakdown(incidents)}

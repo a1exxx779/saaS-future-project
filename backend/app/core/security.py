@@ -1,23 +1,26 @@
 import logging
 import os
 import re
+import threading
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
 
 import bcrypt
 import jwt
+from sqlalchemy.exc import IntegrityError
 
 logger = logging.getLogger("security")
 
 DEFAULT_DEV_SECRET = "k8s_pulse_super_secret_jwt_key_2026"
 SECRET_KEY = os.getenv("JWT_SECRET_KEY", DEFAULT_DEV_SECRET)
-ENV_NAME = os.getenv("ENVIRONMENT", os.getenv("ENV", "development")).lower()
+_DEV_ENV_NAMES = {"development", "dev", "local", "test"}
+ENV_NAME = os.getenv("ENVIRONMENT", os.getenv("ENV", "development")).strip().lower()
 
-if ENV_NAME in ("production", "prod"):
+if ENV_NAME not in _DEV_ENV_NAMES:
     if not os.getenv("JWT_SECRET_KEY") or SECRET_KEY == DEFAULT_DEV_SECRET:
         raise RuntimeError(
-            "Critical Security Error: JWT_SECRET_KEY must be configured with a secure, non-default secret in production environments."
+            "Critical Security Error: JWT_SECRET_KEY must be configured with a secure, non-default secret in non-development environments."
         )
 
 ALGORITHM = "HS256"
@@ -26,6 +29,7 @@ REFRESH_TOKEN_EXPIRE_DAYS = int(os.getenv("REFRESH_TOKEN_EXPIRE_DAYS", "7"))
 STREAM_TOKEN_EXPIRE_SECONDS = min(int(os.getenv("STREAM_TOKEN_EXPIRE_SECONDS", "300")), 300)  # <= 5 min
 
 _REVOKED_JTIS: dict[str, float] = {}
+_JTI_LOCK = threading.RLock()
 
 # RFC 1123 DNS Subdomain pattern for Kubernetes resource names
 K8S_NAME_REGEX = re.compile(r"^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$")
@@ -181,6 +185,61 @@ def is_token_revoked(jti: str | None, db=None) -> bool:
         except Exception as exc:
             logger.warning("DB revocation lookup failed: %s", exc)
     return False
+
+
+def consume_token_jti_once(jti: str | None, exp_ts: float | int | None = None, db=None) -> bool:
+    """Atomically consumes a single-use or refresh token JTI, returning False if already consumed/revoked."""
+    if not jti:
+        return False
+    now_ts = time.time()
+    ttl = max(int((float(exp_ts) - now_ts)) if exp_ts else 60 * 60 * 24 * 7, 60)
+
+    with _JTI_LOCK:
+        mem_exp = _REVOKED_JTIS.get(jti)
+        if mem_exp is not None and mem_exp > now_ts:
+            return False
+
+        r = _get_revocation_redis()
+        if r is not None:
+            try:
+                was_set = r.set(f"zelqora:revoked_jti:{jti}", "1", nx=True, ex=ttl)
+                if not was_set:
+                    _REVOKED_JTIS[jti] = now_ts + ttl
+                    return False
+            except Exception as exc:
+                logger.warning("Redis atomic JTI consume failed: %s", exc)
+
+        if db is not None:
+            try:
+                from app.db.models import RevokedTokenDB
+
+                now_dt = datetime.fromtimestamp(now_ts, tz=timezone.utc)
+                db.query(RevokedTokenDB).filter(RevokedTokenDB.expires_at <= now_dt).delete(
+                    synchronize_session=False
+                )
+                if db.query(RevokedTokenDB).filter(RevokedTokenDB.jti == jti).first() is not None:
+                    _REVOKED_JTIS[jti] = now_ts + ttl
+                    return False
+                exp_dt = datetime.fromtimestamp(now_ts + ttl, tz=timezone.utc)
+                db.add(RevokedTokenDB(jti=jti, expires_at=exp_dt))
+                db.commit()
+            except IntegrityError:
+                db.rollback()
+                _REVOKED_JTIS[jti] = now_ts + ttl
+                return False
+            except Exception as exc:
+                logger.warning("Failed to persist consumed JTI in DB: %s", exc)
+                try:
+                    db.rollback()
+                except Exception as rb_exc:
+                    logger.debug("DB rollback failed after JTI consume error: %s", rb_exc)
+
+        _REVOKED_JTIS[jti] = now_ts + ttl
+        if len(_REVOKED_JTIS) > 5000:
+            expired = [k for k, v in _REVOKED_JTIS.items() if v <= now_ts]
+            for k in expired:
+                _REVOKED_JTIS.pop(k, None)
+        return True
 
 
 def decode_access_token(token: str) -> dict | None:

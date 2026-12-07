@@ -22,6 +22,40 @@ logger = logging.getLogger("zelqora.gitops.controllers")
 
 GITOPS_CONTROLLERS_SETTING_KEY = "gitops_controllers"
 MAX_KUSTOMIZE_RESOURCE_FILES = 12
+MAX_MANIFEST_BYTES = 512 * 1024
+MAX_YAML_ANCHOR_ALIASES = 50
+_YAML_ANCHOR_RE = re.compile(r"(?:^|\s)[&*][A-Za-z0-9_-]+")
+
+
+def _extract_bounded_yaml_text(resp: Any) -> str:
+    content_bytes = getattr(resp, "content", None)
+    if isinstance(content_bytes, (bytes, bytearray)):
+        if len(content_bytes) > MAX_MANIFEST_BYTES:
+            raise ValueError("Manifest exceeds maximum allowed size (512 KiB).")
+        raw = bytes(content_bytes).decode("utf-8", errors="replace")
+    else:
+        raw = str(getattr(resp, "text", "") or "")
+        if len(raw.encode("utf-8", errors="ignore")) > MAX_MANIFEST_BYTES:
+            raise ValueError("Manifest exceeds maximum allowed size (512 KiB).")
+    if len(_YAML_ANCHOR_RE.findall(raw)) > MAX_YAML_ANCHOR_ALIASES:
+        raise ValueError("Manifest contains excessive YAML anchors/aliases.")
+    return raw
+
+
+def safe_load_manifest_yaml(raw: str) -> Any:
+    if len(raw.encode("utf-8", errors="ignore")) > MAX_MANIFEST_BYTES:
+        raise ValueError("Manifest exceeds maximum allowed size (512 KiB).")
+    if len(_YAML_ANCHOR_RE.findall(raw)) > MAX_YAML_ANCHOR_ALIASES:
+        raise ValueError("Manifest contains excessive YAML anchors/aliases.")
+    return yaml.safe_load(raw)
+
+
+def safe_load_all_manifest_yaml(raw: str) -> list[Any]:
+    if len(raw.encode("utf-8", errors="ignore")) > MAX_MANIFEST_BYTES:
+        raise ValueError("Manifest exceeds maximum allowed size (512 KiB).")
+    if len(_YAML_ANCHOR_RE.findall(raw)) > MAX_YAML_ANCHOR_ALIASES:
+        raise ValueError("Manifest contains excessive YAML anchors/aliases.")
+    return list(yaml.safe_load_all(raw))
 
 DEFAULT_CONTROLLERS_CONFIG: dict[str, Any] = {
     "argocd_enabled": False,
@@ -377,11 +411,13 @@ def render_kustomize_workloads_from_base(
         try:
             with pinned_dns_context(url, allow_local_ollama=False):
                 resp = http_get_fn(url, headers=headers, timeout=2.5, follow_redirects=False)
-            if resp.status_code == 200 and resp.text.strip():
-                parsed = yaml.safe_load(resp.text)
-                if isinstance(parsed, dict):
-                    kust_doc = parsed
-                    break
+            if resp.status_code == 200:
+                raw_kust = _extract_bounded_yaml_text(resp)
+                if raw_kust.strip():
+                    parsed = safe_load_manifest_yaml(raw_kust)
+                    if isinstance(parsed, dict):
+                        kust_doc = parsed
+                        break
         except Exception:
             continue
 
@@ -416,9 +452,12 @@ def render_kustomize_workloads_from_base(
         try:
             with pinned_dns_context(res_url, allow_local_ollama=False):
                 resp = http_get_fn(res_url, headers=headers, timeout=2.5, follow_redirects=False)
-            if resp.status_code != 200 or not resp.text.strip():
+            if resp.status_code != 200:
                 continue
-            for doc in yaml.safe_load_all(resp.text):
+            raw_res = _extract_bounded_yaml_text(resp)
+            if not raw_res.strip():
+                continue
+            for doc in safe_load_all_manifest_yaml(raw_res):
                 if not isinstance(doc, dict):
                     continue
                 extracted = _extract_workload_from_doc(doc, render_engine="kustomize")
@@ -462,7 +501,10 @@ def _render_helm_template_text(raw_text: str, values: dict[str, Any], chart_meta
         root_key, path = match.group(1), match.group(2)
         source = values if root_key == "Values" else chart_meta
         val = _lookup_dotted(source, path)
-        return str(val) if val is not None else ""
+        if val is None or isinstance(val, (dict, list)):
+            return ""
+        clean_val = str(val).replace("\r", "").replace("\n", "").replace("\x00", "")
+        return clean_val
 
     return pattern.sub(_repl, raw_text)
 
@@ -481,9 +523,12 @@ def render_helm_workloads_from_base(
         chart_url = f"{base_url}/Chart.yaml"
         with pinned_dns_context(chart_url, allow_local_ollama=False):
             c_resp = http_get_fn(chart_url, headers=headers, timeout=2.5, follow_redirects=False)
-        if c_resp.status_code != 200 or not c_resp.text.strip():
+        if c_resp.status_code != 200:
             return {}
-        parsed_chart = yaml.safe_load(c_resp.text)
+        raw_chart = _extract_bounded_yaml_text(c_resp)
+        if not raw_chart.strip():
+            return {}
+        parsed_chart = safe_load_manifest_yaml(raw_chart)
         if not isinstance(parsed_chart, dict) or not parsed_chart.get("name"):
             return {}
         chart_meta = parsed_chart
@@ -494,10 +539,12 @@ def render_helm_workloads_from_base(
         val_url = f"{base_url}/values.yaml"
         with pinned_dns_context(val_url, allow_local_ollama=False):
             v_resp = http_get_fn(val_url, headers=headers, timeout=2.5, follow_redirects=False)
-        if v_resp.status_code == 200 and v_resp.text.strip():
-            parsed_vals = yaml.safe_load(v_resp.text)
-            if isinstance(parsed_vals, dict):
-                values = parsed_vals
+        if v_resp.status_code == 200:
+            raw_vals = _extract_bounded_yaml_text(v_resp)
+            if raw_vals.strip():
+                parsed_vals = safe_load_manifest_yaml(raw_vals)
+                if isinstance(parsed_vals, dict):
+                    values = parsed_vals
     except Exception as exc:
         logger.debug("Helm values.yaml fetch/parse skipped: %s", exc)
 
@@ -508,14 +555,16 @@ def render_helm_workloads_from_base(
         tmpl_url = f"{base_url}/templates/deployment.yaml"
         with pinned_dns_context(tmpl_url, allow_local_ollama=False):
             t_resp = http_get_fn(tmpl_url, headers=headers, timeout=2.5, follow_redirects=False)
-        if t_resp.status_code == 200 and t_resp.text.strip():
-            rendered_yaml = _render_helm_template_text(t_resp.text, values, chart_meta)
-            for doc in yaml.safe_load_all(rendered_yaml):
-                if not isinstance(doc, dict):
-                    continue
-                extracted = _extract_workload_from_doc(doc, render_engine="helm")
-                if extracted:
-                    workloads[extracted[0]] = extracted[1]
+        if t_resp.status_code == 200:
+            raw_tmpl = _extract_bounded_yaml_text(t_resp)
+            if raw_tmpl.strip():
+                rendered_yaml = _render_helm_template_text(raw_tmpl, values, chart_meta)
+                for doc in safe_load_all_manifest_yaml(rendered_yaml):
+                    if not isinstance(doc, dict):
+                        continue
+                    extracted = _extract_workload_from_doc(doc, render_engine="helm")
+                    if extracted:
+                        workloads[extracted[0]] = extracted[1]
     except Exception as exc:
         logger.debug("Helm template deployment.yaml render skipped: %s", exc)
 

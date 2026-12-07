@@ -75,9 +75,9 @@ def test_alembic_configuration_validity(tmp_path, monkeypatch):
     cfg = Config(alembic_ini_path)
     script = ScriptDirectory.from_config(cfg)
     head_rev = script.get_current_head()
-    assert head_rev == "009_audit_hash_chain"
+    assert head_rev == "010_pre_p3_security_and_tenancy"
 
-    # Verify full migration chain (001 -> 009) applies cleanly on a fresh SQLite DB
+    # Verify full migration chain (001 -> 010) applies cleanly on a fresh SQLite DB
     db_file = tmp_path / "alembic_e2e_test.db"
     db_url = f"sqlite:///{db_file.as_posix()}"
     monkeypatch.setenv("DATABASE_URL", db_url)

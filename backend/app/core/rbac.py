@@ -1,4 +1,5 @@
 from fastapi import Depends, HTTPException, status
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.api.auth import require_current_user
@@ -30,6 +31,8 @@ def require_role(min_role: str):
 def scoped_query(db: Session, model, user: UserDB):
     """Scopes a SQLAlchemy query to the authenticated user's organization."""
     org_id = getattr(user, "org_id", None) or "org-default"
+    if org_id == "org-default":
+        return db.query(model).filter(or_(model.org_id == "org-default", model.org_id.is_(None)))
     return db.query(model).filter(model.org_id == org_id)
 
 

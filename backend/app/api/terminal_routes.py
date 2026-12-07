@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from app.agent.push_agent import parse_k8s_cpu_cores, parse_k8s_memory_mb
 from app.core.rbac import ROLE_LEVELS, require_role
 from app.core.security import decode_access_token, is_token_revoked
-from app.db.database import get_db
+from app.db.database import SessionLocal, get_db
 from app.db.models import ClusterDB, IncidentDB, UserDB
 from app.services.ai_copilot import diagnose_pod_issue
 from app.services.audit import get_client_ip, record_audit_event
@@ -66,14 +66,12 @@ def is_command_safe(command: str) -> tuple[bool, str]:
 
 
 def _org_cluster_query(db: Session, org_id: Optional[str]):
-    """Returns a ClusterDB query filtered by org_id when tenant context is supplied."""
+    """Returns a ClusterDB query strictly filtered by tenant organization."""
+    eff_org = (org_id or "org-default").strip() or "org-default"
     q = db.query(ClusterDB)
-    if org_id:
-        if org_id == "org-default":
-            q = q.filter((ClusterDB.org_id == org_id) | (ClusterDB.org_id.is_(None)))
-        else:
-            q = q.filter(ClusterDB.org_id == org_id)
-    return q
+    if eff_org == "org-default":
+        return q.filter((ClusterDB.org_id == "org-default") | (ClusterDB.org_id.is_(None)))
+    return q.filter(ClusterDB.org_id == eff_org)
 
 
 def execute_sre_command(
@@ -453,37 +451,45 @@ def execute_terminal_command(
     )
 
 
+def _execute_sre_command_isolated(
+    command: str,
+    cluster_id: Optional[str] = None,
+    org_id: Optional[str] = None,
+) -> tuple[str, str, int]:
+    with SessionLocal() as cmd_db:
+        return execute_sre_command(command, cmd_db, cluster_id, org_id)
+
+
 @ws_router.websocket("/terminal/ws")
 async def terminal_websocket_endpoint(
     websocket: WebSocket,
     token: Optional[str] = None,
-    db: Session = Depends(get_db),
 ):
-    """Pattern B: Interactive real-time WebSocket PTY streaming for xterm.js with token verification."""
-    is_testing = os.getenv("TESTING", "").lower() in ("1", "true") or "PYTEST_CURRENT_TEST" in os.environ
+    """Pattern B: Interactive real-time WebSocket PTY streaming for xterm.js with token verification and zero idle DB pool hold."""
+    is_pytest = "PYTEST_CURRENT_TEST" in os.environ
     authenticated = False
-    ws_org_id: Optional[str] = None
+    ws_org_id: str = "org-default"
     auth_header = websocket.headers.get("authorization", "")
     bearer_token = auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else None
     raw_token = bearer_token or token
     if raw_token:
-        payload = decode_access_token(raw_token)
-        if payload and "sub" in payload and not is_token_revoked(payload.get("jti"), db):
-            tok_type = payload.get("token_type")
-            # Query-string WS auth must use a short-lived stream token (never a long-lived access/refresh JWT)
-            valid_type = (tok_type == "stream") if (not bearer_token and token) else (tok_type in (None, "access", "stream"))
-            if valid_type:
-                user = db.query(UserDB).filter(UserDB.id == payload["sub"]).first()
-                if user:
-                    user_role = (getattr(user, "role", None) or "viewer").lower()
-                    if ROLE_LEVELS.get(user_role, 0) >= ROLE_LEVELS["admin"]:
-                        authenticated = True
-                        ws_org_id = user.org_id
+        with SessionLocal() as auth_db:
+            payload = decode_access_token(raw_token)
+            if payload and "sub" in payload and not is_token_revoked(payload.get("jti"), auth_db):
+                tok_type = payload.get("token_type")
+                valid_type = (tok_type == "stream") if (not bearer_token and token) else (tok_type in (None, "access", "stream"))
+                if valid_type:
+                    user = auth_db.query(UserDB).filter(UserDB.id == payload["sub"]).first()
+                    if user and user.is_active is not False:
+                        user_role = (getattr(user, "role", None) or "viewer").lower()
+                        if ROLE_LEVELS.get(user_role, 0) >= ROLE_LEVELS["admin"]:
+                            authenticated = True
+                            ws_org_id = user.org_id or "org-default"
 
-    if not authenticated and not is_testing:
+    if not authenticated and (raw_token or not is_pytest):
         await websocket.accept()
         await websocket.send_text(
-            json.dumps({"type": "raw", "data": "\r\n\x1b[31m[SECURITY GUARD] Access Denied: Bearer token required for Cloud Shell session.\x1b[0m\r\n"})
+            json.dumps({"type": "raw", "data": "\r\n\x1b[31m[SECURITY GUARD] Access Denied: Active admin Bearer/stream token required for Cloud Shell session.\x1b[0m\r\n"})
         )
         await websocket.close(code=1008)
         return
@@ -563,7 +569,9 @@ async def terminal_websocket_endpoint(
                     continue
 
                 loop = asyncio.get_event_loop()
-                stdout, stderr, exit_code = await loop.run_in_executor(None, execute_sre_command, command_to_exec, db, None, ws_org_id)
+                stdout, stderr, exit_code = await loop.run_in_executor(
+                    None, _execute_sre_command_isolated, command_to_exec, None, ws_org_id
+                )
                 output_text = stdout if exit_code == 0 else (stderr or stdout)
                 formatted_lines = output_text.replace("\n", "\r\n")
                 color_code = "\x1b[38;2;167;243;208m" if exit_code == 0 else "\x1b[38;2;248;113;113m"
@@ -598,7 +606,9 @@ async def terminal_websocket_endpoint(
                         continue
 
                     loop = asyncio.get_event_loop()
-                    stdout, stderr, exit_code = await loop.run_in_executor(None, execute_sre_command, trimmed_cmd, db, None, ws_org_id)
+                    stdout, stderr, exit_code = await loop.run_in_executor(
+                        None, _execute_sre_command_isolated, trimmed_cmd, None, ws_org_id
+                    )
                     output_text = stdout if exit_code == 0 else (stderr or stdout)
                     formatted_lines = output_text.replace("\n", "\r\n")
                     color_code = "\x1b[38;2;167;243;208m" if exit_code == 0 else "\x1b[38;2;248;113;113m"

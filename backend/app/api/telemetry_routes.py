@@ -813,7 +813,12 @@ def _acknowledge_remediation_db_sync(
         latest_inc.issue_type if latest_inc else (payload.action_type or "Unknown"),
         message=(latest_inc.message if latest_inc else (act_rec.reason if act_rec else raw_details)),
     )
-    record_healing_feedback(db, sig, was_successful=(final_status == "COMPLETED" and not rolled_back))
+    record_healing_feedback(
+        db,
+        sig,
+        was_successful=(final_status == "COMPLETED" and not rolled_back),
+        org_id=ack_org_id,
+    )
     response_cache.invalidate_cluster(c_id, ack_org_id)
 
     record_audit_event(

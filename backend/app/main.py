@@ -141,20 +141,19 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             or "PYTEST_CURRENT_TEST" in os.environ
         )
 
+        is_auth_route = any(
+            seg in path for seg in ("/auth/login", "/auth/register", "/auth/refresh", "/auth/oidc/")
+        )
         if is_testing:
             limit = 5000
-        elif "/auth/login" in path or "/auth/register" in path:
+        elif is_auth_route:
             limit = 30
         elif "/telemetry/push" in path:
             limit = 120
         else:
             limit = 600
 
-        bucket = (
-            "auth"
-            if ("/auth/login" in path or "/auth/register" in path)
-            else ("push" if "/telemetry/push" in path else "api")
-        )
+        bucket = "auth" if is_auth_route else ("push" if "/telemetry/push" in path else "api")
         window = 60.0
         redis_limited = await self._is_redis_rate_limited(client_ip, bucket, limit, int(window))
         if redis_limited is True:
@@ -166,7 +165,8 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         if redis_limited is False:
             return await call_next(request)
 
-        req_times = [t for t in self.requests[client_ip] if now - t < window]
+        bucket_key = (client_ip, bucket)
+        req_times = [t for t in self.requests[bucket_key] if now - t < window]
         if len(req_times) >= limit:
             return Response(
                 content='{"detail": "Rate limit exceeded. Please retry later."}',
@@ -175,7 +175,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             )
 
         req_times.append(now)
-        self.requests[client_ip] = req_times
+        self.requests[bucket_key] = req_times
         if len(self.requests) > 1000:
             self.requests = defaultdict(
                 list,
@@ -336,10 +336,12 @@ def prometheus_metrics(
         user = db.query(UserDB).filter(UserDB.id == payload["sub"]).first()
         if not user:
             raise HTTPException(status_code=401, detail="Invalid or missing metrics bearer token.")
+        if user.is_active is False:
+            raise HTTPException(status_code=403, detail="Account has been suspended.")
         if (getattr(user, "role", None) or "viewer").lower() != "admin":
             raise HTTPException(status_code=403, detail="Admin role required to scrape organization metrics.")
         scoped_org_id = user.org_id or "org-default"
-    elif expected_token or env_name in ("production", "prod"):
+    elif expected_token or env_name not in ("development", "dev", "local", "test"):
         raise HTTPException(status_code=401, detail="Invalid or missing metrics bearer token.")
 
     cluster_q = db.query(ClusterDB)
@@ -378,7 +380,8 @@ zelqora_fleet_health_score_pct {health_score}
 # TYPE zelqora_active_incidents gauge
 zelqora_active_incidents {active_incidents}
 """
-    metrics_text += metrics_registry.render_prometheus()
+    if scoped_org_id is None:
+        metrics_text += metrics_registry.render_prometheus()
     return Response(content=metrics_text, media_type="text/plain")
 
 

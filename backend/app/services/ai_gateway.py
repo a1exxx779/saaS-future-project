@@ -82,13 +82,17 @@ def _build_ai_headers(api_key: Optional[str] = None) -> Dict[str, str]:
 
 def _resolve_ai_config(org_id: Optional[str] = None) -> Dict[str, Any]:
     """Resolves the effective AI config for an organization without leaking keys across tenants."""
-    if org_id:
-        org_cfg = load_org_setting(org_id, "ai_config", _DEFAULT_AI_CONFIG)
+    clean_org = (org_id or "").strip()
+    if clean_org and clean_org != "org-default":
+        org_cfg = load_org_setting(clean_org, "ai_config", _DEFAULT_AI_CONFIG)
         if org_cfg is not None:
             return org_cfg
-        if org_id != "org-default":
-            return dict(_DEFAULT_AI_CONFIG)
+        return dict(_DEFAULT_AI_CONFIG)
     _sync_ai_config_from_db()
+    if clean_org == "org-default":
+        org_cfg = load_org_setting("org-default", "ai_config", _DEFAULT_AI_CONFIG)
+        if org_cfg is not None and not _AI_CONFIG.get("enabled"):
+            return org_cfg
     return _AI_CONFIG
 
 
@@ -160,18 +164,29 @@ def update_ai_config(
     target_cfg["enabled"] = enabled
     target_cfg["provider"] = clean_provider
     target_cfg["base_url"] = new_base
-    if api_key is not None and api_key != "":
+    if (
+        api_key is not None
+        and api_key != ""
+        and "..." not in api_key
+        and "••" not in api_key
+        and "****" not in api_key
+    ):
         target_cfg["api_key"] = api_key.strip()
     default_model = "llama3.2" if clean_provider == "ollama" else "openai/gpt-oss-120b"
     target_cfg["model_name"] = model_name.strip() if model_name else default_model
     if auto_heal is not None:
         target_cfg["auto_heal"] = bool(auto_heal)
 
+    global _LAST_SYNCED_AI_JSON
     if org_id:
         save_org_setting(org_id, "ai_config", target_cfg)
+        if org_id == "org-default":
+            _AI_CONFIG.update(target_cfg)
+            saved_default = save_persisted_setting("ai_config", _AI_CONFIG)
+            if isinstance(saved_default, str):
+                _LAST_SYNCED_AI_JSON = saved_default
         return get_ai_config(org_id=org_id)
 
-    global _LAST_SYNCED_AI_JSON
     saved_raw = save_persisted_setting("ai_config", _AI_CONFIG)
     if isinstance(saved_raw, str):
         _LAST_SYNCED_AI_JSON = saved_raw
@@ -320,8 +335,6 @@ async def verify_ai_connection(
                     retry_resp = await client.post(endpoint, headers=headers, json=payload)
                     retry_ms = round((time.perf_counter() - start_t) * 1000, 1)
                     if retry_resp.status_code == 200:
-                        # Auto-update active model in config
-                        _AI_CONFIG["model_name"] = rec
                         return {
                             "success": True,
                             "latency_ms": retry_ms,

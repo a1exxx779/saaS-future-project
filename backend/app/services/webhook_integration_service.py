@@ -465,7 +465,9 @@ def sync_external_alert_incident(
     resolved_ids: list[str] = []
     acknowledged_ids: list[str] = []
     cluster = scoped_query(db, ClusterDB, user).filter(ClusterDB.id == cluster_id).first()
-    c_name = cluster.name if cluster else cluster_id
+    if cluster is None:
+        raise HTTPException(status_code=404, detail=f"Cluster '{cluster_id}' not found in your organization.")
+    c_name = cluster.name
     act = (action or "trigger").strip().lower()
 
     if act in ("resolved", "resolve", "close", "closed"):
