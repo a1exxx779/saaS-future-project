@@ -17,6 +17,7 @@ from app.config import settings
 from app.core.cache import response_cache
 from app.core.observability import metrics_registry
 from app.core.security import validate_k8s_name
+from app.core.time_utils import format_utc_display
 from app.db.database import get_db
 from app.db.models import (
     ClusterDB,
@@ -295,10 +296,10 @@ _MAX_TELEMETRY_PUSH_BYTES = 5 * 1024 * 1024
 def _ingest_telemetry_db_sync(
     db: Session,
     payload: TelemetryPushPayload,
-    c_id: str,
+    fallback_c_id: str,
     provided_hash: str,
     run_inline_policy: bool,
-) -> tuple[str, list[dict[str, Any]], dict[str, Any]]:
+) -> tuple[str, str, list[dict[str, Any]], dict[str, Any]]:
     """Execute synchronous SQLAlchemy telemetry ingestion on a worker threadpool."""
     token_rec = (
         db.query(ClusterTokenDB)
@@ -309,16 +310,18 @@ def _ingest_telemetry_db_sync(
         .first()
     )
 
-    if not token_rec or token_rec.cluster_id != c_id:
-        if token_rec:
-            raise HTTPException(
-                status_code=403,
-                detail=f"Security violation: Token is authorized for cluster '{token_rec.cluster_id}', not '{c_id}'.",
-            )
+    explicit_cid = (payload.cluster_id or "").strip()
+    if not token_rec:
         raise HTTPException(
             status_code=403,
-            detail=f"Security violation: Invalid or revoked agent token for cluster '{c_id}'.",
+            detail=f"Security violation: Invalid or revoked agent token for cluster '{explicit_cid or fallback_c_id}'.",
         )
+    if explicit_cid and token_rec.cluster_id != explicit_cid:
+        raise HTTPException(
+            status_code=403,
+            detail=f"Security violation: Token is authorized for cluster '{token_rec.cluster_id}', not '{explicit_cid}'.",
+        )
+    c_id = token_rec.cluster_id
     token_rec.last_used_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
 
     cluster = db.query(ClusterDB).filter(ClusterDB.id == c_id).first()
@@ -527,12 +530,18 @@ def _ingest_telemetry_db_sync(
         "issues": payload.issues or [],
         "namespaces": payload.namespaces or [],
         "workloads": payload.workloads or [],
+        "deployments": payload.deployments or [],
+        "configmaps": payload.configmaps or [],
+        "security_findings": payload.security_findings or [],
         "pvcs": payload.pvcs or [],
         "last_telemetry_pushed_at": cluster.last_telemetry_pushed_at,
-        "kubeconfig_content": cluster.kubeconfig_content,
+        "last_checked_at": format_utc_display(cluster.last_telemetry_pushed_at)
+        or datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
+        "token_prefix": token_rec.token_prefix if token_rec and not token_rec.is_revoked else None,
+        "connection_mode": cluster.connection_mode,
         "is_mock": cluster.is_mock,
     }
-    return org_id, issues_for_worker, cluster_dict
+    return c_id, org_id, issues_for_worker, cluster_dict
 
 
 def _dispatch_pending_actions_sync(
@@ -554,6 +563,7 @@ def _dispatch_pending_actions_sync(
     for act in pending_actions_db:
         action_item = {
             "action_id": act.id,
+            "cluster_id": c_id,
             "action_type": act.action_type,
             "pod_name": act.pod_name,
             "namespace": act.namespace,
@@ -610,14 +620,14 @@ async def ingest_agent_telemetry(
 
     clean_token = token.strip()
     provided_hash = hashlib.sha256(clean_token.encode()).hexdigest()
-    c_id = payload.cluster_id or f"cluster-{payload.cluster_name.lower().replace(' ', '-')}"
+    fallback_c_id = payload.cluster_id or f"cluster-{payload.cluster_name.lower().replace(' ', '-')}"
     run_inline_policy = (not analysis_worker.is_running()) and (not settings.REDIS_URL)
 
-    org_id, issues_for_worker, cluster_dict = await run_in_threadpool(
+    c_id, org_id, issues_for_worker, cluster_dict = await run_in_threadpool(
         _ingest_telemetry_db_sync,
         db,
         payload,
-        c_id,
+        fallback_c_id,
         provided_hash,
         run_inline_policy,
     )
@@ -708,10 +718,10 @@ def agent_handshake(
 def _acknowledge_remediation_db_sync(
     db: Session,
     payload: RemediationAckPayload,
-    c_id: str,
+    fallback_c_id: str,
     provided_hash: str,
     client_ip: str,
-) -> tuple[str, str, dict[str, Any]]:
+) -> tuple[str, str, str, dict[str, Any]]:
     """Execute synchronous SQLAlchemy remediation ack persistence on a worker threadpool."""
     token_rec = (
         db.query(ClusterTokenDB)
@@ -722,11 +732,13 @@ def _acknowledge_remediation_db_sync(
         .first()
     )
 
-    if not token_rec or token_rec.cluster_id != c_id:
+    explicit_cid = (payload.cluster_id or "").strip()
+    if not token_rec or (explicit_cid and token_rec.cluster_id != explicit_cid):
         raise HTTPException(
             status_code=403,
-            detail=f"Security violation: Invalid or unauthorized agent token for cluster '{c_id}'.",
+            detail=f"Security violation: Invalid or unauthorized agent token for cluster '{explicit_cid or fallback_c_id}'.",
         )
+    c_id = token_rec.cluster_id
 
     now_iso = datetime.now(timezone.utc).isoformat()
 
@@ -852,7 +864,7 @@ def _acknowledge_remediation_db_sync(
         "stderr": payload.stderr,
         "timestamp": now_iso,
     }
-    return final_status, now_iso, event_payload
+    return c_id, final_status, now_iso, event_payload
 
 
 @router.post("/telemetry/remediation-ack")
@@ -873,7 +885,7 @@ async def acknowledge_remediation_execution(
 
     clean_token = token.strip()
     provided_hash = hashlib.sha256(clean_token.encode()).hexdigest()
-    c_id = payload.cluster_id or f"cluster-{payload.cluster_name.lower().replace(' ', '-')}"
+    fallback_c_id = payload.cluster_id or f"cluster-{payload.cluster_name.lower().replace(' ', '-')}"
 
     # Validate resource names against parameter injection
     if payload.pod_name:
@@ -888,11 +900,11 @@ async def acknowledge_remediation_execution(
         except ValueError as ve:
             raise HTTPException(status_code=400, detail=str(ve))
 
-    final_status, now_iso, event_payload = await run_in_threadpool(
+    c_id, final_status, now_iso, event_payload = await run_in_threadpool(
         _acknowledge_remediation_db_sync,
         db,
         payload,
-        c_id,
+        fallback_c_id,
         provided_hash,
         get_client_ip(request),
     )

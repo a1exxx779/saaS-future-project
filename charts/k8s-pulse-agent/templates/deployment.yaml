@@ -2,10 +2,13 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: k8s-pulse-agent
+  namespace: {{ .Release.Namespace }}
   labels:
     app: k8s-pulse-agent
 spec:
   replicas: 1
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app: k8s-pulse-agent
@@ -15,13 +18,25 @@ spec:
         app: k8s-pulse-agent
     spec:
       serviceAccountName: k8s-pulse-agent-sa
+      automountServiceAccountToken: true
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: agent
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
           env:
             - name: SAAS_URL
-              value: {{ .Values.saasUrl | quote }}
+              value: {{ required "saasUrl is required" .Values.saasUrl | quote }}
             - name: CLUSTER_TOKEN
               valueFrom:
                 secretKeyRef:
@@ -35,6 +50,11 @@ spec:
               value: {{ .Values.clusterName | quote }}
             - name: POLL_INTERVAL
               value: {{ .Values.pollInterval | quote }}
+            - name: HOME
+              value: /tmp
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
           resources:
             limits:
               cpu: {{ .Values.resources.limits.cpu }}
@@ -42,3 +62,7 @@ spec:
             requests:
               cpu: {{ .Values.resources.requests.cpu }}
               memory: {{ .Values.resources.requests.memory }}
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi

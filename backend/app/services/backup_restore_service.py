@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import datetime, timezone
 from typing import Any, Optional
 
@@ -9,7 +10,7 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app.core.rbac import scoped_query
-from app.core.time_utils import parse_utc_datetime, utc_now
+from app.core.time_utils import format_utc_iso, parse_utc_datetime, utc_now
 from app.db.models import (
     AuditLogDB,
     ClusterDB,
@@ -20,6 +21,28 @@ from app.db.models import (
     UserDB,
 )
 from app.services.audit import record_audit_event
+
+_VALID_POLICY_ACTIONS = ("restart", "scale_memory", "rollback", "delete", "clear_finalizers", "coredns_reload")
+
+
+def _safe_json_list(raw: Any, default: list[str]) -> list[str]:
+    if isinstance(raw, list):
+        return [str(x) for x in raw if isinstance(x, (str, int))]
+    if isinstance(raw, str) and raw.strip():
+        try:
+            parsed = json.loads(raw)
+            if isinstance(parsed, list):
+                return [str(x) for x in parsed if isinstance(x, (str, int))]
+        except (ValueError, TypeError):
+            return list(default)
+    return list(default)
+
+
+def _memory_scope_query(db: Session, org_id: str, cluster_ids: set[str]):
+    q = db.query(IncidentMemoryDB)
+    if cluster_ids:
+        return q.filter((IncidentMemoryDB.org_id == org_id) | (IncidentMemoryDB.cluster_id.in_(cluster_ids)))
+    return q.filter(IncidentMemoryDB.org_id == org_id)
 
 
 def export_tenant_backup_bundle_service(
@@ -35,11 +58,11 @@ def export_tenant_backup_bundle_service(
     policies = scoped_query(db, RemediationPolicyDB, user).all()
     incidents = scoped_query(db, IncidentDB, user).all()
     actions = scoped_query(db, RemediationActionDB, user).all()
-    memories = (
-        db.query(IncidentMemoryDB).filter(IncidentMemoryDB.cluster_id.in_(cluster_ids)).all()
-        if cluster_ids
-        else []
-    )
+    memories = [
+        m
+        for m in _memory_scope_query(db, org_id, cluster_ids).all()
+        if (m.org_id or "org-default") == org_id or (m.cluster_id in cluster_ids)
+    ]
     audit_logs = (
         scoped_query(db, AuditLogDB, user).order_by(AuditLogDB.created_at.desc()).limit(500).all()
     )
@@ -86,6 +109,8 @@ def export_tenant_backup_bundle_service(
                 "id": p.id,
                 "cluster_id": p.cluster_id,
                 "mode": p.mode,
+                "allowed_actions": _safe_json_list(p.allowed_actions_json, list(_VALID_POLICY_ACTIONS)),
+                "allowed_namespaces": _safe_json_list(p.allowed_namespaces_json, ["*"]),
                 "max_actions_per_hour": p.max_actions_per_hour,
                 "updated_at": p.updated_at,
             }
@@ -127,12 +152,15 @@ def export_tenant_backup_bundle_service(
                 "id": m.id,
                 "cluster_id": m.cluster_id,
                 "error_signature": m.error_signature,
+                "pod_name": m.pod_name,
+                "namespace": m.namespace,
                 "root_cause": m.root_cause,
-                "recommended_action": m.recommended_action,
-                "kubectl_cmd": m.kubectl_cmd,
+                "suggested_action": m.suggested_action,
+                "kubectl_fix_cmd": m.kubectl_fix_cmd,
                 "success_count": m.success_count,
                 "fail_count": m.fail_count,
                 "confidence_score": m.confidence_score,
+                "learned_insights": m.learned_insights,
                 "last_applied_at": m.last_applied_at,
             }
             for m in memories
@@ -140,14 +168,17 @@ def export_tenant_backup_bundle_service(
         "audit_logs": [
             {
                 "id": log.id,
+                "org_id": log.org_id or org_id,
                 "action": log.action,
                 "actor_id": log.actor_id,
                 "actor_email": log.actor_email,
                 "target": log.target,
                 "result": log.result,
+                "ip_address": log.ip_address,
+                "details": log.details,
                 "prev_hash": log.prev_hash,
                 "entry_hash": log.entry_hash,
-                "created_at": log.created_at,
+                "created_at": format_utc_iso(log.created_at),
             }
             for log in audit_logs
         ],
@@ -183,6 +214,28 @@ def _safe_float(val: Any, default: float = 0.0) -> float:
         return default
 
 
+def _normalize_confidence_score(val: Any, default: int = 90) -> int:
+    """Coerces legacy float (0.0-1.0) or integer (0-100) confidence values into an int clamped to 0-100."""
+    f = _safe_float(val, float(default))
+    if 0.0 < f <= 1.0 and not (isinstance(val, int) and not isinstance(val, bool)):
+        f = f * 100.0
+    return int(round(min(100.0, max(0.0, f))))
+
+
+def _dedupe_by_key(items: list[Any], key_fn) -> list[dict[str, Any]]:
+    """Keeps only the LAST occurrence of each key so duplicate IDs inside one bundle never trigger IntegrityError."""
+    seen: dict[Any, dict[str, Any]] = {}
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        k = key_fn(item)
+        if k is None or k == "":
+            continue
+        seen.pop(k, None)
+        seen[k] = item
+    return list(seen.values())
+
+
 def import_tenant_backup_bundle_service(
     db: Session,
     *,
@@ -203,6 +256,17 @@ def import_tenant_backup_bundle_service(
 
     if not all(isinstance(lst, list) for lst in (clusters_in, policies_in, incidents_in, actions_in, memories_in)):
         raise HTTPException(status_code=400, detail="Invalid backup bundle structure: entity collections must be lists.")
+
+    clusters_in = _dedupe_by_key(clusters_in, lambda i: str(i.get("id") or "").strip())
+    policies_in = _dedupe_by_key(policies_in, lambda i: str(i.get("cluster_id") or "").strip())
+    incidents_in = _dedupe_by_key(incidents_in, lambda i: str(i.get("id") or "").strip())
+    actions_in = _dedupe_by_key(actions_in, lambda i: str(i.get("id") or "").strip())
+    memories_in = _dedupe_by_key(
+        memories_in,
+        lambda i: (str(i.get("cluster_id") or "").strip(), str(i.get("error_signature") or "").strip())
+        if i.get("cluster_id") and i.get("error_signature")
+        else None,
+    )
 
     restored_counts = {
         "clusters": 0,
@@ -256,6 +320,12 @@ def import_tenant_backup_bundle_service(
         if mode_val not in ("auto", "approve", "off"):
             mode_val = "auto"
         max_hr = min(max(_safe_int(p_item.get("max_actions_per_hour"), 6), 1), 100)
+        actions_raw = _safe_json_list(p_item.get("allowed_actions"), [])
+        allowed_actions = [a for a in actions_raw if a in _VALID_POLICY_ACTIONS]
+        namespaces_raw = _safe_json_list(p_item.get("allowed_namespaces"), [])
+        allowed_namespaces = [n.strip() for n in namespaces_raw if n and n.strip()][:100]
+        has_actions = "allowed_actions" in p_item
+        has_namespaces = "allowed_namespaces" in p_item
         if existing_pol is None:
             p_id = str(p_item.get("id") or "").strip() or None
             if p_id:
@@ -268,6 +338,8 @@ def import_tenant_backup_bundle_service(
                 cluster_id=c_id,
                 org_id=org_id,
                 mode=mode_val,
+                allowed_actions_json=json.dumps(allowed_actions or list(_VALID_POLICY_ACTIONS)),
+                allowed_namespaces_json=json.dumps(allowed_namespaces or ["*"]),
                 max_actions_per_hour=max_hr,
                 updated_at=parse_utc_datetime(p_item.get("updated_at")) or utc_now(),
             )
@@ -275,6 +347,10 @@ def import_tenant_backup_bundle_service(
         else:
             existing_pol.mode = mode_val
             existing_pol.max_actions_per_hour = max_hr
+            if has_actions:
+                existing_pol.allowed_actions_json = json.dumps(allowed_actions or ["restart"])
+            if has_namespaces:
+                existing_pol.allowed_namespaces_json = json.dumps(allowed_namespaces or ["*"])
             existing_pol.updated_at = utc_now()
         restored_counts["policies"] += 1
 
@@ -348,19 +424,44 @@ def import_tenant_backup_bundle_service(
             .filter(IncidentMemoryDB.cluster_id == c_id, IncidentMemoryDB.error_signature == sig)
             .first()
         )
+        if existing_mem is not None:
+            _assert_not_owned_by_other_org(existing_mem, org_id, "learned_memory", sig)
+        suggested = str(
+            m_item.get("suggested_action") or m_item.get("recommended_action") or "restart"
+        )
+        fix_cmd = str(
+            m_item.get("kubectl_fix_cmd") or m_item.get("kubectl_cmd") or "kubectl rollout restart"
+        )
         if existing_mem is None:
+            m_id = str(m_item.get("id") or "").strip() or None
+            if m_id and db.query(IncidentMemoryDB).filter(IncidentMemoryDB.id == m_id).first() is not None:
+                m_id = None
             db.add(
                 IncidentMemoryDB(
+                    **({"id": m_id} if m_id else {}),
+                    org_id=org_id,
                     cluster_id=c_id,
                     error_signature=sig,
+                    pod_name=(str(m_item["pod_name"]) if m_item.get("pod_name") else None),
+                    namespace=str(m_item.get("namespace") or "default"),
                     root_cause=str(m_item.get("root_cause") or "Restored learned memory"),
-                    recommended_action=str(m_item.get("recommended_action") or "restart"),
-                    kubectl_cmd=str(m_item.get("kubectl_cmd") or "kubectl rollout restart"),
-                    success_count=_safe_int(m_item.get("success_count"), 1),
-                    fail_count=_safe_int(m_item.get("fail_count"), 0),
-                    confidence_score=_safe_float(m_item.get("confidence_score"), 0.9),
+                    suggested_action=suggested,
+                    kubectl_fix_cmd=fix_cmd,
+                    success_count=max(0, _safe_int(m_item.get("success_count"), 1)),
+                    fail_count=max(0, _safe_int(m_item.get("fail_count"), 0)),
+                    confidence_score=_normalize_confidence_score(m_item.get("confidence_score")),
+                    learned_insights=(str(m_item["learned_insights"]) if m_item.get("learned_insights") else None),
                     last_applied_at=parse_utc_datetime(m_item.get("last_applied_at")) or utc_now(),
                 )
+            )
+        else:
+            existing_mem.root_cause = str(m_item.get("root_cause") or existing_mem.root_cause)
+            existing_mem.suggested_action = suggested
+            existing_mem.kubectl_fix_cmd = fix_cmd
+            existing_mem.success_count = max(0, _safe_int(m_item.get("success_count"), existing_mem.success_count or 1))
+            existing_mem.fail_count = max(0, _safe_int(m_item.get("fail_count"), existing_mem.fail_count or 0))
+            existing_mem.confidence_score = _normalize_confidence_score(
+                m_item.get("confidence_score"), existing_mem.confidence_score or 90
             )
         restored_counts["learned_memories"] += 1
 
@@ -378,7 +479,9 @@ def import_tenant_backup_bundle_service(
         details=(
             f"clusters={restored_counts['clusters']}, "
             f"policies={restored_counts['policies']}, "
-            f"incidents={restored_counts['incidents']}"
+            f"incidents={restored_counts['incidents']}, "
+            f"actions={restored_counts['remediation_actions']}, "
+            f"memories={restored_counts['learned_memories']}"
         ),
     )
 

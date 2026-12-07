@@ -2,27 +2,39 @@ apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: k8s-pulse-agent-sa
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: k8s-pulse-agent
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
   name: k8s-pulse-agent-{{ .Values.rbac.profile | default "readonly" }}
+  labels:
+    app: k8s-pulse-agent
 rules:
+  # Core read access: pod/node health, crash log tails (pods/log), PVC waste (Cost Radar), and ConfigMap SHA-256 hashing (values are never transmitted)
   - apiGroups: [""]
-    resources: ["nodes", "pods", "namespaces", "events", "configmaps"]
+    resources: ["nodes", "pods", "pods/log", "namespaces", "events", "configmaps", "persistentvolumeclaims"]
     verbs: ["get", "list", "watch"]
+  # Workload read access incl. ReplicaSets (required by `kubectl rollout status/undo` revision lookup)
   - apiGroups: ["apps"]
-    resources: ["deployments", "statefulsets", "daemonsets"]
+    resources: ["deployments", "replicasets", "statefulsets", "daemonsets"]
     verbs: ["get", "list", "watch"]
   - apiGroups: ["metrics.k8s.io"]
     resources: ["pods", "nodes"]
     verbs: ["get", "list"]
 {{- if eq (.Values.rbac.profile | default "readonly") "remediation" }}
+  # Remediation: delete crashed pods & clear stuck finalizers (patch)
   - apiGroups: [""]
     resources: ["pods"]
-    verbs: ["delete"]
+    verbs: ["delete", "patch"]
+  # Remediation: rollout restart / set resources (patch, update) and rollout undo (replicasets)
   - apiGroups: ["apps"]
     resources: ["deployments"]
+    verbs: ["patch", "update"]
+  - apiGroups: ["apps"]
+    resources: ["replicasets"]
     verbs: ["patch", "update"]
 {{- end }}
 ---
@@ -30,6 +42,8 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
   name: k8s-pulse-agent-binding
+  labels:
+    app: k8s-pulse-agent
 subjects:
   - kind: ServiceAccount
     name: k8s-pulse-agent-sa

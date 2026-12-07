@@ -177,6 +177,7 @@ class ClusterOverview(BaseModel):
     deployments: list[dict] = []
     configmaps: list[dict] = []
     security_findings: list[dict] = []
+    pvcs: list[dict] = []
     last_checked_at: str
     agent_version: Optional[str] = None
     agent_token: Optional[str] = None

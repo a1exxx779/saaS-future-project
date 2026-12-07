@@ -15,8 +15,15 @@ PROVIDER_PRICING_USD = {
 
 
 def _resolve_provider_pricing(raw_provider: str | None, rate_table: dict | None = None) -> dict:
-    """Maps a cluster's cloud_provider label to its monthly CPU/memory/storage rate table."""
+    """Maps a cluster's cloud_provider label to its monthly CPU/memory/storage rate table.
+
+    When a live OpenCost rate is present it reflects the cluster's real negotiated billing and takes
+    precedence over list rates for every provider (AKS/EKS/GKE/generic).
+    """
     table = rate_table or PROVIDER_PRICING_USD
+    opencost_rate = table.get("opencost") if isinstance(table, dict) else None
+    if isinstance(opencost_rate, dict) and opencost_rate.get("cpu_core_usd"):
+        return opencost_rate
     val = (raw_provider or "").strip().lower()
     if any(k in val for k in ("aws", "eks")):
         return table.get("aws", PROVIDER_PRICING_USD["aws"])

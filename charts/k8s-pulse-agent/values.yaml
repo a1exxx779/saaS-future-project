@@ -10,7 +10,7 @@ pollInterval: "30"
 # Upgrades are performed via `helm upgrade --set image.tag=<version>` (or `/api/v1/agent/checksum` SHA-256 verification for standalone installs).
 
 rbac:
-  # "readonly" (default, safest) | "remediation" (grants pod delete & deployment patch for self-healing)
+  # "readonly" (default, safest) | "remediation" (grants pod delete/patch, deployment patch/update & replicaset patch for self-healing + rollout undo)
   profile: "readonly"
 
 image:
@@ -20,8 +20,8 @@ image:
 
 resources:
   limits:
-    cpu: 50m
-    memory: 64Mi
+    cpu: 100m
+    memory: 128Mi
   requests:
     cpu: 10m
-    memory: 20Mi
+    memory: 48Mi

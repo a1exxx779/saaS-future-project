@@ -3,20 +3,24 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import os
 import threading
+from datetime import datetime
 from typing import Any, Optional
 
 from fastapi import Request
 from sqlalchemy import event, inspect, text
 from sqlalchemy.orm import Session
 
+from app.core.time_utils import format_utc_iso, utc_now
 from app.db.models import AuditLogDB, gen_uuid
 
 logger = logging.getLogger("zelqora.audit")
 
 GENESIS_HASH = "GENESIS"
+AUDIT_HASH_V2_PREFIX = "v2:"
 _AUDIT_CHAIN_LOCK = threading.RLock()
 
 
@@ -49,7 +53,10 @@ def compute_audit_entry_hash(
     details: Optional[str],
     prev_hash: Optional[str],
 ) -> str:
-    """Computes the canonical SHA-256 hex digest for an audit log record linked to `prev_hash`."""
+    """Computes the legacy (v1) SHA-256 hex digest for an audit log record linked to `prev_hash`.
+
+    v1 joins unescaped fields with '|' and omits created_at; it is retained only to verify pre-v2 rows.
+    """
     canonical = "|".join(
         [
             str(entry_id or ""),
@@ -65,6 +72,71 @@ def compute_audit_entry_hash(
         ]
     )
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _canonical_created_at(created_at: Any) -> str:
+    if created_at is None:
+        return ""
+    if isinstance(created_at, datetime) and created_at.tzinfo is None:
+        from datetime import timezone as _tz
+
+        created_at = created_at.replace(tzinfo=_tz.utc)
+    return format_utc_iso(created_at) or ""
+
+
+def compute_audit_entry_hash_v2(
+    *,
+    entry_id: Optional[str],
+    org_id: Optional[str],
+    actor_id: Optional[str],
+    actor_email: Optional[str],
+    action: Optional[str],
+    target: Optional[str],
+    result: Optional[str],
+    ip_address: Optional[str],
+    details: Optional[str],
+    created_at: Any,
+    prev_hash: Optional[str],
+) -> str:
+    """Computes the canonical v2 hash: SHA-256 over an unambiguous JSON array (incl. created_at), prefixed 'v2:'."""
+    canonical = json.dumps(
+        [
+            "zelqora-audit-v2",
+            str(entry_id or ""),
+            str(org_id or "org-default"),
+            str(actor_id or ""),
+            str(actor_email or ""),
+            str(action or ""),
+            str(target or ""),
+            str(result or "SUCCESS"),
+            str(ip_address or ""),
+            str(details or ""),
+            _canonical_created_at(created_at),
+            str(prev_hash or GENESIS_HASH),
+        ],
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    return AUDIT_HASH_V2_PREFIX + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def expected_hash_for_row(row: Any, org_fallback: str = "org-default") -> str:
+    """Recomputes the expected entry hash for a stored row using the scheme its entry_hash declares (v1 or v2)."""
+    common = dict(
+        entry_id=row.id,
+        org_id=row.org_id or org_fallback,
+        actor_id=row.actor_id,
+        actor_email=row.actor_email,
+        action=row.action,
+        target=row.target,
+        result=row.result,
+        ip_address=row.ip_address,
+        details=row.details,
+        prev_hash=row.prev_hash,
+    )
+    if str(row.entry_hash or "").startswith(AUDIT_HASH_V2_PREFIX):
+        return compute_audit_entry_hash_v2(created_at=row.created_at, **common)
+    return compute_audit_entry_hash(**common)
 
 
 def org_audit_rows_query(db: Session, org_id: str):
@@ -201,7 +273,8 @@ def record_audit_event(
                 _acquire_pg_audit_lock_if_needed(db, target_org)
                 prev_hash = _resolve_org_chain_head_hash(db, target_org)
                 entry_id = gen_uuid("aud")
-                entry_hash = compute_audit_entry_hash(
+                created_at = utc_now()
+                entry_hash = compute_audit_entry_hash_v2(
                     entry_id=entry_id,
                     org_id=target_org,
                     actor_id=actor_id,
@@ -211,6 +284,7 @@ def record_audit_event(
                     result=result,
                     ip_address=ip_address,
                     details=details,
+                    created_at=created_at,
                     prev_hash=prev_hash,
                 )
                 entry = AuditLogDB(
@@ -223,6 +297,7 @@ def record_audit_event(
                     result=result,
                     ip_address=ip_address,
                     details=details,
+                    created_at=created_at,
                     prev_hash=prev_hash,
                     entry_hash=entry_hash,
                 )
@@ -267,18 +342,7 @@ def verify_org_audit_chain(db: Session, org_id: str = "org-default") -> dict[str
 
         # 1. Verify each row's own entry_hash matches its canonical content + prev_hash
         for r in rows:
-            expected_h = compute_audit_entry_hash(
-                entry_id=r.id,
-                org_id=r.org_id or target_org,
-                actor_id=r.actor_id,
-                actor_email=r.actor_email,
-                action=r.action,
-                target=r.target,
-                result=r.result,
-                ip_address=r.ip_address,
-                details=r.details,
-                prev_hash=r.prev_hash,
-            )
+            expected_h = expected_hash_for_row(r, target_org)
             if not r.entry_hash or r.entry_hash != expected_h:
                 return {
                     "org_id": target_org,
