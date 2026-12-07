@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from fastapi import HTTPException, status
@@ -36,8 +37,16 @@ def _serialize_member(u: UserDB) -> dict[str, Any]:
     }
 
 
-def _count_active_admins(db: Session, org_id: str) -> int:
-    rows = db.query(UserDB).filter(UserDB.org_id == org_id, UserDB.role == "admin").all()
+def _count_active_admins(db: Session, org_id: str, *, lock_rows: bool = False) -> int:
+    q = db.query(UserDB).filter(UserDB.org_id == org_id, UserDB.role == "admin")
+    if lock_rows:
+        try:
+            dialect = getattr(getattr(db.get_bind(), "dialect", None), "name", "")
+            if dialect == "postgresql":
+                q = q.with_for_update()
+        except Exception as lock_exc:
+            logging.getLogger(__name__).debug("Admin row lock skipped: %s", lock_exc)
+    rows = q.all()
     return sum(1 for r in rows if r.is_active is not False)
 
 
@@ -84,7 +93,7 @@ def update_org_member_service(
     was_active_admin = (member.role or "").lower() == "admin" and (member.is_active is not False)
     will_be_active_admin = new_role == "admin" and new_active
     if was_active_admin and not will_be_active_admin:
-        if _count_active_admins(db, org_id) <= 1:
+        if _count_active_admins(db, org_id, lock_rows=True) <= 1:
             raise HTTPException(
                 status_code=400,
                 detail="Cannot demote or suspend the last active admin of the organization.",
@@ -127,7 +136,7 @@ def remove_org_member_service(
         raise HTTPException(status_code=404, detail=f"Member '{member_id}' not found in organization.")
 
     if (member.role or "").lower() == "admin" and (member.is_active is not False):
-        if _count_active_admins(db, org_id) <= 1:
+        if _count_active_admins(db, org_id, lock_rows=True) <= 1:
             raise HTTPException(
                 status_code=400,
                 detail="Cannot remove the last active admin of the organization.",

@@ -2,7 +2,8 @@ import logging
 import uuid
 from typing import Optional
 
-from sqlalchemy import Boolean, Column, Float, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import Boolean, Column, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import relationship
 
 from app.core.time_utils import UTCDateTime, format_utc_display, utc_now
@@ -27,6 +28,8 @@ class UserDB(Base):
     org_id = Column(String, nullable=False, default="org-default", index=True)
     role = Column(String, nullable=False, default="admin")  # viewer | operator | admin
     is_active = Column(Boolean, default=True)
+    oidc_issuer = Column(String, nullable=True)
+    oidc_sub = Column(String, nullable=True, index=True)
     created_at = Column(UTCDateTime, default=utc_now)
 
     clusters = relationship("ClusterDB", back_populates="owner", cascade="all, delete-orphan")
@@ -176,6 +179,7 @@ class IncidentMemoryDB(Base):
     __tablename__ = "incident_memories"
 
     id = Column(String, primary_key=True, index=True, default=lambda: gen_uuid("mem"))
+    org_id = Column(String, nullable=True, default="org-default", index=True)
     cluster_id = Column(String, index=True, nullable=True)
     error_signature = Column(String, nullable=False, index=True)
     pod_name = Column(String, nullable=True)
@@ -225,7 +229,7 @@ class RevokedTokenDB(Base):
     __tablename__ = "revoked_tokens"
 
     jti = Column(String, primary_key=True, index=True)
-    expires_at = Column(UTCDateTime, nullable=False)
+    expires_at = Column(UTCDateTime, nullable=False, index=True)
     revoked_at = Column(UTCDateTime, default=utc_now)
 
 
@@ -260,6 +264,8 @@ class AuditLogDB(Base):
     entry_hash = Column(String, nullable=True, index=True)
     created_at = Column(UTCDateTime, default=utc_now, index=True)
 
+    __table_args__ = (UniqueConstraint("org_id", "prev_hash", name="uq_audit_org_prev_hash"),)
+
 
 def _decode_persisted_row(raw_json: str, default: dict) -> Optional[dict]:
     import json
@@ -280,17 +286,20 @@ def get_persisted_setting_raw(key: str) -> Optional[str]:
     """Returns the raw JSON string stored in SystemSettingDB for key, if any."""
     from app.db.database import SessionLocal, engine
 
+    db = SessionLocal()
     try:
-        Base.metadata.create_all(bind=engine, tables=[SystemSettingDB.__table__], checkfirst=True)
-        db = SessionLocal()
         try:
             row = db.query(SystemSettingDB).filter(SystemSettingDB.key == key).first()
-            if row and row.value_json:
-                return row.value_json
-        finally:
-            db.close()
+        except OperationalError:
+            db.rollback()
+            Base.metadata.create_all(bind=engine, tables=[SystemSettingDB.__table__], checkfirst=True)
+            row = db.query(SystemSettingDB).filter(SystemSettingDB.key == key).first()
+        if row and row.value_json:
+            return row.value_json
     except Exception as exc:
         logging.getLogger(__name__).warning("Persisted setting DB operation failed: %s", exc)
+    finally:
+        db.close()
     return None
 
 
@@ -317,21 +326,24 @@ def sync_persisted_setting(key: str, default: dict, target: dict, last_raw: Opti
     """Refreshes an in-memory setting dict from DB only when SystemSettingDB changed on disk (multi-worker sync)."""
     from app.db.database import SessionLocal, engine
 
+    db = SessionLocal()
     try:
-        Base.metadata.create_all(bind=engine, tables=[SystemSettingDB.__table__], checkfirst=True)
-        db = SessionLocal()
         try:
             row = db.query(SystemSettingDB).filter(SystemSettingDB.key == key).first()
-            if row and row.value_json and row.value_json != last_raw:
-                decoded = _decode_persisted_row(row.value_json, default)
-                if decoded is not None:
-                    target.clear()
-                    target.update(decoded)
-                    return row.value_json
-        finally:
-            db.close()
+        except OperationalError:
+            db.rollback()
+            Base.metadata.create_all(bind=engine, tables=[SystemSettingDB.__table__], checkfirst=True)
+            row = db.query(SystemSettingDB).filter(SystemSettingDB.key == key).first()
+        if row and row.value_json and row.value_json != last_raw:
+            decoded = _decode_persisted_row(row.value_json, default)
+            if decoded is not None:
+                target.clear()
+                target.update(decoded)
+                return row.value_json
     except Exception as exc:
         logging.getLogger(__name__).warning("Persisted setting DB operation failed: %s", exc)
+    finally:
+        db.close()
     return last_raw
 
 
@@ -342,40 +354,49 @@ def save_persisted_setting(key: str, data: dict) -> Optional[str]:
     from app.core.crypto import encrypt_secret
     from app.db.database import SessionLocal, engine
 
+    db = SessionLocal()
     try:
-        Base.metadata.create_all(bind=engine, tables=[SystemSettingDB.__table__], checkfirst=True)
-        db = SessionLocal()
+        to_save = dict(data)
+        if "api_key" in to_save and to_save["api_key"]:
+            to_save["api_key"] = encrypt_secret(to_save["api_key"])
+        payload_str = json.dumps(to_save)
         try:
-            to_save = dict(data)
-            if "api_key" in to_save and to_save["api_key"]:
-                to_save["api_key"] = encrypt_secret(to_save["api_key"])
-            payload_str = json.dumps(to_save)
             row = db.query(SystemSettingDB).filter(SystemSettingDB.key == key).first()
-            if row:
-                row.value_json = payload_str
-                row.updated_at = utc_now()
-            else:
-                db.add(SystemSettingDB(key=key, value_json=payload_str, updated_at=utc_now()))
-            db.commit()
-            return payload_str
-        finally:
-            db.close()
+        except OperationalError:
+            db.rollback()
+            Base.metadata.create_all(bind=engine, tables=[SystemSettingDB.__table__], checkfirst=True)
+            row = db.query(SystemSettingDB).filter(SystemSettingDB.key == key).first()
+        if row:
+            row.value_json = payload_str
+            row.updated_at = utc_now()
+        else:
+            db.add(SystemSettingDB(key=key, value_json=payload_str, updated_at=utc_now()))
+        db.commit()
+        return payload_str
     except Exception as exc:
+        db.rollback()
         logging.getLogger(__name__).warning("Persisted setting DB operation failed: %s", exc)
+    finally:
+        db.close()
     return None
 
 
 def load_org_setting(org_id: str, key: str, default: dict, db=None) -> Optional[dict]:
     """Loads an organization-scoped JSON setting from org_settings, returning None if absent."""
-    from app.db.database import SessionLocal, engine
+    from app.db.database import SessionLocal
 
     close_after = False
     try:
-        Base.metadata.create_all(bind=engine, tables=[OrgSettingDB.__table__], checkfirst=True)
         if db is None:
             db = SessionLocal()
             close_after = True
-        row = db.query(OrgSettingDB).filter(OrgSettingDB.org_id == org_id, OrgSettingDB.key == key).first()
+        try:
+            row = db.query(OrgSettingDB).filter(OrgSettingDB.org_id == org_id, OrgSettingDB.key == key).first()
+        except OperationalError:
+            db.rollback()
+            bind = db.get_bind()
+            Base.metadata.create_all(bind=bind, tables=[OrgSettingDB.__table__], checkfirst=True)
+            row = db.query(OrgSettingDB).filter(OrgSettingDB.org_id == org_id, OrgSettingDB.key == key).first()
         if row and row.value_json:
             return _decode_persisted_row(row.value_json, default)
     except Exception as exc:
@@ -391,11 +412,11 @@ def save_org_setting(org_id: str, key: str, data: dict, db=None) -> Optional[str
     import json
 
     from app.core.crypto import encrypt_secret
-    from app.db.database import SessionLocal, engine
+    from app.db.database import SessionLocal
 
+    caller_supplied_db = db is not None
     close_after = False
     try:
-        Base.metadata.create_all(bind=engine, tables=[OrgSettingDB.__table__], checkfirst=True)
         if db is None:
             db = SessionLocal()
             close_after = True
@@ -403,7 +424,13 @@ def save_org_setting(org_id: str, key: str, data: dict, db=None) -> Optional[str
         if "api_key" in to_save and to_save["api_key"]:
             to_save["api_key"] = encrypt_secret(to_save["api_key"])
         payload_str = json.dumps(to_save)
-        row = db.query(OrgSettingDB).filter(OrgSettingDB.org_id == org_id, OrgSettingDB.key == key).first()
+        try:
+            row = db.query(OrgSettingDB).filter(OrgSettingDB.org_id == org_id, OrgSettingDB.key == key).first()
+        except OperationalError:
+            db.rollback()
+            bind = db.get_bind()
+            Base.metadata.create_all(bind=bind, tables=[OrgSettingDB.__table__], checkfirst=True)
+            row = db.query(OrgSettingDB).filter(OrgSettingDB.org_id == org_id, OrgSettingDB.key == key).first()
         if row:
             row.value_json = payload_str
             row.updated_at = utc_now()
@@ -412,7 +439,14 @@ def save_org_setting(org_id: str, key: str, data: dict, db=None) -> Optional[str
         db.commit()
         return payload_str
     except Exception as exc:
+        if db is not None:
+            try:
+                db.rollback()
+            except Exception as rb_exc:
+                logging.getLogger(__name__).debug("Org setting rollback failed: %s", rb_exc)
         logging.getLogger(__name__).warning("Persisted setting DB operation failed: %s", exc)
+        if caller_supplied_db:
+            raise
     finally:
         if close_after and db is not None:
             db.close()

@@ -1,4 +1,4 @@
-"""Tenant-scoped OpenID Connect (OIDC) SSO service with PKCE, signed state, SSRF-pinned discovery, and JWKS ID-token verification."""
+"""Tenant-scoped OpenID Connect (OIDC) SSO service with PKCE, signed state, SSRF-pinned discovery, JWKS verification, and subject binding."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import hashlib
 import logging
 import os
 import secrets
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -17,15 +18,14 @@ from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.core.crypto import decrypt_secret, encrypt_secret
-from app.core.egress import safe_async_http_client, validate_outbound_url
+from app.core.egress import is_strict_environment, safe_async_http_client, validate_outbound_url
 from app.core.security import (
     ALGORITHM,
     SECRET_KEY,
+    consume_token_jti_once,
     create_access_token,
     create_refresh_token,
     get_password_hash,
-    is_token_revoked,
-    revoke_token,
 )
 from app.db.models import UserDB, load_org_setting, save_org_setting
 from app.services.audit import record_audit_event
@@ -35,7 +35,11 @@ logger = logging.getLogger("zelqora.oidc")
 OIDC_SETTING_KEY = "oidc_sso"
 OIDC_ALLOWED_ALGS = ("RS256", "RS384", "RS512", "ES256", "ES384", "ES512")
 OIDC_STATE_TTL_SECONDS = 600  # 10 minutes
+OIDC_METADATA_CACHE_TTL = 300.0  # 5 minutes
 VALID_ROLES = ("viewer", "operator", "admin")
+
+_OIDC_DISCOVERY_CACHE: dict[tuple[str, int], tuple[float, dict[str, Any]]] = {}
+_OIDC_JWKS_CACHE: dict[tuple[str, int], tuple[float, dict[str, Any]]] = {}
 
 DEFAULT_OIDC_CONFIG: dict[str, Any] = {
     "enabled": False,
@@ -47,6 +51,7 @@ DEFAULT_OIDC_CONFIG: dict[str, Any] = {
     "allowed_domains": [],
     "default_role": "viewer",
     "auto_provision": True,
+    "require_verified_email": True,
 }
 
 
@@ -87,6 +92,7 @@ def _env_fallback_oidc_config(org_id: str) -> dict[str, Any] | None:
         "allowed_domains": _normalize_domains(os.getenv("OIDC_ALLOWED_DOMAINS", "")),
         "default_role": (os.getenv("OIDC_DEFAULT_ROLE", "viewer").strip().lower() or "viewer"),
         "auto_provision": os.getenv("OIDC_AUTO_PROVISION", "true").lower() in ("1", "true", "yes"),
+        "require_verified_email": os.getenv("OIDC_REQUIRE_VERIFIED_EMAIL", "true").lower() in ("1", "true", "yes"),
     }
 
 
@@ -103,7 +109,7 @@ def get_org_oidc_config_raw(db: Session, org_id: str) -> dict[str, Any]:
     cfg = {**DEFAULT_OIDC_CONFIG, **saved}
     raw_secret = cfg.get("client_secret") or ""
     if raw_secret:
-        cfg["client_secret"] = decrypt_secret(str(raw_secret))
+        cfg["client_secret"] = decrypt_secret(str(raw_secret)) or ""
     cfg["allowed_domains"] = _normalize_domains(cfg.get("allowed_domains"))
     if cfg.get("default_role") not in VALID_ROLES:
         cfg["default_role"] = "viewer"
@@ -113,6 +119,7 @@ def get_org_oidc_config_raw(db: Session, org_id: str) -> dict[str, Any]:
     cfg["scopes"] = str(cfg.get("scopes") or "openid email profile").strip() or "openid email profile"
     cfg["enabled"] = bool(cfg.get("enabled", False))
     cfg["auto_provision"] = bool(cfg.get("auto_provision", True))
+    cfg["require_verified_email"] = bool(cfg.get("require_verified_email", True))
     return cfg
 
 
@@ -132,6 +139,7 @@ def get_org_oidc_config_masked(db: Session, org_id: str) -> dict[str, Any]:
         "allowed_domains": cfg["allowed_domains"],
         "default_role": cfg["default_role"],
         "auto_provision": cfg["auto_provision"],
+        "require_verified_email": cfg["require_verified_email"],
     }
 
 
@@ -159,6 +167,7 @@ def save_org_oidc_config(
 
     allowed_domains = _normalize_domains(payload.get("allowed_domains", existing["allowed_domains"]))
     auto_provision = bool(payload.get("auto_provision", existing["auto_provision"]))
+    require_verified_email = bool(payload.get("require_verified_email", existing["require_verified_email"]))
 
     if issuer_url:
         try:
@@ -194,6 +203,7 @@ def save_org_oidc_config(
         "allowed_domains": allowed_domains,
         "default_role": default_role,
         "auto_provision": auto_provision,
+        "require_verified_email": require_verified_email,
     }
     save_org_setting(org_id, OIDC_SETTING_KEY, to_persist, db=db)
 
@@ -211,11 +221,72 @@ def save_org_oidc_config(
     return get_org_oidc_config_masked(db, org_id)
 
 
-async def fetch_oidc_discovery(issuer_url: str) -> dict[str, Any]:
-    """Fetches and validates the OIDC Discovery document via SSRF-pinned HTTPS egress."""
+def _allowed_redirect_origins() -> set[str]:
+    cors_raw = os.getenv("CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173")
+    extra_raw = os.getenv("OIDC_ALLOWED_REDIRECT_ORIGINS", "")
+    origins: set[str] = set()
+    for item in f"{cors_raw},{extra_raw}".split(","):
+        cleaned = item.strip().rstrip("/").lower()
+        if cleaned:
+            origins.add(cleaned)
+    return origins
+
+
+def _validate_oidc_redirect_uri(redirect_uri: str) -> str:
+    clean = (redirect_uri or "").strip()
+    if not clean:
+        raise HTTPException(status_code=400, detail="A valid http(s) redirect_uri is required.")
+    parsed = urlparse(clean)
+    scheme = (parsed.scheme or "").lower()
+    if scheme not in ("http", "https"):
+        raise HTTPException(status_code=400, detail="A valid http(s) redirect_uri is required.")
+    if is_strict_environment() and scheme != "https":
+        raise HTTPException(status_code=400, detail="OIDC redirect_uri must use https:// in production.")
+    if (
+        not parsed.netloc
+        or parsed.username
+        or parsed.password
+        or parsed.query
+        or parsed.fragment
+        or "#" in clean
+        or "?" in clean
+        or ".." in (parsed.path or "")
+        or "\\" in clean
+    ):
+        raise HTTPException(status_code=400, detail="Malformed OIDC redirect_uri.")
+
+    norm_path = (parsed.path or "").rstrip("/")
+    if not norm_path.endswith("/auth/oidc/callback"):
+        raise HTTPException(
+            status_code=400,
+            detail="OIDC redirect_uri path must end with '/auth/oidc/callback'.",
+        )
+
+    explicit_allowlist = os.getenv("OIDC_ALLOWED_REDIRECT_ORIGINS", "").strip()
+    if is_strict_environment() or explicit_allowlist:
+        origin = f"{scheme}://{parsed.netloc.lower()}"
+        allowed = _allowed_redirect_origins()
+        if origin not in allowed:
+            raise HTTPException(
+                status_code=400,
+                detail=f"OIDC redirect_uri origin '{origin}' is not in allowed origins.",
+            )
+    return clean
+
+
+async def fetch_oidc_discovery(issuer_url: str, *, force_refresh: bool = False) -> dict[str, Any]:
+    """Fetches and validates the OIDC Discovery document via SSRF-pinned HTTPS egress with short TTL caching."""
     clean_issuer = (issuer_url or "").strip().rstrip("/")
     if not clean_issuer:
         raise HTTPException(status_code=400, detail="OIDC issuer_url is required.")
+
+    cache_key = (clean_issuer, id(safe_async_http_client))
+    now_mono = time.monotonic()
+    if not force_refresh and cache_key in _OIDC_DISCOVERY_CACHE:
+        exp_t, cached_doc = _OIDC_DISCOVERY_CACHE[cache_key]
+        if exp_t > now_mono:
+            return dict(cached_doc)
+
     discovery_url = f"{clean_issuer}/.well-known/openid-configuration"
     try:
         validate_outbound_url(discovery_url)
@@ -261,6 +332,9 @@ async def fetch_oidc_discovery(issuer_url: str) -> dict[str, Any]:
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=f"Blocked OIDC {url_key}: {exc}") from exc
 
+    if len(_OIDC_DISCOVERY_CACHE) >= 128:
+        _OIDC_DISCOVERY_CACHE.clear()
+    _OIDC_DISCOVERY_CACHE[cache_key] = (now_mono + OIDC_METADATA_CACHE_TTL, dict(doc))
     return doc
 
 
@@ -300,14 +374,19 @@ def _decode_and_consume_oidc_state(state_token: str, db: Session) -> dict[str, A
 
     if payload.get("token_type") != "oidc_state" or not payload.get("jti"):
         raise HTTPException(status_code=400, detail="Malformed OIDC state token.")
-    if is_token_revoked(payload.get("jti"), db):
+    if not consume_token_jti_once(payload.get("jti"), payload.get("exp"), db):
         raise HTTPException(status_code=400, detail="OIDC state token has already been used.")
 
-    revoke_token(payload.get("jti"), payload.get("exp"), db)
     enc_verifier = payload.get("code_verifier_enc")
     if not enc_verifier:
         raise HTTPException(status_code=400, detail="Malformed OIDC state token: missing PKCE verifier.")
-    payload["code_verifier"] = decrypt_secret(str(enc_verifier))
+    dec_verifier = decrypt_secret(str(enc_verifier))
+    if not dec_verifier:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid or undecryptable OIDC PKCE state. Please initiate sign-in again.",
+        )
+    payload["code_verifier"] = dec_verifier
     return payload
 
 
@@ -323,9 +402,7 @@ async def start_oidc_login_service(
     if not cfg["enabled"] or not cfg["issuer_url"] or not cfg["client_id"]:
         raise HTTPException(status_code=404, detail=f"OIDC SSO is not enabled for organization '{target_org}'.")
 
-    clean_redirect = (redirect_uri or "").strip()
-    if not clean_redirect or not (clean_redirect.startswith("http://") or clean_redirect.startswith("https://")):
-        raise HTTPException(status_code=400, detail="A valid http(s) redirect_uri is required.")
+    clean_redirect = _validate_oidc_redirect_uri(redirect_uri)
 
     discovery = await fetch_oidc_discovery(cfg["issuer_url"])
     code_verifier = secrets.token_urlsafe(48)
@@ -358,25 +435,14 @@ async def start_oidc_login_service(
     }
 
 
-async def _verify_id_token_with_jwks(
-    *,
-    id_token: str,
-    jwks_uri: str,
-    expected_issuer: str,
-    expected_audience: str,
-    expected_nonce: str,
-) -> dict[str, Any]:
-    """Verifies an OIDC ID token signature against the provider JWKS and validates iss, aud, exp, and nonce."""
-    try:
-        header = jwt.get_unverified_header(id_token)
-    except jwt.InvalidTokenError as exc:
-        raise HTTPException(status_code=401, detail="Malformed OIDC ID token header.") from exc
+async def _fetch_jwks_keys(jwks_uri: str, *, force_refresh: bool = False) -> list[dict[str, Any]]:
+    cache_key = (jwks_uri, id(safe_async_http_client))
+    now_mono = time.monotonic()
+    if not force_refresh and cache_key in _OIDC_JWKS_CACHE:
+        exp_t, cached_body = _OIDC_JWKS_CACHE[cache_key]
+        if exp_t > now_mono:
+            return [k for k in (cached_body.get("keys") or []) if isinstance(k, dict) and k.get("use") in (None, "sig")]
 
-    alg = str(header.get("alg") or "")
-    if alg not in OIDC_ALLOWED_ALGS:
-        raise HTTPException(status_code=401, detail=f"Unsupported OIDC ID token signing algorithm '{alg}'.")
-
-    kid = header.get("kid")
     try:
         async with safe_async_http_client(jwks_uri, timeout=8.0) as client:
             jwks_resp = await client.get(jwks_uri, headers={"Accept": "application/json"})
@@ -391,14 +457,45 @@ async def _verify_id_token_with_jwks(
     except Exception as exc:
         raise HTTPException(status_code=502, detail="OIDC JWKS endpoint returned invalid JSON.") from exc
 
-    keys = [k for k in (jwks_body.get("keys") or []) if isinstance(k, dict) and k.get("use") in (None, "sig")]
-    matched_jwk = None
+    if len(_OIDC_JWKS_CACHE) >= 128:
+        _OIDC_JWKS_CACHE.clear()
+    _OIDC_JWKS_CACHE[cache_key] = (now_mono + OIDC_METADATA_CACHE_TTL, dict(jwks_body))
+    return [k for k in (jwks_body.get("keys") or []) if isinstance(k, dict) and k.get("use") in (None, "sig")]
+
+
+def _select_jwk(keys: list[dict[str, Any]], kid: Any) -> dict[str, Any] | None:
     for k in keys:
         if kid and k.get("kid") == kid:
-            matched_jwk = k
-            break
-    if matched_jwk is None and not kid and len(keys) == 1:
-        matched_jwk = keys[0]
+            return k
+    if not kid and len(keys) == 1:
+        return keys[0]
+    return None
+
+
+async def _verify_id_token_with_jwks(
+    *,
+    id_token: str,
+    jwks_uri: str,
+    expected_issuer: str,
+    expected_audience: str,
+    expected_nonce: str,
+) -> dict[str, Any]:
+    """Verifies an OIDC ID token signature against the provider JWKS and validates iss, aud, azp, exp, and nonce."""
+    try:
+        header = jwt.get_unverified_header(id_token)
+    except jwt.InvalidTokenError as exc:
+        raise HTTPException(status_code=401, detail="Malformed OIDC ID token header.") from exc
+
+    alg = str(header.get("alg") or "")
+    if alg not in OIDC_ALLOWED_ALGS:
+        raise HTTPException(status_code=401, detail=f"Unsupported OIDC ID token signing algorithm '{alg}'.")
+
+    kid = header.get("kid")
+    keys = await _fetch_jwks_keys(jwks_uri, force_refresh=False)
+    matched_jwk = _select_jwk(keys, kid)
+    if matched_jwk is None:
+        keys = await _fetch_jwks_keys(jwks_uri, force_refresh=True)
+        matched_jwk = _select_jwk(keys, kid)
     if matched_jwk is None:
         raise HTTPException(status_code=401, detail="No matching signing key found in OIDC JWKS.")
 
@@ -415,6 +512,16 @@ async def _verify_id_token_with_jwks(
     except jwt.InvalidTokenError as exc:
         raise HTTPException(status_code=401, detail=f"OIDC ID token verification failed: {exc}") from exc
 
+    aud_claim = claims.get("aud")
+    if isinstance(aud_claim, list) and len(aud_claim) > 1:
+        if claims.get("azp") != expected_audience:
+            raise HTTPException(
+                status_code=401,
+                detail="OIDC ID token with multiple audiences must declare matching 'azp' claim.",
+            )
+    elif "azp" in claims and claims.get("azp") != expected_audience:
+        raise HTTPException(status_code=401, detail="OIDC ID token 'azp' claim mismatch.")
+
     if claims.get("nonce") != expected_nonce:
         raise HTTPException(status_code=401, detail="OIDC ID token nonce mismatch.")
     return claims
@@ -427,7 +534,7 @@ async def complete_oidc_callback_service(
     state: str,
     client_ip: str | None = None,
 ) -> dict[str, Any]:
-    """Completes OIDC authorization code exchange, verifies ID token, provisions/loads user, and issues ZELQORA JWTs."""
+    """Completes OIDC authorization code exchange, verifies ID token, binds (iss, sub), and issues ZELQORA JWTs."""
     if not code or not state:
         raise HTTPException(status_code=400, detail="Missing OIDC authorization code or state.")
 
@@ -444,7 +551,7 @@ async def complete_oidc_callback_service(
     discovery = await fetch_oidc_discovery(cfg["issuer_url"])
     token_ep = str(discovery["token_endpoint"])
     jwks_uri = str(discovery["jwks_uri"])
-    expected_issuer = str(discovery["issuer"])
+    expected_issuer = str(discovery["issuer"]).strip().rstrip("/")
 
     form_data = {
         "grant_type": "authorization_code",
@@ -480,17 +587,26 @@ async def complete_oidc_callback_service(
     id_claims = await _verify_id_token_with_jwks(
         id_token=str(id_token),
         jwks_uri=jwks_uri,
-        expected_issuer=expected_issuer,
+        expected_issuer=str(discovery["issuer"]),
         expected_audience=cfg["client_id"],
         expected_nonce=nonce,
     )
 
+    idp_sub = str(id_claims.get("sub") or "").strip()
+    if not idp_sub:
+        raise HTTPException(status_code=401, detail="OIDC ID token did not include a valid 'sub' claim.")
+
     email_raw = str(id_claims.get("email") or "").strip().lower()
     if not email_raw or "@" not in email_raw:
         raise HTTPException(status_code=401, detail="OIDC ID token did not include a valid email claim.")
+
     email_verified_val = id_claims.get("email_verified")
-    if email_verified_val is False or str(email_verified_val or "").strip().lower() == "false":
-        raise HTTPException(status_code=403, detail="OIDC account email is not verified by the identity provider.")
+    is_email_verified = email_verified_val is True or str(email_verified_val or "").strip().lower() == "true"
+    if cfg.get("require_verified_email", True) and not is_email_verified:
+        raise HTTPException(
+            status_code=403,
+            detail="OIDC account email must be verified (`email_verified: true`) by the identity provider.",
+        )
 
     allowed_domains = cfg.get("allowed_domains") or []
     email_domain = email_raw.split("@")[-1]
@@ -500,7 +616,18 @@ async def complete_oidc_callback_service(
             detail=f"Email domain '{email_domain}' is not permitted for organization '{org_id}' SSO.",
         )
 
-    user = db.query(UserDB).filter(UserDB.email == email_raw).first()
+    user = (
+        db.query(UserDB)
+        .filter(
+            UserDB.org_id == org_id,
+            UserDB.oidc_issuer == expected_issuer,
+            UserDB.oidc_sub == idp_sub,
+        )
+        .first()
+    )
+    if user is None:
+        user = db.query(UserDB).filter(UserDB.email == email_raw).first()
+
     if user is not None:
         if (user.org_id or "org-default") != org_id:
             raise HTTPException(
@@ -512,6 +639,16 @@ async def complete_oidc_callback_service(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Your account has been suspended by an organization administrator.",
             )
+        if user.oidc_sub and (user.oidc_sub != idp_sub or (user.oidc_issuer and user.oidc_issuer != expected_issuer)):
+            raise HTTPException(
+                status_code=403,
+                detail="OIDC identity subject does not match the bound organization account.",
+            )
+        if not user.oidc_sub or user.oidc_issuer != expected_issuer:
+            user.oidc_issuer = expected_issuer
+            user.oidc_sub = idp_sub
+            db.commit()
+            db.refresh(user)
     else:
         if not cfg.get("auto_provision", True):
             raise HTTPException(
@@ -533,6 +670,8 @@ async def complete_oidc_callback_service(
             org_id=org_id,
             role=cfg["default_role"],
             is_active=True,
+            oidc_issuer=expected_issuer,
+            oidc_sub=idp_sub,
         )
         db.add(user)
         db.commit()
@@ -547,7 +686,7 @@ async def complete_oidc_callback_service(
         target=f"oidc:{cfg['provider_name']}",
         result="SUCCESS",
         ip_address=client_ip,
-        details=f"sub={id_claims.get('sub')}, role={user.role}",
+        details=f"sub={idp_sub}, role={user.role}",
     )
 
     jwt_claims = {

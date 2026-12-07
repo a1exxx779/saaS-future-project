@@ -1,14 +1,239 @@
+import ipaddress
 import logging
 import os
+import re
 import tempfile
 from datetime import datetime, timezone
+from urllib.parse import urlparse
 
 import yaml
 
 from app.agent.push_agent import parse_k8s_cpu_cores, parse_k8s_memory_mb
+from app.core.egress import is_strict_environment, validate_outbound_url
 from app.models.schemas import ClusterOverview, NamespaceUsage, NodeStatus, PodIssue
 
 logger = logging.getLogger("k8s_collector")
+
+MAX_KUBECONFIG_BYTES = 512 * 1024
+_MAX_YAML_ANCHOR_ALIASES = 50
+_YAML_ANCHOR_RE = re.compile(r"(?:^|\s)[&*][A-Za-z0-9_-]+")
+_FORBIDDEN_USER_KEYS = {"exec", "auth-provider", "tokenFile", "client-certificate", "client-key"}
+_ALLOWED_USER_KEYS = {
+    "token",
+    "client-certificate-data",
+    "client-key-data",
+    "username",
+    "password",
+    "impersonate",
+    "impersonate-groups",
+    "impersonate-uid",
+}
+_FORBIDDEN_CLUSTER_KEYS = {"certificate-authority", "proxy-url"}
+_ALLOWED_CLUSTER_KEYS = {
+    "server",
+    "certificate-authority-data",
+    "insecure-skip-tls-verify",
+    "tls-server-name",
+}
+_ALWAYS_BLOCKED_K8S_HOSTS = {
+    "localhost",
+    "127.0.0.1",
+    "::1",
+    "0.0.0.0",
+    "169.254.169.254",
+    "metadata",
+    "metadata.google.internal",
+    "kubernetes",
+    "kubernetes.default",
+    "kubernetes.default.svc",
+    "kubernetes.default.svc.cluster.local",
+}
+_CGNAT_NET = ipaddress.ip_network("100.64.0.0/10")
+
+
+class KubeconfigSecurityError(ValueError):
+    def __init__(self, code: str, message: str, suggestion: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.suggestion = suggestion
+
+
+def _validate_k8s_server_url(server_url: str) -> str:
+    clean = (server_url or "").strip()
+    if not clean:
+        raise KubeconfigSecurityError(
+            "INVALID_SCHEMA",
+            "Kubeconfig cluster entry is missing 'server' URL.",
+            "Include a valid https:// Kubernetes API server URL.",
+        )
+    parsed = urlparse(clean)
+    scheme = (parsed.scheme or "").lower()
+    if scheme not in ("https", "http"):
+        raise KubeconfigSecurityError(
+            "FORBIDDEN_SERVER_URL",
+            f"Unsupported Kubernetes server URL scheme '{scheme}'.",
+            "Use an https:// Kubernetes API server endpoint.",
+        )
+    if is_strict_environment() and scheme != "https":
+        raise KubeconfigSecurityError(
+            "FORBIDDEN_SERVER_URL",
+            "Only https:// Kubernetes API server URLs are permitted in production.",
+            "Configure TLS on the API server or use Outbound Push Agent mode.",
+        )
+    host = (parsed.hostname or "").strip().lower().rstrip(".")
+    if not host:
+        raise KubeconfigSecurityError(
+            "INVALID_SCHEMA",
+            "Kubeconfig server URL is missing a valid hostname.",
+            "Ensure 'clusters[].cluster.server' contains a valid host.",
+        )
+    if (
+        host in _ALWAYS_BLOCKED_K8S_HOSTS
+        or host.endswith(".svc")
+        or host.endswith(".cluster.local")
+        or host.endswith(".internal")
+        or host.endswith(".local")
+    ):
+        raise KubeconfigSecurityError(
+            "SSRF_BLOCKED",
+            f"Security Guard: Kubernetes server host '{host}' is blocked (internal/loopback/metadata endpoint).",
+            "For private or in-cluster networks, deploy the Outbound Push Agent instead of Direct Kubeconfig.",
+        )
+    try:
+        ip_obj = ipaddress.ip_address(host)
+    except ValueError:
+        ip_obj = None
+
+    if ip_obj is not None:
+        if isinstance(ip_obj, ipaddress.IPv6Address) and ip_obj.ipv4_mapped is not None:
+            ip_obj = ip_obj.ipv4_mapped
+        if (
+            ip_obj.is_loopback
+            or ip_obj.is_link_local
+            or ip_obj.is_multicast
+            or ip_obj.is_unspecified
+            or (isinstance(ip_obj, ipaddress.IPv4Address) and ip_obj in _CGNAT_NET)
+        ):
+            raise KubeconfigSecurityError(
+                "SSRF_BLOCKED",
+                f"Security Guard: Kubernetes server IP '{host}' is blocked.",
+                "Use a reachable cluster endpoint or deploy the Outbound Push Agent.",
+            )
+
+    allow_private = os.getenv("ALLOW_PRIVATE_K8S_API", "false").strip().lower() in ("1", "true", "yes")
+    if is_strict_environment() and not allow_private:
+        try:
+            validate_outbound_url(clean, allow_local_ollama=False)
+        except ValueError as exc:
+            raise KubeconfigSecurityError(
+                "SSRF_BLOCKED",
+                str(exc),
+                "For private VPC clusters, deploy the Outbound Push Agent or set ALLOW_PRIVATE_K8S_API=true in self-hosted environments.",
+            ) from exc
+    return clean
+
+
+def sanitize_and_validate_kubeconfig(kubeconfig_str: str) -> tuple[dict, str]:
+    """Parses, validates, and strips kubeconfig YAML down to an inline-only allowlisted structure (no exec, tokenFile, or local file paths)."""
+    if len(kubeconfig_str.encode("utf-8", errors="ignore")) > MAX_KUBECONFIG_BYTES:
+        raise KubeconfigSecurityError(
+            "KUBECONFIG_TOO_LARGE",
+            "Kubeconfig exceeds maximum size limit (512 KiB).",
+            "Provide a single-cluster Kubeconfig with inline credentials.",
+        )
+    if len(_YAML_ANCHOR_RE.findall(kubeconfig_str)) > _MAX_YAML_ANCHOR_ALIASES:
+        raise KubeconfigSecurityError(
+            "INVALID_YAML",
+            "Kubeconfig contains excessive YAML anchors/aliases.",
+            "Remove YAML anchors/aliases from the Kubeconfig.",
+        )
+
+    parsed_yaml = yaml.safe_load(kubeconfig_str)
+    if not isinstance(parsed_yaml, dict):
+        raise KubeconfigSecurityError(
+            "INVALID_YAML",
+            "Kubeconfig is not valid YAML.",
+            "Ensure the pasted content is formatted as valid Kubernetes Kubeconfig YAML.",
+        )
+
+    raw_clusters = parsed_yaml.get("clusters")
+    raw_contexts = parsed_yaml.get("contexts")
+    if not isinstance(raw_clusters, list) or not raw_clusters or not isinstance(raw_contexts, list) or not raw_contexts:
+        raise KubeconfigSecurityError(
+            "INVALID_SCHEMA",
+            "Kubeconfig missing required 'clusters' or 'contexts' fields.",
+            "Check that the full Kubeconfig YAML with clusters and contexts is included.",
+        )
+
+    clean_clusters = []
+    primary_server = "Kubernetes API server"
+    for idx, entry in enumerate(raw_clusters):
+        if not isinstance(entry, dict) or not isinstance(entry.get("cluster"), dict):
+            raise KubeconfigSecurityError(
+                "INVALID_SCHEMA",
+                "Malformed cluster entry in Kubeconfig.",
+                "Ensure each cluster item contains 'name' and 'cluster'.",
+            )
+        c_dict = entry["cluster"]
+        forbidden_c = _FORBIDDEN_CLUSTER_KEYS.intersection(c_dict.keys())
+        if forbidden_c:
+            bad = ", ".join(sorted(forbidden_c))
+            raise KubeconfigSecurityError(
+                "FORBIDDEN_KUBECONFIG_DIRECTIVE",
+                f"Security Guard: Kubeconfig cluster directive(s) [{bad}] are prohibited.",
+                "Embed inline base64 'certificate-authority-data' instead of local file paths or proxy URLs.",
+            )
+        srv = _validate_k8s_server_url(str(c_dict.get("server") or ""))
+        if idx == 0:
+            primary_server = srv
+        filtered_c = {k: v for k, v in c_dict.items() if k in _ALLOWED_CLUSTER_KEYS}
+        filtered_c["server"] = srv
+        clean_clusters.append({"name": str(entry.get("name") or f"cluster-{idx}"), "cluster": filtered_c})
+
+    clean_contexts = []
+    for idx, ctx_entry in enumerate(raw_contexts):
+        if not isinstance(ctx_entry, dict) or not isinstance(ctx_entry.get("context"), dict):
+            continue
+        ctx_inner = ctx_entry["context"]
+        clean_ctx = {"cluster": str(ctx_inner.get("cluster") or "")}
+        if ctx_inner.get("user") is not None:
+            clean_ctx["user"] = str(ctx_inner["user"])
+        if ctx_inner.get("namespace") is not None:
+            clean_ctx["namespace"] = str(ctx_inner["namespace"])
+        clean_contexts.append({"name": str(ctx_entry.get("name") or f"ctx-{idx}"), "context": clean_ctx})
+
+    clean_users = []
+    for idx, u_entry in enumerate(parsed_yaml.get("users") or []):
+        if not isinstance(u_entry, dict):
+            continue
+        u_dict = u_entry.get("user") or {}
+        if not isinstance(u_dict, dict):
+            raise KubeconfigSecurityError(
+                "INVALID_SCHEMA",
+                "Malformed user entry in Kubeconfig.",
+                "Ensure each user item contains a valid 'user' mapping.",
+            )
+        forbidden_u = _FORBIDDEN_USER_KEYS.intersection(u_dict.keys())
+        if forbidden_u:
+            bad = ", ".join(sorted(forbidden_u))
+            raise KubeconfigSecurityError(
+                "FORBIDDEN_KUBECONFIG_DIRECTIVE",
+                f"Security Guard: Kubeconfig user directive(s) [{bad}] are prohibited on the server.",
+                "Use inline ServiceAccount 'token' or base64 'client-certificate-data'/'client-key-data' (or deploy the Outbound Agent).",
+            )
+        filtered_u = {k: v for k, v in u_dict.items() if k in _ALLOWED_USER_KEYS}
+        clean_users.append({"name": str(u_entry.get("name") or f"user-{idx}"), "user": filtered_u})
+
+    sanitized = {
+        "apiVersion": str(parsed_yaml.get("apiVersion") or "v1"),
+        "kind": "Config",
+        "clusters": clean_clusters,
+        "contexts": clean_contexts,
+        "current-context": str(parsed_yaml.get("current-context") or clean_contexts[0]["name"]),
+        "users": clean_users,
+        "preferences": {},
+    }
+    return sanitized, primary_server
 
 
 def validate_kubeconfig_connection(kubeconfig_str: str, timeout_seconds: int = 4) -> dict:
@@ -22,21 +247,14 @@ def validate_kubeconfig_connection(kubeconfig_str: str, timeout_seconds: int = 4
         }
 
     try:
-        parsed_yaml = yaml.safe_load(kubeconfig_str)
-        if not isinstance(parsed_yaml, dict):
-            return {
-                "ok": False,
-                "code": "INVALID_YAML",
-                "error": "Kubeconfig is not valid YAML.",
-                "suggestion": "Ensure the pasted content is formatted as valid Kubernetes Kubeconfig YAML.",
-            }
-        if "clusters" not in parsed_yaml or "contexts" not in parsed_yaml:
-            return {
-                "ok": False,
-                "code": "INVALID_SCHEMA",
-                "error": "Kubeconfig missing required 'clusters' or 'contexts' fields.",
-                "suggestion": "Check that the full Kubeconfig YAML with clusters and contexts is included.",
-            }
+        sanitized_dict, server_url = sanitize_and_validate_kubeconfig(kubeconfig_str)
+    except KubeconfigSecurityError as sec_err:
+        return {
+            "ok": False,
+            "code": sec_err.code,
+            "error": str(sec_err),
+            "suggestion": sec_err.suggestion,
+        }
     except Exception as e:
         return {
             "ok": False,
@@ -45,20 +263,12 @@ def validate_kubeconfig_connection(kubeconfig_str: str, timeout_seconds: int = 4
             "suggestion": "Verify YAML syntax and formatting.",
         }
 
-    server_url = "Kubernetes API server"
-    try:
-        clusters_list = parsed_yaml.get("clusters", [])
-        if clusters_list and isinstance(clusters_list[0], dict):
-            server_url = clusters_list[0].get("cluster", {}).get("server", server_url)
-    except Exception as exc:
-        logger.debug("Could not extract server URL from kubeconfig YAML: %s", exc)
-
     temp_path = None
     try:
         from kubernetes import client, config
 
-        with tempfile.NamedTemporaryFile(mode="w", delete=False) as temp_file:
-            temp_file.write(kubeconfig_str)
+        with tempfile.NamedTemporaryFile(mode="w", delete=False, encoding="utf-8") as temp_file:
+            yaml.safe_dump(sanitized_dict, temp_file)
             temp_path = temp_file.name
 
         config_obj = client.Configuration()
@@ -136,23 +346,29 @@ class K8sClusterCollector:
                 self._init_k8s_client()
 
     def _init_k8s_client(self):
-        """Initializes the official Kubernetes Python Client SDK without falling back to mock data."""
+        """Initializes the official Kubernetes Python Client SDK using sanitized inline credentials only."""
         temp_path = None
         try:
             from kubernetes import client, config
 
             if self.kubeconfig_str and self.kubeconfig_str.strip():
-                with tempfile.NamedTemporaryFile(mode="w", delete=False) as temp_file:
-                    temp_file.write(self.kubeconfig_str)
-                    temp_path = temp_file.name
-                config.load_kube_config(config_file=temp_path)
+                raw_yaml = self.kubeconfig_str
             elif self.kubeconfig_path and os.path.exists(self.kubeconfig_path):
-                config.load_kube_config(config_file=self.kubeconfig_path)
+                with open(self.kubeconfig_path, "r", encoding="utf-8") as kc_file:
+                    raw_yaml = kc_file.read()
             else:
                 self.connection_error = "Kubeconfig file not found."
                 return
 
-            self.core_v1 = client.CoreV1Api()
+            sanitized_dict, _ = sanitize_and_validate_kubeconfig(raw_yaml)
+            with tempfile.NamedTemporaryFile(mode="w", delete=False, encoding="utf-8") as temp_file:
+                yaml.safe_dump(sanitized_dict, temp_file)
+                temp_path = temp_file.name
+
+            config_obj = client.Configuration()
+            config.load_kube_config(config_file=temp_path, client_configuration=config_obj)
+            self.api_client = client.ApiClient(configuration=config_obj)
+            self.core_v1 = client.CoreV1Api(api_client=self.api_client)
             logger.info("Successfully connected to Kubernetes API Server.")
         except Exception as e:
             logger.warning(f"Could not connect to K8s cluster: {e!s}. Returning explicit Unreachable state.")

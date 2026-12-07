@@ -118,3 +118,25 @@ def init_db():
 
             with SessionLocal() as db:
                 backfill_audit_hash_chain(db)
+
+    # Ensure incremental Pre-P3 columns/indexes exist on pre-existing local dev SQLite databases
+    inspector = inspect(engine)
+    if inspector.has_table("users"):
+        user_cols = {c["name"] for c in inspector.get_columns("users")}
+        if "oidc_issuer" not in user_cols or "oidc_sub" not in user_cols:
+            with engine.begin() as conn:
+                if "oidc_issuer" not in user_cols:
+                    conn.execute(text("ALTER TABLE users ADD COLUMN oidc_issuer VARCHAR"))
+                if "oidc_sub" not in user_cols:
+                    conn.execute(text("ALTER TABLE users ADD COLUMN oidc_sub VARCHAR"))
+                    conn.execute(text("CREATE INDEX IF NOT EXISTS ix_users_oidc_sub ON users (oidc_sub)"))
+    if inspector.has_table("incident_memories"):
+        mem_cols = {c["name"] for c in inspector.get_columns("incident_memories")}
+        if "org_id" not in mem_cols:
+            with engine.begin() as conn:
+                conn.execute(
+                    text("ALTER TABLE incident_memories ADD COLUMN org_id VARCHAR DEFAULT 'org-default'")
+                )
+                conn.execute(
+                    text("CREATE INDEX IF NOT EXISTS ix_incident_memories_org_id ON incident_memories (org_id)")
+                )

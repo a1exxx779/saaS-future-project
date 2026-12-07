@@ -3,11 +3,11 @@
 import json
 import logging
 from datetime import datetime, timezone
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import PlainTextResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
@@ -107,7 +107,8 @@ def purge_system_metrics(
     db: Session = Depends(get_db),
     user: UserDB = Depends(require_role("admin")),
 ):
-    purged = purge_expired_metrics(db, retention_days=days, org_id=user.org_id)
+    safe_days = max(1, min(int(days), 3650))
+    purged = purge_expired_metrics(db, retention_days=safe_days, org_id=user.org_id)
     record_audit_event(
         db,
         action="SYSTEM_PURGE_METRICS",
@@ -117,7 +118,7 @@ def purge_system_metrics(
         target="metrics",
         result="SUCCESS",
         ip_address=get_client_ip(request),
-        details=f"days={days}, purged={purged}",
+        details=f"days={safe_days}, purged={purged}",
     )
     return {"status": "SUCCESS", "purged_records": purged, "retention_days": days}
 
@@ -314,12 +315,12 @@ async def query_cluster_pod_observability_context(
 
 
 class ChatMessageItem(BaseModel):
-    role: str
-    content: str
+    role: Literal["user", "assistant"] = "user"
+    content: str = Field(..., min_length=1, max_length=8000)
 
 
 class CopilotChatRequestBody(BaseModel):
-    messages: list[ChatMessageItem]
+    messages: list[ChatMessageItem] = Field(..., min_length=1, max_length=30)
     fleet_context: Optional[dict] = None
 
 
@@ -357,9 +358,8 @@ async def copilot_conversational_chat(
     """Processes multi-turn conversational SRE inquiries using the customer's connected LLM or the built-in fleet copilot."""
     from app.services.ai_gateway import call_copilot_chat
 
-    fleet_ctx = body.fleet_context
-    if not fleet_ctx:
-        fleet_ctx = await run_in_threadpool(_build_fleet_context_sync, db, user)
+    live_ctx = await run_in_threadpool(_build_fleet_context_sync, db, user)
+    fleet_ctx = live_ctx if (live_ctx.get("total_clusters", 0) > 0 or not body.fleet_context) else body.fleet_context
 
     msgs = [{"role": m.role, "content": m.content} for m in body.messages]
     return await call_copilot_chat(messages=msgs, fleet_context=fleet_ctx, db=db, org_id=user.org_id)

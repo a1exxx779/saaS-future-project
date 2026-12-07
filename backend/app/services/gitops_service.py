@@ -11,11 +11,11 @@ from typing import Any, Callable, Optional
 from urllib.parse import urlparse
 
 import httpx
-import yaml
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app.agent.push_agent import infer_deployment_name
+from app.core.crypto import decrypt_secret, encrypt_secret
 from app.core.egress import pinned_dns_context, validate_outbound_url
 from app.core.rbac import scoped_query
 from app.db.database import SessionLocal
@@ -33,11 +33,13 @@ from app.db.models import (
 )
 from app.services.audit import record_audit_event
 from app.services.gitops_controllers_service import (
+    _extract_bounded_yaml_text,
     fetch_live_argocd_applications,
     fetch_live_flux_resources,
     get_org_gitops_controllers_raw,
     render_helm_workloads_from_base,
     render_kustomize_workloads_from_base,
+    safe_load_all_manifest_yaml,
 )
 
 logger = logging.getLogger(__name__)
@@ -139,6 +141,7 @@ def discover_remote_branches(
 
     parsed_url = urlparse(clean_url)
     git_env = os.environ.copy()
+    git_env["GIT_TERMINAL_PROMPT"] = "0"
     if (
         auth_token
         and auth_token.strip()
@@ -156,7 +159,17 @@ def discover_remote_branches(
         import subprocess
 
         res = subprocess.run(
-            ["git", "ls-remote", "--heads", clean_url],
+            [
+                "git",
+                "-c",
+                "http.followRedirects=false",
+                "-c",
+                "protocol.allow=https",
+                "ls-remote",
+                "--heads",
+                "--",
+                clean_url,
+            ],
             capture_output=True,
             text=True,
             timeout=4,
@@ -194,11 +207,16 @@ def connect_gitops_repository_service(
     default_branch = "main" if "main" in discovered_branches else (discovered_branches[0] if discovered_branches else "main")
 
     cfg = get_org_gitops_config(org_id)
+    old_repo = str(cfg.get("repo_url") or "").strip().rstrip("/")
     cfg["repo_url"] = repo
     cfg["target_branch"] = default_branch
     cfg["available_branches"] = discovered_branches
-    if auth_token:
+    if auth_token and auth_token.strip():
+        cfg["auth_token_enc"] = encrypt_secret(auth_token.strip())
         cfg["auth_token_configured"] = True
+    elif old_repo and old_repo != repo.rstrip("/"):
+        cfg["auth_token_enc"] = ""
+        cfg["auth_token_configured"] = False
     save_org_gitops_config(org_id, cfg)
 
     return {
@@ -249,11 +267,14 @@ def update_gitops_configuration_service(
 ) -> dict[str, Any]:
     """Updates an organization's GitOps configuration and records an audit event."""
     cfg = get_org_gitops_config(user.org_id)
+    old_repo = str(cfg.get("repo_url") or "").strip().rstrip("/")
+    repo_changed = False
     if repo_url is not None and repo_url.strip():
         try:
             new_repo = validate_gitops_repo_url(repo_url, validator_fn=validator_fn)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+        repo_changed = bool(old_repo) and old_repo != new_repo.rstrip("/")
         cfg["repo_url"] = new_repo
         cfg["available_branches"] = discover_remote_branches(new_repo, auth_token, validator_fn=validator_fn)
     if target_branch is not None:
@@ -262,8 +283,12 @@ def update_gitops_configuration_service(
         cfg["manifest_path"] = manifest_path.strip()
     if auto_sync_interval_sec is not None:
         cfg["auto_sync_interval_sec"] = auto_sync_interval_sec
-    if auth_token is not None and auth_token.strip():
+    if auth_token is not None and auth_token.strip() and "..." not in auth_token and "••" not in auth_token:
+        cfg["auth_token_enc"] = encrypt_secret(auth_token.strip())
         cfg["auth_token_configured"] = True
+    elif repo_changed:
+        cfg["auth_token_enc"] = ""
+        cfg["auth_token_configured"] = False
     save_org_gitops_config(user.org_id, cfg)
     record_audit_event(
         db,
@@ -279,17 +304,28 @@ def update_gitops_configuration_service(
     return get_gitops_configuration_service(user.org_id, validator_fn=validator_fn)
 
 
+def _is_safe_git_ref_or_subpath(val: str) -> bool:
+    if not val:
+        return True
+    return not (".." in val or "://" in val or any(ch in val for ch in ("?", "#", "\\", "\r", "\n", "\x00")))
+
+
 def fetch_git_manifest_workloads(
     repo_url: str,
     branch: str,
     manifest_path: str,
     *,
     http_get_fn: Callable[..., Any] = httpx.get,
+    auth_token: Optional[str] = None,
+    allow_env_token: bool = False,
 ) -> tuple[dict[tuple[str, str], dict[str, Any]], str]:
     """Fetches declared Kubernetes workloads from a remote raw/GitHub YAML manifest when reachable."""
     clean_repo = (repo_url or "").strip().rstrip("/")
+    clean_branch = (branch or "main").strip().strip("/")
     clean_path = (manifest_path or "").strip().lstrip("/")
     if not clean_repo or "github.com/org/" in clean_repo:
+        return {}, "TELEMETRY_AND_REVISION_HISTORY"
+    if not _is_safe_git_ref_or_subpath(clean_branch) or not _is_safe_git_ref_or_subpath(clean_path):
         return {}, "TELEMETRY_AND_REVISION_HISTORY"
 
     if clean_repo == _DEFAULT_GITOPS_CONFIG["repo_url"] and clean_path == _DEFAULT_GITOPS_CONFIG["manifest_path"]:
@@ -298,15 +334,21 @@ def fetch_git_manifest_workloads(
     if clean_repo.endswith(".git"):
         clean_repo = clean_repo[:-4]
 
+    parsed_repo = urlparse(clean_repo if "://" in clean_repo else f"https://{clean_repo}")
+    repo_host = (parsed_repo.hostname or "").lower()
+    repo_path_trimmed = (parsed_repo.path or "").strip("/")
+
     candidate_urls: list[str] = []
     dir_base_url: Optional[str] = None
-    if "raw.githubusercontent.com/" in clean_repo or clean_repo.endswith((".yaml", ".yml")):
-        candidate_urls.append(clean_repo)
-    elif "github.com/" in clean_repo:
-        slug = clean_repo.split("github.com/", 1)[1].strip("/")
-        parts = [p for p in slug.split("/") if p]
-        if len(parts) >= 2:
-            base = f"https://raw.githubusercontent.com/{parts[0]}/{parts[1]}/{branch}"
+    is_trusted_github_raw = False
+    if repo_host == "raw.githubusercontent.com" or clean_repo.endswith((".yaml", ".yml")):
+        candidate_urls.append(clean_repo if "://" in clean_repo else f"https://{clean_repo}")
+        is_trusted_github_raw = repo_host == "raw.githubusercontent.com"
+    elif repo_host == "github.com":
+        parts = [p for p in repo_path_trimmed.split("/") if p]
+        if len(parts) >= 2 and all(_is_safe_git_ref_or_subpath(p) for p in parts[:2]):
+            base = f"https://raw.githubusercontent.com/{parts[0]}/{parts[1]}/{clean_branch}"
+            is_trusted_github_raw = True
             if clean_path.endswith((".yaml", ".yml")):
                 candidate_urls.append(f"{base}/{clean_path}")
             elif clean_path:
@@ -321,9 +363,11 @@ def fetch_git_manifest_workloads(
         return {}, "TELEMETRY_AND_REVISION_HISTORY"
 
     headers = {"User-Agent": "ZelqoraGitOpsSentinel/1.0"}
-    git_token = os.getenv("GITOPS_TOKEN", "").strip()
-    if git_token:
-        headers["Authorization"] = f"Bearer {git_token}"
+    resolved_token = (auth_token or "").strip()
+    if not resolved_token and allow_env_token:
+        resolved_token = os.getenv("GITOPS_TOKEN", "").strip()
+    if resolved_token and is_trusted_github_raw:
+        headers["Authorization"] = f"Bearer {resolved_token}"
 
     # 1. Rendered GitOps overlays: try Kustomize first, then Helm Chart/Values
     if dir_base_url:
@@ -339,9 +383,12 @@ def fetch_git_manifest_workloads(
         try:
             with pinned_dns_context(raw_url, allow_local_ollama=False):
                 resp = http_get_fn(raw_url, headers=headers, timeout=2.0, follow_redirects=False)
-            if resp.status_code != 200 or not resp.text.strip():
+            if resp.status_code != 200:
                 continue
-            for doc in yaml.safe_load_all(resp.text):
+            raw_manifest = _extract_bounded_yaml_text(resp)
+            if not raw_manifest.strip():
+                continue
+            for doc in safe_load_all_manifest_yaml(raw_manifest):
                 if not isinstance(doc, dict):
                     continue
                 kind = doc.get("kind")
@@ -381,6 +428,14 @@ def detect_gitops_drift_service(
 ) -> dict[str, Any]:
     """Detects configuration drift between live cluster state and the target GitOps branch/repository."""
     cfg = get_org_gitops_config(user.org_id)
+    configured_repo = str(cfg.get("repo_url") or "").strip().rstrip("/")
+    if repo_url and repo_url.strip().rstrip("/") != configured_repo:
+        caller_role = (getattr(user, "role", None) or "viewer").lower()
+        if caller_role != "admin":
+            raise HTTPException(
+                status_code=403,
+                detail="Only organization admins can override repo_url on GitOps drift queries.",
+            )
     active_branch = (branch or cfg["target_branch"]).strip()
     active_repo = (repo_url or cfg["repo_url"]).strip()
     if repo_url:
@@ -389,8 +444,15 @@ def detect_gitops_drift_service(
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
     active_path = (manifest_path or cfg["manifest_path"]).strip()
+    is_configured_repo = active_repo.rstrip("/") == configured_repo
+    org_token = (decrypt_secret(str(cfg.get("auth_token_enc") or "")) or "") if is_configured_repo else ""
     git_workloads, git_manifest_source = fetch_git_manifest_workloads(
-        active_repo, active_branch, active_path, http_get_fn=http_get_fn
+        active_repo,
+        active_branch,
+        active_path,
+        http_get_fn=http_get_fn,
+        auth_token=org_token,
+        allow_env_token=is_configured_repo and ((user.org_id or "org-default") == "org-default"),
     )
 
     query = scoped_query(db, ClusterDB, user)
@@ -575,7 +637,7 @@ def detect_gitops_drift_service(
     pct = round((synced / total_audited) * 100, 1) if total_audited > 0 else 100.0
 
     branches = list(
-        _GITOPS_CONFIG.get("available_branches")
+        cfg.get("available_branches")
         or discover_remote_branches(active_repo, validator_fn=validator_fn)
     )
     if active_branch not in branches:

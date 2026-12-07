@@ -87,15 +87,19 @@ def trigger_self_healing_service(
         except ValueError as ve:
             raise HTTPException(status_code=400, detail=str(ve))
 
+    caller_org = user.org_id or "org-default"
     cluster_obj = db.query(ClusterDB).filter(ClusterDB.id == cluster_id).first()
-    if cluster_obj and cluster_obj.org_id and cluster_obj.org_id != user.org_id:
+    if cluster_obj is not None and (cluster_obj.org_id or "org-default") != caller_org:
+        raise HTTPException(status_code=404, detail=f"Cluster '{cluster_id}' not found.")
+    dialect_name = getattr(getattr(db.get_bind(), "dialect", None), "name", "")
+    if cluster_obj is None and dialect_name == "postgresql" and not (dry_run or simulate_error):
         raise HTTPException(status_code=404, detail=f"Cluster '{cluster_id}' not found.")
     is_live_agent = bool(
         cluster_obj
         and not cluster_obj.is_mock
         and (cluster_obj.connection_mode == "agent-push" or cluster_obj.kubeconfig_content == "agent-push")
     )
-    target_org_id = cluster_obj.org_id if (cluster_obj and cluster_obj.org_id) else (user.org_id or "org-default")
+    target_org_id = (cluster_obj.org_id or "org-default") if cluster_obj else caller_org
 
     res = execute_self_healing(
         cluster_id=cluster_id,
@@ -332,8 +336,9 @@ def approve_remediation_action_service(
     client_ip: Optional[str] = None,
 ) -> dict[str, Any]:
     """Approves a PENDING_APPROVAL remediation action so the outbound agent can execute it."""
+    caller_org = user.org_id or "org-default"
     act = db.query(RemediationActionDB).filter(RemediationActionDB.id == action_id).first()
-    if not act or (act.org_id and act.org_id != user.org_id):
+    if not act or (act.org_id or "org-default") != caller_org:
         raise HTTPException(status_code=404, detail=f"Remediation action '{action_id}' not found.")
     if act.status != "PENDING_APPROVAL":
         raise HTTPException(
@@ -384,8 +389,9 @@ def reject_remediation_action_service(
     client_ip: Optional[str] = None,
 ) -> dict[str, Any]:
     """Rejects a PENDING_APPROVAL remediation action."""
+    caller_org = user.org_id or "org-default"
     act = db.query(RemediationActionDB).filter(RemediationActionDB.id == action_id).first()
-    if not act or (act.org_id and act.org_id != user.org_id):
+    if not act or (act.org_id or "org-default") != caller_org:
         raise HTTPException(status_code=404, detail=f"Remediation action '{action_id}' not found.")
     if act.status != "PENDING_APPROVAL":
         raise HTTPException(

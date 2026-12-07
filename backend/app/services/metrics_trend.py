@@ -120,7 +120,8 @@ def purge_expired_metrics(db, retention_days: int = 7, org_id: Optional[str] = N
     When org_id is supplied (tenant-triggered manual purge), deletions are strictly scoped to
     that organization's records and owned clusters.
     """
-    cutoff = utc_now() - timedelta(days=retention_days)
+    safe_days = max(1, min(int(retention_days), 3650))
+    cutoff = utc_now() - timedelta(days=safe_days)
     logger.info(f"Purging telemetry snapshots, incident events, and logs older than {cutoff.isoformat()} (org_id={org_id or 'ALL'})")
 
     purged_total = 0
@@ -144,6 +145,12 @@ def purge_expired_metrics(db, retention_days: int = 7, org_id: Optional[str] = N
                 else (IncidentDB.org_id == org_id)
             )
             org_incident_ids = [r[0] for r in db.query(IncidentDB.id).filter(org_inc_filter).all()]
+            expired_resolved_inc_ids = [
+                r[0]
+                for r in db.query(IncidentDB.id)
+                .filter(IncidentDB.status == "RESOLVED", IncidentDB.resolved_at < cutoff, org_inc_filter)
+                .all()
+            ]
             ev_filter = (
                 (IncidentEventDB.org_id == org_id) | (IncidentEventDB.incident_id.in_(org_incident_ids))
                 if org_incident_ids
@@ -154,6 +161,12 @@ def purge_expired_metrics(db, retention_days: int = 7, org_id: Optional[str] = N
                 .filter(IncidentEventDB.ts < cutoff, ev_filter)
                 .delete(synchronize_session=False)
             )
+            if expired_resolved_inc_ids:
+                purged_events += (
+                    db.query(IncidentEventDB)
+                    .filter(IncidentEventDB.incident_id.in_(expired_resolved_inc_ids))
+                    .delete(synchronize_session=False)
+                )
             purged_incidents = (
                 db.query(IncidentDB)
                 .filter(
@@ -183,11 +196,23 @@ def purge_expired_metrics(db, retention_days: int = 7, org_id: Optional[str] = N
                 .filter(TelemetrySnapshotDB.ts < cutoff)
                 .delete(synchronize_session=False)
             )
+            expired_resolved_inc_ids = [
+                r[0]
+                for r in db.query(IncidentDB.id)
+                .filter(IncidentDB.status == "RESOLVED", IncidentDB.resolved_at < cutoff)
+                .all()
+            ]
             purged_events = (
                 db.query(IncidentEventDB)
                 .filter(IncidentEventDB.ts < cutoff)
                 .delete(synchronize_session=False)
             )
+            if expired_resolved_inc_ids:
+                purged_events += (
+                    db.query(IncidentEventDB)
+                    .filter(IncidentEventDB.incident_id.in_(expired_resolved_inc_ids))
+                    .delete(synchronize_session=False)
+                )
             purged_incidents = (
                 db.query(IncidentDB)
                 .filter(

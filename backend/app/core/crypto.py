@@ -14,13 +14,16 @@ ENC_PREFIX = "enc:v1:"
 _DEV_FALLBACK_ENC_KEY = "zelqora_dev_only_encryption_key_do_not_use_in_prod"
 
 
+_DEV_ENV_NAMES = {"development", "dev", "local", "test"}
+
+
 def _validate_prod_enc_config() -> None:
-    env_name = os.getenv("ENVIRONMENT", os.getenv("ENV", "development")).lower()
-    if env_name in ("production", "prod"):
+    env_name = os.getenv("ENVIRONMENT", os.getenv("ENV", "development")).strip().lower()
+    if env_name not in _DEV_ENV_NAMES:
         raw_key = os.getenv("ZELQORA_ENC_KEY", "")
         if not raw_key:
             raise RuntimeError(
-                "Critical Security Error: ZELQORA_ENC_KEY must be configured in production environments."
+                "Critical Security Error: ZELQORA_ENC_KEY must be configured in non-development environments."
             )
         jwt_key = os.getenv("JWT_SECRET_KEY", "")
         if jwt_key and raw_key == jwt_key:

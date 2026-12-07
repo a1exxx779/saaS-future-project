@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.core.security import (
     STREAM_TOKEN_EXPIRE_SECONDS,
+    consume_token_jti_once,
     create_access_token,
     create_refresh_token,
     create_stream_token,
@@ -375,7 +376,8 @@ def refresh_access_token(body: RefreshTokenRequest, db: Session = Depends(get_db
             detail="Your account has been suspended by an organization administrator.",
         )
 
-    revoke_token(payload.get("jti"), payload.get("exp"), db)
+    if not consume_token_jti_once(payload.get("jti"), payload.get("exp"), db):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Refresh token has been revoked.")
     claims = {"sub": user.id, "email": user.email, "org_id": user.org_id or "org-default", "role": user.role or "viewer"}
     new_access = create_access_token(data=claims)
     new_refresh = create_refresh_token(data=claims)

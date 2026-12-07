@@ -141,12 +141,13 @@ def compute_mttr_breakdown(incidents: list[IncidentDB]) -> dict[str, Any]:
 
 def build_cluster_scorecard(db: Session, cluster_id: str, user: UserDB) -> dict[str, Any]:
     """Builds the executive SLA & MTTR scorecard for a single cluster."""
+    caller_org = user.org_id or "org-default"
     cluster = db.query(ClusterDB).filter(ClusterDB.id == cluster_id).first()
-    if cluster and cluster.org_id and cluster.org_id != user.org_id:
+    if cluster is not None and (cluster.org_id or "org-default") != caller_org:
         raise HTTPException(status_code=404, detail=f"Cluster '{cluster_id}' not found.")
     cluster_name = cluster.name if cluster else "Cluster"
 
-    incidents = db.query(IncidentDB).filter(IncidentDB.cluster_id == cluster_id).all()
+    incidents = scoped_query(db, IncidentDB, user).filter(IncidentDB.cluster_id == cluster_id).all()
     stats = compute_incident_mttr_and_uptime(incidents)
     active_count = stats["active_count"]
     resolved_count = stats["resolved_count"]
@@ -216,15 +217,14 @@ def ingest_k8s_event_webhook_service(
 ) -> dict[str, Any]:
     """Persists a Kubernetes Warning/Error event webhook into IncidentDB and broadcasts SSE."""
     incident_id = f"inc-webhook-{uuid.uuid4().hex[:10]}"
+    caller_org = getattr(user, "org_id", None) or "org-default"
     cluster_row = db.query(ClusterDB).filter(ClusterDB.id == payload.cluster_id).first()
-    user_org_id = getattr(user, "org_id", None)
-    if cluster_row and user_org_id and cluster_row.org_id and cluster_row.org_id != user_org_id:
+    if cluster_row is not None and (cluster_row.org_id or "org-default") != caller_org:
         raise HTTPException(status_code=404, detail="Cluster not found in your organization")
-    event_org_id = (
-        cluster_row.org_id
-        if (cluster_row and cluster_row.org_id)
-        else (user_org_id or "org-default")
-    )
+    dialect_name = getattr(getattr(db.get_bind(), "dialect", None), "name", "")
+    if cluster_row is None and dialect_name == "postgresql":
+        raise HTTPException(status_code=404, detail="Cluster not found in your organization")
+    event_org_id = (cluster_row.org_id or "org-default") if cluster_row else caller_org
 
     db_incident = IncidentDB(
         id=incident_id,

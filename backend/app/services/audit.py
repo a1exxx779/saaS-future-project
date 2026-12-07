@@ -182,46 +182,52 @@ def record_audit_event(
     """Persists an append-only, cryptographically hash-chained audit log entry."""
     target_org = org_id or "org-default"
     with _AUDIT_CHAIN_LOCK:
-        try:
-            _acquire_pg_audit_lock_if_needed(db, target_org)
-            prev_hash = _resolve_org_chain_head_hash(db, target_org)
-            entry_id = gen_uuid("aud")
-            entry_hash = compute_audit_entry_hash(
-                entry_id=entry_id,
-                org_id=target_org,
-                actor_id=actor_id,
-                actor_email=actor_email,
-                action=action,
-                target=target,
-                result=result,
-                ip_address=ip_address,
-                details=details,
-                prev_hash=prev_hash,
-            )
-            entry = AuditLogDB(
-                id=entry_id,
-                org_id=target_org,
-                actor_id=actor_id,
-                actor_email=actor_email,
-                action=action,
-                target=target,
-                result=result,
-                ip_address=ip_address,
-                details=details,
-                prev_hash=prev_hash,
-                entry_hash=entry_hash,
-            )
-            db.add(entry)
-            db.commit()
-            db.refresh(entry)
-            return entry
-        except Exception as exc:
-            logger.warning(f"Failed to write audit event '{action}': {exc}")
+        for attempt in range(3):
             try:
-                db.rollback()
-            except Exception as rb_exc:
-                logger.debug("Audit DB rollback failed: %s", rb_exc)
-            return None
+                _acquire_pg_audit_lock_if_needed(db, target_org)
+                prev_hash = _resolve_org_chain_head_hash(db, target_org)
+                entry_id = gen_uuid("aud")
+                entry_hash = compute_audit_entry_hash(
+                    entry_id=entry_id,
+                    org_id=target_org,
+                    actor_id=actor_id,
+                    actor_email=actor_email,
+                    action=action,
+                    target=target,
+                    result=result,
+                    ip_address=ip_address,
+                    details=details,
+                    prev_hash=prev_hash,
+                )
+                entry = AuditLogDB(
+                    id=entry_id,
+                    org_id=target_org,
+                    actor_id=actor_id,
+                    actor_email=actor_email,
+                    action=action,
+                    target=target,
+                    result=result,
+                    ip_address=ip_address,
+                    details=details,
+                    prev_hash=prev_hash,
+                    entry_hash=entry_hash,
+                )
+                db.add(entry)
+                db.commit()
+                db.refresh(entry)
+                return entry
+            except Exception as exc:
+                try:
+                    db.rollback()
+                except Exception as rb_exc:
+                    logger.debug("Audit DB rollback failed: %s", rb_exc)
+                if attempt < 2 and (
+                    "uq_audit_org_prev_hash" in str(exc) or "UNIQUE constraint failed" in str(exc)
+                ):
+                    continue
+                logger.warning(f"Failed to write audit event '{action}': {exc}")
+                return None
+    return None
 
 
 def verify_org_audit_chain(db: Session, org_id: str = "org-default") -> dict[str, Any]:
