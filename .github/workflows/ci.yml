@@ -281,8 +281,17 @@ jobs:
           echo "Waiting for closed-loop agent /remediation-ack to mark action COMPLETED in backend..."
           ACK_COMPLETED=false
           for i in {1..30}; do
-            REM_STATUS_JSON=$(curl -s -H "Authorization: Bearer $JWT_TOKEN" "http://127.0.0.1:8000/api/v1/clusters/$CLUSTER_ID/remediation-status" || echo "{}")
-            ACTION_STATE=$(echo "$REM_STATUS_JSON" | python3 -c "import sys,json; d=json.load(sys.stdin); acts=d.get('actions') or []; print(acts[0].get('status','') if acts else '')")
+            REM_STATUS_JSON=$(curl -sf -H "Authorization: Bearer $JWT_TOKEN" "http://127.0.0.1:8000/api/v1/clusters/$CLUSTER_ID/remediation-status" || echo "{}")
+            # Tolerate transient non-JSON/error bodies so the loop keeps polling and the failure path can dump logs
+            ACTION_STATE=$(echo "$REM_STATUS_JSON" | python3 -c "
+          import sys, json
+          try:
+              d = json.load(sys.stdin)
+          except Exception:
+              d = {}
+          acts = (d.get('actions') or []) if isinstance(d, dict) else []
+          print(acts[0].get('status', '') if acts else '')
+          " || echo "")
             echo "Remediation Status Check ($i/30): status=$ACTION_STATE"
             if [ "$ACTION_STATE" = "COMPLETED" ]; then
               echo "✅ Closed-loop agent remediation ACK verified COMPLETED in ZELQORA backend!"
@@ -361,7 +370,6 @@ jobs:
 
   build-containers:
     name: Docker Build Verification
-    if: github.event_name == 'pull_request' || github.event_name == 'push'
     needs: [playwright-e2e, live-kind-k8s-e2e, test-postgres]
     runs-on: ubuntu-latest
     timeout-minutes: 15

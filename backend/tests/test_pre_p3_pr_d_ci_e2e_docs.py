@@ -101,7 +101,14 @@ def test_docs_compose_ci_and_agent_packaging_alignment():
     assert "/remediation-status" in ci_yml
     assert "test_p2_audit_hash_chain_and_backup.py" in ci_yml
     assert "test_pre_p3_pr_a_security_and_tenancy.py" in ci_yml
-    assert "github.event_name == 'push'" in ci_yml
+    import yaml
+
+    workflow = yaml.safe_load(ci_yml)
+    push_trigger = workflow.get("on", workflow.get(True))["push"]
+    assert "main" in push_trigger["branches"]
+    # Docker build verification must run on push as well as pull_request (no event-restricting `if`)
+    build_job_if = workflow["jobs"]["build-containers"].get("if", "")
+    assert "pull_request" not in build_job_if or "push" in build_job_if
 
     e2e_spec = (ROOT / "e2e" / "api_and_ui.spec.js").read_text(encoding="utf-8")
     assert "pod_name: 'payment-processor-7b89f5d69-x92kl'" in e2e_spec
@@ -154,3 +161,44 @@ def test_list_clusters_keeps_pushed_issues_when_optional_telemetry_lists_are_omi
     assert seeded["issues"][0]["deployment_revision"] == "3"
     assert [n["namespace"] for n in seeded["namespaces"]] == ["finance"]
     assert seeded["workloads"] == []
+
+
+def test_sync_cluster_routes_deliver_sse_events_to_subscribers():
+    """register_cluster / delete_cluster are sync (threadpool) routes: their CLUSTER_CREATED / CLUSTER_DELETED SSE
+    events must reach subscribers via the captured serving loop instead of being dropped for lack of an event loop."""
+    import asyncio
+
+    from app.api.telemetry_routes import broadcaster
+    from app.main import app
+
+    def next_event(q, loop, wanted):
+        async def _get():
+            while True:
+                ev = await asyncio.wait_for(q.get(), timeout=3)
+                if ev.get("event") == wanted:
+                    return ev
+
+        return asyncio.run_coroutine_threadsafe(_get(), loop).result(timeout=5)
+
+    with TestClient(app) as client:
+        loop = broadcaster._loop
+        assert loop is not None and loop.is_running()
+        q = broadcaster.subscribe()
+        try:
+            reg = client.post("/api/v1/clusters", json={"name": "SSE Sync Route", "is_mock": True})
+            assert reg.status_code == 200
+            cid = reg.json()["cluster_id"]
+            created = next_event(q, loop, "CLUSTER_CREATED")
+            assert created["cluster_id"] == cid
+
+            assert client.delete(f"/api/v1/clusters/{cid}").status_code == 200
+            deleted = next_event(q, loop, "CLUSTER_DELETED")
+            assert deleted["cluster_id"] == cid
+        finally:
+            broadcaster.unsubscribe(q)
+
+
+def test_publish_nowait_without_serving_loop_is_a_safe_noop():
+    from app.api.telemetry_routes import EventBroadcaster
+
+    assert EventBroadcaster(redis_url=None).publish_nowait({"event": "NOOP"}) is False
