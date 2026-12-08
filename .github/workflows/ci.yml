@@ -366,6 +366,7 @@ jobs:
             backend/tests/test_pre_p3_pr_a_security_and_tenancy.py \
             backend/tests/test_pre_p3_pr_b_agent_dr_infra.py \
             backend/tests/test_pre_p3_pr_d_ci_e2e_docs.py \
+            backend/tests/test_pre_p3_pr_e_deploy_audit_integrity.py 
             -v
 
   build-containers:
