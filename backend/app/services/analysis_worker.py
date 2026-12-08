@@ -22,7 +22,7 @@ from app.services.observability_context_service import (
     fetch_pod_observability_context,
     is_observability_context_enabled,
 )
-from app.services.remediation_policy import evaluate_and_queue_remediation, record_incident_event
+from app.services.remediation_policy import canonicalize_action, evaluate_and_queue_remediation, record_incident_event
 
 logger = logging.getLogger("analysis_worker")
 
@@ -87,7 +87,8 @@ def apply_diagnosis_to_issue(iss_dict: dict[str, Any], diag: dict[str, Any]) -> 
     p_status = iss_dict.get("status", "CrashLoopBackOff")
     p_reason = iss_dict.get("last_reason")
     p_msg = iss_dict.get("message") or ""
-    resolved_act_type = diag.get("action_type") or infer_action_type_from_issue(
+    # LLM output is untrusted (its prompt includes workload logs): keep only a supported action name.
+    resolved_act_type = canonicalize_action(diag.get("action_type")) or infer_action_type_from_issue(
         p_status, p_reason, p_msg, diag.get("kubectl_fix_cmd")
     )
     iss_dict["root_cause"] = diag.get("root_cause")

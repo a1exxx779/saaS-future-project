@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from app.db.database import SessionLocal
 from app.db.models import ClusterDB, ClusterTokenDB, IncidentDB, RemediationActionDB
 from app.main import app
+from app.services.remediation_policy import DEFAULT_ALLOWED_ACTIONS, upsert_cluster_policy
 
 client = TestClient(app)
 
@@ -18,6 +19,16 @@ def _setup_test_cluster_and_token(db, cluster_id: str, cluster_name: str) -> str
     db.add(cluster)
     db.add(token_rec)
     db.commit()
+    # These tests exercise autonomous execution, which is opt-in: the default policy for a new cluster is "approve".
+    upsert_cluster_policy(
+        db,
+        cluster_id=cluster_id,
+        org_id="org-default",
+        mode="auto",
+        allowed_actions=list(DEFAULT_ALLOWED_ACTIONS),
+        allowed_namespaces=["*"],
+        max_actions_per_hour=6,
+    )
     return raw_token
 
 

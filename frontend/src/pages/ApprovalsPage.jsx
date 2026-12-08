@@ -3,6 +3,8 @@ import { apiFetch } from '../api/client';
 import { CheckCircle, XCircle, ShieldAlert, Sliders, RefreshCw, RotateCcw } from 'lucide-react';
 
 const ALL_ACTIONS = ['restart', 'scale_memory', 'rollback', 'delete', 'clear_finalizers', 'coredns_reload'];
+// Mirrors the backend default for clusters without a saved policy (coredns_reload is opt-in).
+const DEFAULT_ACTIONS = ALL_ACTIONS.filter((a) => a !== 'coredns_reload');
 
 export default function ApprovalsPage({ clusters = [], user = null, triggerToast }) {
   const isNonAdminUser = Boolean(user && String(user.role || '').toLowerCase() !== 'admin');
@@ -10,8 +12,8 @@ export default function ApprovalsPage({ clusters = [], user = null, triggerToast
   const [loading, setLoading] = useState(true);
   const [selectedClusterId, setSelectedClusterId] = useState(clusters[0]?.cluster_id || '');
   const [policy, setPolicy] = useState({
-    mode: 'auto',
-    allowed_actions: ALL_ACTIONS,
+    mode: 'approve',
+    allowed_actions: DEFAULT_ACTIONS,
     allowed_namespaces: ['*'],
     max_actions_per_hour: 6,
   });
@@ -259,7 +261,7 @@ export default function ApprovalsPage({ clusters = [], user = null, triggerToast
             </div>
 
             <div>
-              <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '6px', fontWeight: 600 }}>Allowed Namespaces (comma-separated)</label>
+              <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '6px', fontWeight: 600 }}>Allowed Namespaces (comma-separated; * excludes kube-system, kube-public and kube-node-lease unless listed)</label>
               <input
                 type="text"
                 value={nsInput}
