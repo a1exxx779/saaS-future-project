@@ -62,7 +62,7 @@ To recover the PostgreSQL cluster to a specific UTC timestamp prior to an incide
 4. **Start PostgreSQL and verify promotion**:
    ```bash
    docker compose start postgres
-   docker compose exec postgres psql -U k8spulse -d k8spulse -c "SELECT pg_is_in_recovery();"
+   docker compose exec postgres psql -U postgres -d k8s_pulse -c "SELECT pg_is_in_recovery();"
    # Expected output: f (promoted to primary)
    ```
 5. **Run Alembic migrations & restart the ZELQORA API**:

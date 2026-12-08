@@ -1,2 +1,3 @@
-kubernetes>=29.0.0
-httpx>=0.27.0
+# Zero external Python dependencies required — the ZELQORA outbound agent uses
+# the Python 3.11+ standard library and the packaged `kubectl` CLI directly.
+

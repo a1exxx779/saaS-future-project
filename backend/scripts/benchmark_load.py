@@ -39,6 +39,9 @@ def run_load_benchmark(num_agents: int = 20, pushes_per_agent: int = 2) -> dict[
         ClusterDB,
         ClusterTokenDB,
         IncidentDB,
+        IncidentEventDB,
+        IncidentMemoryDB,
+        RemediationActionDB,
         RemediationPolicyDB,
         TelemetrySnapshotDB,
         UserDB,
@@ -169,10 +172,13 @@ def run_load_benchmark(num_agents: int = 20, pushes_per_agent: int = 2) -> dict[
         c_ids = [cid for cid, _ in seeded_clusters]
         if c_ids:
             db.query(TelemetrySnapshotDB).filter(TelemetrySnapshotDB.cluster_id.in_(c_ids)).delete(synchronize_session=False)
+            db.query(RemediationActionDB).filter(RemediationActionDB.cluster_id.in_(c_ids)).delete(synchronize_session=False)
+            db.query(IncidentEventDB).filter(IncidentEventDB.cluster_id.in_(c_ids)).delete(synchronize_session=False)
+            db.query(IncidentDB).filter(IncidentDB.cluster_id.in_(c_ids)).delete(synchronize_session=False)
             db.query(ClusterTokenDB).filter(ClusterTokenDB.cluster_id.in_(c_ids)).delete(synchronize_session=False)
             db.query(RemediationPolicyDB).filter(RemediationPolicyDB.cluster_id.in_(c_ids)).delete(synchronize_session=False)
-            db.query(IncidentDB).filter(IncidentDB.cluster_id.in_(c_ids)).delete(synchronize_session=False)
             db.query(ClusterDB).filter(ClusterDB.id.in_(c_ids)).delete(synchronize_session=False)
+        db.query(IncidentMemoryDB).filter(IncidentMemoryDB.org_id == org_id).delete(synchronize_session=False)
         db.execute(text("DELETE FROM audit_logs WHERE org_id = :org"), {"org": org_id})
         db.query(UserDB).filter(UserDB.id == user_id).delete(synchronize_session=False)
         db.commit()

@@ -1,5 +1,7 @@
 FROM python:3.11-slim
 
+ARG APP_VERSION=1.13.0
+
 WORKDIR /app
 
 # git is required for GitOps `git ls-remote` branch discovery; ca-certificates for outbound TLS
@@ -22,6 +24,7 @@ USER appuser
 EXPOSE 8000
 
 ENV PYTHONPATH=/app \
+    APP_VERSION=${APP_VERSION} \
     GIT_TERMINAL_PROMPT=0
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \

@@ -169,7 +169,7 @@ export default function Header({
           {user ? (
             <div className="header-user-pill">
               <User size={14} color="var(--accent-cyan)" />
-              <span className="header-user-name">{user.full_name || 'Alex DevOps'}</span>
+              <span className="header-user-name">{user.full_name || user.email || 'Operator'}</span>
               <button 
                 onClick={() => { soundFx.playClick(); onLogout(); }}
                 className="header-logout-btn"

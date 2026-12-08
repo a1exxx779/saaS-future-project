@@ -3,12 +3,13 @@ import { apiFetch } from '../api/client';
 import { CheckCircle2, ShieldAlert, FileText } from 'lucide-react';
 import Modal from './Modal';
 
-export default function IncidentHistoryModal({ onClose }) {
+export default function IncidentHistoryModal({ user = null, onClose }) {
   const [incidents, setIncidents] = useState([]);
   const [loading, setLoading] = useState(true);
 
   const handleAssignIncident = async (incId, currentOwner) => {
-    const nextOwner = currentOwner && currentOwner !== 'unassigned' ? 'unassigned' : 'sre-oncall@zelqora.io';
+    const defaultAssignee = user?.email || 'sre-oncall@zelqora.io';
+    const nextOwner = currentOwner && currentOwner !== 'unassigned' ? 'unassigned' : defaultAssignee;
     try {
       const res = await apiFetch(`/api/v1/incidents/${incId}/assign`, {
         method: 'PATCH',
