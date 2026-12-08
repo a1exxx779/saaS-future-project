@@ -2,6 +2,10 @@
 
 Usage:
     python backend/scripts/benchmark_load.py --agents 25 --pushes 2
+
+The benchmark runs in its own throwaway org (`org-bench-*`). Audit rows it creates are kept by default,
+because `audit_logs` is append-only at the database level. Pass `--purge-audit` to delete them through a
+logged maintenance window; this is refused outside development/test environments.
 """
 
 from __future__ import annotations
@@ -28,10 +32,23 @@ def _percentile(sorted_vals: list[float], pct: float) -> float:
     return round(sorted_vals[idx], 2)
 
 
-def run_load_benchmark(num_agents: int = 20, pushes_per_agent: int = 2) -> dict[str, Any]:
+def _purge_benchmark_audit_rows(db: Any, org_id: str) -> None:
+    """Deletes only this run's `org-bench-*` audit rows, and only in a development/test environment."""
+    import os
+
+    from app.db.audit_guard import purge_audit_logs_for_orgs
+
+    env_name = os.getenv("ENVIRONMENT", os.getenv("ENV", "development")).strip().lower()
+    if env_name not in {"development", "dev", "local", "test"}:
+        raise RuntimeError("--purge-audit is only allowed in development/test environments.")
+    if not org_id.startswith("org-bench-"):
+        raise RuntimeError(f"Refusing to purge audit rows for non-benchmark org '{org_id}'.")
+    purge_audit_logs_for_orgs(db, [org_id], reason=f"benchmark cleanup for {org_id}")
+
+
+def run_load_benchmark(num_agents: int = 20, pushes_per_agent: int = 2, purge_audit: bool = False) -> dict[str, Any]:
     """Executes concurrent agent telemetry pushes and authenticated dashboard reads against the FastAPI ASGI app."""
     from fastapi.testclient import TestClient
-    from sqlalchemy import text
 
     from app.core.security import create_access_token, get_password_hash
     from app.db.database import SessionLocal, init_db
@@ -179,7 +196,8 @@ def run_load_benchmark(num_agents: int = 20, pushes_per_agent: int = 2) -> dict[
             db.query(RemediationPolicyDB).filter(RemediationPolicyDB.cluster_id.in_(c_ids)).delete(synchronize_session=False)
             db.query(ClusterDB).filter(ClusterDB.id.in_(c_ids)).delete(synchronize_session=False)
         db.query(IncidentMemoryDB).filter(IncidentMemoryDB.org_id == org_id).delete(synchronize_session=False)
-        db.execute(text("DELETE FROM audit_logs WHERE org_id = :org"), {"org": org_id})
+        if purge_audit:
+            _purge_benchmark_audit_rows(db, org_id)
         db.query(UserDB).filter(UserDB.id == user_id).delete(synchronize_session=False)
         db.commit()
         db.close()
@@ -189,9 +207,14 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Run ZELQORA telemetry push & API load benchmark.")
     parser.add_argument("--agents", type=int, default=20, help="Number of simulated outbound cluster agents")
     parser.add_argument("--pushes", type=int, default=2, help="Telemetry pushes per agent")
+    parser.add_argument(
+        "--purge-audit",
+        action="store_true",
+        help="Delete this run's benchmark audit rows afterwards (development/test databases only)",
+    )
     args = parser.parse_args()
 
-    summary = run_load_benchmark(num_agents=args.agents, pushes_per_agent=args.pushes)
+    summary = run_load_benchmark(num_agents=args.agents, pushes_per_agent=args.pushes, purge_audit=args.purge_audit)
     print(json.dumps(summary, indent=2))
 
 

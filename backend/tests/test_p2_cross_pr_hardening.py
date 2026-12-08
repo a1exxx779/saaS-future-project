@@ -7,9 +7,9 @@ import uuid
 from unittest.mock import MagicMock
 
 from fastapi.testclient import TestClient
-from sqlalchemy import text
 
 from app.core.security import create_access_token, get_password_hash
+from app.db.audit_guard import purge_audit_logs_for_orgs
 from app.db.database import SessionLocal
 from app.db.models import OrgSettingDB, UserDB
 from app.main import app
@@ -197,7 +197,7 @@ def test_netloc_change_clears_stored_secrets_across_obs_oidc_and_gitops_controll
         assert after_ctrl["has_flux_token"] is False
     finally:
         db.query(OrgSettingDB).filter(OrgSettingDB.org_id == org_id).delete()
-        db.execute(text("DELETE FROM audit_logs WHERE org_id = :org"), {"org": org_id})
+        purge_audit_logs_for_orgs(db, [org_id], reason="test cleanup")
         db.query(UserDB).filter(UserDB.org_id == org_id).delete()
         db.commit()
         db.close()

@@ -7,9 +7,9 @@ import uuid
 from contextlib import asynccontextmanager, contextmanager
 
 from fastapi.testclient import TestClient
-from sqlalchemy import text
 
 from app.core.security import create_access_token, get_password_hash
+from app.db.audit_guard import purge_audit_logs_for_orgs
 from app.db.database import SessionLocal
 from app.db.models import ClusterDB, OrgSettingDB, UserDB
 from app.main import app
@@ -375,7 +375,7 @@ def test_argocd_and_flux_live_controller_config_verify_and_status(monkeypatch):
         app.dependency_overrides.clear()
         app.dependency_overrides.update(prev)
         db.query(OrgSettingDB).filter(OrgSettingDB.org_id == org_id).delete()
-        db.execute(text("DELETE FROM audit_logs WHERE org_id = :org"), {"org": org_id})
+        purge_audit_logs_for_orgs(db, [org_id], reason="test cleanup")
         db.query(UserDB).filter(UserDB.org_id == org_id).delete()
         db.commit()
         db.close()

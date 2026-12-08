@@ -293,7 +293,7 @@ def test_crypto_fails_closed_in_production(monkeypatch):
 
     monkeypatch.setenv("ENVIRONMENT", "production")
     monkeypatch.delenv("ZELQORA_ENC_KEY", raising=False)
-    monkeypatch.setenv("JWT_SECRET_KEY", "prod-jwt-secret-key-12345")
+    monkeypatch.setenv("JWT_SECRET_KEY", "prod-jwt-secret-key-12345-0123456789abcdef")
 
     with pytest.raises(RuntimeError):
         crypto._validate_prod_enc_config()
@@ -301,11 +301,11 @@ def test_crypto_fails_closed_in_production(monkeypatch):
     with pytest.raises(RuntimeError):
         crypto.encrypt_secret("top-secret-api-key")
 
-    monkeypatch.setenv("ZELQORA_ENC_KEY", "prod-jwt-secret-key-12345")
+    monkeypatch.setenv("ZELQORA_ENC_KEY", "prod-jwt-secret-key-12345-0123456789abcdef")
     with pytest.raises(RuntimeError):
         crypto._validate_prod_enc_config()
 
-    monkeypatch.setenv("ZELQORA_ENC_KEY", "distinct-prod-enc-key-67890")
+    monkeypatch.setenv("ZELQORA_ENC_KEY", "distinct-prod-enc-key-67890-0123456789abcdef")
     crypto._validate_prod_enc_config()
     encrypted = crypto.encrypt_secret("top-secret-api-key")
     assert encrypted.startswith("enc:v1:")

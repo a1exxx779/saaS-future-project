@@ -11,9 +11,9 @@ from urllib.parse import parse_qs, urlparse
 import jwt
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
-from sqlalchemy import text
 
 from app.core.security import create_access_token, create_refresh_token, get_password_hash
+from app.db.audit_guard import purge_audit_logs_for_orgs
 from app.db.database import SessionLocal
 from app.db.models import ClusterDB, OrgInviteDB, OrgSettingDB, UserDB
 from app.main import app
@@ -173,7 +173,7 @@ def test_org_admin_member_management_suspension_cluster_preservation_and_invites
         app.dependency_overrides.update(prev)
         db.query(ClusterDB).filter(ClusterDB.id == cluster_id).delete()
         db.query(OrgInviteDB).filter(OrgInviteDB.org_id.in_([org_a, org_b])).delete()
-        db.execute(text("DELETE FROM audit_logs WHERE org_id IN (:a, :b)"), {"a": org_a, "b": org_b})
+        purge_audit_logs_for_orgs(db, [org_a, org_b], reason="test cleanup")
         db.query(UserDB).filter(UserDB.org_id.in_([org_a, org_b])).delete()
         db.commit()
         db.close()
@@ -354,7 +354,7 @@ def test_oidc_sso_config_discovery_pkce_callback_jwks_and_guards(monkeypatch):
         app.dependency_overrides.clear()
         app.dependency_overrides.update(prev)
         db.query(OrgSettingDB).filter(OrgSettingDB.org_id == org_id).delete()
-        db.execute(text("DELETE FROM audit_logs WHERE org_id = :org"), {"org": org_id})
+        purge_audit_logs_for_orgs(db, [org_id], reason="test cleanup")
         db.query(UserDB).filter(UserDB.org_id == org_id).delete()
         db.commit()
         db.close()

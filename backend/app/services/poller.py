@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import os
 from datetime import datetime, timezone
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
@@ -16,6 +17,7 @@ from app.db.models import AlertConfigDB, ClusterDB, IncidentDB, utc_now_str
 from app.k8s.collector import K8sClusterCollector
 from app.models.schemas import ClusterOverview, NamespaceUsage, NodeStatus, PodIssue
 from app.services.ai_gateway import infer_action_type_from_issue
+from app.services.audit_anchor import build_all_audit_anchors, deliver_audit_anchors
 from app.services.metrics_trend import purge_expired_metrics
 from app.services.notifier import dispatch_webhook_notification
 from app.services.remediation_policy import evaluate_and_queue_remediation
@@ -30,11 +32,20 @@ class ClusterPollerService:
         self.is_running = False
         self.leader_lock = DistributedLeaderLock("cluster_poller", ttl_seconds=max(30, poll_interval_seconds * 3))
         self.purge_lock = DistributedLeaderLock("metrics_purge", ttl_seconds=300)
+        self.anchor_lock = DistributedLeaderLock("audit_anchor", ttl_seconds=300)
+        self.anchor_interval_minutes = max(1, int(os.getenv("AUDIT_ANCHOR_INTERVAL_MINUTES", "15")))
 
     def start(self):
         if not self.is_running:
             self.scheduler.add_job(self.poll_all_clusters, "interval", seconds=self.poll_interval, id="k8s_cluster_poller", replace_existing=True)
             self.scheduler.add_job(self.purge_expired_metrics_job, "interval", hours=6, id="metrics_retention_purge", replace_existing=True)
+            self.scheduler.add_job(
+                self.audit_anchor_job,
+                "interval",
+                minutes=self.anchor_interval_minutes,
+                id="audit_chain_anchor",
+                replace_existing=True,
+            )
             self.scheduler.start()
             self.is_running = True
             logger.info(f"Started ClusterPollerService with fast liveness interval: {self.poll_interval}s")
@@ -69,6 +80,30 @@ class ClusterPollerService:
             return 0
         finally:
             await run_in_threadpool(self.purge_lock.release)
+
+    @staticmethod
+    def _build_anchors_sync() -> list:
+        db = SessionLocal()
+        try:
+            return build_all_audit_anchors(db)
+        finally:
+            db.close()
+
+    async def audit_anchor_job(self) -> int:
+        """Exports signed audit chain-head anchors (log stream, plus webhook if configured) from the leader only."""
+        acquired = await run_in_threadpool(self.anchor_lock.try_acquire)
+        if not acquired:
+            return 0
+        try:
+            anchors = await run_in_threadpool(self._build_anchors_sync)
+            await deliver_audit_anchors(anchors)
+            return len(anchors)
+        except Exception as exc:
+            logger.error("Error in audit_anchor_job: %s", exc)
+            metrics_registry.inc_error("audit_anchor")
+            return 0
+        finally:
+            await run_in_threadpool(self.anchor_lock.release)
 
     async def poll_all_clusters(self):
         acquired = await run_in_threadpool(self.leader_lock.try_acquire)

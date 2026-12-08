@@ -47,6 +47,9 @@ services:
       - REDIS_URL=redis://redis:6379/0
       - JWT_SECRET_KEY=${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in environment or .env}
       - ZELQORA_ENC_KEY=${ZELQORA_ENC_KEY:?Set ZELQORA_ENC_KEY in environment or .env}
+      - AUDIT_ANCHOR_KEY=${AUDIT_ANCHOR_KEY:-}
+      - AUDIT_ANCHOR_WEBHOOK_URL=${AUDIT_ANCHOR_WEBHOOK_URL:-}
+      - AUDIT_ANCHOR_INTERVAL_MINUTES=${AUDIT_ANCHOR_INTERVAL_MINUTES:-15}
       - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')"]

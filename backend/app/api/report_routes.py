@@ -5,7 +5,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Any, Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -418,6 +418,29 @@ def verify_audit_log_hash_chain(
     from app.services.audit import verify_org_audit_chain
 
     return verify_org_audit_chain(db, org_id=getattr(user, "org_id", None) or "org-default")
+
+
+@router.get("/audit-logs/anchor")
+def get_audit_chain_anchor(
+    db: Session = Depends(get_db),
+    user: UserDB = Depends(require_role("admin")),
+):
+    """Returns a signed snapshot of the org's audit chain head. Store it outside ZELQORA to detect later truncation."""
+    from app.services.audit_anchor import build_audit_anchor
+
+    return build_audit_anchor(db, getattr(user, "org_id", None) or "org-default")
+
+
+@router.post("/audit-logs/verify-anchor")
+def verify_audit_chain_anchor(
+    anchor: dict = Body(...),
+    db: Session = Depends(get_db),
+    user: UserDB = Depends(require_role("admin")),
+):
+    """Checks a previously exported anchor: the chain must still contain every record up to the anchored head."""
+    from app.services.audit_anchor import verify_audit_anchor
+
+    return verify_audit_anchor(db, getattr(user, "org_id", None) or "org-default", anchor)
 
 
 @router.get("/reports/fleet-summary")

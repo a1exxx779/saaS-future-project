@@ -11,6 +11,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 
 from app.core.security import create_access_token, get_password_hash
+from app.db.audit_guard import audit_maintenance_window, purge_audit_logs_for_orgs
 from app.db.database import SessionLocal
 from app.db.models import AuditLogDB, ClusterDB, IncidentDB, RemediationPolicyDB, UserDB
 from app.main import app
@@ -100,8 +101,17 @@ def test_audit_log_hash_chain_verification_and_immutability():
         db.rollback()
 
         # 3. Direct raw-SQL tampering (simulating DB-level attacker modifying details) is caught by verify_org_audit_chain
-        db.execute(text("UPDATE audit_logs SET details = 'evil_tamper' WHERE id = :id"), {"id": e2.id})
-        db.commit()
+        # 3a. The database itself now rejects raw-SQL UPDATE and DELETE (triggers from migration 011)
+        with pytest.raises(Exception, match="append-only"):
+            db.execute(text("UPDATE audit_logs SET details = 'evil_tamper' WHERE id = :id"), {"id": e2.id})
+        db.rollback()
+        with pytest.raises(Exception, match="append-only"):
+            db.execute(text("DELETE FROM audit_logs WHERE id = :id"), {"id": e2.id})
+        db.rollback()
+
+        # 3b. An attacker with table-owner rights can still lift the triggers; the hash chain must still catch it
+        with audit_maintenance_window(db, reason="test: simulate owner-level tampering"):
+            db.execute(text("UPDATE audit_logs SET details = 'evil_tamper' WHERE id = :id"), {"id": e2.id})
         db.expire_all()
 
         tamper_check = verify_org_audit_chain(db, org_id)
@@ -110,9 +120,9 @@ def test_audit_log_hash_chain_verification_and_immutability():
         assert tamper_check["broken_at_id"] == e2.id
 
         # Restore original details, then simulate raw-SQL deletion of middle record e2 -> caught as CHAIN_LINK_BROKEN
-        db.execute(text("UPDATE audit_logs SET details = NULL WHERE id = :id"), {"id": e2.id})
-        db.execute(text("DELETE FROM audit_logs WHERE id = :id"), {"id": e2.id})
-        db.commit()
+        with audit_maintenance_window(db, reason="test: simulate owner-level deletion"):
+            db.execute(text("UPDATE audit_logs SET details = NULL WHERE id = :id"), {"id": e2.id})
+            db.execute(text("DELETE FROM audit_logs WHERE id = :id"), {"id": e2.id})
         db.expire_all()
 
         gap_check = verify_org_audit_chain(db, org_id)
@@ -120,7 +130,7 @@ def test_audit_log_hash_chain_verification_and_immutability():
         assert gap_check["reason"] == "CHAIN_LINK_BROKEN"
         assert gap_check["broken_at_id"] == e3.id
     finally:
-        db.execute(text("DELETE FROM audit_logs WHERE org_id = :org"), {"org": org_id})
+        purge_audit_logs_for_orgs(db, [org_id], reason="test cleanup")
         db.query(UserDB).filter(UserDB.org_id == org_id).delete()
         db.commit()
         db.close()
@@ -243,7 +253,7 @@ def test_tenant_backup_export_and_import_roundtrip_and_cross_tenant_guard():
         db.query(IncidentDB).filter(IncidentDB.id == inc_id).delete()
         db.query(RemediationPolicyDB).filter(RemediationPolicyDB.cluster_id == c_id).delete()
         db.query(ClusterDB).filter(ClusterDB.id == c_id).delete()
-        db.execute(text("DELETE FROM audit_logs WHERE org_id IN (:oa, :ob)"), {"oa": org_a, "ob": org_b})
+        purge_audit_logs_for_orgs(db, [org_a, org_b], reason="test cleanup")
         db.query(UserDB).filter(UserDB.org_id.in_([org_a, org_b])).delete()
         db.commit()
         db.close()
