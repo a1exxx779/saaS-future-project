@@ -1,5 +1,75 @@
 # Changelog
 
+## [1.14.0](https://github.com/a1exxx779/saaS-future-project/compare/zelqora-v1.13.0...zelqora-v1.14.0) (2026-12-08)
+
+
+### Features
+
+* **p1:** distributed leader lock, threadpool DB offload, structured logging, request IDs, and self-metrics ([dfbd118](https://github.com/a1exxx779/saaS-future-project/commit/dfbd118894ba1e529db80313d9593d8d98d9e0aa))
+* **p1:** migrate timestamp columns to DateTime(timezone=True) and standardize UTC handling ([fca7001](https://github.com/a1exxx779/saaS-future-project/commit/fca70018b7a134723986d5e7af6f9db49300872b))
+* **p1:** provider-native Slack, PagerDuty, and Opsgenie webhook signatures and per-integration tokens ([71ac257](https://github.com/a1exxx779/saaS-future-project/commit/71ac2574285240d745090a3150612f08336e496c))
+* **p1:** replace fetch monkey-patch with typed API client, adopt React Router, add Modal primitive and frontend CI ([0a90b7a](https://github.com/a1exxx779/saaS-future-project/commit/0a90b7adb27801fdaf5665fdeab51ea3f0522be9))
+* **p1:** short-lived stream tokens, refresh/revocation, Helm cleanup, and release config ([6050725](https://github.com/a1exxx779/saaS-future-project/commit/6050725663fa2dd0cbd654a1ba412654ce70323f))
+* **p2-2:** add tenant-scoped Prometheus & Loki observability context integration for AI diagnosis ([7063ca5](https://github.com/a1exxx779/saaS-future-project/commit/7063ca5c86ef64c3093647bce9ce10d380dd6731))
+* **p2-3:** add tamper-evident SHA-256 audit hash chain, tenant backup/restore & load benchmark ([efcb5c6](https://github.com/a1exxx779/saaS-future-project/commit/efcb5c69471df04e6108c6023ec071fe567c32b6))
+* **p2-4:** add tenant-scoped OIDC SSO (PKCE + JWKS) and Org Admin Console ([70a0cf7](https://github.com/a1exxx779/saaS-future-project/commit/70a0cf759be2e92041404175447f57e92c2d903e))
+* **p2-5:** add Argo CD & Flux v2 live API status and Kustomize/Helm rendered GitOps drift ([447be56](https://github.com/a1exxx779/saaS-future-project/commit/447be56c18d0af46068ce62e09184b67fda405da))
+* **p2-6:** add ConfigMap SHA-256 hash, Deployment revision & PodSpec template change tracking ([6d46369](https://github.com/a1exxx779/saaS-future-project/commit/6d46369d516516186d2f554bc47f3136f7b0d7bb))
+* **p2-7:** add live AWS SigV4, Azure Retail, GCP Cloud Billing & OpenCost pricing APIs for Cost Radar ([2c14ed7](https://github.com/a1exxx779/saaS-future-project/commit/2c14ed70f7c182ce4e2dbd0df4e83dd4a1b64b39))
+* **p2-fe2:** add Modal focus trap, migrate remaining 12 modals, respect prefers-reduced-motion, and default audioFx off ([df89dbe](https://github.com/a1exxx779/saaS-future-project/commit/df89dbea05de93573c6d1d7a7603ddafd86ead19))
+* **p2-fe3:** add CSS design tokens, decompose ClusterDetailModal, add /showcase route, and TypeScript foundation ([5c9c89f](https://github.com/a1exxx779/saaS-future-project/commit/5c9c89ff73d96dc737b6e6566015ed13f350145e))
+
+
+### Bug Fixes
+
+* **auth:** cache revocation Redis client, prune expired DB JTIs, refresh SSE stream tokens, and handle expired-session logout ([b9bc7c0](https://github.com/a1exxx779/saaS-future-project/commit/b9bc7c026a46d8d3ebcb4661bb5641d6e479c245))
+* **deploy:** attach SLSA provenance with cosign (GitHub attestations unavailable on private user repos) ([616a15a](https://github.com/a1exxx779/saaS-future-project/commit/616a15ab6a89842f69d87ded243a3c5e4442aab5))
+* **e2e:** null-safe stored telemetry lists and scoped Add Cluster modal locators ([93f6ff0](https://github.com/a1exxx779/saaS-future-project/commit/93f6ff05f7ea3506a7b5403cd9f8019111250742))
+* **frontend:** call startTerminalSocket and pass fallbackUrl in TerminalModal ([f37b1d3](https://github.com/a1exxx779/saaS-future-project/commit/f37b1d37b413412143872a89b40dbf7db4038383))
+* **frontend:** re-apply startTerminalSocket and fallbackUrl in TerminalModal ([d8dd9dc](https://github.com/a1exxx779/saaS-future-project/commit/d8dd9dc9b4e25c3c4a39c836d686699aa1653992))
+* **integrations:** support integration_id query param and return 422 on webhook validation errors ([6dbd26b](https://github.com/a1exxx779/saaS-future-project/commit/6dbd26b9b6013d2f2579c9a21088f8fbe9e4e8ef))
+* **p0:** handle nullable scorecard/report fields cleanly and enforce raw push body limit ([424cf9b](https://github.com/a1exxx779/saaS-future-project/commit/424cf9bb3e5b4853509eb2a8f7e71f67c81a4641))
+* **p0:** remove fabricated metrics, fake AI-chat success, and add push limits ([bbe958c](https://github.com/a1exxx779/saaS-future-project/commit/bbe958cf259a2e32954e6622980fb487a1adecf0))
+* **p1:** atomic DB lease CAS takeover and bounded 404 metric labels ([879256e](https://github.com/a1exxx779/saaS-future-project/commit/879256e21f11a88b61ce2322ad6eb2cbf4338e94))
+* **p1:** avoid logging git ls-remote command args containing auth_token ([ad19156](https://github.com/a1exxx779/saaS-future-project/commit/ad19156385b91d541fe9023d12fc555249ff76a9))
+* **p1:** prevent Modal focus stealing on re-render and preserve ?cluster= deep-links on initial load ([8854232](https://github.com/a1exxx779/saaS-future-project/commit/88542325149a756801b7c0f41d2ce35db70d5d59))
+* **p2-1:** scope zero-issue ai-scan provider fallback to user.org_id and re-export _sync_gitops_config_from_db ([1151dc2](https://github.com/a1exxx779/saaS-future-project/commit/1151dc2c9752e0cfd8e4cf5ecf18b8efa5f8f2b0))
+* **p2-2:** skip Prometheus/Loki queries on diagnosis cache hit and guard runtime DNS errors inside try blocks ([0551b20](https://github.com/a1exxx779/saaS-future-project/commit/0551b2058091b0d27b4e3816b70b29088458ed2e))
+* **p2-4:** encrypt PKCE code_verifier in state, verify OIDC discovery issuer & harden member deletion ([6739472](https://github.com/a1exxx779/saaS-future-project/commit/67394729f2f5c225a30b9bdc9d955b7934e15386))
+* **p2-5:** validate flux_namespace RFC-1123, block saved token reuse on /verify & harden replica parsing ([28f6c29](https://github.com/a1exxx779/saaS-future-project/commit/28f6c297957f5bebaec83454ab163e3077bef481))
+* **p2-6:** evict stale diagnosis cache before lookup, scope change correlation by namespace & prioritize referenced ConfigMaps ([133ac0a](https://github.com/a1exxx779/saaS-future-project/commit/133ac0a2e502ec08bf930b15128f7e0de29c7d92))
+* **p2-6:** preserve ConfigMap/revision metadata on ClusterOverview, bound CHANGE_TRACKED retention & fix ConfigMap drift cmd ([d4086e0](https://github.com/a1exxx779/saaS-future-project/commit/d4086e05c19a0154d4fed4f64f57a9be82d5eb53))
+* **p2-7:** preserve omitted fields on partial pricing PUT, parallelize provider fetches & paginate GCP SKUs ([43c98ae](https://github.com/a1exxx779/saaS-future-project/commit/43c98ae6f828db69195f78bcb076fd1e3c87983f))
+* **p2-fe1:** harden cluster detail state reset, add root lockfile & CI registry guard, and surface CostRadarModal ([a9f7a33](https://github.com/a1exxx779/saaS-future-project/commit/a9f7a332c1fafea184ba841f7050e955934d5260))
+* **p2-fe2:** harden Modal backdrop drag-dismiss, body scroll lock, nested Escape, background keyboard leaks, and non-2xx modal fallbacks ([634360f](https://github.com/a1exxx779/saaS-future-project/commit/634360f431acddc3892f186059a0763e86eef73a))
+* **p2-fe3:** fix non-2xx self-heal spread order, useQueryCache disabled race, honeycomb empty state, and null-safe search filter ([ee11c45](https://github.com/a1exxx779/saaS-future-project/commit/ee11c4574ed322abbd3b70f5f7a122b6c7629939))
+* **p2-fe3:** harden partial workload guards, non-2xx AI scan/heal banners, useQueryCache race safety, clipboard fallback, and keyboard sidebar nav ([fca0f6f](https://github.com/a1exxx779/saaS-future-project/commit/fca0f6fa7d65444432dfdcedeff8174f20e1e719))
+* **pr-e:** safe image defaults, DB-level append-only audit log, signed chain-head anchors ([7287141](https://github.com/a1exxx779/saaS-future-project/commit/7287141cf43711a574b70ccd961dc702a7b67f58)), closes [#68](https://github.com/a1exxx779/saaS-future-project/issues/68)
+* **pr-f:** API docs gating, strict CSP, password policy, TOTP MFA, Slack replay guard, body cap, pinned sync egress ([d213464](https://github.com/a1exxx779/saaS-future-project/commit/d213464823337140a4842ab3524766d3d20c6c1f)), closes [#68](https://github.com/a1exxx779/saaS-future-project/issues/68)
+* **pr-g:** signed release images, digest pins, code-split frontend, style ratchet, TS shared components, push agent coverage ([185daf3](https://github.com/a1exxx779/saaS-future-project/commit/185daf322022f641b392cffaa861738ec145e1f0))
+* **pre-p3-pr-b:** agent ACK cluster_id binding, Helm RBAC, backup/restore memories, v2 audit hashing, git/nginx packaging, OpenCost routing ([ba8b63e](https://github.com/a1exxx779/saaS-future-project/commit/ba8b63e9460657f61bed7b1e74bdd8f8845ce717))
+* **pre-p3-pr-c:** outbound agent token wizard, OIDC router sync, design-token CSS, portaled Modal z-index, and P2 UI surfaces ([a15e93f](https://github.com/a1exxx779/saaS-future-project/commit/a15e93f4a978107d34d73c0aad8fca7104d9451b))
+* **pre-p3-pr-d:** E2E telemetry schema & route specs, KinD/Helm/Postgres CI gates, benchmark cleanup, and DR runbook alignment ([2d4d643](https://github.com/a1exxx779/saaS-future-project/commit/2d4d643bb4521bc886a393e0e297b1ac3452f49c))
+* **security:** harden PR [#64](https://github.com/a1exxx779/saaS-future-project/issues/64) egress concurrency, migration 010 backfill, multi-context kubeconfig, and OIDC loopback ([8ac1e4f](https://github.com/a1exxx779/saaS-future-project/commit/8ac1e4f48494ca4e1dbf46a31158aef8ce4946c1))
+* **sse:** deliver events from sync routes; harden CI ACK poll and README ([709739c](https://github.com/a1exxx779/saaS-future-project/commit/709739c90143baa18ce47e2358d86b00cfd14c41))
+* **v3:** concurrency-safe DNS pinning, leader lock Redis recovery, lockout eviction & Helm Secret naming ([a311d58](https://github.com/a1exxx779/saaS-future-project/commit/a311d584905e337af0ba490c3c01233e4d9be8a6))
+
+
+### Security
+
+* **p0:** enforce invite-only orgs, tenant-scoped settings, SSRF guard, and fail-closed crypto ([c1d5900](https://github.com/a1exxx779/saaS-future-project/commit/c1d590016e6385a726f3c844dd4e72fb47a92b97))
+* **p0:** harden proxy forwarding, Redis login lockout, atomic invite claim, and prod DNS fail-closed ([cbb53c3](https://github.com/a1exxx779/saaS-future-project/commit/cbb53c3e7917918c15cb66657b393ab3de5ad5b1))
+* **p0:** unify trusted proxy check in audit get_client_ip and preserve provider on verify fallback ([a1436fc](https://github.com/a1exxx779/saaS-future-project/commit/a1436fce8d71c265baa0972f5abb9082721ead66))
+* **p2:** block /verify token exfiltration, clear secrets on netloc change & lock Postgres audit chain ([e872f02](https://github.com/a1exxx779/saaS-future-project/commit/e872f02eb877932ef9a721f791c6766d3bc4e443))
+* **pre-p3-a:** IP-pinned async egress, kubeconfig sandbox, OIDC & tenancy hardening ([6707775](https://github.com/a1exxx779/saaS-future-project/commit/6707775a5cda5bb9be28e8ba4bea761c27138159))
+* **v3-p1:** harden /metrics auth, webhook tenant binding, Helm secret & GitOps credential hygiene ([02f9c92](https://github.com/a1exxx779/saaS-future-project/commit/02f9c92dd357f5d613e72ce45db048c93545dcf6))
+* **v3-p2:** pin outbound DNS egress, block CGNAT, fail-closed leader lock & harden login lockout ([364954a](https://github.com/a1exxx779/saaS-future-project/commit/364954a63ce733af828202e4d5d73b4907c39ae2))
+
+
+### Performance Improvements
+
+* **p1:** offload sync DB calls on hot async routes via run_in_threadpool ([a274321](https://github.com/a1exxx779/saaS-future-project/commit/a274321d8628bcc65059c1c225b8a2a432b3068c))
+
 ## [1.13.0](https://github.com/a1exxx779/saaS-future-project/compare/zelqora-v1.12.0...zelqora-v1.13.0) (2026-11-15)
 
 
