@@ -100,7 +100,7 @@ cosign verify "$IMG" \
 cosign verify-attestation --type spdxjson "$IMG" \
   --certificate-identity-regexp '^https://github.com/a1exxx779/saaS-future-project/' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
-gh attestation verify "oci://$IMG" --repo a1exxx779/saaS-future-project
+cosign verify-attestation --type slsaprovenance1 "$IMG"   --certificate-identity-regexp '^https://github.com/a1exxx779/saaS-future-project/'   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
 Pin the digest that `cosign verify` printed (also listed in each deploy run's summary):

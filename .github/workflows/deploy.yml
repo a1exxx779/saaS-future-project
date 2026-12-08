@@ -24,7 +24,6 @@ permissions:
   contents: read
   packages: write
   id-token: write      # keyless cosign signing + build provenance (Sigstore / GitHub OIDC)
-  attestations: write  # actions/attest-build-provenance
 
 jobs:
   deploy-containers:
@@ -154,12 +153,20 @@ jobs:
           IMAGE_REF: ${{ steps.meta.outputs.image_repo }}@${{ steps.push.outputs.digest }}
         run: cosign attest --yes --type spdxjson --predicate "sbom-${{ matrix.component }}.spdx.json" "$IMAGE_REF"
 
-      - name: Attest build provenance (SLSA)
-        uses: actions/attest-build-provenance@v2
-        with:
-          subject-name: ${{ steps.meta.outputs.image_repo }}
-          subject-digest: ${{ steps.push.outputs.digest }}
-          push-to-registry: true
+      # GitHub's attestation store (actions/attest-build-provenance) is unavailable for private
+      # user-owned repos, so generate the SLSA v1 predicate and attach it with cosign instead. It lives
+      # in GHCR next to the signature and SBOM, and `cosign verify-attestation` checks it.
+      - name: Generate build provenance predicate (SLSA v1)
+        id: provenance
+        uses: actions/attest-build-provenance/predicate@v2
+
+      - name: Attach build provenance attestation
+        env:
+          IMAGE_REF: ${{ steps.meta.outputs.image_repo }}@${{ steps.push.outputs.digest }}
+          PREDICATE: ${{ steps.provenance.outputs.predicate }}
+        run: |
+          printf '%s' "$PREDICATE" > "provenance-${{ matrix.component }}.json"
+          cosign attest --yes --type slsaprovenance1 --predicate "provenance-${{ matrix.component }}.json" "$IMAGE_REF"
 
       - name: Publish digest to job summary
         env:
