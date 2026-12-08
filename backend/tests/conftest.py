@@ -24,6 +24,29 @@ def isolated_test_database():
             pass
 
 
+@pytest.fixture(scope="session", autouse=True)
+def relaxed_rate_limits():
+    """The suite fires hundreds of requests from one client IP; raise the per-minute limits for the session.
+
+    Tests that exercise the real limits patch `app.main.RATE_LIMITS` back to `DEFAULT_RATE_LIMITS`.
+    """
+    from app import main
+
+    saved = dict(main.RATE_LIMITS)
+    main.RATE_LIMITS.update({bucket: 5000 for bucket in main.RATE_LIMITS})
+    yield
+    main.RATE_LIMITS.clear()
+    main.RATE_LIMITS.update(saved)
+
+
+@pytest.fixture
+def admin_stream_token():
+    """A real short-lived stream token for the default admin test user, as the browser sends to /terminal/ws."""
+    from app.core.security import create_stream_token
+
+    return create_stream_token({"sub": "usr-test-runner", "email": "test@zelqora.io", "org_id": "org-default", "role": "admin"})
+
+
 @pytest.fixture(autouse=True)
 def default_auth_override():
     """Provides a default authenticated test operator for functional tests while allowing security tests to clear overrides."""

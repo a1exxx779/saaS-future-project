@@ -15,8 +15,9 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def test_rate_limit_middleware_isolates_auth_push_and_api_buckets(monkeypatch):
     """M-10: In-memory fallback keys rate limits by (client_ip, bucket) so auth/push bursts never starve API reads."""
-    monkeypatch.delenv("TESTING", raising=False)
-    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    from app import main
+
+    monkeypatch.setattr(main, "RATE_LIMITS", dict(main.DEFAULT_RATE_LIMITS))
 
     mini_app = FastAPI()
     mini_app.add_middleware(RateLimitMiddleware)

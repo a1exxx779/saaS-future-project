@@ -73,9 +73,9 @@ def test_terminal_exec_blocked_dangerous_command():
     assert "ACCESS DENIED" in data["stderr"]
 
 
-def test_terminal_websocket_connection():
+def test_terminal_websocket_connection(admin_stream_token):
     """Tests the WebSocket fleet console (simulated shell over snapshots, not a PTY)."""
-    with client.websocket_connect("/api/v1/terminal/ws") as websocket:
+    with client.websocket_connect(f"/api/v1/terminal/ws?token={admin_stream_token}") as websocket:
         initial_msg = websocket.receive_json()
         assert initial_msg["type"] == "raw"
         assert "ZELQORA Fleet Console" in initial_msg["data"]

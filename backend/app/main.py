@@ -91,6 +91,12 @@ class ObservabilityMiddleware(BaseHTTPMiddleware):
             reset_request_id(token)
 
 
+# Requests per client IP per minute, per bucket. There is deliberately no environment switch that raises these:
+# the test suite overrides this mapping from a conftest fixture instead.
+DEFAULT_RATE_LIMITS = {"auth": 30, "push": 120, "api": 600}
+RATE_LIMITS = dict(DEFAULT_RATE_LIMITS)
+
+
 class RateLimitMiddleware(BaseHTTPMiddleware):
     def __init__(self, app):
         super().__init__(app)
@@ -137,24 +143,11 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         path = request.url.path
         now = time.time()
 
-        is_testing = (
-            os.getenv("TESTING", "").lower() in ("1", "true")
-            or "PYTEST_CURRENT_TEST" in os.environ
-        )
-
         is_auth_route = any(
             seg in path for seg in ("/auth/login", "/auth/register", "/auth/refresh", "/auth/oidc/")
         )
-        if is_testing:
-            limit = 5000
-        elif is_auth_route:
-            limit = 30
-        elif "/telemetry/push" in path:
-            limit = 120
-        else:
-            limit = 600
-
         bucket = "auth" if is_auth_route else ("push" if "/telemetry/push" in path else "api")
+        limit = RATE_LIMITS[bucket]
         window = 60.0
         redis_limited = await self._is_redis_rate_limited(client_ip, bucket, limit, int(window))
         if redis_limited is True:

@@ -3,7 +3,6 @@
 import asyncio
 import json
 import logging
-import os
 import re
 import time
 from typing import Optional
@@ -467,7 +466,6 @@ async def terminal_websocket_endpoint(
 ):
     """Pattern B: WebSocket fleet console for xterm.js. A simulated shell over stored snapshots, not a PTY: it runs
     only the built-in read-only fleet commands, never a process on a host or pod. Token-verified, no idle DB pool hold."""
-    is_pytest = "PYTEST_CURRENT_TEST" in os.environ
     authenticated = False
     ws_org_id: str = "org-default"
     auth_header = websocket.headers.get("authorization", "")
@@ -487,7 +485,7 @@ async def terminal_websocket_endpoint(
                             authenticated = True
                             ws_org_id = user.org_id or "org-default"
 
-    if not authenticated and (raw_token or not is_pytest):
+    if not authenticated:
         await websocket.accept()
         await websocket.send_text(
             json.dumps({"type": "raw", "data": "\r\n\x1b[31m[SECURITY GUARD] Access Denied: Active admin Bearer/stream token required for fleet console session.\x1b[0m\r\n"})
