@@ -15,6 +15,10 @@ from app.models.schemas import ClusterOverview, NamespaceUsage, NodeStatus, PodI
 logger = logging.getLogger("k8s_collector")
 
 MAX_KUBECONFIG_BYTES = 512 * 1024
+# The Kubernetes client leaves urllib3 at its default of 3 retries, so every API call could block for 4x its
+# timeout against an unreachable server (a 4 s onboarding probe took 16 s). Callers already retry at their own
+# level (the user re-submits, the poller runs again next cycle), so a request fails after one attempt.
+K8S_API_RETRIES = 0
 _MAX_YAML_ANCHOR_ALIASES = 50
 _YAML_ANCHOR_RE = re.compile(r"(?:^|\s)[&*][A-Za-z0-9_-]+")
 _FORBIDDEN_USER_KEYS = {"exec", "auth-provider", "tokenFile", "client-certificate", "client-key"}
@@ -317,6 +321,7 @@ def validate_kubeconfig_connection(kubeconfig_str: str, timeout_seconds: int = 4
 
         config_obj = client.Configuration()
         config.load_kube_config(config_file=temp_path, client_configuration=config_obj)
+        config_obj.retries = K8S_API_RETRIES
 
         api_client = client.ApiClient(configuration=config_obj)
         version_api = client.VersionApi(api_client=api_client)
@@ -411,6 +416,7 @@ class K8sClusterCollector:
 
             config_obj = client.Configuration()
             config.load_kube_config(config_file=temp_path, client_configuration=config_obj)
+            config_obj.retries = K8S_API_RETRIES
             self.api_client = client.ApiClient(configuration=config_obj)
             self.core_v1 = client.CoreV1Api(api_client=self.api_client)
             logger.info("Successfully connected to Kubernetes API Server.")

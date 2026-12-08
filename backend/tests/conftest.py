@@ -13,6 +13,8 @@ from app.db.database import Base, engine  # noqa: E402
 @pytest.fixture(scope="session", autouse=True)
 def isolated_test_database():
     """Initializes a clean isolated database for the entire test session and cleans up on exit."""
+    import app.db.models  # noqa: F401  (registers every table on Base, even when a test file never imports them)
+
     Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
     yield
