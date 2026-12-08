@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.14.1](https://github.com/a1exxx779/saaS-future-project/compare/zelqora-v1.14.0...zelqora-v1.14.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **auth:** show the one-click demo admin sign-in only in development ([c7d1c71](https://github.com/a1exxx779/saaS-future-project/commit/c7d1c71d8b235a74626f9983e367b662a19e6f5d))
+
 ## [1.14.0](https://github.com/a1exxx779/saaS-future-project/compare/zelqora-v1.13.0...zelqora-v1.14.0) (2026-12-08)
 
 
