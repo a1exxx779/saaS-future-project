@@ -62,7 +62,7 @@ def test_jwt_secret_rejected_outside_development(secret):
 def test_jwt_secret_accepted_when_strong_or_in_development():
     validate_jwt_secret_config("production", STRONG)
     validate_jwt_secret_config("development", None)
-    validate_jwt_secret_config("test", DEFAULT_DEV_SECRET)
+    validate_jwt_secret_config("local", DEFAULT_DEV_SECRET)
 
 
 def test_enc_key_placeholder_rejected_in_production(monkeypatch):

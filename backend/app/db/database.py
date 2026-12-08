@@ -6,6 +6,8 @@ from typing import Any, Dict
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import declarative_base, sessionmaker
 
+from app.core.secret_policy import is_dev_environment
+
 logger = logging.getLogger(__name__)
 
 
@@ -86,8 +88,7 @@ def init_db():
             except Exception as exc:
                 logger.warning("Failed to apply SQLite WAL/busy_timeout pragmas: %s", exc)
 
-    env = os.getenv("ENVIRONMENT", os.getenv("ENV", "development")).strip().lower()
-    if env not in {"development", "dev", "local", "test"}:
+    if not is_dev_environment():
         # Every non-dev environment (production, staging, ...) relies strictly on `alembic upgrade head`
         # (the image runs it before startup); no create_all or ad-hoc ALTERs outside development.
         return
