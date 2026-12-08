@@ -42,11 +42,21 @@ jobs:
           pip install --quiet pip-audit
           pip-audit -r backend/requirements.txt --progress-spinner=off
 
-      - name: Run Pytest Test Suite
+      - name: Run Pytest Test Suite (with coverage)
         run: |
           export PYTHONPATH=backend
+          python -m pytest --cov=app --cov-report=
+
+      - name: Coverage Report & Push Agent Threshold
+        if: ${{ !cancelled() && hashFiles('.coverage') != '' }}
+        run: |
+          {
+            echo "## Backend test coverage"
+            echo
+            python -m coverage report --format=markdown --sort=cover
+          } >> "$GITHUB_STEP_SUMMARY"
           # PR G-6: the push agent runs inside customer clusters; keep its coverage from regressing.
-          python -m pytest --cov=app.agent.push_agent --cov-report=term --cov-fail-under=75
+          python -m coverage report --include="*/app/agent/push_agent.py" --fail-under=75
 
   test-frontend:
     name: Frontend ESLint, Vitest & Build
@@ -92,6 +102,10 @@ jobs:
         run: |
           cd frontend && npm run typecheck
 
+      - name: Production Dependency Audit
+        run: |
+          cd frontend && npm audit --omit=dev --audit-level=critical
+
       - name: Run Vitest Unit Tests
         run: |
           cd frontend && npm run test
@@ -104,9 +118,10 @@ jobs:
         run: |
           cd frontend && npm run check:bundle
 
+  # The E2E, Postgres and Docker jobs below run in parallel with the unit-test jobs instead of waiting for them:
+  # none of them consumes anything the unit-test jobs produce, so waiting only added their duration to every run.
   playwright-e2e:
     name: Playwright Unified API & UI E2E
-    needs: [test-backend, test-frontend]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -116,6 +131,8 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: '3.11'
+          cache: 'pip'
+          cache-dependency-path: 'backend/requirements.txt'
 
       - name: Install Backend Requirements
         run: |
@@ -125,7 +142,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 22
           cache: 'npm'
           cache-dependency-path: |
             package-lock.json
@@ -134,8 +151,22 @@ jobs:
       - name: Install Dependencies & Build Frontend
         run: |
           npm ci
-          cd frontend && npm ci && npm audit --omit=dev --audit-level=critical && npm run build && cd ..
-          npx playwright install chromium --with-deps
+          cd frontend && npm ci && npm run build
+
+      - name: Cache Playwright Browsers
+        id: playwright-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Install Playwright Chromium
+        run: |
+          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" = "true" ]; then
+            npx playwright install-deps chromium
+          else
+            npx playwright install chromium --with-deps
+          fi
 
       - name: Start Servers & Run Playwright E2E Tests
         run: |
@@ -174,7 +205,6 @@ jobs:
 
   live-kind-k8s-e2e:
     name: Live Kubernetes (KinD) Autonomous Remediation E2E
-    needs: test-backend
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -323,7 +353,6 @@ jobs:
 
   test-postgres:
     name: PostgreSQL Alembic & API Integration
-    needs: test-backend
     runs-on: ubuntu-latest
     timeout-minutes: 10
     services:
@@ -381,7 +410,6 @@ jobs:
 
   build-containers:
     name: Docker Build Verification
-    needs: [playwright-e2e, live-kind-k8s-e2e, test-postgres]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
