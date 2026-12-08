@@ -26,19 +26,25 @@ from app.core.security import (
 from app.db.database import get_db
 from app.db.models import OrgInviteDB, UserDB
 from app.models.schemas import (
+    LoginResponse,
     LogoutRequest,
+    MfaCodeRequest,
+    MfaDisableRequest,
+    MfaVerifyRequest,
     OidcCallbackRequest,
     OidcStartRequest,
     OrgInviteCreate,
     OrgMemberUpdate,
     OrgOidcConfigUpdate,
     OrgOidcVerifyRequest,
+    OrgSecurityUpdate,
     RefreshTokenRequest,
     TokenResponse,
     UserLogin,
     UserRegister,
     UserResponse,
 )
+from app.services import mfa_service
 from app.services.audit import get_client_ip, record_audit_event
 from app.services.oidc_service import (
     complete_oidc_callback_service,
@@ -62,6 +68,64 @@ security_bearer = HTTPBearer(auto_error=False)
 _LOGIN_FAILURES: dict[str, list[float]] = defaultdict(list)
 _LOGIN_LOCKOUT_UNTIL: dict[str, float] = {}
 _DUMMY_PASSWORD_HASH: str = get_password_hash("zelqora-constant-time-dummy-password-guard")
+MFA_TOKEN_TTL_SECONDS = 300
+_MFA_TOKEN_TYPES = ("mfa_challenge", "mfa_enroll")
+
+
+def _user_response(user: UserDB) -> UserResponse:
+    return UserResponse(
+        id=user.id,
+        email=user.email,
+        full_name=user.full_name,
+        org_id=user.org_id or "org-default",
+        role=user.role or "viewer",
+        created_at=user.created_at or "",
+        mfa_enabled=bool(getattr(user, "mfa_enabled", False)),
+    )
+
+
+def _issue_session(user: UserDB) -> TokenResponse:
+    claims = {"sub": user.id, "email": user.email, "org_id": user.org_id or "org-default", "role": user.role or "viewer"}
+    return TokenResponse(
+        access_token=create_access_token(data=claims),
+        refresh_token=create_refresh_token(data=claims),
+        user=_user_response(user),
+    )
+
+
+def _issue_mfa_token(user: UserDB, token_type: str) -> str:
+    # Only /auth/mfa/* accepts these: get_current_user rejects any token_type other than "access".
+    return create_access_token(
+        data={"sub": user.id, "org_id": user.org_id or "org-default", "token_type": token_type},
+        expires_delta=timedelta(seconds=MFA_TOKEN_TTL_SECONDS),
+    )
+
+
+def _mfa_step_response(db: Session, user: UserDB) -> LoginResponse | None:
+    """After a correct password: returns the MFA step the user must complete, or None for a direct session."""
+    if user.mfa_enabled:
+        return LoginResponse(
+            mfa_required=True,
+            mfa_token=_issue_mfa_token(user, "mfa_challenge"),
+            mfa_token_expires_in=MFA_TOKEN_TTL_SECONDS,
+        )
+    if mfa_service.org_requires_mfa(db, user.org_id):
+        return LoginResponse(
+            mfa_enrollment_required=True,
+            mfa_token=_issue_mfa_token(user, "mfa_enroll"),
+            mfa_token_expires_in=MFA_TOKEN_TTL_SECONDS,
+        )
+    return None
+
+
+def _decode_mfa_token(raw: str | None, expected_type: str, db: Session) -> tuple[UserDB, dict]:
+    payload = decode_access_token(raw) if raw else None
+    if not payload or payload.get("token_type") != expected_type or "sub" not in payload:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="MFA session expired. Sign in again.")
+    user = _resolve_user_from_payload(payload, db)
+    if not user:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="MFA session expired. Sign in again.")
+    return user, payload
 
 
 def _build_login_lock_key(email_key: str, client_ip: str | None = None) -> str:
@@ -190,7 +254,7 @@ def require_stream_user(user: UserDB | None = Depends(get_stream_user)) -> UserD
     return user
 
 
-@router.post("/register", response_model=TokenResponse)
+@router.post("/register", response_model=LoginResponse)
 def register_user(req: UserRegister, request: Request, db: Session = Depends(get_db)):
     existing = db.query(UserDB).filter(UserDB.email == req.email.lower()).first()
     if existing:
@@ -258,21 +322,14 @@ def register_user(req: UserRegister, request: Request, db: Session = Depends(get
         details=f"role={new_user.role}",
     )
 
-    claims = {"sub": new_user.id, "email": new_user.email, "org_id": new_user.org_id, "role": new_user.role}
-    token = create_access_token(data=claims)
-    refresh_tok = create_refresh_token(data=claims)
-    user_resp = UserResponse(
-        id=new_user.id,
-        email=new_user.email,
-        full_name=new_user.full_name,
-        org_id=new_user.org_id,
-        role=new_user.role,
-        created_at=new_user.created_at,
-    )
-    return TokenResponse(access_token=token, refresh_token=refresh_tok, user=user_resp)
+    # Invited into an org that requires MFA: enroll before getting a session.
+    mfa_step = _mfa_step_response(db, new_user)
+    if mfa_step is not None:
+        return mfa_step
+    return _issue_session(new_user)
 
 
-@router.post("/login", response_model=TokenResponse)
+@router.post("/login", response_model=LoginResponse)
 def login_user(req: UserLogin, request: Request, db: Session = Depends(get_db)):
     email_key = req.email.lower().strip()
     client_ip = get_client_ip(request)
@@ -320,6 +377,21 @@ def login_user(req: UserLogin, request: Request, db: Session = Depends(get_db)):
 
     _clear_login_failures(lock_key)
 
+    mfa_step = _mfa_step_response(db, user)
+    if mfa_step is not None:
+        record_audit_event(
+            db,
+            action="AUTH_LOGIN",
+            org_id=user.org_id or "org-default",
+            actor_id=user.id,
+            actor_email=user.email,
+            target="session",
+            result="PENDING_MFA",
+            ip_address=client_ip,
+            details="mfa_challenge" if mfa_step.mfa_required else "mfa_enrollment_required",
+        )
+        return mfa_step
+
     record_audit_event(
         db,
         action="AUTH_LOGIN",
@@ -331,18 +403,7 @@ def login_user(req: UserLogin, request: Request, db: Session = Depends(get_db)):
         ip_address=client_ip,
     )
 
-    claims = {"sub": user.id, "email": user.email, "org_id": user.org_id or "org-default", "role": user.role or "viewer"}
-    token = create_access_token(data=claims)
-    refresh_tok = create_refresh_token(data=claims)
-    user_resp = UserResponse(
-        id=user.id,
-        email=user.email,
-        full_name=user.full_name,
-        org_id=user.org_id or "org-default",
-        role=user.role or "viewer",
-        created_at=user.created_at or "",
-    )
-    return TokenResponse(access_token=token, refresh_token=refresh_tok, user=user_resp)
+    return _issue_session(user)
 
 
 @router.post("/stream-token")
@@ -376,20 +437,19 @@ def refresh_access_token(body: RefreshTokenRequest, db: Session = Depends(get_db
             detail="Your account has been suspended by an organization administrator.",
         )
 
+    if (
+        not user.mfa_enabled
+        and not user.oidc_sub
+        and mfa_service.org_requires_mfa(db, user.org_id)
+    ):
+        # The org started requiring MFA after this session began: make the user sign in (and enroll) again.
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Your organization requires MFA. Sign in again to set it up.",
+        )
     if not consume_token_jti_once(payload.get("jti"), payload.get("exp"), db):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Refresh token has been revoked.")
-    claims = {"sub": user.id, "email": user.email, "org_id": user.org_id or "org-default", "role": user.role or "viewer"}
-    new_access = create_access_token(data=claims)
-    new_refresh = create_refresh_token(data=claims)
-    user_resp = UserResponse(
-        id=user.id,
-        email=user.email,
-        full_name=user.full_name,
-        org_id=user.org_id or "org-default",
-        role=user.role or "viewer",
-        created_at=user.created_at or "",
-    )
-    return TokenResponse(access_token=new_access, refresh_token=new_refresh, user=user_resp)
+    return _issue_session(user)
 
 
 @router.post("/logout")
@@ -426,14 +486,223 @@ def logout_user(
 
 @router.get("/me", response_model=UserResponse)
 def get_user_profile(user: UserDB = Depends(require_current_user)):
-    return UserResponse(
-        id=user.id,
-        email=user.email,
-        full_name=user.full_name,
+    return _user_response(user)
+
+
+# --- MFA (TOTP) -----------------------------------------------------------------------------------------------
+
+
+def _mfa_enrollment_actor(
+    auth: HTTPAuthorizationCredentials | None = Depends(security_bearer),
+    db: Session = Depends(get_db),
+) -> tuple[UserDB, dict | None]:
+    """Accepts a normal access token, or the short-lived mfa_enroll token from a login in an MFA-required org."""
+    raw = auth.credentials if (auth and auth.credentials) else None
+    payload = decode_access_token(raw) if raw else None
+    if payload and payload.get("token_type") == "mfa_enroll":
+        user, enroll_payload = _decode_mfa_token(raw, "mfa_enroll", db)
+        return user, enroll_payload
+    if payload and payload.get("token_type") in (None, "access"):
+        user = _resolve_user_from_payload(payload, db)
+        if user:
+            return user, None
+    raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required.")
+
+
+@router.post("/mfa/verify", response_model=TokenResponse)
+def verify_mfa_login(body: MfaVerifyRequest, request: Request, db: Session = Depends(get_db)):
+    """Second login step: exchanges the mfa_challenge token plus a TOTP or recovery code for a session."""
+    user, payload = _decode_mfa_token(body.mfa_token, "mfa_challenge", db)
+    client_ip = get_client_ip(request)
+    try:
+        method = mfa_service.verify_second_factor(db, user, body.code)
+    except HTTPException as exc:
+        record_audit_event(
+            db,
+            action="AUTH_MFA_VERIFY",
+            org_id=user.org_id or "org-default",
+            actor_id=user.id,
+            actor_email=user.email,
+            target="session",
+            result="FAILURE",
+            ip_address=client_ip,
+            details=f"status={exc.status_code}",
+        )
+        raise
+    if not consume_token_jti_once(payload.get("jti"), payload.get("exp"), db):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="MFA session expired. Sign in again.")
+    record_audit_event(
+        db,
+        action="AUTH_LOGIN",
         org_id=user.org_id or "org-default",
-        role=user.role or "viewer",
-        created_at=user.created_at or "",
+        actor_id=user.id,
+        actor_email=user.email,
+        target="session",
+        result="SUCCESS",
+        ip_address=client_ip,
+        details=f"mfa={method}",
     )
+    return _issue_session(user)
+
+
+@router.get("/mfa/status")
+def get_mfa_status(db: Session = Depends(get_db), user: UserDB = Depends(require_current_user)):
+    return mfa_service.mfa_status(db, user)
+
+
+@router.post("/mfa/setup")
+def start_mfa_setup(
+    db: Session = Depends(get_db),
+    actor: tuple[UserDB, dict | None] = Depends(_mfa_enrollment_actor),
+):
+    """Creates a pending TOTP secret and returns it with an otpauth:// URI for the authenticator app."""
+    user, _ = actor
+    if user.mfa_enabled:
+        raise HTTPException(status_code=400, detail="MFA is already enabled. Disable it first to re-enroll.")
+    return mfa_service.begin_enrollment(db, user)
+
+
+@router.post("/mfa/enable")
+def enable_mfa(
+    body: MfaCodeRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: tuple[UserDB, dict | None] = Depends(_mfa_enrollment_actor),
+):
+    """Confirms the pending secret with a code. Returns recovery codes once; enrollment-at-login also gets a session."""
+    user, enroll_payload = actor
+    if user.mfa_enabled:
+        raise HTTPException(status_code=400, detail="MFA is already enabled.")
+    codes = mfa_service.complete_enrollment(db, user, body.code)
+    record_audit_event(
+        db,
+        action="AUTH_MFA_ENABLE",
+        org_id=user.org_id or "org-default",
+        actor_id=user.id,
+        actor_email=user.email,
+        target=user.id,
+        result="SUCCESS",
+        ip_address=get_client_ip(request),
+    )
+    result: dict = {"enabled": True, "recovery_codes": codes}
+    if enroll_payload is not None:
+        if not consume_token_jti_once(enroll_payload.get("jti"), enroll_payload.get("exp"), db):
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="MFA session expired. Sign in again.")
+        result["session"] = _issue_session(user).model_dump()
+    return result
+
+
+@router.post("/mfa/disable")
+def disable_mfa(
+    body: MfaDisableRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: UserDB = Depends(require_current_user),
+):
+    """Turns MFA off after re-checking the password and a current code. Refused while the org requires MFA."""
+    if mfa_service.org_requires_mfa(db, user.org_id):
+        raise HTTPException(status_code=403, detail="Your organization requires MFA; it cannot be turned off.")
+    if not user.hashed_password or not verify_password(body.password, user.hashed_password):
+        raise HTTPException(status_code=400, detail="Password is incorrect.")
+    mfa_service.verify_second_factor(db, user, body.code)
+    mfa_service.disable_mfa(db, user)
+    record_audit_event(
+        db,
+        action="AUTH_MFA_DISABLE",
+        org_id=user.org_id or "org-default",
+        actor_id=user.id,
+        actor_email=user.email,
+        target=user.id,
+        result="SUCCESS",
+        ip_address=get_client_ip(request),
+    )
+    return {"enabled": False}
+
+
+@router.post("/mfa/recovery-codes")
+def regenerate_mfa_recovery_codes(
+    body: MfaCodeRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: UserDB = Depends(require_current_user),
+):
+    """Replaces all recovery codes after checking a current authenticator code."""
+    codes = mfa_service.regenerate_recovery_codes(db, user, body.code)
+    record_audit_event(
+        db,
+        action="AUTH_MFA_RECOVERY_CODES_REGENERATED",
+        org_id=user.org_id or "org-default",
+        actor_id=user.id,
+        actor_email=user.email,
+        target=user.id,
+        result="SUCCESS",
+        ip_address=get_client_ip(request),
+    )
+    return {"recovery_codes": codes}
+
+
+@org_router.get("/security")
+def get_org_security_policy(db: Session = Depends(get_db), user: UserDB = Depends(require_current_user)):
+    if (user.role or "viewer").lower() != "admin":
+        raise HTTPException(status_code=403, detail="Only organization admins can view security settings.")
+    org_id = user.org_id or "org-default"
+    return {"org_id": org_id, "require_mfa": mfa_service.org_requires_mfa(db, org_id)}
+
+
+@org_router.put("/security")
+def update_org_security_policy(
+    payload: OrgSecurityUpdate,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: UserDB = Depends(require_current_user),
+):
+    """Turns the org-wide MFA requirement on or off (admin only)."""
+    if (user.role or "viewer").lower() != "admin":
+        raise HTTPException(status_code=403, detail="Only organization admins can change security settings.")
+    org_id = user.org_id or "org-default"
+    result = mfa_service.set_org_requires_mfa(db, org_id, payload.require_mfa)
+    record_audit_event(
+        db,
+        action="ORG_SECURITY_UPDATE",
+        org_id=org_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        target=org_id,
+        result="SUCCESS",
+        ip_address=get_client_ip(request),
+        details=f"require_mfa={payload.require_mfa}",
+    )
+    return result
+
+
+@org_router.post("/members/{member_id}/mfa/reset")
+def reset_member_mfa(
+    member_id: str,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: UserDB = Depends(require_current_user),
+):
+    """Clears another member's MFA (lost device). They re-enroll at next sign-in if the org requires MFA."""
+    if (user.role or "viewer").lower() != "admin":
+        raise HTTPException(status_code=403, detail="Only organization admins can reset member MFA.")
+    if member_id == user.id:
+        raise HTTPException(status_code=400, detail="Use your own MFA settings to change your MFA.")
+    org_id = user.org_id or "org-default"
+    member = db.query(UserDB).filter(UserDB.id == member_id, UserDB.org_id == org_id).first()
+    if not member:
+        raise HTTPException(status_code=404, detail="Member not found.")
+    mfa_service.disable_mfa(db, member)
+    record_audit_event(
+        db,
+        action="ORG_MEMBER_MFA_RESET",
+        org_id=org_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        target=member.id,
+        result="SUCCESS",
+        ip_address=get_client_ip(request),
+    )
+    return {"id": member.id, "mfa_enabled": False}
 
 
 @org_router.post("/invites")

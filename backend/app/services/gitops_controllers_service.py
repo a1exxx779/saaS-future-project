@@ -14,7 +14,7 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app.core.crypto import decrypt_secret, encrypt_secret
-from app.core.egress import pinned_dns_context, safe_async_http_client, validate_outbound_url
+from app.core.egress import safe_async_http_client, safe_sync_http_client, validate_outbound_url
 from app.core.security import validate_k8s_name
 from app.db.models import UserDB, load_org_setting, save_org_setting
 from app.services.audit import record_audit_event
@@ -47,11 +47,13 @@ def bounded_sync_http_get(
     timeout: float = 2.5,
     follow_redirects: bool = False,
 ) -> Any:
-    """Streams at most MAX_MANIFEST_BYTES with trust_env=False unless http_get_fn is a test double."""
+    """Streams at most MAX_MANIFEST_BYTES through the IP-pinned sync egress client (SSRF-validated, no redirects,
+    no proxy env). A test double for http_get_fn still gets the URL validated first."""
     if http_get_fn is not _ORIG_HTTPX_GET:
+        validate_outbound_url(url, allow_local_ollama=False)
         return http_get_fn(url, headers=headers, timeout=timeout, follow_redirects=follow_redirects)
 
-    with httpx.Client(trust_env=False, timeout=timeout, follow_redirects=follow_redirects) as client:
+    with safe_sync_http_client(url, timeout=timeout) as client:
         with client.stream("GET", url, headers=headers) as stream:
             cl_header = stream.headers.get("Content-Length")
             if cl_header:
@@ -453,10 +455,9 @@ def render_kustomize_workloads_from_base(
     for fname in ("kustomization.yaml", "kustomization.yml"):
         url = f"{base_url}/{fname}"
         try:
-            with pinned_dns_context(url, allow_local_ollama=False):
-                resp = bounded_sync_http_get(
-                    url, http_get_fn=http_get_fn, headers=headers, timeout=2.5, follow_redirects=False
-                )
+            resp = bounded_sync_http_get(
+                url, http_get_fn=http_get_fn, headers=headers, timeout=2.5, follow_redirects=False
+            )
             if resp.status_code == 200:
                 raw_kust = _extract_bounded_yaml_text(resp)
                 if raw_kust.strip():
@@ -503,10 +504,9 @@ def render_kustomize_workloads_from_base(
             continue
         res_url = f"{base_url}/{ref}"
         try:
-            with pinned_dns_context(res_url, allow_local_ollama=False):
-                resp = bounded_sync_http_get(
-                    res_url, http_get_fn=http_get_fn, headers=headers, timeout=2.5, follow_redirects=False
-                )
+            resp = bounded_sync_http_get(
+                res_url, http_get_fn=http_get_fn, headers=headers, timeout=2.5, follow_redirects=False
+            )
             if resp.status_code != 200:
                 continue
             raw_res = _extract_bounded_yaml_text(resp)
@@ -576,10 +576,9 @@ def render_helm_workloads_from_base(
 
     try:
         chart_url = f"{base_url}/Chart.yaml"
-        with pinned_dns_context(chart_url, allow_local_ollama=False):
-            c_resp = bounded_sync_http_get(
-                chart_url, http_get_fn=http_get_fn, headers=headers, timeout=2.5, follow_redirects=False
-            )
+        c_resp = bounded_sync_http_get(
+            chart_url, http_get_fn=http_get_fn, headers=headers, timeout=2.5, follow_redirects=False
+        )
         if c_resp.status_code != 200:
             return {}
         raw_chart = _extract_bounded_yaml_text(c_resp)
@@ -594,10 +593,9 @@ def render_helm_workloads_from_base(
 
     try:
         val_url = f"{base_url}/values.yaml"
-        with pinned_dns_context(val_url, allow_local_ollama=False):
-            v_resp = bounded_sync_http_get(
-                val_url, http_get_fn=http_get_fn, headers=headers, timeout=2.5, follow_redirects=False
-            )
+        v_resp = bounded_sync_http_get(
+            val_url, http_get_fn=http_get_fn, headers=headers, timeout=2.5, follow_redirects=False
+        )
         if v_resp.status_code == 200:
             raw_vals = _extract_bounded_yaml_text(v_resp)
             if raw_vals.strip():
@@ -612,10 +610,9 @@ def render_helm_workloads_from_base(
     # 1. Attempt rendering templates/deployment.yaml if present
     try:
         tmpl_url = f"{base_url}/templates/deployment.yaml"
-        with pinned_dns_context(tmpl_url, allow_local_ollama=False):
-            t_resp = bounded_sync_http_get(
-                tmpl_url, http_get_fn=http_get_fn, headers=headers, timeout=2.5, follow_redirects=False
-            )
+        t_resp = bounded_sync_http_get(
+            tmpl_url, http_get_fn=http_get_fn, headers=headers, timeout=2.5, follow_redirects=False
+        )
         if t_resp.status_code == 200:
             raw_tmpl = _extract_bounded_yaml_text(t_resp)
             if raw_tmpl.strip():

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import uuid
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import asynccontextmanager
 
 from fastapi.testclient import TestClient
 
@@ -91,11 +91,11 @@ spec:
             return _FakeSyncResp(200, base_deployment_yaml)
         return _FakeSyncResp(404, "")
 
-    @contextmanager
-    def _noop_pin(url: str, **kwargs):
-        yield url
-
-    monkeypatch.setattr("app.services.gitops_controllers_service.pinned_dns_context", _noop_pin)
+    # Keep URL validation hermetic: made-up hosts "resolve" to a public IP.
+    monkeypatch.setattr(
+        "app.core.egress._resolve_and_validate_addrinfo",
+        lambda host, port, **kw: [(2, 1, 6, "", ("93.184.216.34", int(port)))],
+    )
 
     db = SessionLocal()
     try:
@@ -186,11 +186,11 @@ spec:
             return _FakeSyncResp(200, tmpl_deploy)
         return _FakeSyncResp(404, "")
 
-    @contextmanager
-    def _noop_pin(url: str, **kwargs):
-        yield url
-
-    monkeypatch.setattr("app.services.gitops_controllers_service.pinned_dns_context", _noop_pin)
+    # Keep URL validation hermetic: made-up hosts "resolve" to a public IP.
+    monkeypatch.setattr(
+        "app.core.egress._resolve_and_validate_addrinfo",
+        lambda host, port, **kw: [(2, 1, 6, "", ("93.184.216.34", int(port)))],
+    )
 
     db = SessionLocal()
     try:

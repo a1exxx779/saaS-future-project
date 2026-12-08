@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { apiFetch } from '../api/client';
 import { Settings, Key, Trash2, Shield, Bot, Sparkles, Check, AlertCircle, Eye, EyeOff, Zap, Plug, GitBranch, RefreshCw, Download } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
+import MfaSettingsCard from '../components/MfaSettingsCard';
 
 export default function SettingsPage({
   user = null,
@@ -368,6 +369,8 @@ export default function SettingsPage({
           </div>
         </div>
       </div>
+
+      {user && <MfaSettingsCard triggerToast={triggerToast} />}
 
       {/* Main Grid */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '20px' }}>

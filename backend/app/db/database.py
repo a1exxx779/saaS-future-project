@@ -130,6 +130,18 @@ def init_db():
                 if "oidc_sub" not in user_cols:
                     conn.execute(text("ALTER TABLE users ADD COLUMN oidc_sub VARCHAR"))
                     conn.execute(text("CREATE INDEX IF NOT EXISTS ix_users_oidc_sub ON users (oidc_sub)"))
+        mfa_cols = {
+            "mfa_enabled": "BOOLEAN NOT NULL DEFAULT FALSE",  # FALSE works on SQLite and Postgres
+            "mfa_secret_enc": "VARCHAR",
+            "mfa_pending_secret_enc": "VARCHAR",
+            "mfa_recovery_hashes": "TEXT",
+            "mfa_last_step": "INTEGER",
+        }
+        missing_mfa = [c for c in mfa_cols if c not in user_cols]
+        if missing_mfa:
+            with engine.begin() as conn:
+                for col in missing_mfa:
+                    conn.execute(text(f"ALTER TABLE users ADD COLUMN {col} {mfa_cols[col]}"))
     if inspector.has_table("incident_memories"):
         mem_cols = {c["name"] for c in inspector.get_columns("incident_memories")}
         if "org_id" not in mem_cols:

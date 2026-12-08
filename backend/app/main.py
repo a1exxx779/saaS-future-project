@@ -19,6 +19,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.api.routes import router
 from app.api.telemetry_routes import broadcaster
+from app.core.body_limit import BodySizeLimitMiddleware
 from app.core.observability import (
     configure_structured_logging,
     init_opentelemetry,
@@ -231,6 +232,19 @@ tags_metadata = [
     },
 ]
 
+def _api_docs_enabled() -> bool:
+    """Interactive docs and the OpenAPI schema are dev-only unless API_DOCS_ENABLED=true is set explicitly."""
+    explicit = os.getenv("API_DOCS_ENABLED", "").strip().lower()
+    if explicit in {"1", "true", "yes", "on"}:
+        return True
+    if explicit in {"0", "false", "no", "off"}:
+        return False
+    env_name = os.getenv("ENVIRONMENT", os.getenv("ENV", "development")).strip().lower()
+    return env_name in {"development", "dev", "local", "test"}
+
+
+API_DOCS_ENABLED = _api_docs_enabled()
+
 app = FastAPI(
     title="ZELQORA — Kubernetes Fleet Intelligence Engine",
     description=(
@@ -240,6 +254,9 @@ app = FastAPI(
     version=APP_VERSION,
     openapi_tags=tags_metadata,
     lifespan=lifespan,
+    docs_url="/docs" if API_DOCS_ENABLED else None,
+    redoc_url="/redoc" if API_DOCS_ENABLED else None,
+    openapi_url="/openapi.json" if API_DOCS_ENABLED else None,
 )
 
 # Gzip compression middleware (compress API responses > 500 bytes)
@@ -247,6 +264,8 @@ app.add_middleware(GZipMiddleware, minimum_size=500)
 app.add_middleware(RateLimitMiddleware)
 app.add_middleware(ObservabilityMiddleware)
 init_opentelemetry(app)
+# Outside every app middleware (inside CORS, so 413s still carry CORS headers): caps all request bodies.
+app.add_middleware(BodySizeLimitMiddleware)
 
 cors_origins_env = os.getenv("CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173")
 allow_origins = [o.strip() for o in cors_origins_env.split(",") if o.strip()]
@@ -270,8 +289,8 @@ def root():
         "version": APP_VERSION,
         "status": "Operational",
         "uptime_seconds": round(time.time() - _STARTUP_TIME, 1),
-        "docs_url": "/docs",
-        "openapi_url": "/openapi.json",
+        "docs_url": "/docs" if API_DOCS_ENABLED else None,
+        "openapi_url": "/openapi.json" if API_DOCS_ENABLED else None,
     }
 
 
