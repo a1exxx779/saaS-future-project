@@ -1,4 +1,3 @@
-import asyncio
 import hashlib
 import json
 import logging
@@ -407,21 +406,14 @@ def register_cluster(
         details=f"name={req.name}, mode={conn_mode}",
     )
 
-    try:
-        loop = asyncio.get_event_loop()
-        if loop.is_running():
-            asyncio.create_task(
-                broadcaster.broadcast({
-                    "event": "CLUSTER_CREATED",
-                    "org_id": user.org_id,
-                    "cluster_id": new_id,
-                    "cluster_name": req.name,
-                    "cluster_data": overview.model_dump(),
-                    "timestamp": datetime.now(timezone.utc).isoformat(),
-                })
-            )
-    except Exception as exc:
-        logging.getLogger(__name__).warning("Cluster route background operation failed: %s", exc)
+    broadcaster.publish_nowait({
+        "event": "CLUSTER_CREATED",
+        "org_id": user.org_id,
+        "cluster_id": new_id,
+        "cluster_name": req.name,
+        "cluster_data": overview.model_dump(),
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    })
 
     return overview
 
@@ -568,20 +560,13 @@ def delete_all_clusters(
         details=f"deleted_count={count}",
     )
 
-    try:
-        loop = asyncio.get_event_loop()
-        if loop.is_running():
-            asyncio.create_task(
-                broadcaster.broadcast({
-                    "event": "CLUSTER_DELETED",
-                    "org_id": user.org_id,
-                    "cluster_id": "all",
-                    "cluster_name": "all",
-                    "timestamp": datetime.now(timezone.utc).isoformat(),
-                })
-            )
-    except Exception as exc:
-        logging.getLogger(__name__).warning("Cluster route background operation failed: %s", exc)
+    broadcaster.publish_nowait({
+        "event": "CLUSTER_DELETED",
+        "org_id": user.org_id,
+        "cluster_id": "all",
+        "cluster_name": "all",
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    })
 
     return {
         "status": "ALL_DELETED",
@@ -625,20 +610,13 @@ def delete_cluster(
     )
 
 
-    try:
-        loop = asyncio.get_event_loop()
-        if loop.is_running():
-            asyncio.create_task(
-                broadcaster.broadcast({
-                    "event": "CLUSTER_DELETED",
-                    "org_id": user.org_id,
-                    "cluster_id": cluster_id,
-                    "cluster_name": cluster_name,
-                    "timestamp": datetime.now(timezone.utc).isoformat(),
-                })
-            )
-    except Exception as exc:
-        logging.getLogger(__name__).warning("Cluster route background operation failed: %s", exc)
+    broadcaster.publish_nowait({
+        "event": "CLUSTER_DELETED",
+        "org_id": user.org_id,
+        "cluster_id": cluster_id,
+        "cluster_name": cluster_name,
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    })
 
     return {
         "status": "DELETED",

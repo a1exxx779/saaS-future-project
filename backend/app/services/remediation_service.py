@@ -44,14 +44,10 @@ logger = logging.getLogger(__name__)
 
 def fire_and_forget_broadcast(payload: dict[str, Any]) -> None:
     """Dispatches a non-blocking SSE event to the active event loop if running."""
-    import asyncio
-
     try:
         from app.api.telemetry_routes import broadcaster
 
-        loop = asyncio.get_event_loop()
-        if loop.is_running():
-            asyncio.create_task(broadcaster.broadcast(payload))
+        broadcaster.publish_nowait(payload)
     except Exception as exc:
         logger.warning("Non-blocking SSE broadcast failed (%s)", type(exc).__name__)
 

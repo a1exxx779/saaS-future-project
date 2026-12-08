@@ -137,6 +137,9 @@ class EventBroadcaster:
         self._channel_name = "zelqora:telemetry:events"
         self._listen_task = None
         self._is_closing = False
+        # Event loop that owns the SSE listener queues; captured at startup so sync (threadpool) routes can publish
+        self._loop: Optional[asyncio.AbstractEventLoop] = None
+        self._pending_tasks: set = set()
 
     def subscribe(self) -> asyncio.Queue:
         q: asyncio.Queue = asyncio.Queue(maxsize=256)
@@ -147,7 +150,9 @@ class EventBroadcaster:
         self._listeners.discard(q)
 
     async def start(self):
-        """Starts the background Redis listener task if a Redis URL is configured."""
+        """Captures the serving event loop and starts the background Redis listener task if a Redis URL is configured."""
+        self._loop = asyncio.get_running_loop()
+        self._is_closing = False
         if self.redis_url and not self._listen_task and not self._is_closing:
             self._listen_task = asyncio.create_task(self._start_listener())
 
@@ -220,6 +225,37 @@ class EventBroadcaster:
             except Exception as exc:
                 logging.getLogger(__name__).warning("Redis pubsub publish failed: %s", exc)
                 metrics_registry.inc_error("telemetry_redis_pubsub")
+
+    def publish_nowait(self, event_data: dict) -> bool:
+        """Schedules a broadcast without awaiting it, from either the event loop or a sync route's worker thread.
+
+        Sync FastAPI routes run in a threadpool with no event loop, so asyncio.get_event_loop() raises there and
+        events were silently dropped. Hand the coroutine to the captured serving loop instead (asyncio.Queue is
+        not thread-safe, so the fan-out must run on that loop). Returns False if no loop is available.
+        """
+        try:
+            try:
+                running = asyncio.get_running_loop()
+            except RuntimeError:
+                running = None
+
+            if running is not None:
+                task = running.create_task(self.broadcast(event_data))
+                self._pending_tasks.add(task)
+                task.add_done_callback(self._pending_tasks.discard)
+                return True
+
+            loop = self._loop
+            if loop is not None and loop.is_running() and not loop.is_closed() and not self._is_closing:
+                asyncio.run_coroutine_threadsafe(self.broadcast(event_data), loop)
+                return True
+        except Exception as exc:
+            logging.getLogger(__name__).warning("Failed to schedule SSE broadcast %s: %s", event_data.get("event"), exc)
+            metrics_registry.inc_error("telemetry_broadcast")
+            return False
+
+        logging.getLogger(__name__).debug("SSE broadcast skipped (no serving event loop): %s", event_data.get("event"))
+        return False
 
     async def close(self):
         """Gracefully cancels listener tasks and disconnects the Redis client."""
