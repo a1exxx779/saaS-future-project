@@ -30,6 +30,9 @@
   --accent-blue: #3B82F6;
   --accent-purple: #8B5CF6;
   --accent-cyan: #06B6D4;
+  --accent-green: #10B981;
+  --accent-amber: #F59E0B;
+  --accent-red: #EF4444;
 
   --status-healthy: #10B981;
   --status-healthy-fg: #34D399;
@@ -189,6 +192,11 @@
 .zq-banner--healthy {
   background: var(--status-healthy-bg);
   border: 1px solid var(--status-healthy);
+}
+
+.zq-banner--warning {
+  background: var(--status-warning-bg);
+  border: 1px solid var(--status-warning);
 }
 
 .zq-banner--critical {

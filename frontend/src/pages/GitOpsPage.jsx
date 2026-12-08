@@ -7,6 +7,8 @@ import BranchCombobox from '../components/BranchCombobox';
 export default function GitOpsPage({ clusters, setShowGitOpsModal }) {
   const [activeBranch, setActiveBranch] = useState('main');
   const [repoUrl, setRepoUrl] = useState('github.com/a1exxx779/saaS-future-project');
+  const [manifestPath, setManifestPath] = useState('k8s/overlays/production');
+  const [savingPath, setSavingPath] = useState(false);
   const [availableBranches, setAvailableBranches] = useState(['main', 'develop', 'master', 'staging', 'release/v1.0']);
   const [liveStatus, setLiveStatus] = useState(null);
   const [driftMeta, setDriftMeta] = useState(null);
@@ -24,12 +26,15 @@ export default function GitOpsPage({ clusters, setShowGitOpsModal }) {
   const [savingCfg, setSavingCfg] = useState(false);
   const [cfgFeedback, setCfgFeedback] = useState(null);
 
-  const loadLiveControllers = useCallback(async () => {
+  const loadLiveControllers = useCallback(async (branchOverride = null) => {
     setLoadingLive(true);
     try {
+      const driftUrl = branchOverride
+        ? `/api/v1/gitops/drift?branch=${encodeURIComponent(branchOverride)}`
+        : '/api/v1/gitops/drift';
       const [liveRes, driftRes] = await Promise.all([
         apiFetch('/api/v1/gitops/controllers/live'),
-        apiFetch('/api/v1/gitops/drift'),
+        apiFetch(driftUrl),
       ]);
       if (liveRes.ok) {
         setLiveStatus(await liveRes.json());
@@ -46,10 +51,12 @@ export default function GitOpsPage({ clusters, setShowGitOpsModal }) {
 
   useEffect(() => {
     apiFetch('/api/v1/gitops/config')
-      .then((res) => res.json())
+      .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
+        if (!data) return;
         if (data.target_branch) setActiveBranch(data.target_branch);
         if (data.repo_url) setRepoUrl(data.repo_url);
+        if (data.manifest_path) setManifestPath(data.manifest_path);
         if (data.available_branches) setAvailableBranches(data.available_branches);
       })
       .catch((err) => console.warn('GitOps config fetch error:', err));
@@ -71,14 +78,39 @@ export default function GitOpsPage({ clusters, setShowGitOpsModal }) {
     loadLiveControllers();
   }, [loadLiveControllers]);
 
-  const handleSwitchBranch = (branch) => {
+  const handleSwitchBranch = async (branch) => {
     soundFx.playClick();
     setActiveBranch(branch);
-    apiFetch('/api/v1/gitops/config', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ target_branch: branch }),
-    }).catch((e) => console.warn(e));
+    try {
+      await apiFetch('/api/v1/gitops/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ target_branch: branch }),
+      });
+    } catch (e) {
+      console.warn(e);
+    }
+    loadLiveControllers(branch);
+  };
+
+  const handleSaveManifestPath = async (e) => {
+    e.preventDefault();
+    soundFx.playClick();
+    setSavingPath(true);
+    try {
+      const res = await apiFetch('/api/v1/gitops/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ manifest_path: manifestPath.trim() }),
+      });
+      if (res.ok) {
+        loadLiveControllers(activeBranch);
+      }
+    } catch (err) {
+      console.warn(err);
+    } finally {
+      setSavingPath(false);
+    }
   };
 
   const handleSaveControllers = async (e) => {
@@ -169,7 +201,7 @@ export default function GitOpsPage({ clusters, setShowGitOpsModal }) {
           >
             <Settings size={15} /> Controller APIs
           </button>
-          <button type="button" className="btn btn-secondary" onClick={loadLiveControllers} disabled={loadingLive}>
+          <button type="button" className="btn btn-secondary" onClick={() => loadLiveControllers(activeBranch)} disabled={loadingLive}>
             <RefreshCw size={15} /> {loadingLive ? 'Syncing...' : 'Refresh'}
           </button>
           <button
@@ -290,6 +322,27 @@ export default function GitOpsPage({ clusters, setShowGitOpsModal }) {
           <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Target Repository:</span>
           <code style={{ fontSize: '0.82rem', color: 'var(--accent-cyan)' }}>{repoUrl}</code>
         </div>
+
+        <form onSubmit={handleSaveManifestPath} style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Manifest Path:</span>
+          <input
+            type="text"
+            className="form-input"
+            aria-label="GitOps manifest path"
+            value={manifestPath}
+            onChange={(e) => setManifestPath(e.target.value)}
+            placeholder="k8s/overlays/production"
+            style={{ width: '210px', padding: '5px 10px', fontSize: '0.8rem', fontFamily: 'var(--font-mono)' }}
+          />
+          <button
+            type="submit"
+            className="btn btn-secondary"
+            disabled={savingPath}
+            style={{ padding: '5px 10px', fontSize: '0.76rem' }}
+          >
+            {savingPath ? 'Saving...' : 'Apply Path'}
+          </button>
+        </form>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
           <GitCommit size={15} color="#34D399" />

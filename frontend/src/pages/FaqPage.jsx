@@ -33,15 +33,15 @@ const FAQ_DATA = [
     steps: [
       {
         title: 'Option A: Zero-Dependency Python Daemon (Easiest for Local / KinD)',
-        code: 'python agent.py --cluster="My-Cluster" --url=http://127.0.0.1:8000/api/v1/telemetry/push'
+        code: 'curl -fsSL http://127.0.0.1:8000/agent.py -o agent.py\npython3 agent.py --url="http://127.0.0.1:8000" --token="<YOUR_CLUSTER_TOKEN>" --cluster="My-Cluster" --interval=15'
       },
       {
         title: 'Option B: Production Helm 3 Chart',
-        code: 'helm repo add zelqora https://charts.zelqora.io\nhelm install zelqora-agent zelqora/k8s-pulse --set zelqora.endpoint="https://your-zelqora.app/api/v1/telemetry/push" --set zelqora.token="<YOUR_TOKEN>"'
+        code: 'helm upgrade --install k8s-pulse-agent ./charts/k8s-pulse-agent --namespace zelqora-system --create-namespace \\\n  --set saasUrl="https://your-zelqora.app" \\\n  --set clusterToken="<YOUR_CLUSTER_TOKEN>" \\\n  --set clusterName="Production-Cluster" \\\n  --set rbac.profile="remediation"'
       },
       {
-        title: 'Option C: Standalone Kubernetes Manifest',
-        code: 'kubectl apply -f https://raw.githubusercontent.com/a1exxx779/saaS-future-project/main/deploy/agent-daemonset.yaml'
+        title: 'Option C: Read-Only RBAC Profile (Zero Write Verbs)',
+        code: 'helm upgrade --install k8s-pulse-agent ./charts/k8s-pulse-agent --namespace zelqora-system --create-namespace \\\n  --set saasUrl="https://your-zelqora.app" \\\n  --set clusterToken="<YOUR_CLUSTER_TOKEN>" \\\n  --set rbac.profile="readonly"'
       }
     ],
     tip: 'Once started, your cluster appears in your 3D Galaxy view in under 5 seconds.'
@@ -120,7 +120,7 @@ const FAQ_DATA = [
     badgeText: '#34D399',
     question: 'Does ZELQORA have access to our Kubernetes Secrets, ConfigMaps, or Customer Data?',
     tags: ['secrets', 'privacy', 'pii', 'gdpr', 'rbac', 'configmaps'],
-    answer: `**Zero access.** The ZELQORA agent operates under a scoped, least-privilege Kubernetes \`ClusterRole\`. It is explicitly forbidden from reading \`secrets\`, \`configmaps\`, database tables, or persistent volume storage payloads. Only high-level infrastructure telemetry (pod status, restart counts, crash exit codes like 137, and node CPU/memory gauges) is collected.`
+    answer: `**Kubernetes Secrets and application databases are never read.** The ZELQORA agent operates under a scoped, least-privilege Kubernetes \`ClusterRole\` with zero permissions on \`secrets\` or persistent volume payloads. Referenced \`configmaps\` are hashed locally in-cluster using SHA-256 strictly to detect configuration drift—raw ConfigMap values are never transmitted to ZELQORA.`
   },
   {
     id: 'outbound-vs-inbound',
@@ -260,9 +260,9 @@ const FAQ_DATA = [
     badgeColor: 'rgba(236, 72, 153, 0.2)',
     badgeBorder: 'rgba(236, 72, 153, 0.4)',
     badgeText: '#F472B6',
-    question: 'How does the AI Copilot diagnose root causes without reading application logs?',
+    question: 'How does the AI Copilot protect sensitive log and secret data during root-cause diagnosis?',
     tags: ['ai', 'copilot', 'privacy', 'telemetry', 'rca', 'llm'],
-    answer: `ZELQORA uses **Telemetry-Grounded Diagnostics**. Rather than ingesting sensitive application logs or customer payloads, the AI analyzes structured failure signatures: \`Pod Name + Namespace + Exit Code (e.g. OOM 137 / Error 1) + Last State Reason + Resource Limits vs Usage\`. This provides accurate root-cause identification while preserving 100% data privacy.`
+    answer: `ZELQORA uses **Telemetry-Grounded Diagnostics with Automatic Secret Redaction**. Primary root-cause classification runs on structured failure signatures (\`Pod Name + Namespace + Exit Code + Last State Reason + Resource Limits vs Usage\`). When crash \`log_tail\` lines or optional organization-configured Prometheus/Loki queries are included, the agent automatically scrubs tokens, passwords, Bearer headers, and API keys before transmission.`
   }
 ];
 

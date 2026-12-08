@@ -5,7 +5,7 @@ import { soundFx } from '../utils/audioFx';
 import BranchCombobox from './BranchCombobox';
 import Modal from './Modal';
 
-export default function GitOpsDriftModal({ onClose }) {
+export default function GitOpsDriftModal({ clusters = [], onClose, triggerToast = null }) {
   const [loading, setLoading] = useState(true);
   const [driftData, setDriftData] = useState(null);
   const [syncingId, setSyncingId] = useState(null);
@@ -14,6 +14,7 @@ export default function GitOpsDriftModal({ onClose }) {
   
   // Plug and Play Repo Connector State
   const [repoUrlInput, setRepoUrlInput] = useState('');
+  const [manifestPathInput, setManifestPathInput] = useState('k8s/overlays/production');
   const [authTokenInput, setAuthTokenInput] = useState('');
   const [showConnectorForm, setShowConnectorForm] = useState(false);
   const [isConnectingRepo, setIsConnectingRepo] = useState(false);
@@ -32,6 +33,7 @@ export default function GitOpsDriftModal({ onClose }) {
         if (data.target_branch) setTargetBranch(data.target_branch);
         if (data.available_branches) setAvailableBranches(data.available_branches);
         if (data.git_repo_url) setRepoUrlInput((prev) => prev || data.git_repo_url);
+        if (data.manifest_path) setManifestPathInput(data.manifest_path);
       } else {
         setDriftData(getFallbackDriftData(branchToFetch));
       }
@@ -66,6 +68,13 @@ export default function GitOpsDriftModal({ onClose }) {
       });
       const data = await res.json();
       if (res.ok && data.ok) {
+        if (manifestPathInput.trim()) {
+          await apiFetch('/api/v1/gitops/config', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ manifest_path: manifestPathInput.trim() }),
+          }).catch(() => {});
+        }
         soundFx.playSuccess();
         setAvailableBranches(data.branches || ['main']);
         setTargetBranch(data.default_branch || 'main');
@@ -89,28 +98,88 @@ export default function GitOpsDriftModal({ onClose }) {
     fetchDrift(newBranch);
   };
 
-  const handleSyncDrift = (drift) => {
+  const executeDriftReconcile = async (drift) => {
+    const clusterName = drift.cluster_name || drift.cluster;
+    const resourceName = drift.resource_name || drift.deployment || 'workload';
+    const namespace = drift.namespace || 'default';
+    const matchingCluster = (clusters || []).find(
+      (c) => c.name === clusterName || (c.cluster_id || c.id) === drift.cluster_id
+    );
+
+    if (!matchingCluster || String(resourceName).startsWith('configmap/')) {
+      if (drift.gitops_sync_command && navigator?.clipboard?.writeText) {
+        navigator.clipboard.writeText(drift.gitops_sync_command).catch(() => {});
+      }
+      if (triggerToast) {
+        triggerToast(`Copied GitOps sync command for ${resourceName} to clipboard.`, 'info');
+      }
+      return 'COPIED';
+    }
+
+    const cid = matchingCluster.cluster_id || matchingCluster.id;
+    const res = await apiFetch(
+      `/api/v1/clusters/${encodeURIComponent(cid)}/self-heal?pod_name=${encodeURIComponent(resourceName)}&namespace=${encodeURIComponent(namespace)}&action=restart`,
+      { method: 'POST' }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || ['BLOCKED_BY_POLICY', 'THROTTLED', 'FAILED', 'ERROR'].includes(data?.status)) {
+      throw new Error(data?.detail || data?.policy_reason || data?.message || `Reconcile rejected (HTTP ${res.status})`);
+    }
+    return data?.status || 'QUEUED';
+  };
+
+  const handleSyncDrift = async (drift) => {
     soundFx.playHealSweep();
     const id = (drift.cluster_name || drift.cluster) + '-' + (drift.resource_name || drift.deployment);
     setSyncingId(id);
-    setTimeout(() => {
+    try {
+      const status = await executeDriftReconcile(drift);
+      if (status === 'PENDING_APPROVAL') {
+        if (triggerToast) triggerToast('GitOps reconcile queued for human approval (/approvals).', 'warning');
+      } else {
+        setSyncedIds((prev) => new Set(prev).add(id));
+        soundFx.playSuccess();
+        if (triggerToast && status !== 'COPIED') {
+          triggerToast(`Dispatched GitOps reconciliation for ${drift.resource_name || drift.deployment}.`, 'success');
+        }
+      }
+    } catch (err) {
+      if (triggerToast) triggerToast(err.message || 'Failed to reconcile drift.', 'error');
+    } finally {
       setSyncingId(null);
-      setSyncedIds(prev => new Set(prev).add(id));
-      soundFx.playSuccess();
-    }, 1200);
+    }
   };
 
-  const handleSyncAll = () => {
+  const handleSyncAll = async () => {
+    if (!driftData?.drifts?.length) return;
     soundFx.playHealSweep();
     setSyncingId('ALL');
-    setTimeout(() => {
-      setSyncingId(null);
-      if (driftData?.drifts) {
-        const allIds = new Set(driftData.drifts.map(d => (d.cluster_name || d.cluster) + '-' + (d.resource_name || d.deployment)));
-        setSyncedIds(allIds);
+    const reconciled = new Set(syncedIds);
+    let pendingCount = 0;
+    let errorMsg = null;
+    for (const d of driftData.drifts) {
+      const id = (d.cluster_name || d.cluster) + '-' + (d.resource_name || d.deployment);
+      if (reconciled.has(id)) continue;
+      try {
+        const status = await executeDriftReconcile(d);
+        if (status === 'PENDING_APPROVAL') {
+          pendingCount += 1;
+        } else {
+          reconciled.add(id);
+        }
+      } catch (err) {
+        errorMsg = err.message;
       }
+    }
+    setSyncedIds(reconciled);
+    setSyncingId(null);
+    if (errorMsg && triggerToast) {
+      triggerToast(errorMsg, 'error');
+    } else if (pendingCount > 0 && triggerToast) {
+      triggerToast(`${pendingCount} reconciliation task(s) queued for approval (/approvals).`, 'warning');
+    } else {
       soundFx.playSuccess();
-    }, 1800);
+    }
   };
 
   return (
@@ -217,7 +286,7 @@ export default function GitOpsDriftModal({ onClose }) {
                 <span>Connect Custom GitHub / GitLab / Bitbucket Repository</span>
               </div>
               
-              <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: '14px', marginBottom: '14px', alignItems: 'start' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr 1fr', gap: '14px', marginBottom: '14px', alignItems: 'start' }}>
                 <div>
                   <label style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: 600 }}>
                     Target Git Repository URL
@@ -230,6 +299,19 @@ export default function GitOpsDriftModal({ onClose }) {
                     onChange={(e) => setRepoUrlInput(e.target.value)}
                     style={{ fontSize: '0.82rem', padding: '8px 12px', background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', color: '#A7F3D0', fontFamily: 'monospace', borderRadius: '8px', width: '100%' }}
                     required
+                  />
+                </div>
+                <div>
+                  <label style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: 600 }}>
+                    Manifest / Overlay Path
+                  </label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    placeholder="k8s/overlays/production"
+                    value={manifestPathInput}
+                    onChange={(e) => setManifestPathInput(e.target.value)}
+                    style={{ fontSize: '0.82rem', padding: '8px 12px', background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', color: '#F8FAFC', fontFamily: 'monospace', borderRadius: '8px', width: '100%' }}
                   />
                 </div>
                 <div>

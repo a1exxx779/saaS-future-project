@@ -10,6 +10,7 @@ export default function InUniverseClusterHUD({
 }) {
   const [isRemediating, setIsRemediating] = useState(false);
   const [remediated, setRemediated] = useState(false);
+  const [hudNotice, setHudNotice] = useState(null);
 
   if (!cluster) return null;
 
@@ -20,24 +21,38 @@ export default function InUniverseClusterHUD({
   const handleSelfHeal = async () => {
     soundFx.playClick();
     setIsRemediating(true);
+    setHudNotice(null);
+    const targetIssue = cluster.issues && cluster.issues[0];
+    const podParam = targetIssue?.pod_name ? `pod_name=${encodeURIComponent(targetIssue.pod_name)}&` : '';
+    const nsParam = `namespace=${encodeURIComponent(targetIssue?.namespace || 'default')}`;
     try {
-      const resp = await apiFetch(`/api/v1/clusters/${cluster.cluster_id || cluster.id}/heal`, {
-        method: 'POST'
-      });
-      if (resp.ok) {
+      const resp = await apiFetch(
+        `/api/v1/clusters/${encodeURIComponent(cluster.cluster_id || cluster.id)}/self-heal?${podParam}${nsParam}&action=restart`,
+        { method: 'POST' }
+      );
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || ['BLOCKED_BY_POLICY', 'THROTTLED', 'FAILED', 'ERROR', 'SKIPPED'].includes(data?.status)) {
+        setHudNotice({
+          kind: 'error',
+          text: data?.detail || data?.policy_reason || data?.message || `Remediation blocked (HTTP ${resp.status}).`,
+        });
+      } else if (data?.status === 'PENDING_APPROVAL') {
+        setHudNotice({
+          kind: 'warning',
+          text: data?.message || 'Remediation queued for human approval in the Approvals inbox.',
+        });
+      } else {
         soundFx.playHealSweep();
         setRemediated(true);
       }
-    } catch {
-      // Fallback visual simulation for sandbox
-      setTimeout(() => {
-        soundFx.playHealSweep();
-        setRemediated(true);
-        setIsRemediating(false);
-      }, 1200);
-      return;
+    } catch (err) {
+      setHudNotice({
+        kind: 'error',
+        text: err?.message || 'Unable to reach backend API to execute remediation.',
+      });
+    } finally {
+      setIsRemediating(false);
     }
-    setIsRemediating(false);
   };
 
   const handleFullInspector = () => {
@@ -248,6 +263,22 @@ export default function InUniverseClusterHUD({
               </>
             )}
           </button>
+        )}
+
+        {hudNotice && (
+          <div
+            style={{
+              background: hudNotice.kind === 'warning' ? 'rgba(245, 158, 11, 0.15)' : 'rgba(239, 68, 68, 0.15)',
+              border: `1px solid ${hudNotice.kind === 'warning' ? '#F59E0B' : '#EF4444'}`,
+              borderRadius: '10px',
+              padding: '12px',
+              color: hudNotice.kind === 'warning' ? '#FDE68A' : '#FCA5A5',
+              fontSize: '0.82rem',
+              fontWeight: 600,
+            }}
+          >
+            {hudNotice.text}
+          </div>
         )}
 
         {remediated && (

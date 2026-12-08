@@ -49,9 +49,10 @@ function safeCopyToClipboard(text) {
  *   cluster: import('../types/api').ClusterOverview | null | undefined;
  *   onClose: () => void;
  *   onDeleteCluster?: ((clusterId: string) => void) | null;
+ *   onNavigateApprovals?: (() => void) | null;
  * }} props
  */
-export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster = null }) {
+export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster = null, onNavigateApprovals = null }) {
   const [activeTab, setActiveTab] = useState('issues');
   const [workloadView, setWorkloadView] = useState('failing');
   const [workloadSearch, setWorkloadSearch] = useState('');
@@ -357,6 +358,7 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster =
         handleCopyFix={handleCopyFix}
         showRawStderr={showRawStderr}
         setShowRawStderr={setShowRawStderr}
+        onNavigateApprovals={onNavigateApprovals}
       />
 
       <div className="zq-tab-bar">

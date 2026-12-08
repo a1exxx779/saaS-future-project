@@ -6,6 +6,7 @@ const PUBLIC_AUTH_PREFIXES = [
   '/api/v1/auth/login',
   '/api/v1/auth/register',
   '/api/v1/auth/refresh',
+  '/api/v1/auth/oidc/',
 ];
 
 export class ApiError extends Error {
@@ -187,12 +188,14 @@ export function createApiClient(options: ApiClientOptions = {}) {
         ),
       logout: (refreshToken: string | null) =>
         apiFetch('/api/v1/auth/logout', withJsonBody({ refresh_token: refreshToken }, { method: 'POST' })),
+      me: (headers: HeadersInit = {}) =>
+        requestJson<UserResponse>('/api/v1/auth/me', { method: 'GET', headers }),
       streamToken: (headers: HeadersInit = {}) =>
         apiFetch('/api/v1/auth/stream-token', { method: 'POST', headers }),
     },
     clusters: {
       list: (headers: HeadersInit = {}) =>
-        requestJson<{ clusters: ClusterOverview[] }>('/api/v1/clusters', { method: 'GET', headers }),
+        requestJson<ClusterOverview[]>('/api/v1/clusters', { method: 'GET', headers }),
       discover: () => requestJson('/api/v1/clusters/discover', { method: 'GET' }),
       validate: (payload: Record<string, unknown>) =>
         requestJson('/api/v1/clusters/validate', withJsonBody(payload, { method: 'POST' })),

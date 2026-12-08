@@ -16,11 +16,38 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
   const [validationResult, setValidationResult] = useState(null); // { ok, code, message, error, suggestion, server_version }
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState(null);
-  const [copiedAgentCmd, setCopiedAgentCmd] = useState(false);
+  const [copiedKey, setCopiedKey] = useState(null);
+  const [registeredAgentCluster, setRegisteredAgentCluster] = useState(null);
+  const [heartbeatState, setHeartbeatState] = useState(null);
 
   useEffect(() => {
     fetchDiscoveredContexts();
   }, []);
+
+  useEffect(() => {
+    const cid = registeredAgentCluster?.cluster_id || registeredAgentCluster?.id;
+    if (!cid) return undefined;
+    let cancelled = false;
+
+    const pollHeartbeat = async () => {
+      try {
+        const res = await apiFetch(`/api/v1/clusters/${encodeURIComponent(cid)}/heartbeat-status`);
+        if (res.ok) {
+          const data = await res.json();
+          if (!cancelled) setHeartbeatState(data);
+        }
+      } catch {
+        // Ignore transient polling errors while user starts agent
+      }
+    };
+
+    pollHeartbeat();
+    const timer = setInterval(pollHeartbeat, 3000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [registeredAgentCluster]);
 
   const fetchDiscoveredContexts = async () => {
     try {
@@ -92,6 +119,7 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
   const handleSubmit = async (e) => {
     e.preventDefault();
     const isMockMode = activeTab === 'demo';
+    const isAgentMode = activeTab === 'agent';
     const finalName = name.trim() || (isMockMode ? 'Demo Sandbox Cluster' : '');
     
     if (!finalName) {
@@ -102,11 +130,13 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
     setSubmitError(null);
     setIsSubmitting(true);
 
+    const connectionMode = isMockMode ? 'mock' : isAgentMode ? 'agent-push' : 'direct';
     const payload = {
       name: finalName,
       provider: isMockMode ? 'Kubernetes Sandbox' : provider,
-      kubeconfig_content: isMockMode ? '' : kubeconfigContent,
-      is_mock: isMockMode
+      kubeconfig_content: isMockMode ? '' : isAgentMode ? 'agent-push' : kubeconfigContent,
+      is_mock: isMockMode,
+      connection_mode: connectionMode,
     };
 
     try {
@@ -116,7 +146,11 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
         soundFx.playCriticalAlert();
       } else {
         soundFx.playSuccess();
-        onClose();
+        if (isAgentMode && res?.cluster?.agent_token) {
+          setRegisteredAgentCluster(res.cluster);
+        } else {
+          onClose();
+        }
       }
     } catch (err) {
       setSubmitError(err.message || 'An unexpected error occurred.');
@@ -125,15 +159,17 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
     }
   };
 
-
-  const agentCommandText = `python3 agent.py --cluster "${name || 'My-K8s-Cluster'}" --interval 10`;
-
-  const copyAgentCommand = () => {
-    navigator.clipboard.writeText(agentCommandText);
-    setCopiedAgentCmd(true);
+  const baseOrigin = typeof window !== 'undefined' && window.location?.origin ? window.location.origin : 'http://127.0.0.1:8000';
+  const copyText = (value, key) => {
+    if (navigator?.clipboard?.writeText) {
+      navigator.clipboard.writeText(value).catch(() => {});
+    }
+    setCopiedKey(key);
     soundFx.playClick();
-    setTimeout(() => setCopiedAgentCmd(false), 2000);
+    setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 2000);
   };
+
+  const agentPreviewCommand = `curl -fsSL ${baseOrigin}/agent.py -o agent.py && python3 agent.py --url "${baseOrigin}" --token "<ISSUED_ON_CONNECT>" --cluster "${name || 'My-K8s-Cluster'}" --interval 15`;
 
   return (
     <Modal
@@ -143,10 +179,121 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
       headerContent={(
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
           <Server size={22} color="var(--accent-cyan)" />
-          <h2 id="add-cluster-modal-title">Connect & Register Kubernetes Cluster</h2>
+          <h2 id="add-cluster-modal-title">
+            {registeredAgentCluster ? 'Deploy Outbound Agent & Verify Heartbeat' : 'Connect & Register Kubernetes Cluster'}
+          </h2>
         </div>
       )}
     >
+      {registeredAgentCluster ? (
+        (() => {
+          const cid = registeredAgentCluster.cluster_id || registeredAgentCluster.id;
+          const tok = registeredAgentCluster.agent_token;
+          const cname = registeredAgentCluster.name || name || 'Cluster';
+          const cliCmd = `curl -fsSL ${baseOrigin}/agent.py -o agent.py && python3 agent.py --url "${baseOrigin}" --token "${tok}" --cluster "${cname}" --cluster-id "${cid}" --interval 15`;
+          const helmCmd = `helm upgrade --install k8s-pulse-agent ./charts/k8s-pulse-agent --namespace zelqora-system --create-namespace --set saasUrl="${baseOrigin}" --set clusterToken="${tok}" --set clusterId="${cid}" --set clusterName="${cname}" --set rbac.profile=remediation`;
+          const isConnected = Boolean(heartbeatState?.heartbeat_received);
+
+          return (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+              <div style={{
+                background: 'rgba(245, 158, 11, 0.12)',
+                border: '1px solid rgba(245, 158, 11, 0.4)',
+                borderRadius: '10px',
+                padding: '12px 14px',
+                fontSize: '0.82rem',
+                color: '#FDE68A'
+              }}>
+                <strong>Save Your One-Time Agent Token (`{cid}`):</strong> This plaintext token is shown only once and stored as an irreversible SHA-256 hash.
+                <div style={{
+                  marginTop: '8px',
+                  background: 'rgba(0,0,0,0.55)',
+                  border: '1px solid var(--border-color)',
+                  borderRadius: '8px',
+                  padding: '8px 10px',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: '8px',
+                  fontFamily: 'var(--font-mono)'
+                }}>
+                  <code style={{ color: '#A7F3D0', wordBreak: 'break-all' }} data-testid="issued-agent-token">{tok}</code>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    style={{ padding: '4px 10px', fontSize: '0.75rem', flexShrink: 0 }}
+                    onClick={() => copyText(tok, 'token')}
+                  >
+                    {copiedKey === 'token' ? <Check size={12} color="#34D399" /> : <Copy size={12} />}
+                    <span>{copiedKey === 'token' ? 'Copied' : 'Copy Token'}</span>
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#E2E8F0', marginBottom: '6px' }}>
+                  Option A — Zero-Dependency Python CLI (Local / VM / Bastion)
+                </div>
+                <div className="zq-code-row">
+                  <code>{cliCmd}</code>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    style={{ padding: '4px 10px', fontSize: '0.75rem', flexShrink: 0 }}
+                    onClick={() => copyText(cliCmd, 'cli')}
+                  >
+                    {copiedKey === 'cli' ? <Check size={12} color="#34D399" /> : <Copy size={12} />}
+                    <span>{copiedKey === 'cli' ? 'Copied' : 'Copy CLI'}</span>
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#E2E8F0', marginBottom: '6px' }}>
+                  Option B — Production Helm 3 Chart (In-Cluster Deployment)
+                </div>
+                <div className="zq-code-row">
+                  <code>{helmCmd}</code>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    style={{ padding: '4px 10px', fontSize: '0.75rem', flexShrink: 0 }}
+                    onClick={() => copyText(helmCmd, 'helm')}
+                  >
+                    {copiedKey === 'helm' ? <Check size={12} color="#34D399" /> : <Copy size={12} />}
+                    <span>{copiedKey === 'helm' ? 'Copied' : 'Copy Helm'}</span>
+                  </button>
+                </div>
+              </div>
+
+              <div style={{
+                background: isConnected ? 'rgba(16, 185, 129, 0.14)' : 'rgba(59, 130, 246, 0.12)',
+                border: `1px solid ${isConnected ? '#10B981' : 'rgba(59, 130, 246, 0.35)'}`,
+                borderRadius: '10px',
+                padding: '12px 14px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '12px',
+                fontSize: '0.82rem'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: isConnected ? '#6EE7B7' : '#93C5FD', fontWeight: 600 }}>
+                  {isConnected ? <CheckCircle size={16} color="#10B981" /> : <RefreshCw size={15} className="spin" />}
+                  <span>
+                    {isConnected
+                      ? 'First agent heartbeat received — cluster is streaming live telemetry!'
+                      : 'Waiting for first outbound agent heartbeat (polling every 3s)...'}
+                  </span>
+                </div>
+                <button type="button" className="btn btn-primary" onClick={onClose}>
+                  Done
+                </button>
+              </div>
+            </div>
+          );
+        })()
+      ) : (
+        <>
 
         {/* Mode Selector Tabs */}
         <div style={{
@@ -427,14 +574,14 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
                 fontSize: '0.8rem',
                 color: '#38BDF8'
               }}>
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{agentCommandText}</span>
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{agentPreviewCommand}</span>
                 <button
                   type="button"
-                  onClick={copyAgentCommand}
+                  onClick={() => copyText(agentPreviewCommand, 'preview')}
                   style={{
-                    background: copiedAgentCmd ? 'rgba(34, 197, 94, 0.2)' : 'rgba(255, 255, 255, 0.1)',
-                    border: `1px solid ${copiedAgentCmd ? 'var(--accent-green)' : 'var(--border-color)'}`,
-                    color: copiedAgentCmd ? 'var(--accent-green)' : '#FFFFFF',
+                    background: copiedKey === 'preview' ? 'rgba(34, 197, 94, 0.2)' : 'rgba(255, 255, 255, 0.1)',
+                    border: `1px solid ${copiedKey === 'preview' ? 'var(--accent-green)' : 'var(--border-color)'}`,
+                    color: copiedKey === 'preview' ? 'var(--accent-green)' : '#FFFFFF',
                     padding: '4px 8px',
                     borderRadius: '6px',
                     cursor: 'pointer',
@@ -444,8 +591,8 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
                     fontSize: '0.75rem'
                   }}
                 >
-                  {copiedAgentCmd ? <Check size={12} /> : <Copy size={12} />}
-                  <span>{copiedAgentCmd ? 'Copied' : 'Copy'}</span>
+                  {copiedKey === 'preview' ? <Check size={12} /> : <Copy size={12} />}
+                  <span>{copiedKey === 'preview' ? 'Copied' : 'Copy'}</span>
                 </button>
               </div>
 
@@ -513,11 +660,13 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
                 className="btn btn-primary"
                 disabled={isSubmitting || isValidating}
               >
-                {isSubmitting ? 'Registering...' : (activeTab === 'demo' ? 'Launch Demo Cluster' : 'Connect Cluster')}
+                {isSubmitting ? 'Registering...' : (activeTab === 'demo' ? 'Launch Demo Cluster' : activeTab === 'agent' ? 'Register & Issue Agent Token' : 'Connect Cluster')}
               </button>
             </div>
           </div>
         </form>
+        </>
+      )}
     </Modal>
   );
 }

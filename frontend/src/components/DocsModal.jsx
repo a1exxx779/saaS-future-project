@@ -158,16 +158,16 @@ export default function DocsModal({ onClose }) {
                   <span style={{ fontSize: '0.72rem', color: 'var(--accent-purple)', background: 'rgba(139, 92, 246, 0.15)', padding: '2px 8px', borderRadius: '4px', fontWeight: 600 }}>Recommended</span>
                 </div>
                 <div style={{ position: 'relative', background: '#070A12', border: '1px solid var(--border-color)', borderRadius: '8px', padding: '14px', fontFamily: 'monospace', fontSize: '0.82rem', color: '#A7F3D0' }}>
-                  # 1. Add Zelqora Helm repository<br />
-                  helm repo add zelqora https://charts.zelqora.io<br />
-                  helm repo update<br /><br />
-                  # 2. Install agent into your cluster<br />
-                  helm install zelqora-agent zelqora/k8s-pulse \<br />
-                  &nbsp;&nbsp;--set serverUrl="http://127.0.0.1:8000" \<br />
-                  &nbsp;&nbsp;--set agentToken="&lt;YOUR_CLUSTER_AGENT_TOKEN&gt;" \<br />
-                  &nbsp;&nbsp;--set clusterName="Production-EKS-Cluster"
+                  # Install or upgrade the ZELQORA outbound agent chart<br />
+                  helm upgrade --install k8s-pulse-agent ./charts/k8s-pulse-agent \<br />
+                  &nbsp;&nbsp;--namespace zelqora-system --create-namespace \<br />
+                  &nbsp;&nbsp;--set saasUrl="https://your-zelqora-host.example.com" \<br />
+                  &nbsp;&nbsp;--set clusterToken="&lt;YOUR_CLUSTER_AGENT_TOKEN&gt;" \<br />
+                  &nbsp;&nbsp;--set clusterId="&lt;YOUR_CLUSTER_ID&gt;" \<br />
+                  &nbsp;&nbsp;--set clusterName="Production-EKS-Cluster" \<br />
+                  &nbsp;&nbsp;--set rbac.profile="remediation"
                   <button 
-                    onClick={() => copyToClipboard('helm repo add zelqora https://charts.zelqora.io\nhelm repo update\nhelm install zelqora-agent zelqora/k8s-pulse \\\n  --set serverUrl="http://127.0.0.1:8000" \\\n  --set agentToken="<YOUR_CLUSTER_AGENT_TOKEN>" \\\n  --set clusterName="Production-EKS-Cluster"', 'helm')}
+                    onClick={() => copyToClipboard('helm upgrade --install k8s-pulse-agent ./charts/k8s-pulse-agent \\\n  --namespace zelqora-system --create-namespace \\\n  --set saasUrl="https://your-zelqora-host.example.com" \\\n  --set clusterToken="<YOUR_CLUSTER_AGENT_TOKEN>" \\\n  --set clusterId="<YOUR_CLUSTER_ID>" \\\n  --set clusterName="Production-EKS-Cluster" \\\n  --set rbac.profile="remediation"', 'helm')}
                     style={{ position: 'absolute', top: '10px', right: '10px', background: 'rgba(255,255,255,0.1)', border: 'none', color: '#FFFFFF', padding: '4px 10px', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '5px', fontSize: '0.75rem' }}
                   >
                     {copiedSnippet === 'helm' ? <Check size={12} color="#10B981" /> : <Copy size={12} />}
@@ -179,13 +179,13 @@ export default function DocsModal({ onClose }) {
                 </p>
               </div>
 
-              {/* Step 2: Kubectl Manifest */}
+              {/* Step 2: Zero-Dependency Python Agent Download */}
               <div>
-                <h4 style={{ color: '#FFFFFF', fontSize: '0.95rem', fontWeight: 700, marginBottom: '8px' }}>Option B: 1-Liner Kubectl Manifest (No Helm Required)</h4>
+                <h4 style={{ color: '#FFFFFF', fontSize: '0.95rem', fontWeight: 700, marginBottom: '8px' }}>Option B: 1-Liner Standalone Agent (No Helm Required)</h4>
                 <div style={{ position: 'relative', background: '#070A12', border: '1px solid var(--border-color)', borderRadius: '8px', padding: '14px', fontFamily: 'monospace', fontSize: '0.82rem', color: '#A7F3D0' }}>
-                  kubectl apply -f https://raw.githubusercontent.com/a1exxx779/saaS-future-project/main/charts/k8s-pulse/templates/deployment.yaml
+                  curl -fsSL http://127.0.0.1:8000/agent.py -o agent.py && python3 agent.py --url="http://127.0.0.1:8000" --token="&lt;YOUR_CLUSTER_AGENT_TOKEN&gt;" --cluster="Production-Cluster"
                   <button 
-                    onClick={() => copyToClipboard('kubectl apply -f https://raw.githubusercontent.com/a1exxx779/saaS-future-project/main/charts/k8s-pulse/templates/deployment.yaml', 'kapply')}
+                    onClick={() => copyToClipboard('curl -fsSL http://127.0.0.1:8000/agent.py -o agent.py && python3 agent.py --url="http://127.0.0.1:8000" --token="<YOUR_CLUSTER_AGENT_TOKEN>" --cluster="Production-Cluster"', 'kapply')}
                     style={{ position: 'absolute', top: '10px', right: '10px', background: 'rgba(255,255,255,0.1)', border: 'none', color: '#FFFFFF', padding: '4px 10px', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '5px', fontSize: '0.75rem' }}
                   >
                     {copiedSnippet === 'kapply' ? <Check size={12} color="#10B981" /> : <Copy size={12} />}
@@ -198,7 +198,7 @@ export default function DocsModal({ onClose }) {
               <div style={{ background: '#0F172A', border: '1px solid var(--border-color)', borderRadius: '8px', padding: '12px' }}>
                 <span style={{ fontWeight: 700, color: '#38BDF8', fontSize: '0.82rem' }}>✅ Verify Agent Status:</span>
                 <div style={{ fontFamily: 'monospace', fontSize: '0.78rem', color: '#E2E8F0', marginTop: '4px' }}>
-                  kubectl get pods -l app.kubernetes.io/name=zelqora-agent
+                  kubectl get pods -n zelqora-system -l app=k8s-pulse-agent
                 </div>
               </div>
             </div>

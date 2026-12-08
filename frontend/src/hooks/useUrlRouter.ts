@@ -26,6 +26,14 @@ type IdentifiableCluster = {
   id?: string;
 };
 
+const TRANSIENT_OIDC_PARAMS = ['code', 'state', 'error', 'error_description', 'session_state', 'iss'];
+
+function stripOidcParams(params: URLSearchParams): void {
+  for (const key of TRANSIENT_OIDC_PARAMS) {
+    params.delete(key);
+  }
+}
+
 function getClusterIdentifier(cluster: IdentifiableCluster | null | undefined): string | null {
   return cluster?.cluster_id || cluster?.id || null;
 }
@@ -90,6 +98,7 @@ export function useUrlRouter<TCluster extends IdentifiableCluster = ClusterOverv
       setActiveTab(nextTab);
       const nextParams = new URLSearchParams(searchParams);
       nextParams.delete('tab');
+      stripOidcParams(nextParams);
       if (clusterId) {
         nextParams.set('cluster', clusterId);
       } else {
@@ -103,12 +112,14 @@ export function useUrlRouter<TCluster extends IdentifiableCluster = ClusterOverv
   );
 
   useEffect(() => {
+    if (location.pathname === '/auth/oidc/callback') return;
     const currentCluster = searchParams.get('cluster') || null;
     const nextCluster = getClusterIdentifier(selectedCluster);
     if (currentCluster === nextCluster) return;
     if (!nextCluster && currentCluster && clusters.length === 0) return;
 
     const nextParams = new URLSearchParams(searchParams);
+    stripOidcParams(nextParams);
     if (nextCluster) {
       nextParams.set('cluster', nextCluster);
     } else {
