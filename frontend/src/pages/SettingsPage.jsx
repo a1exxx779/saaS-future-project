@@ -7,6 +7,7 @@ export default function SettingsPage({
   retentionDays,
   setRetentionDays,
   handlePurgeMetrics,
+  onBackupRestored = null,
   triggerToast
 }) {
   const [aiEnabled, setAiEnabled] = useState(false);
@@ -23,6 +24,7 @@ export default function SettingsPage({
 
   const [gitopsRepoUrl, setGitopsRepoUrl] = useState('https://github.com/a1exxx779/saaS-future-project');
   const [gitopsTargetBranch, setGitopsTargetBranch] = useState('main');
+  const [gitopsManifestPath, setGitopsManifestPath] = useState('k8s/overlays/production');
   const [gitopsAvailableBranches, setGitopsAvailableBranches] = useState(['main', 'develop', 'master', 'staging', 'release/v1.0']);
   const [gitopsAuthToken, setGitopsAuthToken] = useState('');
   const [savingGitops, setSavingGitops] = useState(false);
@@ -34,12 +36,13 @@ export default function SettingsPage({
   const [lokiUrl, setLokiUrl] = useState('');
   const [lokiToken, setLokiToken] = useState('');
   const [obsWindowMin, setObsWindowMin] = useState(15);
+  const [obsMaxLogLines, setObsMaxLogLines] = useState(40);
   const [savingObs, setSavingObs] = useState(false);
   const [verifyingObs, setVerifyingObs] = useState(false);
 
   useEffect(() => {
     apiFetch('/api/v1/settings/ai-config')
-      .then(res => res.json())
+      .then((res) => (res.ok ? res.json() : null))
       .then(data => {
         if (data) {
           setAiEnabled(data.enabled ?? false);
@@ -55,16 +58,18 @@ export default function SettingsPage({
       .catch(() => {});
 
     apiFetch('/api/v1/gitops/config')
-      .then(res => res.json())
+      .then((res) => (res.ok ? res.json() : null))
       .then(data => {
+        if (!data) return;
         if (data.repo_url) setGitopsRepoUrl(data.repo_url);
         if (data.target_branch) setGitopsTargetBranch(data.target_branch);
+        if (data.manifest_path) setGitopsManifestPath(data.manifest_path);
         if (data.available_branches) setGitopsAvailableBranches(data.available_branches);
       })
       .catch(() => {});
 
     apiFetch('/api/v1/settings/observability-context')
-      .then(res => res.json())
+      .then((res) => (res.ok ? res.json() : null))
       .then(data => {
         if (data) {
           setPromEnabled(Boolean(data.prometheus_enabled));
@@ -74,6 +79,7 @@ export default function SettingsPage({
           setLokiUrl(data.loki_url || '');
           if (data.masked_loki_token) setLokiToken(data.masked_loki_token);
           if (data.query_window_minutes) setObsWindowMin(Number(data.query_window_minutes));
+          if (data.max_log_lines) setObsMaxLogLines(Number(data.max_log_lines));
         }
       })
       .catch(() => {});
@@ -190,6 +196,7 @@ export default function SettingsPage({
           loki_url: lokiUrl,
           loki_auth_token: lokiToken.includes('...') || lokiToken.includes('****') ? null : lokiToken,
           query_window_minutes: Number(obsWindowMin) || 15,
+          max_log_lines: Number(obsMaxLogLines) || 40,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -247,12 +254,31 @@ export default function SettingsPage({
           auth_token: gitopsAuthToken || undefined
         })
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.ok && data.ok) {
-        if (data.branches) setGitopsAvailableBranches(data.branches);
-        if (triggerToast) triggerToast(`🔌 Connected to ${gitopsRepoUrl} (${data.branches.length} branches discovered)`, "success");
+        const discovered = data.branches || gitopsAvailableBranches;
+        setGitopsAvailableBranches(discovered);
+        const chosenBranch = discovered.includes(gitopsTargetBranch)
+          ? gitopsTargetBranch
+          : (data.default_branch || discovered[0] || 'main');
+        setGitopsTargetBranch(chosenBranch);
+        await apiFetch('/api/v1/gitops/config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            repo_url: gitopsRepoUrl,
+            target_branch: chosenBranch,
+            manifest_path: gitopsManifestPath.trim() || 'k8s/overlays/production',
+          }),
+        }).catch(() => {});
+        if (triggerToast) {
+          triggerToast(
+            `🔌 Connected to ${gitopsRepoUrl} (branch '${chosenBranch}', path '${gitopsManifestPath.trim() || 'k8s/overlays/production'}')`,
+            "success"
+          );
+        }
       } else {
-        if (triggerToast) triggerToast("Failed to connect to Git repository.", "error");
+        if (triggerToast) triggerToast(data.detail || "Failed to connect to Git repository.", "error");
       }
     } catch {
       if (triggerToast) triggerToast("Network error connecting to Git repository.", "error");
@@ -299,6 +325,9 @@ export default function SettingsPage({
       if (res.ok) {
         const cCount = data.restored_counts?.clusters ?? 0;
         const iCount = data.restored_counts?.incidents ?? 0;
+        if (typeof onBackupRestored === 'function') {
+          onBackupRestored();
+        }
         if (triggerToast) {
           triggerToast(`Restored backup (${cCount} clusters, ${iCount} incidents)!`, 'success');
         }
@@ -652,7 +681,20 @@ export default function SettingsPage({
               />
             </div>
 
-            {/* Target Branch & Personal Access Token */}
+            {/* Target Branch, Manifest Path & Personal Access Token */}
+            <div style={{ marginBottom: '12px' }}>
+              <label style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: 600 }}>
+                Manifest / Kustomize / Helm Subdirectory Path
+              </label>
+              <input
+                type="text"
+                placeholder="k8s/overlays/production"
+                value={gitopsManifestPath}
+                onChange={(e) => setGitopsManifestPath(e.target.value)}
+                style={{ width: '100%', padding: '9px 12px', background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', color: '#F8FAFC', borderRadius: '8px', fontSize: '0.82rem', fontFamily: 'monospace' }}
+              />
+            </div>
+
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '16px' }}>
               <div>
                 <label style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: 600 }}>
@@ -749,15 +791,24 @@ export default function SettingsPage({
                 />
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginTop: '4px' }}>
-                <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>Lookback Window (min):</span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginTop: '4px', flexWrap: 'wrap' }}>
+                <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>Window (min):</span>
                 <input
                   type="number"
                   min={1}
                   max={1440}
                   value={obsWindowMin}
                   onChange={(e) => setObsWindowMin(Number(e.target.value))}
-                  style={{ width: '80px', padding: '6px 10px', background: '#0F172A', border: '1px solid var(--border-color)', color: '#FFFFFF', borderRadius: '8px', fontSize: '0.8rem' }}
+                  style={{ width: '74px', padding: '6px 10px', background: '#0F172A', border: '1px solid var(--border-color)', color: '#FFFFFF', borderRadius: '8px', fontSize: '0.8rem' }}
+                />
+                <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>Max Logs:</span>
+                <input
+                  type="number"
+                  min={5}
+                  max={200}
+                  value={obsMaxLogLines}
+                  onChange={(e) => setObsMaxLogLines(Number(e.target.value))}
+                  style={{ width: '70px', padding: '6px 10px', background: '#0F172A', border: '1px solid var(--border-color)', color: '#FFFFFF', borderRadius: '8px', fontSize: '0.8rem' }}
                 />
                 <button
                   type="button"

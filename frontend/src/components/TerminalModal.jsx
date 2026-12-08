@@ -102,6 +102,7 @@ export default function TerminalModal({ onClose }) {
     let reconnectAttempts = 0;
     let reconnectTimer = null;
     let isDisposed = false;
+    let dataDisposable = null;
 
     setWsStatus('connecting');
 
@@ -164,7 +165,11 @@ export default function TerminalModal({ onClose }) {
           }
         };
 
-        term.onData((data) => {
+        if (dataDisposable) {
+          dataDisposable.dispose();
+          dataDisposable = null;
+        }
+        dataDisposable = term.onData((data) => {
           if (ws.readyState === WebSocket.OPEN) {
             ws.send(data);
           }
@@ -184,6 +189,10 @@ export default function TerminalModal({ onClose }) {
       isDisposed = true;
       clearTimeout(reconnectTimer);
       window.removeEventListener('resize', handleResize);
+      if (dataDisposable) {
+        dataDisposable.dispose();
+        dataDisposable = null;
+      }
       if (wsRef.current) {
         wsRef.current.close();
         wsRef.current = null;
@@ -220,10 +229,10 @@ export default function TerminalModal({ onClose }) {
   const quickPills = [
     'kubectl get all -A',
     'kubectl get pods -A',
+    'kubectl get nodes -o wide',
     'kubectl top nodes',
-    'ipconfig',
-    'netstat -an',
-    'git status',
+    'kubectl get deploy -A',
+    'kubectl get events -A',
     'help'
   ];
 

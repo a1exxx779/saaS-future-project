@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
+  Activity,
   AlertTriangle,
   Bot,
   Check,
@@ -7,9 +8,11 @@ import {
   Copy,
   Layers,
   PlusCircle,
+  RefreshCw,
   Search,
   Zap,
 } from 'lucide-react';
+import { apiFetch } from '../../api/client';
 import { classifyRemediationAction } from '../../utils/remediationClassifier';
 
 const BASE_HEALTHY_WORKLOADS = [
@@ -50,6 +53,31 @@ export function ClusterIssuesTab({
   handleCopyCmd,
   handleSelfHeal,
 }) {
+  const [obsContextByPod, setObsContextByPod] = useState({});
+  const clusterId = cluster.cluster_id || cluster.id;
+
+  const handleLoadPodObservabilityContext = async (issue) => {
+    if (!clusterId) return;
+    const ns = issue.namespace || 'default';
+    const pod = issue.pod_name || 'workload';
+    const key = `${ns}/${pod}`;
+    setObsContextByPod((prev) => ({ ...prev, [key]: { loading: true, data: null, error: null } }));
+    try {
+      const res = await apiFetch(
+        `/api/v1/clusters/${encodeURIComponent(clusterId)}/observability-context?pod_name=${encodeURIComponent(pod)}&namespace=${encodeURIComponent(ns)}`
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.detail || `HTTP ${res.status}`);
+      }
+      setObsContextByPod((prev) => ({ ...prev, [key]: { loading: false, data, error: null } }));
+    } catch (err) {
+      setObsContextByPod((prev) => ({
+        ...prev,
+        [key]: { loading: false, data: null, error: err.message || 'Unable to query observability context.' },
+      }));
+    }
+  };
   const failingWorkloads = (cluster.issues || []).map((issue) => ({
     namespace: issue.namespace || 'default',
     pod_name: issue.pod_name || 'workload',
@@ -144,8 +172,18 @@ export function ClusterIssuesTab({
                         <span style={{ marginLeft: '10px', color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>
                           in namespace <em>{issue.namespace}</em> • Restarts: {issue.restart_count}
                         </span>
-                        <div style={{ fontWeight: 600, color: 'var(--text-primary)', marginTop: 'var(--space-1)', fontSize: '1rem' }}>
-                          {issue.pod_name}
+                        <div style={{ fontWeight: 600, color: 'var(--text-primary)', marginTop: 'var(--space-1)', fontSize: '1rem', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                          <span>{issue.pod_name}</span>
+                          {issue.deployment_revision && (
+                            <span className="badge" style={{ fontSize: 'var(--text-2xs)', background: 'rgba(6, 182, 212, 0.14)', border: '1px solid rgba(6, 182, 212, 0.35)', color: '#67E8F9' }}>
+                              rev #{issue.deployment_revision}
+                            </span>
+                          )}
+                          {Array.isArray(issue.configmap_refs) && issue.configmap_refs.length > 0 && (
+                            <span className="badge" style={{ fontSize: 'var(--text-2xs)', background: 'rgba(139, 92, 246, 0.14)', border: '1px solid rgba(139, 92, 246, 0.35)', color: '#DDD6FE' }}>
+                              cm: {issue.configmap_refs.join(', ')}
+                            </span>
+                          )}
                         </div>
                       </div>
                       <button
@@ -252,6 +290,66 @@ export function ClusterIssuesTab({
                           </div>
                         </details>
                       )}
+
+                      {(() => {
+                        const podKey = `${issue.namespace || 'default'}/${issue.pod_name || 'workload'}`;
+                        const obsState = obsContextByPod[podKey];
+                        return (
+                          <div style={{ marginBottom: '10px' }}>
+                            <div className="zq-between" style={{ marginBottom: obsState ? '8px' : 0 }}>
+                              <button
+                                type="button"
+                                className="btn btn-secondary"
+                                onClick={() => handleLoadPodObservabilityContext(issue)}
+                                disabled={obsState?.loading}
+                                style={{ padding: '4px 10px', fontSize: 'var(--text-2xs)' }}
+                              >
+                                {obsState?.loading ? <RefreshCw size={12} className="spin" /> : <Activity size={12} color="var(--accent-cyan)" />}
+                                <span>{obsState?.loading ? 'Querying Prometheus & Loki...' : 'Live Prometheus & Loki Context'}</span>
+                              </button>
+                            </div>
+                            {obsState?.error && (
+                              <div style={{ fontSize: '0.76rem', color: '#FCA5A5', background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.3)', borderRadius: '6px', padding: '8px 10px' }}>
+                                {obsState.error}
+                              </div>
+                            )}
+                            {obsState?.data && (
+                              <div style={{ background: 'rgba(0, 0, 0, 0.45)', border: '1px solid var(--border-color)', borderRadius: '6px', padding: '8px 10px', fontSize: '0.76rem' }}>
+                                {!obsState.data.enabled ? (
+                                  <span style={{ color: 'var(--text-muted)' }}>
+                                    Prometheus / Loki enrichment is disabled for this organization. Configure endpoints in <strong>Settings → Prometheus &amp; Loki AI Diagnosis Context</strong>.
+                                  </span>
+                                ) : (
+                                  <div className="zq-stack-sm">
+                                    {obsState.data.prometheus && (
+                                      <div style={{ color: '#93C5FD', fontFamily: 'var(--font-mono)' }}>
+                                        <strong>Prometheus ({obsState.data.prometheus.window_minutes || 15}m):</strong>{' '}
+                                        {obsState.data.prometheus.ok
+                                          ? `CPU rate=${obsState.data.prometheus.cpu_cores_rate ?? 'n/a'} cores • WorkingSet=${obsState.data.prometheus.memory_working_set_mb ?? 'n/a'} MB • Restarts Δ=${obsState.data.prometheus.restarts_delta ?? 0}`
+                                          : (obsState.data.prometheus.error || 'No metric series returned')}
+                                      </div>
+                                    )}
+                                    {obsState.data.loki && (
+                                      <div>
+                                        <div style={{ color: '#C4B5FD', fontWeight: 600, marginBottom: '4px' }}>
+                                          Loki Historical Logs ({obsState.data.loki.line_count || 0} lines):
+                                        </div>
+                                        {Array.isArray(obsState.data.loki.lines) && obsState.data.loki.lines.length > 0 ? (
+                                          <pre className="zq-log-pre" style={{ color: '#E2E8F0' }}>
+                                            {obsState.data.loki.lines.join('\n')}
+                                          </pre>
+                                        ) : (
+                                          <span style={{ color: 'var(--text-muted)' }}>{obsState.data.loki.error || 'No matching LogQL streams.'}</span>
+                                        )}
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
 
                       <div className="zq-code-row">
                         <code>{fixCmd}</code>

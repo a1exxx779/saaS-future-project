@@ -433,6 +433,7 @@ export default function AiChatWindow({
       {/* Floating Trigger Button (Bottom Right) */}
       {!isOpen && (
         <button
+          id="ai-copilot-fab"
           onClick={() => {
             soundFx.playClick();
             setIsOpen(true);

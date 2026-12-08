@@ -1,0 +1,332 @@
+import React from 'react';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { createApiClient } from '../api/client';
+import { useQueryCache, invalidateQueryCache } from '../hooks/useQueryCache';
+import Modal from '../components/Modal';
+import AddClusterModal from '../components/AddClusterModal';
+import { ClusterDetailBanners } from '../components/cluster-detail/ClusterDetailBanners';
+import { ClusterIssuesTab } from '../components/cluster-detail/ClusterIssuesTab';
+import ClusterCard from '../components/ClusterCard';
+import AlertsPage from '../pages/AlertsPage';
+import CostRadarModal from '../components/CostRadarModal';
+
+vi.mock('../api/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../api/client')>();
+  return {
+    ...actual,
+    apiFetch: vi.fn(),
+  };
+});
+
+import { apiFetch } from '../api/client';
+
+const mockedApiFetch = vi.mocked(apiFetch);
+
+describe('Pre-P3 PR C Frontend Hardening & P2 UI Wiring', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    invalidateQueryCache();
+  });
+
+  it('C-2b: AddClusterModal sends connection_mode="agent-push", shows one-time token + Helm keys, and polls heartbeat', async () => {
+    mockedApiFetch.mockImplementation((input) => {
+      const url = String(input);
+      if (url === '/api/v1/clusters/discover') {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () => Promise.resolve({ discovered_clusters: [] }),
+        } as Response);
+      }
+      if (url === '/api/v1/clusters/cluster-agent01/heartbeat-status') {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () => Promise.resolve({ cluster_id: 'cluster-agent01', heartbeat_received: true }),
+        } as Response);
+      }
+      return Promise.resolve({ ok: false, status: 404, json: () => Promise.resolve({}) } as Response);
+    });
+
+    const onClose = vi.fn();
+    const onSubmit = vi.fn().mockResolvedValue({
+      success: true,
+      cluster: {
+        cluster_id: 'cluster-agent01',
+        name: 'Private VNet AKS',
+        agent_token: 'zq_live_secret_token_987654',
+        connection_mode: 'agent-push',
+      },
+    });
+
+    render(<AddClusterModal onClose={onClose} onSubmit={onSubmit} onOpenDocs={vi.fn()} />);
+
+    fireEvent.click(screen.getByText('Outbound Agent'));
+    fireEvent.change(screen.getByPlaceholderText(/Production EKS US-East/i), {
+      target: { value: 'Private VNet AKS' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Register & Issue Agent Token/i }));
+
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: 'Private VNet AKS',
+          connection_mode: 'agent-push',
+          kubeconfig_content: 'agent-push',
+          is_mock: false,
+        })
+      );
+    });
+
+    // Modal must NOT close immediately — must show one-time token, canonical Helm keys, and live heartbeat status
+    expect(onClose).not.toHaveBeenCalled();
+    expect(await screen.findByTestId('issued-agent-token')).toHaveTextContent('zq_live_secret_token_987654');
+    expect(screen.getByText(/--set saasUrl=/)).toBeInTheDocument();
+    expect(screen.getByText(/--set clusterToken=/)).toBeInTheDocument();
+    expect(await screen.findByText(/First agent heartbeat received/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('C-6 & M-6: client.ts never retries or refreshes on /api/v1/auth/oidc/callback 401 and useQueryCache does not infinite-loop on inline rejecting fetcher', async () => {
+    localStorage.setItem('zelqora_token', 'stale-access-jwt');
+    localStorage.setItem('zelqora_refresh_token', 'stale-refresh-jwt');
+
+    const fetchSpy = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 401,
+      headers: new Headers({ 'content-type': 'application/json' }),
+      json: () => Promise.resolve({ detail: 'Invalid OIDC code' }),
+    });
+
+    const client = createApiClient({ fetchImpl: fetchSpy as unknown as typeof fetch });
+    const resp = await client.fetch('/api/v1/auth/oidc/callback', {
+      method: 'POST',
+      body: JSON.stringify({ code: 'c1', state: 's1' }),
+    });
+
+    expect(resp.status).toBe(401);
+    // Called strictly once — never calls /api/v1/auth/refresh or retries single-use state
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const passedInit = fetchSpy.mock.calls[0][1] as RequestInit;
+    const passedHeaders = new Headers(passedInit?.headers || {});
+    expect(passedHeaders.has('Authorization')).toBe(false);
+
+    // Inline arrow fetcher rejecting inside useQueryCache runs strictly once (no render loop)
+    let callCount = 0;
+    function FailingQueryProbe() {
+      const { error, loading } = useQueryCache('inline-fail-key', async () => {
+        callCount += 1;
+        throw new Error('upstream boom');
+      });
+      return <div>{loading ? 'loading' : error ? 'errored' : 'idle'}</div>;
+    }
+
+    render(<FailingQueryProbe />);
+    await waitFor(() => {
+      expect(screen.getByText('errored')).toBeInTheDocument();
+    });
+    expect(callCount).toBe(1);
+  });
+
+  it('C-7 & H-1: PENDING_APPROVAL renders amber approval banner, ClusterCard blocks fake heal on error/policy, and stacked Modals portal with ascending z-index', async () => {
+    const onNavigateApprovals = vi.fn();
+    render(
+      <ClusterDetailBanners
+        cluster={{ name: 'aks-prod', overall_status: 'Warning', issues: [] }}
+        healingLoading={false}
+        aiScanResult={null}
+        setAiScanResult={vi.fn()}
+        remediationHistory={[{ namespace: 'prod', pod_name: 'api-1', action_type: 'restart', status: 'PENDING_APPROVAL' }]}
+        fetchRemediationStatus={vi.fn()}
+        healingResult={{ status: 'PENDING_APPROVAL', message: 'Action requires admin approval.' }}
+        setHealingResult={vi.fn()}
+        copiedFix={false}
+        handleCopyFix={vi.fn()}
+        showRawStderr={false}
+        setShowRawStderr={vi.fn()}
+        onNavigateApprovals={onNavigateApprovals}
+      />
+    );
+
+    expect(screen.getByText('Remediation Queued for Human Approval')).toBeInTheDocument();
+    expect(screen.queryByText(/Remediation Blocked/i)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Open Approvals Inbox/i }));
+    expect(onNavigateApprovals).toHaveBeenCalledTimes(1);
+
+    // ClusterCard does not fake success on network failure or PENDING_APPROVAL
+    mockedApiFetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({ status: 'PENDING_APPROVAL', message: 'Queued for approval' }),
+    } as Response);
+
+    const toastSpy = vi.fn();
+    render(
+      <ClusterCard
+        cluster={{
+          cluster_id: 'cls-1',
+          name: 'Prod Cluster',
+          provider: 'AWS EKS',
+          overall_status: 'Critical',
+          ready_nodes: 3,
+          total_nodes: 3,
+          total_pods: 10,
+          problematic_pods_count: 1,
+          issues: [{ pod_name: 'pay-api-1', namespace: 'prod', status: 'CrashLoopBackOff' }],
+          last_checked_at: 'now',
+        }}
+        onSelect={vi.fn()}
+        triggerToast={toastSpy}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /1-Click Self-Heal/i }));
+    await waitFor(() => {
+      expect(screen.getByText('Awaiting Approval')).toBeInTheDocument();
+    });
+    expect(screen.queryByText('Remediated')).toBeNull();
+
+    // Stacked modals portal directly under document.body with ascending z-index
+    render(
+      <div id="nested-wrapper">
+        <Modal onClose={vi.fn()} title="First Modal">
+          <p>First</p>
+        </Modal>
+        <Modal onClose={vi.fn()} title="Second Modal">
+          <p>Second</p>
+        </Modal>
+      </div>
+    );
+    const backdrops = screen.getAllByTestId('modal-backdrop');
+    expect(backdrops.length).toBe(2);
+    expect(backdrops[0].parentElement).toBe(document.body);
+    expect(backdrops[1].parentElement).toBe(document.body);
+    expect(Number(backdrops[1].style.zIndex)).toBeGreaterThan(Number(backdrops[0].style.zIndex));
+  });
+
+  it('H-5, H-7 & H-8: AlertsPage issues inbound webhook tokens, ClusterIssuesTab queries pod observability context, and CostRadarModal renders OpenCost + orphaned PVCs', async () => {
+    mockedApiFetch.mockImplementation((input, init) => {
+      const url = String(input);
+      if (url === '/api/v1/integrations/configs' && (!init || !init.method || init.method === 'GET')) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () => Promise.resolve({ configs: [] }),
+        } as Response);
+      }
+      if (url === '/api/v1/integrations/configs' && init?.method === 'POST') {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () =>
+            Promise.resolve({
+              id: 'intg-1',
+              provider: 'pagerduty',
+              name: 'Prod PD',
+              webhook_token: 'zq_int_test_token_12345',
+            }),
+        } as Response);
+      }
+      if (url.startsWith('/api/v1/clusters/cls-obs/observability-context')) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () =>
+            Promise.resolve({
+              enabled: true,
+              prometheus: { ok: true, window_minutes: 15, cpu_cores_rate: 0.42, memory_working_set_mb: 512, restarts_delta: 3 },
+              loki: { ok: true, line_count: 1, lines: ['ERROR OutOfMemory in worker'] },
+            }),
+        } as Response);
+      }
+      if (url === '/api/v1/cost-radar') {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () =>
+            Promise.resolve({
+              total_monthly_waste_usd: 95.0,
+              total_leaks_found: 1,
+              pricing_source: 'LIVE_CLOUD_PRICING_API',
+              last_refreshed_at: '2026-12-08T18:00:00Z',
+              rate_catalog: {
+                opencost: { label: 'OpenCost / Custom FinOps', cpu_core_usd: 11.5, mem_gb_usd: 1.4, source: 'LIVE_API' },
+              },
+              orphaned_pvcs: [
+                { cluster_name: 'aks-1', namespace: 'data', name: 'stale-pvc-0', capacity_gb: 50, monthly_waste_usd: 5.0 },
+              ],
+              leaks: [],
+            }),
+        } as Response);
+      }
+      if (url === '/api/v1/cost-radar/pricing/config') {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () => Promise.resolve({ live_pricing_enabled: true, opencost_enabled: true, opencost_url: 'https://opencost.test' }),
+        } as Response);
+      }
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) } as Response);
+    });
+
+    // 1. AlertsPage inbound integration token creation
+    const { unmount: uAlerts } = render(
+      <AlertsPage
+        slackUrl=""
+        setSlackUrl={vi.fn()}
+        alertPersona="devops_witty"
+        setAlertPersona={vi.fn()}
+        clusters={[]}
+        handleSoundTest={vi.fn()}
+        triggerToast={vi.fn()}
+      />
+    );
+    fireEvent.change(screen.getByPlaceholderText(/Prod PagerDuty Sync/i), { target: { value: 'Prod PD' } });
+    fireEvent.click(screen.getByRole('button', { name: /Issue Webhook Token/i }));
+    expect(await screen.findByTestId('issued-integration-token')).toHaveTextContent('zq_int_test_token_12345');
+    uAlerts();
+
+    // 2. ClusterIssuesTab P2-6 badges + live Prometheus/Loki observability context fetch
+    const { unmount: uIssues } = render(
+      <ClusterIssuesTab
+        cluster={{
+          cluster_id: 'cls-obs',
+          issues: [
+            {
+              pod_name: 'worker-1',
+              namespace: 'prod',
+              status: 'OOMKilled',
+              restart_count: 3,
+              deployment_revision: '7',
+              configmap_refs: ['worker-cfg'],
+            },
+          ],
+          workloads: [],
+        }}
+        workloadView="failing"
+        setWorkloadView={vi.fn()}
+        workloadSearch=""
+        setWorkloadSearch={vi.fn()}
+        copiedCmd={null}
+        handleCopyCmd={vi.fn()}
+        handleSelfHeal={vi.fn()}
+      />
+    );
+    expect(screen.getByText('rev #7')).toBeInTheDocument();
+    expect(screen.getByText('cm: worker-cfg')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Live Prometheus & Loki Context/i }));
+    expect(await screen.findByText(/WorkingSet=512 MB/i)).toBeInTheDocument();
+    expect(screen.getByText(/ERROR OutOfMemory in worker/i)).toBeInTheDocument();
+    uIssues();
+
+    // 3. CostRadarModal OpenCost + orphaned PVCs + last_refreshed_at
+    render(<CostRadarModal onClose={vi.fn()} />);
+    expect(await screen.findByText('OpenCost / Custom FinOps')).toBeInTheDocument();
+    expect(screen.getByText(/2026-12-08T18:00:00Z/)).toBeInTheDocument();
+    expect(screen.getByText(/stale-pvc-0/)).toBeInTheDocument();
+  });
+});

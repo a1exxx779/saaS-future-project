@@ -21,6 +21,9 @@ export default function CostRadarModal({ onClose }) {
   const [gcpEnabled, setGcpEnabled] = useState(false);
   const [gcpRegion, setGcpRegion] = useState('us-central1');
   const [gcpApiKey, setGcpApiKey] = useState('');
+  const [opencostEnabled, setOpencostEnabled] = useState(false);
+  const [opencostUrl, setOpencostUrl] = useState('');
+  const [opencostToken, setOpencostToken] = useState('');
 
   const loadReport = useCallback(async () => {
     setLoading(true);
@@ -55,6 +58,9 @@ export default function CostRadarModal({ onClose }) {
         setGcpEnabled(Boolean(cfg.gcp_live_enabled));
         setGcpRegion(cfg.gcp_region || 'us-central1');
         setGcpApiKey(cfg.masked_gcp_billing_api_key || '');
+        setOpencostEnabled(Boolean(cfg.opencost_enabled));
+        setOpencostUrl(cfg.opencost_url || '');
+        setOpencostToken(cfg.masked_opencost_token || '');
       })
       .catch(() => {});
   }, [loadReport]);
@@ -94,6 +100,10 @@ export default function CostRadarModal({ onClose }) {
           gcp_region: gcpRegion.trim() || 'us-central1',
           gcp_billing_api_key:
             gcpApiKey.includes('...') || gcpApiKey.includes('••') ? null : gcpApiKey,
+          opencost_enabled: opencostEnabled,
+          opencost_url: opencostUrl.trim(),
+          opencost_token:
+            opencostToken.includes('...') || opencostToken.includes('••') ? null : opencostToken,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -102,6 +112,7 @@ export default function CostRadarModal({ onClose }) {
       } else {
         if (data.masked_aws_secret_key) setAwsSecretKey(data.masked_aws_secret_key);
         if (data.masked_gcp_billing_api_key) setGcpApiKey(data.masked_gcp_billing_api_key);
+        if (data.masked_opencost_token) setOpencostToken(data.masked_opencost_token);
         setCfgMsg({ ok: true, text: 'Cloud pricing configuration saved.' });
         loadReport();
       }
@@ -113,7 +124,11 @@ export default function CostRadarModal({ onClose }) {
   };
 
   const catalog = report?.rate_catalog || {};
-  const catalogEntries = ['aws', 'aks', 'gke'].map((k) => ({ key: k, ...(catalog[k] || {}) })).filter((e) => e.label);
+  const catalogEntries = ['opencost', 'aws', 'aks', 'gke']
+    .filter((k) => Boolean(catalog[k]))
+    .map((k) => ({ key: k, ...(catalog[k] || {}) }))
+    .filter((e) => e.label);
+  const orphanedPvcs = report?.orphaned_pvcs || [];
 
   return (
     <Modal
@@ -242,6 +257,27 @@ export default function CostRadarModal({ onClose }) {
               />
             </div>
 
+            <div style={{ gridColumn: 'span 3', borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: '10px', display: 'grid', gridTemplateColumns: '1fr 1.5fr 1fr', gap: '10px', alignItems: 'center' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.8rem' }}>
+                <input type="checkbox" checked={opencostEnabled} onChange={(e) => setOpencostEnabled(e.target.checked)} />
+                <span>OpenCost / Custom FinOps API</span>
+              </label>
+              <input
+                type="url"
+                className="form-input"
+                placeholder="https://opencost.example.com/model/nodePricing"
+                value={opencostUrl}
+                onChange={(e) => setOpencostUrl(e.target.value)}
+              />
+              <input
+                type="password"
+                className="form-input"
+                placeholder="OpenCost Bearer Token (Optional)"
+                value={opencostToken}
+                onChange={(e) => setOpencostToken(e.target.value)}
+              />
+            </div>
+
             <div style={{ gridColumn: 'span 3', display: 'flex', alignItems: 'center', gap: '10px' }}>
               <button type="submit" className="btn btn-primary" disabled={savingCfg}>
                 {savingCfg ? 'Saving...' : 'Save Pricing Config'}
@@ -277,6 +313,9 @@ export default function CostRadarModal({ onClose }) {
                 </div>
                 <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: '2px' }}>
                   Pricing Source: <code>{report.pricing_source || 'CLOUD_LIST_RATES'}</code>
+                  {report.last_refreshed_at && (
+                    <span> • Last refreshed: <code>{report.last_refreshed_at}</code></span>
+                  )}
                 </div>
               </div>
               <div style={{ textAlign: 'right' }}>
@@ -314,6 +353,19 @@ export default function CostRadarModal({ onClose }) {
                     </div>
                   );
                 })}
+              </div>
+            )}
+
+            {orphanedPvcs.length > 0 && (
+              <div style={{ background: 'rgba(239, 68, 68, 0.08)', border: '1px solid rgba(239, 68, 68, 0.3)', borderRadius: '10px', padding: '12px 14px', marginBottom: '16px', fontSize: '0.8rem' }}>
+                <strong style={{ color: '#FCA5A5' }}>Orphaned PersistentVolumeClaims ({orphanedPvcs.length}):</strong>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '8px' }}>
+                  {orphanedPvcs.map((pvc, idx) => (
+                    <span key={idx} className="badge badge-critical" style={{ fontFamily: 'var(--font-mono)', fontSize: '0.73rem' }}>
+                      {pvc.cluster_name}: {pvc.namespace}/{pvc.name} ({pvc.capacity_gb}Gi • ${pvc.monthly_waste_usd}/mo)
+                    </span>
+                  ))}
+                </div>
               </div>
             )}
 

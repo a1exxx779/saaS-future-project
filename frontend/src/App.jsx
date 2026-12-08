@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import Sidebar from './components/Sidebar';
 import Header from './components/Header';
 import AiChatWindow from './components/AiChatWindow';
+import { hasOpenModal } from './components/Modal';
 import ClusterDetailModal from './components/ClusterDetailModal';
 import AddClusterModal from './components/AddClusterModal';
 import IncidentHistoryModal from './components/IncidentHistoryModal';
@@ -44,9 +45,11 @@ import { Activity } from 'lucide-react';
 import { soundFx } from './utils/audioFx';
 import { apiFetch } from './api/client';
 
-let _oidcCallbackHandled = false;
+let _lastHandledOidcState = null;
 
 export default function App() {
+  const location = useLocation();
+  const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState('overview');
   const [selectedCluster, setSelectedCluster] = useState(null);
   const [showAddModal, setShowAddModal] = useState(false);
@@ -100,6 +103,7 @@ export default function App() {
 
   const {
     clusters,
+    fetchClusters,
     handleAddCluster,
     handleDeleteCluster,
     handleDeleteAllClusters
@@ -126,15 +130,48 @@ export default function App() {
   } = useAlerts(clusters, triggerToast);
 
 
+  // Refresh authenticated user profile (/auth/me) so role or suspension changes take effect immediately
+  useEffect(() => {
+    if (!token) return undefined;
+    let cancelled = false;
+    apiFetch('/api/v1/auth/me')
+      .then(async (res) => {
+        if (cancelled) return;
+        if (res.ok) {
+          const freshUser = await res.json().catch(() => null);
+          if (freshUser && !cancelled) {
+            localStorage.setItem('zelqora_user', JSON.stringify(freshUser));
+            setUser(freshUser);
+          }
+        } else if (res.status === 401 || res.status === 403) {
+          localStorage.removeItem('zelqora_token');
+          localStorage.removeItem('zelqora_refresh_token');
+          localStorage.removeItem('zelqora_user');
+          setUser(null);
+          setToken(null);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
+
   // Handle OIDC SSO callback redirect (/auth/oidc/callback?code=...&state=...)
   useEffect(() => {
-    if (_oidcCallbackHandled || window.location.pathname !== '/auth/oidc/callback') return;
-    _oidcCallbackHandled = true;
-    const params = new URLSearchParams(window.location.search);
+    const isCallbackPath =
+      location.pathname === '/auth/oidc/callback' || window.location.pathname === '/auth/oidc/callback';
+    if (!isCallbackPath) return;
+
+    const params = new URLSearchParams(location.search || window.location.search);
     const code = params.get('code');
     const state = params.get('state');
     const errParam = params.get('error_description') || params.get('error');
-    window.history.replaceState({}, document.title, '/');
+    const stateKey = state || errParam || '__empty__';
+    if (_lastHandledOidcState === stateKey) return;
+    _lastHandledOidcState = stateKey;
+
+    navigate('/', { replace: true });
 
     if (errParam) {
       triggerToast(`OIDC Sign-In failed: ${errParam}`, 'error');
@@ -163,20 +200,24 @@ export default function App() {
         triggerToast(`OIDC SSO Error: ${err.message}`, 'error');
       }
     })();
-  }, []);
+  }, [location.pathname, location.search, navigate]);
 
-  // Global Keyboard Shortcuts
+  // Global Keyboard Shortcuts (respecting active modal focus traps)
   useEffect(() => {
     const handleKeyDown = (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        if (hasOpenModal()) return;
         e.preventDefault();
         if (searchInputRef.current) {
           searchInputRef.current.focus();
         }
       }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'b') {
-        e.preventDefault();
-        setShowTerminalModal((prev) => !prev);
+        setShowTerminalModal((prev) => {
+          if (!prev && hasOpenModal()) return prev;
+          e.preventDefault();
+          return !prev;
+        });
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -264,7 +305,7 @@ export default function App() {
             padding: '14px 20px',
             borderRadius: '10px',
             boxShadow: '0 10px 30px rgba(239, 68, 68, 0.5)',
-            zIndex: 2000,
+            zIndex: 9500,
             fontWeight: 600,
             display: 'flex',
             alignItems: 'center',
@@ -420,6 +461,7 @@ export default function App() {
               retentionDays={retentionDays}
               setRetentionDays={setRetentionDays}
               handlePurgeMetrics={handlePurgeMetrics}
+              onBackupRestored={fetchClusters}
               triggerToast={triggerToast}
             />
           );
@@ -483,6 +525,10 @@ export default function App() {
           cluster={clusters.find(c => (c.cluster_id || c.id) === (selectedCluster.cluster_id || selectedCluster.id)) || selectedCluster} 
           onClose={() => setSelectedCluster(null)} 
           onDeleteCluster={handleDeleteCluster}
+          onNavigateApprovals={() => {
+            setSelectedCluster(null);
+            navigateToTab('approvals');
+          }}
         />
       )}
 
@@ -585,7 +631,9 @@ export default function App() {
 
       {showGitOpsModal && (
         <GitOpsDriftModal 
+          clusters={clusters}
           onClose={() => setShowGitOpsModal(false)}
+          triggerToast={triggerToast}
         />
       )}
 

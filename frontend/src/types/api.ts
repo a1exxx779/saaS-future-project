@@ -50,6 +50,10 @@ export interface PodIssue {
   status: string;
   restart_count: number;
   container_name?: string | null;
+  image?: string | null;
+  deployment_revision?: string | null;
+  configmap_refs?: string[] | null;
+  pod_template_hash?: string | null;
   message?: string | null;
   last_reason?: string | null;
   node_name?: string | null;
@@ -77,6 +81,10 @@ export interface NamespaceUsage {
 export interface WorkloadSummary {
   namespace: string;
   pod_name: string;
+  image?: string | null;
+  deployment_revision?: string | null;
+  configmap_refs?: string[] | null;
+  pod_template_hash?: string | null;
   ready: string;
   status: string;
   memory_pct: number;
@@ -100,7 +108,12 @@ export interface ClusterOverview {
   issues: PodIssue[];
   namespaces: NamespaceUsage[];
   workloads: WorkloadSummary[];
+  deployments?: Record<string, unknown>[];
+  configmaps?: Record<string, unknown>[];
+  security_findings?: Record<string, unknown>[];
+  pvcs?: Record<string, unknown>[];
   last_checked_at: string;
+  agent_version?: string | null;
   agent_token?: string | null;
   token_prefix?: string | null;
   is_mock?: boolean;

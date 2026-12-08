@@ -43,6 +43,8 @@ export function useQueryCache<T>(
 
   const latestKeyRef = useRef(key);
   latestKeyRef.current = key;
+  const fetcherRef = useRef(fetcher);
+  fetcherRef.current = fetcher;
   const requestSeqRef = useRef(0);
 
   const refetch = useCallback(
@@ -75,7 +77,7 @@ export function useQueryCache<T>(
       }
 
       try {
-        const result = await fetcher();
+        const result = await fetcherRef.current();
         _QUERY_CACHE.set(requestKey, { data: result, timestamp: Date.now() });
         if (latestKeyRef.current === requestKey && requestSeqRef.current === seq) {
           setData(result);
@@ -93,7 +95,7 @@ export function useQueryCache<T>(
         }
       }
     },
-    [enabled, fetcher, key, ttlMs]
+    [enabled, key, ttlMs]
   );
 
   useEffect(() => {

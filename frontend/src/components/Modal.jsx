@@ -1,4 +1,5 @@
-import React, { useEffect, useId, useRef } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 
 const FOCUSABLE_SELECTOR = [
@@ -17,6 +18,7 @@ const FOCUSABLE_SELECTOR = [
 
 const openModalStack = [];
 let savedBodyOverflow = null;
+let modalZCounter = 4100;
 
 export function hasOpenModal() {
   return openModalStack.length > 0;
@@ -45,6 +47,27 @@ function getFocusableElements(container) {
  * Provides role="dialog", aria-modal="true", Escape key dismissal,
  * backdrop click dismissal, Tab/Shift+Tab focus trap, modal stack
  * arbitration, and focus capture/restoration.
+ *
+ * @param {{
+ *   isOpen?: boolean;
+ *   onClose?: (() => void) | null;
+ *   title?: React.ReactNode;
+ *   ariaLabel?: string;
+ *   ariaLabelledBy?: string;
+ *   maxWidth?: string | number;
+ *   overlayClassName?: string;
+ *   contentClassName?: string;
+ *   overlayStyle?: React.CSSProperties;
+ *   contentStyle?: React.CSSProperties;
+ *   headerStyle?: React.CSSProperties;
+ *   closeOnBackdrop?: boolean;
+ *   closeOnEscape?: boolean;
+ *   showCloseButton?: boolean;
+ *   closeButtonLabel?: string;
+ *   headerContent?: React.ReactNode;
+ *   headerActions?: React.ReactNode;
+ *   children?: React.ReactNode;
+ * }} props
  */
 export default function Modal({
   isOpen = true,
@@ -73,6 +96,10 @@ export default function Modal({
   const mouseDownOnBackdropRef = useRef(null);
   const onCloseRef = useRef(onClose);
   const closeOnEscapeRef = useRef(closeOnEscape);
+  const [stackZIndex, setStackZIndex] = useState(() => {
+    modalZCounter += 10;
+    return modalZCounter;
+  });
 
   useEffect(() => {
     onCloseRef.current = onClose;
@@ -88,6 +115,8 @@ export default function Modal({
     }
     const stackToken = Symbol('modal');
     openModalStack.push(stackToken);
+    modalZCounter += 10;
+    setStackZIndex(modalZCounter);
 
     previousFocusRef.current = document.activeElement;
     const dialogEl = dialogRef.current;
@@ -148,6 +177,7 @@ export default function Modal({
       if (openModalStack.length === 0 && typeof document !== 'undefined' && document.body) {
         document.body.style.overflow = savedBodyOverflow ?? '';
         savedBodyOverflow = null;
+        modalZCounter = 4100;
       }
       const prev = previousFocusRef.current;
       if (prev && typeof prev.focus === 'function' && document.contains(prev)) {
@@ -158,6 +188,8 @@ export default function Modal({
 
   if (!isOpen) return null;
 
+  const resolvedZIndex = Math.max(stackZIndex, Number(overlayStyle?.zIndex) || 0);
+  const mergedOverlayStyle = { ...overlayStyle, zIndex: resolvedZIndex };
   const mergedContentStyle = maxWidth
     ? { maxWidth, ...contentStyle }
     : contentStyle;
@@ -192,10 +224,10 @@ export default function Modal({
     }
   };
 
-  return (
+  const modalTree = (
     <div
       className={overlayClassName}
-      style={overlayStyle}
+      style={mergedOverlayStyle}
       onMouseDown={handleBackdropMouseDown}
       onClick={handleBackdropClick}
       data-testid="modal-backdrop"
@@ -228,4 +260,9 @@ export default function Modal({
       </div>
     </div>
   );
+
+  if (typeof document !== 'undefined' && document.body) {
+    return createPortal(modalTree, document.body);
+  }
+  return modalTree;
 }

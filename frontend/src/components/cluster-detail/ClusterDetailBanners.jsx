@@ -16,6 +16,23 @@ import {
   Zap,
 } from 'lucide-react';
 
+/**
+ * @param {{
+ *   cluster: Record<string, any>;
+ *   healingLoading: boolean;
+ *   aiScanResult: Record<string, any> | null;
+ *   setAiScanResult: (val: Record<string, any> | null) => void;
+ *   remediationHistory: Array<Record<string, any>>;
+ *   fetchRemediationStatus: () => void;
+ *   healingResult: Record<string, any> | null;
+ *   setHealingResult: (val: Record<string, any> | null) => void;
+ *   copiedFix: boolean;
+ *   handleCopyFix: (cmd: string) => void;
+ *   showRawStderr: boolean;
+ *   setShowRawStderr: (val: boolean) => void;
+ *   onNavigateApprovals?: (() => void) | null;
+ * }} props
+ */
 export function ClusterDetailBanners({
   cluster,
   healingLoading,
@@ -29,6 +46,7 @@ export function ClusterDetailBanners({
   handleCopyFix,
   showRawStderr,
   setShowRawStderr,
+  onNavigateApprovals = null,
 }) {
   const latestRemediation = remediationHistory && remediationHistory.length > 0 ? remediationHistory[0] : null;
   const affectedService =
@@ -154,9 +172,11 @@ export function ClusterDetailBanners({
             >
               {latestRemediation.status === 'COMPLETED'
                 ? '✅ VERIFIED HEALTHY'
-                : latestRemediation.status === 'FAILED'
+                : latestRemediation.status === 'FAILED' || latestRemediation.status === 'REJECTED'
                   ? '❌ VERIFICATION FAILED'
-                  : '⏳ QUEUED FOR AGENT EXECUTION'}
+                  : latestRemediation.status === 'PENDING_APPROVAL'
+                    ? '🛡️ AWAITING HUMAN APPROVAL'
+                    : '⏳ QUEUED FOR AGENT EXECUTION'}
             </span>
             <button
               type="button"
@@ -172,13 +192,21 @@ export function ClusterDetailBanners({
       )}
 
       {healingResult && (() => {
-        const isOk = healingResult.status === 'SUCCESS' || healingResult.status === 'QUEUED';
-        const isQueued = healingResult.status === 'QUEUED';
+        const isPendingApproval = healingResult.status === 'PENDING_APPROVAL';
+        const isQueued = healingResult.status === 'QUEUED' || healingResult.status === 'QUEUED_FOR_AGENT';
+        const isOk = healingResult.status === 'SUCCESS' || isQueued;
+        const bannerVariant = isPendingApproval
+          ? 'zq-banner--warning'
+          : isOk
+            ? 'zq-banner--healthy'
+            : 'zq-banner--critical';
         return (
-          <div className={`zq-banner ${isOk ? 'zq-banner--healthy' : 'zq-banner--critical'}`}>
+          <div className={`zq-banner ${bannerVariant}`}>
             <div className="zq-between-start">
               <div className="zq-row">
-                {isOk ? (
+                {isPendingApproval ? (
+                  <ShieldAlert size={20} color="var(--status-warning)" />
+                ) : isOk ? (
                   <Zap size={20} color="var(--status-healthy)" />
                 ) : (
                   <XCircle size={20} color="var(--status-critical)" />
@@ -188,19 +216,41 @@ export function ClusterDetailBanners({
                     style={{
                       margin: 0,
                       fontSize: 'var(--text-base)',
-                      color: isOk ? 'var(--text-code)' : 'var(--status-critical-fg)',
+                      color: isPendingApproval
+                        ? 'var(--status-warning-fg)'
+                        : isOk
+                          ? 'var(--text-code)'
+                          : 'var(--status-critical-fg)',
                       fontWeight: 700,
                     }}
                   >
-                    {isQueued
-                      ? 'Remediation Queued for Agent Execution'
-                      : isOk
-                        ? 'Remediation Applied Successfully'
-                        : `Remediation Blocked: ${healingResult.error_category || 'Execution Error'}`}
+                    {isPendingApproval
+                      ? 'Remediation Queued for Human Approval'
+                      : isQueued
+                        ? 'Remediation Queued for Agent Execution'
+                        : isOk
+                          ? 'Remediation Applied Successfully'
+                          : `Remediation Blocked: ${healingResult.error_category || healingResult.policy_reason || 'Execution Error'}`}
                   </h4>
-                  <p style={{ margin: '4px 0 0 0', fontSize: 'var(--text-sm)', color: isOk ? '#E2E8F0' : '#FECACA' }}>
-                    {healingResult.message || healingResult.error_message}
+                  <p style={{ margin: '4px 0 0 0', fontSize: 'var(--text-sm)', color: isPendingApproval ? '#FDE68A' : isOk ? '#E2E8F0' : '#FECACA' }}>
+                    {healingResult.message || healingResult.policy_reason || healingResult.error_message}
                   </p>
+                  {isPendingApproval && onNavigateApprovals && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      onClick={onNavigateApprovals}
+                      style={{
+                        marginTop: '10px',
+                        padding: '5px 12px',
+                        fontSize: 'var(--text-xs)',
+                        borderColor: 'var(--status-warning)',
+                        color: 'var(--status-warning-fg)',
+                      }}
+                    >
+                      Open Approvals Inbox →
+                    </button>
+                  )}
                 </div>
               </div>
               <button

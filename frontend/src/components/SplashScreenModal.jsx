@@ -19,7 +19,7 @@ export default function SplashScreenModal({ onClose, onOpenDocs, onOpenPresentat
       onClose={handleDismiss}
       maxWidth="880px"
       ariaLabelledBy="splash-screen-modal-title"
-      overlayStyle={{ backdropFilter: 'blur(14px)', zIndex: 4000 }}
+      overlayStyle={{ backdropFilter: 'blur(14px)' }}
       contentStyle={{
         background: 'linear-gradient(135deg, #070A12 0%, #0F172A 100%)',
         border: '1px solid rgba(139, 92, 246, 0.45)',

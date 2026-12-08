@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { ShieldCheck, KeyRound } from 'lucide-react';
 import Modal from './Modal';
 import { apiFetch } from '../api/client';
@@ -11,8 +11,29 @@ export default function AuthModal({ onClose, onAuthSuccess }) {
   const [inviteToken, setInviteToken] = useState('');
   const [ssoOrgId, setSsoOrgId] = useState(() => localStorage.getItem('zelqora_oidc_org') || 'org-default');
   const [showSsoForm, setShowSsoForm] = useState(false);
+  const [ssoProviderInfo, setSsoProviderInfo] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!showSsoForm) return undefined;
+    const targetOrg = (ssoOrgId || 'org-default').trim() || 'org-default';
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      apiFetch(`/api/v1/auth/oidc/providers?org_id=${encodeURIComponent(targetOrg)}`)
+        .then((res) => (res.ok ? res.json() : null))
+        .then((info) => {
+          if (!cancelled && info) setSsoProviderInfo(info);
+        })
+        .catch(() => {
+          if (!cancelled) setSsoProviderInfo(null);
+        });
+    }, 200);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [showSsoForm, ssoOrgId]);
 
   const handleOidcLogin = async () => {
     const targetOrg = (ssoOrgId || 'org-default').trim() || 'org-default';
@@ -170,6 +191,13 @@ export default function AuthModal({ onClose, onAuthSuccess }) {
                   Continue
                 </button>
               </div>
+              {ssoProviderInfo && (
+                <div style={{ marginTop: '8px', fontSize: '0.76rem', color: ssoProviderInfo.enabled ? '#34D399' : 'var(--text-muted)' }}>
+                  {ssoProviderInfo.enabled
+                    ? `🟢 SSO Ready: ${ssoProviderInfo.provider_name || 'OIDC SSO'}`
+                    : `⚪ OIDC SSO is not enabled yet for '${ssoProviderInfo.org_id}'`}
+                </div>
+              )}
             </div>
           )}
         </div>

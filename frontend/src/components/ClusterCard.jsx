@@ -7,6 +7,7 @@ import { classifyRemediationAction } from '../utils/remediationClassifier';
 export default function ClusterCard({ cluster, onSelect, triggerToast }) {
   const [healing, setHealing] = useState(false);
   const [healed, setHealed] = useState(false);
+  const [pendingApproval, setPendingApproval] = useState(false);
 
   const isOffline = cluster.overall_status === 'Offline';
   const hasIssues = cluster.issues && cluster.issues.length > 0 && !healed && !isOffline;
@@ -29,21 +30,30 @@ export default function ClusterCard({ cluster, onSelect, triggerToast }) {
     const action = remediation.action;
 
     try {
-      const res = await apiFetch(`/api/v1/clusters/${cluster.cluster_id}/self-heal?pod_name=${podName}&namespace=${namespace}&action=${action}`, {
-        method: 'POST'
-      });
-      if (res.ok) {
+      const res = await apiFetch(
+        `/api/v1/clusters/${encodeURIComponent(cluster.cluster_id)}/self-heal?pod_name=${encodeURIComponent(podName)}&namespace=${encodeURIComponent(namespace)}&action=${encodeURIComponent(action)}`,
+        { method: 'POST' }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || ['BLOCKED_BY_POLICY', 'THROTTLED', 'FAILED', 'ERROR', 'SKIPPED'].includes(data?.status)) {
+        const reason = data?.detail || data?.policy_reason || data?.message || `Remediation blocked (HTTP ${res.status})`;
+        if (triggerToast) triggerToast(reason, 'error');
+      } else if (data?.status === 'PENDING_APPROVAL') {
+        setPendingApproval(true);
+        if (triggerToast) {
+          triggerToast(`🛡️ Remediation for ${cluster.name} queued for human approval (/approvals).`, 'warning');
+        }
+      } else {
         soundFx.playHealSweep();
         setHealed(true);
-        if (triggerToast) triggerToast(`⚡ Tailored remediation (${remediation.tag}) applied to ${cluster.name}!`, "success");
+        if (triggerToast) {
+          triggerToast(`⚡ Tailored remediation (${remediation.tag}) dispatched to ${cluster.name}!`, 'success');
+        }
       }
-    } catch {
-      // Offline / fallback visual simulation
-      setTimeout(() => {
-        soundFx.playHealSweep();
-        setHealed(true);
-        if (triggerToast) triggerToast(`⚡ Zero-downtime remediation applied to ${cluster.name}!`, "success");
-      }, 1000);
+    } catch (err) {
+      if (triggerToast) {
+        triggerToast(err?.message || `Unable to reach backend to heal ${cluster.name}.`, 'error');
+      }
     } finally {
       setHealing(false);
     }
@@ -142,7 +152,15 @@ export default function ClusterCard({ cluster, onSelect, triggerToast }) {
               ) : (
                 <Zap size={12} />
               )}
-              <span>{healing ? 'Healing...' : (healed ? 'Remediated' : remediation.label)}</span>
+              <span>
+                {healing
+                  ? 'Healing...'
+                  : healed
+                    ? 'Remediated'
+                    : pendingApproval
+                      ? 'Awaiting Approval'
+                      : remediation.label}
+              </span>
             </button>
           )}
 

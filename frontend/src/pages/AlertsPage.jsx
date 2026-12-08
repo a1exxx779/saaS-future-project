@@ -1,7 +1,14 @@
-import React from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { apiFetch } from '../api/client';
-import { Bell, Volume2, Send, CheckCircle, ShieldCheck, Radio } from 'lucide-react';
+import { Bell, Volume2, Send, CheckCircle, ShieldCheck, Radio, Key, Plus, Trash2, Copy, Check } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
+
+const INBOUND_WEBHOOK_PATHS = {
+  pagerduty: '/api/v1/integrations/pagerduty/webhook',
+  alertmanager: '/api/v1/integrations/alertmanager/webhook',
+  opsgenie: '/api/v1/integrations/opsgenie/webhook',
+  slack: '/api/v1/integrations/slack/actions',
+};
 
 export default function AlertsPage({
   slackUrl,
@@ -12,6 +19,92 @@ export default function AlertsPage({
   handleSoundTest,
   triggerToast
 }) {
+  const [integrationConfigs, setIntegrationConfigs] = useState([]);
+  const [intgProvider, setIntgProvider] = useState('pagerduty');
+  const [intgName, setIntgName] = useState('');
+  const [intgSigningSecret, setIntgSigningSecret] = useState('');
+  const [creatingIntg, setCreatingIntg] = useState(false);
+  const [issuedIntg, setIssuedIntg] = useState(null);
+  const [copiedIntgField, setCopiedIntgField] = useState(null);
+  const [intgAdminUnavailable, setIntgAdminUnavailable] = useState(false);
+
+  const loadIntegrationConfigs = useCallback(async () => {
+    try {
+      const res = await apiFetch('/api/v1/integrations/configs');
+      if (res.ok) {
+        const data = await res.json();
+        setIntegrationConfigs(data.configs || []);
+        setIntgAdminUnavailable(false);
+      } else if (res.status === 401 || res.status === 403) {
+        setIntgAdminUnavailable(true);
+      }
+    } catch {
+      // Offline or unauthenticated
+    }
+  }, []);
+
+  useEffect(() => {
+    loadIntegrationConfigs();
+  }, [loadIntegrationConfigs]);
+
+  const handleCreateIntegration = async (e) => {
+    e.preventDefault();
+    if (!intgName.trim()) return;
+    setCreatingIntg(true);
+    soundFx.playClick();
+    try {
+      const res = await apiFetch('/api/v1/integrations/configs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          provider: intgProvider,
+          name: intgName.trim(),
+          signing_secret: intgSigningSecret.trim() || undefined,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.webhook_token) {
+        setIssuedIntg(data);
+        setIntgName('');
+        setIntgSigningSecret('');
+        loadIntegrationConfigs();
+        if (triggerToast) triggerToast(`Created ${data.provider} inbound webhook token!`, 'success');
+      } else if (triggerToast) {
+        triggerToast(data.detail || 'Failed to create integration token (Admin role required).', 'error');
+      }
+    } catch (err) {
+      if (triggerToast) triggerToast(err.message || 'Failed to create integration token.', 'error');
+    } finally {
+      setCreatingIntg(false);
+    }
+  };
+
+  const handleRevokeIntegration = async (cfgId) => {
+    soundFx.playClick();
+    try {
+      const res = await apiFetch(`/api/v1/integrations/configs/${encodeURIComponent(cfgId)}`, {
+        method: 'DELETE',
+      });
+      if (res.ok) {
+        loadIntegrationConfigs();
+        if (triggerToast) triggerToast('Inbound integration token revoked.', 'info');
+      } else if (triggerToast) {
+        const data = await res.json().catch(() => ({}));
+        triggerToast(data.detail || 'Failed to revoke integration token.', 'error');
+      }
+    } catch {
+      if (triggerToast) triggerToast('Failed to revoke integration token.', 'error');
+    }
+  };
+
+  const copyIntegrationText = (text, key) => {
+    if (navigator?.clipboard?.writeText) {
+      navigator.clipboard.writeText(text).catch(() => {});
+    }
+    setCopiedIntgField(key);
+    soundFx.playClick();
+    setTimeout(() => setCopiedIntgField((prev) => (prev === key ? null : prev)), 2000);
+  };
   const getPersonaLabel = (key) => {
     switch (key) {
       case 'devops_witty': return 'Subtle Chime';
@@ -227,6 +320,172 @@ export default function AlertsPage({
             </button>
           </div>
         </div>
+      </div>
+
+      {/* CARD 3: Inbound Incident & ChatOps Webhook Tokens (PagerDuty, Alertmanager, Opsgenie, Slack) */}
+      <div style={{
+        background: 'var(--bg-card)',
+        border: '1px solid var(--border-color)',
+        borderRadius: '16px',
+        padding: '24px',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '16px'
+      }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <Key size={18} color="#34D399" />
+              <h4 style={{ fontSize: '1rem', fontWeight: 700, color: '#FFFFFF', margin: 0 }}>
+                3. Inbound Webhook Integrations (PagerDuty • Alertmanager • Opsgenie • Slack)
+              </h4>
+            </div>
+            <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', margin: '6px 0 0 0', lineHeight: 1.5 }}>
+              Issue scoped <code>X-Zelqora-Integration-Token</code> credentials (<code>zq_int_...</code>) and optional HMAC signing secrets for external alert ingestion and Slack approval callbacks.
+            </p>
+          </div>
+        </div>
+
+        {intgAdminUnavailable ? (
+          <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', padding: '8px 0' }}>
+            Sign in with an organization <strong>Admin</strong> account to create or revoke inbound integration tokens.
+          </div>
+        ) : (
+          <>
+            <form
+              onSubmit={handleCreateIntegration}
+              style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px', alignItems: 'end' }}
+            >
+              <div>
+                <label className="form-label">Provider</label>
+                <select
+                  className="form-input"
+                  value={intgProvider}
+                  onChange={(e) => setIntgProvider(e.target.value)}
+                >
+                  <option value="pagerduty">PagerDuty Events Webhook</option>
+                  <option value="alertmanager">Prometheus Alertmanager</option>
+                  <option value="opsgenie">Atlassian Opsgenie</option>
+                  <option value="slack">Slack Actions & Slash Commands</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="form-label">Integration Name</label>
+                <input
+                  type="text"
+                  className="form-input"
+                  placeholder="e.g. Prod PagerDuty Sync"
+                  value={intgName}
+                  onChange={(e) => setIntgName(e.target.value)}
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="form-label">HMAC Signing Secret (Optional)</label>
+                <input
+                  type="password"
+                  className="form-input"
+                  placeholder="Provider signing secret"
+                  value={intgSigningSecret}
+                  onChange={(e) => setIntgSigningSecret(e.target.value)}
+                />
+              </div>
+
+              <div>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={creatingIntg || !intgName.trim()}
+                  style={{ width: '100%', justifyContent: 'center', padding: '10px 14px' }}
+                >
+                  <Plus size={15} />
+                  <span>{creatingIntg ? 'Creating...' : 'Issue Webhook Token'}</span>
+                </button>
+              </div>
+            </form>
+
+            {issuedIntg && (
+              <div style={{
+                background: 'rgba(16, 185, 129, 0.1)',
+                border: '1px solid rgba(16, 185, 129, 0.35)',
+                borderRadius: '10px',
+                padding: '12px 14px',
+                fontSize: '0.82rem'
+              }}>
+                <div style={{ fontWeight: 700, color: '#6EE7B7', marginBottom: '6px' }}>
+                  One-Time Token Issued for {issuedIntg.name} ({issuedIntg.provider}) — copy now:
+                </div>
+                <div className="zq-code-row" style={{ marginBottom: '8px' }}>
+                  <code data-testid="issued-integration-token">{issuedIntg.webhook_token}</code>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    style={{ padding: '4px 10px', fontSize: '0.75rem' }}
+                    onClick={() => copyIntegrationText(issuedIntg.webhook_token, 'tok')}
+                  >
+                    {copiedIntgField === 'tok' ? <Check size={12} color="#34D399" /> : <Copy size={12} />}
+                    <span>{copiedIntgField === 'tok' ? 'Copied' : 'Copy Token'}</span>
+                  </button>
+                </div>
+                <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                  Endpoint:{' '}
+                  <code>{`${typeof window !== 'undefined' ? window.location.origin : ''}${INBOUND_WEBHOOK_PATHS[issuedIntg.provider] || '/api/v1/integrations/pagerduty/webhook'}`}</code>{' '}
+                  • Header: <code>X-Zelqora-Integration-Token</code>
+                </div>
+              </div>
+            )}
+
+            {integrationConfigs.length > 0 && (
+              <div className="zq-table-shell">
+                <table className="data-table" style={{ margin: 0 }}>
+                  <thead>
+                    <tr>
+                      <th>Name</th>
+                      <th>Provider</th>
+                      <th>Endpoint</th>
+                      <th>HMAC</th>
+                      <th>Status</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {integrationConfigs.map((cfg) => (
+                      <tr key={cfg.id}>
+                        <td style={{ fontWeight: 600 }}>{cfg.name}</td>
+                        <td style={{ textTransform: 'uppercase', fontSize: '0.78rem', fontFamily: 'var(--font-mono)' }}>{cfg.provider}</td>
+                        <td>
+                          <code style={{ fontSize: '0.75rem', color: '#93C5FD' }}>
+                            {INBOUND_WEBHOOK_PATHS[cfg.provider] || '/api/v1/integrations/webhook'}
+                          </code>
+                        </td>
+                        <td>{cfg.has_signing_secret ? 'Enabled' : 'Token-only'}</td>
+                        <td>
+                          <span className={`badge ${cfg.is_active ? 'badge-healthy' : 'badge-offline'}`} style={{ fontSize: '0.72rem' }}>
+                            {cfg.is_active ? 'Active' : 'Revoked'}
+                          </span>
+                        </td>
+                        <td>
+                          {cfg.is_active && (
+                            <button
+                              type="button"
+                              className="btn btn-secondary"
+                              onClick={() => handleRevokeIntegration(cfg.id)}
+                              style={{ padding: '4px 10px', fontSize: '0.75rem', color: '#FCA5A5' }}
+                            >
+                              <Trash2 size={12} /> Revoke
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </>
+        )}
       </div>
 
       {/* Integration Status Bar */}

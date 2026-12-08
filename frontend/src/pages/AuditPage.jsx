@@ -72,30 +72,44 @@ export default function AuditPage() {
             <select
               value={actionFilter}
               onChange={(e) => setActionFilter(e.target.value)}
-              className="btn-secondary"
+              className="btn btn-secondary"
               style={{ padding: '6px 10px' }}
             >
               <option value="">All Actions</option>
               <option value="AUTH_LOGIN">AUTH_LOGIN</option>
               <option value="AUTH_REGISTER">AUTH_REGISTER</option>
+              <option value="AUTH_OIDC_LOGIN">AUTH_OIDC_LOGIN</option>
+              <option value="ORG_OIDC_CONFIG_UPDATE">ORG_OIDC_CONFIG_UPDATE</option>
+              <option value="ORG_INVITE_CREATE">ORG_INVITE_CREATE</option>
+              <option value="ORG_MEMBER_UPDATE">ORG_MEMBER_UPDATE</option>
               <option value="CLUSTER_REGISTER">CLUSTER_REGISTER</option>
               <option value="CLUSTER_DELETE">CLUSTER_DELETE</option>
+              <option value="CLUSTER_DELETE_ALL">CLUSTER_DELETE_ALL</option>
               <option value="TOKEN_ROTATE">TOKEN_ROTATE</option>
+              <option value="POLICY_UPDATE">POLICY_UPDATE</option>
               <option value="REMEDIATION_REQUEST">REMEDIATION_REQUEST</option>
+              <option value="REMEDIATION_APPROVE">REMEDIATION_APPROVE</option>
+              <option value="REMEDIATION_REJECT">REMEDIATION_REJECT</option>
               <option value="REMEDIATION_ACK">REMEDIATION_ACK</option>
+              <option value="INTEGRATION_CONFIG_CREATE">INTEGRATION_CONFIG_CREATE</option>
+              <option value="INTEGRATION_CONFIG_REVOKE">INTEGRATION_CONFIG_REVOKE</option>
+              <option value="GITOPS_CONFIG_UPDATE">GITOPS_CONFIG_UPDATE</option>
+              <option value="GITOPS_CONTROLLERS_CONFIG_UPDATE">GITOPS_CONTROLLERS_CONFIG_UPDATE</option>
+              <option value="COST_RADAR_PRICING_CONFIG_UPDATE">COST_RADAR_PRICING_CONFIG_UPDATE</option>
               <option value="SETTINGS_AI_CONFIG_UPDATE">SETTINGS_AI_CONFIG_UPDATE</option>
               <option value="SETTINGS_OBSERVABILITY_CONTEXT_UPDATE">SETTINGS_OBSERVABILITY_CONTEXT_UPDATE</option>
+              <option value="SYSTEM_PURGE_METRICS">SYSTEM_PURGE_METRICS</option>
               <option value="SYSTEM_DATA_EXPORT">SYSTEM_DATA_EXPORT</option>
               <option value="SYSTEM_DATA_IMPORT">SYSTEM_DATA_IMPORT</option>
               <option value="TERMINAL_EXEC">TERMINAL_EXEC</option>
             </select>
           </div>
-          <button className="btn-secondary" onClick={verifyHashChain} disabled={verifyingChain}>
-            <ShieldCheck size={14} style={{ marginRight: 6 }} />
+          <button type="button" className="btn btn-secondary" onClick={verifyHashChain} disabled={verifyingChain}>
+            <ShieldCheck size={14} />
             {verifyingChain ? 'Verifying...' : 'Verify Chain'}
           </button>
-          <button className="btn-secondary" onClick={() => fetchLogs(actionFilter)} disabled={loading}>
-            <RefreshCw size={14} style={{ marginRight: 6 }} /> Refresh
+          <button type="button" className="btn btn-secondary" onClick={() => fetchLogs(actionFilter)} disabled={loading}>
+            <RefreshCw size={14} /> Refresh
           </button>
         </div>
       </div>
