@@ -71,7 +71,7 @@ def generate_24h_metrics_trend(cluster_id: str, db=None) -> Dict[str, Any]:
             cluster = db.query(ClusterDB).filter(ClusterDB.id == cluster_id).first()
             if cluster and cluster.raw_telemetry_json:
                 t = json.loads(cluster.raw_telemetry_json)
-                nodes = t.get("nodes", [])
+                nodes = (t.get("nodes") or [])
                 if nodes and isinstance(nodes, list):
                     cpu_vals = [float(n.get("cpu_usage_percent", 35)) for n in nodes if "cpu_usage_percent" in n]
                     ram_vals = [float(n.get("memory_usage_percent", 50)) for n in nodes if "memory_usage_percent" in n]

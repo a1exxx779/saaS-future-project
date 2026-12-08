@@ -253,9 +253,10 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
     const addBtn = page.getByRole('button', { name: /Connect Cluster/i }).first();
     await expect(addBtn).toBeVisible();
     await addBtn.click();
-    await expect(page.getByText('Direct Kubeconfig')).toBeVisible();
-    await expect(page.getByText('Outbound Agent')).toBeVisible();
-    await expect(page.getByText('Demo Sandbox')).toBeVisible();
+    // Scope to the mode buttons: cluster cards also render "Outbound Agent • ID: …" provider labels
+    for (const mode of ['Direct Kubeconfig', 'Outbound Agent', 'Demo Sandbox']) {
+      await expect(page.getByRole('button', { name: mode, exact: true })).toBeVisible();
+    }
   });
 
   // ---------------------------------------------------------------------------

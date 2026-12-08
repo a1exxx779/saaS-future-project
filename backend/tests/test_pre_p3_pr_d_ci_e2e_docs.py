@@ -108,3 +108,49 @@ def test_docs_compose_ci_and_agent_packaging_alignment():
     assert "await page.goto('/showcase')" in e2e_spec
     assert "await page.goto('/organization')" in e2e_spec
     assert "await page.goto('/audit')" in e2e_spec
+
+
+def test_list_clusters_keeps_pushed_issues_when_optional_telemetry_lists_are_omitted():
+    """E2E seed regression: a push omitting workloads/pvcs/etc. stores them as JSON null; GET /clusters must not
+    crash on the null lists and silently fall back to an empty collector overview (dropping pushed issues)."""
+    from app.main import app
+
+    client = TestClient(app)
+    reg = client.post(
+        "/api/v1/clusters",
+        json={"name": "Null Lists Agent", "is_mock": False, "connection_mode": "agent-push", "kubeconfig_content": "agent-push"},
+    )
+    assert reg.status_code == 200
+    cid, tok = reg.json()["cluster_id"], reg.json()["agent_token"]
+
+    push = client.post(
+        "/api/v1/telemetry/push",
+        headers={"X-Zelqora-Agent-Token": tok},
+        json={
+            "cluster_name": "Null Lists Agent",
+            "cluster_id": cid,
+            "overall_status": "Warning",
+            "problematic_pods_count": 1,
+            "issues": [
+                {
+                    "pod_name": "payment-processor-7b89f5d69-x92kl",
+                    "namespace": "finance",
+                    "status": "CrashLoopBackOff",
+                    "deployment_revision": "3",
+                }
+            ],
+            "namespaces": [{"namespace": "finance", "pod_count": 6}],
+        },
+    )
+    assert push.status_code == 200
+
+    from app.core.cache import response_cache
+
+    response_cache.invalidate_cluster(cid, None)
+    listed = client.get("/api/v1/clusters")
+    assert listed.status_code == 200
+    seeded = next(c for c in listed.json() if c["cluster_id"] == cid)
+    assert [i["pod_name"] for i in seeded["issues"]] == ["payment-processor-7b89f5d69-x92kl"]
+    assert seeded["issues"][0]["deployment_revision"] == "3"
+    assert [n["namespace"] for n in seeded["namespaces"]] == ["finance"]
+    assert seeded["workloads"] == []

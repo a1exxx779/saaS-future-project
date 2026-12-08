@@ -103,10 +103,10 @@ def _build_overview_from_telemetry(c: ClusterDB, telemetry: dict, token_pfx: Opt
         ready_nodes=c.ready_nodes,
         total_pods=c.total_pods,
         problematic_pods_count=c.problematic_pods_count,
-        nodes=[NodeStatus(**n) for n in telemetry.get("nodes", []) if isinstance(n, dict)],
-        issues=[PodIssue(**i) for i in telemetry.get("issues", []) if isinstance(i, dict)],
-        namespaces=[NamespaceUsage(**ns) for ns in telemetry.get("namespaces", []) if isinstance(ns, dict)],
-        workloads=[WorkloadSummary(**w) for w in telemetry.get("workloads", []) if isinstance(w, dict)],
+        nodes=[NodeStatus(**n) for n in (telemetry.get("nodes") or []) if isinstance(n, dict)],
+        issues=[PodIssue(**i) for i in (telemetry.get("issues") or []) if isinstance(i, dict)],
+        namespaces=[NamespaceUsage(**ns) for ns in (telemetry.get("namespaces") or []) if isinstance(ns, dict)],
+        workloads=[WorkloadSummary(**w) for w in (telemetry.get("workloads") or []) if isinstance(w, dict)],
         deployments=[d for d in (telemetry.get("deployments") or []) if isinstance(d, dict)],
         configmaps=[cm for cm in (telemetry.get("configmaps") or []) if isinstance(cm, dict)],
         security_findings=[sf for sf in (telemetry.get("security_findings") or []) if isinstance(sf, dict)],
@@ -135,7 +135,10 @@ def list_clusters(db: Session = Depends(get_db), user: UserDB = Depends(require_
             try:
                 t = json.loads(c.raw_telemetry_json)
                 overview = _build_overview_from_telemetry(c, t, token_pfx)
-            except Exception:
+            except Exception as exc:
+                logging.getLogger(__name__).warning(
+                    "Failed to build overview from stored telemetry for cluster %s; falling back to collector: %s", c.id, exc
+                )
                 kc_str = "agent-push" if c.connection_mode == "agent-push" else decrypt_secret(c.kubeconfig_content)
                 collector = K8sClusterCollector(kubeconfig_str=kc_str, is_mock=c.is_mock)
                 overview = collector.get_cluster_overview(cluster_id=c.id, name=c.name)
@@ -672,7 +675,7 @@ def get_cluster_events(cluster_id: str, db: Session = Depends(get_db), user: Use
     if cluster and cluster.raw_telemetry_json:
         try:
             t = json.loads(cluster.raw_telemetry_json)
-            for issue in t.get("issues", []):
+            for issue in (t.get("issues") or []):
                 events.append({
                     "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
                     "type": "Warning",
