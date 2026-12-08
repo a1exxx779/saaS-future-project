@@ -74,11 +74,12 @@ def test_terminal_exec_blocked_dangerous_command():
 
 
 def test_terminal_websocket_connection():
-    """Tests interactive WebSocket terminal connection with xterm.js PTY stream."""
+    """Tests the WebSocket fleet console (simulated shell over snapshots, not a PTY)."""
     with client.websocket_connect("/api/v1/terminal/ws") as websocket:
         initial_msg = websocket.receive_json()
         assert initial_msg["type"] == "raw"
-        assert "ZELQORA Interactive PTY Cloud Shell" in initial_msg["data"]
+        assert "ZELQORA Fleet Console" in initial_msg["data"]
+        assert "PTY Cloud Shell" not in initial_msg["data"]
 
         websocket.send_text('{"command": "help"}')
         # Receive echo and output

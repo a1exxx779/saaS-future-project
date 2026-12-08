@@ -381,8 +381,8 @@ jobs:
 
       - name: Validate Docker Compose Configuration
         env:
-          JWT_SECRET_KEY: ci-compose-validate-jwt-secret
-          ZELQORA_ENC_KEY: ci-compose-validate-enc-secret
+          JWT_SECRET_KEY: ci-compose-validate-jwt-secret-0123456789abcdef
+          ZELQORA_ENC_KEY: ci-compose-validate-enc-secret-0123456789abcdef
         run: |
           docker compose config -q
 
@@ -418,8 +418,8 @@ jobs:
 
       - name: Docker Compose Runtime Smoke Test
         run: |
-          export JWT_SECRET_KEY="ci-compose-smoke-secret"
-          export ZELQORA_ENC_KEY="ci-compose-smoke-enc-key"
+          export JWT_SECRET_KEY="ci-compose-smoke-jwt-secret-0123456789abcdef"
+          export ZELQORA_ENC_KEY="ci-compose-smoke-enc-key-0123456789abcdef"
           docker compose up -d --build
           for i in {1..30}; do
             if curl -fsS http://127.0.0.1:8000/healthz && curl -fsS http://127.0.0.1:3000/api/v1/health; then

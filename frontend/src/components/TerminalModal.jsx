@@ -16,7 +16,7 @@ export default function TerminalModal({ onClose }) {
   const xtermInstanceRef = useRef(null);
   const fitAddonRef = useRef(null);
 
-  // Initialize True Interactive xterm.js PTY Shell
+  // Initialize the xterm.js fleet console (simulated shell over snapshots, not a PTY)
   useEffect(() => {
     if (!xtermContainerRef.current) return;
 
@@ -276,7 +276,7 @@ export default function TerminalModal({ onClose }) {
             </span>
           </div>
 
-          {/* Center: Live PTY WebSocket Status */}
+          {/* Center: console WebSocket status */}
           <div style={{
             display: 'flex',
             alignItems: 'center',
@@ -296,7 +296,7 @@ export default function TerminalModal({ onClose }) {
               animation: wsStatus === 'connecting' ? 'pulse 1s infinite' : 'none'
             }} />
             <span style={{ color: wsStatus === 'connected' ? '#A7F3D0' : (wsStatus === 'connecting' ? '#FDE68A' : '#FCA5A5'), fontWeight: 600 }}>
-              {wsStatus === 'connected' ? 'Live PTY Connected' : (wsStatus === 'connecting' ? 'Connecting Socket...' : 'Shell Disconnected')}
+              {wsStatus === 'connected' ? 'Console Connected' : (wsStatus === 'connecting' ? 'Connecting Socket...' : 'Shell Disconnected')}
             </span>
           </div>
 
@@ -368,7 +368,7 @@ export default function TerminalModal({ onClose }) {
           ))}
         </div>
 
-        {/* Real Interactive xterm.js PTY Canvas Container */}
+        {/* xterm.js console canvas container */}
         <div 
           style={{
             flex: 1,

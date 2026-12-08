@@ -10,18 +10,29 @@ import bcrypt
 import jwt
 from sqlalchemy.exc import IntegrityError
 
+from app.core.secret_policy import DEV_ENV_NAMES, MIN_SECRET_LENGTH, weak_secret_reason
+
 logger = logging.getLogger("security")
 
 DEFAULT_DEV_SECRET = "k8s_pulse_super_secret_jwt_key_2026"
 SECRET_KEY = os.getenv("JWT_SECRET_KEY", DEFAULT_DEV_SECRET)
-_DEV_ENV_NAMES = {"development", "dev", "local", "test"}
+_DEV_ENV_NAMES = DEV_ENV_NAMES
 ENV_NAME = os.getenv("ENVIRONMENT", os.getenv("ENV", "development")).strip().lower()
 
-if ENV_NAME not in _DEV_ENV_NAMES:
-    if not os.getenv("JWT_SECRET_KEY") or SECRET_KEY == DEFAULT_DEV_SECRET:
+
+def validate_jwt_secret_config(env_name: str, raw_secret: str | None) -> None:
+    """Refuses to start outside development with a missing, default, placeholder or short JWT secret."""
+    if env_name in DEV_ENV_NAMES:
+        return
+    reason = weak_secret_reason(raw_secret, known_defaults=(DEFAULT_DEV_SECRET,))
+    if reason:
         raise RuntimeError(
-            "Critical Security Error: JWT_SECRET_KEY must be configured with a secure, non-default secret in non-development environments."
+            f"Critical Security Error: JWT_SECRET_KEY {reason}. Set a random secret of at least "
+            f"{MIN_SECRET_LENGTH} characters in non-development environments (ENVIRONMENT={env_name})."
         )
+
+
+validate_jwt_secret_config(ENV_NAME, os.getenv("JWT_SECRET_KEY"))
 
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "60"))  # 1 hour

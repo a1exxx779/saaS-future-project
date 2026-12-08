@@ -23,8 +23,12 @@ USER appuser
 
 EXPOSE 8000
 
+# Production by default: the app then refuses to start without strong JWT_SECRET_KEY and ZELQORA_ENC_KEY
+# values, and dev-only behaviour (open /metrics, create_all schema bootstrap) stays off.
+# Set ENVIRONMENT=development explicitly for local experiments.
 ENV PYTHONPATH=/app \
     APP_VERSION=${APP_VERSION} \
+    ENVIRONMENT=production \
     GIT_TERMINAL_PROMPT=0
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \

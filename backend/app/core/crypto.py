@@ -8,6 +8,8 @@ from typing import Optional
 
 from cryptography.fernet import Fernet, InvalidToken
 
+from app.core.secret_policy import weak_secret_reason
+
 logger = logging.getLogger("crypto")
 
 ENC_PREFIX = "enc:v1:"
@@ -25,6 +27,9 @@ def _validate_prod_enc_config() -> None:
             raise RuntimeError(
                 "Critical Security Error: ZELQORA_ENC_KEY must be configured in non-development environments."
             )
+        reason = weak_secret_reason(raw_key, known_defaults=(_DEV_FALLBACK_ENC_KEY,))
+        if reason:
+            raise RuntimeError(f"Critical Security Error: ZELQORA_ENC_KEY {reason}.")
         jwt_key = os.getenv("JWT_SECRET_KEY", "")
         if jwt_key and raw_key == jwt_key:
             raise RuntimeError(

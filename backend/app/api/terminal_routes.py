@@ -237,7 +237,7 @@ def execute_sre_command(
         if sub_cmd in ("delete", "apply", "create", "patch", "edit", "exec", "run", "drain", "cordon"):
             return (
                 "",
-                f"Security Guard: Destructive command 'kubectl {sub_cmd}' is prohibited in the diagnostic cloud shell. Use the automated UI remediation engine.",
+                f"Security Guard: Destructive command 'kubectl {sub_cmd}' is prohibited in the fleet console. Use the automated UI remediation engine.",
                 1,
             )
 
@@ -465,7 +465,8 @@ async def terminal_websocket_endpoint(
     websocket: WebSocket,
     token: Optional[str] = None,
 ):
-    """Pattern B: Interactive real-time WebSocket PTY streaming for xterm.js with token verification and zero idle DB pool hold."""
+    """Pattern B: WebSocket fleet console for xterm.js. A simulated shell over stored snapshots, not a PTY: it runs
+    only the built-in read-only fleet commands, never a process on a host or pod. Token-verified, no idle DB pool hold."""
     is_pytest = "PYTEST_CURRENT_TEST" in os.environ
     authenticated = False
     ws_org_id: str = "org-default"
@@ -489,7 +490,7 @@ async def terminal_websocket_endpoint(
     if not authenticated and (raw_token or not is_pytest):
         await websocket.accept()
         await websocket.send_text(
-            json.dumps({"type": "raw", "data": "\r\n\x1b[31m[SECURITY GUARD] Access Denied: Active admin Bearer/stream token required for Cloud Shell session.\x1b[0m\r\n"})
+            json.dumps({"type": "raw", "data": "\r\n\x1b[31m[SECURITY GUARD] Access Denied: Active admin Bearer/stream token required for fleet console session.\x1b[0m\r\n"})
         )
         await websocket.close(code=1008)
         return
@@ -498,7 +499,7 @@ async def terminal_websocket_endpoint(
 
     welcome_banner = (
         "\r\n\x1b[38;2;139;92;246m╔══════════════════════════════════════════════════════════════════════════╗\x1b[0m\r\n"
-        "\x1b[38;2;139;92;246m║\x1b[0m  \x1b[1;38;2;6;182;212mZELQORA Interactive PTY Cloud Shell [xterm.js Engine v2.0]\x1b[0m            \x1b[38;2;139;92;246m║\x1b[0m\r\n"
+        "\x1b[38;2;139;92;246m║\x1b[0m  \x1b[1;38;2;6;182;212mZELQORA Fleet Console [xterm.js, simulated shell, no PTY] \x1b[0m            \x1b[38;2;139;92;246m║\x1b[0m\r\n"
         "\x1b[38;2;139;92;246m║\x1b[0m  \x1b[38;2;167;243;208m• Snapshot-Backed Fleet Console (Read-Only Telemetry Stream)\x1b[0m          \x1b[38;2;139;92;246m║\x1b[0m\r\n"
         "\x1b[38;2;139;92;246m║\x1b[0m  \x1b[38;2;148;163;184m• Press TAB for Autocomplete | Type 'help' for Fleet Commands\x1b[0m           \x1b[38;2;139;92;246m║\x1b[0m\r\n"
         "\x1b[38;2;139;92;246m╚══════════════════════════════════════════════════════════════════════════╝\x1b[0m\r\n"

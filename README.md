@@ -64,6 +64,7 @@ Incident detected → ZELQORA
 ```bash
 cp .env.example .env
 # Edit .env to set strong 64-character values for JWT_SECRET_KEY, ZELQORA_ENC_KEY, and DB_PASSWORD
+# (e.g. `openssl rand -hex 32`). The backend refuses to start in production with placeholder or <32-char secrets.
 docker compose up --build
 ```
 > **Note:** Postgres only applies `DB_PASSWORD` when it first initializes the `postgres_data` volume. If you already have a volume from an earlier run, either keep the old password (default `postgres_secret`) or change it in place with `docker compose exec postgres psql -U postgres -c "ALTER USER postgres PASSWORD '<new>';"` before restarting the backend. Running `docker compose down -v` also resets it, but **deletes all data**.
@@ -71,6 +72,14 @@ docker compose up --build
 - **Frontend Dashboard**: [http://localhost:3000](http://localhost:3000)
 - **Backend API Docs**: [http://localhost:8000/docs](http://localhost:8000/docs)
 - **Disaster Recovery & PITR Runbook**: [docs/BACKUP_AND_DR_RUNBOOK.md](docs/BACKUP_AND_DR_RUNBOOK.md)
+
+> **Running the image directly:** the backend image defaults to `ENVIRONMENT=production`, so `docker run` without `JWT_SECRET_KEY` and `ZELQORA_ENC_KEY` fails on purpose. Pass `-e ENVIRONMENT=development` only for local experiments.
+
+#### Audit log integrity
+- `audit_logs` is append-only **in the database**: triggers (Alembic `011`) reject `UPDATE`, `DELETE` and `TRUNCATE`, including raw SQL and bulk deletes. A database owner can still drop the triggers, which is what the anchors below are for.
+- Every entry is SHA-256 hash-chained per org. `GET /api/v1/audit-logs/verify` checks the chain.
+- Signed chain-head **anchors** catch deletion of the newest entries, which a hash chain alone cannot. Every `AUDIT_ANCHOR_INTERVAL_MINUTES` (default 15) the leader writes an `AUDIT_ANCHOR {...}` line to the `zelqora.audit.anchor` logger and, if `AUDIT_ANCHOR_WEBHOOK_URL` is set, posts the anchors there. Admins can also fetch one with `GET /api/v1/audit-logs/anchor`. Keep anchors outside ZELQORA and check one later with `POST /api/v1/audit-logs/verify-anchor`.
+- Set a separate `AUDIT_ANCHOR_KEY` that the database never sees; otherwise anchors are signed with a key derived from `ZELQORA_ENC_KEY`.
 
 ### 2. Run Backend Locally
 ```bash

@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 
 from app.core.security import create_access_token, get_password_hash
+from app.db.audit_guard import audit_maintenance_window, purge_audit_logs_for_orgs
 from app.db.database import SessionLocal
 from app.db.models import (
     AuditLogDB,
@@ -281,18 +282,18 @@ def test_h4_audit_v2_hash_includes_created_at_and_mixed_v1_chain_verifies():
         assert ver["verified_records"] == 3
 
         # Tampering created_at on a v2 row is now detected (v1 ignored created_at entirely)
-        db.execute(
-            text("UPDATE audit_logs SET created_at = :ts WHERE id = :id"),
-            {"ts": "2001-01-01 00:00:00.000000", "id": e2.id},
-        )
-        db.commit()
+        with audit_maintenance_window(db, reason="test: simulate owner-level created_at tampering"):
+            db.execute(
+                text("UPDATE audit_logs SET created_at = :ts WHERE id = :id"),
+                {"ts": "2001-01-01 00:00:00.000000", "id": e2.id},
+            )
         db.expire_all()
         tampered = verify_org_audit_chain(db, org_id)
         assert tampered["valid"] is False
         assert tampered["reason"] == "ENTRY_HASH_MISMATCH"
         assert tampered["broken_at_id"] == e2.id
     finally:
-        db.execute(text("DELETE FROM audit_logs WHERE org_id = :o"), {"o": org_id})
+        purge_audit_logs_for_orgs(db, [org_id], reason="test cleanup")
         db.commit()
         db.close()
 
@@ -383,7 +384,7 @@ def test_c4_backup_export_import_with_memories_dupes_allowlists_and_audit_fields
         db.query(IncidentMemoryDB).filter(IncidentMemoryDB.cluster_id == c_id).delete()
         db.query(RemediationPolicyDB).filter(RemediationPolicyDB.cluster_id == c_id).delete()
         db.query(ClusterDB).filter(ClusterDB.id == c_id).delete()
-        db.execute(text("DELETE FROM audit_logs WHERE org_id = :o"), {"o": org_id})
+        purge_audit_logs_for_orgs(db, [org_id], reason="test cleanup")
         db.query(UserDB).filter(UserDB.org_id == org_id).delete()
         db.commit()
         db.close()

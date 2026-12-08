@@ -2,7 +2,7 @@ import logging
 import uuid
 from typing import Optional
 
-from sqlalchemy import Boolean, Column, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, Column, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, event
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import relationship
 
@@ -265,6 +265,16 @@ class AuditLogDB(Base):
     created_at = Column(UTCDateTime, default=utc_now, index=True)
 
     __table_args__ = (UniqueConstraint("org_id", "prev_hash", name="uq_audit_org_prev_hash"),)
+
+
+def _install_audit_guards_after_create(target, connection, **_kw) -> None:
+    # Tables made by metadata.create_all (tests, local dev) get the same DB-level guard as migration 011.
+    from app.db.audit_guard import install_audit_append_only_guards
+
+    install_audit_append_only_guards(connection)
+
+
+event.listen(AuditLogDB.__table__, "after_create", _install_audit_guards_after_create)
 
 
 def _decode_persisted_row(raw_json: str, default: dict) -> Optional[dict]:
