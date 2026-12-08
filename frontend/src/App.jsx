@@ -1,41 +1,43 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import { Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import Sidebar from './components/Sidebar';
 import Header from './components/Header';
 import AiChatWindow from './components/AiChatWindow';
 import { hasOpenModal } from './components/Modal';
-import ClusterDetailModal from './components/ClusterDetailModal';
-import AddClusterModal from './components/AddClusterModal';
-import IncidentHistoryModal from './components/IncidentHistoryModal';
-import CostRadarModal from './components/CostRadarModal';
-import ScorecardModal from './components/ScorecardModal';
-import SecurityAuditModal from './components/SecurityAuditModal';
+const ClusterDetailModal = lazy(() => import('./components/ClusterDetailModal'));
+const AddClusterModal = lazy(() => import('./components/AddClusterModal'));
+const IncidentHistoryModal = lazy(() => import('./components/IncidentHistoryModal'));
+const CostRadarModal = lazy(() => import('./components/CostRadarModal'));
+const ScorecardModal = lazy(() => import('./components/ScorecardModal'));
+const SecurityAuditModal = lazy(() => import('./components/SecurityAuditModal'));
 import AuthModal from './components/AuthModal';
-import UpgradeModal from './components/UpgradeModal';
-import TerminalModal from './components/TerminalModal';
-import DocsModal from './components/DocsModal';
-import SplashScreenModal from './components/SplashScreenModal';
-import InteractiveDemoShowcase from './components/InteractiveDemoShowcase';
-import GitOpsDriftModal from './components/GitOpsDriftModal';
-import FleetReportModal from './components/FleetReportModal';
-import NamespacesView from './components/NamespacesView';
+const UpgradeModal = lazy(() => import('./components/UpgradeModal'));
+const TerminalModal = lazy(() => import('./components/TerminalModal'));
+const DocsModal = lazy(() => import('./components/DocsModal'));
+const SplashScreenModal = lazy(() => import('./components/SplashScreenModal'));
+const InteractiveDemoShowcase = lazy(() => import('./components/InteractiveDemoShowcase'));
+const GitOpsDriftModal = lazy(() => import('./components/GitOpsDriftModal'));
+const FleetReportModal = lazy(() => import('./components/FleetReportModal'));
+const NamespacesView = lazy(() => import('./components/NamespacesView'));
 import RecentIncidentsFeed from './components/RecentIncidentsFeed';
 
-// Modular Page Components
+// Modular Page Components. The overview (landing route), the app shell and the
+// auth modal stay in the entry chunk; every other page and every on-demand modal is
+// code-split so the initial bundle only ships what the first paint needs (PR G-3).
 import OverviewPage from './pages/OverviewPage';
-import ShowcasePage from './pages/ShowcasePage';
-import ClustersPage from './pages/ClustersPage';
-import AlertsPage from './pages/AlertsPage';
-import ApprovalsPage from './pages/ApprovalsPage';
-import SettingsPage from './pages/SettingsPage';
-import AuditPage from './pages/AuditPage';
-import OrgAdminPage from './pages/OrgAdminPage';
-import GitOpsPage from './pages/GitOpsPage';
-import ReportsPage from './pages/ReportsPage';
-import PodsPage from './pages/PodsPage';
-import NodesPage from './pages/NodesPage';
-import ResourcesPage from './pages/ResourcesPage';
-import FaqPage from './pages/FaqPage';
+const ShowcasePage = lazy(() => import('./pages/ShowcasePage'));
+const ClustersPage = lazy(() => import('./pages/ClustersPage'));
+const AlertsPage = lazy(() => import('./pages/AlertsPage'));
+const ApprovalsPage = lazy(() => import('./pages/ApprovalsPage'));
+const SettingsPage = lazy(() => import('./pages/SettingsPage'));
+const AuditPage = lazy(() => import('./pages/AuditPage'));
+const OrgAdminPage = lazy(() => import('./pages/OrgAdminPage'));
+const GitOpsPage = lazy(() => import('./pages/GitOpsPage'));
+const ReportsPage = lazy(() => import('./pages/ReportsPage'));
+const PodsPage = lazy(() => import('./pages/PodsPage'));
+const NodesPage = lazy(() => import('./pages/NodesPage'));
+const ResourcesPage = lazy(() => import('./pages/ResourcesPage'));
+const FaqPage = lazy(() => import('./pages/FaqPage'));
 
 // Custom Hooks
 import { useClusters } from './hooks/useClusters';
@@ -46,6 +48,16 @@ import { soundFx } from './utils/audioFx';
 import { apiFetch } from './api/client';
 
 let _lastHandledOidcState = null;
+
+// Shown while a code-split page chunk loads (usually a few ms on a warm cache).
+function RouteFallback() {
+  return (
+    <div role="status" aria-live="polite" className="zq-route-fallback">
+      <Activity size={20} className="spin" aria-hidden="true" />
+      <span>Loading…</span>
+    </div>
+  );
+}
 
 export default function App() {
   const location = useLocation();
@@ -420,7 +432,7 @@ export default function App() {
             />
           );
           const incidentsElement = (
-            <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '24px' }}>
+            <div className="zq-page-card">
               <h3 style={{ fontSize: '1.2rem', marginBottom: '16px' }}>Active Incident Audit Log</h3>
               <RecentIncidentsFeed
                 searchQuery={searchQuery}
@@ -487,6 +499,7 @@ export default function App() {
           };
 
           return (
+            <Suspense fallback={<RouteFallback />}>
             <Routes>
               <Route path="/" element={tabElements[activeTab] || overviewElement} />
               <Route path="/overview" element={overviewElement} />
@@ -508,6 +521,7 @@ export default function App() {
               <Route path="/auth/oidc/callback" element={overviewElement} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
+            </Suspense>
           );
         })()}
 
@@ -520,7 +534,8 @@ export default function App() {
       />
 
 
-      {/* Modals */}
+      {/* Modals (lazy chunks; no fallback so nothing flashes while one loads) */}
+      <Suspense fallback={null}>
       {selectedCluster && (
         <ClusterDetailModal 
           cluster={clusters.find(c => (c.cluster_id || c.id) === (selectedCluster.cluster_id || selectedCluster.id)) || selectedCluster} 
@@ -645,6 +660,7 @@ export default function App() {
           onClose={() => setShowReportModal(false)}
         />
       )}
+      </Suspense>
 
       {showAuthModal && (
         <AuthModal 

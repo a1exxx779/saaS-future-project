@@ -77,9 +77,9 @@ export default function IncidentHistoryModal({ user = null, onClose }) {
     >
 
         {loading ? (
-          <div style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>Loading incident audit history...</div>
+          <div className="zq-empty-cell">Loading incident audit history...</div>
         ) : incidents.length === 0 ? (
-          <div style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
+          <div className="zq-empty-cell">
             <CheckCircle2 size={36} color="#10B981" style={{ marginBottom: '12px' }} />
             <p style={{ fontSize: '1.1rem', color: '#10B981', fontWeight: 600 }}>Zero Active Incidents!</p>
             <p style={{ fontSize: '0.85rem', marginTop: '4px' }}>No cluster outages or failing pods detected in recent history.</p>

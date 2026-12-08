@@ -344,7 +344,7 @@ export default function SettingsPage({
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+    <div className="zq-stack-lg">
       {/* Header */}
       <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '24px 28px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
@@ -742,7 +742,7 @@ export default function SettingsPage({
         </div>
 
         {/* CARD 2: Security & Retention Settings */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+        <div className="zq-stack-lg">
           {/* Prometheus & Loki Observability Context Enrichment */}
           <div style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '20px' }}>
             <div style={{ fontSize: '0.9rem', fontWeight: 700, color: '#FFFFFF', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '8px' }}>

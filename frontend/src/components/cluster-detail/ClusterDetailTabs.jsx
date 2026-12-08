@@ -78,13 +78,13 @@ export function ClusterNamespacesTab({ namespaces = [] }) {
             <td style={{ fontWeight: 600 }}>{ns.namespace}</td>
             <td>{ns.pod_count} pods</td>
             <td>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <div className="zq-row">
                 <Cpu size={14} color="var(--accent-blue)" />
                 <span>{ns.cpu_usage_cores} cores / {ns.cpu_request_cores} requested</span>
               </div>
             </td>
             <td>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <div className="zq-row">
                 <HardDrive size={14} color="var(--accent-purple)" />
                 <span>{ns.memory_usage_mb} MB / {ns.memory_request_mb} MB</span>
               </div>
@@ -108,7 +108,7 @@ export function ClusterSecurityTab({
   handleCopyCmd,
 }) {
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+    <div className="zq-stack">
       <div style={{
         background: 'rgba(15, 23, 42, 0.8)',
         border: '1px solid rgba(6, 182, 212, 0.3)',

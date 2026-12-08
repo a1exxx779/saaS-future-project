@@ -215,13 +215,13 @@ export default function InUniverseClusterHUD({
               {cluster.issues && cluster.issues.length > 0 ? (
                 <>
                   <span style={{ color: '#EF4444', fontWeight: 700 }}>{cluster.issues[0].status}:</span> {cluster.issues[0].pod_name}<br />
-                  <span style={{ color: 'var(--text-muted)' }}>Namespace:</span> {cluster.issues[0].namespace}<br />
+                  <span className="zq-text-muted">Namespace:</span> {cluster.issues[0].namespace}<br />
                   <span style={{ color: '#FBBF24' }}>Exit Code 137 (OOMKilled)</span> — Container breached cgroup RAM limit.
                 </>
               ) : (
                 <>
                   <span style={{ color: '#EF4444', fontWeight: 700 }}>CrashLoopBackOff:</span> payment-processor-7b89f5d69-x92kl<br />
-                  <span style={{ color: 'var(--text-muted)' }}>Namespace:</span> production-finance<br />
+                  <span className="zq-text-muted">Namespace:</span> production-finance<br />
                   <span style={{ color: '#FBBF24' }}>Exit Code 137 (OOMKilled)</span> — Memory leak detected.
                 </>
               )}

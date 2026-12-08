@@ -33,6 +33,39 @@ export interface UserResponse {
   created_at?: string | null;
 }
 
+export interface TokenResponse {
+  access_token: string;
+  refresh_token?: string | null;
+  token_type: string;
+  user: UserResponse;
+}
+
+/** GET /api/v1/auth/mfa/status */
+export interface MfaStatus {
+  enabled: boolean;
+  pending_setup: boolean;
+  recovery_codes_remaining: number;
+  org_requires_mfa: boolean;
+  sso_account: boolean;
+}
+
+/** POST /api/v1/auth/mfa/setup */
+export interface MfaSetupResponse {
+  secret: string;
+  otpauth_uri: string;
+  issuer: string;
+}
+
+/** POST /api/v1/auth/mfa/enable (`session` only when enrolling during sign-in) */
+export interface MfaEnableResponse {
+  enabled: true;
+  recovery_codes: string[];
+  session?: TokenResponse;
+}
+
+/** FastAPI error `detail`: a message, or a list of Pydantic validation errors. */
+export type ApiErrorDetail = string | Array<{ msg?: string }> | null | undefined;
+
 export interface NodeStatus {
   name: string;
   status: 'Ready' | 'NotReady' | 'Unknown';

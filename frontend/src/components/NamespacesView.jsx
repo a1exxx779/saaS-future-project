@@ -22,7 +22,7 @@ export default function NamespacesView({ clusters = [] }) {
   return (
     <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '28px' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+        <div className="zq-row-md">
           <Layers size={26} color="var(--accent-purple)" />
           <div>
             <h3 style={{ fontSize: '1.3rem' }}>Multi-Tenant Namespace Isolation & Live Hierarchy</h3>
@@ -39,7 +39,7 @@ export default function NamespacesView({ clusters = [] }) {
       ) : (
         <div style={{ display: 'grid', gridTemplateColumns: '300px 1fr', gap: '24px' }}>
           {/* Namespace List */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          <div className="zq-stack-sm">
             {allNamespaces.map((ns, idx) => (
               <button
                 key={`${ns.clusterName}-${ns.name}-${idx}`}

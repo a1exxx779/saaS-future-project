@@ -120,7 +120,7 @@ export default function ScorecardModal({ clusterId, onClose }) {
             )}
           </div>
         ) : (
-          <div style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>Generating scorecard...</div>
+          <div className="zq-empty-cell">Generating scorecard...</div>
         )}
     </Modal>
   );

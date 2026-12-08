@@ -316,7 +316,7 @@ export function ClusterIssuesTab({
                             {obsState?.data && (
                               <div style={{ background: 'rgba(0, 0, 0, 0.45)', border: '1px solid var(--border-color)', borderRadius: '6px', padding: '8px 10px', fontSize: '0.76rem' }}>
                                 {!obsState.data.enabled ? (
-                                  <span style={{ color: 'var(--text-muted)' }}>
+                                  <span className="zq-text-muted">
                                     Prometheus / Loki enrichment is disabled for this organization. Configure endpoints in <strong>Settings → Prometheus &amp; Loki AI Diagnosis Context</strong>.
                                   </span>
                                 ) : (
@@ -339,7 +339,7 @@ export function ClusterIssuesTab({
                                             {obsState.data.loki.lines.join('\n')}
                                           </pre>
                                         ) : (
-                                          <span style={{ color: 'var(--text-muted)' }}>{obsState.data.loki.error || 'No matching LogQL streams.'}</span>
+                                          <span className="zq-text-muted">{obsState.data.loki.error || 'No matching LogQL streams.'}</span>
                                         )}
                                       </div>
                                     )}

@@ -117,7 +117,7 @@ export default function ClusterCard({ cluster, onSelect, triggerToast }) {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '16px', fontSize: '0.78rem', color: 'var(--text-muted)', gap: '8px' }}>
         <span>Last checked: {cluster.last_checked_at}</span>
         
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <div className="zq-row">
           {isOffline ? (
             <span style={{ fontSize: '0.75rem', color: '#64748B', display: 'flex', alignItems: 'center', gap: '4px', padding: '4px 8px' }}>
               ⚪ Dormant

@@ -116,32 +116,32 @@ export default function FleetCompactTable({
         <thead>
           <tr style={{ background: '#0F172A' }}>
             <th onClick={() => handleSort('name')} style={{ cursor: 'pointer' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+              <div className="zq-row-xs">
                 Cluster Name <ArrowUpDown size={12} />
               </div>
             </th>
             <th onClick={() => handleSort('overall_status')} style={{ cursor: 'pointer' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+              <div className="zq-row-xs">
                 Status <ArrowUpDown size={12} />
               </div>
             </th>
             <th onClick={() => handleSort('provider')} style={{ cursor: 'pointer' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+              <div className="zq-row-xs">
                 Provider <ArrowUpDown size={12} />
               </div>
             </th>
             <th onClick={() => handleSort('ready_nodes')} style={{ cursor: 'pointer' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+              <div className="zq-row-xs">
                 Nodes Ready <ArrowUpDown size={12} />
               </div>
             </th>
             <th onClick={() => handleSort('total_pods')} style={{ cursor: 'pointer' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+              <div className="zq-row-xs">
                 Total Pods <ArrowUpDown size={12} />
               </div>
             </th>
             <th onClick={() => handleSort('problematic_pods_count')} style={{ cursor: 'pointer' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+              <div className="zq-row-xs">
                 Failing Pods <ArrowUpDown size={12} />
               </div>
             </th>
@@ -170,7 +170,7 @@ export default function FleetCompactTable({
                   style={{ cursor: 'pointer', transition: 'background 0.15s ease' }}
                 >
                   <td style={{ fontWeight: 700, color: '#F8FAFC' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <div className="zq-row">
                       <span style={{
                         width: '8px',
                         height: '8px',

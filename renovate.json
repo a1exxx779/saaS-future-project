@@ -1,22 +1,36 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
-    "config:recommended"
+    "config:recommended",
+    "docker:pinDigests",
+    "helpers:pinGitHubActionDigests"
   ],
   "packageRules": [
     {
       "groupName": "Python Backend Dependencies",
-      "matchManagers": ["pip_requirements"],
-      "matchPaths": ["backend/requirements.txt", "agent/requirements.txt"]
+      "matchManagers": [
+        "pip_requirements"
+      ],
+      "matchPaths": [
+        "backend/requirements.txt",
+        "agent/requirements.txt"
+      ]
     },
     {
       "groupName": "Frontend React Dependencies",
-      "matchManagers": ["npm"],
-      "matchPaths": ["frontend/package.json"]
+      "matchManagers": [
+        "npm"
+      ],
+      "matchPaths": [
+        "frontend/package.json"
+      ]
     },
     {
       "groupName": "Docker Container Base Images",
-      "matchManagers": ["dockerfile"]
+      "matchManagers": [
+        "dockerfile",
+        "docker-compose"
+      ]
     }
   ],
   "vulnerabilityAlerts": {

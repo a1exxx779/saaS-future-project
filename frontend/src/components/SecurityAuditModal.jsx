@@ -39,7 +39,7 @@ export default function SecurityAuditModal({ onClose }) {
     >
 
         {loading ? (
-          <div style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>Running container security audit...</div>
+          <div className="zq-empty-cell">Running container security audit...</div>
         ) : (
           <div>
             {/* Score Hero Banner */}

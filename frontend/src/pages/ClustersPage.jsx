@@ -25,7 +25,7 @@ export default function ClustersPage({
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+    <div className="zq-stack-lg">
       {/* Top Toolbar with Density Switcher */}
       <div style={{
         background: 'var(--bg-card)',
@@ -38,7 +38,7 @@ export default function ClustersPage({
         flexWrap: 'wrap',
         gap: '14px'
       }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+        <div className="zq-row-md">
           <h3 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#FFFFFF', margin: 0 }}>
             Fleet Clusters ({filteredClusters.length})
           </h3>

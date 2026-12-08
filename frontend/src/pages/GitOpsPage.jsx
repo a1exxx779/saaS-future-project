@@ -184,7 +184,7 @@ export default function GitOpsPage({ clusters, setShowGitOpsModal }) {
   return (
     <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '24px' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '12px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+        <div className="zq-row-md">
           <GitBranch size={24} color="var(--accent-cyan)" />
           <div>
             <h3 style={{ fontSize: '1.25rem', fontWeight: 800 }}>GitOps Continuous Reconciliation Engine</h3>
@@ -317,13 +317,13 @@ export default function GitOpsPage({ clusters, setShowGitOpsModal }) {
           marginBottom: '20px',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <div className="zq-row">
           <FolderGit2 size={16} color="var(--accent-purple)" />
           <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Target Repository:</span>
           <code style={{ fontSize: '0.82rem', color: 'var(--accent-cyan)' }}>{repoUrl}</code>
         </div>
 
-        <form onSubmit={handleSaveManifestPath} style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <form onSubmit={handleSaveManifestPath} className="zq-row">
           <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Manifest Path:</span>
           <input
             type="text"

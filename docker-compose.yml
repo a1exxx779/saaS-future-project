@@ -1,6 +1,7 @@
 services:
   postgres:
-    image: postgres:16
+    # Pinned by digest (multi-arch index); Renovate keeps the digest current.
+    image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
     container_name: k8s-pulse-postgres
     environment:
       - POSTGRES_DB=k8s_pulse
@@ -18,7 +19,7 @@ services:
       retries: 5
 
   redis:
-    image: redis:7-alpine
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     container_name: k8s-pulse-redis
     # Security: Redis cache port is isolated within the internal Docker bridge network
     # ports:

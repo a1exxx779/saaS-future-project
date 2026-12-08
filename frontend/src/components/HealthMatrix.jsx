@@ -29,7 +29,7 @@ export default function HealthMatrix({ clusters = [] }) {
           {consumerList.slice(0, 4).map((c, i) => (
             <div key={i}>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem', marginBottom: '6px' }}>
-                <span style={{ fontWeight: 600, color: '#F8FAFC' }}>{c.name} <span style={{ color: 'var(--text-muted)' }}>({c.cluster})</span></span>
+                <span style={{ fontWeight: 600, color: '#F8FAFC' }}>{c.name} <span className="zq-text-muted">({c.cluster})</span></span>
                 <span style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>{c.value}</span>
               </div>
               <div className="progress-bar-bg" style={{ height: '6px', background: 'rgba(255,255,255,0.06)', borderRadius: '3px', overflow: 'hidden' }}>
