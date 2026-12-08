@@ -231,9 +231,7 @@ def test_terminal_websocket_auth_json_and_keystrokes(monkeypatch):
 
         stream_tok = create_stream_token({"sub": uid, "email": "wscov@example.com", "org_id": "org-ws-cov", "role": "admin"})
         with TestClient(app) as client:
-            # Unauthenticated when TESTING is disabled closes with 1008
-            monkeypatch.setenv("TESTING", "false")
-            monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+            # Unauthenticated connections are always denied and closed with 1008
             with client.websocket_connect("/api/v1/terminal/ws") as ws_unauth:
                 denied = json.loads(ws_unauth.receive_text())
                 assert "Access Denied" in denied["data"]

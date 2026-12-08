@@ -92,9 +92,7 @@ def test_stream_token_endpoint_and_sse_scope():
         assert sse_ok.status_code == 200
 
 
-def test_websocket_rejects_access_token_query_param_and_accepts_stream_token(monkeypatch):
-    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
-    monkeypatch.delenv("TESTING", raising=False)
+def test_websocket_rejects_access_token_query_param_and_accepts_stream_token():
     user_id, email = _create_test_user(role="admin")
     access_token = create_access_token({"sub": user_id, "email": email, "role": "admin"})
     stream_token = create_stream_token({"sub": user_id, "email": email, "role": "admin"})
