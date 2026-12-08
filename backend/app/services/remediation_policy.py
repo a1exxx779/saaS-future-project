@@ -11,14 +11,35 @@ from app.db.models import IncidentEventDB, RemediationActionDB, RemediationPolic
 from app.services.ai_gateway import _resolve_ai_config
 from app.services.self_healing import compute_scaled_memory_limit, execute_self_healing
 
+# Every action the server and agent know how to execute. Anything else (e.g. free text from an LLM) is rejected,
+# because both `execute_self_healing` and the agent fall through to a rolling restart for unknown names.
+SUPPORTED_ACTIONS = frozenset(
+    {
+        "restart",
+        "scale_memory",
+        "rollback",
+        "delete",
+        "clear_finalizers",
+        "coredns_reload",
+    }
+)
+
+# Safe default for clusters without a saved policy: cluster-wide DNS restarts are opt-in.
 DEFAULT_ALLOWED_ACTIONS = [
     "restart",
     "scale_memory",
     "rollback",
     "delete",
     "clear_finalizers",
-    "coredns_reload",
 ]
+
+DEFAULT_POLICY_MODE = "approve"
+
+# System namespaces a "*" namespace allowlist does not cover; they must be listed explicitly to be remediated.
+PROTECTED_NAMESPACES = frozenset({"kube-system", "kube-public", "kube-node-lease"})
+
+# Actions that change a fixed namespace regardless of which pod triggered them.
+_ACTION_TARGET_NAMESPACE = {"coredns_reload": "kube-system"}
 
 _ACTION_ALIASES = {
     "rolling_restart": "restart",
@@ -37,6 +58,21 @@ _ACTION_ALIASES = {
 def normalize_action_name(action: str) -> str:
     clean = (action or "restart").strip().lower()
     return _ACTION_ALIASES.get(clean, clean)
+
+
+def canonicalize_action(action: Any) -> Optional[str]:
+    """Returns the canonical supported action for `action`, or None when it is missing or not a known action."""
+    if not isinstance(action, str) or not action.strip():
+        return None
+    canonical = normalize_action_name(action)
+    return canonical if canonical in SUPPORTED_ACTIONS else None
+
+
+def namespace_allowed(namespace: str, allowed_namespaces: list[str]) -> bool:
+    """A namespace passes when listed explicitly, or via "*" unless it is a protected system namespace."""
+    if namespace in allowed_namespaces:
+        return True
+    return "*" in allowed_namespaces and namespace not in PROTECTED_NAMESPACES
 
 
 def _parse_iso_or_utc(ts_str: Optional[str]) -> Optional[datetime]:
@@ -59,11 +95,12 @@ def get_cluster_policy(db: Session, cluster_id: str, org_id: Optional[str] = Non
         return {
             "cluster_id": cluster_id,
             "org_id": org_id or "org-default",
-            "mode": "auto",
+            "mode": DEFAULT_POLICY_MODE,
             "allowed_actions": list(DEFAULT_ALLOWED_ACTIONS),
             "allowed_namespaces": ["*"],
             "max_actions_per_hour": 6,
             "updated_at": None,
+            "configured": False,
         }
 
     try:
@@ -78,11 +115,12 @@ def get_cluster_policy(db: Session, cluster_id: str, org_id: Optional[str] = Non
     return {
         "cluster_id": row.cluster_id,
         "org_id": row.org_id or org_id or "org-default",
-        "mode": row.mode if row.mode in ("auto", "approve", "off") else "auto",
+        "mode": row.mode if row.mode in ("auto", "approve", "off") else DEFAULT_POLICY_MODE,
         "allowed_actions": allowed_actions if isinstance(allowed_actions, list) else list(DEFAULT_ALLOWED_ACTIONS),
         "allowed_namespaces": allowed_namespaces if isinstance(allowed_namespaces, list) else ["*"],
         "max_actions_per_hour": max(1, int(row.max_actions_per_hour or 6)),
         "updated_at": row.updated_at,
+        "configured": True,
     }
 
 
@@ -99,7 +137,11 @@ def upsert_cluster_policy(
     if mode not in ("auto", "approve", "off"):
         raise ValueError("Policy mode must be one of: 'auto', 'approve', 'off'.")
 
-    clean_actions = [normalize_action_name(a) for a in allowed_actions if str(a).strip()] or list(DEFAULT_ALLOWED_ACTIONS)
+    requested = [str(a).strip() for a in allowed_actions if str(a).strip()]
+    unknown = sorted({a for a in requested if a != "*" and canonicalize_action(a) is None})
+    if unknown:
+        raise ValueError(f"Unsupported remediation action(s): {', '.join(unknown)}. Supported: {', '.join(sorted(SUPPORTED_ACTIONS))}.")
+    clean_actions = list(dict.fromkeys("*" if a == "*" else normalize_action_name(a) for a in requested)) or list(DEFAULT_ALLOWED_ACTIONS)
     clean_namespaces = [str(ns).strip() for ns in allowed_namespaces if str(ns).strip()] or ["*"]
     capped_rate = max(1, min(100, int(max_actions_per_hour)))
 
@@ -226,26 +268,44 @@ def evaluate_and_queue_remediation(
     reason: str = "",
     current_memory_mb: Optional[float] = None,
     respect_ai_toggle: bool = True,
+    initiated_by: str = "ai",
 ) -> dict[str, Any]:
-    """Evaluates per-cluster policy and queues either PENDING (auto) or PENDING_APPROVAL (approve)."""
+    """Evaluates per-cluster policy and queues either PENDING (auto) or PENDING_APPROVAL (approve).
+
+    `initiated_by` is "ai" for autonomous actions or "human" for an operator's explicit request. Without a saved
+    policy, AI actions wait for approval while human requests run directly (both still subject to the action and
+    namespace allowlists and throttling). A saved "approve" policy holds both for approval.
+    """
     ai_cfg = _resolve_ai_config(org_id)
     if respect_ai_toggle and not (ai_cfg.get("enabled") and ai_cfg.get("auto_heal", True)):
         return {"queued": False, "status": "SKIPPED", "reason": "AI auto-heal disabled"}
 
     policy = get_cluster_policy(db, cluster_id, org_id)
     mode = policy["mode"]
+    if initiated_by == "human" and not policy.get("configured", True):
+        mode = "auto"
     if mode == "off":
         return {"queued": False, "status": "BLOCKED_BY_POLICY", "reason": "Cluster remediation policy mode is 'off'"}
 
-    allowed_ns = policy["allowed_namespaces"]
-    if "*" not in allowed_ns and namespace not in allowed_ns:
+    canonical_action = canonicalize_action(action_type)
+    if canonical_action is None:
         return {
             "queued": False,
             "status": "BLOCKED_BY_POLICY",
-            "reason": f"Namespace '{namespace}' is not in policy allowed_namespaces",
+            "reason": f"Action '{str(action_type)[:64]}' is not a supported remediation action",
         }
+    action_type = canonical_action
 
-    canonical_action = normalize_action_name(action_type)
+    allowed_ns = policy["allowed_namespaces"]
+    for target_ns in dict.fromkeys([namespace, _ACTION_TARGET_NAMESPACE.get(canonical_action, namespace)]):
+        if not namespace_allowed(target_ns, allowed_ns):
+            protected = " (protected system namespace: list it explicitly to allow)" if target_ns in PROTECTED_NAMESPACES else ""
+            return {
+                "queued": False,
+                "status": "BLOCKED_BY_POLICY",
+                "reason": f"Namespace '{target_ns}' is not in policy allowed_namespaces{protected}",
+            }
+
     allowed_acts = {normalize_action_name(a) for a in policy["allowed_actions"]}
     if "*" not in policy["allowed_actions"] and canonical_action not in allowed_acts:
         return {

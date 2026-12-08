@@ -33,6 +33,7 @@ from app.services.observability_context_service import (
     is_observability_context_enabled,
 )
 from app.services.remediation_policy import (
+    canonicalize_action,
     evaluate_and_queue_remediation,
     record_incident_event,
     upsert_cluster_policy,
@@ -69,7 +70,10 @@ def trigger_self_healing_service(
 ) -> dict[str, Any]:
     """Validates inputs, evaluates cluster remediation policy, and dispatches or queues self-healing."""
     resolved_pod = pod_name or target_resource or "target-workload"
-    resolved_action = action or action_type or "restart"
+    requested_action = action or action_type or "restart"
+    resolved_action = canonicalize_action(requested_action)
+    if resolved_action is None:
+        raise HTTPException(status_code=400, detail=f"Unsupported remediation action: '{str(requested_action)[:64]}'")
 
     if resolved_pod not in ("target-workload", "all"):
         try:
@@ -122,6 +126,7 @@ def trigger_self_healing_service(
             action_type=resolved_action,
             reason=f"Manual SRE remediation for {resolved_pod}",
             respect_ai_toggle=False,
+            initiated_by="human",
         )
         pol_status = pol_res.get("status")
         if pol_status in ("BLOCKED_BY_POLICY", "THROTTLED"):
@@ -513,7 +518,8 @@ async def run_autonomous_ai_cluster_scan_service(
             )
             enrich_deterministic_diagnosis_with_memory(db, diag, p_status, p_reason, p_msg)
 
-        resolved_act = diag.get("action_type") or infer_action_type_from_issue(
+        # LLM output is untrusted (its prompt includes workload logs): keep only a supported action name.
+        resolved_act = canonicalize_action(diag.get("action_type")) or infer_action_type_from_issue(
             p_status, p_reason, p_msg, diag.get("kubectl_fix_cmd")
         )
         iss["root_cause"] = diag.get("root_cause")

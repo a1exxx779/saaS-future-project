@@ -388,7 +388,10 @@ def test_h2_multi_tenant_webhook_ai_policy_memory_and_suspended_ws_isolation():
             action_type="restart",
             respect_ai_toggle=True,
         )
-        assert pol_b_after["queued"] is True
+        # No saved policy -> safe default "approve" mode: queued for human approval, not auto-executed.
+        assert pol_b_after["status"] == "PENDING_APPROVAL"
+        assert pol_b_after["pending_approval"] is True
+        assert pol_b_after["action_id"]
 
         # 4. IncidentMemoryDB is strictly isolated per organization
         get_or_learn_diagnosis(db, "oom-pod-1", "prod", "OOMKilled", cluster_id=cls_a, org_id=org_a)
