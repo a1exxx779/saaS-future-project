@@ -151,9 +151,9 @@ class ClusterPollerService:
                     ready_nodes=cluster.ready_nodes,
                     total_pods=cluster.total_pods,
                     problematic_pods_count=cluster.problematic_pods_count,
-                    nodes=[NodeStatus(**n) for n in t.get("nodes", [])],
-                    issues=[PodIssue(**i) for i in t.get("issues", [])],
-                    namespaces=[NamespaceUsage(**ns) for ns in t.get("namespaces", [])],
+                    nodes=[NodeStatus(**n) for n in (t.get("nodes") or [])],
+                    issues=[PodIssue(**i) for i in (t.get("issues") or [])],
+                    namespaces=[NamespaceUsage(**ns) for ns in (t.get("namespaces") or [])],
                     last_checked_at=format_utc_display(cluster.last_telemetry_pushed_at) or datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
                 )
             except Exception:

@@ -268,7 +268,7 @@ async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None
         if cluster and cluster.raw_telemetry_json and enriched_by_pod:
             try:
                 raw_obj = json.loads(cluster.raw_telemetry_json)
-                existing_issues = raw_obj.get("issues", [])
+                existing_issues = (raw_obj.get("issues") or [])
                 if isinstance(existing_issues, list):
                     raw_obj["issues"] = [
                         enriched_by_pod.get(i.get("pod_name"), i) if isinstance(i, dict) else i

@@ -331,7 +331,7 @@ def _build_fleet_context_sync(db: Session, user: UserDB) -> dict:
         if c.raw_telemetry_json:
             try:
                 raw = json.loads(c.raw_telemetry_json)
-                for iss in raw.get("issues", []):
+                for iss in (raw.get("issues") or []):
                     crashing_pods.append(
                         {
                             "pod_name": iss.get("pod_name") or iss.get("pod") or "workload",
