@@ -320,7 +320,7 @@ export default function OrgAdminPage({ user, triggerToast }) {
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+    <div className="zq-stack-lg">
       {/* Header Banner */}
       <div
         style={{
@@ -361,7 +361,7 @@ export default function OrgAdminPage({ user, triggerToast }) {
       {/* 1. Members Management */}
       <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '22px 24px' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '14px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <div className="zq-row">
             <Shield size={18} color="#06B6D4" />
             <h3 style={{ fontSize: '1.08rem', margin: 0 }}>Organization Members ({members.length})</h3>
           </div>
@@ -598,7 +598,7 @@ export default function OrgAdminPage({ user, triggerToast }) {
       {/* 3. OIDC Single Sign-On (SSO) Configuration */}
       <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '22px 24px' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px', flexWrap: 'wrap', gap: '8px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <div className="zq-row">
             <KeyRound size={18} color="#8B5CF6" />
             <h3 style={{ fontSize: '1.08rem', margin: 0 }}>OpenID Connect (OIDC) Single Sign-On</h3>
           </div>
@@ -628,7 +628,7 @@ export default function OrgAdminPage({ user, triggerToast }) {
           }}
         >
           <div>
-            <span style={{ color: 'var(--text-muted)' }}>Redirect / Callback URI: </span>
+            <span className="zq-text-muted">Redirect / Callback URI: </span>
             <code>{callbackUrl}</code>
           </div>
           <button
@@ -756,7 +756,7 @@ export default function OrgAdminPage({ user, triggerToast }) {
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 600 }}>
                   <CheckCircle2 size={15} /> Discovery Verified ({oidcDiscovery.issuer})
                 </div>
-                <div style={{ color: 'var(--text-muted)' }}>JWKS URI: {oidcDiscovery.jwks_uri}</div>
+                <div className="zq-text-muted">JWKS URI: {oidcDiscovery.jwks_uri}</div>
               </div>
             ) : (
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>

@@ -45,7 +45,8 @@ jobs:
       - name: Run Pytest Test Suite
         run: |
           export PYTHONPATH=backend
-          python -m pytest
+          # PR G-6: the push agent runs inside customer clusters; keep its coverage from regressing.
+          python -m pytest --cov=app.agent.push_agent --cov-report=term --cov-fail-under=75
 
   test-frontend:
     name: Frontend ESLint, Vitest & Build
@@ -83,6 +84,10 @@ jobs:
         run: |
           cd frontend && npm run lint
 
+      - name: Inline-style ratchet (design tokens)
+        run: |
+          cd frontend && npm run check:styles
+
       - name: Run TypeScript Typecheck
         run: |
           cd frontend && npm run typecheck
@@ -94,6 +99,10 @@ jobs:
       - name: Build Frontend
         run: |
           cd frontend && npm run build
+
+      - name: Bundle-size budget
+        run: |
+          cd frontend && npm run check:bundle
 
   playwright-e2e:
     name: Playwright Unified API & UI E2E

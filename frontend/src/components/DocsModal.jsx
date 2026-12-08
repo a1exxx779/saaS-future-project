@@ -36,7 +36,7 @@ export default function DocsModal({ onClose }) {
         marginBottom: 0
       }}
       headerContent={(
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+        <div className="zq-row-md">
           <div style={{
             width: '34px',
             height: '34px',
@@ -140,7 +140,7 @@ export default function DocsModal({ onClose }) {
           {/* TAB 1: QUICKSTART (HELM & YAML) */}
           {/* ========================================================================= */}
           {activeDocTab === 'quickstart' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+            <div className="zq-stack-lg">
               <div style={{ background: 'rgba(16, 185, 129, 0.1)', border: '1px solid rgba(16, 185, 129, 0.3)', borderRadius: '10px', padding: '14px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#34D399', fontWeight: 700, fontSize: '0.9rem', marginBottom: '4px' }}>
                   <CheckCircle2 size={16} />
@@ -208,7 +208,7 @@ export default function DocsModal({ onClose }) {
           {/* TAB 2: LOCAL & KUBECONFIG (KinD / Minikube) */}
           {/* ========================================================================= */}
           {activeDocTab === 'local_kubeconfig' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+            <div className="zq-stack-lg">
               <div style={{ background: 'rgba(59, 130, 246, 0.1)', border: '1px solid rgba(59, 130, 246, 0.3)', borderRadius: '10px', padding: '14px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#60A5FA', fontWeight: 700, fontSize: '0.9rem', marginBottom: '4px' }}>
                   <Server size={16} />
@@ -292,7 +292,7 @@ export default function DocsModal({ onClose }) {
           {/* TAB 3: PRIVATE VNET & AIRGAP AGENT */}
           {/* ========================================================================= */}
           {activeDocTab === 'agent_egress' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+            <div className="zq-stack-lg">
               <div style={{ background: 'rgba(139, 92, 246, 0.1)', border: '1px solid rgba(139, 92, 246, 0.3)', borderRadius: '10px', padding: '14px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#C084FC', fontWeight: 700, fontSize: '0.9rem', marginBottom: '4px' }}>
                   <Shield size={16} />

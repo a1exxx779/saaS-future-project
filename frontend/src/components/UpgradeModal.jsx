@@ -24,7 +24,7 @@ export default function UpgradeModal({ onClose, onUpgradeSuccess }) {
       ariaLabelledBy="upgrade-modal-title"
       contentStyle={{ padding: '32px', background: 'linear-gradient(135deg, #0F172A, #0B0F1D)', border: '1px solid rgba(139, 92, 246, 0.4)' }}
       headerContent={(
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+        <div className="zq-row-md">
           <div style={{
             width: '40px',
             height: '40px',
@@ -69,10 +69,10 @@ export default function UpgradeModal({ onClose, onUpgradeSuccess }) {
             </div>
             <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '16px' }}>For growing dev teams managing up to 5 clusters</p>
             <ul style={{ listStyle: 'none', display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
-              <li style={{ display: 'flex', alignItems: 'center', gap: '8px' }}><Check size={16} color="#10B981" /> 5 Monitored Clusters</li>
-              <li style={{ display: 'flex', alignItems: 'center', gap: '8px' }}><Check size={16} color="#10B981" /> Slack & Discord Alerts</li>
-              <li style={{ display: 'flex', alignItems: 'center', gap: '8px' }}><Check size={16} color="#10B981" /> AI Copilot Diagnoses</li>
-              <li style={{ display: 'flex', alignItems: 'center', gap: '8px' }}><Check size={16} color="#10B981" /> 24h Metrics Retention</li>
+              <li className="zq-row"><Check size={16} color="#10B981" /> 5 Monitored Clusters</li>
+              <li className="zq-row"><Check size={16} color="#10B981" /> Slack & Discord Alerts</li>
+              <li className="zq-row"><Check size={16} color="#10B981" /> AI Copilot Diagnoses</li>
+              <li className="zq-row"><Check size={16} color="#10B981" /> 24h Metrics Retention</li>
             </ul>
           </div>
 
@@ -97,11 +97,11 @@ export default function UpgradeModal({ onClose, onUpgradeSuccess }) {
             </div>
             <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '16px' }}>Unlimited clusters, AquaSec audit & SLA certificates</p>
             <ul style={{ listStyle: 'none', display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
-              <li style={{ display: 'flex', alignItems: 'center', gap: '8px' }}><Check size={16} color="#8B5CF6" /> Unlimited K8s Clusters</li>
-              <li style={{ display: 'flex', alignItems: 'center', gap: '8px' }}><Check size={16} color="#8B5CF6" /> 1-Click Self-Healing Remediations</li>
-              <li style={{ display: 'flex', alignItems: 'center', gap: '8px' }}><Check size={16} color="#8B5CF6" /> AquaSec-Style Container Security Audit</li>
-              <li style={{ display: 'flex', alignItems: 'center', gap: '8px' }}><Check size={16} color="#8B5CF6" /> 99.98% Uptime SLA Certificate</li>
-              <li style={{ display: 'flex', alignItems: 'center', gap: '8px' }}><Check size={16} color="#8B5CF6" /> Priority Email & Community Support</li>
+              <li className="zq-row"><Check size={16} color="#8B5CF6" /> Unlimited K8s Clusters</li>
+              <li className="zq-row"><Check size={16} color="#8B5CF6" /> 1-Click Self-Healing Remediations</li>
+              <li className="zq-row"><Check size={16} color="#8B5CF6" /> AquaSec-Style Container Security Audit</li>
+              <li className="zq-row"><Check size={16} color="#8B5CF6" /> 99.98% Uptime SLA Certificate</li>
+              <li className="zq-row"><Check size={16} color="#8B5CF6" /> Priority Email & Community Support</li>
             </ul>
           </div>
         </div>

@@ -15,7 +15,11 @@ rbac:
 
 image:
   repository: ghcr.io/a1exxx779/saas-future-project/agent
-  tag: latest
+  # Defaults to the chart's appVersion (the matching ZELQORA release). Avoid "latest": it is mutable.
+  tag: ""
+  # Optional immutable pin, e.g. "sha256:3f2a...". When set it wins over `tag`. Every release digest is
+  # listed in the Deploy Pipeline job summary and can be verified with `cosign verify` (see README).
+  digest: ""
   pullPolicy: IfNotPresent
 
 resources:

@@ -11,7 +11,7 @@ export default function ReportsPage({ clusters, setShowReportModal, setShowCostR
   return (
     <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '24px' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '12px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+        <div className="zq-row-md">
           <FileText size={24} color="#34D399" />
           <div>
             <h3 style={{ fontSize: '1.25rem', fontWeight: 800 }}>Executive SLA & FinOps Fleet Health Reports</h3>

@@ -6,6 +6,15 @@ on:
     types: [completed]
     branches: [ main ]
   workflow_dispatch:
+    inputs:
+      ref:
+        description: "Commit, branch or tag to build (e.g. zelqora-v1.13.0 to publish an existing release). Defaults to the selected branch."
+        required: false
+        default: ""
+      version:
+        description: "Also tag this build with a release version (e.g. 1.13.0). Leave empty to use the zelqora-vX.Y.Z tag on the commit, if any."
+        required: false
+        default: ""
 
 concurrency:
   group: deploy-${{ github.ref }}
@@ -14,13 +23,15 @@ concurrency:
 permissions:
   contents: read
   packages: write
+  id-token: write      # keyless cosign signing + build provenance (Sigstore / GitHub OIDC)
+  attestations: write  # actions/attest-build-provenance
 
 jobs:
   deploy-containers:
-    name: Build, Scan & Push (${{ matrix.component }})
+    name: Build, Scan, Sign & Push (${{ matrix.component }})
     if: ${{ github.event_name == 'workflow_dispatch' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -28,16 +39,51 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ github.event.inputs.ref || github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0  # release tags are needed to detect the version
 
       - name: Set image coordinates
         id: meta
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version }}
         run: |
-          IMAGE_SHA="${{ github.event.workflow_run.head_sha || github.sha }}"
+          IMAGE_SHA=$(git rev-parse HEAD)
           REPO_LOWER=$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')
-          echo "image_repo=ghcr.io/${REPO_LOWER}/${{ matrix.component }}" >> "$GITHUB_OUTPUT"
-          echo "image_tag=ghcr.io/${REPO_LOWER}/${{ matrix.component }}:${IMAGE_SHA}" >> "$GITHUB_OUTPUT"
-          echo "image_latest=ghcr.io/${REPO_LOWER}/${{ matrix.component }}:latest" >> "$GITHUB_OUTPUT"
+          IMAGE_REPO="ghcr.io/${REPO_LOWER}/${{ matrix.component }}"
+
+          # Release version: explicit input, else a release-please tag (zelqora-vX.Y.Z) on this commit.
+          VERSION="${INPUT_VERSION#v}"
+          if [ -z "$VERSION" ]; then
+            VERSION=$(git tag --points-at "$IMAGE_SHA" | sed -n 's/^zelqora-v\([0-9][0-9.]*\)$/\1/p' | head -n1)
+          fi
+          if [ -n "$VERSION" ] && ! echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::Version '$VERSION' is not X.Y.Z"; exit 1
+          fi
+
+          TAGS="${IMAGE_REPO}:sha-${IMAGE_SHA}"$'\n'"${IMAGE_REPO}:latest"
+          if [ -n "$VERSION" ]; then
+            MINOR="${VERSION%.*}"
+            TAGS="${TAGS}"$'\n'"${IMAGE_REPO}:${VERSION}"$'\n'"${IMAGE_REPO}:${MINOR}"
+          fi
+
+          # Version reported by the app: the release itself, or "<last release>-dev.<commits>+g<sha>" between releases.
+          if [ -n "$VERSION" ]; then
+            APP_VERSION="$VERSION"
+          else
+            DESCRIBE=$(git describe --tags --match 'zelqora-v*' --long "$IMAGE_SHA" 2>/dev/null || true)
+            APP_VERSION=$(echo "$DESCRIBE" | sed -n 's/^zelqora-v\([0-9.]*\)-\([0-9]*\)-\(g[0-9a-f]*\)$/\1-dev.\2+\3/p')
+            APP_VERSION="${APP_VERSION:-0.0.0-dev+${IMAGE_SHA:0:7}}"
+          fi
+          echo "app_version=${APP_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "image_sha=${IMAGE_SHA}" >> "$GITHUB_OUTPUT"
+          echo "image_repo=${IMAGE_REPO}" >> "$GITHUB_OUTPUT"
+          echo "image_sha_tag=${IMAGE_REPO}:sha-${IMAGE_SHA}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          {
+            echo "tags<<EOF"
+            echo "$TAGS"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
@@ -56,27 +102,81 @@ jobs:
           file: ./${{ matrix.component }}/Dockerfile
           load: true
           push: false
-          tags: |
-            ${{ steps.meta.outputs.image_tag }}
-            ${{ steps.meta.outputs.image_latest }}
+          build-args: |
+            APP_VERSION=${{ steps.meta.outputs.app_version }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ steps.meta.outputs.image_sha }}
+            org.opencontainers.image.version=${{ steps.meta.outputs.app_version }}
           cache-from: type=gha,scope=${{ matrix.component }}
           cache-to: type=gha,mode=max,scope=${{ matrix.component }}
 
       - name: Trivy Vulnerability Scan (${{ matrix.component }})
         uses: aquasecurity/trivy-action@v0.36.0
         with:
-          image-ref: ${{ steps.meta.outputs.image_tag }}
+          image-ref: ${{ steps.meta.outputs.image_sha_tag }}
           format: 'table'
           exit-code: '1'
           ignore-unfixed: true
           severity: 'CRITICAL'
 
       - name: Push ${{ matrix.component }} Container to GHCR
+        id: push
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
         run: |
-          docker push "${{ steps.meta.outputs.image_tag }}"
-          docker push "${{ steps.meta.outputs.image_latest }}"
+          while IFS= read -r tag; do
+            [ -n "$tag" ] && docker push "$tag"
+          done <<< "$TAGS"
+          DIGEST=$(docker inspect --format '{{index .RepoDigests 0}}' "${{ steps.meta.outputs.image_sha_tag }}" | cut -d@ -f2)
+          if [ -z "$DIGEST" ]; then echo "::error::Could not read pushed image digest"; exit 1; fi
+          echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
 
-      - name: Prune old GHCR versions (keep latest 3 + delete untagged)
+      - name: Install cosign
+        uses: sigstore/cosign-installer@v3
+
+      - name: Sign image (keyless, GitHub OIDC)
+        env:
+          IMAGE_REF: ${{ steps.meta.outputs.image_repo }}@${{ steps.push.outputs.digest }}
+        run: cosign sign --yes "$IMAGE_REF"
+
+      - name: Generate SBOM (SPDX)
+        uses: anchore/sbom-action@v0
+        with:
+          image: ${{ steps.meta.outputs.image_repo }}@${{ steps.push.outputs.digest }}
+          format: spdx-json
+          output-file: sbom-${{ matrix.component }}.spdx.json
+          upload-artifact: true
+
+      - name: Attach SBOM attestation
+        env:
+          IMAGE_REF: ${{ steps.meta.outputs.image_repo }}@${{ steps.push.outputs.digest }}
+        run: cosign attest --yes --type spdxjson --predicate "sbom-${{ matrix.component }}.spdx.json" "$IMAGE_REF"
+
+      - name: Attest build provenance (SLSA)
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-name: ${{ steps.meta.outputs.image_repo }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+
+      - name: Publish digest to job summary
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          {
+            echo "### ${{ matrix.component }}"
+            echo ""
+            echo "Digest: \`${{ steps.meta.outputs.image_repo }}@${{ steps.push.outputs.digest }}\`"
+            echo ""
+            echo "Tags:"
+            while IFS= read -r tag; do [ -n "$tag" ] && echo "- \`$tag\`"; done <<< "$TAGS"
+            echo ""
+            echo "Verify: \`cosign verify ${{ steps.meta.outputs.image_repo }}@${{ steps.push.outputs.digest }} --certificate-identity-regexp '^https://github.com/${{ github.repository }}/' --certificate-oidc-issuer https://token.actions.githubusercontent.com\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Prune old commit-only GHCR versions (keeps releases, latest, signatures, attestations)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -88,26 +188,26 @@ jobs:
           echo "Pruning GHCR package versions for ${OWNER}/${PKG_NAME}..."
           VERSIONS_JSON=$(gh api "/users/${OWNER}/packages/container/${ENCODED_PKG}/versions?per_page=100" 2>/dev/null || echo "[]")
           IDS_TO_DELETE=$(python3 -c '
-          import json, sys
+          import json, re, sys
+          # Only versions tagged solely with sha-<commit> (or a bare 40-char SHA) are ever pruned; the newest 10 are kept.
+          # Release tags (X.Y.Z / X.Y), latest, cosign .sig/.att tags and untagged manifests (attestation
+          # referrers, multi-arch children) are never deleted, so digest-pinned installs keep working.
+          KEEP_COMMIT_BUILDS = 10
+          commit_tag = re.compile(r"^(sha-)?[0-9a-f]{40}$")
           versions = json.loads(sys.stdin.read() or "[]")
           if not isinstance(versions, list):
               sys.exit(0)
           versions.sort(key=lambda v: v.get("created_at", ""), reverse=True)
-          kept_tagged = 0
+          seen_commit_builds = 0
           for v in versions:
-              vid = v.get("id")
-              tags = (v.get("metadata", {}).get("container", {}).get("tags") or [])
-              if "latest" in tags:
-                  kept_tagged += 1
+              tags = v.get("metadata", {}).get("container", {}).get("tags") or []
+              if not tags or not all(commit_tag.match(t) for t in tags):
                   continue
-              if not tags:
-                  print(vid)
-              elif kept_tagged < 3:
-                  kept_tagged += 1
-              else:
-                  print(vid)
+              seen_commit_builds += 1
+              if seen_commit_builds > KEEP_COMMIT_BUILDS:
+                  print(v.get("id"))
           ' <<< "$VERSIONS_JSON")
           for vid in $IDS_TO_DELETE; do
-            echo "Deleting old GHCR version ID ${vid}..."
+            echo "Deleting old commit-only GHCR version ID ${vid}..."
             gh api --method DELETE "/users/${OWNER}/packages/container/${ENCODED_PKG}/versions/${vid}" || true
           done

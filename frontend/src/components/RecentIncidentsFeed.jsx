@@ -41,7 +41,7 @@ export default function RecentIncidentsFeed({ onOpenIncidentsModal, searchQuery,
         ) : (
           incidents.map((inc) => (
             <div key={inc.id} className="incident-card">
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <div className="zq-row-md">
                 <div style={{
                   width: '36px',
                   height: '36px',

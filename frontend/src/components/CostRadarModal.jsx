@@ -290,7 +290,7 @@ export default function CostRadarModal({ onClose }) {
         )}
 
         {loading ? (
-          <div style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>Scanning clusters for cost leaks...</div>
+          <div className="zq-empty-cell">Scanning clusters for cost leaks...</div>
         ) : (
           <div>
             {/* Total Waste Card */}
@@ -347,7 +347,7 @@ export default function CostRadarModal({ onClose }) {
                           {isLive ? 'LIVE API' : 'LIST RATE'}
                         </span>
                       </div>
-                      <div style={{ color: 'var(--text-muted)' }}>
+                      <div className="zq-text-muted">
                         ${entry.cpu_core_usd}/vCPU-mo · ${entry.mem_gb_usd}/GiB-mo
                       </div>
                     </div>

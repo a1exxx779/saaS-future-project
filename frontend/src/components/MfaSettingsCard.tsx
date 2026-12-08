@@ -1,9 +1,18 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import type { CSSProperties, FormEvent } from 'react';
 import { ShieldCheck, ShieldOff, RefreshCw } from 'lucide-react';
 import { apiFetch } from '../api/client';
 import MfaEnrollment, { formatApiError } from './MfaEnrollment';
+import type { MfaStatus } from '../types/api';
 
-const cardStyle = {
+type ToastType = 'info' | 'success' | 'warning' | 'error';
+type Mode = 'idle' | 'enroll' | 'disable' | 'regenerate';
+
+export interface MfaSettingsCardProps {
+  triggerToast?: (msg: string, type?: ToastType) => void;
+}
+
+const cardStyle: CSSProperties = {
   background: 'var(--bg-card)',
   border: '1px solid var(--border-color)',
   borderRadius: '16px',
@@ -11,21 +20,21 @@ const cardStyle = {
 };
 
 /** Two-factor authentication settings for the signed-in user: enroll, regenerate recovery codes, turn off. */
-export default function MfaSettingsCard({ triggerToast }) {
-  const [status, setStatus] = useState(null);
-  const [mode, setMode] = useState('idle'); // idle | enroll | disable | regenerate
+export default function MfaSettingsCard({ triggerToast }: MfaSettingsCardProps) {
+  const [status, setStatus] = useState<MfaStatus | null>(null);
+  const [mode, setMode] = useState<Mode>('idle');
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
-  const [newCodes, setNewCodes] = useState(null);
+  const [newCodes, setNewCodes] = useState<string[] | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const notify = useCallback((msg, type) => triggerToast && triggerToast(msg, type), [triggerToast]);
+  const notify = useCallback((msg: string, type: ToastType) => triggerToast?.(msg, type), [triggerToast]);
 
   const loadStatus = useCallback(async () => {
     try {
       const res = await apiFetch('/api/v1/auth/mfa/status');
-      if (res.ok) setStatus(await res.json());
+      if (res.ok) setStatus((await res.json()) as MfaStatus);
     } catch {
       setStatus(null);
     }
@@ -42,7 +51,7 @@ export default function MfaSettingsCard({ triggerToast }) {
     setError('');
   };
 
-  const submit = async (e) => {
+  const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setBusy(true);
     setError('');
@@ -63,7 +72,7 @@ export default function MfaSettingsCard({ triggerToast }) {
       reset();
       loadStatus();
     } catch (err) {
-      setError(err.message);
+      setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
     }

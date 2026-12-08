@@ -195,7 +195,7 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
           const isConnected = Boolean(heartbeatState?.heartbeat_received);
 
           return (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            <div className="zq-stack">
               <div style={{
                 background: 'rgba(245, 158, 11, 0.12)',
                 border: '1px solid rgba(245, 158, 11, 0.4)',
@@ -528,7 +528,7 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
                     </div>
                   ) : (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', color: '#F87171' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <div className="zq-row">
                         <AlertCircle size={16} />
                         <strong>Pre-Flight Probe Failed [{validationResult.code}]:</strong>
                       </div>

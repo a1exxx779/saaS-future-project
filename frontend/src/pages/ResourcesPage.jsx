@@ -44,7 +44,7 @@ export default function ResourcesPage({ clusters }) {
   }, [fetchChanges]);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+    <div className="zq-stack-lg">
       <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '28px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '20px' }}>
           <Cpu size={24} color="var(--accent-cyan)" />
@@ -89,7 +89,7 @@ export default function ResourcesPage({ clusters }) {
             </div>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <div className="zq-row">
             {clusters.length > 0 && (
               <select
                 className="form-input"

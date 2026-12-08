@@ -47,7 +47,7 @@ export default function FleetHoneycombHeatmap({ clusters, onSelectCluster }) {
         flexWrap: 'wrap',
         gap: '12px'
       }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <div className="zq-row">
           <Activity size={18} color="var(--accent-cyan)" />
           <span style={{ fontWeight: 700, fontSize: '0.95rem', color: '#FFFFFF' }}>
             Fleet Honeycomb Status Matrix ({clusters.length} Clusters)

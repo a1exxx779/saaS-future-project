@@ -1,8 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
+import type { FormEvent } from 'react';
 import { ShieldCheck, Copy, Check } from 'lucide-react';
 import { apiFetch } from '../api/client';
+import type { ApiErrorDetail, MfaEnableResponse, MfaSetupResponse } from '../types/api';
 
-export const formatApiError = (detail) => {
+const errorMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+
+export const formatApiError = (detail: ApiErrorDetail): string => {
   if (!detail) return '';
   if (typeof detail === 'string') return detail;
   if (Array.isArray(detail)) {
@@ -16,15 +20,21 @@ export const formatApiError = (detail) => {
  * `authToken` is only passed during sign-in enrollment (the short-lived mfa_token); otherwise the session is used.
  * `onDone(result)` receives the /auth/mfa/enable response (with `session` when enrolling at sign-in).
  */
-export default function MfaEnrollment({ authToken, onDone, onCancel }) {
-  const [setup, setSetup] = useState(null);
+export interface MfaEnrollmentProps {
+  authToken?: string;
+  onDone?: (result: MfaEnableResponse) => void;
+  onCancel?: () => void;
+}
+
+export default function MfaEnrollment({ authToken, onDone, onCancel }: MfaEnrollmentProps) {
+  const [setup, setSetup] = useState<MfaSetupResponse | null>(null);
   const [code, setCode] = useState('');
-  const [result, setResult] = useState(null);
+  const [result, setResult] = useState<MfaEnableResponse | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState('');
 
-  const authHeaders = authToken ? { Authorization: `Bearer ${authToken}` } : {};
+  const authHeaders: Record<string, string> = authToken ? { Authorization: `Bearer ${authToken}` } : {};
 
   useEffect(() => {
     let cancelled = false;
@@ -33,9 +43,9 @@ export default function MfaEnrollment({ authToken, onDone, onCancel }) {
         const res = await apiFetch('/api/v1/auth/mfa/setup', { method: 'POST', headers: authHeaders });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(formatApiError(data.detail) || 'Could not start MFA setup.');
-        if (!cancelled) setSetup(data);
+        if (!cancelled) setSetup(data as MfaSetupResponse);
       } catch (err) {
-        if (!cancelled) setError(err.message);
+        if (!cancelled) setError(errorMessage(err));
       }
     })();
     return () => {
@@ -44,7 +54,7 @@ export default function MfaEnrollment({ authToken, onDone, onCancel }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authToken]);
 
-  const copy = async (text, key) => {
+  const copy = async (text: string, key: string) => {
     try {
       await navigator.clipboard.writeText(text);
       setCopied(key);
@@ -54,7 +64,7 @@ export default function MfaEnrollment({ authToken, onDone, onCancel }) {
     }
   };
 
-  const confirm = async (e) => {
+  const confirm = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setBusy(true);
     setError('');
@@ -66,9 +76,9 @@ export default function MfaEnrollment({ authToken, onDone, onCancel }) {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(formatApiError(data.detail) || 'Invalid verification code.');
-      setResult(data);
+      setResult(data as MfaEnableResponse);
     } catch (err) {
-      setError(err.message);
+      setError(errorMessage(err));
     } finally {
       setBusy(false);
     }
@@ -132,7 +142,7 @@ export default function MfaEnrollment({ authToken, onDone, onCancel }) {
           </button>
         </>
       ) : (
-        !error && <p style={{ color: 'var(--text-muted)' }}>Preparing setup…</p>
+        !error && <p className="zq-text-muted">Preparing setup…</p>
       )}
       <div className="form-group">
         <label className="form-label" htmlFor="mfa-enroll-code">Verification code</label>

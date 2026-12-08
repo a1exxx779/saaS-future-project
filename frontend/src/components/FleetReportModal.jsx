@@ -117,7 +117,7 @@ export default function FleetReportModal({ clusters = [], onClose }) {
       ariaLabelledBy="fleet-report-modal-title"
       headerStyle={{ borderBottom: '1px solid var(--border-color)', paddingBottom: '16px', marginBottom: '16px' }}
       headerContent={(
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+        <div className="zq-row-md">
           <div style={{
             width: '42px',
             height: '42px',
@@ -323,7 +323,7 @@ export default function FleetReportModal({ clusters = [], onClose }) {
                     {breakdown.map((row) => (
                       <tr key={row.cluster_id || row.cluster_name}>
                         <td style={{ fontWeight: 600, color: '#FFFFFF' }}>{row.cluster_name}</td>
-                        <td style={{ color: 'var(--text-muted)' }}>{row.provider}</td>
+                        <td className="zq-text-muted">{row.provider}</td>
                         <td style={{ color: row.is_offline || row.availability_pct == null ? '#64748B' : (row.availability_pct >= 99.9 ? 'var(--accent-green)' : (row.availability_pct >= 98.0 ? 'var(--accent-amber)' : 'var(--accent-red)')), fontWeight: 700 }}>
                           {row.is_offline ? 'Dormant' : (row.availability_pct != null ? `${row.availability_pct}%` : '—')}
                         </td>

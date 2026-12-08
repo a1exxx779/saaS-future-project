@@ -162,7 +162,7 @@ export default function AlertsPage({
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+    <div className="zq-stack-lg">
       {/* Header */}
       <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '24px 28px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>

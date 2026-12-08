@@ -87,6 +87,26 @@ docker compose up --build
 - Signed chain-head **anchors** catch deletion of the newest entries, which a hash chain alone cannot. Every `AUDIT_ANCHOR_INTERVAL_MINUTES` (default 15) the leader writes an `AUDIT_ANCHOR {...}` line to the `zelqora.audit.anchor` logger and, if `AUDIT_ANCHOR_WEBHOOK_URL` is set, posts the anchors there. Admins can also fetch one with `GET /api/v1/audit-logs/anchor`. Keep anchors outside ZELQORA and check one later with `POST /api/v1/audit-logs/verify-anchor`.
 - Set a separate `AUDIT_ANCHOR_KEY` that the database never sees; otherwise anchors are signed with a key derived from `ZELQORA_ENC_KEY`.
 
+#### Release images & supply chain
+Images are published to GHCR as `ghcr.io/a1exxx779/saas-future-project/<backend|frontend|agent>`. Each build is tagged `sha-<commit>`; release builds (tag `zelqora-vX.Y.Z`) also get `X.Y.Z` and `X.Y`. `latest` still moves with `main`, but don't deploy it: pin a version, or better, a digest.
+
+Every pushed image is signed with cosign (keyless, GitHub OIDC) and carries an SPDX SBOM attestation and SLSA build provenance. Verify before deploying:
+
+```bash
+IMG=ghcr.io/a1exxx779/saas-future-project/agent:1.13.0
+cosign verify "$IMG" \
+  --certificate-identity-regexp '^https://github.com/a1exxx779/saaS-future-project/' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+cosign verify-attestation --type spdxjson "$IMG" \
+  --certificate-identity-regexp '^https://github.com/a1exxx779/saaS-future-project/' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+gh attestation verify "oci://$IMG" --repo a1exxx779/saaS-future-project
+```
+
+Pin the digest that `cosign verify` printed (also listed in each deploy run's summary):
+- Helm agent chart: `--set image.digest=sha256:...` (takes precedence over `image.tag`; with neither set, the chart uses its `appVersion`, which release-please keeps on the current release).
+- Docker Compose: third-party images (`postgres`, `redis`) are already digest-pinned and Renovate keeps the pins current.
+
 ### 2. Run Backend Locally
 ```bash
 cd backend

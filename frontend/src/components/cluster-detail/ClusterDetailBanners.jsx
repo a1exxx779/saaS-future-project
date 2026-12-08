@@ -363,11 +363,11 @@ export function ClusterDetailBanners({
             <span className="badge" style={{ background: 'rgba(59, 130, 246, 0.15)', border: '1px solid rgba(59, 130, 246, 0.3)', color: '#60A5FA' }}>
               Ingress Gateway 🟢
             </span>
-            <span style={{ color: 'var(--text-muted)' }}>➔</span>
+            <span className="zq-text-muted">➔</span>
             <span className="badge badge-healthy">Auth Service 🟢</span>
-            <span style={{ color: 'var(--text-muted)' }}>➔</span>
+            <span className="zq-text-muted">➔</span>
             <span className="badge badge-critical">{affectedService} 🔴 (AFFECTED)</span>
-            <span style={{ color: 'var(--text-muted)' }}>➔</span>
+            <span className="zq-text-muted">➔</span>
             <span className="badge badge-healthy">PostgreSQL DB 🟢</span>
           </div>
         </div>

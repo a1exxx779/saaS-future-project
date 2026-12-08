@@ -301,7 +301,7 @@ export default function TerminalModal({ onClose }) {
           </div>
 
           {/* Right: Actions */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <div className="zq-row">
             <button
               className="btn btn-secondary"
               onClick={copyTerminalOutput}

@@ -190,7 +190,7 @@ export default function GitOpsDriftModal({ clusters = [], onClose, triggerToast 
       ariaLabelledBy="gitops-drift-modal-title"
       headerStyle={{ borderBottom: '1px solid var(--border-color)', paddingBottom: '16px', marginBottom: '20px' }}
       headerContent={(
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+        <div className="zq-row-md">
           <div style={{
             width: '40px',
             height: '40px',
@@ -404,7 +404,7 @@ export default function GitOpsDriftModal({ clusters = [], onClose, triggerToast 
         {/* Drift Items Feed */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', maxHeight: '420px', overflowY: 'auto', paddingRight: '4px' }}>
           {loading ? (
-            <div style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
+            <div className="zq-empty-cell">
               <RefreshCw size={24} className="spin" style={{ margin: '0 auto 10px auto' }} />
               <p>Scanning cluster fleet vs GitOps repository tree on branch <strong>'{targetBranch}'</strong>...</p>
             </div>
@@ -454,7 +454,7 @@ export default function GitOpsDriftModal({ clusters = [], onClose, triggerToast 
                     </div>
                   </div>
 
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <div className="zq-row">
                     <button 
                       className="btn btn-secondary" 
                       onClick={() => setActiveDiffId(isExpanded ? null : id)}

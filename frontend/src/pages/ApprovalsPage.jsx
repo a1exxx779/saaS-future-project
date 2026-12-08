@@ -132,7 +132,7 @@ export default function ApprovalsPage({ clusters = [], user = null, triggerToast
   const historyItems = approvals.filter((a) => a.status !== 'PENDING_APPROVAL');
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+    <div className="zq-stack-lg">
       {/* Header */}
       <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '24px 28px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
@@ -319,7 +319,7 @@ export default function ApprovalsPage({ clusters = [], user = null, triggerToast
           <h4 style={{ fontSize: '1rem', fontWeight: 700, color: '#FFFFFF', margin: '0 0 12px 0' }}>
             Recent Remediation History ({historyItems.length})
           </h4>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          <div className="zq-stack-sm">
             {historyItems.slice(0, 15).map((item) => (
               <div key={item.action_id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', padding: '10px 12px', borderRadius: '8px', background: 'rgba(255,255,255,0.02)', border: '1px solid var(--border-color)', fontSize: '0.82rem' }}>
                 <div>
