@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
+from app.core.secret_policy import is_dev_environment
 from app.core.security import (
     STREAM_TOKEN_EXPIRE_SECONDS,
     consume_token_jti_once,
@@ -755,6 +756,13 @@ def create_org_invite(
         "expires_at": inv.expires_at,
         "invite_token": raw_token,
     }
+
+
+@router.get("/options")
+def get_auth_options():
+    """Public sign-in options for the login screen. The one-click demo admin (fixed, publicly known
+    credentials) is offered only in development; every other environment hides it."""
+    return {"demo_login": is_dev_environment()}
 
 
 @router.get("/oidc/providers")

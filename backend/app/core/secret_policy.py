@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+import os
 from typing import Iterable, Optional
 
 DEV_ENV_NAMES = frozenset({"development", "dev", "local", "test"})
 MIN_SECRET_LENGTH = 32
 _PLACEHOLDER_MARKERS = ("replace-with", "changeme", "change-me", "your-secret-here")
+
+
+def is_dev_environment() -> bool:
+    """True only for ENVIRONMENT (or ENV) development/dev/local/test; anything else counts as production."""
+    return os.getenv("ENVIRONMENT", os.getenv("ENV", "development")).strip().lower() in DEV_ENV_NAMES
 
 
 def weak_secret_reason(value: Optional[str], *, known_defaults: Iterable[str] = ()) -> Optional[str]:

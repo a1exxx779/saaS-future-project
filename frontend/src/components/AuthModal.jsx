@@ -18,6 +18,23 @@ export default function AuthModal({ onClose, onAuthSuccess }) {
   // MFA step after a correct password: { kind: 'challenge' | 'enroll', token }
   const [mfaStep, setMfaStep] = useState(null);
   const [mfaCode, setMfaCode] = useState('');
+  // The demo admin uses fixed, public credentials: only offer it when the backend runs in development.
+  const [demoLoginEnabled, setDemoLoginEnabled] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    apiFetch('/api/v1/auth/options')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled) setDemoLoginEnabled(data?.demo_login === true);
+      })
+      .catch(() => {
+        if (!cancelled) setDemoLoginEnabled(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const completeSession = (data) => {
     localStorage.setItem('zelqora_token', data.access_token);
@@ -251,15 +268,18 @@ export default function AuthModal({ onClose, onAuthSuccess }) {
         </div>
 
         <div style={{ marginBottom: '16px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            style={{ width: '100%', justifyContent: 'center', fontSize: '0.85rem', borderColor: 'rgba(6, 182, 212, 0.4)', color: '#22D3EE' }}
-            onClick={handleDemoLogin}
-            disabled={submitting}
-          >
-            ⚡ Quick Demo Admin Sign In (1-Click)
-          </button>
+          {demoLoginEnabled && (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              style={{ width: '100%', justifyContent: 'center', fontSize: '0.85rem', borderColor: 'rgba(6, 182, 212, 0.4)', color: '#22D3EE' }}
+              onClick={handleDemoLogin}
+              disabled={submitting}
+              data-testid="demo-login-button"
+            >
+              ⚡ Quick Demo Admin Sign In (1-Click)
+            </button>
+          )}
           <button
             type="button"
             className="btn btn-secondary"
