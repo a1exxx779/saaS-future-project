@@ -85,7 +85,7 @@ def _seed_user(org_id: str, role: str = "admin", is_active: bool = True, email: 
 
 
 def test_c1_async_dns_pinning_survives_executor_thread_and_bytes_hostname(monkeypatch):
-    """Verifies asyncio loop.getaddrinfo (ThreadPoolExecutor + bytes host) uses pinned IP and blocks rebinding."""
+    """The async pinned backend connects to the validated IP (bytes or str host) and blocks a rebound host."""
     calls: list[object] = []
 
     def _rebinding_resolver(h, p, family=0, type=0, proto=0, flags=0):
@@ -97,16 +97,23 @@ def test_c1_async_dns_pinning_survives_executor_thread_and_bytes_hostname(monkey
     monkeypatch.setattr(socket, "getaddrinfo", _rebinding_resolver)
 
     async def _run():
-        with egress.pinned_dns_context("https://async-pin.example.com/hook", allow_local_ollama=False):
-            loop = asyncio.get_running_loop()
-            # Simulate anyio passing ASCII bytes to loop.getaddrinfo on ThreadPoolExecutor
-            res = await loop.getaddrinfo(b"async-pin.example.com", 443, type=socket.SOCK_STREAM)
-            assert res[0][4][0] == "93.184.216.34"
-            assert len(calls) == 1
+        cleaned = egress.validate_outbound_url("https://async-pin.example.com/hook", allow_local_ollama=False)
+        transport = egress._build_pinned_async_transport(cleaned)
+        backend = transport._pool._network_backend
+        attempted: list[str] = []
 
-            # Unpinned other host resolving to 169.254.169.254 on worker thread must be blocked
-            with pytest.raises(ValueError, match="DNS rebinding blocked"):
-                await loop.getaddrinfo(b"evil-rebind.example.com", 443, type=socket.SOCK_STREAM)
+        async def _fake_connect(host, port, **kwargs):
+            attempted.append(host)
+            return SimpleNamespace(host=host)
+
+        backend._inner.connect_tcp = _fake_connect  # type: ignore[method-assign]
+        stream = await backend.connect_tcp(b"async-pin.example.com", 443)
+        assert stream.host == "93.184.216.34"
+        assert len(calls) == 1
+
+        # Unpinned other host resolving to 169.254.169.254 (resolved on an executor thread) is blocked
+        with pytest.raises(ValueError, match="non-public IP"):
+            await backend.connect_tcp(b"evil-rebind.example.com", 443)
 
     asyncio.run(_run())
 
@@ -225,7 +232,6 @@ def test_c5b_gitops_drift_blocks_viewer_repo_override_token_leak_and_git_redirec
         captured_headers.append(dict(headers or {}))
         return SimpleNamespace(status_code=404, text="", content=b"")
 
-    monkeypatch.setattr("app.services.gitops_service.pinned_dns_context", egress.pinned_dns_context)
     monkeypatch.setattr(
         egress,
         "_resolve_and_validate_addrinfo",
@@ -636,42 +642,31 @@ def test_m1_m3_m9_alembic_010_purge_fk_yaml_bomb_and_atomic_jti(tmp_path, monkey
 
 
 def test_self_audit_infra_dns_exemption_dual_stack_and_ollama_backend_guard(monkeypatch):
-    """Verifies DB/Redis driver threads aren't tripped by pinned_dns_context and _PinnedAsyncNetworkBackend enforces dual-stack + Ollama host lock."""
+    """DB/Redis driver threads resolve normally while a pinned client is open (no global DNS patch), and
+    _PinnedAsyncNetworkBackend enforces dual-stack fallback plus the Ollama host lock."""
     import threading
-
-    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg2://zelqora:pass@postgres:5432/zelqora")
-    monkeypatch.setenv("REDIS_URL", "redis://redis:6379/0")
 
     def _fake_resolver(h, p, family=0, type=0, proto=0, flags=0):
         norm = str(h).lower()
         if norm in ("postgres", "redis"):
             return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("172.18.0.2", int(p)))]
-        if norm == "hook.example.com":
-            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", int(p or 443)))]
-        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("172.18.0.99", int(p or 80)))]
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", int(p or 443)))]
 
     monkeypatch.setattr(socket, "getaddrinfo", _fake_resolver)
 
     worker_results: dict[str, object] = {}
 
     def _other_driver_thread():
-        # Has no ContextVar set (simulates SQLAlchemy / Redis pool thread while another request holds pinned_dns_context)
         worker_results["pg"] = socket.getaddrinfo("postgres", 5432)
         worker_results["redis"] = socket.getaddrinfo("redis", 6379)
-        try:
-            socket.getaddrinfo("rogue-internal", 8080)
-            worker_results["rogue"] = "ALLOWED"
-        except ValueError as exc:
-            worker_results["rogue"] = f"BLOCKED:{exc}"
 
-    with egress.pinned_dns_context("https://hook.example.com/v1", allow_local_ollama=False):
+    with egress.safe_sync_http_client("https://hook.example.com/v1"):
         t = threading.Thread(target=_other_driver_thread)
         t.start()
         t.join()
 
     assert worker_results["pg"][0][4][0] == "172.18.0.2"  # type: ignore[index]
     assert worker_results["redis"][0][4][0] == "172.18.0.2"  # type: ignore[index]
-    assert str(worker_results["rogue"]).startswith("BLOCKED:")
 
     # Dual-stack IPv6 -> IPv4 fallback & Ollama host block when is_local_ollama=False
     backend = egress._PinnedAsyncNetworkBackend(

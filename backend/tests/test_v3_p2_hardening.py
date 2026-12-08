@@ -9,7 +9,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.api import auth as auth_module
-from app.core.egress import pinned_dns_context, validate_outbound_url
+from app.core import egress
+from app.core.egress import validate_outbound_url
 from app.core.leader_lock import DistributedLeaderLock
 from app.main import app
 
@@ -27,8 +28,9 @@ def test_v3_2_ssrf_blocks_cgnat_and_ipv4_mapped_ipv6():
             validate_outbound_url(url, allow_local_ollama=False)
 
 
-def test_v3_2_pinned_dns_context_prevents_dns_rebinding_toctou(monkeypatch):
-    """Simulates a DNS-rebinding attack where lookup #1 returns a public IP and lookup #2 returns 169.254.169.254."""
+def test_v3_2_sync_pinned_transport_prevents_dns_rebinding_toctou(monkeypatch):
+    """DNS rebinding: lookup #1 returns a public IP, lookup #2 would return 169.254.169.254. The pinned
+    transport connects to the IP validated by lookup #1 and never resolves the host again."""
     call_count = {"n": 0}
 
     def _rebinding_getaddrinfo(host, port, family=0, type=0, proto=0, flags=0):
@@ -38,16 +40,23 @@ def test_v3_2_pinned_dns_context_prevents_dns_rebinding_toctou(monkeypatch):
         return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("169.254.169.254", int(port or 443)))]
 
     monkeypatch.setattr(socket, "getaddrinfo", _rebinding_getaddrinfo)
+    original = socket.getaddrinfo
 
-    with pinned_dns_context("https://rebind-test.example.com/webhook", allow_local_ollama=False):
-        # Second lookup inside the HTTP client connect path receives the pinned public IP (no second DNS query)
-        records = socket.getaddrinfo("rebind-test.example.com", 443, type=socket.SOCK_STREAM)
-        assert records[0][4][0] == "93.184.216.34"
-        assert call_count["n"] == 1
+    cleaned = validate_outbound_url("https://rebind-test.example.com/webhook", allow_local_ollama=False)
+    transport = egress._build_pinned_sync_transport(cleaned)
+    backend = transport._pool._network_backend
+    attempted: list[str] = []
+    backend._inner.connect_tcp = lambda host, port, **kw: attempted.append(host) or object()  # type: ignore[method-assign]
 
-        # If a different host resolves to the rebound metadata IP inside the context, it is blocked
-        with pytest.raises(ValueError, match="DNS rebinding blocked"):
-            socket.getaddrinfo("other-rebind.example.com", 443, type=socket.SOCK_STREAM)
+    backend.connect_tcp("rebind-test.example.com", 443)
+    assert attempted == ["93.184.216.34"]
+    assert call_count["n"] == 1
+
+    # A different host that resolves to the metadata IP is refused at connect time.
+    with pytest.raises(ValueError, match="non-public IP"):
+        backend.connect_tcp("other-rebind.example.com", 443)
+    # Nothing was patched process-wide.
+    assert socket.getaddrinfo is original
 
 
 class _BrokenRedis:
@@ -129,8 +138,10 @@ def test_v3_8_login_lockout_is_scoped_by_ip_and_email_and_runs_dummy_bcrypt(monk
         assert verified_hashes == [auth_module._DUMMY_PASSWORD_HASH]
 
 
-def test_v3_post_merge_overlapping_pinned_dns_contexts_restore_cleanly(monkeypatch):
-    """Verifies that overlapping/out-of-order pinned_dns_context instances do not leak or chain socket.getaddrinfo wrappers."""
+def test_f7_egress_never_patches_socket_getaddrinfo(monkeypatch):
+    """F-7 (#68): concurrent pinned clients leave socket.getaddrinfo alone, so DB/Redis driver threads are unaffected."""
+    import asyncio
+
     orig_fn = socket.getaddrinfo
 
     def _fake_dns(host, port, family=0, type=0, proto=0, flags=0):
@@ -139,16 +150,17 @@ def test_v3_post_merge_overlapping_pinned_dns_contexts_restore_cleanly(monkeypat
 
     monkeypatch.setattr(socket, "getaddrinfo", _fake_dns)
 
-    ctx_a = pinned_dns_context("https://a.example.com/v1")
-    ctx_b = pinned_dns_context("https://b.example.com/v1")
+    with egress.safe_sync_http_client("https://a.example.com/v1"):
+        with egress.safe_sync_http_client("https://b.example.com/v1"):
+            assert socket.getaddrinfo is _fake_dns
 
-    ctx_a.__enter__()
-    ctx_b.__enter__()
-    # Exit out-of-order (A finishes before B)
-    ctx_a.__exit__(None, None, None)
-    ctx_b.__exit__(None, None, None)
+    async def _run():
+        async with egress.safe_async_http_client("https://a.example.com/v1"):
+            assert socket.getaddrinfo is _fake_dns
 
+    asyncio.run(_run())
     assert socket.getaddrinfo is _fake_dns
+    assert not hasattr(egress, "pinned_dns_context")
     monkeypatch.setattr(socket, "getaddrinfo", orig_fn)
 
 

@@ -1,8 +1,9 @@
 from datetime import datetime
 from typing import Optional
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, ValidationInfo, field_validator
 
+from app.core.password_policy import password_policy_violation
 from app.core.time_utils import format_utc_iso
 
 
@@ -23,9 +24,10 @@ class UserRegister(BaseModel):
 
     @field_validator("password")
     @classmethod
-    def validate_password_length(cls, v: str) -> str:
-        if len(v) < 8:
-            raise ValueError("Password must be at least 8 characters long.")
+    def validate_password_policy(cls, v: str, info: ValidationInfo) -> str:
+        reason = password_policy_violation(v, email=(info.data or {}).get("email"))
+        if reason:
+            raise ValueError(reason)
         return v
 
 
@@ -78,6 +80,7 @@ class UserResponse(BaseModel):
     org_id: str = "org-default"
     role: str = "admin"
     created_at: Optional[str] = None
+    mfa_enabled: bool = False
 
     @field_validator("created_at", mode="before")
     @classmethod
@@ -90,6 +93,39 @@ class TokenResponse(BaseModel):
     refresh_token: Optional[str] = None
     token_type: str = "bearer"
     user: UserResponse
+
+
+class LoginResponse(BaseModel):
+    """Either a full session (access_token + user) or an MFA step: `mfa_required` (enter a code) or
+    `mfa_enrollment_required` (the org requires MFA; enroll first). `mfa_token` is a 5-minute token that
+    only the /auth/mfa/* endpoints accept."""
+
+    access_token: Optional[str] = None
+    refresh_token: Optional[str] = None
+    token_type: str = "bearer"
+    user: Optional[UserResponse] = None
+    mfa_required: bool = False
+    mfa_enrollment_required: bool = False
+    mfa_token: Optional[str] = None
+    mfa_token_expires_in: Optional[int] = None
+
+
+class MfaVerifyRequest(BaseModel):
+    mfa_token: str
+    code: str
+
+
+class MfaCodeRequest(BaseModel):
+    code: str
+
+
+class MfaDisableRequest(BaseModel):
+    password: str
+    code: str
+
+
+class OrgSecurityUpdate(BaseModel):
+    require_mfa: bool
 
 
 class RefreshTokenRequest(BaseModel):

@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { ShieldCheck, KeyRound } from 'lucide-react';
 import Modal from './Modal';
 import { apiFetch } from '../api/client';
+import MfaEnrollment, { formatApiError } from './MfaEnrollment';
 
 export default function AuthModal({ onClose, onAuthSuccess }) {
   const [isLogin, setIsLogin] = useState(true);
@@ -14,6 +15,54 @@ export default function AuthModal({ onClose, onAuthSuccess }) {
   const [ssoProviderInfo, setSsoProviderInfo] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  // MFA step after a correct password: { kind: 'challenge' | 'enroll', token }
+  const [mfaStep, setMfaStep] = useState(null);
+  const [mfaCode, setMfaCode] = useState('');
+
+  const completeSession = (data) => {
+    localStorage.setItem('zelqora_token', data.access_token);
+    if (data.refresh_token) localStorage.setItem('zelqora_refresh_token', data.refresh_token);
+    localStorage.setItem('zelqora_user', JSON.stringify(data.user));
+    onAuthSuccess(data.user, data.access_token);
+    onClose();
+  };
+
+  // Login/register either return a session or ask for an MFA step first.
+  const handleAuthResponse = (data) => {
+    if (data.mfa_required && data.mfa_token) {
+      setMfaCode('');
+      setMfaStep({ kind: 'challenge', token: data.mfa_token });
+      return;
+    }
+    if (data.mfa_enrollment_required && data.mfa_token) {
+      setMfaStep({ kind: 'enroll', token: data.mfa_token });
+      return;
+    }
+    completeSession(data);
+  };
+
+  const handleMfaVerify = async (e) => {
+    e.preventDefault();
+    setErrorMsg('');
+    setSubmitting(true);
+    try {
+      const res = await apiFetch('/api/v1/auth/mfa/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mfa_token: mfaStep.token, code: mfaCode.trim() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (res.status === 401) setMfaStep(null);
+        throw new Error(formatApiError(data.detail) || 'Invalid verification code.');
+      }
+      completeSession(data);
+    } catch (err) {
+      setErrorMsg(err.message);
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   useEffect(() => {
     if (!showSsoForm) return undefined;
@@ -77,15 +126,9 @@ export default function AuthModal({ onClose, onAuthSuccess }) {
 
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.detail || "Authentication failed.");
+        throw new Error(formatApiError(data.detail) || "Authentication failed.");
       }
-
-      localStorage.setItem('zelqora_token', data.access_token);
-      if (data.refresh_token) localStorage.setItem('zelqora_refresh_token', data.refresh_token);
-      localStorage.setItem('zelqora_user', JSON.stringify(data.user));
-
-      onAuthSuccess(data.user, data.access_token);
-      onClose();
+      handleAuthResponse(data);
     } catch (err) {
       setErrorMsg(err.message);
     } finally {
@@ -112,18 +155,74 @@ export default function AuthModal({ onClose, onAuthSuccess }) {
         });
       }
       const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || "Demo login failed");
-      localStorage.setItem('zelqora_token', data.access_token);
-      if (data.refresh_token) localStorage.setItem('zelqora_refresh_token', data.refresh_token);
-      localStorage.setItem('zelqora_user', JSON.stringify(data.user));
-      onAuthSuccess(data.user, data.access_token);
-      onClose();
+      if (!res.ok) throw new Error(formatApiError(data.detail) || "Demo login failed");
+      handleAuthResponse(data);
     } catch (err) {
       setErrorMsg(err.message);
     } finally {
       setSubmitting(false);
     }
   };
+
+  if (mfaStep) {
+    return (
+      <Modal
+        onClose={onClose}
+        title={mfaStep.kind === 'challenge' ? 'Two-Factor Verification' : 'Set Up Two-Factor Authentication'}
+        maxWidth="440px"
+      >
+        {errorMsg && (
+          <div role="alert" style={{ background: 'rgba(239, 68, 68, 0.15)', border: '1px solid rgba(239, 68, 68, 0.3)', color: '#FCA5A5', padding: '10px 14px', borderRadius: '8px', marginBottom: '18px', fontSize: '0.85rem' }}>
+            {errorMsg}
+          </div>
+        )}
+        {mfaStep.kind === 'challenge' ? (
+          <form onSubmit={handleMfaVerify} data-testid="mfa-challenge">
+            <p style={{ fontSize: 'var(--text-sm)', marginBottom: '12px' }}>
+              Enter the 6-digit code from your authenticator app, or one of your recovery codes.
+            </p>
+            <div className="form-group">
+              <label className="form-label" htmlFor="mfa-login-code">Verification code</label>
+              <input
+                id="mfa-login-code"
+                className="form-input"
+                autoComplete="one-time-code"
+                autoFocus
+                maxLength={16}
+                placeholder="123456 or xxxxx-xxxxx"
+                value={mfaCode}
+                onChange={(e) => setMfaCode(e.target.value)}
+                required
+              />
+            </div>
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <button type="button" className="btn btn-secondary" onClick={() => { setMfaStep(null); setErrorMsg(''); }}>
+                Back
+              </button>
+              <button type="submit" className="btn btn-primary" style={{ flex: 1, justifyContent: 'center' }} disabled={submitting}>
+                <ShieldCheck size={18} />
+                <span>{submitting ? 'Verifying...' : 'Verify'}</span>
+              </button>
+            </div>
+          </form>
+        ) : (
+          <>
+            <p style={{ fontSize: 'var(--text-sm)', marginBottom: '12px', color: 'var(--text-muted)' }}>
+              Your organization requires two-factor authentication. Set it up to finish signing in.
+            </p>
+            <MfaEnrollment
+              authToken={mfaStep.token}
+              onCancel={() => { setMfaStep(null); setErrorMsg(''); }}
+              onDone={(result) => {
+                if (result?.session) completeSession(result.session);
+                else setMfaStep(null);
+              }}
+            />
+          </>
+        )}
+      </Modal>
+    );
+  }
 
   return (
     <Modal
@@ -255,8 +354,16 @@ export default function AuthModal({ onClose, onAuthSuccess }) {
               placeholder="••••••••••••" 
               value={password}
               onChange={(e) => setPassword(e.target.value)}
+              minLength={isLogin ? undefined : 12}
+              maxLength={isLogin ? undefined : 72}
+              autoComplete={isLogin ? 'current-password' : 'new-password'}
               required
             />
+            {!isLogin && (
+              <p style={{ fontSize: 'var(--text-2xs)', color: 'var(--text-muted)', marginTop: '6px' }}>
+                At least 12 characters. Common or repetitive passwords are rejected.
+              </p>
+            )}
           </div>
 
           <button type="submit" className="btn btn-primary" style={{ width: '100%', justifyContent: 'center', marginTop: '10px' }} disabled={submitting}>

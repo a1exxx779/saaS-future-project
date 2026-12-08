@@ -30,6 +30,12 @@ class UserDB(Base):
     is_active = Column(Boolean, default=True)
     oidc_issuer = Column(String, nullable=True)
     oidc_sub = Column(String, nullable=True, index=True)
+    # TOTP MFA (local accounts). Secrets are Fernet-encrypted; recovery codes are stored as SHA-256 hashes.
+    mfa_enabled = Column(Boolean, nullable=False, default=False)
+    mfa_secret_enc = Column(String, nullable=True)
+    mfa_pending_secret_enc = Column(String, nullable=True)
+    mfa_recovery_hashes = Column(Text, nullable=True)
+    mfa_last_step = Column(Integer, nullable=True)
     created_at = Column(UTCDateTime, default=utc_now)
 
     clusters = relationship("ClusterDB", back_populates="owner", cascade="all, delete-orphan")

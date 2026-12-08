@@ -23,6 +23,7 @@ from app.api.telemetry_routes import broadcaster
 from app.core.crypto import decrypt_secret, encrypt_secret
 from app.core.observability import metrics_registry
 from app.core.rbac import ROLE_LEVELS, scoped_query
+from app.core.replay_guard import claim_once
 from app.db.models import (
     ClusterDB,
     IncidentDB,
@@ -155,6 +156,9 @@ def revoke_integration_config_service(
     return {"ok": True, "id": cfg.id, "is_active": False}
 
 
+SLACK_TIMESTAMP_TOLERANCE_SECONDS = 300
+
+
 def verify_slack_signature(raw_body: bytes, timestamp: str | None, signature: str | None, secret: str) -> bool:
     if not timestamp or not signature or not secret:
         return False
@@ -162,7 +166,7 @@ def verify_slack_signature(raw_body: bytes, timestamp: str | None, signature: st
         ts_int = int(timestamp)
     except ValueError:
         return False
-    if abs(time.time() - ts_int) > 300:
+    if abs(time.time() - ts_int) > SLACK_TIMESTAMP_TOLERANCE_SECONDS:
         return False
     base = f"v0:{timestamp}:".encode("utf-8") + raw_body
     expected = "v0=" + hmac.new(secret.encode("utf-8"), base, hashlib.sha256).hexdigest()
@@ -201,12 +205,16 @@ def has_provider_sig_header(request: Request, provider: str) -> bool:
 
 def verify_provider_signature(request: Request, raw_body: bytes, provider: str, secret: str) -> bool:
     if provider == "slack":
-        return verify_slack_signature(
-            raw_body,
-            request.headers.get("x-slack-request-timestamp"),
-            request.headers.get("x-slack-signature"),
-            secret,
-        )
+        ts = request.headers.get("x-slack-request-timestamp")
+        sig = request.headers.get("x-slack-signature")
+        if not verify_slack_signature(raw_body, ts, sig, secret):
+            return False
+        # A valid signature can be replayed inside the timestamp window; accept each (timestamp, signature) once.
+        # The claim outlives the window on both sides, so a replay can never come back after it expires.
+        if not claim_once("slack", f"{ts}:{(sig or '').strip()}", 2 * SLACK_TIMESTAMP_TOLERANCE_SECONDS + 60):
+            logger.warning("Rejected replayed Slack webhook (timestamp=%s)", ts)
+            return False
+        return True
     if provider == "pagerduty":
         return verify_pagerduty_signature(raw_body, request.headers.get("x-pagerduty-signature"), secret)
     if provider == "opsgenie":

@@ -70,10 +70,16 @@ docker compose up --build
 > **Note:** Postgres only applies `DB_PASSWORD` when it first initializes the `postgres_data` volume. If you already have a volume from an earlier run, either keep the old password (default `postgres_secret`) or change it in place with `docker compose exec postgres psql -U postgres -c "ALTER USER postgres PASSWORD '<new>';"` before restarting the backend. Running `docker compose down -v` also resets it, but **deletes all data**.
 
 - **Frontend Dashboard**: [http://localhost:3000](http://localhost:3000)
-- **Backend API Docs**: [http://localhost:8000/docs](http://localhost:8000/docs)
+- **Backend API Docs**: [http://localhost:8000/docs](http://localhost:8000/docs) (development only; set `API_DOCS_ENABLED=true` to expose `/docs`, `/redoc` and `/openapi.json` in production)
 - **Disaster Recovery & PITR Runbook**: [docs/BACKUP_AND_DR_RUNBOOK.md](docs/BACKUP_AND_DR_RUNBOOK.md)
 
 > **Running the image directly:** the backend image defaults to `ENVIRONMENT=production`, so `docker run` without `JWT_SECRET_KEY` and `ZELQORA_ENC_KEY` fails on purpose. Pass `-e ENVIRONMENT=development` only for local experiments.
+
+#### Sign-in security
+- Passwords need at least 12 characters (72 bytes at most, bcrypt's limit). Common, repetitive and email-based passwords are rejected.
+- **Two-factor authentication (TOTP):** users turn it on under **Settings**. Admins can require it for the whole organization and reset a member's MFA under **Org Admin**. With the requirement on, members without MFA must enroll at their next sign-in, and older sessions can't be refreshed. SSO (OIDC) sign-ins rely on the identity provider's MFA.
+- Request bodies are capped at `MAX_REQUEST_BODY_BYTES` (default 6 MiB) inside the backend, chunked uploads included, not only by nginx.
+- Each signed Slack webhook is accepted once. Set `REDIS_URL` so this holds across all workers.
 
 #### Audit log integrity
 - `audit_logs` is append-only **in the database**: triggers (Alembic `011`) reject `UPDATE`, `DELETE` and `TRUNCATE`, including raw SQL and bulk deletes. A database owner can still drop the triggers, which is what the anchors below are for.

@@ -33,6 +33,7 @@ def _serialize_member(u: UserDB) -> dict[str, Any]:
         "org_id": u.org_id or "org-default",
         "role": (u.role or "viewer").lower(),
         "is_active": True if u.is_active is None else bool(u.is_active),
+        "mfa_enabled": bool(getattr(u, "mfa_enabled", False)),
         "created_at": created_str,
     }
 

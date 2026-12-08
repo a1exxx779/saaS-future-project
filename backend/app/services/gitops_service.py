@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.agent.push_agent import infer_deployment_name
 from app.core.crypto import decrypt_secret, encrypt_secret
-from app.core.egress import pinned_dns_context, validate_outbound_url
+from app.core.egress import validate_outbound_url
 from app.core.rbac import scoped_query
 from app.db.database import SessionLocal
 from app.db.models import (
@@ -396,14 +396,13 @@ def fetch_git_manifest_workloads(
     workloads: dict[tuple[str, str], dict[str, Any]] = {}
     for raw_url in candidate_urls:
         try:
-            with pinned_dns_context(raw_url, allow_local_ollama=False):
-                resp = bounded_sync_http_get(
-                    raw_url,
-                    http_get_fn=http_get_fn,
-                    headers=headers,
-                    timeout=2.0,
-                    follow_redirects=False,
-                )
+            resp = bounded_sync_http_get(
+                raw_url,
+                http_get_fn=http_get_fn,
+                headers=headers,
+                timeout=2.0,
+                follow_redirects=False,
+            )
             if resp.status_code != 200:
                 continue
             raw_manifest = _extract_bounded_yaml_text(resp)

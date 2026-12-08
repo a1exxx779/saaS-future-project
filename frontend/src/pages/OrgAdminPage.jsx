@@ -20,6 +20,7 @@ export default function OrgAdminPage({ user, triggerToast }) {
   const callbackUrl = `${window.location.origin}/auth/oidc/callback`;
 
   const [members, setMembers] = useState([]);
+  const [requireMfa, setRequireMfa] = useState(false);
   const [invites, setInvites] = useState([]);
   const [loading, setLoading] = useState(true);
   const [copiedKey, setCopiedKey] = useState('');
@@ -66,11 +67,16 @@ export default function OrgAdminPage({ user, triggerToast }) {
     }
     setLoading(true);
     try {
-      const [memRes, invRes, ssoRes] = await Promise.all([
+      const [memRes, invRes, ssoRes, secRes] = await Promise.all([
         apiFetch('/api/v1/org/members'),
         apiFetch('/api/v1/org/invites'),
         apiFetch('/api/v1/org/sso/oidc'),
+        apiFetch('/api/v1/org/security'),
       ]);
+      if (secRes && secRes.ok) {
+        const d = await secRes.json();
+        setRequireMfa(Boolean(d.require_mfa));
+      }
 
       if (memRes.ok) {
         const d = await memRes.json();
@@ -102,6 +108,42 @@ export default function OrgAdminPage({ user, triggerToast }) {
   useEffect(() => {
     loadOrgData();
   }, [loadOrgData]);
+
+  const handleToggleRequireMfa = async (next) => {
+    if (next && !window.confirm('Require two-factor authentication for every member? Members without it will have to set it up at their next sign-in.')) return;
+    try {
+      const res = await apiFetch('/api/v1/org/security', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ require_mfa: next }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        notify(data.detail || 'Failed to update security policy.', 'error');
+        return;
+      }
+      setRequireMfa(Boolean(data.require_mfa));
+      notify(next ? 'Two-factor authentication is now required.' : 'Two-factor authentication is now optional.', 'success');
+    } catch (err) {
+      notify(`Error updating security policy: ${err.message}`, 'error');
+    }
+  };
+
+  const handleResetMemberMfa = async (member) => {
+    if (!window.confirm(`Reset two-factor authentication for ${member.email}? They will need to set it up again.`)) return;
+    try {
+      const res = await apiFetch(`/api/v1/org/members/${encodeURIComponent(member.id)}/mfa/reset`, { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        notify(data.detail || 'Failed to reset MFA.', 'error');
+        return;
+      }
+      setMembers((prev) => prev.map((m) => (m.id === member.id ? { ...m, mfa_enabled: false } : m)));
+      notify(`Reset MFA for ${member.email}.`, 'success');
+    } catch (err) {
+      notify(`Error resetting MFA: ${err.message}`, 'error');
+    }
+  };
 
   const handleUpdateMember = async (memberId, patch) => {
     try {
@@ -323,6 +365,15 @@ export default function OrgAdminPage({ user, triggerToast }) {
             <Shield size={18} color="#06B6D4" />
             <h3 style={{ fontSize: '1.08rem', margin: 0 }}>Organization Members ({members.length})</h3>
           </div>
+          <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem', cursor: 'pointer' }}>
+            <input
+              type="checkbox"
+              checked={requireMfa}
+              onChange={(e) => handleToggleRequireMfa(e.target.checked)}
+              aria-label="Require two-factor authentication for all members"
+            />
+            <span>Require two-factor authentication</span>
+          </label>
         </div>
 
         <div style={{ overflowX: 'auto' }}>
@@ -332,6 +383,7 @@ export default function OrgAdminPage({ user, triggerToast }) {
                 <th style={{ padding: '10px 8px' }}>Member</th>
                 <th style={{ padding: '10px 8px' }}>Role</th>
                 <th style={{ padding: '10px 8px' }}>Status</th>
+                <th style={{ padding: '10px 8px' }}>2FA</th>
                 <th style={{ padding: '10px 8px', textAlign: 'right' }}>Actions</th>
               </tr>
             </thead>
@@ -374,6 +426,21 @@ export default function OrgAdminPage({ user, triggerToast }) {
                         {m.is_active ? 'Active' : 'Suspended'}
                       </button>
                     </td>
+                    <td style={{ padding: '10px 8px' }}>
+                      <span style={{ fontSize: '0.78rem', color: m.mfa_enabled ? '#34D399' : 'var(--text-muted)' }}>
+                        {m.mfa_enabled ? 'On' : 'Off'}
+                      </span>
+                      {m.mfa_enabled && !isSelf && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          style={{ padding: '3px 8px', fontSize: '0.72rem', marginLeft: '8px' }}
+                          onClick={() => handleResetMemberMfa(m)}
+                        >
+                          Reset
+                        </button>
+                      )}
+                    </td>
                     <td style={{ padding: '10px 8px', textAlign: 'right' }}>
                       <button
                         type="button"
@@ -391,7 +458,7 @@ export default function OrgAdminPage({ user, triggerToast }) {
               })}
               {members.length === 0 && (
                 <tr>
-                  <td colSpan={4} style={{ padding: '16px 8px', color: 'var(--text-muted)' }}>
+                  <td colSpan={5} style={{ padding: '16px 8px', color: 'var(--text-muted)' }}>
                     {loading ? 'Loading members...' : 'No members found.'}
                   </td>
                 </tr>
