@@ -1,5 +1,9 @@
 # ZELQORA — Full-Stack Audit & Improvement Strategy
 
+> [!IMPORTANT]
+> **Historical Archive Notice (Point-in-Time Snapshot — PR #19 / `6215172`):**
+> This report documents an early pre-hardening audit conducted on `2026-11-14` prior to the **P0, P1, P2, and Pre-P3 (Audit v4) Hardening Roadmaps** (#48, #63). Findings below (including multi-tenant RBAC, Fernet secret encryption, SSRF IP-pinned transports, sandboxed kubeconfig parsing, OIDC SSO with PKCE/JWKS, append-only v2 SHA-256 hash-chained audit logs, TypeScript/design-token foundation, and live closed-loop KinD/Postgres CI gates) have since been remediated on `main`. Keep this document solely as historical engineering provenance.
+
 **Date:** 2026-11-14 · **Branch audited:** `feat/autonomous-ai-hardening-and-persistence` (PR #19, based on `main` @ `6215172`)
 **Method:** read-only source inspection + `pytest --cov` (coverage file written to `%TEMP%`, no project files modified) + one web lookup for competitors. No browser/runtime/load testing and no exploit attempts were performed.
 

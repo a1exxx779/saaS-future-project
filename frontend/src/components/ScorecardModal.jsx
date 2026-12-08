@@ -43,23 +43,42 @@ export default function ScorecardModal({ clusterId, onClose }) {
         {scorecard ? (
           <div>
             {/* Scorecard Hero Card */}
-            <div style={{
-              background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.15), rgba(6, 182, 212, 0.15))',
-              border: '1px solid rgba(16, 185, 129, 0.3)',
-              borderRadius: '16px',
-              padding: '28px',
-              textAlign: 'center',
-              marginBottom: '24px'
-            }}>
-              <span className="badge badge-healthy" style={{ fontSize: '0.85rem', marginBottom: '12px' }}>
-                <ShieldCheck size={16} /> SLA VERIFIED EXCEEDED
-              </span>
-              <h3 style={{ fontSize: '1.4rem', color: '#F8FAFC', margin: '8px 0' }}>{scorecard.cluster_name}</h3>
-              <div style={{ fontSize: '3.2rem', fontWeight: 800, color: '#10B981', fontFamily: 'var(--font-heading)' }}>
-                {scorecard.uptime_percentage}
-              </div>
-              <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Monthly Fleet Availability Score</p>
-            </div>
+            {(() => {
+              const isDegraded = scorecard.sla_status === 'DEGRADED' || scorecard.sla_status === 'UNKNOWN';
+              const heroBorder = isDegraded ? 'rgba(245, 158, 11, 0.35)' : 'rgba(16, 185, 129, 0.3)';
+              const heroBg = isDegraded
+                ? 'linear-gradient(135deg, rgba(245, 158, 11, 0.14), rgba(239, 68, 68, 0.12))'
+                : 'linear-gradient(135deg, rgba(16, 185, 129, 0.15), rgba(6, 182, 212, 0.15))';
+              const heroColor = isDegraded ? '#F59E0B' : '#10B981';
+              const badgeClass = isDegraded ? 'badge badge-warning' : 'badge badge-healthy';
+              const badgeText =
+                scorecard.sla_status === 'DEGRADED'
+                  ? 'SLA DEGRADED — REQUIRES ATTENTION'
+                  : scorecard.sla_status === 'UNKNOWN'
+                    ? 'SLA TELEMETRY PENDING'
+                    : 'SLA VERIFIED EXCEEDED';
+              return (
+                <div
+                  style={{
+                    background: heroBg,
+                    border: `1px solid ${heroBorder}`,
+                    borderRadius: '16px',
+                    padding: '28px',
+                    textAlign: 'center',
+                    marginBottom: '24px',
+                  }}
+                >
+                  <span className={badgeClass} style={{ fontSize: '0.85rem', marginBottom: '12px' }}>
+                    <ShieldCheck size={16} /> {badgeText}
+                  </span>
+                  <h3 style={{ fontSize: '1.4rem', color: '#F8FAFC', margin: '8px 0' }}>{scorecard.cluster_name}</h3>
+                  <div style={{ fontSize: '3.2rem', fontWeight: 800, color: heroColor, fontFamily: 'var(--font-heading)' }}>
+                    {scorecard.uptime_percentage}
+                  </div>
+                  <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Monthly Fleet Availability Score</p>
+                </div>
+              );
+            })()}
 
             {/* Metrics Breakdown Grid */}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '16px', marginBottom: '24px' }}>

@@ -458,6 +458,7 @@ export default function App() {
           const approvalsElement = <ApprovalsPage clusters={clusters} user={user} triggerToast={triggerToast} />;
           const settingsElement = (
             <SettingsPage
+              user={user}
               retentionDays={retentionDays}
               setRetentionDays={setRetentionDays}
               handlePurgeMetrics={handlePurgeMetrics}
@@ -542,6 +543,7 @@ export default function App() {
 
       {showIncidentsModal && (
         <IncidentHistoryModal 
+          user={user}
           onClose={() => setShowIncidentsModal(false)} 
         />
       )}
@@ -554,7 +556,7 @@ export default function App() {
 
       {showScorecardModal && (
         <ScorecardModal 
-          clusterId={clusters[0]?.cluster_id || clusters[0]?.id}
+          clusterId={selectedCluster?.cluster_id || selectedCluster?.id || clusters[0]?.cluster_id || clusters[0]?.id}
           onClose={() => setShowScorecardModal(false)} 
         />
       )}

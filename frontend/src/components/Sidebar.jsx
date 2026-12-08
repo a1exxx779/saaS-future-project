@@ -93,7 +93,7 @@ export default function Sidebar({ activeTab, setActiveTab }) {
         </div>
 
         <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '10px' }}>
-          ZELQORA v1.0.0
+          ZELQORA v1.13.0
         </div>
       </div>
     </aside>

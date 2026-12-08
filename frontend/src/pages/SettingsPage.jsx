@@ -4,6 +4,7 @@ import { Settings, Key, Trash2, Shield, Bot, Sparkles, Check, AlertCircle, Eye, 
 import { soundFx } from '../utils/audioFx';
 
 export default function SettingsPage({
+  user = null,
   retentionDays,
   setRetentionDays,
   handlePurgeMetrics,
@@ -894,10 +895,10 @@ export default function SettingsPage({
               Organization Security & Owner
             </div>
             <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-              <div><strong>Organization:</strong> Fleet DevOps Corp</div>
-              <div><strong>Account Owner:</strong> Alex DevOps</div>
+              <div><strong>Organization ID:</strong> {user?.org_id || 'org-default'}</div>
+              <div><strong>Account Owner:</strong> {user?.full_name || user?.email || 'Authenticated Operator'} {user?.role ? `(${user.role})` : ''}</div>
               <div><strong>Subscription:</strong> ZELQORA Enterprise Fleet Tier</div>
-              <div><strong>Engine Version:</strong> v1.0.0 (API OpenAPI 3.0)</div>
+              <div><strong>Engine Version:</strong> v1.13.0 (API OpenAPI 3.1)</div>
             </div>
           </div>
         </div>

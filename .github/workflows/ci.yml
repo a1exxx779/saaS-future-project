@@ -183,6 +183,12 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r backend/requirements.txt
 
+      - name: Lint & Template Verify Agent Helm Chart
+        run: |
+          helm lint charts/k8s-pulse-agent
+          helm template k8s-pulse-agent charts/k8s-pulse-agent --set saasUrl=https://zelqora.example.com --set clusterToken=zq_live_ci_test > /dev/null
+          helm template k8s-pulse-agent charts/k8s-pulse-agent --set saasUrl=https://zelqora.example.com --set clusterToken=zq_live_ci_test --set rbac.profile=remediation > /dev/null
+
       - name: Boot Live CNCF Kubernetes Cluster (KinD)
         run: |
           kind create cluster --name zelqora-live-fleet --wait 120s
@@ -270,7 +276,29 @@ jobs:
             echo "❌ KinD rollout verification timed out!"
             exit 1
           fi
-          
+
+          # 4. Closed-loop backend verification: poll /remediation-status until agent ACK marks COMPLETED
+          echo "Waiting for closed-loop agent /remediation-ack to mark action COMPLETED in backend..."
+          ACK_COMPLETED=false
+          for i in {1..30}; do
+            REM_STATUS_JSON=$(curl -s -H "Authorization: Bearer $JWT_TOKEN" "http://127.0.0.1:8000/api/v1/clusters/$CLUSTER_ID/remediation-status" || echo "{}")
+            ACTION_STATE=$(echo "$REM_STATUS_JSON" | python3 -c "import sys,json; d=json.load(sys.stdin); acts=d.get('actions') or []; print(acts[0].get('status','') if acts else '')")
+            echo "Remediation Status Check ($i/30): status=$ACTION_STATE"
+            if [ "$ACTION_STATE" = "COMPLETED" ]; then
+              echo "✅ Closed-loop agent remediation ACK verified COMPLETED in ZELQORA backend!"
+              ACK_COMPLETED=true
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ACK_COMPLETED" != "true" ]; then
+            echo "❌ Closed-loop remediation ACK did not reach COMPLETED! Agent logs:"
+            cat agent.log || true
+            echo "=== Backend logs ==="
+            cat uvicorn.log || true
+            exit 1
+          fi
+
           kubectl get pods -n production -o wide
           
           kill $AGENT_PID $UVICORN_PID 2>/dev/null || true
@@ -318,11 +346,22 @@ jobs:
           alembic upgrade head
           cd ..
           export PYTHONPATH=backend
-          python -m pytest backend/tests/test_rbac_and_audit.py backend/tests/test_ingest.py -v
+          python -m pytest \
+            backend/tests/test_rbac_and_audit.py \
+            backend/tests/test_ingest.py \
+            backend/tests/test_p1_leader_lock_and_observability.py \
+            backend/tests/test_p1_datetime_utc.py \
+            backend/tests/test_p2_audit_hash_chain_and_backup.py \
+            backend/tests/test_p2_oidc_and_org_admin.py \
+            backend/tests/test_p2_configmap_and_revision_tracking.py \
+            backend/tests/test_pre_p3_pr_a_security_and_tenancy.py \
+            backend/tests/test_pre_p3_pr_b_agent_dr_infra.py \
+            backend/tests/test_pre_p3_pr_d_ci_e2e_docs.py \
+            -v
 
   build-containers:
     name: Docker Build Verification
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
     needs: [playwright-e2e, live-kind-k8s-e2e, test-postgres]
     runs-on: ubuntu-latest
     timeout-minutes: 15

@@ -62,10 +62,13 @@ Incident detected → ZELQORA
 
 ### 1. Run via Docker Compose (Recommended)
 ```bash
+cp .env.example .env
+# Edit .env to set strong 64-character values for JWT_SECRET_KEY, ZELQORA_ENC_KEY, and DB_PASSWORD
 docker compose up --build
 ```
 - **Frontend Dashboard**: [http://localhost:3000](http://localhost:3000)
 - **Backend API Docs**: [http://localhost:8000/docs](http://localhost:8000/docs)
+- **Disaster Recovery & PITR Runbook**: [docs/BACKUP_AND_DR_RUNBOOK.md](docs/BACKUP_AND_DR_RUNBOOK.md)
 
 ### 2. Run Backend Locally
 ```bash

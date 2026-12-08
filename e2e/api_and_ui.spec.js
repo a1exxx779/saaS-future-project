@@ -13,6 +13,7 @@ async function ensureReady(page) {
 
 test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite', () => {
   let jwtToken = '';
+  let e2eUser = null;
   let seededClusterId = 'cluster-01';
   let agentToken = '';
 
@@ -29,12 +30,19 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
     expect(loginRes.status()).toBe(200);
     const loginData = await loginRes.json();
     jwtToken = loginData.access_token || '';
+    e2eUser = loginData.user || null;
     expect(jwtToken).toBeTruthy();
+    expect(e2eUser).toBeTruthy();
 
     // 2. Register cluster via authenticated API to receive dynamic per-cluster agent token
     const regRes = await request.post('http://127.0.0.1:8000/api/v1/clusters', {
       headers: { Authorization: `Bearer ${jwtToken}` },
-      data: { name: 'Production US-East Primary', is_mock: false, kubeconfig_content: 'agent-push' }
+      data: {
+        name: 'Production US-East Primary',
+        is_mock: false,
+        connection_mode: 'agent-push',
+        kubeconfig_content: 'agent-push'
+      }
     });
     expect(regRes.status()).toBe(200);
     const regData = await regRes.json();
@@ -43,7 +51,7 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
     expect(seededClusterId).toBeTruthy();
     expect(agentToken).toBeTruthy();
 
-    // 3. Seed initial cluster telemetry using the issued dynamic agent token
+    // 3. Seed initial cluster telemetry using canonical PodIssue / NamespaceUsage / NodeStatus fields
     const pushRes = await request.post('http://127.0.0.1:8000/api/v1/telemetry/push', {
       headers: {
         'Content-Type': 'application/json',
@@ -58,38 +66,40 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
         total_pods: 12,
         problematic_pods_count: 1,
         nodes: [
-          { name: 'node-01', status: 'Ready', roles: ['control-plane'], cpu: '4', memory: '16Gi', k8s_version: 'v1.30.0' },
-          { name: 'node-02', status: 'Ready', roles: ['worker'], cpu: '8', memory: '32Gi', k8s_version: 'v1.30.0' }
+          { name: 'node-01', status: 'Ready', role: 'control-plane', cpu_capacity: '4', memory_capacity: '16Gi', kubelet_version: 'v1.30.0' },
+          { name: 'node-02', status: 'Ready', role: 'worker', cpu_capacity: '8', memory_capacity: '32Gi', kubelet_version: 'v1.30.0' }
         ],
         issues: [
           {
-            id: 'iss-01',
-            pod: 'payment-processor-7b89f5d69-x92kl',
+            pod_name: 'payment-processor-7b89f5d69-x92kl',
             namespace: 'finance',
-            type: 'CrashLoopBackOff',
-            severity: 'Critical',
+            status: 'CrashLoopBackOff',
+            restart_count: 14,
             message: 'Back-off restarting failed container',
-            restarts: 14,
-            blast_radius: 'payment-gateway',
-            cost_impact: '$42/hr'
+            deployment_revision: '3',
+            configmap_refs: ['payment-cfg'],
+            blast_radius: ['payment-gateway']
           }
         ],
         namespaces: [
-          { name: 'finance', pods: 6, status: 'Warning', cpu_limit: '8', memory_limit: '16Gi' },
-          { name: 'production', pods: 6, status: 'Healthy', cpu_limit: '16', memory_limit: '32Gi' }
+          { namespace: 'finance', pod_count: 6, cpu_request_cores: 8.0, memory_request_mb: 16384.0, cpu_usage_cores: 3.2, memory_usage_mb: 6144.0 },
+          { namespace: 'production', pod_count: 6, cpu_request_cores: 16.0, memory_request_mb: 32768.0, cpu_usage_cores: 5.5, memory_usage_mb: 10240.0 }
         ],
         pushed_at: new Date().toISOString()
       }
     });
+    expect(pushRes.status()).toBe(200);
   });
 
   test.beforeEach(async ({ page }) => {
     const token = jwtToken;
-    await page.addInitScript((t) => {
+    const userJson = e2eUser ? JSON.stringify(e2eUser) : '';
+    await page.addInitScript(({ t, u }) => {
       localStorage.setItem('zelqora_hide_splash', 'true');
       localStorage.setItem('zelqora_audio_muted', 'true');
       if (t) localStorage.setItem('zelqora_token', t);
-    }, token);
+      if (u) localStorage.setItem('zelqora_user', u);
+    }, { t: token, u: userJson });
   });
 
   // ---------------------------------------------------------------------------
@@ -110,7 +120,7 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
     expect(text).toContain('zelqora_fleet_health_score_pct');
   });
 
-  test('Clusters API returns valid Kubernetes cluster list', async ({ request }) => {
+  test('Clusters API returns valid Kubernetes cluster list with seeded PodIssue and NamespaceUsage schema', async ({ request }) => {
     const response = await request.get('http://127.0.0.1:8000/api/v1/clusters', {
       headers: { Authorization: `Bearer ${jwtToken}` }
     });
@@ -118,6 +128,14 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
     const data = await response.json();
     expect(Array.isArray(data)).toBeTruthy();
     expect(data.length).toBeGreaterThan(0);
+
+    const seeded = data.find((c) => c.cluster_id === seededClusterId);
+    expect(seeded).toBeTruthy();
+    expect(seeded.issues.length).toBe(1);
+    expect(seeded.issues[0].pod_name).toBe('payment-processor-7b89f5d69-x92kl');
+    expect(seeded.issues[0].status).toBe('CrashLoopBackOff');
+    expect(seeded.issues[0].deployment_revision).toBe('3');
+    expect(seeded.namespaces.map((n) => n.namespace)).toContain('finance');
   });
 
   test('Self-healing API executes dynamic rolling restart and memory scaling', async ({ request }) => {
@@ -222,24 +240,22 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
   test('Executive SLA & FinOps Report modal opens with live breakdown', async ({ page }) => {
     await page.goto('/');
     await ensureReady(page);
-    const reportBtn = page.getByRole('button', { name: /Executive SLA/i });
-    if (await reportBtn.isVisible()) {
-      await reportBtn.click();
-      await expect(page.getByText('Executive Fleet Health & FinOps Report')).toBeVisible();
-      await expect(page.getByText(/Fleet SLA Uptime/i)).toBeVisible();
-    }
+    const reportBtn = page.getByRole('button', { name: /SLA & FinOps/i });
+    await expect(reportBtn).toBeVisible();
+    await reportBtn.click();
+    await expect(page.getByText('Executive Fleet Health & FinOps Report')).toBeVisible();
+    await expect(page.getByText(/Fleet SLA Uptime/i)).toBeVisible();
   });
 
   test('Add Cluster modal opens and presents 3 connection modes', async ({ page }) => {
-    await page.goto('/');
+    await page.goto('/clusters');
     await ensureReady(page);
-    const addBtn = page.getByRole('button', { name: /Add Cluster/i }).first();
-    if (await addBtn.isVisible()) {
-      await addBtn.click();
-      await expect(page.getByText('Direct Kubeconfig')).toBeVisible();
-      await expect(page.getByText('Outbound Agent')).toBeVisible();
-      await expect(page.getByText('Demo Sandbox')).toBeVisible();
-    }
+    const addBtn = page.getByRole('button', { name: /Connect Cluster/i }).first();
+    await expect(addBtn).toBeVisible();
+    await addBtn.click();
+    await expect(page.getByText('Direct Kubeconfig')).toBeVisible();
+    await expect(page.getByText('Outbound Agent')).toBeVisible();
+    await expect(page.getByText('Demo Sandbox')).toBeVisible();
   });
 
   // ---------------------------------------------------------------------------
@@ -335,16 +351,41 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
     await expect(page.getByText(/Proposed K8s Remediation|Approve & 1-Click Self-Heal/i).first()).toBeVisible({ timeout: 10000 });
 
     // Click Approve & 1-Click Self-Heal inside the chat
-    const approveBtn = page.getByRole('button', { name: /✓ Approve & 1-Click Self-Heal/i }).first();
-    if (await approveBtn.isVisible()) {
-      await approveBtn.click();
-      await expect(page.getByText(/Authorized by Engineer/i).first()).toBeVisible();
-    }
+    const approveBtn = page.getByRole('button', { name: /Approve & 1-Click Self-Heal/i }).first();
+    await expect(approveBtn).toBeVisible();
+    await approveBtn.click();
+    await expect(page.getByText(/Authorized by Engineer/i).first()).toBeVisible();
   });
 
   // ---------------------------------------------------------------------------
-  // 6. SIDEBAR NAVIGATION TAB SWITCHING
+  // 6. DEDICATED ROUTES (/showcase, /organization, /audit) & SIDEBAR NAVIGATION
   // ---------------------------------------------------------------------------
+  test('Dedicated /showcase route renders 3D Fleet Universe & Topology Showcase', async ({ page }) => {
+    await page.goto('/showcase');
+    await ensureReady(page);
+    await expect(page.getByText('3D Fleet Universe & Topology Showcase')).toBeVisible();
+    await expect(page.getByRole('button', { name: /Operational Overview/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Launch Guided Tour/i })).toBeVisible();
+  });
+
+  test('Dedicated /organization route renders Organization Admin Console with authenticated member', async ({ page }) => {
+    await page.goto('/organization');
+    await ensureReady(page);
+    await expect(page.getByText('Organization Admin Console')).toBeVisible();
+    await expect(page.getByText('e2e-operator@zelqora.io')).toBeVisible();
+    await expect(page.getByText(/Invitations/i).first()).toBeVisible();
+  });
+
+  test('Dedicated /audit route renders Immutable Audit Log and verifies SHA-256 hash chain', async ({ page }) => {
+    await page.goto('/audit');
+    await ensureReady(page);
+    await expect(page.getByText('Immutable Audit Log')).toBeVisible();
+    const verifyBtn = page.getByRole('button', { name: /Verify Chain/i });
+    await expect(verifyBtn).toBeVisible();
+    await verifyBtn.click();
+    await expect(page.getByText(/unbroken SHA-256 hash chain|Hash Chain Verified/i).first()).toBeVisible();
+  });
+
   test('Sidebar navigation tab switching works across all modules', async ({ page }) => {
     await page.goto('/');
     await ensureReady(page);
