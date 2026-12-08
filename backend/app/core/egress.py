@@ -21,6 +21,8 @@ from urllib.parse import urlparse
 import httpcore
 import httpx
 
+from app.core.secret_policy import is_dev_environment
+
 _ORIG_HTTPX_ASYNC_CLIENT = httpx.AsyncClient
 _ORIG_HTTPX_CLIENT = httpx.Client
 
@@ -40,7 +42,6 @@ _BLOCKED_HOSTNAMES = {
 
 _OLLAMA_LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", "ollama", "host.docker.internal"}
 _CGNAT_NETWORK = ipaddress.ip_network("100.64.0.0/10")
-_DEV_ENV_NAMES = {"development", "dev", "local", "test"}
 
 _PIN_LOCK = threading.RLock()
 _PIN_TTL_SECONDS = 30.0
@@ -49,8 +50,7 @@ _PINNED_DNS_CACHE: dict[tuple[str, int], tuple[float, list[Any]]] = {}
 
 
 def is_strict_environment(env_name: str | None = None) -> bool:
-    resolved = (env_name or os.getenv("ENVIRONMENT", os.getenv("ENV", "development"))).strip().lower()
-    return resolved not in _DEV_ENV_NAMES
+    return not is_dev_environment(env_name or None)
 
 
 def _is_ollama_local_allowed(allow_local_ollama: bool, env_name: str) -> bool:

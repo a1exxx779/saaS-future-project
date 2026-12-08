@@ -28,6 +28,7 @@ from app.core.observability import (
     sanitize_request_id,
     set_request_id,
 )
+from app.core.secret_policy import is_dev_environment
 from app.core.security import decode_access_token, is_token_revoked
 from app.db.database import get_db, init_db
 from app.db.models import ClusterDB, IncidentDB, UserDB
@@ -232,8 +233,7 @@ def _api_docs_enabled() -> bool:
         return True
     if explicit in {"0", "false", "no", "off"}:
         return False
-    env_name = os.getenv("ENVIRONMENT", os.getenv("ENV", "development")).strip().lower()
-    return env_name in {"development", "dev", "local", "test"}
+    return is_dev_environment()
 
 
 API_DOCS_ENABLED = _api_docs_enabled()
@@ -353,7 +353,7 @@ def prometheus_metrics(
         if (getattr(user, "role", None) or "viewer").lower() != "admin":
             raise HTTPException(status_code=403, detail="Admin role required to scrape organization metrics.")
         scoped_org_id = user.org_id or "org-default"
-    elif expected_token or env_name not in ("development", "dev", "local", "test"):
+    elif expected_token or not is_dev_environment(env_name):
         raise HTTPException(status_code=401, detail="Invalid or missing metrics bearer token.")
 
     cluster_q = db.query(ClusterDB)

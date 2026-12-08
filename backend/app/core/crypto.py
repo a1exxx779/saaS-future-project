@@ -8,7 +8,7 @@ from typing import Optional
 
 from cryptography.fernet import Fernet, InvalidToken
 
-from app.core.secret_policy import weak_secret_reason
+from app.core.secret_policy import is_dev_environment, weak_secret_reason
 
 logger = logging.getLogger("crypto")
 
@@ -16,12 +16,9 @@ ENC_PREFIX = "enc:v1:"
 _DEV_FALLBACK_ENC_KEY = "zelqora_dev_only_encryption_key_do_not_use_in_prod"
 
 
-_DEV_ENV_NAMES = {"development", "dev", "local", "test"}
-
 
 def _validate_prod_enc_config() -> None:
-    env_name = os.getenv("ENVIRONMENT", os.getenv("ENV", "development")).strip().lower()
-    if env_name not in _DEV_ENV_NAMES:
+    if not is_dev_environment():
         raw_key = os.getenv("ZELQORA_ENC_KEY", "")
         if not raw_key:
             raise RuntimeError(

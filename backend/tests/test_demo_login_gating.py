@@ -8,7 +8,7 @@ from app.core.secret_policy import is_dev_environment
 from app.main import app
 
 
-@pytest.mark.parametrize("env", ["development", "dev", "local", "test", " Development "])
+@pytest.mark.parametrize("env", ["development", "dev", "local", " Development "])
 def test_demo_login_offered_in_dev_environments(monkeypatch, env):
     monkeypatch.setenv("ENVIRONMENT", env)
     assert is_dev_environment()
@@ -18,7 +18,7 @@ def test_demo_login_offered_in_dev_environments(monkeypatch, env):
     assert res.json() == {"demo_login": True}
 
 
-@pytest.mark.parametrize("env", ["production", "staging", "prod", "qa"])
+@pytest.mark.parametrize("env", ["production", "staging", "prod", "qa", "test"])
 def test_demo_login_hidden_outside_dev(monkeypatch, env):
     monkeypatch.setenv("ENVIRONMENT", env)
     assert not is_dev_environment()
