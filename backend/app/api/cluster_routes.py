@@ -20,7 +20,6 @@ from app.core.rbac import get_scoped_cluster, require_role, scoped_query
 from app.core.time_utils import format_utc_display, parse_utc_datetime
 from app.db.database import get_db
 from app.db.models import (
-    AlertConfigDB,
     ClusterDB,
     ClusterTokenDB,
     IncidentDB,
@@ -46,6 +45,7 @@ from app.models.schemas import (
 )
 from app.services.ai_copilot import diagnose_pod_issue
 from app.services.ai_learning import enrich_deterministic_diagnosis_with_memory
+from app.services.alerting import remove_cluster_from_destinations
 from app.services.analysis_worker import get_cached_diagnosis
 from app.services.audit import get_client_ip, record_audit_event
 from app.services.fix_planner import attach_fix_plans
@@ -536,7 +536,7 @@ def delete_all_clusters(
         db.query(TelemetrySnapshotDB).filter(TelemetrySnapshotDB.cluster_id.in_(cluster_ids)).delete(synchronize_session=False)
         db.query(RemediationPolicyDB).filter(RemediationPolicyDB.cluster_id.in_(cluster_ids)).delete(synchronize_session=False)
         db.query(RemediationActionDB).filter(RemediationActionDB.cluster_id.in_(cluster_ids)).delete(synchronize_session=False)
-        db.query(AlertConfigDB).filter(AlertConfigDB.cluster_id.in_(cluster_ids)).delete(synchronize_session=False)
+        remove_cluster_from_destinations(db, user.org_id, cluster_ids)
         db.query(IncidentMemoryDB).filter(IncidentMemoryDB.cluster_id.in_(cluster_ids)).delete(synchronize_session=False)
         db.query(IncidentDB).filter(IncidentDB.cluster_id.in_(cluster_ids)).delete(synchronize_session=False)
 
@@ -590,7 +590,7 @@ def delete_cluster(
     db.query(TelemetrySnapshotDB).filter(TelemetrySnapshotDB.cluster_id == cluster_id).delete(synchronize_session=False)
     db.query(RemediationPolicyDB).filter(RemediationPolicyDB.cluster_id == cluster_id).delete(synchronize_session=False)
     db.query(RemediationActionDB).filter(RemediationActionDB.cluster_id == cluster_id).delete(synchronize_session=False)
-    db.query(AlertConfigDB).filter(AlertConfigDB.cluster_id == cluster_id).delete(synchronize_session=False)
+    remove_cluster_from_destinations(db, cluster.org_id, [cluster_id])
     db.query(IncidentMemoryDB).filter(IncidentMemoryDB.cluster_id == cluster_id).delete(synchronize_session=False)
     db.query(IncidentDB).filter(IncidentDB.cluster_id == cluster_id).delete(synchronize_session=False)
     db.delete(cluster)

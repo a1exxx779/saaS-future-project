@@ -102,16 +102,36 @@ class IncidentDB(Base):
     __table_args__ = (Index("idx_incident_cluster_status", "cluster_id", "status"),)
 
 
-class AlertConfigDB(Base):
-    __tablename__ = "alert_configs"
+class AlertDestinationDB(Base):
+    """Where an organization's alerts go (roadmap item 5): a Slack/Teams/Discord channel, a signed webhook, or email.
 
-    id = Column(String, primary_key=True, index=True, default=lambda: gen_uuid("alert"))
-    cluster_id = Column(String, nullable=False, unique=True, index=True)
-    webhook_url = Column(String, nullable=True)
-    persona = Column(String, default="devops_witty")
-    enabled = Column(Boolean, default=True)
-    notify_on_pod_crash = Column(Boolean, default=True)
-    notify_on_node_down = Column(Boolean, default=True)
+    The target (webhook URL or recipient list) is encrypted and never returned by the API; `target_hint` is the masked
+    form shown instead. A destination receives an alert when the event is in `events_json`, the alert's severity is at
+    least `min_severity`, and the cluster is covered: every cluster when `all_clusters`, otherwise those in
+    `cluster_ids_json` (an empty list then means none, not all).
+    """
+
+    __tablename__ = "alert_destinations"
+
+    id = Column(String, primary_key=True, index=True, default=lambda: gen_uuid("adst"))
+    org_id = Column(String, ForeignKey("organizations.id", name="fk_alert_destinations_org_id"), nullable=False, index=True)
+    name = Column(String, nullable=False)
+    channel = Column(String, nullable=False)  # slack | teams | discord | webhook | email
+    target_enc = Column(Text, nullable=False)
+    target_hint = Column(String, nullable=False, default="")
+    signing_secret_enc = Column(Text, nullable=True)  # webhook channel only: HMAC-SHA256 key for X-Zelqora-Signature
+    min_severity = Column(String, nullable=False, default="WARNING")  # INFO | WARNING | HIGH | CRITICAL
+    all_clusters = Column(Boolean, nullable=False, default=True)
+    cluster_ids_json = Column(Text, nullable=False, default="[]")
+    events_json = Column(Text, nullable=False, default='["incident", "agent_offline"]')
+    persona = Column(String, nullable=False, default="devops_witty")
+    enabled = Column(Boolean, nullable=False, default=True)
+    created_by = Column(String, nullable=True)
+    created_at = Column(UTCDateTime, default=utc_now, nullable=False)
+    updated_at = Column(UTCDateTime, default=utc_now, onupdate=utc_now, nullable=False)
+    last_delivery_at = Column(UTCDateTime, nullable=True)
+    last_delivery_ok = Column(Boolean, nullable=True)
+    last_delivery_error = Column(String, nullable=True)
 
 
 class RemediationActionDB(Base):

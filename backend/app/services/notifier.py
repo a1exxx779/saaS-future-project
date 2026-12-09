@@ -7,23 +7,8 @@ from app.core.egress import safe_async_http_client
 
 logger = logging.getLogger("multi_channel_notifier")
 
-# In-memory alert cooldown cache to prevent Slack alert storms
-_alert_cooldown_cache: dict[str, float] = {}
-COOLDOWN_WINDOW_SECONDS = 300  # 5 minutes
-
-
-def is_alert_in_cooldown(cluster_name: str, issue_type: str, pod_name: str | None = None) -> bool:
-    """Checks if an alert for the given cluster/pod issue is currently within its 5-minute cooldown window."""
-    now = datetime.now(timezone.utc).timestamp()
-    cache_key = f"{cluster_name}:{pod_name or 'generic'}:{issue_type}"
-
-    last_sent = _alert_cooldown_cache.get(cache_key)
-    if last_sent and (now - last_sent) < COOLDOWN_WINDOW_SECONDS:
-        logger.info(f"Alert '{cache_key}' suppressed due to active 5-minute cooldown window.")
-        return True
-
-    _alert_cooldown_cache[cache_key] = now
-    return False
+# Cooldown (one alert per org, cluster, pod and issue every 5 minutes) is applied once per alert by
+# app.services.alerting before it fans out to destinations, not per send here.
 
 
 async def send_slack_alert(
@@ -40,9 +25,6 @@ async def send_slack_alert(
 ):
     if not webhook_url:
         return False
-
-    if not is_test and is_alert_in_cooldown(cluster_name, issue_type, pod_name):
-        return True
 
     color = "#EF4444" if severity == "CRITICAL" else "#F59E0B"
     from app.services.ai_copilot import diagnose_pod_issue
@@ -95,9 +77,6 @@ async def send_msteams_alert(
 ):
     if not webhook_url:
         return False
-    if not is_test and is_alert_in_cooldown(cluster_name, issue_type, pod_name):
-        return False
-
     facts = [
         {"name": "Severity", "value": severity},
         {"name": "Cluster", "value": cluster_name},
@@ -142,9 +121,6 @@ async def send_discord_alert(
 ):
     if not webhook_url:
         return False
-    if not is_test and is_alert_in_cooldown(cluster_name, issue_type):
-        return False
-
     color_int = 15674180 if severity == "CRITICAL" else (1095985 if severity == "INFO" else 16097547)
     discord_payload = {
         "content": f"🚨 **ZELQORA Sentinel Alert**: `{cluster_name}`",
@@ -196,8 +172,6 @@ async def send_pagerduty_alert(
 ) -> bool:
     if not webhook_url:
         return False
-    if not is_test and is_alert_in_cooldown(cluster_name, issue_type, pod_name):
-        return False
     pd_payload = {
         "event_action": "trigger",
         "payload": {
@@ -228,8 +202,6 @@ async def send_opsgenie_alert(
     is_test: bool = False,
 ) -> bool:
     if not webhook_url:
-        return False
-    if not is_test and is_alert_in_cooldown(cluster_name, issue_type, pod_name):
         return False
     og_payload = {
         "message": f"[{cluster_name}] {issue_type} on {namespace}/{pod_name or 'cluster'}",

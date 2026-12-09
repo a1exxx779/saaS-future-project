@@ -7,7 +7,8 @@ from app.agent.push_agent import collect_cluster_telemetry, parse_k8s_cpu_cores,
 from app.api.ops_routes import compute_incident_mttr_and_uptime
 from app.db.database import SessionLocal
 from app.db.models import ClusterDB, IncidentDB
-from app.services.notifier import is_alert_in_cooldown, send_slack_alert
+from app.services.alerting import _in_cooldown
+from app.services.notifier import send_slack_alert
 from app.services.poller import ClusterPollerService
 from app.services.security_audit import run_cluster_security_audit
 
@@ -73,10 +74,17 @@ def test_security_audit_scoring_with_issues():
     assert res["security_grade"] in ["A+", "A", "B", "C"]
 
 
+def _cooldown_alert(cluster_id, issue, pod, org_id="org-default"):
+    from app.services.alerting import Alert
+
+    return Alert(org_id=org_id, cluster_id=cluster_id, cluster_name=cluster_id, event="incident", severity="CRITICAL",
+                 issue_type=issue, summary="s", pod_name=pod)
+
+
 def test_alert_cooldown():
-    in_cooldown_first = is_alert_in_cooldown("cluster-cool", "CrashLoopBackOff", "pod-1")
+    in_cooldown_first = _in_cooldown(_cooldown_alert("cluster-cool", "CrashLoopBackOff", "pod-1"))
     assert in_cooldown_first is False
-    in_cooldown_second = is_alert_in_cooldown("cluster-cool", "CrashLoopBackOff", "pod-1")
+    in_cooldown_second = _in_cooldown(_cooldown_alert("cluster-cool", "CrashLoopBackOff", "pod-1"))
     assert in_cooldown_second is True
 
 

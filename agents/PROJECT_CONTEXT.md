@@ -26,7 +26,7 @@ Last verified: 2026-12-09 against `main` at `9190da3`. Each entry is marked:
   - Postgres 16 in compose and in CI's Postgres job; SQLite is the default for local development and tests (`DATABASE_URL` default `sqlite:///./k8s_pulse.db`).
   - SQLite connections turn on foreign-key checks (`enforce_sqlite_foreign_keys` in `app/db/database.py`), so a write Postgres rejects fails locally too. Test cleanup deletes children before their cluster with `tests/db_cleanup.purge_clusters`.
   - Timestamp columns are `timestamptz` on Postgres and ISO-8601 text on SQLite, which has no date type; `alembic/env.py` treats the two as equal on SQLite only.
-  - Schema: Alembic, 16 migrations in `backend/alembic/versions`. The backend image runs `alembic upgrade head` before starting uvicorn.
+  - Schema: Alembic, 17 migrations in `backend/alembic/versions`. The backend image runs `alembic upgrade head` before starting uvicorn.
   - In development (`ENVIRONMENT` = development/dev/local), `app/db/database.py` instead runs `create_all` plus hand-written `ALTER TABLE` statements.
 - **Cache, queue and rate limiting:** Redis 7 (optional; `REDIS_URL`). Rate limiting and login lockout use Redis when it is configured and fall back to per-process memory. The response cache (`core/cache.py`) and the revoked-token cache are per-process memory; revoked tokens are also persisted in the `revoked_tokens` table.
 - **Kubernetes access.** There are two connection modes:
@@ -39,7 +39,7 @@ Last verified: 2026-12-09 against `main` at `9190da3`. Each entry is marked:
   - The frontend keeps access and refresh tokens in `localStorage` (`frontend/src/api/client.ts`).
 - **Authorization.** Three roles, viewer < operator < admin, enforced by `require_role` in `core/rbac.py`. Agents authenticate with a per-cluster token (stored as a SHA-256 hash) in `X-Zelqora-Agent-Token`. Remediation actions sent to agents are HMAC-signed with that token's hash.
 - **Integrations.**
-  - Alerting: inbound Slack (interactive actions and slash commands), Alertmanager, PagerDuty and Opsgenie webhooks, each with signature or token checks. Outbound webhooks for Slack, PagerDuty and generic URLs (`services/notifier.py`).
+  - Alerting: inbound Slack (interactive actions and slash commands), Alertmanager, PagerDuty and Opsgenie webhooks, each with signature or token checks. Outbound alerts go to per-org destinations (`alert_destinations`, `services/alerting.py`, `api/alert_routes.py`): Slack, Teams, Discord, a signed JSON webhook, or email over the operator's SMTP server; senders in `services/notifier.py`. New incidents (agent push, analysis worker, poller) and offline agents are routed after their transaction commits.
   - LLM: an OpenAI-compatible API, configured per org (default Groq, `openai/gpt-oss-120b`; Ollama supported).
   - GitOps: Argo CD and Flux status, plus manifests fetched from GitHub.
   - Cloud pricing APIs: AWS, Azure, GCP.
@@ -71,7 +71,7 @@ Last verified: 2026-12-09 against `main` at `9190da3`. Each entry is marked:
 - `services/`: domain logic.
   - Remediation: `fix_planner` (single source of the fix for an error), `remediation_service`, `remediation_policy` (approve/auto/off, allowed actions, per-cluster hourly limit), `self_healing`, `restart_impact`.
   - AI: `ai_gateway`, `ai_copilot`, `analysis_worker`, `ai_learning`.
-  - Data collection and alerting: `poller`, `notifier`.
+  - Data collection and alerting: `poller`, `alerting`, `notifier`.
   - Audit: `audit` plus `audit_anchor` (hash-chained, append-only audit log).
   - Other: `gitops_*`, `cost_radar`, `cloud_pricing_service`, `security_audit`, `scorecard_service`, `mfa_service`, `oidc_service`, `org_admin_service`, `backup_restore_service`.
 - `core/`: security primitives:
@@ -98,7 +98,7 @@ Last verified: 2026-12-09 against `main` at `9190da3`. Each entry is marked:
 | GitOps drift, Argo/Flux status | Implemented | `gitops_service.py` | Default repo URL hard-coded to this repository (`gitops_service.py:49`) |
 | Cost radar, cloud pricing | Implemented | `cost_radar.py`, `cloud_pricing_service.py` | — |
 | Security posture checks | Partial | `security_audit.py`, agent checks | 6 checks labelled "CIS" without a framework mapping (issue #75, item 13) |
-| Outbound alert routing UI per org | Planned | issue #75, item 5 | The Slack URL is still kept in browser `localStorage` (`hooks/useAlerts.js`) |
+| Outbound alert routing per org | Partial | `services/alerting.py`, `api/alert_routes.py`, migration `016_alert_destinations` | No settings UI yet; the Alerts page still keeps a Slack URL in browser `localStorage` that the server never uses (issue #75, item 5, part B) |
 | Hard tenant isolation (organizations table, FKs) | Implemented | `organizations` table, migration `014_organizations`, `services/organizations.py` | — |
 | Billing / plan limits, SAML, SCIM, SIEM export | Planned | issue #75, item 22 | — |
 | OpenTelemetry tracing | Planned (code present, not wired) | `core/observability.py`, issue #75, item 15 | — |
