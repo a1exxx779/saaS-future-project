@@ -104,7 +104,7 @@ const FAQ_DATA = [
     tags: ['security', 'rce', 'backdoor', 'ciso', 'infosec', 'whitelist'],
     answer: `**No.** ZELQORA enforces a strict, non-evaluating action whitelist. The in-cluster agent physically cannot execute arbitrary shell commands, scripts, or \`kubectl exec\`. It only accepts specific, hardcoded operational actions:`,
     bulletPoints: [
-      '**1. `rollout restart`:** Graceful, zero-downtime container recycling using native Kubernetes rolling restart.',
+      '**1. `rollout restart`:** Replaces pods one at a time using the native Kubernetes rolling restart.',
       '**2. `set resources`:** Safely scaling container memory or CPU limits to remediate active OOM crashes.',
       '**3. `rollout undo`:** Rolling back a failed deployment to its previous stable revision.',
       '**4. `patch finalizers`:** Clearing unmounted storage locks on stuck terminating pods.'
@@ -162,10 +162,11 @@ const FAQ_DATA = [
     badgeText: '#FBBF24',
     question: 'Could clicking 1-Click Self-Heal ever cause downtime or crash my Kubernetes cluster?',
     tags: ['safety', 'pdb', 'rolling restart', 'downtime', 'rbac', 'idempotency', 'guardrails', 'blast-radius'],
-    answer: `**No.** Every remediation action is strictly non-destructive and guarded by 4 built-in architectural safety layers:`,
+    answer: `**It can't crash the cluster, but a restart can briefly interrupt a single-copy app — and ZELQORA tells you which case applies before you click.** Every action is non-destructive:`,
     bulletPoints: [
-      '**Zero-Downtime Rolling Restarts:** Kubernetes spins up fresh replacement pods and confirms they pass `ReadinessProbes` before stopping old containers—**zero traffic is dropped**.',
-      '**PodDisruptionBudget Protection:** Restarts strictly respect your configured minimum replica thresholds (`maxUnavailable: 25%`).',
+      '**Rolling restarts:** Kubernetes starts each replacement pod and waits for its readiness probe before stopping an old one. With 2 or more ready copies, the others keep serving.',
+      '**Single-copy apps:** with only 1 ready copy, requests in progress can fail during the swap, and if the new copy does not start the app is down. Every Self-Heal button shows a note with the case that applies, from the agent\'s latest report.',
+      '**Recreate strategy:** deployments set to `strategy: Recreate` stop every copy before starting new ones, so a restart always causes a short outage. This is flagged too.',
       '**Backend Idempotency Deduplication:** Clicking the button multiple times will only queue 1 single remediation task, preventing thundering herds.',
       '**Strict Least-Privilege RBAC:** The agent cannot delete namespaces, read secrets, or touch persistent database disks (PVCs).'
     ]
@@ -417,7 +418,7 @@ export default function FaqPage({ onOpenCopilot, onOpenDocs }) {
             </h2>
           </div>
           <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', margin: 0, maxWidth: '680px', lineHeight: '1.45' }}>
-            Authoritative, jargon-free answers on security, zero-downtime 1-click self-healing, multi-cloud egress, and FinOps cost radar.
+            Plain answers on security, 1-click self-healing, outbound-only agent networking, and FinOps cost radar.
           </p>
         </div>
 

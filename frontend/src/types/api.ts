@@ -100,6 +100,18 @@ export interface PodIssue {
   blast_radius?: string[] | null;
   confidence_score?: number | null;
   auto_heal_throttled?: boolean;
+  restart_impact?: RestartImpact | null;
+}
+
+/** Expected effect of restarting a workload on its users (backend/app/services/restart_impact.py). */
+export interface RestartImpact {
+  level: 'no_interruption_expected' | 'interruption_possible' | 'interruption_expected' | 'already_down' | 'unknown';
+  deployment: string | null;
+  namespace: string;
+  replicas: number | null;
+  ready_replicas: number | null;
+  strategy: string | null;
+  summary: string;
 }
 
 export interface NamespaceUsage {

@@ -199,7 +199,7 @@ def execute_sre_command(
             f"[TEST 3/6] Pod OOMKilled & CrashLoop Backoff Analysis .. [{t3_pass}] ({issue_summary})\n"
             f"[TEST 4/6] GitOps Drift Sentinel Audit ................. [{t4_pass}] ({'Drifted workloads detected' if issue_count > 0 else 'Cluster synced with target branch'})\n"
             f"[TEST 5/6] Incident & Remediation Queue Health ......... [{t5_pass}] ({active_db_incs} active, {resolved_db_incs} resolved in DB)\n"
-            f"[TEST 6/6] Zero-Downtime Rolling Capacity Check ........ [{t6_pass}] ({ready_n} Ready node(s), MaxSurge=25% verified)\n"
+            f"[TEST 6/6] Rolling Restart Node Capacity ............... [{t6_pass}] ({ready_n} Ready node(s) available for replacement pods)\n"
             f"--------------------------------------------------------------------------------\n"
             f"🤖 AI SRE RECOMMENDATION:\n"
             f"{ai_rec}\n"
@@ -221,7 +221,7 @@ def execute_sre_command(
         output = (
             f"[AI SRE HEALER] Remediation requested for cluster '{target_name}'.\n"
             f"⚡ Notice: Terminal self-heal operates in safe preview mode.\n"
-            f"To dispatch verified zero-downtime rolling remediation to your outbound agent, "
+            f"To dispatch a rolling remediation to your outbound agent, "
             f"use the UI Heal button or POST /api/v1/clusters/{target_c.id if target_c else 'cluster-01'}/self-heal."
         )
         return output, "", 0

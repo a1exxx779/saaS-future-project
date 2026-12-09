@@ -382,6 +382,7 @@ class K8sClusterCollector:
         self.kubeconfig_str = kubeconfig_str
         self.api_client = None
         self.core_v1 = None
+        self.apps_v1 = None
         self.connection_error: str | None = None
 
         if not self.is_mock:
@@ -419,6 +420,7 @@ class K8sClusterCollector:
             config_obj.retries = K8S_API_RETRIES
             self.api_client = client.ApiClient(configuration=config_obj)
             self.core_v1 = client.CoreV1Api(api_client=self.api_client)
+            self.apps_v1 = client.AppsV1Api(api_client=self.api_client)
             logger.info("Successfully connected to Kubernetes API Server.")
         except Exception as e:
             logger.warning(f"Could not connect to K8s cluster: {e!s}. Returning explicit Unreachable state.")
@@ -579,6 +581,27 @@ class K8sClusterCollector:
 
 
 
+    def _collect_deployment_replicas(self) -> list[dict]:
+        """Deployment copy counts and rollout strategy (empty when the API or RBAC does not allow listing them)."""
+        if self.apps_v1 is None:
+            return []
+        try:
+            items = self.apps_v1.list_deployment_for_all_namespaces(_request_timeout=(2, 4)).items
+        except Exception as exc:
+            logger.debug("Deployment listing skipped: %s", exc)
+            return []
+        return [
+            {
+                "name": d.metadata.name,
+                "namespace": d.metadata.namespace,
+                "replicas": int((d.spec and d.spec.replicas) or 0),
+                "ready_replicas": int((d.status and d.status.ready_replicas) or 0),
+                "strategy": str((d.spec and d.spec.strategy and d.spec.strategy.type) or "RollingUpdate"),
+            }
+            for d in items
+            if d.metadata and d.metadata.name
+        ]
+
     def _collect_live_overview(self, cluster_id: str, name: str) -> ClusterOverview:
         # Fast 2s connect / 4s read timeout to prevent slow TCP drops
         nodes_list = self.core_v1.list_node(_request_timeout=(2, 4)).items
@@ -737,5 +760,6 @@ class K8sClusterCollector:
             nodes=nodes,
             issues=issues,
             namespaces=namespaces,
+            deployments=self._collect_deployment_replicas(),
             last_checked_at=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
         )

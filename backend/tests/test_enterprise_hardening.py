@@ -51,7 +51,7 @@ def test_self_healing_error_endpoint():
     assert data["status"] == "FAILED"
     assert data["error_code"] == "K8S_ERR_PROGRESS_TIMEOUT"
     assert "Rollout Progress Timeout" in data["error_category"]
-    assert "Rollback preserved" in data["blast_radius"]
+    assert "Existing pods were left running" in data["blast_radius"]
     assert "kubectl rollout undo" in data["suggested_fix"]
 
 

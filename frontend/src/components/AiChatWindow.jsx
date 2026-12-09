@@ -2,6 +2,34 @@ import React, { useState, useEffect, useRef } from 'react';
 import { apiFetch } from '../api/client';
 import { Bot, Send, Trash2, X, Minimize2, Maximize2, Check, Copy, Terminal, RefreshCw, Zap, ShieldAlert, CheckCircle2, XCircle } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
+import { inferDeploymentName } from '../utils/deploymentName';
+import RestartImpactNote from './RestartImpactNote';
+
+/** Namespace, target workload and remediation action named in a proposed kubectl command. */
+function parseRemediationCommand(codeText) {
+  const nsMatch = codeText.match(/-n\s+([a-zA-Z0-9_-]+)/);
+  const deployMatch = codeText.match(/deployment\/([a-zA-Z0-9_-]+)/) || codeText.match(/pod\/([a-zA-Z0-9_-]+)/) || codeText.match(/pod\s+([a-zA-Z0-9_-]+)/);
+  const isOom = codeText.includes('set resources') || codeText.includes('limits=memory');
+  const isRollback = codeText.includes('rollout undo');
+  const isDelete = codeText.includes('delete pod');
+  return {
+    namespace: nsMatch ? nsMatch[1] : 'default',
+    targetName: deployMatch ? deployMatch[1] : null,
+    action: isOom ? 'scale_memory' : isRollback ? 'rollback' : isDelete ? 'delete' : 'restart',
+  };
+}
+
+/** The open issue (and its cluster) that a command targets, matched by namespace and pod or deployment name. */
+function findIssueForTarget(clusters, targetName, namespace) {
+  if (!targetName) return null;
+  for (const cluster of clusters || []) {
+    const issue = (cluster.issues || []).find(
+      (i) => i.namespace === namespace && (i.pod_name === targetName || inferDeploymentName(i.pod_name) === targetName),
+    );
+    if (issue) return { cluster, issue };
+  }
+  return null;
+}
 
 export default function AiChatWindow({
   clusters = [],
@@ -138,23 +166,13 @@ export default function AiChatWindow({
     soundFx.playClick();
     setActionDecisions(prev => ({ ...prev, [codeId]: { status: 'EXECUTING' } }));
 
-    // Extract target namespace (e.g. -n prod or -n monitoring or default)
-    const nsMatch = codeText.match(/-n\s+([a-zA-Z0-9_-]+)/);
-    const namespace = nsMatch ? nsMatch[1] : 'default';
+    const { namespace, targetName, action } = parseRemediationCommand(codeText);
 
-    // Extract target pod / deployment name
-    const deployMatch = codeText.match(/deployment\/([a-zA-Z0-9_-]+)/) || codeText.match(/pod\/([a-zA-Z0-9_-]+)/) || codeText.match(/pod\s+([a-zA-Z0-9_-]+)/);
-    const targetName = deployMatch ? deployMatch[1] : null;
-
-    // Extract action type
-    const isOom = codeText.includes('set resources') || codeText.includes('limits=memory');
-    const isRollback = codeText.includes('rollout undo');
-    const isDelete = codeText.includes('delete pod');
-    const action = isOom ? 'scale_memory' : isRollback ? 'rollback' : isDelete ? 'delete' : 'restart';
-
-    // Find cluster that owns this workload
+    // Find the cluster that owns this workload: exact issue match first, then the previous loose match.
     const matchingCluster = targetName
-      ? (clusters.find(c => (c.issues || []).some(i => (i.pod_name || '').includes(targetName) || i.namespace === namespace)) || clusters[0])
+      ? (findIssueForTarget(clusters, targetName, namespace)?.cluster
+        || clusters.find(c => (c.issues || []).some(i => (i.pod_name || '').includes(targetName) || i.namespace === namespace))
+        || clusters[0])
       : null;
 
     if (!targetName || !matchingCluster) {
@@ -182,9 +200,10 @@ export default function AiChatWindow({
       soundFx.playHealSweep();
       setActionDecisions(prev => ({ ...prev, [codeId]: { status: 'APPROVED', result: data } }));
       if (triggerToast) {
+        const impactNote = data?.restart_impact?.summary ? ` ${data.restart_impact.summary}` : '';
         const msg = data?.status === 'PENDING_APPROVAL'
-          ? `Remediation queued for approval on ${targetName}.`
-          : `Zero-downtime remediation triggered for ${targetName}.`;
+          ? `Remediation queued for approval on ${targetName}.${impactNote}`
+          : `Remediation dispatched for ${targetName}.${impactNote}`;
         triggerToast(msg, "success");
       }
     } catch {
@@ -327,10 +346,11 @@ export default function AiChatWindow({
                         <ShieldAlert size={14} color="var(--accent-cyan)" />
                         <span>AI Action Proposal (Awaiting Your Authorization)</span>
                       </div>
-                      <span style={{ fontSize: '0.68rem', color: '#34D399', background: 'rgba(16, 185, 129, 0.15)', padding: '2px 6px', borderRadius: '4px', fontWeight: 600 }}>
-                        0 Downtime
-                      </span>
                     </div>
+                    {(() => {
+                      const { namespace: ns, targetName: target } = parseRemediationCommand(cleanCode);
+                      return <RestartImpactNote impact={findIssueForTarget(clusters, target, ns)?.issue?.restart_impact} />;
+                    })()}
 
                     <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginTop: '2px' }}>
                       <button

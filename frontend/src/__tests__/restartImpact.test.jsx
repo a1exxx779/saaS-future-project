@@ -1,0 +1,92 @@
+import React from 'react';
+import { describe, it, expect, vi } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import RestartImpactNote from '../components/RestartImpactNote';
+import { ClusterIssuesTab } from '../components/cluster-detail/ClusterIssuesTab';
+import { inferDeploymentName } from '../utils/deploymentName';
+
+vi.mock('../api/client', () => ({ apiFetch: vi.fn() }));
+
+const single = {
+  level: 'interruption_possible',
+  deployment: 'payment-api',
+  namespace: 'prod',
+  replicas: 1,
+  ready_replicas: 1,
+  strategy: 'RollingUpdate',
+  summary: 'Only 1 copy is ready.',
+};
+
+describe('RestartImpactNote', () => {
+  it.each([
+    ['no_interruption_expected', 'No interruption expected'],
+    ['interruption_possible', 'Brief interruption possible'],
+    ['interruption_expected', 'Brief outage expected'],
+    ['already_down', 'App is already down'],
+    ['unknown', 'Impact unknown'],
+    ['something_new', 'Impact unknown'],
+  ])('labels %s', (level, label) => {
+    render(<RestartImpactNote impact={{ ...single, level }} />);
+    expect(screen.getByRole('note')).toHaveTextContent(label);
+    expect(screen.getByRole('note')).toHaveTextContent('Only 1 copy is ready.');
+  });
+
+  it('renders nothing without an impact', () => {
+    const { container } = render(<RestartImpactNote impact={null} />);
+    expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe('inferDeploymentName matches the backend rule', () => {
+  // Same cases as backend/tests/test_pre_p3_pr_g_push_agent.py and test_two_way_remediation.py.
+  it.each([
+    ['payment-api-7b89f5d69-x92kl', 'payment-api'],
+    ['payment-processor-7b89f5d69-x92kl', 'payment-processor'],
+    ['web-7f8d9b4c5d-abcde', 'web'],
+    ['web-abcde', 'web'],
+    ['db-0', 'db'],
+    ['auth-service-0', 'auth-service'],
+    ['standalone', 'standalone'],
+    ['coredns', 'coredns'],
+  ])('%s -> %s', (pod, dep) => {
+    expect(inferDeploymentName(pod)).toBe(dep);
+  });
+});
+
+describe('ClusterIssuesTab', () => {
+  const baseProps = {
+    workloadView: 'failing',
+    setWorkloadView: vi.fn(),
+    workloadSearch: '',
+    setWorkloadSearch: vi.fn(),
+    copiedCmd: null,
+    handleCopyCmd: vi.fn(),
+    handleSelfHeal: vi.fn(),
+  };
+  const issue = {
+    pod_name: 'payment-api-7b89f5d69-x92kl',
+    namespace: 'prod',
+    status: 'CrashLoopBackOff',
+    restart_count: 3,
+    restart_impact: single,
+  };
+
+  it('shows the restart impact next to the heal button', () => {
+    render(<ClusterIssuesTab {...baseProps} cluster={{ cluster_id: 'c1', is_mock: false, issues: [issue] }} />);
+    expect(screen.getByRole('note')).toHaveTextContent('Brief interruption possible');
+  });
+
+  it('shows no invented numbers or sample pods for a real cluster', () => {
+    render(
+      <ClusterIssuesTab
+        {...baseProps}
+        workloadView="all"
+        cluster={{ cluster_id: 'c1', is_mock: undefined, issues: [{ ...issue, restart_count: undefined }], workloads: [] }}
+      />,
+    );
+    expect(screen.queryByText('redis-cache-master-0')).not.toBeInTheDocument(); // demo sample list
+    expect(screen.queryByText('98%')).not.toBeInTheDocument();
+    expect(screen.queryByText('78%')).not.toBeInTheDocument();
+    expect(screen.queryByText('12')).not.toBeInTheDocument(); // old default restart count
+  });
+});

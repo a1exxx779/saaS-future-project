@@ -29,7 +29,7 @@ export function classifyRemediationAction(
       action: 'restart',
       label: '⚡ 1-Click Self-Heal',
       tag: 'Restart',
-      description: 'Trigger zero-downtime rolling restart',
+      description: 'Trigger a rolling restart (pods replaced one at a time)',
       badgeColor: 'linear-gradient(135deg, #10B981, #059669)',
       boxShadow: '0 0 12px rgba(16, 185, 129, 0.25)',
     };
@@ -93,7 +93,7 @@ export function classifyRemediationAction(
     action: 'restart',
     label: '⚡ 1-Click Self-Heal',
     tag: 'Restart',
-    description: `Trigger zero-downtime rolling restart for ${rawStatus}`,
+    description: `Trigger a rolling restart for ${rawStatus}`,
     badgeColor: 'linear-gradient(135deg, #EF4444, #F59E0B)',
     boxShadow: '0 0 14px rgba(239, 68, 68, 0.4)',
   };

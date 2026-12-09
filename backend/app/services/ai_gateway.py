@@ -6,6 +6,7 @@ from typing import Any, Dict, List, Optional
 
 import httpx
 
+from app.agent.push_agent import infer_deployment_name
 from app.core.egress import safe_async_http_client, validate_outbound_url
 from app.db.models import (
     get_persisted_setting_raw,
@@ -408,7 +409,7 @@ async def call_custom_ai_copilot(
         '  "root_cause": "Clear, precise technical explanation of the failure mechanism with log references if applicable",\n'
         '  "action_type": "scale_memory" | "rollback" | "clear_finalizers" | "coredns_reload" | "restart",\n'
         '  "suggested_action": "Targeted architectural or operational recommendation",\n'
-        '  "kubectl_fix_cmd": "Single-line or combined zero-downtime kubectl command (e.g. kubectl set resources ... && kubectl rollout restart ...)",\n'
+        '  "kubectl_fix_cmd": "Single-line or combined non-destructive kubectl command (e.g. kubectl set resources ... && kubectl rollout restart ...)",\n'
         '  "blast_radius": ["List of affected services and databases"],\n'
         '  "severity": "CRITICAL" | "HIGH" | "MEDIUM",\n'
         '  "confidence_score": 95\n'
@@ -551,10 +552,10 @@ async def call_copilot_chat(
         "2. REMEDIATION FORMATTING: Whenever suggesting a fix for a broken workload, ALWAYS format the exact command in a clean bash code block (```bash\nkubectl ...\n```). The user interface will automatically convert this into an interactive '1-Click Self-Heal' approval card for the engineer.\n"
         "3. DYNAMIC K8s REMEDIATION PLAYBOOK:\n"
         "   - OOMKilled (Exit 137 / Out of Memory): Use `kubectl set resources deployment/<deployment-name> -n <namespace> --limits=memory=1024Mi --requests=memory=512Mi && kubectl rollout restart deployment/<deployment-name> -n <namespace>`.\n"
-        "   - CrashLoopBackOff (Panic / Startup Error): Use `kubectl rollout restart deployment/<deployment-name> -n <namespace>` to purge corrupted heaps and trigger zero-downtime replica rollouts.\n"
+        "   - CrashLoopBackOff (Panic / Startup Error): Use `kubectl rollout restart deployment/<deployment-name> -n <namespace>` to replace the pods one at a time (rolling restart).\n"
         "   - ImagePullBackOff / ErrImagePull: Use `kubectl rollout undo deployment/<deployment-name> -n <namespace>` to roll back to the previous stable container tag.\n"
         "4. BLAST RADIUS & TOPOLOGY: Explain microservice dependencies (Ingress Gateway -> Auth Service -> Target API -> Database) so the engineer understands downtime risk.\n"
-        "5. ZERO-DOWNTIME GUARANTEE: Never suggest raw destructive commands (like `kubectl delete namespace`). Always prioritize rolling updates and zero dropped traffic.\n"
+        "5. PREFER ROLLING, NON-DESTRUCTIVE FIXES: Never suggest raw destructive commands (like `kubectl delete namespace`). Prefer rolling updates. Do not promise zero downtime: a deployment with a single replica can briefly drop requests during a restart.\n"
         "6. TONE & STYLE: Professional, concise, authoritative, and direct. Explain the root cause in 2 sentences, then provide the exact fix."
     )
 
@@ -636,9 +637,9 @@ async def call_copilot_chat(
             "🚨 **Exit Code 137 (OOMKilled) Deep Diagnosis & Remediation**\n\n"
             "**Root Cause:**\n"
             f"The Linux kernel OOM-killer terminated `{target_pod}` because resident memory breached the cgroup limit.\n\n"
-            "**Verified Zero-Downtime Fix:**\n"
-            f"```bash\nkubectl set resources deployment/{target_pod.split('-')[0]} -n {target_ns} --limits=memory=1024Mi --requests=memory=512Mi && kubectl rollout restart deployment/{target_pod.split('-')[0]} -n {target_ns}\n```\n\n"
-            "🛡️ *Blast Radius: Zero downtime. Authorize execution via the 1-Click Self-Heal card below.*"
+            "**Suggested Fix (rolling update):**\n"
+            f"```bash\nkubectl set resources deployment/{infer_deployment_name(target_pod)} -n {target_ns} --limits=memory=1024Mi --requests=memory=512Mi && kubectl rollout restart deployment/{infer_deployment_name(target_pod)} -n {target_ns}\n```\n\n"
+            "🛡️ *The Self-Heal card below shows whether users will notice the restart, based on how many copies are ready.*"
         )
     # TOPIC 2: CrashLoopBackOff / Startup Panics
     elif any(k in last_user_msg for k in ["crashloop", "crashloopbackoff", "backoff", "restarting", "exit 1", "exit code 1", "panic"]):
@@ -648,9 +649,9 @@ async def call_copilot_chat(
             "🔄 **CrashLoopBackOff Deep Diagnostic Playbook**\n\n"
             "**Root Cause Analysis:**\n"
             f"Workload `{target_pod}` is repeatedly panicking on initialization due to an unhandled runtime exception or corrupted local cache.\n\n"
-            "**Zero-Downtime Rolling Surge:**\n"
-            f"```bash\nkubectl rollout restart deployment/{target_pod.split('-')[0]} -n {target_ns}\n```\n\n"
-            "🛡️ *Blast Radius: Preserves healthy replica traffic during rollout. Click Approve below to trigger self-healing.*"
+            "**Rolling Restart:**\n"
+            f"```bash\nkubectl rollout restart deployment/{infer_deployment_name(target_pod)} -n {target_ns}\n```\n\n"
+            "🛡️ *Other ready copies keep serving during the rollout; with a single copy, requests can briefly fail. Click Approve below to trigger self-healing.*"
         )
     # TOPIC 3: Fleet Status / Health
     elif any(k in last_user_msg for k in ["how many", "status", "health", "failing", "summary", "fleet", "cluster"]):
@@ -663,7 +664,7 @@ async def call_copilot_chat(
                 f"- **Total Monitored Pods:** {total_pods}\n"
                 f"- **Failing Workloads ({len(crashing_pods)}):**\n{failing_list}\n\n"
                 f"**Immediate Remediation Action:**\n"
-                f"```bash\nkubectl rollout restart deployment/{first_p['pod_name'].split('-')[0]} -n {first_p['namespace']}\n```"
+                f"```bash\nkubectl rollout restart deployment/{infer_deployment_name(first_p['pod_name'])} -n {first_p['namespace']}\n```"
             )
         else:
             reply = (

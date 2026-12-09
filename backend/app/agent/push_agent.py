@@ -318,6 +318,7 @@ def collect_deployment_revisions() -> list[dict]:
                 "replicas": int(spec.get("replicas") or 0),
                 "updated_replicas": int(status.get("updatedReplicas") or 0),
                 "ready_replicas": int(status.get("readyReplicas") or 0),
+                "strategy": str((spec.get("strategy") or {}).get("type") or "RollingUpdate"),
                 "image": dep_primary_img,
                 "configmap_refs": _extract_pod_configmap_refs(tmpl_spec),
                 "pod_template_hash": _compute_pod_template_hash(tmpl_spec, ctrs),

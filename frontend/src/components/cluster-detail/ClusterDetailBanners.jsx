@@ -15,6 +15,7 @@ import {
   XCircle,
   Zap,
 } from 'lucide-react';
+import { inferDeploymentName } from '../../utils/deploymentName';
 
 /**
  * @param {{
@@ -51,7 +52,7 @@ export function ClusterDetailBanners({
   const latestRemediation = remediationHistory && remediationHistory.length > 0 ? remediationHistory[0] : null;
   const affectedService =
     cluster.issues && cluster.issues[0]
-      ? (cluster.issues[0].pod_name || '').split('-')[0] || 'Payment API'
+      ? inferDeploymentName(cluster.issues[0].pod_name) || 'workload'
       : null;
 
   return (
@@ -69,7 +70,7 @@ export function ClusterDetailBanners({
         <div className="zq-banner zq-banner--info">
           <Zap size={18} color="#60A5FA" className="spin" />
           <span>
-            Dispatching zero-downtime remediation to <strong>{cluster.name}</strong>...
+            Dispatching remediation to <strong>{cluster.name}</strong>...
           </span>
         </div>
       )}
@@ -357,18 +358,11 @@ export function ClusterDetailBanners({
             }}
           >
             <ShieldAlert size={14} color="var(--status-warning)" />
-            <span>ZELQORA Incident Blast Radius & Dependency Flow:</span>
+            <span>Affected workload:</span>
           </div>
+          {/* Only the workload we know is affected: upstream/downstream services are not observed, so none are drawn. */}
           <div className="zq-row-wrap" style={{ fontSize: 'var(--text-sm)', fontWeight: 600 }}>
-            <span className="badge" style={{ background: 'rgba(59, 130, 246, 0.15)', border: '1px solid rgba(59, 130, 246, 0.3)', color: '#60A5FA' }}>
-              Ingress Gateway 🟢
-            </span>
-            <span className="zq-text-muted">➔</span>
-            <span className="badge badge-healthy">Auth Service 🟢</span>
-            <span className="zq-text-muted">➔</span>
             <span className="badge badge-critical">{affectedService} 🔴 (AFFECTED)</span>
-            <span className="zq-text-muted">➔</span>
-            <span className="badge badge-healthy">PostgreSQL DB 🟢</span>
           </div>
         </div>
       )}

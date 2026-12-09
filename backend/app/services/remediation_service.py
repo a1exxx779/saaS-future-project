@@ -38,6 +38,7 @@ from app.services.remediation_policy import (
     record_incident_event,
     upsert_cluster_policy,
 )
+from app.services.restart_impact import assess_restart_impact
 from app.services.self_healing import execute_self_healing
 
 logger = logging.getLogger(__name__)
@@ -109,6 +110,17 @@ def trigger_self_healing_service(
         dry_run=dry_run,
         simulate_error=simulate_error,
     )
+
+    deployments: list[Any] = []
+    if cluster_obj is not None and cluster_obj.raw_telemetry_json:
+        try:
+            deployments = (json.loads(cluster_obj.raw_telemetry_json) or {}).get("deployments") or []
+        except (ValueError, TypeError, AttributeError):
+            deployments = []
+    impact = assess_restart_impact(deployments, namespace, resolved_pod, resolved_action)
+    res["restart_impact"] = impact
+    if impact and res.get("status") != "FAILED" and not dry_run:
+        res["blast_radius"] = impact["summary"]
 
     action_id = None
     is_queued_or_ok = res.get("status") in ("SUCCESS", "QUEUED")
@@ -207,7 +219,7 @@ def trigger_self_healing_service(
         target=f"{cluster_id}/{resolved_pod}",
         result=res.get("status", "SUCCESS") if isinstance(res, dict) else "SUCCESS",
         ip_address=client_ip,
-        details=f"action={resolved_action}, dry_run={dry_run}",
+        details=f"action={resolved_action}, dry_run={dry_run}, restart_impact={impact['level'] if impact else 'n/a'}",
     )
     return res
 
