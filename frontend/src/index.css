@@ -536,6 +536,146 @@ body {
   line-height: 1.4;
 }
 
+/* Alert destinations (AlertsPage card 2) */
+.zq-alertdest {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 16px;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.zq-alertdest-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.zq-alertdest-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin: 0;
+}
+
+.zq-alertdest-sub {
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+  margin: 6px 0 0 0;
+  line-height: 1.5;
+  max-width: 72ch;
+}
+
+.zq-alertdest-muted {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  margin: 0;
+}
+
+.zq-alertdest-ok {
+  font-size: 0.78rem;
+  color: #34D399;
+}
+
+.zq-alertdest-bad {
+  font-size: 0.78rem;
+  color: #FCA5A5;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.zq-alertdest-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+}
+
+.zq-alertdest-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+}
+
+.zq-alertdest-wide {
+  grid-column: 1 / -1;
+}
+
+.zq-alertdest-fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+}
+
+.zq-alertdest-fieldset legend {
+  width: 100%;
+}
+
+.zq-alertdest-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+}
+
+.zq-alertdest-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.zq-alertdest-btn-sm {
+  padding: 4px 10px;
+  font-size: 0.75rem;
+}
+
+.zq-alertdest-danger {
+  color: #FCA5A5;
+}
+
+.zq-alertdest-badge {
+  margin-left: 8px;
+  font-size: 0.72rem;
+}
+
+.zq-alertdest-table {
+  margin: 0;
+}
+
+.zq-alertdest-table td {
+  vertical-align: top;
+}
+
+.zq-alertdest-secret {
+  background: rgba(16, 185, 129, 0.1);
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  border-radius: 10px;
+  padding: 12px 14px;
+  font-size: 0.82rem;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.zq-alertdest-secret-title {
+  font-weight: 700;
+  color: #6EE7B7;
+}
+
 /* Bottom Analytics Row */
 .analytics-grid {
   display: grid;

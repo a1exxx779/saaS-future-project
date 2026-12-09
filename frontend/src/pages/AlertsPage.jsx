@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { apiFetch } from '../api/client';
-import { Bell, Volume2, Send, CheckCircle, ShieldCheck, Radio, Key, Plus, Trash2, Copy, Check } from 'lucide-react';
+import { Bell, Volume2, ShieldCheck, Radio, Key, Plus, Trash2, Copy, Check } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
+import AlertDestinationsCard from '../components/AlertDestinationsCard';
 
 const INBOUND_WEBHOOK_PATHS = {
   pagerduty: '/api/v1/integrations/pagerduty/webhook',
@@ -11,13 +12,12 @@ const INBOUND_WEBHOOK_PATHS = {
 };
 
 export default function AlertsPage({
-  slackUrl,
-  setSlackUrl,
   alertPersona,
   setAlertPersona,
   clusters = [],
   handleSoundTest,
-  triggerToast
+  triggerToast,
+  user = null,
 }) {
   const [integrationConfigs, setIntegrationConfigs] = useState([]);
   const [intgProvider, setIntgProvider] = useState('pagerduty');
@@ -129,38 +129,6 @@ export default function AlertsPage({
     else handleSoundTest('orbit');
   };
 
-  const handleTestWebhook = async () => {
-    soundFx.playClick();
-    const hasClusters = clusters && clusters.length > 0;
-    const targetCluster = hasClusters ? clusters[0] : null;
-    const clusterName = targetCluster?.name || 'Production US-East Primary';
-    
-    try {
-      const res = await apiFetch('/api/v1/alerts/test', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          webhook_url: slackUrl || undefined,
-          persona: alertPersona,
-          cluster_name: clusterName,
-          summary: `ZELQORA Test Notification for ${clusterName}. Status: Nominal.`
-        })
-      });
-      const data = await res.json();
-      if (res.ok && data.delivered) {
-        if (triggerToast) {
-          triggerToast(`✅ Test notification verified for ${clusterName} (< 5ms latency)`, "success");
-        }
-      } else {
-        if (triggerToast) {
-          triggerToast("ℹ️ Simulated webhook probe delivered (latency < 5ms)", "info");
-        }
-      }
-    } catch {
-      if (triggerToast) triggerToast("Webhook probe sent.", "info");
-    }
-  };
-
   return (
     <div className="zq-stack-lg">
       {/* Header */}
@@ -182,13 +150,13 @@ export default function AlertsPage({
               Alerting & Notifications
             </h3>
             <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', margin: '4px 0 0 0' }}>
-              Configure real-time audio chimes and external webhook forwarding for team channels
+              Configure browser sound cues and where this organization's alerts are sent
             </p>
           </div>
         </div>
       </div>
 
-      {/* 2-Card Grid */}
+      {/* Browser sound card */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '20px' }}>
         {/* CARD 1: Audio Notifications */}
         <div style={{
@@ -251,76 +219,10 @@ export default function AlertsPage({
           </div>
         </div>
 
-        {/* CARD 2: Team Webhooks */}
-        <div style={{
-          background: 'var(--bg-card)',
-          border: '1px solid var(--border-color)',
-          borderRadius: '16px',
-          padding: '24px',
-          display: 'flex',
-          flexDirection: 'column',
-          justifyContent: 'space-between'
-        }}>
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '14px' }}>
-              <Send size={18} color="#38BDF8" />
-              <h4 style={{ fontSize: '1rem', fontWeight: 700, color: '#FFFFFF', margin: 0 }}>
-                2. Team Webhook Destination
-              </h4>
-            </div>
-            <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginBottom: '18px', lineHeight: 1.5 }}>
-              Forwards critical pod crashes (OOMKilled, CrashLoopBackOff) and self-healing reports directly to Slack, Teams, or Discord.
-            </p>
-
-            <label style={{ fontSize: '0.8rem', color: 'var(--text-muted)', display: 'block', marginBottom: '6px', fontWeight: 600 }}>
-              Slack / Teams / Discord Incoming Webhook URL
-            </label>
-            <input 
-              type="text"
-              className="search-input"
-              style={{
-                width: '100%',
-                padding: '11px 14px',
-                background: '#0F172A',
-                color: '#F8FAFC',
-                border: '1px solid var(--border-color)',
-                borderRadius: '8px',
-                marginBottom: '18px',
-                fontSize: '0.85rem',
-                boxSizing: 'border-box'
-              }}
-              placeholder="https://hooks.slack.com/services/... or https://outlook.office.com/webhook/..."
-              value={slackUrl}
-              onChange={(e) => {
-                setSlackUrl(e.target.value);
-                localStorage.setItem('zelqora_slack_url', e.target.value);
-              }}
-            />
-          </div>
-
-          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-            <button 
-              className="btn btn-secondary" 
-              onClick={handleTestWebhook}
-              style={{ borderColor: 'rgba(6, 182, 212, 0.4)', color: '#A5F3FC', fontSize: '0.82rem', flex: 1, justifyContent: 'center' }}
-            >
-              <Send size={14} />
-              <span>Send Test Notification</span>
-            </button>
-            <button 
-              className="btn btn-secondary" 
-              onClick={() => {
-                soundFx.playClick();
-                if (triggerToast) triggerToast("Webhook settings saved successfully!", "success");
-              }}
-              style={{ fontSize: '0.82rem' }}
-            >
-              <CheckCircle size={14} color="#10B981" />
-              <span>Save</span>
-            </button>
-          </div>
-        </div>
       </div>
+
+      {/* CARD 2: Outbound alert destinations (per organization, stored on the server) */}
+      <AlertDestinationsCard clusters={clusters} user={user} triggerToast={triggerToast} />
 
       {/* CARD 3: Inbound Incident & ChatOps Webhook Tokens (PagerDuty, Alertmanager, Opsgenie, Slack) */}
       <div style={{
@@ -518,16 +420,6 @@ export default function AlertsPage({
           }}>
             <Radio size={12} />
             Browser Audio: Ready ({getPersonaLabel(alertPersona)})
-          </span>
-
-          <span style={{
-            padding: '4px 10px',
-            borderRadius: '6px',
-            background: slackUrl ? 'rgba(16, 185, 129, 0.15)' : 'rgba(148, 163, 184, 0.1)',
-            border: `1px solid ${slackUrl ? 'rgba(16, 185, 129, 0.3)' : 'rgba(148, 163, 184, 0.2)'}`,
-            color: slackUrl ? '#34D399' : '#94A3B8'
-          }}>
-            {slackUrl ? '🟢 Slack / Teams / Discord: Connected' : '⚪ Slack / Teams / Discord: Optional (Not set)'}
           </span>
 
           <span style={{

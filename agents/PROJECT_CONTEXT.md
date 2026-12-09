@@ -98,7 +98,7 @@ Last verified: 2026-12-09 against `main` at `9190da3`. Each entry is marked:
 | GitOps drift, Argo/Flux status | Implemented | `gitops_service.py` | Default repo URL hard-coded to this repository (`gitops_service.py:49`) |
 | Cost radar, cloud pricing | Implemented | `cost_radar.py`, `cloud_pricing_service.py` | — |
 | Security posture checks | Partial | `security_audit.py`, agent checks | 6 checks labelled "CIS" without a framework mapping (issue #75, item 13) |
-| Outbound alert routing per org | Partial | `services/alerting.py`, `api/alert_routes.py`, migration `016_alert_destinations` | No settings UI yet; the Alerts page still keeps a Slack URL in browser `localStorage` that the server never uses (issue #75, item 5, part B) |
+| Outbound alert routing per org | Implemented | `services/alerting.py`, `api/alert_routes.py`, migration `016_alert_destinations`, `frontend/src/components/AlertDestinationsCard.jsx` | Destinations are managed on the Alerts page. The browser-only Slack URL and the free-URL `POST /alerts/test` endpoint are removed. Inbound Alertmanager, PagerDuty and Kubernetes-event incidents are not forwarded to destinations |
 | Hard tenant isolation (organizations table, FKs) | Implemented | `organizations` table, migration `014_organizations`, `services/organizations.py` | — |
 | Billing / plan limits, SAML, SCIM, SIEM export | Planned | issue #75, item 22 | — |
 | OpenTelemetry tracing | Planned (code present, not wired) | `core/observability.py`, issue #75, item 15 | — |

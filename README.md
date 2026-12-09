@@ -82,7 +82,7 @@ docker compose up --build
 - Each signed Slack webhook is accepted once. Set `REDIS_URL` so this holds across all workers.
 
 #### Outbound alerts
-- Admins add alert destinations per organization: Slack, Teams or Discord incoming webhooks, a generic JSON webhook, or email. Each picks a minimum severity, its clusters (all, or a list) and its events (new incident, agent offline).
+- Admins add alert destinations per organization on the **Alerts** page (or through `/api/v1/alerts/destinations`): Slack, Teams or Discord incoming webhooks, a generic JSON webhook, or email. Each picks a minimum severity, its clusters (all, or a list) and its events (new incident, agent offline). Operators can send a test message to a destination; viewers see the list and each destination's last delivery result.
 - Webhook URLs and recipient lists are stored encrypted with `ZELQORA_ENC_KEY`; the API only shows a masked hint. URLs are checked against the outbound-request rules (https, no private addresses) when saved and again when sent.
 - Generic webhooks are signed: `X-Zelqora-Signature: sha256=<hex>` is an HMAC-SHA256 of `<X-Zelqora-Timestamp>.<body>` with the secret shown once when the destination is created.
 - Email needs an SMTP server from the operator: `SMTP_HOST` and `SMTP_FROM` (required), `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, and `SMTP_SECURITY` (`starttls`, the default; `ssl`; or `none`).

@@ -129,8 +129,6 @@ export default function App() {
 
   const {
     sirenActive,
-    slackUrl,
-    setSlackUrl,
     alertPersona,
     setAlertPersona,
     retentionDays,
@@ -444,13 +442,12 @@ export default function App() {
           const resourcesElement = <ResourcesPage clusters={clusters} />;
           const alertsElement = (
             <AlertsPage
-              slackUrl={slackUrl}
-              setSlackUrl={setSlackUrl}
               alertPersona={alertPersona}
               setAlertPersona={setAlertPersona}
               clusters={clusters}
               handleSoundTest={handleSoundTest}
               triggerToast={triggerToast}
+              user={user}
             />
           );
           const faqElement = (

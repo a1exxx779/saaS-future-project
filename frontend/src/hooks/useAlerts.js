@@ -1,13 +1,22 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { soundFx } from '../utils/audioFx';
 import { apiFetch } from '../api/client';
 
 export function useAlerts(clusters = [], externalTriggerToast = null) {
   const [alertToast, setAlertToast] = useState(null);
   const [sirenActive, setSirenActive] = useState(false);
-  const [slackUrl, setSlackUrl] = useState(() => localStorage.getItem('zelqora_slack_url') || '');
   const [alertPersona, setAlertPersona] = useState(() => localStorage.getItem('zelqora_alert_persona') || 'devops_witty');
   const [retentionDays, setRetentionDays] = useState(7);
+
+  // Alert destinations are stored per organization on the server now. Clear the browser-only
+  // Slack URL that older versions kept here: nothing reads it, and it may hold a webhook secret.
+  useEffect(() => {
+    try {
+      localStorage.removeItem('zelqora_slack_url');
+    } catch {
+      // Storage unavailable (private mode); nothing to clear.
+    }
+  }, []);
 
   const triggerToast = (msg, type = "info") => {
     if (externalTriggerToast) {
@@ -35,46 +44,17 @@ export function useAlerts(clusters = [], externalTriggerToast = null) {
 
     const activeClusters = clusters || [];
     if (activeClusters.length === 0) {
-      triggerToast("Audio channel verified. Zero clusters connected in fleet.", "info");
+      triggerToast("Sound test played. No clusters are connected yet.", "info");
       return;
     }
 
     const allLiveIssues = activeClusters.flatMap((c) => (c.issues || []).map((i) => ({ ...i, cluster_name: c.name })));
     if (allLiveIssues.length > 0) {
       const topIssue = allLiveIssues[0];
-      triggerToast(`🚨 Alert dispatched: Pod ${topIssue.pod_name} is ${topIssue.status} in ${topIssue.namespace} (${topIssue.cluster_name})`, "warning");
-      try {
-        await apiFetch('/api/v1/alerts/test', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            webhook_url: slackUrl || "https://hooks.slack.com/services/test",
-            persona: alertPersona,
-            cluster_name: topIssue.cluster_name,
-            summary: `Live Outage on ${topIssue.cluster_name}: Pod ${topIssue.pod_name} (${topIssue.namespace}) status: ${topIssue.status} (${topIssue.restart_count || 0} restarts).`
-          })
-        });
-      } catch {
-        // Handled gracefully
-      }
+      triggerToast(`Sound test played. Top live issue: pod ${topIssue.pod_name} is ${topIssue.status} in ${topIssue.namespace} (${topIssue.cluster_name}).`, "warning");
     } else {
       soundFx.playOrbitPing();
-      const firstCluster = activeClusters[0];
-      triggerToast(`✅ All ${activeClusters.length} connected cluster(s) are 100% healthy. Test alert signal dispatched.`, "success");
-      try {
-        await apiFetch('/api/v1/alerts/test', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            webhook_url: slackUrl || "https://hooks.slack.com/services/test",
-            persona: alertPersona,
-            cluster_name: firstCluster.name,
-            summary: `Fleet Health Nominal. All ${activeClusters.length} connected cluster(s) are operational.`
-          })
-        });
-      } catch {
-        // Handled gracefully
-      }
+      triggerToast(`Sound test played. All ${activeClusters.length} connected cluster(s) are healthy.`, "success");
     }
   };
 
@@ -97,8 +77,6 @@ export function useAlerts(clusters = [], externalTriggerToast = null) {
     triggerToast,
     sirenActive,
     setSirenActive,
-    slackUrl,
-    setSlackUrl,
     alertPersona,
     setAlertPersona,
     retentionDays,

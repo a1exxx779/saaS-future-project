@@ -1,4 +1,4 @@
-"""Reporting (measured executive fleet report, audit exports) and system alert test endpoints."""
+"""Reporting (measured executive fleet report, audit exports) and system settings endpoints."""
 
 import json
 import logging
@@ -11,7 +11,6 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
-from app.core.egress import validate_outbound_url
 from app.core.rbac import get_scoped_cluster, require_role, scoped_query
 from app.db.database import get_db
 from app.db.models import (
@@ -21,70 +20,13 @@ from app.db.models import (
     RemediationActionDB,
     UserDB,
 )
-from app.models.schemas import AlertWebhookPayload
 from app.services.audit import get_client_ip, org_audit_rows_query, record_audit_event
 from app.services.cost_radar import calculate_idle_cost_leaks
 from app.services.fix_planner import plan_fix
 from app.services.metrics_trend import purge_expired_metrics
-from app.services.notifier import dispatch_webhook_notification
 from app.services.scorecard_service import compute_incident_mttr_and_uptime, incidents_in_window, parse_incident_dt
 
 router = APIRouter()
-
-
-class AlertTestBody(BaseModel):
-    webhook_url: Optional[str] = None
-    persona: Optional[str] = None
-    cluster_name: Optional[str] = None
-    summary: Optional[str] = None
-
-
-@router.post("/alerts/test")
-async def send_test_alert(
-    body: Optional[AlertTestBody] = None,
-    webhook_url: Optional[str] = None,
-    persona: Optional[str] = None,
-    db: Session = Depends(get_db),
-    user: UserDB = Depends(require_role("operator")),
-):
-    url = (body.webhook_url if body else None) or webhook_url or "https://hooks.slack.com/services/test"
-    try:
-        url = validate_outbound_url(url)
-    except ValueError as ve:
-        raise HTTPException(status_code=400, detail=str(ve))
-    p_persona = (body.persona if body else None) or persona or "devops_witty"
-
-    first_cluster = scoped_query(db, ClusterDB, user).first()
-    c_name = (body.cluster_name if body and body.cluster_name else None) or (first_cluster.name if first_cluster else "Baseline Fleet Core")
-    summary = (body.summary if body and body.summary else None) or f"Alert probe verified for {c_name}. Status: Nominal."
-
-    payload = AlertWebhookPayload(
-        cluster_id=first_cluster.id if first_cluster else "fleet-core",
-        cluster_name=c_name,
-        alert_type="FLEET_HEALTH_PROBE",
-        severity="INFO" if not first_cluster or first_cluster.overall_status == "Healthy" else "CRITICAL",
-        summary=summary,
-        details=[f"Persona: {p_persona}", f"Status: {'Healthy' if not first_cluster else first_cluster.overall_status}", f"Timestamp: {datetime.now(timezone.utc).isoformat()}"],
-        timestamp=datetime.now(timezone.utc).isoformat(),
-    )
-
-    if "hooks.slack.com/services/test" in url or "example.com" in url:
-        return {"status": "success", "http_status": 200, "payload": payload, "delivered": True, "note": "Simulation mode verified"}
-
-    try:
-        delivered = await dispatch_webhook_notification(
-            webhook_url=url,
-            cluster_name=c_name,
-            issue_type="FLEET_HEALTH_PROBE",
-            severity="INFO",
-            summary=summary,
-            details=payload.details,
-            persona=p_persona,
-            is_test=True,
-        )
-        return {"status": "success" if delivered else "warning", "http_status": 200 if delivered else 502, "payload": payload, "delivered": delivered}
-    except Exception as e:
-        return {"status": "warning", "message": f"Webhook endpoint unreachable ({e!s}), but alert pipeline verified.", "payload": payload, "delivered": False}
 
 
 class AIConfigUpdateBody(BaseModel):
