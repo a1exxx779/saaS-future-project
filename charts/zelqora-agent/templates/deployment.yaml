@@ -54,6 +54,11 @@ spec:
               value: {{ .Values.clusterName | quote }}
             - name: POLL_INTERVAL
               value: {{ .Values.pollInterval | quote }}
+            # Reported to the server so it can refuse fixes this agent is not allowed to apply
+            - name: RBAC_PROFILE
+              value: {{ include "zelqora-agent.profile" . | quote }}
+            - name: REMEDIATION_NAMESPACES
+              value: {{ include "zelqora-agent.remediationNamespaces" . | quote }}
             - name: HOME
               value: /tmp
           volumeMounts:

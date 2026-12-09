@@ -20,7 +20,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 
-AGENT_VERSION = "1.3.1"
+AGENT_VERSION = "1.4.0"
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("zelqora-agent")
@@ -471,6 +471,37 @@ def _seconds_since(ts: str | None) -> float:
         return 0.0
 
 
+_RBAC_PROFILES = ("readonly", "remediation", "remediation-namespaced")
+
+
+def agent_permissions() -> dict | None:
+    """What this agent may change, as its Helm chart set it (RBAC_PROFILE, REMEDIATION_NAMESPACES), or None.
+
+    The server refuses fixes the profile doesn't allow instead of sending them to fail here. Run by hand, the agent
+    doesn't know its kubeconfig's permissions and reports nothing.
+    """
+    profile = os.getenv("RBAC_PROFILE", "").strip()
+    if profile not in _RBAC_PROFILES:
+        return None
+    namespaces = [n.strip() for n in os.getenv("REMEDIATION_NAMESPACES", "").split(",") if n.strip()]
+    return {"profile": profile, "namespaces": namespaces[:500] if profile == "remediation-namespaced" else []}
+
+
+def forbidden_note(namespace: str) -> str:
+    """What to do when Kubernetes refused a fix because of the agent's RBAC permissions."""
+    profile = os.getenv("RBAC_PROFILE", "").strip()
+    if profile == "readonly":
+        how = "upgrade the agent's Helm release with --set rbac.profile=remediation (or remediation-namespaced)"
+    elif profile == "remediation-namespaced":
+        how = f"add {namespace} to rbac.remediationNamespaces and upgrade the agent's Helm release"
+    else:
+        how = "grant its service account the verbs of the chart's remediation profile"
+    return (
+        f"Kubernetes refused the change: the agent isn't allowed to make it in namespace {namespace}"
+        f"{f' (RBAC profile {profile})' if profile else ''}. To allow it, {how}."
+    )
+
+
 def collect_cluster_telemetry(cluster_name: str):
     nodes_data = run_kubectl_json(["get", "nodes"])
     pods_data = run_kubectl_json(["get", "pods", "-A"])
@@ -745,6 +776,7 @@ def collect_cluster_telemetry(cluster_name: str):
         "configmaps": configmaps[:500],
         "pvcs": pvcs[:1000],
         "security_findings": security_findings[:50],
+        "permissions": agent_permissions(),
         "pushed_at": datetime.now(timezone.utc).isoformat()
     }
 
@@ -1258,6 +1290,10 @@ def execute_and_verify_remediation(
             out.append(res.stdout.strip())
         if res.stderr.strip():
             err.append(res.stderr.strip())
+            if res.returncode != 0 and "forbidden" in res.stderr.lower():
+                note = forbidden_note(ns if "kube-system" not in args else "kube-system")
+                if note not in (details or ""):
+                    add(note)
         return res.returncode == 0
 
     def add(note: str) -> None:
@@ -1398,11 +1434,17 @@ def main():
 
     parser = argparse.ArgumentParser(description="ZELQORA Zero-Dependency Outbound Push Agent")
     parser.add_argument("--url", default=os.getenv("SAAS_URL") or os.getenv("SERVER_URL"), help="ZELQORA SaaS base URL or ingest API endpoint")
-    parser.add_argument("--token", default=os.getenv("CLUSTER_TOKEN") or os.getenv("AGENT_TOKEN", ""), help="Per-cluster dynamic agent authorization token")
+    parser.add_argument("--token", default=os.getenv("CLUSTER_TOKEN") or os.getenv("AGENT_TOKEN", ""), help="Per-cluster agent token. Prefer the CLUSTER_TOKEN environment variable: --token is visible in shell history and the process list")
     parser.add_argument("--cluster", default=os.getenv("CLUSTER_NAME", "Killercoda-Live-Cluster"), help="Cluster display name")
     parser.add_argument("--cluster-id", default=os.getenv("CLUSTER_ID", ""), help="Registered ZELQORA cluster ID")
     parser.add_argument("--interval", type=int, default=int(os.getenv("POLL_INTERVAL") or os.getenv("SCAN_INTERVAL", "15")), help="Telemetry scan interval in seconds")
     args = parser.parse_args()
+
+    if any(a == "--token" or a.startswith("--token=") for a in sys.argv[1:]):
+        logger.warning(
+            "--token puts the agent token in your shell history and the process list. "
+            "Set the CLUSTER_TOKEN environment variable instead; --token will be removed in a later version."
+        )
 
     if args.url and not args.token:
         logger.error("CLUSTER_TOKEN / --token is required when pushing telemetry to a ZELQORA server.")

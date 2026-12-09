@@ -9,7 +9,7 @@ metadata:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: zelqora-agent-{{ .Values.rbac.profile | default "readonly" }}
+  name: zelqora-agent-{{ include "zelqora-agent.profile" . }}
   labels:
     {{- include "zelqora-agent.labels" . | nindent 4 }}
 rules:
@@ -25,18 +25,8 @@ rules:
   - apiGroups: ["metrics.k8s.io"]
     resources: ["pods", "nodes"]
     verbs: ["get", "list"]
-{{- if eq (.Values.rbac.profile | default "readonly") "remediation" }}
-  # Remediation: delete crashed pods & clear stuck finalizers (patch)
-  - apiGroups: [""]
-    resources: ["pods"]
-    verbs: ["delete", "patch"]
-  # Remediation: rollout restart / set resources / rollout undo on the pod's owner (patch, update)
-  - apiGroups: ["apps"]
-    resources: ["deployments", "statefulsets", "daemonsets"]
-    verbs: ["patch", "update"]
-  - apiGroups: ["apps"]
-    resources: ["replicasets"]
-    verbs: ["patch", "update"]
+{{- if eq (include "zelqora-agent.profile" .) "remediation" }}
+  {{- include "zelqora-agent.remediationRules" . | nindent 2 }}
 {{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -51,5 +41,34 @@ subjects:
     namespace: {{ .Release.Namespace }}
 roleRef:
   kind: ClusterRole
-  name: zelqora-agent-{{ .Values.rbac.profile | default "readonly" }}
+  name: zelqora-agent-{{ include "zelqora-agent.profile" . }}
   apiGroup: rbac.authorization.k8s.io
+{{- range (include "zelqora-agent.remediationNamespaces" . | splitList "," | compact) }}
+---
+# remediation-namespaced: the write verbs, granted only in this namespace
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: zelqora-agent-remediation
+  namespace: {{ . }}
+  labels:
+    {{- include "zelqora-agent.labels" $ | nindent 4 }}
+rules:
+  {{- include "zelqora-agent.remediationRules" $ | nindent 2 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: zelqora-agent-remediation
+  namespace: {{ . }}
+  labels:
+    {{- include "zelqora-agent.labels" $ | nindent 4 }}
+subjects:
+  - kind: ServiceAccount
+    name: zelqora-agent
+    namespace: {{ $.Release.Namespace }}
+roleRef:
+  kind: Role
+  name: zelqora-agent-remediation
+  apiGroup: rbac.authorization.k8s.io
+{{- end }}

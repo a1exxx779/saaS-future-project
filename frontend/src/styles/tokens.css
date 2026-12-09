@@ -445,3 +445,74 @@
 .zq-text-muted {
   color: var(--text-muted);
 }
+
+/* Agent onboarding: permission choice and multi-line install commands */
+.zq-step-title {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #E2E8F0;
+  margin-bottom: 6px;
+}
+
+.zq-choice-list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  border: 0;
+}
+
+.zq-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: 8px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-xs);
+  background: var(--surface-subtle);
+  font-size: 0.8rem;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.zq-choice:has(input:checked) {
+  border-color: var(--border-glow);
+}
+
+.zq-choice input {
+  margin-top: 3px;
+}
+
+.zq-choice-desc {
+  display: block;
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+}
+
+.zq-field-error {
+  color: #F87171;
+  font-size: 0.75rem;
+  margin-top: 4px;
+}
+
+.zq-field-hint {
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+  margin-top: 4px;
+}
+
+.zq-code-row pre {
+  flex: 1;
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--text-code);
+  font-family: var(--font-mono);
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.zq-btn-copy {
+  padding: 4px 10px;
+  font-size: 0.75rem;
+  flex-shrink: 0;
+}

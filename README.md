@@ -115,14 +115,34 @@ Pin the digest that `cosign verify` printed (also listed in each deploy run's su
 - Docker Compose: third-party images (`postgres`, `redis`) are already digest-pinned and Renovate keeps the pins current.
 
 #### Agent Helm chart
-Each release also publishes the agent's chart to GHCR as a signed OCI chart, `oci://ghcr.io/a1exxx779/saas-future-project/charts/zelqora-agent`. Its version is the ZELQORA release, and by default it runs the agent image of that release. The **Add cluster** dialog shows the install command for your server's release; it looks like this:
+Each release also publishes the agent's chart to GHCR as a signed OCI chart, `oci://ghcr.io/a1exxx779/saas-future-project/charts/zelqora-agent`. Its version is the ZELQORA release, and by default it runs the agent image of that release. The **Add cluster** dialog shows the install commands for your server's release; they look like this:
 
 ```bash
+# 1. Store the agent token in a Secret. It is pasted at a hidden prompt, so it never appears in a command line
+#    (shell history, the process list) or in Helm's release record.
+kubectl get namespace zelqora-system >/dev/null 2>&1 || kubectl create namespace zelqora-system
+printf 'Agent token: '; stty -echo; read -r ZQ_TOKEN; stty echo; echo
+printf '%s' "$ZQ_TOKEN" | kubectl -n zelqora-system create secret generic zelqora-agent-token --from-file=cluster-token=/dev/stdin
+unset ZQ_TOKEN
+
+# 2. Install the agent, read-only.
 helm upgrade --install zelqora-agent oci://ghcr.io/a1exxx779/saas-future-project/charts/zelqora-agent \
-  --version 1.14.1 --namespace zelqora-system --create-namespace \
-  --set saasUrl="https://zelqora.example.com" --set clusterToken="<agent token>" --set clusterName="prod" \
+  --version 1.14.1 --namespace zelqora-system \
+  --set saasUrl="https://zelqora.example.com" --set clusterTokenSecretName=zelqora-agent-token --set clusterName="prod" \
   --set rbac.profile=readonly
 ```
+
+`rbac.profile` sets what the agent may change. It reads pods, workloads, events and metrics in every namespace in all three profiles.
+
+| Profile | Changes | Self-heal from ZELQORA |
+| --- | --- | --- |
+| `readonly` (default) | nothing | refused; fixes are shown as commands to run yourself |
+| `remediation-namespaced` | only in `rbac.remediationNamespaces`, e.g. `--set 'rbac.remediationNamespaces={payments,web}'` (a Role and RoleBinding in each; the namespaces must exist) | allowed in those namespaces, refused elsewhere |
+| `remediation` | every namespace | allowed (subject to the cluster's remediation policy) |
+
+The agent (1.4.0+) reports its profile with its telemetry, and ZELQORA refuses a fix the profile doesn't allow before queuing it, with what to change. If Kubernetes still refuses a fix (an older agent, or `agent.py` run with a limited kubeconfig), the fix's result says so. To change the profile later, run `helm upgrade` with `--reuse-values --set rbac.profile=...`. To replace the token, delete the Secret, create it again as in step 1, and restart the agent with `kubectl -n zelqora-system rollout restart deployment/zelqora-agent`.
+
+Running `agent.py` outside the cluster, set the token in the `CLUSTER_TOKEN` environment variable; `--token` still works but logs a warning, as it puts the token in shell history and the process list.
 
 Verify the chart before installing it:
 

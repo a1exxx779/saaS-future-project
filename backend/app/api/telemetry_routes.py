@@ -5,11 +5,11 @@ import json
 import logging
 import os
 from datetime import datetime, timedelta, timezone
-from typing import Any, List, Optional
+from typing import Annotated, Any, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
@@ -73,6 +73,11 @@ def is_auto_heal_throttled(
 
 
 # Pydantic Schemas
+class AgentPermissions(BaseModel):
+    profile: Literal["readonly", "remediation", "remediation-namespaced"]
+    namespaces: List[Annotated[str, StringConstraints(max_length=63)]] = Field(default_factory=list, max_length=500)
+
+
 class TelemetryPushPayload(BaseModel):
     cluster_id: Optional[str] = None
     cluster_name: str
@@ -90,6 +95,8 @@ class TelemetryPushPayload(BaseModel):
     configmaps: Optional[List[Any]] = Field(default=None, max_length=500)
     security_findings: Optional[List[Any]] = Field(default=None, max_length=2000)
     pvcs: Optional[List[Any]] = Field(default=None, max_length=1000)
+    # What the agent may change, from its Helm chart's RBAC profile (agent 1.4.0+); absent when unknown.
+    permissions: Optional[AgentPermissions] = None
 
 
 def sign_remediation_action(action_dict: dict, token_hash: str) -> str:
@@ -627,6 +634,7 @@ def _ingest_telemetry_db_sync(
                 reason=diag.get("root_cause") or p_msg,
                 current_memory_mb=iss_dict.get("memory_limit_mb"),
                 respect_ai_toggle=True,
+                agent_permissions=payload.permissions.model_dump() if payload.permissions else None,
             )
             if pol_res.get("throttled"):
                 iss_dict["auto_heal_throttled"] = True

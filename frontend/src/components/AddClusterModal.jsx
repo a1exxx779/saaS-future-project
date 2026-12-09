@@ -4,7 +4,13 @@ import { soundFx } from '../utils/audioFx';
 import Modal from './Modal';
 import { apiFetch } from '../api/client';
 import useSystemStatus from '../hooks/useSystemStatus';
-import { agentChartVersion, helmInstallCommand } from '../utils/agentInstall';
+import {
+  agentChartVersion,
+  helmInstallCommand,
+  parseNamespaces,
+  standaloneAgentCommand,
+  tokenSecretCommand,
+} from '../utils/agentInstall';
 
 export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
   const [activeTab, setActiveTab] = useState('direct'); // 'direct' | 'agent' | 'demo'
@@ -21,6 +27,9 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
   const [copiedKey, setCopiedKey] = useState(null);
   const [registeredAgentCluster, setRegisteredAgentCluster] = useState(null);
   const [heartbeatState, setHeartbeatState] = useState(null);
+  // What the in-cluster agent may change: read-only unless the user chooses otherwise.
+  const [agentProfile, setAgentProfile] = useState('readonly');
+  const [fixNamespacesText, setFixNamespacesText] = useState('');
   // The chart is pinned to the server's own release, so agent and server match.
   const { version: serverVersion } = useSystemStatus();
 
@@ -173,7 +182,7 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
     setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 2000);
   };
 
-  const agentPreviewCommand = `curl -fsSL ${baseOrigin}/agent.py -o agent.py && python3 agent.py --url "${baseOrigin}" --token "<ISSUED_ON_CONNECT>" --cluster "${name || 'My-K8s-Cluster'}" --interval 15`;
+  const agentPreviewCommand = `curl -fsSL ${baseOrigin}/agent.py -o agent.py && python3 agent.py --url "${baseOrigin}" --cluster "${name || 'My-K8s-Cluster'}" --interval 15`;
 
   return (
     <Modal
@@ -194,15 +203,24 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
           const cid = registeredAgentCluster.cluster_id || registeredAgentCluster.id;
           const tok = registeredAgentCluster.agent_token;
           const cname = registeredAgentCluster.name || name || 'Cluster';
-          const cliCmd = `curl -fsSL ${baseOrigin}/agent.py -o agent.py && python3 agent.py --url "${baseOrigin}" --token "${tok}" --cluster "${cname}" --cluster-id "${cid}" --interval 15`;
+          // The token is typed at a hidden prompt, never put in a command line (shell history, process list).
+          const cliCmd = standaloneAgentCommand({ saasUrl: baseOrigin, clusterName: cname, clusterId: cid });
+          const secretCmd = tokenSecretCommand();
+          const { namespaces: fixNamespaces, invalid: badNamespaces } = parseNamespaces(fixNamespacesText);
+          const namespacesNeeded = agentProfile === 'remediation-namespaced' && (fixNamespaces.length === 0 || badNamespaces.length > 0);
           const helmCmd = helmInstallCommand({
             saasUrl: baseOrigin,
-            token: tok,
             clusterId: cid,
             clusterName: cname,
-            profile: 'remediation',
+            profile: agentProfile,
+            namespaces: fixNamespaces,
             version: agentChartVersion(serverVersion),
           });
+          const profileChoices = [
+            ['readonly', 'Read-only (recommended)', 'Monitors and diagnoses every namespace. Changes nothing; fixes are shown as commands to run yourself.'],
+            ['remediation-namespaced', 'Fix issues in chosen namespaces', 'Reads every namespace; may restart, roll back or resize workloads only in the namespaces you list.'],
+            ['remediation', 'Fix issues in any namespace', 'May restart, roll back or resize workloads and delete failing pods cluster-wide.'],
+          ];
           const isConnected = Boolean(heartbeatState?.heartbeat_received);
 
           return (
@@ -242,15 +260,14 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
               </div>
 
               <div>
-                <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#E2E8F0', marginBottom: '6px' }}>
+                <div className="zq-step-title">
                   Option A — Zero-Dependency Python CLI (Local / VM / Bastion)
                 </div>
                 <div className="zq-code-row">
-                  <code>{cliCmd}</code>
+                  <pre data-testid="agent-cli-command">{cliCmd}</pre>
                   <button
                     type="button"
-                    className="btn btn-secondary"
-                    style={{ padding: '4px 10px', fontSize: '0.75rem', flexShrink: 0 }}
+                    className="btn btn-secondary zq-btn-copy"
                     onClick={() => copyText(cliCmd, 'cli')}
                   >
                     {copiedKey === 'cli' ? <Check size={12} color="#34D399" /> : <Copy size={12} />}
@@ -260,21 +277,76 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
               </div>
 
               <div>
-                <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#E2E8F0', marginBottom: '6px' }}>
-                  Option B — Production Helm 3 Chart (In-Cluster Deployment)
+                <div className="zq-step-title">
+                  Option B — Production Helm Chart (In-Cluster Deployment)
                 </div>
+                <fieldset className="zq-choice-list">
+                  <legend className="zq-step-title">What may the agent change?</legend>
+                  {profileChoices.map(([value, label, desc]) => (
+                    <label key={value} className="zq-choice">
+                      <input
+                        type="radio"
+                        name="agent-profile"
+                        value={value}
+                        checked={agentProfile === value}
+                        onChange={() => setAgentProfile(value)}
+                      />
+                      <span>
+                        {label}
+                        <span className="zq-choice-desc">{desc}</span>
+                      </span>
+                    </label>
+                  ))}
+                </fieldset>
+                {agentProfile === 'remediation-namespaced' && (
+                  <div className="form-group">
+                    <label className="form-label" htmlFor="agent-fix-namespaces">Namespaces the agent may fix in</label>
+                    <input
+                      id="agent-fix-namespaces"
+                      className="form-input"
+                      placeholder="payments, web"
+                      value={fixNamespacesText}
+                      onChange={(e) => setFixNamespacesText(e.target.value)}
+                    />
+                    {badNamespaces.length > 0 ? (
+                      <div className="zq-field-error" role="alert">
+                        Not a valid namespace name: {badNamespaces.join(', ')}
+                      </div>
+                    ) : (
+                      <div className="zq-field-hint">Comma separated. The namespaces must already exist.</div>
+                    )}
+                  </div>
+                )}
+                <div className="zq-step-title">1. Store the token in a Secret (you'll be asked to paste it; it isn't shown)</div>
                 <div className="zq-code-row">
-                  <code>{helmCmd}</code>
+                  <pre data-testid="agent-secret-command">{secretCmd}</pre>
                   <button
                     type="button"
-                    className="btn btn-secondary"
-                    style={{ padding: '4px 10px', fontSize: '0.75rem', flexShrink: 0 }}
-                    onClick={() => copyText(helmCmd, 'helm')}
+                    className="btn btn-secondary zq-btn-copy"
+                    onClick={() => copyText(secretCmd, 'secret')}
                   >
-                    {copiedKey === 'helm' ? <Check size={12} color="#34D399" /> : <Copy size={12} />}
-                    <span>{copiedKey === 'helm' ? 'Copied' : 'Copy Helm'}</span>
+                    {copiedKey === 'secret' ? <Check size={12} color="#34D399" /> : <Copy size={12} />}
+                    <span>{copiedKey === 'secret' ? 'Copied' : 'Copy'}</span>
                   </button>
                 </div>
+                <div className="zq-step-title">2. Install the agent</div>
+                {namespacesNeeded ? (
+                  <div className="zq-field-hint" data-testid="agent-helm-needs-namespaces">
+                    List the namespaces the agent may fix in to get the install command.
+                  </div>
+                ) : (
+                  <div className="zq-code-row">
+                    <pre data-testid="agent-helm-command">{helmCmd}</pre>
+                    <button
+                      type="button"
+                      className="btn btn-secondary zq-btn-copy"
+                      onClick={() => copyText(helmCmd, 'helm')}
+                    >
+                      {copiedKey === 'helm' ? <Check size={12} color="#34D399" /> : <Copy size={12} />}
+                      <span>{copiedKey === 'helm' ? 'Copied' : 'Copy Helm'}</span>
+                    </button>
+                  </div>
+                )}
               </div>
 
               <div style={{

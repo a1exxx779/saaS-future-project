@@ -230,6 +230,47 @@ jobs:
               --set saasUrl=https://zelqora.example.com --set clusterToken=zq_live_ci_test --set rbac.profile=$profile > /dev/null
           done
 
+      - name: Check What Each Agent Profile Is Allowed To Do
+        # Real installs, the way the onboarding screen does it (token in a Secret created from stdin, not in --set),
+        # then asking the API server what the agent's service account may do. Pods aren't needed for that.
+        run: |
+          kubectl create namespace team-a
+          kubectl create namespace team-b
+          printf '%s' "zq_live_ci_test" | kubectl -n zelqora-system create secret generic zelqora-agent-token --from-file=cluster-token=/dev/stdin
+          SA=system:serviceaccount:zelqora-system:zelqora-agent
+          expect() {  # expect yes|no <verb> <resource> [kubectl auth can-i options]
+            want=$1; shift
+            got=$(kubectl auth can-i "$@" --as="$SA" || true)
+            [ "$got" = "$want" ] || { echo "::error::can-i $* as the agent: got '$got', want '$want'"; exit 1; }
+            echo "ok: $want  $*"
+          }
+
+          helm install zelqora-agent charts/zelqora-agent -n zelqora-system --set saasUrl=https://zelqora.example.com \
+            --set clusterTokenSecretName=zelqora-agent-token \
+            --set rbac.profile=remediation-namespaced --set 'rbac.remediationNamespaces={team-a}'
+          expect yes list pods --all-namespaces
+          expect yes get deployments -n team-b
+          expect yes patch deployments -n team-a
+          expect yes delete pods -n team-a
+          expect no patch deployments -n team-b
+          expect no delete pods -n team-b
+          expect no patch deployments -n kube-system
+          NS=$(kubectl get deployment zelqora-agent -n zelqora-system -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="REMEDIATION_NAMESPACES")].value}')
+          [ "$NS" = "team-a" ] || { echo "::error::REMEDIATION_NAMESPACES is '$NS', want 'team-a'"; exit 1; }
+
+          helm upgrade zelqora-agent charts/zelqora-agent -n zelqora-system --reuse-values --set rbac.profile=readonly
+          expect yes list pods --all-namespaces
+          expect no patch deployments -n team-a
+          expect no delete pods -n team-a
+          if kubectl get role zelqora-agent-remediation -n team-a > /dev/null 2>&1; then
+            echo "::error::the team-a Role was left behind after switching to readonly"; exit 1
+          fi
+          # The Secret was created outside the chart and survives it
+          helm uninstall zelqora-agent -n zelqora-system --wait
+          kubectl get secret zelqora-agent-token -n zelqora-system > /dev/null
+          kubectl delete secret zelqora-agent-token -n zelqora-system
+          kubectl delete namespace team-a team-b --wait=false
+
       - name: Upgrade an Existing k8s-pulse-agent Install to the zelqora-agent Chart
         # The README's upgrade path: an install of the old chart is upgraded in place with --reuse-values.
         # fe76086 is the last commit with charts/k8s-pulse-agent.
@@ -312,7 +353,7 @@ jobs:
 
           # 3. Start ZELQORA Outbound Agent with dynamic per-cluster token
           # Rollouts that never get ready (the crash-loop scenario) are undone after a minute instead of two.
-          ROLLOUT_VERIFY_TIMEOUT=60 python -u agent.py --cluster="Live KinD Fleet" --cluster-id="$CLUSTER_ID" --token="$AGENT_TOKEN" --url=http://127.0.0.1:8000/api/v1/telemetry/push --interval=2 > agent.log 2>&1 &
+          ROLLOUT_VERIFY_TIMEOUT=60 CLUSTER_TOKEN="$AGENT_TOKEN" python -u agent.py --cluster="Live KinD Fleet" --cluster-id="$CLUSTER_ID" --url=http://127.0.0.1:8000/api/v1/telemetry/push --interval=2 > agent.log 2>&1 &
           AGENT_PID=$!
           
           # Wait for the agent's first report (the cluster then has nodes) instead of a fixed sleep.
