@@ -13,7 +13,7 @@ paths:
   - ".github/workflows/**"
   - "**/Dockerfile"
   - "docker-compose.yml"
-  - "backend/requirements.txt"
+  - "backend/requirements*"
   - "frontend/package.json"
   - "frontend/nginx.conf"
   - "frontend/src/api/**"

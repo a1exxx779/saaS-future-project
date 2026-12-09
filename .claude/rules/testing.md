@@ -8,7 +8,7 @@ paths:
   - "e2e/**"
   - "scripts/**"
   - "frontend/package.json"
-  - "backend/requirements.txt"
+  - "backend/requirements*"
 ---
 
 # Validation Rules

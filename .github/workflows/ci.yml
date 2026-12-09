@@ -26,21 +26,24 @@ jobs:
         with:
           python-version: '3.11'
           cache: 'pip'
-          cache-dependency-path: 'backend/requirements.txt'
+          cache-dependency-path: 'backend/requirements-dev.txt'
 
       - name: Install Dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r backend/requirements.txt
+          pip install --require-hashes -r backend/requirements-dev.txt
 
       - name: Run Ruff Linter
         run: |
           ruff check backend/
 
+      - name: Check Python Lock Files Match Their .in Files
+        run: bash backend/scripts/check-python-lock.sh
+
       - name: Run Python Dependency Security Audit
+        # The lock pins every package with hashes, so pip-audit reads it directly instead of installing it again.
         run: |
-          pip install --quiet pip-audit
-          pip-audit -r backend/requirements.txt --progress-spinner=off
+          pip-audit -r backend/requirements-dev.txt --require-hashes --disable-pip --progress-spinner=off
 
       - name: Run Pytest Test Suite (with coverage)
         run: |
@@ -132,12 +135,12 @@ jobs:
         with:
           python-version: '3.11'
           cache: 'pip'
-          cache-dependency-path: 'backend/requirements.txt'
+          cache-dependency-path: 'backend/requirements-dev.txt'
 
       - name: Install Backend Requirements
         run: |
           python -m pip install --upgrade pip
-          pip install -r backend/requirements.txt
+          pip install --require-hashes -r backend/requirements-dev.txt
 
       - name: Set up Node.js
         uses: actions/setup-node@v7
@@ -215,12 +218,12 @@ jobs:
         with:
           python-version: '3.11'
           cache: 'pip'
-          cache-dependency-path: 'backend/requirements.txt'
+          cache-dependency-path: 'backend/requirements-dev.txt'
 
       - name: Install Backend Requirements
         run: |
           python -m pip install --upgrade pip
-          pip install -r backend/requirements.txt
+          pip install --require-hashes -r backend/requirements-dev.txt
 
       - name: Lint & Template Verify Agent Helm Chart
         run: |
@@ -388,12 +391,12 @@ jobs:
         with:
           python-version: '3.11'
           cache: 'pip'
-          cache-dependency-path: 'backend/requirements.txt'
+          cache-dependency-path: 'backend/requirements-dev.txt'
 
       - name: Install Dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r backend/requirements.txt
+          pip install --require-hashes -r backend/requirements-dev.txt
 
       - name: Alembic upgrade and schema check
         env:

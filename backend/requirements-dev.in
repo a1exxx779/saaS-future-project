@@ -1,0 +1,11 @@
+# Development and CI dependencies: the runtime set plus test, lint and audit tools.
+# Pinned to the same versions as the runtime lock. Regenerate requirements-dev.txt with:
+#   uv pip compile requirements-dev.in -o requirements-dev.txt --universal --python-version 3.11 --generate-hashes
+-c requirements.txt
+-r requirements.in
+pytest>=8.0.0
+pytest-asyncio>=0.23.5
+pytest-cov>=4.1.0
+ruff>=0.3.0
+pip-audit>=2.7.0
+uv>=0.13.0
