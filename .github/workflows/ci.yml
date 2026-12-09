@@ -217,10 +217,18 @@ jobs:
           kubectl rollout status deployment/payment-service -n production --timeout=60s
           kubectl get pods -n production
 
+      - name: Create the Broken Self-Heal Workloads
+        # Created before the backend and the agent start, so their crashes and out-of-memory kills (and the image
+        # pulls) happen while those start up; the checks at the end of the next step look at them.
+        run: python -u scripts/kind_self_heal_e2e.py --phase deploy
+
       - name: Start ZELQORA Backend, Agent & Verify Live 1-Click Self-Healing
         run: |
           export PYTHONPATH=backend
           export PYTHONUNBUFFERED=1
+          # A returning error counts against a verified fix after 20 s instead of the default 60 s. Still well above
+          # the agent's 2 s push interval used here, which is what the grace protects against.
+          export REGRESSION_GRACE_SECONDS=20
           
           # 1. Start FastAPI Backend
           python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000 > uvicorn.log 2>&1 &
@@ -261,7 +269,23 @@ jobs:
           ROLLOUT_VERIFY_TIMEOUT=60 python -u agent.py --cluster="Live KinD Fleet" --cluster-id="$CLUSTER_ID" --token="$AGENT_TOKEN" --url=http://127.0.0.1:8000/api/v1/telemetry/push --interval=2 > agent.log 2>&1 &
           AGENT_PID=$!
           
-          sleep 5
+          # Wait for the agent's first report (the cluster then has nodes) instead of a fixed sleep.
+          for i in {1..30}; do
+            NODES=$(curl -s -H "Authorization: Bearer $JWT_TOKEN" http://127.0.0.1:8000/api/v1/clusters | python3 -c "
+          import sys, json
+          try:
+              d = json.load(sys.stdin)
+          except Exception:
+              d = []
+          rows = d if isinstance(d, list) else (d.get('clusters') or d.get('items') or [])
+          print(next((c.get('total_nodes') or 0 for c in rows if c.get('cluster_id') == '$CLUSTER_ID'), 0))
+          " || echo 0)
+            if [ "${NODES:-0}" -ge 1 ]; then
+              echo "Agent reported after ~${i}s"
+              break
+            fi
+            sleep 1
+          done
 
           echo "=== DISCOVERED CLUSTERS FROM REAL K8S ==="
           curl -s -H "Authorization: Bearer $JWT_TOKEN" http://127.0.0.1:8000/api/v1/clusters
@@ -306,7 +330,9 @@ jobs:
           except Exception:
               d = {}
           acts = (d.get('actions') or []) if isinstance(d, dict) else []
-          print(acts[0].get('status', '') if acts else '')
+          # The payment-service restart queued above, not whatever was queued last.
+          mine = [a for a in acts if str(a.get('pod_name', '')).startswith('payment-service')]
+          print(mine[0].get('status', '') if mine else '')
           " || echo "")
             echo "Remediation Status Check ($i/30): status=$ACTION_STATE"
             if [ "$ACTION_STATE" = "COMPLETED" ]; then
@@ -327,7 +353,7 @@ jobs:
           kubectl get pods -n production -o wide
 
           # 5. Real broken workloads: each must get the fix that matches its error, and report what really happened
-          if ! python -u scripts/kind_self_heal_e2e.py --api http://127.0.0.1:8000/api/v1 --jwt "$JWT_TOKEN" --cluster-id "$CLUSTER_ID"; then
+          if ! python -u scripts/kind_self_heal_e2e.py --phase verify --api http://127.0.0.1:8000/api/v1 --jwt "$JWT_TOKEN" --cluster-id "$CLUSTER_ID"; then
             echo "=== Agent logs ==="
             cat agent.log || true
             echo "=== Backend logs ==="

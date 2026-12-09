@@ -3,6 +3,7 @@ import hashlib
 import hmac
 import json
 import logging
+import os
 from datetime import datetime, timedelta, timezone
 from typing import Any, List, Optional
 
@@ -385,6 +386,20 @@ def _already_reported(act: RemediationActionDB) -> bool:
 REGRESSION_WATCH_SECONDS = 900
 # Issues are only matched after this long, so a push gathered before the fix finished can't count against it.
 REGRESSION_GRACE_SECONDS = 60
+# The grace must stay longer than one agent push interval to keep that guarantee.
+_MIN_REGRESSION_GRACE_SECONDS = 5
+
+
+def regression_grace_seconds() -> int:
+    """REGRESSION_GRACE_SECONDS from the environment (the KinD CI job shortens it), else the 60 s default."""
+    raw = os.getenv("REGRESSION_GRACE_SECONDS")
+    if raw is None or not raw.strip():
+        return REGRESSION_GRACE_SECONDS
+    try:
+        return max(_MIN_REGRESSION_GRACE_SECONDS, int(raw))
+    except ValueError:
+        logging.getLogger(__name__).warning("Ignoring REGRESSION_GRACE_SECONDS=%r: not a whole number of seconds.", raw)
+        return REGRESSION_GRACE_SECONDS
 
 
 def _watch_for_regressions(db: Session, c_id: str, org_id: str, issues: list[dict], now_iso: str) -> list[dict[str, Any]]:
@@ -404,7 +419,7 @@ def _watch_for_regressions(db: Session, c_id: str, org_id: str, issues: list[dic
             RemediationActionDB.cluster_id == c_id,
             RemediationActionDB.status == "COMPLETED",
             RemediationActionDB.completed_at >= now - timedelta(seconds=REGRESSION_WATCH_SECONDS),
-            RemediationActionDB.completed_at <= now - timedelta(seconds=REGRESSION_GRACE_SECONDS),
+            RemediationActionDB.completed_at <= now - timedelta(seconds=regression_grace_seconds()),
         )
         .all()
     )
