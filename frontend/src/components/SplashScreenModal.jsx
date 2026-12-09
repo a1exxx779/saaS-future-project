@@ -75,10 +75,10 @@ export default function SplashScreenModal({ onClose, onOpenDocs, onOpenPresentat
           marginBottom: '26px'
         }}>
           <h3 style={{ fontSize: '1.15rem', color: '#FFFFFF', fontWeight: 700, marginBottom: '6px' }}>
-            "From Pod Crashes to Autonomous Fleet Harmony in Sub-10ms."
+            "From pod crashes to reviewed, automated fixes."
           </h3>
           <p style={{ fontSize: '0.86rem', color: 'var(--text-secondary)', margin: 0, lineHeight: '1.5' }}>
-            ZELQORA unifies multi-cluster observability across Azure AKS, AWS EKS, Google GKE, OpenShift, and on-premise bare-metal into an interactive 3D planetary topology with real-time autonomous self-healing and zero-inbound security.
+            ZELQORA brings the Kubernetes clusters you connect into one dashboard and 3D topology, with incident detection, policy-gated remediation and an outbound-only agent.
           </p>
         </div>
 
@@ -91,7 +91,7 @@ export default function SplashScreenModal({ onClose, onOpenDocs, onOpenPresentat
             </div>
             <h4 style={{ fontSize: '0.9rem', color: '#FFFFFF', fontWeight: 700, marginBottom: '6px' }}>3D Fleet Galaxy</h4>
             <p style={{ fontSize: '0.76rem', color: 'var(--text-muted)', lineHeight: '1.4', margin: 0 }}>
-              Real-time 60 FPS orbital HUD displaying planetary cluster health, node capacity, and instant search.
+              Orbital view of cluster health and node capacity, with instant search.
             </p>
           </div>
 
@@ -122,9 +122,9 @@ export default function SplashScreenModal({ onClose, onOpenDocs, onOpenPresentat
             <div style={{ width: '32px', height: '32px', borderRadius: '8px', background: 'rgba(139, 92, 246, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '10px' }}>
               <DollarSign size={18} color="var(--accent-purple)" />
             </div>
-            <h4 style={{ fontSize: '0.9rem', color: '#FFFFFF', fontWeight: 700, marginBottom: '6px' }}>FinOps & SLA</h4>
+            <h4 style={{ fontSize: '0.9rem', color: '#FFFFFF', fontWeight: 700, marginBottom: '6px' }}>FinOps & Reports</h4>
             <p style={{ fontSize: '0.76rem', color: 'var(--text-muted)', lineHeight: '1.4', margin: 0 }}>
-              Dynamic cloud waste radar detecting unattached storage and idle pods alongside 99.98% SLA certification.
+              Idle-cost estimates for unattached storage and idle pods, plus measured incident and remediation reports.
             </p>
           </div>
         </div>

@@ -671,7 +671,7 @@ async def call_copilot_chat(
                 f"- **Active Clusters:** {total_clusters}\n"
                 f"- **Total Pods:** {total_pods}\n"
                 f"- **Active Incidents:** 0 (All pods in Ready/Running status with zero restart spikes)\n\n"
-                f"Everything is operating within nominal SLA limits."
+                f"No pod incidents are open right now."
             )
     else:
         reply = (

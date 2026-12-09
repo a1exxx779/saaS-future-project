@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { 
   ChevronLeft, Search, Shield, User, LogOut, Volume2, VolumeX, 
-  Sparkles, Terminal, BookOpen, HelpCircle, FileText, GitBranch
+  Terminal, BookOpen, HelpCircle, FileText, GitBranch
 } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 
@@ -10,7 +10,6 @@ export default function Header({
   clustersCount = 0,
   onBackToOverview,
   onOpenSecurityModal,
-  onOpenUpgradeModal,
   onOpenTerminalModal,
   onOpenDocsModal,
   onOpenSplashTour,
@@ -153,18 +152,8 @@ export default function Header({
           </button>
         </div>
 
-        {/* Group C: Enterprise CTA & Profile */}
+        {/* Group C: Profile */}
         <div className="header-btn-group cta-group">
-          {/* High-Converting Upgrade Button */}
-          <button 
-            className="header-upgrade-btn" 
-            onClick={() => { soundFx.playClick(); onOpenUpgradeModal(); }}
-            title="Upgrade to ZELQORA Enterprise Fleet"
-          >
-            <Sparkles size={14} />
-            <span>Upgrade Enterprise</span>
-          </button>
-
           {/* User Profile Pill / Sign In */}
           {user ? (
             <div className="header-user-pill">

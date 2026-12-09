@@ -196,11 +196,11 @@ export default function InUniverseClusterHUD({
           </div>
 
           <div style={{ background: '#070A12', border: '1px solid var(--border-color)', borderRadius: '10px', padding: '12px' }}>
-            <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginBottom: '4px' }}>SLA Compliance</div>
+            <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginBottom: '4px' }}>Ready Nodes</div>
             <div style={{ fontSize: '1.25rem', fontWeight: 800, color: '#C084FC' }}>
-              {remediated ? '100%' : '99.8%'}
+              {isOffline ? '—' : `${cluster.ready_nodes ?? 0} / ${cluster.total_nodes ?? 0}`}
             </div>
-            <div style={{ fontSize: '0.68rem', color: '#10B981' }}>Exceeding Target</div>
+            <div style={{ fontSize: '0.68rem', color: '#10B981' }}>{isOffline ? 'Cluster Dormant' : 'From the last agent report'}</div>
           </div>
         </div>
 

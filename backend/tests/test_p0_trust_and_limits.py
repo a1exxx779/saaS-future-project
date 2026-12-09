@@ -57,12 +57,14 @@ def test_fleet_summary_and_scorecard_have_no_fabricated_metrics():
         exec_sum = data["executive_summary"]
         assert exec_sum["mean_time_to_detect_seconds"] is None
         assert exec_sum["mean_time_to_remediation_mttr"] == "N/A"
-        assert exec_sum["healed_by_ai_count"] == 0
-        assert exec_sum["finops_cloud_waste_prevented_usd"] == 0.0
+        assert exec_sum["remediations_completed"] == 0
+        assert exec_sum["remediation_success_rate_pct"] is None
+        assert exec_sum["idle_cost_detected_usd"] == 0.0
 
         row = data["clusters_breakdown"][0]
-        assert row["crashes_prevented"] == 0
-        assert row["finops_savings_usd"] == 0.0
+        assert row["incidents_resolved"] == 0
+        assert row["remediations_completed"] == 0
+        assert row["idle_cost_detected_usd"] == 0.0
 
         score_res = client.get(f"/api/v1/scorecard/{cid}")
         assert score_res.status_code == 200, score_res.text

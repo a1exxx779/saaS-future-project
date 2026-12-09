@@ -3,7 +3,6 @@ import { Orbit, RefreshCw, ArrowRight } from 'lucide-react';
 import FleetHoneycombHeatmap from '../components/FleetHoneycombHeatmap';
 import RecentIncidentsFeed from '../components/RecentIncidentsFeed';
 import HealthMatrix from '../components/HealthMatrix';
-import WorldHeatmap from '../components/WorldHeatmap';
 import { soundFx } from '../utils/audioFx';
 
 export default function OverviewPage({
@@ -131,11 +130,9 @@ export default function OverviewPage({
               onDragStart={(e) => handleDragStart(e, idx)}
               onDragOver={(e) => handleDragOver(e, idx)}
               onDragEnd={handleDragEnd}
-              className="analytics-grid"
               style={{ cursor: 'grab', transition: 'transform 0.2s ease' }}
             >
               <HealthMatrix clusters={clusters} />
-              <WorldHeatmap clusters={clusters} />
             </div>
           );
         }

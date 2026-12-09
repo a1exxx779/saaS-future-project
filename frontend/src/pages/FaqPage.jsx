@@ -217,7 +217,7 @@ const FAQ_DATA = [
     answer: `If an agent heartbeat is missed for more than **30 seconds**, ZELQORA triggers the **Incident Siren Sentinel** (audio alert profile + visual screen-edge strobe). The cluster turns amber in the 3D starfield, and the dashboard provides instant reconnect diagnostics.`
   },
 
-  // 5. FINOPS & SLA ENGINE
+  // 5. FINOPS & REPORTS ENGINE
   {
     id: 'finops-cost-calculation',
     category: 'finops',
@@ -236,9 +236,9 @@ const FAQ_DATA = [
     badgeColor: 'rgba(16, 185, 129, 0.2)',
     badgeBorder: 'rgba(16, 185, 129, 0.4)',
     badgeText: '#34D399',
-    question: 'How is the Fleet SLA Uptime Percentage (e.g. 99.98%) computed?',
-    tags: ['sla', 'uptime', 'executive', 'report', 'sli', 'slo'],
-    answer: `Fleet SLA Uptime is calculated as a composite Service Level Indicator (SLI) across all connected clusters: \`SLI = (Ready Nodes / Total Nodes) * 0.4 + (Running Pods / Total Pods) * 0.6\`. This ensures both node infrastructure health and application container reliability are reflected in executive reporting.`
+    question: 'How is the incident-free time in reports computed?',
+    tags: ['sla', 'uptime', 'incident-free', 'executive', 'report', 'mttr'],
+    answer: `Incident-free time is the share of the last 30 days (or the time since a cluster was added, if shorter) during which the cluster had no open pod incident. Overlapping incidents are counted once, and incidents without a recorded resolve time are reported separately instead of guessed. It measures pod incidents only and is not an SLA. MTTR averages only incidents with both a start and a resolve time; with none, reports show N/A.`
   },
 
   // 6. AI SRE COPILOT

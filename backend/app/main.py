@@ -214,7 +214,7 @@ tags_metadata = [
     },
     {
         "name": "reports",
-        "description": "Executive SLA availability compliance and FinOps ROI impact reporting.",
+        "description": "Executive incident, remediation and idle-cost reporting from measured data.",
     },
     {
         "name": "auth",
@@ -298,16 +298,19 @@ def liveness_probe():
     }
 
 
+def _database_status(db: Session) -> str:
+    try:
+        db.execute(text("SELECT 1"))
+        return "healthy"
+    except Exception as ex:
+        logging.getLogger("zelqora").warning("Readiness DB check failed: %s", ex)
+        return "unhealthy"
+
+
 @app.get("/readyz", tags=["system"])
 def readiness_probe(db: Session = Depends(get_db)):
     """Kubernetes Readiness Probe: Verifies live database connection and poller readiness."""
-    try:
-        db.execute(text("SELECT 1"))
-        db_status = "healthy"
-    except Exception as ex:
-        logging.getLogger("zelqora").warning("Readiness DB check failed: %s", ex)
-        db_status = "unhealthy"
-
+    db_status = _database_status(db)
     is_ready = db_status == "healthy"
     status_code = 200 if is_ready else 503
 
@@ -320,6 +323,18 @@ def readiness_probe(db: Session = Depends(get_db)):
             "uptime_seconds": round(time.time() - _STARTUP_TIME, 1),
         },
     )
+
+
+@app.get("/api/v1/system/status", tags=["system"])
+def system_status(db: Session = Depends(get_db)):
+    """Public build version and readiness for the dashboard sidebar (same checks as /readyz, reachable via /api)."""
+    db_status = _database_status(db)
+    return {
+        "version": APP_VERSION,
+        "ready": db_status == "healthy",
+        "database": db_status,
+        "poller": "running" if poller_service.is_running else "stopped",
+    }
 
 
 @app.get("/metrics", tags=["system"])

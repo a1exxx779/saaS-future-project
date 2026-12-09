@@ -11,7 +11,6 @@ const CostRadarModal = lazy(() => import('./components/CostRadarModal'));
 const ScorecardModal = lazy(() => import('./components/ScorecardModal'));
 const SecurityAuditModal = lazy(() => import('./components/SecurityAuditModal'));
 import AuthModal from './components/AuthModal';
-const UpgradeModal = lazy(() => import('./components/UpgradeModal'));
 const TerminalModal = lazy(() => import('./components/TerminalModal'));
 const DocsModal = lazy(() => import('./components/DocsModal'));
 const SplashScreenModal = lazy(() => import('./components/SplashScreenModal'));
@@ -69,7 +68,6 @@ export default function App() {
   const [showCostRadarModal, setShowCostRadarModal] = useState(false);
   const [showScorecardModal, setShowScorecardModal] = useState(false);
   const [showSecurityModal, setShowSecurityModal] = useState(false);
-  const [showUpgradeModal, setShowUpgradeModal] = useState(false);
   const [showTerminalModal, setShowTerminalModal] = useState(false);
   const [showDocsModal, setShowDocsModal] = useState(false);
   const [showPresentationModal, setShowPresentationModal] = useState(false);
@@ -292,7 +290,6 @@ export default function App() {
           clustersCount={clusters.length}
           onBackToOverview={() => navigateToTab('overview')}
           onOpenSecurityModal={() => setShowSecurityModal(true)}
-          onOpenUpgradeModal={() => setShowUpgradeModal(true)}
           onOpenTerminalModal={() => setShowTerminalModal(true)}
           onOpenDocsModal={() => setShowDocsModal(true)}
           onOpenSplashTour={() => setShowSplashTour(true)}
@@ -344,7 +341,7 @@ export default function App() {
                   Real-time Health
                 </div>
                 <div className="stat-desc" style={{ color: 'var(--text-muted)' }}>
-                  Monitoring {totalClustersCount} clusters across Azure AKS, AWS EKS, OpenShift & Private VNets
+                  Monitoring {totalClustersCount} {totalClustersCount === 1 ? 'cluster' : 'clusters'}
                 </div>
               </div>
 
@@ -579,13 +576,6 @@ export default function App() {
       {showSecurityModal && (
         <SecurityAuditModal 
           onClose={() => setShowSecurityModal(false)} 
-        />
-      )}
-
-      {showUpgradeModal && (
-        <UpgradeModal 
-          onClose={() => setShowUpgradeModal(false)} 
-          onUpgradeSuccess={(plan) => triggerToast(`🎉 Enterprise trial activated for ${plan.toUpperCase()} plan!`, "success")}
         />
       )}
 

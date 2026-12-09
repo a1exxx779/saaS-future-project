@@ -560,7 +560,7 @@ def test_post_audit_fixes_security_cost_ollama_and_scan_policy():
         )
         assert rpt["executive_summary"]["security_compliance_score_pct"] == expected_sec
         row_match = [r for r in rpt["clusters_breakdown"] if r["cluster_id"] == c_id]
-        assert row_match and row_match[0]["finops_savings_usd"] == 94.5
+        assert row_match and row_match[0]["idle_cost_detected_usd"] == 94.5
     finally:
         update_ai_config(
             enabled=orig_cfg.get("enabled", False),
