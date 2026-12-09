@@ -1,5 +1,5 @@
 ---
-name: code-review
+name: zelqora-code-review
 description: Performs a critical review of a diff, pull request, or implementation for correctness, security, regressions, maintainability, and test gaps. Do not use as a substitute for implementing a requested feature.
 ---
 
