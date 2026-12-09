@@ -285,7 +285,7 @@ jobs:
           helm upgrade k8s-pulse-agent charts/zelqora-agent -n zq-upgrade --reuse-values
 
           kubectl get deployment/zelqora-agent serviceaccount/zelqora-agent -n zq-upgrade
-          kubectl get clusterrole/zelqora-agent-remediation clusterrolebinding/zelqora-agent
+          kubectl get clusterrole/zelqora-agent clusterrolebinding/zelqora-agent
           TOKEN=$(kubectl get secret zelqora-agent-token -n zq-upgrade -o jsonpath='{.data.cluster-token}' | base64 -d)
           [ "$TOKEN" = "zq_upgrade_token" ] || { echo "::error::The token did not survive the upgrade"; exit 1; }
           for old in deployment/k8s-pulse-agent secret/k8s-pulse-agent-secret serviceaccount/k8s-pulse-agent-sa; do

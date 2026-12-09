@@ -46,6 +46,10 @@ def test_helm_namespaced_remediation_profile_grants_writes_per_namespace_only():
     assert "kind: RoleBinding" in namespaced
     assert "namespace: {{ . }}" in namespaced
     assert 'include "zelqora-agent.remediationRules"' in namespaced
+    # A binding's roleRef is immutable: the ClusterRole keeps one name across profiles so `helm upgrade` can switch them
+    cluster_role = rbac_yaml.split("kind: ClusterRole", 1)[1].split("---", 1)[0]
+    assert "name: zelqora-agent\r\n" in cluster_role or "name: zelqora-agent\n" in cluster_role
+    assert "zelqora-agent.profile" not in rbac_yaml.split("kind: ClusterRoleBinding", 1)[1].split("---", 1)[0]
     # The agent is told its profile so the server can refuse fixes it is not allowed to apply
     deploy_yaml = (templates / "deployment.yaml").read_text(encoding="utf-8")
     assert "name: RBAC_PROFILE" in deploy_yaml

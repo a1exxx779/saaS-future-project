@@ -152,7 +152,7 @@ cosign verify ghcr.io/a1exxx779/saas-future-project/charts/zelqora-agent:1.14.1 
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
-**Upgrading from the `k8s-pulse-agent` chart** (installed from a checkout with `./charts/k8s-pulse-agent`): upgrade the existing release in place, keeping its values. Its resources are renamed (`zelqora-agent`, `zelqora-agent-token`, ClusterRole `zelqora-agent-<profile>`); Helm removes the old ones, and the agent restarts once.
+**Upgrading from the `k8s-pulse-agent` chart** (installed from a checkout with `./charts/k8s-pulse-agent`): upgrade the existing release in place, keeping its values. Its resources are renamed (`zelqora-agent`, `zelqora-agent-token`, ClusterRole `zelqora-agent`); Helm removes the old ones, and the agent restarts once.
 
 ```bash
 helm upgrade k8s-pulse-agent oci://ghcr.io/a1exxx779/saas-future-project/charts/zelqora-agent \
