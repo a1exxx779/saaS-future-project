@@ -23,6 +23,3 @@ How changes move from a request to `main` in this repository. Engineering rules 
 4. E2E (`npx playwright test --config=e2e/playwright.config.js`) needs the backend on 127.0.0.1:8000 and Vite on 127.0.0.1:3000; restart the backend after backend changes (it runs without reload).
 5. Report every check as PASS, FAIL, NOT RUN or BLOCKED (see `TESTING.md`).
 6. After pushing, watch the PR's CI. A failure is investigated to its cause, not retried or weakened.
-
-## Pending follow-ups
-- When roadmap item 7 (dependency pinning) lands, do the deferred CI speed-ups in issue #81.
