@@ -151,7 +151,12 @@ def wait_for_outcomes(api: Api, action_ids: dict[str, str], timeout: int = 420) 
     deadline = time.time() + timeout
     while time.time() < deadline:
         acts = api.actions()
-        done = {name: acts[aid] for name, aid in action_ids.items() if acts.get(aid, {}).get("status") in TERMINAL}
+        # Only the agent's own report counts: the ack handler records what it saw as "[Before -> After: ...]".
+        done = {
+            name: acts[aid]
+            for name, aid in action_ids.items()
+            if acts.get(aid, {}).get("status") in TERMINAL and "[Before -> After" in (acts[aid].get("verification_details") or "")
+        }
         print(f"outcomes so far: { {n: a['status'] for n, a in done.items()} }", flush=True)
         if len(done) == len(action_ids):
             return done

@@ -247,6 +247,46 @@ def test_coredns_reload_and_unknown_actions(k8s):
 # --------------------------------------------------------------------------- agent loop
 
 
+def test_changes_to_one_workload_run_one_at_a_time(k8s, monkeypatch):
+    pod = k8s.workload("api")
+    other = k8s.workload("web")
+    real_verify = pa.verify_workload
+    inside: dict[str, int] = {}
+    overlapped: list[str] = []
+    both_started = threading.Barrier(2, timeout=5)
+
+    def slow_verify(kind, name, ns, timeout):
+        inside[name] = inside.get(name, 0) + 1
+        if inside[name] > 1:
+            overlapped.append(name)
+        threading.Event().wait(0.3)  # time.sleep is stubbed out by the fixture
+        inside[name] -= 1
+        return real_verify(kind, name, ns, timeout)
+
+    monkeypatch.setattr(pa, "verify_workload", slow_verify)
+    results = {}
+
+    def go(key, t):
+        both_started.wait()
+        results[key] = run(t)
+
+    jobs = [
+        threading.Thread(target=go, args=("restart", task("restart", pod))),
+        threading.Thread(target=go, args=("memory", {**task("scale_memory", pod), "action_id": "a-mem"})),
+    ]
+    for j in jobs:
+        j.start()
+    for j in jobs:
+        j.join(10)
+    assert overlapped == []
+    assert results["restart"]["status"] == results["memory"]["status"] == "COMPLETED"
+    assert k8s.limit("api") == "512Mi"  # one raise from 256Mi, read after the restart finished
+
+    # Different workloads don't wait for each other.
+    assert pa._workload_lock("prod/deployment/api") is not pa._workload_lock("prod/deployment/web")
+    assert run(task("restart", other))["status"] == "COMPLETED"
+
+
 def test_actions_run_in_the_background_once(monkeypatch):
     started = threading.Event()
     release = threading.Event()
@@ -277,7 +317,7 @@ def test_collection_reports_oom_inside_crash_loops_pending_and_stuck_pods(monkey
     pods = {
         "items": [
             {
-                "metadata": {"name": "api-7b89f5d69-x92kl", "namespace": "prod",
+                "metadata": {"name": "api-7b89f5d69-x92kl", "namespace": "prod", "labels": {"pod-template-hash": "7b89f5d69"},
                              "ownerReferences": [{"kind": "ReplicaSet", "name": "api-7b89f5d69", "controller": True}]},
                 "spec": {"containers": [{"name": "app"}]},
                 "status": {"phase": "Running", "containerStatuses": [
@@ -287,7 +327,7 @@ def test_collection_reports_oom_inside_crash_loops_pending_and_stuck_pods(monkey
                 "metadata": {"name": "batch-1", "namespace": "jobs"},
                 "spec": {"containers": [{"name": "w"}]},
                 "status": {"phase": "Pending", "conditions": [
-                    {"type": "PodScheduled", "status": "False", "reason": "Unschedulable",
+                    {"type": "PodScheduled", "status": "False", "reason": "Unschedulable", "lastTransitionTime": "2020-01-01T00:00:00Z",
                      "message": "0/3 nodes are available: 3 Insufficient memory."}]},
             },
             {
@@ -310,7 +350,7 @@ def test_collection_reports_oom_inside_crash_loops_pending_and_stuck_pods(monkey
     api = issues["api-7b89f5d69-x92kl"]
     assert api["status"] == "CrashLoopBackOff"
     assert api["last_reason"] == "OOMKilled (exit code 137)"
-    assert (api["owner_kind"], api["owner_name"]) == ("Deployment", "api-7b89f5d69".rsplit("-", 1)[0])
+    assert (api["owner_kind"], api["owner_name"]) == ("Deployment", "api")
 
     pending = issues["batch-1"]
     assert pending["status"] == "Pending" and "Insufficient memory" in pending["message"]
@@ -319,6 +359,52 @@ def test_collection_reports_oom_inside_crash_loops_pending_and_stuck_pods(monkey
     stuck = issues["db-0"]
     assert stuck["status"] == "Terminating" and "pvc-protection" in stuck["message"]
     assert stuck["owner_kind"] == "StatefulSet"
+
+
+def _pending(name, reason="Unschedulable", since="2020-01-01T00:00:00Z"):
+    return {
+        "metadata": {"name": name, "namespace": "jobs", "creationTimestamp": since},
+        "spec": {"containers": [{"name": "w"}]},
+        "status": {"phase": "Pending", "conditions": [
+            {"type": "PodScheduled", "status": "False", "reason": reason, "lastTransitionTime": since,
+             "message": "0/3 nodes are available: 3 Insufficient memory."}]},
+    }
+
+
+def _collect(monkeypatch, pods):
+    monkeypatch.setattr(pa, "run_kubectl_json", lambda args: {"items": pods} if args[:2] == ["get", "pods"] else {"items": []})
+    monkeypatch.setattr(pa.subprocess, "run", lambda *a, **k: proc(1, "", "n/a"))
+    events = []
+    monkeypatch.setattr(pa, "fetch_pod_events", lambda pod, ns, limit=3: events.append(pod) or ["FailedScheduling"])
+    return {i["pod_name"]: i for i in pa.collect_cluster_telemetry("c1")["issues"]}, events
+
+
+def test_pods_waiting_briefly_or_held_on_purpose_are_not_problems(monkeypatch):
+    just_now = pa.datetime.now(pa.timezone.utc).isoformat().replace("+00:00", "Z")
+    issues, _ = _collect(monkeypatch, [
+        _pending("autoscaling-wait", since=just_now),  # the autoscaler may still add a node
+        _pending("gated", reason="SchedulingGated"),
+        _pending("stuck"),
+    ])
+    assert set(issues) == {"stuck"}
+
+
+def test_event_lookups_for_pending_pods_are_capped(monkeypatch):
+    many = [_pending(f"batch-{i}") for i in range(pa.MAX_PENDING_EVENT_FETCHES + 15)]
+    issues, events = _collect(monkeypatch, many)
+    assert len(issues) == len(many)
+    assert len(events) == pa.MAX_PENDING_EVENT_FETCHES
+
+
+def test_only_real_deployment_pods_are_reported_as_deployment_pods():
+    rs = {"kind": "ReplicaSet", "name": "shop-6d5f8c9b7", "controller": True}
+    deployment_pod = {"labels": {"pod-template-hash": "6d5f8c9b7"}, "ownerReferences": [rs]}
+    argo_pod = {"labels": {"rollouts-pod-template-hash": "6d5f8c9b7"}, "ownerReferences": [rs]}
+    plain_rs_pod = {"labels": {"app": "shop"}, "ownerReferences": [rs]}
+    assert pa._pod_owner(deployment_pod) == {"owner_kind": "Deployment", "owner_name": "shop"}
+    assert pa._pod_owner(argo_pod) == {"owner_kind": "ReplicaSet", "owner_name": "shop-6d5f8c9b7"}
+    assert pa._pod_owner(plain_rs_pod) == {"owner_kind": "ReplicaSet", "owner_name": "shop-6d5f8c9b7"}
+    assert pa._pod_owner({}) == {"owner_kind": "", "owner_name": ""}
 
 
 def test_both_agent_copies_match():

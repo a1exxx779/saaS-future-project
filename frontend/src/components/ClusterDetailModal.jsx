@@ -23,6 +23,9 @@ import {
   ClusterSecurityTab,
 } from './cluster-detail/ClusterDetailTabs';
 
+// 3 s apart: 5 minutes, longer than the agent needs to verify a fix and report back.
+const TRACK_FIX_MAX_POLLS = 100;
+
 function safeCopyToClipboard(text) {
   if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
     navigator.clipboard.writeText(text).catch(() => {});
@@ -149,6 +152,7 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster =
   }, [clusterId, fetchTokenInfo, fetchRemediationStatus]);
 
   // Follow a fix the agent is running until it reports back, so the result shows without a manual refresh.
+  // The agent can take about 2.5 minutes (pickup, rollout wait, settle, rollback if needed): poll for 5.
   const trackedStatus = trackedActionId
     ? remediationHistory.find((a) => a.action_id === trackedActionId)?.status
     : null;
@@ -159,7 +163,7 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster =
     const timer = setInterval(() => {
       polls += 1;
       fetchRemediationStatus();
-      if (polls >= 60) {
+      if (polls >= TRACK_FIX_MAX_POLLS) {
         clearInterval(timer);
         setTrackedActionId(null);
       }

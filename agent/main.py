@@ -429,18 +429,28 @@ def scan_images_with_trivy(workloads: list[dict]) -> list[dict]:
 
 
 STUCK_TERMINATING_SECONDS = 300
+# A pod can wait briefly for a node while the cluster autoscaler adds one; only report it after this long.
+PENDING_GRACE_SECONDS = 120
+# Events for unschedulable pods are fetched one kubectl call per pod: cap them per scan (a batch job can leave
+# hundreds of pods pending at once).
+MAX_PENDING_EVENT_FETCHES = 20
 
 
 def _pod_owner(metadata: dict) -> dict:
-    """Kind and name of the controller that owns a pod (a ReplicaSet's pods are reported as its Deployment's).
+    """Kind and name of the controller that owns a pod (a Deployment's pods are reported as the Deployment's).
 
-    A pod with no controller reports an empty kind, so the server can tell it from an older agent that sent none.
+    A ReplicaSet belongs to a Deployment only when its pods carry Kubernetes' `pod-template-hash` label; Argo
+    Rollouts (`rollouts-pod-template-hash`) and ReplicaSets created directly are reported as the ReplicaSet, which
+    no fix here can act on. A pod with no controller reports an empty kind, so the server can tell it from an
+    older agent that sent none.
     """
+    labels = metadata.get("labels") or {}
     for ref in metadata.get("ownerReferences") or []:
         if ref.get("controller") and ref.get("kind"):
             kind, name = str(ref["kind"]), str(ref.get("name") or "")
-            if kind == "ReplicaSet" and "-" in name:
-                kind, name = "Deployment", name.rsplit("-", 1)[0]
+            pod_hash = str(labels.get("pod-template-hash") or "")
+            if kind == "ReplicaSet" and pod_hash and name.endswith(f"-{pod_hash}"):
+                kind, name = "Deployment", name[: -len(pod_hash) - 1]
             return {"owner_kind": kind, "owner_name": name}
     return {"owner_kind": "", "owner_name": ""}
 
@@ -495,6 +505,7 @@ def collect_cluster_telemetry(cluster_name: str):
         })
 
     issues = []
+    pending_event_fetches = 0
     workloads = []
     security_findings = []
     seen_pods = set()
@@ -581,6 +592,12 @@ def collect_cluster_telemetry(cluster_name: str):
             (c for c in status.get("conditions") or [] if c.get("type") == "PodScheduled" and c.get("status") == "False"),
             None,
         )
+        # Scheduling gates hold a pod back on purpose; that isn't a failure.
+        if unsched and unsched.get("reason") == "SchedulingGated":
+            unsched = None
+        waiting_for = (
+            _seconds_since(unsched.get("lastTransitionTime") or metadata.get("creationTimestamp")) if unsched else 0.0
+        )
         if stuck_for > STUCK_TERMINATING_SECONDS and metadata.get("finalizers"):
             seen_pods.add(pod_name)
             issues.append({
@@ -596,8 +613,12 @@ def collect_cluster_telemetry(cluster_name: str):
                 "node_name": spec.get("nodeName"),
                 **owner,
             })
-        elif phase == "Pending" and unsched:
+        elif phase == "Pending" and unsched and waiting_for >= PENDING_GRACE_SECONDS:
             seen_pods.add(pod_name)
+            events = None
+            if pending_event_fetches < MAX_PENDING_EVENT_FETCHES:
+                pending_event_fetches += 1
+                events = fetch_pod_events(pod_name, ns, limit=3) or None
             issues.append({
                 "pod_name": pod_name,
                 "namespace": ns,
@@ -605,7 +626,7 @@ def collect_cluster_telemetry(cluster_name: str):
                 "restart_count": 0,
                 "message": unsched.get("message") or "No node can run this pod.",
                 "last_reason": unsched.get("reason") or "Unschedulable",
-                "recent_events": fetch_pod_events(pod_name, ns, limit=3) or None,
+                "recent_events": events,
                 **owner,
             })
 
@@ -1161,27 +1182,31 @@ def execute_and_verify_remediation(
                     f"Pod {pod} isn't managed by a Deployment, StatefulSet or DaemonSet, so there is nothing to "
                     f"{'replace it' if action == 'delete' else action.replace('_', ' ')}. Nothing was changed."
                 )
-            elif action == "delete":
-                exec_ok = run(["delete", "pod", pod, "-n", ns, "--wait=false"])
-            elif action == "scale_memory":
-                limit, container, note = plan_memory_increase(
-                    _kubectl_get([kind, name, "-n", ns]), pick_crashing_container(pod_obj), task.get("target_memory_limit")
-                )
-                add(note)
-                if limit and container:
-                    # Changing the pod template starts a rolling update by itself.
-                    exec_ok = run(["set", "resources", f"{kind}/{name}", "-n", ns, "-c", container, f"--limits=memory={limit}"])
-            elif action == "restart":
-                exec_ok = run(["rollout", "restart", f"{kind}/{name}", "-n", ns])
             else:
-                exec_ok = run(["rollout", "undo", f"{kind}/{name}", "-n", ns])
+                # One change at a time per workload: a rollback undoing a failed rollout must not revert another
+                # fix's change, and a second memory raise must start from the first one's result.
+                with _workload_lock(f"{ns}/{kind}/{name}"):
+                    if action == "delete":
+                        exec_ok = run(["delete", "pod", pod, "-n", ns, "--wait=false"])
+                    elif action == "scale_memory":
+                        limit, container, note = plan_memory_increase(
+                            _kubectl_get([kind, name, "-n", ns]), pick_crashing_container(pod_obj), task.get("target_memory_limit")
+                        )
+                        add(note)
+                        if limit and container:
+                            # Changing the pod template starts a rolling update by itself.
+                            exec_ok = run(["set", "resources", f"{kind}/{name}", "-n", ns, "-c", container, f"--limits=memory={limit}"])
+                    elif action == "restart":
+                        exec_ok = run(["rollout", "restart", f"{kind}/{name}", "-n", ns])
+                    else:
+                        exec_ok = run(["rollout", "undo", f"{kind}/{name}", "-n", ns])
 
-            if exec_ok and kind:
-                rolled_out, verified, check = verify_workload(kind, name, ns, rollout_timeout)
-                add(check)
-                if not rolled_out and action in ("restart", "scale_memory"):
-                    rolled_back = run(["rollout", "undo", f"{kind}/{name}", "-n", ns])
-                    add("Rolled back to the previous version." if rolled_back else "Rolling back failed too.")
+                    if exec_ok:
+                        rolled_out, verified, check = verify_workload(kind, name, ns, rollout_timeout)
+                        add(check)
+                        if not rolled_out and action in ("restart", "scale_memory"):
+                            rolled_back = run(["rollout", "undo", f"{kind}/{name}", "-n", ns])
+                            add("Rolled back to the previous version." if rolled_back else "Rolling back failed too.")
         elif action == "clear_finalizers":
             exec_ok = run(["patch", "pod", pod, "-n", ns, "--type=merge", "-p", '{"metadata":{"finalizers":null}}'])
             if exec_ok:
@@ -1222,6 +1247,13 @@ def execute_and_verify_remediation(
 
 _RUNNING_ACTIONS: set[str] = set()
 _RUNNING_LOCK = threading.Lock()
+_WORKLOAD_LOCKS: dict[str, threading.Lock] = {}
+
+
+def _workload_lock(key: str) -> threading.Lock:
+    """The lock that serializes changes to one workload ("namespace/kind/name")."""
+    with _RUNNING_LOCK:
+        return _WORKLOAD_LOCKS.setdefault(key, threading.Lock())
 
 
 def start_remediation_task(task: dict, cluster_name: str, target_url: str, token: str, cluster_id: str | None) -> bool:

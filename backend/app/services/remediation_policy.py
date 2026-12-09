@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.db.models import IncidentEventDB, RemediationActionDB, RemediationPolicyDB
 from app.services.ai_gateway import _resolve_ai_config
+from app.services.fix_planner import same_workload
 from app.services.self_healing import compute_scaled_memory_limit, execute_self_healing
 
 # Every action the server and agent know how to execute. Anything else (e.g. free text from an LLM) is rejected,
@@ -34,6 +35,9 @@ DEFAULT_ALLOWED_ACTIONS = [
 ]
 
 DEFAULT_POLICY_MODE = "approve"
+
+# Actions on a single pod; every other action changes the whole workload.
+_POD_LEVEL_ACTIONS = frozenset({"clear_finalizers", "delete"})
 
 # System namespaces a "*" namespace allowlist does not cover; they must be listed explicitly to be remediated.
 PROTECTED_NAMESPACES = frozenset({"kube-system", "kube-public", "kube-node-lease"})
@@ -318,16 +322,26 @@ def evaluate_and_queue_remediation(
             "reason": f"Action '{canonical_action}' is not in policy allowed_actions",
         }
 
-    existing_rem = (
+    # One open fix per workload, not per pod, for fixes that replace every pod of the workload: two at once could
+    # undo each other (an automatic rollback of one reverting the other's change) or stack memory raises.
+    # Clearing finalizers and deleting act on one pod, so those only collide with the same pod.
+    def _collides(other: RemediationActionDB) -> bool:
+        other_action = normalize_action_name(other.action_type or "")
+        if canonical_action in _POD_LEVEL_ACTIONS or other_action in _POD_LEVEL_ACTIONS:
+            return other.pod_name == pod_name
+        return same_workload(other.pod_name, pod_name)
+
+    open_actions = (
         db.query(RemediationActionDB)
         .filter(
             RemediationActionDB.cluster_id == cluster_id,
-            RemediationActionDB.pod_name == pod_name,
             RemediationActionDB.namespace == namespace,
             RemediationActionDB.status.in_(["PENDING", "PENDING_APPROVAL", "DISPATCHED"]),
         )
-        .first()
+        .order_by(RemediationActionDB.queued_at.asc())
+        .all()
     )
+    existing_rem = next((a for a in open_actions if _collides(a)), None)
     if existing_rem:
         return {"queued": False, "status": existing_rem.status, "action_id": existing_rem.id, "deduplicated": True}
 
@@ -371,6 +385,9 @@ def evaluate_and_queue_remediation(
             queued_at=now_iso,
         )
     )
+    # Sessions don't autoflush: without this, a second issue of the same workload in the same telemetry push
+    # wouldn't see this action and would queue a duplicate.
+    db.flush()
     record_incident_event(
         db,
         cluster_id=cluster_id,

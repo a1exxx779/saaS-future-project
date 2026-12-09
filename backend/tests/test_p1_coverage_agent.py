@@ -142,7 +142,7 @@ def test_agent_pvc_trivy_and_collect_cluster_telemetry(monkeypatch):
                 "spec": {"containers": [{"name": "c", "image": "app:1.0"}]},
                 "status": {
                     "phase": "Pending",
-                    "conditions": [{"type": "PodScheduled", "status": "False", "reason": "Unschedulable", "message": "0/2 nodes available"}],
+                    "conditions": [{"type": "PodScheduled", "status": "False", "reason": "Unschedulable", "lastTransitionTime": "2020-01-01T00:00:00Z", "message": "0/2 nodes available"}],
                     "containerStatuses": [],
                 },
             },

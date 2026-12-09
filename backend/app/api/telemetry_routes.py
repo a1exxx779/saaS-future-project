@@ -329,6 +329,43 @@ async def stream_live_telemetry_events(
 _MAX_TELEMETRY_PUSH_BYTES = 5 * 1024 * 1024
 
 
+# An agent reports every action it runs. Agents from 1.2 verify in the background for up to about 2.5 minutes,
+# so a missing report is only treated as lost after this long.
+UNREPORTED_ACTION_TIMEOUT_SECONDS = 600
+
+
+def _expire_unreported_actions(db: Session, c_id: str, active_issue_pods: Optional[set], now_iso: str) -> None:
+    """Marks actions the agent never reported on as UNVERIFIED (never COMPLETED: nobody checked the fix worked).
+
+    A pod name dropping out of the issue list is not proof of a fix: a restart or rollback replaces the pod, so its
+    name disappears even while the new pods crash. A late report from the agent still overwrites this.
+    """
+    now = datetime.now(timezone.utc)
+    for act in db.query(RemediationActionDB).filter(
+        RemediationActionDB.cluster_id == c_id, RemediationActionDB.status == "DISPATCHED"
+    ):
+        try:
+            dispatched = datetime.fromisoformat(str(act.dispatched_at).replace("Z", "+00:00"))
+            if dispatched.tzinfo is None:
+                dispatched = dispatched.replace(tzinfo=timezone.utc)
+        except ValueError:
+            continue
+        if (now - dispatched).total_seconds() < UNREPORTED_ACTION_TIMEOUT_SECONDS:
+            continue
+        if active_issue_pods is None:
+            seen = "The pod's current state is unknown."
+        elif act.pod_name in active_issue_pods:
+            seen = "The pod still shows the error."
+        else:
+            seen = "The pod no longer shows the error, but a replaced pod can fail under a new name."
+        act.status = "UNVERIFIED"
+        act.completed_at = now_iso
+        act.verification_details = (
+            f"The agent didn't report a result within {UNREPORTED_ACTION_TIMEOUT_SECONDS // 60} minutes, "
+            f"so the fix wasn't confirmed. {seen}"
+        )
+
+
 # Telemetry Ingestion Endpoint
 def _ingest_telemetry_db_sync(
     db: Session,
@@ -546,11 +583,8 @@ def _ingest_telemetry_db_sync(
                     ts=now_iso,
                 )
 
-        dispatched_actions = db.query(RemediationActionDB).filter(RemediationActionDB.cluster_id == c_id, RemediationActionDB.status == "DISPATCHED").all()
-        for d_act in dispatched_actions:
-            if d_act.pod_name not in active_issue_pods:
-                d_act.status = "COMPLETED"
-                d_act.completed_at = now_iso
+    issues_known = payload.issues is not None and payload.problematic_pods_count == len(pushed_issues)
+    _expire_unreported_actions(db, c_id, active_issue_pods if issues_known else None, now_iso)
 
     db.commit()
     response_cache.invalidate_cluster(c_id, org_id)

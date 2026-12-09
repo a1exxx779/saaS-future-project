@@ -7,6 +7,7 @@ offered where none would help. Then the API, the agent-result handling and the p
 import hashlib
 import json
 import uuid
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
@@ -129,6 +130,9 @@ def test_owner_reported_by_the_agent_decides_the_target():
     bare = plan_fix(_issue("CrashLoopBackOff", restart_count=4, owner_kind="", owner_name=""), [_dep()])
     assert bare["kind"] == NOT_A_DEPLOYMENT and bare["action"] is None
     assert "Deployment, StatefulSet or DaemonSet" in bare["problem"] + bare["fix"]
+    # An Argo Rollout's pods are reported as their ReplicaSet: no Deployment to restart, so no button that fails.
+    argo = plan_fix(_issue("CrashLoopBackOff", restart_count=4, owner_kind="ReplicaSet", owner_name="checkout-api-6d5f8"), [_dep()])
+    assert argo["kind"] == NOT_A_DEPLOYMENT and argo["action"] is None
     # The reported Deployment wins over a guess from the pod name.
     dep = plan_fix(_issue("CrashLoopBackOff", restart_count=4, owner_kind="Deployment", owner_name="checkout-api"), [])
     assert dep["action"] == "restart" and "deployment/checkout-api -n prod" in dep["command"]
@@ -237,6 +241,57 @@ def test_ack_resolves_incidents_only_for_a_verified_fix(verified, cmd, expected_
         db.close()
 
 
+def _push(raw, cid, issues=()):
+    return client.post(
+        "/api/v1/telemetry/push",
+        headers={"X-Zelqora-Agent-Token": raw},
+        json={"cluster_id": cid, "cluster_name": "FP", "overall_status": "Healthy", "total_nodes": 1, "ready_nodes": 1,
+              "total_pods": 3, "problematic_pods_count": len(issues), "issues": list(issues)},
+    )
+
+
+def test_a_fix_is_never_marked_done_because_its_pod_name_disappeared():
+    # The restarted pod gets a new name, so its old name drops out of the issues while the agent is still
+    # checking the new pods. That alone must not count as a fix.
+    from app.api.telemetry_routes import UNREPORTED_ACTION_TIMEOUT_SECONDS
+
+    db = SessionLocal()
+    cid, raw = _ack_setup(db, "restart")
+    act_id = f"act-{cid}"
+    try:
+        act = db.query(RemediationActionDB).filter(RemediationActionDB.id == act_id).first()
+        act.dispatched_at = datetime.now(timezone.utc).isoformat()
+        db.commit()
+        assert _push(raw, cid).status_code == 200
+        db.expire_all()
+        assert db.query(RemediationActionDB).filter(RemediationActionDB.id == act_id).first().status == "DISPATCHED"
+
+        # No report at all after the timeout: not confirmed, and never COMPLETED.
+        act = db.query(RemediationActionDB).filter(RemediationActionDB.id == act_id).first()
+        act.dispatched_at = (datetime.now(timezone.utc) - timedelta(seconds=UNREPORTED_ACTION_TIMEOUT_SECONDS + 60)).isoformat()
+        db.commit()
+        assert _push(raw, cid).status_code == 200
+        db.expire_all()
+        act = db.query(RemediationActionDB).filter(RemediationActionDB.id == act_id).first()
+        assert act.status == "UNVERIFIED"
+        assert "didn't report a result" in act.verification_details
+
+        # A late report from the agent still decides the outcome.
+        res = client.post(
+            "/api/v1/telemetry/remediation-ack",
+            headers={"X-Zelqora-Agent-Token": raw},
+            json={"action_id": act_id, "cluster_id": cid, "cluster_name": "FP", "pod_name": POD, "namespace": "prod",
+                  "action_type": "restart", "status": "COMPLETED", "verified": True, "rolled_back": False,
+                  "executed_command": "kubectl rollout restart deployment/checkout-api -n prod"},
+        )
+        assert res.status_code == 200
+        db.expire_all()
+        assert db.query(RemediationActionDB).filter(RemediationActionDB.id == act_id).first().status == "COMPLETED"
+    finally:
+        _cleanup(db, cid)
+        db.close()
+
+
 def _with_user(org_id):
     user = UserDB(id=f"u-{uuid.uuid4().hex[:8]}", email=f"fp-{uuid.uuid4().hex[:8]}@example.com", hashed_password="x",
                   role="admin", org_id=org_id)
@@ -323,6 +378,35 @@ def test_auto_heal_never_clears_finalizers_without_approval():
         by_human = evaluate_and_queue_remediation(pod_name="stuck-2", action_type="clear_finalizers",
                                                   initiated_by="human", **common)
         assert by_human["status"] == "PENDING"
+    finally:
+        db.query(RemediationActionDB).filter(RemediationActionDB.cluster_id == cid).delete()
+        db.query(ClusterDB).filter(ClusterDB.id == cid).delete()
+        db.commit()
+        db.close()
+
+
+def test_one_open_fix_per_workload_but_per_pod_for_pod_actions():
+    db = SessionLocal()
+    cid = f"c-fp-{uuid.uuid4().hex[:8]}"
+    try:
+        db.add(ClusterDB(id=cid, name="FP", org_id="org-default", connection_mode="agent-push"))
+        db.commit()
+        common = dict(db=db, cluster_id=cid, org_id="org-default", namespace="prod", initiated_by="human",
+                      respect_ai_toggle=False)
+        first = evaluate_and_queue_remediation(pod_name="checkout-api-7b89f5d69-x92kl", action_type="restart", **common)
+        assert first["status"] == "PENDING" and not first.get("deduplicated")
+        # Another replica of the same Deployment: the open restart already covers it.
+        twin = evaluate_and_queue_remediation(pod_name="checkout-api-7b89f5d69-q7rtz", action_type="scale_memory", **common)
+        assert twin.get("deduplicated") and twin["action_id"] == first["action_id"]
+        # A different app whose name starts the same way is a different workload.
+        other = evaluate_and_queue_remediation(pod_name="checkout-api-gateway-6c9d8f7b5-ab12c", action_type="restart", **common)
+        assert not other.get("deduplicated")
+        # Pod-level fixes only collide with the same pod.
+        stuck_a = evaluate_and_queue_remediation(pod_name="db-0", action_type="clear_finalizers", **common)
+        stuck_b = evaluate_and_queue_remediation(pod_name="db-1", action_type="clear_finalizers", **common)
+        assert not stuck_a.get("deduplicated") and not stuck_b.get("deduplicated")
+        again = evaluate_and_queue_remediation(pod_name="db-0", action_type="purge_finalizers", **common)
+        assert again.get("deduplicated") and again["action_id"] == stuck_a["action_id"]
     finally:
         db.query(RemediationActionDB).filter(RemediationActionDB.cluster_id == cid).delete()
         db.query(ClusterDB).filter(ClusterDB.id == cid).delete()
