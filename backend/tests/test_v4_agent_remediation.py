@@ -101,6 +101,40 @@ def test_pods_still_failing_after_the_rollout_are_not_verified(k8s):
     assert "OOMKilled again" in ack["verification_details"]
 
 
+def test_crash_loop_between_restarts_is_not_verified(k8s):
+    # Seen in KinD: with no readiness probe the rollout "finishes" the moment the container starts, and when the
+    # agent looks, the container has just exited (state terminated, not yet waiting in CrashLoopBackOff).
+    pod = k8s.workload("crasher")
+    k8s.after_rollout = lambda: k8s.set_pod_statuses(
+        "prod", "crasher", [container_status(restarts=1, terminated=("Error", 1), last_reason="Error")]
+    )
+    ack = run(task("restart", pod))
+    assert ack["status"] == "COMPLETED" and ack["verified"] is False
+    assert "Error (exit code 1)" in ack["verification_details"]
+
+
+def test_a_crash_after_the_change_is_not_verified_but_an_old_one_is_ignored(k8s):
+    now = pa.datetime.now(pa.timezone.utc).isoformat().replace("+00:00", "Z")
+    pod = k8s.workload("api")
+    k8s.after_rollout = lambda: k8s.set_pod_statuses(
+        "prod", "api", [container_status(restarts=2, last_reason="Error", finished_at=now)]
+    )
+    ack = run(task("restart", pod))
+    assert ack["verified"] is False and "Error again (exit code 1)" in ack["verification_details"]
+
+    pod = k8s.workload("web")
+    k8s.after_rollout = lambda: k8s.set_pod_statuses(
+        "prod", "web", [container_status(restarts=3, last_reason="Error", finished_at="2020-01-01T00:00:00Z")]
+    )
+    ack = run(task("restart", pod))
+    assert ack["status"] == "COMPLETED" and ack["verified"] is True
+
+
+def test_a_container_that_finished_cleanly_is_not_a_failure():
+    done = {"metadata": {"name": "p"}, "status": {"containerStatuses": [container_status(terminated=("Completed", 0))]}}
+    assert pa.pod_failure(done) is None
+
+
 def test_rollout_that_never_gets_ready_is_undone(k8s):
     pod = k8s.workload("checkout")
     k8s.fail.append(("rollout status", proc(1, "", "error: timed out waiting for the condition")))
