@@ -314,7 +314,7 @@ async def stream_live_telemetry_events(
                 try:
                     event_data = await asyncio.wait_for(queue.get(), timeout=12.0)
                     evt_org = event_data.get("org_id") if isinstance(event_data, dict) else None
-                    if evt_org and evt_org != user_org_id:
+                    if evt_org != user_org_id:  # an event without an organization is nobody's, not everyone's
                         continue
                     count += 1
                     yield f"data: {json.dumps(event_data)}\n\n"

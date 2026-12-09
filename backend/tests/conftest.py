@@ -15,6 +15,7 @@ from app.db.database import Base, engine  # noqa: E402
 # before rows can belong to it; a test that needs a fresh tenant creates its own (tests/db_cleanup.ensure_orgs).
 TEST_ORG_IDS = (
     "org-default",
+    "org-unknown",
     "org-alpha",
     "org-beta",
     "org-phase3",

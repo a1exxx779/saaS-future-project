@@ -15,6 +15,10 @@ DEFAULT_ORG_ID = "org-default"
 DEFAULT_ORG_NAME = "Default organization"
 # Rows from before organizations existed that no parent row could attribute to a tenant. Nobody belongs to it.
 UNASSIGNED_ORG_ID = "org-unassigned"
+# Failed sign-ins for an email with no account have no tenant; their audit events are kept here. Nobody belongs to it.
+UNKNOWN_ACCOUNT_ORG_ID = "org-unknown"
+# Organizations every database has (migrations 014 and 015; init_db for development databases).
+SYSTEM_ORGANIZATIONS = {DEFAULT_ORG_ID: DEFAULT_ORG_NAME, UNKNOWN_ACCOUNT_ORG_ID: "Sign-in attempts for unknown accounts"}
 
 
 def require_org_id(org_id: str | None) -> str:

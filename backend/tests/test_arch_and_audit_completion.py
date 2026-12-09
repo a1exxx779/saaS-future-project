@@ -50,7 +50,7 @@ def _cleanup_cluster(db, cluster_id: str, sig: str | None = None):
 
 
 def test_sse_stream_filters_by_org_id():
-    """SSE stream must drop events from other orgs and deliver matching org_id events."""
+    """SSE stream must drop events from other orgs and events with no org, and deliver matching org_id events."""
 
     async def _run():
         user = SimpleNamespace(org_id="org-alpha")
@@ -59,6 +59,7 @@ def test_sse_stream_filters_by_org_id():
         async def _produce():
             await asyncio.sleep(0.05)
             await broadcaster._fanout_local({"event": "LEAK_TEST", "org_id": "org-beta"})
+            await broadcaster._fanout_local({"event": "NO_ORG_LEAK_TEST"})  # used to reach every tenant
             await broadcaster._fanout_local({"event": "SAFE_TEST", "org_id": "org-alpha"})
 
         producer = asyncio.create_task(_produce())

@@ -26,7 +26,7 @@ Last verified: 2026-12-09 against `main` at `9190da3`. Each entry is marked:
   - Postgres 16 in compose and in CI's Postgres job; SQLite is the default for local development and tests (`DATABASE_URL` default `sqlite:///./k8s_pulse.db`).
   - SQLite connections turn on foreign-key checks (`enforce_sqlite_foreign_keys` in `app/db/database.py`), so a write Postgres rejects fails locally too. Test cleanup deletes children before their cluster with `tests/db_cleanup.purge_clusters`.
   - Timestamp columns are `timestamptz` on Postgres and ISO-8601 text on SQLite, which has no date type; `alembic/env.py` treats the two as equal on SQLite only.
-  - Schema: Alembic, 15 migrations in `backend/alembic/versions`. The backend image runs `alembic upgrade head` before starting uvicorn.
+  - Schema: Alembic, 16 migrations in `backend/alembic/versions`. The backend image runs `alembic upgrade head` before starting uvicorn.
   - In development (`ENVIRONMENT` = development/dev/local), `app/db/database.py` instead runs `create_all` plus hand-written `ALTER TABLE` statements.
 - **Cache, queue and rate limiting:** Redis 7 (optional; `REDIS_URL`). Rate limiting and login lockout use Redis when it is configured and fall back to per-process memory. The response cache (`core/cache.py`) and the revoked-token cache are per-process memory; revoked tokens are also persisted in the `revoked_tokens` table.
 - **Kubernetes access.** There are two connection modes:
@@ -105,7 +105,7 @@ Last verified: 2026-12-09 against `main` at `9190da3`. Each entry is marked:
 
 ## Tenant isolation (verified)
 - Tenancy is an `org_id` string column on 12 tables. Each is `NOT NULL` with a foreign key to `organizations.id` (migration `014_organizations`). Org IDs never change: they are in audit-chain hashes and JWTs.
-- Migration 014 gave rows without an org their parent's org (a cluster takes its owner's, cluster children take the cluster's). Rows with no such parent went to `org-unassigned`, which has no members; the migration logs the counts.
+- Migration 014 gave rows without an org their parent's org (a cluster takes its owner's, cluster children take the cluster's). Rows with no such parent went to `org-unassigned`, which has no members; the migration logs the counts. Failed sign-ins for unknown emails are audited under `org-unknown` (no members; created by migration 015).
 - Reads go through `scoped_query` / `get_scoped_cluster` (`core/rbac.py`), which return 404 for another org's cluster.
 - `scoped_query` matches `org_id` exactly; the old NULL-row fallback for `org-default` is gone. Self-registration creates an organization with id `org-<uuid4>` (`services/organizations.py`); invited users join the inviter's org; OIDC sign-in creates its operator-configured org if missing.
 - `org_id` columns have no default, and code doesn't fall back to `org-default`: a missing org raises (`require_org_id`), and `scoped_query` refuses a user without one (403).
