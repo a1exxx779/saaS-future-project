@@ -42,6 +42,8 @@ _CONFIG_STATUSES = {"createcontainerconfigerror", "createcontainererror"}
 _PENDING_STATUSES = {"pending", "unschedulable", "containercreating", "podinitializing"}
 _CRASH_STATUSES = {"crashloopbackoff", "error", "terminatederror", "terminatedwitherror", "highrestarts", "runcontainererror"}
 _DEPLOYMENT_ACTIONS = {"restart", "rollback", "scale_memory"}
+# Controllers whose pods the agent can restart, roll back and resize (kubectl kind for each).
+_WORKLOAD_KINDS = {"Deployment": "deployment", "StatefulSet": "statefulset", "DaemonSet": "daemonset"}
 
 _IMAGE_DENIED_HINTS = ("unauthorized", "authentication required", "pull access denied", "access denied", "denied:", "forbidden", "no basic auth")
 _IMAGE_MISSING_HINTS = ("not found", "manifest unknown", "does not exist", "invalid reference format", "invalidimagename")
@@ -121,9 +123,22 @@ def plan_fix(issue: dict, deployments: Iterable[Any] = ()) -> dict[str, Any]:
     all_text = _text(status_raw, reason, message, *events)
 
     deployments = [d for d in (deployments or []) if isinstance(d, dict)]
-    dep = find_deployment(deployments, ns, pod) if pod else None
+    # Agents from 1.2 report the pod's controller; older ones don't (None), and then the deployment report decides.
+    owner_kind = issue.get("owner_kind")
+    owner_name = issue.get("owner_name") or ""
+    dep = None
+    if owner_kind == "Deployment" and owner_name:
+        dep = find_deployment(deployments, ns, owner_name)
+    elif pod and owner_kind is None:
+        dep = find_deployment(deployments, ns, pod)
     dep_name = (dep or {}).get("name") or _infer_name(pod)
     target = f"deployment/{dep_name} -n {ns}"
+    if owner_kind in _WORKLOAD_KINDS and owner_name:
+        dep_name, target = owner_name, f"{_WORKLOAD_KINDS[owner_kind]}/{owner_name} -n {ns}"
+    if owner_kind is None:
+        no_workload = bool(deployments) and dep is None
+    else:
+        no_workload = owner_kind not in _WORKLOAD_KINDS
     describe = f"kubectl describe pod {pod} -n {ns}"
     c_label = f"container '{container}'" if container else "the container"
 
@@ -168,7 +183,7 @@ def plan_fix(issue: dict, deployments: Iterable[Any] = ()) -> dict[str, Any]:
     probe_failed = any("probe failed" in e.lower() for e in events)
     oom_reported = "oomkill" in _text(reason, message, *events)
     if oom_reported or ((status == "oomkilled" or "137" in reason) and not probe_failed):
-        if dep is None and deployments:
+        if no_workload:
             return _not_a_deployment(pod, ns, describe, "ran out of memory")
         return _plan(
             OOM_KILLED,
@@ -196,7 +211,7 @@ def plan_fix(issue: dict, deployments: Iterable[Any] = ()) -> dict[str, Any]:
                 "Check that the image name and tag exist in the registry.",
                 describe,
             )
-        if dep is None and deployments:
+        if no_workload:
             return _not_a_deployment(pod, ns, describe, "can't download its image")
         kind = IMAGE_NOT_FOUND if any(h in all_text for h in _IMAGE_MISSING_HINTS) else IMAGE_PULL
         return _plan(
@@ -248,7 +263,7 @@ def plan_fix(issue: dict, deployments: Iterable[Any] = ()) -> dict[str, Any]:
     if status in _CRASH_STATUSES or status.startswith("exit") or "back-off" in all_text or issue.get("restart_count", 0):
         log_err = _first_log_error(issue.get("log_tail"))
         why = f" The last error in its log: `{log_err}`" if log_err else ""
-        if dep is None and deployments:
+        if no_workload:
             return _not_a_deployment(pod, ns, describe, "keeps crashing")
         if _rollout_stalled(dep):
             return _plan(
@@ -280,9 +295,10 @@ def plan_fix(issue: dict, deployments: Iterable[Any] = ()) -> dict[str, Any]:
 def _not_a_deployment(pod: str, ns: str, describe: str, what: str) -> dict[str, Any]:
     return _plan(
         NOT_A_DEPLOYMENT,
-        f"Pod {pod} {what}, but it isn't part of a Deployment that ZELQORA can see (it may belong to a "
-        "StatefulSet, DaemonSet or Job).",
-        "Self-heal only changes Deployments today. Fix the workload that owns this pod.",
+        f"Pod {pod} {what}, but it isn't part of a Deployment, StatefulSet or DaemonSet (it may be a Job's pod or "
+        "have no controller).",
+        "Self-heal changes the workload that owns a pod, and this pod has none it can change. Fix the pod's spec "
+        "where it is defined.",
         f"kubectl get pod {pod} -n {ns} -o jsonpath='{{.metadata.ownerReferences}}'",
     )
 

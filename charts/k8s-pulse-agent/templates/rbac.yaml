@@ -17,9 +17,10 @@ rules:
   - apiGroups: [""]
     resources: ["nodes", "pods", "pods/log", "namespaces", "events", "configmaps", "persistentvolumeclaims"]
     verbs: ["get", "list", "watch"]
-  # Workload read access incl. ReplicaSets (required by `kubectl rollout status/undo` revision lookup)
+  # Workload read access. The agent follows each pod's ownerReferences (pod -> ReplicaSet -> Deployment) to find
+  # what to fix; ReplicaSets and ControllerRevisions hold the revisions `kubectl rollout status/undo` reads.
   - apiGroups: ["apps"]
-    resources: ["deployments", "replicasets", "statefulsets", "daemonsets"]
+    resources: ["deployments", "replicasets", "statefulsets", "daemonsets", "controllerrevisions"]
     verbs: ["get", "list", "watch"]
   - apiGroups: ["metrics.k8s.io"]
     resources: ["pods", "nodes"]
@@ -29,9 +30,9 @@ rules:
   - apiGroups: [""]
     resources: ["pods"]
     verbs: ["delete", "patch"]
-  # Remediation: rollout restart / set resources (patch, update) and rollout undo (replicasets)
+  # Remediation: rollout restart / set resources / rollout undo on the pod's owner (patch, update)
   - apiGroups: ["apps"]
-    resources: ["deployments"]
+    resources: ["deployments", "statefulsets", "daemonsets"]
     verbs: ["patch", "update"]
   - apiGroups: ["apps"]
     resources: ["replicasets"]

@@ -32,6 +32,7 @@ from app.services.audit import (
     record_audit_event,
     verify_org_audit_chain,
 )
+from tests.agent_fakes import FakeCluster
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -158,10 +159,9 @@ def test_c2a_agent_ack_payload_includes_cluster_id_and_payload_slicing(monkeypat
 
     captured: list[dict] = []
 
-    def _fake_run(cmd, **kwargs):
-        # `kubectl get pod` after delete returns NotFound -> treated as verified
-        rc = 1 if cmd[:3] == ["kubectl", "get", "pod"] else 0
-        return SimpleNamespace(returncode=rc, stdout="ok", stderr="")
+    cluster = FakeCluster()
+    cluster.workload("api", ns="default", pod_name="api-1")
+    cluster.pod("api-2", ns="default", labels={"app": "api"}, owner={"kind": "ReplicaSet", "name": "api-7b89f5d69", "controller": True})
 
     class _Resp:
         status = 200
@@ -176,7 +176,7 @@ def test_c2a_agent_ack_payload_includes_cluster_id_and_payload_slicing(monkeypat
         captured.append(json.loads(req.data.decode("utf-8")))
         return _Resp()
 
-    monkeypatch.setattr(push_agent.subprocess, "run", _fake_run)
+    monkeypatch.setattr(push_agent.subprocess, "run", cluster)
     monkeypatch.setattr(push_agent.urllib.request, "urlopen", _fake_urlopen)
 
     ack = push_agent.execute_and_verify_remediation(

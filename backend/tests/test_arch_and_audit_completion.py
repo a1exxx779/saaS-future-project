@@ -32,6 +32,7 @@ from app.main import RateLimitMiddleware, app
 from app.services.ai_gateway import _AI_CONFIG, call_copilot_chat, update_ai_config
 from app.services.cost_radar import calculate_idle_cost_leaks
 from app.services.security_audit import run_cluster_security_audit
+from tests.agent_fakes import FakeCluster
 
 
 def _cleanup_cluster(db, cluster_id: str, sig: str | None = None):
@@ -129,12 +130,13 @@ def test_hmac_action_signing_and_agent_verification():
         assert verify_action_signature(task, raw_token) is True
         assert compute_action_signature(task, token_hash) == task["signature"]
 
-        # Valid signed task executes kubectl
-        fake_ok = MagicMock(returncode=0, stdout="restarted", stderr="")
-        with patch("app.agent.push_agent.subprocess.run", return_value=fake_ok) as mock_sub:
+        # Valid signed task executes kubectl on the pod's Deployment
+        cluster = FakeCluster()
+        cluster.workload("checkout", ns="default", pod_name="checkout-1")
+        with patch("app.agent.push_agent.subprocess.run", cluster):
             ack_ok = execute_and_verify_remediation(task, cluster_name="hmac-cluster", target_push_url=None, token=raw_token)
         assert ack_ok["status"] == "COMPLETED"
-        assert mock_sub.called
+        assert cluster.ran("rollout restart deployment/checkout -n default")
 
         # Tampered pod_name fails HMAC verification before touching subprocess
         tampered = dict(task, pod_name="evil-pod")

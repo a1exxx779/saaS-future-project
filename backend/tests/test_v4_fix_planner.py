@@ -119,6 +119,24 @@ def test_without_deployment_data_the_pod_name_is_used():
     assert "deployment/checkout-api" in plan["command"]
 
 
+def test_owner_reported_by_the_agent_decides_the_target():
+    # Agents from 1.2 send the pod's controller: a StatefulSet is fixed through the StatefulSet.
+    sts = _issue("CrashLoopBackOff", last_reason="OOMKilled", owner_kind="StatefulSet", owner_name="postgres")
+    plan = plan_fix({**sts, "pod_name": "postgres-0"}, [])
+    assert plan["kind"] == OOM_KILLED and plan["action"] == "scale_memory"
+    assert "statefulset/postgres -n prod" in plan["command"]
+    # A pod with no controller can't be fixed by changing a workload, whatever the deployment report says.
+    bare = plan_fix(_issue("CrashLoopBackOff", restart_count=4, owner_kind="", owner_name=""), [_dep()])
+    assert bare["kind"] == NOT_A_DEPLOYMENT and bare["action"] is None
+    assert "Deployment, StatefulSet or DaemonSet" in bare["problem"] + bare["fix"]
+    # The reported Deployment wins over a guess from the pod name.
+    dep = plan_fix(_issue("CrashLoopBackOff", restart_count=4, owner_kind="Deployment", owner_name="checkout-api"), [])
+    assert dep["action"] == "restart" and "deployment/checkout-api -n prod" in dep["command"]
+    odd = _issue("ImagePullBackOff", message="manifest unknown: not found", owner_kind="Deployment", owner_name="web", pod_name="web-6c5d-abcde")
+    plan = plan_fix(odd, [{"name": "web", "namespace": "prod", "revision": 2}])
+    assert plan["action"] == "rollback" and "deployment/web -n prod" in plan["command"]
+
+
 def test_built_in_diagnosis_is_the_plan():
     diag = diagnose_pod_issue(pod_name=POD, namespace="prod", status="Pending",
                               recent_events=["0/3 nodes are available: 3 Insufficient cpu."])

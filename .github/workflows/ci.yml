@@ -206,7 +206,7 @@ jobs:
   live-kind-k8s-e2e:
     name: Live Kubernetes (KinD) Autonomous Remediation E2E
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
 
@@ -281,7 +281,8 @@ jobs:
           AGENT_TOKEN=$(echo "$REG_RES" | python3 -c "import sys,json; print(json.load(sys.stdin)['agent_token'])")
 
           # 3. Start ZELQORA Outbound Agent with dynamic per-cluster token
-          python -u agent.py --cluster="Live KinD Fleet" --cluster-id="$CLUSTER_ID" --token="$AGENT_TOKEN" --url=http://127.0.0.1:8000/api/v1/telemetry/push --interval=2 > agent.log 2>&1 &
+          # Rollouts that never get ready (the crash-loop scenario) are undone after a minute instead of two.
+          ROLLOUT_VERIFY_TIMEOUT=60 python -u agent.py --cluster="Live KinD Fleet" --cluster-id="$CLUSTER_ID" --token="$AGENT_TOKEN" --url=http://127.0.0.1:8000/api/v1/telemetry/push --interval=2 > agent.log 2>&1 &
           AGENT_PID=$!
           
           sleep 5
@@ -348,7 +349,17 @@ jobs:
           fi
 
           kubectl get pods -n production -o wide
-          
+
+          # 5. Real broken workloads: each must get the fix that matches its error, and report what really happened
+          if ! python -u scripts/kind_self_heal_e2e.py --api http://127.0.0.1:8000/api/v1 --jwt "$JWT_TOKEN" --cluster-id "$CLUSTER_ID"; then
+            echo "=== Agent logs ==="
+            cat agent.log || true
+            echo "=== Backend logs ==="
+            tail -n 200 uvicorn.log || true
+            kubectl describe pods -n selfheal || true
+            exit 1
+          fi
+
           kill $AGENT_PID $UVICORN_PID 2>/dev/null || true
 
   test-postgres:
