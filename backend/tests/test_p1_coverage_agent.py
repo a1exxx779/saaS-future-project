@@ -9,6 +9,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from tests.agent_fakes import FakeCluster, proc
+
 # Load agent/main.py directly so coverage tracks agent/main.py regardless of PYTHONPATH
 _AGENT_MAIN_PATH = Path(__file__).resolve().parents[2] / "agent" / "main.py"
 _spec = importlib.util.spec_from_file_location("agent.main", _AGENT_MAIN_PATH)
@@ -184,7 +186,9 @@ def test_agent_pvc_trivy_and_collect_cluster_telemetry(monkeypatch):
         assert tel["total_nodes"] == 2
         assert tel["ready_nodes"] == 1
         assert tel["overall_status"] in ("Warning", "Critical")
-        assert len(tel["issues"]) == 2
+        assert len(tel["issues"]) == 3
+        unschedulable = [i for i in tel["issues"] if i.get("last_reason") == "Unschedulable"]
+        assert len(unschedulable) == 1 and unschedulable[0]["owner_kind"] == ""
         assert len(tel["security_findings"]) >= 1
         assert isinstance(tel["pvcs"], list)
 
@@ -214,18 +218,19 @@ def test_agent_remediation_actions_and_verification(monkeypatch):
     assert bad_name_res["status"] == "FAILED"
     assert "Security Guard" in bad_name_res["stderr"]
 
-    # scale_memory -> rollout status fails -> auto-rollback + ACK post
+    # scale_memory -> rollout never gets ready -> undone + ACK posted
     monkeypatch.setenv("ROLLOUT_VERIFY_TIMEOUT", "1")
-    ok_cmd = MagicMock(returncode=0, stdout="ok", stderr="")
-    fail_rollout = MagicMock(returncode=1, stdout="", stderr="rollout timed out")
     fake_resp = MagicMock(status=200)
     fake_resp.__enter__ = lambda s: s
     fake_resp.__exit__ = lambda s, *a: None
 
-    scale_task = {"action_id": "a3", "pod_name": "api-7f8d9b-abcde", "namespace": "default", "action_type": "scale_memory", "target_memory_limit": "512Mi"}
+    cluster = FakeCluster()
+    api_pod = cluster.workload("api", ns="default")
+    cluster.fail.append(("rollout status", proc(1, "", "rollout timed out")))
+    scale_task = {"action_id": "a3", "pod_name": api_pod, "namespace": "default", "action_type": "scale_memory", "target_memory_limit": "512Mi"}
     scale_task["signature"] = agent_mod.compute_action_signature(scale_task, token_hash)
     with (
-        patch("subprocess.run", side_effect=[ok_cmd, ok_cmd, fail_rollout, ok_cmd]),
+        patch("subprocess.run", cluster),
         patch("urllib.request.urlopen", return_value=fake_resp) as mock_ack,
     ):
         res_scale = agent_mod.execute_and_verify_remediation(
@@ -238,15 +243,26 @@ def test_agent_remediation_actions_and_verification(monkeypatch):
         assert res_scale["status"] == "FAILED"
         assert mock_ack.called
 
-    # rollback, clear_finalizers, coredns_reload, delete, and restart (verified)
-    for act_type in ["rollback", "clear_finalizers", "coredns_reload", "delete", "restart"]:
-        t = {"action_id": f"a-{act_type}", "pod_name": "web-7f8d9b-abcde", "namespace": "default", "action_type": act_type}
+    # rollback, coredns_reload, delete and restart on a Deployment's pod are verified
+    for act_type in ["rollback", "coredns_reload", "delete", "restart"]:
+        cluster = FakeCluster()
+        web_pod = cluster.workload("web", ns="default")
+        cluster.workload("coredns", ns="kube-system")
+        t = {"action_id": f"a-{act_type}", "pod_name": web_pod, "namespace": "default", "action_type": act_type}
         t["signature"] = agent_mod.compute_action_signature(t, token_hash)
-        pod_ok = MagicMock(returncode=0, stdout=json.dumps({"status": {"containerStatuses": [{"state": {"running": {}}}]}}), stderr="")
-        with patch("subprocess.run", side_effect=[ok_cmd, pod_ok]):
+        with patch("subprocess.run", cluster):
             res = agent_mod.execute_and_verify_remediation(t, "c1", token=token)
-            assert res["status"] == "COMPLETED"
+            assert res["status"] == "COMPLETED", (act_type, res)
             assert res["verified"] is True
+
+    # clear_finalizers on a stuck pod is verified once the pod is gone
+    cluster = FakeCluster()
+    cluster.pod("stuck-0", ns="default", finalizers=["example.com/hold"])
+    t = {"action_id": "a-fin", "pod_name": "stuck-0", "namespace": "default", "action_type": "clear_finalizers"}
+    t["signature"] = agent_mod.compute_action_signature(t, token_hash)
+    with patch("subprocess.run", cluster), patch("time.sleep"):
+        res = agent_mod.execute_and_verify_remediation(t, "c1", token=token)
+    assert res["status"] == "COMPLETED" and res["verified"] is True
 
 
 def test_agent_trivy_scan_and_main_loop(monkeypatch):
@@ -271,11 +287,9 @@ def test_agent_trivy_scan_and_main_loop(monkeypatch):
         assert len(findings) == 1
         assert findings[0]["check_id"] == "TRIVY_CVE"
 
-    # Exercise compute_scaled_memory_for_deployment & _post_remediation_ack
-    dep_json = json.dumps({"spec": {"template": {"spec": {"containers": [{"resources": {"limits": {"memory": "256Mi"}}}]}}}})
-    with patch("subprocess.run", return_value=MagicMock(returncode=0, stdout=dep_json, stderr="")):
-        lim, req = agent_mod.compute_scaled_memory_for_deployment("api", "default")
-        assert lim == "512Mi" and req == "256Mi"
+    # Exercise plan_memory_increase & _post_remediation_ack
+    dep = {"spec": {"template": {"spec": {"containers": [{"name": "app", "resources": {"limits": {"memory": "256Mi"}}}]}}}}
+    assert agent_mod.plan_memory_increase(dep, "app")[:2] == ("512Mi", "app")
 
     ack_resp = MagicMock(status=200)
     ack_resp.__enter__ = lambda s: s
@@ -303,7 +317,7 @@ def test_agent_trivy_scan_and_main_loop(monkeypatch):
     with (
         patch.object(agent_mod, "collect_cluster_telemetry", return_value=fake_tel),
         patch("urllib.request.urlopen", return_value=push_resp),
-        patch.object(agent_mod, "execute_and_verify_remediation") as mock_exec,
+        patch.object(agent_mod, "start_remediation_task") as mock_exec,
         patch("time.sleep", side_effect=KeyboardInterrupt()),
     ):
         with pytest.raises(KeyboardInterrupt):

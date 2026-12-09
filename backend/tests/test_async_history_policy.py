@@ -3,7 +3,7 @@ import os
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
 
@@ -23,6 +23,7 @@ from app.services.ai_gateway import _AI_CONFIG
 from app.services.analysis_worker import _DIAGNOSIS_CACHE, compute_restart_bucket, process_analysis_job
 from app.services.metrics_trend import purge_expired_metrics
 from app.services.self_healing import compute_scaled_memory_limit
+from tests.agent_fakes import FakeCluster, proc
 
 AGENT_DIR = str(Path(__file__).resolve().parents[2] / "agent")
 if AGENT_DIR not in sys.path:
@@ -346,24 +347,12 @@ def test_step15_policy_approvals_dynamic_memory_and_auto_rollback():
         assert push_res2.json()["pending_actions"][0]["action_id"] == act_id
 
         # 6. Agent rollout verification timeout triggers auto-rollback
-        def fake_subprocess_run(cmd, **kwargs):
-            m = MagicMock()
-            if cmd[:3] == ["kubectl", "rollout", "status"]:
-                m.returncode = 1
-                m.stdout = ""
-                m.stderr = "error: timed out waiting for the condition"
-            elif cmd[:3] == ["kubectl", "rollout", "undo"]:
-                m.returncode = 0
-                m.stdout = "deployment.apps/oom-api-1 rolled back"
-                m.stderr = ""
-            else:
-                m.returncode = 0
-                m.stdout = "ok"
-                m.stderr = ""
-            return m
+        cluster = FakeCluster()
+        cluster.workload("oom-api", ns="default", pod_name="oom-api-1")
+        cluster.fail.append(("rollout status", proc(1, "", "error: timed out waiting for the condition")))
 
         with patch.dict(os.environ, {"ROLLOUT_VERIFY_TIMEOUT": "1"}):
-            with patch.object(agent_main.subprocess, "run", side_effect=fake_subprocess_run):
+            with patch.object(agent_main.subprocess, "run", cluster):
                 ack_payload = agent_main.execute_and_verify_remediation(
                     {"action_id": act_id, "action_type": "restart", "pod_name": "oom-api-1", "namespace": "default"},
                     cluster_name="Policy Cluster",

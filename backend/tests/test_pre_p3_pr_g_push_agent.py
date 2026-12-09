@@ -10,11 +10,13 @@ import hashlib
 import json
 import subprocess
 import sys
+import threading
 from types import SimpleNamespace
 
 import pytest
 
 from app.agent import push_agent as pa
+from tests.agent_fakes import FakeCluster
 
 TOKEN = "zq_agent_token_for_tests"
 PUSH_URL = "https://zelqora.example/api/v1/telemetry/push"
@@ -145,152 +147,37 @@ def test_validate_k8s_name_rules():
 
 
 # --------------------------------------------------------------------------- dispatch
+# Per-action behavior is covered in test_v4_agent_remediation.py; these check the signed task end to end.
 
 
-def _rollout_ok(kubectl: FakeKubectl):
-    kubectl.rules.insert(0, ("rollout status", _proc(0, "deployment successfully rolled out")))
+@pytest.fixture
+def cluster(monkeypatch):
+    fake = FakeCluster()
+    monkeypatch.setattr(pa.subprocess, "run", fake)
+    return fake
 
 
-def test_restart_uses_rollout_and_verifies(kubectl, urlopen, monkeypatch):
-    monkeypatch.setenv("ROLLOUT_VERIFY_TIMEOUT", "7")
-    _rollout_ok(kubectl)
-    task = _signed({"action_id": "a3", "action_type": "restart", "namespace": "prod", "pod_name": "payment-api-7b89f5d69-x92kl"})
+def test_signed_restart_runs_on_the_owner_and_acks_the_verified_result(cluster, urlopen):
+    pod = cluster.workload("payment-api")
+    task = _signed({"action_id": "a3", "action_type": "restart", "namespace": "prod", "pod_name": pod})
     ack = pa.execute_and_verify_remediation(task, "c1", PUSH_URL, TOKEN)
     assert ack["status"] == "COMPLETED" and ack["verified"] is True and ack["rolled_back"] is False
     assert ack["executed_command"] == "kubectl rollout restart deployment/payment-api -n prod"
-    assert "rolled out" in ack["verification_details"]
-    assert kubectl.ran("--timeout=7s")
-    assert urlopen.payloads()[-1]["status"] == "COMPLETED"
+    sent = urlopen.payloads()[-1]
+    assert urlopen.requests[-1].full_url == ACK_URL
+    assert sent["status"] == "COMPLETED" and sent["verified"] is True and sent["pod_name"] == pod
 
 
-def test_failed_rollout_triggers_auto_rollback(kubectl, urlopen):
-    kubectl.rules[:0] = [
-        ("rollout status", _proc(1, "", "timed out waiting for the condition")),
-        ("rollout undo", _proc(0, "deployment.apps/payment-api rolled back")),
-    ]
-    task = _signed({"action_id": "a4", "action_type": "restart", "namespace": "prod", "pod_name": "payment-api-7b89f5d69-x92kl"})
-    ack = pa.execute_and_verify_remediation(task, "c1", PUSH_URL, TOKEN)
-    assert ack["status"] == "FAILED"
-    assert ack["rolled_back"] is True and ack["verified"] is False
-    assert "timed out" in ack["verification_details"] and "rolled back" in ack["verification_details"]
-    assert kubectl.ran("rollout undo deployment/payment-api -n prod")
-
-
-def test_rollout_status_error_is_reported_not_raised(kubectl):
-    kubectl.rules.insert(0, ("rollout status", subprocess.TimeoutExpired("kubectl", 5)))
-    task = _signed({"action_id": "a5", "action_type": "restart", "namespace": "prod", "pod_name": "web-12345"})
-    ack = pa.execute_and_verify_remediation(task, "c1", None, TOKEN)
-    assert ack["status"] == "COMPLETED"
-    assert "skipped/errored" in ack["verification_details"]
-
-
-def test_restart_falls_back_to_pod_delete_and_checks_pod(kubectl):
-    healthy = json.dumps({"status": {"containerStatuses": [{"state": {"running": {}}}]}})
-    kubectl.rules[:0] = [
-        ("rollout restart", _proc(1, "", "deployments.apps not found")),
-        ("delete pod", _proc(0, "pod deleted")),
-        ("get pod", _proc(0, healthy)),
-    ]
-    task = _signed({"action_id": "a6", "action_type": "restart", "namespace": "prod", "pod_name": "standalone-pod"})
-    ack = pa.execute_and_verify_remediation(task, "c1", None, TOKEN)
-    assert ack["executed_command"] == "kubectl delete pod -n prod -- standalone-pod"
-    assert ack["status"] == "COMPLETED" and ack["verified"] is True
-
-
-def test_pod_still_crashing_is_not_verified(kubectl):
-    crashing = json.dumps({"status": {"containerStatuses": [{"state": {"waiting": {"reason": "CrashLoopBackOff"}}}]}})
-    kubectl.rules[:0] = [("get pod", _proc(0, crashing))]
-    task = _signed({"action_id": "a7", "action_type": "delete_pod", "namespace": "prod", "pod_name": "api-abcde"})
-    ack = pa.execute_and_verify_remediation(task, "c1", None, TOKEN)
-    assert ack["status"] == "COMPLETED" and ack["verified"] is False
-
-
-def test_pod_gone_after_delete_counts_as_verified(kubectl):
-    kubectl.rules[:0] = [("get pod", _proc(1, "", "NotFound"))]
-    task = _signed({"action_id": "a8", "action_type": "delete", "namespace": "prod", "pod_name": "api-abcde"})
-    assert pa.execute_and_verify_remediation(task, "c1", None, TOKEN)["verified"] is True
-
-
-def test_pod_check_parse_error_keeps_exec_result(kubectl):
-    kubectl.rules[:0] = [("get pod", _proc(0, "not-json"))]
-    task = _signed({"action_id": "a9", "action_type": "delete", "namespace": "prod", "pod_name": "api-abcde"})
-    assert pa.execute_and_verify_remediation(task, "c1", None, TOKEN)["verified"] is True
-
-
-def test_scale_memory_sets_resources_then_restarts(kubectl):
-    _rollout_ok(kubectl)
-    task = _signed({
-        "action_id": "b1", "action_type": "oom_remediate", "namespace": "prod",
-        "pod_name": "worker-7b89f5d69-x92kl", "target_memory_limit": "768Mi",
-    })
-    ack = pa.execute_and_verify_remediation(task, "c1", None, TOKEN)
-    assert ack["status"] == "COMPLETED"
-    assert kubectl.ran("set resources deployment/worker -n prod --limits=memory=768Mi --requests=memory=384Mi")
-    assert "rollout restart deployment/worker" in ack["executed_command"]
-
-
-def test_scale_memory_falls_back_to_pod_delete(kubectl):
-    kubectl.rules[:0] = [
-        ("get deployment", _proc(1)),
-        ("rollout restart", _proc(1, "", "not found")),
-        ("get pod", _proc(1)),
-    ]
-    task = _signed({"action_id": "b2", "action_type": "scale_memory", "namespace": "prod", "pod_name": "worker-abcde"})
-    ack = pa.execute_and_verify_remediation(task, "c1", None, TOKEN)
-    assert ack["executed_command"] == "kubectl delete pod -n prod -- worker-abcde"
-    assert kubectl.ran("--limits=memory=512Mi")  # default 256Mi -> max(384, 512)
-
-
-@pytest.mark.parametrize(
-    "action,expected",
-    [
-        ("rollback", "kubectl rollout undo deployment/api -n prod"),
-        ("clear_finalizers", 'kubectl patch pod -n prod -- api-abcde -p {"metadata":{"finalizers":null}}'),
-        ("dns_reload", "kubectl rollout restart deployment/coredns -n kube-system"),
-    ],
-)
-def test_other_action_types_run_the_mapped_command(kubectl, action, expected):
-    kubectl.rules[:0] = [("get pod", _proc(1))]
-    task = _signed({"action_id": "c1", "action_type": action, "namespace": "prod", "pod_name": "api-abcde"})
-    ack = pa.execute_and_verify_remediation(task, "c1", None, TOKEN)
-    assert ack["executed_command"] == expected
-    assert ack["status"] == "COMPLETED"
-
-
-def test_rollback_falls_back_to_pod_delete(kubectl):
-    kubectl.rules[:0] = [("rollout undo", _proc(1, "", "no rollout history")), ("get pod", _proc(1))]
-    task = _signed({"action_id": "c2", "action_type": "image_pull_fix", "namespace": "prod", "pod_name": "api-abcde"})
-    ack = pa.execute_and_verify_remediation(task, "c1", None, TOKEN)
-    assert ack["executed_command"] == "kubectl delete pod -n prod -- api-abcde"
-
-
-def test_kubectl_crash_is_reported_as_failed(kubectl):
-    kubectl.rules[:0] = [("delete pod", subprocess.TimeoutExpired("kubectl", 8))]
-    task = _signed({"action_id": "c3", "action_type": "delete", "namespace": "prod", "pod_name": "api-abcde"})
-    ack = pa.execute_and_verify_remediation(task, "c1", None, TOKEN)
-    assert ack["status"] == "FAILED" and ack["verified"] is False
-    assert "timed out" in ack["stderr"]
-
-
-def test_ack_delivery_failure_does_not_raise(kubectl, monkeypatch):
+def test_ack_delivery_failure_does_not_raise(cluster, monkeypatch):
     monkeypatch.setattr(pa.urllib.request, "urlopen", FakeUrlopen(fail=True))
-    kubectl.rules[:0] = [("get pod", _proc(1))]
-    task = _signed({"action_id": "c4", "action_type": "delete", "namespace": "prod", "pod_name": "api-abcde"})
+    pod = cluster.workload("api")
+    task = _signed({"action_id": "c4", "action_type": "restart", "namespace": "prod", "pod_name": pod})
     assert pa.execute_and_verify_remediation(task, "c1", PUSH_URL, TOKEN)["status"] == "COMPLETED"
     # Rejection ACKs swallow delivery errors too.
     assert pa.execute_and_verify_remediation({"action_id": "c5"}, "c1", PUSH_URL, TOKEN)["status"] == "FAILED"
 
 
 # --------------------------------------------------------------------------- kubectl helpers
-
-
-def test_compute_scaled_memory_reads_live_limit(kubectl):
-    dep = {"spec": {"template": {"spec": {"containers": [{"resources": {"limits": {"memory": "1Gi"}}}]}}}}
-    kubectl.rules[:0] = [("get deployment", _proc(0, json.dumps(dep)))]
-    assert pa.compute_scaled_memory_for_deployment("api", "prod") == ("1536Mi", "768Mi")
-    assert pa.compute_scaled_memory_for_deployment("api", "prod", "100Mi") == ("256Mi", "128Mi")
-    # An unparsable hint falls back to the live spec.
-    assert pa.compute_scaled_memory_for_deployment("api", "prod", "xMi") == ("1536Mi", "768Mi")
 
 
 def test_run_kubectl_json(monkeypatch):
@@ -456,14 +343,18 @@ def test_main_standalone_mode_and_collection_errors(monkeypatch):
     _run_main(monkeypatch, ["--interval", "1"], [_telemetry([issue]), RuntimeError("api down"), KeyboardInterrupt()])
 
 
-def test_main_pushes_telemetry_and_executes_signed_actions(monkeypatch, kubectl):
-    task = _signed({"action_id": "m1", "action_type": "delete", "namespace": "prod", "pod_name": "api-abcde"})
+def test_main_pushes_telemetry_and_executes_signed_actions(monkeypatch, cluster):
+    pod = cluster.workload("api")
+    task = _signed({"action_id": "m1", "action_type": "restart", "namespace": "prod", "pod_name": pod})
     bad = {"action_id": "m2", "action_type": "delete", "namespace": "prod", "pod_name": "api-fghij", "signature": "nope"}
     fake = FakeUrlopen(body=json.dumps({"cluster_id": "cl-9", "pending_actions": [task, bad]}).encode())
     monkeypatch.setattr(pa.urllib.request, "urlopen", fake)
-    kubectl.rules[:0] = [("get pod", _proc(1))]
 
     _run_main(monkeypatch, ["--url", "zelqora.example/", "--token", TOKEN, "--cluster", "c1"], [_telemetry(), KeyboardInterrupt()])
+    # Actions run in background threads so a slow rollout never holds up telemetry.
+    for th in threading.enumerate():
+        if th.name.startswith("remediation-m"):
+            th.join(10)
 
     push, *acks = fake.requests
     assert push.full_url == PUSH_URL
@@ -472,8 +363,8 @@ def test_main_pushes_telemetry_and_executes_signed_actions(monkeypatch, kubectl)
     results = {p["action_id"]: p for p in fake.payloads()[1:]}
     assert results["m1"]["status"] == "COMPLETED" and results["m1"]["cluster_id"] == "cl-9"
     assert results["m2"]["status"] == "FAILED"
-    assert kubectl.ran("delete pod -n prod -- api-abcde")
-    assert not kubectl.ran("api-fghij")
+    assert cluster.ran("rollout restart deployment/api -n prod")
+    assert not cluster.ran("api-fghij")
 
 
 def test_main_survives_push_failure_and_bad_response(monkeypatch):

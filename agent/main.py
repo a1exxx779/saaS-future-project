@@ -14,11 +14,12 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 from datetime import datetime, timezone
 
-AGENT_VERSION = "1.1.0"
+AGENT_VERSION = "1.2.0"
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("zelqora-agent")
@@ -427,6 +428,38 @@ def scan_images_with_trivy(workloads: list[dict]) -> list[dict]:
     return findings
 
 
+STUCK_TERMINATING_SECONDS = 300
+
+
+def _pod_owner(metadata: dict) -> dict:
+    """Kind and name of the controller that owns a pod (a ReplicaSet's pods are reported as its Deployment's).
+
+    A pod with no controller reports an empty kind, so the server can tell it from an older agent that sent none.
+    """
+    for ref in metadata.get("ownerReferences") or []:
+        if ref.get("controller") and ref.get("kind"):
+            kind, name = str(ref["kind"]), str(ref.get("name") or "")
+            if kind == "ReplicaSet" and "-" in name:
+                kind, name = "Deployment", name.rsplit("-", 1)[0]
+            return {"owner_kind": kind, "owner_name": name}
+    return {"owner_kind": "", "owner_name": ""}
+
+
+def _last_termination(cs: dict) -> str | None:
+    """Why a container last stopped, e.g. 'OOMKilled (exit code 137)': a CrashLoopBackOff hides it otherwise."""
+    term = (cs.get("lastState") or {}).get("terminated") or {}
+    if not term.get("reason") and term.get("exitCode") is None:
+        return None
+    return f"{term.get('reason') or 'Terminated'} (exit code {term.get('exitCode')})"
+
+
+def _seconds_since(ts: str | None) -> float:
+    try:
+        return (datetime.now(timezone.utc) - datetime.fromisoformat(str(ts).replace("Z", "+00:00"))).total_seconds()
+    except (TypeError, ValueError):
+        return 0.0
+
+
 def collect_cluster_telemetry(cluster_name: str):
     nodes_data = run_kubectl_json(["get", "nodes"])
     pods_data = run_kubectl_json(["get", "pods", "-A"])
@@ -487,6 +520,7 @@ def collect_cluster_telemetry(cluster_name: str):
         ns = metadata.get("namespace", "default")
         pod_name = metadata.get("name", "unknown-pod")
         ns_counts[ns] = ns_counts.get(ns, 0) + 1
+        owner = _pod_owner(metadata)
 
         spec = p.get("spec", {}) or {}
         containers = spec.get("containers", []) or []
@@ -541,6 +575,40 @@ def collect_cluster_telemetry(cluster_name: str):
         pod_tmpl_hash = _compute_pod_template_hash(spec, containers)
         pod_dep_rev = dep_rev_map.get((ns, infer_deployment_name(pod_name)))
 
+        # Pods stuck deleting (a finalizer that never clears) and pods no node can take: no container status shows these.
+        stuck_for = _seconds_since(metadata.get("deletionTimestamp")) if metadata.get("deletionTimestamp") else 0.0
+        unsched = next(
+            (c for c in status.get("conditions") or [] if c.get("type") == "PodScheduled" and c.get("status") == "False"),
+            None,
+        )
+        if stuck_for > STUCK_TERMINATING_SECONDS and metadata.get("finalizers"):
+            seen_pods.add(pod_name)
+            issues.append({
+                "pod_name": pod_name,
+                "namespace": ns,
+                "status": "Terminating",
+                "restart_count": 0,
+                "message": (
+                    f"Stuck deleting for {int(stuck_for // 60)} min; waiting on finalizers: "
+                    f"{', '.join(str(f) for f in metadata.get('finalizers') or [])}"
+                ),
+                "last_reason": "Terminating",
+                "node_name": spec.get("nodeName"),
+                **owner,
+            })
+        elif phase == "Pending" and unsched:
+            seen_pods.add(pod_name)
+            issues.append({
+                "pod_name": pod_name,
+                "namespace": ns,
+                "status": "Pending",
+                "restart_count": 0,
+                "message": unsched.get("message") or "No node can run this pod.",
+                "last_reason": unsched.get("reason") or "Unschedulable",
+                "recent_events": fetch_pod_events(pod_name, ns, limit=3) or None,
+                **owner,
+            })
+
         for cs in all_containers:
             if pod_name in seen_pods:
                 continue
@@ -566,7 +634,8 @@ def collect_cluster_telemetry(cluster_name: str):
                         "configmap_refs": pod_cm_refs,
                         "pod_template_hash": pod_tmpl_hash,
                         "message": waiting.get("message") or f"Container {c_name} in {reason}",
-                        "last_reason": reason,
+                        "last_reason": _last_termination(cs) or reason,
+                        **owner,
                         "node_name": p.get("spec", {}).get("nodeName", "node"),
                         "log_tail": log_tail or None,
                         "recent_events": events or None,
@@ -591,6 +660,7 @@ def collect_cluster_telemetry(cluster_name: str):
                     "pod_template_hash": pod_tmpl_hash,
                     "message": f"Exit code {exit_code}: {terminated.get('reason', 'Failed')}",
                     "last_reason": f"Exit code {exit_code}",
+                    **owner,
                     "node_name": p.get("spec", {}).get("nodeName", "node"),
                     "log_tail": log_tail or None,
                     "recent_events": events or None,
@@ -772,39 +842,170 @@ def validate_k8s_name(name: str | None, field_name: str = "resource_name") -> st
     return clean
 
 
-def compute_scaled_memory_for_deployment(dep: str, ns: str, target_memory_limit: str | None = None) -> tuple[str, str]:
-    """Computes dynamic memory limit = max(current*1.5, current+256Mi) from live deployment spec or server hint."""
-    if target_memory_limit and str(target_memory_limit).endswith("Mi"):
-        try:
-            lim_mb = max(256, int(float(str(target_memory_limit)[:-2])))
-            req_mb = max(128, int(round(lim_mb * 0.5)))
-            return f"{lim_mb}Mi", f"{req_mb}Mi"
-        except Exception as exc:
-            logger.debug("Failed to parse target_memory_limit: %s", exc)
+# --------------------------------------------------------------------------- remediation
+# kubectl kinds whose pods can be restarted, rolled back and resized as a whole.
+_WORKLOAD_KINDS = {"Deployment": "deployment", "StatefulSet": "statefulset", "DaemonSet": "daemonset"}
+_FAILING_WAIT_REASONS = {
+    "CrashLoopBackOff", "ImagePullBackOff", "ErrImagePull", "InvalidImageName",
+    "CreateContainerConfigError", "CreateContainerError", "RunContainerError",
+}
+_WORKLOAD_ACTIONS = {"restart", "rollback", "scale_memory"}
+_ACTION_ALIASES = {
+    "oom_remediate": "scale_memory", "scale_and_restart": "scale_memory", "undo": "rollback",
+    "image_pull_fix": "rollback", "stuck_terminating_fix": "clear_finalizers", "purge_finalizers": "clear_finalizers",
+    "dns_reload": "coredns_reload", "dns_fix": "coredns_reload", "delete_pod": "delete",
+}
 
-    current_mb = 256.0
+
+def _kubectl(args: list[str], timeout: float = 15) -> subprocess.CompletedProcess:
+    return subprocess.run(["kubectl", *args], capture_output=True, text=True, timeout=timeout)
+
+
+def _kubectl_get(args: list[str], timeout: float = 8) -> dict | None:
+    """`kubectl get ... -o json` as a dict, or None when the object doesn't exist or can't be read."""
     try:
-        res = subprocess.run(
-            ["kubectl", "get", "deployment", dep, "-n", ns, "-o", "json"],
-            capture_output=True,
-            text=True,
-            timeout=5,
-        )
-        if res.returncode == 0 and res.stdout.strip():
-            dep_obj = json.loads(res.stdout)
-            containers = dep_obj.get("spec", {}).get("template", {}).get("spec", {}).get("containers", []) or []
-            if containers:
-                resources = containers[0].get("resources", {}) or {}
-                mem_raw = (resources.get("limits") or {}).get("memory") or (resources.get("requests") or {}).get("memory")
-                parsed = parse_k8s_memory_mb(mem_raw)
-                if parsed > 0:
-                    current_mb = parsed
+        res = _kubectl(["get", *args, "-o", "json"], timeout)
+        if res.returncode != 0 or not res.stdout.strip():
+            return None
+        data = json.loads(res.stdout)
+        return data if isinstance(data, dict) else None
     except Exception as exc:
-        logger.debug("Agent helper command failed: %s", exc)
+        logger.debug("kubectl get %s failed: %s", " ".join(args), exc)
+        return None
 
-    new_lim_mb = int(round(max(current_mb * 1.5, current_mb + 256.0)))
-    new_req_mb = max(128, int(round(new_lim_mb * 0.5)))
-    return f"{new_lim_mb}Mi", f"{new_req_mb}Mi"
+
+def _controller_of(obj: dict | None) -> tuple[str, str] | None:
+    for ref in ((obj or {}).get("metadata") or {}).get("ownerReferences") or []:
+        if ref.get("controller") and ref.get("kind") and ref.get("name"):
+            return str(ref["kind"]), str(ref["name"])
+    return None
+
+
+def resolve_workload(pod: str, ns: str, pod_obj: dict | None = None) -> tuple[str | None, str | None]:
+    """kubectl kind and name of the controller that owns `pod`, read from its ownerReferences.
+
+    A Deployment owns its pods through a ReplicaSet. Pods of a Job, or with no controller, have no workload that
+    a restart, rollback or resource change could act on: (None, None).
+    """
+    if pod_obj is None:
+        pod_obj = _kubectl_get(["pod", pod, "-n", ns])
+    if pod_obj is None:
+        # The target is already a workload name, or the pod was replaced since the last report.
+        for name in dict.fromkeys([pod, infer_deployment_name(pod)]):
+            if _kubectl_get(["deployment", name, "-n", ns]) is not None:
+                return "deployment", name
+        return None, None
+    owner = _controller_of(pod_obj)
+    if owner and owner[0] == "ReplicaSet":
+        owner = _controller_of(_kubectl_get(["replicaset", owner[1], "-n", ns]))
+    if owner and owner[0] in _WORKLOAD_KINDS:
+        return _WORKLOAD_KINDS[owner[0]], owner[1]
+    return None, None
+
+
+def pick_crashing_container(pod_obj: dict | None) -> str | None:
+    """The container that was OOM-killed, else the one restarting most, else the first one."""
+    pod_obj = pod_obj or {}
+    statuses = (pod_obj.get("status") or {}).get("containerStatuses") or []
+    for cs in statuses:
+        for state in ((cs.get("lastState") or {}).get("terminated"), (cs.get("state") or {}).get("terminated")):
+            if (state or {}).get("reason") == "OOMKilled":
+                return cs.get("name")
+    if statuses:
+        return max(statuses, key=lambda c: int(c.get("restartCount") or 0)).get("name")
+    ctrs = (pod_obj.get("spec") or {}).get("containers") or []
+    return ctrs[0].get("name") if ctrs else None
+
+
+def plan_memory_increase(
+    workload: dict | None, container: str | None, target_hint: str | None = None
+) -> tuple[str | None, str | None, str]:
+    """(new limit, container, note) raising the container's live memory limit by 50% (at least 256Mi).
+
+    Returns (None, None, reason) when there's no safe increase: the container isn't found, or it has no limit to
+    raise. A server hint is used only when it's higher than the computed limit, so the limit never goes down.
+    """
+    ctrs = ((((workload or {}).get("spec") or {}).get("template") or {}).get("spec") or {}).get("containers") or []
+    if container:
+        target = next((c for c in ctrs if c.get("name") == container), None)
+    else:
+        target = ctrs[0] if len(ctrs) == 1 else None
+    if target is None:
+        return None, None, f"Couldn't find container '{container or '?'}' in the workload, so its memory wasn't changed."
+    name = str(target.get("name") or "")
+    raw = ((target.get("resources") or {}).get("limits") or {}).get("memory")
+    current = parse_k8s_memory_mb(raw) if raw else 0.0
+    if current <= 0:
+        return None, None, (
+            f"Container '{name}' has no memory limit, so there is no limit to raise: it was killed because the node "
+            "ran out of memory. Give it a memory request and limit."
+        )
+    new_mb = int(round(max(current * 1.5, current + 256.0)))
+    hint = str(target_hint or "")
+    if hint.endswith("Mi"):
+        try:
+            new_mb = max(new_mb, int(float(hint[:-2])))
+        except ValueError:
+            pass
+    return f"{new_mb}Mi", name, f"Memory limit of container '{name}' raised from {raw} to {new_mb}Mi."
+
+
+def pod_failure(pod_obj: dict) -> str | None:
+    """Why a pod is still failing (a container waiting on an error, or OOM-killed again), or None."""
+    pod_name = (pod_obj.get("metadata") or {}).get("name") or "pod"
+    for cs in (pod_obj.get("status") or {}).get("containerStatuses") or []:
+        reason = ((cs.get("state") or {}).get("waiting") or {}).get("reason")
+        if reason in _FAILING_WAIT_REASONS:
+            return f"{pod_name}/{cs.get('name')}: {reason}"
+        last = ((cs.get("lastState") or {}).get("terminated") or {}).get("reason")
+        if last == "OOMKilled" and int(cs.get("restartCount") or 0) > 0:
+            return f"{pod_name}/{cs.get('name')}: OOMKilled again"
+    return None
+
+
+def verify_workload(kind: str, name: str, ns: str, timeout: int) -> tuple[bool, bool, str]:
+    """(rolled_out, healthy, details) after a change to kind/name.
+
+    The rollout must finish (new pods ready), and after a short wait none of the workload's pods may be failing:
+    a pod that becomes ready and is then OOM-killed again means the fix didn't work.
+    """
+    try:
+        res = _kubectl(["rollout", "status", f"{kind}/{name}", "-n", ns, f"--timeout={timeout}s"], timeout=timeout + 10)
+    except Exception as exc:
+        return False, False, f"Couldn't check the rollout: {exc}"
+    if res.returncode != 0:
+        return False, False, f"The new pods didn't become ready within {timeout}s: {(res.stderr or res.stdout).strip()}"
+    settle = int(os.getenv("VERIFY_SETTLE_SECONDS", "15"))
+    if settle > 0:
+        time.sleep(settle)
+    workload = _kubectl_get([kind, name, "-n", ns])
+    labels = (((workload or {}).get("spec") or {}).get("selector") or {}).get("matchLabels") or {}
+    listing = (
+        _kubectl_get(["pods", "-n", ns, "-l", ",".join(f"{k}={v}" for k, v in sorted(labels.items()))])
+        if labels
+        else None
+    )
+    if listing is None:
+        return True, False, "The rollout finished, but the new pods couldn't be checked."
+    pods = [p for p in listing.get("items") or [] if not (p.get("metadata") or {}).get("deletionTimestamp")]
+    failing = [f for f in (pod_failure(p) for p in pods) if f]
+    if failing:
+        return True, False, f"The rollout finished, but pods still fail: {'; '.join(failing[:3])}."
+    return True, True, f"{len(pods)} pod(s) of {kind}/{name} are running without the error."
+
+
+def _wait_pod_gone(pod: str, ns: str, timeout: int = 30) -> tuple[bool, str]:
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            res = _kubectl(["get", "pod", pod, "-n", ns, "-o", "name"], timeout=8)
+            if res.returncode != 0 and "notfound" in (res.stderr or "").lower().replace(" ", ""):
+                return True, f"Pod {pod} finished deleting."
+        except Exception as exc:
+            logger.debug("Pod check failed: %s", exc)
+        if time.monotonic() >= deadline:
+            return False, f"Pod {pod} still exists {timeout}s after its finalizers were cleared."
+        time.sleep(2)
 
 
 def compute_action_signature(task: dict, token_hash: str) -> str:
@@ -901,136 +1102,80 @@ def execute_and_verify_remediation(
         _post_remediation_ack(target_push_url, ack_payload, token)
         return ack_payload
 
-    dep = infer_deployment_name(pod)
-
-    executed_cmd_str = ""
-    stdout_str = ""
-    stderr_str = ""
+    action = _ACTION_ALIASES.get(act_type, act_type)
+    rollout_timeout = int(os.getenv("ROLLOUT_VERIFY_TIMEOUT", "120"))
+    commands: list[str] = []
+    out: list[str] = []
+    err: list[str] = []
     exec_ok = False
+    verified = False
     rolled_back = False
-    verification_details = None
-    used_deployment_rollout = False
+    rolled_out = True  # stays True for actions that don't roll pods out
+    details: str | None = None
 
+    def run(args: list[str]) -> bool:
+        commands.append("kubectl " + " ".join(args))
+        res = _kubectl(args)
+        if res.stdout.strip():
+            out.append(res.stdout.strip())
+        if res.stderr.strip():
+            err.append(res.stderr.strip())
+        return res.returncode == 0
+
+    def add(note: str) -> None:
+        nonlocal details
+        details = f"{details} {note}".strip() if details else note
+
+    # Each action runs exactly what was approved. If it can't run, the report says why and nothing else is tried:
+    # deleting the pod instead would hide the failure without fixing the cause.
     try:
-        if act_type in ["scale_memory", "oom_remediate", "scale_and_restart"]:
-            mem_limit, mem_request = compute_scaled_memory_for_deployment(dep, ns, task.get("target_memory_limit"))
-            cmd1 = ["kubectl", "set", "resources", f"deployment/{dep}", "-n", ns, f"--limits=memory={mem_limit}", f"--requests=memory={mem_request}"]
-            r1 = subprocess.run(cmd1, capture_output=True, text=True, timeout=8)
-            cmd2 = ["kubectl", "rollout", "restart", f"deployment/{dep}", "-n", ns]
-            r = subprocess.run(cmd2, capture_output=True, text=True, timeout=8)
-            executed_cmd_str = " ".join(cmd1) + " && " + " ".join(cmd2)
-            used_deployment_rollout = r.returncode == 0
-            if r.returncode != 0:
-                fallback_cmd = ["kubectl", "delete", "pod", "-n", ns, "--", pod]
-                r = subprocess.run(fallback_cmd, capture_output=True, text=True, timeout=8)
-                executed_cmd_str = " ".join(fallback_cmd)
-                used_deployment_rollout = False
-            exec_ok = r.returncode == 0
-            stdout_str = (r1.stdout + "\n" + r.stdout).strip()
-            stderr_str = (r1.stderr + "\n" + r.stderr).strip()
-        elif act_type in ["rollback", "undo", "image_pull_fix"]:
-            cmd = ["kubectl", "rollout", "undo", f"deployment/{dep}", "-n", ns]
-            r = subprocess.run(cmd, capture_output=True, text=True, timeout=8)
-            executed_cmd_str = " ".join(cmd)
-            if r.returncode != 0:
-                fallback_cmd = ["kubectl", "delete", "pod", "-n", ns, "--", pod]
-                r = subprocess.run(fallback_cmd, capture_output=True, text=True, timeout=8)
-                executed_cmd_str = " ".join(fallback_cmd)
-            exec_ok = r.returncode == 0
-            stdout_str = r.stdout.strip()
-            stderr_str = r.stderr.strip()
-        elif act_type in ["clear_finalizers", "stuck_terminating_fix", "purge_finalizers"]:
-            cmd = ["kubectl", "patch", "pod", "-n", ns, "--", pod, "-p", '{"metadata":{"finalizers":null}}']
-            r = subprocess.run(cmd, capture_output=True, text=True, timeout=8)
-            executed_cmd_str = " ".join(cmd)
-            exec_ok = r.returncode == 0
-            stdout_str = r.stdout.strip()
-            stderr_str = r.stderr.strip()
-        elif act_type in ["coredns_reload", "dns_reload", "dns_fix"]:
-            cmd = ["kubectl", "rollout", "restart", "deployment/coredns", "-n", "kube-system"]
-            r = subprocess.run(cmd, capture_output=True, text=True, timeout=8)
-            executed_cmd_str = " ".join(cmd)
-            exec_ok = r.returncode == 0
-            stdout_str = r.stdout.strip()
-            stderr_str = r.stderr.strip()
-        elif act_type in ["delete", "delete_pod"]:
-            cmd = ["kubectl", "delete", "pod", "-n", ns, "--", pod]
-            r = subprocess.run(cmd, capture_output=True, text=True, timeout=8)
-            executed_cmd_str = " ".join(cmd)
-            exec_ok = r.returncode == 0
-            stdout_str = r.stdout.strip()
-            stderr_str = r.stderr.strip()
+        if action in _WORKLOAD_ACTIONS or action == "delete":
+            pod_obj = _kubectl_get(["pod", pod, "-n", ns])
+            kind, name = resolve_workload(pod, ns, pod_obj)
+            if not kind:
+                add(
+                    f"Pod {pod} isn't managed by a Deployment, StatefulSet or DaemonSet, so there is nothing to "
+                    f"{'replace it' if action == 'delete' else action.replace('_', ' ')}. Nothing was changed."
+                )
+            elif action == "delete":
+                exec_ok = run(["delete", "pod", pod, "-n", ns, "--wait=false"])
+            elif action == "scale_memory":
+                limit, container, note = plan_memory_increase(
+                    _kubectl_get([kind, name, "-n", ns]), pick_crashing_container(pod_obj), task.get("target_memory_limit")
+                )
+                add(note)
+                if limit and container:
+                    # Changing the pod template starts a rolling update by itself.
+                    exec_ok = run(["set", "resources", f"{kind}/{name}", "-n", ns, "-c", container, f"--limits=memory={limit}"])
+            elif action == "restart":
+                exec_ok = run(["rollout", "restart", f"{kind}/{name}", "-n", ns])
+            else:
+                exec_ok = run(["rollout", "undo", f"{kind}/{name}", "-n", ns])
+
+            if exec_ok and kind:
+                rolled_out, verified, check = verify_workload(kind, name, ns, rollout_timeout)
+                add(check)
+                if not rolled_out and action in ("restart", "scale_memory"):
+                    rolled_back = run(["rollout", "undo", f"{kind}/{name}", "-n", ns])
+                    add("Rolled back to the previous version." if rolled_back else "Rolling back failed too.")
+        elif action == "clear_finalizers":
+            exec_ok = run(["patch", "pod", pod, "-n", ns, "--type=merge", "-p", '{"metadata":{"finalizers":null}}'])
+            if exec_ok:
+                verified, check = _wait_pod_gone(pod, ns)
+                add(check)
+        elif action == "coredns_reload":
+            exec_ok = run(["rollout", "restart", "deployment/coredns", "-n", "kube-system"])
+            if exec_ok:
+                rolled_out, verified, check = verify_workload("deployment", "coredns", "kube-system", rollout_timeout)
+                add(check)
         else:
-            cmd = ["kubectl", "rollout", "restart", f"deployment/{dep}", "-n", ns]
-            r = subprocess.run(cmd, capture_output=True, text=True, timeout=8)
-            executed_cmd_str = " ".join(cmd)
-            used_deployment_rollout = r.returncode == 0
-            if r.returncode != 0:
-                cmd = ["kubectl", "delete", "pod", "-n", ns, "--", pod]
-                r = subprocess.run(cmd, capture_output=True, text=True, timeout=8)
-                executed_cmd_str = " ".join(cmd)
-                used_deployment_rollout = False
-            exec_ok = r.returncode == 0
-            stdout_str = r.stdout.strip()
-            stderr_str = r.stderr.strip()
+            add(f"Unknown action '{act_type}'. Nothing was changed.")
     except Exception as ex:
-        stderr_str = str(ex)
+        err.append(str(ex))
         exec_ok = False
+        verified = False
 
-    # Post-heal rollout status verification & auto-rollback on timeout/failure
-    verified = exec_ok
-    if exec_ok and used_deployment_rollout:
-        import os
-
-        rollout_timeout = int(os.getenv("ROLLOUT_VERIFY_TIMEOUT", "30"))
-        try:
-            rollout_chk = subprocess.run(
-                ["kubectl", "rollout", "status", f"deployment/{dep}", "-n", ns, f"--timeout={rollout_timeout}s"],
-                capture_output=True,
-                text=True,
-                timeout=rollout_timeout + 5,
-            )
-            if rollout_chk.returncode != 0:
-                undo_res = subprocess.run(
-                    ["kubectl", "rollout", "undo", f"deployment/{dep}", "-n", ns],
-                    capture_output=True,
-                    text=True,
-                    timeout=10,
-                )
-                rolled_back = True
-                verified = False
-                exec_ok = False
-                verification_details = (
-                    f"Rollout verification failed ({rollout_chk.stderr.strip() or rollout_chk.stdout.strip()}). "
-                    f"Auto-rollback executed: {undo_res.stdout.strip() or undo_res.stderr.strip()}"
-                )
-                stderr_str = f"{stderr_str}\n{verification_details}".strip()
-            else:
-                verification_details = rollout_chk.stdout.strip() or "Deployment rollout verified Ready."
-        except Exception as rollout_ex:
-            verification_details = f"Rollout status check skipped/errored: {rollout_ex}"
-    elif exec_ok and pod:
-        try:
-            chk = subprocess.run(
-                ["kubectl", "get", "pod", "-n", ns, "--", pod, "-o", "json"],
-                capture_output=True,
-                text=True,
-                timeout=4,
-            )
-            if chk.returncode != 0:
-                verified = True
-            else:
-                pod_obj = json.loads(chk.stdout)
-                c_statuses = pod_obj.get("status", {}).get("containerStatuses", []) or []
-                still_crashing = any(
-                    (cs.get("state", {}).get("waiting", {}) or {}).get("reason")
-                    in ["CrashLoopBackOff", "OOMKilled", "ImagePullBackOff", "ErrImagePull"]
-                    for cs in c_statuses
-                )
-                verified = not still_crashing
-        except Exception:
-            verified = exec_ok
-
+    status = "COMPLETED" if exec_ok and rolled_out and not rolled_back else "FAILED"
     ack_payload = {
         "action_id": act_id,
         "cluster_id": resolved_cluster_id,
@@ -1038,34 +1183,49 @@ def execute_and_verify_remediation(
         "pod_name": pod,
         "namespace": ns,
         "action_type": act_type,
-        "status": "COMPLETED" if (exec_ok and not rolled_back) else "FAILED",
-        "verified": verified,
+        "status": status,
+        "verified": bool(verified and status == "COMPLETED"),
         "rolled_back": rolled_back,
-        "verification_details": verification_details,
-        "executed_command": executed_cmd_str,
-        "stdout": stdout_str or "Completed",
-        "stderr": stderr_str or None,
+        "verification_details": details,
+        "executed_command": " && ".join(commands),
+        "stdout": "\n".join(out) or ("Completed" if exec_ok else ""),
+        "stderr": "\n".join(err) or (None if exec_ok else details),
     }
-
-    if target_push_url:
-        try:
-            ack_url = target_push_url.replace("/api/v1/telemetry/push", "/api/v1/telemetry/remediation-ack")
-            req = urllib.request.Request(
-                ack_url,
-                data=json.dumps(ack_payload).encode("utf-8"),
-                headers={
-                    "Content-Type": "application/json",
-                    "X-Zelqora-Agent-Token": token,
-                    "User-Agent": "ZelqoraAgent/1.0",
-                },
-                method="POST",
-            )
-            with urllib.request.urlopen(req, timeout=6) as ack_resp:
-                logger.info(f"      🛡️ Post-Heal Verification ACK sent (HTTP {ack_resp.status}, verified={verified})")
-        except Exception as ack_err:
-            logger.warning(f"      ⚠️ Could not send remediation ACK: {ack_err}")
-
+    _post_remediation_ack(target_push_url, ack_payload, token)
+    logger.info(f"      🛡️ Remediation {status} (verified={ack_payload['verified']}): {details or ''}")
     return ack_payload
+
+
+_RUNNING_ACTIONS: set[str] = set()
+_RUNNING_LOCK = threading.Lock()
+
+
+def start_remediation_task(task: dict, cluster_name: str, target_url: str, token: str, cluster_id: str | None) -> bool:
+    """Runs one remediation in a background thread, so verifying a rollout doesn't stop telemetry pushes.
+
+    Returns False when the same action is already running.
+    """
+    act_id = str(task.get("action_id") or "")
+    with _RUNNING_LOCK:
+        if act_id and act_id in _RUNNING_ACTIONS:
+            return False
+        _RUNNING_ACTIONS.add(act_id)
+    logger.info(
+        f"    ▶ Running remote action [{act_id}]: {task.get('action_type', 'restart')} on "
+        f"{task.get('namespace', 'default')}/{task.get('pod_name', '')}"
+    )
+
+    def _run() -> None:
+        try:
+            execute_and_verify_remediation(task, cluster_name, target_url, token, cluster_id=cluster_id)
+        except Exception as exc:
+            logger.warning("Remediation %s crashed: %s", act_id, exc)
+        finally:
+            with _RUNNING_LOCK:
+                _RUNNING_ACTIONS.discard(act_id)
+
+    threading.Thread(target=_run, name=f"remediation-{act_id}", daemon=True).start()
+    return True
 
 
 def main():
@@ -1131,21 +1291,7 @@ def main():
                             if pending:
                                 logger.info(f"  ⚡ Received {len(pending)} Remote Self-Healing Task(s) from ZELQORA Cloud:")
                                 for task in pending:
-                                    act_type = task.get("action_type", "restart")
-                                    pod = task.get("pod_name", "")
-                                    ns = task.get("namespace", "default")
-                                    logger.info(f"    ▶ Executing & Verifying Remote Action [{task.get('action_id')}]: {act_type} on {ns}/{pod}...")
-                                    ack = execute_and_verify_remediation(
-                                        task,
-                                        args.cluster,
-                                        target_url,
-                                        args.token,
-                                        cluster_id=effective_cluster_id,
-                                    )
-                                    if ack["status"] == "COMPLETED":
-                                        logger.info(f"      ✅ Remediation verified ({ack['executed_command']}): {ack['stdout']}")
-                                    else:
-                                        logger.warning(f"      ⚠️ Remediation failed: {ack['stderr']}")
+                                    start_remediation_task(task, args.cluster, target_url, args.token, effective_cluster_id)
                         except Exception as exc:
                             logger.warning("Failed to execute or acknowledge remediation action: %s", exc)
                 except Exception as ex:

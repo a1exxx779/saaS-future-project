@@ -162,6 +162,9 @@ class PodIssue(BaseModel):
     node_name: Optional[str] = None
     log_tail: Optional[str] = None
     recent_events: Optional[list[str]] = None
+    # Controller that owns the pod (Deployment, StatefulSet, DaemonSet, Job; "" for none). None from older agents.
+    owner_kind: Optional[str] = None
+    owner_name: Optional[str] = None
     ai_provider: Optional[str] = None
     root_cause: Optional[str] = None
     action_type: Optional[str] = None

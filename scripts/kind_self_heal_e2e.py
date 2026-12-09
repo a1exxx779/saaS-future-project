@@ -1,0 +1,220 @@
+#!/usr/bin/env python3
+"""Self-heal against real broken workloads in a KinD cluster (roadmap item 23).
+
+For each workload this checks the whole path a user sees: the agent reports the error, the server proposes the fix
+that matches it, the agent applies that fix to the right object, and the reported outcome is what really happened.
+
+Run after the backend and the agent are up (see the live-kind-k8s-e2e job in .github/workflows/ci.yml):
+
+    python scripts/kind_self_heal_e2e.py --api http://127.0.0.1:8000/api/v1 --jwt "$JWT" --cluster-id "$CLUSTER_ID"
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+import time
+import urllib.parse
+import urllib.request
+
+NS = "selfheal"
+TERMINAL = {"COMPLETED", "UNVERIFIED", "FAILED", "REJECTED"}
+
+OOM_APP = f"""
+apiVersion: apps/v1
+kind: Deployment
+metadata: {{name: oom-app, namespace: {NS}}}
+spec:
+  replicas: 1
+  selector: {{matchLabels: {{app: oom-app}}}}
+  template:
+    metadata: {{labels: {{app: oom-app}}}}
+    spec:
+      containers:
+        - name: app
+          image: python:3.12-alpine
+          # Holds 160 MiB: killed under the 48Mi limit, fine once the agent raises it to 304Mi (48Mi + 256Mi).
+          command: ["python", "-c", "x = bytearray(160 * 1024 * 1024); import time; time.sleep(10**6)"]
+          resources: {{limits: {{memory: 48Mi}}, requests: {{memory: 32Mi}}}}
+        - name: sidecar
+          image: busybox:1.36
+          command: ["sleep", "1000000"]
+          resources: {{limits: {{memory: 16Mi}}}}
+"""
+
+CRASHER = f"""
+apiVersion: apps/v1
+kind: Deployment
+metadata: {{name: crasher, namespace: {NS}}}
+spec:
+  replicas: 1
+  selector: {{matchLabels: {{app: crasher}}}}
+  template:
+    metadata: {{labels: {{app: crasher}}}}
+    spec:
+      containers:
+        - name: app
+          image: busybox:1.36
+          command: ["sh", "-c", "echo 'config error: DATABASE_URL is not set'; exit 1"]
+"""
+
+LONELY = f"""
+apiVersion: v1
+kind: Pod
+metadata: {{name: lonely, namespace: {NS}, labels: {{app: lonely}}}}
+spec:
+  restartPolicy: Always
+  containers:
+    - name: lonely
+      image: busybox:1.36
+      command: ["sh", "-c", "exit 1"]
+"""
+
+
+def kubectl(*args: str, stdin: str | None = None, check: bool = True) -> str:
+    res = subprocess.run(["kubectl", *args], input=stdin, capture_output=True, text=True, timeout=180, check=False)
+    if check and res.returncode != 0:
+        raise SystemExit(f"kubectl {' '.join(args)} failed: {res.stderr.strip()}")
+    return res.stdout.strip()
+
+
+class Api:
+    def __init__(self, base: str, jwt: str, cluster_id: str):
+        self.base, self.jwt, self.cluster_id = base.rstrip("/"), jwt, cluster_id
+
+    def call(self, method: str, path: str, **query: str) -> dict:
+        url = f"{self.base}{path}"
+        if query:
+            url += "?" + urllib.parse.urlencode(query)
+        req = urllib.request.Request(url, method=method, headers={"Authorization": f"Bearer {self.jwt}"})
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            return json.loads(resp.read().decode("utf-8") or "{}")
+
+    def issues(self) -> list[dict]:
+        return self.call("GET", f"/clusters/{self.cluster_id}").get("issues") or []
+
+    def actions(self) -> dict[str, dict]:
+        acts = self.call("GET", f"/clusters/{self.cluster_id}/remediation-status").get("actions") or []
+        return {a["action_id"]: a for a in acts}
+
+
+def deploy() -> None:
+    kubectl("create", "namespace", NS)
+    # A good revision first, then a tag that doesn't exist: the fix is to go back to the good one.
+    kubectl("create", "deployment", "web", "--image=nginx:alpine", "-n", NS)
+    kubectl("rollout", "status", "deployment/web", "-n", NS, "--timeout=120s")
+    kubectl("set", "image", "deployment/web", "nginx=nginx:zq-does-not-exist", "-n", NS)
+    for manifest in (OOM_APP, CRASHER, LONELY):
+        kubectl("apply", "-f", "-", stdin=manifest)
+
+
+def wait_for_plans(api: Api, expected: dict[str, str], timeout: int = 300) -> dict[str, dict]:
+    """Waits until every workload (by pod-name prefix) is reported with the expected kind of plan."""
+    deadline = time.time() + timeout
+    found: dict[str, dict] = {}
+    while time.time() < deadline:
+        found = {}
+        for issue in api.issues():
+            if issue.get("namespace") != NS:
+                continue
+            for prefix, kind in expected.items():
+                if issue.get("pod_name", "").startswith(prefix):
+                    plan = issue.get("fix_plan") or {}
+                    if plan.get("kind") == kind:
+                        found[prefix] = issue
+        print(f"plans so far: { {p: i['fix_plan']['kind'] for p, i in found.items()} }", flush=True)
+        if len(found) == len(expected):
+            return found
+        time.sleep(5)
+    print(json.dumps(api.issues(), indent=2, default=str))
+    raise SystemExit(f"Not every workload got the expected plan: wanted {expected}, got { {p: i['fix_plan'].get('kind') for p, i in found.items()} }")
+
+
+def heal(api: Api, issue: dict) -> str:
+    plan = issue["fix_plan"]
+    res = api.call(
+        "POST",
+        f"/clusters/{api.cluster_id}/self-heal",
+        pod_name=issue["pod_name"],
+        namespace=NS,
+        action=plan["action"],
+    )
+    print(f"self-heal {issue['pod_name']} ({plan['action']}): {res.get('verification_state')} {res.get('action_id')}", flush=True)
+    if res.get("verification_state") != "QUEUED_FOR_AGENT" or not res.get("action_id"):
+        raise SystemExit(f"Self-heal for {issue['pod_name']} was not queued: {res}")
+    return res["action_id"]
+
+
+def wait_for_outcomes(api: Api, action_ids: dict[str, str], timeout: int = 420) -> dict[str, dict]:
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        acts = api.actions()
+        done = {name: acts[aid] for name, aid in action_ids.items() if acts.get(aid, {}).get("status") in TERMINAL}
+        print(f"outcomes so far: { {n: a['status'] for n, a in done.items()} }", flush=True)
+        if len(done) == len(action_ids):
+            return done
+        time.sleep(5)
+    raise SystemExit(f"Not every fix finished in {timeout}s: {api.actions()}")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--api", required=True)
+    parser.add_argument("--jwt", required=True)
+    parser.add_argument("--cluster-id", required=True)
+    args = parser.parse_args()
+    api = Api(args.api, args.jwt, args.cluster_id)
+
+    deploy()
+    issues = wait_for_plans(
+        api,
+        {"oom-app-": "oom_killed", "web-": "image_not_found", "crasher-": "crash_loop", "lonely": "not_a_deployment"},
+    )
+    failures: list[str] = []
+
+    def expect(ok: bool, what: str) -> None:
+        print(("PASS " if ok else "FAIL ") + what, flush=True)
+        if not ok:
+            failures.append(what)
+
+    lonely = issues["lonely"]["fix_plan"]
+    expect(lonely["action"] is None, "a pod with no controller gets no automatic fix")
+    expect(issues["oom-app-"]["fix_plan"]["action"] == "scale_memory", "out of memory -> raise the memory limit")
+    expect(issues["web-"]["fix_plan"]["action"] == "rollback", "missing image after a rollout -> roll back")
+    expect(issues["crasher-"]["fix_plan"]["may_not_help"] is True, "a crash loop says a restart may not help")
+
+    action_ids = {name: heal(api, issues[name]) for name in ("oom-app-", "web-", "crasher-")}
+    outcomes = wait_for_outcomes(api, action_ids)
+    for name, act in outcomes.items():
+        print(f"{name}: {act['status']} rolled_back={act['rolled_back']} :: {act['verification_details']}", flush=True)
+
+    oom = outcomes["oom-app-"]
+    expect(oom["status"] == "COMPLETED", "memory fix is verified once the pod stops running out of memory")
+    app_limit = kubectl("get", "deployment/oom-app", "-n", NS, "-o", "jsonpath={.spec.template.spec.containers[?(@.name=='app')].resources.limits.memory}")
+    side_limit = kubectl("get", "deployment/oom-app", "-n", NS, "-o", "jsonpath={.spec.template.spec.containers[?(@.name=='sidecar')].resources.limits.memory}")
+    expect(app_limit == "304Mi", f"the container that ran out goes from 48Mi to 304Mi (is {app_limit})")
+    expect(side_limit == "16Mi", f"the sidecar's limit is unchanged (is {side_limit})")
+
+    web = outcomes["web-"]
+    image = kubectl("get", "deployment/web", "-n", NS, "-o", "jsonpath={.spec.template.spec.containers[0].image}")
+    expect(web["status"] == "COMPLETED", "rollback is verified once the previous version runs")
+    expect(image == "nginx:alpine", f"the deployment is back on the good image (is {image})")
+
+    crash = outcomes["crasher-"]
+    expect(crash["status"] in ("FAILED", "UNVERIFIED"), f"a restart that can't fix a crash loop isn't reported as fixed (is {crash['status']})")
+
+    restarted = kubectl("get", "pod", "lonely", "-n", NS, "-o", "jsonpath={.metadata.name}", check=False)
+    expect(restarted == "lonely", "the pod with no controller was left alone")
+
+    if failures:
+        print(f"\n{len(failures)} check(s) failed", flush=True)
+        kubectl("get", "pods", "-n", NS, "-o", "wide", check=False)
+        return 1
+    print("\nAll self-heal checks passed", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
