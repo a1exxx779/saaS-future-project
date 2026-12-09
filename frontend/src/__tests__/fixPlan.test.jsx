@@ -110,6 +110,8 @@ describe('results say what really happened', () => {
     expect(describeRemediationStatus('COMPLETED').label).toMatch(/Fixed and verified/);
     expect(describeRemediationStatus('UNVERIFIED').label).toMatch(/not confirmed/);
     expect(describeRemediationStatus('SIMULATED').label).toMatch(/Simulated/);
+    expect(describeRemediationStatus('REGRESSED')).toMatchObject({ tone: 'bad', final: true });
+    expect(describeRemediationStatus('REGRESSED').label).toMatch(/error came back/);
     expect(isRemediationInFlight('DISPATCHED')).toBe(true);
     expect(isRemediationInFlight('PENDING_APPROVAL')).toBe(false);
     expect(isRemediationInFlight('UNVERIFIED')).toBe(false);

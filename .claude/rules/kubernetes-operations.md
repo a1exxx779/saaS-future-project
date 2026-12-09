@@ -24,16 +24,19 @@ These actions change customers' production clusters. A wrong fix, or a fix repor
 - Bump `AGENT_VERSION` when agent behavior changes, and keep the server working with older agents: they don't send fields added later (for example `owner_kind` is absent before 1.2.0).
 - Every action names its target and runs exactly once. Never fall back to another action (for example deleting the pod when a rollout fails) and report it as the original.
 - Act on the pod's real controller, found through `ownerReferences`, never a name guessed from the pod name. Only Deployments, StatefulSets and DaemonSets can be restarted, rolled back or resized; refuse anything else and say why.
-- Never lower a resource limit. Memory increases start from the live limit of the container that needs it.
+- Never lower a resource limit. Memory increases start from the live limit of the container that needs it, and never go above the largest node's allocatable memory.
+- A StatefulSet or DaemonSet with the `OnDelete` update strategy has no rollout: after changing it, replace the failing pod and verify its replacement.
 - Validate every name with `validate_k8s_name` before it reaches a `kubectl` argument; remediation tasks must carry a valid HMAC signature.
 
 ## Reporting outcomes
 - `COMPLETED` means the agent verified the original error is gone. A command that exited 0, a finished rollout, or a pod name no longer in the issue list are not proof.
 - The server decides the final status from the agent's report (`fix_planner.classify_agent_result`); don't add other paths that mark an action `COMPLETED`.
+- A `COMPLETED` fix becomes `REGRESSED` when the same workload fails again within 15 minutes (`telemetry_routes._watch_for_regressions`).
 - `fix_planner.plan_fix` is the single source of which fix an error gets. The UI, copilot, auto-heal and API use it; an LLM never chooses the action.
 
 ## Concurrency and policy
 - One open fix per workload (pod-level fixes such as clearing finalizers: per pod). Two fixes on the same workload at once can undo each other.
+- The AI doesn't repeat a fix that regressed on the same workload, and a third memory raise on one workload within 24 hours is blocked as a likely leak (`remediation_policy._repeat_block_reason`).
 - AI-initiated actions respect the cluster's remediation policy (approve / auto / off, allowed actions and namespaces, hourly limit). Clearing finalizers always needs a person's approval when the AI proposes it.
 
 ## Permissions (RBAC)

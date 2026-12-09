@@ -329,7 +329,7 @@ def list_remediation_approvals_service(
     else:
         q = q.filter(
             RemediationActionDB.status.in_(
-                ["PENDING_APPROVAL", "PENDING", "DISPATCHED", "COMPLETED", "FAILED", "REJECTED"]
+                ["PENDING_APPROVAL", "PENDING", "DISPATCHED", "COMPLETED", "FAILED", "REJECTED", "UNVERIFIED", "REGRESSED"]
             )
         )
     rows = q.order_by(RemediationActionDB.queued_at.desc()).limit(50).all()

@@ -487,7 +487,7 @@ def generate_executive_fleet_summary_report(
             incidents_by_cluster.setdefault(inc.cluster_id, []).append(inc)
         for act in (
             db.query(RemediationActionDB)
-            .filter(RemediationActionDB.cluster_id.in_(cluster_ids), RemediationActionDB.status.in_(["COMPLETED", "FAILED"]))
+            .filter(RemediationActionDB.cluster_id.in_(cluster_ids), RemediationActionDB.status.in_(["COMPLETED", "FAILED", "REGRESSED"]))
             .all()
         ):
             finished_dt = parse_incident_dt(act.completed_at) or parse_incident_dt(act.queued_at)
@@ -536,14 +536,14 @@ def generate_executive_fleet_summary_report(
             "incidents_active": c_stats["active_count"],
             "incidents_resolved": c_stats["resolved_count"],
             "remediations_completed": sum(1 for a in c_actions if a.status == "COMPLETED"),
-            "remediations_failed": sum(1 for a in c_actions if a.status == "FAILED"),
+            "remediations_failed": sum(1 for a in c_actions if a.status in ("FAILED", "REGRESSED")),
             "idle_cost_detected_usd": idle_cost,
             "is_mock": c.is_mock,
         })
 
     fleet_stats = compute_incident_mttr_and_uptime(all_window_incidents, window_days=REPORT_WINDOW_DAYS, now=now)
     completed = sum(1 for a in finished_actions if a.status == "COMPLETED")
-    failed = sum(1 for a in finished_actions if a.status == "FAILED")
+    failed = sum(1 for a in finished_actions if a.status in ("FAILED", "REGRESSED"))
 
     sec_score = None
     if clusters:

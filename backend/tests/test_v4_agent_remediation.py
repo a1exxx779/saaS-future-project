@@ -255,13 +255,13 @@ def test_changes_to_one_workload_run_one_at_a_time(k8s, monkeypatch):
     overlapped: list[str] = []
     both_started = threading.Barrier(2, timeout=5)
 
-    def slow_verify(kind, name, ns, timeout):
+    def slow_verify(kind, name, ns, timeout, replaced=None):
         inside[name] = inside.get(name, 0) + 1
         if inside[name] > 1:
             overlapped.append(name)
         threading.Event().wait(0.3)  # time.sleep is stubbed out by the fixture
         inside[name] -= 1
-        return real_verify(kind, name, ns, timeout)
+        return real_verify(kind, name, ns, timeout, replaced)
 
     monkeypatch.setattr(pa, "verify_workload", slow_verify)
     results = {}
@@ -413,3 +413,84 @@ def test_both_agent_copies_match():
     root = Path(__file__).resolve().parents[2]
     assert (root / "agent" / "main.py").read_text(encoding="utf-8") == json.loads(json.dumps(
         (root / "backend" / "app" / "agent" / "push_agent.py").read_text(encoding="utf-8")))
+
+
+# --------------------------------------------------------------------------- item 24: memory ceiling, OnDelete
+
+
+def test_memory_raise_stops_at_the_largest_node(k8s):
+    pod = k8s.workload("api", containers=[{"name": "app", "resources": {"limits": {"memory": "1Gi"}}}])
+    k8s.node_memory = ["1200Mi", "1400Mi"]
+    ack = run(task("scale_memory", pod))
+    assert ack["status"] == "COMPLETED"
+    assert k8s.limit("api") == "1400Mi"
+    assert "capped at the largest node" in ack["verification_details"]
+
+    # Already at the ceiling: nothing to raise, nothing changed.
+    k8s.calls.clear()
+    ack = run(task("scale_memory", pod))
+    assert ack["status"] == "FAILED" and ack["verified"] is False
+    assert "as much memory as the largest node" in ack["verification_details"]
+    assert not k8s.ran("set resources")
+    assert k8s.limit("api") == "1400Mi"
+
+
+def test_memory_raise_without_readable_nodes_is_not_capped(k8s):
+    pod = k8s.workload("api")
+    assert run(task("scale_memory", pod))["status"] == "COMPLETED"
+    assert k8s.limit("api") == "512Mi"
+
+
+def test_on_delete_statefulset_gets_its_failing_pod_replaced(k8s):
+    pod = k8s.workload(
+        "db", kind="StatefulSet", update_strategy="OnDelete",
+        pod_statuses=[container_status("app", restarts=4, waiting="CrashLoopBackOff", last_reason="OOMKilled")],
+    )
+    old_uid = k8s.objects[("pod", "prod", pod)]["metadata"]["uid"]
+    k8s.replacement_statuses = [container_status("app")]
+    ack = run(task("scale_memory", pod))
+    assert ack["status"] == "COMPLETED" and ack["verified"] is True, ack["verification_details"]
+    assert k8s.limit("db", kind="statefulset") == "512Mi"
+    assert f"kubectl delete pod {pod} -n prod --wait=false" in ack["executed_command"]
+    assert not k8s.ran("rollout status")  # OnDelete workloads have no rollout to wait for
+    assert k8s.objects[("pod", "prod", pod)]["metadata"]["uid"] != old_uid
+    assert "OnDelete" in ack["verification_details"]
+
+
+def test_on_delete_daemonset_restart_checks_the_pod_on_the_same_node(k8s):
+    pod = k8s.workload("agent", kind="DaemonSet", update_strategy="OnDelete", pod_name="agent-abcde")
+    k8s.replacement_statuses = [container_status("app")]
+    ack = run(task("restart", pod))
+    assert ack["status"] == "COMPLETED" and ack["verified"] is True, ack["verification_details"]
+    assert ("pod", "prod", "agent-abcde-new") in k8s.objects
+
+
+def test_on_delete_replacement_that_crashes_again_is_not_verified(k8s):
+    from datetime import datetime, timezone
+
+    pod = k8s.workload("db", kind="StatefulSet", update_strategy="OnDelete")
+    k8s.replacement_statuses = [
+        container_status("app", restarts=1, last_reason="OOMKilled", finished_at=datetime.now(timezone.utc).isoformat())
+    ]
+    ack = run(task("scale_memory", pod))
+    assert ack["verified"] is False
+    assert "still fail" in ack["verification_details"]
+
+
+def test_on_delete_replacement_never_ready_is_rolled_back(k8s, monkeypatch):
+    monkeypatch.setenv("ROLLOUT_VERIFY_TIMEOUT", "0")
+    pod = k8s.workload("db", kind="StatefulSet", update_strategy="OnDelete")
+    k8s.replacement_statuses = [container_status("app", waiting="CrashLoopBackOff")]
+    ack = run(task("scale_memory", pod))
+    assert ack["status"] == "FAILED" and ack["rolled_back"] is True
+    assert "didn't become ready" in ack["verification_details"]
+    # The template change is undone, then the replacement is replaced again to pick the old template back up.
+    commands = ack["executed_command"].split(" && ")
+    assert commands[-2:] == ["kubectl rollout undo statefulset/db -n prod", f"kubectl delete pod {pod} -n prod --wait=false"]
+
+
+def test_rolling_update_statefulset_is_not_treated_as_on_delete(k8s):
+    pod = k8s.workload("db", kind="StatefulSet")
+    ack = run(task("restart", pod))
+    assert ack["executed_command"] == "kubectl rollout restart statefulset/db -n prod"
+    assert k8s.ran("rollout status")

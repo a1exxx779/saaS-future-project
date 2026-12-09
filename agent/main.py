@@ -19,7 +19,7 @@ import time
 import urllib.request
 from datetime import datetime, timezone
 
-AGENT_VERSION = "1.2.0"
+AGENT_VERSION = "1.3.0"
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("zelqora-agent")
@@ -938,13 +938,24 @@ def pick_crashing_container(pod_obj: dict | None) -> str | None:
     return ctrs[0].get("name") if ctrs else None
 
 
+def largest_node_memory_mb() -> float | None:
+    """The most memory any node can give pods (status.allocatable), or None when the nodes can't be read."""
+    listing = _kubectl_get(["nodes"])
+    sizes = [
+        parse_k8s_memory_mb(((n.get("status") or {}).get("allocatable") or {}).get("memory"))
+        for n in (listing or {}).get("items") or []
+    ]
+    return max(sizes) if sizes and max(sizes) > 0 else None
+
+
 def plan_memory_increase(
-    workload: dict | None, container: str | None, target_hint: str | None = None
+    workload: dict | None, container: str | None, target_hint: str | None = None, ceiling_mb: float | None = None
 ) -> tuple[str | None, str | None, str]:
     """(new limit, container, note) raising the container's live memory limit by 50% (at least 256Mi).
 
-    Returns (None, None, reason) when there's no safe increase: the container isn't found, or it has no limit to
-    raise. A server hint is used only when it's higher than the computed limit, so the limit never goes down.
+    Returns (None, None, reason) when there's no safe increase: the container isn't found, it has no limit to
+    raise, or it is already at `ceiling_mb` (the largest node's memory: a pod asking for more can't be scheduled).
+    A server hint is used only when it's higher than the computed limit, so the limit never goes down.
     """
     ctrs = ((((workload or {}).get("spec") or {}).get("template") or {}).get("spec") or {}).get("containers") or []
     if container:
@@ -968,7 +979,16 @@ def plan_memory_increase(
             new_mb = max(new_mb, int(float(hint[:-2])))
         except ValueError:
             pass
-    return f"{new_mb}Mi", name, f"Memory limit of container '{name}' raised from {raw} to {new_mb}Mi."
+    capped = ""
+    if ceiling_mb and new_mb > ceiling_mb:
+        new_mb = int(ceiling_mb)
+        capped = f" (capped at the largest node's {new_mb}Mi of allocatable memory)"
+        if new_mb <= current:
+            return None, None, (
+                f"Container '{name}' already has {raw}, as much memory as the largest node can give a pod, so the "
+                "limit wasn't raised. Find what uses the memory, or add a node with more memory."
+            )
+    return f"{new_mb}Mi", name, f"Memory limit of container '{name}' raised from {raw} to {new_mb}Mi{capped}."
 
 
 def _exit_label(term: dict) -> str:
@@ -1003,33 +1023,83 @@ def pod_failure(pod_obj: dict, crashed_within: float | None = None) -> str | Non
     return None
 
 
-def verify_workload(kind: str, name: str, ns: str, timeout: int) -> tuple[bool, bool, str]:
+def is_on_delete(workload: dict | None) -> bool:
+    """True for a StatefulSet or DaemonSet that only replaces a pod when the pod is deleted."""
+    return (((workload or {}).get("spec") or {}).get("updateStrategy") or {}).get("type") == "OnDelete"
+
+
+def _pod_ready(pod_obj: dict) -> bool:
+    conditions = (pod_obj.get("status") or {}).get("conditions") or []
+    return any(c.get("type") == "Ready" and c.get("status") == "True" for c in conditions)
+
+
+def _selector(workload: dict | None) -> str:
+    labels = (((workload or {}).get("spec") or {}).get("selector") or {}).get("matchLabels") or {}
+    return ",".join(f"{k}={v}" for k, v in sorted(labels.items()))
+
+
+def _replacement(pods: list[dict], old: dict) -> dict | None:
+    """The pod that took over from `old`: the same name (StatefulSet) or the same node (DaemonSet), a new uid."""
+    old_meta, old_node = old.get("metadata") or {}, (old.get("spec") or {}).get("nodeName")
+    for p in pods:
+        meta = p.get("metadata") or {}
+        if meta.get("deletionTimestamp") or meta.get("uid") == old_meta.get("uid"):
+            continue
+        if meta.get("name") == old_meta.get("name") or (old_node and (p.get("spec") or {}).get("nodeName") == old_node):
+            return p
+    return None
+
+
+def _wait_replaced(kind: str, name: str, ns: str, old: dict, timeout: int) -> tuple[dict | None, str]:
+    """(replacement pod, why not) once the deleted pod `old` has been replaced by a ready pod."""
+    selector = _selector(_kubectl_get([kind, name, "-n", ns]))
+    if not selector:
+        return None, "Couldn't find the workload's pods to wait for the replacement."
+    deadline = time.monotonic() + timeout
+    while True:
+        new = _replacement((_kubectl_get(["pods", "-n", ns, "-l", selector]) or {}).get("items") or [], old)
+        if new is not None and _pod_ready(new):
+            return new, ""
+        if time.monotonic() >= deadline:
+            return None, f"The replacement for pod {(old.get('metadata') or {}).get('name')} didn't become ready within {timeout}s."
+        time.sleep(3)
+
+
+def verify_workload(
+    kind: str, name: str, ns: str, timeout: int, replaced: dict | None = None
+) -> tuple[bool, bool, str]:
     """(rolled_out, healthy, details) after a change to kind/name.
 
     The rollout must finish (new pods ready), and after a short wait none of the workload's pods may be failing:
     a pod that becomes ready and then crashes or is OOM-killed again means the fix didn't work. A container with no
     readiness probe counts as ready the moment it starts, so a finished rollout alone proves little.
+    With `replaced` (the deleted pod of an OnDelete workload, which has no rollout) it waits for that pod's
+    replacement and checks only it: the workload's other pods still run the old template.
     """
     started = time.monotonic()
-    try:
-        res = _kubectl(["rollout", "status", f"{kind}/{name}", "-n", ns, f"--timeout={timeout}s"], timeout=timeout + 10)
-    except Exception as exc:
-        return False, False, f"Couldn't check the rollout: {exc}"
-    if res.returncode != 0:
-        return False, False, f"The new pods didn't become ready within {timeout}s: {(res.stderr or res.stdout).strip()}"
+    if replaced is not None:
+        new, why = _wait_replaced(kind, name, ns, replaced, timeout)
+        if new is None:
+            return False, False, why
+    else:
+        try:
+            res = _kubectl(["rollout", "status", f"{kind}/{name}", "-n", ns, f"--timeout={timeout}s"], timeout=timeout + 10)
+        except Exception as exc:
+            return False, False, f"Couldn't check the rollout: {exc}"
+        if res.returncode != 0:
+            return False, False, f"The new pods didn't become ready within {timeout}s: {(res.stderr or res.stdout).strip()}"
     settle = int(os.getenv("VERIFY_SETTLE_SECONDS", "15"))
     if settle > 0:
         time.sleep(settle)
-    workload = _kubectl_get([kind, name, "-n", ns])
-    labels = (((workload or {}).get("spec") or {}).get("selector") or {}).get("matchLabels") or {}
-    listing = (
-        _kubectl_get(["pods", "-n", ns, "-l", ",".join(f"{k}={v}" for k, v in sorted(labels.items()))])
-        if labels
-        else None
-    )
+    selector = _selector(_kubectl_get([kind, name, "-n", ns]))
+    listing = _kubectl_get(["pods", "-n", ns, "-l", selector]) if selector else None
     if listing is None:
         return True, False, "The rollout finished, but the new pods couldn't be checked."
     pods = [p for p in listing.get("items") or [] if not (p.get("metadata") or {}).get("deletionTimestamp")]
+    if replaced is not None:
+        pods = [p for p in [_replacement(pods, replaced)] if p]
+        if not pods:
+            return True, False, "The replacement pod was gone before it could be checked."
     # Crashes since the change (plus a margin for clock skew between the agent and the node) count; older ones
     # on pods the change didn't replace don't.
     since_change = time.monotonic() - started + 30
@@ -1186,11 +1256,15 @@ def execute_and_verify_remediation(
                 # One change at a time per workload: a rollback undoing a failed rollout must not revert another
                 # fix's change, and a second memory raise must start from the first one's result.
                 with _workload_lock(f"{ns}/{kind}/{name}"):
+                    workload = _kubectl_get([kind, name, "-n", ns])
+                    # An OnDelete StatefulSet/DaemonSet applies a template change only to pods created afterwards:
+                    # the failing pod is replaced so the fix reaches it (the other pods keep running as they are).
+                    on_delete = action != "delete" and is_on_delete(workload)
                     if action == "delete":
                         exec_ok = run(["delete", "pod", pod, "-n", ns, "--wait=false"])
                     elif action == "scale_memory":
                         limit, container, note = plan_memory_increase(
-                            _kubectl_get([kind, name, "-n", ns]), pick_crashing_container(pod_obj), task.get("target_memory_limit")
+                            workload, pick_crashing_container(pod_obj), task.get("target_memory_limit"), largest_node_memory_mb()
                         )
                         add(note)
                         if limit and container:
@@ -1201,11 +1275,23 @@ def execute_and_verify_remediation(
                     else:
                         exec_ok = run(["rollout", "undo", f"{kind}/{name}", "-n", ns])
 
+                    replaced = None
+                    if exec_ok and on_delete:
+                        replaced = pod_obj or {"metadata": {"name": pod}}
+                        exec_ok = run(["delete", "pod", pod, "-n", ns, "--wait=false"])
+                        add(f"{kind}/{name} uses the OnDelete update strategy, so pod {pod} was replaced to apply the change.")
                     if exec_ok:
-                        rolled_out, verified, check = verify_workload(kind, name, ns, rollout_timeout)
+                        rolled_out, verified, check = verify_workload(kind, name, ns, rollout_timeout, replaced)
                         add(check)
                         if not rolled_out and action in ("restart", "scale_memory"):
                             rolled_back = run(["rollout", "undo", f"{kind}/{name}", "-n", ns])
+                            if rolled_back and on_delete:
+                                # The replacement runs the changed template: replace it again to get the old one back.
+                                listing = _kubectl_get(["pods", "-n", ns, "-l", _selector(workload)]) or {}
+                                again = _replacement(listing.get("items") or [], replaced)
+                                rolled_back = bool(again) and run(
+                                    ["delete", "pod", again["metadata"]["name"], "-n", ns, "--wait=false"]
+                                )
                             add("Rolled back to the previous version." if rolled_back else "Rolling back failed too.")
         elif action == "clear_finalizers":
             exec_ok = run(["patch", "pod", pod, "-n", ns, "--type=merge", "-p", '{"metadata":{"finalizers":null}}'])

@@ -2,7 +2,7 @@
 
 import json
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 from sqlalchemy.orm import Session
@@ -187,7 +187,7 @@ def is_action_throttled(
         db.query(RemediationActionDB)
         .filter(
             RemediationActionDB.cluster_id == cluster_id,
-            RemediationActionDB.status.in_(["COMPLETED", "FAILED", "DISPATCHED", "PENDING"]),
+            RemediationActionDB.status.in_(["COMPLETED", "FAILED", "DISPATCHED", "PENDING", "UNVERIFIED", "REGRESSED"]),
         )
         .order_by(RemediationActionDB.queued_at.desc())
         .limit(max(max_actions_per_hour + 5, 25))
@@ -260,6 +260,35 @@ def record_incident_event(
             ts=ts or datetime.now(timezone.utc).isoformat(),
         )
     )
+
+
+# Raising memory again and again usually means a leak: the limit only buys time, and each raise takes more of the node.
+MAX_MEMORY_RAISES_PER_DAY = 2
+
+
+def _repeat_block_reason(
+    db: Session, cluster_id: str, namespace: str, pod_name: str, action: str, initiated_by: str
+) -> Optional[str]:
+    """Why this fix must not run again on this workload now, or None."""
+    since = datetime.now(timezone.utc) - timedelta(hours=24)
+    history = [
+        a
+        for a in db.query(RemediationActionDB).filter(
+            RemediationActionDB.cluster_id == cluster_id,
+            RemediationActionDB.namespace == namespace,
+            RemediationActionDB.queued_at >= since,
+            RemediationActionDB.status.in_(["COMPLETED", "UNVERIFIED", "REGRESSED"]),
+        )
+        if normalize_action_name(a.action_type or "") == action and same_workload(a.pod_name, pod_name)
+    ]
+    if action == "scale_memory" and len(history) >= MAX_MEMORY_RAISES_PER_DAY:
+        return (
+            f"Memory of this workload was already raised {len(history)} times in 24 hours: that usually means a "
+            "memory leak, which a higher limit only postpones. Find the leak or set the limit in the manifest."
+        )
+    if initiated_by == "ai" and any(a.status == "REGRESSED" for a in history):
+        return f"'{action}' already ran on this workload and the error came back, so it isn't repeated automatically."
+    return None
 
 
 def evaluate_and_queue_remediation(
@@ -344,6 +373,10 @@ def evaluate_and_queue_remediation(
     existing_rem = next((a for a in open_actions if _collides(a)), None)
     if existing_rem:
         return {"queued": False, "status": existing_rem.status, "action_id": existing_rem.id, "deduplicated": True}
+
+    blocked = _repeat_block_reason(db, cluster_id, namespace, pod_name, canonical_action, initiated_by)
+    if blocked:
+        return {"queued": False, "status": "BLOCKED_BY_POLICY", "reason": blocked}
 
     throttled, throttle_msg = is_action_throttled(
         db,

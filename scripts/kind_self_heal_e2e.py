@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Self-heal against real broken workloads in a KinD cluster (roadmap item 23).
+"""Self-heal against real broken workloads in a KinD cluster (roadmap items 23 and 24).
 
 For each workload this checks the whole path a user sees: the agent reports the error, the server proposes the fix
 that matches it, the agent applies that fix to the right object, and the reported outcome is what really happened.
@@ -20,7 +20,7 @@ import urllib.parse
 import urllib.request
 
 NS = "selfheal"
-TERMINAL = {"COMPLETED", "UNVERIFIED", "FAILED", "REJECTED"}
+TERMINAL = {"COMPLETED", "UNVERIFIED", "FAILED", "REJECTED", "REGRESSED"}
 
 OOM_APP = f"""
 apiVersion: apps/v1
@@ -58,6 +58,44 @@ spec:
         - name: app
           image: busybox:1.36
           command: ["sh", "-c", "echo 'config error: DATABASE_URL is not set'; exit 1"]
+"""
+
+# Crashes 45s after starting: a restart looks fine while the agent checks it, then the error comes back.
+# Between crashes the pod runs and isn't reported; its growing back-off makes it show up more and more often.
+SLOWFAIL = f"""
+apiVersion: apps/v1
+kind: Deployment
+metadata: {{name: slowfail, namespace: {NS}}}
+spec:
+  replicas: 1
+  selector: {{matchLabels: {{app: slowfail}}}}
+  template:
+    metadata: {{labels: {{app: slowfail}}}}
+    spec:
+      containers:
+        - name: app
+          image: busybox:1.36
+          command: ["sh", "-c", "sleep 45; echo 'lost connection to the queue'; exit 1"]
+"""
+
+# A StatefulSet that only replaces pods when they are deleted: changing its template alone fixes nothing.
+OOM_STS = f"""
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {{name: oom-sts, namespace: {NS}}}
+spec:
+  serviceName: oom-sts
+  replicas: 1
+  updateStrategy: {{type: OnDelete}}
+  selector: {{matchLabels: {{app: oom-sts}}}}
+  template:
+    metadata: {{labels: {{app: oom-sts}}}}
+    spec:
+      containers:
+        - name: app
+          image: python:3.12-alpine
+          command: ["python", "-c", "x = bytearray(160 * 1024 * 1024); import time; time.sleep(10**6)"]
+          resources: {{limits: {{memory: 48Mi}}, requests: {{memory: 32Mi}}}}
 """
 
 LONELY = f"""
@@ -106,11 +144,11 @@ def deploy() -> None:
     kubectl("create", "deployment", "web", "--image=nginx:alpine", "-n", NS)
     kubectl("rollout", "status", "deployment/web", "-n", NS, "--timeout=120s")
     kubectl("set", "image", "deployment/web", "nginx=nginx:zq-does-not-exist", "-n", NS)
-    for manifest in (OOM_APP, CRASHER, LONELY):
+    for manifest in (OOM_APP, CRASHER, SLOWFAIL, OOM_STS, LONELY):
         kubectl("apply", "-f", "-", stdin=manifest)
 
 
-def wait_for_plans(api: Api, expected: dict[str, str], timeout: int = 300) -> dict[str, dict]:
+def wait_for_plans(api: Api, expected: dict[str, str], timeout: int = 480) -> dict[str, dict]:
     """Waits until every workload (by pod-name prefix) is reported with the expected kind of plan."""
     deadline = time.time() + timeout
     found: dict[str, dict] = {}
@@ -164,6 +202,17 @@ def wait_for_outcomes(api: Api, action_ids: dict[str, str], timeout: int = 420) 
     raise SystemExit(f"Not every fix finished in {timeout}s: {api.actions()}")
 
 
+def wait_for_status(api: Api, action_id: str, status: str, timeout: int) -> dict:
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        act = api.actions().get(action_id) or {}
+        print(f"{action_id}: {act.get('status')}", flush=True)
+        if act.get("status") == status:
+            return act
+        time.sleep(10)
+    return api.actions().get(action_id) or {}
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--api", required=True)
@@ -175,7 +224,10 @@ def main() -> int:
     deploy()
     issues = wait_for_plans(
         api,
-        {"oom-app-": "oom_killed", "web-": "image_not_found", "crasher-": "crash_loop", "lonely": "not_a_deployment"},
+        {
+            "oom-app-": "oom_killed", "web-": "image_not_found", "crasher-": "crash_loop", "lonely": "not_a_deployment",
+            "slowfail-": "crash_loop", "oom-sts-": "oom_killed",
+        },
     )
     failures: list[str] = []
 
@@ -190,7 +242,7 @@ def main() -> int:
     expect(issues["web-"]["fix_plan"]["action"] == "rollback", "missing image after a rollout -> roll back")
     expect(issues["crasher-"]["fix_plan"]["may_not_help"] is True, "a crash loop says a restart may not help")
 
-    action_ids = {name: heal(api, issues[name]) for name in ("oom-app-", "web-", "crasher-")}
+    action_ids = {name: heal(api, issues[name]) for name in ("oom-app-", "web-", "crasher-", "slowfail-", "oom-sts-")}
     outcomes = wait_for_outcomes(api, action_ids)
     for name, act in outcomes.items():
         print(f"{name}: {act['status']} rolled_back={act['rolled_back']} :: {act['verification_details']}", flush=True)
@@ -209,6 +261,18 @@ def main() -> int:
 
     crash = outcomes["crasher-"]
     expect(crash["status"] in ("FAILED", "UNVERIFIED"), f"a restart that can't fix a crash loop isn't reported as fixed (is {crash['status']})")
+
+    sts = outcomes["oom-sts-"]
+    sts_limit = kubectl("get", "statefulset/oom-sts", "-n", NS, "-o", "jsonpath={.spec.template.spec.containers[0].resources.limits.memory}")
+    pod_limit = kubectl("get", "pod", "oom-sts-0", "-n", NS, "-o", "jsonpath={.spec.containers[0].resources.limits.memory}", check=False)
+    expect(sts["status"] == "COMPLETED", f"an OnDelete StatefulSet's memory fix is verified (is {sts['status']})")
+    expect(sts_limit == "304Mi" and pod_limit == "304Mi", f"its template and its replaced pod both have 304Mi (are {sts_limit}, {pod_limit})")
+
+    # The restart looks fine while the agent checks it; the crash 45s later must turn it into REGRESSED.
+    slow = outcomes["slowfail-"]
+    expect(slow["status"] in ("COMPLETED", "REGRESSED"), f"a restart of a delayed crash first looks fixed (is {slow['status']})")
+    slow = wait_for_status(api, action_ids["slowfail-"], "REGRESSED", timeout=300)
+    expect(slow.get("status") == "REGRESSED", f"the error coming back marks the fix REGRESSED (is {slow.get('status')})")
 
     restarted = kubectl("get", "pod", "lonely", "-n", NS, "-o", "jsonpath={.metadata.name}", check=False)
     expect(restarted == "lonely", "the pod with no controller was left alone")

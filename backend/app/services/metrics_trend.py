@@ -184,7 +184,7 @@ def purge_expired_metrics(db, retention_days: int = 7, org_id: Optional[str] = N
             purged_actions = (
                 db.query(RemediationActionDB)
                 .filter(
-                    RemediationActionDB.status.in_(["COMPLETED", "FAILED", "REJECTED"]),
+                    RemediationActionDB.status.in_(["COMPLETED", "FAILED", "REJECTED", "UNVERIFIED", "REGRESSED"]),
                     (RemediationActionDB.completed_at < cutoff) | (RemediationActionDB.queued_at < cutoff),
                     act_filter,
                 )
@@ -224,7 +224,7 @@ def purge_expired_metrics(db, retention_days: int = 7, org_id: Optional[str] = N
             purged_actions = (
                 db.query(RemediationActionDB)
                 .filter(
-                    RemediationActionDB.status.in_(["COMPLETED", "FAILED", "REJECTED"]),
+                    RemediationActionDB.status.in_(["COMPLETED", "FAILED", "REJECTED", "UNVERIFIED", "REGRESSED"]),
                     (RemediationActionDB.completed_at < cutoff) | (RemediationActionDB.queued_at < cutoff),
                 )
                 .delete(synchronize_session=False)
