@@ -1,4 +1,5 @@
-import '@testing-library/jest-dom';
+// The /vitest entry registers the matchers on Vitest's expect and adds their types to Vitest's Assertion.
+import '@testing-library/jest-dom/vitest';
 
 if (
   typeof globalThis.localStorage === 'undefined' ||

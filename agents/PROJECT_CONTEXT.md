@@ -17,7 +17,7 @@ Last verified: 2026-12-09 against `main` at `9190da3`. Each entry is marked:
 
 ## Platform and technology (verified)
 - **Frontend.**
-  - Stack: React 18, Vite 5, react-router-dom 7. The code is mostly JSX, with TypeScript for newer files (`tsc --noEmit` in CI). xterm.js is used for the terminal UI. No global state library.
+  - Stack: React 18, Vite 7 (Vitest 5 for unit tests), react-router-dom 7. The code is mostly JSX, with TypeScript for newer files (`tsc --noEmit` in CI). xterm.js is used for the terminal UI. No global state library.
   - Served in production by nginx (`frontend/nginx.conf`, unprivileged image). nginx sets a CSP, X-Frame-Options and other security headers, and proxies `/api/` to the backend.
 - **Backend.**
   - Stack: Python 3.11 (Docker image) with FastAPI, SQLAlchemy 2 and Pydantic 2. Served by uvicorn.
@@ -131,7 +131,7 @@ Last verified: 2026-12-09 against `main` at `9190da3`. Each entry is marked:
 | Frontend tests | `npm run --prefix frontend test` (Vitest) | PASS, 79 tests |
 | Frontend build | `npm run build:frontend`; budgets: `check:bundle`, `check:styles` | NOT RUN in this audit |
 | E2E | `npx playwright test --config=e2e/playwright.config.js` (needs backend :8000 and Vite :3000 running) | NOT RUN in this audit (passed 21/21 on 2026-12-09 on the PR #84 branch) |
-| Security checks | `pip-audit -r backend/requirements-dev.txt --require-hashes --disable-pip`; `npm audit --omit=dev --prefix frontend` | npm audit PASS (0 findings); pip-audit PASS (0 findings) |
+| Security checks | `pip-audit -r backend/requirements-dev.txt --require-hashes --disable-pip`; `npm audit --omit=dev --prefix frontend` | npm audit PASS (0 findings, including dev dependencies); pip-audit PASS (0 findings) |
 | All checks | `npm run verify` (root) | NOT RUN as one command |
 | Live cluster (local) | `npm run k8s:live` (KinD), `npm run agent:live` | NOT RUN |
 
@@ -143,7 +143,6 @@ Last verified: 2026-12-09 against `main` at `9190da3`. Each entry is marked:
 
 ## Technical debt and inconsistencies (verified)
 - The agent exists twice (`agent/main.py` and `backend/app/agent/push_agent.py`); only a test keeps them identical (issue #75, item 18).
-- Frontend dev tooling: Vite 5 and Vitest 2 carry 7 `npm audit` findings (dev-only); upgrading to Vite 7 and Vitest 5 is issue #75, item 7, part B.
 - `config.Settings.CORS_ORIGINS = ["*"]` is dead. The real CORS list comes from the `CORS_ORIGINS` env var in `main.py`, with `allow_credentials=True`.
 - The API and background workers share one process, and every container start runs the migrations (issue #75, item 9).
 - `GET /clusters` isn't paginated (issue #75, item 10).
