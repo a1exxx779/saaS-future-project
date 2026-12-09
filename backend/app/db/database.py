@@ -189,19 +189,20 @@ def init_db():
 
 def _ensure_dev_organizations() -> None:
     """Development databases made before organizations existed: add the table and an organization for every org id
-    in use, so new rows can point at one. Other environments get this from migration 014."""
+    in use and the system ones, so new rows can point at one. Other environments get this from migrations 014-015."""
     from datetime import datetime, timezone
 
     from sqlalchemy import inspect
 
     from app.db.models import OrganizationDB
+    from app.services.organizations import SYSTEM_ORGANIZATIONS
 
     inspector = inspect(engine)
     if not inspector.has_table("users"):
         return
     OrganizationDB.__table__.create(bind=engine, checkfirst=True)
     with engine.begin() as conn:
-        ids = {"org-default"}
+        ids = set(SYSTEM_ORGANIZATIONS)
         for table in ("users", "clusters"):
             if inspector.has_table(table):
                 ids |= {
@@ -213,5 +214,5 @@ def _ensure_dev_organizations() -> None:
         for org_id in sorted(ids - known):
             conn.execute(
                 text("INSERT INTO organizations (id, name, created_at) VALUES (:id, :name, :ts)"),
-                {"id": org_id, "name": "Default organization" if org_id == "org-default" else org_id, "ts": now},
+                {"id": org_id, "name": SYSTEM_ORGANIZATIONS.get(org_id, org_id), "ts": now},
             )

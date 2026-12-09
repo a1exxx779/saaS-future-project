@@ -61,7 +61,7 @@ from app.services.org_admin_service import (
     revoke_org_invite_service,
     update_org_member_service,
 )
-from app.services.organizations import create_organization
+from app.services.organizations import UNKNOWN_ACCOUNT_ORG_ID, create_organization
 
 router = APIRouter()
 org_router = APIRouter()
@@ -353,7 +353,7 @@ def login_user(req: UserLogin, request: Request, db: Session = Depends(get_db)):
         record_audit_event(
             db,
             action="AUTH_LOGIN",
-            org_id=user.org_id if user else "org-unknown",
+            org_id=user.org_id if user else UNKNOWN_ACCOUNT_ORG_ID,
             actor_id=user.id if user else None,
             actor_email=email_key,
             target="session",

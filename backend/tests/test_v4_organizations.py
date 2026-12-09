@@ -188,7 +188,7 @@ def test_migration_014_gives_every_row_an_organization_and_enforces_it(tmp_path,
     command.upgrade(cfg, "head")
     with eng.connect() as conn:
         orgs = {r[0] for r in conn.execute(text("SELECT id FROM organizations"))}
-        assert orgs == {"org-default", "org-abc", "org-legacy", UNASSIGNED_ORG_ID}
+        assert orgs == {"org-default", "org-abc", "org-legacy", UNASSIGNED_ORG_ID, "org-unknown"}  # org-unknown: 015
         clusters = dict(conn.execute(text("SELECT id, org_id FROM clusters")).fetchall())
         assert clusters == {"c-owned": "org-abc", "c-orphan": UNASSIGNED_ORG_ID, "c-legacy": "org-legacy"}
         incidents = dict(conn.execute(text("SELECT id, org_id FROM incidents")).fetchall())
@@ -247,3 +247,42 @@ def test_telemetry_from_a_token_whose_cluster_is_gone_is_refused_not_recreated_i
         with SessionLocal() as db:
             db.query(ClusterTokenDB).filter(ClusterTokenDB.cluster_id == cid).delete()
             db.commit()
+
+
+def test_a_failed_sign_in_for_an_unknown_account_is_still_audited():
+    # It has no tenant, so it is filed under org-unknown. With audit_logs.org_id a foreign key (part A), that must
+    # be a real organization, or the insert fails and the event is silently dropped.
+    from app.db.models import AuditLogDB
+
+    email = f"nobody-{uuid.uuid4().hex[:8]}@example.com"
+    prev = dict(app.dependency_overrides)
+    app.dependency_overrides.clear()
+    try:
+        res = client.post("/api/v1/auth/login", json={"email": email, "password": "WrongPassword123!"})
+    finally:
+        app.dependency_overrides.update(prev)
+    assert res.status_code == 401
+    with SessionLocal() as db:
+        rows = db.query(AuditLogDB).filter(AuditLogDB.actor_email == email).all()
+        assert [(r.org_id, r.action, r.result) for r in rows] == [("org-unknown", "AUTH_LOGIN", "FAILURE")]
+
+
+def test_migration_015_names_an_org_unknown_that_014_made_from_audit_rows(tmp_path, monkeypatch):
+    from alembic import command
+
+    db_url = f"sqlite:///{(tmp_path / 'unknown.db').as_posix()}"
+    cfg = _alembic(db_url, monkeypatch)
+    command.upgrade(cfg, "013_alert_config_unique_once")
+    eng = create_engine(db_url)
+    with eng.begin() as conn:  # a failed sign-in for an unknown account, recorded before 014
+        conn.execute(text(
+            "INSERT INTO audit_logs (id, org_id, action, result, prev_hash) VALUES ('aud-1', 'org-unknown', 'AUTH_LOGIN', 'FAILURE', 'GENESIS')"
+        ))
+    command.upgrade(cfg, "014_organizations")
+    with eng.connect() as conn:
+        assert conn.execute(text("SELECT name FROM organizations WHERE id = 'org-unknown'")).scalar() == "org-unknown"
+    command.upgrade(cfg, "head")
+    with eng.connect() as conn:
+        assert conn.execute(text("SELECT name FROM organizations WHERE id = 'org-unknown'")).scalar() == "Sign-in attempts for unknown accounts"
+    eng.dispose()
+
