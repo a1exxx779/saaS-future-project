@@ -310,6 +310,21 @@ def same_workload(pod_a: Optional[str], pod_b: Optional[str]) -> bool:
     return pod_a == pod_b or _infer_name(pod_a) == _infer_name(pod_b)
 
 
+_FAILURE_FAMILIES = {
+    "ImagePullBackOff": "image",
+    "ErrImagePull": "image",
+    "InvalidImageName": "image",
+    "CreateContainerConfigError": "config",
+    "Pending": "pending",
+    "Terminating": "terminating",
+}
+
+
+def failure_family(status: Optional[str]) -> str:
+    """The kind of failure an issue status is: image, config, pending, terminating, or crash (anything else)."""
+    return _FAILURE_FAMILIES.get(status or "", "crash")
+
+
 def classify_agent_result(
     action_type: Optional[str],
     status: Optional[str],

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { apiFetch } from '../api/client';
+import { describeRemediationStatus, REMEDIATION_TONE_BADGE } from '../utils/remediationStatus';
 import { CheckCircle, XCircle, ShieldAlert, Sliders, RefreshCw, RotateCcw } from 'lucide-react';
 
 const ALL_ACTIONS = ['restart', 'scale_memory', 'rollback', 'delete', 'clear_finalizers', 'coredns_reload'];
@@ -340,8 +341,8 @@ export default function ApprovalsPage({ clusters = [], user = null, triggerToast
                     </div>
                   )}
                 </div>
-                <span style={{ fontWeight: 700, color: item.status === 'COMPLETED' ? '#34D399' : item.status === 'REJECTED' || item.status === 'FAILED' ? '#F87171' : '#93C5FD' }}>
-                  {item.status}
+                <span className={`badge ${REMEDIATION_TONE_BADGE[describeRemediationStatus(item.status).tone]}`}>
+                  {describeRemediationStatus(item.status).label}
                 </span>
               </div>
             ))}

@@ -32,7 +32,8 @@ These actions change customers' production clusters. A wrong fix, or a fix repor
 ## Reporting outcomes
 - `COMPLETED` means the agent verified the original error is gone. A command that exited 0, a finished rollout, or a pod name no longer in the issue list are not proof.
 - The server decides the final status from the agent's report (`fix_planner.classify_agent_result`); don't add other paths that mark an action `COMPLETED`.
-- A `COMPLETED` fix becomes `REGRESSED` when the same workload fails again within 15 minutes (`telemetry_routes._watch_for_regressions`).
+- A `COMPLETED` fix becomes `REGRESSED` when the same kind of error (`fix_planner.failure_family`) comes back on what it fixed within 15 minutes (`telemetry_routes._watch_for_regressions`). What it fixed is the workload, or the pod itself for clearing finalizers or deleting a pod (`remediation_policy.same_target`).
+- The agent resends a result report it couldn't deliver; the ack endpoint ignores a report it already recorded (`_already_reported`), so the outcome counts once.
 - `fix_planner.plan_fix` is the single source of which fix an error gets. The UI, copilot, auto-heal and API use it; an LLM never chooses the action.
 
 ## Concurrency and policy

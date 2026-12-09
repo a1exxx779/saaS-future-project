@@ -208,7 +208,16 @@ export interface RemediationAction {
   action_type: string;
   pod_name: string;
   namespace: string;
-  status: 'PENDING_APPROVAL' | 'PENDING' | 'DISPATCHED' | 'COMPLETED' | 'FAILED' | 'REJECTED';
+  status:
+    | 'PENDING_APPROVAL'
+    | 'PENDING'
+    | 'DISPATCHED'
+    | 'COMPLETED'
+    | 'UNVERIFIED'
+    | 'REGRESSED'
+    | 'SIMULATED'
+    | 'FAILED'
+    | 'REJECTED';
   proposed_command?: string | null;
   reason?: string | null;
   target_memory_limit?: string | null;
