@@ -117,7 +117,7 @@ export default function SplashScreenModal({ onClose, onOpenDocs, onOpenPresentat
             </p>
           </div>
 
-          {/* Card 4: FinOps & SLA */}
+          {/* Card 4: FinOps & Reports */}
           <div style={{ background: 'rgba(0,0,0,0.35)', border: '1px solid var(--border-color)', borderRadius: '14px', padding: '16px' }}>
             <div style={{ width: '32px', height: '32px', borderRadius: '8px', background: 'rgba(139, 92, 246, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '10px' }}>
               <DollarSign size={18} color="var(--accent-purple)" />

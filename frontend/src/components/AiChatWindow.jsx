@@ -18,7 +18,7 @@ export default function AiChatWindow({
   const [messages, setMessages] = useState([
     {
       role: 'assistant',
-      content: "👋 Hello! I am your **ZELQORA SRE Copilot**.\n\nI have real-time telemetry visibility across your Kubernetes fleet. Ask me about **pod crashes, root-cause fixes, FinOps cost leaks, or SLA compliance**.",
+      content: "👋 Hello! I am your **ZELQORA SRE Copilot**.\n\nI have real-time telemetry visibility across your Kubernetes fleet. Ask me about **pod crashes, root-cause fixes, FinOps cost leaks, or incident history**.",
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     }
   ]);
