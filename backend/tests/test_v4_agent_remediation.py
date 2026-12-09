@@ -455,6 +455,12 @@ def test_on_delete_statefulset_gets_its_failing_pod_replaced(k8s):
     assert not k8s.ran("rollout status")  # OnDelete workloads have no rollout to wait for
     assert k8s.objects[("pod", "prod", pod)]["metadata"]["uid"] != old_uid
     assert "OnDelete" in ack["verification_details"]
+    # The server must not mistake the pod replacement for the old "deleted the pod instead" fallback.
+    from app.services.fix_planner import classify_agent_result
+
+    assert classify_agent_result(
+        "scale_memory", ack["status"], ack["verified"], ack["rolled_back"], ack["executed_command"]
+    )[0] == "COMPLETED"
 
 
 def test_on_delete_daemonset_restart_checks_the_pod_on_the_same_node(k8s):
