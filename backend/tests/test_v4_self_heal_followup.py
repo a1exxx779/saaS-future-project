@@ -85,6 +85,43 @@ def test_only_the_same_workload_within_the_watch_window_counts(seconds_ago, issu
 
 
 @pytest.mark.parametrize(
+    "env, expected",
+    [
+        (None, 60),  # production default
+        ("", 60),
+        ("20", 20),  # the KinD CI job
+        ("1", 5),  # never shorter than a few agent pushes
+        ("-30", 5),
+        ("soon", 60),  # not a number: keep the default
+    ],
+)
+def test_regression_grace_comes_from_the_environment_with_a_safe_default(monkeypatch, env, expected):
+    if env is None:
+        monkeypatch.delenv("REGRESSION_GRACE_SECONDS", raising=False)
+    else:
+        monkeypatch.setenv("REGRESSION_GRACE_SECONDS", env)
+    assert telemetry_routes.regression_grace_seconds() == expected
+
+
+@pytest.mark.parametrize("grace, regressed", [(None, False), ("20", True)])
+def test_a_shorter_grace_lets_an_earlier_error_count(monkeypatch, grace, regressed):
+    """A fix verified 30 s ago: inside the default 60 s grace it is left alone; with a 20 s grace the error counts."""
+    if grace is None:
+        monkeypatch.delenv("REGRESSION_GRACE_SECONDS", raising=False)
+    else:
+        monkeypatch.setenv("REGRESSION_GRACE_SECONDS", grace)
+    db = SessionLocal()
+    cid, raw = _ack_setup(db, "restart")
+    try:
+        _completed(db, cid, seconds_ago=30)
+        assert _push(raw, cid, [_issue(NEW_POD)]).status_code == 200
+        assert _status(db, cid).status == ("REGRESSED" if regressed else "COMPLETED")
+    finally:
+        _cleanup(db, cid)
+        db.close()
+
+
+@pytest.mark.parametrize(
     "status, regressed",
     [
         ("OOMKilled", True),  # still the app crashing, whatever the reason shown

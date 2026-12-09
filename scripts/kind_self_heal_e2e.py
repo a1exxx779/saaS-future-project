@@ -7,6 +7,12 @@ that matches it, the agent applies that fix to the right object, and the reporte
 Run after the backend and the agent are up (see the live-kind-k8s-e2e job in .github/workflows/ci.yml):
 
     python scripts/kind_self_heal_e2e.py --api http://127.0.0.1:8000/api/v1 --jwt "$JWT" --cluster-id "$CLUSTER_ID"
+
+CI creates the broken workloads first, as soon as the cluster is up, so their errors develop while the backend and
+the agent start; it then runs the checks with --phase verify:
+
+    python scripts/kind_self_heal_e2e.py --phase deploy
+    python scripts/kind_self_heal_e2e.py --phase verify --api ... --jwt ... --cluster-id ...
 """
 
 from __future__ import annotations
@@ -60,7 +66,8 @@ spec:
           command: ["sh", "-c", "echo 'config error: DATABASE_URL is not set'; exit 1"]
 """
 
-# Crashes 45s after starting: a restart looks fine while the agent checks it, then the error comes back.
+# Crashes 30s after starting: a restart looks fine while the agent checks it (VERIFY_SETTLE_SECONDS, 15s by
+# default), then the error comes back.
 # Between crashes the pod runs and isn't reported; its growing back-off makes it show up more and more often.
 SLOWFAIL = f"""
 apiVersion: apps/v1
@@ -75,7 +82,7 @@ spec:
       containers:
         - name: app
           image: busybox:1.36
-          command: ["sh", "-c", "sleep 45; echo 'lost connection to the queue'; exit 1"]
+          command: ["sh", "-c", "sleep 30; echo 'lost connection to the queue'; exit 1"]
 """
 
 # A StatefulSet that only replaces pods when they are deleted: changing its template alone fixes nothing.
@@ -209,19 +216,26 @@ def wait_for_status(api: Api, action_id: str, status: str, timeout: int) -> dict
         print(f"{action_id}: {act.get('status')}", flush=True)
         if act.get("status") == status:
             return act
-        time.sleep(10)
+        time.sleep(5)
     return api.actions().get(action_id) or {}
 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--api", required=True)
-    parser.add_argument("--jwt", required=True)
-    parser.add_argument("--cluster-id", required=True)
+    parser.add_argument("--phase", choices=("all", "deploy", "verify"), default="all",
+                        help="deploy: only create the broken workloads; verify: check workloads created earlier")
+    parser.add_argument("--api")
+    parser.add_argument("--jwt")
+    parser.add_argument("--cluster-id")
     args = parser.parse_args()
+    if args.phase in ("all", "deploy"):
+        deploy()
+    if args.phase == "deploy":
+        return 0
+    if not (args.api and args.jwt and args.cluster_id):
+        parser.error("--api, --jwt and --cluster-id are required to verify")
     api = Api(args.api, args.jwt, args.cluster_id)
 
-    deploy()
     issues = wait_for_plans(
         api,
         {
@@ -268,7 +282,7 @@ def main() -> int:
     expect(sts["status"] == "COMPLETED", f"an OnDelete StatefulSet's memory fix is verified (is {sts['status']})")
     expect(sts_limit == "304Mi" and pod_limit == "304Mi", f"its template and its replaced pod both have 304Mi (are {sts_limit}, {pod_limit})")
 
-    # The restart looks fine while the agent checks it; the crash 45s later must turn it into REGRESSED.
+    # The restart looks fine while the agent checks it; the crash 30s later must turn it into REGRESSED.
     slow = outcomes["slowfail-"]
     expect(slow["status"] in ("COMPLETED", "REGRESSED"), f"a restart of a delayed crash first looks fixed (is {slow['status']})")
     slow = wait_for_status(api, action_ids["slowfail-"], "REGRESSED", timeout=300)
