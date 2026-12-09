@@ -13,9 +13,10 @@ import {
   Zap,
 } from 'lucide-react';
 import { apiFetch } from '../../api/client';
-import { classifyRemediationAction } from '../../utils/remediationClassifier';
+import { classifyRemediationAction, confirmPlannedFix } from '../../utils/remediationClassifier';
 import { inferDeploymentName } from '../../utils/deploymentName';
 import RestartImpactNote from '../RestartImpactNote';
+import FixPlanNote from '../FixPlanNote';
 
 const BASE_HEALTHY_WORKLOADS = [
   { namespace: 'kube-system', pod_name: 'coredns-7c65d6cfc9-w82la', ready: '2/2', status: 'Running', memory_pct: 24, restart_count: 0, age: '14d' },
@@ -28,21 +29,9 @@ const BASE_HEALTHY_WORKLOADS = [
   { namespace: 'default', pod_name: 'auth-service-v2-8d4e', ready: '2/2', status: 'Running', memory_pct: 45, restart_count: 0, age: '4d' },
 ];
 
-function buildFallbackFixCommand(issue, action) {
-  const baseName = inferDeploymentName(issue.pod_name || 'workload');
-  if (action === 'scale_memory') {
-    return `kubectl set resources deployment/${baseName} -n ${issue.namespace} --limits=memory=1024Mi --requests=memory=512Mi && kubectl rollout restart deployment/${baseName} -n ${issue.namespace}`;
-  }
-  if (action === 'rollback') {
-    return `kubectl rollout undo deployment/${baseName} -n ${issue.namespace}`;
-  }
-  if (action === 'clear_finalizers') {
-    return `kubectl patch pod ${issue.pod_name} -n ${issue.namespace} -p '{"metadata":{"finalizers":null}}'`;
-  }
-  if (action === 'coredns_reload') {
-    return 'kubectl rollout restart deployment/coredns -n kube-system';
-  }
-  return `kubectl rollout restart deployment/${baseName} -n ${issue.namespace}`;
+/** The command for an issue: the backend plan's, or a describe to start from when there is no plan yet. */
+function fixCommandFor(issue) {
+  return issue.kubectl_fix_cmd || issue.fix_plan?.command || `kubectl describe pod ${issue.pod_name} -n ${issue.namespace || 'default'}`;
 }
 
 export function ClusterIssuesTab({
@@ -153,7 +142,7 @@ export function ClusterIssuesTab({
             <div className="zq-stack">
               {cluster.issues.map((issue, idx) => {
                 const issueRemediation = classifyRemediationAction(issue);
-                const fixCmd = issue.kubectl_fix_cmd || buildFallbackFixCommand(issue, issueRemediation.action);
+                const fixCmd = fixCommandFor(issue);
 
                 return (
                   <div key={idx} className="zq-issue-card">
@@ -191,7 +180,12 @@ export function ClusterIssuesTab({
                       <button
                         type="button"
                         className="btn btn-primary"
-                        onClick={() => handleSelfHeal(issue.pod_name, issue.namespace, issueRemediation.action)}
+                        onClick={() => {
+                          if (confirmPlannedFix(issueRemediation.plan)) {
+                            handleSelfHeal(issue.pod_name, issue.namespace, issueRemediation.action);
+                          }
+                        }}
+                        disabled={!issueRemediation.automatic}
                         style={{
                           background: issueRemediation.badgeColor,
                           boxShadow: issueRemediation.boxShadow,
@@ -203,7 +197,8 @@ export function ClusterIssuesTab({
                         <span>{issueRemediation.label}</span>
                       </button>
                     </div>
-                    <RestartImpactNote impact={issue.restart_impact} />
+                    <FixPlanNote plan={issue.fix_plan} />
+                    <RestartImpactNote impact={issueRemediation.automatic ? issue.restart_impact : null} />
 
                     <div className="zq-ai-box">
                       <div className="zq-between" style={{ marginBottom: 'var(--space-2)' }}>
@@ -245,16 +240,12 @@ export function ClusterIssuesTab({
                         </div>
                       )}
 
-                      {issue.root_cause ? (
+                      {/* An LLM diagnosis adds detail; the built-in one is the plan's problem, already shown above. */}
+                      {issue.root_cause && issue.root_cause !== issue.fix_plan?.problem ? (
                         <div style={{ marginBottom: '10px', fontSize: 'var(--text-sm)', lineHeight: 1.45 }}>
                           <div style={{ color: '#E2E8F0', marginBottom: 'var(--space-1)' }}>
                             <strong style={{ color: '#93C5FD' }}>Root Cause:</strong> {issue.root_cause}
                           </div>
-                          {issue.suggested_action && (
-                            <div style={{ color: 'var(--status-offline-fg)' }}>
-                              <strong style={{ color: '#86EFAC' }}>Action:</strong> {issue.suggested_action}
-                            </div>
-                          )}
                           {issue.blast_radius && issue.blast_radius.length > 0 && (
                             <div style={{ marginTop: 'var(--space-1)', fontSize: 'var(--text-xs)', color: '#F87171' }}>
                               ⚠️ <strong>Blast Radius:</strong>{' '}
@@ -264,7 +255,7 @@ export function ClusterIssuesTab({
                         </div>
                       ) : (
                         <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-primary)', marginBottom: '10px' }}>
-                          {issue.message || 'Container exceeded memory allocation during runtime. Heap memory limits reached.'}
+                          {issue.message || 'No error message was reported for this pod.'}
                         </p>
                       )}
 
@@ -363,7 +354,7 @@ export function ClusterIssuesTab({
                           style={{ padding: '4px 10px', fontSize: 'var(--text-2xs)', flexShrink: 0 }}
                         >
                           {copiedCmd === idx ? <Check size={14} color="var(--status-healthy)" /> : <Copy size={14} />}
-                          <span>{copiedCmd === idx ? 'Copied!' : 'Copy 1-Liner'}</span>
+                          <span>{copiedCmd === idx ? 'Copied!' : 'Copy command'}</span>
                         </button>
                       </div>
                     </div>

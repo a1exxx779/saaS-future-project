@@ -39,6 +39,7 @@ from app.services.audit import get_client_ip, record_audit_event
 from app.services.change_tracking_service import (
     detect_and_record_telemetry_changes,
 )
+from app.services.fix_planner import classify_agent_result, same_workload
 from app.services.remediation_policy import (
     evaluate_and_queue_remediation,
     is_action_throttled,
@@ -421,11 +422,15 @@ def _ingest_telemetry_db_sync(
                 container_name=p_container,
                 log_tail=p_logs,
                 recent_events=p_events,
+                deployments=payload.deployments or [],
+                restart_count=p_restarts,
+                image=iss_dict.get("image"),
+                deployment_revision=iss_dict.get("deployment_revision"),
             )
             diag["ai_provider"] = "Deterministic SRE Engine (Built-in)"
             diag["confidence_score"] = 0.92
 
-        apply_diagnosis_to_issue(iss_dict, diag)
+        apply_diagnosis_to_issue(iss_dict, diag, payload.deployments or [])
 
         existing_inc = db.query(IncidentDB).filter(IncidentDB.cluster_id == c_id, IncidentDB.pod_name == p_name, IncidentDB.status == "ACTIVE").first()
         if not existing_inc:
@@ -455,7 +460,7 @@ def _ingest_telemetry_db_sync(
                 ts=now_iso,
             )
 
-        if run_inline_policy:
+        if run_inline_policy and iss_dict["action_type"]:
             pol_res = evaluate_and_queue_remediation(
                 db=db,
                 cluster_id=c_id,
@@ -676,6 +681,7 @@ async def ingest_agent_telemetry(
                 "cluster_name": payload.cluster_name,
                 "org_id": org_id,
                 "issues": issues_for_worker,
+                "deployments": payload.deployments or [],
             }
         )
 
@@ -799,20 +805,20 @@ def _acknowledge_remediation_db_sync(
         )
 
     rolled_back = bool(payload.rolled_back)
-    if rolled_back:
-        final_status = "FAILED"
-    elif payload.status == "COMPLETED" and payload.verified:
-        final_status = "COMPLETED"
-    elif payload.status == "FAILED":
-        final_status = "FAILED"
-    else:
-        final_status = "COMPLETED"
+    final_status, outcome_note = classify_agent_result(
+        (act_rec.action_type if act_rec else None) or payload.action_type,
+        payload.status,
+        payload.verified,
+        rolled_back,
+        payload.executed_command,
+    )
 
     open_incs = db.query(IncidentDB).filter(IncidentDB.cluster_id == c_id, IncidentDB.status == "ACTIVE").all()
     matched_incs = [
         inc
         for inc in open_incs
-        if inc.pod_name == payload.pod_name or (inc.pod_name and inc.pod_name.startswith(payload.pod_name))
+        if same_workload(inc.pod_name, payload.pod_name)
+        and (not inc.namespace or not payload.namespace or inc.namespace == payload.namespace)
     ]
     latest_inc = matched_incs[0] if matched_incs else (
         db.query(IncidentDB)
@@ -828,7 +834,7 @@ def _acknowledge_remediation_db_sync(
     after_status = payload.post_heal_pod_status or ("RolledBack" if rolled_back else final_status)
     evidence_prefix = f"[Before -> After: {before_status} -> {after_status}]"
     raw_details = (payload.verification_details or payload.stderr or "").strip()
-    combined_details = f"{evidence_prefix} {raw_details}".strip()
+    combined_details = " ".join(p for p in (evidence_prefix, outcome_note, raw_details) if p)
 
     if act_rec:
         act_rec.status = final_status
@@ -851,7 +857,7 @@ def _acknowledge_remediation_db_sync(
         org_id=ack_org_id,
         pod_name=payload.pod_name,
         namespace=payload.namespace,
-        event_type="ROLLED_BACK" if rolled_back else ("VERIFIED" if final_status == "COMPLETED" else "FAILED"),
+        event_type="ROLLED_BACK" if rolled_back else {"COMPLETED": "VERIFIED", "UNVERIFIED": "UNVERIFIED"}.get(final_status, "FAILED"),
         details=combined_details or f"action={payload.action_type}, verified={payload.verified}, rolled_back={rolled_back}",
         ts=now_iso,
     )
@@ -861,12 +867,13 @@ def _acknowledge_remediation_db_sync(
         latest_inc.issue_type if latest_inc else (payload.action_type or "Unknown"),
         message=(latest_inc.message if latest_inc else (act_rec.reason if act_rec else raw_details)),
     )
-    record_healing_feedback(
-        db,
-        sig,
-        was_successful=(final_status == "COMPLETED" and not rolled_back),
-        org_id=ack_org_id,
-    )
+    if final_status != "UNVERIFIED":
+        record_healing_feedback(
+            db,
+            sig,
+            was_successful=(final_status == "COMPLETED" and not rolled_back),
+            org_id=ack_org_id,
+        )
     response_cache.invalidate_cluster(c_id, ack_org_id)
 
     record_audit_event(

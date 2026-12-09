@@ -16,6 +16,7 @@ from app.db.models import (
     save_persisted_setting,
     sync_persisted_setting,
 )
+from app.services.fix_planner import plan_fix
 
 logger = logging.getLogger("ai_gateway")
 
@@ -508,7 +509,12 @@ async def call_copilot_chat(
     fleet_ctx = fleet_context or {}
     total_clusters = fleet_ctx.get("total_clusters", 0)
     total_pods = fleet_ctx.get("total_pods", 0)
-    crashing_pods = fleet_ctx.get("crashing_pods", [])
+    # Pods from a client-supplied context have no plan yet: plan them from what they report.
+    crashing_pods = [
+        p if p.get("fix_plan") else {**p, "fix_plan": plan_fix(p)}
+        for p in (fleet_ctx.get("crashing_pods") or [])
+        if isinstance(p, dict)
+    ]
     clusters_summary = fleet_ctx.get("clusters_summary", "")
 
     # Aggregate & cluster incident signatures for optimal token efficiency & rapid inference
@@ -551,10 +557,11 @@ async def call_copilot_chat(
         "1. GROUNDING & ACCURACY: Never hallucinate cluster state. Base all responses on the telemetry above.\n"
         "2. REMEDIATION FORMATTING: Whenever suggesting a fix for a broken workload, ALWAYS format the exact command in a clean bash code block (```bash\nkubectl ...\n```). The user interface will automatically convert this into an interactive '1-Click Self-Heal' approval card for the engineer.\n"
         "3. DYNAMIC K8s REMEDIATION PLAYBOOK:\n"
-        "   - OOMKilled (Exit 137 / Out of Memory): Use `kubectl set resources deployment/<deployment-name> -n <namespace> --limits=memory=1024Mi --requests=memory=512Mi && kubectl rollout restart deployment/<deployment-name> -n <namespace>`.\n"
-        "   - CrashLoopBackOff (Panic / Startup Error): Use `kubectl rollout restart deployment/<deployment-name> -n <namespace>` to replace the pods one at a time (rolling restart).\n"
-        "   - ImagePullBackOff / ErrImagePull: Use `kubectl rollout undo deployment/<deployment-name> -n <namespace>` to roll back to the previous stable container tag.\n"
-        "4. BLAST RADIUS & TOPOLOGY: Explain microservice dependencies (Ingress Gateway -> Auth Service -> Target API -> Database) so the engineer understands downtime risk.\n"
+        "   - OOMKilled (Exit 137 / Out of Memory): raise the memory limit of the crashing container by 50% of its current value: `kubectl set resources deployment/<deployment-name> -n <namespace> -c <container> --limits=memory=<current limit x 1.5>`.\n"
+        "   - CrashLoopBackOff right after a new version rolled out: `kubectl rollout undo deployment/<deployment-name> -n <namespace>`. Otherwise explain the error from the logs; a restart (`kubectl rollout restart deployment/<deployment-name> -n <namespace>`) only helps if the cause was temporary, so say so.\n"
+        "   - ImagePullBackOff / ErrImagePull with a wrong tag: `kubectl rollout undo deployment/<deployment-name> -n <namespace>`. If the registry refused the login, the fix is the image pull secret, not a rollback.\n"
+        "   - Pending, CreateContainerConfigError, failing health checks: no restart helps. Explain the cause (missing secret, no node capacity, bad probe) and suggest `kubectl describe pod`.\n"
+        "4. KNOWN FACTS ONLY: Don't invent service dependencies or topology that isn't in the telemetry above.\n"
         "5. PREFER ROLLING, NON-DESTRUCTIVE FIXES: Never suggest raw destructive commands (like `kubectl delete namespace`). Prefer rolling updates. Do not promise zero downtime: a deployment with a single replica can briefly drop requests during a restart.\n"
         "6. TONE & STYLE: Professional, concise, authoritative, and direct. Explain the root cause in 2 sentences, then provide the exact fix."
     )
@@ -629,42 +636,78 @@ async def call_copilot_chat(
             last_user_msg = m.get("content", "").lower().strip()
             break
 
+    # The built-in replies use the same fix plan as the Heal button (app.services.fix_planner), for a pod the user
+    # names if there is one, so the proposed command is the one the agent would run.
+    def _pick(kinds: tuple[str, ...]) -> Optional[Dict[str, Any]]:
+        candidates = [p for p in crashing_pods if (p.get("fix_plan") or {}).get("kind") in kinds]
+        named = [p for p in candidates if infer_deployment_name(str(p.get("pod_name") or "")) in last_user_msg]
+        return (named or candidates or [None])[0]
+
+    def _plan_reply(title: str, pod: Dict[str, Any]) -> str:
+        plan = pod["fix_plan"]
+        fix_label = "**Fix:**" if plan.get("automatic") else "**No safe automatic fix.** What to do:"
+        tail = (
+            "🛡️ *Approve below to send this fix to the agent. The card shows whether users will notice.*"
+            if plan.get("automatic")
+            else "*Copy the command to start investigating.*"
+        )
+        return (
+            f"{title} `{pod['pod_name']}` (namespace `{pod['namespace']}`)\n\n"
+            f"**What's wrong:** {plan['problem']}\n\n"
+            f"{fix_label} {plan['fix']}\n\n"
+            f"```bash\n{plan['command']}\n```\n\n{tail}"
+        )
+
     # TOPIC 1: OOMKilled / Exit Code 137 / Memory Leaks
     if any(k in last_user_msg for k in ["oom", "137", "out of memory", "heap", "memory limit", "ram limit", "cgroup"]):
-        target_pod = crashing_pods[0]["pod_name"] if crashing_pods else "payment-api"
-        target_ns = crashing_pods[0]["namespace"] if crashing_pods else "default"
-        reply = (
-            "🚨 **Exit Code 137 (OOMKilled) Deep Diagnosis & Remediation**\n\n"
-            "**Root Cause:**\n"
-            f"The Linux kernel OOM-killer terminated `{target_pod}` because resident memory breached the cgroup limit.\n\n"
-            "**Suggested Fix (rolling update):**\n"
-            f"```bash\nkubectl set resources deployment/{infer_deployment_name(target_pod)} -n {target_ns} --limits=memory=1024Mi --requests=memory=512Mi && kubectl rollout restart deployment/{infer_deployment_name(target_pod)} -n {target_ns}\n```\n\n"
-            "🛡️ *The Self-Heal card below shows whether users will notice the restart, based on how many copies are ready.*"
-        )
+        pod = _pick(("oom_killed",))
+        if pod:
+            reply = _plan_reply("🚨 **Out of memory:**", pod)
+        else:
+            reply = (
+                "🚨 **Exit code 137 (OOMKilled)**\n\n"
+                "No pod in your fleet is being killed for memory right now.\n\n"
+                "When one is, the container used more memory than its limit. The fix is to raise the limit of that "
+                "container (ZELQORA raises it by 50% of its current value) or to find the memory leak. Note that exit "
+                "code 137 alone only means the container was killed: a failing liveness probe ends the same way."
+            )
     # TOPIC 2: CrashLoopBackOff / Startup Panics
-    elif any(k in last_user_msg for k in ["crashloop", "crashloopbackoff", "backoff", "restarting", "exit 1", "exit code 1", "panic"]):
-        target_pod = crashing_pods[0]["pod_name"] if crashing_pods else "auth-service"
-        target_ns = crashing_pods[0]["namespace"] if crashing_pods else "default"
-        reply = (
-            "🔄 **CrashLoopBackOff Deep Diagnostic Playbook**\n\n"
-            "**Root Cause Analysis:**\n"
-            f"Workload `{target_pod}` is repeatedly panicking on initialization due to an unhandled runtime exception or corrupted local cache.\n\n"
-            "**Rolling Restart:**\n"
-            f"```bash\nkubectl rollout restart deployment/{infer_deployment_name(target_pod)} -n {target_ns}\n```\n\n"
-            "🛡️ *Other ready copies keep serving during the rollout; with a single copy, requests can briefly fail. Click Approve below to trigger self-healing.*"
-        )
+    elif "how many" not in last_user_msg and any(
+        k in last_user_msg for k in ["crash", "backoff", "restarting", "exit 1", "exit code 1", "panic"]
+    ):
+        pod = _pick(("crash_after_rollout", "crash_loop", "probe_failing", "oom_killed", "not_a_deployment"))
+        if pod:
+            reply = _plan_reply("🔄 **Crashing:**", pod)
+        else:
+            reply = (
+                "🔄 **CrashLoopBackOff**\n\n"
+                "No pod in your fleet is crash looping right now.\n\n"
+                "When one is, Kubernetes is already restarting it after every crash, so another restart rarely helps. "
+                "The previous container's log shows why it exits: `kubectl logs <pod> -n <namespace> --previous`."
+            )
     # TOPIC 3: Fleet Status / Health
     elif any(k in last_user_msg for k in ["how many", "status", "health", "failing", "summary", "fleet", "cluster"]):
         if crashing_pods:
-            failing_list = "\n".join([f"- **`{p['pod_name']}`** in namespace `{p['namespace']}` (`{p['status']}`)" for p in crashing_pods[:5]])
-            first_p = crashing_pods[0]
+            failing_list = "\n".join(
+                [
+                    f"- **`{p['pod_name']}`** in namespace `{p['namespace']}` (`{p['status']}`): "
+                    f"{(p.get('fix_plan') or {}).get('problem') or 'no diagnosis yet'}"
+                    for p in crashing_pods[:5]
+                ]
+            )
+            fixable = next((p for p in crashing_pods if (p.get("fix_plan") or {}).get("automatic")), None)
+            next_step = (
+                f"**Next fix ({fixable['pod_name']}):** {fixable['fix_plan']['fix']}\n"
+                f"```bash\n{fixable['fix_plan']['command']}\n```"
+                if fixable
+                else "None of these has a safe automatic fix; each pod's details in the cluster view say what to do."
+            )
             reply = (
                 f"📊 **ZELQORA Fleet Telemetry Status:**\n\n"
                 f"- **Connected Clusters:** {total_clusters}\n"
                 f"- **Total Monitored Pods:** {total_pods}\n"
                 f"- **Failing Workloads ({len(crashing_pods)}):**\n{failing_list}\n\n"
-                f"**Immediate Remediation Action:**\n"
-                f"```bash\nkubectl rollout restart deployment/{infer_deployment_name(first_p['pod_name'])} -n {first_p['namespace']}\n```"
+                f"{next_step}"
             )
         else:
             reply = (

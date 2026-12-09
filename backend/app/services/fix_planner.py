@@ -1,0 +1,349 @@
+"""Decides what the self-heal button does for one failing pod, and says so in plain words.
+
+This is the only place that maps an error to a fix. The issues tab, the cluster header, the 3D view, the copilot,
+the built-in diagnosis and auto-heal all read its answer, so the button label, the text next to it and the command
+the agent runs always agree.
+
+Each plan is one of two kinds:
+
+* `automatic`: a fix the agent can run (`action` is set) that targets the cause of this error.
+* not automatic: no fix the agent can run would help (a restart cannot create a missing secret or free node
+  capacity), so `action` is None and `fix` says what a person should do instead, with a command to start from.
+
+The inputs are only what the agent or the direct collector reports: status, last reason, message, events, log tail,
+and the Deployment's revision and copy counts. When those don't settle it, the plan says what is unknown.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any, Iterable, Optional
+
+from app.services.restart_impact import assess_restart_impact, find_deployment
+
+OOM_KILLED = "oom_killed"
+CRASH_AFTER_ROLLOUT = "crash_after_rollout"
+CRASH_LOOP = "crash_loop"
+PROBE_FAILING = "probe_failing"
+IMAGE_NOT_FOUND = "image_not_found"
+IMAGE_ACCESS_DENIED = "image_access_denied"
+IMAGE_PULL = "image_pull"
+CONFIG_MISSING = "config_missing"
+UNSCHEDULABLE = "unschedulable"
+STUCK_TERMINATING = "stuck_terminating"
+NODE_LOST = "node_lost"
+CLUSTER_UNREACHABLE = "cluster_unreachable"
+AGENT_DISCONNECTED = "agent_disconnected"
+NOT_A_DEPLOYMENT = "not_a_deployment"
+UNRECOGNIZED = "unrecognized"
+
+_IMAGE_STATUSES = {"imagepullbackoff", "errimagepull", "invalidimagename", "errimageneverpull"}
+_CONFIG_STATUSES = {"createcontainerconfigerror", "createcontainererror"}
+_PENDING_STATUSES = {"pending", "unschedulable", "containercreating", "podinitializing"}
+_CRASH_STATUSES = {"crashloopbackoff", "error", "terminatederror", "terminatedwitherror", "highrestarts", "runcontainererror"}
+_DEPLOYMENT_ACTIONS = {"restart", "rollback", "scale_memory"}
+
+_IMAGE_DENIED_HINTS = ("unauthorized", "authentication required", "pull access denied", "access denied", "denied:", "forbidden", "no basic auth")
+_IMAGE_MISSING_HINTS = ("not found", "manifest unknown", "does not exist", "invalid reference format", "invalidimagename")
+_LOG_ERROR_HINTS = ("Error:", "Exception", "panic:", "FATAL", "Traceback", "failed to connect", "SIGSEGV", "ECONNREFUSED", "fatal error")
+
+
+def _text(*parts: Any) -> str:
+    return " ".join(str(p) for p in parts if p).lower()
+
+
+def _events(issue: dict) -> list[str]:
+    ev = issue.get("recent_events") or []
+    return [str(e) for e in ev] if isinstance(ev, list) else [str(ev)]
+
+
+def _first_log_error(log_tail: Optional[str]) -> Optional[str]:
+    if not log_tail:
+        return None
+    for line in reversed(str(log_tail).strip().splitlines()):
+        s = line.strip()
+        if any(h in s for h in _LOG_ERROR_HINTS):
+            return s[:200]
+    return None
+
+
+def _quoted_name(message: str, kind: str) -> Optional[str]:
+    m = re.search(rf'{kind}\s+"([^"]+)"\s+not found', message, re.IGNORECASE)
+    return m.group(1) if m else None
+
+
+def _as_int(value: Any) -> Optional[int]:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _rollout_stalled(dep: Optional[dict]) -> bool:
+    """True when a newer revision is only partly rolled out: some copies still run the previous version."""
+    if not dep:
+        return False
+    replicas, updated = _as_int(dep.get("replicas")), _as_int(dep.get("updated_replicas"))
+    revision = _as_int(dep.get("revision"))
+    return bool(replicas and updated is not None and updated < replicas and (revision or 0) > 1)
+
+
+def _has_previous_revision(dep: Optional[dict], issue: dict) -> Optional[bool]:
+    """Whether `kubectl rollout undo` has a revision to go back to; None when nothing was reported."""
+    rev = _as_int((dep or {}).get("revision")) or _as_int(issue.get("deployment_revision"))
+    return None if rev is None else rev > 1
+
+
+def _plan(kind: str, problem: str, fix: str, command: str, action: Optional[str] = None, *,
+          needs_approval: bool = False, may_not_help: bool = False) -> dict[str, Any]:
+    return {
+        "kind": kind,
+        "problem": problem,
+        "action": action,
+        "automatic": action is not None,
+        "fix": fix,
+        "command": command,
+        "needs_approval": needs_approval,
+        "may_not_help": may_not_help,
+    }
+
+
+def plan_fix(issue: dict, deployments: Iterable[Any] = ()) -> dict[str, Any]:
+    """Returns the fix plan for one issue (a PodIssue as a dict) given the cluster's reported deployments."""
+    pod = str(issue.get("pod_name") or "")
+    ns = str(issue.get("namespace") or "default")
+    container = issue.get("container_name") or None
+    status_raw = str(issue.get("status") or "")
+    status = status_raw.lower()
+    reason = str(issue.get("last_reason") or "")
+    message = str(issue.get("message") or "")
+    events = _events(issue)
+    all_text = _text(status_raw, reason, message, *events)
+
+    deployments = [d for d in (deployments or []) if isinstance(d, dict)]
+    dep = find_deployment(deployments, ns, pod) if pod else None
+    dep_name = (dep or {}).get("name") or _infer_name(pod)
+    target = f"deployment/{dep_name} -n {ns}"
+    describe = f"kubectl describe pod {pod} -n {ns}"
+    c_label = f"container '{container}'" if container else "the container"
+
+    # Not pod errors: the cluster or the agent itself.
+    if status in ("unreachable",) or ns == "kube-system" and pod == "k8s-api-server":
+        return _plan(
+            CLUSTER_UNREACHABLE,
+            "ZELQORA can't reach this cluster's API server, so it can't see or change anything in it.",
+            "Check the network route to the API server, or install the in-cluster agent, which connects outwards.",
+            "kubectl cluster-info",
+        )
+    if ns == "zelqora-agent" or status in ("heartbeatlost", "offline"):
+        return _plan(
+            AGENT_DISCONNECTED,
+            "The ZELQORA agent in this cluster stopped sending reports.",
+            "Check that the agent pod is running and can reach ZELQORA.",
+            "kubectl get pods -n zelqora-agent",
+        )
+
+    # Stuck deleting. Clearing finalizers skips the cleanup they guard (often storage), so it needs a person's OK.
+    if status == "terminating" or "finalizer" in all_text:
+        return _plan(
+            STUCK_TERMINATING,
+            f"Pod {pod} is stuck deleting: a finalizer is waiting for a cleanup step that hasn't finished.",
+            "Remove the pod's finalizers so Kubernetes can finish deleting it. Check first that the cleanup they "
+            "wait for (usually a storage detach) is not still needed.",
+            f"kubectl patch pod {pod} -n {ns} -p '{{\"metadata\":{{\"finalizers\":null}}}}'",
+            "clear_finalizers",
+            needs_approval=True,
+        )
+
+    if status == "unknown" or "nodelost" in all_text or "node is not ready" in all_text:
+        return _plan(
+            NODE_LOST,
+            f"Kubernetes lost contact with the node running {pod}, so the pod's real state is unknown.",
+            "Check the node. Restarting the app doesn't help while its node is unreachable.",
+            f"kubectl get nodes; {describe}",
+        )
+
+    # Out of memory: the container used more than its memory limit and was killed. Exit code 137 alone only means
+    # "killed": a failed liveness probe ends the same way, and the agent reports both as status OOMKilled.
+    probe_failed = any("probe failed" in e.lower() for e in events)
+    oom_reported = "oomkill" in _text(reason, message, *events)
+    if oom_reported or ((status == "oomkilled" or "137" in reason) and not probe_failed):
+        if dep is None and deployments:
+            return _not_a_deployment(pod, ns, describe, "ran out of memory")
+        return _plan(
+            OOM_KILLED,
+            f"{c_label.capitalize()} used more memory than its limit and was killed (OOMKilled, exit code 137).",
+            f"Raise the memory limit of {c_label} by 50% of its current value, then replace the pods one at a time.",
+            f"kubectl set resources {target}{f' -c {container}' if container else ''} --limits=memory=<current limit x 1.5>",
+            "scale_memory",
+        )
+
+    if status in _IMAGE_STATUSES or "pull" in status and "image" in all_text:
+        if any(h in all_text for h in _IMAGE_DENIED_HINTS):
+            return _plan(
+                IMAGE_ACCESS_DENIED,
+                f"Kubernetes isn't allowed to download the image for {c_label}: the registry refused the login.",
+                "Add or fix the image pull secret for this registry. Rolling back doesn't help if the old image is in the same registry.",
+                f"kubectl get pod {pod} -n {ns} -o jsonpath='{{.spec.imagePullSecrets}}'",
+            )
+        previous = _has_previous_revision(dep, issue)
+        image = issue.get("image") or (dep or {}).get("image")
+        image_txt = f" ({image})" if image else ""
+        if previous is False:
+            return _plan(
+                IMAGE_NOT_FOUND,
+                f"Kubernetes can't download the image{image_txt} for {c_label}, and there is no earlier version to go back to.",
+                "Check that the image name and tag exist in the registry.",
+                describe,
+            )
+        if dep is None and deployments:
+            return _not_a_deployment(pod, ns, describe, "can't download its image")
+        kind = IMAGE_NOT_FOUND if any(h in all_text for h in _IMAGE_MISSING_HINTS) else IMAGE_PULL
+        return _plan(
+            kind,
+            f"Kubernetes can't download the image{image_txt} for {c_label}"
+            + (": the tag doesn't exist." if kind == IMAGE_NOT_FOUND else "."),
+            "Roll the deployment back to its previous version, which used an image that could be downloaded.",
+            f"kubectl rollout undo {target}",
+            "rollback",
+            may_not_help=kind != IMAGE_NOT_FOUND,
+        )
+
+    if status in _CONFIG_STATUSES:
+        missing_secret = _quoted_name(message, "secret")
+        missing_cm = _quoted_name(message, "configmap")
+        if missing_secret:
+            problem, cmd = f"{c_label.capitalize()} can't start: secret '{missing_secret}' doesn't exist in namespace {ns}.", f"kubectl get secret {missing_secret} -n {ns}"
+        elif missing_cm:
+            problem, cmd = f"{c_label.capitalize()} can't start: config map '{missing_cm}' doesn't exist in namespace {ns}.", f"kubectl get configmap {missing_cm} -n {ns}"
+        else:
+            problem, cmd = f"{c_label.capitalize()} can't start because of its configuration: {message or status_raw}.", describe
+        return _plan(
+            CONFIG_MISSING,
+            problem,
+            "Create the missing secret or config map, or fix the reference to it. A restart doesn't help until it exists.",
+            cmd,
+        )
+
+    if status in _PENDING_STATUSES or "failedscheduling" in all_text or "insufficient" in all_text:
+        why = next((e for e in events if "insufficient" in e.lower() or "nodes are available" in e.lower()), None) or message
+        return _plan(
+            UNSCHEDULABLE,
+            f"Pod {pod} is waiting for a node to run on" + (f": {why}" if why else "."),
+            "Add node capacity, or lower the pod's CPU/memory requests or relax its node rules. A restart only "
+            "puts the pod back in the same queue.",
+            describe,
+        )
+
+    if "liveness probe failed" in all_text or "readiness probe failed" in all_text or "startup probe failed" in all_text:
+        probe_event = next((e for e in events if "probe failed" in e.lower()), "")
+        return _plan(
+            PROBE_FAILING,
+            f"{c_label.capitalize()} fails its health check" + (f": {probe_event}" if probe_event else "."),
+            "Kubernetes already restarts it after each failed check. Fix the health check settings or the app's "
+            "/health endpoint; restarting again doesn't help.",
+            describe,
+        )
+
+    if status in _CRASH_STATUSES or status.startswith("exit") or "back-off" in all_text or issue.get("restart_count", 0):
+        log_err = _first_log_error(issue.get("log_tail"))
+        why = f" The last error in its log: `{log_err}`" if log_err else ""
+        if dep is None and deployments:
+            return _not_a_deployment(pod, ns, describe, "keeps crashing")
+        if _rollout_stalled(dep):
+            return _plan(
+                CRASH_AFTER_ROLLOUT,
+                f"The new version of {dep_name} (revision {dep.get('revision')}) keeps crashing while it rolls out; "
+                f"{dep.get('ready_replicas', 0)} copies of the previous version are still running.{why}",
+                "Roll back to the previous version, which was running.",
+                f"kubectl rollout undo {target}",
+                "rollback",
+            )
+        return _plan(
+            CRASH_LOOP,
+            f"{c_label.capitalize()} keeps crashing on start.{why}",
+            "Restart the pods. Kubernetes already restarts a crashing container on its own, so this only helps if "
+            "the cause was temporary (for example a database that was down). If it keeps crashing, the logs show why.",
+            f"kubectl rollout restart {target}",
+            "restart",
+            may_not_help=True,
+        )
+
+    return _plan(
+        UNRECOGNIZED,
+        f"Pod {pod} reports '{status_raw or 'unknown'}'" + (f": {message}" if message else "."),
+        "ZELQORA doesn't recognise this error, so it won't guess a fix. Start from the pod's details and events.",
+        describe,
+    )
+
+
+def _not_a_deployment(pod: str, ns: str, describe: str, what: str) -> dict[str, Any]:
+    return _plan(
+        NOT_A_DEPLOYMENT,
+        f"Pod {pod} {what}, but it isn't part of a Deployment that ZELQORA can see (it may belong to a "
+        "StatefulSet, DaemonSet or Job).",
+        "Self-heal only changes Deployments today. Fix the workload that owns this pod.",
+        f"kubectl get pod {pod} -n {ns} -o jsonpath='{{.metadata.ownerReferences}}'",
+    )
+
+
+def same_workload(pod_a: Optional[str], pod_b: Optional[str]) -> bool:
+    """True for the same pod, or two pods of the same Deployment (a fix replaces every pod of it)."""
+    if not pod_a or not pod_b:
+        return False
+    return pod_a == pod_b or _infer_name(pod_a) == _infer_name(pod_b)
+
+
+def classify_agent_result(
+    action_type: Optional[str],
+    status: Optional[str],
+    verified: Optional[bool],
+    rolled_back: bool,
+    executed_command: Optional[str],
+) -> tuple[str, Optional[str]]:
+    """Final state of a remediation from the agent's report, and a note when the report overstates it.
+
+    COMPLETED means the fix ran and the agent confirmed the workload recovered. A report that ran but couldn't
+    confirm it is UNVERIFIED. Agents up to this version replace a failed rollout restart, undo or memory change
+    with `kubectl delete pod` and still report success; a deleted pod being gone proves nothing, so that is
+    UNVERIFIED too.
+    """
+    if rolled_back:
+        return "FAILED", "The fix was rolled back because the new pods didn't become ready."
+    if status == "FAILED":
+        return "FAILED", None
+    cmd = (executed_command or "").lower()
+    if action_type in _DEPLOYMENT_ACTIONS and "delete pod" in cmd and "rollout" not in cmd:
+        return "UNVERIFIED", (
+            f"The {action_type} could not run, so the agent deleted the pod instead. "
+            "That doesn't fix the cause; check the workload."
+        )
+    if status == "COMPLETED" and verified:
+        return "COMPLETED", None
+    return "UNVERIFIED", "The fix ran, but the agent couldn't confirm the workload recovered."
+
+
+def _infer_name(pod: str) -> str:
+    from app.agent.push_agent import infer_deployment_name
+
+    return infer_deployment_name(pod) if pod else "workload"
+
+
+def attach_fix_plans(overview: Any) -> Any:
+    """Sets `fix_plan` on every issue of a ClusterOverview, and `restart_impact` for the action the plan would run."""
+    deployments = getattr(overview, "deployments", None) or []
+    for issue in getattr(overview, "issues", None) or []:
+        data = issue.model_dump() if hasattr(issue, "model_dump") else dict(issue)
+        plan = plan_fix(data, deployments)
+        issue.fix_plan = plan
+        issue.action_type = plan["action"]
+        # A diagnosis stored before this plan (or written by an LLM) may name another fix: the plan wins.
+        issue.suggested_action = plan["fix"]
+        issue.kubectl_fix_cmd = plan["command"]
+        if not issue.root_cause:
+            issue.root_cause = plan["problem"]
+        if plan["action"] and issue.namespace != "zelqora-agent":
+            issue.restart_impact = assess_restart_impact(deployments, issue.namespace, issue.pod_name, plan["action"])
+        else:
+            issue.restart_impact = None
+    return overview

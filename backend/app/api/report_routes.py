@@ -24,6 +24,7 @@ from app.db.models import (
 from app.models.schemas import AlertWebhookPayload
 from app.services.audit import get_client_ip, org_audit_rows_query, record_audit_event
 from app.services.cost_radar import calculate_idle_cost_leaks
+from app.services.fix_planner import plan_fix
 from app.services.metrics_trend import purge_expired_metrics
 from app.services.notifier import dispatch_webhook_notification
 from app.services.scorecard_service import compute_incident_mttr_and_uptime, incidents_in_window, parse_incident_dt
@@ -332,12 +333,17 @@ def _build_fleet_context_sync(db: Session, user: UserDB) -> dict:
         if c.raw_telemetry_json:
             try:
                 raw = json.loads(c.raw_telemetry_json)
+                deployments = raw.get("deployments") or []
                 for iss in (raw.get("issues") or []):
+                    if not isinstance(iss, dict):
+                        continue
                     crashing_pods.append(
                         {
                             "pod_name": iss.get("pod_name") or iss.get("pod") or "workload",
                             "namespace": iss.get("namespace") or "default",
                             "status": iss.get("status") or "Error",
+                            # The copilot proposes the same fix as the Heal button, not its own.
+                            "fix_plan": plan_fix(iss, deployments),
                         }
                     )
             except Exception as exc:

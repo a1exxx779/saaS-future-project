@@ -31,9 +31,15 @@ ERROR_CLASSIFICATIONS = {
 }
 
 
-def compute_scaled_memory_limit(current_memory_mb: Optional[float] = None) -> tuple[str, str]:
-    """Computes dynamic memory limit: new_limit = max(current * 1.5, current + 256Mi)."""
-    base_mb = float(current_memory_mb) if current_memory_mb and current_memory_mb > 0 else 256.0
+def compute_scaled_memory_limit(current_memory_mb: Optional[float] = None) -> tuple[Optional[str], Optional[str]]:
+    """New memory limit and request from the current limit: max(current * 1.5, current + 256Mi).
+
+    Returns (None, None) when the current limit is unknown. Guessing a base would send the agent a fixed target
+    that can be lower than the real limit; without a target the agent reads the live limit itself.
+    """
+    if not current_memory_mb or current_memory_mb <= 0:
+        return None, None
+    base_mb = float(current_memory_mb)
     new_limit_mb = int(round(max(base_mb * 1.5, base_mb + 256.0)))
     new_req_mb = max(128, int(round(new_limit_mb * 0.5)))
     return f"{new_limit_mb}Mi", f"{new_req_mb}Mi"
@@ -64,12 +70,18 @@ def execute_self_healing(
     if action in ["scale_memory", "oom_remediate", "scale_and_restart"]:
         mem_limit, mem_request = compute_scaled_memory_limit(current_memory_mb)
         action_type_upper = "SCALE_MEMORY & ROLLING_RESTART"
-        proposed_command = (
-            f"kubectl set resources deployment/{deployment_name} -n {namespace} "
-            f"--limits=memory={mem_limit} --requests=memory={mem_request} && "
-            f"kubectl rollout restart deployment/{deployment_name} -n {namespace}"
-        )
-        blast_radius = f"Memory limit raised to {mem_limit}; pods are replaced one at a time (rolling update)."
+        if mem_limit:
+            proposed_command = (
+                f"kubectl set resources deployment/{deployment_name} -n {namespace} "
+                f"--limits=memory={mem_limit} --requests=memory={mem_request}"
+            )
+            blast_radius = f"Memory limit raised to {mem_limit}; pods are replaced one at a time (rolling update)."
+        else:
+            proposed_command = (
+                f"kubectl set resources deployment/{deployment_name} -n {namespace} "
+                "--limits=memory=<current limit x 1.5>"
+            )
+            blast_radius = "Memory limit raised by 50% of its current value; pods are replaced one at a time (rolling update)."
     elif action in ["rollback", "undo", "image_pull_fix"]:
         action_type_upper = "ROLLBACK_STABLE_IMAGE"
         proposed_command = f"kubectl rollout undo deployment/{deployment_name} -n {namespace}"

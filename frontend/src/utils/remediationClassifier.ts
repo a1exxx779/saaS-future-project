@@ -1,4 +1,4 @@
-import type { PodIssue } from '../types/api';
+import type { FixPlan, PodIssue } from '../types/api';
 
 export type RemediationActionType =
   | 'restart'
@@ -8,93 +8,94 @@ export type RemediationActionType =
   | 'coredns_reload';
 
 export interface RemediationClassification {
-  action: RemediationActionType;
+  /** Action sent to /self-heal, or null when no automatic fix would help (the button is disabled). */
+  action: RemediationActionType | null;
+  automatic: boolean;
   label: string;
   tag: string;
   description: string;
   badgeColor: string;
   boxShadow: string;
+  plan: FixPlan | null;
 }
 
+const STYLES: Record<RemediationActionType, { label: string; tag: string; badgeColor: string; boxShadow: string }> = {
+  scale_memory: {
+    label: '⚡ Raise Memory Limit (+50%)',
+    tag: 'Raise memory',
+    badgeColor: 'linear-gradient(135deg, #EF4444, #F59E0B)',
+    boxShadow: '0 0 14px rgba(239, 68, 68, 0.4)',
+  },
+  rollback: {
+    label: '⚡ Roll Back to Previous Version',
+    tag: 'Roll back',
+    badgeColor: 'linear-gradient(135deg, #F59E0B, #D97706)',
+    boxShadow: '0 0 14px rgba(245, 158, 11, 0.4)',
+  },
+  clear_finalizers: {
+    label: '⚡ Clear Finalizers',
+    tag: 'Clear finalizers',
+    badgeColor: 'linear-gradient(135deg, #8B5CF6, #6D28D9)',
+    boxShadow: '0 0 14px rgba(139, 92, 246, 0.4)',
+  },
+  coredns_reload: {
+    label: '⚡ Restart CoreDNS',
+    tag: 'Restart DNS',
+    badgeColor: 'linear-gradient(135deg, #06B6D4, #0284C7)',
+    boxShadow: '0 0 14px rgba(6, 182, 212, 0.4)',
+  },
+  restart: {
+    label: '⚡ Try a Restart',
+    tag: 'Restart',
+    badgeColor: 'linear-gradient(135deg, #EF4444, #F59E0B)',
+    boxShadow: '0 0 14px rgba(239, 68, 68, 0.4)',
+  },
+};
+
+const MANUAL = {
+  label: 'No automatic fix',
+  tag: 'Manual',
+  badgeColor: 'linear-gradient(135deg, #475569, #334155)',
+  boxShadow: 'none',
+};
+
 /**
- * Central deterministic classifier for Kubernetes incidents.
- * Maps error signatures, exit codes, and failure reasons to optimal,
- * non-destructive 1-click remediation actions.
+ * What the self-heal button does for an issue. The decision is the backend's (`issue.fix_plan`, from
+ * backend/app/services/fix_planner.py), so the button, the diagnosis text and the command the agent runs agree.
+ * Without a plan the button stays disabled rather than guessing from keywords.
  */
 export function classifyRemediationAction(
   issue?: Partial<PodIssue> | null
 ): RemediationClassification {
-  if (!issue) {
+  const plan = issue?.fix_plan || null;
+  const action = plan?.automatic ? (plan.action as RemediationActionType | null) : null;
+  if (!plan || !action || !STYLES[action]) {
     return {
-      action: 'restart',
-      label: '⚡ 1-Click Self-Heal',
-      tag: 'Restart',
-      description: 'Trigger a rolling restart (pods replaced one at a time)',
-      badgeColor: 'linear-gradient(135deg, #10B981, #059669)',
-      boxShadow: '0 0 12px rgba(16, 185, 129, 0.25)',
+      ...MANUAL,
+      action: null,
+      automatic: false,
+      description: plan?.fix || (issue ? 'No diagnosis for this issue yet.' : 'No failing pods.'),
+      plan,
     };
   }
-
-  const status = (issue.status || '').toLowerCase();
-  const msg = (issue.message || '').toLowerCase();
-  const reason = (issue.last_reason || '').toLowerCase();
-  const rawStatus = issue.status || 'Unknown';
-
-  // 1. Memory Exhaustion / OOMKilled (Exit Code 137)
-  if (status.includes('oom') || msg.includes('137') || msg.includes('memory') || reason.includes('oom')) {
-    return {
-      action: 'scale_memory',
-      label: '⚡ 1-Click Scale Memory (+50%)',
-      tag: 'Scale RAM',
-      description: 'Expand container memory limit to 1024Mi with rolling surge',
-      badgeColor: 'linear-gradient(135deg, #EF4444, #F59E0B)',
-      boxShadow: '0 0 14px rgba(239, 68, 68, 0.4)',
-    };
-  }
-
-  // 2. Broken Image / Bad Tag (ImagePullBackOff, ErrImagePull)
-  if (status.includes('image') || msg.includes('image') || status.includes('errimage') || status.includes('pull')) {
-    return {
-      action: 'rollback',
-      label: '⚡ 1-Click Rollback Image',
-      tag: 'Rollback',
-      description: 'Revert deployment to previous stable container image revision',
-      badgeColor: 'linear-gradient(135deg, #F59E0B, #D97706)',
-      boxShadow: '0 0 14px rgba(245, 158, 11, 0.4)',
-    };
-  }
-
-  // 3. Stuck "Terminating" Pod / Hung Finalizers
-  if (status.includes('terminating') || msg.includes('terminating') || msg.includes('finalizer')) {
-    return {
-      action: 'clear_finalizers',
-      label: '⚡ 1-Click Clear Finalizers',
-      tag: 'Purge Finalizers',
-      description: 'Release hung volume lock and force-recycle stuck pod',
-      badgeColor: 'linear-gradient(135deg, #8B5CF6, #6D28D9)',
-      boxShadow: '0 0 14px rgba(139, 92, 246, 0.4)',
-    };
-  }
-
-  // 4. Stale DNS / Upstream CoreDNS 502
-  if (status.includes('dns') || msg.includes('dns') || msg.includes('coredns') || msg.includes('502')) {
-    return {
-      action: 'coredns_reload',
-      label: '⚡ 1-Click Reload DNS',
-      tag: 'DNS Reload',
-      description: 'Flush and reload CoreDNS routing table',
-      badgeColor: 'linear-gradient(135deg, #06B6D4, #0284C7)',
-      boxShadow: '0 0 14px rgba(6, 182, 212, 0.4)',
-    };
-  }
-
-  // 5. Default Runtime CrashLoopBackOff / Deadlock
+  const style = STYLES[action];
   return {
-    action: 'restart',
-    label: '⚡ 1-Click Self-Heal',
-    tag: 'Restart',
-    description: `Trigger a rolling restart for ${rawStatus}`,
-    badgeColor: 'linear-gradient(135deg, #EF4444, #F59E0B)',
-    boxShadow: '0 0 14px rgba(239, 68, 68, 0.4)',
+    ...style,
+    label: plan.needs_approval ? `${style.label} (asks first)` : style.label,
+    action,
+    automatic: true,
+    description: plan.fix,
+    plan,
   };
+}
+
+/** The first issue in a list that has an automatic fix, for buttons that heal "the cluster". */
+export function firstFixableIssue<T extends Partial<PodIssue>>(issues?: T[] | null): T | null {
+  return (issues || []).find((i) => i?.fix_plan?.automatic) || null;
+}
+
+/** Asks the user before actions whose plan says a person should confirm them. Returns false to cancel. */
+export function confirmPlannedFix(plan?: FixPlan | null): boolean {
+  if (!plan?.needs_approval || typeof window === 'undefined' || typeof window.confirm !== 'function') return true;
+  return window.confirm(`${plan.problem}\n\n${plan.fix}\n\nRun this fix now?`);
 }

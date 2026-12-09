@@ -48,8 +48,8 @@ from app.services.ai_copilot import diagnose_pod_issue
 from app.services.ai_learning import enrich_deterministic_diagnosis_with_memory
 from app.services.analysis_worker import get_cached_diagnosis
 from app.services.audit import get_client_ip, record_audit_event
+from app.services.fix_planner import attach_fix_plans
 from app.services.metrics_trend import generate_24h_metrics_trend
-from app.services.restart_impact import attach_restart_impact
 
 router = APIRouter()
 public_router = APIRouter()
@@ -181,7 +181,7 @@ def list_clusters(db: Session = Depends(get_db), user: UserDB = Depends(require_
             except Exception as exc:
                 logging.getLogger(__name__).warning("Cluster overview enrichment failed: %s", exc)
 
-        overviews.append(attach_restart_impact(overview))
+        overviews.append(attach_fix_plans(overview))
 
     db.commit()
     response_cache.set(cache_key, overviews, ttl_seconds=5)
@@ -302,10 +302,8 @@ def get_cluster_detail(cluster_id: str, db: Session = Depends(get_db), user: Use
         issue.blast_radius = br if isinstance(br, list) else ([br] if br else [])
         issue.confidence_score = diag.get("confidence_score")
         issue.ai_provider = diag.get("ai_provider")
-        if not issue.message or "AI Diagnosis:" not in issue.message:
-            issue.message = f"{issue.message or ''} [AI Diagnosis: {diag.get('root_cause')}] (Fix: {diag.get('kubectl_fix_cmd')})".strip()
 
-    attach_restart_impact(overview)
+    attach_fix_plans(overview)
     response_cache.set(cache_key, overview, ttl_seconds=10)
     return overview
 

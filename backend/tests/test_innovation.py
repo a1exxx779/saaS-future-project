@@ -52,7 +52,8 @@ def test_ai_copilot_crash_log_grounding():
         log_tail=log_sample,
         recent_events=["Back-off restarting failed container auth-service in pod auth-service-789a-xyz_default"],
     )
-    assert "Stack trace" in diag["root_cause"]
+    assert "keeps crashing" in diag["root_cause"]
+    assert "SIGSEGV" in diag["root_cause"]
     assert "kubectl" in diag["kubectl_fix_cmd"]
     assert "auth-service" in diag["kubectl_fix_cmd"]
 

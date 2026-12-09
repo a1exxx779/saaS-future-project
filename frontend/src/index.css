@@ -489,6 +489,53 @@ body {
   color: var(--text-muted);
 }
 
+/* Self-heal plan: what's wrong and what the button does (FixPlanNote.jsx) */
+.zq-fixplan {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(96, 165, 250, 0.35);
+  background: rgba(15, 23, 42, 0.55);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+  color: var(--text-primary);
+}
+
+.zq-fixplan--manual {
+  border-color: rgba(148, 163, 184, 0.4);
+}
+
+.zq-fixplan__row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.zq-fixplan__icon {
+  flex-shrink: 0;
+  margin-top: 3px;
+  color: #60A5FA;
+}
+
+.zq-fixplan strong {
+  color: #93C5FD;
+}
+
+.zq-fixplan--manual .zq-fixplan__icon,
+.zq-fixplan--manual strong {
+  color: var(--text-secondary);
+}
+
+.zq-status-detail {
+  margin-top: 6px;
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
 /* Bottom Analytics Row */
 .analytics-grid {
   display: grid;

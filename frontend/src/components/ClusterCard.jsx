@@ -2,31 +2,38 @@ import React, { useState } from 'react';
 import { apiFetch } from '../api/client';
 import { Server, AlertTriangle, ShieldCheck, Zap, Check, RefreshCw } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
-import { classifyRemediationAction } from '../utils/remediationClassifier';
+import { classifyRemediationAction, confirmPlannedFix, firstFixableIssue } from '../utils/remediationClassifier';
 
 export default function ClusterCard({ cluster, onSelect, triggerToast }) {
   const [healing, setHealing] = useState(false);
+  // A fix was sent. It doesn't make the cluster healthy: the next telemetry report shows whether it worked.
   const [healed, setHealed] = useState(false);
   const [pendingApproval, setPendingApproval] = useState(false);
 
   const isOffline = cluster.overall_status === 'Offline';
-  const hasIssues = cluster.issues && cluster.issues.length > 0 && !healed && !isOffline;
-  const isHealthy = ((cluster.overall_status === 'Healthy' && (cluster.problematic_pods_count || 0) === 0) || healed) && !isOffline;
-  const isWarning = cluster.overall_status === 'Warning' && !healed && !isOffline;
+  const hasIssues = Boolean(cluster.issues && cluster.issues.length > 0) && !isOffline;
+  const isHealthy = cluster.overall_status === 'Healthy' && (cluster.problematic_pods_count || 0) === 0 && !isOffline;
+  const isWarning = cluster.overall_status === 'Warning' && !isOffline;
 
   const badgeClass = isOffline ? 'badge-offline' : (isHealthy ? 'badge-healthy' : (isWarning ? 'badge-warning' : 'badge-critical'));
   const dotClass = isOffline ? 'offline' : (isHealthy ? 'healthy' : (isWarning ? 'warning' : 'critical'));
 
-  const remediation = classifyRemediationAction(cluster.issues && cluster.issues[0]);
+  const targetIssue = firstFixableIssue(cluster.issues);
+  const remediation = classifyRemediationAction(targetIssue || (cluster.issues && cluster.issues[0]));
 
   const handleQuickHeal = async (e) => {
     e.stopPropagation();
     soundFx.playClick();
+    // No automatic fix for any failing pod: open the cluster, where each issue says what to do.
+    if (!targetIssue) {
+      onSelect(cluster);
+      return;
+    }
+    if (!confirmPlannedFix(remediation.plan)) return;
     setHealing(true);
 
-    const targetIssue = cluster.issues && cluster.issues[0];
-    const podName = targetIssue ? targetIssue.pod_name : (cluster.name.toLowerCase().replace(/\s+/g, '-') + '-api');
-    const namespace = targetIssue ? (targetIssue.namespace || 'default') : 'default';
+    const podName = targetIssue.pod_name;
+    const namespace = targetIssue.namespace || 'default';
     const action = remediation.action;
 
     try {
@@ -38,6 +45,8 @@ export default function ClusterCard({ cluster, onSelect, triggerToast }) {
       if (!res.ok || ['BLOCKED_BY_POLICY', 'THROTTLED', 'FAILED', 'ERROR', 'SKIPPED'].includes(data?.status)) {
         const reason = data?.detail || data?.policy_reason || data?.message || `Remediation blocked (HTTP ${res.status})`;
         if (triggerToast) triggerToast(reason, 'error');
+      } else if (data?.status === 'MANUAL_REQUIRED') {
+        if (triggerToast) triggerToast(`${data.message} Command: ${data.suggested_fix}`, 'warning');
       } else if (data?.status === 'PENDING_APPROVAL') {
         setPendingApproval(true);
         if (triggerToast) {
@@ -47,7 +56,10 @@ export default function ClusterCard({ cluster, onSelect, triggerToast }) {
         soundFx.playHealSweep();
         setHealed(true);
         if (triggerToast) {
-          triggerToast(`⚡ Tailored remediation (${remediation.tag}) dispatched to ${cluster.name}!`, 'success');
+          const sent = data?.verification_state === 'SIMULATED'
+            ? `Demo cluster: ${remediation.tag} simulated for ${podName}.`
+            : `${remediation.tag} sent to the agent for ${podName}. Open the cluster to see the result.`;
+          triggerToast(sent, 'success');
         }
       }
     } catch (err) {
@@ -69,7 +81,7 @@ export default function ClusterCard({ cluster, onSelect, triggerToast }) {
           </div>
           <div className={`badge ${badgeClass}`}>
             <span className={`pulse-dot ${dotClass}`}></span>
-            {healed ? 'Healthy' : cluster.overall_status}
+            {cluster.overall_status}
           </div>
         </div>
 
@@ -87,8 +99,8 @@ export default function ClusterCard({ cluster, onSelect, triggerToast }) {
           </div>
 
           <div className="metric-box">
-            <div className="metric-box-val" style={{ color: isOffline ? '#64748B' : ((cluster.problematic_pods_count > 0 && !healed) ? '#EF4444' : '#10B981') }}>
-              {healed ? 0 : cluster.problematic_pods_count}
+            <div className="metric-box-val" style={{ color: isOffline ? '#64748B' : (cluster.problematic_pods_count > 0 ? '#EF4444' : '#10B981') }}>
+              {cluster.problematic_pods_count}
             </div>
             <div className="metric-box-lbl">Pod Issues</div>
           </div>
@@ -109,7 +121,7 @@ export default function ClusterCard({ cluster, onSelect, triggerToast }) {
         ) : (
           <div className="pod-crash-alert" style={{ background: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.2)', color: '#A7F3D0' }}>
             <ShieldCheck size={18} color="#10B981" />
-            <div>{healed ? 'Cluster remediated • Zero active incidents' : 'All pods running normally across all namespaces'}</div>
+            <div>All pods running normally across all namespaces</div>
           </div>
         )}
       </div>
@@ -122,11 +134,11 @@ export default function ClusterCard({ cluster, onSelect, triggerToast }) {
             <span style={{ fontSize: '0.75rem', color: '#64748B', display: 'flex', alignItems: 'center', gap: '4px', padding: '4px 8px' }}>
               ⚪ Dormant
             </span>
-          ) : (
+          ) : !hasIssues ? null : (
             <button
               className="btn"
               onClick={handleQuickHeal}
-              disabled={healing}
+              disabled={healing || healed}
               style={{
                 padding: '4px 10px',
                 fontSize: '0.75rem',
@@ -143,7 +155,7 @@ export default function ClusterCard({ cluster, onSelect, triggerToast }) {
                 boxShadow: hasIssues ? '0 0 12px rgba(239, 68, 68, 0.4)' : 'none',
                 cursor: healing ? 'not-allowed' : 'pointer'
               }}
-              title={remediation.description}
+              title={targetIssue ? `${targetIssue.pod_name}: ${remediation.description}` : 'No failing pod has a safe automatic fix. Open the cluster to see what to do.'}
             >
               {healing ? (
                 <RefreshCw size={12} className="spin" />
@@ -156,10 +168,10 @@ export default function ClusterCard({ cluster, onSelect, triggerToast }) {
                 {healing
                   ? 'Healing...'
                   : healed
-                    ? 'Remediated'
+                    ? 'Fix sent'
                     : pendingApproval
                       ? 'Awaiting Approval'
-                      : remediation.label}
+                      : targetIssue ? remediation.label : 'See what to do'}
               </span>
             </button>
           )}

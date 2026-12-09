@@ -101,6 +101,22 @@ export interface PodIssue {
   confidence_score?: number | null;
   auto_heal_throttled?: boolean;
   restart_impact?: RestartImpact | null;
+  fix_plan?: FixPlan | null;
+}
+
+/** What self-heal does for an issue (backend/app/services/fix_planner.py). */
+export interface FixPlan {
+  kind: string;
+  /** What is wrong, in plain words. */
+  problem: string;
+  /** Action the agent runs, or null when no automatic fix would help. */
+  action: string | null;
+  automatic: boolean;
+  /** What the button does, or what a person should do when `automatic` is false. */
+  fix: string;
+  command: string;
+  needs_approval: boolean;
+  may_not_help: boolean;
 }
 
 /** Expected effect of restarting a workload on its users (backend/app/services/restart_impact.py). */

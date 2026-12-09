@@ -16,13 +16,14 @@ from app.core.cache import response_cache
 from app.db.database import SessionLocal
 from app.db.models import ClusterDB, IncidentDB, IncidentEventDB, utc_now_str
 from app.services.ai_copilot import diagnose_pod_issue
-from app.services.ai_gateway import call_custom_ai_copilot, infer_action_type_from_issue, is_custom_ai_ready
+from app.services.ai_gateway import call_custom_ai_copilot, is_custom_ai_ready
 from app.services.ai_learning import enrich_deterministic_diagnosis_with_memory
+from app.services.fix_planner import plan_fix
 from app.services.observability_context_service import (
     fetch_pod_observability_context,
     is_observability_context_enabled,
 )
-from app.services.remediation_policy import canonicalize_action, evaluate_and_queue_remediation, record_incident_event
+from app.services.remediation_policy import evaluate_and_queue_remediation, record_incident_event
 
 logger = logging.getLogger("analysis_worker")
 
@@ -83,20 +84,21 @@ def set_cached_diagnosis(cluster_id: str, pod_name: str, status: str, restart_co
             logger.warning("Redis diagnosis cache get failed (%s); falling back to memory", exc)
 
 
-def apply_diagnosis_to_issue(iss_dict: dict[str, Any], diag: dict[str, Any]) -> dict[str, Any]:
-    p_status = iss_dict.get("status", "CrashLoopBackOff")
-    p_reason = iss_dict.get("last_reason")
-    p_msg = iss_dict.get("message") or ""
-    # LLM output is untrusted (its prompt includes workload logs): keep only a supported action name.
-    resolved_act_type = canonicalize_action(diag.get("action_type")) or infer_action_type_from_issue(
-        p_status, p_reason, p_msg, diag.get("kubectl_fix_cmd")
-    )
-    iss_dict["root_cause"] = diag.get("root_cause")
-    iss_dict["action_type"] = resolved_act_type
-    iss_dict["suggested_action"] = diag.get("suggested_action")
-    iss_dict["kubectl_fix_cmd"] = diag.get("kubectl_fix_cmd")
-    br = diag.get("blast_radius")
-    iss_dict["blast_radius"] = br if isinstance(br, list) else ([br] if br else [])
+def apply_diagnosis_to_issue(
+    iss_dict: dict[str, Any], diag: dict[str, Any], deployments: Optional[list[Any]] = None
+) -> dict[str, Any]:
+    """Stores a diagnosis on an issue. The fix comes from the fix planner, never from the diagnosis.
+
+    An LLM diagnosis explains the cause in more depth, but its output is untrusted (its prompt includes workload logs)
+    and it can name a fix that doesn't match the error, so the action, fix text and command are the planner's.
+    """
+    plan = plan_fix(iss_dict, deployments or [])
+    iss_dict["fix_plan"] = plan
+    iss_dict["root_cause"] = diag.get("root_cause") or plan["problem"]
+    iss_dict["action_type"] = plan["action"]
+    iss_dict["suggested_action"] = plan["fix"]
+    iss_dict["kubectl_fix_cmd"] = plan["command"]
+    iss_dict["blast_radius"] = []
     iss_dict["confidence_score"] = diag.get("confidence_score", 0.92)
     iss_dict["ai_provider"] = diag.get("ai_provider")
     return iss_dict
@@ -112,6 +114,7 @@ async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None
     cluster_name = job.get("cluster_name", cluster_id)
     org_id = job.get("org_id", "org-default")
     issues = job.get("issues", [])
+    deployments = job.get("deployments") or []
     diagnosed_count = 0
     queued_actions: list[dict[str, Any]] = []
 
@@ -198,11 +201,15 @@ async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None
                     container_name=p_container,
                     log_tail=p_logs,
                     recent_events=p_events,
+                    deployments=deployments,
+                    restart_count=p_restarts,
+                    image=iss_dict.get("image"),
+                    deployment_revision=iss_dict.get("deployment_revision"),
                 )
                 enrich_deterministic_diagnosis_with_memory(db, diag, p_status, p_reason, p_msg)
 
             set_cached_diagnosis(cluster_id, p_name, p_status, p_restarts, diag)
-            apply_diagnosis_to_issue(iss_dict, diag)
+            apply_diagnosis_to_issue(iss_dict, diag, deployments)
             diagnosed_count += 1
 
             # Ensure incident exists and has root cause
@@ -240,7 +247,7 @@ async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None
                 details=f"provider={diag.get('ai_provider')}, action={iss_dict['action_type']}, root_cause={diag.get('root_cause')}",
             )
 
-            # Evaluate per-cluster remediation policy
+            # Evaluate per-cluster remediation policy (nothing to queue when no automatic fix would help)
             pol_res = evaluate_and_queue_remediation(
                 db=db,
                 cluster_id=cluster_id,
@@ -251,7 +258,7 @@ async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None
                 reason=diag.get("root_cause") or p_msg,
                 current_memory_mb=current_mem_mb,
                 respect_ai_toggle=True,
-            )
+            ) if iss_dict["action_type"] else {"queued": False, "status": "NO_AUTOMATIC_FIX"}
             if pol_res.get("throttled"):
                 iss_dict["auto_heal_throttled"] = True
                 base_sug = iss_dict.get("suggested_action") or ""

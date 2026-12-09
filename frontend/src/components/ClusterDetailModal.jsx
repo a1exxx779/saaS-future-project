@@ -12,10 +12,10 @@ import {
   Zap,
 } from 'lucide-react';
 import Modal from './Modal';
-import { classifyRemediationAction } from '../utils/remediationClassifier';
+import { classifyRemediationAction, confirmPlannedFix, firstFixableIssue } from '../utils/remediationClassifier';
+import { isRemediationInFlight } from '../utils/remediationStatus';
 import { ClusterDetailBanners } from './cluster-detail/ClusterDetailBanners';
 import { ClusterIssuesTab } from './cluster-detail/ClusterIssuesTab';
-import { inferDeploymentName } from '../utils/deploymentName';
 import {
   ClusterEventsTab,
   ClusterNamespacesTab,
@@ -71,8 +71,13 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster =
   const [freshToken, setFreshToken] = useState(null);
   const [copiedToken, setCopiedToken] = useState(false);
 
+  const [trackedActionId, setTrackedActionId] = useState(null);
+
   const clusterId = cluster?.cluster_id || cluster?.id;
-  const topRemediation = classifyRemediationAction(cluster && cluster.issues && cluster.issues[0]);
+  // The header button fixes the first issue that has an automatic fix; the others have their own buttons below.
+  const hasIssues = Boolean(cluster?.issues?.length);
+  const topIssue = firstFixableIssue(cluster?.issues);
+  const topRemediation = classifyRemediationAction(topIssue || (cluster?.issues && cluster.issues[0]));
 
   const fetchRemediationStatus = useCallback(async (isCancelled = () => false) => {
     if (!clusterId) return;
@@ -136,11 +141,31 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster =
       });
     fetchTokenInfo(isCancelled);
     fetchRemediationStatus(isCancelled);
+    setTrackedActionId(null);
 
     return () => {
       cancelled = true;
     };
   }, [clusterId, fetchTokenInfo, fetchRemediationStatus]);
+
+  // Follow a fix the agent is running until it reports back, so the result shows without a manual refresh.
+  const trackedStatus = trackedActionId
+    ? remediationHistory.find((a) => a.action_id === trackedActionId)?.status
+    : null;
+  const keepPolling = Boolean(trackedActionId) && (trackedStatus == null || isRemediationInFlight(trackedStatus));
+  useEffect(() => {
+    if (!keepPolling) return undefined;
+    let polls = 0;
+    const timer = setInterval(() => {
+      polls += 1;
+      fetchRemediationStatus();
+      if (polls >= 60) {
+        clearInterval(timer);
+        setTrackedActionId(null);
+      }
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [keepPolling, fetchRemediationStatus]);
 
   if (!cluster) return null;
 
@@ -221,17 +246,17 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster =
         return;
       }
       setHealingResult(data);
+      if (data?.action_id) setTrackedActionId(data.action_id);
       fetchRemediationStatus();
     } catch (e) {
       setHealingResult({
         status: 'FAILED',
         error_code: 'K8S_ERR_CLUSTER_UNREACHABLE',
         error_category: 'API Connection Dropped',
-        error_message: 'Unable to reach backend telemetry API server.',
+        error_message: 'Unable to reach the ZELQORA server.',
         raw_stderr: e.message || 'Network request failed',
-        blast_radius: 'No changes sent. Existing cluster state intact.',
-        suggested_fix: `kubectl rollout restart deployment/${inferDeploymentName(podName || 'workload')} -n ${namespace || 'default'}`,
-        message: 'Network connection dropped while dispatching remediation command.',
+        blast_radius: 'Nothing was sent to the cluster.',
+        message: 'The connection dropped before the fix could be sent. Nothing changed in the cluster.',
       });
     } finally {
       setHealingLoading(false);
@@ -288,42 +313,37 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster =
             type="button"
             className="btn btn-primary"
             onClick={() => {
-              const targetIssue = cluster.issues && cluster.issues[0];
-              const podName =
-                (targetIssue && targetIssue.pod_name) ||
-                `${String(cluster.name || 'cluster').toLowerCase().replace(/\s+/g, '-')}-api`;
-              const namespace = targetIssue ? targetIssue.namespace || 'default' : 'default';
-              handleSelfHeal(podName, namespace, topRemediation.action);
+              if (!topIssue || !confirmPlannedFix(topRemediation.plan)) return;
+              handleSelfHeal(topIssue.pod_name, topIssue.namespace || 'default', topRemediation.action);
             }}
-            disabled={healingLoading}
+            disabled={healingLoading || !topRemediation.automatic}
             style={{
               padding: '6px 14px',
               fontSize: '0.8rem',
               background:
                 cluster.overall_status === 'Offline'
                   ? 'linear-gradient(135deg, #64748B, #475569)'
-                  : cluster.issues && cluster.issues.length > 0
+                  : hasIssues
                     ? topRemediation.badgeColor
                     : 'linear-gradient(135deg, #10B981, #059669)',
-              boxShadow:
-                cluster.issues && cluster.issues.length > 0 && cluster.overall_status !== 'Offline'
-                  ? topRemediation.boxShadow
-                  : 'none',
-              cursor: healingLoading ? 'not-allowed' : 'pointer',
+              boxShadow: hasIssues && cluster.overall_status !== 'Offline' ? topRemediation.boxShadow : 'none',
+              cursor: healingLoading || !topRemediation.automatic ? 'not-allowed' : 'pointer',
             }}
             title={
-              cluster.overall_status === 'Offline'
-                ? 'Queue self-healing task for next agent reconnect'
-                : topRemediation.description
+              !hasIssues
+                ? 'No failing pods to fix.'
+                : topIssue
+                  ? `${topIssue.pod_name}: ${topRemediation.description}`
+                  : 'None of the failing pods has a safe automatic fix. Each issue below says what to do.'
             }
           >
             {healingLoading ? <RefreshCw size={14} className="spin" /> : <Zap size={14} />}
             <span>
               {healingLoading
-                ? 'Healing...'
-                : cluster.issues && cluster.issues.length > 0
-                  ? topRemediation.label
-                  : '⚡ 1-Click Self-Heal'}
+                ? 'Sending fix...'
+                : !hasIssues
+                  ? 'No failing pods'
+                  : topRemediation.label}
             </span>
           </button>
 

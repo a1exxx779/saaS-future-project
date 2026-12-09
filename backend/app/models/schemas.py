@@ -172,6 +172,8 @@ class PodIssue(BaseModel):
     auto_heal_throttled: Optional[bool] = False
     # Expected effect of restarting this workload on its users, from the agent's deployment report.
     restart_impact: Optional[dict] = None
+    # What self-heal does for this issue (see app.services.fix_planner): the problem, the fix, and whether it's automatic.
+    fix_plan: Optional[dict] = None
 
 
 class WorkloadSummary(BaseModel):

@@ -17,6 +17,17 @@ vi.mock('../api/client', () => ({
 
 import { apiFetch } from '../api/client';
 
+const OOM_PLAN = {
+  kind: 'oom_killed',
+  problem: 'The container used more memory than its limit and was killed (OOMKilled, exit code 137).',
+  action: 'scale_memory',
+  automatic: true,
+  fix: 'Raise the memory limit by 50% of its current value, then replace the pods one at a time.',
+  command: 'kubectl set resources deployment/checkout-api -n payments --limits=memory=<current limit x 1.5>',
+  needs_approval: false,
+  may_not_help: false,
+};
+
 const SAMPLE_CLUSTER: ClusterOverview = {
   cluster_id: 'eks-prod-01',
   name: 'EKS Production',
@@ -47,6 +58,7 @@ const SAMPLE_CLUSTER: ClusterOverview = {
       message: 'Exit code 137 out of memory',
       root_cause: 'Container exceeded 512Mi memory limit under checkout spike',
       suggested_action: 'Increase memory limit to 1024Mi',
+      fix_plan: OOM_PLAN,
     },
   ],
   namespaces: [
@@ -134,7 +146,10 @@ describe('P2-FE3 — /showcase route, decomposed ClusterDetailModal, and TypeScr
 
   it('renders typed NodesPage, PodsPage, classifyRemediationAction, and useQueryCache<T>', async () => {
     expect(classifyRemediationAction(SAMPLE_CLUSTER.issues[0]).action).toBe('scale_memory');
-    expect(classifyRemediationAction(null).action).toBe('restart');
+    // No plan from the backend: no guessed action, the button stays disabled.
+    expect(classifyRemediationAction(null).action).toBeNull();
+    expect(classifyRemediationAction({ ...SAMPLE_CLUSTER.issues[0], fix_plan: null }).automatic).toBe(false);
+    expect(classifyRemediationAction({ ...SAMPLE_CLUSTER.issues[0], fix_plan: { ...OOM_PLAN, action: null, automatic: false } }).action).toBeNull();
 
     const { unmount: uNodes } = render(<NodesPage clusters={[SAMPLE_CLUSTER]} />);
     expect(screen.getByText('ip-10-0-1-12')).toBeInTheDocument();
@@ -176,7 +191,8 @@ describe('P2-FE3 — /showcase route, decomposed ClusterDetailModal, and TypeScr
 
     const partialCluster = {
       ...SAMPLE_CLUSTER,
-      issues: [{ pod_name: '', namespace: 'payments', status: 'Pending', restart_count: 0 }],
+      issues: [{ pod_name: 'worker-1', namespace: 'payments', status: 'CrashLoopBackOff', restart_count: 3,
+        fix_plan: { ...OOM_PLAN, kind: 'crash_loop', action: 'restart', may_not_help: true } }],
       workloads: [{ namespace: '', pod_name: '', ready: undefined as unknown as string, status: '', memory_pct: 10, restart_count: 0, age: '1m' }],
     };
 
@@ -189,9 +205,9 @@ describe('P2-FE3 — /showcase route, decomposed ClusterDetailModal, and TypeScr
     });
 
     // Non-2xx self-heal must force status='FAILED' even if error payload contained a misleading status field
-    fireEvent.click(screen.getAllByRole('button', { name: /1-Click Self-Heal/i })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: /Try a Restart/i })[0]);
     await waitFor(() => {
-      expect(screen.getByText(/Remediation Blocked: HTTP 429/i)).toBeInTheDocument();
+      expect(screen.getByText(/Fix not sent: HTTP 429/i)).toBeInTheDocument();
       expect(screen.getByText('Rate limit exceeded on remediation')).toBeInTheDocument();
     });
 

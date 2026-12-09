@@ -4,18 +4,22 @@ import { Bot, Send, Trash2, X, Minimize2, Maximize2, Check, Copy, Terminal, Refr
 import { soundFx } from '../utils/audioFx';
 import { inferDeploymentName } from '../utils/deploymentName';
 import RestartImpactNote from './RestartImpactNote';
+import FixPlanNote from './FixPlanNote';
 
 /** Namespace, target workload and remediation action named in a proposed kubectl command. */
 function parseRemediationCommand(codeText) {
   const nsMatch = codeText.match(/-n\s+([a-zA-Z0-9_-]+)/);
   const deployMatch = codeText.match(/deployment\/([a-zA-Z0-9_-]+)/) || codeText.match(/pod\/([a-zA-Z0-9_-]+)/) || codeText.match(/pod\s+([a-zA-Z0-9_-]+)/);
-  const isOom = codeText.includes('set resources') || codeText.includes('limits=memory');
-  const isRollback = codeText.includes('rollout undo');
-  const isDelete = codeText.includes('delete pod');
+  let action = null; // a command ZELQORA can't run as a fix (describe, logs, apply...) maps to no action
+  if (codeText.includes('set resources') || codeText.includes('limits=memory')) action = 'scale_memory';
+  else if (codeText.includes('rollout undo')) action = 'rollback';
+  else if (codeText.includes('finalizers')) action = 'clear_finalizers';
+  else if (codeText.includes('delete pod')) action = 'delete';
+  else if (codeText.includes('rollout restart')) action = codeText.includes('deployment/coredns -n kube-system') ? 'coredns_reload' : 'restart';
   return {
     namespace: nsMatch ? nsMatch[1] : 'default',
     targetName: deployMatch ? deployMatch[1] : null,
-    action: isOom ? 'scale_memory' : isRollback ? 'rollback' : isDelete ? 'delete' : 'restart',
+    action,
   };
 }
 
@@ -168,17 +172,17 @@ export default function AiChatWindow({
 
     const { namespace, targetName, action } = parseRemediationCommand(codeText);
 
-    // Find the cluster that owns this workload: exact issue match first, then the previous loose match.
+    // Find the cluster that runs this workload. Guessing (e.g. the first cluster) could change the wrong one.
     const matchingCluster = targetName
-      ? (findIssueForTarget(clusters, targetName, namespace)?.cluster
-        || clusters.find(c => (c.issues || []).some(i => (i.pod_name || '').includes(targetName) || i.namespace === namespace))
-        || clusters[0])
+      ? (findIssueForTarget(clusters, targetName, namespace)?.cluster || (clusters.length === 1 ? clusters[0] : null))
       : null;
 
-    if (!targetName || !matchingCluster) {
+    if (!targetName || !action || !matchingCluster) {
       const reason = !targetName
         ? "Could not determine target workload from command."
-        : "No connected cluster available to execute remediation.";
+        : !action
+          ? "ZELQORA can't run this command as a fix. Copy it and run it yourself."
+          : `Couldn't tell which cluster runs ${targetName}. Use the Heal button on that cluster instead.`;
       setActionDecisions(prev => ({ ...prev, [codeId]: { status: 'FAILED', error: reason } }));
       if (triggerToast) triggerToast(reason, "error");
       return;
@@ -191,7 +195,7 @@ export default function AiChatWindow({
         method: 'POST'
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok || data?.status === 'BLOCKED_BY_POLICY' || data?.status === 'THROTTLED' || data?.status === 'ERROR') {
+      if (!res.ok || ['BLOCKED_BY_POLICY', 'THROTTLED', 'ERROR', 'MANUAL_REQUIRED'].includes(data?.status)) {
         const errMsg = data?.detail || data?.message || data?.policy_reason || `Remediation rejected (HTTP ${res.status})`;
         setActionDecisions(prev => ({ ...prev, [codeId]: { status: 'FAILED', error: errMsg, result: data } }));
         if (triggerToast) triggerToast(errMsg, "error");
@@ -203,7 +207,9 @@ export default function AiChatWindow({
         const impactNote = data?.restart_impact?.summary ? ` ${data.restart_impact.summary}` : '';
         const msg = data?.status === 'PENDING_APPROVAL'
           ? `Remediation queued for approval on ${targetName}.${impactNote}`
-          : `Remediation dispatched for ${targetName}.${impactNote}`;
+          : data?.verification_state === 'SIMULATED'
+            ? `Demo cluster: fix simulated for ${targetName}.`
+            : `Fix sent to the agent for ${targetName}. The cluster view shows whether it worked.${impactNote}`;
         triggerToast(msg, "success");
       }
     } catch {
@@ -239,13 +245,8 @@ export default function AiChatWindow({
       if (part.startsWith('```')) {
         const cleanCode = part.replace(/^```[a-z]*\n?/i, '').replace(/\n?```$/, '').trim();
         const codeId = `${msgIdx}-${pIdx}`;
-        const isK8sAction = cleanCode.includes('kubectl') && (
-          cleanCode.includes('rollout restart') ||
-          cleanCode.includes('set resources') ||
-          cleanCode.includes('rollout undo') ||
-          cleanCode.includes('delete pod') ||
-          cleanCode.includes('scale')
-        );
+        // Only commands that map to an action the agent can run get an Approve card; others are copy-only.
+        const isK8sAction = cleanCode.includes('kubectl') && parseRemediationCommand(cleanCode).action !== null;
 
         const currentDecision = actionDecisions[codeId];
         const isExecuting = currentDecision?.status === 'EXECUTING';
@@ -348,8 +349,16 @@ export default function AiChatWindow({
                       </div>
                     </div>
                     {(() => {
-                      const { namespace: ns, targetName: target } = parseRemediationCommand(cleanCode);
-                      return <RestartImpactNote impact={findIssueForTarget(clusters, target, ns)?.issue?.restart_impact} />;
+                      const { namespace: ns, targetName: target, action: proposed } = parseRemediationCommand(cleanCode);
+                      const issue = findIssueForTarget(clusters, target, ns)?.issue;
+                      // Say so when this proposal differs from ZELQORA's own diagnosis of the pod.
+                      const differs = issue?.fix_plan && issue.fix_plan.action !== proposed;
+                      return (
+                        <>
+                          {differs && <FixPlanNote plan={issue.fix_plan} />}
+                          <RestartImpactNote impact={proposed ? issue?.restart_impact : null} />
+                        </>
+                      );
                     })()}
 
                     <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginTop: '2px' }}>
