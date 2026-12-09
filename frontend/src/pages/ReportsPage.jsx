@@ -14,8 +14,8 @@ export default function ReportsPage({ clusters, setShowReportModal, setShowCostR
         <div className="zq-row-md">
           <FileText size={24} color="#34D399" />
           <div>
-            <h3 style={{ fontSize: '1.25rem', fontWeight: 800 }}>Executive SLA & FinOps Fleet Health Reports</h3>
-            <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>Multi-tenant availability benchmarks, MTTR metrics, and cloud waste calculations</p>
+            <h3 style={{ fontSize: '1.25rem', fontWeight: 800 }}>Executive Fleet Reports</h3>
+            <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>Measured incidents, recovery times, remediation results and idle-cost estimates</p>
           </div>
         </div>
         <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
@@ -37,11 +37,11 @@ export default function ReportsPage({ clusters, setShowReportModal, setShowCostR
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '14px', marginBottom: '24px' }}>
         <div style={{ background: 'rgba(0,0,0,0.3)', padding: '16px', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
-          <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Fleet SLA Uptime</div>
+          <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Monitored Clusters</div>
           <div style={{ fontSize: '1.8rem', fontWeight: 800, color: '#34D399', marginTop: '4px' }}>
-            {clusters.length === 0 ? '100%' : `${(100 - (activeIncidents * 0.02)).toFixed(2)}%`}
+            {clusters.length}
           </div>
-          <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Target: 99.90%</div>
+          <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Connected to this workspace</div>
         </div>
         <div style={{ background: 'rgba(0,0,0,0.3)', padding: '16px', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
           <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Connected Fleet Pods</div>

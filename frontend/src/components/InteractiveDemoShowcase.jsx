@@ -10,14 +10,14 @@ export default function InteractiveDemoShowcase({ onClose }) {
     {
       id: "orbit",
       title: "1. 3D Fleet Universe & Real-Time Topology",
-      tagline: "Sub-10ms Multi-Cluster Planetary Observability",
-      description: "Visualize dozens of Kubernetes clusters across Azure AKS, AWS EKS, and Red Hat OpenShift orbiting in a live 3D WebGL starfield. Energy particle beams connect clusters to the core, reflecting real-time network throughput and health states.",
+      tagline: "Multi-Cluster Observability in One View",
+      description: "See every Kubernetes cluster you connect orbiting in a live 3D WebGL starfield. Beams connect clusters to the core and change color with each cluster's health state.",
       highlightColor: "var(--accent-cyan)",
       badge: "Real-Time 3D Starfield",
       points: [
         "Interactive 3D camera rotation and zoom controls",
-        "Sub-10ms Server-Sent Events (SSE) live updates",
-        "Instant cluster health matrix and global heatmap"
+        "Live updates over Server-Sent Events (SSE)",
+        "Instant cluster health matrix"
       ]
     },
     {

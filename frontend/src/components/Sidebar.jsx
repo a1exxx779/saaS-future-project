@@ -1,13 +1,18 @@
 import React from 'react';
-import { LayoutGrid, Orbit, Server, AlertOctagon, Layers, Cpu, Bell, Settings, Activity, ShieldCheck, GitBranch, FileText, HelpCircle, CheckSquare, Users } from 'lucide-react';
+import { LayoutGrid, Orbit, Server, AlertOctagon, Layers, Cpu, Bell, Settings, Activity, ShieldCheck, ShieldAlert, GitBranch, FileText, HelpCircle, CheckSquare, Users } from 'lucide-react';
+import useSystemStatus from '../hooks/useSystemStatus';
 
 export default function Sidebar({ activeTab, setActiveTab }) {
+  const { version, ready, loaded } = useSystemStatus();
+  const statusColor = !loaded ? 'var(--text-muted)' : ready ? '#34D399' : '#F87171';
+  const statusText = !loaded ? 'Checking backend…' : ready ? 'Backend ready' : 'Backend not ready';
+  const StatusIcon = loaded && !ready ? ShieldAlert : ShieldCheck;
   const menuItems = [
     { id: 'overview', label: 'OVERVIEW', icon: LayoutGrid },
     { id: 'showcase', label: '3D SHOWCASE', icon: Orbit },
     { id: 'clusters', label: 'CLUSTERS', icon: Server },
     { id: 'gitops', label: 'GITOPS DRIFT', icon: GitBranch },
-    { id: 'reports', label: 'SLA REPORTS', icon: FileText },
+    { id: 'reports', label: 'REPORTS', icon: FileText },
     { id: 'incidents', label: 'INCIDENTS', icon: AlertOctagon },
     { id: 'approvals', label: 'APPROVALS', icon: CheckSquare },
     { id: 'pods', label: 'PODS', icon: Layers },
@@ -87,13 +92,13 @@ export default function Sidebar({ activeTab, setActiveTab }) {
           <div style={{ width: '3px', height: '50%', background: '#10B981', borderRadius: '2px' }} />
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.78rem', color: '#34D399', fontWeight: 600 }}>
-          <ShieldCheck size={14} />
-          <span>All Systems Operational</span>
+        <div role="status" style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.78rem', color: statusColor, fontWeight: 600 }}>
+          <StatusIcon size={14} />
+          <span>{statusText}</span>
         </div>
 
         <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '10px' }}>
-          ZELQORA v1.13.0
+          ZELQORA {version ? `v${version}` : ''}
         </div>
       </div>
     </aside>

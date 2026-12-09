@@ -292,29 +292,6 @@ body {
   border-color: rgba(255, 255, 255, 0.15);
 }
 
-/* High-Converting Upgrade CTA */
-.header-upgrade-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 14px;
-  border-radius: 8px;
-  border: none;
-  background: linear-gradient(135deg, #8B5CF6, #06B6D4);
-  color: #FFFFFF;
-  font-size: 0.8rem;
-  font-weight: 700;
-  cursor: pointer;
-  box-shadow: 0 0 16px rgba(139, 92, 246, 0.4);
-  transition: all 0.2s ease;
-  white-space: nowrap;
-}
-
-.header-upgrade-btn:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 0 22px rgba(139, 92, 246, 0.6);
-}
-
 /* User Profile Pill */
 .header-user-pill {
   display: inline-flex;
@@ -848,7 +825,6 @@ body {
 .close-btn:focus-visible,
 .header-icon-btn:focus-visible,
 .header-action-btn:focus-visible,
-.header-upgrade-btn:focus-visible,
 .header-signin-btn:focus-visible,
 .header-logout-btn:focus-visible,
 .sidebar-item:focus-visible,

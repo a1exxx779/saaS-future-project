@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Optional
 
 from fastapi import HTTPException
@@ -37,13 +37,30 @@ def parse_incident_dt(ts_str: Optional[object]) -> Optional[datetime]:
         return None
 
 
-def compute_incident_mttr_and_uptime(incidents: list[IncidentDB], window_days: int = 30) -> dict[str, Any]:
-    """Computes real MTTR (seconds & minutes) and SLA uptime percentage from IncidentDB records."""
-    now = datetime.now(timezone.utc)
+def compute_incident_mttr_and_uptime(
+    incidents: list[IncidentDB],
+    window_days: int = 30,
+    observed_since: Optional[object] = None,
+    now: Optional[datetime] = None,
+) -> dict[str, Any]:
+    """Measured incident statistics, with no floors, guessed durations or penalties.
+
+    `incident_free_pct` is the share of the observation window during which no incident was open. The window is the
+    last `window_days`, or since `observed_since` (e.g. when the cluster was added) if that is later. Overlapping
+    incidents count once. This measures pod-level incidents, not service availability, so it is not an SLA figure.
+
+    MTTR is the mean measured duration (resolved_at - created_at) of resolved incidents. Incidents without usable
+    timestamps are left out of both figures and counted in `unmeasured_count`; nothing is guessed for them.
+    """
+    now = now or datetime.now(timezone.utc)
+    window_start = now - timedelta(days=window_days)
+    observed_dt = parse_incident_dt(observed_since)
+    if observed_dt and observed_dt > window_start:
+        window_start = min(observed_dt, now)
+
+    intervals: list[tuple[datetime, datetime]] = []
     resolved_durations_sec: list[float] = []
-    total_downtime_sec = 0.0
-    active_count = 0
-    resolved_count = 0
+    active_count = resolved_count = unmeasured_count = 0
 
     for inc in incidents:
         created_dt = parse_incident_dt(inc.created_at)
@@ -51,45 +68,54 @@ def compute_incident_mttr_and_uptime(incidents: list[IncidentDB], window_days: i
             resolved_count += 1
             resolved_dt = parse_incident_dt(inc.resolved_at)
             if created_dt and resolved_dt and resolved_dt >= created_dt:
-                dur = max(1.0, (resolved_dt - created_dt).total_seconds())
+                resolved_durations_sec.append((resolved_dt - created_dt).total_seconds())
+                intervals.append((created_dt, resolved_dt))
             else:
-                dur = 90.0
-            resolved_durations_sec.append(dur)
-            total_downtime_sec += dur
+                unmeasured_count += 1
         elif inc.status == "ACTIVE":
             active_count += 1
-            if created_dt and now >= created_dt:
-                active_dur = max(15.0, min(86400.0, (now - created_dt).total_seconds()))
+            if created_dt and created_dt <= now:
+                intervals.append((created_dt, now))
             else:
-                active_dur = 300.0
-            total_downtime_sec += active_dur
+                unmeasured_count += 1
+
+    # Union of incident windows inside the observation window, so overlapping incidents are not double-counted.
+    clipped = sorted((max(s, window_start), min(e, now)) for s, e in intervals if e > window_start and s < now)
+    downtime_sec = 0.0
+    cur_start: Optional[datetime] = None
+    cur_end: Optional[datetime] = None
+    for s, e in clipped:
+        if cur_end is None or s > cur_end:
+            if cur_end is not None:
+                downtime_sec += (cur_end - cur_start).total_seconds()
+            cur_start, cur_end = s, e
+        elif e > cur_end:
+            cur_end = e
+    if cur_end is not None:
+        downtime_sec += (cur_end - cur_start).total_seconds()
+
+    window_sec = (now - window_start).total_seconds()
+    incident_free_pct = round(max(0.0, 1.0 - downtime_sec / window_sec) * 100.0, 2) if window_sec > 0 else None
 
     if resolved_durations_sec:
-        avg_mttr_sec = sum(resolved_durations_sec) / len(resolved_durations_sec)
-        mttr_minutes = round(avg_mttr_sec / 60.0, 2)
+        avg_mttr_sec: Optional[float] = round(sum(resolved_durations_sec) / len(resolved_durations_sec), 2)
+        mttr_minutes: Optional[float] = round(avg_mttr_sec / 60.0, 2)
         mttr_str = f"{round(avg_mttr_sec, 1)}s" if avg_mttr_sec < 60 else f"{round(avg_mttr_sec / 60.0, 1)}m"
     else:
-        avg_mttr_sec = 0.0
-        mttr_minutes = 0.0
-        mttr_str = "0.0s"
-
-    window_sec = float(window_days * 86400)
-    if active_count == 0 and total_downtime_sec == 0:
-        uptime_pct = 100.0
-    else:
-        uptime_pct = max(95.0, ((window_sec - total_downtime_sec) / window_sec) * 100.0)
-        if active_count > 0:
-            uptime_pct = min(uptime_pct, max(95.0, 100.0 - (active_count * 0.06)))
-        uptime_pct = round(uptime_pct, 2)
+        avg_mttr_sec = mttr_minutes = None
+        mttr_str = "N/A"
 
     return {
         "active_count": active_count,
         "resolved_count": resolved_count,
-        "avg_mttr_sec": round(avg_mttr_sec, 2),
+        "unmeasured_count": unmeasured_count,
+        "avg_mttr_sec": avg_mttr_sec,
         "mttr_minutes": mttr_minutes,
         "mttr_str": mttr_str,
-        "uptime_pct": uptime_pct,
-        "uptime_str": f"{uptime_pct:.2f}%",
+        "incident_free_pct": incident_free_pct,
+        "incident_free_str": f"{incident_free_pct:.2f}%" if incident_free_pct is not None else "N/A",
+        "window_start": window_start.isoformat(),
+        "window_end": now.isoformat(),
     }
 
 
@@ -104,11 +130,9 @@ def compute_mttr_breakdown(incidents: list[IncidentDB]) -> dict[str, Any]:
             continue
         created_dt = parse_incident_dt(inc.created_at)
         resolved_dt = parse_incident_dt(inc.resolved_at)
-        dur = (
-            max(1.0, (resolved_dt - created_dt).total_seconds())
-            if (created_dt and resolved_dt and resolved_dt >= created_dt)
-            else 90.0
-        )
+        if not (created_dt and resolved_dt and resolved_dt >= created_dt):
+            continue  # unmeasured: counted in overall["unmeasured_count"], never given a guessed duration
+        dur = (resolved_dt - created_dt).total_seconds()
         ns = inc.namespace or "default"
         pod = inc.pod_name or "unknown"
         ns_durations.setdefault(ns, []).append(dur)
@@ -140,7 +164,7 @@ def compute_mttr_breakdown(incidents: list[IncidentDB]) -> dict[str, Any]:
 
 
 def build_cluster_scorecard(db: Session, cluster_id: str, user: UserDB) -> dict[str, Any]:
-    """Builds the executive SLA & MTTR scorecard for a single cluster."""
+    """Builds the measured incident and MTTR scorecard for a single cluster (last 30 days, or since it was added)."""
     caller_org = user.org_id or "org-default"
     cluster = db.query(ClusterDB).filter(ClusterDB.id == cluster_id).first()
     if cluster is not None and (cluster.org_id or "org-default") != caller_org:
@@ -148,20 +172,22 @@ def build_cluster_scorecard(db: Session, cluster_id: str, user: UserDB) -> dict[
     cluster_name = cluster.name if cluster else "Cluster"
 
     incidents = scoped_query(db, IncidentDB, user).filter(IncidentDB.cluster_id == cluster_id).all()
-    stats = compute_incident_mttr_and_uptime(incidents)
-    active_count = stats["active_count"]
-    resolved_count = stats["resolved_count"]
-    total_detected = active_count + resolved_count
+    stats = compute_incident_mttr_and_uptime(incidents, observed_since=cluster.created_at if cluster else None)
 
     return {
         "cluster_id": cluster_id,
         "cluster_name": cluster_name,
-        "uptime_percentage": stats["uptime_str"],
-        "sla_status": "MEETING_SLA" if active_count == 0 else "DEGRADED",
-        "monthly_incidents_auto_detected": total_detected,
-        "incidents_resolved": resolved_count,
+        "incident_free_pct": stats["incident_free_pct"],
+        "incident_free_percentage": stats["incident_free_str"],
+        "incident_status": "OPEN_INCIDENTS" if stats["active_count"] else "NO_OPEN_INCIDENTS",
+        "incidents_detected": stats["active_count"] + stats["resolved_count"],
+        "incidents_active": stats["active_count"],
+        "incidents_resolved": stats["resolved_count"],
+        "incidents_unmeasured": stats["unmeasured_count"],
         "mean_time_to_detect_seconds": None,
-        "mean_time_to_recover_minutes": stats["mttr_minutes"] if resolved_count > 0 else 0,
+        "mean_time_to_recover_minutes": stats["mttr_minutes"],
+        "window_start": stats["window_start"],
+        "window_end": stats["window_end"],
         "report_generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
         "shareable_url": None,
     }

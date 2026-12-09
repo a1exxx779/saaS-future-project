@@ -3,7 +3,6 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { soundFx } from '../utils/audioFx';
 import Header from '../components/Header';
-import UpgradeModal from '../components/UpgradeModal';
 import ScorecardModal from '../components/ScorecardModal';
 import SecurityAuditModal from '../components/SecurityAuditModal';
 import IncidentHistoryModal from '../components/IncidentHistoryModal';
@@ -68,7 +67,6 @@ describe('audioFx default mute & alias safety', () => {
         clustersCount={0}
         onBackToOverview={vi.fn()}
         onOpenSecurityModal={vi.fn()}
-        onOpenUpgradeModal={vi.fn()}
         onOpenTerminalModal={vi.fn()}
         onOpenDocsModal={vi.fn()}
         onOpenSplashTour={vi.fn()}
@@ -122,11 +120,11 @@ describe('migrated modals accessible dialog behavior', () => {
             Promise.resolve({
               cluster_id: 'c-1',
               cluster_name: 'c-1',
-              uptime_percentage: '99.99%',
-              sla_status: 'EXCEEDED',
-              monthly_incidents_auto_detected: 0,
+              incident_free_percentage: '99.5%',
+              incident_status: 'NO_OPEN_INCIDENTS',
+              incidents_detected: 0,
               incidents_resolved: 0,
-              mean_time_to_detect_seconds: 2,
+              incidents_unmeasured: 0,
               mean_time_to_recover_minutes: 1,
               shareable_url: null,
             }),
@@ -140,8 +138,7 @@ describe('migrated modals accessible dialog behavior', () => {
   });
 
   it.each([
-    ['UpgradeModal', (onClose) => <UpgradeModal onClose={onClose} onUpgradeSuccess={vi.fn()} />, /Upgrade to ZELQORA/i],
-    ['ScorecardModal', (onClose) => <ScorecardModal clusterId="c-1" onClose={onClose} />, /99\.99%/i],
+    ['ScorecardModal', (onClose) => <ScorecardModal clusterId="c-1" onClose={onClose} />, /99\.5%/i],
     ['SecurityAuditModal', (onClose) => <SecurityAuditModal onClose={onClose} />, /100 \/ 100/i],
     ['IncidentHistoryModal', (onClose) => <IncidentHistoryModal onClose={onClose} />, /Zero Active Incidents/i],
     ['DocsModal', (onClose) => <DocsModal onClose={onClose} />, /ZELQORA Setup/i],

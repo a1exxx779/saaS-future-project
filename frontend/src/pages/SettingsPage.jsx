@@ -3,6 +3,7 @@ import { apiFetch } from '../api/client';
 import { Settings, Key, Trash2, Shield, Bot, Sparkles, Check, AlertCircle, Eye, EyeOff, Zap, Plug, GitBranch, RefreshCw, Download } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 import MfaSettingsCard from '../components/MfaSettingsCard';
+import useSystemStatus from '../hooks/useSystemStatus';
 
 export default function SettingsPage({
   user = null,
@@ -12,6 +13,7 @@ export default function SettingsPage({
   onBackupRestored = null,
   triggerToast
 }) {
+  const systemStatus = useSystemStatus();
   const [aiEnabled, setAiEnabled] = useState(false);
   const [aiAutoHeal, setAiAutoHeal] = useState(true);
   const [aiProvider, setAiProvider] = useState('openai');
@@ -900,8 +902,7 @@ export default function SettingsPage({
             <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', display: 'flex', flexDirection: 'column', gap: '10px' }}>
               <div><strong>Organization ID:</strong> {user?.org_id || 'org-default'}</div>
               <div><strong>Account Owner:</strong> {user?.full_name || user?.email || 'Authenticated Operator'} {user?.role ? `(${user.role})` : ''}</div>
-              <div><strong>Subscription:</strong> ZELQORA Enterprise Fleet Tier</div>
-              <div><strong>Engine Version:</strong> v1.13.0 (API OpenAPI 3.1)</div>
+              <div><strong>Backend Version:</strong> {systemStatus.version ? `v${systemStatus.version}` : 'Unknown'}</div>
             </div>
           </div>
         </div>

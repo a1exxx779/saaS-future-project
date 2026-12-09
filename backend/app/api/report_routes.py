@@ -1,8 +1,8 @@
-"""Reporting, executive SLA generation, and system alert test endpoints."""
+"""Reporting (measured executive fleet report, audit exports) and system alert test endpoints."""
 
 import json
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
@@ -18,6 +18,7 @@ from app.db.models import (
     AuditLogDB,
     ClusterDB,
     IncidentDB,
+    RemediationActionDB,
     UserDB,
 )
 from app.models.schemas import AlertWebhookPayload
@@ -25,7 +26,7 @@ from app.services.audit import get_client_ip, org_audit_rows_query, record_audit
 from app.services.cost_radar import calculate_idle_cost_leaks
 from app.services.metrics_trend import purge_expired_metrics
 from app.services.notifier import dispatch_webhook_notification
-from app.services.scorecard_service import compute_incident_mttr_and_uptime
+from app.services.scorecard_service import compute_incident_mttr_and_uptime, parse_incident_dt
 
 router = APIRouter()
 
@@ -443,44 +444,81 @@ def verify_audit_chain_anchor(
     return verify_audit_anchor(db, getattr(user, "org_id", None) or "org-default", anchor)
 
 
+REPORT_WINDOW_DAYS = 30
+REPORT_METHODOLOGY = (
+    "Incident-free time is the share of the last 30 days (or since a cluster was added) with no open pod incident; "
+    "overlapping incidents count once. It measures pod-level incidents, not service availability, so it is not an SLA. "
+    "MTTR is the mean measured time from detection to resolution. Incidents without usable timestamps are excluded "
+    "and counted as unmeasured. Idle cost is an estimate of current over-provisioning, not realised savings."
+)
+
+
+def _incidents_in_window(incidents: list[IncidentDB], window_start: datetime) -> list[IncidentDB]:
+    """Active incidents, plus resolved ones that ended inside the window (or whose timestamps cannot be read)."""
+    kept = []
+    for inc in incidents:
+        if inc.status == "ACTIVE":
+            kept.append(inc)
+        elif inc.status == "RESOLVED":
+            resolved_dt = parse_incident_dt(inc.resolved_at)
+            if resolved_dt is None or resolved_dt >= window_start:
+                kept.append(inc)
+    return kept
+
+
+def _mean(values: list[float], ndigits: int) -> Optional[float]:
+    return round(sum(values) / len(values), ndigits) if values else None
+
+
+def _fmt(value: Optional[float], suffix: str = "") -> str:
+    return f"{value}{suffix}" if value is not None else "N/A"
+
+
 @router.get("/reports/fleet-summary")
 def generate_executive_fleet_summary_report(
     format: str = "json",
     db: Session = Depends(get_db),
     user: UserDB = Depends(require_role("viewer")),
 ):
-    """Generates an executive SLA compliance, cost savings, and MTTR health report from real/sandbox cluster fleet data."""
+    """Executive fleet report built only from measured data; any figure that cannot be measured is null ("N/A")."""
+    now = datetime.now(timezone.utc)
+    window_start = now - timedelta(days=REPORT_WINDOW_DAYS)
     clusters = scoped_query(db, ClusterDB, user).all()
     total_clusters = len(clusters)
-    if total_clusters == 0:
-        active_incidents = 0
-        resolved_incidents = 0
-    else:
-        cluster_ids = [c.id for c in clusters]
-        active_incidents = db.query(IncidentDB).filter(IncidentDB.cluster_id.in_(cluster_ids), IncidentDB.status == "ACTIVE").count()
-        resolved_incidents = db.query(IncidentDB).filter(IncidentDB.cluster_id.in_(cluster_ids), IncidentDB.status == "RESOLVED").count()
+    cluster_ids = [c.id for c in clusters]
 
-    clusters_breakdown = []
-    total_waste_prevented = 0.0
-    total_availability_sum = 0.0
-
-    all_cluster_incidents: dict[str, list[IncidentDB]] = {}
-    if total_clusters > 0:
+    incidents_by_cluster: dict[str, list[IncidentDB]] = {}
+    finished_actions: list[RemediationActionDB] = []
+    if cluster_ids:
         for inc in db.query(IncidentDB).filter(IncidentDB.cluster_id.in_(cluster_ids)).all():
-            all_cluster_incidents.setdefault(inc.cluster_id, []).append(inc)
+            incidents_by_cluster.setdefault(inc.cluster_id, []).append(inc)
+        for act in (
+            db.query(RemediationActionDB)
+            .filter(RemediationActionDB.cluster_id.in_(cluster_ids), RemediationActionDB.status.in_(["COMPLETED", "FAILED"]))
+            .all()
+        ):
+            finished_dt = parse_incident_dt(act.completed_at) or parse_incident_dt(act.queued_at)
+            if finished_dt and finished_dt >= window_start:
+                finished_actions.append(act)
 
     from app.services.cloud_pricing_service import get_cached_org_provider_rates
 
     warm_rates, warm_src = get_cached_org_provider_rates(getattr(user, "org_id", None))
+    clusters_breakdown = []
+    all_window_incidents: list[IncidentDB] = []
+    all_leaks: list[dict[str, Any]] = []
+    total_idle_cost = 0.0
     for c in clusters:
-        c_incs = all_cluster_incidents.get(c.id, [])
-        c_stats = compute_incident_mttr_and_uptime(c_incs)
+        c_incs = _incidents_in_window(incidents_by_cluster.get(c.id, []), window_start)
+        all_window_incidents.extend(c_incs)
+        c_stats = compute_incident_mttr_and_uptime(c_incs, window_days=REPORT_WINDOW_DAYS, observed_since=c.created_at, now=now)
 
         if c.overall_status == "Offline":
-            avail = 0.0
-            health_score = 0
+            # No current telemetry: neither figure can be measured, so report them as unknown rather than 0 or 100.
+            incident_free = None
+            health_score = None
         else:
-            avail = float(c_stats["uptime_pct"])
+            incident_free = c_stats["incident_free_pct"]
             node_penalty = (
                 30.0 * (1.0 - (float(c.ready_nodes) / float(c.total_nodes)))
                 if c.total_nodes and c.total_nodes > 0
@@ -489,74 +527,48 @@ def generate_executive_fleet_summary_report(
             pod_penalty = min(40.0, float(c.problematic_pods_count or 0) * 8.0)
             health_score = int(round(max(0.0, min(100.0, 100.0 - node_penalty - pod_penalty))))
 
-        total_availability_sum += avail
+        radar = calculate_idle_cost_leaks([c], provider_rates=warm_rates, pricing_source=warm_src)
+        idle_cost = float(radar.get("total_monthly_waste_usd", 0.0))
+        total_idle_cost += idle_cost
+        all_leaks.extend(radar.get("leaks") or [])
 
-        # Resolved crashes for this cluster (strictly from real IncidentDB records)
-        crashes_prevented = sum(1 for inc in c_incs if inc.status == "RESOLVED")
-
-        # Dynamic FinOps calculation strictly from real idle cost radar telemetry (reusing warm live cloud pricing when cached)
-        cluster_waste_saved = float(
-            calculate_idle_cost_leaks([c], provider_rates=warm_rates, pricing_source=warm_src).get("total_monthly_waste_usd", 0.0)
-        )
-
-        total_waste_prevented += cluster_waste_saved
-
+        c_actions = [a for a in finished_actions if a.cluster_id == c.id]
         clusters_breakdown.append({
             "cluster_id": c.id,
             "cluster_name": c.name,
             "provider": c.provider or "Kubernetes Cluster",
             "overall_status": c.overall_status,
-            "availability_pct": avail,
+            "incident_free_pct": incident_free,
             "health_score": health_score,
-            "crashes_prevented": crashes_prevented,
-            "finops_savings_usd": cluster_waste_saved,
+            "incidents_active": c_stats["active_count"],
+            "incidents_resolved": c_stats["resolved_count"],
+            "remediations_completed": sum(1 for a in c_actions if a.status == "COMPLETED"),
+            "remediations_failed": sum(1 for a in c_actions if a.status == "FAILED"),
+            "idle_cost_detected_usd": idle_cost,
             "is_mock": c.is_mock,
         })
 
-    if total_clusters > 0:
-        all_incidents = db.query(IncidentDB).filter(IncidentDB.cluster_id.in_(cluster_ids)).all()
-        fleet_inc_stats = compute_incident_mttr_and_uptime(all_incidents)
-        sla_uptime = round(total_availability_sum / total_clusters, 2)
-        if sla_uptime == 100.0 and fleet_inc_stats["uptime_pct"] < 100.0:
-            sla_uptime = fleet_inc_stats["uptime_pct"]
-        health_score = round(sum(item["health_score"] for item in clusters_breakdown) / total_clusters, 1)
+    fleet_stats = compute_incident_mttr_and_uptime(all_window_incidents, window_days=REPORT_WINDOW_DAYS, now=now)
+    completed = sum(1 for a in finished_actions if a.status == "COMPLETED")
+    failed = sum(1 for a in finished_actions if a.status == "FAILED")
 
-        # Real MTTD/MTTR: only report measured values (never fabricated demo constants)
-        mttd = None
-        if resolved_incidents > 0 and fleet_inc_stats["avg_mttr_sec"] > 0:
-            mttr = fleet_inc_stats["mttr_str"]
-        else:
-            mttr = "N/A"
-        total_detected = active_incidents + resolved_incidents
-        healing_rate = round((resolved_incidents / total_detected) * 100.0, 1) if total_detected > 0 else 100.0
-        total_crashes_prevented = resolved_incidents
-
-        # Real security audit evaluation
+    sec_score = None
+    if clusters:
         from app.services.security_audit import run_cluster_security_audit
-        sec_audit = run_cluster_security_audit(clusters)
-        sec_score = float(
-            sec_audit.get("security_score", sec_audit.get("overall_security_score", 100 if active_incidents == 0 else 92))
-        )
-    else:
-        sla_uptime = 100.0
-        health_score = 100.0
-        mttd = 0.0
-        mttr = "0.0s"
-        healing_rate = 100.0
-        total_crashes_prevented = 0
-        total_waste_prevented = 0.0
-        sec_score = 100.0
 
-    recommendations = []
-    if total_clusters > 0 and active_incidents > 0:
+        sec_audit = run_cluster_security_audit(clusters)
+        raw_score = sec_audit.get("security_score", sec_audit.get("overall_security_score"))
+        sec_score = float(raw_score) if raw_score is not None else None
+
+    if clusters:
         recommendations = [
-            {"namespace": "workloads", "action": "Reconcile failing pods via AI 1-Liner auto-healer"},
-            {"namespace": "fleet", "action": "Verify node capacity limits to prevent pod evictions"},
-        ]
-    elif total_clusters > 0:
-        recommendations = [
-            {"namespace": "production", "action": "Apply HPA auto-scaling to optimize idle node compute"},
-            {"namespace": "storage", "action": "Enable volume auto-reclaim policies for ephemeral workloads"},
+            {
+                "cluster": leak.get("cluster_name"),
+                "namespace": leak.get("namespace"),
+                "action": leak.get("recommendation"),
+                "monthly_waste_usd": leak.get("monthly_waste_usd"),
+            }
+            for leak in sorted(all_leaks, key=lambda item: float(item.get("monthly_waste_usd") or 0.0), reverse=True)[:3]
         ]
     else:
         recommendations = [
@@ -564,18 +576,24 @@ def generate_executive_fleet_summary_report(
         ]
 
     report_data = {
-        "report_id": f"ZELQORA-EXEC-RPT-{datetime.now(timezone.utc).strftime('%Y%m%d')}",
-        "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
+        "report_id": f"ZELQORA-EXEC-RPT-{now.strftime('%Y%m%d')}",
+        "generated_at": now.strftime("%Y-%m-%d %H:%M:%S UTC"),
+        "window_days": REPORT_WINDOW_DAYS,
+        "window_start": window_start.isoformat(),
+        "methodology": REPORT_METHODOLOGY,
         "executive_summary": {
-            "fleet_health_score_pct": health_score,
-            "sla_uptime_pct": sla_uptime,
+            "fleet_health_score_pct": _mean([r["health_score"] for r in clusters_breakdown if r["health_score"] is not None], 1),
+            "incident_free_pct": _mean([r["incident_free_pct"] for r in clusters_breakdown if r["incident_free_pct"] is not None], 2),
             "total_clusters_monitored": total_clusters,
-            "active_incidents": active_incidents,
-            "healed_by_ai_count": total_crashes_prevented,
-            "mean_time_to_detect_seconds": mttd,
-            "mean_time_to_remediation_mttr": mttr,
-            "self_healing_success_rate_pct": healing_rate,
-            "finops_cloud_waste_prevented_usd": total_waste_prevented,
+            "active_incidents": fleet_stats["active_count"],
+            "incidents_resolved": fleet_stats["resolved_count"],
+            "incidents_unmeasured": fleet_stats["unmeasured_count"],
+            "remediations_completed": completed,
+            "remediations_failed": failed,
+            "remediation_success_rate_pct": round(completed / (completed + failed) * 100.0, 1) if (completed + failed) else None,
+            "mean_time_to_detect_seconds": None,
+            "mean_time_to_remediation_mttr": fleet_stats["mttr_str"],
+            "idle_cost_detected_usd": round(total_idle_cost, 2),
             "security_compliance_score_pct": sec_score,
         },
         "clusters_breakdown": clusters_breakdown,
@@ -583,57 +601,62 @@ def generate_executive_fleet_summary_report(
     }
 
     if format.lower() == "markdown":
-        # Render dynamic breakdown table
-        table_rows = []
+        summary = report_data["executive_summary"]
         if clusters_breakdown:
-            for item in clusters_breakdown:
-                table_rows.append(
-                    f"| `{item['cluster_name']}` | {item['provider']} | {item['availability_pct']}% | {item['health_score']}/100 | {item['crashes_prevented']} | ${item['finops_savings_usd']:,.2f}/mo |"
-                )
+            table_rows = [
+                f"| `{item['cluster_name']}` | {item['provider']} | {_fmt(item['incident_free_pct'], '%')} | "
+                f"{_fmt(item['health_score'], '/100')} | {item['incidents_resolved']} | {item['remediations_completed']} | "
+                f"${item['idle_cost_detected_usd']:,.2f}/mo |"
+                for item in clusters_breakdown
+            ]
         else:
-            table_rows.append("| *No clusters connected* | — | — | — | — | — |")
-
-        table_content = "\n".join(table_rows)
-
-        if total_clusters > 0:
-            rec_text = """1. Scale down idle test worker replicas during off-peak hours
-2. Reclaim unattached persistent volumes (PV)
-3. Rightsize overprovisioned container memory and CPU requests"""
+            table_rows = ["| *No clusters connected* | — | — | — | — | — | — |"]
+        if clusters and recommendations:
+            rec_text = "\n".join(
+                f"{i}. `{r['cluster']}` / `{r['namespace']}`: {r['action']} (~${float(r['monthly_waste_usd'] or 0):,.2f}/mo)"
+                for i, r in enumerate(recommendations, start=1)
+            )
+        elif clusters:
+            rec_text = "No idle-cost findings in the current telemetry."
         else:
-            rec_text = "1. Connect a live Kubernetes cluster or launch a Demo Sandbox to begin real-time SLA and FinOps tracking."
+            rec_text = "1. Connect a live Kubernetes cluster or launch a Demo Sandbox to begin tracking."
 
-        mttd_display = f"{report_data['executive_summary']['mean_time_to_detect_seconds']}s" if report_data["executive_summary"]["mean_time_to_detect_seconds"] is not None else "N/A"
-        md_text = f"""# 🌌 ZELQORA Executive Fleet Health & FinOps Report
+        md_text = f"""# ZELQORA Executive Fleet Report
 **Report ID**: `{report_data["report_id"]}`
 **Generated At**: `{report_data["generated_at"]}`
-**Fleet Scope**: {total_clusters} Monitored Kubernetes & OpenShift Clusters
-**Audit Standard**: Continuous Kubernetes CIS Benchmark & Policy Audit (PodSpec/PSS & Trivy Scope)
+**Period**: last {REPORT_WINDOW_DAYS} days
+**Fleet Scope**: {total_clusters} monitored Kubernetes clusters
 
 ---
 
-## 📊 Executive Reliability & SLA Summary
-* **Fleet SLA Uptime**: **{report_data["executive_summary"]["sla_uptime_pct"]}%** (Target: 99.90%)
-* **Fleet Health Score**: **{report_data["executive_summary"]["fleet_health_score_pct"]}%**
-* **Total Clusters Monitored**: **{report_data["executive_summary"]["total_clusters_monitored"]} Fleets**
-* **Active Pod Incidents**: **{report_data["executive_summary"]["active_incidents"]}**
-* **Incidents Auto-Healed by AI**: **{report_data["executive_summary"]["healed_by_ai_count"]} Workloads**
-* **Mean Time to Remediation (MTTR)**: **{report_data["executive_summary"]["mean_time_to_remediation_mttr"]}** (MTTD: {mttd_display})
+## Reliability Summary
+* **Incident-free time**: **{_fmt(summary["incident_free_pct"], "%")}**
+* **Fleet Health Score** (current ready nodes and failing pods): **{_fmt(summary["fleet_health_score_pct"], "%")}**
+* **Clusters Monitored**: **{total_clusters}**
+* **Active Pod Incidents**: **{summary["active_incidents"]}**
+* **Incidents Resolved**: **{summary["incidents_resolved"]}** ({summary["incidents_unmeasured"]} without usable timestamps)
+* **Remediations Completed**: **{summary["remediations_completed"]}** (success rate: {_fmt(summary["remediation_success_rate_pct"], "%")})
+* **Mean Time to Remediation (MTTR)**: **{summary["mean_time_to_remediation_mttr"]}** (MTTD: N/A)
 
 ---
 
-## 🛡️ Multi-Cluster Fleet Performance Breakdown
-| Cluster Name | Provider | Availability | Health Score | Crashes Prevented | FinOps Savings |
-|---|---|---|---|---|---|
-{table_content}
+## Per-Cluster Breakdown
+| Cluster Name | Provider | Incident-free time | Health Score | Incidents Resolved | Remediations Completed | Idle Cost (est.) |
+|---|---|---|---|---|---|---|
+{chr(10).join(table_rows)}
 
 ---
 
-## 💰 Cloud Cost & FinOps Optimization
-* **Monthly Cloud Waste Prevented**: **${report_data["executive_summary"]["finops_cloud_waste_prevented_usd"]:,.2f} USD**
-* **Security & Vulnerability Compliance**: **{report_data["executive_summary"]["security_compliance_score_pct"]}%**
+## Cost & Security
+* **Idle cloud cost detected (estimate)**: **${summary["idle_cost_detected_usd"]:,.2f} USD/month**
+* **Built-in pod security checks score**: **{_fmt(summary["security_compliance_score_pct"], "%")}**
 
-### Top Recommendations:
+### Top Recommendations
 {rec_text}
+
+---
+
+*Methodology: {REPORT_METHODOLOGY}*
 """
         return PlainTextResponse(md_text, media_type="text/markdown")
 

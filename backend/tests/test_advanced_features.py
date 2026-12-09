@@ -25,16 +25,19 @@ def test_generate_executive_fleet_summary_report_json():
     data = response.json()
     assert "report_id" in data
     assert "executive_summary" in data
-    assert data["executive_summary"]["sla_uptime_pct"] >= 99.0
-    assert data["executive_summary"]["finops_cloud_waste_prevented_usd"] >= 0
+    free = data["executive_summary"]["incident_free_pct"]
+    assert free is None or 0.0 <= free <= 100.0
+    assert data["executive_summary"]["idle_cost_detected_usd"] >= 0
+    assert "not an SLA" in data["methodology"]
 
 
 def test_generate_executive_fleet_summary_report_markdown():
     response = client.get("/api/v1/reports/fleet-summary?format=markdown")
     assert response.status_code == 200
     text = response.text
-    assert "# 🌌 ZELQORA Executive Fleet Health & FinOps Report" in text
-    assert "Fleet SLA Uptime" in text
+    assert "# ZELQORA Executive Fleet Report" in text
+    assert "Incident-free time" in text
+    assert "SLA Uptime" not in text and "Target: 99.90%" not in text
 
 
 def test_ingest_kubernetes_event_webhook():

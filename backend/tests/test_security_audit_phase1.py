@@ -292,7 +292,10 @@ def test_report_routes_removes_fabricated_compliance_claims():
     assert res.status_code == 200
     body = res.text
     assert "ISO 27001 / SOC2 Type II" not in body
-    assert "Continuous Kubernetes CIS Benchmark & Policy Audit" in body
+    # The built-in checks are not a CIS benchmark, and OpenShift support is not tested: neither may be claimed.
+    assert "CIS Benchmark" not in body
+    assert "OpenShift" not in body
+    assert "Built-in pod security checks score" in body
 
 
 def test_terminal_websocket_no_httpbearer_crash():
