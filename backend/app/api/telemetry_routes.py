@@ -28,6 +28,7 @@ from app.db.models import (
     UserDB,
     utc_now_str,
 )
+from app.services.agent_versions import agent_update_info
 from app.services.ai_copilot import diagnose_pod_issue
 from app.services.ai_learning import generate_error_signature, record_healing_feedback
 from app.services.analysis_worker import (
@@ -692,6 +693,7 @@ def _ingest_telemetry_db_sync(
         "token_prefix": token_rec.token_prefix if token_rec and not token_rec.is_revoked else None,
         "connection_mode": cluster.connection_mode,
         "is_mock": cluster.is_mock,
+        "agent_update": agent_update_info(payload.agent_version or "1.1.0", cluster.connection_mode, cluster.is_mock),
     }
     return c_id, org_id, issues_for_worker, cluster_dict
 

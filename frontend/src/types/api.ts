@@ -175,10 +175,20 @@ export interface ClusterOverview {
   pvcs?: Record<string, unknown>[];
   last_checked_at: string;
   agent_version?: string | null;
+  /** Whether the cluster's agent is recent enough; null for clusters without an agent. */
+  agent_update?: AgentUpdate | null;
   agent_token?: string | null;
   token_prefix?: string | null;
   is_mock?: boolean;
   connection_mode?: ConnectionMode | null;
+}
+
+export interface AgentUpdate {
+  state: 'current' | 'outdated' | 'unknown';
+  severity: 'critical' | 'warning' | null;
+  current: string | null;
+  latest: string;
+  missing: string[];
 }
 
 export interface RemediationPolicy {

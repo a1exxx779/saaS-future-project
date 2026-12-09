@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Optional
 
-from pydantic import BaseModel, ValidationInfo, field_validator
+from pydantic import BaseModel, ValidationInfo, computed_field, field_validator
 
 from app.core.password_policy import password_policy_violation
 from app.core.time_utils import format_utc_iso
@@ -227,6 +227,13 @@ class ClusterOverview(BaseModel):
     token_prefix: Optional[str] = None
     is_mock: Optional[bool] = False
     connection_mode: Optional[str] = None
+    @computed_field
+    @property
+    def agent_update(self) -> Optional[dict]:
+        """Whether the cluster's agent is recent enough (services/agent_versions.py); None without an agent."""
+        from app.services.agent_versions import agent_update_info
+
+        return agent_update_info(self.agent_version, self.connection_mode, self.is_mock)
 
 
 class ClusterTokenResponse(BaseModel):
