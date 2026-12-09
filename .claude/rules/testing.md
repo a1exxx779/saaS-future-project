@@ -1,6 +1,14 @@
 ---
-trigger: model_decision
-description: Apply when adding or changing tests, fixing bugs, modifying behavior, changing dependencies, or preparing a change for completion.
+# Claude Code reads only `paths`: this rule loads when a matching file is read or edited.
+# Tests, bug fixes, behavior or dependency changes, and preparing a change for completion.
+paths:
+  - "backend/**/*.py"
+  - "frontend/src/**"
+  - "agent/**"
+  - "e2e/**"
+  - "scripts/**"
+  - "frontend/package.json"
+  - "backend/requirements.txt"
 ---
 
 # Validation Rules

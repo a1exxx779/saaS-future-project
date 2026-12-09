@@ -1,0 +1,46 @@
+---
+# Claude Code reads only `paths`: this rule loads when a matching file is read or edited.
+# Changes to the in-cluster agent, remediation (self-heal) logic, the agent's Helm chart and live-cluster tests.
+paths:
+  - "agent/**"
+  - "backend/app/agent/**"
+  - "backend/app/k8s/**"
+  - "backend/app/services/fix_planner.py"
+  - "backend/app/services/remediation_*.py"
+  - "backend/app/services/self_healing.py"
+  - "backend/app/services/restart_impact.py"
+  - "backend/app/api/telemetry_routes.py"
+  - "backend/app/api/ops_routes.py"
+  - "charts/**"
+  - "scripts/kind_*.py"
+---
+
+# Kubernetes Operations Rules
+
+These actions change customers' production clusters. A wrong fix, or a fix reported as working when it didn't, is worse than no fix.
+
+## The agent
+- The agent exists twice: `backend/app/agent/push_agent.py` (edit this one) and `agent/main.py` (the shipped copy). After every edit run `cp backend/app/agent/push_agent.py agent/main.py`; `backend/tests/test_agent_packaging.py::test_agent_single_source_of_truth` fails if they differ.
+- Bump `AGENT_VERSION` when agent behavior changes, and keep the server working with older agents: they don't send fields added later (for example `owner_kind` is absent before 1.2.0).
+- Every action names its target and runs exactly once. Never fall back to another action (for example deleting the pod when a rollout fails) and report it as the original.
+- Act on the pod's real controller, found through `ownerReferences`, never a name guessed from the pod name. Only Deployments, StatefulSets and DaemonSets can be restarted, rolled back or resized; refuse anything else and say why.
+- Never lower a resource limit. Memory increases start from the live limit of the container that needs it.
+- Validate every name with `validate_k8s_name` before it reaches a `kubectl` argument; remediation tasks must carry a valid HMAC signature.
+
+## Reporting outcomes
+- `COMPLETED` means the agent verified the original error is gone. A command that exited 0, a finished rollout, or a pod name no longer in the issue list are not proof.
+- The server decides the final status from the agent's report (`fix_planner.classify_agent_result`); don't add other paths that mark an action `COMPLETED`.
+- `fix_planner.plan_fix` is the single source of which fix an error gets. The UI, copilot, auto-heal and API use it; an LLM never chooses the action.
+
+## Concurrency and policy
+- One open fix per workload (pod-level fixes such as clearing finalizers: per pod). Two fixes on the same workload at once can undo each other.
+- AI-initiated actions respect the cluster's remediation policy (approve / auto / off, allowed actions and namespaces, hourly limit). Clearing finalizers always needs a person's approval when the AI proposes it.
+
+## Permissions (RBAC)
+- Any new `kubectl` verb or resource the agent uses must be granted in the `remediation` profile of `charts/k8s-pulse-agent/templates/rbac.yaml`. The `readonly` profile stays read-only.
+
+## Testing
+- Test agent behavior against the in-memory cluster in `backend/tests/agent_fakes.py` rather than mocks that return success for every command.
+- Cover the failure paths: no controller, command fails, rollout never ready, pods still failing after the rollout, `kubectl` timeout.
+- The live-cluster check is the `live-kind-k8s-e2e` job in `.github/workflows/ci.yml` (it needs Docker; it can't run on a machine without it). New remediation behavior should get a scenario there.
+- CI fails if `push_agent.py` coverage drops below 75%.
