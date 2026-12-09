@@ -1,3 +1,30 @@
+# Shared by the migrate, backend and worker services, which run the same image.
+x-backend-image: &backend-image
+  build:
+    context: ./backend
+    dockerfile: Dockerfile
+    args:
+      APP_VERSION: ${APP_VERSION:-1.13.0}
+  image: zelqora-backend:local
+
+x-backend-env: &backend-env
+  ENVIRONMENT: ${ENVIRONMENT:-production}
+  MOCK_K8S_MODE: ${MOCK_K8S_MODE:-false}
+  DATABASE_URL: postgresql://postgres:${DB_PASSWORD:-postgres_secret}@postgres:5432/k8s_pulse
+  REDIS_URL: redis://redis:6379/0
+  JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in environment or .env}
+  ZELQORA_ENC_KEY: ${ZELQORA_ENC_KEY:?Set ZELQORA_ENC_KEY in environment or .env}
+  AUDIT_ANCHOR_KEY: ${AUDIT_ANCHOR_KEY:-}
+  AUDIT_ANCHOR_WEBHOOK_URL: ${AUDIT_ANCHOR_WEBHOOK_URL:-}
+  AUDIT_ANCHOR_INTERVAL_MINUTES: ${AUDIT_ANCHOR_INTERVAL_MINUTES:-15}
+  # Email alerts (optional): without SMTP_HOST and SMTP_FROM, email destinations can't be added.
+  SMTP_HOST: ${SMTP_HOST:-}
+  SMTP_PORT: ${SMTP_PORT:-}
+  SMTP_USERNAME: ${SMTP_USERNAME:-}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  SMTP_FROM: ${SMTP_FROM:-}
+  SMTP_SECURITY: ${SMTP_SECURITY:-starttls}
+
 services:
   postgres:
     # Pinned by digest (multi-arch index); Renovate keeps the digest current.
@@ -31,42 +58,58 @@ services:
       retries: 5
     restart: unless-stopped
 
+  # One backend image, three services (see backend/app/core/process_role.py):
+  #   migrate  applies the database migrations once, then exits; backend and worker wait for it.
+  #   backend  the API (ZELQORA_ROLE=api).
+  #   worker   polls clusters, runs scheduled jobs and the telemetry analysis queued by the API (ZELQORA_ROLE=worker).
+  # They share analysis jobs, live events and locks through Redis.
+  migrate:
+    <<: *backend-image
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      <<: *backend-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
   backend:
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
-      args:
-        APP_VERSION: ${APP_VERSION:-1.13.0}
+    <<: *backend-image
     container_name: k8s-pulse-backend
     ports:
       - "8000:8000"
     environment:
-      - PORT=8000
-      - ENVIRONMENT=${ENVIRONMENT:-production}
-      - MOCK_K8S_MODE=${MOCK_K8S_MODE:-false}
-      - DATABASE_URL=postgresql://postgres:${DB_PASSWORD:-postgres_secret}@postgres:5432/k8s_pulse
-      - REDIS_URL=redis://redis:6379/0
-      - JWT_SECRET_KEY=${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in environment or .env}
-      - ZELQORA_ENC_KEY=${ZELQORA_ENC_KEY:?Set ZELQORA_ENC_KEY in environment or .env}
-      - AUDIT_ANCHOR_KEY=${AUDIT_ANCHOR_KEY:-}
-      - AUDIT_ANCHOR_WEBHOOK_URL=${AUDIT_ANCHOR_WEBHOOK_URL:-}
-      - AUDIT_ANCHOR_INTERVAL_MINUTES=${AUDIT_ANCHOR_INTERVAL_MINUTES:-15}
-      # Email alerts (optional): without SMTP_HOST and SMTP_FROM, email destinations can't be added.
-      - SMTP_HOST=${SMTP_HOST:-}
-      - SMTP_PORT=${SMTP_PORT:-}
-      - SMTP_USERNAME=${SMTP_USERNAME:-}
-      - SMTP_PASSWORD=${SMTP_PASSWORD:-}
-      - SMTP_FROM=${SMTP_FROM:-}
-      - SMTP_SECURITY=${SMTP_SECURITY:-starttls}
-      - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173}
+      <<: *backend-env
+      ZELQORA_ROLE: api
+      PORT: "8000"
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')"]
       interval: 10s
       timeout: 5s
       retries: 5
     depends_on:
-      postgres:
+      migrate:
+        condition: service_completed_successfully
+      redis:
         condition: service_healthy
+    restart: unless-stopped
+
+  worker:
+    <<: *backend-image
+    command: ["python", "-m", "app.worker"]
+    environment:
+      <<: *backend-env
+      ZELQORA_ROLE: worker
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.worker", "--check-health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
     restart: unless-stopped

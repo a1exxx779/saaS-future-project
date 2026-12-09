@@ -18,7 +18,6 @@ from sqlalchemy.orm import Session
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.api.routes import router
-from app.api.telemetry_routes import broadcaster
 from app.core.body_limit import BodySizeLimitMiddleware
 from app.core.observability import (
     configure_structured_logging,
@@ -28,17 +27,16 @@ from app.core.observability import (
     sanitize_request_id,
     set_request_id,
 )
+from app.core.process_role import ProcessRoleError, check_role_config, process_role
 from app.core.secret_policy import is_dev_environment
 from app.core.security import decode_access_token, is_token_revoked
-from app.db.database import get_db, init_db
+from app.db.database import get_db
 from app.db.models import ClusterDB, IncidentDB, UserDB
-from app.services.analysis_worker import analysis_worker
-from app.services.poller import ClusterPollerService
+from app.services.poller import poller_service
 
 configure_structured_logging()
 logger = logging.getLogger("zelqora.api")
 
-poller_service = ClusterPollerService(poll_interval_seconds=60)
 _STARTUP_TIME = time.time()
 
 
@@ -185,14 +183,16 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    init_db()
-    poller_service.start()
-    await broadcaster.start()
-    await analysis_worker.start()
+    from app.runtime import prepare_database, start_services, stop_services
+
+    role = process_role()
+    check_role_config(role)
+    if role == "worker":
+        raise ProcessRoleError("ZELQORA_ROLE=worker runs with `python -m app.worker`, not as the API server")
+    prepare_database()
+    await start_services(role)
     yield
-    await analysis_worker.stop()
-    poller_service.stop()
-    await broadcaster.close()
+    await stop_services(role)
 
 
 tags_metadata = [
@@ -298,6 +298,13 @@ def liveness_probe():
     }
 
 
+def _poller_status() -> str:
+    """"running" or "stopped" here; "worker" when this API process leaves polling to the worker process."""
+    if poller_service.is_running:
+        return "running"
+    return "worker" if process_role() == "api" else "stopped"
+
+
 def _database_status(db: Session) -> str:
     try:
         db.execute(text("SELECT 1"))
@@ -319,7 +326,7 @@ def readiness_probe(db: Session = Depends(get_db)):
         content={
             "status": "pass" if is_ready else "fail",
             "database": db_status,
-            "poller": "running" if poller_service.is_running else "stopped",
+            "poller": _poller_status(),
             "uptime_seconds": round(time.time() - _STARTUP_TIME, 1),
         },
     )
@@ -333,7 +340,7 @@ def system_status(db: Session = Depends(get_db)):
         "version": APP_VERSION,
         "ready": db_status == "healthy",
         "database": db_status,
-        "poller": "running" if poller_service.is_running else "stopped",
+        "poller": _poller_status(),
     }
 
 
