@@ -75,9 +75,9 @@ def test_alembic_configuration_validity(tmp_path, monkeypatch):
     cfg = Config(alembic_ini_path)
     script = ScriptDirectory.from_config(cfg)
     head_rev = script.get_current_head()
-    assert head_rev == "012_user_totp_mfa"
+    assert head_rev == "013_alert_config_unique_once"
 
-    # Verify full migration chain (001 -> 010) applies cleanly on a fresh SQLite DB
+    # Verify the full migration chain applies cleanly on a fresh SQLite DB
     db_file = tmp_path / "alembic_e2e_test.db"
     db_url = f"sqlite:///{db_file.as_posix()}"
     monkeypatch.setenv("DATABASE_URL", db_url)
@@ -92,3 +92,6 @@ def test_alembic_configuration_validity(tmp_path, monkeypatch):
     audit_cols = {c["name"] for c in insp.get_columns("audit_logs")}
     assert {"prev_hash", "entry_hash"}.issubset(audit_cols)
     eng.dispose()
+
+    # The migrated schema matches the models (CI runs the same check on PostgreSQL).
+    command.check(cfg)

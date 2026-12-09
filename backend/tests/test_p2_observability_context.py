@@ -18,6 +18,7 @@ from app.services.observability_context_service import (
     sanitize_label_value,
     update_observability_context_config,
 )
+from tests.db_cleanup import purge_clusters
 
 
 def _seed_org_user(org_id: str, role: str = "admin") -> str:
@@ -275,6 +276,5 @@ def test_fetch_pod_observability_context_and_worker_enrichment(monkeypatch):
         assert "OutOfMemoryError" in (captured_kwargs.get("log_tail") or "")
         assert any("[Prometheus 15m]" in ev for ev in (captured_kwargs.get("recent_events") or []))
     finally:
-        db.query(ClusterDB).filter(ClusterDB.id == c_id).delete()
-        db.commit()
+        purge_clusters(db, c_id)
         db.close()

@@ -3,7 +3,7 @@ import os
 import re
 from typing import Any, Dict
 
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import declarative_base, sessionmaker
 
 from app.core.secret_policy import is_dev_environment
@@ -54,8 +54,25 @@ def sqlalchemy_engine_url(db_url: str) -> str:
     return db_url
 
 
+def enforce_sqlite_foreign_keys(sa_engine: Any) -> None:
+    """Makes SQLite check foreign keys, as PostgreSQL always does; SQLite ignores them unless asked per connection.
+
+    Without it, writes that PostgreSQL rejects (an incident for a cluster that doesn't exist, deleting a cluster
+    that still has rows) succeed on SQLite, so they pass in development and fail in production.
+    """
+    if sa_engine.dialect.name != "sqlite":
+        return
+
+    @event.listens_for(sa_engine, "connect")
+    def _foreign_keys_on(dbapi_connection: Any, _record: Any) -> None:
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
+
+
 engine_kwargs = get_engine_kwargs(DATABASE_URL)
 engine = create_engine(sqlalchemy_engine_url(DATABASE_URL), **engine_kwargs)
+enforce_sqlite_foreign_keys(engine)
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()

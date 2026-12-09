@@ -38,6 +38,7 @@ from app.services.fix_planner import (
 )
 from app.services.remediation_policy import evaluate_and_queue_remediation, upsert_cluster_policy
 from app.services.self_healing import compute_scaled_memory_limit, execute_self_healing
+from tests.db_cleanup import purge_clusters
 
 client = TestClient(app)
 POD = "checkout-api-7b89f5d69-x92kl"
@@ -207,11 +208,7 @@ def _ack_setup(db, action_type, pod="checkout-api-7b89f5d69-x92kl"):
 
 
 def _cleanup(db, cid):
-    db.query(RemediationActionDB).filter(RemediationActionDB.cluster_id == cid).delete()
-    db.query(IncidentDB).filter(IncidentDB.cluster_id == cid).delete()
-    db.query(ClusterTokenDB).filter(ClusterTokenDB.cluster_id == cid).delete()
-    db.query(ClusterDB).filter(ClusterDB.id == cid).delete()
-    db.commit()
+    purge_clusters(db, cid)
 
 
 @pytest.mark.parametrize(
@@ -338,10 +335,7 @@ def test_cluster_api_returns_one_plan_per_issue_and_demo_fixes_say_simulated():
         db.refresh(act)
         assert act.status == "SIMULATED"
     finally:
-        db.query(RemediationActionDB).filter(RemediationActionDB.cluster_id == cid).delete()
-        db.query(IncidentDB).filter(IncidentDB.cluster_id == cid).delete()
-        db.query(ClusterDB).filter(ClusterDB.id == cid).delete()
-        db.commit()
+        purge_clusters(db, cid)
         db.close()
         app.dependency_overrides.clear()
         app.dependency_overrides.update(prev)
@@ -363,8 +357,7 @@ def test_kubeconfig_cluster_gets_the_command_instead_of_a_queue_that_never_runs(
         assert res["suggested_fix"] == "kubectl rollout restart deployment/checkout-api -n prod"
         assert db.query(RemediationActionDB).filter(RemediationActionDB.cluster_id == cid).count() == 0
     finally:
-        db.query(ClusterDB).filter(ClusterDB.id == cid).delete()
-        db.commit()
+        purge_clusters(db, cid)
         db.close()
         app.dependency_overrides.clear()
         app.dependency_overrides.update(prev)
@@ -385,9 +378,7 @@ def test_auto_heal_never_clears_finalizers_without_approval():
                                                   initiated_by="human", **common)
         assert by_human["status"] == "PENDING"
     finally:
-        db.query(RemediationActionDB).filter(RemediationActionDB.cluster_id == cid).delete()
-        db.query(ClusterDB).filter(ClusterDB.id == cid).delete()
-        db.commit()
+        purge_clusters(db, cid)
         db.close()
 
 
@@ -414,9 +405,7 @@ def test_one_open_fix_per_workload_but_per_pod_for_pod_actions():
         again = evaluate_and_queue_remediation(pod_name="db-0", action_type="purge_finalizers", **common)
         assert again.get("deduplicated") and again["action_id"] == stuck_a["action_id"]
     finally:
-        db.query(RemediationActionDB).filter(RemediationActionDB.cluster_id == cid).delete()
-        db.query(ClusterDB).filter(ClusterDB.id == cid).delete()
-        db.commit()
+        purge_clusters(db, cid)
         db.close()
 
 

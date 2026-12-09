@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 
 from app.api.auth import require_current_user
 from app.db.database import SessionLocal
-from app.db.models import ClusterDB, IncidentDB, RemediationActionDB, UserDB
+from app.db.models import ClusterDB, UserDB
 from app.main import app
 from app.services.restart_impact import (
     ALREADY_DOWN,
@@ -22,6 +22,7 @@ from app.services.restart_impact import (
     UNKNOWN,
     assess_restart_impact,
 )
+from tests.db_cleanup import purge_clusters
 
 client = TestClient(app)
 POD = "payment-api-7b89f5d69-x92kl"
@@ -108,10 +109,7 @@ def test_cluster_api_and_self_heal_report_the_measured_impact():
         assert res["blast_radius"] == res["restart_impact"]["summary"]
         assert "zero" not in (res.get("message") or "").lower() and "zero" not in res["blast_radius"].lower()
     finally:
-        db.query(RemediationActionDB).filter(RemediationActionDB.cluster_id == cid).delete()
-        db.query(IncidentDB).filter(IncidentDB.cluster_id == cid).delete()
-        db.query(ClusterDB).filter(ClusterDB.id == cid).delete()
-        db.commit()
+        purge_clusters(db, cid)
         db.close()
         app.dependency_overrides.clear()
         app.dependency_overrides.update(prev)

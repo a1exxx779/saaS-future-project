@@ -271,10 +271,9 @@ def ingest_k8s_event_webhook_service(
     cluster_row = db.query(ClusterDB).filter(ClusterDB.id == payload.cluster_id).first()
     if cluster_row is not None and (cluster_row.org_id or "org-default") != caller_org:
         raise HTTPException(status_code=404, detail="Cluster not found in your organization")
-    dialect_name = getattr(getattr(db.get_bind(), "dialect", None), "name", "")
-    if cluster_row is None and dialect_name == "postgresql":
+    if cluster_row is None:
         raise HTTPException(status_code=404, detail="Cluster not found in your organization")
-    event_org_id = (cluster_row.org_id or "org-default") if cluster_row else caller_org
+    event_org_id = cluster_row.org_id or "org-default"
 
     db_incident = IncidentDB(
         id=incident_id,

@@ -100,11 +100,16 @@ def test_docs_compose_ci_and_agent_packaging_alignment():
     ci_yml = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     assert "helm lint charts/k8s-pulse-agent" in ci_yml
     assert "/remediation-status" in ci_yml
-    assert "test_p2_audit_hash_chain_and_backup.py" in ci_yml
-    assert "test_pre_p3_pr_a_security_and_tenancy.py" in ci_yml
     import yaml
 
     workflow = yaml.safe_load(ci_yml)
+    # The whole backend suite runs on PostgreSQL, after the migrations are checked against the models.
+    pg_steps = workflow["jobs"]["test-postgres"]["steps"]
+    pg_runs = "\n".join(step.get("run", "") for step in pg_steps)
+    assert "alembic upgrade head" in pg_runs and "alembic check" in pg_runs
+    suite = next(step for step in pg_steps if "pytest" in step.get("run", ""))
+    assert "python -m pytest backend/tests" in suite["run"]
+    assert suite["env"]["TEST_DATABASE_URL"].startswith("postgresql://")
     push_trigger = workflow.get("on", workflow.get(True))["push"]
     assert "main" in push_trigger["branches"]
     # Docker build verification must run on push as well as pull_request (no event-restricting `if`)

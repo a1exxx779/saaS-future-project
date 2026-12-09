@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from app.db.database import SessionLocal
-from app.db.models import AlertConfigDB, ClusterDB, IncidentDB, RemediationActionDB
+from app.db.models import AlertConfigDB, ClusterDB, IncidentDB
 from app.k8s.collector import K8sClusterCollector, validate_kubeconfig_connection
 from app.services.ai_gateway import _AI_CONFIG
 from app.services.notifier import (
@@ -20,6 +20,7 @@ from app.services.notifier import (
     send_slack_alert,
 )
 from app.services.poller import ClusterPollerService
+from tests.db_cleanup import purge_clusters
 
 VALID_KUBECONFIG_YAML = """
 apiVersion: v1
@@ -240,12 +241,7 @@ def test_poller_service_lifecycle_and_evaluation():
     _AI_CONFIG["auto_heal"] = True
 
     try:
-        for cid in (cid_stale, cid_active):
-            db.query(AlertConfigDB).filter(AlertConfigDB.cluster_id == cid).delete()
-            db.query(RemediationActionDB).filter(RemediationActionDB.cluster_id == cid).delete()
-            db.query(IncidentDB).filter(IncidentDB.cluster_id == cid).delete()
-            db.query(ClusterDB).filter(ClusterDB.id == cid).delete()
-        db.commit()
+        purge_clusters(db, cid_stale, cid_active)
 
         stale_ts = (datetime.now(timezone.utc) - timedelta(seconds=240)).strftime("%Y-%m-%d %H:%M:%S UTC")
         db.add(
@@ -318,10 +314,5 @@ def test_poller_service_lifecycle_and_evaluation():
     finally:
         _AI_CONFIG["enabled"] = orig_enabled
         _AI_CONFIG["auto_heal"] = orig_auto
-        for cid in (cid_stale, cid_active):
-            db.query(AlertConfigDB).filter(AlertConfigDB.cluster_id == cid).delete()
-            db.query(RemediationActionDB).filter(RemediationActionDB.cluster_id == cid).delete()
-            db.query(IncidentDB).filter(IncidentDB.cluster_id == cid).delete()
-            db.query(ClusterDB).filter(ClusterDB.id == cid).delete()
-        db.commit()
+        purge_clusters(db, cid_stale, cid_active)
         db.close()

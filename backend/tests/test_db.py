@@ -1,4 +1,5 @@
 import pytest
+from sqlalchemy.exc import IntegrityError
 
 from app.db.database import (
     SessionLocal,
@@ -7,6 +8,7 @@ from app.db.database import (
     normalize_database_url,
 )
 from app.db.models import ClusterDB, IncidentDB
+from tests.db_cleanup import purge_clusters
 
 
 @pytest.fixture(autouse=True)
@@ -75,10 +77,12 @@ def test_cluster_db_persistence():
 
 def test_incident_record_creation():
     db = SessionLocal()
+    db.add(ClusterDB(id="cluster-inc-test", name="Production AKS", org_id="org-default"))
+    db.commit()
     try:
         inc = IncidentDB(
             id="inc-test-01",
-            cluster_id="cluster-01",
+            cluster_id="cluster-inc-test",
             cluster_name="Production AKS",
             issue_type="CrashLoopBackOff",
             namespace="finance",
@@ -94,9 +98,18 @@ def test_incident_record_creation():
         assert retrieved is not None
         assert retrieved.status == "ACTIVE"
         assert retrieved.issue_type == "CrashLoopBackOff"
-
-        # Cleanup
-        db.delete(retrieved)
-        db.commit()
     finally:
+        purge_clusters(db, "cluster-inc-test")
+        db.close()
+
+
+def test_foreign_keys_are_enforced_on_every_database():
+    # SQLite ignores foreign keys unless each connection turns them on; PostgreSQL always checks them.
+    db = SessionLocal()
+    try:
+        db.add(IncidentDB(id="inc-orphan", cluster_id="no-such-cluster", cluster_name="x", issue_type="Error"))
+        with pytest.raises(IntegrityError):
+            db.commit()
+    finally:
+        db.rollback()
         db.close()
