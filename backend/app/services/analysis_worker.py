@@ -18,6 +18,7 @@ from app.db.models import ClusterDB, IncidentDB, IncidentEventDB, utc_now_str
 from app.services.ai_copilot import diagnose_pod_issue
 from app.services.ai_gateway import call_custom_ai_copilot, is_custom_ai_ready
 from app.services.ai_learning import enrich_deterministic_diagnosis_with_memory
+from app.services.alerting import alert_for_incident, schedule_alerts
 from app.services.fix_planner import plan_fix
 from app.services.observability_context_service import (
     fetch_pod_observability_context,
@@ -118,6 +119,7 @@ async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None
     deployments = job.get("deployments") or []
     diagnosed_count = 0
     queued_actions: list[dict[str, Any]] = []
+    new_alerts: list = []  # incidents this job opened; alerted after the commit
 
     try:
         enriched_by_pod: dict[str, dict[str, Any]] = {}
@@ -234,6 +236,7 @@ async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None
                 )
                 db.add(inc)
                 db.flush()
+                new_alerts.append(alert_for_incident(inc, p_restarts))
             elif "[AI Root Cause:" not in (inc.message or ""):
                 inc.message = f"{p_msg} [AI Root Cause: {diag.get('root_cause')}]"
 
@@ -288,6 +291,7 @@ async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None
                 logger.warning("Failed to update cluster raw_telemetry_json after analysis: %s", exc)
 
         db.commit()
+        schedule_alerts(new_alerts)
         response_cache.invalidate_cluster(cluster_id, org_id)
         return {
             "cluster_id": cluster_id,

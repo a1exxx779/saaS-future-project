@@ -7,14 +7,13 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from app.db.database import SessionLocal
-from app.db.models import AlertConfigDB, ClusterDB, IncidentDB
+from app.db.models import ClusterDB, IncidentDB
 from app.k8s.collector import K8sClusterCollector, validate_kubeconfig_connection
 from app.services.ai_gateway import _AI_CONFIG
+from app.services.alerting import Alert, _cooldown, _in_cooldown
 from app.services.notifier import (
-    _alert_cooldown_cache,
     detect_webhook_type,
     dispatch_webhook_notification,
-    is_alert_in_cooldown,
     send_discord_alert,
     send_msteams_alert,
     send_slack_alert,
@@ -168,15 +167,16 @@ def test_collector_live_overview_and_runtime_error(tmp_path):
 
 
 def test_notifier_all_channels_and_cooldown():
-    _alert_cooldown_cache.clear()
+    _cooldown.clear()
     assert detect_webhook_type("") == "slack"
     assert detect_webhook_type("https://outlook.office.com/webhook/abc") == "teams"
     assert detect_webhook_type("https://discord.com/api/webhooks/123") == "discord"
     assert detect_webhook_type("https://hooks.slack.com/services/T0/B0/X") == "slack"
 
-    assert is_alert_in_cooldown("c1", "OOMKilled", "pod-a") is False
-    assert is_alert_in_cooldown("c1", "OOMKilled", "pod-a") is True
-    _alert_cooldown_cache.clear()
+    alert = Alert(org_id="org-default", cluster_id="c1", cluster_name="c1", event="incident", severity="CRITICAL", issue_type="OOMKilled", summary="s", pod_name="pod-a")
+    assert _in_cooldown(alert) is False
+    assert _in_cooldown(alert) is True
+    _cooldown.clear()
 
     async def _run():
         assert await dispatch_webhook_notification("", "c1", "OOM", "CRITICAL", "sum") is False
@@ -256,7 +256,6 @@ def test_poller_service_lifecycle_and_evaluation():
                 last_telemetry_pushed_at=stale_ts,
             )
         )
-        db.add(AlertConfigDB(cluster_id=cid_stale, webhook_url="https://hooks.slack.com/services/test", enabled=True))
 
         raw_telemetry = {
             "nodes": [
@@ -285,7 +284,6 @@ def test_poller_service_lifecycle_and_evaluation():
                 raw_telemetry_json=json.dumps(raw_telemetry),
             )
         )
-        db.add(AlertConfigDB(cluster_id=cid_active, webhook_url="https://hooks.slack.com/services/test", enabled=True))
         db.commit()
 
         poller = ClusterPollerService(poll_interval_seconds=30)
@@ -295,8 +293,13 @@ def test_poller_service_lifecycle_and_evaluation():
         poller.stop()
         assert poller.is_running is False
 
-        with patch("app.services.poller.dispatch_webhook_notification", new=AsyncMock(return_value=True)):
+        scheduled = []
+        with patch("app.services.poller.schedule_alerts", side_effect=lambda alerts: scheduled.extend(alerts)):
             asyncio.run(poller.poll_all_clusters())
+            # The stale agent turned Offline (one agent_offline alert); the direct cluster opened an incident.
+            mine = {(a.cluster_id, a.event, a.severity) for a in scheduled if a.cluster_id in (cid_stale, cid_active)}
+            assert mine == {(cid_stale, "agent_offline", "CRITICAL"), (cid_active, "incident", "CRITICAL")}
+            assert all(a.org_id == "org-default" for a in scheduled if a.cluster_id in (cid_stale, cid_active))
 
             # Now clear issues on cid_active to test incident resolution in poller
             c_act = db.query(ClusterDB).filter(ClusterDB.id == cid_active).first()

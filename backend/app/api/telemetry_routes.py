@@ -31,6 +31,7 @@ from app.db.models import (
 from app.services.agent_versions import agent_update_info
 from app.services.ai_copilot import diagnose_pod_issue
 from app.services.ai_learning import generate_error_signature, record_healing_feedback
+from app.services.alerting import alert_for_incident, schedule_alerts
 from app.services.analysis_worker import (
     analysis_worker,
     apply_diagnosis_to_issue,
@@ -521,6 +522,7 @@ def _ingest_telemetry_db_sync(
     enriched_issues = []
     active_issue_pods = set()
     issues_for_worker = []
+    new_alerts = []  # sent after the caller's commit (app.services.alerting)
 
     # Before the issues queue new fixes: a fix that just regressed must not be repeated automatically.
     regressions = _watch_for_regressions(
@@ -586,6 +588,7 @@ def _ingest_telemetry_db_sync(
             )
             db.add(inc)
             db.flush()
+            new_alerts.append(alert_for_incident(inc, p_restarts))
             record_incident_event(
                 db,
                 incident_id=inc.id,
@@ -719,7 +722,7 @@ def _ingest_telemetry_db_sync(
         "is_mock": cluster.is_mock,
         "agent_update": agent_update_info(payload.agent_version or "1.1.0", cluster.connection_mode, cluster.is_mock),
     }
-    return c_id, org_id, issues_for_worker, cluster_dict, regression_events
+    return c_id, org_id, issues_for_worker, cluster_dict, regression_events, new_alerts
 
 
 def _dispatch_pending_actions_sync(
@@ -801,7 +804,7 @@ async def ingest_agent_telemetry(
     fallback_c_id = payload.cluster_id or f"cluster-{payload.cluster_name.lower().replace(' ', '-')}"
     run_inline_policy = (not analysis_worker.is_running()) and (not settings.REDIS_URL)
 
-    c_id, org_id, issues_for_worker, cluster_dict, regression_events = await run_in_threadpool(
+    c_id, org_id, issues_for_worker, cluster_dict, regression_events, new_alerts = await run_in_threadpool(
         _ingest_telemetry_db_sync,
         db,
         payload,
@@ -809,6 +812,8 @@ async def ingest_agent_telemetry(
         provided_hash,
         run_inline_policy,
     )
+
+    schedule_alerts(new_alerts)  # committed above; delivery runs in the background, off the agent's request
 
     # Enqueue async AI analysis & policy evaluation off the request path
     if issues_for_worker and not run_inline_policy:

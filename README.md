@@ -32,7 +32,7 @@ Incident detected → ZELQORA
   - *Direct Mode (Agentless)*: Connect via Kubeconfig / ServiceAccount RBAC for reachable API servers.
   - *Agent Mode (Private VNets)*: Deploy a tiny outbound Helm agent (`charts/k8s-pulse-agent/`) that pushes telemetry outbound over HTTPS.
 - **Multi-Tenant JWT Authentication**: Secure user sign-up/login (Bcrypt + JWT) with user-isolated cluster fleets.
-- **Alerting Engine**: Formatted Slack / Webhook incident alerts dispatched automatically on pod/node failures.
+- **Alert routing per organization**: send new incidents and offline agents to Slack, Microsoft Teams, Discord, a signed JSON webhook, or email, filtered by severity and cluster (`/api/v1/alerts/destinations`).
 
 ---
 
@@ -80,6 +80,13 @@ docker compose up --build
 - **Two-factor authentication (TOTP):** users turn it on under **Settings**. Admins can require it for the whole organization and reset a member's MFA under **Org Admin**. With the requirement on, members without MFA must enroll at their next sign-in, and older sessions can't be refreshed. SSO (OIDC) sign-ins rely on the identity provider's MFA.
 - Request bodies are capped at `MAX_REQUEST_BODY_BYTES` (default 6 MiB) inside the backend, chunked uploads included, not only by nginx.
 - Each signed Slack webhook is accepted once. Set `REDIS_URL` so this holds across all workers.
+
+#### Outbound alerts
+- Admins add alert destinations per organization: Slack, Teams or Discord incoming webhooks, a generic JSON webhook, or email. Each picks a minimum severity, its clusters (all, or a list) and its events (new incident, agent offline).
+- Webhook URLs and recipient lists are stored encrypted with `ZELQORA_ENC_KEY`; the API only shows a masked hint. URLs are checked against the outbound-request rules (https, no private addresses) when saved and again when sent.
+- Generic webhooks are signed: `X-Zelqora-Signature: sha256=<hex>` is an HMAC-SHA256 of `<X-Zelqora-Timestamp>.<body>` with the secret shown once when the destination is created.
+- Email needs an SMTP server from the operator: `SMTP_HOST` and `SMTP_FROM` (required), `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, and `SMTP_SECURITY` (`starttls`, the default; `ssl`; or `none`).
+- The same alert (org, cluster, pod, issue) is sent at most once every 5 minutes.
 
 #### Audit log integrity
 - `audit_logs` is append-only **in the database**: triggers (Alembic `011`) reject `UPDATE`, `DELETE` and `TRUNCATE`, including raw SQL and bulk deletes. A database owner can still drop the triggers, which is what the anchors below are for.

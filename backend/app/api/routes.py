@@ -2,6 +2,7 @@
 
 from fastapi import APIRouter, Depends
 
+from app.api.alert_routes import router as alert_router
 from app.api.auth import org_router, require_current_user
 from app.api.auth import router as auth_router
 from app.api.cluster_routes import public_router as cluster_public_router
@@ -30,6 +31,7 @@ router.include_router(gitops_router, tags=["operations"], dependencies=[Depends(
 router.include_router(pricing_router, tags=["operations"], dependencies=[Depends(require_current_user)])
 router.include_router(integration_router, tags=["operations"])
 router.include_router(report_router, tags=["reports"], dependencies=[Depends(require_current_user)])
+router.include_router(alert_router, tags=["alerts"], dependencies=[Depends(require_current_user)])
 router.include_router(terminal_router, tags=["terminal"], dependencies=[Depends(require_current_user)])
 router.include_router(terminal_ws_router, tags=["terminal"])
 

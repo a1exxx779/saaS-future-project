@@ -1,4 +1,3 @@
-import asyncio
 import json
 import logging
 import os
@@ -13,13 +12,13 @@ from app.core.leader_lock import DistributedLeaderLock
 from app.core.observability import metrics_registry
 from app.core.time_utils import format_utc_display, parse_utc_datetime
 from app.db.database import SessionLocal
-from app.db.models import AlertConfigDB, ClusterDB, IncidentDB, utc_now_str
+from app.db.models import ClusterDB, IncidentDB, utc_now_str
 from app.k8s.collector import K8sClusterCollector
 from app.models.schemas import ClusterOverview, NamespaceUsage, NodeStatus, PodIssue
 from app.services.ai_gateway import infer_action_type_from_issue
+from app.services.alerting import alert_for_agent_offline, alert_for_incident, schedule_alerts
 from app.services.audit_anchor import build_all_audit_anchors, deliver_audit_anchors
 from app.services.metrics_trend import purge_expired_metrics
-from app.services.notifier import dispatch_webhook_notification
 from app.services.remediation_policy import evaluate_and_queue_remediation
 
 logger = logging.getLogger("cluster_poller")
@@ -28,6 +27,8 @@ logger = logging.getLogger("cluster_poller")
 class ClusterPollerService:
     def __init__(self, poll_interval_seconds: int = 15):
         self.poll_interval = poll_interval_seconds
+        # Alerts found during a poll, sent once its transaction commits (app.services.alerting).
+        self.pending_alerts: list = []
         self.scheduler = AsyncIOScheduler()
         self.is_running = False
         self.leader_lock = DistributedLeaderLock("cluster_poller", ttl_seconds=max(30, poll_interval_seconds * 3))
@@ -112,6 +113,7 @@ class ClusterPollerService:
             return
 
         db = SessionLocal()
+        self.pending_alerts = []
         try:
             clusters = await run_in_threadpool(self._load_clusters_sync, db)
 
@@ -123,6 +125,7 @@ class ClusterPollerService:
                     metrics_registry.inc_error("poller_cluster")
 
             await run_in_threadpool(db.commit)
+            schedule_alerts(self.pending_alerts)
             metrics_registry.inc_poller_run("success")
         except Exception as e:
             logger.error(f"Error in poll_all_clusters loop: {e}")
@@ -167,8 +170,10 @@ class ClusterPollerService:
                                 logger.warning("Failed to broadcast cluster telemetry update for %s: %s", cluster.id, exc)
                                 metrics_registry.inc_error("poller_broadcast")
 
-                        if age_sec > 180 and status_changed:
-                            await self._dispatch_deadmans_alert(db, cluster)
+                        # Once, when the cluster turns Offline. (It used to need > 180 s *and* a status change, but the
+                        # status is already Offline from 90 s on, so the alert never fired.)
+                        if new_status == "Offline" and status_changed:
+                            self.pending_alerts.append(alert_for_agent_offline(cluster, int(age_sec)))
                     # Outbound push clusters already process incidents & auto-heal in real time during /telemetry/push
                     return
                 except Exception as ex:
@@ -230,7 +235,7 @@ class ClusterPollerService:
                     )
                     db.add(inc)
 
-                    await self._dispatch_incident_alerts(db, cluster, issue)
+                    self.pending_alerts.append(alert_for_incident(inc, issue.restart_count))
 
                 # Autonomous AI Auto-Heal: Evaluate tenant AI toggle & cluster remediation policy
                 p_ns = issue.namespace or "default"
@@ -254,40 +259,3 @@ class ClusterPollerService:
             if inc.pod_name not in active_issue_pods:
                 inc.status = "RESOLVED"
                 inc.resolved_at = utc_now_str()
-
-    async def _dispatch_deadmans_alert(self, db, cluster: ClusterDB):
-        alerts = db.query(AlertConfigDB).filter(AlertConfigDB.cluster_id == cluster.id, AlertConfigDB.enabled).all()
-        tasks = [
-            dispatch_webhook_notification(
-                webhook_url=alert.webhook_url,
-                cluster_name=cluster.name,
-                issue_type="AGENT_DISCONNECTED",
-                severity="CRITICAL",
-                summary=f"Deadman's Switch: Outbound Agent for {cluster.name} missed heartbeats for > 3 minutes.",
-                details=["Egress HTTPS connection to ZELQORA API lost or cluster node powered down."],
-            )
-            for alert in alerts
-            if alert.webhook_url
-        ]
-        if tasks:
-            await asyncio.gather(*tasks, return_exceptions=True)
-
-    async def _dispatch_incident_alerts(self, db, cluster: ClusterDB, issue):
-        alerts = db.query(AlertConfigDB).filter(AlertConfigDB.cluster_id == cluster.id, AlertConfigDB.enabled).all()
-        tasks = [
-            dispatch_webhook_notification(
-                webhook_url=alert.webhook_url,
-                cluster_name=cluster.name,
-                issue_type=issue.status,
-                severity="CRITICAL" if issue.status in ["CrashLoopBackOff", "OOMKilled"] else "WARNING",
-                summary=f"Pod {issue.pod_name} in {issue.namespace} is in state {issue.status}",
-                details=[f"Namespace: {issue.namespace}", f"Message: {issue.message}", f"Restarts: {issue.restart_count}"],
-                persona=alert.persona or "devops_witty",
-                pod_name=issue.pod_name,
-                namespace=issue.namespace,
-            )
-            for alert in alerts
-            if alert.webhook_url
-        ]
-        if tasks:
-            await asyncio.gather(*tasks, return_exceptions=True)
