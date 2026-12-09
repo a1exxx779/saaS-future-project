@@ -21,17 +21,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Set up Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: '3.11'
-          cache: 'pip'
-          cache-dependency-path: 'backend/requirements-dev.txt'
-
-      - name: Install Dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install --require-hashes -r backend/requirements-dev.txt
+      - name: Set up backend Python (cached virtualenv)
+        uses: ./.github/actions/setup-backend-python
 
       - name: Run Ruff Linter
         run: |
@@ -130,17 +121,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Set up Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: '3.11'
-          cache: 'pip'
-          cache-dependency-path: 'backend/requirements-dev.txt'
-
-      - name: Install Backend Requirements
-        run: |
-          python -m pip install --upgrade pip
-          pip install --require-hashes -r backend/requirements-dev.txt
+      - name: Set up backend Python (cached virtualenv)
+        uses: ./.github/actions/setup-backend-python
 
       - name: Set up Node.js
         uses: actions/setup-node@v7
@@ -213,17 +195,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Set up Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: '3.11'
-          cache: 'pip'
-          cache-dependency-path: 'backend/requirements-dev.txt'
-
-      - name: Install Backend Requirements
-        run: |
-          python -m pip install --upgrade pip
-          pip install --require-hashes -r backend/requirements-dev.txt
+      - name: Set up backend Python (cached virtualenv)
+        uses: ./.github/actions/setup-backend-python
 
       - name: Lint & Template Verify Agent Helm Chart
         run: |
@@ -386,17 +359,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Set up Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: '3.11'
-          cache: 'pip'
-          cache-dependency-path: 'backend/requirements-dev.txt'
-
-      - name: Install Dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install --require-hashes -r backend/requirements-dev.txt
+      - name: Set up backend Python (cached virtualenv)
+        uses: ./.github/actions/setup-backend-python
 
       - name: Alembic upgrade and schema check
         env:
@@ -419,6 +383,10 @@ jobs:
     name: Docker Build Verification
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      # Compose names the images of services it builds "<project>-<service>". The backend and frontend images are
+      # built below under those names and loaded into Docker, so the smoke test runs them instead of building again.
+      COMPOSE_PROJECT_NAME: zelqora-ci
     steps:
       - uses: actions/checkout@v7
 
@@ -438,7 +406,10 @@ jobs:
           context: ./backend
           file: ./backend/Dockerfile
           push: false
-          tags: k8s-pulse-backend:ci
+          load: true
+          tags: |
+            k8s-pulse-backend:ci
+            zelqora-ci-backend:latest
           cache-from: type=gha,scope=backend
           cache-to: type=gha,mode=max,scope=backend
 
@@ -448,7 +419,10 @@ jobs:
           context: ./frontend
           file: ./frontend/Dockerfile
           push: false
-          tags: k8s-pulse-frontend:ci
+          load: true
+          tags: |
+            k8s-pulse-frontend:ci
+            zelqora-ci-frontend:latest
           cache-from: type=gha,scope=frontend
           cache-to: type=gha,mode=max,scope=frontend
 
@@ -466,7 +440,8 @@ jobs:
         run: |
           export JWT_SECRET_KEY="ci-compose-smoke-jwt-secret-0123456789abcdef"
           export ZELQORA_ENC_KEY="ci-compose-smoke-enc-key-0123456789abcdef"
-          docker compose up -d --build
+          # --no-build: use the images built above; compose fails here instead of silently rebuilding if they are missing.
+          docker compose up -d --no-build
           for i in {1..30}; do
             if curl -fsS http://127.0.0.1:8000/healthz && curl -fsS http://127.0.0.1:3000/api/v1/health; then
               echo "✅ Compose stack healthy (Postgres + Redis + Alembic + Uvicorn + Nginx /api proxy)"

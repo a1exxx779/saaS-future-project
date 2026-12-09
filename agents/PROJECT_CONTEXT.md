@@ -46,12 +46,12 @@ Last verified: 2026-12-09 against `main` at `9190da3`. Each entry is marked:
   - Cloud pricing APIs: AWS, Azure, GCP.
   - Image scanning: Trivy, optional and run by the agent.
 - **CI/CD** (`.github/workflows`):
-  - `ci.yml` jobs:
-    - backend: ruff, pip-audit, pytest with coverage (agent ≥75% gate);
+  - `ci.yml` jobs (the Python jobs share `.github/actions/setup-backend-python`: a virtualenv from `requirements-dev.txt`, cached on the lock's hash):
+    - backend: ruff, lock check, pip-audit, pytest with coverage (agent ≥75% gate);
     - frontend: ESLint, inline-style ratchet, tsc, `npm audit --omit=dev`, Vitest, build, bundle budget;
     - Playwright E2E;
     - Postgres job: `alembic upgrade head`, `alembic check` (models match migrations), then the full backend suite;
-    - Docker build check;
+    - Docker build check, then a compose smoke test on the images it built;
     - KinD job: a real cluster, agent and self-heal.
   - `deploy.yml`: after CI passes on `main`, builds the backend, frontend and agent images, scans them with Trivy (fails on critical findings) and pushes them to GHCR. It signs them with cosign (keyless) and attaches an SBOM and SLSA provenance. **It does not deploy to any environment.**
   - `release-please.yml` handles versioning (currently 1.14.1).

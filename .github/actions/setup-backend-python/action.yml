@@ -1,0 +1,36 @@
+name: Set up backend Python
+description: >
+  Python 3.11 with backend/requirements-dev.txt installed in a virtualenv. The virtualenv is cached,
+  keyed on the exact Python version and the lock file's hash, so a job only runs pip when the lock changes.
+  The virtualenv's bin directory is put first on PATH, so later steps' python, pytest, ruff, alembic and
+  pip-audit come from it.
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Python
+      id: python
+      uses: actions/setup-python@v7
+      with:
+        python-version: '3.11'
+
+    - name: Restore cached virtualenv
+      id: venv-cache
+      uses: actions/cache@v6
+      with:
+        path: .venv
+        # The patch version is in the key because a virtualenv points at its interpreter's path.
+        key: backend-venv-${{ runner.os }}-${{ runner.arch }}-py${{ steps.python.outputs.python-version }}-${{ hashFiles('backend/requirements-dev.txt') }}
+
+    - name: Install backend requirements
+      if: steps.venv-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        python -m venv .venv
+        .venv/bin/python -m pip install --require-hashes -r backend/requirements-dev.txt
+
+    - name: Use the virtualenv
+      shell: bash
+      run: |
+        echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+        echo "VIRTUAL_ENV=$GITHUB_WORKSPACE/.venv" >> "$GITHUB_ENV"
