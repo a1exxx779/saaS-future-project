@@ -8,7 +8,12 @@ export default function ScorecardModal({ clusterId, onClose }) {
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
-    apiFetch(`/api/v1/scorecard/${clusterId || 'cluster-01'}`)
+    if (!clusterId) {
+      // No cluster connected: there is nothing to measure, so don't ask the API about a made-up id.
+      setScorecard(getFallbackScorecard(null));
+      return;
+    }
+    apiFetch(`/api/v1/scorecard/${encodeURIComponent(clusterId)}`)
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => setScorecard(data && data.incident_free_percentage !== undefined ? data : getFallbackScorecard(clusterId)))
       .catch(() => setScorecard(getFallbackScorecard(clusterId)));
@@ -56,7 +61,9 @@ export default function ScorecardModal({ clusterId, onClose }) {
                   ? 'OPEN INCIDENTS — REQUIRES ATTENTION'
                   : scorecard.incident_status === 'NO_OPEN_INCIDENTS'
                     ? 'NO OPEN INCIDENTS'
-                    : 'NO DATA YET';
+                    : scorecard.incident_status === 'CLUSTER_OFFLINE'
+                      ? 'CLUSTER OFFLINE — NO CURRENT TELEMETRY'
+                      : 'NO DATA YET';
               return (
                 <div
                   style={{
@@ -127,10 +134,9 @@ export default function ScorecardModal({ clusterId, onClose }) {
 }
 
 function getFallbackScorecard(id) {
-  const cId = id || "cluster-01";
   return {
-    cluster_id: cId,
-    cluster_name: cId.toUpperCase(),
+    cluster_id: id || null,
+    cluster_name: id || "No cluster connected",
     incident_free_percentage: "N/A",
     incident_status: "UNKNOWN",
     incidents_detected: 0,

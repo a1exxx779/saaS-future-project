@@ -26,7 +26,7 @@ from app.services.audit import get_client_ip, org_audit_rows_query, record_audit
 from app.services.cost_radar import calculate_idle_cost_leaks
 from app.services.metrics_trend import purge_expired_metrics
 from app.services.notifier import dispatch_webhook_notification
-from app.services.scorecard_service import compute_incident_mttr_and_uptime, parse_incident_dt
+from app.services.scorecard_service import compute_incident_mttr_and_uptime, incidents_in_window, parse_incident_dt
 
 router = APIRouter()
 
@@ -453,19 +453,6 @@ REPORT_METHODOLOGY = (
 )
 
 
-def _incidents_in_window(incidents: list[IncidentDB], window_start: datetime) -> list[IncidentDB]:
-    """Active incidents, plus resolved ones that ended inside the window (or whose timestamps cannot be read)."""
-    kept = []
-    for inc in incidents:
-        if inc.status == "ACTIVE":
-            kept.append(inc)
-        elif inc.status == "RESOLVED":
-            resolved_dt = parse_incident_dt(inc.resolved_at)
-            if resolved_dt is None or resolved_dt >= window_start:
-                kept.append(inc)
-    return kept
-
-
 def _mean(values: list[float], ndigits: int) -> Optional[float]:
     return round(sum(values) / len(values), ndigits) if values else None
 
@@ -509,7 +496,7 @@ def generate_executive_fleet_summary_report(
     all_leaks: list[dict[str, Any]] = []
     total_idle_cost = 0.0
     for c in clusters:
-        c_incs = _incidents_in_window(incidents_by_cluster.get(c.id, []), window_start)
+        c_incs = incidents_in_window(incidents_by_cluster.get(c.id, []), window_start)
         all_window_incidents.extend(c_incs)
         c_stats = compute_incident_mttr_and_uptime(c_incs, window_days=REPORT_WINDOW_DAYS, observed_since=c.created_at, now=now)
 

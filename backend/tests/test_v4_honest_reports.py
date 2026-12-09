@@ -127,3 +127,52 @@ def test_system_status_reports_real_version_and_readiness_without_auth():
     assert body["version"] == APP_VERSION
     assert body["ready"] is True and body["database"] == "healthy"
     assert set(body) == {"version", "ready", "database", "poller"}  # nothing beyond what /readyz and / already expose
+
+
+def test_scorecard_for_unknown_cluster_is_404_not_a_perfect_record():
+    prev = dict(app.dependency_overrides)
+    _as_org(f"org-none-{uuid.uuid4().hex[:6]}")
+    try:
+        res = client.get("/api/v1/scorecard/cluster-does-not-exist")
+    finally:
+        app.dependency_overrides.clear()
+        app.dependency_overrides.update(prev)
+    assert res.status_code == 404  # used to answer 200 with 100% incident-free for a cluster that does not exist
+
+
+def test_scorecard_uses_the_30_day_window_and_reports_offline_as_unknown():
+    org_id = f"org-win-{uuid.uuid4().hex[:6]}"
+    cid, offline_id = f"c-win-{uuid.uuid4().hex[:6]}", f"c-woff-{uuid.uuid4().hex[:6]}"
+    now = datetime.now(timezone.utc)
+    prev = dict(app.dependency_overrides)
+    _as_org(org_id)
+    db = SessionLocal()
+    try:
+        db.add(ClusterDB(id=cid, org_id=org_id, name="Win", overall_status="Healthy", is_mock=True, raw_telemetry_json="{}",
+                         created_at=now - timedelta(days=200)))
+        db.add(ClusterDB(id=offline_id, org_id=org_id, name="Off", overall_status="Offline", is_mock=True, raw_telemetry_json="{}",
+                         created_at=now - timedelta(days=5)))
+        # Resolved 90 days ago: outside the window, must not count towards detected/resolved or MTTR.
+        db.add(IncidentDB(id=f"inc-{uuid.uuid4().hex[:8]}", cluster_id=cid, org_id=org_id, cluster_name="Win", issue_type="OOMKilled",
+                          pod_name="old", status="RESOLVED", created_at=now - timedelta(days=91), resolved_at=now - timedelta(days=90)))
+        db.add(IncidentDB(id=f"inc-{uuid.uuid4().hex[:8]}", cluster_id=cid, org_id=org_id, cluster_name="Win", issue_type="CrashLoopBackOff",
+                          pod_name="new", status="RESOLVED", created_at=now - timedelta(hours=2), resolved_at=now - timedelta(hours=1)))
+        db.add(IncidentDB(id=f"inc-{uuid.uuid4().hex[:8]}", cluster_id=offline_id, org_id=org_id, cluster_name="Off", issue_type="Offline",
+                          pod_name="agent", status="ACTIVE", created_at=now - timedelta(days=1)))
+        db.commit()
+
+        card = client.get(f"/api/v1/scorecard/{cid}").json()
+        assert card["incidents_detected"] == 1 and card["incidents_resolved"] == 1
+        assert card["mean_time_to_recover_minutes"] == 60.0  # not averaged with the 24 h incident from 90 days ago
+
+        off = client.get(f"/api/v1/scorecard/{offline_id}").json()
+        assert off["incident_status"] == "CLUSTER_OFFLINE"
+        assert off["incident_free_pct"] is None and off["incident_free_percentage"] == "N/A"
+        assert off["incidents_active"] == 1
+    finally:
+        db.query(IncidentDB).filter(IncidentDB.cluster_id.in_([cid, offline_id])).delete()
+        db.query(ClusterDB).filter(ClusterDB.id.in_([cid, offline_id])).delete()
+        db.commit()
+        db.close()
+        app.dependency_overrides.clear()
+        app.dependency_overrides.update(prev)

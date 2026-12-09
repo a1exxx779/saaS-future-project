@@ -70,7 +70,7 @@ export default function FleetReportModal({ clusters = [], onClose }) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `zelqora-executive-sla-finops-report-${new Date().toISOString().slice(0, 10)}.md`;
+    a.download = `zelqora-executive-fleet-report-${new Date().toISOString().slice(0, 10)}.md`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -136,11 +136,11 @@ export default function FleetReportModal({ clusters = [], onClose }) {
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
               <h2 id="fleet-report-modal-title" style={{ fontSize: '1.3rem', fontWeight: 800, color: '#FFFFFF', margin: 0 }}>Executive Fleet Health & FinOps Report</h2>
               <span className="badge" style={{ background: 'rgba(16, 185, 129, 0.2)', border: '1px solid rgba(16, 185, 129, 0.4)', color: '#34D399', fontSize: '0.72rem' }}>
-                Enterprise Certified
+                Measured data
               </span>
             </div>
             <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '4px 0 0 0' }}>
-              Unified intelligence covering fleet availability, MTTR metrics, and cloud cost waste radar
+              Measured pod incidents, MTTR, remediation results and idle-cost estimates
             </p>
           </div>
         </div>

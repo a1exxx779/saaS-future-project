@@ -372,7 +372,7 @@ export default function App() {
               <div className="stat-card" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }} onClick={() => { soundFx.playClick(); setShowScorecardModal(true); }}>
                 <div>
                   <div className="stat-title">Fleet Health</div>
-                  <div className="stat-value" style={{ color: '#10B981', fontSize: '1.8rem' }}>{totalClustersCount === 0 ? 'N/A' : `${fleetHealthPct}%`}</div>
+                  <div className="stat-value" style={{ color: totalClustersCount === 0 ? 'var(--text-muted)' : fleetHealthPct >= 80 ? '#10B981' : fleetHealthPct >= 50 ? '#F59E0B' : '#EF4444', fontSize: '1.8rem' }}>{totalClustersCount === 0 ? 'N/A' : `${fleetHealthPct}%`}</div>
                   <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{totalClustersCount === 0 ? 'Awaiting Cluster Connection' : `${healthyClustersCount} of ${totalClustersCount} clusters healthy`}</div>
                 </div>
                 <svg width="60" height="60" viewBox="0 0 36 36">
