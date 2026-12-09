@@ -2,16 +2,26 @@ import React, { useState } from 'react';
 import { BookOpen, Copy, Check, Terminal, Shield, Server, ArrowRight, Zap, CheckCircle2 } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 import Modal from './Modal';
-import { helmInstallCommand } from '../utils/agentInstall';
+import { helmInstallCommand, standaloneAgentCommand, tokenSecretCommand } from '../utils/agentInstall';
 
-const DOCS_HELM_CMD = helmInstallCommand({
-  saasUrl: 'https://your-zelqora-host.example.com',
-  token: '<YOUR_CLUSTER_AGENT_TOKEN>',
-  clusterId: '<YOUR_CLUSTER_ID>',
-  clusterName: 'Production-EKS-Cluster',
-  profile: 'remediation',
-  multiline: true,
-});
+// The token is typed at a hidden prompt into a Secret: never put in a command line (shell history, process list).
+const DOCS_HELM_CMD = [
+  tokenSecretCommand(),
+  helmInstallCommand({
+    saasUrl: 'https://your-zelqora-host.example.com',
+    clusterId: '<YOUR_CLUSTER_ID>',
+    clusterName: 'Production-EKS-Cluster',
+    profile: 'readonly',
+    multiline: true,
+  }),
+].join('\n');
+
+const DOCS_STANDALONE_CMD = standaloneAgentCommand({ saasUrl: 'http://127.0.0.1:8000', clusterName: 'Production-Cluster' });
+const DOCS_DAEMON_CMD = standaloneAgentCommand({ saasUrl: 'http://127.0.0.1:8000', clusterName: 'Private-VPC-Fleet', interval: 10 });
+
+const renderLines = (cmd) => cmd.split('\n').map((line, i) => (
+  <React.Fragment key={i}>{line.replace(/^ {2}/, '\u00a0\u00a0')}<br /></React.Fragment>
+));
 
 export default function DocsModal({ onClose }) {
   const [activeDocTab, setActiveDocTab] = useState('quickstart');
@@ -168,10 +178,8 @@ export default function DocsModal({ onClose }) {
                   <span style={{ fontSize: '0.72rem', color: 'var(--accent-purple)', background: 'rgba(139, 92, 246, 0.15)', padding: '2px 8px', borderRadius: '4px', fontWeight: 600 }}>Recommended</span>
                 </div>
                 <div style={{ position: 'relative', background: '#070A12', border: '1px solid var(--border-color)', borderRadius: '8px', padding: '14px', fontFamily: 'monospace', fontSize: '0.82rem', color: '#A7F3D0' }}>
-                  # Install or upgrade the ZELQORA outbound agent chart (signed OCI chart on GHCR)<br />
-                  {DOCS_HELM_CMD.split('\n').map((line, i) => (
-                    <React.Fragment key={i}>{line.replace(/^ {2}/, '\u00a0\u00a0')}<br /></React.Fragment>
-                  ))}
+                  # Store the token in a Secret (pasted at a hidden prompt), then install the signed OCI chart from GHCR<br />
+                  {renderLines(DOCS_HELM_CMD)}
                   <button 
                     onClick={() => copyToClipboard(DOCS_HELM_CMD, 'helm')}
                     style={{ position: 'absolute', top: '10px', right: '10px', background: 'rgba(255,255,255,0.1)', border: 'none', color: '#FFFFFF', padding: '4px 10px', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '5px', fontSize: '0.75rem' }}
@@ -182,6 +190,8 @@ export default function DocsModal({ onClose }) {
                 </div>
                 <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '6px' }}>
                   💡 Unique tokens (<code style={{ color: 'var(--accent-purple)' }}>zq_live_...</code>) can be generated per-cluster in the <strong>Add Cluster → Outbound Agent</strong> modal.
+                  The agent installs read-only: to let it apply fixes, set <code>rbac.profile=remediation-namespaced</code> with
+                  {' '}<code>{"rbac.remediationNamespaces={payments,web}"}</code>, or <code>rbac.profile=remediation</code> for every namespace.
                 </p>
               </div>
 
@@ -189,9 +199,9 @@ export default function DocsModal({ onClose }) {
               <div>
                 <h4 style={{ color: '#FFFFFF', fontSize: '0.95rem', fontWeight: 700, marginBottom: '8px' }}>Option B: 1-Liner Standalone Agent (No Helm Required)</h4>
                 <div style={{ position: 'relative', background: '#070A12', border: '1px solid var(--border-color)', borderRadius: '8px', padding: '14px', fontFamily: 'monospace', fontSize: '0.82rem', color: '#A7F3D0' }}>
-                  curl -fsSL http://127.0.0.1:8000/agent.py -o agent.py && python3 agent.py --url="http://127.0.0.1:8000" --token="&lt;YOUR_CLUSTER_AGENT_TOKEN&gt;" --cluster="Production-Cluster"
+                  {renderLines(DOCS_STANDALONE_CMD)}
                   <button 
-                    onClick={() => copyToClipboard('curl -fsSL http://127.0.0.1:8000/agent.py -o agent.py && python3 agent.py --url="http://127.0.0.1:8000" --token="<YOUR_CLUSTER_AGENT_TOKEN>" --cluster="Production-Cluster"', 'kapply')}
+                    onClick={() => copyToClipboard(DOCS_STANDALONE_CMD, 'kapply')}
                     style={{ position: 'absolute', top: '10px', right: '10px', background: 'rgba(255,255,255,0.1)', border: 'none', color: '#FFFFFF', padding: '4px 10px', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '5px', fontSize: '0.75rem' }}
                   >
                     {copiedSnippet === 'kapply' ? <Check size={12} color="#10B981" /> : <Copy size={12} />}
@@ -313,13 +323,9 @@ export default function DocsModal({ onClose }) {
               <div>
                 <h4 style={{ color: '#FFFFFF', fontSize: '0.95rem', fontWeight: 700, marginBottom: '8px' }}>Run Zero-Dependency Python Daemon (`agent.py`):</h4>
                 <div style={{ position: 'relative', background: '#070A12', border: '1px solid var(--border-color)', borderRadius: '8px', padding: '14px', fontFamily: 'monospace', fontSize: '0.82rem', color: '#A7F3D0' }}>
-                  python3 agent.py \<br />
-                  &nbsp;&nbsp;--cluster="Private-VPC-Fleet" \<br />
-                  &nbsp;&nbsp;--url="http://127.0.0.1:8000" \<br />
-                  &nbsp;&nbsp;--token="&lt;YOUR_CLUSTER_AGENT_TOKEN&gt;" \<br />
-                  &nbsp;&nbsp;--interval=10
+                  {renderLines(DOCS_DAEMON_CMD)}
                   <button 
-                    onClick={() => copyToClipboard('python3 agent.py --cluster="Private-VPC-Fleet" --url="http://127.0.0.1:8000" --token="<YOUR_CLUSTER_AGENT_TOKEN>" --interval=10', 'pyagent')}
+                    onClick={() => copyToClipboard(DOCS_DAEMON_CMD, 'pyagent')}
                     style={{ position: 'absolute', top: '10px', right: '10px', background: 'rgba(255,255,255,0.1)', border: 'none', color: '#FFFFFF', padding: '4px 10px', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '5px', fontSize: '0.75rem' }}
                   >
                     {copiedSnippet === 'pyagent' ? <Check size={12} color="#10B981" /> : <Copy size={12} />}
@@ -334,7 +340,7 @@ export default function DocsModal({ onClose }) {
                 <ul style={{ margin: 0, paddingLeft: '18px', fontSize: '0.78rem', color: 'var(--text-muted)', display: 'flex', flexDirection: 'column', gap: '4px' }}>
                   <li><code style={{ color: '#38BDF8' }}>--cluster</code>: The display name shown in your 3D Galaxy Orbit HUD.</li>
                   <li><code style={{ color: '#38BDF8' }}>--url</code>: The Zelqora cloud backend URL (e.g. <code style={{ color: '#A7F3D0' }}>https://zelqora.yourcompany.com</code>).</li>
-                  <li><code style={{ color: '#38BDF8' }}>--token</code>: Dynamic SHA-256 token issued in the Add Cluster modal.</li>
+                  <li><code style={{ color: '#38BDF8' }}>CLUSTER_TOKEN</code> (environment variable): the per-cluster token issued in the Add Cluster modal. Don&apos;t pass it with <code>--token</code>: command lines are kept in shell history and shown in the process list.</li>
                   <li><code style={{ color: '#38BDF8' }}>--interval</code>: Telemetry push frequency in seconds (default: 15s).</li>
                 </ul>
               </div>

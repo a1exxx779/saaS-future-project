@@ -30,6 +30,28 @@ def test_helm_rbac_supports_readonly_and_remediation_profiles():
     assert "{{ .Release.Namespace }}" in rbac_yaml
 
 
+def test_helm_namespaced_remediation_profile_grants_writes_per_namespace_only():
+    templates = ROOT / "charts" / "zelqora-agent" / "templates"
+    rbac_yaml = (templates / "rbac.yaml").read_text(encoding="utf-8")
+    helpers = (templates / "_helpers.tpl").read_text(encoding="utf-8")
+    values_yaml = (ROOT / "charts" / "zelqora-agent" / "values.yaml").read_text(encoding="utf-8")
+    assert "remediationNamespaces: []" in values_yaml
+    # Profiles are validated, and the namespaced profile needs valid namespace names
+    assert '(list "readonly" "remediation" "remediation-namespaced")' in helpers
+    assert "needs at least one namespace in rbac.remediationNamespaces" in helpers
+    assert "is not a valid namespace name" in helpers
+    # Writes are a Role + RoleBinding in each listed namespace; the ClusterRole only gets them for "remediation"
+    namespaced = rbac_yaml.split('range (include "zelqora-agent.remediationNamespaces"', 1)[1]
+    assert "kind: Role\n" in namespaced.replace("\r\n", "\n")
+    assert "kind: RoleBinding" in namespaced
+    assert "namespace: {{ . }}" in namespaced
+    assert 'include "zelqora-agent.remediationRules"' in namespaced
+    # The agent is told its profile so the server can refuse fixes it is not allowed to apply
+    deploy_yaml = (templates / "deployment.yaml").read_text(encoding="utf-8")
+    assert "name: RBAC_PROFILE" in deploy_yaml
+    assert "name: REMEDIATION_NAMESPACES" in deploy_yaml
+
+
 def test_helm_cluster_token_uses_secret_key_ref():
     deploy_yaml = (ROOT / "charts" / "zelqora-agent" / "templates" / "deployment.yaml").read_text(encoding="utf-8")
     secret_yaml = (ROOT / "charts" / "zelqora-agent" / "templates" / "secret.yaml").read_text(encoding="utf-8")

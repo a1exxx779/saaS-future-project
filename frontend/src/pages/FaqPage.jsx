@@ -17,7 +17,7 @@ import {
   ArrowRight
 } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
-import { helmInstallCommand } from '../utils/agentInstall';
+import { helmInstallCommand, standaloneAgentCommand, tokenSecretCommand } from '../utils/agentInstall';
 
 const FAQ_DATA = [
   // 1. GETTING STARTED
@@ -34,18 +34,18 @@ const FAQ_DATA = [
     steps: [
       {
         title: 'Option A: Zero-Dependency Python Daemon (Easiest for Local / KinD)',
-        code: 'curl -fsSL http://127.0.0.1:8000/agent.py -o agent.py\npython3 agent.py --url="http://127.0.0.1:8000" --token="<YOUR_CLUSTER_TOKEN>" --cluster="My-Cluster" --interval=15'
+        code: standaloneAgentCommand({ saasUrl: 'http://127.0.0.1:8000', clusterName: 'My-Cluster' })
       },
       {
-        title: 'Option B: Production Helm 3 Chart',
-        code: helmInstallCommand({ saasUrl: 'https://your-zelqora.app', token: '<YOUR_CLUSTER_TOKEN>', clusterName: 'Production-Cluster', profile: 'remediation', multiline: true })
+        title: 'Option B: Production Helm Chart, read-only (the default: monitors and diagnoses, changes nothing)',
+        code: `${tokenSecretCommand()}\n${helmInstallCommand({ saasUrl: 'https://your-zelqora.app', clusterName: 'My-Cluster', profile: 'readonly', multiline: true })}`
       },
       {
-        title: 'Option C: Read-Only RBAC Profile (Zero Write Verbs)',
-        code: helmInstallCommand({ saasUrl: 'https://your-zelqora.app', token: '<YOUR_CLUSTER_TOKEN>', clusterName: 'My-Cluster', profile: 'readonly', multiline: true })
+        title: 'Option C: Let the agent apply fixes, only in the namespaces you list (create the Secret as in B first)',
+        code: helmInstallCommand({ saasUrl: 'https://your-zelqora.app', clusterName: 'Production-Cluster', profile: 'remediation-namespaced', namespaces: ['payments', 'web'], multiline: true })
       }
     ],
-    tip: 'Once started, your cluster appears in your 3D Galaxy view in under 5 seconds.'
+    tip: 'The token is pasted at a hidden prompt, so it never lands in shell history or the process list. Use rbac.profile=remediation to allow fixes in every namespace. Once started, your cluster appears in your 3D Galaxy view in under 5 seconds.'
   },
   {
     id: 'demo-sandbox',

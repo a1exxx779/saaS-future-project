@@ -84,9 +84,32 @@ describe('Pre-P3 PR C Frontend Hardening & P2 UI Wiring', () => {
     expect(onClose).not.toHaveBeenCalled();
     expect(await screen.findByTestId('issued-agent-token')).toHaveTextContent('zq_live_secret_token_987654');
     expect(screen.getByText(/--set saasUrl=/)).toBeInTheDocument();
-    expect(screen.getByText(/--set clusterToken=/)).toBeInTheDocument();
     // v4 item 8: the published OCI chart, not a path into a repo checkout
     expect(screen.getByText(/oci:\/\/ghcr\.io\/.+\/charts\/zelqora-agent/)).toBeInTheDocument();
+    // v4 item 8, part B: the token is read into a Secret at a hidden prompt, never put on a command line
+    const helm = screen.getByTestId('agent-helm-command').textContent || '';
+    expect(helm).toContain('--set clusterTokenSecretName=zelqora-agent-token');
+    expect(screen.getByTestId('agent-secret-command')).toHaveTextContent('stty -echo');
+    for (const id of ['agent-helm-command', 'agent-secret-command', 'agent-cli-command']) {
+      expect(screen.getByTestId(id).textContent).not.toContain('zq_live_secret_token_987654');
+    }
+    expect(screen.getByTestId('agent-cli-command').textContent).not.toContain('--token');
+    // Read-only is the default; fixing in chosen namespaces needs valid namespace names first
+    expect(screen.getByRole('radio', { name: /Read-only \(recommended\)/ })).toBeChecked();
+    expect(helm).toContain('--set rbac.profile=readonly');
+    fireEvent.click(screen.getByRole('radio', { name: /Fix issues in chosen namespaces/ }));
+    expect(screen.getByTestId('agent-helm-needs-namespaces')).toBeInTheDocument();
+    expect(screen.queryByTestId('agent-helm-command')).not.toBeInTheDocument();
+    const nsInput = screen.getByLabelText(/Namespaces the agent may fix in/);
+    fireEvent.change(nsInput, { target: { value: 'payments, Bad_NS' } });
+    expect(screen.getByRole('alert')).toHaveTextContent('Bad_NS');
+    expect(screen.queryByTestId('agent-helm-command')).not.toBeInTheDocument();
+    fireEvent.change(nsInput, { target: { value: 'payments, web' } });
+    expect(screen.getByTestId('agent-helm-command')).toHaveTextContent(
+      "--set rbac.profile=remediation-namespaced --set 'rbac.remediationNamespaces={payments,web}'",
+    );
+    fireEvent.click(screen.getByRole('radio', { name: /Fix issues in any namespace/ }));
+    expect(screen.getByTestId('agent-helm-command').textContent).toMatch(/--set rbac\.profile=remediation$/);
     expect(await screen.findByText(/First agent heartbeat received/i)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));

@@ -7,7 +7,7 @@ from typing import Any, Optional
 
 from sqlalchemy.orm import Session
 
-from app.db.models import IncidentEventDB, RemediationActionDB, RemediationPolicyDB
+from app.db.models import ClusterDB, IncidentEventDB, RemediationActionDB, RemediationPolicyDB
 from app.services.ai_gateway import _resolve_ai_config
 from app.services.fix_planner import same_workload
 from app.services.organizations import require_org_id
@@ -300,6 +300,46 @@ def _repeat_block_reason(
     return None
 
 
+def reported_agent_permissions(db: Session, cluster_id: str) -> Optional[dict]:
+    """The RBAC profile the cluster's agent last reported (agent 1.4.0+, Helm chart), or None if unknown."""
+    cluster = db.query(ClusterDB).filter(ClusterDB.id == cluster_id).first()
+    if not cluster or not cluster.raw_telemetry_json:
+        return None
+    try:
+        permissions = json.loads(cluster.raw_telemetry_json).get("permissions")
+    except (ValueError, AttributeError):
+        return None
+    return permissions if isinstance(permissions, dict) else None
+
+
+def agent_permission_block_reason(permissions: Optional[dict], target_namespaces: list[str]) -> Optional[str]:
+    """Why the agent can't apply a fix in these namespaces, judged by its reported RBAC profile, or None.
+
+    An agent that reports nothing (older agents, or agent.py run by hand) is not judged: if it lacks a
+    permission, kubectl's "forbidden" error is reported back when the fix runs.
+    """
+    if not isinstance(permissions, dict):
+        return None
+    profile = permissions.get("profile")
+    if profile == "readonly":
+        return (
+            "The agent in this cluster is installed read-only (rbac.profile=readonly), so it can't apply fixes. "
+            "To allow them, upgrade the agent with --set rbac.profile=remediation, or with "
+            "rbac.profile=remediation-namespaced and the namespaces it may change in rbac.remediationNamespaces."
+        )
+    if profile == "remediation-namespaced":
+        allowed = {str(n) for n in (permissions.get("namespaces") or []) if n}
+        for target_ns in target_namespaces:
+            if target_ns not in allowed:
+                listed = ", ".join(sorted(allowed)) or "none"
+                return (
+                    f"The agent in this cluster may only change the namespaces {listed} "
+                    f"(rbac.profile=remediation-namespaced), not '{target_ns}'. "
+                    f"Add {target_ns} to rbac.remediationNamespaces and upgrade the agent to allow fixes there."
+                )
+    return None
+
+
 def evaluate_and_queue_remediation(
     db: Session,
     cluster_id: str,
@@ -311,12 +351,16 @@ def evaluate_and_queue_remediation(
     current_memory_mb: Optional[float] = None,
     respect_ai_toggle: bool = True,
     initiated_by: str = "ai",
+    agent_permissions: Optional[dict] = None,
 ) -> dict[str, Any]:
     """Evaluates per-cluster policy and queues either PENDING (auto) or PENDING_APPROVAL (approve).
 
     `initiated_by` is "ai" for autonomous actions or "human" for an operator's explicit request. Without a saved
     policy, AI actions wait for approval while human requests run directly (both still subject to the action and
     namespace allowlists and throttling). A saved "approve" policy holds both for approval.
+
+    `agent_permissions` is what the agent reports in the telemetry being processed; without it, the permissions the
+    agent last reported are read from the cluster. A fix the agent isn't allowed to apply is refused.
     """
     ai_cfg = _resolve_ai_config(org_id)
     if respect_ai_toggle and not (ai_cfg.get("enabled") and ai_cfg.get("auto_heal", True)):
@@ -338,8 +382,9 @@ def evaluate_and_queue_remediation(
         }
     action_type = canonical_action
 
+    target_namespaces = list(dict.fromkeys([namespace, _ACTION_TARGET_NAMESPACE.get(canonical_action, namespace)]))
     allowed_ns = policy["allowed_namespaces"]
-    for target_ns in dict.fromkeys([namespace, _ACTION_TARGET_NAMESPACE.get(canonical_action, namespace)]):
+    for target_ns in target_namespaces:
         if not namespace_allowed(target_ns, allowed_ns):
             protected = " (protected system namespace: list it explicitly to allow)" if target_ns in PROTECTED_NAMESPACES else ""
             return {
@@ -347,6 +392,16 @@ def evaluate_and_queue_remediation(
                 "status": "BLOCKED_BY_POLICY",
                 "reason": f"Namespace '{target_ns}' is not in policy allowed_namespaces{protected}",
             }
+
+    permissions = agent_permissions if agent_permissions is not None else reported_agent_permissions(db, cluster_id)
+    not_permitted = agent_permission_block_reason(permissions, target_namespaces)
+    if not_permitted:
+        return {
+            "queued": False,
+            "status": "BLOCKED_BY_POLICY",
+            "blocked_by": "agent_permissions",
+            "reason": not_permitted,
+        }
 
     # Removing finalizers skips the cleanup they guard (often a storage detach): never without a person's OK.
     if canonical_action == "clear_finalizers" and initiated_by == "ai" and mode == "auto":
