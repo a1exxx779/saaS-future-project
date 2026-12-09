@@ -11,8 +11,9 @@ RUN apt-get update \
 
 RUN addgroup --system appuser && adduser --system --ingroup appuser appuser
 
+# Runtime dependencies only, from the hashed lock (see requirements.in); test and lint tools are not installed.
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir --require-hashes -r requirements.txt
 
 COPY app/ ./app/
 COPY alembic.ini ./alembic.ini

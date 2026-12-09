@@ -123,7 +123,10 @@ python -m venv venv
 # On Linux/macOS:
 source venv/bin/activate
 
-pip install -r requirements.txt
+# Locked versions with hashes; requirements-dev.txt adds the test and lint tools.
+# To change a dependency, edit requirements.in (or requirements-dev.in) and regenerate the lock
+# with the uv command at the top of that file.
+pip install --require-hashes -r requirements-dev.txt
 $env:PYTHONPATH="."
 uvicorn app.main:app --reload --port 8000
 ```

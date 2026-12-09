@@ -7,12 +7,27 @@
   ],
   "packageRules": [
     {
-      "groupName": "Python Backend Dependencies",
+      "description": "backend/requirements*.txt are uv-generated locks: update them through pip-compile, never by editing pins.",
       "matchManagers": [
         "pip_requirements"
       ],
-      "matchPaths": [
+      "matchFileNames": [
         "backend/requirements.txt",
+        "backend/requirements-dev.txt"
+      ],
+      "enabled": false
+    },
+    {
+      "groupName": "Python Backend Dependencies",
+      "matchManagers": [
+        "pip-compile",
+        "pip_requirements"
+      ],
+      "matchFileNames": [
+        "backend/requirements.in",
+        "backend/requirements-dev.in",
+        "backend/requirements.txt",
+        "backend/requirements-dev.txt",
         "agent/requirements.txt"
       ]
     },
@@ -21,7 +36,7 @@
       "matchManagers": [
         "npm"
       ],
-      "matchPaths": [
+      "matchFileNames": [
         "frontend/package.json"
       ]
     },
@@ -33,6 +48,17 @@
       ]
     }
   ],
+  "pip-compile": {
+    "managerFilePatterns": [
+      "/^backend/requirements(-dev)?\\.txt$/"
+    ]
+  },
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": [
+      "before 6am on monday"
+    ]
+  },
   "vulnerabilityAlerts": {
     "enabled": true
   },
