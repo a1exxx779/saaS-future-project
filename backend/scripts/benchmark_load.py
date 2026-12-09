@@ -58,6 +58,7 @@ def run_load_benchmark(num_agents: int = 20, pushes_per_agent: int = 2, purge_au
         IncidentDB,
         IncidentEventDB,
         IncidentMemoryDB,
+        OrganizationDB,
         RemediationActionDB,
         RemediationPolicyDB,
         TelemetrySnapshotDB,
@@ -75,6 +76,8 @@ def run_load_benchmark(num_agents: int = 20, pushes_per_agent: int = 2, purge_au
     prev_overrides = dict(app.dependency_overrides)
     app.dependency_overrides.clear()
     try:
+        db.add(OrganizationDB(id=org_id, name="Load benchmark"))
+        db.flush()
         db.add(
             UserDB(
                 id=user_id,
@@ -199,6 +202,9 @@ def run_load_benchmark(num_agents: int = 20, pushes_per_agent: int = 2, purge_au
         if purge_audit:
             _purge_benchmark_audit_rows(db, org_id)
         db.query(UserDB).filter(UserDB.id == user_id).delete(synchronize_session=False)
+        if purge_audit:
+            # Without the purge the run's audit rows stay, and they keep their organization.
+            db.query(OrganizationDB).filter(OrganizationDB.id == org_id).delete(synchronize_session=False)
         db.commit()
         db.close()
 

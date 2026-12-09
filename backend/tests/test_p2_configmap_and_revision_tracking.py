@@ -19,6 +19,7 @@ from app.core.security import create_access_token, get_password_hash
 from app.db.database import SessionLocal
 from app.db.models import ClusterDB, ClusterTokenDB, IncidentEventDB, TelemetrySnapshotDB, UserDB
 from app.main import app
+from tests.db_cleanup import ensure_orgs
 
 
 def _seed_admin_and_cluster() -> tuple[str, str, str, str, str]:
@@ -30,6 +31,7 @@ def _seed_admin_and_cluster() -> tuple[str, str, str, str, str]:
     tok_hash = hashlib.sha256(raw_agent_tok.encode("utf-8")).hexdigest()
 
     db = SessionLocal()
+    ensure_orgs(db, org_id)
     try:
         db.add(
             UserDB(

@@ -30,6 +30,7 @@ from app.db.models import (
     IncidentDB,
     IncidentEventDB,
     IncidentMemoryDB,
+    OrganizationDB,
     OrgSettingDB,
     UserDB,
 )
@@ -45,6 +46,7 @@ from app.services.gitops_controllers_service import safe_load_manifest_yaml
 from app.services.gitops_service import discover_remote_branches, fetch_git_manifest_workloads
 from app.services.metrics_trend import purge_expired_metrics
 from app.services.remediation_policy import evaluate_and_queue_remediation
+from tests.db_cleanup import ensure_orgs
 
 
 def _make_rsa_jwk(kid: str = "kid-pr-a"):
@@ -65,6 +67,7 @@ def _seed_user(org_id: str, role: str = "admin", is_active: bool = True, email: 
     uid = f"usr-{uuid.uuid4().hex[:8]}"
     u_email = email or f"u-{uuid.uuid4().hex[:8]}@zelqora.test"
     db = SessionLocal()
+    ensure_orgs(db, org_id)
     try:
         user = UserDB(
             id=uid,
@@ -599,6 +602,8 @@ def test_m1_m3_m9_alembic_010_purge_fk_yaml_bomb_and_atomic_jti(tmp_path, monkey
         s_db.execute(text("PRAGMA foreign_keys=ON"))
         old_resolved = datetime.now(timezone.utc) - timedelta(days=10)
         recent_event = datetime.now(timezone.utc) - timedelta(days=1)
+        s_db.add(OrganizationDB(id="org-fk", name="FK"))
+        s_db.flush()
         s_db.add(ClusterDB(id="c-fk", name="FK Cluster", org_id="org-fk"))
         s_db.flush()
         s_db.add(

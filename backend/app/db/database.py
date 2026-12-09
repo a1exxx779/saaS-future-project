@@ -184,3 +184,34 @@ def init_db():
                             "WHERE org_id IS NULL OR org_id = '' OR (org_id = 'org-default' AND cluster_id IS NOT NULL)"
                         )
                     )
+    _ensure_dev_organizations()
+
+
+def _ensure_dev_organizations() -> None:
+    """Development databases made before organizations existed: add the table and an organization for every org id
+    in use, so new rows can point at one. Other environments get this from migration 014."""
+    from datetime import datetime, timezone
+
+    from sqlalchemy import inspect
+
+    from app.db.models import OrganizationDB
+
+    inspector = inspect(engine)
+    if not inspector.has_table("users"):
+        return
+    OrganizationDB.__table__.create(bind=engine, checkfirst=True)
+    with engine.begin() as conn:
+        ids = {"org-default"}
+        for table in ("users", "clusters"):
+            if inspector.has_table(table):
+                ids |= {
+                    r[0]
+                    for r in conn.execute(text(f"SELECT DISTINCT org_id FROM {table} WHERE org_id IS NOT NULL AND org_id != ''"))
+                }
+        known = {r[0] for r in conn.execute(text("SELECT id FROM organizations"))}
+        now = datetime.now(timezone.utc).isoformat()
+        for org_id in sorted(ids - known):
+            conn.execute(
+                text("INSERT INTO organizations (id, name, created_at) VALUES (:id, :name, :ts)"),
+                {"id": org_id, "name": "Default organization" if org_id == "org-default" else org_id, "ts": now},
+            )

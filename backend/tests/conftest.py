@@ -11,6 +11,29 @@ import pytest  # noqa: E402
 
 from app.db.database import Base, engine  # noqa: E402
 
+# Organizations the tests use by name. Every org_id is a foreign key to organizations, so a tenant must exist
+# before rows can belong to it; a test that needs a fresh tenant creates its own (tests/db_cleanup.ensure_orgs).
+TEST_ORG_IDS = (
+    "org-default",
+    "org-alpha",
+    "org-beta",
+    "org-phase3",
+    "org-fk",
+    "org-rbac",
+    "org-polish",
+    "org-ws-cov",
+    "org-other-tenant",
+    "org-mig11",
+)
+
+
+def _create_test_organizations():
+    from app.db.database import SessionLocal
+    from tests.db_cleanup import ensure_orgs
+
+    with SessionLocal() as db:
+        ensure_orgs(db, *TEST_ORG_IDS)
+
 
 @pytest.fixture(scope="session", autouse=True)
 def isolated_test_database():
@@ -19,6 +42,7 @@ def isolated_test_database():
 
     Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
+    _create_test_organizations()
     yield
     Base.metadata.drop_all(bind=engine)
     if TEST_DB_FILE.exists():

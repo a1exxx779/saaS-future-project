@@ -33,12 +33,14 @@ from app.services.audit import (
     verify_org_audit_chain,
 )
 from tests.agent_fakes import FakeCluster
+from tests.db_cleanup import ensure_orgs
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
 def _seed_admin(org_id: str) -> tuple[UserDB, str]:
     db = SessionLocal()
+    ensure_orgs(db, org_id)
     u_id = f"usr-{uuid.uuid4().hex[:8]}"
     email = f"{u_id}@prb.test"
     try:
@@ -64,6 +66,7 @@ def _seed_agent_cluster(org_id: str, name: str) -> tuple[str, str]:
     c_id = f"cluster-{uuid.uuid4().hex[:8]}"
     token = f"zq_live_{uuid.uuid4().hex}"
     db = SessionLocal()
+    ensure_orgs(db, org_id)
     try:
         db.add(ClusterDB(id=c_id, name=name, org_id=org_id, is_mock=False, connection_mode="agent-push"))
         db.add(
@@ -238,6 +241,7 @@ def test_h9_h10_backend_dockerfile_git_and_nginx_proxy_hardening():
 def test_h4_audit_v2_hash_includes_created_at_and_mixed_v1_chain_verifies():
     org_id = f"org-v2-{uuid.uuid4().hex[:6]}"
     db = SessionLocal()
+    ensure_orgs(db, org_id)
     try:
         # Legacy v1 genesis row (as written by pre-PR-B code / Alembic 009 backfill)
         legacy_id = f"aud-{uuid.uuid4().hex[:10]}"

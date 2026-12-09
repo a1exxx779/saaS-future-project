@@ -24,6 +24,7 @@ from app.db.models import AuditLogDB, UserDB
 from app.main import app
 from app.services.audit import backfill_audit_hash_chain, record_audit_event, verify_org_audit_chain
 from app.services.audit_anchor import build_all_audit_anchors, build_audit_anchor, verify_audit_anchor
+from tests.db_cleanup import ensure_orgs
 
 ROOT = Path(__file__).resolve().parents[2]
 STRONG = "s3cure-random-secret-value-0123456789abcdef"
@@ -34,6 +35,7 @@ def _new_org(prefix: str = "org-pre") -> str:
 
 
 def _seed_chain(db, org_id: str, n: int) -> list[AuditLogDB]:
+    ensure_orgs(db, org_id)
     rows = []
     for i in range(n):
         row = record_audit_event(db, action=f"TEST_EVENT_{i}", org_id=org_id, actor_id="usr-x", target=f"t{i}")
@@ -126,6 +128,7 @@ def test_raw_sql_update_delete_and_bulk_delete_are_rejected_by_database():
 def test_legacy_backfill_update_is_still_allowed():
     org_id = _new_org("org-legacy")
     db = SessionLocal()
+    ensure_orgs(db, org_id)
     try:
         db.execute(
             text(
@@ -272,6 +275,7 @@ def test_anchor_rejects_tampering_wrong_org_and_wrong_key(monkeypatch):
 def test_anchor_endpoints_are_admin_scoped_and_round_trip():
     org_id = _new_org()
     db = SessionLocal()
+    ensure_orgs(db, org_id)
     u_id = f"usr-{uuid.uuid4().hex[:8]}"
     db.add(
         UserDB(

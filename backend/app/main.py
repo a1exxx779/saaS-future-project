@@ -374,12 +374,8 @@ def prometheus_metrics(
     cluster_q = db.query(ClusterDB)
     incident_q = db.query(IncidentDB).filter(IncidentDB.status == "ACTIVE")
     if scoped_org_id:
-        if scoped_org_id == "org-default":
-            cluster_q = cluster_q.filter((ClusterDB.org_id == scoped_org_id) | (ClusterDB.org_id.is_(None)))
-            incident_q = incident_q.filter((IncidentDB.org_id == scoped_org_id) | (IncidentDB.org_id.is_(None)))
-        else:
-            cluster_q = cluster_q.filter(ClusterDB.org_id == scoped_org_id)
-            incident_q = incident_q.filter(IncidentDB.org_id == scoped_org_id)
+        cluster_q = cluster_q.filter(ClusterDB.org_id == scoped_org_id)
+        incident_q = incident_q.filter(IncidentDB.org_id == scoped_org_id)
 
     clusters = cluster_q.all()
     total_clusters = len(clusters)

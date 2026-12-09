@@ -22,7 +22,7 @@ from app.services.restart_impact import (
     UNKNOWN,
     assess_restart_impact,
 )
-from tests.db_cleanup import purge_clusters
+from tests.db_cleanup import ensure_orgs, purge_clusters
 
 client = TestClient(app)
 POD = "payment-api-7b89f5d69-x92kl"
@@ -92,6 +92,7 @@ def test_cluster_api_and_self_heal_report_the_measured_impact():
     prev = dict(app.dependency_overrides)
     app.dependency_overrides[require_current_user] = lambda: user
     db = SessionLocal()
+    ensure_orgs(db, org_id)
     try:
         db.add(ClusterDB(id=cid, org_id=org_id, name="Impact", overall_status="Warning", is_mock=True,
                          raw_telemetry_json=json.dumps(telemetry)))

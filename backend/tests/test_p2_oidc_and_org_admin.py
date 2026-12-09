@@ -17,10 +17,12 @@ from app.db.audit_guard import purge_audit_logs_for_orgs
 from app.db.database import SessionLocal
 from app.db.models import ClusterDB, OrgInviteDB, OrgSettingDB, UserDB
 from app.main import app
+from tests.db_cleanup import ensure_orgs
 
 
 def _seed_user(org_id: str, role: str = "admin", password: str = "TestPass123!") -> tuple[UserDB, str, str]:
     db = SessionLocal()
+    ensure_orgs(db, org_id)
     u_id = f"usr-{uuid.uuid4().hex[:8]}"
     email = f"{u_id}@acme.test"
     try:

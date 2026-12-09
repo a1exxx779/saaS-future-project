@@ -16,10 +16,12 @@ from app.db.database import SessionLocal
 from app.db.models import AuditLogDB, ClusterDB, IncidentDB, RemediationPolicyDB, UserDB
 from app.main import app
 from app.services.audit import GENESIS_HASH, record_audit_event, verify_org_audit_chain
+from tests.db_cleanup import ensure_orgs
 
 
 def _seed_admin(org_id: str) -> tuple[UserDB, str]:
     db = SessionLocal()
+    ensure_orgs(db, org_id)
     u_id = f"usr-{uuid.uuid4().hex[:8]}"
     email = f"{u_id}@zelqora.test"
     try:

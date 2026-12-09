@@ -140,8 +140,6 @@ def expected_hash_for_row(row: Any, org_fallback: str = "org-default") -> str:
 
 
 def org_audit_rows_query(db: Session, org_id: str):
-    if org_id == "org-default":
-        return db.query(AuditLogDB).filter((AuditLogDB.org_id == org_id) | (AuditLogDB.org_id.is_(None)))
     return db.query(AuditLogDB).filter(AuditLogDB.org_id == org_id)
 
 

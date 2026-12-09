@@ -2,7 +2,6 @@ import logging
 import re
 from typing import Any, Dict, List, Optional
 
-from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.db.models import ClusterDB, IncidentMemoryDB, utc_now_str
@@ -41,30 +40,8 @@ def _resolve_memory_org_id(db: Session, org_id: Optional[str] = None, cluster_id
 
 
 def _scoped_memory_query(db: Session, eff_org_id: str):
-    if eff_org_id == "org-default":
-        other_org_cluster_ids = [
-            r[0]
-            for r in db.query(ClusterDB.id)
-            .filter(ClusterDB.org_id.isnot(None), ClusterDB.org_id != "org-default")
-            .all()
-        ]
-        q = db.query(IncidentMemoryDB).filter(
-            or_(IncidentMemoryDB.org_id == "org-default", IncidentMemoryDB.org_id.is_(None))
-        )
-        if other_org_cluster_ids:
-            q = q.filter(
-                or_(
-                    IncidentMemoryDB.cluster_id.is_(None),
-                    ~IncidentMemoryDB.cluster_id.in_(other_org_cluster_ids),
-                )
-            )
-        return q
-
-    org_cluster_ids = [r[0] for r in db.query(ClusterDB.id).filter(ClusterDB.org_id == eff_org_id).all()]
-    if org_cluster_ids:
-        return db.query(IncidentMemoryDB).filter(
-            or_(IncidentMemoryDB.org_id == eff_org_id, IncidentMemoryDB.cluster_id.in_(org_cluster_ids))
-        )
+    # A memory carries the organization of the cluster it was learned on (org_id NOT NULL, foreign key); matching
+    # on cluster ids as well could return another organization's memory recorded against a reused cluster id.
     return db.query(IncidentMemoryDB).filter(IncidentMemoryDB.org_id == eff_org_id)
 
 

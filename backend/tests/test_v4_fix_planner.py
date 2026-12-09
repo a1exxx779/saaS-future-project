@@ -38,7 +38,7 @@ from app.services.fix_planner import (
 )
 from app.services.remediation_policy import evaluate_and_queue_remediation, upsert_cluster_policy
 from app.services.self_healing import compute_scaled_memory_limit, execute_self_healing
-from tests.db_cleanup import purge_clusters
+from tests.db_cleanup import ensure_orgs, purge_clusters
 
 client = TestClient(app)
 POD = "checkout-api-7b89f5d69-x92kl"
@@ -316,6 +316,7 @@ def test_cluster_api_returns_one_plan_per_issue_and_demo_fixes_say_simulated():
     prev = dict(app.dependency_overrides)
     _with_user(org_id)
     db = SessionLocal()
+    ensure_orgs(db, org_id)
     try:
         db.add(ClusterDB(id=cid, org_id=org_id, name="FP", overall_status="Warning", is_mock=True,
                          raw_telemetry_json=json.dumps(telemetry)))
@@ -347,6 +348,7 @@ def test_kubeconfig_cluster_gets_the_command_instead_of_a_queue_that_never_runs(
     prev = dict(app.dependency_overrides)
     _with_user(org_id)
     db = SessionLocal()
+    ensure_orgs(db, org_id)
     try:
         db.add(ClusterDB(id=cid, org_id=org_id, name="Direct", overall_status="Warning", is_mock=False,
                          connection_mode="kubeconfig", kubeconfig_content="encrypted"))
