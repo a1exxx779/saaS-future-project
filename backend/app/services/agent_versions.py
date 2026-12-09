@@ -1,0 +1,51 @@
+"""Whether a cluster's agent is recent enough for what the server expects of it (roadmap item 24, part B).
+
+The server works with older agents, but some fixes are only safe or complete with a newer one. The latest version
+is the agent this server ships (push_agent.AGENT_VERSION), so it can't drift from the code.
+"""
+
+from __future__ import annotations
+
+from typing import Optional
+
+from app.agent.push_agent import AGENT_VERSION
+
+# Agents below this can replace a failed fix with a pod delete; their fixes are never shown as verified.
+MIN_VERIFIED_FIXES_VERSION = "1.2.0"
+
+# What each version added that a user would miss, oldest first: (version, what an older agent doesn't do).
+_ADDED = [
+    ("1.2.0", "Fixes are applied to the pod's real owner and only count as fixed once the error is gone."),
+    ("1.3.0", "Memory is never raised above the largest node, and OnDelete StatefulSets and DaemonSets get fixed."),
+]
+
+
+def _parse(version: Optional[str]) -> Optional[tuple[int, ...]]:
+    raw = str(version or "").strip().lstrip("vV")
+    parts = raw.split(".")
+    if len(parts) != 3 or not all(p.isdigit() for p in parts):
+        return None
+    return tuple(int(p) for p in parts)
+
+
+def agent_update_info(version: Optional[str], connection_mode: Optional[str], is_mock: Optional[bool]) -> Optional[dict]:
+    """None for a cluster without an agent; otherwise its version state.
+
+    `state` is "current", "outdated" (`severity` "critical" below MIN_VERIFIED_FIXES_VERSION, else "warning") or
+    "unknown" (no telemetry yet, or a version this server can't read). `missing` lists what updating would add.
+    """
+    if is_mock or connection_mode != "agent-push":
+        return None
+    latest = _parse(AGENT_VERSION)
+    current = _parse(version)
+    info = {"current": str(version)[:32] if version else None, "latest": AGENT_VERSION, "missing": [], "severity": None}
+    if current is None:
+        return {**info, "state": "unknown"}
+    if current >= latest:
+        return {**info, "state": "current"}
+    return {
+        **info,
+        "state": "outdated",
+        "severity": "critical" if current < _parse(MIN_VERIFIED_FIXES_VERSION) else "warning",
+        "missing": [what for added_in, what in _ADDED if current < _parse(added_in)],
+    }

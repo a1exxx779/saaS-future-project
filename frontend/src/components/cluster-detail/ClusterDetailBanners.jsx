@@ -18,6 +18,31 @@ import {
 import { inferDeploymentName } from '../../utils/deploymentName';
 import { describeRemediationStatus } from '../../utils/remediationStatus';
 
+const UPGRADE_HINT =
+  "To update, run the Helm install command again with this release's chart (Docs > Quickstart, option A), " +
+  'or apply the current manifest again if you installed it with kubectl.';
+
+/** Tells the user when the cluster's agent is older than this server expects (agent_update from the API). */
+export function AgentUpdateBanner({ update }) {
+  if (!update || update.state !== 'outdated') return null;
+  const critical = update.severity === 'critical';
+  return (
+    <div className={`zq-banner ${critical ? 'zq-banner--critical' : 'zq-banner--warning'}`} role="status">
+      <strong>
+        {critical
+          ? `This cluster's agent (v${update.current}) is out of date: its fixes can't be verified.`
+          : `This cluster's agent (v${update.current}) is older than the current v${update.latest}.`}
+      </strong>
+      <ul className="zq-banner__list">
+        {(update.missing || []).map((what) => (
+          <li key={what}>{what}</li>
+        ))}
+      </ul>
+      <div>{UPGRADE_HINT}</div>
+    </div>
+  );
+}
+
 const TONE_BADGE = { ok: 'badge-healthy', warn: 'badge-warning', bad: 'badge-critical', pending: 'badge-warning' };
 
 /**
@@ -69,6 +94,8 @@ export function ClusterDetailBanners({
           </div>
         </div>
       )}
+
+      <AgentUpdateBanner update={cluster.agent_update} />
 
       {healingLoading && (
         <div className="zq-banner zq-banner--info">

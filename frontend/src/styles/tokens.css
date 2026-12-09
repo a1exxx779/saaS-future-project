@@ -204,6 +204,17 @@
   border: 1px solid var(--status-critical);
 }
 
+.zq-banner__list {
+  margin: var(--space-2) 0;
+  padding-left: var(--space-5);
+}
+
+.zq-agent-version-state {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
 .zq-banner--subtle {
   background: rgba(15, 23, 42, 0.75);
   border: 1px solid rgba(59, 130, 246, 0.25);

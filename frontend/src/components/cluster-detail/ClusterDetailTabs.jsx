@@ -155,7 +155,14 @@ export function ClusterSecurityTab({
           <div style={{ background: 'rgba(0,0,0,0.4)', padding: '12px 16px', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
             <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Agent Version:</span>
             <div style={{ fontSize: '0.95rem', fontWeight: 600, color: '#C084FC', marginTop: '4px', fontFamily: 'monospace' }}>
-              {cluster.agent_version ? `v${String(cluster.agent_version).replace(/^v/, '')}` : 'v1.1.0'}
+              {cluster.agent_version ? `v${String(cluster.agent_version).replace(/^v/, '')}` : 'Unknown'}
+            </div>
+            <div className="zq-agent-version-state">
+              {cluster.agent_update?.state === 'outdated'
+                ? `Update available: v${cluster.agent_update.latest}`
+                : cluster.agent_update?.state === 'current'
+                  ? 'Up to date'
+                  : 'Not reported yet'}
             </div>
           </div>
         </div>
