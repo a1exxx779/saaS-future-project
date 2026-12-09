@@ -288,7 +288,7 @@ async def stream_live_telemetry_events(
     max_events: Optional[int] = None,
     user: UserDB = Depends(require_stream_user),
 ):
-    """Server-Sent Events (SSE) stream for sub-10ms real-time org-scoped cluster telemetry updates."""
+    """Server-Sent Events (SSE) stream of real-time, org-scoped cluster telemetry updates."""
     user_org_id = getattr(user, "org_id", None) or "org-default"
     queue = broadcaster.subscribe()
 

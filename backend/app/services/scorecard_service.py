@@ -37,6 +37,19 @@ def parse_incident_dt(ts_str: Optional[object]) -> Optional[datetime]:
         return None
 
 
+def incidents_in_window(incidents: list[IncidentDB], window_start: datetime) -> list[IncidentDB]:
+    """Active incidents, plus resolved ones that ended inside the window (or whose timestamps cannot be read)."""
+    kept = []
+    for inc in incidents:
+        if inc.status == "ACTIVE":
+            kept.append(inc)
+        elif inc.status == "RESOLVED":
+            resolved_dt = parse_incident_dt(inc.resolved_at)
+            if resolved_dt is None or resolved_dt >= window_start:
+                kept.append(inc)
+    return kept
+
+
 def compute_incident_mttr_and_uptime(
     incidents: list[IncidentDB],
     window_days: int = 30,
@@ -167,19 +180,30 @@ def build_cluster_scorecard(db: Session, cluster_id: str, user: UserDB) -> dict[
     """Builds the measured incident and MTTR scorecard for a single cluster (last 30 days, or since it was added)."""
     caller_org = user.org_id or "org-default"
     cluster = db.query(ClusterDB).filter(ClusterDB.id == cluster_id).first()
-    if cluster is not None and (cluster.org_id or "org-default") != caller_org:
+    # A missing cluster is a 404 too: building a scorecard for it would report a perfect record for nothing.
+    if cluster is None or (cluster.org_id or "org-default") != caller_org:
         raise HTTPException(status_code=404, detail=f"Cluster '{cluster_id}' not found.")
-    cluster_name = cluster.name if cluster else "Cluster"
 
+    now = datetime.now(timezone.utc)
+    window_days = 30
     incidents = scoped_query(db, IncidentDB, user).filter(IncidentDB.cluster_id == cluster_id).all()
-    stats = compute_incident_mttr_and_uptime(incidents, observed_since=cluster.created_at if cluster else None)
+    incidents = incidents_in_window(incidents, now - timedelta(days=window_days))
+    stats = compute_incident_mttr_and_uptime(incidents, window_days=window_days, observed_since=cluster.created_at, now=now)
+
+    offline = cluster.overall_status == "Offline"
+    if offline:
+        # Same rule as the fleet report: with no current telemetry the figure cannot be measured.
+        incident_free_pct, incident_free_str, incident_status = None, "N/A", "CLUSTER_OFFLINE"
+    else:
+        incident_free_pct, incident_free_str = stats["incident_free_pct"], stats["incident_free_str"]
+        incident_status = "OPEN_INCIDENTS" if stats["active_count"] else "NO_OPEN_INCIDENTS"
 
     return {
         "cluster_id": cluster_id,
-        "cluster_name": cluster_name,
-        "incident_free_pct": stats["incident_free_pct"],
-        "incident_free_percentage": stats["incident_free_str"],
-        "incident_status": "OPEN_INCIDENTS" if stats["active_count"] else "NO_OPEN_INCIDENTS",
+        "cluster_name": cluster.name,
+        "incident_free_pct": incident_free_pct,
+        "incident_free_percentage": incident_free_str,
+        "incident_status": incident_status,
         "incidents_detected": stats["active_count"] + stats["resolved_count"],
         "incidents_active": stats["active_count"],
         "incidents_resolved": stats["resolved_count"],

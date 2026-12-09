@@ -66,3 +66,35 @@ describe('ScorecardModal shows measured values only', () => {
     expect(screen.queryByText(/nullm/)).not.toBeInTheDocument();
   });
 });
+
+describe('ScorecardModal without a connected cluster', () => {
+  beforeEach(() => {
+    apiFetch.mockReset();
+  });
+
+  it('does not query a made-up cluster id and shows no figures', async () => {
+    render(<ScorecardModal clusterId={undefined} onClose={vi.fn()} />);
+    expect(await screen.findByText('No cluster connected')).toBeInTheDocument();
+    expect(apiFetch).not.toHaveBeenCalled();
+    expect(screen.queryByText(/100(\.00)?%/)).not.toBeInTheDocument();
+  });
+
+  it('labels an offline cluster instead of showing a percentage', async () => {
+    apiFetch.mockImplementation(() =>
+      ok({
+        cluster_id: 'c-off',
+        cluster_name: 'c-off',
+        incident_free_percentage: 'N/A',
+        incident_status: 'CLUSTER_OFFLINE',
+        incidents_detected: 1,
+        incidents_resolved: 0,
+        incidents_unmeasured: 0,
+        mean_time_to_recover_minutes: null,
+        shareable_url: null,
+      }),
+    );
+    render(<ScorecardModal clusterId="c-off" onClose={vi.fn()} />);
+    expect(await screen.findByText(/CLUSTER OFFLINE/)).toBeInTheDocument();
+    expect(apiFetch).toHaveBeenCalledWith('/api/v1/scorecard/c-off');
+  });
+});

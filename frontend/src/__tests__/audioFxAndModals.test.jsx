@@ -180,7 +180,7 @@ describe('migrated modals accessible dialog behavior', () => {
 
     const { unmount: u3 } = render(<ScorecardModal clusterId="prod-01" onClose={vi.fn()} />);
     await waitFor(() => {
-      expect(screen.getByText('PROD-01')).toBeInTheDocument();
+      expect(screen.getByText('prod-01')).toBeInTheDocument();
     });
     u3();
   });

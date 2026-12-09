@@ -415,9 +415,6 @@ export default function FaqPage({ onOpenCopilot, onOpenDocs }) {
             <h2 style={{ fontSize: '1.4rem', fontWeight: 800, color: '#FFFFFF', margin: 0 }}>
               ZELQORA Knowledge Base & FAQ
             </h2>
-            <span className="badge" style={{ background: 'rgba(16, 185, 129, 0.15)', border: '1px solid rgba(16, 185, 129, 0.3)', color: '#34D399', fontSize: '0.72rem' }}>
-              Enterprise Certified
-            </span>
           </div>
           <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', margin: 0, maxWidth: '680px', lineHeight: '1.45' }}>
             Authoritative, jargon-free answers on security, zero-downtime 1-click self-healing, multi-cloud egress, and FinOps cost radar.
