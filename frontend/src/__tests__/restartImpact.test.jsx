@@ -69,11 +69,16 @@ describe('ClusterIssuesTab', () => {
     status: 'CrashLoopBackOff',
     restart_count: 3,
     restart_impact: single,
+    fix_plan: {
+      kind: 'crash_loop', problem: 'The container keeps crashing on start.', action: 'restart', automatic: true,
+      fix: 'Restart the pods.', command: 'kubectl rollout restart deployment/payment-api -n prod',
+      needs_approval: false, may_not_help: true,
+    },
   };
 
   it('shows the restart impact next to the heal button', () => {
     render(<ClusterIssuesTab {...baseProps} cluster={{ cluster_id: 'c1', is_mock: false, issues: [issue] }} />);
-    expect(screen.getByRole('note')).toHaveTextContent('Brief interruption possible');
+    expect(screen.getByRole('note', { name: /Restart impact/ })).toHaveTextContent('Brief interruption possible');
   });
 
   it('shows no invented numbers or sample pods for a real cluster', () => {

@@ -306,6 +306,10 @@ def evaluate_and_queue_remediation(
                 "reason": f"Namespace '{target_ns}' is not in policy allowed_namespaces{protected}",
             }
 
+    # Removing finalizers skips the cleanup they guard (often a storage detach): never without a person's OK.
+    if canonical_action == "clear_finalizers" and initiated_by == "ai" and mode == "auto":
+        mode = "approve"
+
     allowed_acts = {normalize_action_name(a) for a in policy["allowed_actions"]}
     if "*" not in policy["allowed_actions"] and canonical_action not in allowed_acts:
         return {

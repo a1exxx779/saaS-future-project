@@ -30,7 +30,8 @@ def _as_int(value: Any) -> Optional[int]:
         return None
 
 
-def _find_deployment(deployments: Iterable[Any], namespace: str, target: str) -> Optional[dict]:
+def find_deployment(deployments: Iterable[Any], namespace: str, target: str) -> Optional[dict]:
+    """The reported deployment named `target`, or the one that owns pod `target`, in `namespace`."""
     by_key = {
         (d.get("namespace") or "default", d.get("name")): d
         for d in deployments or []
@@ -52,7 +53,7 @@ def assess_restart_impact(
         namespace, target = "kube-system", "coredns"
     namespace = namespace or "default"
 
-    dep = _find_deployment(deployments, namespace, target) if target and target not in ("all", "target-workload") else None
+    dep = find_deployment(deployments, namespace, target) if target and target not in ("all", "target-workload") else None
     replicas = _as_int(dep.get("replicas")) if dep else None
     ready = _as_int(dep.get("ready_replicas")) if dep else None
     if dep is None or replicas is None or ready is None:

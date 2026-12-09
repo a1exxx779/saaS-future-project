@@ -138,6 +138,11 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
     expect(seeded.issues[0].pod_name).toBe('payment-processor-7b89f5d69-x92kl');
     expect(seeded.issues[0].status).toBe('CrashLoopBackOff');
     expect(seeded.issues[0].deployment_revision).toBe('3');
+    // One plan decides the fix: a crash loop with no rollout in progress gets a restart that says it may not help.
+    expect(seeded.issues[0].fix_plan.kind).toBe('crash_loop');
+    expect(seeded.issues[0].fix_plan.action).toBe('restart');
+    expect(seeded.issues[0].action_type).toBe('restart');
+    expect(seeded.issues[0].kubectl_fix_cmd).toBe('kubectl rollout restart deployment/payment-processor -n finance');
     expect(seeded.namespaces.map((n) => n.namespace)).toContain('finance');
   });
 
@@ -268,7 +273,7 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
   // ---------------------------------------------------------------------------
   // 3. CORE HERO FUNCTIONALITY (1-CLICK SELF-HEALING & ACTIONS)
   // ---------------------------------------------------------------------------
-  test('Cluster Card Quick Action triggers 1-Click Self-Heal with real-time feedback', async ({ page }) => {
+  test('Cluster Card Quick Action sends the planned fix and keeps the real status', async ({ page }) => {
     await page.goto('/');
     await ensureReady(page);
 
@@ -276,18 +281,16 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
     await page.locator('.sidebar-item').filter({ hasText: 'CLUSTERS' }).click();
     await expect(page.getByText(/Fleet Clusters/i)).toBeVisible();
 
-    // Locate the 1-Click Self-Heal quick action button on the cluster card
-    const selfHealBtn = page.getByRole('button', { name: /⚡ 1-Click Self-Heal/i }).first();
+    // The seeded crash loop's plan is a restart; the button says so
+    const selfHealBtn = page.getByRole('button', { name: /Try a Restart/i }).first();
     await expect(selfHealBtn).toBeVisible();
-
-    // Click to execute zero-downtime self-healing
     await selfHealBtn.click();
 
-    // Verify it transitions to Remediated state
-    await expect(page.getByText(/Remediated/i).first()).toBeVisible();
+    // Sending a fix doesn't make the cluster healthy: the button reports what happened, nothing more
+    await expect(page.getByText(/Fix sent|Awaiting Approval/i).first()).toBeVisible();
   });
 
-  test('Cluster Detail Modal opens and provides header 1-Click Self-Heal action', async ({ page }) => {
+  test('Cluster Detail Modal shows the plan and the header heal action', async ({ page }) => {
     await page.goto('/');
     await ensureReady(page);
 
@@ -299,15 +302,16 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
     const inspectBtn = page.getByRole('button', { name: /Inspect →/i }).first();
     await inspectBtn.click();
 
-    // Verify modal header has the 1-Click Self-Heal action button
-    const modalHealBtn = page.locator('.modal-header button').filter({ hasText: /⚡ 1-Click Self-Heal/i }).first();
+    // Each failing pod says what is wrong and what the button does
+    await expect(page.getByRole('note', { name: 'Self-heal plan' }).first()).toContainText("What's wrong:");
+
+    // Modal header heals the first pod that has an automatic fix
+    const modalHealBtn = page.locator('.modal-header button').filter({ hasText: /Try a Restart/i }).first();
     await expect(modalHealBtn).toBeVisible();
-    
-    // Click header self-heal action
     await modalHealBtn.click();
 
-    // Verify confirmation feedback appears
-    await expect(page.getByText(/Remediation|Fleet Telemetry Inspector/i).first()).toBeVisible();
+    // The result banner says the fix was sent (or is waiting for approval), not that it worked
+    await expect(page.getByText(/Fix sent to the agent|Fix waiting for approval|Latest fix/i).first()).toBeVisible();
   });
 
   // ---------------------------------------------------------------------------
@@ -338,7 +342,7 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
   // ---------------------------------------------------------------------------
   // 5. AI SRE COPILOT CHAT & HUMAN-IN-THE-LOOP ACTION CARD
   // ---------------------------------------------------------------------------
-  test('AI Copilot Chat renders Human-in-the-Loop 1-Click Self-Heal Action Card', async ({ page }) => {
+  test('AI Copilot Chat proposes the planned fix in a Human-in-the-Loop Action Card', async ({ page }) => {
     await page.goto('/');
     await ensureReady(page);
 
@@ -351,7 +355,7 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
 
     // Send inquiry about pod remediation
     const input = page.getByPlaceholder(/Ask SRE Copilot/i);
-    await input.fill('How do I fix an OOMKilled pod?');
+    await input.fill('Why is payment-processor crashing?');
     await input.press('Enter');
 
     // Verify the AI proposed remediation card appears with the Approve button

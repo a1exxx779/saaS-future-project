@@ -5,7 +5,7 @@ import { soundFx } from '../utils/audioFx';
 import BranchCombobox from './BranchCombobox';
 import Modal from './Modal';
 
-export default function GitOpsDriftModal({ clusters = [], onClose, triggerToast = null }) {
+export default function GitOpsDriftModal({ onClose, triggerToast = null }) {
   const [loading, setLoading] = useState(true);
   const [driftData, setDriftData] = useState(null);
   const [syncingId, setSyncingId] = useState(null);
@@ -98,34 +98,20 @@ export default function GitOpsDriftModal({ clusters = [], onClose, triggerToast 
     fetchDrift(newBranch);
   };
 
+  // A rollout restart re-creates pods from the live spec, so it can't undo drift from Git. Until ZELQORA can apply
+  // Git manifests, "sync" copies the command that brings the live object back to the Git version.
   const executeDriftReconcile = async (drift) => {
-    const clusterName = drift.cluster_name || drift.cluster;
     const resourceName = drift.resource_name || drift.deployment || 'workload';
-    const namespace = drift.namespace || 'default';
-    const matchingCluster = (clusters || []).find(
-      (c) => c.name === clusterName || (c.cluster_id || c.id) === drift.cluster_id
-    );
-
-    if (!matchingCluster || String(resourceName).startsWith('configmap/')) {
-      if (drift.gitops_sync_command && navigator?.clipboard?.writeText) {
-        navigator.clipboard.writeText(drift.gitops_sync_command).catch(() => {});
-      }
-      if (triggerToast) {
-        triggerToast(`Copied GitOps sync command for ${resourceName} to clipboard.`, 'info');
-      }
-      return 'COPIED';
+    if (!drift.gitops_sync_command) {
+      throw new Error(`No sync command is known for ${resourceName}.`);
     }
-
-    const cid = matchingCluster.cluster_id || matchingCluster.id;
-    const res = await apiFetch(
-      `/api/v1/clusters/${encodeURIComponent(cid)}/self-heal?pod_name=${encodeURIComponent(resourceName)}&namespace=${encodeURIComponent(namespace)}&action=restart`,
-      { method: 'POST' }
-    );
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok || ['BLOCKED_BY_POLICY', 'THROTTLED', 'FAILED', 'ERROR'].includes(data?.status)) {
-      throw new Error(data?.detail || data?.policy_reason || data?.message || `Reconcile rejected (HTTP ${res.status})`);
+    if (navigator?.clipboard?.writeText) {
+      await navigator.clipboard.writeText(drift.gitops_sync_command).catch(() => {});
     }
-    return data?.status || 'QUEUED';
+    if (triggerToast) {
+      triggerToast(`Copied the command that syncs ${resourceName} to Git. Run it against the cluster.`, 'info');
+    }
+    return 'COPIED';
   };
 
   const handleSyncDrift = async (drift) => {
@@ -152,33 +138,18 @@ export default function GitOpsDriftModal({ clusters = [], onClose, triggerToast 
 
   const handleSyncAll = async () => {
     if (!driftData?.drifts?.length) return;
-    soundFx.playHealSweep();
-    setSyncingId('ALL');
-    const reconciled = new Set(syncedIds);
-    let pendingCount = 0;
-    let errorMsg = null;
-    for (const d of driftData.drifts) {
-      const id = (d.cluster_name || d.cluster) + '-' + (d.resource_name || d.deployment);
-      if (reconciled.has(id)) continue;
-      try {
-        const status = await executeDriftReconcile(d);
-        if (status === 'PENDING_APPROVAL') {
-          pendingCount += 1;
-        } else {
-          reconciled.add(id);
-        }
-      } catch (err) {
-        errorMsg = err.message;
-      }
+    soundFx.playClick();
+    const commands = driftData.drifts.map((d) => d.gitops_sync_command).filter(Boolean);
+    if (!commands.length) {
+      if (triggerToast) triggerToast('No sync commands are known for these drifts.', 'error');
+      return;
     }
-    setSyncedIds(reconciled);
-    setSyncingId(null);
-    if (errorMsg && triggerToast) {
-      triggerToast(errorMsg, 'error');
-    } else if (pendingCount > 0 && triggerToast) {
-      triggerToast(`${pendingCount} reconciliation task(s) queued for approval (/approvals).`, 'warning');
-    } else {
-      soundFx.playSuccess();
+    if (navigator?.clipboard?.writeText) {
+      await navigator.clipboard.writeText(commands.join('\n')).catch(() => {});
+    }
+    setSyncedIds(new Set(driftData.drifts.map((d) => (d.cluster_name || d.cluster) + '-' + (d.resource_name || d.deployment))));
+    if (triggerToast) {
+      triggerToast(`Copied ${commands.length} sync command(s). Run them against the clusters to match Git.`, 'info');
     }
   };
 
@@ -396,7 +367,7 @@ export default function GitOpsDriftModal({ clusters = [], onClose, triggerToast 
               }}
             >
               <Sparkles size={14} />
-              <span>{syncingId === 'ALL' ? 'Reconciling Fleet...' : driftData?.drifts?.length === syncedIds.size ? 'All Clusters Reconciled' : `Reconcile All to '${targetBranch}'`}</span>
+              <span>{driftData?.drifts?.length === syncedIds.size ? 'All sync commands copied' : `Copy all commands to sync with '${targetBranch}'`}</span>
             </button>
           </div>
         </div>
@@ -477,17 +448,17 @@ export default function GitOpsDriftModal({ clusters = [], onClose, triggerToast 
                       {isSynced ? (
                         <>
                           <CheckCircle2 size={13} color="#34D399" />
-                          <span>Reconciled</span>
+                          <span>Copied</span>
                         </>
                       ) : isSyncing ? (
                         <>
                           <RefreshCw size={13} className="spin" />
-                          <span>Reconciling...</span>
+                          <span>Copying...</span>
                         </>
                       ) : (
                         <>
                           <Sparkles size={13} />
-                          <span>Auto-Sync</span>
+                          <span>Copy sync command</span>
                         </>
                       )}
                     </button>

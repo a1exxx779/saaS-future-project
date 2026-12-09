@@ -320,7 +320,8 @@ def test_step15_policy_approvals_dynamic_memory_and_auto_rollback():
         items = [a for a in inbox_res.json()["approvals"] if a["cluster_id"] == cid]
         assert len(items) == 1
         act_id = items[0]["action_id"]
-        assert items[0]["target_memory_limit"] == "512Mi"
+        # The current limit isn't reported, so no target is sent: the agent raises the live limit by 50%.
+        assert items[0]["target_memory_limit"] is None
 
         # 5. Approve it -> transitions to PENDING, dispatched on next push
         app_res = client.post(f"/api/v1/remediations/{act_id}/approve")

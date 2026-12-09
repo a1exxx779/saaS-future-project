@@ -638,7 +638,6 @@ export default function App() {
 
       {showGitOpsModal && (
         <GitOpsDriftModal 
-          clusters={clusters}
           onClose={() => setShowGitOpsModal(false)}
           triggerToast={triggerToast}
         />

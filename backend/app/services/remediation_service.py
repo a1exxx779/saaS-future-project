@@ -23,11 +23,12 @@ from app.services.ai_copilot import diagnose_pod_issue
 from app.services.ai_gateway import (
     call_custom_ai_copilot,
     get_ai_config,
-    infer_action_type_from_issue,
     is_custom_ai_ready,
 )
 from app.services.ai_learning import enrich_deterministic_diagnosis_with_memory
+from app.services.analysis_worker import apply_diagnosis_to_issue
 from app.services.audit import record_audit_event
+from app.services.fix_planner import same_workload
 from app.services.observability_context_service import (
     fetch_pod_observability_context,
     is_observability_context_enabled,
@@ -124,7 +125,24 @@ def trigger_self_healing_service(
 
     action_id = None
     is_queued_or_ok = res.get("status") in ("SUCCESS", "QUEUED")
-    if dry_run or simulate_error:
+    is_direct_cluster = bool(cluster_obj and not cluster_obj.is_mock and not is_live_agent)
+    if is_direct_cluster and not (dry_run or simulate_error):
+        # Nothing in ZELQORA runs kubectl against a kubeconfig cluster: queuing here would wait forever.
+        command = res.get("executed_command") or res.get("proposed_command")
+        res.update(
+            {
+                "status": "MANUAL_REQUIRED",
+                "remote_agent_queued": False,
+                "action_id": None,
+                "verification_state": "NEEDS_AGENT",
+                "suggested_fix": command,
+                "message": (
+                    "This cluster is connected with a kubeconfig, not the in-cluster agent, so ZELQORA can't run "
+                    "fixes on it. Run the command yourself, or install the agent to fix it from here."
+                ),
+            }
+        )
+    elif dry_run or simulate_error:
         res["remote_agent_queued"] = False
         res["action_id"] = None
         res["verification_state"] = "FAILED"
@@ -192,13 +210,14 @@ def trigger_self_healing_service(
                 )
                 now_utc = utc_now_str()
                 for inc in open_incs:
-                    if (
-                        resolved_pod in ["target-workload", "all"]
-                        or inc.pod_name == resolved_pod
-                        or (inc.pod_name and inc.pod_name.startswith(resolved_pod))
-                    ):
+                    if resolved_pod in ["target-workload", "all"] or same_workload(inc.pod_name, resolved_pod):
                         inc.status = "RESOLVED"
                         inc.resolved_at = now_utc
+                act_rec = db.query(RemediationActionDB).filter(RemediationActionDB.id == action_id).first() if action_id else None
+                if act_rec is not None and act_rec.status == "PENDING":
+                    act_rec.status = "SIMULATED"
+                    act_rec.completed_at = now_utc
+                    act_rec.verification_details = "Demo cluster: the fix was simulated; nothing ran in a real cluster."
                 db.commit()
 
             res["remote_agent_queued"] = True
@@ -206,9 +225,10 @@ def trigger_self_healing_service(
             if is_live_agent:
                 res["verification_state"] = "QUEUED_FOR_AGENT"
             elif is_mock_cluster:
-                res["verification_state"] = "VERIFIED_HEALTHY"
+                res["verification_state"] = "SIMULATED"
+                res["message"] = f"Demo cluster: {resolved_action} simulated for {resolved_pod}. Nothing ran in a real cluster."
             else:
-                res["verification_state"] = "EXECUTED_DIRECT" if res.get("executed") else "QUEUED_NO_AGENT"
+                res["verification_state"] = "QUEUED_NO_AGENT"
 
     record_audit_event(
         db,
@@ -468,6 +488,7 @@ async def run_autonomous_ai_cluster_scan_service(
             issues_list = telemetry_dict.get("issues", []) or []
         except Exception:
             issues_list = []
+    reported_deployments = telemetry_dict.get("deployments") or [] if isinstance(telemetry_dict, dict) else []
 
     now_iso = datetime.now(timezone.utc).isoformat()
     diagnoses = []
@@ -527,26 +548,20 @@ async def run_autonomous_ai_cluster_scan_service(
                 container_name=p_container,
                 log_tail=p_logs,
                 recent_events=p_events,
+                deployments=reported_deployments,
+                restart_count=p_restarts or 0,
+                image=iss.get("image"),
+                deployment_revision=iss.get("deployment_revision"),
             )
             enrich_deterministic_diagnosis_with_memory(db, diag, p_status, p_reason, p_msg)
 
-        # LLM output is untrusted (its prompt includes workload logs): keep only a supported action name.
-        resolved_act = canonicalize_action(diag.get("action_type")) or infer_action_type_from_issue(
-            p_status, p_reason, p_msg, diag.get("kubectl_fix_cmd")
-        )
-        iss["root_cause"] = diag.get("root_cause")
-        iss["action_type"] = resolved_act
-        iss["suggested_action"] = diag.get("suggested_action")
-        iss["kubectl_fix_cmd"] = diag.get("kubectl_fix_cmd")
-        br = diag.get("blast_radius")
-        iss["blast_radius"] = br if isinstance(br, list) else ([br] if br else [])
-        iss["confidence_score"] = diag.get("confidence_score", 0.92)
-        iss["ai_provider"] = diag.get("ai_provider")
+        apply_diagnosis_to_issue(iss, diag, reported_deployments)
+        resolved_act = iss["action_type"]
         updated_issues.append(iss)
 
         act_id = None
-        policy_status = None
-        if auto_heal:
+        policy_status = None if resolved_act else "NO_AUTOMATIC_FIX"
+        if auto_heal and resolved_act:
             pol_res = evaluate_and_queue_remediation(
                 db=db,
                 cluster_id=cluster_id,
@@ -555,7 +570,7 @@ async def run_autonomous_ai_cluster_scan_service(
                 namespace=p_ns,
                 action_type=resolved_act,
                 reason=diag.get("root_cause") or f"Autonomous AI scan remediation for {p_name}",
-                current_memory_mb=iss.get("memory_usage_mb"),
+                current_memory_mb=iss.get("memory_limit_mb"),
                 respect_ai_toggle=False,
             )
             policy_status = pol_res.get("status")
@@ -579,8 +594,9 @@ async def run_autonomous_ai_cluster_scan_service(
                 "status": p_status,
                 "root_cause": diag.get("root_cause"),
                 "action_type": resolved_act,
-                "kubectl_fix_cmd": diag.get("kubectl_fix_cmd"),
-                "kubectl_command": diag.get("kubectl_fix_cmd"),
+                "kubectl_fix_cmd": iss["kubectl_fix_cmd"],
+                "kubectl_command": iss["kubectl_fix_cmd"],
+                "fix_plan": iss["fix_plan"],
                 "queued_action_id": act_id,
                 "policy_status": policy_status,
                 "ai_provider": diag.get("ai_provider"),

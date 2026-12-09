@@ -16,6 +16,9 @@ import {
   Zap,
 } from 'lucide-react';
 import { inferDeploymentName } from '../../utils/deploymentName';
+import { describeRemediationStatus } from '../../utils/remediationStatus';
+
+const TONE_BADGE = { ok: 'badge-healthy', warn: 'badge-warning', bad: 'badge-critical', pending: 'badge-warning' };
 
 /**
  * @param {{
@@ -50,6 +53,7 @@ export function ClusterDetailBanners({
   onNavigateApprovals = null,
 }) {
   const latestRemediation = remediationHistory && remediationHistory.length > 0 ? remediationHistory[0] : null;
+  const latestView = latestRemediation ? describeRemediationStatus(latestRemediation.status) : null;
   const affectedService =
     cluster.issues && cluster.issues[0]
       ? inferDeploymentName(cluster.issues[0].pod_name) || 'workload'
@@ -132,7 +136,8 @@ export function ClusterDetailBanners({
                         {sr.namespace}/{sr.pod_name} ({sr.status})
                       </strong>
                       <span style={{ color: 'var(--status-healthy-fg)', fontWeight: 600 }}>
-                        Action: {sr.action_type} {sr.queued_action_id ? `• Queued (#${sr.queued_action_id})` : ''}
+                        {sr.action_type ? `Action: ${sr.action_type}` : 'No automatic fix'}{' '}
+                        {sr.queued_action_id ? `• Queued (#${sr.queued_action_id})` : ''}
                       </span>
                     </div>
                     <div style={{ color: '#93C5FD' }}>
@@ -154,30 +159,22 @@ export function ClusterDetailBanners({
           <div className="zq-row" style={{ fontSize: 'var(--text-xs)' }}>
             <Activity size={16} color="#38BDF8" />
             <div>
-              <strong style={{ color: 'var(--text-primary)' }}>Latest Closed-Loop Remediation:</strong>{' '}
+              <strong style={{ color: 'var(--text-primary)' }}>Latest fix:</strong>{' '}
               <span style={{ color: 'var(--status-offline-fg)', fontFamily: 'var(--font-mono)' }}>
                 {latestRemediation.namespace}/{latestRemediation.pod_name} ({latestRemediation.action_type})
               </span>
+              {latestView.final && latestRemediation.verification_details && (
+                <div className="zq-status-detail">{latestRemediation.verification_details}</div>
+              )}
             </div>
           </div>
           <div className="zq-row">
             <span
-              className={`badge ${
-                latestRemediation.status === 'COMPLETED'
-                  ? 'badge-healthy'
-                  : latestRemediation.status === 'FAILED'
-                    ? 'badge-critical'
-                    : 'badge-warning'
-              }`}
+              className={`badge ${TONE_BADGE[latestView.tone]}`}
               style={{ fontSize: 'var(--text-2xs)', fontWeight: 700 }}
+              aria-live="polite"
             >
-              {latestRemediation.status === 'COMPLETED'
-                ? '✅ VERIFIED HEALTHY'
-                : latestRemediation.status === 'FAILED' || latestRemediation.status === 'REJECTED'
-                  ? '❌ VERIFICATION FAILED'
-                  : latestRemediation.status === 'PENDING_APPROVAL'
-                    ? '🛡️ AWAITING HUMAN APPROVAL'
-                    : '⏳ QUEUED FOR AGENT EXECUTION'}
+              {latestView.label}
             </span>
             <button
               type="button"
@@ -194,9 +191,12 @@ export function ClusterDetailBanners({
 
       {healingResult && (() => {
         const isPendingApproval = healingResult.status === 'PENDING_APPROVAL';
+        const isManual = healingResult.status === 'MANUAL_REQUIRED';
+        const isSimulated = healingResult.verification_state === 'SIMULATED';
         const isQueued = healingResult.status === 'QUEUED' || healingResult.status === 'QUEUED_FOR_AGENT';
         const isOk = healingResult.status === 'SUCCESS' || isQueued;
-        const bannerVariant = isPendingApproval
+        const showCommand = (healingResult.status === 'FAILED' || isManual) && healingResult.suggested_fix;
+        const bannerVariant = isPendingApproval || isManual
           ? 'zq-banner--warning'
           : isOk
             ? 'zq-banner--healthy'
@@ -205,7 +205,7 @@ export function ClusterDetailBanners({
           <div className={`zq-banner ${bannerVariant}`}>
             <div className="zq-between-start">
               <div className="zq-row">
-                {isPendingApproval ? (
+                {isPendingApproval || isManual ? (
                   <ShieldAlert size={20} color="var(--status-warning)" />
                 ) : isOk ? (
                   <Zap size={20} color="var(--status-healthy)" />
@@ -217,7 +217,7 @@ export function ClusterDetailBanners({
                     style={{
                       margin: 0,
                       fontSize: 'var(--text-base)',
-                      color: isPendingApproval
+                      color: isPendingApproval || isManual
                         ? 'var(--status-warning-fg)'
                         : isOk
                           ? 'var(--text-code)'
@@ -226,14 +226,18 @@ export function ClusterDetailBanners({
                     }}
                   >
                     {isPendingApproval
-                      ? 'Remediation Queued for Human Approval'
-                      : isQueued
-                        ? 'Remediation Queued for Agent Execution'
-                        : isOk
-                          ? 'Remediation Applied Successfully'
-                          : `Remediation Blocked: ${healingResult.error_category || healingResult.policy_reason || 'Execution Error'}`}
+                      ? 'Fix waiting for approval'
+                      : isManual
+                        ? 'Run this fix yourself'
+                        : isSimulated
+                          ? 'Fix simulated (demo cluster)'
+                          : isQueued
+                            ? 'Fix sent to the agent: the status above updates when it reports back'
+                            : isOk
+                              ? 'Fix applied'
+                              : `Fix not sent: ${healingResult.error_category || healingResult.policy_reason || 'Execution Error'}`}
                   </h4>
-                  <p style={{ margin: '4px 0 0 0', fontSize: 'var(--text-sm)', color: isPendingApproval ? '#FDE68A' : isOk ? '#E2E8F0' : '#FECACA' }}>
+                  <p style={{ margin: '4px 0 0 0', fontSize: 'var(--text-sm)', color: isPendingApproval || isManual ? '#FDE68A' : isOk ? '#E2E8F0' : '#FECACA' }}>
                     {healingResult.message || healingResult.policy_reason || healingResult.error_message}
                   </p>
                   {isPendingApproval && onNavigateApprovals && (
@@ -280,12 +284,12 @@ export function ClusterDetailBanners({
               >
                 <ShieldCheck size={16} />
                 <span>
-                  <strong>Blast Radius Safety:</strong> {healingResult.blast_radius}
+                  <strong>Effect on users:</strong> {healingResult.blast_radius}
                 </span>
               </div>
             )}
 
-            {healingResult.status === 'FAILED' && healingResult.suggested_fix && (
+            {showCommand && (
               <div style={{ marginTop: 'var(--space-3)' }}>
                 <div
                   className="zq-row"
@@ -298,7 +302,7 @@ export function ClusterDetailBanners({
                   }}
                 >
                   <Terminal size={14} color="#60A5FA" />
-                  <span>Recommended SRE Manual Override:</span>
+                  <span>{isManual ? 'Command to run:' : 'Run this instead:'}</span>
                 </div>
                 <div className="zq-code-row">
                   <code style={{ color: '#FDE68A' }}>{healingResult.suggested_fix}</code>

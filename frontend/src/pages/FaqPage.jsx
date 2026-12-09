@@ -142,15 +142,16 @@ const FAQ_DATA = [
     badgeColor: 'rgba(245, 158, 11, 0.2)',
     badgeBorder: 'rgba(245, 158, 11, 0.4)',
     badgeText: '#FBBF24',
-    question: 'What specific failure scenarios does 1-Click Self-Healing automatically resolve?',
-    tags: ['scenarios', 'oom', 'exit 137', 'imagepullbackoff', 'finalizers', 'terminating', 'coredns', 'dns', 'crashloop', 'self-healing'],
-    answer: `ZELQORA's deterministic engine inspects native Kubernetes container failure codes and automatically tailors the exact non-destructive fix:`,
+    question: 'Which errors does Self-Heal fix, and what does it do for each?',
+    tags: ['scenarios', 'oom', 'exit 137', 'imagepullbackoff', 'finalizers', 'terminating', 'pending', 'crashloop', 'self-healing'],
+    answer: `Every failing pod shows what is wrong and what the button will do before you click. Where no automatic fix would help, the button is disabled and ZELQORA says what to do instead:`,
     bulletPoints: [
-      '💥 **OOMKilled (Exit Code 137):** Dynamically scales container memory (+50% RAM buffer) and performs a rolling update.',
-      '🚫 **ImagePullBackOff / ErrImagePull:** Instantly rolls back deployment to the last stable container image revision (`kubectl rollout undo`).',
-      '🧟 **Stuck "Terminating" Pods:** Clears unmounted storage volume locks (`finalizers`) and force-recycles the hung pod.',
-      '🌐 **CoreDNS 502 / Stale Routing:** Flushes and reloads CoreDNS routing tables across the cluster.',
-      '🔄 **CrashLoopBackOff / Deadlocks:** Executes a graceful rolling restart across all replica pods without dropping active traffic.'
+      '💥 **Out of memory (OOMKilled):** raises the memory limit of the crashing container by 50% of its current value, then replaces the pods one at a time.',
+      '🚫 **Image can’t be downloaded (ImagePullBackOff / ErrImagePull):** rolls the deployment back to its previous version. If the registry refuses the login, or there is no earlier version, it tells you to fix the image or pull secret instead.',
+      '🔄 **Crash loop after a new version:** when the new version crashes while older copies still run, rolls back to the previous version.',
+      '🔁 **Other crash loops:** offers a restart, and says plainly that it only helps if the cause was temporary. The last error from the logs is shown.',
+      '🧟 **Stuck deleting (Terminating):** clears the pod’s finalizers, after asking you to confirm. Automatic healing always waits for approval for this one.',
+      '✋ **No automatic fix:** waiting for a node (Pending), a missing secret or config map, failing health checks, a lost node, and pods outside a Deployment. A restart can’t fix these, so ZELQORA shows the cause and a command to start from.'
     ]
   },
   {
@@ -180,7 +181,7 @@ const FAQ_DATA = [
     badgeText: '#FBBF24',
     question: 'How does ZELQORA detect the exact failure reason without relying on external AI?',
     tags: ['deterministic', 'exitcode', 'kubelet', 'accuracy', 'offline', 'speed', 'subsecond'],
-    answer: `Kubernetes Kubelet automatically records exact failure signatures in pod metadata (such as \`exitCode: 137\` for memory OOM, or \`reason: 'ImagePullBackOff'\`). ZELQORA reads this structured status directly from the cluster API in **< 1ms with 100% mathematical accuracy**, with zero reliance on external LLMs or third-party APIs.`
+    answer: `Kubernetes Kubelet automatically records exact failure signatures in pod metadata (such as \`exitCode: 137\` for memory OOM, or \`reason: 'ImagePullBackOff'\`). ZELQORA's built-in rules read this structured status, the pod's events and the deployment's rollout state, with no external AI needed. An optional AI model can add a deeper explanation from the logs, but the fix itself is always chosen by these rules.`
   },
   {
     id: 'gitops-argocd-drift',

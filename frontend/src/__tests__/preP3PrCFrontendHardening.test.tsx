@@ -152,8 +152,8 @@ describe('Pre-P3 PR C Frontend Hardening & P2 UI Wiring', () => {
       />
     );
 
-    expect(screen.getByText('Remediation Queued for Human Approval')).toBeInTheDocument();
-    expect(screen.queryByText(/Remediation Blocked/i)).toBeNull();
+    expect(screen.getByText('Fix waiting for approval')).toBeInTheDocument();
+    expect(screen.queryByText(/Fix not sent/i)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /Open Approvals Inbox/i }));
     expect(onNavigateApprovals).toHaveBeenCalledTimes(1);
 
@@ -176,7 +176,14 @@ describe('Pre-P3 PR C Frontend Hardening & P2 UI Wiring', () => {
           total_nodes: 3,
           total_pods: 10,
           problematic_pods_count: 1,
-          issues: [{ pod_name: 'pay-api-1', namespace: 'prod', status: 'CrashLoopBackOff' }],
+          issues: [{
+            pod_name: 'pay-api-1', namespace: 'prod', status: 'CrashLoopBackOff', restart_count: 2,
+            fix_plan: {
+              kind: 'crash_loop', problem: 'The container keeps crashing on start.', action: 'restart', automatic: true,
+              fix: 'Restart the pods.', command: 'kubectl rollout restart deployment/pay-api -n prod',
+              needs_approval: false, may_not_help: true,
+            },
+          }],
           last_checked_at: 'now',
         }}
         onSelect={vi.fn()}
@@ -184,11 +191,11 @@ describe('Pre-P3 PR C Frontend Hardening & P2 UI Wiring', () => {
       />
     );
 
-    fireEvent.click(screen.getByRole('button', { name: /1-Click Self-Heal/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Try a Restart/i }));
     await waitFor(() => {
       expect(screen.getByText('Awaiting Approval')).toBeInTheDocument();
     });
-    expect(screen.queryByText('Remediated')).toBeNull();
+    expect(screen.queryByText('Fix sent')).toBeNull();
 
     // Stacked modals portal directly under document.body with ascending z-index
     render(

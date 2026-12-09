@@ -3,6 +3,8 @@ import { apiFetch } from '../api/client';
 import { X, Server, AlertTriangle, ShieldCheck, Zap, ExternalLink, RefreshCw } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 import RestartImpactNote from './RestartImpactNote';
+import FixPlanNote from './FixPlanNote';
+import { classifyRemediationAction, confirmPlannedFix, firstFixableIssue } from '../utils/remediationClassifier';
 
 export default function InUniverseClusterHUD({
   cluster,
@@ -10,25 +12,29 @@ export default function InUniverseClusterHUD({
   onOpenFullDetail
 }) {
   const [isRemediating, setIsRemediating] = useState(false);
-  const [remediated, setRemediated] = useState(false);
+  // A fix was sent. Whether it worked shows in the next telemetry report, not here.
+  const [remediated, setRemediated] = useState(null);
   const [hudNotice, setHudNotice] = useState(null);
 
   if (!cluster) return null;
 
   const isOffline = cluster.overall_status === 'Offline';
-  const isHealthy = !isOffline && cluster.overall_status === 'Healthy' && (cluster.problematic_pods_count || 0) === 0 && !remediated;
+  const isHealthy = !isOffline && cluster.overall_status === 'Healthy' && (cluster.problematic_pods_count || 0) === 0;
+  const fixableIssue = firstFixableIssue(cluster.issues);
+  const shownIssue = fixableIssue || (cluster.issues && cluster.issues[0]) || null;
+  const remediation = classifyRemediationAction(shownIssue);
   const isCritical = !isOffline && (cluster.overall_status === 'Critical' || (cluster.problematic_pods_count || 0) > 2);
 
   const handleSelfHeal = async () => {
     soundFx.playClick();
+    if (!fixableIssue || !confirmPlannedFix(remediation.plan)) return;
     setIsRemediating(true);
     setHudNotice(null);
-    const targetIssue = cluster.issues && cluster.issues[0];
-    const podParam = targetIssue?.pod_name ? `pod_name=${encodeURIComponent(targetIssue.pod_name)}&` : '';
-    const nsParam = `namespace=${encodeURIComponent(targetIssue?.namespace || 'default')}`;
+    const podParam = `pod_name=${encodeURIComponent(fixableIssue.pod_name)}&`;
+    const nsParam = `namespace=${encodeURIComponent(fixableIssue.namespace || 'default')}`;
     try {
       const resp = await apiFetch(
-        `/api/v1/clusters/${encodeURIComponent(cluster.cluster_id || cluster.id)}/self-heal?${podParam}${nsParam}&action=restart`,
+        `/api/v1/clusters/${encodeURIComponent(cluster.cluster_id || cluster.id)}/self-heal?${podParam}${nsParam}&action=${encodeURIComponent(remediation.action)}`,
         { method: 'POST' }
       );
       const data = await resp.json().catch(() => ({}));
@@ -37,6 +43,8 @@ export default function InUniverseClusterHUD({
           kind: 'error',
           text: data?.detail || data?.policy_reason || data?.message || `Remediation blocked (HTTP ${resp.status}).`,
         });
+      } else if (data?.status === 'MANUAL_REQUIRED') {
+        setHudNotice({ kind: 'warning', text: `${data.message} Command: ${data.suggested_fix}` });
       } else if (data?.status === 'PENDING_APPROVAL') {
         setHudNotice({
           kind: 'warning',
@@ -44,7 +52,11 @@ export default function InUniverseClusterHUD({
         });
       } else {
         soundFx.playHealSweep();
-        setRemediated(true);
+        setRemediated({
+          tag: remediation.tag,
+          pod: fixableIssue.pod_name,
+          simulated: data?.verification_state === 'SIMULATED',
+        });
       }
     } catch (err) {
       setHudNotice({
@@ -137,8 +149,8 @@ export default function InUniverseClusterHUD({
       <div style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '18px', flex: 1 }}>
         {/* Status Banner */}
         <div style={{
-          background: isOffline ? 'rgba(100, 116, 139, 0.15)' : ((remediated || isHealthy) ? 'rgba(16, 185, 129, 0.12)' : 'rgba(239, 68, 68, 0.15)'),
-          border: `1px solid ${isOffline ? 'rgba(100, 116, 139, 0.4)' : ((remediated || isHealthy) ? 'rgba(16, 185, 129, 0.4)' : 'rgba(239, 68, 68, 0.4)')}`,
+          background: isOffline ? 'rgba(100, 116, 139, 0.15)' : (isHealthy ? 'rgba(16, 185, 129, 0.12)' : 'rgba(239, 68, 68, 0.15)'),
+          border: `1px solid ${isOffline ? 'rgba(100, 116, 139, 0.4)' : (isHealthy ? 'rgba(16, 185, 129, 0.4)' : 'rgba(239, 68, 68, 0.4)')}`,
           borderRadius: '12px',
           padding: '14px 16px',
           display: 'flex',
@@ -148,23 +160,23 @@ export default function InUniverseClusterHUD({
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             {isOffline ? (
               <Server size={22} color="#94A3B8" />
-            ) : (remediated || isHealthy) ? (
+            ) : isHealthy ? (
               <ShieldCheck size={22} color="#10B981" />
             ) : (
               <AlertTriangle size={22} color="#EF4444" />
             )}
             <div>
-              <div style={{ fontWeight: 700, fontSize: '0.9rem', color: isOffline ? '#94A3B8' : ((remediated || isHealthy) ? '#A7F3D0' : '#FECACA') }}>
-                {isOffline ? 'Cluster Offline / Dormant' : (remediated ? 'Cluster Successfully Healed' : (isHealthy ? 'Operational & Healthy' : 'Degraded Cluster Health'))}
+              <div style={{ fontWeight: 700, fontSize: '0.9rem', color: isOffline ? '#94A3B8' : (isHealthy ? '#A7F3D0' : '#FECACA') }}>
+                {isOffline ? 'Cluster Offline / Dormant' : (isHealthy ? 'Operational & Healthy' : 'Degraded Cluster Health')}
               </div>
               <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                {isOffline ? 'No agent heartbeat received (>90s). Sandbox or agent disconnected.' : (remediated ? 'Rolling restart applied' : (isHealthy ? 'All pods passing readiness probes' : `${cluster.problematic_pods_count || 1} pod crash incident detected`))}
+                {isOffline ? 'No agent heartbeat received (>90s). Sandbox or agent disconnected.' : (remediated ? 'Fix sent to the agent. The next report shows whether it worked.' : (isHealthy ? 'All pods passing readiness probes' : `${cluster.problematic_pods_count || 1} pod crash incident detected`))}
               </div>
             </div>
           </div>
 
-          <span className={`badge ${isOffline ? 'badge-offline' : ((remediated || isHealthy) ? 'badge-healthy' : 'badge-critical')}`} style={{ fontSize: '0.72rem' }}>
-            {remediated ? 'Healthy' : cluster.overall_status}
+          <span className={`badge ${isOffline ? 'badge-offline' : (isHealthy ? 'badge-healthy' : 'badge-critical')}`} style={{ fontSize: '0.72rem' }}>
+            {cluster.overall_status}
           </span>
         </div>
 
@@ -188,11 +200,11 @@ export default function InUniverseClusterHUD({
 
           <div style={{ background: '#070A12', border: '1px solid var(--border-color)', borderRadius: '10px', padding: '12px' }}>
             <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginBottom: '4px' }}>Pod Issues</div>
-            <div style={{ fontSize: '1.25rem', fontWeight: 800, color: isOffline ? '#64748B' : (remediated ? '#10B981' : ((cluster.problematic_pods_count || 0) > 0 ? '#EF4444' : '#10B981')) }}>
-              {isOffline ? '—' : (remediated ? 0 : (cluster.problematic_pods_count || 0))}
+            <div style={{ fontSize: '1.25rem', fontWeight: 800, color: isOffline ? '#64748B' : ((cluster.problematic_pods_count || 0) > 0 ? '#EF4444' : '#10B981') }}>
+              {isOffline ? '—' : (cluster.problematic_pods_count || 0)}
             </div>
-            <div style={{ fontSize: '0.68rem', color: isOffline ? '#64748B' : (remediated ? '#10B981' : '#FCA5A5') }}>
-              {isOffline ? 'Cluster Dormant' : (remediated ? '0 Failing' : `${cluster.problematic_pods_count || 0} Requiring Action`)}
+            <div style={{ fontSize: '0.68rem', color: isOffline ? '#64748B' : '#FCA5A5' }}>
+              {isOffline ? 'Cluster Dormant' : `${cluster.problematic_pods_count || 0} Requiring Action`}
             </div>
           </div>
 
@@ -213,12 +225,12 @@ export default function InUniverseClusterHUD({
               <span>Root Cause Diagnosis:</span>
             </div>
             <div style={{ fontFamily: 'monospace', fontSize: '0.78rem', color: '#E2E8F0', background: '#070A12', padding: '10px', borderRadius: '6px', lineHeight: '1.5' }}>
-              {cluster.issues && cluster.issues.length > 0 ? (
+              {shownIssue ? (
                 <>
-                  <span style={{ color: '#EF4444', fontWeight: 700 }}>{cluster.issues[0].status}:</span> {cluster.issues[0].pod_name}<br />
-                  <span className="zq-text-muted">Namespace:</span> {cluster.issues[0].namespace}<br />
-                  {(cluster.issues[0].root_cause || cluster.issues[0].last_reason || cluster.issues[0].message) && (
-                    <span style={{ color: '#FBBF24' }}>{cluster.issues[0].root_cause || cluster.issues[0].last_reason || cluster.issues[0].message}</span>
+                  <span style={{ color: '#EF4444', fontWeight: 700 }}>{shownIssue.status}:</span> {shownIssue.pod_name}<br />
+                  <span className="zq-text-muted">Namespace:</span> {shownIssue.namespace}<br />
+                  {!shownIssue.fix_plan && (shownIssue.root_cause || shownIssue.last_reason || shownIssue.message) && (
+                    <span style={{ color: '#FBBF24' }}>{shownIssue.root_cause || shownIssue.last_reason || shownIssue.message}</span>
                   )}
                 </>
               ) : (
@@ -228,13 +240,19 @@ export default function InUniverseClusterHUD({
           </div>
         )}
 
-        {(!remediated && cluster.problematic_pods_count > 0) && <RestartImpactNote impact={cluster.issues?.[0]?.restart_impact} />}
+        {(!remediated && cluster.problematic_pods_count > 0) && (
+          <>
+            <FixPlanNote plan={shownIssue?.fix_plan} />
+            <RestartImpactNote impact={fixableIssue?.restart_impact} />
+          </>
+        )}
 
         {/* 1-Click Autonomous Self-Healing Action Button */}
         {(!remediated && (isCritical || cluster.problematic_pods_count > 0)) && (
           <button
             onClick={handleSelfHeal}
-            disabled={isRemediating}
+            disabled={isRemediating || !fixableIssue}
+            title={fixableIssue ? `${fixableIssue.pod_name}: ${remediation.description}` : 'No failing pod has a safe automatic fix.'}
             style={{
               padding: '12px 16px',
               background: 'linear-gradient(135deg, #EF4444, #8B5CF6)',
@@ -243,7 +261,7 @@ export default function InUniverseClusterHUD({
               color: '#FFFFFF',
               fontWeight: 800,
               fontSize: '0.9rem',
-              cursor: isRemediating ? 'not-allowed' : 'pointer',
+              cursor: isRemediating || !fixableIssue ? 'not-allowed' : 'pointer',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -255,12 +273,12 @@ export default function InUniverseClusterHUD({
             {isRemediating ? (
               <>
                 <RefreshCw size={16} className="spin" />
-                <span>Dispatching rolling restart...</span>
+                <span>Sending fix...</span>
               </>
             ) : (
               <>
                 <Zap size={16} color="#FFFFFF" />
-                <span>⚡ 1-Click Self-Heal</span>
+                <span>{remediation.label}</span>
               </>
             )}
           </button>
@@ -284,7 +302,9 @@ export default function InUniverseClusterHUD({
 
         {remediated && (
           <div style={{ background: 'rgba(16, 185, 129, 0.15)', border: '1px solid #10B981', borderRadius: '10px', padding: '12px', textAlign: 'center', color: '#A7F3D0', fontSize: '0.85rem', fontWeight: 700 }}>
-            ✅ Remediation Successful: Pods restarted with zero dropped traffic!
+            {remediated.simulated
+              ? `Demo cluster: ${remediated.tag} simulated for ${remediated.pod}.`
+              : `${remediated.tag} sent for ${remediated.pod}. Open the full inspector to see whether it worked.`}
           </div>
         )}
       </div>

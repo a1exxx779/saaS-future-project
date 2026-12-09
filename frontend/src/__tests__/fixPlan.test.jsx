@@ -1,0 +1,187 @@
+import React from 'react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import '@testing-library/jest-dom';
+
+vi.mock('../api/client', () => ({ apiFetch: vi.fn() }));
+
+import { apiFetch } from '../api/client';
+import { ClusterIssuesTab } from '../components/cluster-detail/ClusterIssuesTab';
+import { ClusterDetailBanners } from '../components/cluster-detail/ClusterDetailBanners';
+import ClusterCard from '../components/ClusterCard';
+import { classifyRemediationAction, firstFixableIssue } from '../utils/remediationClassifier';
+import { describeRemediationStatus, isRemediationInFlight } from '../utils/remediationStatus';
+
+const plan = (over) => ({
+  kind: 'oom_killed',
+  problem: "Container 'app' used more memory than its limit and was killed (OOMKilled, exit code 137).",
+  action: 'scale_memory',
+  automatic: true,
+  fix: "Raise the memory limit of container 'app' by 50% of its current value.",
+  command: 'kubectl set resources deployment/api -n prod -c app --limits=memory=<current limit x 1.5>',
+  needs_approval: false,
+  may_not_help: false,
+  ...over,
+});
+
+const PENDING_PLAN = plan({
+  kind: 'unschedulable',
+  problem: 'Pod worker-1 is waiting for a node to run on: 0/3 nodes are available: 3 Insufficient memory.',
+  action: null,
+  automatic: false,
+  fix: 'Add node capacity, or lower the pod\'s CPU/memory requests.',
+  command: 'kubectl describe pod worker-1 -n prod',
+});
+
+const issue = (fixPlan, over = {}) => ({
+  pod_name: 'api-7b89f5d69-x92kl',
+  namespace: 'prod',
+  status: 'OOMKilled',
+  restart_count: 2,
+  fix_plan: fixPlan,
+  restart_impact: { level: 'no_interruption_expected', summary: '3 of 3 copies are ready.' },
+  ...over,
+});
+
+const tabProps = {
+  workloadView: 'failing',
+  setWorkloadView: vi.fn(),
+  workloadSearch: '',
+  setWorkloadSearch: vi.fn(),
+  copiedCmd: null,
+  handleCopyCmd: vi.fn(),
+};
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  apiFetch.mockReset();
+});
+
+describe('self-heal button follows the backend plan', () => {
+  it('runs the planned action and says what it does', () => {
+    const handleSelfHeal = vi.fn();
+    render(<ClusterIssuesTab {...tabProps} handleSelfHeal={handleSelfHeal} cluster={{ cluster_id: 'c1', issues: [issue(plan())] }} />);
+    expect(screen.getByRole('note', { name: 'Self-heal plan' })).toHaveTextContent('OOMKilled');
+    expect(screen.getByRole('note', { name: 'Self-heal plan' })).toHaveTextContent('What the button does:');
+    fireEvent.click(screen.getByRole('button', { name: /Raise Memory Limit/i }));
+    expect(handleSelfHeal).toHaveBeenCalledWith('api-7b89f5d69-x92kl', 'prod', 'scale_memory');
+  });
+
+  it('offers no button action when no automatic fix would help, and says what to do', () => {
+    const handleSelfHeal = vi.fn();
+    render(
+      <ClusterIssuesTab
+        {...tabProps}
+        handleSelfHeal={handleSelfHeal}
+        cluster={{ cluster_id: 'c1', issues: [issue(PENDING_PLAN, { pod_name: 'worker-1', status: 'Pending', restart_impact: null })] }}
+      />,
+    );
+    const button = screen.getByRole('button', { name: /No automatic fix/i });
+    expect(button).toBeDisabled();
+    fireEvent.click(button);
+    expect(handleSelfHeal).not.toHaveBeenCalled();
+    const note = screen.getByRole('note', { name: 'Self-heal plan' });
+    expect(note).toHaveTextContent('No safe automatic fix:');
+    expect(note).toHaveTextContent('Insufficient memory');
+    expect(screen.queryByRole('note', { name: /Restart impact/ })).not.toBeInTheDocument();
+    expect(screen.getByText('kubectl describe pod worker-1 -n prod')).toBeInTheDocument();
+  });
+
+  it('asks before clearing finalizers and does nothing when cancelled', () => {
+    const handleSelfHeal = vi.fn();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const stuck = plan({ kind: 'stuck_terminating', action: 'clear_finalizers', needs_approval: true, problem: 'Pod is stuck deleting.' });
+    render(<ClusterIssuesTab {...tabProps} handleSelfHeal={handleSelfHeal} cluster={{ cluster_id: 'c1', issues: [issue(stuck)] }} />);
+    fireEvent.click(screen.getByRole('button', { name: /Clear Finalizers \(asks first\)/i }));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Pod is stuck deleting.'));
+    expect(handleSelfHeal).not.toHaveBeenCalled();
+  });
+
+  it('picks the first issue that has an automatic fix and never guesses without a plan', () => {
+    const fixable = issue(plan());
+    expect(firstFixableIssue([issue(PENDING_PLAN), fixable])).toBe(fixable);
+    expect(firstFixableIssue([issue(null)])).toBeNull();
+    expect(classifyRemediationAction(issue(null)).action).toBeNull();
+  });
+});
+
+describe('results say what really happened', () => {
+  it('labels each final state plainly and polls only while the agent works', () => {
+    expect(describeRemediationStatus('COMPLETED').label).toMatch(/Fixed and verified/);
+    expect(describeRemediationStatus('UNVERIFIED').label).toMatch(/not confirmed/);
+    expect(describeRemediationStatus('SIMULATED').label).toMatch(/Simulated/);
+    expect(isRemediationInFlight('DISPATCHED')).toBe(true);
+    expect(isRemediationInFlight('PENDING_APPROVAL')).toBe(false);
+    expect(isRemediationInFlight('UNVERIFIED')).toBe(false);
+  });
+
+  const bannerProps = {
+    cluster: { name: 'prod', overall_status: 'Warning', issues: [] },
+    healingLoading: false,
+    aiScanResult: null,
+    setAiScanResult: vi.fn(),
+    fetchRemediationStatus: vi.fn(),
+    setHealingResult: vi.fn(),
+    copiedFix: false,
+    handleCopyFix: vi.fn(),
+    showRawStderr: false,
+    setShowRawStderr: vi.fn(),
+  };
+
+  it('shows an unconfirmed fix as unconfirmed, with the reason', () => {
+    render(
+      <ClusterDetailBanners
+        {...bannerProps}
+        healingResult={null}
+        remediationHistory={[{
+          namespace: 'prod', pod_name: 'api-1', action_type: 'rollback', status: 'UNVERIFIED',
+          verification_details: 'The rollback could not run, so the agent deleted the pod instead.',
+        }]}
+      />,
+    );
+    expect(screen.getByText(/Ran, but not confirmed/)).toBeInTheDocument();
+    expect(screen.getByText(/deleted the pod instead/)).toBeInTheDocument();
+    expect(screen.queryByText(/VERIFIED HEALTHY/i)).not.toBeInTheDocument();
+  });
+
+  it('gives the command to run on a cluster without the agent', () => {
+    render(
+      <ClusterDetailBanners
+        {...bannerProps}
+        remediationHistory={[]}
+        healingResult={{
+          status: 'MANUAL_REQUIRED',
+          message: "This cluster is connected with a kubeconfig, not the in-cluster agent, so ZELQORA can't run fixes on it.",
+          suggested_fix: 'kubectl rollout restart deployment/api -n prod',
+        }}
+      />,
+    );
+    expect(screen.getByText('Run this fix yourself')).toBeInTheDocument();
+    expect(screen.getByText('kubectl rollout restart deployment/api -n prod')).toBeInTheDocument();
+  });
+
+  it('cluster card keeps showing the real status after a fix is sent', async () => {
+    apiFetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({ status: 'QUEUED', verification_state: 'QUEUED_FOR_AGENT', action_id: 'a1' }),
+    });
+    const toast = vi.fn();
+    render(
+      <ClusterCard
+        cluster={{
+          cluster_id: 'c1', name: 'Prod', provider: 'EKS', overall_status: 'Critical', ready_nodes: 3, total_nodes: 3,
+          total_pods: 9, problematic_pods_count: 1, issues: [issue(plan())], last_checked_at: 'now',
+        }}
+        onSelect={vi.fn()}
+        triggerToast={toast}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Raise Memory Limit/i }));
+    await waitFor(() => expect(screen.getByText('Fix sent')).toBeInTheDocument());
+    expect(screen.getByText('Critical')).toBeInTheDocument();
+    expect(screen.queryByText('Healthy')).not.toBeInTheDocument();
+    expect(toast).toHaveBeenCalledWith(expect.stringContaining('sent to the agent'), 'success');
+    expect(apiFetch.mock.calls[0][0]).toContain('action=scale_memory');
+  });
+});
