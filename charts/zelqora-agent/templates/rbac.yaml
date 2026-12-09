@@ -9,7 +9,8 @@ metadata:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: zelqora-agent-{{ include "zelqora-agent.profile" . }}
+  # One name for every profile: a binding's roleRef can't change, so switching profiles changes only the rules.
+  name: zelqora-agent
   labels:
     {{- include "zelqora-agent.labels" . | nindent 4 }}
 rules:
@@ -41,7 +42,7 @@ subjects:
     namespace: {{ .Release.Namespace }}
 roleRef:
   kind: ClusterRole
-  name: zelqora-agent-{{ include "zelqora-agent.profile" . }}
+  name: zelqora-agent
   apiGroup: rbac.authorization.k8s.io
 {{- range (include "zelqora-agent.remediationNamespaces" . | splitList "," | compact) }}
 ---
