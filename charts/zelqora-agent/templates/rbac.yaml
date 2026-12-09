@@ -1,17 +1,17 @@
 apiVersion: v1
 kind: ServiceAccount
 metadata:
-  name: k8s-pulse-agent-sa
+  name: zelqora-agent
   namespace: {{ .Release.Namespace }}
   labels:
-    app: k8s-pulse-agent
+    {{- include "zelqora-agent.labels" . | nindent 4 }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: k8s-pulse-agent-{{ .Values.rbac.profile | default "readonly" }}
+  name: zelqora-agent-{{ .Values.rbac.profile | default "readonly" }}
   labels:
-    app: k8s-pulse-agent
+    {{- include "zelqora-agent.labels" . | nindent 4 }}
 rules:
   # Core read access: pod/node health, crash log tails (pods/log), PVC waste (Cost Radar), and ConfigMap SHA-256 hashing (values are never transmitted)
   - apiGroups: [""]
@@ -42,14 +42,14 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: k8s-pulse-agent-binding
+  name: zelqora-agent
   labels:
-    app: k8s-pulse-agent
+    {{- include "zelqora-agent.labels" . | nindent 4 }}
 subjects:
   - kind: ServiceAccount
-    name: k8s-pulse-agent-sa
+    name: zelqora-agent
     namespace: {{ .Release.Namespace }}
 roleRef:
   kind: ClusterRole
-  name: k8s-pulse-agent-{{ .Values.rbac.profile | default "readonly" }}
+  name: zelqora-agent-{{ .Values.rbac.profile | default "readonly" }}
   apiGroup: rbac.authorization.k8s.io

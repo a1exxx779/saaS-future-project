@@ -42,7 +42,7 @@ These actions change customers' production clusters. A wrong fix, or a fix repor
 - AI-initiated actions respect the cluster's remediation policy (approve / auto / off, allowed actions and namespaces, hourly limit). Clearing finalizers always needs a person's approval when the AI proposes it.
 
 ## Permissions (RBAC)
-- Any new `kubectl` verb or resource the agent uses must be granted in the `remediation` profile of `charts/k8s-pulse-agent/templates/rbac.yaml`. The `readonly` profile stays read-only.
+- Any new `kubectl` verb or resource the agent uses must be granted in the `remediation` profile of `charts/zelqora-agent/templates/rbac.yaml`. The `readonly` profile stays read-only.
 
 ## Testing
 - Test agent behavior against the in-memory cluster in `backend/tests/agent_fakes.py` rather than mocks that return success for every command.

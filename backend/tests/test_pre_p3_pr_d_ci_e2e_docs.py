@@ -98,7 +98,7 @@ def test_docs_compose_ci_and_agent_packaging_alignment():
     assert agent_reqs == [], f"Expected zero external agent pip deps, found: {agent_reqs}"
 
     ci_yml = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-    assert "helm lint charts/k8s-pulse-agent" in ci_yml
+    assert "helm lint charts/zelqora-agent" in ci_yml
     assert "/remediation-status" in ci_yml
     import yaml
 

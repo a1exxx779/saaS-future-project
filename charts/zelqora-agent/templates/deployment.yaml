@@ -1,23 +1,23 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: k8s-pulse-agent
+  name: zelqora-agent
   namespace: {{ .Release.Namespace }}
   labels:
-    app: k8s-pulse-agent
+    {{- include "zelqora-agent.labels" . | nindent 4 }}
 spec:
   replicas: 1
   strategy:
     type: Recreate
   selector:
     matchLabels:
-      app: k8s-pulse-agent
+      {{- include "zelqora-agent.selectorLabels" . | nindent 6 }}
   template:
     metadata:
       labels:
-        app: k8s-pulse-agent
+        {{- include "zelqora-agent.labels" . | nindent 8 }}
     spec:
-      serviceAccountName: k8s-pulse-agent-sa
+      serviceAccountName: zelqora-agent
       automountServiceAccountToken: true
       securityContext:
         runAsNonRoot: true
@@ -44,7 +44,7 @@ spec:
             - name: CLUSTER_TOKEN
               valueFrom:
                 secretKeyRef:
-                  name: {{ .Values.clusterTokenSecretName | default "k8s-pulse-agent-secret" | quote }}
+                  name: {{ include "zelqora-agent.tokenSecretName" . | quote }}
                   key: {{ .Values.clusterTokenSecretKey | default "cluster-token" | quote }}
             {{- if .Values.clusterId }}
             - name: CLUSTER_ID

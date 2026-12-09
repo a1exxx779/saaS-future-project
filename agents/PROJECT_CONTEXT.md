@@ -8,7 +8,7 @@ Last verified: 2026-12-09 against `main` at `9190da3`. Each entry is marked:
 - **Unknown**: not determinable from the repository.
 
 ## Product
-- Product name: **ZELQORA**, "Kubernetes Fleet Intelligence". Verified in `package.json` and `backend/app/config.py`. Several internal names still use the earlier name **k8s-pulse**: the Helm chart `k8s-pulse-agent`, the frontend package name, the DB file `k8s_pulse.db` and the compose container names.
+- Product name: **ZELQORA**, "Kubernetes Fleet Intelligence". Verified in `package.json` and `backend/app/config.py`. Several internal names still use the earlier name **k8s-pulse**: the frontend package name, the DB file `k8s_pulse.db` and the compose container names.
 - Product category: **Kubernetes operations / reliability SaaS.** The product monitors a fleet of clusters, diagnoses failing pods, proposes and applies fixes (self-heal), and adds GitOps drift, cost and security-posture views. Verified from the code.
   - Owner to confirm: the original template said "Cybersecurity SaaS". The code is mainly a reliability and operations product. Security features (posture checks, audit log, image scanning) are a part of it, not the core.
 - Product stage: late-stage MVP. This is the owner's own assessment, in issue #75 and `docs/ZELQORA_AUDIT_REPORT.md`: "not yet production-ready for multi-tenant paying customers; a single-tenant pilot is realistic."
@@ -31,7 +31,7 @@ Last verified: 2026-12-09 against `main` at `9190da3`. Each entry is marked:
   - In development (`ENVIRONMENT` = development/dev/local), `app/db/database.py` instead runs `create_all` plus hand-written `ALTER TABLE` statements.
 - **Cache, queue and rate limiting:** Redis 7 (optional; `REDIS_URL`). Rate limiting and login lockout use Redis when it is configured and fall back to per-process memory. The response cache (`core/cache.py`) and the revoked-token cache are per-process memory; revoked tokens are also persisted in the `revoked_tokens` table.
 - **Kubernetes access.** There are two connection modes:
-  - **Agent push.** An agent runs in the customer's cluster and calls out to the SaaS: `agent/main.py`, with an identical copy at `backend/app/agent/push_agent.py` that a test keeps in sync. It shells out to `kubectl`. It's installed with the Helm chart `charts/k8s-pulse-agent`, which has `readonly` and `remediation` permission (RBAC) profiles.
+  - **Agent push.** An agent runs in the customer's cluster and calls out to the SaaS: `agent/main.py`, with an identical copy at `backend/app/agent/push_agent.py` that a test keeps in sync. It shells out to `kubectl`. It's installed with the Helm chart `charts/zelqora-agent`, published to GHCR as a signed OCI chart on every release (`deploy.yml`, job `publish-agent-chart`; chart version = release), which has `readonly` and `remediation` permission (RBAC) profiles.
   - **Direct.** The backend connects with an uploaded kubeconfig, using the `kubernetes` Python client (`app/k8s/collector.py`). Kubeconfigs are stored encrypted (`core/crypto.py`, `encrypt_secret`). A server URL is checked by `core/egress.validate_outbound_url` before connecting. The backend never runs fixes on direct-mode clusters; it returns the command for the user to run.
 - **Authentication.**
   - Local accounts: bcrypt passwords and HS256 JWTs (access, refresh and short-lived stream tokens, with `jti` revocation), plus optional TOTP MFA with recovery codes.

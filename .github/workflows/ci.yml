@@ -198,17 +198,63 @@ jobs:
       - name: Set up backend Python (cached virtualenv)
         uses: ./.github/actions/setup-backend-python
 
-      - name: Lint & Template Verify Agent Helm Chart
+      - name: Lint, Template & Package Agent Helm Chart
         run: |
-          helm lint charts/k8s-pulse-agent
-          helm template k8s-pulse-agent charts/k8s-pulse-agent --set saasUrl=https://zelqora.example.com --set clusterToken=zq_live_ci_test > /dev/null
-          helm template k8s-pulse-agent charts/k8s-pulse-agent --set saasUrl=https://zelqora.example.com --set clusterToken=zq_live_ci_test --set rbac.profile=remediation > /dev/null
+          helm lint charts/zelqora-agent --set saasUrl=https://zelqora.example.com --set clusterToken=zq_live_ci_test
+          helm template zelqora-agent charts/zelqora-agent --set saasUrl=https://zelqora.example.com --set clusterToken=zq_live_ci_test > /dev/null
+          helm template zelqora-agent charts/zelqora-agent --set saasUrl=https://zelqora.example.com --set clusterToken=zq_live_ci_test --set rbac.profile=remediation > /dev/null
+          helm template zelqora-agent charts/zelqora-agent --set saasUrl=https://zelqora.example.com --set clusterTokenSecretName=existing > /dev/null
+          # Releases publish the chart with version == appVersion == the ZELQORA release (release-please bumps both).
+          python3 - <<'PY'
+          import sys, yaml
+          chart = yaml.safe_load(open("charts/zelqora-agent/Chart.yaml", encoding="utf-8"))
+          if str(chart["version"]) != str(chart["appVersion"]):
+              print(f"::error file=charts/zelqora-agent/Chart.yaml::version ({chart['version']}) and appVersion "
+                    f"({chart['appVersion']}) must be the same release")
+              sys.exit(1)
+          PY
+          helm package charts/zelqora-agent -d "$RUNNER_TEMP"
 
       - name: Boot Live CNCF Kubernetes Cluster (KinD)
         run: |
           kind create cluster --name zelqora-live-fleet --wait 120s
           kubectl cluster-info
           kubectl get nodes -o wide
+
+      - name: Validate Agent Chart Against the Live API Server
+        # Server-side dry run: the API server checks every object (RBAC rules, Deployment spec) without creating it.
+        run: |
+          kubectl create namespace zelqora-system
+          for profile in readonly remediation; do
+            helm install zelqora-agent charts/zelqora-agent -n zelqora-system --dry-run=server \
+              --set saasUrl=https://zelqora.example.com --set clusterToken=zq_live_ci_test --set rbac.profile=$profile > /dev/null
+          done
+
+      - name: Upgrade an Existing k8s-pulse-agent Install to the zelqora-agent Chart
+        # The README's upgrade path: an install of the old chart is upgraded in place with --reuse-values.
+        # fe76086 is the last commit with charts/k8s-pulse-agent.
+        run: |
+          git fetch --depth=1 origin fe76086a2d1820a310a795be4b199a7c5808d903
+          mkdir -p "$RUNNER_TEMP/old" && git archive FETCH_HEAD charts/k8s-pulse-agent | tar -x -C "$RUNNER_TEMP/old"
+          kubectl create namespace zq-upgrade
+          helm install k8s-pulse-agent "$RUNNER_TEMP/old/charts/k8s-pulse-agent" -n zq-upgrade \
+            --set saasUrl=https://zelqora.example.com --set clusterToken=zq_upgrade_token --set rbac.profile=remediation
+          kubectl get deployment/k8s-pulse-agent secret/k8s-pulse-agent-secret -n zq-upgrade
+
+          helm upgrade k8s-pulse-agent charts/zelqora-agent -n zq-upgrade --reuse-values
+
+          kubectl get deployment/zelqora-agent serviceaccount/zelqora-agent -n zq-upgrade
+          kubectl get clusterrole/zelqora-agent-remediation clusterrolebinding/zelqora-agent
+          TOKEN=$(kubectl get secret zelqora-agent-token -n zq-upgrade -o jsonpath='{.data.cluster-token}' | base64 -d)
+          [ "$TOKEN" = "zq_upgrade_token" ] || { echo "::error::The token did not survive the upgrade"; exit 1; }
+          for old in deployment/k8s-pulse-agent secret/k8s-pulse-agent-secret serviceaccount/k8s-pulse-agent-sa; do
+            if kubectl get "$old" -n zq-upgrade > /dev/null 2>&1; then echo "::error::$old was left behind"; exit 1; fi
+          done
+          if kubectl get clusterrole/k8s-pulse-agent-remediation > /dev/null 2>&1; then
+            echo "::error::the old ClusterRole was left behind"; exit 1
+          fi
+          helm uninstall k8s-pulse-agent -n zq-upgrade --wait
+          kubectl delete namespace zq-upgrade --wait=false
 
       - name: Deploy Live Workload to Real Cluster
         run: |

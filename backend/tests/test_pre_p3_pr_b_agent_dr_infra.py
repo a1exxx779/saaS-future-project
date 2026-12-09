@@ -210,7 +210,7 @@ def test_c2a_agent_ack_payload_includes_cluster_id_and_payload_slicing(monkeypat
 
 
 def test_c3_helm_rbac_grants_logs_pvcs_replicasets_and_pod_patch():
-    rbac = (ROOT / "charts" / "k8s-pulse-agent" / "templates" / "rbac.yaml").read_text(encoding="utf-8")
+    rbac = (ROOT / "charts" / "zelqora-agent" / "templates" / "rbac.yaml").read_text(encoding="utf-8")
     assert '"pods/log"' in rbac
     assert '"persistentvolumeclaims"' in rbac
     assert '"replicasets"' in rbac
@@ -218,12 +218,12 @@ def test_c3_helm_rbac_grants_logs_pvcs_replicasets_and_pod_patch():
     assert '"delete", "patch"' in remediation_block
     assert '"replicasets"' in remediation_block
 
-    deploy = (ROOT / "charts" / "k8s-pulse-agent" / "templates" / "deployment.yaml").read_text(encoding="utf-8")
+    deploy = (ROOT / "charts" / "zelqora-agent" / "templates" / "deployment.yaml").read_text(encoding="utf-8")
     assert "runAsNonRoot: true" in deploy
     assert "allowPrivilegeEscalation: false" in deploy
     assert "readOnlyRootFilesystem: true" in deploy
 
-    secret = (ROOT / "charts" / "k8s-pulse-agent" / "templates" / "secret.yaml").read_text(encoding="utf-8")
+    secret = (ROOT / "charts" / "zelqora-agent" / "templates" / "secret.yaml").read_text(encoding="utf-8")
     assert "if not .Values.clusterTokenSecretName" in secret
 
 
