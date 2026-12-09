@@ -363,7 +363,7 @@ jobs:
           kill $AGENT_PID $UVICORN_PID 2>/dev/null || true
 
   test-postgres:
-    name: PostgreSQL Alembic & API Integration
+    name: PostgreSQL Alembic Check & Full Backend Suite
     runs-on: ubuntu-latest
     timeout-minutes: 10
     services:
@@ -395,29 +395,22 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r backend/requirements.txt
 
-      - name: Run Alembic Upgrade & PostgreSQL Integration Tests
+      - name: Alembic upgrade and schema check
+        env:
+          DATABASE_URL: postgresql://postgres:ci_password@127.0.0.1:5432/k8s_pulse_ci
+        run: |
+          cd backend
+          alembic upgrade head
+          # Fails when the models and the migrations disagree (a model change without a migration).
+          alembic check
+
+      - name: Full backend test suite on PostgreSQL
         env:
           DATABASE_URL: postgresql://postgres:ci_password@127.0.0.1:5432/k8s_pulse_ci
           TEST_DATABASE_URL: postgresql://postgres:ci_password@127.0.0.1:5432/k8s_pulse_ci
         run: |
-          cd backend
-          alembic upgrade head
-          cd ..
           export PYTHONPATH=backend
-          python -m pytest \
-            backend/tests/test_rbac_and_audit.py \
-            backend/tests/test_ingest.py \
-            backend/tests/test_p1_leader_lock_and_observability.py \
-            backend/tests/test_p1_datetime_utc.py \
-            backend/tests/test_p2_audit_hash_chain_and_backup.py \
-            backend/tests/test_p2_oidc_and_org_admin.py \
-            backend/tests/test_p2_configmap_and_revision_tracking.py \
-            backend/tests/test_pre_p3_pr_a_security_and_tenancy.py \
-            backend/tests/test_pre_p3_pr_b_agent_dr_infra.py \
-            backend/tests/test_pre_p3_pr_d_ci_e2e_docs.py \
-            backend/tests/test_pre_p3_pr_e_deploy_audit_integrity.py \
-            backend/tests/test_pre_p3_pr_f_api_auth_hardening.py \
-            -v
+          python -m pytest backend/tests -q
 
   build-containers:
     name: Docker Build Verification

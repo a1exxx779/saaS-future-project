@@ -24,7 +24,9 @@ Last verified: 2026-12-09 against `main` at `9190da3`. Each entry is marked:
   - Background work runs inside the API process, started by the FastAPI lifespan in `app/main.py`: a cluster poller (APScheduler, guarded by `core/leader_lock.py`), an analysis worker and a Redis broadcaster.
 - **Database.**
   - Postgres 16 in compose and in CI's Postgres job; SQLite is the default for local development and tests (`DATABASE_URL` default `sqlite:///./k8s_pulse.db`).
-  - Schema: Alembic, 13 migrations in `backend/alembic/versions`. The backend image runs `alembic upgrade head` before starting uvicorn.
+  - SQLite connections turn on foreign-key checks (`enforce_sqlite_foreign_keys` in `app/db/database.py`), so a write Postgres rejects fails locally too. Test cleanup deletes children before their cluster with `tests/db_cleanup.purge_clusters`.
+  - Timestamp columns are `timestamptz` on Postgres and ISO-8601 text on SQLite, which has no date type; `alembic/env.py` treats the two as equal on SQLite only.
+  - Schema: Alembic, 14 migrations in `backend/alembic/versions`. The backend image runs `alembic upgrade head` before starting uvicorn.
   - In development (`ENVIRONMENT` = development/dev/local), `app/db/database.py` instead runs `create_all` plus hand-written `ALTER TABLE` statements.
 - **Cache, queue and rate limiting:** Redis 7 (optional; `REDIS_URL`). Rate limiting and login lockout use Redis when it is configured and fall back to per-process memory. The response cache (`core/cache.py`) and the revoked-token cache are per-process memory; revoked tokens are also persisted in the `revoked_tokens` table.
 - **Kubernetes access.** There are two connection modes:
@@ -47,7 +49,7 @@ Last verified: 2026-12-09 against `main` at `9190da3`. Each entry is marked:
     - backend: ruff, pip-audit, pytest with coverage (agent ≥75% gate);
     - frontend: ESLint, inline-style ratchet, tsc, `npm audit --omit=dev`, Vitest, build, bundle budget;
     - Playwright E2E;
-    - Postgres job: Alembic upgrade plus 12 selected test files;
+    - Postgres job: `alembic upgrade head`, `alembic check` (models match migrations), then the full backend suite;
     - Docker build check;
     - KinD job: a real cluster, agent and self-heal.
   - `deploy.yml`: after CI passes on `main`, builds the backend, frontend and agent images, scans them with Trivy (fails on critical findings) and pushes them to GHCR. It signs them with cosign (keyless) and attaches an SBOM and SLSA provenance. **It does not deploy to any environment.**
@@ -139,7 +141,6 @@ Last verified: 2026-12-09 against `main` at `9190da3`. Each entry is marked:
 - `requirements.txt` has only lower bounds (`>=`) and no lock file. The production image installs dev tools (pytest, ruff), and the unused `passlib` is still listed (issue #75, item 7).
 - `config.Settings.CORS_ORIGINS = ["*"]` is dead. The real CORS list comes from the `CORS_ORIGINS` env var in `main.py`, with `allow_credentials=True`.
 - The API and background workers share one process, and every container start runs the migrations (issue #75, item 9).
-- Only 12 of 62 test files run on Postgres in CI. There's no `alembic check`, so a model/migration mismatch can go unnoticed (issue #75, item 6).
 - `GET /clusters` isn't paginated (issue #75, item 10).
 - Mixed naming: ZELQORA versus k8s-pulse (see Product).
 

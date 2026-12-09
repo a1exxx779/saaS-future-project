@@ -10,6 +10,7 @@ from app.api import telemetry_routes
 from app.db.database import SessionLocal
 from app.db.models import ClusterDB, IncidentDB, IncidentEventDB, RemediationActionDB
 from app.services.remediation_policy import evaluate_and_queue_remediation
+from tests.db_cleanup import purge_clusters
 from tests.test_v4_fix_planner import POD, _ack_setup, _cleanup, _push, client
 
 NEW_POD = "checkout-api-7b89f5d69-zzzzz"  # the restart's replacement, same Deployment
@@ -58,7 +59,6 @@ def test_the_error_coming_back_after_a_verified_fix_marks_it_regressed(monkeypat
         assert live["action_id"] == f"act-{cid}" and live["org_id"] == "org-default" and live["status"] == "REGRESSED"
         assert "Fixed, but the error came back" in live["verification_details"]
     finally:
-        db.query(IncidentEventDB).filter(IncidentEventDB.cluster_id == cid).delete()
         _cleanup(db, cid)
         db.close()
 
@@ -80,7 +80,6 @@ def test_only_the_same_workload_within_the_watch_window_counts(seconds_ago, issu
         assert _push(raw, cid, [issue]).status_code == 200
         assert _status(db, cid).status == "COMPLETED"
     finally:
-        db.query(IncidentEventDB).filter(IncidentEventDB.cluster_id == cid).delete()
         _cleanup(db, cid)
         db.close()
 
@@ -103,7 +102,6 @@ def test_only_the_same_kind_of_error_counts_as_coming_back(status, regressed):
         assert _push(raw, cid, [_issue(NEW_POD, status=status)]).status_code == 200
         assert _status(db, cid).status == ("REGRESSED" if regressed else "COMPLETED")
     finally:
-        db.query(IncidentEventDB).filter(IncidentEventDB.cluster_id == cid).delete()
         _cleanup(db, cid)
         db.close()
 
@@ -119,7 +117,6 @@ def test_an_incident_recorded_after_the_fix_does_not_change_what_it_was_for():
         assert _push(raw, cid, [_issue(NEW_POD, status="ImagePullBackOff")]).status_code == 200
         assert _status(db, cid).status == "COMPLETED"
     finally:
-        db.query(IncidentEventDB).filter(IncidentEventDB.cluster_id == cid).delete()
         _cleanup(db, cid)
         db.close()
 
@@ -135,7 +132,6 @@ def test_a_per_pod_fix_only_regresses_on_its_own_pod(pod, regressed):
         assert _push(raw, cid, [_issue(pod, status="Terminating")]).status_code == 200
         assert _status(db, cid).status == ("REGRESSED" if regressed else "COMPLETED")
     finally:
-        db.query(IncidentEventDB).filter(IncidentEventDB.cluster_id == cid).delete()
         _cleanup(db, cid)
         db.close()
 
@@ -170,7 +166,6 @@ def test_a_resent_result_report_is_recorded_once(monkeypatch):
         assert _ack(raw, cid).json()["status"] == "ACK_DUPLICATE"
         assert _status(db, cid).status == "REGRESSED"
     finally:
-        db.query(IncidentEventDB).filter(IncidentEventDB.cluster_id == cid).delete()
         _cleanup(db, cid)
         db.close()
 
@@ -186,7 +181,6 @@ def test_a_late_report_still_replaces_the_unconfirmed_timeout():
         assert _ack(raw, cid).json()["status"] == "ACK_RECORDED"
         assert _status(db, cid).status == "COMPLETED"
     finally:
-        db.query(IncidentEventDB).filter(IncidentEventDB.cluster_id == cid).delete()
         _cleanup(db, cid)
         db.close()
 
@@ -214,10 +208,7 @@ def _queue(db, cid, action, initiated_by, pod=NEW_POD):
 
 
 def _drop(db, cid):
-    db.query(IncidentEventDB).filter(IncidentEventDB.cluster_id == cid).delete()
-    db.query(RemediationActionDB).filter(RemediationActionDB.cluster_id == cid).delete()
-    db.query(ClusterDB).filter(ClusterDB.id == cid).delete()
-    db.commit()
+    purge_clusters(db, cid)
 
 
 def test_a_fix_that_regressed_is_not_repeated_automatically():

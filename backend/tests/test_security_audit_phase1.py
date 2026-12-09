@@ -30,6 +30,7 @@ from app.db.models import (
     save_persisted_setting,
 )
 from app.main import app
+from tests.db_cleanup import purge_clusters
 
 client = TestClient(app)
 
@@ -219,10 +220,7 @@ def test_remediation_ack_requires_token_and_validates_cluster_ownership():
 
     finally:
         db = SessionLocal()
-        db.query(RemediationActionDB).filter(RemediationActionDB.id == action_id).delete()
-        db.query(ClusterTokenDB).filter(ClusterTokenDB.cluster_id.in_([cluster_a_id, cluster_b_id])).delete()
-        db.query(ClusterDB).filter(ClusterDB.id.in_([cluster_a_id, cluster_b_id])).delete()
-        db.commit()
+        purge_clusters(db, cluster_a_id, cluster_b_id)
         db.close()
 
 
@@ -279,10 +277,7 @@ def test_remediation_honesty_live_agent_queued_not_resolved():
         db.close()
     finally:
         db = SessionLocal()
-        db.query(RemediationActionDB).filter(RemediationActionDB.cluster_id == c_id).delete()
-        db.query(IncidentDB).filter(IncidentDB.cluster_id == c_id).delete()
-        db.query(ClusterDB).filter(ClusterDB.id == c_id).delete()
-        db.commit()
+        purge_clusters(db, c_id)
         db.close()
 
 

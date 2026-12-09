@@ -1,7 +1,11 @@
+import uuid
+
 from fastapi.testclient import TestClient
 
-from app.db.database import init_db
+from app.db.database import SessionLocal, init_db
+from app.db.models import ClusterDB
 from app.main import app
+from tests.db_cleanup import purge_clusters
 
 init_db()
 client = TestClient(app)
@@ -40,9 +44,9 @@ def test_generate_executive_fleet_summary_report_markdown():
     assert "SLA Uptime" not in text and "Target: 99.90%" not in text
 
 
-def test_ingest_kubernetes_event_webhook():
-    payload = {
-        "cluster_id": "cluster-01",
+def _event(cluster_id):
+    return {
+        "cluster_id": cluster_id,
         "cluster_name": "prod-us-west",
         "event_reason": "OOMKilled",
         "message": "Pod payment-processor exceeded 512Mi memory limit and was terminated.",
@@ -50,12 +54,34 @@ def test_ingest_kubernetes_event_webhook():
         "pod_name": "payment-processor-7b89f5d69-x92kl",
         "severity": "CRITICAL",
     }
-    response = client.post("/api/v1/k8s/events-webhook", json=payload)
-    assert response.status_code == 200
-    data = response.json()
-    assert data["status"] == "INGESTED"
-    assert data["event_reason"] == "OOMKilled"
-    assert data["latency_ms"] < 10
+
+
+def test_ingest_kubernetes_event_webhook():
+    cid = f"c-evt-{uuid.uuid4().hex[:8]}"
+    db = SessionLocal()
+    db.add(ClusterDB(id=cid, name="prod-us-west", org_id="org-default"))
+    db.commit()
+    try:
+        response = client.post("/api/v1/k8s/events-webhook", json=_event(cid))
+        assert response.status_code == 200
+        data = response.json()
+        assert data["status"] == "INGESTED"
+        assert data["event_reason"] == "OOMKilled"
+        assert data["latency_ms"] < 10
+    finally:
+        purge_clusters(db, cid)
+        db.close()
+
+
+def test_an_event_for_an_unknown_cluster_is_rejected_on_every_database():
+    # It used to be stored on SQLite, as an incident of a cluster that doesn't exist, and rejected on PostgreSQL.
+    assert client.post("/api/v1/k8s/events-webhook", json=_event("no-such-cluster")).status_code == 404
+
+
+def test_self_heal_of_an_unknown_cluster_is_rejected_on_every_database():
+    # It used to queue a fix (and its events) for the missing cluster on SQLite.
+    res = client.post("/api/v1/clusters/no-such-cluster/self-heal?action=restart&pod_name=api-7b89f5d69-x92kl&namespace=prod")
+    assert res.status_code == 404
 
 
 def test_detect_gitops_drift():

@@ -7,6 +7,7 @@ from app.db.database import SessionLocal
 from app.db.models import ClusterDB, ClusterTokenDB, IncidentDB, RemediationActionDB
 from app.main import app
 from app.services.remediation_policy import DEFAULT_ALLOWED_ACTIONS, upsert_cluster_policy
+from tests.db_cleanup import purge_clusters
 
 client = TestClient(app)
 
@@ -95,10 +96,7 @@ def test_two_way_remote_self_healing_dispatch():
 
     finally:
         db = SessionLocal()
-        db.query(RemediationActionDB).filter(RemediationActionDB.cluster_id == cluster_id).delete()
-        db.query(ClusterTokenDB).filter(ClusterTokenDB.cluster_id == cluster_id).delete()
-        db.query(ClusterDB).filter(ClusterDB.id == cluster_id).delete()
-        db.commit()
+        purge_clusters(db, cluster_id)
         db.close()
 
 
@@ -234,11 +232,7 @@ def test_closed_loop_autonomous_ai_scan_and_verification_ack():
         _AI_CONFIG["enabled"] = orig_enabled
         _AI_CONFIG["auto_heal"] = orig_auto_heal
         db = SessionLocal()
-        db.query(RemediationActionDB).filter(RemediationActionDB.cluster_id == cluster_id).delete()
-        db.query(IncidentDB).filter(IncidentDB.cluster_id == cluster_id).delete()
-        db.query(ClusterTokenDB).filter(ClusterTokenDB.cluster_id == cluster_id).delete()
-        db.query(ClusterDB).filter(ClusterDB.id == cluster_id).delete()
-        db.commit()
+        purge_clusters(db, cluster_id)
         db.close()
 
 
@@ -368,9 +362,5 @@ def test_system_settings_persistence_and_auto_heal_cooldown_guard():
         _AI_CONFIG["enabled"] = orig_enabled
         _AI_CONFIG["auto_heal"] = orig_auto_heal
         db = SessionLocal()
-        db.query(RemediationActionDB).filter(RemediationActionDB.cluster_id == cluster_id).delete()
-        db.query(IncidentDB).filter(IncidentDB.cluster_id == cluster_id).delete()
-        db.query(ClusterTokenDB).filter(ClusterTokenDB.cluster_id == cluster_id).delete()
-        db.query(ClusterDB).filter(ClusterDB.id == cluster_id).delete()
-        db.commit()
+        purge_clusters(db, cluster_id)
         db.close()

@@ -93,8 +93,7 @@ def trigger_self_healing_service(
     cluster_obj = db.query(ClusterDB).filter(ClusterDB.id == cluster_id).first()
     if cluster_obj is not None and (cluster_obj.org_id or "org-default") != caller_org:
         raise HTTPException(status_code=404, detail=f"Cluster '{cluster_id}' not found.")
-    dialect_name = getattr(getattr(db.get_bind(), "dialect", None), "name", "")
-    if cluster_obj is None and dialect_name == "postgresql" and not (dry_run or simulate_error):
+    if cluster_obj is None and not (dry_run or simulate_error):
         raise HTTPException(status_code=404, detail=f"Cluster '{cluster_id}' not found.")
     is_live_agent = bool(
         cluster_obj
