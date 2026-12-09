@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import Modal from './Modal';
 import { classifyRemediationAction, confirmPlannedFix, firstFixableIssue } from '../utils/remediationClassifier';
-import { isRemediationInFlight } from '../utils/remediationStatus';
+import { isRemediationInFlight, REMEDIATION_UPDATE_EVENT } from '../utils/remediationStatus';
 import { ClusterDetailBanners } from './cluster-detail/ClusterDetailBanners';
 import { ClusterIssuesTab } from './cluster-detail/ClusterIssuesTab';
 import {
@@ -150,6 +150,16 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster =
       cancelled = true;
     };
   }, [clusterId, fetchTokenInfo, fetchRemediationStatus]);
+
+  // A fix's status changed after the agent's report (it regressed, or another tab's fix finished): show it now.
+  useEffect(() => {
+    if (!clusterId) return undefined;
+    const onUpdate = (event) => {
+      if (event.detail?.cluster_id === clusterId) fetchRemediationStatus();
+    };
+    window.addEventListener(REMEDIATION_UPDATE_EVENT, onUpdate);
+    return () => window.removeEventListener(REMEDIATION_UPDATE_EVENT, onUpdate);
+  }, [clusterId, fetchRemediationStatus]);
 
   // Follow a fix the agent is running until it reports back, so the result shows without a manual refresh.
   // The agent can take about 2.5 minutes (pickup, rollout wait, settle, rollback if needed): poll for 5.

@@ -16,10 +16,11 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 
-AGENT_VERSION = "1.3.0"
+AGENT_VERSION = "1.3.1"
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("zelqora-agent")
@@ -1145,14 +1146,24 @@ def verify_action_signature(task: dict, token: str) -> bool:
     return hmac.compare_digest(sig, expected)
 
 
-def _post_remediation_ack(target_push_url: str | None, ack_payload: dict, token: str) -> None:
+# Waits before each resend of a result report. The server ignores a report it already recorded, so resending
+# after a lost answer is safe; without the report a verified fix shows as unconfirmed after 10 minutes.
+ACK_RETRY_DELAYS = (2, 5, 15)
+
+
+def _post_remediation_ack(target_push_url: str | None, ack_payload: dict, token: str) -> bool:
+    """Sends the result of a fix to the server, resending on network errors and server errors. True when sent."""
     if not target_push_url:
-        return
-    try:
-        ack_url = target_push_url.replace("/api/v1/telemetry/push", "/api/v1/telemetry/remediation-ack")
+        return False
+    ack_url = target_push_url.replace("/api/v1/telemetry/push", "/api/v1/telemetry/remediation-ack")
+    body = json.dumps(ack_payload).encode("utf-8")
+    error = ""
+    for attempt, delay in enumerate((0, *ACK_RETRY_DELAYS)):
+        if delay:
+            time.sleep(delay)
         req = urllib.request.Request(
             ack_url,
-            data=json.dumps(ack_payload).encode("utf-8"),
+            data=body,
             headers={
                 "Content-Type": "application/json",
                 "X-Zelqora-Agent-Token": token,
@@ -1160,10 +1171,22 @@ def _post_remediation_ack(target_push_url: str | None, ack_payload: dict, token:
             },
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=6):
-            pass
-    except Exception as exc:
-        logger.debug("Agent helper command failed: %s", exc)
+        try:
+            with urllib.request.urlopen(req, timeout=6):
+                return True
+        except urllib.error.HTTPError as exc:
+            error = f"HTTP {exc.code}"
+            # The server refused this report (bad token, wrong cluster, invalid name): sending it again won't help.
+            if 400 <= exc.code < 500 and exc.code not in (408, 429):
+                break
+        except Exception as exc:
+            error = str(exc)
+    logger.warning(
+        "Could not report the result of action %s to the server (%s); it will show as unconfirmed.",
+        ack_payload.get("action_id"),
+        error,
+    )
+    return False
 
 
 def execute_and_verify_remediation(

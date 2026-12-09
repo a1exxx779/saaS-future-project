@@ -17,6 +17,17 @@ const VIEWS: Record<string, RemediationStatusView> = {
   PENDING: { label: '⏳ Waiting for the agent', tone: 'pending', final: false },
 };
 
+/** Window event sent when the live stream reports a fix's new status; `detail.cluster_id` names the cluster. */
+export const REMEDIATION_UPDATE_EVENT = 'zelqora:remediation-update';
+
+/** The badge class (index.css) for each tone. */
+export const REMEDIATION_TONE_BADGE: Record<RemediationStatusView['tone'], string> = {
+  ok: 'badge-healthy',
+  warn: 'badge-warning',
+  bad: 'badge-critical',
+  pending: 'badge-warning',
+};
+
 export function describeRemediationStatus(status?: string | null): RemediationStatusView {
   return VIEWS[status || ''] || { label: status || 'Unknown', tone: 'pending', final: false };
 }

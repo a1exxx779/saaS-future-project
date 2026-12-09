@@ -16,7 +16,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { inferDeploymentName } from '../../utils/deploymentName';
-import { describeRemediationStatus } from '../../utils/remediationStatus';
+import { describeRemediationStatus, REMEDIATION_TONE_BADGE } from '../../utils/remediationStatus';
 
 const UPGRADE_HINT =
   "To update, run the Helm install command again with this release's chart (Docs > Quickstart, option A), " +
@@ -42,8 +42,6 @@ export function AgentUpdateBanner({ update }) {
     </div>
   );
 }
-
-const TONE_BADGE = { ok: 'badge-healthy', warn: 'badge-warning', bad: 'badge-critical', pending: 'badge-warning' };
 
 /**
  * @param {{
@@ -197,7 +195,7 @@ export function ClusterDetailBanners({
           </div>
           <div className="zq-row">
             <span
-              className={`badge ${TONE_BADGE[latestView.tone]}`}
+              className={`badge ${REMEDIATION_TONE_BADGE[latestView.tone]}`}
               style={{ fontSize: 'var(--text-2xs)', fontWeight: 700 }}
               aria-live="polite"
             >

@@ -169,12 +169,55 @@ def test_signed_restart_runs_on_the_owner_and_acks_the_verified_result(cluster, 
 
 
 def test_ack_delivery_failure_does_not_raise(cluster, monkeypatch):
-    monkeypatch.setattr(pa.urllib.request, "urlopen", FakeUrlopen(fail=True))
+    down = FakeUrlopen(fail=True)
+    monkeypatch.setattr(pa.urllib.request, "urlopen", down)
+    monkeypatch.setattr(pa.time, "sleep", lambda s: None)
     pod = cluster.workload("api")
     task = _signed({"action_id": "c4", "action_type": "restart", "namespace": "prod", "pod_name": pod})
     assert pa.execute_and_verify_remediation(task, "c1", PUSH_URL, TOKEN)["status"] == "COMPLETED"
+    assert len(down.requests) == 1 + len(pa.ACK_RETRY_DELAYS)  # resent before giving up
     # Rejection ACKs swallow delivery errors too.
     assert pa.execute_and_verify_remediation({"action_id": "c5"}, "c1", PUSH_URL, TOKEN)["status"] == "FAILED"
+
+
+class FlakyUrlopen(FakeUrlopen):
+    """Fails with each of `errors` in turn (an HTTP status or None for a dropped connection), then succeeds."""
+
+    def __init__(self, errors):
+        super().__init__()
+        self.errors = list(errors)
+
+    def __call__(self, req, timeout=None):
+        if self.errors:
+            self.requests.append(req)
+            code = self.errors.pop(0)
+            if code is None:
+                raise OSError("connection reset")
+            raise pa.urllib.error.HTTPError(req.full_url, code, "error", {}, None)
+        return super().__call__(req, timeout)
+
+
+@pytest.mark.parametrize("errors", [[None], [503, None], [429]])
+def test_a_lost_result_report_is_resent(monkeypatch, errors):
+    sleeps = []
+    fake = FlakyUrlopen(errors)
+    monkeypatch.setattr(pa.urllib.request, "urlopen", fake)
+    monkeypatch.setattr(pa.time, "sleep", sleeps.append)
+    assert pa._post_remediation_ack(PUSH_URL, {"action_id": "r1", "status": "COMPLETED"}, TOKEN) is True
+    assert len(fake.requests) == len(errors) + 1
+    assert sleeps == list(pa.ACK_RETRY_DELAYS[: len(errors)])
+    assert all(p == {"action_id": "r1", "status": "COMPLETED"} for p in fake.payloads())  # the same report
+
+
+def test_a_refused_result_report_is_not_resent_and_is_logged(monkeypatch, caplog):
+    fake = FlakyUrlopen([403])
+    monkeypatch.setattr(pa.urllib.request, "urlopen", fake)
+    monkeypatch.setattr(pa.time, "sleep", lambda s: None)
+    with caplog.at_level("WARNING"):
+        assert pa._post_remediation_ack(PUSH_URL, {"action_id": "r2"}, TOKEN) is False
+    assert len(fake.requests) == 1
+    assert "Could not report the result of action r2" in caplog.text and "HTTP 403" in caplog.text
+    assert TOKEN not in caplog.text
 
 
 # --------------------------------------------------------------------------- kubectl helpers

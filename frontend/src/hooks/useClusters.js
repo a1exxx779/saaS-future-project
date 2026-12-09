@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { soundFx } from '../utils/audioFx';
 import { apiFetch } from '../api/client';
+import { describeRemediationStatus, REMEDIATION_UPDATE_EVENT } from '../utils/remediationStatus';
 
 export function useClusters(token, triggerToast) {
   const [clusters, setClusters] = useState([]);
@@ -121,24 +122,23 @@ export function useClusters(token, triggerToast) {
           }));
         }
 
-        // 5. Post-Heal Agent Verification Ack
-        else if (payload.event === 'REMEDIATION_VERIFIED') {
+        // 5. The agent's result for a fix, or a verified fix whose error came back
+        else if (payload.event === 'REMEDIATION_VERIFIED' || payload.event === 'REMEDIATION_REGRESSED') {
           fetchClusters();
+          window.dispatchEvent(new CustomEvent(REMEDIATION_UPDATE_EVENT, { detail: { cluster_id: payload.cluster_id } }));
+          const where = `${payload.cluster_name || payload.cluster_id}: ${payload.namespace}/${payload.pod_name}`;
           if (payload.status === 'COMPLETED') {
             soundFx.playSuccess();
             if (triggerToastRef.current) {
               triggerToastRef.current(
-                `✅ Self-Heal Verified on ${payload.cluster_name || payload.cluster_id}: ${payload.namespace}/${payload.pod_name} (${payload.post_heal_pod_status || 'Healthy'})`,
+                `✅ Self-Heal Verified on ${where} (${payload.post_heal_pod_status || 'Healthy'})`,
                 'success'
               );
             }
-          } else {
-            if (triggerToastRef.current) {
-              triggerToastRef.current(
-                `⚠️ Self-Heal Verification Failed on ${payload.cluster_name || payload.cluster_id}: ${payload.verification_details || 'Check pod state'}`,
-                'error'
-              );
-            }
+          } else if (triggerToastRef.current) {
+            const view = describeRemediationStatus(payload.status);
+            const details = payload.verification_details ? ` ${payload.verification_details}` : '';
+            triggerToastRef.current(`${view.label} on ${where}.${details}`, view.tone === 'bad' ? 'error' : 'info');
           }
         }
       } catch {

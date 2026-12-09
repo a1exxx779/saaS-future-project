@@ -64,6 +64,14 @@ def normalize_action_name(action: str) -> str:
     return _ACTION_ALIASES.get(clean, clean)
 
 
+def same_target(action: str, pod_a: Optional[str], pod_b: Optional[str]) -> bool:
+    """True when a fix of `action` on pod_a and on pod_b acts on the same thing: the same pod for clearing
+    finalizers or deleting a pod, the same workload for every other fix (it replaces every pod of the workload)."""
+    if normalize_action_name(action or "") in _POD_LEVEL_ACTIONS:
+        return bool(pod_a) and pod_a == pod_b
+    return same_workload(pod_a, pod_b)
+
+
 def canonicalize_action(action: Any) -> Optional[str]:
     """Returns the canonical supported action for `action`, or None when it is missing or not a known action."""
     if not isinstance(action, str) or not action.strip():
@@ -269,7 +277,7 @@ MAX_MEMORY_RAISES_PER_DAY = 2
 def _repeat_block_reason(
     db: Session, cluster_id: str, namespace: str, pod_name: str, action: str, initiated_by: str
 ) -> Optional[str]:
-    """Why this fix must not run again on this workload now, or None."""
+    """Why this fix must not run again on this workload (this pod, for a per-pod fix) now, or None."""
     since = datetime.now(timezone.utc) - timedelta(hours=24)
     history = [
         a
@@ -279,7 +287,7 @@ def _repeat_block_reason(
             RemediationActionDB.queued_at >= since,
             RemediationActionDB.status.in_(["COMPLETED", "UNVERIFIED", "REGRESSED"]),
         )
-        if normalize_action_name(a.action_type or "") == action and same_workload(a.pod_name, pod_name)
+        if normalize_action_name(a.action_type or "") == action and same_target(action, a.pod_name, pod_name)
     ]
     if action == "scale_memory" and len(history) >= MAX_MEMORY_RAISES_PER_DAY:
         return (

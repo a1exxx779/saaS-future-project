@@ -17,9 +17,10 @@ def test_latest_is_the_agent_this_server_ships():
 @pytest.mark.parametrize(
     "version, state, severity, missing",
     [
-        ("1.1.0", "outdated", "critical", 2),
-        ("1.2.0", "outdated", "warning", 1),
-        ("1.2.9", "outdated", "warning", 1),
+        ("1.1.0", "outdated", "critical", 3),
+        ("1.2.0", "outdated", "warning", 2),
+        ("1.2.9", "outdated", "warning", 2),
+        ("1.3.0", "outdated", "warning", 1),
         ("1.10.0", "current", None, 0),  # compared as numbers, not text
         ("2.0.0", "current", None, 0),
         (None, "unknown", None, 0),

@@ -17,6 +17,7 @@ MIN_VERIFIED_FIXES_VERSION = "1.2.0"
 _ADDED = [
     ("1.2.0", "Fixes are applied to the pod's real owner and only count as fixed once the error is gone."),
     ("1.3.0", "Memory is never raised above the largest node, and OnDelete StatefulSets and DaemonSets get fixed."),
+    ("1.3.1", "A fix's result is resent when the connection drops, so a verified fix isn't shown as unconfirmed."),
 ]
 
 

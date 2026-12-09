@@ -1,15 +1,16 @@
-"""Roadmap item 24, part A: a verified fix whose error comes back is REGRESSED, a fix that regressed isn't repeated
-automatically, and memory isn't raised a third time in a day."""
+"""Roadmap items 24 (part A) and 25: a verified fix whose error comes back is REGRESSED, a fix that regressed isn't
+repeated automatically, and memory isn't raised a third time in a day."""
 
 import uuid
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from app.api import telemetry_routes
 from app.db.database import SessionLocal
-from app.db.models import ClusterDB, IncidentEventDB, RemediationActionDB
+from app.db.models import ClusterDB, IncidentDB, IncidentEventDB, RemediationActionDB
 from app.services.remediation_policy import evaluate_and_queue_remediation
-from tests.test_v4_fix_planner import POD, _ack_setup, _cleanup, _push
+from tests.test_v4_fix_planner import POD, _ack_setup, _cleanup, _push, client
 
 NEW_POD = "checkout-api-7b89f5d69-zzzzz"  # the restart's replacement, same Deployment
 
@@ -18,6 +19,10 @@ def _completed(db, cid, seconds_ago):
     act = db.query(RemediationActionDB).filter(RemediationActionDB.id == f"act-{cid}").first()
     act.status = "COMPLETED"
     act.completed_at = (datetime.now(timezone.utc) - timedelta(seconds=seconds_ago)).isoformat()
+    # The incidents the fix was for were recorded before it.
+    db.query(IncidentDB).filter(IncidentDB.cluster_id == cid).update(
+        {"created_at": datetime.now(timezone.utc) - timedelta(seconds=seconds_ago + 120)}
+    )
     act.verification_details = "[Before -> After: CrashLoopBackOff -> Running] 1 pod(s) running without the error."
     db.commit()
 
@@ -31,7 +36,9 @@ def _issue(pod, ns="prod", status="CrashLoopBackOff"):
     return {"pod_name": pod, "namespace": ns, "status": status, "restart_count": 2}
 
 
-def test_the_error_coming_back_after_a_verified_fix_marks_it_regressed():
+def test_the_error_coming_back_after_a_verified_fix_marks_it_regressed(monkeypatch):
+    published = []
+    monkeypatch.setattr(telemetry_routes.broadcaster, "publish_nowait", published.append)
     db = SessionLocal()
     cid, raw = _ack_setup(db, "restart")
     try:
@@ -46,6 +53,10 @@ def test_the_error_coming_back_after_a_verified_fix_marks_it_regressed():
             IncidentEventDB.cluster_id == cid, IncidentEventDB.event_type == "REGRESSED"
         ).first()
         assert event is not None and event.pod_name == NEW_POD
+        # An open cluster view hears about it at once, and only within the cluster's organisation.
+        [live] = [e for e in published if e["event"] == "REMEDIATION_REGRESSED"]
+        assert live["action_id"] == f"act-{cid}" and live["org_id"] == "org-default" and live["status"] == "REGRESSED"
+        assert "Fixed, but the error came back" in live["verification_details"]
     finally:
         db.query(IncidentEventDB).filter(IncidentEventDB.cluster_id == cid).delete()
         _cleanup(db, cid)
@@ -67,6 +78,112 @@ def test_only_the_same_workload_within_the_watch_window_counts(seconds_ago, issu
     try:
         _completed(db, cid, seconds_ago=seconds_ago)
         assert _push(raw, cid, [issue]).status_code == 200
+        assert _status(db, cid).status == "COMPLETED"
+    finally:
+        db.query(IncidentEventDB).filter(IncidentEventDB.cluster_id == cid).delete()
+        _cleanup(db, cid)
+        db.close()
+
+
+@pytest.mark.parametrize(
+    "status, regressed",
+    [
+        ("OOMKilled", True),  # still the app crashing, whatever the reason shown
+        ("Error", True),
+        ("ImagePullBackOff", False),  # a new deploy with a bad image: a new problem, not the fix failing
+        ("CreateContainerConfigError", False),
+        ("Pending", False),
+    ],
+)
+def test_only_the_same_kind_of_error_counts_as_coming_back(status, regressed):
+    db = SessionLocal()
+    cid, raw = _ack_setup(db, "scale_memory")
+    try:
+        _completed(db, cid, seconds_ago=300)
+        assert _push(raw, cid, [_issue(NEW_POD, status=status)]).status_code == 200
+        assert _status(db, cid).status == ("REGRESSED" if regressed else "COMPLETED")
+    finally:
+        db.query(IncidentEventDB).filter(IncidentEventDB.cluster_id == cid).delete()
+        _cleanup(db, cid)
+        db.close()
+
+
+def test_an_incident_recorded_after_the_fix_does_not_change_what_it_was_for():
+    db = SessionLocal()
+    cid, raw = _ack_setup(db, "restart")
+    try:
+        _completed(db, cid, seconds_ago=300)
+        db.add(IncidentDB(cluster_id=cid, org_id="org-default", cluster_name="FP", issue_type="ImagePullBackOff",
+                          namespace="prod", pod_name=POD, status="ACTIVE"))
+        db.commit()
+        assert _push(raw, cid, [_issue(NEW_POD, status="ImagePullBackOff")]).status_code == 200
+        assert _status(db, cid).status == "COMPLETED"
+    finally:
+        db.query(IncidentEventDB).filter(IncidentEventDB.cluster_id == cid).delete()
+        _cleanup(db, cid)
+        db.close()
+
+
+@pytest.mark.parametrize("pod, regressed", [(POD, True), (NEW_POD, False)])
+def test_a_per_pod_fix_only_regresses_on_its_own_pod(pod, regressed):
+    db = SessionLocal()
+    cid, raw = _ack_setup(db, "clear_finalizers")
+    try:
+        db.query(IncidentDB).filter(IncidentDB.cluster_id == cid).update({"issue_type": "Terminating"})
+        _completed(db, cid, seconds_ago=300)
+        # Another pod of the same workload stuck deleting is that pod's problem, not this fix failing.
+        assert _push(raw, cid, [_issue(pod, status="Terminating")]).status_code == 200
+        assert _status(db, cid).status == ("REGRESSED" if regressed else "COMPLETED")
+    finally:
+        db.query(IncidentEventDB).filter(IncidentEventDB.cluster_id == cid).delete()
+        _cleanup(db, cid)
+        db.close()
+
+
+def _ack(raw, cid):
+    return client.post(
+        "/api/v1/telemetry/remediation-ack",
+        headers={"X-Zelqora-Agent-Token": raw},
+        json={"action_id": f"act-{cid}", "cluster_id": cid, "cluster_name": "FP", "pod_name": POD, "namespace": "prod",
+              "action_type": "restart", "status": "COMPLETED", "verified": True, "rolled_back": False,
+              "executed_command": "kubectl rollout restart deployment/checkout-api -n prod"},
+    )
+
+
+def test_a_resent_result_report_is_recorded_once(monkeypatch):
+    feedback = []
+    monkeypatch.setattr(telemetry_routes, "record_healing_feedback", lambda *a, **k: feedback.append(k))
+    db = SessionLocal()
+    cid, raw = _ack_setup(db, "restart")
+    try:
+        assert _ack(raw, cid).json()["status"] == "ACK_RECORDED"
+        first = _status(db, cid)
+        completed_at, details = first.completed_at, first.verification_details
+        again = _ack(raw, cid).json()
+        assert again["status"] == "ACK_DUPLICATE" and again["action_status"] == "COMPLETED"
+        assert len(feedback) == 1  # the outcome counts once
+        act = _status(db, cid)
+        assert (act.completed_at, act.verification_details) == (completed_at, details)
+        # Nor does a late resend turn a fix whose error came back into a success again.
+        act.status = "REGRESSED"
+        db.commit()
+        assert _ack(raw, cid).json()["status"] == "ACK_DUPLICATE"
+        assert _status(db, cid).status == "REGRESSED"
+    finally:
+        db.query(IncidentEventDB).filter(IncidentEventDB.cluster_id == cid).delete()
+        _cleanup(db, cid)
+        db.close()
+
+
+def test_a_late_report_still_replaces_the_unconfirmed_timeout():
+    db = SessionLocal()
+    cid, raw = _ack_setup(db, "restart")
+    try:
+        act = _status(db, cid)
+        act.status = "UNVERIFIED"
+        act.verification_details = "The agent didn't report a result within 10 minutes, so the fix wasn't confirmed."
+        db.commit()
+        assert _ack(raw, cid).json()["status"] == "ACK_RECORDED"
         assert _status(db, cid).status == "COMPLETED"
     finally:
         db.query(IncidentEventDB).filter(IncidentEventDB.cluster_id == cid).delete()
@@ -112,6 +229,22 @@ def test_a_fix_that_regressed_is_not_repeated_automatically():
         assert ai["status"] == "BLOCKED_BY_POLICY" and "error came back" in ai["reason"]
         # A person can still choose to run it, and the AI can still try a different fix.
         assert _queue(db, cid, "restart", "human")["queued"] is True
+    finally:
+        _drop(db, cid)
+        db.close()
+
+
+def test_a_per_pod_fix_that_regressed_is_only_held_back_for_that_pod():
+    db = SessionLocal()
+    cid = _cluster(db)
+    try:
+        _past_action(db, cid, "clear_finalizers", "REGRESSED", hours_ago=1)
+        assert _queue(db, cid, "clear_finalizers", "ai", pod=NEW_POD)["status"] == "PENDING_APPROVAL"
+        db.query(RemediationActionDB).filter(
+            RemediationActionDB.cluster_id == cid, RemediationActionDB.status == "PENDING_APPROVAL"
+        ).delete()
+        db.commit()
+        assert _queue(db, cid, "clear_finalizers", "ai", pod=POD)["status"] == "BLOCKED_BY_POLICY"
     finally:
         _drop(db, cid)
         db.close()

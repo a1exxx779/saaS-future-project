@@ -40,11 +40,12 @@ from app.services.audit import get_client_ip, record_audit_event
 from app.services.change_tracking_service import (
     detect_and_record_telemetry_changes,
 )
-from app.services.fix_planner import classify_agent_result, same_workload
+from app.services.fix_planner import classify_agent_result, failure_family, same_workload
 from app.services.remediation_policy import (
     evaluate_and_queue_remediation,
     is_action_throttled,
     record_incident_event,
+    same_target,
 )
 
 router = APIRouter()
@@ -367,6 +368,17 @@ def _expire_unreported_actions(db: Session, c_id: str, active_issue_pods: Option
         )
 
 
+# Every recorded agent report starts with this; the UNVERIFIED written when no report came doesn't.
+_REPORT_PREFIX = "[Before -> After:"
+
+
+def _already_reported(act: RemediationActionDB) -> bool:
+    """True when the agent's report on this action was already recorded, so another one is a resend."""
+    return act.status in ("COMPLETED", "UNVERIFIED", "REGRESSED", "FAILED") and (
+        act.verification_details or ""
+    ).startswith(_REPORT_PREFIX)
+
+
 # A fix verified as working is watched this long: the same error on the same workload within it means the fix
 # didn't hold (for example a memory leak that needs longer to hit the raised limit, or a crash after a delay).
 REGRESSION_WATCH_SECONDS = 900
@@ -374,11 +386,13 @@ REGRESSION_WATCH_SECONDS = 900
 REGRESSION_GRACE_SECONDS = 60
 
 
-def _watch_for_regressions(db: Session, c_id: str, org_id: str, issues: list[dict], now_iso: str) -> list[tuple[str, str]]:
-    """Marks recently COMPLETED fixes REGRESSED when their workload fails again. Returns (issue type, message) of each.
+def _watch_for_regressions(db: Session, c_id: str, org_id: str, issues: list[dict], now_iso: str) -> list[dict[str, Any]]:
+    """Marks recently COMPLETED fixes REGRESSED when the same kind of error comes back on what they fixed.
 
-    The agent checks a fix for about 15 seconds after the rollout; an error that comes back later is only visible
-    here, in the pods the agent reports as failing.
+    Returns, for each regressed fix, the action and the incident it was for (None when unknown). The agent checks a fix for about 15
+    seconds after the rollout; an error that comes back later is only visible here, in the pods the agent reports
+    as failing. "What they fixed" is the workload, or the pod itself for clearing finalizers or deleting a pod; a
+    different kind of error (a bad image deployed after a memory fix) is a new problem, not the fix failing.
     """
     if not issues:
         return []
@@ -395,11 +409,26 @@ def _watch_for_regressions(db: Session, c_id: str, org_id: str, issues: list[dic
     )
     regressed = []
     for act in recent:
+        original = (
+            db.query(IncidentDB)
+            .filter(
+                IncidentDB.cluster_id == c_id,
+                IncidentDB.pod_name == act.pod_name,
+                IncidentDB.namespace == (act.namespace or "default"),
+                # The incident the fix was for, not one recorded since on a pod that kept its name.
+                IncidentDB.created_at <= act.completed_at,
+            )
+            .order_by(IncidentDB.created_at.desc())
+            .first()
+        )
+        # Without the incident the fix was for, any failure of the target counts.
+        family = failure_family(original.issue_type) if original is not None else None
         hit = next(
             (
                 iss for iss in issues
                 if (iss.get("namespace") or "default") == (act.namespace or "default")
-                and same_workload(iss.get("pod_name"), act.pod_name)
+                and same_target(act.action_type, iss.get("pod_name"), act.pod_name)
+                and (family is None or failure_family(iss.get("status")) == family)
             ),
             None,
         )
@@ -420,14 +449,7 @@ def _watch_for_regressions(db: Session, c_id: str, org_id: str, issues: list[dic
             details=f"action={act.action_type}, {note}",
             ts=now_iso,
         )
-        original = (
-            db.query(IncidentDB)
-            .filter(IncidentDB.cluster_id == c_id, IncidentDB.pod_name == act.pod_name)
-            .order_by(IncidentDB.created_at.desc())
-            .first()
-        )
-        if original is not None:
-            regressed.append((original.issue_type, original.message))
+        regressed.append({"action": act, "original": original, "note": note})
     return regressed
 
 
@@ -438,7 +460,7 @@ def _ingest_telemetry_db_sync(
     fallback_c_id: str,
     provided_hash: str,
     run_inline_policy: bool,
-) -> tuple[str, str, list[dict[str, Any]], dict[str, Any]]:
+) -> tuple[str, str, list[dict[str, Any]], dict[str, Any], list[dict[str, Any]]]:
     """Execute synchronous SQLAlchemy telemetry ingestion on a worker threadpool."""
     token_rec = (
         db.query(ClusterTokenDB)
@@ -663,8 +685,25 @@ def _ingest_telemetry_db_sync(
 
     db.commit()
     # The fix was counted as a success when it was verified; the error coming back counts against it.
-    for issue_type, message in regressions:
-        record_healing_feedback(db, generate_error_signature(issue_type, message=message), was_successful=False, org_id=org_id)
+    for reg in regressions:
+        if reg["original"] is not None:
+            signature = generate_error_signature(reg["original"].issue_type, message=reg["original"].message)
+            record_healing_feedback(db, signature, was_successful=False, org_id=org_id)
+    regression_events = [
+        {
+            "event": "REMEDIATION_REGRESSED",
+            "org_id": org_id,
+            "action_id": reg["action"].id,
+            "cluster_id": c_id,
+            "cluster_name": cluster.name,
+            "pod_name": reg["action"].pod_name,
+            "namespace": reg["action"].namespace,
+            "action_type": reg["action"].action_type,
+            "status": "REGRESSED",
+            "verification_details": reg["note"],
+        }
+        for reg in regressions
+    ]
     response_cache.invalidate_cluster(c_id, org_id)
 
     cluster_dict = {
@@ -695,7 +734,7 @@ def _ingest_telemetry_db_sync(
         "is_mock": cluster.is_mock,
         "agent_update": agent_update_info(payload.agent_version or "1.1.0", cluster.connection_mode, cluster.is_mock),
     }
-    return c_id, org_id, issues_for_worker, cluster_dict
+    return c_id, org_id, issues_for_worker, cluster_dict, regression_events
 
 
 def _dispatch_pending_actions_sync(
@@ -777,7 +816,7 @@ async def ingest_agent_telemetry(
     fallback_c_id = payload.cluster_id or f"cluster-{payload.cluster_name.lower().replace(' ', '-')}"
     run_inline_policy = (not analysis_worker.is_running()) and (not settings.REDIS_URL)
 
-    c_id, org_id, issues_for_worker, cluster_dict = await run_in_threadpool(
+    c_id, org_id, issues_for_worker, cluster_dict, regression_events = await run_in_threadpool(
         _ingest_telemetry_db_sync,
         db,
         payload,
@@ -820,6 +859,9 @@ async def ingest_agent_telemetry(
     except Exception as exc:
         logging.getLogger(__name__).warning("Failed to broadcast telemetry event: %s", exc)
         metrics_registry.inc_error("telemetry_broadcast")
+    # An open cluster view would otherwise keep showing these fixes as verified until it reloads.
+    for event in regression_events:
+        broadcaster.publish_nowait(event)
 
     pending_actions = await run_in_threadpool(
         _dispatch_pending_actions_sync,
@@ -876,7 +918,7 @@ def _acknowledge_remediation_db_sync(
     fallback_c_id: str,
     provided_hash: str,
     client_ip: str,
-) -> tuple[str, str, str, dict[str, Any]]:
+) -> tuple[str, str, str, Optional[dict[str, Any]]]:
     """Execute synchronous SQLAlchemy remediation ack persistence on a worker threadpool."""
     token_rec = (
         db.query(ClusterTokenDB)
@@ -905,6 +947,10 @@ def _acknowledge_remediation_db_sync(
                 status_code=403,
                 detail=f"Security violation: Action '{payload.action_id}' belongs to cluster '{act_rec.cluster_id}', not '{c_id}'.",
             )
+    # The agent resends a report when it didn't get the answer; recording it twice would count the outcome twice
+    # (and could turn a REGRESSED fix back into COMPLETED).
+    if act_rec and _already_reported(act_rec):
+        return c_id, act_rec.status, now_iso, None
     if not act_rec:
         act_rec = (
             db.query(RemediationActionDB)
@@ -945,7 +991,7 @@ def _acknowledge_remediation_db_sync(
         else (act_rec.action_type if act_rec else (payload.action_type or "Unknown"))
     )
     after_status = payload.post_heal_pod_status or ("RolledBack" if rolled_back else final_status)
-    evidence_prefix = f"[Before -> After: {before_status} -> {after_status}]"
+    evidence_prefix = f"{_REPORT_PREFIX} {before_status} -> {after_status}]"
     raw_details = (payload.verification_details or payload.stderr or "").strip()
     combined_details = " ".join(p for p in (evidence_prefix, outcome_note, raw_details) if p)
 
@@ -1064,6 +1110,9 @@ async def acknowledge_remediation_execution(
         provided_hash,
         get_client_ip(request),
     )
+
+    if event_payload is None:
+        return {"status": "ACK_DUPLICATE", "action_status": final_status, "cluster_id": c_id, "pod_name": payload.pod_name}
 
     try:
         await broadcaster.broadcast(event_payload)
