@@ -329,7 +329,9 @@ def classify_agent_result(
     if status == "FAILED":
         return "FAILED", None
     cmd = (executed_command or "").lower()
-    if action_type in _DEPLOYMENT_ACTIONS and "delete pod" in cmd and "rollout" not in cmd:
+    # The fallback reports the delete as the only command. Agents from 1.3 also delete a pod, but after the change
+    # itself, to apply it to an OnDelete StatefulSet/DaemonSet ("kubectl set resources ... && kubectl delete pod ...").
+    if action_type in _DEPLOYMENT_ACTIONS and cmd.startswith("kubectl delete pod") and "&&" not in cmd:
         return "UNVERIFIED", (
             f"The {action_type} could not run, so the agent deleted the pod instead. "
             "That doesn't fix the cause; check the workload."

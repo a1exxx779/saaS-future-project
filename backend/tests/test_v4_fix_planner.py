@@ -168,6 +168,12 @@ def test_memory_is_never_lowered_to_a_guessed_value():
         ("rollback", "COMPLETED", True, False, "kubectl delete pod -n p -- a-1", "UNVERIFIED"),
         ("scale_memory", "COMPLETED", True, False, "kubectl delete pod -n p -- a-1", "UNVERIFIED"),
         ("delete", "COMPLETED", True, False, "kubectl delete pod -n p -- a-1", "COMPLETED"),
+        # Agents from 1.3 replace the pod of an OnDelete StatefulSet after the change: that is the fix, not a fallback.
+        ("scale_memory", "COMPLETED", True, False,
+         "kubectl set resources statefulset/db -n p -c app --limits=memory=304Mi && kubectl delete pod db-0 -n p --wait=false",
+         "COMPLETED"),
+        ("rollback", "COMPLETED", True, False,
+         "kubectl rollout undo statefulset/db -n p && kubectl delete pod db-0 -n p --wait=false", "COMPLETED"),
         ("restart", "COMPLETED", True, True, "kubectl rollout restart deployment/a -n p", "FAILED"),
         ("restart", "FAILED", False, False, "", "FAILED"),
     ],
