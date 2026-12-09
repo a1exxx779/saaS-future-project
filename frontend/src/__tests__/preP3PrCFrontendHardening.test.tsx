@@ -283,8 +283,6 @@ describe('Pre-P3 PR C Frontend Hardening & P2 UI Wiring', () => {
     // 1. AlertsPage inbound integration token creation
     const { unmount: uAlerts } = render(
       <AlertsPage
-        slackUrl=""
-        setSlackUrl={vi.fn()}
         alertPersona="devops_witty"
         setAlertPersona={vi.fn()}
         clusters={[]}

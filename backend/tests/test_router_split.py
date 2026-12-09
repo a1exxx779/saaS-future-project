@@ -60,10 +60,12 @@ def test_report_routes_modular():
     assert rpt_res.status_code == 200
     assert "executive_summary" in rpt_res.json()
 
-    # Alert test endpoint
-    alert_res = client.post("/api/v1/alerts/test", json={"webhook_url": "https://hooks.slack.com/services/test"})
+    # Alert destinations are served by the alerts router; the old free-URL test endpoint is gone
+    alert_res = client.get("/api/v1/alerts/destinations")
     assert alert_res.status_code == 200
-    assert alert_res.json()["delivered"] is True
+    assert "destinations" in alert_res.json()
+    old_alert = client.post("/api/v1/alerts/test", json={"webhook_url": "https://hooks.slack.com/services/test"})
+    assert old_alert.status_code in (404, 405)
 
     # Purge metrics
     purge_res = client.post("/api/v1/system/purge-metrics?days=30")

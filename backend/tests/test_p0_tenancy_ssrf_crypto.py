@@ -254,13 +254,21 @@ def test_ssrf_egress_guard_blocks_internal_and_metadata_urls():
         )
         assert bad_ai.status_code == 400
 
-        # Alert test endpoint rejects internal SSRF
+        # Alert destinations reject internal SSRF targets
         bad_alert = client.post(
-            "/api/v1/alerts/test",
+            "/api/v1/alerts/destinations",
             headers={"Authorization": f"Bearer {token}"},
-            json={"webhook_url": "http://127.0.0.1:8000/internal"},
+            json={"name": "internal", "channel": "webhook", "target": "http://127.0.0.1:8000/internal"},
         )
         assert bad_alert.status_code == 400
+
+        # The old free-URL alert test endpoint is gone (it returned fake success for some URLs)
+        old_alert = client.post(
+            "/api/v1/alerts/test",
+            headers={"Authorization": f"Bearer {token}"},
+            json={"webhook_url": "https://hooks.slack.com/services/test"},
+        )
+        assert old_alert.status_code in (404, 405)
 
         # GitOps connect rejects internal SSRF
         bad_git = client.post(
