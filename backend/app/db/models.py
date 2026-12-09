@@ -109,7 +109,7 @@ class RemediationActionDB(Base):
     action_type = Column(String, nullable=False)
     pod_name = Column(String, nullable=False)
     namespace = Column(String, default="default")
-    status = Column(String, default="PENDING", index=True)  # PENDING_APPROVAL, PENDING, DISPATCHED, COMPLETED, FAILED, REJECTED
+    status = Column(String, default="PENDING", index=True)  # PENDING_APPROVAL, PENDING, DISPATCHED, COMPLETED, UNVERIFIED, REGRESSED, FAILED, REJECTED
     proposed_command = Column(Text, nullable=True)
     reason = Column(Text, nullable=True)
     target_memory_limit = Column(String, nullable=True)

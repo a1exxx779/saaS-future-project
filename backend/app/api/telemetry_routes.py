@@ -3,7 +3,7 @@ import hashlib
 import hmac
 import json
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, List, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
@@ -17,7 +17,7 @@ from app.config import settings
 from app.core.cache import response_cache
 from app.core.observability import metrics_registry
 from app.core.security import validate_k8s_name
-from app.core.time_utils import format_utc_display
+from app.core.time_utils import format_utc_display, parse_utc_datetime
 from app.db.database import get_db
 from app.db.models import (
     ClusterDB,
@@ -366,6 +366,70 @@ def _expire_unreported_actions(db: Session, c_id: str, active_issue_pods: Option
         )
 
 
+# A fix verified as working is watched this long: the same error on the same workload within it means the fix
+# didn't hold (for example a memory leak that needs longer to hit the raised limit, or a crash after a delay).
+REGRESSION_WATCH_SECONDS = 900
+# Issues are only matched after this long, so a push gathered before the fix finished can't count against it.
+REGRESSION_GRACE_SECONDS = 60
+
+
+def _watch_for_regressions(db: Session, c_id: str, org_id: str, issues: list[dict], now_iso: str) -> list[tuple[str, str]]:
+    """Marks recently COMPLETED fixes REGRESSED when their workload fails again. Returns (issue type, message) of each.
+
+    The agent checks a fix for about 15 seconds after the rollout; an error that comes back later is only visible
+    here, in the pods the agent reports as failing.
+    """
+    if not issues:
+        return []
+    now = datetime.now(timezone.utc)
+    recent = (
+        db.query(RemediationActionDB)
+        .filter(
+            RemediationActionDB.cluster_id == c_id,
+            RemediationActionDB.status == "COMPLETED",
+            RemediationActionDB.completed_at >= now - timedelta(seconds=REGRESSION_WATCH_SECONDS),
+            RemediationActionDB.completed_at <= now - timedelta(seconds=REGRESSION_GRACE_SECONDS),
+        )
+        .all()
+    )
+    regressed = []
+    for act in recent:
+        hit = next(
+            (
+                iss for iss in issues
+                if (iss.get("namespace") or "default") == (act.namespace or "default")
+                and same_workload(iss.get("pod_name"), act.pod_name)
+            ),
+            None,
+        )
+        if hit is None:
+            continue
+        status = hit.get("status") or "an error"
+        minutes = max(1, int((now - parse_utc_datetime(act.completed_at)).total_seconds() // 60))
+        note = f"Fixed, but the error came back: pod {hit.get('pod_name')} shows {status} {minutes} min after the fix."
+        act.status = "REGRESSED"
+        act.verification_details = f"{act.verification_details or ''} {note}".strip()
+        record_incident_event(
+            db,
+            cluster_id=c_id,
+            org_id=org_id,
+            pod_name=hit.get("pod_name"),
+            namespace=act.namespace or "default",
+            event_type="REGRESSED",
+            details=f"action={act.action_type}, {note}",
+            ts=now_iso,
+        )
+        original = (
+            db.query(IncidentDB)
+            .filter(IncidentDB.cluster_id == c_id, IncidentDB.pod_name == act.pod_name)
+            .order_by(IncidentDB.created_at.desc())
+            .first()
+        )
+        if original is not None:
+            regressed.append((original.issue_type, original.message))
+    return regressed
+
+
 # Telemetry Ingestion Endpoint
 def _ingest_telemetry_db_sync(
     db: Session,
@@ -430,6 +494,16 @@ def _ingest_telemetry_db_sync(
     enriched_issues = []
     active_issue_pods = set()
     issues_for_worker = []
+
+    # Before the issues queue new fixes: a fix that just regressed must not be repeated automatically.
+    regressions = _watch_for_regressions(
+        db,
+        c_id,
+        org_id,
+        [i if isinstance(i, dict) else (i.model_dump() if hasattr(i, "model_dump") else dict(i)) for i in pushed_issues],
+        now_iso,
+    )
+    db.flush()
 
     for iss in pushed_issues:
         iss_dict = iss if isinstance(iss, dict) else (iss.model_dump() if hasattr(iss, "model_dump") else dict(iss))
@@ -587,6 +661,9 @@ def _ingest_telemetry_db_sync(
     _expire_unreported_actions(db, c_id, active_issue_pods if issues_known else None, now_iso)
 
     db.commit()
+    # The fix was counted as a success when it was verified; the error coming back counts against it.
+    for issue_type, message in regressions:
+        record_healing_feedback(db, generate_error_signature(issue_type, message=message), was_successful=False, org_id=org_id)
     response_cache.invalidate_cluster(c_id, org_id)
 
     cluster_dict = {

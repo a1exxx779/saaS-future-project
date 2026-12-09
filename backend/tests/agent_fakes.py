@@ -13,7 +13,7 @@ from typing import Callable
 
 _KINDS = {
     "pod": "pod", "pods": "pod", "deployment": "deployment", "deployments": "deployment",
-    "replicaset": "replicaset", "statefulset": "statefulset", "daemonset": "daemonset",
+    "replicaset": "replicaset", "statefulset": "statefulset", "daemonset": "daemonset", "nodes": "node",
 }
 
 
@@ -45,9 +45,13 @@ class FakeCluster:
         self.default = default if default is not None else proc(0, "ok")
         self.after_rollout: Callable[[], None] | None = None
         self.finalizers_stick = False
+        self.node_memory: list[str] = []  # allocatable memory of each node; empty = nodes can't be read
+        # Statuses of the pod a StatefulSet/DaemonSet creates when one of its pods is deleted (None: no new pod).
+        self.replacement_statuses: list[dict] | None = None
+        self._uids = 0
 
     # ------------------------------------------------------------------ building objects
-    def workload(self, name, ns="prod", kind="Deployment", containers=None, pod_statuses=None, pod_name=None):
+    def workload(self, name, ns="prod", kind="Deployment", containers=None, pod_statuses=None, pod_name=None, update_strategy=None):
         """A Deployment (owning a ReplicaSet) or StatefulSet/DaemonSet with one pod."""
         containers = containers or [{"name": "app", "resources": {"limits": {"memory": "256Mi"}}}]
         labels = {"app": name}
@@ -57,6 +61,8 @@ class FakeCluster:
             "metadata": {"name": name, "namespace": ns},
             "spec": {"selector": {"matchLabels": labels}, "template": {"spec": {"containers": containers}}},
         }
+        if update_strategy:
+            self.objects[(k, ns, name)]["spec"]["updateStrategy"] = {"type": update_strategy}
         owner = {"kind": kind, "name": name, "controller": True}
         if kind == "Deployment":
             rs = f"{name}-7b89f5d69"
@@ -68,16 +74,20 @@ class FakeCluster:
         self.pod(pod_name, ns, labels=labels, owner=owner, statuses=pod_statuses or [container_status(c["name"]) for c in containers])
         return pod_name
 
-    def pod(self, name, ns="prod", labels=None, owner=None, statuses=None, finalizers=None):
-        meta = {"name": name, "namespace": ns, "labels": labels or {}}
+    def pod(self, name, ns="prod", labels=None, owner=None, statuses=None, finalizers=None, node="node-1"):
+        self._uids += 1
+        meta = {"name": name, "namespace": ns, "labels": labels or {}, "uid": f"uid-{self._uids}"}
         if owner:
             meta["ownerReferences"] = [owner]
         if finalizers:
             meta["finalizers"] = finalizers
         self.objects[("pod", ns, name)] = {
             "metadata": meta,
-            "spec": {"containers": [{"name": s["name"]} for s in statuses or []]},
-            "status": {"containerStatuses": statuses or []},
+            "spec": {"containers": [{"name": s["name"]} for s in statuses or []], "nodeName": node},
+            "status": {
+                "containerStatuses": statuses or [],
+                "conditions": [{"type": "Ready", "status": "True" if all("running" in (s.get("state") or {}) for s in statuses or []) else "False"}],
+            },
         }
 
     def set_pod_statuses(self, ns, selector_app, statuses):
@@ -123,7 +133,12 @@ class FakeCluster:
             return proc(0, f"{kind}.apps/{name} resource requirements updated")
         if verb in ("patch", "delete") and argv[1] == "pod":
             if not (verb == "patch" and self.finalizers_stick):
-                self.objects.pop(("pod", ns, argv[2]), None)
+                old = self.objects.pop(("pod", ns, argv[2]), None)
+                owner = ((old or {}).get("metadata") or {}).get("ownerReferences") or [{}]
+                if verb == "delete" and owner[0].get("kind") in ("StatefulSet", "DaemonSet") and self.replacement_statuses is not None:
+                    new_name = argv[2] if owner[0]["kind"] == "StatefulSet" else f"{argv[2]}-new"
+                    self.pod(new_name, ns, labels=old["metadata"]["labels"], owner=owner[0], statuses=self.replacement_statuses,
+                             node=old["spec"]["nodeName"])
             return proc(0, f"pod/{argv[2]} {'patched' if verb == 'patch' else 'deleted'}")
         return self.default
 
@@ -131,6 +146,10 @@ class FakeCluster:
         kind = _KINDS.get(argv[1])
         if kind is None:
             return self.default
+        if kind == "node":
+            if not self.node_memory:
+                return proc(1, "", "Error from server (Forbidden): nodes is forbidden")
+            return proc(0, json.dumps({"items": [{"status": {"allocatable": {"memory": m}}} for m in self.node_memory]}))
         if kind == "pod" and "-l" in argv:
             want = dict(kv.split("=", 1) for kv in argv[argv.index("-l") + 1].split(","))
             items = [
