@@ -18,6 +18,7 @@ from app.core.egress import safe_async_http_client, safe_sync_http_client, valid
 from app.core.security import validate_k8s_name
 from app.db.models import UserDB, load_org_setting, save_org_setting
 from app.services.audit import record_audit_event
+from app.services.organizations import require_org_id
 
 logger = logging.getLogger("zelqora.gitops.controllers")
 
@@ -124,7 +125,7 @@ def _mask_token(raw: str | None) -> str:
 
 
 def get_org_gitops_controllers_raw(db: Session, org_id: str) -> dict[str, Any]:
-    target_org = (org_id or "org-default").strip() or "org-default"
+    target_org = require_org_id(org_id)
     saved = load_org_setting(target_org, GITOPS_CONTROLLERS_SETTING_KEY, DEFAULT_CONTROLLERS_CONFIG, db=db)
     cfg = {**DEFAULT_CONTROLLERS_CONFIG, **(saved or {})}
     if cfg.get("argocd_token"):

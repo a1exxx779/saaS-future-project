@@ -114,6 +114,7 @@ def test_detect_gitops_drift():
     from app.db.models import ClusterDB
     db = SessionLocal()
     c = ClusterDB(
+        org_id="org-default",
         id="cluster-drift-test",
         name="GitOps Test Cluster",
         provider="Kubernetes",

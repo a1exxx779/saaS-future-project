@@ -1,21 +1,29 @@
-"""Roadmap item 4, part A: organizations are real rows, every tenant row points at one, and nothing without an
-organization is shown to the default one."""
+"""Roadmap item 4: organizations are real rows, every tenant row points at one, nothing without an organization is
+shown to the default one (part A), and nothing falls back to the default organization when one is missing (part B)."""
 
+import asyncio
 import re
 import uuid
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
 
 from app.api.auth import require_current_user
+from app.core.rbac import scoped_query
 from app.db.audit_guard import audit_append_only_guards_installed
 from app.db.database import SessionLocal
-from app.db.models import ClusterDB, OrganizationDB, UserDB
+from app.db.models import ClusterDB, IncidentMemoryDB, OrganizationDB, UserDB
 from app.main import app
-from app.services.organizations import UNASSIGNED_ORG_ID, new_org_id
+from app.services.ai_learning import enrich_deterministic_diagnosis_with_memory, generate_error_signature
+from app.services.analysis_worker import process_analysis_job
+from app.services.audit import record_audit_event
+from app.services.organizations import UNASSIGNED_ORG_ID, new_org_id, require_org_id
 from tests.db_cleanup import ensure_orgs, purge_clusters
 
 client = TestClient(app)
@@ -51,19 +59,71 @@ def test_new_org_ids_are_unique_uuids():
     assert len(ids) == 1000 and all(uuid.UUID(i.removeprefix("org-")).version == 4 for i in ids)
 
 
-def test_a_row_must_belong_to_an_existing_organization():
+@pytest.mark.parametrize("org_kw", [{}, {"org_id": None}, {"org_id": "org-does-not-exist"}])
+def test_a_row_must_belong_to_an_existing_organization(org_kw):
+    # Part B: leaving org_id out no longer files the row under org-default (the column has no default).
     db = SessionLocal()
     try:
-        db.add(ClusterDB(id=f"c-org-{uuid.uuid4().hex[:6]}", name="x", org_id="org-does-not-exist"))
+        db.add(ClusterDB(id=f"c-org-{uuid.uuid4().hex[:6]}", name="x", **org_kw))
         with pytest.raises(IntegrityError):
-            db.commit()
-        db.rollback()
-        # Raw SQL, because the ORM still fills in the old org-default column default (removed in part B).
-        with pytest.raises(IntegrityError):
-            db.execute(text("INSERT INTO clusters (id, name, org_id) VALUES (:id, 'x', NULL)"), {"id": f"c-org-{uuid.uuid4().hex[:6]}"})
             db.commit()
     finally:
         db.rollback()
+        db.close()
+
+
+def test_a_missing_organization_is_an_error_not_the_default_one():
+    for bad in (None, "", "  "):
+        with pytest.raises(ValueError):
+            require_org_id(bad)
+    assert require_org_id(" org-x ") == "org-x"
+    with SessionLocal() as db:
+        with pytest.raises(ValueError):
+            record_audit_event(db, action="TEST", org_id="")
+        # A user object without an organization is refused instead of being scoped to org-default.
+        with pytest.raises(HTTPException) as exc:
+            scoped_query(db, ClusterDB, SimpleNamespace(org_id=None))
+        assert exc.value.status_code == 403
+    with pytest.raises(ValueError):
+        asyncio.run(process_analysis_job({"cluster_id": "c-x", "issues": []}))
+
+
+def test_learned_confidence_comes_from_the_clusters_own_organization():
+    # The analysis worker and the AI scan used to look up learned fixes without an org, so every tenant got
+    # org-default's memories. A memory in org-default must not raise another tenant's confidence.
+    sig = generate_error_signature("CrashLoopBackOff", None, "partb-isolation panic")
+    db = SessionLocal()
+    ensure_orgs(db, "org-alpha")
+    mem_id = f"mem-partb-{uuid.uuid4().hex[:6]}"
+    cid = f"c-partb-{uuid.uuid4().hex[:6]}"
+    db.add(IncidentMemoryDB(
+        id=mem_id, org_id="org-default", error_signature=sig, root_cause="r", suggested_action="s", kubectl_fix_cmd="k",
+        success_count=50, fail_count=0, confidence_score=99.0,
+    ))
+    db.commit()
+    try:
+        alpha = enrich_deterministic_diagnosis_with_memory(db, {}, "CrashLoopBackOff", None, "partb-isolation panic", org_id="org-alpha")
+        default = enrich_deterministic_diagnosis_with_memory(db, {}, "CrashLoopBackOff", None, "partb-isolation panic", org_id="org-default")
+        assert default["confidence_score"] == 0.99 and "Learned Memory" in default["ai_provider"]  # org-default's own memory
+        assert alpha["confidence_score"] == 0.92 and "Learned Memory" not in alpha["ai_provider"]  # not visible to org-alpha
+
+        db.add(ClusterDB(id=cid, org_id="org-alpha", name="PartB"))
+        db.commit()
+        seen = []
+
+        def spy(*args, **kwargs):
+            seen.append(kwargs.get("org_id"))
+            return enrich_deterministic_diagnosis_with_memory(*args, **kwargs)
+
+        job = {"cluster_id": cid, "org_id": "org-alpha", "issues": [{"pod_name": "api-0", "namespace": "default", "status": "CrashLoopBackOff"}]}
+        with patch("app.services.analysis_worker.enrich_deterministic_diagnosis_with_memory", side_effect=spy):
+            asyncio.run(process_analysis_job(job, db=db))
+        assert seen == ["org-alpha"]
+    finally:
+        db.rollback()
+        db.query(IncidentMemoryDB).filter(IncidentMemoryDB.id == mem_id).delete()
+        db.commit()
+        purge_clusters(db, cid)
         db.close()
 
 
@@ -151,3 +211,39 @@ def test_migration_014_gives_every_row_an_organization_and_enforces_it(tmp_path,
     command.upgrade(cfg, "head")
     command.check(cfg)
     eng.dispose()
+
+
+def test_telemetry_from_a_token_whose_cluster_is_gone_is_refused_not_recreated_in_org_default():
+    # Only reachable with data from before foreign keys were enforced; the cluster used to be recreated in org-default.
+    import hashlib
+
+    from app.db.database import engine
+    from app.db.models import ClusterTokenDB
+
+    if engine.dialect.name != "sqlite":
+        pytest.skip("an orphaned token can only be made here by turning SQLite's foreign key checks off")
+    cid = f"c-orphan-{uuid.uuid4().hex[:6]}"
+    raw_token = f"zq_orphan_{uuid.uuid4().hex}"
+    with engine.connect() as conn:
+        conn.exec_driver_sql("PRAGMA foreign_keys=OFF")
+        try:
+            conn.execute(
+                ClusterTokenDB.__table__.insert().values(
+                    id=f"tok-{uuid.uuid4().hex[:8]}", cluster_id=cid, token_hash=hashlib.sha256(raw_token.encode()).hexdigest(),
+                    token_prefix=raw_token[:8], is_revoked=False,
+                )
+            )
+            conn.commit()
+        finally:
+            conn.exec_driver_sql("PRAGMA foreign_keys=ON")
+    try:
+        body = {"cluster_id": cid, "cluster_name": "ghost", "agent_version": "1.3.1", "overall_status": "Healthy", "total_nodes": 1,
+                "ready_nodes": 1, "total_pods": 1, "problematic_pods_count": 0, "issues": []}
+        res = client.post("/api/v1/telemetry/push", headers={"X-Zelqora-Agent-Token": raw_token}, json=body)
+        assert res.status_code == 403 and "no longer exists" in res.text
+        with SessionLocal() as db:
+            assert db.get(ClusterDB, cid) is None
+    finally:
+        with SessionLocal() as db:
+            db.query(ClusterTokenDB).filter(ClusterTokenDB.cluster_id == cid).delete()
+            db.commit()

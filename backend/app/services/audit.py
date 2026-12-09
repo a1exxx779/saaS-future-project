@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.core.time_utils import format_utc_iso, utc_now
 from app.db.models import AuditLogDB, gen_uuid
+from app.services.organizations import require_org_id
 
 logger = logging.getLogger("zelqora.audit")
 
@@ -174,7 +175,7 @@ def backfill_audit_hash_chain(db: Session, org_id: Optional[str] = None) -> int:
 
         by_org: dict[str, list[AuditLogDB]] = {}
         for r in rows:
-            by_org.setdefault(r.org_id or "org-default", []).append(r)
+            by_org.setdefault(r.org_id, []).append(r)
 
         updated_count = 0
         for target_org, org_rows in by_org.items():
@@ -255,7 +256,7 @@ def record_audit_event(
     db: Session,
     *,
     action: str,
-    org_id: str = "org-default",
+    org_id: str,
     actor_id: Optional[str] = None,
     actor_email: Optional[str] = None,
     target: Optional[str] = None,
@@ -264,7 +265,7 @@ def record_audit_event(
     details: Optional[str] = None,
 ) -> Optional[AuditLogDB]:
     """Persists an append-only, cryptographically hash-chained audit log entry."""
-    target_org = org_id or "org-default"
+    target_org = require_org_id(org_id)
     with _AUDIT_CHAIN_LOCK:
         for attempt in range(3):
             try:
@@ -317,9 +318,9 @@ def record_audit_event(
     return None
 
 
-def verify_org_audit_chain(db: Session, org_id: str = "org-default") -> dict[str, Any]:
+def verify_org_audit_chain(db: Session, org_id: str) -> dict[str, Any]:
     """Verifies the cryptographic SHA-256 hash chain integrity of all audit logs for an organization."""
-    target_org = org_id or "org-default"
+    target_org = require_org_id(org_id)
     with _AUDIT_CHAIN_LOCK:
         rows = (
             _org_audit_rows_query(db, target_org)

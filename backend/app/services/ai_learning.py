@@ -36,7 +36,7 @@ def _resolve_memory_org_id(db: Session, org_id: Optional[str] = None, cluster_id
         row = db.query(ClusterDB.org_id).filter(ClusterDB.id == cluster_id).first()
         if row and row[0]:
             return str(row[0]).strip()
-    return "org-default"
+    raise ValueError("An incident memory needs an organization: pass org_id or an existing cluster_id")
 
 
 def _scoped_memory_query(db: Session, eff_org_id: str):

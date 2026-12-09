@@ -48,7 +48,7 @@ def get_gitops_controllers_config(
     user: UserDB = Depends(require_role("admin")),
 ):
     """Returns tenant-scoped Argo CD & Flux API configuration with tokens masked (admin only)."""
-    return get_org_gitops_controllers_masked(db, user.org_id or "org-default")
+    return get_org_gitops_controllers_masked(db, user.org_id)
 
 
 @router.put("/gitops/controllers/config")
@@ -61,7 +61,7 @@ def update_gitops_controllers_config(
     """Updates tenant-scoped Argo CD & Flux API configuration (admin only)."""
     return save_org_gitops_controllers_config(
         db,
-        org_id=user.org_id or "org-default",
+        org_id=user.org_id,
         payload=body.model_dump(),
         actor=user,
         client_ip=get_client_ip(request),
@@ -75,7 +75,7 @@ async def verify_gitops_controllers_connection(
     user: UserDB = Depends(require_role("admin")),
 ):
     """Tests live API connectivity against configured or supplied Argo CD and/or Flux endpoints (admin only)."""
-    saved = get_org_gitops_controllers_raw(db, user.org_id or "org-default")
+    saved = get_org_gitops_controllers_raw(db, user.org_id)
     argocd_url = (body.argocd_url if body.argocd_url is not None else saved["argocd_url"]).strip().rstrip("/")
     argocd_same_target = bool(argocd_url) and argocd_url == saved["argocd_url"].rstrip("/")
     if body.argocd_token and "..." not in body.argocd_token and "••" not in body.argocd_token:

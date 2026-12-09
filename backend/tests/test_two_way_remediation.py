@@ -15,7 +15,7 @@ client = TestClient(app)
 def _setup_test_cluster_and_token(db, cluster_id: str, cluster_name: str) -> str:
     raw_token = f"zq_live_{uuid.uuid4().hex[:24]}"
     t_hash = hashlib.sha256(raw_token.encode()).hexdigest()
-    cluster = ClusterDB(id=cluster_id, name=cluster_name, is_mock=False, kubeconfig_content="agent-push")
+    cluster = ClusterDB(org_id="org-default", id=cluster_id, name=cluster_name, is_mock=False, kubeconfig_content="agent-push")
     token_rec = ClusterTokenDB(cluster_id=cluster_id, token_hash=t_hash, is_revoked=False)
     db.add(cluster)
     db.add(token_rec)

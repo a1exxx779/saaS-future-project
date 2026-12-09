@@ -52,7 +52,7 @@ def export_tenant_backup_bundle_service(
     client_ip: Optional[str] = None,
 ) -> dict[str, Any]:
     """Exports an org-scoped JSON backup bundle of clusters, policies, incidents, actions, memories, and hash-chained audit logs."""
-    org_id = getattr(user, "org_id", None) or "org-default"
+    org_id = user.org_id
     clusters = scoped_query(db, ClusterDB, user).all()
     cluster_ids = {c.id for c in clusters}
     policies = scoped_query(db, RemediationPolicyDB, user).all()
@@ -61,7 +61,7 @@ def export_tenant_backup_bundle_service(
     memories = [
         m
         for m in _memory_scope_query(db, org_id, cluster_ids).all()
-        if (m.org_id or "org-default") == org_id or (m.cluster_id in cluster_ids)
+        if m.org_id == org_id or (m.cluster_id in cluster_ids)
     ]
     audit_logs = (
         scoped_query(db, AuditLogDB, user).order_by(AuditLogDB.created_at.desc()).limit(500).all()
@@ -188,8 +188,8 @@ def export_tenant_backup_bundle_service(
 def _assert_not_owned_by_other_org(existing_row: Any, caller_org_id: str, entity_label: str, entity_id: str) -> None:
     if existing_row is None:
         return
-    row_org = getattr(existing_row, "org_id", None) or "org-default"
-    if row_org != (caller_org_id or "org-default"):
+    row_org = existing_row.org_id
+    if row_org != caller_org_id:
         raise HTTPException(
             status_code=409,
             detail=f"Cannot import {entity_label} '{entity_id}': ID belongs to another organization.",
@@ -247,7 +247,7 @@ def import_tenant_backup_bundle_service(
     if not isinstance(bundle, dict):
         raise HTTPException(status_code=400, detail="Backup bundle must be a JSON object.")
 
-    org_id = getattr(user, "org_id", None) or "org-default"
+    org_id = user.org_id
     clusters_in = bundle.get("clusters") or []
     policies_in = bundle.get("policies") or []
     incidents_in = bundle.get("incidents") or []

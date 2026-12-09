@@ -21,7 +21,7 @@ def _require_org_admin(user: UserDB) -> str:
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Only organization admins can manage organization members and settings.",
         )
-    return user.org_id or "org-default"
+    return user.org_id
 
 
 def _serialize_member(u: UserDB) -> dict[str, Any]:
@@ -30,7 +30,7 @@ def _serialize_member(u: UserDB) -> dict[str, Any]:
         "id": u.id,
         "email": u.email,
         "full_name": u.full_name,
-        "org_id": u.org_id or "org-default",
+        "org_id": u.org_id,
         "role": (u.role or "viewer").lower(),
         "is_active": True if u.is_active is None else bool(u.is_active),
         "mfa_enabled": bool(getattr(u, "mfa_enabled", False)),

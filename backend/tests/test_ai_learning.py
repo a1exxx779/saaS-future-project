@@ -43,6 +43,7 @@ def test_ai_learning_episodic_memory():
             namespace="production",
             status="OOMKilled",
             last_reason="137",
+            org_id="org-default",
         )
         assert diag1["is_learned"] is False
         assert "cgroup" in diag1["root_cause"] or "RAM" in diag1["root_cause"] or "OOM" in diag1["root_cause"]
@@ -55,13 +56,14 @@ def test_ai_learning_episodic_memory():
             namespace="production",
             status="OOMKilled",
             last_reason="137",
+            org_id="org-default",
         )
         assert diag2["is_learned"] is True
         assert diag2["confidence_score"] >= 94
 
         # 4. Record reinforcement feedback
-        record_healing_feedback(db, sig1, was_successful=True)
-        stats = get_learning_memory_stats(db)
+        record_healing_feedback(db, sig1, was_successful=True, org_id="org-default")
+        stats = get_learning_memory_stats(db, org_id="org-default")
         assert stats["total_patterns_learned"] >= 1
         assert stats["overall_confidence"] >= 90
     finally:

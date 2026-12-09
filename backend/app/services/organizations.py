@@ -17,6 +17,15 @@ DEFAULT_ORG_NAME = "Default organization"
 UNASSIGNED_ORG_ID = "org-unassigned"
 
 
+def require_org_id(org_id: str | None) -> str:
+    """The organization id, stripped. A missing one is a bug in the caller, so it raises instead of filing the work
+    under the default organization (which made one tenant's data visible to another before item 4)."""
+    clean = (org_id or "").strip()
+    if not clean:
+        raise ValueError("An organization id is required")
+    return clean
+
+
 def new_org_id() -> str:
     """A fresh organization id: `org-` and a random UUID (122 random bits, where `org-` + 8 hex had 32)."""
     return f"org-{uuid.uuid4()}"

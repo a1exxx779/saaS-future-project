@@ -155,7 +155,7 @@ class ClusterPollerService:
                                 await broadcaster.broadcast(
                                     {
                                         "event": "CLUSTER_TELEMETRY_UPDATED",
-                                        "org_id": cluster.org_id or "org-default",
+                                        "org_id": cluster.org_id,
                                         "cluster_id": cluster.id,
                                         "cluster_name": cluster.name,
                                         "overall_status": new_status,
@@ -215,7 +215,7 @@ class ClusterPollerService:
                     .first()
                 )
 
-                cluster_org = cluster.org_id or "org-default"
+                cluster_org = cluster.org_id
                 if not active_inc:
                     inc = IncidentDB(
                         cluster_id=cluster.id,

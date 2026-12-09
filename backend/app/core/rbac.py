@@ -31,10 +31,12 @@ def scoped_query(db: Session, model, user: UserDB):
     """Scopes a SQLAlchemy query to the authenticated user's organization.
 
     Rows always carry their organization (org_id is NOT NULL with a foreign key), so the filter is exact: a row with
-    no organization is nobody's, not the default organization's.
+    no organization is nobody's, not the default organization's. A user without one is refused, not scoped to
+    org-default.
     """
-    org_id = getattr(user, "org_id", None) or "org-default"
-    return db.query(model).filter(model.org_id == org_id)
+    if not (getattr(user, "org_id", None) or "").strip():
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Your account is not in an organization.")
+    return db.query(model).filter(model.org_id == user.org_id)
 
 
 def get_scoped_cluster(db: Session, cluster_id: str, user: UserDB) -> ClusterDB:

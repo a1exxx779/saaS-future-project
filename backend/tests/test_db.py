@@ -54,6 +54,7 @@ def test_cluster_db_persistence():
     db = SessionLocal()
     try:
         test_cluster = ClusterDB(
+            org_id="org-default",
             id="test-cluster-99",
             name="Test Local Cluster",
             provider="Kind",
@@ -81,6 +82,7 @@ def test_incident_record_creation():
     db.commit()
     try:
         inc = IncidentDB(
+            org_id="org-default",
             id="inc-test-01",
             cluster_id="cluster-inc-test",
             cluster_name="Production AKS",
@@ -107,7 +109,7 @@ def test_foreign_keys_are_enforced_on_every_database():
     # SQLite ignores foreign keys unless each connection turns them on; PostgreSQL always checks them.
     db = SessionLocal()
     try:
-        db.add(IncidentDB(id="inc-orphan", cluster_id="no-such-cluster", cluster_name="x", issue_type="Error"))
+        db.add(IncidentDB(org_id="org-default", id="inc-orphan", cluster_id="no-such-cluster", cluster_name="x", issue_type="Error"))
         with pytest.raises(IntegrityError):
             db.commit()
     finally:

@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 from app.core.crypto import decrypt_secret, encrypt_secret
 from app.core.totp import generate_totp_secret, provisioning_uri, verify_totp
 from app.db.models import UserDB, load_org_setting, save_org_setting
+from app.services.organizations import require_org_id
 
 logger = logging.getLogger("zelqora.mfa")
 
@@ -39,7 +40,7 @@ _LOCK = threading.Lock()
 
 
 def org_requires_mfa(db: Session, org_id: Optional[str]) -> bool:
-    data = load_org_setting(org_id or "org-default", ORG_SECURITY_SETTING_KEY, {}, db=db) or {}
+    data = load_org_setting(require_org_id(org_id), ORG_SECURITY_SETTING_KEY, {}, db=db) or {}
     return bool(data.get("require_mfa"))
 
 

@@ -104,6 +104,7 @@ def test_webhook_incident_ids_are_unique_and_non_agent_heal_does_not_fake_resolv
         )
         db.add(
             IncidentDB(
+                org_id="org-default",
                 id=inc_id,
                 cluster_id=cid,
                 cluster_name="DirectCluster",

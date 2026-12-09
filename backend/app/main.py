@@ -367,7 +367,7 @@ def prometheus_metrics(
             raise HTTPException(status_code=403, detail="Account has been suspended.")
         if (getattr(user, "role", None) or "viewer").lower() != "admin":
             raise HTTPException(status_code=403, detail="Admin role required to scrape organization metrics.")
-        scoped_org_id = user.org_id or "org-default"
+        scoped_org_id = user.org_id
     elif expected_token or not is_dev_environment(env_name):
         raise HTTPException(status_code=401, detail="Invalid or missing metrics bearer token.")
 

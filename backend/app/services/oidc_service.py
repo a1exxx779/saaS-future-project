@@ -29,7 +29,7 @@ from app.core.security import (
 )
 from app.db.models import UserDB, load_org_setting, save_org_setting
 from app.services.audit import record_audit_event
-from app.services.organizations import ensure_organization
+from app.services.organizations import ensure_organization, require_org_id
 
 logger = logging.getLogger("zelqora.oidc")
 
@@ -99,7 +99,7 @@ def _env_fallback_oidc_config(org_id: str) -> dict[str, Any] | None:
 
 def get_org_oidc_config_raw(db: Session, org_id: str) -> dict[str, Any]:
     """Returns decrypted OIDC configuration for `org_id` (falling back to env defaults if configured)."""
-    target_org = (org_id or "org-default").strip() or "org-default"
+    target_org = require_org_id(org_id)
     saved = load_org_setting(target_org, OIDC_SETTING_KEY, DEFAULT_OIDC_CONFIG, db=db)
     if saved is None:
         env_cfg = _env_fallback_oidc_config(target_org)
@@ -638,7 +638,7 @@ async def complete_oidc_callback_service(
         user = db.query(UserDB).filter(UserDB.email == email_raw).first()
 
     if user is not None:
-        if (user.org_id or "org-default") != org_id:
+        if user.org_id != org_id:
             raise HTTPException(
                 status_code=403,
                 detail="This email belongs to a different organization.",

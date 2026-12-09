@@ -303,7 +303,7 @@ async def query_cluster_pod_observability_context(
 
     cluster = get_scoped_cluster(db, cluster_id, user)
     ctx = await fetch_pod_observability_context(
-        org_id=cluster.org_id or user.org_id,
+        org_id=cluster.org_id,
         namespace=namespace,
         pod_name=pod_name,
     )
@@ -388,7 +388,7 @@ def list_audit_logs(
     user: UserDB = Depends(require_role("admin")),
 ):
     """Returns organization-scoped immutable audit log records for administrators."""
-    target_org = getattr(user, "org_id", None) or "org-default"
+    target_org = user.org_id
     query = org_audit_rows_query(db, target_org)
     if action:
         query = query.filter(AuditLogDB.action == action)
@@ -424,7 +424,7 @@ def verify_audit_log_hash_chain(
     """Verifies the cryptographic SHA-256 hash chain integrity of the organization's audit log."""
     from app.services.audit import verify_org_audit_chain
 
-    return verify_org_audit_chain(db, org_id=getattr(user, "org_id", None) or "org-default")
+    return verify_org_audit_chain(db, org_id=user.org_id)
 
 
 @router.get("/audit-logs/anchor")
@@ -435,7 +435,7 @@ def get_audit_chain_anchor(
     """Returns a signed snapshot of the org's audit chain head. Store it outside ZELQORA to detect later truncation."""
     from app.services.audit_anchor import build_audit_anchor
 
-    return build_audit_anchor(db, getattr(user, "org_id", None) or "org-default")
+    return build_audit_anchor(db, user.org_id)
 
 
 @router.post("/audit-logs/verify-anchor")
@@ -447,7 +447,7 @@ def verify_audit_chain_anchor(
     """Checks a previously exported anchor: the chain must still contain every record up to the anchored head."""
     from app.services.audit_anchor import verify_audit_anchor
 
-    return verify_audit_anchor(db, getattr(user, "org_id", None) or "org-default", anchor)
+    return verify_audit_anchor(db, user.org_id, anchor)
 
 
 REPORT_WINDOW_DAYS = 30
