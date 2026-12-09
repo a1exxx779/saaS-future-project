@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
+from app.core.observability import metrics_registry
 from app.core.secret_policy import is_dev_environment
 from app.core.security import (
     STREAM_TOKEN_EXPIRE_SECONDS,
@@ -136,17 +137,35 @@ def _build_login_lock_key(email_key: str, client_ip: str | None = None) -> str:
     return f"{ip_part}:{email_key.lower().strip()}"
 
 
+_LOCKOUT_REDIS: dict[str, object] = {}
+
+
 def _get_redis_client():
-    """Returns a short-timeout sync Redis client when configured, or None to fall back to memory."""
+    """A short-timeout sync Redis client when configured (one per URL, reusing its connections), or None.
+
+    Lockout state lives in Redis so it holds across API processes. When Redis can't be reached, each process
+    falls back to its own memory (logins keep working; the limit then counts per process): that is reported in
+    the zelqora_background_errors_total metric (component auth_lockout_redis).
+    """
     redis_url = os.getenv("REDIS_URL", "").strip()
     if not redis_url:
         return None
-    try:
-        import redis
+    client = _LOCKOUT_REDIS.get(redis_url)
+    if client is None:
+        try:
+            import redis
 
-        return redis.Redis.from_url(redis_url, socket_connect_timeout=0.3, socket_timeout=0.3)
-    except Exception:
-        return None
+            client = redis.Redis.from_url(redis_url, socket_connect_timeout=0.3, socket_timeout=0.3)
+        except Exception as exc:
+            _lockout_redis_failed(exc)
+            return None
+        _LOCKOUT_REDIS[redis_url] = client
+    return client
+
+
+def _lockout_redis_failed(exc: Exception) -> None:
+    logger.warning("Redis login lockout unavailable (%s); counting failed logins in this process only", exc)
+    metrics_registry.inc_error("auth_lockout_redis")
 
 
 def _is_login_locked(email_key: str, now_ts: float) -> bool:
@@ -156,7 +175,7 @@ def _is_login_locked(email_key: str, now_ts: float) -> bool:
             if r.get(f"zelqora:auth_lock:{email_key}"):
                 return True
         except Exception as exc:
-            logger.warning("Redis login lock check failed (%s); using in-memory fallback", exc)
+            _lockout_redis_failed(exc)
     return _LOGIN_LOCKOUT_UNTIL.get(email_key, 0.0) > now_ts
 
 
@@ -172,7 +191,7 @@ def _record_login_failure(email_key: str, now_ts: float) -> None:
                 r.setex(f"zelqora:auth_lock:{email_key}", 60, "1")
             return
         except Exception as exc:
-            logger.warning("Redis login lock check failed (%s); using in-memory fallback", exc)
+            _lockout_redis_failed(exc)
     recent = [t for t in _LOGIN_FAILURES[email_key] if now_ts - t < 300.0]
     recent.append(now_ts)
     _LOGIN_FAILURES[email_key] = recent
@@ -194,7 +213,7 @@ def _clear_login_failures(email_key: str) -> None:
         try:
             r.delete(f"zelqora:auth_fail:{email_key}", f"zelqora:auth_lock:{email_key}")
         except Exception as exc:
-            logger.warning("Redis login lock check failed (%s); using in-memory fallback", exc)
+            _lockout_redis_failed(exc)
     _LOGIN_FAILURES.pop(email_key, None)
     _LOGIN_LOCKOUT_UNTIL.pop(email_key, None)
 

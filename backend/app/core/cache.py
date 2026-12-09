@@ -1,4 +1,6 @@
+import json
 import logging
+import os
 import time
 from typing import Any, Optional
 
@@ -45,4 +47,101 @@ class InMemoryCache:
         self._cache.clear()
 
 
-response_cache = InMemoryCache(default_ttl_seconds=15)
+def _glob_escape(value: str) -> str:
+    """Escapes Redis glob characters so an ID is matched literally."""
+    return "".join("\\" + ch if ch in "*?[]\\" else ch for ch in value)
+
+
+class SharedResponseCache(InMemoryCache):
+    """The API's response cache: in Redis when REDIS_URL is set, so every API process (and the worker, which
+    invalidates after analysing telemetry) sees the same entries; in this process's memory otherwise.
+
+    With Redis configured, a Redis error is a cache miss and never falls back to memory: an entry kept in one
+    process's memory couldn't be invalidated by the others and would be served stale.
+    """
+
+    PREFIX = "zelqora:cache:"
+
+    def __init__(self, default_ttl_seconds: int = 15):
+        super().__init__(default_ttl_seconds)
+        self._redis_url: Optional[str] = None
+        self._redis_client: Any = None
+
+    def _redis(self) -> Any:
+        url = (os.getenv("REDIS_URL") or "").strip()
+        if not url:
+            return None
+        if self._redis_client is None or url != self._redis_url:
+            import redis
+
+            self._redis_client = redis.Redis.from_url(url, socket_connect_timeout=0.3, socket_timeout=0.3)
+            self._redis_url = url
+        return self._redis_client
+
+    def _failed(self, operation: str, exc: Exception) -> None:
+        logger.warning("Redis response cache %s failed (%s); serving uncached", operation, exc)
+        from app.core.observability import metrics_registry
+
+        metrics_registry.inc_error("response_cache_redis")
+
+    def get(self, key: str) -> Optional[Any]:
+        client = self._redis()
+        if client is None:
+            return super().get(key)
+        try:
+            raw = client.get(self.PREFIX + key)
+        except Exception as exc:
+            self._failed("read", exc)
+            return None
+        return json.loads(raw) if raw else None
+
+    def set(self, key: str, value: Any, ttl_seconds: Optional[int] = None):
+        client = self._redis()
+        if client is None:
+            return super().set(key, value, ttl_seconds)
+        from fastapi.encoders import jsonable_encoder
+
+        ttl = ttl_seconds if ttl_seconds is not None else self.default_ttl
+        try:
+            client.set(self.PREFIX + key, json.dumps(jsonable_encoder(value)), ex=max(1, int(ttl)))
+        except Exception as exc:
+            self._failed("write", exc)
+
+    def delete(self, key: str):
+        client = self._redis()
+        if client is None:
+            return super().delete(key)
+        try:
+            client.delete(self.PREFIX + key)
+        except Exception as exc:
+            self._failed("delete", exc)
+
+    def _delete_matching(self, client: Any, patterns: list[str]) -> None:
+        keys = {k for pattern in patterns for k in client.scan_iter(match=self.PREFIX + pattern, count=500)}
+        if keys:
+            client.delete(*keys)
+
+    def invalidate_cluster(self, cluster_id: str, org_id: Optional[str] = None):
+        client = self._redis()
+        if client is None:
+            return super().invalidate_cluster(cluster_id, org_id)
+        cid = _glob_escape(cluster_id)
+        patterns = [f"*_{cid}", f"*_{cid}_*", f"clusters_list_{_glob_escape(org_id)}" if org_id else "clusters_list_*"]
+        try:
+            self._delete_matching(client, patterns)
+        except Exception as exc:
+            # The entries expire within their TTL (at most a few seconds for cluster views).
+            self._failed("invalidate", exc)
+
+    def clear(self):
+        super().clear()
+        client = self._redis()
+        if client is None:
+            return
+        try:
+            self._delete_matching(client, ["*"])
+        except Exception as exc:
+            self._failed("clear", exc)
+
+
+response_cache = SharedResponseCache(default_ttl_seconds=15)
