@@ -36,6 +36,7 @@ def _create_test_user(role: str = "admin") -> tuple[str, str]:
     db = SessionLocal()
     try:
         user = UserDB(
+            org_id="org-default",
             id=user_id,
             email=email,
             hashed_password=get_password_hash(password),

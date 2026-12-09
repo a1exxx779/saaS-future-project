@@ -14,6 +14,7 @@ from app.core.crypto import decrypt_secret, encrypt_secret
 from app.core.egress import safe_async_http_client, validate_outbound_url
 from app.core.observability import metrics_registry
 from app.db.models import load_org_setting, save_org_setting
+from app.services.organizations import require_org_id
 
 logger = logging.getLogger(__name__)
 
@@ -51,7 +52,7 @@ def _mask_token(plain_tok: str) -> str:
 
 
 def _resolve_raw_obs_config(org_id: Optional[str] = None) -> dict[str, Any]:
-    target_org = org_id or "org-default"
+    target_org = require_org_id(org_id)
     loaded = load_org_setting(target_org, OBS_SETTING_KEY, _DEFAULT_OBS_CONTEXT_CONFIG)
     cfg = dict(_DEFAULT_OBS_CONTEXT_CONFIG)
     if isinstance(loaded, dict):
@@ -104,7 +105,7 @@ def update_observability_context_config(
     validator_fn: Callable[..., str] = validate_outbound_url,
 ) -> dict[str, Any]:
     """Validates URLs against SSRF, encrypts bearer tokens at rest, and saves per-org observability context settings."""
-    target_org = org_id or "org-default"
+    target_org = require_org_id(org_id)
     cfg = _resolve_raw_obs_config(target_org)
     old_prom = str(cfg.get("prometheus_url") or "").strip().rstrip("/")
     old_loki = str(cfg.get("loki_url") or "").strip().rstrip("/")

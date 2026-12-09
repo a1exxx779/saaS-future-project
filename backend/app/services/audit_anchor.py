@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session
 from app.core.time_utils import format_utc_iso, utc_now
 from app.db.models import AuditLogDB
 from app.services.audit import GENESIS_HASH, org_audit_rows_query, verify_org_audit_chain
+from app.services.organizations import require_org_id
 
 logger = logging.getLogger("zelqora.audit.anchor")
 
@@ -85,7 +86,7 @@ def _ordered_chain(db: Session, org_id: str) -> list[AuditLogDB]:
 
 def build_audit_anchor(db: Session, org_id: str) -> dict[str, Any]:
     """Builds a signed anchor for the org's current chain head."""
-    target_org = org_id or "org-default"
+    target_org = require_org_id(org_id)
     check = verify_org_audit_chain(db, target_org)
     head_hash = check.get("chain_head_hash") or GENESIS_HASH
     head: Optional[AuditLogDB] = None
@@ -114,7 +115,7 @@ def _result(org_id: str, valid: bool, reason: Optional[str], message: str, **ext
 
 def verify_audit_anchor(db: Session, org_id: str, anchor: dict[str, Any]) -> dict[str, Any]:
     """Checks that the org's audit chain still contains everything up to the anchored head."""
-    target_org = org_id or "org-default"
+    target_org = require_org_id(org_id)
     if not isinstance(anchor, dict):
         return _result(target_org, False, "MALFORMED_ANCHOR", "Anchor must be a JSON object.")
     if anchor.get("v") != ANCHOR_VERSION or not isinstance(anchor.get("sig"), str):
@@ -192,7 +193,7 @@ def verify_audit_anchor(db: Session, org_id: str, anchor: dict[str, Any]) -> dic
 
 
 def list_audit_orgs(db: Session) -> list[str]:
-    return sorted({(o or "org-default") for (o,) in db.query(distinct(AuditLogDB.org_id)).all()})
+    return sorted({o for (o,) in db.query(distinct(AuditLogDB.org_id)).all()})
 
 
 def build_all_audit_anchors(db: Session) -> list[dict[str, Any]]:

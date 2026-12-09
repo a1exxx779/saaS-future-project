@@ -102,6 +102,7 @@ def test_send_slack_alert_mock():
 def test_poller_service_eval():
     db = SessionLocal()
     c = ClusterDB(
+        org_id="org-default",
         id="poller-test-cluster-cov",
         name="Poller Test Cov",
         provider="Azure AKS",
@@ -170,6 +171,7 @@ def test_k8s_resource_quantity_parsers_and_real_pod_metrics():
 
 def test_real_incident_mttr_and_uptime_math():
     inc1 = IncidentDB(
+        org_id="org-default",
         id="inc-mttr-1",
         cluster_id="c-1",
         cluster_name="Cluster 1",
@@ -179,6 +181,7 @@ def test_real_incident_mttr_and_uptime_math():
         resolved_at="2026-08-20 12:02:00 UTC",
     )
     inc2 = IncidentDB(
+        org_id="org-default",
         id="inc-mttr-2",
         cluster_id="c-1",
         cluster_name="Cluster 1",

@@ -23,6 +23,7 @@ from app.services.observability_context_service import (
     fetch_pod_observability_context,
     is_observability_context_enabled,
 )
+from app.services.organizations import require_org_id
 from app.services.remediation_policy import evaluate_and_queue_remediation, record_incident_event
 
 logger = logging.getLogger("analysis_worker")
@@ -106,13 +107,13 @@ def apply_diagnosis_to_issue(
 
 async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None) -> dict[str, Any]:
     """Runs LLM/SRE diagnosis for queued telemetry issues, caches results, and applies remediation policy."""
+    org_id = require_org_id(job.get("org_id"))  # before opening a session, so a bad job can't leak one
     own_db = db is None
     if own_db:
         db = SessionLocal()
 
     cluster_id = job["cluster_id"]
     cluster_name = job.get("cluster_name", cluster_id)
-    org_id = job.get("org_id", "org-default")
     issues = job.get("issues", [])
     deployments = job.get("deployments") or []
     diagnosed_count = 0
@@ -206,7 +207,7 @@ async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None
                     image=iss_dict.get("image"),
                     deployment_revision=iss_dict.get("deployment_revision"),
                 )
-                enrich_deterministic_diagnosis_with_memory(db, diag, p_status, p_reason, p_msg)
+                enrich_deterministic_diagnosis_with_memory(db, diag, p_status, p_reason, p_msg, org_id=org_id)
 
             set_cached_diagnosis(cluster_id, p_name, p_status, p_restarts, diag)
             apply_diagnosis_to_issue(iss_dict, diag, deployments)

@@ -39,7 +39,7 @@ class UserDB(Base):
     email = Column(String, unique=True, index=True, nullable=False)
     hashed_password = Column(String, nullable=False)
     full_name = Column(String, nullable=True)
-    org_id = Column(String, ForeignKey("organizations.id", name="fk_users_org_id"), nullable=False, default="org-default", index=True)
+    org_id = Column(String, ForeignKey("organizations.id", name="fk_users_org_id"), nullable=False, index=True)
     role = Column(String, nullable=False, default="admin")  # viewer | operator | admin
     is_active = Column(Boolean, default=True)
     oidc_issuer = Column(String, nullable=True)
@@ -60,7 +60,7 @@ class ClusterDB(Base):
 
     id = Column(String, primary_key=True, index=True, default=lambda: gen_uuid("cluster"))
     owner_id = Column(String, ForeignKey("users.id"), nullable=True, index=True)
-    org_id = Column(String, ForeignKey("organizations.id", name="fk_clusters_org_id"), nullable=False, default="org-default", index=True)
+    org_id = Column(String, ForeignKey("organizations.id", name="fk_clusters_org_id"), nullable=False, index=True)
     name = Column(String, nullable=False, index=True)
     provider = Column(String, default="Azure AKS")
     connection_mode = Column(String, default="direct")  # "mock", "agent-push", "direct"
@@ -86,7 +86,7 @@ class IncidentDB(Base):
 
     id = Column(String, primary_key=True, index=True, default=lambda: gen_uuid("inc"))
     cluster_id = Column(String, ForeignKey("clusters.id"), nullable=False, index=True)
-    org_id = Column(String, ForeignKey("organizations.id", name="fk_incidents_org_id"), nullable=False, default="org-default", index=True)
+    org_id = Column(String, ForeignKey("organizations.id", name="fk_incidents_org_id"), nullable=False, index=True)
     cluster_name = Column(String, nullable=False)
     issue_type = Column(String, nullable=False)
     namespace = Column(String, nullable=True)
@@ -119,7 +119,7 @@ class RemediationActionDB(Base):
 
     id = Column(String, primary_key=True, index=True, default=lambda: gen_uuid("act"))
     cluster_id = Column(String, ForeignKey("clusters.id"), nullable=False, index=True)
-    org_id = Column(String, ForeignKey("organizations.id", name="fk_remediation_actions_org_id"), nullable=False, default="org-default", index=True)
+    org_id = Column(String, ForeignKey("organizations.id", name="fk_remediation_actions_org_id"), nullable=False, index=True)
     action_type = Column(String, nullable=False)
     pod_name = Column(String, nullable=False)
     namespace = Column(String, default="default")
@@ -143,7 +143,7 @@ class TelemetrySnapshotDB(Base):
 
     id = Column(String, primary_key=True, index=True, default=lambda: gen_uuid("snap"))
     cluster_id = Column(String, ForeignKey("clusters.id"), nullable=False, index=True)
-    org_id = Column(String, ForeignKey("organizations.id", name="fk_telemetry_snapshots_org_id"), nullable=False, default="org-default", index=True)
+    org_id = Column(String, ForeignKey("organizations.id", name="fk_telemetry_snapshots_org_id"), nullable=False, index=True)
     ts = Column(UTCDateTime, nullable=False, index=True, default=utc_now)
     nodes = Column(Integer, default=0)
     pods_total = Column(Integer, default=0)
@@ -160,7 +160,7 @@ class IncidentEventDB(Base):
     id = Column(String, primary_key=True, index=True, default=lambda: gen_uuid("ievt"))
     incident_id = Column(String, ForeignKey("incidents.id"), nullable=True, index=True)
     cluster_id = Column(String, ForeignKey("clusters.id"), nullable=False, index=True)
-    org_id = Column(String, ForeignKey("organizations.id", name="fk_incident_events_org_id"), nullable=False, default="org-default", index=True)
+    org_id = Column(String, ForeignKey("organizations.id", name="fk_incident_events_org_id"), nullable=False, index=True)
     pod_name = Column(String, nullable=True, index=True)
     namespace = Column(String, default="default")
     event_type = Column(String, nullable=False, index=True)
@@ -173,7 +173,7 @@ class RemediationPolicyDB(Base):
 
     id = Column(String, primary_key=True, index=True, default=lambda: gen_uuid("pol"))
     cluster_id = Column(String, ForeignKey("clusters.id"), nullable=False, unique=True, index=True)
-    org_id = Column(String, ForeignKey("organizations.id", name="fk_remediation_policies_org_id"), nullable=False, default="org-default", index=True)
+    org_id = Column(String, ForeignKey("organizations.id", name="fk_remediation_policies_org_id"), nullable=False, index=True)
     mode = Column(String, nullable=False, default="auto")  # auto | approve | off
     allowed_actions_json = Column(Text, nullable=False, default='["restart","scale_memory","rollback","delete","clear_finalizers","coredns_reload"]')
     allowed_namespaces_json = Column(Text, nullable=False, default='["*"]')
@@ -199,7 +199,7 @@ class IncidentMemoryDB(Base):
     __tablename__ = "incident_memories"
 
     id = Column(String, primary_key=True, index=True, default=lambda: gen_uuid("mem"))
-    org_id = Column(String, ForeignKey("organizations.id", name="fk_incident_memories_org_id"), nullable=False, default="org-default", index=True)
+    org_id = Column(String, ForeignKey("organizations.id", name="fk_incident_memories_org_id"), nullable=False, index=True)
     cluster_id = Column(String, index=True, nullable=True)
     error_signature = Column(String, nullable=False, index=True)
     pod_name = Column(String, nullable=True)
@@ -257,7 +257,7 @@ class IntegrationConfigDB(Base):
     __tablename__ = "integration_configs"
 
     id = Column(String, primary_key=True, index=True, default=lambda: gen_uuid("intg"))
-    org_id = Column(String, ForeignKey("organizations.id", name="fk_integration_configs_org_id"), nullable=False, default="org-default", index=True)
+    org_id = Column(String, ForeignKey("organizations.id", name="fk_integration_configs_org_id"), nullable=False, index=True)
     provider = Column(String, nullable=False, index=True)  # slack | pagerduty | opsgenie | alertmanager
     name = Column(String, nullable=False)
     token_hash = Column(String, nullable=False, unique=True, index=True)
@@ -272,7 +272,7 @@ class AuditLogDB(Base):
     __tablename__ = "audit_logs"
 
     id = Column(String, primary_key=True, index=True, default=lambda: gen_uuid("aud"))
-    org_id = Column(String, ForeignKey("organizations.id", name="fk_audit_logs_org_id"), nullable=False, default="org-default", index=True)
+    org_id = Column(String, ForeignKey("organizations.id", name="fk_audit_logs_org_id"), nullable=False, index=True)
     actor_id = Column(String, nullable=True, index=True)
     actor_email = Column(String, nullable=True)
     action = Column(String, nullable=False, index=True)

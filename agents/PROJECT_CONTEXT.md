@@ -99,7 +99,7 @@ Last verified: 2026-12-09 against `main` at `9190da3`. Each entry is marked:
 | Cost radar, cloud pricing | Implemented | `cost_radar.py`, `cloud_pricing_service.py` | — |
 | Security posture checks | Partial | `security_audit.py`, agent checks | 6 checks labelled "CIS" without a framework mapping (issue #75, item 13) |
 | Outbound alert routing UI per org | Planned | issue #75, item 5 | The Slack URL is still kept in browser `localStorage` (`hooks/useAlerts.js`) |
-| Hard tenant isolation (organizations table, FKs) | Partial | `organizations` table, migration `014_organizations`, `services/organizations.py` | `org-default` column defaults and code fallbacks remain (issue #75, item 4, part B) |
+| Hard tenant isolation (organizations table, FKs) | Implemented | `organizations` table, migration `014_organizations`, `services/organizations.py` | — |
 | Billing / plan limits, SAML, SCIM, SIEM export | Planned | issue #75, item 22 | — |
 | OpenTelemetry tracing | Planned (code present, not wired) | `core/observability.py`, issue #75, item 15 | — |
 
@@ -108,7 +108,8 @@ Last verified: 2026-12-09 against `main` at `9190da3`. Each entry is marked:
 - Migration 014 gave rows without an org their parent's org (a cluster takes its owner's, cluster children take the cluster's). Rows with no such parent went to `org-unassigned`, which has no members; the migration logs the counts.
 - Reads go through `scoped_query` / `get_scoped_cluster` (`core/rbac.py`), which return 404 for another org's cluster.
 - `scoped_query` matches `org_id` exactly; the old NULL-row fallback for `org-default` is gone. Self-registration creates an organization with id `org-<uuid4>` (`services/organizations.py`); invited users join the inviter's org; OIDC sign-in creates its operator-configured org if missing.
-- **Remaining debt (item 4, part B):** model columns still default to `org-default`, and about 130 code paths fall back to `or "org-default"`.
+- `org_id` columns have no default, and code doesn't fall back to `org-default`: a missing org raises (`require_org_id`), and `scoped_query` refuses a user without one (403).
+- `org-default` is still the operator's own org on purpose: it gets the env-configured AI and GitOps settings (`ai_gateway`, `gitops_service`), it is the default `OIDC_DEFAULT_ORG_ID`, and the login page shows its SSO when no org is named.
 - AI settings are per org, with a global fallback for `org-default` (`ai_gateway._resolve_ai_config`).
 - Agent tokens are bound to one cluster. A push naming another cluster is rejected (403), and so is a token for a deleted cluster: I probed this against a throwaway database.
 - Cross-tenant tests exist (`tests/test_pre_p3_pr_a_security_and_tenancy.py` and others). Whether they cover every tenant-scoped endpoint is Unknown.

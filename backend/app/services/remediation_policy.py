@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.db.models import IncidentEventDB, RemediationActionDB, RemediationPolicyDB
 from app.services.ai_gateway import _resolve_ai_config
 from app.services.fix_planner import same_workload
+from app.services.organizations import require_org_id
 from app.services.self_healing import compute_scaled_memory_limit, execute_self_healing
 
 # Every action the server and agent know how to execute. Anything else (e.g. free text from an LLM) is rejected,
@@ -106,7 +107,7 @@ def get_cluster_policy(db: Session, cluster_id: str, org_id: Optional[str] = Non
     if not row:
         return {
             "cluster_id": cluster_id,
-            "org_id": org_id or "org-default",
+            "org_id": org_id,
             "mode": DEFAULT_POLICY_MODE,
             "allowed_actions": list(DEFAULT_ALLOWED_ACTIONS),
             "allowed_namespaces": ["*"],
@@ -126,7 +127,7 @@ def get_cluster_policy(db: Session, cluster_id: str, org_id: Optional[str] = Non
 
     return {
         "cluster_id": row.cluster_id,
-        "org_id": row.org_id or org_id or "org-default",
+        "org_id": row.org_id,
         "mode": row.mode if row.mode in ("auto", "approve", "off") else DEFAULT_POLICY_MODE,
         "allowed_actions": allowed_actions if isinstance(allowed_actions, list) else list(DEFAULT_ALLOWED_ACTIONS),
         "allowed_namespaces": allowed_namespaces if isinstance(allowed_namespaces, list) else ["*"],
@@ -260,7 +261,7 @@ def record_incident_event(
         IncidentEventDB(
             incident_id=incident_id,
             cluster_id=cluster_id,
-            org_id=org_id or "org-default",
+            org_id=require_org_id(org_id),
             pod_name=pod_name,
             namespace=namespace,
             event_type=event_type,

@@ -292,7 +292,7 @@ async def stream_live_telemetry_events(
     user: UserDB = Depends(require_stream_user),
 ):
     """Server-Sent Events (SSE) stream of real-time, org-scoped cluster telemetry updates."""
-    user_org_id = getattr(user, "org_id", None) or "org-default"
+    user_org_id = user.org_id
     queue = broadcaster.subscribe()
 
     async def event_generator():
@@ -486,7 +486,11 @@ def _ingest_telemetry_db_sync(
     token_rec.last_used_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
 
     cluster = db.query(ClusterDB).filter(ClusterDB.id == c_id).first()
-    org_id = cluster.org_id if cluster and cluster.org_id else "org-default"
+    if cluster is None:
+        # Tokens reference their cluster, so this is a token left over from before foreign keys were enforced. The
+        # cluster used to be recreated in org-default: another tenant's data. Refuse instead.
+        raise HTTPException(status_code=403, detail=f"Security violation: The cluster for this agent token ('{c_id}') no longer exists.")
+    org_id = cluster.org_id
     now_iso = datetime.now(timezone.utc).isoformat()
 
     # Detect image, Deployment revision, ConfigMap hash, and PodSpec diffs FIRST so stale diagnosis cache entries are evicted before lookup
@@ -620,32 +624,13 @@ def _ingest_telemetry_db_sync(
         payload.issues = enriched_issues
 
     raw_data_str = json.dumps(payload.model_dump())
-    if not cluster:
-        cluster = ClusterDB(
-            id=c_id,
-            org_id=org_id,
-            name=payload.cluster_name,
-            provider="Outbound Agent",
-            overall_status=payload.overall_status,
-            ready_nodes=payload.ready_nodes,
-            total_nodes=payload.total_nodes,
-            total_pods=payload.total_pods,
-            problematic_pods_count=payload.problematic_pods_count,
-            connection_mode="agent-push",
-            kubeconfig_content=None,
-            raw_telemetry_json=raw_data_str,
-            is_mock=False,
-        )
-        db.add(cluster)
-        db.flush()
-    else:
-        cluster.connection_mode = "agent-push"
-        cluster.overall_status = payload.overall_status
-        cluster.ready_nodes = payload.ready_nodes
-        cluster.total_nodes = payload.total_nodes
-        cluster.total_pods = payload.total_pods
-        cluster.problematic_pods_count = payload.problematic_pods_count
-        cluster.raw_telemetry_json = raw_data_str
+    cluster.connection_mode = "agent-push"
+    cluster.overall_status = payload.overall_status
+    cluster.ready_nodes = payload.ready_nodes
+    cluster.total_nodes = payload.total_nodes
+    cluster.total_pods = payload.total_pods
+    cluster.problematic_pods_count = payload.problematic_pods_count
+    cluster.raw_telemetry_json = raw_data_str
 
     cluster.last_telemetry_pushed_at = now_iso
 
@@ -1002,7 +987,9 @@ def _acknowledge_remediation_db_sync(
         act_rec.verification_details = combined_details
 
     cluster_obj = db.query(ClusterDB).filter(ClusterDB.id == c_id).first()
-    ack_org_id = cluster_obj.org_id if cluster_obj and cluster_obj.org_id else "org-default"
+    if cluster_obj is None:
+        raise HTTPException(status_code=403, detail=f"Security violation: The cluster for this agent token ('{c_id}') no longer exists.")
+    ack_org_id = cluster_obj.org_id
 
     if final_status == "COMPLETED":
         now_utc = utc_now_str()

@@ -172,10 +172,10 @@ def test_ai_learning_does_not_inflate_success_count_on_read():
         db.query(IncidentMemoryDB).filter(IncidentMemoryDB.error_signature == sig).delete()
         db.commit()
 
-        d1 = get_or_learn_diagnosis(db, "orders-pod-1", "prod", "OOMKilled", "Exit code 137")
+        d1 = get_or_learn_diagnosis(db, "orders-pod-1", "prod", "OOMKilled", "Exit code 137", org_id="org-default")
         assert d1["is_learned"] is False
 
-        d2 = get_or_learn_diagnosis(db, "orders-pod-2", "prod", "OOMKilled", "Exit code 137")
+        d2 = get_or_learn_diagnosis(db, "orders-pod-2", "prod", "OOMKilled", "Exit code 137", org_id="org-default")
         assert d2["is_learned"] is True
         assert "4.2s MTTR" not in d2["learned_insight"]
 
@@ -231,6 +231,7 @@ def test_remediation_ack_updates_learning_and_records_before_after_evidence():
             reason="panic in main",
         )
         mem = IncidentMemoryDB(
+            org_id="org-default",
             cluster_id=c_id,
             error_signature=sig,
             pod_name="checkout-api-1",
@@ -358,6 +359,7 @@ def test_analysis_worker_uses_learned_confidence():
         )
         db.add(
             IncidentMemoryDB(
+                org_id="org-default",
                 cluster_id=c_id,
                 error_signature=sig,
                 pod_name="worker-pod-1",
@@ -372,7 +374,7 @@ def test_analysis_worker_uses_learned_confidence():
         )
         db.commit()
 
-        learned = lookup_learned_confidence(db, "CrashLoopBackOff", None, "segfault panic")
+        learned = lookup_learned_confidence(db, "CrashLoopBackOff", None, "segfault panic", org_id="org-default")
         assert learned is not None and learned["confidence_score"] == 75
 
         result = asyncio.run(

@@ -42,6 +42,7 @@ from app.services.gitops_controllers_service import (
     render_kustomize_workloads_from_base,
     safe_load_all_manifest_yaml,
 )
+from app.services.organizations import require_org_id
 
 logger = logging.getLogger(__name__)
 
@@ -64,8 +65,8 @@ def _sync_gitops_config_from_db() -> None:
 
 
 def get_org_gitops_config(org_id: Optional[str]) -> dict[str, Any]:
-    """Return GitOps configuration scoped to org_id, falling back to legacy defaults for org-default."""
-    target_org = org_id or "org-default"
+    """Return GitOps configuration scoped to org_id, falling back to legacy env defaults for the operator's org-default."""
+    target_org = require_org_id(org_id)
     if target_org == "org-default":
         with SessionLocal() as db:
             row = (
@@ -84,7 +85,7 @@ def get_org_gitops_config(org_id: Optional[str]) -> dict[str, Any]:
 
 def save_org_gitops_config(org_id: Optional[str], cfg: dict[str, Any]) -> None:
     """Persist GitOps configuration scoped to org_id."""
-    target_org = org_id or "org-default"
+    target_org = require_org_id(org_id)
     save_org_setting(target_org, "gitops_config", cfg)
     if target_org == "org-default":
         global _LAST_SYNCED_GITOPS_JSON
@@ -472,7 +473,7 @@ def detect_gitops_drift_service(
         active_path,
         http_get_fn=http_get_fn,
         auth_token=org_token,
-        allow_env_token=is_configured_repo and ((user.org_id or "org-default") == "org-default"),
+        allow_env_token=is_configured_repo and (user.org_id == "org-default"),
     )
 
     query = scoped_query(db, ClusterDB, user)
@@ -729,7 +730,7 @@ def get_argocd_and_flux_controller_status_service(db: Session, user: UserDB) -> 
 async def get_live_argocd_and_flux_status_service(db: Session, user: UserDB) -> dict[str, Any]:
     """Combines per-cluster controller detection with live Argo CD REST API & Flux v2 API reconciliation status."""
     base = get_argocd_and_flux_controller_status_service(db, user)
-    org_id = user.org_id or "org-default"
+    org_id = user.org_id
     cfg = get_org_gitops_controllers_raw(db, org_id)
 
     argocd_live: dict[str, Any] = {

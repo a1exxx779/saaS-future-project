@@ -36,7 +36,7 @@ def test_user_db_persistence():
     test_id = f"usr-{uuid.uuid4().hex[:8]}"
     test_email = f"admin-{uuid.uuid4().hex[:6]}@saas.io"
     try:
-        user = UserDB(id=test_id, email=test_email, hashed_password=get_password_hash("Secret123!"), full_name="DevOps Lead")
+        user = UserDB(org_id="org-default", id=test_id, email=test_email, hashed_password=get_password_hash("Secret123!"), full_name="DevOps Lead")
         db.add(user)
         db.commit()
 

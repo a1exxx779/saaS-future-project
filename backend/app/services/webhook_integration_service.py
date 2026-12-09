@@ -69,7 +69,7 @@ def create_integration_config_service(
     )
 
     cfg = IntegrationConfigDB(
-        org_id=user.org_id or "org-default",
+        org_id=user.org_id,
         provider=provider,
         name=name,
         token_hash=token_hash,
@@ -104,7 +104,7 @@ def create_integration_config_service(
 
 def list_integration_configs_service(db: Session, user: UserDB) -> dict[str, Any]:
     """Lists active and revoked per-integration webhook configs for the caller's org."""
-    org_id = user.org_id or "org-default"
+    org_id = user.org_id
     rows = (
         db.query(IntegrationConfigDB)
         .filter(IntegrationConfigDB.org_id == org_id)

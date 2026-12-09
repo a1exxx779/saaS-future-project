@@ -43,7 +43,7 @@ def get_cloud_pricing_config(
     user: UserDB = Depends(require_role("admin")),
 ):
     """Returns tenant-scoped live cloud pricing API settings with secrets masked (admin only)."""
-    return get_org_cloud_pricing_config_masked(db, user.org_id or "org-default")
+    return get_org_cloud_pricing_config_masked(db, user.org_id)
 
 
 @router.put("/cost-radar/pricing/config")
@@ -56,7 +56,7 @@ def update_cloud_pricing_config(
     """Updates tenant-scoped live cloud pricing API settings (admin only)."""
     return save_org_cloud_pricing_config(
         db,
-        org_id=user.org_id or "org-default",
+        org_id=user.org_id,
         payload=body.model_dump(exclude_none=True),
         actor=user,
         client_ip=get_client_ip(request),

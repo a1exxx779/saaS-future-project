@@ -18,6 +18,7 @@ from app.db.database import SessionLocal, get_db
 from app.db.models import ClusterDB, IncidentDB, UserDB
 from app.services.ai_copilot import diagnose_pod_issue
 from app.services.audit import get_client_ip, record_audit_event
+from app.services.organizations import require_org_id
 
 router = APIRouter()
 ws_router = APIRouter()
@@ -66,8 +67,7 @@ def is_command_safe(command: str) -> tuple[bool, str]:
 
 def _org_cluster_query(db: Session, org_id: Optional[str]):
     """Returns a ClusterDB query strictly filtered by tenant organization."""
-    eff_org = (org_id or "org-default").strip() or "org-default"
-    return db.query(ClusterDB).filter(ClusterDB.org_id == eff_org)
+    return db.query(ClusterDB).filter(ClusterDB.org_id == require_org_id(org_id))
 
 
 def execute_sre_command(
@@ -464,7 +464,7 @@ async def terminal_websocket_endpoint(
     """Pattern B: WebSocket fleet console for xterm.js. A simulated shell over stored snapshots, not a PTY: it runs
     only the built-in read-only fleet commands, never a process on a host or pod. Token-verified, no idle DB pool hold."""
     authenticated = False
-    ws_org_id: str = "org-default"
+    ws_org_id: Optional[str] = None
     auth_header = websocket.headers.get("authorization", "")
     bearer_token = auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else None
     raw_token = bearer_token or token
@@ -480,7 +480,7 @@ async def terminal_websocket_endpoint(
                         user_role = (getattr(user, "role", None) or "viewer").lower()
                         if ROLE_LEVELS.get(user_role, 0) >= ROLE_LEVELS["admin"]:
                             authenticated = True
-                            ws_org_id = user.org_id or "org-default"
+                            ws_org_id = user.org_id
 
     if not authenticated:
         await websocket.accept()

@@ -64,7 +64,7 @@ def test_deny_by_default_unauthenticated_endpoints():
     finally:
         # Restore mock user override for downstream tests
         from app.db.models import UserDB
-        app.dependency_overrides[require_current_user] = lambda: UserDB(id="usr-test", email="test@zelqora.io")
+        app.dependency_overrides[require_current_user] = lambda: UserDB(org_id="org-default", id="usr-test", email="test@zelqora.io")
 
 
 def test_public_endpoints_accessible_without_token():
@@ -84,7 +84,7 @@ def test_public_endpoints_accessible_without_token():
         assert handshake_res.json()["status"] == "online"
     finally:
         from app.db.models import UserDB
-        app.dependency_overrides[require_current_user] = lambda: UserDB(id="usr-test", email="test@zelqora.io")
+        app.dependency_overrides[require_current_user] = lambda: UserDB(org_id="org-default", id="usr-test", email="test@zelqora.io")
 
 
 def test_terminal_host_rce_commands_blocked():
@@ -182,14 +182,14 @@ def test_remediation_ack_requires_token_and_validates_cluster_ownership():
     token_a = f"zq_live_a_{uuid.uuid4().hex[:16]}"
     token_b = f"zq_live_b_{uuid.uuid4().hex[:16]}"
 
-    db.add(ClusterDB(id=cluster_a_id, name="Cluster A", is_mock=False))
+    db.add(ClusterDB(org_id="org-default", id=cluster_a_id, name="Cluster A", is_mock=False))
     db.add(ClusterTokenDB(cluster_id=cluster_a_id, token_hash=hashlib.sha256(token_a.encode()).hexdigest(), token_prefix=token_a[:10], is_revoked=False))
 
-    db.add(ClusterDB(id=cluster_b_id, name="Cluster B", is_mock=False))
+    db.add(ClusterDB(org_id="org-default", id=cluster_b_id, name="Cluster B", is_mock=False))
     db.add(ClusterTokenDB(cluster_id=cluster_b_id, token_hash=hashlib.sha256(token_b.encode()).hexdigest(), token_prefix=token_b[:10], is_revoked=False))
 
     action_id = f"act-{uuid.uuid4().hex[:6]}"
-    db.add(RemediationActionDB(id=action_id, cluster_id=cluster_a_id, action_type="restart", pod_name="worker-pod", namespace="default", status="PENDING"))
+    db.add(RemediationActionDB(org_id="org-default", id=action_id, cluster_id=cluster_a_id, action_type="restart", pod_name="worker-pod", namespace="default", status="PENDING"))
     db.commit()
     db.close()
 
@@ -255,8 +255,8 @@ def test_remediation_honesty_live_agent_queued_not_resolved():
     """Verifies that triggering self-heal on a live agent cluster returns QUEUED and leaves state as QUEUED_FOR_AGENT."""
     c_id = f"c-live-{uuid.uuid4().hex[:6]}"
     db = SessionLocal()
-    db.add(ClusterDB(id=c_id, name="Live Cluster", is_mock=False, connection_mode="agent-push", kubeconfig_content=None))
-    db.add(IncidentDB(id=f"inc-{uuid.uuid4().hex[:6]}", cluster_id=c_id, cluster_name="Live Cluster", issue_type="CrashLoopBackOff", pod_name="live-pod", status="ACTIVE"))
+    db.add(ClusterDB(org_id="org-default", id=c_id, name="Live Cluster", is_mock=False, connection_mode="agent-push", kubeconfig_content=None))
+    db.add(IncidentDB(org_id="org-default", id=f"inc-{uuid.uuid4().hex[:6]}", cluster_id=c_id, cluster_name="Live Cluster", issue_type="CrashLoopBackOff", pod_name="live-pod", status="ACTIVE"))
     db.commit()
     db.close()
 

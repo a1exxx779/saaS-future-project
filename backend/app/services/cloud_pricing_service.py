@@ -19,6 +19,7 @@ from app.core.crypto import decrypt_secret, encrypt_secret
 from app.core.egress import safe_async_http_client, validate_outbound_url
 from app.db.models import ClusterDB, UserDB, load_org_setting, save_org_setting
 from app.services.audit import record_audit_event
+from app.services.organizations import require_org_id
 
 logger = logging.getLogger("zelqora.cloud_pricing")
 
@@ -88,7 +89,7 @@ def _mask_secret(val: str | None) -> str:
 
 
 def get_org_cloud_pricing_config_raw(db: Optional[Session], org_id: str) -> dict[str, Any]:
-    target_org = (org_id or "org-default").strip() or "org-default"
+    target_org = require_org_id(org_id)
     saved = load_org_setting(target_org, CLOUD_PRICING_SETTING_KEY, DEFAULT_CLOUD_PRICING_CONFIG, db=db)
     cfg = {**DEFAULT_CLOUD_PRICING_CONFIG, **(saved or {})}
     for sec_key in ("aws_secret_access_key", "gcp_billing_api_key", "opencost_token"):
@@ -489,7 +490,7 @@ async def fetch_opencost_live_rates(opencost_url: str, opencost_token: str = "")
 
 def get_cached_org_provider_rates(org_id: Optional[str]) -> tuple[dict[str, dict[str, Any]], str]:
     """Synchronously returns warm cached live provider rates for `org_id` (falling back to static list rates)."""
-    target_org = (org_id or "org-default").strip() or "org-default"
+    target_org = require_org_id(org_id)
     rates = {k: dict(v) for k, v in STATIC_PROVIDER_RATES.items()}
     now_mono = time.monotonic()
     any_live = False
@@ -507,7 +508,7 @@ async def resolve_org_provider_rates(
     force_refresh: bool = False,
 ) -> tuple[dict[str, dict[str, Any]], str, Optional[str]]:
     """Resolves per-provider rate table (live cached API rates merged over static fallbacks)."""
-    target_org = (org_id or "org-default").strip() or "org-default"
+    target_org = require_org_id(org_id)
     cfg = get_org_cloud_pricing_config_raw(db, target_org)
     rates = {k: dict(v) for k, v in STATIC_PROVIDER_RATES.items()}
 
@@ -589,7 +590,7 @@ async def get_org_cost_radar_report_service(
     from app.services.cost_radar import calculate_idle_cost_leaks
 
     clusters = scoped_query(db, ClusterDB, user).all()
-    org_id = getattr(user, "org_id", None) or "org-default"
+    org_id = user.org_id
     rates, pricing_source, refreshed_at = await resolve_org_provider_rates(db, org_id, force_refresh=force_refresh)
     report = calculate_idle_cost_leaks(
         clusters,

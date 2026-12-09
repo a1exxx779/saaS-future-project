@@ -79,7 +79,7 @@ def _user_response(user: UserDB) -> UserResponse:
         id=user.id,
         email=user.email,
         full_name=user.full_name,
-        org_id=user.org_id or "org-default",
+        org_id=user.org_id,
         role=user.role or "viewer",
         created_at=user.created_at or "",
         mfa_enabled=bool(getattr(user, "mfa_enabled", False)),
@@ -87,7 +87,7 @@ def _user_response(user: UserDB) -> UserResponse:
 
 
 def _issue_session(user: UserDB) -> TokenResponse:
-    claims = {"sub": user.id, "email": user.email, "org_id": user.org_id or "org-default", "role": user.role or "viewer"}
+    claims = {"sub": user.id, "email": user.email, "org_id": user.org_id, "role": user.role or "viewer"}
     return TokenResponse(
         access_token=create_access_token(data=claims),
         refresh_token=create_refresh_token(data=claims),
@@ -98,7 +98,7 @@ def _issue_session(user: UserDB) -> TokenResponse:
 def _issue_mfa_token(user: UserDB, token_type: str) -> str:
     # Only /auth/mfa/* accepts these: get_current_user rejects any token_type other than "access".
     return create_access_token(
-        data={"sub": user.id, "org_id": user.org_id or "org-default", "token_type": token_type},
+        data={"sub": user.id, "org_id": user.org_id, "token_type": token_type},
         expires_delta=timedelta(seconds=MFA_TOKEN_TTL_SECONDS),
     )
 
@@ -366,7 +366,7 @@ def login_user(req: UserLogin, request: Request, db: Session = Depends(get_db)):
         record_audit_event(
             db,
             action="AUTH_LOGIN",
-            org_id=user.org_id or "org-default",
+            org_id=user.org_id,
             actor_id=user.id,
             actor_email=user.email,
             target="session",
@@ -386,7 +386,7 @@ def login_user(req: UserLogin, request: Request, db: Session = Depends(get_db)):
         record_audit_event(
             db,
             action="AUTH_LOGIN",
-            org_id=user.org_id or "org-default",
+            org_id=user.org_id,
             actor_id=user.id,
             actor_email=user.email,
             target="session",
@@ -399,7 +399,7 @@ def login_user(req: UserLogin, request: Request, db: Session = Depends(get_db)):
     record_audit_event(
         db,
         action="AUTH_LOGIN",
-        org_id=user.org_id or "org-default",
+        org_id=user.org_id,
         actor_id=user.id,
         actor_email=user.email,
         target="session",
@@ -416,7 +416,7 @@ def issue_stream_token(user: UserDB = Depends(require_current_user)):
     claims = {
         "sub": user.id,
         "email": user.email,
-        "org_id": user.org_id or "org-default",
+        "org_id": user.org_id,
         "role": user.role or "viewer",
     }
     stream_tok = create_stream_token(data=claims, expires_seconds=STREAM_TOKEN_EXPIRE_SECONDS)
@@ -524,7 +524,7 @@ def verify_mfa_login(body: MfaVerifyRequest, request: Request, db: Session = Dep
         record_audit_event(
             db,
             action="AUTH_MFA_VERIFY",
-            org_id=user.org_id or "org-default",
+            org_id=user.org_id,
             actor_id=user.id,
             actor_email=user.email,
             target="session",
@@ -538,7 +538,7 @@ def verify_mfa_login(body: MfaVerifyRequest, request: Request, db: Session = Dep
     record_audit_event(
         db,
         action="AUTH_LOGIN",
-        org_id=user.org_id or "org-default",
+        org_id=user.org_id,
         actor_id=user.id,
         actor_email=user.email,
         target="session",
@@ -581,7 +581,7 @@ def enable_mfa(
     record_audit_event(
         db,
         action="AUTH_MFA_ENABLE",
-        org_id=user.org_id or "org-default",
+        org_id=user.org_id,
         actor_id=user.id,
         actor_email=user.email,
         target=user.id,
@@ -613,7 +613,7 @@ def disable_mfa(
     record_audit_event(
         db,
         action="AUTH_MFA_DISABLE",
-        org_id=user.org_id or "org-default",
+        org_id=user.org_id,
         actor_id=user.id,
         actor_email=user.email,
         target=user.id,
@@ -635,7 +635,7 @@ def regenerate_mfa_recovery_codes(
     record_audit_event(
         db,
         action="AUTH_MFA_RECOVERY_CODES_REGENERATED",
-        org_id=user.org_id or "org-default",
+        org_id=user.org_id,
         actor_id=user.id,
         actor_email=user.email,
         target=user.id,
@@ -649,7 +649,7 @@ def regenerate_mfa_recovery_codes(
 def get_org_security_policy(db: Session = Depends(get_db), user: UserDB = Depends(require_current_user)):
     if (user.role or "viewer").lower() != "admin":
         raise HTTPException(status_code=403, detail="Only organization admins can view security settings.")
-    org_id = user.org_id or "org-default"
+    org_id = user.org_id
     return {"org_id": org_id, "require_mfa": mfa_service.org_requires_mfa(db, org_id)}
 
 
@@ -663,7 +663,7 @@ def update_org_security_policy(
     """Turns the org-wide MFA requirement on or off (admin only)."""
     if (user.role or "viewer").lower() != "admin":
         raise HTTPException(status_code=403, detail="Only organization admins can change security settings.")
-    org_id = user.org_id or "org-default"
+    org_id = user.org_id
     result = mfa_service.set_org_requires_mfa(db, org_id, payload.require_mfa)
     record_audit_event(
         db,
@@ -691,7 +691,7 @@ def reset_member_mfa(
         raise HTTPException(status_code=403, detail="Only organization admins can reset member MFA.")
     if member_id == user.id:
         raise HTTPException(status_code=400, detail="Use your own MFA settings to change your MFA.")
-    org_id = user.org_id or "org-default"
+    org_id = user.org_id
     member = db.query(UserDB).filter(UserDB.id == member_id, UserDB.org_id == org_id).first()
     if not member:
         raise HTTPException(status_code=404, detail="Member not found.")
@@ -730,7 +730,7 @@ def create_org_invite(
     expires_at = (datetime.now(timezone.utc) + timedelta(hours=hours)).isoformat()
 
     inv = OrgInviteDB(
-        org_id=user.org_id or "org-default",
+        org_id=user.org_id,
         email=payload.email.strip().lower() if payload.email else None,
         role=role_clean,
         token_hash=token_hash,
@@ -743,7 +743,7 @@ def create_org_invite(
     record_audit_event(
         db,
         action="ORG_INVITE_CREATE",
-        org_id=user.org_id or "org-default",
+        org_id=user.org_id,
         actor_id=user.id,
         actor_email=user.email,
         target=inv.email or "any-email",
@@ -809,7 +809,7 @@ async def complete_oidc_callback(
         id=user.id,
         email=user.email,
         full_name=user.full_name,
-        org_id=user.org_id or "org-default",
+        org_id=user.org_id,
         role=user.role or "viewer",
         created_at=user.created_at or "",
     )
@@ -888,7 +888,7 @@ def get_org_oidc_settings(
     """Returns the organization's OIDC SSO configuration with secrets masked (admin only)."""
     if (getattr(user, "role", None) or "viewer").lower() != "admin":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only organization admins can view SSO settings.")
-    return get_org_oidc_config_masked(db, user.org_id or "org-default")
+    return get_org_oidc_config_masked(db, user.org_id)
 
 
 @org_router.put("/sso/oidc")
@@ -903,7 +903,7 @@ def update_org_oidc_settings(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only organization admins can update SSO settings.")
     return save_org_oidc_config(
         db,
-        org_id=user.org_id or "org-default",
+        org_id=user.org_id,
         payload=payload.model_dump(),
         actor=user,
         client_ip=get_client_ip(request),
@@ -919,7 +919,7 @@ async def verify_org_oidc_discovery(
     """Verifies OIDC discovery connectivity for the given or saved issuer URL (admin only)."""
     if (getattr(user, "role", None) or "viewer").lower() != "admin":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only organization admins can verify SSO settings.")
-    org_id = user.org_id or "org-default"
+    org_id = user.org_id
     issuer = (payload.issuer_url or "").strip() or get_org_oidc_config_raw(db, org_id).get("issuer_url", "")
     doc = await fetch_oidc_discovery(issuer)
     return {
@@ -939,7 +939,7 @@ def list_org_invites(
     """Lists active and past invite tokens for the caller's organization (admin only)."""
     if (getattr(user, "role", None) or "viewer").lower() != "admin":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only organization admins can view invites.")
-    org_id = user.org_id or "org-default"
+    org_id = user.org_id
     rows = db.query(OrgInviteDB).filter(OrgInviteDB.org_id == org_id).order_by(OrgInviteDB.created_at.desc()).all()
     return {
         "org_id": org_id,

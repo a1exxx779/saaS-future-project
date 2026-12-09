@@ -77,7 +77,7 @@ class UserResponse(BaseModel):
     id: str
     email: str
     full_name: Optional[str] = None
-    org_id: str = "org-default"
+    org_id: str
     role: str = "admin"
     created_at: Optional[str] = None
     mfa_enabled: bool = False
