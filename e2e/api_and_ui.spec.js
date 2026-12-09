@@ -191,12 +191,12 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
   // ---------------------------------------------------------------------------
   // 2. FRONTEND GLOBAL SURFACES & MODALS
   // ---------------------------------------------------------------------------
-  test('Welcome Splash Tour renders with high-impact marketing slogan', async ({ page }) => {
+  test('Welcome Splash Tour renders with its slogan', async ({ page }) => {
     // Clear the hide_splash override to test splash
     await page.addInitScript(() => localStorage.removeItem('zelqora_hide_splash'));
     await page.goto('/');
     await expect(page.getByText('Welcome to ZELQORA')).toBeVisible({ timeout: 5000 });
-    await expect(page.getByText(/From Pod Crashes to Autonomous Fleet Harmony in Sub-10ms/i)).toBeVisible();
+    await expect(page.getByText(/From pod crashes to reviewed, automated fixes/i)).toBeVisible();
     
     // Dismiss splash tour via Enter Dashboard button
     const enterBtn = page.getByRole('button', { name: /Enter Dashboard/i });
@@ -211,13 +211,12 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
     await expect(page.getByText('Fleet Universe').first()).toBeVisible();
   });
 
-  test('Upgrade Enterprise button opens pricing modal', async ({ page }) => {
+  test('Sidebar shows backend readiness and version from the API, not a hardcoded status', async ({ page }) => {
     await page.goto('/');
     await ensureReady(page);
-    const upgradeBtn = page.getByRole('button', { name: /Upgrade Enterprise/i });
-    await upgradeBtn.click();
-    await expect(page.getByText('Upgrade to ZELQORA Enterprise Fleet')).toBeVisible();
-    await expect(page.getByText('$299')).toBeVisible();
+    await expect(page.getByText('Backend ready')).toBeVisible();
+    await expect(page.getByText(/^ZELQORA v\d+\.\d+\.\d+/)).toBeVisible();
+    await expect(page.getByRole('button', { name: /Upgrade Enterprise/i })).toHaveCount(0);
   });
 
   test('Docs & Setup manual modal opens correctly', async ({ page }) => {
@@ -237,14 +236,15 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
     await expect(page.getByText('ZELQORA Fleet Shell')).toBeVisible();
   });
 
-  test('Executive SLA & FinOps Report modal opens with live breakdown', async ({ page }) => {
+  test('Executive Reports & FinOps modal opens with measured breakdown', async ({ page }) => {
     await page.goto('/');
     await ensureReady(page);
-    const reportBtn = page.getByRole('button', { name: /SLA & FinOps/i });
+    const reportBtn = page.getByRole('button', { name: /Reports & FinOps/i });
     await expect(reportBtn).toBeVisible();
     await reportBtn.click();
     await expect(page.getByText('Executive Fleet Health & FinOps Report')).toBeVisible();
-    await expect(page.getByText(/Fleet SLA Uptime/i)).toBeVisible();
+    await expect(page.getByText('Incident-free time').first()).toBeVisible();
+    await expect(page.getByText(/Fleet SLA Uptime/i)).toHaveCount(0);
   });
 
   test('Add Cluster modal opens and presents 3 connection modes', async ({ page }) => {

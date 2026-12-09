@@ -83,14 +83,14 @@ export default function Header({
             <span>GitOps</span>
           </button>
 
-          {/* Executive SLA & FinOps Command Center */}
+          {/* Executive Reports & FinOps */}
           <button 
             className="header-action-btn report-btn" 
             onClick={() => { soundFx.playClick(); onOpenReportModal && onOpenReportModal(); }}
-            title="Executive Fleet SLA & FinOps Cost Radar"
+            title="Executive fleet reports and FinOps"
           >
             <FileText size={14} />
-            <span>SLA & FinOps</span>
+            <span>Reports & FinOps</span>
           </button>
 
           {/* Live Kubernetes Web Terminal */}

@@ -331,7 +331,7 @@ export default function App() {
           const criticalClustersCount = clusters.filter(c => c.overall_status === 'Critical' || (c.problematic_pods_count || 0) > 2 || ((c.ready_nodes || 0) < (c.total_nodes || 0) && (c.total_nodes || 0) > 0)).length;
           const warningClustersCount = clusters.filter(c => (c.overall_status === 'Warning' || ((c.problematic_pods_count || 0) > 0 && (c.problematic_pods_count || 0) <= 2)) && c.overall_status !== 'Critical').length;
           const healthyClustersCount = clusters.filter(c => c.overall_status === 'Healthy' && (c.problematic_pods_count || 0) === 0 && (c.ready_nodes || 0) > 0).length;
-          const fleetHealthPct = totalClustersCount === 0 ? 100 : Math.round((healthyClustersCount / totalClustersCount) * 100);
+          const fleetHealthPct = totalClustersCount === 0 ? 0 : Math.round((healthyClustersCount / totalClustersCount) * 100);
 
           return (
             <div className="stats-banner">
@@ -372,8 +372,8 @@ export default function App() {
               <div className="stat-card" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }} onClick={() => { soundFx.playClick(); setShowScorecardModal(true); }}>
                 <div>
                   <div className="stat-title">Fleet Health</div>
-                  <div className="stat-value" style={{ color: '#10B981', fontSize: '1.8rem' }}>{fleetHealthPct}%</div>
-                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{totalClustersCount === 0 ? 'Awaiting Cluster Connection' : 'Exceeding SLA Target'}</div>
+                  <div className="stat-value" style={{ color: '#10B981', fontSize: '1.8rem' }}>{totalClustersCount === 0 ? 'N/A' : `${fleetHealthPct}%`}</div>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{totalClustersCount === 0 ? 'Awaiting Cluster Connection' : `${healthyClustersCount} of ${totalClustersCount} clusters healthy`}</div>
                 </div>
                 <svg width="60" height="60" viewBox="0 0 36 36">
                   <path stroke="rgba(255,255,255,0.1)" strokeWidth="3.5" fill="none" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" />
