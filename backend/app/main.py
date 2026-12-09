@@ -242,7 +242,7 @@ app = FastAPI(
     title="ZELQORA — Kubernetes Fleet Intelligence Engine",
     description=(
         "Enterprise Multi-Tenant Kubernetes Fleet Observability, Autonomous AI SRE Copilot & "
-        "Automated Zero-Downtime Remediation Platform API."
+        "Policy-Gated Automated Remediation Platform API."
     ),
     version=APP_VERSION,
     openapi_tags=tags_metadata,

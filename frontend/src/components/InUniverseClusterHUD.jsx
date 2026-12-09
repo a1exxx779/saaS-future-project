@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { apiFetch } from '../api/client';
 import { X, Server, AlertTriangle, ShieldCheck, Zap, ExternalLink, RefreshCw } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
+import RestartImpactNote from './RestartImpactNote';
 
 export default function InUniverseClusterHUD({
   cluster,
@@ -157,7 +158,7 @@ export default function InUniverseClusterHUD({
                 {isOffline ? 'Cluster Offline / Dormant' : (remediated ? 'Cluster Successfully Healed' : (isHealthy ? 'Operational & Healthy' : 'Degraded Cluster Health'))}
               </div>
               <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                {isOffline ? 'No agent heartbeat received (>90s). Sandbox or agent disconnected.' : (remediated ? 'Zero-downtime rolling restart applied' : (isHealthy ? 'All pods passing readiness probes' : `${cluster.problematic_pods_count || 1} pod crash incident detected`))}
+                {isOffline ? 'No agent heartbeat received (>90s). Sandbox or agent disconnected.' : (remediated ? 'Rolling restart applied' : (isHealthy ? 'All pods passing readiness probes' : `${cluster.problematic_pods_count || 1} pod crash incident detected`))}
               </div>
             </div>
           </div>
@@ -216,18 +217,18 @@ export default function InUniverseClusterHUD({
                 <>
                   <span style={{ color: '#EF4444', fontWeight: 700 }}>{cluster.issues[0].status}:</span> {cluster.issues[0].pod_name}<br />
                   <span className="zq-text-muted">Namespace:</span> {cluster.issues[0].namespace}<br />
-                  <span style={{ color: '#FBBF24' }}>Exit Code 137 (OOMKilled)</span> — Container breached cgroup RAM limit.
+                  {(cluster.issues[0].root_cause || cluster.issues[0].last_reason || cluster.issues[0].message) && (
+                    <span style={{ color: '#FBBF24' }}>{cluster.issues[0].root_cause || cluster.issues[0].last_reason || cluster.issues[0].message}</span>
+                  )}
                 </>
               ) : (
-                <>
-                  <span style={{ color: '#EF4444', fontWeight: 700 }}>CrashLoopBackOff:</span> payment-processor-7b89f5d69-x92kl<br />
-                  <span className="zq-text-muted">Namespace:</span> production-finance<br />
-                  <span style={{ color: '#FBBF24' }}>Exit Code 137 (OOMKilled)</span> — Memory leak detected.
-                </>
+                <span className="zq-text-muted">No pod-level detail in the last agent report.</span>
               )}
             </div>
           </div>
         )}
+
+        {(!remediated && cluster.problematic_pods_count > 0) && <RestartImpactNote impact={cluster.issues?.[0]?.restart_impact} />}
 
         {/* 1-Click Autonomous Self-Healing Action Button */}
         {(!remediated && (isCritical || cluster.problematic_pods_count > 0)) && (
@@ -254,7 +255,7 @@ export default function InUniverseClusterHUD({
             {isRemediating ? (
               <>
                 <RefreshCw size={16} className="spin" />
-                <span>Executing Zero-Downtime Rolling Surge...</span>
+                <span>Dispatching rolling restart...</span>
               </>
             ) : (
               <>

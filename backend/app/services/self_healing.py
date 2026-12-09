@@ -60,7 +60,6 @@ def execute_self_healing(
             deployment_name = "-".join(parts[:-1])
 
     proposed_command = ""
-    blast_radius = "Zero downtime. Rolling update confirmed across all replica pods."
 
     if action in ["scale_memory", "oom_remediate", "scale_and_restart"]:
         mem_limit, mem_request = compute_scaled_memory_limit(current_memory_mb)
@@ -70,27 +69,27 @@ def execute_self_healing(
             f"--limits=memory={mem_limit} --requests=memory={mem_request} && "
             f"kubectl rollout restart deployment/{deployment_name} -n {namespace}"
         )
-        blast_radius = f"Zero downtime. Cgroup memory limit scaled to {mem_limit} with rolling surge."
+        blast_radius = f"Memory limit raised to {mem_limit}; pods are replaced one at a time (rolling update)."
     elif action in ["rollback", "undo", "image_pull_fix"]:
         action_type_upper = "ROLLBACK_STABLE_IMAGE"
         proposed_command = f"kubectl rollout undo deployment/{deployment_name} -n {namespace}"
-        blast_radius = "Zero downtime. Reverted deployment spec to previous stable replica state."
+        blast_radius = "Deployment rolled back to its previous revision; pods are replaced one at a time."
     elif action in ["clear_finalizers", "stuck_terminating_fix", "purge_finalizers"]:
         action_type_upper = "CLEAR_STUCK_FINALIZERS"
         proposed_command = f"kubectl patch pod -n {namespace} -- {pod_name} -p '{{\"metadata\":{{\"finalizers\":null}}}}'"
-        blast_radius = "Zero downtime. Released hung storage lock; ReplicaSet immediately recycled pod."
+        blast_radius = "Finalizers cleared on one stuck pod so Kubernetes can finish deleting it."
     elif action in ["coredns_reload", "dns_reload", "dns_fix"]:
         action_type_upper = "COREDNS_ROUTING_RELOAD"
         proposed_command = "kubectl rollout restart deployment/coredns -n kube-system"
-        blast_radius = "Zero downtime. Flushed CoreDNS upstream caching and reloaded routing tables."
+        blast_radius = "CoreDNS pods restarted one at a time; DNS lookups can briefly slow down."
     elif action in ["delete", "delete_pod"]:
         action_type_upper = "PURGE_CORRUPTED_POD"
         proposed_command = f"kubectl delete pod -n {namespace} -- {pod_name} --grace-period=30"
-        blast_radius = "Zero downtime. ReplicaSet automatically spawned replacement pod in sub-second."
+        blast_radius = "One pod deleted; its controller starts a replacement."
     else:
         action_type_upper = "ROLLING_RESTART"
         proposed_command = f"kubectl rollout restart deployment/{deployment_name} -n {namespace}"
-        blast_radius = "Zero downtime. Rolling update confirmed across all replica pods."
+        blast_radius = "Pods are replaced one at a time (rolling restart)."
 
     # Handle error scenario (e.g. simulation or caught error condition)
     if simulate_error:
@@ -118,7 +117,7 @@ def execute_self_healing(
             "error_category": err_info["category"],
             "error_message": err_info["default_message"],
             "raw_stderr": raw_stderr,
-            "blast_radius": "Rollback preserved. Existing stable pods remained active with 0 downtime.",
+            "blast_radius": "Existing pods were left running.",
             "suggested_fix": suggested_fix,
             "message": f"Remediation blocked ({err_info['category']}): {err_info['default_message']}",
         }
@@ -149,7 +148,7 @@ def execute_self_healing(
         "dry_run": False,
         "executed_command": proposed_command,
         "blast_radius": blast_radius,
-        "message": f"Queued zero-downtime {action} remediation for {pod_name}.",
+        "message": f"Queued {action} remediation for {pod_name}.",
     }
 
 

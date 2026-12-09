@@ -15,6 +15,7 @@ import Modal from './Modal';
 import { classifyRemediationAction } from '../utils/remediationClassifier';
 import { ClusterDetailBanners } from './cluster-detail/ClusterDetailBanners';
 import { ClusterIssuesTab } from './cluster-detail/ClusterIssuesTab';
+import { inferDeploymentName } from '../utils/deploymentName';
 import {
   ClusterEventsTab,
   ClusterNamespacesTab,
@@ -229,7 +230,7 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster =
         error_message: 'Unable to reach backend telemetry API server.',
         raw_stderr: e.message || 'Network request failed',
         blast_radius: 'No changes sent. Existing cluster state intact.',
-        suggested_fix: `kubectl rollout restart deployment/${String(podName || 'workload').split('-')[0]} -n ${namespace || 'default'}`,
+        suggested_fix: `kubectl rollout restart deployment/${inferDeploymentName(podName || 'workload')} -n ${namespace || 'default'}`,
         message: 'Network connection dropped while dispatching remediation command.',
       });
     } finally {

@@ -23,12 +23,12 @@ export default function InteractiveDemoShowcase({ onClose }) {
     {
       id: "ai_healing",
       title: "2. AI Copilot & 1-Liner Auto-Healing",
-      tagline: "Instant Root-Cause Diagnostics & Zero-Downtime Fixes",
+      tagline: "Instant Root-Cause Diagnostics & Rolling Fixes",
       description: "When pod crashes strike (OOMKilled, CrashLoopBackOff, ImagePullBackOff), ZELQORA's AI engine diagnoses root causes in milliseconds and generates copyable 1-liner remediation commands or triggers automated rolling rollouts.",
       highlightColor: "var(--accent-purple)",
       badge: "Autonomous Remediation",
       points: [
-        "Zero-downtime rolling restarts and memory limit adjustments",
+        "Rolling restarts and memory limit adjustments, with a note on whether users will notice",
         "Dry-run safety previews before applying fixes",
         "Integrated pod log inspection & stack trace analyzer"
       ]

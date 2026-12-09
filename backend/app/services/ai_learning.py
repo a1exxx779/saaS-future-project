@@ -128,7 +128,7 @@ def get_or_learn_diagnosis(
         fix_cmd = f"kubectl set resources deployment/{deployment_name} -n {namespace} --requests=cpu=100m,memory=256Mi"
     else:
         root_cause = f"Pod encountered crash state '{status}'. Application process exited with unhandled error."
-        suggested_action = "Dispatch zero-downtime rolling restart to purge corrupted heap and rebuild replica state."
+        suggested_action = "Dispatch a rolling restart to replace the crashing pods one at a time."
         fix_cmd = f"kubectl rollout restart deployment/{deployment_name} -n {namespace}"
 
     new_memory = IncidentMemoryDB(

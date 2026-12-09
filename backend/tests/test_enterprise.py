@@ -14,7 +14,7 @@ def test_self_healing_execution():
     result = execute_self_healing(cluster_id="cluster-01", pod_name="failing-pod-x", namespace="default", action="restart")
     assert result["status"] == "QUEUED"
     assert "ROLLING_RESTART" in result["action_executed"]
-    assert "Zero downtime" in result["blast_radius"]
+    assert "rolling restart" in result["blast_radius"]
 
 
 def test_self_healing_error_classification():
@@ -28,7 +28,7 @@ def test_self_healing_error_classification():
     assert result["status"] == "FAILED"
     assert result["error_code"] == "K8S_ERR_QUOTA_EXCEEDED"
     assert result["error_category"] == "Namespace Quota Limit Exceeded"
-    assert "Rollback preserved" in result["blast_radius"]
+    assert "Existing pods were left running" in result["blast_radius"]
     assert "resourcequota" in result["suggested_fix"]
     assert "exceeded quota" in result["raw_stderr"]
 

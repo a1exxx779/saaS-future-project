@@ -437,6 +437,58 @@ body {
   border-color: var(--accent-purple);
 }
 
+/* Restart impact note (RestartImpactNote.jsx) */
+.zq-impact {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+  font-size: 0.76rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+  background: rgba(15, 23, 42, 0.5);
+}
+
+.zq-impact__icon {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.zq-impact--ok {
+  border-color: rgba(16, 185, 129, 0.35);
+}
+
+.zq-impact--ok .zq-impact__icon,
+.zq-impact--ok strong {
+  color: #34D399;
+}
+
+.zq-impact--warn {
+  border-color: rgba(245, 158, 11, 0.4);
+}
+
+.zq-impact--warn .zq-impact__icon,
+.zq-impact--warn strong {
+  color: #FBBF24;
+}
+
+.zq-impact--bad {
+  border-color: rgba(239, 68, 68, 0.4);
+}
+
+.zq-impact--bad .zq-impact__icon,
+.zq-impact--bad strong {
+  color: #F87171;
+}
+
+.zq-impact--unknown .zq-impact__icon,
+.zq-impact--unknown strong {
+  color: var(--text-muted);
+}
+
 /* Bottom Analytics Row */
 .analytics-grid {
   display: grid;

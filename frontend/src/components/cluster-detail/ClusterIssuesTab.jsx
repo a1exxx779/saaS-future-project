@@ -14,6 +14,8 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '../../api/client';
 import { classifyRemediationAction } from '../../utils/remediationClassifier';
+import { inferDeploymentName } from '../../utils/deploymentName';
+import RestartImpactNote from '../RestartImpactNote';
 
 const BASE_HEALTHY_WORKLOADS = [
   { namespace: 'kube-system', pod_name: 'coredns-7c65d6cfc9-w82la', ready: '2/2', status: 'Running', memory_pct: 24, restart_count: 0, age: '14d' },
@@ -27,7 +29,7 @@ const BASE_HEALTHY_WORKLOADS = [
 ];
 
 function buildFallbackFixCommand(issue, action) {
-  const baseName = (issue.pod_name || 'workload').split('-')[0];
+  const baseName = inferDeploymentName(issue.pod_name || 'workload');
   if (action === 'scale_memory') {
     return `kubectl set resources deployment/${baseName} -n ${issue.namespace} --limits=memory=1024Mi --requests=memory=512Mi && kubectl rollout restart deployment/${baseName} -n ${issue.namespace}`;
   }
@@ -81,19 +83,19 @@ export function ClusterIssuesTab({
   const failingWorkloads = (cluster.issues || []).map((issue) => ({
     namespace: issue.namespace || 'default',
     pod_name: issue.pod_name || 'workload',
-    ready: '0/1',
+    ready: null, // not reported per pod for failing workloads; shown as "—" rather than guessed
     status: issue.status || 'CrashLoopBackOff',
-    memory_pct: (issue.status || '').includes('OOM') ? 98 : 78,
-    restart_count: issue.restart_count || 12,
+    memory_pct: null,
+    restart_count: issue.restart_count ?? 0,
     isCrash: true,
-    age: '4m',
+    age: null,
     issueRef: issue,
   }));
 
   const healthyWorkloads =
     cluster.workloads && cluster.workloads.length > 0
       ? cluster.workloads
-      : cluster.is_mock !== false
+      : cluster.is_mock === true // sample workloads only for demo sandboxes, never for a real cluster
         ? BASE_HEALTHY_WORKLOADS
         : [];
 
@@ -201,6 +203,7 @@ export function ClusterIssuesTab({
                         <span>{issueRemediation.label}</span>
                       </button>
                     </div>
+                    <RestartImpactNote impact={issue.restart_impact} />
 
                     <div className="zq-ai-box">
                       <div className="zq-between" style={{ marginBottom: 'var(--space-2)' }}>
@@ -435,8 +438,8 @@ export function ClusterIssuesTab({
                     )}
                   </td>
                   <td style={{ fontSize: '0.82rem', fontFamily: 'var(--font-mono)' }}>
-                    <span style={{ color: String(w.ready ?? '0/0').startsWith('0') ? 'var(--status-critical)' : 'var(--status-healthy-fg)', fontWeight: 600 }}>
-                      {w.ready ?? '0/0'}
+                    <span style={{ color: w.ready == null ? 'var(--text-muted)' : String(w.ready).startsWith('0') ? 'var(--status-critical)' : 'var(--status-healthy-fg)', fontWeight: 600 }}>
+                      {w.ready ?? '—'}
                     </span>
                   </td>
                   <td>
@@ -455,6 +458,7 @@ export function ClusterIssuesTab({
                     )}
                   </td>
                   <td>
+                    {w.memory_pct == null ? <span className="zq-text-muted">—</span> : (
                     <div className="zq-row">
                       <div style={{ width: '60px', height: '6px', background: 'rgba(255,255,255,0.1)', borderRadius: '3px', overflow: 'hidden' }}>
                         <div
@@ -480,6 +484,7 @@ export function ClusterIssuesTab({
                         {w.memory_pct}%
                       </span>
                     </div>
+                    )}
                   </td>
                   <td
                     style={{
@@ -511,7 +516,7 @@ export function ClusterIssuesTab({
                         className="btn btn-secondary"
                         onClick={() =>
                           handleCopyCmd(
-                            `kubectl set resources deployment/${String(w.pod_name || 'workload').split('-')[0]} -n ${w.namespace || 'default'} --limits=memory=2Gi`,
+                            `kubectl set resources deployment/${inferDeploymentName(w.pod_name || 'workload')} -n ${w.namespace || 'default'} --limits=memory=2Gi`,
                             idx
                           )
                         }

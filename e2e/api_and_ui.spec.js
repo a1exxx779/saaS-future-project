@@ -85,6 +85,9 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
           { namespace: 'finance', pod_count: 6, cpu_request_cores: 8.0, memory_request_mb: 16384.0, cpu_usage_cores: 3.2, memory_usage_mb: 6144.0 },
           { namespace: 'production', pod_count: 6, cpu_request_cores: 16.0, memory_request_mb: 32768.0, cpu_usage_cores: 5.5, memory_usage_mb: 10240.0 }
         ],
+        deployments: [
+          { name: 'payment-processor', namespace: 'finance', replicas: 1, ready_replicas: 1, strategy: 'RollingUpdate' }
+        ],
         pushed_at: new Date().toISOString()
       }
     });
@@ -152,7 +155,10 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
     const dataRestart = await resRestart.json();
     expect(dataRestart.status).toBe('QUEUED');
     expect(dataRestart.action_executed).toBe('ROLLING_RESTART');
-    expect(dataRestart.blast_radius).toContain('Zero downtime');
+    // Single ready copy in the seeded deployment report: a brief interruption is possible, not "zero downtime".
+    expect(dataRestart.restart_impact.level).toBe('interruption_possible');
+    expect(dataRestart.blast_radius).toBe(dataRestart.restart_impact.summary);
+    expect(dataRestart.blast_radius).not.toContain('Zero downtime');
 
     // 2. Test OOM Memory Scaling
     const resOom = await request.post(`http://127.0.0.1:8000/api/v1/clusters/${seededClusterId}/self-heal`, {
