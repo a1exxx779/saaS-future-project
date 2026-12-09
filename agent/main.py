@@ -950,16 +950,35 @@ def plan_memory_increase(
     return f"{new_mb}Mi", name, f"Memory limit of container '{name}' raised from {raw} to {new_mb}Mi."
 
 
-def pod_failure(pod_obj: dict) -> str | None:
-    """Why a pod is still failing (a container waiting on an error, or OOM-killed again), or None."""
+def _exit_label(term: dict) -> str:
+    return f"{term.get('reason') or 'exited'} (exit code {term.get('exitCode')})"
+
+
+def pod_failure(pod_obj: dict, crashed_within: float | None = None) -> str | None:
+    """Why a pod is still failing, or None.
+
+    Failing means a container waiting on an error, a container that has exited with an error (between two
+    crash-loop restarts the state is `terminated`, not `waiting`), or a container that crashed in the last
+    `crashed_within` seconds. Without `crashed_within`, an earlier OOM kill counts.
+    """
     pod_name = (pod_obj.get("metadata") or {}).get("name") or "pod"
     for cs in (pod_obj.get("status") or {}).get("containerStatuses") or []:
-        reason = ((cs.get("state") or {}).get("waiting") or {}).get("reason")
+        label = f"{pod_name}/{cs.get('name')}"
+        state = cs.get("state") or {}
+        reason = (state.get("waiting") or {}).get("reason")
         if reason in _FAILING_WAIT_REASONS:
-            return f"{pod_name}/{cs.get('name')}: {reason}"
-        last = ((cs.get("lastState") or {}).get("terminated") or {}).get("reason")
-        if last == "OOMKilled" and int(cs.get("restartCount") or 0) > 0:
-            return f"{pod_name}/{cs.get('name')}: OOMKilled again"
+            return f"{label}: {reason}"
+        term = state.get("terminated") or {}
+        if term and term.get("exitCode") not in (0, None):
+            return f"{label}: {_exit_label(term)}"
+        last = (cs.get("lastState") or {}).get("terminated") or {}
+        if not last or int(cs.get("restartCount") or 0) == 0:
+            continue
+        if crashed_within is None:
+            if last.get("reason") == "OOMKilled":
+                return f"{label}: OOMKilled again"
+        elif last.get("exitCode") not in (0, None) and _seconds_since(last.get("finishedAt")) <= crashed_within:
+            return f"{label}: {last.get('reason') or 'crashed'} again (exit code {last.get('exitCode')})"
     return None
 
 
@@ -967,8 +986,10 @@ def verify_workload(kind: str, name: str, ns: str, timeout: int) -> tuple[bool, 
     """(rolled_out, healthy, details) after a change to kind/name.
 
     The rollout must finish (new pods ready), and after a short wait none of the workload's pods may be failing:
-    a pod that becomes ready and is then OOM-killed again means the fix didn't work.
+    a pod that becomes ready and then crashes or is OOM-killed again means the fix didn't work. A container with no
+    readiness probe counts as ready the moment it starts, so a finished rollout alone proves little.
     """
+    started = time.monotonic()
     try:
         res = _kubectl(["rollout", "status", f"{kind}/{name}", "-n", ns, f"--timeout={timeout}s"], timeout=timeout + 10)
     except Exception as exc:
@@ -988,7 +1009,10 @@ def verify_workload(kind: str, name: str, ns: str, timeout: int) -> tuple[bool, 
     if listing is None:
         return True, False, "The rollout finished, but the new pods couldn't be checked."
     pods = [p for p in listing.get("items") or [] if not (p.get("metadata") or {}).get("deletionTimestamp")]
-    failing = [f for f in (pod_failure(p) for p in pods) if f]
+    # Crashes since the change (plus a margin for clock skew between the agent and the node) count; older ones
+    # on pods the change didn't replace don't.
+    since_change = time.monotonic() - started + 30
+    failing = [f for f in (pod_failure(p, since_change) for p in pods) if f]
     if failing:
         return True, False, f"The rollout finished, but pods still fail: {'; '.join(failing[:3])}."
     return True, True, f"{len(pods)} pod(s) of {kind}/{name} are running without the error."

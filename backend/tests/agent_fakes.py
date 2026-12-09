@@ -21,14 +21,19 @@ def proc(returncode: int = 0, stdout: str = "", stderr: str = "") -> SimpleNames
     return SimpleNamespace(returncode=returncode, stdout=stdout, stderr=stderr)
 
 
-def container_status(name="app", restarts=0, waiting=None, last_reason=None, running=True):
+def container_status(name="app", restarts=0, waiting=None, last_reason=None, running=True, terminated=None, finished_at=None):
+    """A containerStatuses entry. `terminated` is (reason, exit code) for a container that has exited."""
     cs = {"name": name, "restartCount": restarts, "state": {}}
     if waiting:
         cs["state"] = {"waiting": {"reason": waiting}}
+    elif terminated:
+        cs["state"] = {"terminated": {"reason": terminated[0], "exitCode": terminated[1]}}
     elif running:
         cs["state"] = {"running": {}}
     if last_reason:
         cs["lastState"] = {"terminated": {"reason": last_reason, "exitCode": 137 if last_reason == "OOMKilled" else 1}}
+        if finished_at:
+            cs["lastState"]["terminated"]["finishedAt"] = finished_at
     return cs
 
 
