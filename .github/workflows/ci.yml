@@ -497,8 +497,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      # Compose names the images of services it builds "<project>-<service>". The backend and frontend images are
-      # built below under those names and loaded into Docker, so the smoke test runs them instead of building again.
+      # The images are built below under the names compose uses and loaded into Docker, so the smoke test runs them
+      # instead of building again: zelqora-backend:local (set in docker-compose.yml, shared by the migrate, backend
+      # and worker services) and "<project>-<service>" for the frontend.
       COMPOSE_PROJECT_NAME: zelqora-ci
     steps:
       - uses: actions/checkout@v7
@@ -522,7 +523,7 @@ jobs:
           load: true
           tags: |
             k8s-pulse-backend:ci
-            zelqora-ci-backend:latest
+            zelqora-backend:local
           cache-from: type=gha,scope=backend
           cache-to: type=gha,mode=max,scope=backend
 
@@ -553,17 +554,33 @@ jobs:
         run: |
           export JWT_SECRET_KEY="ci-compose-smoke-jwt-secret-0123456789abcdef"
           export ZELQORA_ENC_KEY="ci-compose-smoke-enc-key-0123456789abcdef"
+          fail() { echo "::error::$1"; docker compose ps -a; docker compose logs --tail=60; docker compose down -v; exit 1; }
           # --no-build: use the images built above; compose fails here instead of silently rebuilding if they are missing.
           docker compose up -d --no-build
-          for i in {1..30}; do
-            if curl -fsS http://127.0.0.1:8000/healthz && curl -fsS http://127.0.0.1:3000/api/v1/health; then
-              echo "✅ Compose stack healthy (Postgres + Redis + Alembic + Uvicorn + Nginx /api proxy)"
-              docker compose down -v
-              exit 0
+          healthy=""
+          for i in {1..45}; do
+            if curl -fsS http://127.0.0.1:8000/healthz > /dev/null && curl -fsS http://127.0.0.1:3000/api/v1/health > /dev/null \
+              && [ "$(docker inspect -f '{{.State.Health.Status}}' "$(docker compose ps -q worker)")" = "healthy" ]; then
+              healthy=yes; break
             fi
             sleep 2
           done
-          echo "❌ Compose smoke test failed!"
-          docker compose logs --tail=50
+          [ -n "$healthy" ] || fail "the compose stack (API, worker, frontend) did not become healthy"
+
+          # Migrations ran once, as their own job; the API serves without polling, which the worker does.
+          [ "$(docker inspect -f '{{.State.ExitCode}}' "$(docker compose ps -aq migrate)")" = "0" ] || fail "the migrate job failed"
+          curl -fsS http://127.0.0.1:8000/readyz | grep -q '"poller":"worker"' || fail "the API should leave polling to the worker"
+          docker compose logs worker | grep -q "ZELQORA worker process started" || fail "the worker did not start its jobs"
+
+          # Outside development, the API and the worker refuse a database whose schema isn't at the migrations' head.
+          docker compose exec -T postgres createdb -U postgres zq_unmigrated
+          EMPTY_DB=postgresql://postgres:postgres_secret@postgres:5432/zq_unmigrated
+          for svc in worker backend; do
+            if docker compose run --rm --no-deps -e DATABASE_URL="$EMPTY_DB" "$svc" > "unmigrated-$svc.log" 2>&1; then
+              cat "unmigrated-$svc.log"; fail "$svc started on an unmigrated database"
+            fi
+            grep -q "Run the migrations first" "unmigrated-$svc.log" || { cat "unmigrated-$svc.log"; fail "$svc did not say why it refused to start"; }
+          done
+
+          echo "✅ Compose stack healthy: Postgres + Redis + migrate job + API + worker + Nginx /api proxy"
           docker compose down -v
-          exit 1

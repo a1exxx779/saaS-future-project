@@ -32,7 +32,12 @@ ENV PYTHONPATH=/app \
     ENVIRONMENT=production \
     GIT_TERMINAL_PROMPT=0
 
+# One image, three commands (see app/core/process_role.py and docker-compose.yml):
+#   default              the API; ZELQORA_ROLE=all (default) also runs the background work in this process
+#   python -m app.worker the background worker (ZELQORA_ROLE=worker); health check: python -m app.worker --check-health
+#   alembic upgrade head the migrations, run once before the API and workers start. Outside development they
+#                        refuse to start on a database whose schema is not at the migrations' head.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')" || exit 1
 
-CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips=\"${TRUSTED_PROXY_IPS:-127.0.0.1}\""]
+CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips=\"${TRUSTED_PROXY_IPS:-127.0.0.1}\""]

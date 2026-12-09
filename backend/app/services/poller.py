@@ -259,3 +259,7 @@ class ClusterPollerService:
             if inc.pod_name not in active_issue_pods:
                 inc.status = "RESOLVED"
                 inc.resolved_at = utc_now_str()
+
+
+# The one poller of a process that runs background jobs (ZELQORA_ROLE all or worker; see app.runtime).
+poller_service = ClusterPollerService(poll_interval_seconds=60)

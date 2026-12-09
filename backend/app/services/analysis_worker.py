@@ -315,13 +315,17 @@ class AnalysisWorker:
         self._task: Optional[asyncio.Task] = None
         self._running = False
         self._redis = None
+        # False in an API process (ZELQORA_ROLE=api): workers take the Redis queue's jobs, this process only runs
+        # the jobs it had to keep in its local queue because Redis was unreachable.
+        self._consume_shared_queue = True
 
     def is_running(self) -> bool:
         return self._running and self._task is not None and not self._task.done()
 
-    async def start(self):
+    async def start(self, consume_shared_queue: bool = True):
         if self._running:
             return
+        self._consume_shared_queue = consume_shared_queue
         self._running = True
         self._task = asyncio.create_task(self._worker_loop())
 
@@ -340,7 +344,7 @@ class AnalysisWorker:
             try:
                 await self._redis.close()
             except Exception as exc:
-                logger.warning("Failed to update cluster raw_telemetry_json after analysis: %s", exc)
+                logger.warning("Failed to close the analysis queue's Redis connection: %s", exc)
             self._redis = None
 
     async def enqueue(self, job: dict[str, Any]) -> str:
@@ -354,7 +358,7 @@ class AnalysisWorker:
                 await self._redis.lpush(ANALYSIS_QUEUE_KEY, json.dumps(job))
                 return "redis"
             except Exception as exc:
-                logger.warning("Failed to update cluster raw_telemetry_json after analysis: %s", exc)
+                logger.warning("Redis unreachable, analysing this telemetry in this process instead: %s", exc)
 
         await self._queue.put(job)
         return "asyncio"
@@ -363,7 +367,7 @@ class AnalysisWorker:
         while self._running:
             try:
                 job = None
-                if settings.REDIS_URL:
+                if settings.REDIS_URL and self._consume_shared_queue:
                     try:
                         import redis.asyncio as aioredis
 

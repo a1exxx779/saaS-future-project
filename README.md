@@ -75,6 +75,20 @@ docker compose up --build
 
 > **Running the image directly:** the backend image defaults to `ENVIRONMENT=production`, so `docker run` without `JWT_SECRET_KEY` and `ZELQORA_ENC_KEY` fails on purpose. Pass `-e ENVIRONMENT=development` only for local experiments.
 
+#### Processes: migrations, API and worker
+The backend image runs three ways, chosen by command and `ZELQORA_ROLE`:
+
+| Process | Command | `ZELQORA_ROLE` | Runs |
+| --- | --- | --- | --- |
+| Migrations | `alembic upgrade head` | — | Applies the database migrations, then exits. Run it before starting (or upgrading) the API and worker. |
+| API | the image's default command (uvicorn) | `api` | HTTP only. Telemetry analysis is queued in Redis for a worker. |
+| Worker | `python -m app.worker` | `worker` | Cluster polling, metrics retention, audit anchors and the queued telemetry analysis. Health check: `python -m app.worker --check-health`. |
+| Single process | the image's default command | `all` (default) | API and worker in one process, as before. |
+
+`docker compose up` runs them as the `migrate`, `backend` and `worker` services: `migrate` runs first, and the API and worker start once it has finished. `api` and `worker` share jobs, live events and locks through Redis, so both need `REDIS_URL`; you can run several workers (one polls at a time, and each queued job goes to one worker).
+
+**Upgrading:** the image no longer runs migrations when the API starts. Outside development, the API and the worker refuse to start on a database whose schema isn't at the current migrations, and say so. With compose, `docker compose up` runs the migrations first. If you run the image yourself, run `alembic upgrade head` with the same `DATABASE_URL` before starting the new version.
+
 #### Sign-in security
 - Passwords need at least 12 characters (72 bytes at most, bcrypt's limit). Common, repetitive and email-based passwords are rejected.
 - **Two-factor authentication (TOTP):** users turn it on under **Settings**. Admins can require it for the whole organization and reset a member's MFA under **Org Admin**. With the requirement on, members without MFA must enroll at their next sign-in, and older sessions can't be refreshed. SSO (OIDC) sign-ins rely on the identity provider's MFA.
