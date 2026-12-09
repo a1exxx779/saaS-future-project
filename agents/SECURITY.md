@@ -1,0 +1,50 @@
+# Security Engineering Requirements
+
+These are baseline engineering requirements. Apply controls proportionally to the actual product architecture and threat model; do not claim a control exists until verified.
+
+## Trust boundaries and tenancy
+- Identify trust boundaries between browser/client, API, workers, storage, integrations, and infrastructure.
+- Enforce tenant authorization on the server for every tenant-scoped read and write.
+- Derive tenant identity from a trusted authenticated context, not an untrusted request field alone.
+- Test cross-tenant access attempts, including object identifiers, nested resources, exports, background jobs, caches, and search.
+- Avoid leaking tenant existence or sensitive metadata through errors, timing, logs, or analytics.
+
+## Identity and access
+- Centralize authorization decisions and apply least privilege.
+- Deny by default when authorization is missing or ambiguous.
+- Validate authentication and session handling against the chosen identity provider's current documentation.
+- Protect privileged actions with appropriate re-authentication, MFA, audit logging, and separation of duties where required.
+- Never log passwords, tokens, session cookies, private keys, recovery codes, or secrets.
+
+## Input, APIs, and browser security
+- Validate input at server-side trust boundaries using the project's established validation approach.
+- Use parameterized database operations and context-appropriate output encoding.
+- Apply CSRF protections where cookie-based authentication makes them relevant.
+- Configure CORS narrowly; do not use permissive wildcard policies with credentials.
+- Defend against SSRF, injection, path traversal, unsafe deserialization, file-upload abuse, and resource exhaustion where applicable.
+- Apply rate limits and request size/time limits to sensitive or expensive endpoints.
+
+## Secrets and cryptography
+- Never commit secrets or place them in frontend bundles.
+- Use approved secret storage and rotation mechanisms.
+- Prefer maintained, standard cryptographic libraries and protocols; do not design custom cryptography.
+- Verify TLS and certificate-validation behavior; do not disable verification to bypass errors.
+- Use modern password hashing through established libraries if the application manages passwords.
+
+## Data protection and auditability
+- Minimize collection, retention, and exposure of sensitive data.
+- Define access controls and retention for logs, telemetry, backups, exports, and support tooling.
+- Audit security-relevant events without recording credentials or unnecessary sensitive payloads.
+- Treat security findings and customer telemetry as potentially sensitive data.
+- Ensure deletion, export, and retention behavior is consistent across primary storage, replicas, caches, and backups where applicable.
+
+## Dependencies and infrastructure
+- Verify dependency provenance, maintenance status, versions, and known vulnerabilities before adding or upgrading critical packages.
+- Use least-privilege service identities and narrowly scoped network access.
+- Keep development, staging, and production credentials and resources separated.
+- Review IaC changes for public exposure, privilege escalation, destructive replacement, and unintended cost.
+
+## Security verification
+For security-sensitive changes, add negative tests and abuse-case tests, not only happy-path tests.
+Record what was checked, what was not checked, and any residual risk.
+Never claim a penetration test, audit, certification, or compliance status that did not occur.
