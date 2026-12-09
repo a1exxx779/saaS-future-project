@@ -14,10 +14,12 @@ from app.db.database import SessionLocal
 from app.db.models import ClusterDB, OrgSettingDB, UserDB
 from app.main import app
 from app.services.cloud_pricing_service import _LIVE_RATE_CACHE
+from tests.db_cleanup import ensure_orgs
 
 
 def _seed_user(org_id: str, role: str = "admin") -> tuple[UserDB, str]:
     db = SessionLocal()
+    ensure_orgs(db, org_id)
     u_id = f"usr-{uuid.uuid4().hex[:8]}"
     email = f"{u_id}@finops.test"
     try:

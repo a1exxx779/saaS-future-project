@@ -20,10 +20,12 @@ from app.services.observability_context_service import (
     verify_observability_connections,
 )
 from app.services.oidc_service import save_org_oidc_config
+from tests.db_cleanup import ensure_orgs
 
 
 def _seed_admin(org_id: str) -> tuple[UserDB, str]:
     db = SessionLocal()
+    ensure_orgs(db, org_id)
     u_id = f"usr-{uuid.uuid4().hex[:8]}"
     email = f"{u_id}@hardening.test"
     try:
@@ -48,6 +50,8 @@ def _seed_admin(org_id: str) -> tuple[UserDB, str]:
 
 def test_observability_verify_does_not_exfiltrate_saved_tokens_to_new_url(monkeypatch):
     org_id = f"org-obs-exf-{uuid.uuid4().hex[:8]}"
+    with SessionLocal() as setup_db:
+        ensure_orgs(setup_db, org_id)
     captured_headers: list[tuple[str, dict]] = []
 
     class _FakeResp:

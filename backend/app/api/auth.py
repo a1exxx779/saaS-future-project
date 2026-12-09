@@ -61,6 +61,7 @@ from app.services.org_admin_service import (
     revoke_org_invite_service,
     update_org_member_service,
 )
+from app.services.organizations import create_organization
 
 router = APIRouter()
 org_router = APIRouter()
@@ -295,8 +296,10 @@ def register_user(req: UserRegister, request: Request, db: Session = Depends(get
             db.rollback()
             raise HTTPException(status_code=400, detail="Organization invite token has already been used.")
     else:
-        # Always isolate self-registered accounts into a brand-new organization (ignore client org_id)
-        org_id = f"org-{uuid.uuid4().hex[:8]}"
+        # Always isolate self-registered accounts into a brand-new organization (ignore client org_id). It is
+        # created in this transaction: if anything below fails, neither the user nor the organization is kept.
+        display_name = (req.full_name or "").strip() or req.email.split("@")[0]
+        org_id = create_organization(db, f"{display_name}'s organization").id
         assigned_role = "admin"
 
     new_user = UserDB(

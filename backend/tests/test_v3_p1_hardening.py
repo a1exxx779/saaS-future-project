@@ -18,6 +18,7 @@ from app.core.security import create_access_token, get_password_hash
 from app.db.database import SessionLocal
 from app.db.models import ClusterDB, IncidentDB, UserDB
 from app.main import APP_VERSION, app
+from tests.db_cleanup import ensure_orgs
 
 
 def _seed_user(org_id: str, role: str = "admin") -> str:
@@ -44,6 +45,8 @@ def _seed_user(org_id: str, role: str = "admin") -> str:
 def test_v3_1_metrics_requires_auth_in_prod_and_ignores_caller_org_id(monkeypatch):
     org_a = f"org-{uuid.uuid4().hex[:8]}"
     org_b = f"org-{uuid.uuid4().hex[:8]}"
+    with SessionLocal() as setup_db:
+        ensure_orgs(setup_db, org_a, org_b)
     admin_a_tok = _seed_user(org_a, role="admin")
     viewer_a_tok = _seed_user(org_a, role="viewer")
 

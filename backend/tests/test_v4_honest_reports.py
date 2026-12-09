@@ -16,6 +16,7 @@ from app.db.database import SessionLocal
 from app.db.models import ClusterDB, IncidentDB, RemediationActionDB, UserDB
 from app.main import app
 from app.services.scorecard_service import compute_incident_mttr_and_uptime, compute_mttr_breakdown
+from tests.db_cleanup import ensure_orgs
 
 NOW = datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc)
 client = TestClient(app)
@@ -78,6 +79,7 @@ def test_remediations_are_counted_from_actions_not_from_resolved_incidents():
     prev = dict(app.dependency_overrides)
     _as_org(org_id)
     db = SessionLocal()
+    ensure_orgs(db, org_id)
     try:
         db.add(ClusterDB(id=cid, org_id=org_id, name="Rem", overall_status="Healthy", total_nodes=2, ready_nodes=2, is_mock=True,
                          raw_telemetry_json="{}", created_at=now - timedelta(days=2)))
@@ -147,6 +149,7 @@ def test_scorecard_uses_the_30_day_window_and_reports_offline_as_unknown():
     prev = dict(app.dependency_overrides)
     _as_org(org_id)
     db = SessionLocal()
+    ensure_orgs(db, org_id)
     try:
         db.add(ClusterDB(id=cid, org_id=org_id, name="Win", overall_status="Healthy", is_mock=True, raw_telemetry_json="{}",
                          created_at=now - timedelta(days=200)))

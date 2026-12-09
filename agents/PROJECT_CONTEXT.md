@@ -26,7 +26,7 @@ Last verified: 2026-12-09 against `main` at `9190da3`. Each entry is marked:
   - Postgres 16 in compose and in CI's Postgres job; SQLite is the default for local development and tests (`DATABASE_URL` default `sqlite:///./k8s_pulse.db`).
   - SQLite connections turn on foreign-key checks (`enforce_sqlite_foreign_keys` in `app/db/database.py`), so a write Postgres rejects fails locally too. Test cleanup deletes children before their cluster with `tests/db_cleanup.purge_clusters`.
   - Timestamp columns are `timestamptz` on Postgres and ISO-8601 text on SQLite, which has no date type; `alembic/env.py` treats the two as equal on SQLite only.
-  - Schema: Alembic, 14 migrations in `backend/alembic/versions`. The backend image runs `alembic upgrade head` before starting uvicorn.
+  - Schema: Alembic, 15 migrations in `backend/alembic/versions`. The backend image runs `alembic upgrade head` before starting uvicorn.
   - In development (`ENVIRONMENT` = development/dev/local), `app/db/database.py` instead runs `create_all` plus hand-written `ALTER TABLE` statements.
 - **Cache, queue and rate limiting:** Redis 7 (optional; `REDIS_URL`). Rate limiting and login lockout use Redis when it is configured and fall back to per-process memory. The response cache (`core/cache.py`) and the revoked-token cache are per-process memory; revoked tokens are also persisted in the `revoked_tokens` table.
 - **Kubernetes access.** There are two connection modes:
@@ -99,14 +99,16 @@ Last verified: 2026-12-09 against `main` at `9190da3`. Each entry is marked:
 | Cost radar, cloud pricing | Implemented | `cost_radar.py`, `cloud_pricing_service.py` | — |
 | Security posture checks | Partial | `security_audit.py`, agent checks | 6 checks labelled "CIS" without a framework mapping (issue #75, item 13) |
 | Outbound alert routing UI per org | Planned | issue #75, item 5 | The Slack URL is still kept in browser `localStorage` (`hooks/useAlerts.js`) |
-| Hard tenant isolation (organizations table, FKs) | Planned | issue #75, item 4 | See "Tenant isolation" below |
+| Hard tenant isolation (organizations table, FKs) | Partial | `organizations` table, migration `014_organizations`, `services/organizations.py` | `org-default` column defaults and code fallbacks remain (issue #75, item 4, part B) |
 | Billing / plan limits, SAML, SCIM, SIEM export | Planned | issue #75, item 22 | — |
 | OpenTelemetry tracing | Planned (code present, not wired) | `core/observability.py`, issue #75, item 15 | — |
 
 ## Tenant isolation (verified)
-- Tenancy is an `org_id` string column, present on 12 tables. Only 4 of those columns are `NOT NULL`, and there is no `organizations` table and no foreign keys to one.
+- Tenancy is an `org_id` string column on 12 tables. Each is `NOT NULL` with a foreign key to `organizations.id` (migration `014_organizations`). Org IDs never change: they are in audit-chain hashes and JWTs.
+- Migration 014 gave rows without an org their parent's org (a cluster takes its owner's, cluster children take the cluster's). Rows with no such parent went to `org-unassigned`, which has no members; the migration logs the counts.
 - Reads go through `scoped_query` / `get_scoped_cluster` (`core/rbac.py`), which return 404 for another org's cluster.
-- **Legacy shared tenant:** `scoped_query` gives users of `org-default` all rows with `org_id = 'org-default'` **or `NULL`**. Self-registered accounts always get a new org with an 8-hex-character id (`auth.py:299`), so new accounts don't land in `org-default`. Invited users join the inviter's org.
+- `scoped_query` matches `org_id` exactly; the old NULL-row fallback for `org-default` is gone. Self-registration creates an organization with id `org-<uuid4>` (`services/organizations.py`); invited users join the inviter's org; OIDC sign-in creates its operator-configured org if missing.
+- **Remaining debt (item 4, part B):** model columns still default to `org-default`, and about 130 code paths fall back to `or "org-default"`.
 - AI settings are per org, with a global fallback for `org-default` (`ai_gateway._resolve_ai_config`).
 - Agent tokens are bound to one cluster. A push naming another cluster is rejected (403), and so is a token for a deleted cluster: I probed this against a throwaway database.
 - Cross-tenant tests exist (`tests/test_pre_p3_pr_a_security_and_tenancy.py` and others). Whether they cover every tenant-scoped endpoint is Unknown.

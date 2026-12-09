@@ -18,11 +18,12 @@ from app.services.observability_context_service import (
     sanitize_label_value,
     update_observability_context_config,
 )
-from tests.db_cleanup import purge_clusters
+from tests.db_cleanup import ensure_orgs, purge_clusters
 
 
 def _seed_org_user(org_id: str, role: str = "admin") -> str:
     db = SessionLocal()
+    ensure_orgs(db, org_id)
     u_id = f"usr-{uuid.uuid4().hex[:8]}"
     email = f"{u_id}@zelqora.test"
     try:
@@ -170,6 +171,8 @@ def test_observability_context_settings_tenant_isolation_and_ssrf_guard():
 
 def test_fetch_pod_observability_context_and_worker_enrichment(monkeypatch):
     org_id = f"org-{uuid.uuid4().hex[:8]}"
+    with SessionLocal() as setup_db:
+        ensure_orgs(setup_db, org_id)
     monkeypatch.setattr("app.services.observability_context_service.validate_outbound_url", lambda u, **kw: u)
     monkeypatch.setattr("app.core.egress.validate_outbound_url", lambda u, **kw: u)
 

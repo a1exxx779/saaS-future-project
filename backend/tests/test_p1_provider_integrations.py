@@ -12,6 +12,7 @@ from app.core.security import create_access_token, get_password_hash
 from app.db.database import SessionLocal
 from app.db.models import ClusterDB, RemediationActionDB, UserDB
 from app.main import app
+from tests.db_cleanup import ensure_orgs
 
 
 @pytest.fixture(autouse=True)
@@ -29,6 +30,7 @@ def _seed_org_admin(org_id: str, role: str = "admin") -> str:
     user_id = f"usr-{uuid.uuid4().hex[:10]}"
     email = f"intg-{uuid.uuid4().hex[:8]}@zelqora.dev"
     db = SessionLocal()
+    ensure_orgs(db, org_id)
     try:
         db.add(
             UserDB(

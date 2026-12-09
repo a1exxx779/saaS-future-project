@@ -67,10 +67,7 @@ def is_command_safe(command: str) -> tuple[bool, str]:
 def _org_cluster_query(db: Session, org_id: Optional[str]):
     """Returns a ClusterDB query strictly filtered by tenant organization."""
     eff_org = (org_id or "org-default").strip() or "org-default"
-    q = db.query(ClusterDB)
-    if eff_org == "org-default":
-        return q.filter((ClusterDB.org_id == "org-default") | (ClusterDB.org_id.is_(None)))
-    return q.filter(ClusterDB.org_id == eff_org)
+    return db.query(ClusterDB).filter(ClusterDB.org_id == eff_org)
 
 
 def execute_sre_command(

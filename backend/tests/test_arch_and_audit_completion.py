@@ -832,6 +832,7 @@ def test_agent_download_serves_standalone_agent_and_copilot_org_scoping():
                     ),
                 ),
                 IncidentMemoryDB(
+                    org_id="org-alpha",
                     cluster_id=org_a_cid,
                     error_signature=sig_a,
                     pod_name="alpha-api-0",
@@ -842,6 +843,7 @@ def test_agent_download_serves_standalone_agent_and_copilot_org_scoping():
                     confidence_score=91,
                 ),
                 IncidentMemoryDB(
+                    org_id="org-beta",
                     cluster_id=org_b_cid,
                     error_signature=sig_b,
                     pod_name="beta-secret-0",

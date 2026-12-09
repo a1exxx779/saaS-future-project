@@ -12,6 +12,7 @@ from app.api.auth import require_current_user
 from app.db.database import SessionLocal
 from app.db.models import ClusterDB, IncidentDB, UserDB
 from app.main import app
+from tests.db_cleanup import ensure_orgs
 
 client = TestClient(app)
 
@@ -33,6 +34,7 @@ def test_fleet_summary_and_scorecard_have_no_fabricated_metrics():
     app.dependency_overrides[require_current_user] = lambda: _with_admin(org_id)
 
     db = SessionLocal()
+    ensure_orgs(db, org_id)
     try:
         db.add(
             ClusterDB(
@@ -87,6 +89,7 @@ def test_webhook_incident_ids_are_unique_and_non_agent_heal_does_not_fake_resolv
     app.dependency_overrides[require_current_user] = lambda: _with_admin(org_id)
 
     db = SessionLocal()
+    ensure_orgs(db, org_id)
     try:
         db.add(
             ClusterDB(
