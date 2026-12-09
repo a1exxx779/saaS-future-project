@@ -17,6 +17,7 @@ import {
   ArrowRight
 } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
+import { helmInstallCommand } from '../utils/agentInstall';
 
 const FAQ_DATA = [
   // 1. GETTING STARTED
@@ -37,11 +38,11 @@ const FAQ_DATA = [
       },
       {
         title: 'Option B: Production Helm 3 Chart',
-        code: 'helm upgrade --install k8s-pulse-agent ./charts/k8s-pulse-agent --namespace zelqora-system --create-namespace \\\n  --set saasUrl="https://your-zelqora.app" \\\n  --set clusterToken="<YOUR_CLUSTER_TOKEN>" \\\n  --set clusterName="Production-Cluster" \\\n  --set rbac.profile="remediation"'
+        code: helmInstallCommand({ saasUrl: 'https://your-zelqora.app', token: '<YOUR_CLUSTER_TOKEN>', clusterName: 'Production-Cluster', profile: 'remediation', multiline: true })
       },
       {
         title: 'Option C: Read-Only RBAC Profile (Zero Write Verbs)',
-        code: 'helm upgrade --install k8s-pulse-agent ./charts/k8s-pulse-agent --namespace zelqora-system --create-namespace \\\n  --set saasUrl="https://your-zelqora.app" \\\n  --set clusterToken="<YOUR_CLUSTER_TOKEN>" \\\n  --set rbac.profile="readonly"'
+        code: helmInstallCommand({ saasUrl: 'https://your-zelqora.app', token: '<YOUR_CLUSTER_TOKEN>', clusterName: 'My-Cluster', profile: 'readonly', multiline: true })
       }
     ],
     tip: 'Once started, your cluster appears in your 3D Galaxy view in under 5 seconds.'

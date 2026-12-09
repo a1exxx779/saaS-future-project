@@ -23,17 +23,38 @@ def test_agent_supports_helm_canonical_env_vars():
 
 
 def test_helm_rbac_supports_readonly_and_remediation_profiles():
-    rbac_yaml = (ROOT / "charts" / "k8s-pulse-agent" / "templates" / "rbac.yaml").read_text(encoding="utf-8")
-    values_yaml = (ROOT / "charts" / "k8s-pulse-agent" / "values.yaml").read_text(encoding="utf-8")
+    rbac_yaml = (ROOT / "charts" / "zelqora-agent" / "templates" / "rbac.yaml").read_text(encoding="utf-8")
+    values_yaml = (ROOT / "charts" / "zelqora-agent" / "values.yaml").read_text(encoding="utf-8")
     assert "profile: \"readonly\"" in values_yaml
     assert "remediation" in rbac_yaml
     assert "{{ .Release.Namespace }}" in rbac_yaml
 
 
 def test_helm_cluster_token_uses_secret_key_ref():
-    deploy_yaml = (ROOT / "charts" / "k8s-pulse-agent" / "templates" / "deployment.yaml").read_text(encoding="utf-8")
-    secret_yaml = (ROOT / "charts" / "k8s-pulse-agent" / "templates" / "secret.yaml").read_text(encoding="utf-8")
+    deploy_yaml = (ROOT / "charts" / "zelqora-agent" / "templates" / "deployment.yaml").read_text(encoding="utf-8")
+    secret_yaml = (ROOT / "charts" / "zelqora-agent" / "templates" / "secret.yaml").read_text(encoding="utf-8")
     assert "secretKeyRef:" in deploy_yaml
     assert "value: {{ .Values.clusterToken" not in deploy_yaml
     assert "kind: Secret" in secret_yaml
-    assert "k8s-pulse-agent-secret" in secret_yaml
+    assert "zelqora-agent.tokenSecretName" in secret_yaml
+
+
+def test_agent_chart_is_named_and_versioned_as_the_release():
+    """v4 item 8: the chart is published as zelqora-agent with version == appVersion == the ZELQORA release."""
+    import json
+
+    import yaml
+
+    chart_path = ROOT / "charts" / "zelqora-agent" / "Chart.yaml"
+    chart = yaml.safe_load(chart_path.read_text(encoding="utf-8"))
+    assert chart["name"] == "zelqora-agent"
+    assert str(chart["version"]) == str(chart["appVersion"])
+    # release-please bumps both lines; a line without the marker would fall behind the release.
+    marked = [ln for ln in chart_path.read_text(encoding="utf-8").splitlines() if "x-release-please-version" in ln]
+    assert any(ln.startswith("version:") for ln in marked) and any(ln.startswith("appVersion:") for ln in marked)
+    manifest = json.loads((ROOT / ".github" / "release-please-manifest.json").read_text(encoding="utf-8"))
+    assert str(chart["appVersion"]) == manifest["."]
+    config = json.loads((ROOT / ".github" / "release-please-config.json").read_text(encoding="utf-8"))
+    paths = [f["path"] for f in config["packages"]["."]["extra-files"]]
+    assert "charts/zelqora-agent/Chart.yaml" in paths
+    assert not (ROOT / "charts" / "k8s-pulse-agent").exists()

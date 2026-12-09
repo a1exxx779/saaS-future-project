@@ -218,3 +218,91 @@ jobs:
             echo "Deleting old commit-only GHCR version ID ${vid}..."
             gh api --method DELETE "/users/${OWNER}/packages/container/${ENCODED_PKG}/versions/${vid}" || true
           done
+
+  publish-agent-chart:
+    name: Publish & Sign Agent Helm Chart (OCI)
+    # Releases only: the chart's version is the ZELQORA release, and it installs the agent image of that release,
+    # which the matrix job above has just pushed and signed.
+    needs: deploy-containers
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.inputs.ref || github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0  # release tags are needed to detect the version
+
+      - name: Detect release version
+        id: release
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+        run: |
+          VERSION="${INPUT_VERSION#v}"
+          if [ -z "$VERSION" ]; then
+            VERSION=$(git tag --points-at HEAD | sed -n 's/^zelqora-v\([0-9][0-9.]*\)$/\1/p' | head -n1)
+          fi
+          if [ -z "$VERSION" ]; then
+            echo "Not a release commit: the chart is only published for releases."
+            echo "version=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::Version '$VERSION' is not X.Y.Z"; exit 1
+          fi
+          CHART_VERSION=$(sed -n 's/^version: *\([0-9.]*\).*/\1/p' charts/zelqora-agent/Chart.yaml)
+          CHART_APP_VERSION=$(sed -n 's/^appVersion: *"\([0-9.]*\)".*/\1/p' charts/zelqora-agent/Chart.yaml)
+          if [ "$CHART_VERSION" != "$VERSION" ] || [ "$CHART_APP_VERSION" != "$VERSION" ]; then
+            echo "::error file=charts/zelqora-agent/Chart.yaml::Chart version $CHART_VERSION / appVersion $CHART_APP_VERSION do not match release $VERSION"
+            exit 1
+          fi
+          REPO_LOWER=$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "registry=oci://ghcr.io/${REPO_LOWER}/charts" >> "$GITHUB_OUTPUT"
+          echo "chart_repo=ghcr.io/${REPO_LOWER}/charts/zelqora-agent" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Helm
+        if: steps.release.outputs.version != ''
+        uses: azure/setup-helm@v4
+        with:
+          version: v4.2.3  # the version the chart was packaged and tested with locally
+
+      - name: Package and push chart
+        id: push
+        if: steps.release.outputs.version != ''
+        env:
+          REGISTRY: ${{ steps.release.outputs.registry }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | helm registry login ghcr.io --username "${{ github.repository_owner }}" --password-stdin
+          helm package charts/zelqora-agent -d "$RUNNER_TEMP/chart"
+          helm push "$RUNNER_TEMP/chart/zelqora-agent-${{ steps.release.outputs.version }}.tgz" "$REGISTRY" 2>&1 | tee "$RUNNER_TEMP/push.log"
+          DIGEST=$(sed -n 's/^Digest: *\(sha256:[0-9a-f]*\).*/\1/p' "$RUNNER_TEMP/push.log" | head -n1)
+          if [ -z "$DIGEST" ]; then echo "::error::Could not read the pushed chart's digest"; exit 1; fi
+          echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
+
+      - name: Install cosign
+        if: steps.release.outputs.version != ''
+        uses: sigstore/cosign-installer@v3
+
+      - name: Sign chart (keyless, GitHub OIDC)
+        if: steps.release.outputs.version != ''
+        env:
+          CHART_REF: ${{ steps.release.outputs.chart_repo }}@${{ steps.push.outputs.digest }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | cosign login ghcr.io --username "${{ github.repository_owner }}" --password-stdin
+          cosign sign --yes "$CHART_REF"
+
+      - name: Publish chart to job summary
+        if: steps.release.outputs.version != ''
+        run: |
+          {
+            echo "### Agent Helm chart"
+            echo ""
+            echo "Chart: \`${{ steps.release.outputs.chart_repo }}:${{ steps.release.outputs.version }}\` (digest \`${{ steps.push.outputs.digest }}\`)"
+            echo ""
+            echo "Install: \`helm upgrade --install zelqora-agent ${{ steps.release.outputs.registry }}/zelqora-agent --version ${{ steps.release.outputs.version }} -n zelqora-system --create-namespace ...\`"
+            echo ""
+            echo "Verify: \`cosign verify ${{ steps.release.outputs.chart_repo }}@${{ steps.push.outputs.digest }} --certificate-identity-regexp '^https://github.com/${{ github.repository }}/' --certificate-oidc-issuer https://token.actions.githubusercontent.com\`"
+          } >> "$GITHUB_STEP_SUMMARY"

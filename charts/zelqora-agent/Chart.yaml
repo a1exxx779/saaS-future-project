@@ -1,0 +1,10 @@
+apiVersion: v2
+name: zelqora-agent
+description: Outbound-only ZELQORA agent. Reports cluster telemetry to a ZELQORA server and applies the fixes it approves.
+type: application
+home: https://github.com/a1exxx779/saaS-future-project
+sources:
+  - https://github.com/a1exxx779/saaS-future-project
+# version and appVersion are both the ZELQORA release; release-please bumps them together.
+version: 1.14.1 # x-release-please-version
+appVersion: "1.14.1" # x-release-please-version

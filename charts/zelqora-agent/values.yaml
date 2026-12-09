@@ -1,13 +1,18 @@
-# K8s Pulse Agent Helm Configuration Values
+# ZELQORA agent: Helm values
 
-saasUrl: "https://your-k8s-pulse-app.fly.dev"
-clusterToken: ""  # Set to the dynamic token issued upon cluster registration (stored in Secret)
-clusterTokenSecretName: ""  # Optional pre-existing Secret name; defaults to chart-managed k8s-pulse-agent-secret
+# Your ZELQORA server's URL, for example https://zelqora.example.com (required).
+saasUrl: ""
+# The cluster's agent token, shown once when the cluster is registered. The chart stores it in a Secret.
+# Prefer clusterTokenSecretName: values passed with --set end up in shell history and in Helm's release record.
+clusterToken: ""
+# Name of an existing Secret that holds the token (the chart then creates none). Defaults to zelqora-agent-token.
+clusterTokenSecretName: ""
 clusterTokenSecretKey: "cluster-token"
 clusterId: ""     # Optional registered cluster ID
-clusterName: "Private-AKS-VNet-Cluster"
+clusterName: "My-Cluster"
 pollInterval: "30"
-# Upgrades are performed via `helm upgrade --set image.tag=<version>` (or `/api/v1/agent/checksum` SHA-256 verification for standalone installs).
+# Upgrade with `helm upgrade --version <release>`; the image follows the chart's appVersion unless image.tag or
+# image.digest is set.
 
 rbac:
   # "readonly" (default, safest) | "remediation" (grants pod delete/patch, deployment patch/update & replicaset patch for self-healing + rollout undo)

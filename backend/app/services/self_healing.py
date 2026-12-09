@@ -26,7 +26,7 @@ ERROR_CLASSIFICATIONS = {
         "category": "API Server Unreachable",
         "default_message": "Failed to connect to remote cluster API server via outbound HTTPS agent tunnel.",
         "raw_stderr": "Unable to connect to the server: dial tcp 10.0.0.1:6443: connect: connection timed out",
-        "suggested_fix": "helm status k8s-pulse-agent -n k8s-pulse-system",
+        "suggested_fix": "helm status zelqora-agent -n zelqora-system",
     },
 }
 

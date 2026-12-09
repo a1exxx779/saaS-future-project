@@ -30,7 +30,7 @@ Incident detected → ZELQORA
 - **Namespace Resource Gauges**: Track requested vs. used CPU cores and RAM (MB) per namespace.
 - **Dual Connection Engine**:
   - *Direct Mode (Agentless)*: Connect via Kubeconfig / ServiceAccount RBAC for reachable API servers.
-  - *Agent Mode (Private VNets)*: Deploy a tiny outbound Helm agent (`charts/k8s-pulse-agent/`) that pushes telemetry outbound over HTTPS.
+  - *Agent Mode (Private VNets)*: Deploy a tiny outbound agent with the signed Helm chart `zelqora-agent` (published to GHCR for every release; source in `charts/zelqora-agent/`) that pushes telemetry outbound over HTTPS.
 - **Multi-Tenant JWT Authentication**: Secure user sign-up/login (Bcrypt + JWT) with user-isolated cluster fleets.
 - **Alert routing per organization**: send new incidents and offline agents to Slack, Microsoft Teams, Discord, a signed JSON webhook, or email, filtered by severity and cluster (`/api/v1/alerts/destinations`).
 
@@ -113,6 +113,33 @@ cosign verify-attestation --type slsaprovenance1 "$IMG"   --certificate-identity
 Pin the digest that `cosign verify` printed (also listed in each deploy run's summary):
 - Helm agent chart: `--set image.digest=sha256:...` (takes precedence over `image.tag`; with neither set, the chart uses its `appVersion`, which release-please keeps on the current release).
 - Docker Compose: third-party images (`postgres`, `redis`) are already digest-pinned and Renovate keeps the pins current.
+
+#### Agent Helm chart
+Each release also publishes the agent's chart to GHCR as a signed OCI chart, `oci://ghcr.io/a1exxx779/saas-future-project/charts/zelqora-agent`. Its version is the ZELQORA release, and by default it runs the agent image of that release. The **Add cluster** dialog shows the install command for your server's release; it looks like this:
+
+```bash
+helm upgrade --install zelqora-agent oci://ghcr.io/a1exxx779/saas-future-project/charts/zelqora-agent \
+  --version 1.14.1 --namespace zelqora-system --create-namespace \
+  --set saasUrl="https://zelqora.example.com" --set clusterToken="<agent token>" --set clusterName="prod" \
+  --set rbac.profile=readonly
+```
+
+Verify the chart before installing it:
+
+```bash
+cosign verify ghcr.io/a1exxx779/saas-future-project/charts/zelqora-agent:1.14.1 \
+  --certificate-identity-regexp '^https://github.com/a1exxx779/saaS-future-project/' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+**Upgrading from the `k8s-pulse-agent` chart** (installed from a checkout with `./charts/k8s-pulse-agent`): upgrade the existing release in place, keeping its values. Its resources are renamed (`zelqora-agent`, `zelqora-agent-token`, ClusterRole `zelqora-agent-<profile>`); Helm removes the old ones, and the agent restarts once.
+
+```bash
+helm upgrade k8s-pulse-agent oci://ghcr.io/a1exxx779/saas-future-project/charts/zelqora-agent \
+  --version 1.14.1 --namespace zelqora-system --reuse-values
+```
+
+If the token was passed with `--set clusterToken`, `--reuse-values` keeps it; if it came from your own Secret (`clusterTokenSecretName`), that Secret is used as before. If neither works, rotate the cluster's token (`POST /api/v1/clusters/{id}/token/rotate`) and install with the new one.
 
 ### 2. Run Backend Locally
 ```bash

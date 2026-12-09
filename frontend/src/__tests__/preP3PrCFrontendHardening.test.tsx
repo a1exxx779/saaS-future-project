@@ -85,6 +85,8 @@ describe('Pre-P3 PR C Frontend Hardening & P2 UI Wiring', () => {
     expect(await screen.findByTestId('issued-agent-token')).toHaveTextContent('zq_live_secret_token_987654');
     expect(screen.getByText(/--set saasUrl=/)).toBeInTheDocument();
     expect(screen.getByText(/--set clusterToken=/)).toBeInTheDocument();
+    // v4 item 8: the published OCI chart, not a path into a repo checkout
+    expect(screen.getByText(/oci:\/\/ghcr\.io\/.+\/charts\/zelqora-agent/)).toBeInTheDocument();
     expect(await screen.findByText(/First agent heartbeat received/i)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));

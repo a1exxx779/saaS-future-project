@@ -3,6 +3,8 @@ import { Server, Sparkles, CheckCircle, AlertCircle, RefreshCw, Terminal, Shield
 import { soundFx } from '../utils/audioFx';
 import Modal from './Modal';
 import { apiFetch } from '../api/client';
+import useSystemStatus from '../hooks/useSystemStatus';
+import { agentChartVersion, helmInstallCommand } from '../utils/agentInstall';
 
 export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
   const [activeTab, setActiveTab] = useState('direct'); // 'direct' | 'agent' | 'demo'
@@ -19,6 +21,8 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
   const [copiedKey, setCopiedKey] = useState(null);
   const [registeredAgentCluster, setRegisteredAgentCluster] = useState(null);
   const [heartbeatState, setHeartbeatState] = useState(null);
+  // The chart is pinned to the server's own release, so agent and server match.
+  const { version: serverVersion } = useSystemStatus();
 
   useEffect(() => {
     fetchDiscoveredContexts();
@@ -191,7 +195,14 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
           const tok = registeredAgentCluster.agent_token;
           const cname = registeredAgentCluster.name || name || 'Cluster';
           const cliCmd = `curl -fsSL ${baseOrigin}/agent.py -o agent.py && python3 agent.py --url "${baseOrigin}" --token "${tok}" --cluster "${cname}" --cluster-id "${cid}" --interval 15`;
-          const helmCmd = `helm upgrade --install k8s-pulse-agent ./charts/k8s-pulse-agent --namespace zelqora-system --create-namespace --set saasUrl="${baseOrigin}" --set clusterToken="${tok}" --set clusterId="${cid}" --set clusterName="${cname}" --set rbac.profile=remediation`;
+          const helmCmd = helmInstallCommand({
+            saasUrl: baseOrigin,
+            token: tok,
+            clusterId: cid,
+            clusterName: cname,
+            profile: 'remediation',
+            version: agentChartVersion(serverVersion),
+          });
           const isConnected = Boolean(heartbeatState?.heartbeat_received);
 
           return (
