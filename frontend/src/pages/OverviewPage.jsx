@@ -98,13 +98,7 @@ export default function OverviewPage({
               onDragStart={(e) => handleDragStart(e, idx)}
               onDragOver={(e) => handleDragOver(e, idx)}
               onDragEnd={handleDragEnd}
-              style={{
-                display: 'grid',
-                gridTemplateColumns: '2fr 1fr',
-                gap: 'var(--space-5)',
-                cursor: 'grab',
-                transition: 'transform 0.2s ease',
-              }}
+              className="overview-feed-grid"
             >
               <FleetHoneycombHeatmap
                 clusters={filteredClusters}

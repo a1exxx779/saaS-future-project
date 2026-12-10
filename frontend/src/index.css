@@ -787,6 +787,30 @@ body {
   transition: transform 0.2s ease, border-color 0.2s ease;
 }
 
+/* The text shrinks and wraps; the icon and the severity keep their size. */
+.incident-card {
+  gap: 10px;
+}
+
+.incident-card-main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.incident-card-icon,
+.incident-card-status {
+  flex-shrink: 0;
+}
+
+.incident-card-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.incident-card-status {
+  text-align: right;
+}
+
 .incident-card:hover {
   transform: translateX(4px);
   border-color: var(--accent-purple);
@@ -1321,7 +1345,7 @@ body {
 
 .clusters-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr));
   gap: 20px;
 }
 
@@ -1450,3 +1474,325 @@ textarea:focus-visible {
   }
 }
 
+/* ------------------------------------------------------------------ On-call pages (item 11, part B) */
+
+/* Overview: honeycomb and live incidents side by side, stacked on a phone */
+.overview-feed-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: var(--space-5);
+  cursor: grab;
+  transition: transform 0.2s ease;
+}
+
+/* Clusters page toolbar */
+.clusters-toolbar {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 16px;
+  padding: 18px 24px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.clusters-toolbar-title {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  min-width: 0;
+}
+
+.clusters-toolbar-title h3 {
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: #FFFFFF;
+  margin: 0;
+}
+
+.clusters-toolbar-title span {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.clusters-toolbar-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.view-switch {
+  display: flex;
+  background: #090D16;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  padding: 3px;
+  gap: 2px;
+}
+
+.view-switch-btn {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.view-switch-btn.is-active {
+  background: linear-gradient(135deg, #3B82F6, #8B5CF6);
+  color: #FFFFFF;
+}
+
+.view-switch-btn:focus-visible {
+  outline: 2px solid var(--accent-cyan);
+  outline-offset: 2px;
+}
+
+.clusters-remove-all-btn {
+  border-color: rgba(239, 68, 68, 0.5);
+  color: #FCA5A5;
+  padding: 6px 12px;
+  font-size: 0.8rem;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.clusters-connect-btn {
+  padding: 6px 14px;
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+/* Cluster card footer: the actions drop below the timestamp when there is no room */
+.cluster-card-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-top: 16px;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.cluster-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.cluster-card-actions .btn {
+  white-space: nowrap;
+}
+
+/* A wide table scrolls sideways inside its card instead of being cut off or widening the page */
+.table-scroll {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.table-scroll:focus-visible {
+  outline: 2px solid var(--accent-cyan);
+  outline-offset: -2px;
+}
+
+/* AI Copilot button and window */
+.copilot-fab {
+  position: fixed;
+  bottom: 24px;
+  right: 28px;
+  z-index: 600;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 20px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 30px;
+  background: linear-gradient(135deg, #8B5CF6, #06B6D4);
+  color: #FFFFFF;
+  font-weight: 700;
+  font-size: 0.9rem;
+  box-shadow: 0 10px 30px rgba(139, 92, 246, 0.45);
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.copilot-fab-icon {
+  position: relative;
+  display: flex;
+}
+
+.copilot-fab-dot {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #10B981;
+  box-shadow: 0 0 6px #10B981;
+}
+
+.copilot-window {
+  position: fixed;
+  bottom: 24px;
+  right: 28px;
+  width: 440px;
+  height: 620px;
+  max-height: calc(100vh - 48px);
+  max-width: calc(100vw - 40px);
+  z-index: 600;
+  background: rgba(15, 23, 42, 0.96);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+  border: 1px solid rgba(139, 92, 246, 0.35);
+  border-radius: 18px;
+  box-shadow: 0 25px 60px rgba(0, 0, 0, 0.7), 0 0 30px rgba(139, 92, 246, 0.15);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.copilot-window.is-minimized {
+  width: 340px;
+  height: 58px;
+}
+
+/* Approvals: a pending fix */
+.approval-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  border-radius: 12px;
+  background: rgba(245, 158, 11, 0.06);
+}
+
+.approval-item-body {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.approval-item-title {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  margin-bottom: 4px;
+  overflow-wrap: anywhere;
+}
+
+.approval-item-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.approval-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  font-weight: 700;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.approval-btn-approve {
+  background: #10B981;
+  border: none;
+  color: #FFFFFF;
+}
+
+.approval-btn-reject {
+  background: rgba(239, 68, 68, 0.2);
+  border: 1px solid rgba(239, 68, 68, 0.45);
+  color: #FCA5A5;
+}
+
+@media (max-width: 767.98px) {
+  .approval-item-actions {
+    width: 100%;
+  }
+
+  .approval-btn {
+    flex: 1 1 0;
+    min-height: 44px;
+  }
+
+  .overview-feed-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .clusters-toolbar {
+    padding: 14px;
+  }
+
+  .clusters-toolbar-actions {
+    width: 100%;
+  }
+
+  /* The view switch takes its own row; Remove all and Connect share the next one. */
+  .view-switch {
+    flex: 1 1 100%;
+  }
+
+  .clusters-remove-all-btn,
+  .clusters-connect-btn {
+    flex: 1 1 0;
+    justify-content: center;
+  }
+
+  /* Icon-only Copilot button, so it covers less of the page */
+  .copilot-fab {
+    bottom: 16px;
+    right: 16px;
+    padding: 14px;
+  }
+
+  .copilot-fab-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .copilot-window {
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    width: auto;
+    max-width: none;
+    height: calc(100vh - 16px);
+    max-height: none;
+  }
+
+  .copilot-window.is-minimized {
+    width: auto;
+    height: 58px;
+  }
+}

@@ -463,70 +463,26 @@ export default function AiChatWindow({
       {!isOpen && (
         <button
           id="ai-copilot-fab"
+          type="button"
+          className="copilot-fab"
+          aria-label="AI SRE Copilot"
           onClick={() => {
             soundFx.playClick();
             setIsOpen(true);
             setIsMinimized(false);
           }}
-          style={{
-            position: 'fixed',
-            bottom: '24px',
-            right: '28px',
-            zIndex: 600,
-            background: 'linear-gradient(135deg, #8B5CF6, #06B6D4)',
-            color: '#FFFFFF',
-            border: '1px solid rgba(255, 255, 255, 0.2)',
-            borderRadius: '30px',
-            padding: '12px 20px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '10px',
-            fontWeight: 700,
-            fontSize: '0.9rem',
-            boxShadow: '0 10px 30px rgba(139, 92, 246, 0.45)',
-            cursor: 'pointer',
-            transition: 'all 0.2s ease',
-            transform: 'scale(1)'
-          }}
         >
-          <div style={{ position: 'relative' }}>
-            <Bot size={20} />
-            <span style={{
-              position: 'absolute',
-              top: '-2px',
-              right: '-2px',
-              width: '8px',
-              height: '8px',
-              borderRadius: '50%',
-              background: '#10B981',
-              boxShadow: '0 0 6px #10B981'
-            }} />
-          </div>
-          <span>AI SRE Copilot</span>
+          <span className="copilot-fab-icon">
+            <Bot size={20} aria-hidden="true" />
+            <span className="copilot-fab-dot" />
+          </span>
+          <span className="copilot-fab-label">AI SRE Copilot</span>
         </button>
       )}
 
       {/* Interactive Chat Window */}
       {isOpen && (
-        <div style={{
-          position: 'fixed',
-          bottom: '24px',
-          right: '28px',
-          width: isMinimized ? '340px' : '440px',
-          height: isMinimized ? '58px' : '620px',
-          maxHeight: 'calc(100vh - 48px)',
-          maxWidth: 'calc(100vw - 40px)',
-          zIndex: 600,
-          background: 'rgba(15, 23, 42, 0.96)',
-          backdropFilter: 'blur(20px)',
-          border: '1px solid rgba(139, 92, 246, 0.35)',
-          borderRadius: '18px',
-          boxShadow: '0 25px 60px rgba(0, 0, 0, 0.7), 0 0 30px rgba(139, 92, 246, 0.15)',
-          display: 'flex',
-          flexDirection: 'column',
-          overflow: 'hidden',
-          transition: 'all 0.25s cubic-bezier(0.16, 1, 0.3, 1)'
-        }}>
+        <div className={`copilot-window ${isMinimized ? 'is-minimized' : ''}`}>
           {/* Header */}
           <div style={{
             padding: '14px 18px',
