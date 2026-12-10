@@ -653,6 +653,11 @@ def _ingest_telemetry_db_sync(
         payload.issues = enriched_issues
 
     raw_data_str = json.dumps(payload.model_dump())
+    # The cluster's agent reports now, so a kubeconfig stored when it was connected directly is never used again:
+    # it is deleted rather than kept as credentials ZELQORA no longer needs (v4 item 27).
+    kubeconfig_deleted = bool(cluster.kubeconfig_content) and cluster.kubeconfig_content != "agent-push"
+    if kubeconfig_deleted:
+        cluster.kubeconfig_content = None
     cluster.connection_mode = "agent-push"
     cluster.overall_status = payload.overall_status
     cluster.ready_nodes = payload.ready_nodes
@@ -700,6 +705,16 @@ def _ingest_telemetry_db_sync(
     expired_fixes = expire_stale_fixes(db, c_id, payload.deployments, now_iso)
 
     db.commit()
+    if kubeconfig_deleted:
+        logging.getLogger(__name__).info("Cluster %s switched to its agent; deleted its stored kubeconfig", c_id)
+        record_audit_event(
+            db,
+            action="CLUSTER_KUBECONFIG_DELETED",
+            org_id=org_id,
+            actor_id=f"agent:{c_id}",
+            target=c_id,
+            details="The cluster's agent reported, so the cluster switched from its kubeconfig to the agent and the stored kubeconfig was deleted.",
+        )
     # The fix was counted as a success when it was verified; the error coming back counts against it.
     for reg in regressions:
         if reg["original"] is not None:

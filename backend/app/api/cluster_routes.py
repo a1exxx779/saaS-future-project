@@ -49,7 +49,13 @@ from app.services.ai_learning import enrich_deterministic_diagnosis_with_memory
 from app.services.alerting import remove_cluster_from_destinations
 from app.services.analysis_worker import get_cached_diagnosis
 from app.services.audit import get_client_ip, record_audit_event
-from app.services.direct_collection import awaiting_collection_overview, is_direct_cluster, store_overview
+from app.services.direct_collection import (
+    KUBECONFIG_CLUSTERS_OFF,
+    awaiting_collection_overview,
+    is_direct_cluster,
+    kubeconfig_clusters_enabled,
+    store_overview,
+)
 from app.services.fix_planner import attach_fix_plans
 from app.services.metrics_trend import generate_24h_metrics_trend
 
@@ -68,6 +74,9 @@ class ClusterAddRequest(BaseModel):
 @router.post("/clusters/validate")
 def validate_cluster_credentials(req: ClusterAddRequest, user: UserDB = Depends(require_role("operator"))):
     """Pre-flight connection probe to test Kubeconfig validity and network reachability without saving to database."""
+    if not req.is_mock and not kubeconfig_clusters_enabled():
+        # The probe connects to whatever server the kubeconfig names: off with kubeconfig clusters.
+        raise HTTPException(status_code=403, detail=KUBECONFIG_CLUSTERS_OFF)
     if req.is_mock:
         return {
             "ok": True,
@@ -209,6 +218,14 @@ def list_clusters(
     return overviews
 
 
+@router.get("/clusters/connection-options")
+def cluster_connection_options(user: UserDB = Depends(require_role("viewer"))):
+    """How a cluster may be connected here. Onboarding offers the kubeconfig option only when it is allowed (off on
+    the hosted service, where the agent is the only way to connect a real cluster; v4 item 27). Registered before
+    /clusters/{cluster_id} so the path isn't read as a cluster ID."""
+    return {"kubeconfig_clusters": kubeconfig_clusters_enabled()}
+
+
 # 1-Click Multi-Context Kubeconfig Auto-Discovery
 @router.get("/clusters/discover")
 def discover_local_kubeconfig_clusters(user: UserDB = Depends(require_role("operator"))):
@@ -219,6 +236,8 @@ def discover_local_kubeconfig_clusters(user: UserDB = Depends(require_role("oper
             status_code=403,
             detail="Local server kubeconfig discovery is disabled in non-development environments.",
         )
+    if not kubeconfig_clusters_enabled():
+        raise HTTPException(status_code=403, detail=KUBECONFIG_CLUSTERS_OFF)
     home_dir = Path.home()
     kubeconfig_path = home_dir / ".kube" / "config"
 
@@ -327,6 +346,10 @@ def register_cluster(
     raw_kc = (req.kubeconfig_content or "").strip()
     conn_mode = req.connection_mode or ("mock" if req.is_mock else ("agent-push" if raw_kc == "agent-push" else "direct"))
 
+    # A real cluster connects through the agent unless kubeconfig clusters are enabled (v4 item 27).
+    if not req.is_mock and conn_mode != "agent-push" and not kubeconfig_clusters_enabled():
+        raise HTTPException(status_code=403, detail=KUBECONFIG_CLUSTERS_OFF)
+
     # Pre-flight validation when live direct-kubeconfig mode is requested (skip for outbound agent-push clusters)
     if not req.is_mock and conn_mode != "agent-push":
         if not raw_kc:
@@ -350,9 +373,10 @@ def register_cluster(
         sanitized_kc_yaml = yaml.safe_dump(sanitized_dict)
 
     new_id = f"cluster-{uuid.uuid4().hex[:8]}"
+    # Only a kubeconfig cluster keeps its kubeconfig: a demo or agent cluster never uses one, so none is stored.
     stored_kubeconfig = (
         None
-        if conn_mode == "agent-push" or not raw_kc
+        if req.is_mock or conn_mode == "agent-push" or not raw_kc
         else encrypt_secret(sanitized_kc_yaml or req.kubeconfig_content)
     )
 

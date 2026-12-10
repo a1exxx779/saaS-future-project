@@ -19,7 +19,12 @@ from app.k8s.collector import K8sClusterCollector
 from app.models.schemas import ClusterOverview, NamespaceUsage, NodeStatus, PodIssue
 from app.services.alerting import alert_for_agent_offline, alert_for_incident, schedule_alerts
 from app.services.audit_anchor import build_all_audit_anchors, deliver_audit_anchors
-from app.services.direct_collection import collect_direct_clusters, collect_interval_seconds, is_direct_cluster
+from app.services.direct_collection import (
+    collect_direct_clusters,
+    collect_interval_seconds,
+    is_direct_cluster,
+    kubeconfig_clusters_enabled,
+)
 from app.services.incidents import pod_key, same_pod
 from app.services.metrics_trend import purge_expired_metrics
 from app.services.stale_fixes import expire_stale_fixes, expired_event, stored_deployments
@@ -262,6 +267,11 @@ class ClusterPollerService:
         # fix forever), and elsewhere they may have waited too long. Agent clusters are checked on each push instead.
         for act in expire_stale_fixes(db, cluster.id, stored_deployments(cluster), now.isoformat(), cluster=cluster):
             self.pending_events.append(expired_event(act, cluster.name))
+
+        if is_direct_cluster(cluster) and not kubeconfig_clusters_enabled():
+            # Kubeconfig connections are off, so the cluster isn't read any more (it shows how to switch to the agent).
+            # Nothing is known about its pods: open incidents stay as they are, none is opened or resolved.
+            return
 
         if cluster.raw_telemetry_json:
             try:

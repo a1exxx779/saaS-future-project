@@ -15,7 +15,8 @@ import {
 } from '../utils/agentInstall';
 
 export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
-  const [activeTab, setActiveTab] = useState('direct'); // 'direct' | 'agent' | 'demo'
+  // The agent is the way to connect a real cluster; 'direct' (a kubeconfig) only where the server allows it.
+  const [activeTab, setActiveTab] = useState('agent'); // 'agent' | 'direct' | 'demo'
   const [name, setName] = useState('');
   const [provider, setProvider] = useState('Azure AKS');
   const [kubeconfigContent, setKubeconfigContent] = useState('');
@@ -34,10 +35,29 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
   const [fixNamespacesText, setFixNamespacesText] = useState('');
   // The chart is pinned to the server's own release, so agent and server match.
   const { version: serverVersion } = useSystemStatus();
+  // Whether this server accepts kubeconfig clusters (off on the hosted service): unknown counts as no.
+  const [kubeconfigClusters, setKubeconfigClusters] = useState(false);
 
   useEffect(() => {
-    fetchDiscoveredContexts();
+    let cancelled = false;
+    apiFetch('/api/v1/clusters/connection-options')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled) setKubeconfigClusters(data?.kubeconfig_clusters === true);
+      })
+      .catch(() => {
+        if (!cancelled) setKubeconfigClusters(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
+
+  useEffect(() => {
+    if (kubeconfigClusters) fetchDiscoveredContexts();
+    // The kubeconfig tab disappears if the server turns kubeconfig clusters off.
+    if (!kubeconfigClusters) setActiveTab((tab) => (tab === 'direct' ? 'agent' : tab));
+  }, [kubeconfigClusters]);
 
   useEffect(() => {
     const cid = registeredAgentCluster?.cluster_id || registeredAgentCluster?.id;
@@ -383,7 +403,7 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
         {/* Mode Selector Tabs */}
         <div style={{
           display: 'grid',
-          gridTemplateColumns: '1fr 1fr 1fr',
+          gridTemplateColumns: kubeconfigClusters ? '1fr 1fr 1fr' : '1fr 1fr',
           gap: '8px',
           background: 'rgba(15, 23, 42, 0.6)',
           padding: '6px',
@@ -391,6 +411,7 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
           border: '1px solid var(--border-color)',
           marginBottom: '20px'
         }}>
+          {kubeconfigClusters && (
           <button
             type="button"
             onClick={() => { setActiveTab('direct'); setValidationResult(null); setSubmitError(null); }}
@@ -412,6 +433,7 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
             <Shield size={16} color={activeTab === 'direct' ? 'var(--accent-cyan)' : 'var(--text-muted)'} />
             <span>Direct Kubeconfig</span>
           </button>
+          )}
 
           <button
             type="button"
