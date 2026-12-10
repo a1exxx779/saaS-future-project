@@ -26,6 +26,7 @@ from app.services.observability_context_service import (
 )
 from app.services.organizations import require_org_id
 from app.services.remediation_policy import evaluate_and_queue_remediation, record_incident_event
+from app.services.stale_fixes import target_revision_for
 
 logger = logging.getLogger("analysis_worker")
 
@@ -262,6 +263,9 @@ async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None
                 reason=diag.get("root_cause") or p_msg,
                 current_memory_mb=current_mem_mb,
                 respect_ai_toggle=True,
+                target_revision=target_revision_for(
+                    iss_dict["action_type"], p_ns, p_name, iss_dict.get("deployment_revision"), deployments
+                ),
             ) if iss_dict["action_type"] else {"queued": False, "status": "NO_AUTOMATIC_FIX"}
             if pol_res.get("throttled"):
                 iss_dict["auto_heal_throttled"] = True

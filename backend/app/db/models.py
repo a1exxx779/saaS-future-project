@@ -143,10 +143,12 @@ class RemediationActionDB(Base):
     action_type = Column(String, nullable=False)
     pod_name = Column(String, nullable=False)
     namespace = Column(String, default="default")
-    status = Column(String, default="PENDING", index=True)  # PENDING_APPROVAL, PENDING, DISPATCHED, COMPLETED, UNVERIFIED, REGRESSED, FAILED, REJECTED
+    status = Column(String, default="PENDING", index=True)  # PENDING_APPROVAL, PENDING, DISPATCHED, COMPLETED, UNVERIFIED, REGRESSED, FAILED, REJECTED, EXPIRED, SIMULATED
     proposed_command = Column(Text, nullable=True)
     reason = Column(Text, nullable=True)
     target_memory_limit = Column(String, nullable=True)
+    # The failing pod's Deployment revision when the fix was proposed; a fix isn't run once the Deployment moved on.
+    target_revision = Column(String, nullable=True)
     approved_by = Column(String, nullable=True)
     approved_at = Column(UTCDateTime, nullable=True)
     verification_details = Column(Text, nullable=True)

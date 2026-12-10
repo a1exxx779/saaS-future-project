@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { apiFetch } from '../api/client';
-import { describeRemediationStatus, REMEDIATION_TONE_BADGE } from '../utils/remediationStatus';
+import { describeRemediationStatus, REMEDIATION_TONE_BADGE, REMEDIATION_UPDATE_EVENT } from '../utils/remediationStatus';
 import { CheckCircle, XCircle, ShieldAlert, Sliders, RefreshCw, RotateCcw } from 'lucide-react';
 
 const ALL_ACTIONS = ['restart', 'scale_memory', 'rollback', 'delete', 'clear_finalizers', 'coredns_reload'];
@@ -54,6 +54,12 @@ export default function ApprovalsPage({ clusters = [], user = null, triggerToast
     loadApprovals();
   }, [loadApprovals]);
 
+  // A fix's status changed on the server (a result, a regression, or a waiting fix that expired): show it.
+  useEffect(() => {
+    window.addEventListener(REMEDIATION_UPDATE_EVENT, loadApprovals);
+    return () => window.removeEventListener(REMEDIATION_UPDATE_EVENT, loadApprovals);
+  }, [loadApprovals]);
+
   useEffect(() => {
     if (!selectedClusterId && clusters.length > 0) {
       setSelectedClusterId(clusters[0].cluster_id);
@@ -80,8 +86,10 @@ export default function ApprovalsPage({ clusters = [], user = null, triggerToast
           );
         }
         loadApprovals();
-      } else if (triggerToast) {
-        triggerToast(data.detail || `Failed to ${decision} action.`, 'error');
+      } else {
+        if (triggerToast) triggerToast(data.detail || `Failed to ${decision} action.`, 'error');
+        // 409: the fix expired instead (its error went away, the workload changed, or it waited too long).
+        if (res.status === 409) loadApprovals();
       }
     } catch {
       if (triggerToast) triggerToast(`Failed to ${decision} action.`, 'error');

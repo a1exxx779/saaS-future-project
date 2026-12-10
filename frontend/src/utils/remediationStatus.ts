@@ -12,6 +12,7 @@ const VIEWS: Record<string, RemediationStatusView> = {
   REGRESSED: { label: '↩️ Fixed, but the error came back', tone: 'bad', final: true },
   FAILED: { label: '❌ Fix failed', tone: 'bad', final: true },
   REJECTED: { label: '❌ Rejected', tone: 'bad', final: true },
+  EXPIRED: { label: '⌛ Expired, not run', tone: 'warn', final: true },
   PENDING_APPROVAL: { label: '🛡️ Waiting for approval', tone: 'warn', final: false },
   DISPATCHED: { label: '⏳ Agent is running the fix', tone: 'pending', final: false },
   PENDING: { label: '⏳ Waiting for the agent', tone: 'pending', final: false },

@@ -352,6 +352,7 @@ def evaluate_and_queue_remediation(
     respect_ai_toggle: bool = True,
     initiated_by: str = "ai",
     agent_permissions: Optional[dict] = None,
+    target_revision: Optional[str] = None,
 ) -> dict[str, Any]:
     """Evaluates per-cluster policy and queues either PENDING (auto) or PENDING_APPROVAL (approve).
 
@@ -361,6 +362,9 @@ def evaluate_and_queue_remediation(
 
     `agent_permissions` is what the agent reports in the telemetry being processed; without it, the permissions the
     agent last reported are read from the cluster. A fix the agent isn't allowed to apply is refused.
+
+    `target_revision` is the failing pod's Deployment revision (app.services.stale_fixes.target_revision_for): the
+    fix is not run once the Deployment moved on.
     """
     ai_cfg = _resolve_ai_config(org_id)
     if respect_ai_toggle and not (ai_cfg.get("enabled") and ai_cfg.get("auto_heal", True)):
@@ -479,6 +483,7 @@ def evaluate_and_queue_remediation(
             proposed_command=proposed_cmd,
             reason=reason or f"Autonomous remediation for {pod_name}",
             target_memory_limit=target_limit,
+            target_revision=target_revision,
             queued_at=now_iso,
         )
     )

@@ -41,6 +41,7 @@ from app.services.remediation_policy import (
 )
 from app.services.restart_impact import assess_restart_impact
 from app.services.self_healing import execute_self_healing
+from app.services.stale_fixes import expire_if_stale, target_revision_for
 
 logger = logging.getLogger(__name__)
 
@@ -156,6 +157,7 @@ def trigger_self_healing_service(
             reason=f"Manual SRE remediation for {resolved_pod}",
             respect_ai_toggle=False,
             initiated_by="human",
+            target_revision=target_revision_for(resolved_action, namespace, resolved_pod, None, deployments),
         )
         pol_status = pol_res.get("status")
         if pol_status in ("BLOCKED_BY_POLICY", "THROTTLED"):
@@ -328,7 +330,7 @@ def list_remediation_approvals_service(
     else:
         q = q.filter(
             RemediationActionDB.status.in_(
-                ["PENDING_APPROVAL", "PENDING", "DISPATCHED", "COMPLETED", "FAILED", "REJECTED", "UNVERIFIED", "REGRESSED"]
+                ["PENDING_APPROVAL", "PENDING", "DISPATCHED", "COMPLETED", "FAILED", "REJECTED", "UNVERIFIED", "REGRESSED", "EXPIRED"]
             )
         )
     rows = q.order_by(RemediationActionDB.queued_at.desc()).limit(50).all()
@@ -377,6 +379,20 @@ def approve_remediation_action_service(
             status_code=400,
             detail=f"Action '{action_id}' is in status '{act.status}', expected PENDING_APPROVAL.",
         )
+    stale = expire_if_stale(db, act)
+    if stale:
+        record_audit_event(
+            db,
+            action="REMEDIATION_APPROVE",
+            org_id=user.org_id,
+            actor_id=user.id,
+            actor_email=user.email,
+            target=f"{act.cluster_id}/{act.pod_name}",
+            result="EXPIRED",
+            ip_address=client_ip,
+            details=f"action_id={act.id}, action_type={act.action_type}",
+        )
+        raise HTTPException(status_code=409, detail=stale)
 
     now_iso = datetime.now(timezone.utc).isoformat()
     act.status = "PENDING"

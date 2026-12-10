@@ -39,6 +39,7 @@ These actions change customers' production clusters. A wrong fix, or a fix repor
 ## Concurrency and policy
 - One open fix per workload (pod-level fixes such as clearing finalizers: per pod). Two fixes on the same workload at once can undo each other.
 - The AI doesn't repeat a fix that regressed on the same workload, and a third memory raise on one workload within 24 hours is blocked as a likely leak (`remediation_policy._repeat_block_reason`).
+- A waiting fix (PENDING_APPROVAL or PENDING) that must not run any more becomes EXPIRED, never dispatched: its incident resolved, its Deployment moved off `target_revision`, or it waited longer than `APPROVAL_EXPIRY_HOURS` (`app/services/stale_fixes.py`). Record `target_revision` (`stale_fixes.target_revision_for`) when queuing a fix.
 - AI-initiated actions respect the cluster's remediation policy (approve / auto / off, allowed actions and namespaces, hourly limit). Clearing finalizers always needs a person's approval when the AI proposes it.
 
 ## Permissions (RBAC)
