@@ -129,6 +129,7 @@ export default function CostRadarModal({ onClose }) {
     .map((k) => ({ key: k, ...(catalog[k] || {}) }))
     .filter((e) => e.label);
   const orphanedPvcs = report?.orphaned_pvcs || [];
+  const unmeasured = report?.unmeasured_namespaces || [];
 
   return (
     <Modal
@@ -369,6 +370,13 @@ export default function CostRadarModal({ onClose }) {
               </div>
             )}
 
+            {unmeasured.length > 0 && (
+              <div className="zq-banner zq-banner--info" data-testid="cost-unmeasured">
+                {unmeasured.length} namespace{unmeasured.length === 1 ? '' : 's'} not checked for over-provisioning: their
+                usage isn&apos;t measured. Install metrics-server in the cluster to include them.
+              </div>
+            )}
+
             {/* Leaks Table */}
             <table className="data-table">
               <thead>
@@ -376,7 +384,7 @@ export default function CostRadarModal({ onClose }) {
                   <th>Resource Leak</th>
                   <th>Cluster</th>
                   <th>Monthly Waste</th>
-                  <th>Recommendation & 1-Liner Cleanup</th>
+                  <th>Recommendation & command</th>
                 </tr>
               </thead>
               <tbody>

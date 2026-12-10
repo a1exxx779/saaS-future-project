@@ -139,16 +139,25 @@ def execute_sre_command(
         # Compute real CPU & Memory utilization from telemetry namespaces and node capacities
         total_cpu_cap = sum(parse_k8s_cpu_cores(n.get("cpu_capacity", "4")) for n in telemetry_nodes) or max(1.0, float(total_n * 4))
         total_mem_cap_mb = sum(parse_k8s_memory_mb(n.get("memory_capacity", "16Gi")) for n in telemetry_nodes) or max(1024.0, float(total_n * 16384))
-        used_cpu_cores = sum(float(ns.get("cpu_usage_cores", 0) or 0) for ns in telemetry_ns)
+        # Only usage metrics-server measured: without it the test reports what is requested, not an estimate.
+        measured_ns = [ns for ns in telemetry_ns if ns.get("cpu_usage_cores") is not None and ns.get("memory_usage_mb") is not None]
+        used_cpu_cores = sum(float(ns.get("cpu_usage_cores") or 0) for ns in measured_ns)
+        used_mem_mb = sum(float(ns.get("memory_usage_mb") or 0) for ns in measured_ns)
         req_cpu_cores = sum(float(ns.get("cpu_request_cores", 0) or 0) for ns in telemetry_ns)
-        used_mem_mb = sum(float(ns.get("memory_usage_mb", 0) or 0) for ns in telemetry_ns)
         req_mem_mb = sum(float(ns.get("memory_request_mb", 0) or 0) for ns in telemetry_ns)
 
-        cpu_pct = round((used_cpu_cores / total_cpu_cap) * 100, 1) if used_cpu_cores > 0 else round((req_cpu_cores / total_cpu_cap) * 50, 1)
-        mem_pct = round((used_mem_mb / total_mem_cap_mb) * 100, 1) if used_mem_mb > 0 else round((req_mem_mb / total_mem_cap_mb) * 50, 1)
-
         t1_pass = "PASS" if (total_n > 0 and ready_n == total_n and not is_offline) else "WARN"
-        t2_pass = "WARN" if (mem_pct > 85 or cpu_pct > 85) else "PASS"
+        if measured_ns:
+            cpu_pct = round((used_cpu_cores / total_cpu_cap) * 100, 1)
+            mem_pct = round((used_mem_mb / total_mem_cap_mb) * 100, 1)
+            t2_pass = "WARN" if (mem_pct > 85 or cpu_pct > 85) else "PASS"
+            usage_line = f"CPU: {used_cpu_cores:.2f}/{total_cpu_cap:.1f} cores [{cpu_pct}%], RAM: {used_mem_mb:.0f}Mi [{mem_pct}%]"
+        else:
+            t2_pass = "N/A"
+            usage_line = (
+                f"usage not measured (no metrics-server); requested CPU {req_cpu_cores:.2f}/{total_cpu_cap:.1f} cores, "
+                f"RAM {req_mem_mb:.0f}Mi"
+            )
         t3_pass = "WARN" if issue_count > 0 else "PASS"
         t4_pass = "WARN" if issue_count > 0 else "PASS"
 
@@ -192,7 +201,7 @@ def execute_sre_command(
             f"Fleet Status:       {status_color}\n"
             f"================================================================================\n"
             f"[TEST 1/6] Control Plane & Node Readiness .............. [{t1_pass}] ({ready_n}/{total_n} Ready nodes)\n"
-            f"[TEST 2/6] Namespace CPU & Memory Allocation ........... [{t2_pass}] (CPU: {used_cpu_cores:.2f}/{total_cpu_cap:.1f} cores [{cpu_pct}%], RAM: {used_mem_mb:.0f}Mi [{mem_pct}%])\n"
+            f"[TEST 2/6] Namespace CPU & Memory Allocation ........... [{t2_pass}] ({usage_line})\n"
             f"[TEST 3/6] Pod OOMKilled & CrashLoop Backoff Analysis .. [{t3_pass}] ({issue_summary})\n"
             f"[TEST 4/6] GitOps Drift Sentinel Audit ................. [{t4_pass}] ({'Drifted workloads detected' if issue_count > 0 else 'Cluster synced with target branch'})\n"
             f"[TEST 5/6] Incident & Remediation Queue Health ......... [{t5_pass}] ({active_db_incs} active, {resolved_db_incs} resolved in DB)\n"
@@ -319,20 +328,22 @@ def _generate_kubectl_from_db(
     if sub_cmd == "top" and (resource in ["nodes", "node", "no"] or not resource):
         lines = ["NODE NAME                              CPU(cores)   CPU%   MEMORY(bytes)   MEMORY%   CLUSTER"]
         for c in clusters:
-            cpu_pct = 28
-            mem_pct = 45
+            nodes_data = []
             if c.raw_telemetry_json:
                 try:
-                    t = json.loads(c.raw_telemetry_json)
-                    nodes_data = t.get("nodes") or []
-                    if nodes_data and isinstance(nodes_data, list):
-                        cpu_pct = int(nodes_data[0].get("cpu_usage_percent", 28))
-                        mem_pct = int(nodes_data[0].get("memory_usage_percent", 45))
+                    nodes_data = json.loads(c.raw_telemetry_json).get("nodes") or []
                 except Exception as exc:
                     logging.getLogger(__name__).warning("Terminal snapshot parse failed: %s", exc)
-            cpu_cores = f"{round(cpu_pct * 40)}m"
-            mem_bytes = f"{round(mem_pct * 160)}Mi"
-            lines.append(f"{f'{c.name}-worker-01':<38} {cpu_cores:<12} {cpu_pct}%    {mem_bytes:<15} {mem_pct}%       {c.name}")
+            for node in nodes_data if isinstance(nodes_data, list) else []:
+                if not isinstance(node, dict):
+                    continue
+                cpu_pct, mem_pct = node.get("cpu_usage_percent"), node.get("memory_usage_percent")
+                # Like kubectl without metrics-server: no figure rather than an invented one.
+                cpu_txt = f"{int(cpu_pct)}%" if cpu_pct is not None else "<unknown>"
+                mem_txt = f"{int(mem_pct)}%" if mem_pct is not None else "<unknown>"
+                lines.append(f"{str(node.get('name') or 'node'):<38} {'<unknown>':<12} {cpu_txt:<6} {'<unknown>':<15} {mem_txt:<9} {c.name}")
+        if len(lines) == 1:
+            return "No nodes reported yet.", "", 0
         return "\n".join(lines), "", 0
 
     if sub_cmd == "top" and (resource in ["pods", "pod", "po"]):

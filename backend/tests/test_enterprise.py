@@ -47,9 +47,10 @@ def test_self_healing_rbac_error_classification():
     assert result["error_category"] == "RBAC / Permission Denied"
 
 
-def test_metrics_trend_generation():
+def test_metrics_trend_without_history_invents_none():
+    # Item 26 part E: without stored snapshots there is no history, not a generated curve.
     trends = generate_24h_metrics_trend("cluster-01")
     assert trends["period"] == "24h"
-    assert len(trends["points"]) == 24
-    assert "cpu_cores" in trends["points"][0]
+    assert trends["source"] == "none"
+    assert trends["points"] == []
 

@@ -2,6 +2,10 @@
 Dynamic Cost Radar Service
 Calculates cloud resource wastage and over-provisioning from live cluster namespaces
 using provider-specific compute pricing (AWS EKS, Azure AKS, Google GKE, or default).
+
+Over-provisioning compares what a namespace requests with what metrics-server measured it using. A namespace whose
+usage wasn't measured gets no CPU or memory finding (it is listed in `unmeasured_namespaces`): an estimate would only
+repeat its requests back (roadmap item 26, part E).
 """
 
 import json
@@ -88,11 +92,13 @@ def calculate_idle_cost_leaks(
             "currency": "USD",
             "pricing_source": pricing_source,
             "orphaned_pvcs": [],
+            "unmeasured_namespaces": [],
             "leaks": [],
         }
 
     cost_leaks = []
     orphaned_pvcs = []
+    unmeasured = []
     for idx, c in enumerate(clusters):
         c_name = getattr(c, "name", "Cluster")
         raw_telemetry = _load_raw_telemetry(c)
@@ -107,12 +113,17 @@ def calculate_idle_cost_leaks(
 
         for n_idx, ns in enumerate(namespaces):
             ns_name = str(_ns_field(ns, "namespace", "default"))
+            raw_cpu_use = _ns_field(ns, "cpu_usage_cores", None)
+            raw_mem_use = _ns_field(ns, "memory_usage_mb", None)
+            if raw_cpu_use is None and raw_mem_use is None:
+                unmeasured.append({"cluster_name": c_name, "namespace": ns_name})
+                continue
             req_cores = float(_ns_field(ns, "cpu_request_cores", 0.0) or 0.0)
-            use_cores = float(_ns_field(ns, "cpu_usage_cores", 0.0) or 0.0)
+            use_cores = float(raw_cpu_use or 0.0)
             req_mem_mb = float(_ns_field(ns, "memory_request_mb", 0.0) or 0.0)
-            use_mem_mb = float(_ns_field(ns, "memory_usage_mb", 0.0) or 0.0)
+            use_mem_mb = float(raw_mem_use or 0.0)
 
-            if req_cores > (use_cores * 2) and req_cores > 0.4:
+            if raw_cpu_use is not None and req_cores > (use_cores * 2) and req_cores > 0.4:
                 target_cores = max(0.05, round(use_cores * 1.2, 2))
                 waste_cpu = round((req_cores - use_cores) * provider_pricing["cpu_core_usd"], 2)
                 cost_leaks.append({
@@ -124,13 +135,16 @@ def calculate_idle_cost_leaks(
                     "namespace": ns_name,
                     "monthly_waste_usd": waste_cpu,
                     "recommendation": (
-                        f"Right-size requested CPU in namespace '{ns_name}' from "
-                        f"{req_cores} to {target_cores} cores ({provider_pricing['label']})."
+                        f"The workloads in namespace '{ns_name}' request {req_cores} CPU cores but use {round(use_cores, 2)}: "
+                        f"lower their CPU requests, to about {target_cores} cores in total ({provider_pricing['label']}). "
+                        "The command lists each pod's use, to see which workloads to change."
                     ),
-                    "kubectl_cleanup_cmd": f"kubectl set resources deployment -n {ns_name} --requests=cpu={target_cores}",
+                    # The finding is for the namespace: a command that set one value on every Deployment in it would
+                    # be wrong, so this shows each pod's use instead.
+                    "kubectl_cleanup_cmd": f"kubectl top pods -n {ns_name} --sort-by=cpu",
                 })
 
-            if req_mem_mb > (use_mem_mb * 2) and req_mem_mb > 512.0:
+            if raw_mem_use is not None and req_mem_mb > (use_mem_mb * 2) and req_mem_mb > 512.0:
                 target_mem_mb = max(64, int(round(use_mem_mb * 1.2)))
                 waste_mem = round(((req_mem_mb - use_mem_mb) / 1024.0) * provider_pricing["mem_gb_usd"], 2)
                 if waste_mem > 0:
@@ -143,10 +157,11 @@ def calculate_idle_cost_leaks(
                         "namespace": ns_name,
                         "monthly_waste_usd": waste_mem,
                         "recommendation": (
-                            f"Right-size requested memory in namespace '{ns_name}' from "
-                            f"{round(req_mem_mb, 1)}Mi to {target_mem_mb}Mi ({provider_pricing['label']})."
+                            f"The workloads in namespace '{ns_name}' request {round(req_mem_mb, 1)}Mi of memory but use "
+                            f"{round(use_mem_mb, 1)}Mi: lower their memory requests, to about {target_mem_mb}Mi in total "
+                            f"({provider_pricing['label']}). The command lists each pod's use, to see which workloads to change."
                         ),
-                        "kubectl_cleanup_cmd": f"kubectl set resources deployment -n {ns_name} --requests=memory={target_mem_mb}Mi",
+                        "kubectl_cleanup_cmd": f"kubectl top pods -n {ns_name} --sort-by=memory",
                     })
 
         pvcs = raw_telemetry.get("pvcs") or getattr(c, "pvcs", []) or []
@@ -191,5 +206,6 @@ def calculate_idle_cost_leaks(
         "currency": "USD",
         "pricing_source": pricing_source,
         "orphaned_pvcs": orphaned_pvcs,
+        "unmeasured_namespaces": unmeasured,
         "leaks": cost_leaks,
     }

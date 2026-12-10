@@ -384,7 +384,7 @@ export default function FleetReportModal({ clusters = [], onClose }) {
                       <th>Resource Leak</th>
                       <th>Cluster</th>
                       <th>Monthly Waste</th>
-                      <th>Recommendation & Cleanup Command</th>
+                      <th>Recommendation & command</th>
                     </tr>
                   </thead>
                   <tbody>

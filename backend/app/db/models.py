@@ -170,8 +170,9 @@ class TelemetrySnapshotDB(Base):
     nodes = Column(Integer, default=0)
     pods_total = Column(Integer, default=0)
     issues_count = Column(Integer, default=0)
-    cpu_used = Column(Float, default=0.0)
-    mem_used = Column(Float, default=0.0)
+    # Share of requests used; NULL when usage wasn't measured (no metrics-server). No default: None must stay NULL.
+    cpu_used = Column(Float, nullable=True)
+    mem_used = Column(Float, nullable=True)
 
     __table_args__ = (Index("idx_telemetry_snap_cluster_ts", "cluster_id", "ts"),)
 

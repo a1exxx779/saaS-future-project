@@ -42,6 +42,7 @@ These actions change customers' production clusters. A wrong fix, or a fix repor
 - A waiting fix (PENDING_APPROVAL or PENDING) that must not run any more becomes EXPIRED, never dispatched: its incident resolved, its Deployment moved off `target_revision`, or it waited longer than `APPROVAL_EXPIRY_HOURS` (`app/services/stale_fixes.py`). Record `target_revision` (`stale_fixes.target_revision_for`) when queuing a fix.
 - Queue a fix only for a cluster that runs it (an agent cluster). On a kubeconfig cluster nothing does: show the command instead; its waiting fixes expire. Choose the action with `fix_planner.plan_fix`, not the keyword rules in `ai_gateway`. Keep `collector.ISSUE_WAITING_REASONS` the same as the agent's list (a test compares them).
 - Pod names repeat across namespaces: match incidents, fixes and diagnoses by namespace and pod (`app/services/incidents.py`: `same_pod`, `pod_key`), never by pod name alone.
+- Usage figures are measured (metrics-server) or null: never estimate usage from requests or give a pod without requests an invented one (`app/services/usage.py`). The frontend shows null as *Not measured* (`frontend/src/utils/usage.ts`).
 - AI-initiated actions respect the cluster's remediation policy (approve / auto / off, allowed actions and namespaces, hourly limit). Clearing finalizers always needs a person's approval when the AI proposes it.
 
 ## Permissions (RBAC)

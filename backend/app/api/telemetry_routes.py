@@ -53,6 +53,7 @@ from app.services.remediation_policy import (
     same_target,
 )
 from app.services.stale_fixes import expire_stale_fixes, expired_event, target_revision_for
+from app.services.usage import drop_estimated_usage, usage_percent
 
 router = APIRouter()
 
@@ -525,17 +526,12 @@ def _ingest_telemetry_db_sync(
     if tracked_diffs:
         db.flush()
 
-    cpu_used_pct = 0.0
-    mem_used_pct = 0.0
+    # Usage an older agent estimated from requests is dropped before it is stored or charted (app.services.usage).
+    drop_estimated_usage(payload.agent_version, payload.namespaces, payload.workloads)
+    cpu_used_pct: Optional[float] = None
+    mem_used_pct: Optional[float] = None
     if payload.namespaces:
-        total_cpu_req = sum(float(n.get("cpu_request_cores", 0) or 0) for n in payload.namespaces if isinstance(n, dict))
-        total_cpu_use = sum(float(n.get("cpu_usage_cores", 0) or 0) for n in payload.namespaces if isinstance(n, dict))
-        total_mem_req = sum(float(n.get("memory_request_mb", 0) or 0) for n in payload.namespaces if isinstance(n, dict))
-        total_mem_use = sum(float(n.get("memory_usage_mb", 0) or 0) for n in payload.namespaces if isinstance(n, dict))
-        if total_cpu_req > 0:
-            cpu_used_pct = round(min(100.0, (total_cpu_use / total_cpu_req) * 100.0), 1)
-        if total_mem_req > 0:
-            mem_used_pct = round(min(100.0, (total_mem_use / total_mem_req) * 100.0), 1)
+        cpu_used_pct, mem_used_pct = usage_percent(payload.namespaces)
     elif payload.nodes:
         cpu_vals = [float(n.get("cpu_usage_percent", 0)) for n in payload.nodes if isinstance(n, dict) and "cpu_usage_percent" in n]
         mem_vals = [float(n.get("memory_usage_percent", 0)) for n in payload.nodes if isinstance(n, dict) and "memory_usage_percent" in n]
