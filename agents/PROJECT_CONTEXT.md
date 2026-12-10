@@ -134,6 +134,7 @@ Last verified: 2026-12-09 against `main` at `9190da3`. Each entry is marked:
 | E2E | `npx playwright test --config=e2e/playwright.config.js` (needs backend :8000 and Vite :3000 running) | NOT RUN in this audit (passed 21/21 on 2026-12-09 on the PR #84 branch) |
 | Security checks | `pip-audit -r backend/requirements-dev.txt --require-hashes --disable-pip`; `npm audit --omit=dev --prefix frontend` | npm audit PASS (0 findings, including dev dependencies); pip-audit PASS (0 findings) |
 | All checks | `npm run verify` (root) | NOT RUN as one command |
+| Load benchmark | `python backend/scripts/benchmark_load.py --agents 100 --pushes 2 --purge-audit` (database from `DATABASE_URL`); on PostgreSQL in CI via the *Load benchmark (PostgreSQL)* workflow. Baseline and caveats: `docs/benchmarks/postgres-baseline.md` | Baseline recorded 2026-12-10 (100 and 500 agents, 0 errors) |
 | Live cluster (local) | `npm run k8s:live` (KinD), `npm run agent:live` | NOT RUN |
 
 ## Architectural decisions (evidenced by the implementation or the owner's issue #75)

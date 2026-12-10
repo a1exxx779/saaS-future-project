@@ -1,0 +1,34 @@
+{
+  "environment": {
+    "database": "sqlite",
+    "database_version": "3.46.1",
+    "python": "3.11.18",
+    "platform": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.43",
+    "cpu_count": 2,
+    "redis": false,
+    "commit": "aac5cf688a7040fa7a8b0f253f3b8a38b704a635",
+    "measured_at": "2026-12-10T01:20:05Z"
+  },
+  "seed_seconds": 7.363,
+  "agents": 500,
+  "pushes_per_agent": 2,
+  "total_operations": 1250,
+  "errors": 0,
+  "failed_responses": {},
+  "wall_time_seconds": 28.036,
+  "throughput_ops_per_sec": 44.59,
+  "telemetry_push_ms": {
+    "count": 1000,
+    "mean": 217.35,
+    "p50": 107.49,
+    "p95": 827.61,
+    "p99": 2049.03
+  },
+  "dashboard_and_audit_verify_ms": {
+    "count": 250,
+    "mean": 914.45,
+    "p50": 621.51,
+    "p95": 4817.71,
+    "p99": 5049.15
+  }
+}
