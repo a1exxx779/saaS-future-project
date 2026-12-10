@@ -46,9 +46,9 @@ AGENT_REQUIRED_STATUS = "AgentRequired"
 AGENT_REQUIRED_CHECKED_AT = "Not collected: kubeconfig connections are turned off"
 AGENT_REQUIRED_MESSAGE = (
     "Kubeconfig connections are turned off on this service, so ZELQORA no longer connects to this cluster's API "
-    "server. Install the ZELQORA agent in the cluster to keep monitoring it: on the cluster's Security tab, issue an "
-    "agent token and run the agent with this cluster's name. Once the agent reports, the cluster switches to it and "
-    "the stored kubeconfig is deleted."
+    "server. Install the ZELQORA agent in the cluster to keep monitoring it: on the cluster's Security tab, an admin "
+    "rotates the agent token, then runs the install commands shown there with the new token. Once the agent reports, "
+    "the cluster switches to it and the stored kubeconfig is deleted."
 )
 
 # Clusters this process is collecting right now. A collection that took longer than the timeout keeps running in its

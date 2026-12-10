@@ -326,7 +326,8 @@ async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None
                 current_memory_mb=current_mem_mb,
                 respect_ai_toggle=True,
                 target_revision=target_revision_for(
-                    iss_dict["action_type"], p_ns, p_name, iss_dict.get("deployment_revision"), deployments
+                    iss_dict["action_type"], p_ns, p_name, iss_dict.get("deployment_revision"), deployments,
+                    owner_kind=iss_dict.get("owner_kind"), owner_name=iss_dict.get("owner_name"),
                 ),
             ) if iss_dict["action_type"] else {"queued": False, "status": "NO_AUTOMATIC_FIX"}
             if pol_res.get("throttled"):

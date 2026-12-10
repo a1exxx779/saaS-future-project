@@ -327,8 +327,11 @@ def build_cluster_heartbeat_status(cluster: ClusterDB) -> dict[str, Any]:
         "last_telemetry_pushed_at": cluster.last_telemetry_pushed_at,
         "overall_status": cluster.overall_status,
         # The name and ID are shell-quoted: a $, backtick or quote in a cluster name must not run or break anything.
+        # The token is typed at a hidden prompt into CLUSTER_TOKEN, never put on the command line (shell history,
+        # process list), as in the dashboard's commands (item 28).
         "install_command": (
-            f'python3 agent.py --url "$SAAS_URL" --token "<CLUSTER_TOKEN>" '
+            "printf 'Agent token: '; stty -echo; read -r CLUSTER_TOKEN; stty echo; echo; export CLUSTER_TOKEN; "
+            f'python3 agent.py --url "$SAAS_URL" '
             f"--cluster {shlex.quote(cluster.name or '')} --cluster-id {shlex.quote(cluster.id)} --interval 15"
         ),
     }
