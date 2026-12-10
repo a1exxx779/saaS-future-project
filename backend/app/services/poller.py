@@ -19,7 +19,12 @@ from app.db.snapshot_partitions import ensure_partitions
 from app.k8s.collector import K8sClusterCollector
 from app.models.schemas import ClusterOverview, NamespaceUsage, NodeStatus, PodIssue
 from app.services.alerting import alert_for_agent_offline, alert_for_incident, schedule_alerts
-from app.services.audit_anchor import build_all_audit_anchors, deliver_audit_anchors
+from app.services.audit_anchor import (
+    audit_full_verify_hours,
+    build_all_audit_anchors,
+    deliver_audit_anchors,
+    verify_all_audit_chains_full,
+)
 from app.services.direct_collection import (
     collect_direct_clusters,
     collect_interval_seconds,
@@ -45,6 +50,8 @@ class ClusterPollerService:
         self.leader_lock = DistributedLeaderLock("cluster_poller", ttl_seconds=max(30, poll_interval_seconds * 3))
         self.purge_lock = DistributedLeaderLock("metrics_purge", ttl_seconds=300)
         self.anchor_lock = DistributedLeaderLock("audit_anchor", ttl_seconds=300)
+        # A full check re-hashes every org's whole log: it may take a while, and one worker runs it.
+        self.full_verify_lock = DistributedLeaderLock("audit_full_verify", ttl_seconds=3600)
         self.direct_interval = collect_interval_seconds()
         self.direct_lock = DistributedLeaderLock("direct_collection", ttl_seconds=max(60, self.direct_interval * 3))
         # A pass can outlast the lock's TTL (many clusters, slow ones); the lock is renewed this often while it runs.
@@ -79,6 +86,16 @@ class ClusterPollerService:
                 minutes=self.anchor_interval_minutes,
                 id="audit_chain_anchor",
                 replace_existing=True,
+            )
+            # The anchors above check each chain from its signed checkpoint; this re-hashes every record (v4 item 17).
+            self.scheduler.add_job(
+                self.audit_full_verify_job,
+                "interval",
+                hours=audit_full_verify_hours(),
+                id="audit_full_verify",
+                replace_existing=True,
+                max_instances=1,
+                coalesce=True,
             )
             self.scheduler.start()
             self.is_running = True
@@ -136,6 +153,31 @@ class ClusterPollerService:
             return build_all_audit_anchors(db)
         finally:
             db.close()
+
+    @staticmethod
+    def _full_verify_sync() -> list:
+        db = SessionLocal()
+        try:
+            return verify_all_audit_chains_full(db)
+        finally:
+            db.close()
+
+    async def audit_full_verify_job(self) -> list:
+        """Re-hashes every org's audit chain; a broken one is logged (AUDIT_CHAIN_BROKEN) and counted."""
+        acquired = await run_in_threadpool(self.full_verify_lock.try_acquire)
+        if not acquired:
+            return []
+        try:
+            broken = await run_in_threadpool(self._full_verify_sync)
+            for _org in broken:
+                metrics_registry.inc_error("audit_chain_broken")
+            return broken
+        except Exception as exc:
+            logger.error("Error in audit_full_verify_job: %s", exc)
+            metrics_registry.inc_error("audit_full_verify")
+            return []
+        finally:
+            await run_in_threadpool(self.full_verify_lock.release)
 
     async def audit_anchor_job(self) -> int:
         """Exports signed audit chain-head anchors (log stream, plus webhook if configured) from the leader only."""

@@ -318,7 +318,23 @@ class AuditLogDB(Base):
     entry_hash = Column(String, nullable=True, index=True)
     created_at = Column(UTCDateTime, default=utc_now, index=True)
 
-    __table_args__ = (UniqueConstraint("org_id", "prev_hash", name="uq_audit_org_prev_hash"),)
+    __table_args__ = (
+        UniqueConstraint("org_id", "prev_hash", name="uq_audit_org_prev_hash"),
+        # The newest entry (each append) and the entries since a checkpoint (each check) are found through it.
+        Index("idx_audit_org_created", "org_id", "created_at"),
+    )
+
+
+class AuditChainCheckpointDB(Base):
+    """An org's latest signed audit anchor, kept so the chain check re-hashes only the entries added since (v4 item 17,
+    part B). Signed with the anchor key like exported anchors: someone who can write the database can delete it (the
+    next check is then a full one) but can't forge it."""
+
+    __tablename__ = "audit_chain_checkpoints"
+
+    org_id = Column(String, ForeignKey("organizations.id", name="fk_audit_chain_checkpoints_org_id"), primary_key=True)
+    anchor_json = Column(Text, nullable=False)
+    updated_at = Column(UTCDateTime, default=utc_now, onupdate=utc_now)
 
 
 def _install_audit_guards_after_create(target, connection, **_kw) -> None:

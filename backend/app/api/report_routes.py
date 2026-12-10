@@ -5,7 +5,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any, Literal, Optional
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Request
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -360,13 +360,15 @@ def list_audit_logs(
 
 @router.get("/audit-logs/verify")
 def verify_audit_log_hash_chain(
+    full: bool = Query(False, description="Re-hash every record instead of checking from the signed checkpoint."),
     db: Session = Depends(get_db),
     user: UserDB = Depends(require_role("admin")),
 ):
-    """Verifies the cryptographic SHA-256 hash chain integrity of the organization's audit log."""
-    from app.services.audit import verify_org_audit_chain
+    """Verifies the SHA-256 hash chain of the organization's audit log: from its signed checkpoint (`mode`
+    "incremental"), or every record (`mode` "full") with `full=true` or when there is no valid checkpoint."""
+    from app.services.audit_anchor import verify_audit_chain
 
-    return verify_org_audit_chain(db, org_id=user.org_id)
+    return verify_audit_chain(db, user.org_id, full=full)
 
 
 @router.get("/audit-logs/anchor")
