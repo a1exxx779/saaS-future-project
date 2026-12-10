@@ -1,104 +1,133 @@
-import React from 'react';
-import { LayoutGrid, Orbit, Server, AlertOctagon, Layers, Cpu, Bell, Settings, Activity, ShieldCheck, ShieldAlert, GitBranch, FileText, HelpCircle, CheckSquare, Users } from 'lucide-react';
+import React, { useEffect, useRef } from 'react';
+import { Activity, ShieldCheck, ShieldAlert, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
 import useSystemStatus from '../hooks/useSystemStatus';
+import { NAV_ITEMS } from '../navigation';
 
-export default function Sidebar({ activeTab, setActiveTab }) {
+export const NAV_TOGGLE_ID = 'app-nav-toggle';
+
+/**
+ * The app's navigation.
+ * - mode "full": the 240 px sidebar; on desktop `onToggleCollapsed` shrinks it to the rail.
+ * - mode "rail": icons only (tablets, or collapsed on desktop); each entry keeps its name for tooltips and screen readers.
+ * - mode "drawer": phones; hidden until `open`, then an overlay that closes on navigation, Escape or a tap outside.
+ *
+ * @param {{
+ *   activeTab: string,
+ *   setActiveTab: (id: string) => void,
+ *   mode?: 'full' | 'rail' | 'drawer',
+ *   open?: boolean,
+ *   onClose?: () => void,
+ *   onToggleCollapsed?: () => void,
+ * }} props
+ */
+export default function Sidebar({ activeTab, setActiveTab, mode = 'full', open = false, onClose, onToggleCollapsed }) {
   const { version, ready, loaded } = useSystemStatus();
-  const statusColor = !loaded ? 'var(--text-muted)' : ready ? '#34D399' : '#F87171';
+  const statusTone = !loaded ? 'is-checking' : ready ? 'is-ready' : 'is-down';
   const statusText = !loaded ? 'Checking backend…' : ready ? 'Backend ready' : 'Backend not ready';
   const StatusIcon = loaded && !ready ? ShieldAlert : ShieldCheck;
-  const menuItems = [
-    { id: 'overview', label: 'OVERVIEW', icon: LayoutGrid },
-    { id: 'showcase', label: '3D SHOWCASE', icon: Orbit },
-    { id: 'clusters', label: 'CLUSTERS', icon: Server },
-    { id: 'gitops', label: 'GITOPS DRIFT', icon: GitBranch },
-    { id: 'reports', label: 'REPORTS', icon: FileText },
-    { id: 'incidents', label: 'INCIDENTS', icon: AlertOctagon },
-    { id: 'approvals', label: 'APPROVALS', icon: CheckSquare },
-    { id: 'pods', label: 'PODS', icon: Layers },
-    { id: 'nodes', label: 'NODES', icon: Cpu },
-    { id: 'namespaces', label: 'NAMESPACES', icon: Layers },
-    { id: 'resources', label: 'RESOURCES', icon: Activity },
-    { id: 'alerts', label: 'ALERTS', icon: Bell },
-    { id: 'faq', label: 'FAQ & SECURITY', icon: HelpCircle },
-    { id: 'audit', label: 'AUDIT LOG', icon: ShieldCheck },
-    { id: 'organization', label: 'ORGANIZATION', icon: Users },
-    { id: 'settings', label: 'SETTINGS', icon: Settings },
-  ];
+  const isRail = mode === 'rail';
+  const isDrawer = mode === 'drawer';
+  const navRef = useRef(null);
+
+  // An open drawer takes the focus, closes on Escape and hands the focus back to the menu button.
+  useEffect(() => {
+    if (!isDrawer || !open) return undefined;
+    const target = navRef.current?.querySelector('.sidebar-item.active') || navRef.current?.querySelector('.sidebar-item');
+    target?.focus();
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose?.();
+        document.getElementById(NAV_TOGGLE_ID)?.focus();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [isDrawer, open, onClose]);
+
+  const navigate = (id) => {
+    setActiveTab(id);
+    if (isDrawer) onClose?.();
+  };
+
+  const classes = ['app-sidebar', `sidebar-${mode}`, isDrawer && open ? 'is-open' : ''].filter(Boolean).join(' ');
 
   return (
-    <aside className="app-sidebar">
-      <div>
-        {/* Brand */}
+    <aside
+      id="app-sidebar"
+      className={classes}
+      aria-label="Main navigation"
+      aria-hidden={isDrawer && !open ? true : undefined}
+    >
+      <div className="sidebar-top">
         <div className="sidebar-brand">
-          <div style={{
-            width: '36px',
-            height: '36px',
-            borderRadius: '10px',
-            background: 'linear-gradient(135deg, #3B82F6, #8B5CF6)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            boxShadow: '0 0 15px rgba(139, 92, 246, 0.5)'
-          }}>
+          <div className="sidebar-logo">
             <Activity size={20} color="#FFFFFF" />
           </div>
-          <div>
-            <h2 style={{ fontSize: '1.2rem', fontWeight: 800, letterSpacing: '0.05em', color: '#FFFFFF' }}>ZELQORA</h2>
-          </div>
+          <h2 className="sidebar-brand-name sidebar-label">ZELQORA</h2>
+          {isDrawer && (
+            <button type="button" className="header-icon-btn sidebar-close-btn" onClick={onClose} aria-label="Close navigation">
+              <X size={16} />
+            </button>
+          )}
         </div>
 
-        {/* Navigation Items */}
-        <nav className="sidebar-menu">
-          {menuItems.map((item) => {
+        <nav className="sidebar-menu" ref={navRef}>
+          {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
             return (
-              <div 
-                key={item.id} 
+              <div
+                key={item.id}
                 role="button"
-                tabIndex={0}
+                tabIndex={isDrawer && !open ? -1 : 0}
                 aria-current={isActive ? 'page' : undefined}
+                aria-label={isRail ? item.title : undefined}
+                title={isRail ? item.title : undefined}
                 className={`sidebar-item ${isActive ? 'active' : ''}`}
-                onClick={() => setActiveTab(item.id)}
+                onClick={() => navigate(item.id)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
-                    setActiveTab(item.id);
+                    navigate(item.id);
                   }
                 }}
               >
-                <Icon size={18} color={isActive ? '#8B5CF6' : 'var(--text-muted)'} />
-                <span>{item.label}</span>
+                <Icon size={18} color={isActive ? '#8B5CF6' : 'var(--text-muted)'} aria-hidden="true" />
+                <span className="sidebar-label">{item.label}</span>
               </div>
             );
           })}
         </nav>
       </div>
 
-      {/* System Status Footer */}
-      <div className="sidebar-footer">
-        <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', fontWeight: 700, marginBottom: '6px' }}>
-          SYSTEM STATUS
-        </div>
-        
-        {/* Waveform Graphic */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '3px', height: '18px', marginBottom: '8px' }}>
-          <div style={{ width: '3px', height: '40%', background: '#10B981', borderRadius: '2px' }} />
-          <div style={{ width: '3px', height: '80%', background: '#10B981', borderRadius: '2px' }} />
-          <div style={{ width: '3px', height: '100%', background: '#10B981', borderRadius: '2px' }} />
-          <div style={{ width: '3px', height: '60%', background: '#10B981', borderRadius: '2px' }} />
-          <div style={{ width: '3px', height: '90%', background: '#10B981', borderRadius: '2px' }} />
-          <div style={{ width: '3px', height: '50%', background: '#10B981', borderRadius: '2px' }} />
-        </div>
+      <div className="sidebar-bottom">
+        {onToggleCollapsed && (
+          <button
+            type="button"
+            className="sidebar-collapse-btn"
+            onClick={onToggleCollapsed}
+            aria-label={isRail ? 'Expand sidebar' : 'Collapse sidebar'}
+            title={isRail ? 'Expand sidebar' : 'Collapse sidebar'}
+          >
+            {isRail ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+            <span className="sidebar-label">Collapse</span>
+          </button>
+        )}
 
-        <div role="status" style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.78rem', color: statusColor, fontWeight: 600 }}>
-          <StatusIcon size={14} />
-          <span>{statusText}</span>
-        </div>
-
-        <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '10px' }}>
-          ZELQORA {version ? `v${version}` : ''}
+        {/* System status: in the rail only the icon shows; the text stays for screen readers and the tooltip. */}
+        <div className="sidebar-footer" title={isRail ? statusText : undefined}>
+          <div className="sidebar-footer-heading sidebar-label">SYSTEM STATUS</div>
+          <div className="sidebar-waveform sidebar-label" aria-hidden="true">
+            {[40, 80, 100, 60, 90, 50].map((h, i) => (
+              <span key={i} className={`sidebar-wave-bar wave-h${h}`} />
+            ))}
+          </div>
+          <div role="status" className={`sidebar-status ${statusTone}`}>
+            <StatusIcon size={14} aria-hidden="true" />
+            <span className="sidebar-label">{statusText}</span>
+          </div>
+          <div className="sidebar-version sidebar-label">ZELQORA {version ? `v${version}` : ''}</div>
         </div>
       </div>
     </aside>

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
 import { Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import Sidebar from './components/Sidebar';
 import Header from './components/Header';
@@ -42,11 +42,14 @@ const FaqPage = lazy(() => import('./pages/FaqPage'));
 import { useClusters } from './hooks/useClusters';
 import { useAlerts } from './hooks/useAlerts';
 import { useUrlRouter } from './hooks/useUrlRouter';
+import { useViewport } from './hooks/useViewport';
+import { pageTitle } from './navigation';
 import { Activity } from 'lucide-react';
 import { soundFx } from './utils/audioFx';
 import { apiFetch } from './api/client';
 
 let _lastHandledOidcState = null;
+const NAV_COLLAPSED_KEY = 'zelqora_nav_collapsed';
 
 // Shown while a code-split page chunk loads (usually a few ms on a warm cache).
 function RouteFallback() {
@@ -126,6 +129,23 @@ export default function App() {
     setSelectedCluster,
     clusters,
   });
+
+  // Navigation layout: a drawer on phones, an icon rail on tablets, the full sidebar on desktop (collapsible to
+  // the rail, remembered in this browser).
+  const viewport = useViewport();
+  const [navCollapsed, setNavCollapsed] = useState(() => localStorage.getItem(NAV_COLLAPSED_KEY) === 'true');
+  const [navOpen, setNavOpen] = useState(false);
+  const navMode = viewport === 'phone' ? 'drawer' : viewport === 'tablet' || navCollapsed ? 'rail' : 'full';
+  const closeNav = useCallback(() => setNavOpen(false), []);
+  const toggleNavCollapsed = useCallback(() => {
+    setNavCollapsed((collapsed) => {
+      localStorage.setItem(NAV_COLLAPSED_KEY, String(!collapsed));
+      return !collapsed;
+    });
+  }, []);
+  useEffect(() => {
+    setNavOpen(false);
+  }, [activeTab, viewport]);
 
   const {
     sirenActive,
@@ -277,14 +297,26 @@ export default function App() {
   );
 
   return (
-    <div className={`app-layout ${sirenActive ? 'siren-active' : ''}`}>
+    <div className={`app-layout nav-${navMode} ${sirenActive ? 'siren-active' : ''}`}>
       {/* Left Navigation Sidebar */}
-      <Sidebar activeTab={activeTab} setActiveTab={(tab) => { soundFx.playClick(); navigateToTab(tab); }} />
+      <Sidebar
+        activeTab={activeTab}
+        setActiveTab={(tab) => { soundFx.playClick(); navigateToTab(tab); }}
+        mode={navMode}
+        open={navOpen}
+        onClose={closeNav}
+        onToggleCollapsed={viewport === 'desktop' ? toggleNavCollapsed : undefined}
+      />
+      {navMode === 'drawer' && navOpen && <div className="nav-backdrop" onClick={closeNav} aria-hidden="true" />}
 
       {/* Main View Area */}
       <main className="main-content">
-        <Header 
+        <Header
           user={user}
+          title={pageTitle(activeTab)}
+          viewport={viewport}
+          navOpen={navOpen}
+          onOpenNav={() => setNavOpen(true)}
           clustersCount={clusters.length}
           onBackToOverview={() => navigateToTab('overview')}
           onOpenSecurityModal={() => setShowSecurityModal(true)}
@@ -302,29 +334,14 @@ export default function App() {
 
         {/* Alert Toast */}
         {alertToast && (
-          <div style={{
-            position: 'fixed',
-            top: '24px',
-            right: '24px',
-            background: alertToast.type === 'error' ? 'rgba(239, 68, 68, 0.95)' : 'rgba(15, 23, 42, 0.95)',
-            border: `1px solid ${alertToast.type === 'error' ? '#EF4444' : 'var(--accent-purple)'}`,
-            color: '#FFFFFF',
-            padding: '14px 20px',
-            borderRadius: '10px',
-            boxShadow: '0 10px 30px rgba(239, 68, 68, 0.5)',
-            zIndex: 9500,
-            fontWeight: 600,
-            display: 'flex',
-            alignItems: 'center',
-            gap: '10px'
-          }}>
+          <div className={`app-toast ${alertToast.type === 'error' ? 'is-error' : ''}`}>
             <Activity size={18} color={alertToast.type === 'error' ? '#FFFFFF' : 'var(--accent-cyan)'} />
             {alertToast.msg}
           </div>
         )}
 
-        {/* Top Summary Banner */}
-        {(() => {
+        {/* Fleet summary banner: on the Overview only */}
+        {activeTab === 'overview' && (() => {
           const totalClustersCount = clusters.length;
           const criticalClustersCount = clusters.filter(c => c.overall_status === 'Critical' || (c.problematic_pods_count || 0) > 2 || ((c.ready_nodes || 0) < (c.total_nodes || 0) && (c.total_nodes || 0) > 0)).length;
           const warningClustersCount = clusters.filter(c => (c.overall_status === 'Warning' || ((c.problematic_pods_count || 0) > 0 && (c.problematic_pods_count || 0) <= 2)) && c.overall_status !== 'Critical').length;
@@ -333,7 +350,7 @@ export default function App() {
 
           return (
             <div className="stats-banner">
-              <div className="stat-card" style={{ gridColumn: 'span 2', cursor: 'pointer' }} onClick={() => { soundFx.playClick(); navigateToTab('overview'); }}>
+              <div className="stat-card stat-card-wide" style={{ cursor: 'pointer' }} onClick={() => { soundFx.playClick(); navigateToTab('overview'); }}>
                 <div className="stat-title">Fleet Universe</div>
                 <div className="stat-value" style={{ color: '#FFFFFF', fontSize: '1.8rem' }}>
                   Real-time Health
@@ -367,7 +384,7 @@ export default function App() {
                 <div style={{ height: '4px', background: 'linear-gradient(90deg, #EF4444, transparent)', borderRadius: '2px', marginTop: '6px' }} />
               </div>
 
-              <div className="stat-card" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }} onClick={() => { soundFx.playClick(); setShowScorecardModal(true); }}>
+              <div className="stat-card stat-card-health" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }} onClick={() => { soundFx.playClick(); setShowScorecardModal(true); }}>
                 <div>
                   <div className="stat-title">Fleet Health</div>
                   <div className="stat-value" style={{ color: totalClustersCount === 0 ? 'var(--text-muted)' : fleetHealthPct >= 80 ? '#10B981' : fleetHealthPct >= 50 ? '#F59E0B' : '#EF4444', fontSize: '1.8rem' }}>{totalClustersCount === 0 ? 'N/A' : `${fleetHealthPct}%`}</div>
