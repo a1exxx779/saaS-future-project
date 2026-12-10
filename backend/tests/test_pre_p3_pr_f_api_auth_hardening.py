@@ -167,20 +167,22 @@ def test_full_mfa_login_flow_with_replay_and_recovery_codes(real_auth):
     bad = client.post("/api/v1/auth/mfa/verify", json={"mfa_token": mfa_token, "code": "000000"})
     assert bad.status_code == 400
 
-    # The enable code already used the current step, so the next step's code is the fresh one.
-    ok = client.post("/api/v1/auth/mfa/verify", json={"mfa_token": mfa_token, "code": _code(secret, +1)})
+    # The enable code already used the current step, so the next step's code is the fresh one. It is computed once:
+    # computed again after a 30 s step boundary, it would be a newer code, rightly accepted, and not a replay.
+    code = _code(secret, +1)
+    ok = client.post("/api/v1/auth/mfa/verify", json={"mfa_token": mfa_token, "code": code})
     assert ok.status_code == 200, ok.text
     assert ok.json()["user"]["mfa_enabled"] is True
     session = ok.json()["access_token"]
     assert client.get("/api/v1/auth/me", headers=_bearer(session)).status_code == 200
 
     # The challenge token is single-use.
-    again = client.post("/api/v1/auth/mfa/verify", json={"mfa_token": mfa_token, "code": _code(secret, +1)})
+    again = client.post("/api/v1/auth/mfa/verify", json={"mfa_token": mfa_token, "code": code})
     assert again.status_code in (400, 401)
 
     # Same TOTP code on a fresh challenge is a replay.
     login2 = client.post("/api/v1/auth/login", json={"email": reg["email"], "password": PASSWORD}).json()
-    replay = client.post("/api/v1/auth/mfa/verify", json={"mfa_token": login2["mfa_token"], "code": _code(secret, +1)})
+    replay = client.post("/api/v1/auth/mfa/verify", json={"mfa_token": login2["mfa_token"], "code": code})
     assert replay.status_code == 400
 
     # A recovery code works exactly once.
