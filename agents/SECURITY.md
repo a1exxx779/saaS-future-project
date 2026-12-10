@@ -13,7 +13,7 @@ These are baseline engineering requirements. Apply controls proportionally to th
 - ZELQORA is a hosted service. A customer's real cluster connects through the agent, which only makes outbound calls and is read-only unless the customer chooses otherwise. The hosted service must not need inbound access to customer clusters.
 - Do not add features that make the hosted service store cluster credentials or call customer API servers. Kubeconfig connections exist for demos, local development and self-hosted trials only, behind `KUBECONFIG_CLUSTERS_ENABLED` (off outside development); keep every path that accepts or uses a kubeconfig behind that check.
 - Delete credentials as soon as they are no longer needed: a cluster's stored kubeconfig is deleted when its agent takes over, and with the cluster.
-- Actions sent to the agent are signed and checked against the agent's reported permissions before they are queued.
+- Actions sent to the agent are signed and checked against the agent's reported permissions before they are queued. The Ed25519 signing key (`ACTION_SIGNING_PRIVATE_KEY`) must never be stored in the database or sent to clients: a copy of the database must not be enough to make an agent change a cluster.
 
 ## Identity and access
 - Centralize authorization decisions and apply least privilege.

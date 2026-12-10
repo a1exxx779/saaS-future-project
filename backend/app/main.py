@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.api.routes import router
+from app.core.action_signing import check_action_signing_config, signing_public_key
 from app.core.body_limit import BodySizeLimitMiddleware
 from app.core.observability import (
     configure_structured_logging,
@@ -249,6 +250,7 @@ async def lifespan(app: FastAPI):
 
     role = process_role()
     check_role_config(role)
+    check_action_signing_config()
     if role == "worker":
         raise ProcessRoleError("ZELQORA_ROLE=worker runs with `python -m app.worker`, not as the API server")
     prepare_database()
@@ -403,6 +405,8 @@ def system_status(db: Session = Depends(get_db)):
     return {
         "version": APP_VERSION,
         "ready": db_status == "healthy",
+        # Public by design: agents check the signature on each fix with it (chart value actionSigningPublicKey).
+        "action_signing_public_key": signing_public_key(),
         "database": db_status,
         "poller": _poller_status(),
     }

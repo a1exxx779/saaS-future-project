@@ -85,6 +85,8 @@ export interface HelmInstallOptions {
   /** Required with remediation-namespaced: the namespaces the agent may fix in. */
   namespaces?: string[];
   version?: string | null;
+  /** The server's Ed25519 public key: the agent then runs only fixes signed with it. */
+  actionSigningPublicKey?: string | null;
   /** One flag per line, joined with " \\" continuations, for display in docs. */
   multiline?: boolean;
 }
@@ -97,6 +99,7 @@ export function helmInstallCommand({
   profile = 'readonly',
   namespaces = [],
   version = null,
+  actionSigningPublicKey = null,
   multiline = false,
 }: HelmInstallOptions): string {
   const parts = [
@@ -109,6 +112,7 @@ export function helmInstallCommand({
     helmSetString('clusterName', clusterName),
     `--set rbac.profile=${profile}`,
     ...(profile === 'remediation-namespaced' ? [`--set 'rbac.remediationNamespaces={${namespaces.join(',')}}'`] : []),
+    ...(actionSigningPublicKey ? [helmSetString('actionSigningPublicKey', actionSigningPublicKey)] : []),
   ];
   return multiline ? parts.join(' \\\n  ') : parts.join(' ');
 }
@@ -118,6 +122,8 @@ export interface StandaloneAgentOptions {
   clusterName: string;
   clusterId?: string;
   interval?: number;
+  /** The server's Ed25519 public key: the agent then runs only fixes signed with it. */
+  actionSigningPublicKey?: string | null;
 }
 
 /** The agent.py command line (without the token, which it reads from CLUSTER_TOKEN). */
@@ -137,7 +143,18 @@ export function agentDownloadCommand(saasUrl: string): string {
 }
 
 /** Runs agent.py outside the cluster with the local kubeconfig; the token is read at a hidden prompt into CLUSTER_TOKEN. */
-export function standaloneAgentCommand({ saasUrl, clusterName, clusterId, interval = 15 }: StandaloneAgentOptions): string {
+export function standaloneAgentCommand({
+  saasUrl,
+  clusterName,
+  clusterId,
+  interval = 15,
+  actionSigningPublicKey = null,
+}: StandaloneAgentOptions): string {
   const run = agentRunCommand({ saasUrl, clusterName, clusterId, interval });
-  return [agentDownloadCommand(saasUrl), `${hiddenPrompt('CLUSTER_TOKEN')}; export CLUSTER_TOKEN`, run].join('\n');
+  return [
+    agentDownloadCommand(saasUrl),
+    `${hiddenPrompt('CLUSTER_TOKEN')}; export CLUSTER_TOKEN`,
+    ...(actionSigningPublicKey ? [`export ACTION_SIGNING_PUBLIC_KEYS=${shellQuote(actionSigningPublicKey)}`] : []),
+    run,
+  ].join('\n');
 }

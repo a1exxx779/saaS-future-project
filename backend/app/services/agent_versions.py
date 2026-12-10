@@ -20,6 +20,7 @@ _ADDED = [
     ("1.3.1", "A fix's result is resent when the connection drops, so a verified fix isn't shown as unconfirmed."),
     ("1.4.0", "Fixes its RBAC profile doesn't allow are refused up front, with how to allow them."),
     ("1.5.0", "Without metrics-server, CPU and memory usage show as not measured instead of an estimate from requests."),
+    ("1.6.0", "With the server's public key set, fixes must carry its Ed25519 signature, which a copy of the database can't forge."),
 ]
 
 

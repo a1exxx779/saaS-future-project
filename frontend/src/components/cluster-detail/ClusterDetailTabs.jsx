@@ -118,7 +118,7 @@ export function ClusterSecurityTab({
 }) {
   // The same install commands as onboarding (item 28): the server URL, this cluster's ID and a token typed at a
   // hidden prompt, so installing the agent here is how a kubeconfig cluster switches to it.
-  const { version: serverVersion } = useSystemStatus();
+  const { version: serverVersion, actionSigningPublicKey } = useSystemStatus();
   const saasUrl = typeof window !== 'undefined' && window.location?.origin ? window.location.origin : '';
   const clusterId = cluster.cluster_id || cluster.id;
   const secretCmd = tokenSecretCommand();
@@ -127,8 +127,9 @@ export function ClusterSecurityTab({
     clusterId,
     clusterName: cluster.name,
     version: agentChartVersion(serverVersion),
+    actionSigningPublicKey,
   });
-  const cliCmd = standaloneAgentCommand({ saasUrl, clusterName: cluster.name, clusterId });
+  const cliCmd = standaloneAgentCommand({ saasUrl, clusterName: cluster.name, clusterId, actionSigningPublicKey });
   const commands = [
     { key: 'agent_secret_cmd', testId: 'security-agent-secret-command', title: '1. Store the agent token in the cluster (asks for it, hidden)', cmd: secretCmd },
     { key: 'agent_helm_cmd', testId: 'security-agent-helm-command', title: '2. Install the agent with Helm (read-only)', cmd: helmCmd },
