@@ -18,6 +18,7 @@ from app.models.schemas import ClusterOverview, NamespaceUsage, NodeStatus, PodI
 from app.services.alerting import alert_for_agent_offline, alert_for_incident, schedule_alerts
 from app.services.audit_anchor import build_all_audit_anchors, deliver_audit_anchors
 from app.services.direct_collection import collect_direct_clusters, collect_interval_seconds, is_direct_cluster
+from app.services.incidents import pod_key, same_pod
 from app.services.metrics_trend import purge_expired_metrics
 from app.services.stale_fixes import expire_stale_fixes, expired_event, stored_deployments
 
@@ -265,10 +266,10 @@ class ClusterPollerService:
         active_issue_pods = set()
         if overview.issues:
             for issue in overview.issues:
-                active_issue_pods.add(issue.pod_name)
+                active_issue_pods.add(pod_key(issue.namespace, issue.pod_name))
                 active_inc = (
                     db.query(IncidentDB)
-                    .filter(IncidentDB.cluster_id == cluster.id, IncidentDB.pod_name == issue.pod_name, IncidentDB.status == "ACTIVE")
+                    .filter(IncidentDB.cluster_id == cluster.id, same_pod(issue.namespace, issue.pod_name), IncidentDB.status == "ACTIVE")
                     .first()
                 )
 
@@ -279,7 +280,7 @@ class ClusterPollerService:
                         org_id=cluster_org,
                         cluster_name=cluster.name,
                         issue_type=issue.status,
-                        namespace=issue.namespace,
+                        namespace=issue.namespace or "default",
                         pod_name=issue.pod_name,
                         severity="CRITICAL" if issue.status in ["CrashLoopBackOff", "OOMKilled"] else "WARNING",
                         message=issue.message or f"Pod {issue.pod_name} entered status {issue.status}",
@@ -293,7 +294,7 @@ class ClusterPollerService:
 
         open_incidents = db.query(IncidentDB).filter(IncidentDB.cluster_id == cluster.id, IncidentDB.status == "ACTIVE").all()
         for inc in open_incidents:
-            if inc.pod_name not in active_issue_pods:
+            if pod_key(inc.namespace, inc.pod_name) not in active_issue_pods:
                 inc.status = "RESOLVED"
                 inc.resolved_at = utc_now_str()
 

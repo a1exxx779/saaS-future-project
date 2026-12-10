@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Optional
 
 from fastapi import HTTPException
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.core.rbac import scoped_query
@@ -395,11 +396,19 @@ def get_incident_detail_service(db: Session, incident_id: str, user: UserDB) -> 
     if not inc:
         raise HTTPException(status_code=404, detail=f"Incident '{incident_id}' not found.")
 
+    # The pod's events and fixes in the incident's namespace: the same pod name elsewhere is another workload.
+    ns = inc.namespace or "default"
+    event_ns = or_(IncidentEventDB.namespace == ns, IncidentEventDB.namespace.is_(None)) if ns == "default" else IncidentEventDB.namespace == ns
+    action_ns = (
+        or_(RemediationActionDB.namespace == ns, RemediationActionDB.namespace.is_(None))
+        if ns == "default"
+        else RemediationActionDB.namespace == ns
+    )
     timeline = (
         db.query(IncidentEventDB)
         .filter(
             IncidentEventDB.cluster_id == inc.cluster_id,
-            (IncidentEventDB.incident_id == inc.id) | (IncidentEventDB.pod_name == inc.pod_name),
+            (IncidentEventDB.incident_id == inc.id) | ((IncidentEventDB.pod_name == inc.pod_name) & event_ns),
         )
         .order_by(IncidentEventDB.ts.asc())
         .all()
@@ -409,6 +418,7 @@ def get_incident_detail_service(db: Session, incident_id: str, user: UserDB) -> 
         .filter(
             RemediationActionDB.cluster_id == inc.cluster_id,
             RemediationActionDB.pod_name == inc.pod_name,
+            action_ns,
         )
         .order_by(RemediationActionDB.queued_at.desc())
         .all()

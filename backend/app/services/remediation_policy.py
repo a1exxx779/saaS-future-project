@@ -189,9 +189,21 @@ def is_action_throttled(
     namespace: str,
     max_actions_per_hour: int = 6,
     max_pod_attempts_10m: int = 2,
+    action: Optional[str] = None,
 ) -> tuple[bool, str]:
-    """Checks both cluster-wide hourly quota and per-pod 10-minute loop guard."""
+    """Checks both cluster-wide hourly quota and the 10-minute loop guard.
+
+    The loop guard counts the fixes on the same target as `action`: the workload, or the pod for a per-pod fix
+    (clearing finalizers, deleting a pod). By pod name alone it never tripped for a workload fix: a restart or
+    rollback replaces the pod, so the next attempt is on a pod with a new name."""
     now = datetime.now(timezone.utc)
+    this_action = normalize_action_name(action) if action else None
+
+    def _same_target(other: RemediationActionDB) -> bool:
+        if this_action in _POD_LEVEL_ACTIONS or normalize_action_name(other.action_type or "") in _POD_LEVEL_ACTIONS:
+            return other.pod_name == pod_name
+        return same_workload(other.pod_name, pod_name)
+
     recent_cluster_actions = (
         db.query(RemediationActionDB)
         .filter(
@@ -217,7 +229,7 @@ def is_action_throttled(
         age_sec = (now - dt).total_seconds()
         if 0 <= age_sec <= 3600:
             cluster_last_hour += 1
-            if age_sec <= 600 and act.pod_name == pod_name and act.namespace == namespace:
+            if age_sec <= 600 and (act.namespace or "default") == (namespace or "default") and _same_target(act):
                 pod_last_10m += 1
 
     if pod_last_10m >= max_pod_attempts_10m:
@@ -475,6 +487,7 @@ def evaluate_and_queue_remediation(
         pod_name=pod_name,
         namespace=namespace,
         max_actions_per_hour=policy["max_actions_per_hour"],
+        action=canonical_action,
     )
     if throttled:
         return {"queued": False, "status": "THROTTLED", "throttled": True, "reason": throttle_msg}

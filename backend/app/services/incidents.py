@@ -1,0 +1,30 @@
+"""How an incident is matched to a failing pod: by namespace and pod name (roadmap item 26, part D).
+
+Pod names repeat across namespaces (`redis-0` in team-a and team-b). Matched by name alone, both pods shared one
+incident: one recovering left it open for the other, and the second never got an alert.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Optional
+
+from sqlalchemy import and_, or_
+
+from app.db.models import IncidentDB
+
+
+def namespace_of(namespace: Optional[str]) -> str:
+    """The namespace an issue, incident or fix is in: "default" when none was recorded."""
+    return namespace or "default"
+
+
+def pod_key(namespace: Optional[str], pod_name: Optional[str]) -> tuple[str, Optional[str]]:
+    """One failing pod: (namespace, pod name)."""
+    return namespace_of(namespace), pod_name
+
+
+def same_pod(namespace: Optional[str], pod_name: Optional[str]) -> Any:
+    """SQL condition for the incidents of this pod. An incident recorded without a namespace counts as "default"."""
+    ns = namespace_of(namespace)
+    in_namespace = or_(IncidentDB.namespace == ns, IncidentDB.namespace.is_(None)) if ns == "default" else IncidentDB.namespace == ns
+    return and_(IncidentDB.pod_name == pod_name, in_namespace)
