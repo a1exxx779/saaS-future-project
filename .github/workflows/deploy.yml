@@ -134,6 +134,11 @@ jobs:
 
       - name: Install cosign
         uses: sigstore/cosign-installer@v3
+        with:
+          # Pinned: cosign v2 keeps signatures and attestations under sha256-<digest>.sig/.att tags, which the
+          # prune step relies on (it deletes untagged versions). Cosign v3 stores them as untagged OCI referrers:
+          # change scripts/ghcr_prune.py before moving to it.
+          cosign-release: 'v2.5.2'
 
       - name: Sign image (keyless, GitHub OIDC)
         env:
@@ -183,41 +188,41 @@ jobs:
             echo "Verify: \`cosign verify ${{ steps.meta.outputs.image_repo }}@${{ steps.push.outputs.digest }} --certificate-identity-regexp '^https://github.com/${{ github.repository }}/' --certificate-oidc-issuer https://token.actions.githubusercontent.com\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Prune old commit-only GHCR versions (keeps releases, latest, signatures, attestations)
+      - name: Prune old GHCR versions (keeps the newest 3 commit builds, releases and their signatures)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          # scripts/ghcr_prune.py decides what goes (and says why in this log): commit builds beyond the newest 3,
+          # signatures and attestations of images that are gone, and untagged versions older than a day. Releases,
+          # and the signatures of every kept image, stay.
+          if [ ! -f scripts/ghcr_prune.py ]; then
+            echo "::warning::scripts/ghcr_prune.py isn't in this commit; nothing is pruned."
+            exit 0
+          fi
           OWNER="${{ github.repository_owner }}"
           REPO_LOWER=$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')
           REPO_NAME="${REPO_LOWER#*/}"
           PKG_NAME="${REPO_NAME}/${{ matrix.component }}"
           ENCODED_PKG=$(python3 -c "import urllib.parse, sys; print(urllib.parse.quote(sys.argv[1], safe=''))" "$PKG_NAME")
           echo "Pruning GHCR package versions for ${OWNER}/${PKG_NAME}..."
-          VERSIONS_JSON=$(gh api "/users/${OWNER}/packages/container/${ENCODED_PKG}/versions?per_page=100" 2>/dev/null || echo "[]")
-          IDS_TO_DELETE=$(python3 -c '
-          import json, re, sys
-          # Only versions tagged solely with sha-<commit> (or a bare 40-char SHA) are ever pruned; the newest 10 are kept.
-          # Release tags (X.Y.Z / X.Y), latest, cosign .sig/.att tags and untagged manifests (attestation
-          # referrers, multi-arch children) are never deleted, so digest-pinned installs keep working.
-          KEEP_COMMIT_BUILDS = 10
-          commit_tag = re.compile(r"^(sha-)?[0-9a-f]{40}$")
-          versions = json.loads(sys.stdin.read() or "[]")
-          if not isinstance(versions, list):
-              sys.exit(0)
-          versions.sort(key=lambda v: v.get("created_at", ""), reverse=True)
-          seen_commit_builds = 0
-          for v in versions:
-              tags = v.get("metadata", {}).get("container", {}).get("tags") or []
-              if not tags or not all(commit_tag.match(t) for t in tags):
-                  continue
-              seen_commit_builds += 1
-              if seen_commit_builds > KEEP_COMMIT_BUILDS:
-                  print(v.get("id"))
-          ' <<< "$VERSIONS_JSON")
-          for vid in $IDS_TO_DELETE; do
-            echo "Deleting old commit-only GHCR version ID ${vid}..."
-            gh api --method DELETE "/users/${OWNER}/packages/container/${ENCODED_PKG}/versions/${vid}" || true
-          done
+          if ! gh api --paginate --slurp "/users/${OWNER}/packages/container/${ENCODED_PKG}/versions?per_page=100" > ghcr-versions.json; then
+            echo "::warning::Could not list the versions of ${PKG_NAME}; nothing is pruned."
+            exit 0
+          fi
+          if ! python3 scripts/ghcr_prune.py ghcr-versions.json > ghcr-delete.txt; then
+            echo "::warning::Could not work out which versions of ${PKG_NAME} to prune; nothing is pruned."
+            exit 0
+          fi
+          DELETED=0
+          while IFS= read -r vid; do
+            [ -n "$vid" ] || continue
+            if gh api --method DELETE "/users/${OWNER}/packages/container/${ENCODED_PKG}/versions/${vid}"; then
+              DELETED=$((DELETED + 1))
+            else
+              echo "::warning::Could not delete version ${vid} of ${PKG_NAME}"
+            fi
+          done < ghcr-delete.txt
+          echo "Deleted ${DELETED} version(s) of ${PKG_NAME}."
 
   publish-agent-chart:
     name: Publish & Sign Agent Helm Chart (OCI)
@@ -284,6 +289,11 @@ jobs:
       - name: Install cosign
         if: steps.release.outputs.version != ''
         uses: sigstore/cosign-installer@v3
+        with:
+          # Pinned: cosign v2 keeps signatures and attestations under sha256-<digest>.sig/.att tags, which the
+          # prune step relies on (it deletes untagged versions). Cosign v3 stores them as untagged OCI referrers:
+          # change scripts/ghcr_prune.py before moving to it.
+          cosign-release: 'v2.5.2'
 
       - name: Sign chart (keyless, GitHub OIDC)
         if: steps.release.outputs.version != ''

@@ -128,6 +128,8 @@ A cluster connected with a kubeconfig gets incidents and alerts, but ZELQORA pro
 #### Release images & supply chain
 Images are published to GHCR as `ghcr.io/a1exxx779/saas-future-project/<backend|frontend|agent>`. Each build is tagged `sha-<commit>`; release builds (tag `zelqora-vX.Y.Z`) also get `X.Y.Z` and `X.Y`. `latest` still moves with `main`, but don't deploy it: pin a version, or better, a digest.
 
+Only the newest 3 commit builds of each image are kept: after each push the pipeline deletes older `sha-<commit>`-only builds, the cosign signatures and attestations of deleted images, and untagged versions older than a day (`scripts/ghcr_prune.py`). Releases, and the signatures and attestations of every kept image, are never deleted, so pin a release (or its digest) for anything that must stay pullable.
+
 Every pushed image is signed with cosign (keyless, GitHub OIDC) and carries an SPDX SBOM attestation and SLSA build provenance. Verify before deploying:
 
 ```bash
