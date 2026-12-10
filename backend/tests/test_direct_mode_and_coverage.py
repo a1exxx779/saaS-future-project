@@ -6,6 +6,9 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from kubernetes.client.exceptions import ApiException
+from urllib3.exceptions import ConnectTimeoutError, MaxRetryError, NewConnectionError, SSLError
+
 from app.db.database import SessionLocal
 from app.db.models import ClusterDB, IncidentDB
 from app.k8s.collector import K8sClusterCollector, validate_kubeconfig_connection
@@ -77,16 +80,38 @@ def test_validate_kubeconfig_connection_all_branches():
         assert ok_res["ok"] is True
         assert ok_res["code"] == "CONNECTED"
 
-    for err_msg, expected_code in [
-        ("401 Unauthorized", "UNAUTHORIZED"),
-        ("403 Forbidden", "FORBIDDEN"),
-        ("SSLError CERTIFICATE_VERIFY_FAILED", "SSL_ERROR"),
-        ("Connection refused", "UNREACHABLE"),
+    # The errors the Kubernetes client really raises: an HTTP status from the API server, or urllib3's own.
+    for error, expected_code in [
+        (ApiException(status=401, reason="Unauthorized"), "UNAUTHORIZED"),
+        (ApiException(status=403, reason="Forbidden"), "FORBIDDEN"),
+        (ApiException(status=500, reason="Internal Server Error"), "UNREACHABLE"),
+        (_max_retry(SSLError("[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed")), "SSL_ERROR"),
+        (_max_retry(NewConnectionError(None, "Connection refused")), "UNREACHABLE"),
+        (RuntimeError("Invalid kube-config file"), "UNREACHABLE"),
     ]:
-        with patch("kubernetes.config.load_kube_config", side_effect=RuntimeError(err_msg)):
+        with patch("kubernetes.config.load_kube_config"), patch("kubernetes.client.VersionApi") as mock_v:
+            mock_v.return_value.get_code.side_effect = error
             res = validate_kubeconfig_connection(VALID_KUBECONFIG_YAML)
             assert res["ok"] is False
-            assert res["code"] == expected_code
+            assert res["code"] == expected_code, (error, res)
+
+
+def _max_retry(reason):
+    return MaxRetryError(None, "/version", reason=reason)
+
+
+def test_a_timeout_is_unreachable_whatever_digits_its_text_contains():
+    """A connection error's text includes an object's memory address; "401"/"403" in it is not an HTTP status."""
+    for address in ("0x7f3a2c403e50", "0x000001C0401B1BE0", "0x7f00deadbeef"):
+        timeout = ConnectTimeoutError(
+            f"<urllib3.connection.HTTPSConnection object at {address}>",
+            "Connection to 192.0.2.1 timed out. (connect timeout=4)",
+        )
+        with patch("kubernetes.config.load_kube_config"), patch("kubernetes.client.VersionApi") as mock_v:
+            mock_v.return_value.get_code.side_effect = _max_retry(timeout)
+            res = validate_kubeconfig_connection(VALID_KUBECONFIG_YAML)
+        assert address in res["error"]  # the text is still shown, as before
+        assert res["code"] == "UNREACHABLE", res
 
 
 def test_collector_live_overview_and_runtime_error(tmp_path):

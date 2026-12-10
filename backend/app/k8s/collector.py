@@ -284,6 +284,31 @@ def sanitize_and_validate_kubeconfig(kubeconfig_str: str) -> tuple[dict, str]:
     return sanitized, primary_server
 
 
+def _probe_failure_kind(exc: BaseException) -> str:
+    """What a failed connection probe ran into, from the exception itself, never from its text.
+
+    The text of a connection error includes a Python object's memory address
+    (`<HTTPSConnection object at 0x7f...403...>`), so matching "401"/"403" in it reported an unreachable server as
+    a permission or authentication failure whenever the address happened to contain those digits.
+    """
+    import ssl
+
+    from kubernetes.client.exceptions import ApiException
+    from urllib3.exceptions import MaxRetryError
+    from urllib3.exceptions import SSLError as Urllib3SSLError
+
+    if isinstance(exc, ApiException):
+        if exc.status == 401:
+            return "UNAUTHORIZED"
+        if exc.status == 403:
+            return "FORBIDDEN"
+        return "UNREACHABLE"
+    cause = exc.reason if isinstance(exc, MaxRetryError) else exc
+    if isinstance(cause, (Urllib3SSLError, ssl.SSLError)):
+        return "SSL_ERROR"
+    return "UNREACHABLE"
+
+
 def validate_kubeconfig_connection(kubeconfig_str: str, timeout_seconds: int = 4) -> dict:
     """Pre-flight connection probe to test if Kubernetes API server is reachable and credentials are valid."""
     if not kubeconfig_str or not kubeconfig_str.strip():
@@ -338,21 +363,22 @@ def validate_kubeconfig_connection(kubeconfig_str: str, timeout_seconds: int = 4
         }
     except Exception as e:
         err_str = str(e)
-        if "401" in err_str or "Unauthorized" in err_str:
+        kind = _probe_failure_kind(e)
+        if kind == "UNAUTHORIZED":
             return {
                 "ok": False,
                 "code": "UNAUTHORIZED",
                 "error": f"Authentication failed (HTTP 401 Unauthorized) against {server_url}.",
                 "suggestion": "The ServiceAccount token or client certificate is expired or invalid.",
             }
-        elif "403" in err_str or "Forbidden" in err_str:
+        elif kind == "FORBIDDEN":
             return {
                 "ok": False,
                 "code": "FORBIDDEN",
                 "error": f"Permission denied (HTTP 403 Forbidden) against {server_url}.",
                 "suggestion": "The ServiceAccount lacks RBAC permissions to read the Kubernetes API.",
             }
-        elif "SSLError" in err_str or "CERTIFICATE_VERIFY_FAILED" in err_str:
+        elif kind == "SSL_ERROR":
             return {
                 "ok": False,
                 "code": "SSL_ERROR",
