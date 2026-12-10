@@ -54,7 +54,7 @@ Last verified: 2026-12-09 against `main` at `9190da3`. Each entry is marked:
     - Postgres job: `alembic upgrade head`, `alembic check` (models match migrations), then the full backend suite;
     - Docker build check, then a compose smoke test on the images it built;
     - KinD job: a real cluster, agent and self-heal.
-  - `deploy.yml`: after CI passes on `main`, builds the backend, frontend and agent images, scans them with Trivy (fails on critical findings) and pushes them to GHCR. It signs them with cosign (keyless) and attaches an SBOM and SLSA provenance. **It does not deploy to any environment.**
+  - `deploy.yml`: after CI passes on `main`, builds the backend, frontend and agent images, scans them with Trivy (fails on critical findings) and pushes them to GHCR. It signs them with cosign (keyless, pinned to v2.5.2) and attaches an SBOM and SLSA provenance. It then prunes each image's package (`scripts/ghcr_prune.py`): the newest 3 commit builds, every release and their signatures and attestations stay; older commit builds, signatures of deleted images and untagged versions older than a day go. **It does not deploy to any environment.**
   - `release-please.yml` handles versioning (currently 1.14.1).
   - Renovate (`renovate.json`) keeps image digests current.
 - **Infrastructure as code:** none for hosting the SaaS. There are no Terraform or Kubernetes manifests for the backend and frontend; only `docker-compose.yml` and the agent's Helm chart exist.
