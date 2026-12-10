@@ -128,7 +128,10 @@ def test_system_status_reports_real_version_and_readiness_without_auth():
     body = res.json()
     assert body["version"] == APP_VERSION
     assert body["ready"] is True and body["database"] == "healthy"
-    assert set(body) == {"version", "ready", "database", "poller"}  # nothing beyond what /readyz and / already expose
+    # Nothing beyond what /readyz and / already expose, plus the public key agents check fixes with (public by
+    # design: every agent install carries it; null here, where the server has no signing key).
+    assert set(body) == {"version", "ready", "database", "poller", "action_signing_public_key"}
+    assert body["action_signing_public_key"] is None
 
 
 def test_scorecard_for_unknown_cluster_is_404_not_a_perfect_record():

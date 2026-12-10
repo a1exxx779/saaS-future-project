@@ -6,6 +6,8 @@ No pip install or external packages required!
 """
 
 import argparse
+import base64
+import binascii
 import hashlib
 import hmac
 import json
@@ -20,7 +22,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 
-AGENT_VERSION = "1.5.0"
+AGENT_VERSION = "1.6.0"
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("zelqora-agent")
@@ -1178,6 +1180,175 @@ def verify_action_signature(task: dict, token: str) -> bool:
     return hmac.compare_digest(sig, expected)
 
 
+
+# --- Ed25519 signature check (RFC 8032), standard library only ---------------------------------------------------
+# The agent has no third-party packages, so it checks the server's Ed25519 signatures itself. It only verifies
+# public signatures and holds no secret, so constant-time arithmetic isn't needed. Same check as OpenSSL: the
+# public key must decode, S must be below the group order, and [S]B - [k]A must encode to exactly R.
+_ED_P = 2**255 - 19
+_ED_L = 2**252 + 27742317777372353535851937790883648493
+_ED_D = -121665 * pow(121666, _ED_P - 2, _ED_P) % _ED_P
+_ED_SQRT_M1 = pow(2, (_ED_P - 1) // 4, _ED_P)
+
+
+def _ed_add(p1: tuple, p2: tuple) -> tuple:
+    x1, y1, z1, t1 = p1
+    x2, y2, z2, t2 = p2
+    a = (y1 - x1) * (y2 - x2) % _ED_P
+    b = (y1 + x1) * (y2 + x2) % _ED_P
+    c = 2 * t1 * t2 * _ED_D % _ED_P
+    d = 2 * z1 * z2 % _ED_P
+    e, f, g, h = b - a, d - c, d + c, b + a
+    return (e * f % _ED_P, g * h % _ED_P, f * g % _ED_P, e * h % _ED_P)
+
+
+def _ed_mul(scalar: int, point: tuple) -> tuple:
+    result = (0, 1, 1, 0)
+    while scalar > 0:
+        if scalar & 1:
+            result = _ed_add(result, point)
+        point = _ed_add(point, point)
+        scalar >>= 1
+    return result
+
+
+def _ed_recover_x(y: int, sign: int) -> int | None:
+    if y >= _ED_P:
+        return None
+    x2 = (y * y - 1) * pow(_ED_D * y * y + 1, _ED_P - 2, _ED_P) % _ED_P
+    if x2 == 0:
+        return None if sign else 0
+    x = pow(x2, (_ED_P + 3) // 8, _ED_P)
+    if (x * x - x2) % _ED_P != 0:
+        x = x * _ED_SQRT_M1 % _ED_P
+    if (x * x - x2) % _ED_P != 0:
+        return None
+    if (x & 1) != sign:
+        x = _ED_P - x
+    return x
+
+
+def _ed_decode(data: bytes) -> tuple | None:
+    if len(data) != 32:
+        return None
+    y = int.from_bytes(data, "little")
+    sign = y >> 255
+    y &= (1 << 255) - 1
+    x = _ed_recover_x(y, sign)
+    if x is None:
+        return None
+    return (x, y, 1, x * y % _ED_P)
+
+
+def _ed_encode(point: tuple) -> bytes:
+    x, y, z, _ = point
+    z_inv = pow(z, _ED_P - 2, _ED_P)
+    x, y = x * z_inv % _ED_P, y * z_inv % _ED_P
+    return (y | ((x & 1) << 255)).to_bytes(32, "little")
+
+
+_ED_BASE_Y = 4 * pow(5, _ED_P - 2, _ED_P) % _ED_P
+_ED_BASE_X = _ed_recover_x(_ED_BASE_Y, 0)
+_ED_BASE = (_ED_BASE_X, _ED_BASE_Y, 1, _ED_BASE_X * _ED_BASE_Y % _ED_P)
+
+
+def ed25519_verify(public_key: bytes, message: bytes, signature: bytes) -> bool:
+    """True when `signature` is a valid Ed25519 signature of `message` by `public_key` (raw 32 and 64 bytes)."""
+    if len(public_key) != 32 or len(signature) != 64:
+        return False
+    a_point = _ed_decode(public_key)
+    if a_point is None:
+        return False
+    r_bytes = signature[:32]
+    s = int.from_bytes(signature[32:], "little")
+    if s >= _ED_L:
+        return False
+    k = int.from_bytes(hashlib.sha512(r_bytes + public_key + message).digest(), "little") % _ED_L
+    ka = _ed_mul(k, a_point)
+    neg_ka = (_ED_P - ka[0], ka[1], ka[2], _ED_P - ka[3])
+    return hmac.compare_digest(_ed_encode(_ed_add(_ed_mul(s, _ED_BASE), neg_ka)), r_bytes)
+
+
+# Must match app.core.action_signing.action_message on the server.
+ED25519_MESSAGE_PREFIX = b"zelqora-action-v1\n"
+# How far the agent's clock may be ahead of the server's before a fix that just expired is still accepted.
+ED25519_CLOCK_SKEW_SECONDS = 300
+
+
+def ed25519_action_message(task: dict, token_hash: str) -> bytes:
+    """The bytes the server signed for this fix. Defaults are the values the agent acts on when a field is missing."""
+    body = {
+        "action_id": str(task.get("action_id") or ""),
+        "action_type": str(task.get("action_type") or "restart"),
+        "cluster_id": str(task.get("cluster_id") or ""),
+        "expires_at": int(task.get("expires_at")),
+        "key_id": str(task.get("key_id") or ""),
+        "namespace": str(task.get("namespace") or "default"),
+        "pod_name": str(task.get("pod_name") or ""),
+        "target_memory_limit": str(task.get("target_memory_limit") or ""),
+        "token_hash": token_hash,
+    }
+    return ED25519_MESSAGE_PREFIX + json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
+
+
+def load_action_public_keys(raw: str | None = None) -> dict[str, bytes]:
+    """The server's public keys from ACTION_SIGNING_PUBLIC_KEYS (base64, comma separated), by key id.
+
+    Raises ValueError for a key that isn't a base64 32-byte Ed25519 public key, so a typo stops the agent instead of
+    silently falling back to the weaker HMAC check.
+    """
+    text = os.getenv("ACTION_SIGNING_PUBLIC_KEYS", "") if raw is None else raw
+    keys: dict[str, bytes] = {}
+    for item in (part.strip() for part in text.split(",")):
+        if not item:
+            continue
+        try:
+            key = base64.b64decode(item, validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise ValueError(f"ACTION_SIGNING_PUBLIC_KEYS: {item[:12]}... is not valid base64") from exc
+        if len(key) != 32 or _ed_decode(key) is None:
+            raise ValueError(f"ACTION_SIGNING_PUBLIC_KEYS: {item[:12]}... is not an Ed25519 public key")
+        keys[hashlib.sha256(key).hexdigest()[:16]] = key
+    return keys
+
+
+REPLAYED_ACTION = "the fix was already received once"
+# Fixes this agent already accepted, by action id, until their signature expires: a captured fix can't be replayed.
+_SEEN_ACTIONS: dict[str, int] = {}
+_SEEN_LOCK = threading.Lock()
+
+
+def verify_action_ed25519(task: dict, token: str, public_keys: dict[str, bytes], now: float | None = None) -> str | None:
+    """None when the fix carries a valid, unexpired, unused Ed25519 signature for this cluster; else the reason."""
+    if not token or not token.strip():
+        return "the agent has no cluster token"
+    key = public_keys.get(str(task.get("key_id") or ""))
+    if key is None:
+        return "the fix is not signed with a key this agent trusts (ACTION_SIGNING_PUBLIC_KEYS)"
+    try:
+        expires_at = int(task.get("expires_at"))
+        signature = base64.b64decode(str(task.get("signature_ed25519") or ""), validate=True)
+    except (TypeError, ValueError, binascii.Error):
+        return "the fix has no valid Ed25519 signature"
+    if len(signature) != 64:
+        return "the fix has no valid Ed25519 signature"
+    token_hash = hashlib.sha256(token.strip().encode("utf-8")).hexdigest()
+    if not ed25519_verify(key, ed25519_action_message(task, token_hash), signature):
+        return "the Ed25519 signature does not match the fix"
+    current = int(now if now is not None else time.time())
+    if current > expires_at + ED25519_CLOCK_SKEW_SECONDS:
+        return "the fix's signature has expired"
+    act_id = str(task.get("action_id") or "")
+    with _SEEN_LOCK:
+        for seen_id, seen_expiry in list(_SEEN_ACTIONS.items()):
+            if current > seen_expiry + ED25519_CLOCK_SKEW_SECONDS:
+                del _SEEN_ACTIONS[seen_id]
+        if act_id in _SEEN_ACTIONS:
+            return REPLAYED_ACTION
+        _SEEN_ACTIONS[act_id] = expires_at
+    return None
+
+
 # Waits before each resend of a result report. The server ignores a report it already recorded, so resending
 # after a lost answer is safe; without the report a verified fix shows as unconfirmed after 10 minutes.
 ACK_RETRY_DELAYS = (2, 5, 15)
@@ -1235,7 +1406,28 @@ def execute_and_verify_remediation(
     ns = task.get("namespace", "default")
     resolved_cluster_id = (str(cluster_id or task.get("cluster_id") or "")).strip() or None
 
-    if (token and token.strip()) or ("signature" in task):
+    public_keys = load_action_public_keys()
+    if public_keys:
+        # With the server's public key, only the Ed25519 signature counts: the HMAC key can be read from its database.
+        refusal = verify_action_ed25519(task, token, public_keys)
+        if refusal:
+            logger.error(f"[SECURITY] Remediation action '{act_id}' rejected: {refusal}.")
+            ack_payload = {
+                "action_id": act_id,
+                "cluster_id": resolved_cluster_id,
+                "cluster_name": cluster_name,
+                "pod_name": str(pod),
+                "namespace": str(ns),
+                "action_type": act_type,
+                "status": "FAILED",
+                "verified": False,
+                "stderr": f"Security Guard: {refusal}.",
+            }
+            # A replayed copy reports nothing: its result would overwrite the result of the real fix.
+            if refusal != REPLAYED_ACTION:
+                _post_remediation_ack(target_push_url, ack_payload, token)
+            return ack_payload
+    elif (token and token.strip()) or ("signature" in task):
         if not verify_action_signature(task, token):
             logger.error(f"[SECURITY] Remediation action '{act_id}' rejected: Invalid or missing HMAC signature.")
             ack_payload = {
@@ -1449,6 +1641,20 @@ def main():
     if args.url and not args.token:
         logger.error("CLUSTER_TOKEN / --token is required when pushing telemetry to a ZELQORA server.")
         sys.exit(1)
+
+    try:
+        action_keys = load_action_public_keys()
+    except ValueError as exc:
+        logger.error("%s. Fix the value or leave it empty.", exc)
+        sys.exit(1)
+    if action_keys:
+        logger.info("Fixes must carry an Ed25519 signature from key(s): %s", ", ".join(sorted(action_keys)))
+    else:
+        logger.warning(
+            "ACTION_SIGNING_PUBLIC_KEYS is not set: fixes are checked only with the HMAC signature, which anyone with "
+            "a copy of the server's database can forge. Set the server's public key (chart value "
+            "actionSigningPublicKey)."
+        )
 
     logger.info("=" * 65)
     logger.info("🌌 ZELQORA Zero-Dependency Kubernetes Outbound Agent Started")

@@ -103,4 +103,17 @@ describe('agent install command (v4 item 8)', () => {
     expect(lines.slice(1).every((l) => l.startsWith('  --'))).toBe(true);
     expect(lines[lines.length - 1]).toBe('  --set rbac.profile=readonly');
   });
+
+  it('passes the server signing key so the agent runs only signed fixes (#48 Ed25519)', () => {
+    const key = 'yXERNduOkmngEEZCRTqRZe5k4AD5QKTlMW6eFRiYtqg=';
+    const helm = helmInstallCommand({ saasUrl: 'https://z.example.com', clusterName: 'prod', actionSigningPublicKey: key });
+    expect(helm).toContain(`--set-string actionSigningPublicKey=${key}`);
+    const cli = standaloneAgentCommand({ saasUrl: 'https://z.example.com', clusterName: 'prod', actionSigningPublicKey: key });
+    const lines = cli.split('\n');
+    expect(lines).toContain(`export ACTION_SIGNING_PUBLIC_KEYS=${key}`);
+    expect(lines.indexOf(`export ACTION_SIGNING_PUBLIC_KEYS=${key}`)).toBeLessThan(lines.length - 1);
+    // Without a key from the server the commands are unchanged.
+    expect(helmInstallCommand({ saasUrl: 'https://z.example.com', clusterName: 'prod' })).not.toContain('actionSigningPublicKey');
+    expect(standaloneAgentCommand({ saasUrl: 'https://z.example.com', clusterName: 'prod' })).not.toContain('ACTION_SIGNING');
+  });
 });

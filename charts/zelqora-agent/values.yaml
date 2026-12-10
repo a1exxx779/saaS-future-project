@@ -11,6 +11,11 @@ clusterTokenSecretKey: "cluster-token"
 clusterId: ""     # Optional registered cluster ID
 clusterName: "My-Cluster"
 pollInterval: "30"
+# The ZELQORA server's public key for signed fixes (agent 1.6.0+), from Add cluster or the server's
+# /api/v1/system/status. When set, the agent runs a fix only with a valid Ed25519 signature from this key, so a
+# copy of the server's database is not enough to make it change your cluster. Separate several with commas
+# while the server changes keys. Empty: fixes are checked only with the older token-based HMAC signature.
+actionSigningPublicKey: ""
 # Upgrade with `helm upgrade --version <release>`; the image follows the chart's appVersion unless image.tag or
 # image.digest is set.
 

@@ -54,6 +54,11 @@ spec:
               value: {{ .Values.clusterName | quote }}
             - name: POLL_INTERVAL
               value: {{ .Values.pollInterval | quote }}
+            {{- if .Values.actionSigningPublicKey }}
+            # Fixes must carry a valid Ed25519 signature from this key
+            - name: ACTION_SIGNING_PUBLIC_KEYS
+              value: {{ .Values.actionSigningPublicKey | quote }}
+            {{- end }}
             # Reported to the server so it can refuse fixes this agent is not allowed to apply
             - name: RBAC_PROFILE
               value: {{ include "zelqora-agent.profile" . | quote }}

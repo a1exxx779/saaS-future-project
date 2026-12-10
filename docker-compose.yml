@@ -19,6 +19,9 @@ x-backend-env: &backend-env
   AUDIT_ANCHOR_INTERVAL_MINUTES: ${AUDIT_ANCHOR_INTERVAL_MINUTES:-15}
   # Each org's whole audit chain is re-hashed when its last full check is older than this (hours).
   AUDIT_FULL_VERIFY_HOURS: ${AUDIT_FULL_VERIFY_HOURS:-24}
+  # Ed25519 key that signs the fixes sent to agents (README, "Signed fixes"). Empty: fixes carry only the HMAC.
+  ACTION_SIGNING_PRIVATE_KEY: ${ACTION_SIGNING_PRIVATE_KEY:-}
+  ACTION_SIGNATURE_TTL_SECONDS: ${ACTION_SIGNATURE_TTL_SECONDS:-900}
   # Real clusters connect through the agent. true also allows connecting one with a kubeconfig (the server then
   # stores its credentials and calls its API server): for self-hosted trials only. Shared by the backend and the
   # worker, which must agree on it.

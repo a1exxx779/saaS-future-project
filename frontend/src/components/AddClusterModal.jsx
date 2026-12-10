@@ -34,7 +34,7 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
   const [agentProfile, setAgentProfile] = useState('readonly');
   const [fixNamespacesText, setFixNamespacesText] = useState('');
   // The chart is pinned to the server's own release, so agent and server match.
-  const { version: serverVersion } = useSystemStatus();
+  const { version: serverVersion, actionSigningPublicKey } = useSystemStatus();
   // Whether this server accepts kubeconfig clusters (off on the hosted service): unknown counts as no.
   const [kubeconfigClusters, setKubeconfigClusters] = useState(false);
 
@@ -226,7 +226,7 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
           const tok = registeredAgentCluster.agent_token;
           const cname = registeredAgentCluster.name || name || 'Cluster';
           // The token is typed at a hidden prompt, never put in a command line (shell history, process list).
-          const cliCmd = standaloneAgentCommand({ saasUrl: baseOrigin, clusterName: cname, clusterId: cid });
+          const cliCmd = standaloneAgentCommand({ saasUrl: baseOrigin, clusterName: cname, clusterId: cid, actionSigningPublicKey });
           const secretCmd = tokenSecretCommand();
           const { namespaces: fixNamespaces, invalid: badNamespaces } = parseNamespaces(fixNamespacesText);
           const namespacesNeeded = agentProfile === 'remediation-namespaced' && (fixNamespaces.length === 0 || badNamespaces.length > 0);
@@ -237,6 +237,7 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
             profile: agentProfile,
             namespaces: fixNamespaces,
             version: agentChartVersion(serverVersion),
+            actionSigningPublicKey,
           });
           const profileChoices = [
             ['readonly', 'Read-only (recommended)', 'Monitors and diagnoses every namespace. Changes nothing; fixes are shown as commands to run yourself.'],

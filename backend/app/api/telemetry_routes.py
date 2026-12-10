@@ -16,6 +16,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.api.auth import require_stream_user
 from app.config import settings
+from app.core.action_signing import ed25519_signature_fields
 from app.core.cache import response_cache
 from app.core.observability import metrics_registry
 from app.core.security import validate_k8s_name
@@ -799,7 +800,9 @@ def _dispatch_pending_actions_sync(
             "target_memory_limit": act.target_memory_limit,
             "queued_at": act.queued_at,
         }
+        # HMAC for agents before 1.6.0; agents with the public key check only the Ed25519 signature.
         action_item["signature"] = sign_remediation_action(action_item, provided_hash)
+        action_item.update(ed25519_signature_fields(action_item, provided_hash))
         pending_actions.append(action_item)
         act.status = "DISPATCHED"
         act.dispatched_at = datetime.now(timezone.utc).isoformat()

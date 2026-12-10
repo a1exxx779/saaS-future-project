@@ -1,0 +1,155 @@
+"""Ed25519 signatures on the fixes the server sends to agents.
+
+The server signs each dispatched fix with a private key it reads from ACTION_SIGNING_PRIVATE_KEY, never from the
+database, and agents check the signature with the matching public key (the chart's actionSigningPublicKey). So a
+copy of the database is not enough to make an agent run a fix: the older HMAC signature is keyed on the cluster
+token's hash, which the database holds.
+
+The signed message is built the same way in the agent (push_agent.ed25519_action_message). It covers every field the
+agent acts on, the hash of the cluster's token (so a fix signed for one cluster is refused by every other), an expiry
+and the key id. Change both together.
+
+Generate a key pair with `python -m app.core.action_signing generate`.
+"""
+
+from __future__ import annotations
+
+import base64
+import binascii
+import hashlib
+import json
+import logging
+import os
+import sys
+import time
+from functools import lru_cache
+from typing import Any, Optional
+
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from app.core.secret_policy import is_dev_environment
+
+logger = logging.getLogger("action_signing")
+
+PRIVATE_KEY_ENV = "ACTION_SIGNING_PRIVATE_KEY"
+TTL_ENV = "ACTION_SIGNATURE_TTL_SECONDS"
+DEFAULT_TTL_SECONDS = 900
+MESSAGE_PREFIX = b"zelqora-action-v1\n"
+
+
+class ActionSigningConfigError(RuntimeError):
+    """ACTION_SIGNING_PRIVATE_KEY is set but is not a base64 Ed25519 private key."""
+
+
+def public_key_text(public_raw: bytes) -> str:
+    return base64.b64encode(public_raw).decode("ascii")
+
+
+def key_id_for(public_raw: bytes) -> str:
+    """A short id for a public key, sent with each signature so an agent with several keys knows which to use."""
+    return hashlib.sha256(public_raw).hexdigest()[:16]
+
+
+@lru_cache(maxsize=4)
+def _load_key(raw_value: str) -> tuple[Ed25519PrivateKey, bytes]:
+    try:
+        seed = base64.b64decode(raw_value.strip(), validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise ActionSigningConfigError(f"{PRIVATE_KEY_ENV} is not valid base64") from exc
+    if len(seed) != 32:
+        raise ActionSigningConfigError(f"{PRIVATE_KEY_ENV} must be 32 bytes (base64), got {len(seed)}")
+    key = Ed25519PrivateKey.from_private_bytes(seed)
+    public_raw = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    return key, public_raw
+
+
+def _signing_key() -> Optional[tuple[Ed25519PrivateKey, bytes]]:
+    raw_value = os.getenv(PRIVATE_KEY_ENV, "").strip()
+    if not raw_value:
+        return None
+    return _load_key(raw_value)
+
+
+def signing_public_key() -> Optional[str]:
+    """The base64 public key agents check fixes with, or None when the server has no signing key."""
+    loaded = _signing_key()
+    return public_key_text(loaded[1]) if loaded else None
+
+
+def signature_ttl_seconds() -> int:
+    """How long a signed fix stays valid (ACTION_SIGNATURE_TTL_SECONDS, 60 to 3600, default 900)."""
+    try:
+        value = int(os.getenv(TTL_ENV, str(DEFAULT_TTL_SECONDS)))
+    except ValueError:
+        return DEFAULT_TTL_SECONDS
+    return min(max(value, 60), 3600)
+
+
+def check_action_signing_config() -> None:
+    """At startup: refuses a malformed key; warns when fixes go out without an Ed25519 signature."""
+    loaded = _signing_key()
+    if loaded:
+        logger.info("Fixes sent to agents are signed with Ed25519 key %s.", key_id_for(loaded[1]))
+        return
+    if not is_dev_environment():
+        logger.warning(
+            "%s is not set: fixes sent to agents carry only the HMAC signature, which anyone with a copy of the "
+            "database can forge. Generate a key with `python -m app.core.action_signing generate`.",
+            PRIVATE_KEY_ENV,
+        )
+
+
+def action_message(action: dict[str, Any], token_hash: str) -> bytes:
+    """The exact bytes signed for one fix. Defaults match what the agent uses when a field is missing."""
+    body = {
+        "action_id": str(action.get("action_id") or ""),
+        "action_type": str(action.get("action_type") or "restart"),
+        "cluster_id": str(action.get("cluster_id") or ""),
+        "expires_at": int(action["expires_at"]),
+        "key_id": str(action.get("key_id") or ""),
+        "namespace": str(action.get("namespace") or "default"),
+        "pod_name": str(action.get("pod_name") or ""),
+        "target_memory_limit": str(action.get("target_memory_limit") or ""),
+        "token_hash": token_hash,
+    }
+    return MESSAGE_PREFIX + json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
+
+
+def ed25519_signature_fields(action: dict[str, Any], token_hash: str, now: Optional[float] = None) -> dict[str, Any]:
+    """The fields to add to a dispatched fix: expires_at, key_id and signature_ed25519. Empty without a key."""
+    loaded = _signing_key()
+    if not loaded:
+        return {}
+    key, public_raw = loaded
+    fields = {
+        "expires_at": int(now if now is not None else time.time()) + signature_ttl_seconds(),
+        "key_id": key_id_for(public_raw),
+    }
+    signature = key.sign(action_message({**action, **fields}, token_hash))
+    return {**fields, "signature_ed25519": base64.b64encode(signature).decode("ascii")}
+
+
+def generate_key_pair() -> tuple[str, str]:
+    """A new (private, public) pair, both base64 of the raw 32-byte keys."""
+    key = Ed25519PrivateKey.generate()
+    private_raw = key.private_bytes(
+        serialization.Encoding.Raw, serialization.PrivateFormat.Raw, serialization.NoEncryption()
+    )
+    public_raw = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    return base64.b64encode(private_raw).decode("ascii"), public_key_text(public_raw)
+
+
+def main(argv: list[str]) -> int:
+    if argv != ["generate"]:
+        print("usage: python -m app.core.action_signing generate", file=sys.stderr)
+        return 2
+    private_text, public_text = generate_key_pair()
+    print(f"{PRIVATE_KEY_ENV}={private_text}")
+    print(f"# Public key for agents (chart value actionSigningPublicKey), key id {key_id_for(base64.b64decode(public_text))}:")
+    print(public_text)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))
