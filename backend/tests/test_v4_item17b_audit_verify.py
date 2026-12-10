@@ -18,14 +18,17 @@ from sqlalchemy import text
 from sqlalchemy.orm import Query
 
 from app.core.security import create_access_token, get_password_hash
+from app.core.time_utils import utc_now
 from app.db.audit_guard import audit_maintenance_window, purge_audit_logs_for_orgs
 from app.db.database import SessionLocal
-from app.db.models import AuditChainCheckpointDB, AuditLogDB, UserDB
+from app.db.models import AuditLogDB, UserDB
 from app.main import app
 from app.services import audit_anchor
 from app.services.audit import compute_audit_entry_hash_v2, record_audit_event, verify_org_audit_chain
 from app.services.audit_anchor import (
+    _checkpoint_row,
     build_audit_anchor,
+    full_check_due,
     load_checkpoint,
     verify_all_audit_chains_full,
     verify_audit_chain,
@@ -59,10 +62,6 @@ def _tamper(db, sql, params):
     with audit_maintenance_window(db, reason="test: simulate owner-level tampering"):
         db.execute(text(sql), params)
     db.expire_all()
-
-
-def _checkpoint_row(db, org_id):
-    return db.query(AuditChainCheckpointDB).filter(AuditChainCheckpointDB.org_id == org_id).first()
 
 
 # --------------------------------------------------------------------------- appending
@@ -145,16 +144,16 @@ def test_an_entry_added_since_the_checkpoint_and_edited_is_found(org):
     with SessionLocal() as db:
         _record(db, org, 4)
         build_audit_anchor(db, org)
-        added = _record(db, org, 2, start=4)
-        _tamper(db, "UPDATE audit_logs SET details = 'evil' WHERE id = :id", {"id": added[0].id})
+        edited = _record(db, org, 2, start=4)[0].id
+        _tamper(db, "UPDATE audit_logs SET details = 'evil' WHERE id = :id", {"id": edited})
         result = verify_audit_chain(db, org)
     assert result["valid"] is False
-    assert (result["reason"], result["broken_at_id"]) == ("ENTRY_HASH_MISMATCH", added[0].id)
+    assert (result["reason"], result["broken_at_id"]) == ("ENTRY_HASH_MISMATCH", edited)
 
 
 def test_an_old_entry_edited_without_rehashing_is_found_by_the_full_check(org):
-    """The trade-off of checking from the checkpoint: an entry before it, edited without recomputing any hash, is found
-    by the full check (`full=true`, the worker's daily check), not by the check from the checkpoint."""
+    """The trade-off of checking from the checkpoint: a change before it that keeps the entry count is found by the full
+    check (`full=true`, the worker's daily check), not by the check from the checkpoint."""
     with SessionLocal() as db:
         rows = _record(db, org, 4)
         build_audit_anchor(db, org)
@@ -238,14 +237,87 @@ def test_a_checkpoint_signed_with_another_key_is_ignored(org, monkeypatch):
         assert verify_audit_chain(db, org)["mode"] == "full"
 
 
-def test_a_broken_chain_leaves_the_previous_checkpoint(org):
+def test_an_old_entry_deleted_and_replaced_is_found_by_the_full_check(org):
+    """Deleting an entry before the checkpoint and inserting another keeps the count: the full check finds it."""
+    with SessionLocal() as db:
+        ids = [r.id for r in _record(db, org, 4)]
+        build_audit_anchor(db, org)
+        created_at = utc_now() - timedelta(days=1)
+        entry_id = f"aud-{uuid.uuid4().hex[:10]}"
+        dangling = "v2:" + "2" * 64
+        forged_hash = compute_audit_entry_hash_v2(
+            entry_id=entry_id, org_id=org, actor_id=None, actor_email=None, action="FORGED", target=None,
+            result="SUCCESS", ip_address=None, details=None, created_at=created_at, prev_hash=dangling,
+        )
+        with audit_maintenance_window(db, reason="test: simulate owner-level replacement"):
+            db.execute(text("DELETE FROM audit_logs WHERE id = :id"), {"id": ids[1]})
+            db.execute(
+                text(
+                    "INSERT INTO audit_logs (id, org_id, action, result, prev_hash, entry_hash, created_at) "
+                    "VALUES (:i, :o, 'FORGED', 'SUCCESS', :p, :h, :c)"
+                ),
+                {"i": entry_id, "o": org, "p": dangling, "h": forged_hash, "c": created_at.isoformat()},
+            )
+        db.expire_all()
+        assert verify_audit_chain(db, org)["valid"] is True
+        assert verify_audit_chain(db, org, full=True)["valid"] is False
+
+
+def test_a_broken_chain_stays_reported_after_the_full_check_finds_it(org):
+    """Once a full check finds the chain broken, the checkpoint is dropped: later checks and anchors are full ones and
+    keep saying broken, instead of checking from the checkpoint and calling the chain valid again."""
     with SessionLocal() as db:
         rows = _record(db, org, 3)
-        first = build_audit_anchor(db, org)
+        build_audit_anchor(db, org)
         _tamper(db, "UPDATE audit_logs SET details = 'evil' WHERE id = :id", {"id": rows[0].id})
-        broken = build_audit_anchor(db, org, full=True)
-        assert broken["chain_valid"] is False
-        assert load_checkpoint(db, org)["head_hash"] == first["head_hash"]
+        assert verify_audit_chain(db, org)["valid"] is True  # before the full check: the known trade-off
+        assert verify_all_audit_chains_full(db, only_due=False).count(org) == 1
+        assert _checkpoint_row(db, org) is None
+        again = verify_audit_chain(db, org)
+        assert (again["mode"], again["valid"]) == ("full", False)
+        assert build_audit_anchor(db, org)["chain_valid"] is False
+        assert _checkpoint_row(db, org) is None
+
+
+def test_the_full_check_is_due_by_its_stored_time_not_the_workers_uptime(org):
+    with SessionLocal() as db:
+        _record(db, org, 2)
+        assert full_check_due(db, org)  # never checked in full
+        build_audit_anchor(db, org)  # no checkpoint yet: the check behind it is a full one
+        row = _checkpoint_row(db, org)
+        assert row.full_verified_at is not None
+        assert not full_check_due(db, org)
+        checked_at = row.full_verified_at
+        _record(db, org, 1, start=2)
+        build_audit_anchor(db, org)  # from the checkpoint: keeps the time of the last full check
+        db.expire_all()
+        assert _checkpoint_row(db, org).full_verified_at == checked_at
+        assert verify_audit_chain(db, org)["checkpoint"]["full_verified_at"] is not None
+
+        row = _checkpoint_row(db, org)
+        row.full_verified_at = utc_now() - timedelta(hours=25)
+        db.commit()
+        assert full_check_due(db, org)
+        assert org not in verify_all_audit_chains_full(db)  # due: checked in full, and valid
+        db.expire_all()
+        assert not full_check_due(db, org)  # the worker's pass checked it and stored the time
+
+
+def test_two_processes_saving_the_first_checkpoint_dont_fail(org, monkeypatch):
+    with SessionLocal() as db:
+        _record(db, org, 2)
+        anchor = build_audit_anchor(db, org)
+        real = audit_anchor._checkpoint_row
+        calls = {"n": 0}
+
+        def stale_first_lookup(session, org_id):
+            calls["n"] += 1
+            return None if calls["n"] == 1 else real(session, org_id)  # the other process's row isn't seen yet
+
+        monkeypatch.setattr(audit_anchor, "_checkpoint_row", stale_first_lookup)
+        audit_anchor.save_checkpoint(db, anchor)
+        monkeypatch.undo()
+        assert load_checkpoint(db, org)["head_hash"] == anchor["head_hash"]
 
 
 def test_the_maintenance_purge_removes_the_checkpoint(org):
@@ -288,18 +360,24 @@ def test_the_verify_endpoint_checks_from_the_checkpoint_unless_full(org):
     assert quick["chain_head_hash"] == full["chain_head_hash"]
 
 
-def test_the_worker_runs_the_full_check_daily(monkeypatch):
-    monkeypatch.delenv("AUDIT_FULL_VERIFY_HOURS", raising=False)
+def test_the_worker_checks_for_due_full_checks_hourly_from_soon_after_startup():
+    """The hours-long jobs first run minutes after the worker starts: an interval job's first run is otherwise one
+    interval later, so a worker restarted more often would never run them."""
     poller = ClusterPollerService(poll_interval_seconds=60)
 
     async def scheduled():
         poller.start()
         try:
-            return poller.scheduler.get_job("audit_full_verify").trigger.interval.total_seconds()
+            jobs = {name: poller.scheduler.get_job(name) for name in ("audit_full_verify", "metrics_retention_purge")}
+            return {name: (job.trigger.interval.total_seconds(), job.next_run_time) for name, job in jobs.items()}
         finally:
             poller.stop()
 
-    assert asyncio.run(scheduled()) == 24 * 3600
+    jobs = asyncio.run(scheduled())
+    assert jobs["audit_full_verify"][0] == 3600
+    assert jobs["metrics_retention_purge"][0] == 6 * 3600
+    for _interval, next_run in jobs.values():
+        assert next_run - utc_now() <= timedelta(minutes=6)
 
 
 def test_the_worker_counts_broken_chains(org, monkeypatch):

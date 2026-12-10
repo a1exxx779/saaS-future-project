@@ -30,6 +30,7 @@ def upgrade() -> None:
             "audit_chain_checkpoints",
             sa.Column("org_id", sa.String(), nullable=False),
             sa.Column("anchor_json", sa.Text(), nullable=False),
+            sa.Column("full_verified_at", UTCDateTime(), nullable=True),
             sa.Column("updated_at", UTCDateTime(), nullable=True),
             sa.ForeignKeyConstraint(["org_id"], ["organizations.id"], name="fk_audit_chain_checkpoints_org_id"),
             sa.PrimaryKeyConstraint("org_id"),

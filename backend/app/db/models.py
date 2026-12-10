@@ -334,6 +334,9 @@ class AuditChainCheckpointDB(Base):
 
     org_id = Column(String, ForeignKey("organizations.id", name="fk_audit_chain_checkpoints_org_id"), primary_key=True)
     anchor_json = Column(Text, nullable=False)
+    # The last full check of the org's chain (re-hashing every entry): the worker runs one when it is older than
+    # AUDIT_FULL_VERIFY_HOURS, so restarts don't postpone it. NULL: never.
+    full_verified_at = Column(UTCDateTime, nullable=True)
     updated_at = Column(UTCDateTime, default=utc_now, onupdate=utc_now)
 
 

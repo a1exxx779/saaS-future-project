@@ -113,6 +113,8 @@ def ensure_partitions(conn, today: Optional[date] = None, days_ahead: int = DAYS
                 conn.execute(text(create_day_partition_sql(day)))
             created.append(name)
         except SQLAlchemyError as exc:
+            if name in existing_partitions(conn):
+                continue  # another worker created it at the same moment
             logger.warning("Could not create snapshot partition %s (its rows stay in %s): %s", name, DEFAULT_PARTITION, exc)
     if created:
         logger.info("Created telemetry snapshot partitions: %s", ", ".join(created))
@@ -125,16 +127,16 @@ def drop_expired_partitions(conn, cutoff: datetime) -> int:
     if not is_partitioned(conn):
         return 0
     dropped: list[str] = []
-    rows = 0
     for name in existing_partitions(conn):
         day = partition_day(name)
         if day is None:
             continue
-        day_end = datetime.combine(day + timedelta(days=1), time.min, tzinfo=timezone.utc)
-        if day_end <= cutoff:
-            rows += conn.execute(text(f'SELECT count(*) FROM "{name}"')).scalar() or 0
-            conn.execute(text(f'DROP TABLE IF EXISTS "{name}"'))
+        if datetime.combine(day + timedelta(days=1), time.min, tzinfo=timezone.utc) <= cutoff:
             dropped.append(name)
+    # Counted before the first DROP: a DROP locks the whole table until the caller commits, so nothing slow runs after.
+    rows = sum(conn.execute(text(f'SELECT count(*) FROM "{name}"')).scalar() or 0 for name in dropped)
+    for name in dropped:
+        conn.execute(text(f'DROP TABLE IF EXISTS "{name}"'))
     if dropped:
         logger.info("Dropped expired telemetry snapshot partitions (%d rows): %s", rows, ", ".join(dropped))
     return rows

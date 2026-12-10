@@ -3,7 +3,7 @@ import contextlib
 import json
 import logging
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from starlette.concurrency import run_in_threadpool
@@ -20,7 +20,6 @@ from app.k8s.collector import K8sClusterCollector
 from app.models.schemas import ClusterOverview, NamespaceUsage, NodeStatus, PodIssue
 from app.services.alerting import alert_for_agent_offline, alert_for_incident, schedule_alerts
 from app.services.audit_anchor import (
-    audit_full_verify_hours,
     build_all_audit_anchors,
     deliver_audit_anchors,
     verify_all_audit_chains_full,
@@ -36,6 +35,9 @@ from app.services.metrics_trend import purge_expired_metrics
 from app.services.stale_fixes import expire_stale_fixes, expired_event, stored_deployments
 
 logger = logging.getLogger("cluster_poller")
+
+# Jobs whose interval is hours (retention, the full audit check) first run this long after the worker starts.
+STARTUP_JOB_DELAY_MINUTES = 5
 
 
 class ClusterPollerService:
@@ -61,7 +63,16 @@ class ClusterPollerService:
     def start(self):
         if not self.is_running:
             self.scheduler.add_job(self.poll_all_clusters, "interval", seconds=self.poll_interval, id="k8s_cluster_poller", replace_existing=True)
-            self.scheduler.add_job(self.purge_expired_metrics_job, "interval", hours=6, id="metrics_retention_purge", replace_existing=True)
+            # First run soon after startup: an interval job's first run is one interval after the start, so a worker
+            # restarted more often than every 6 hours (deploys, crashes) would never purge (v4 item 17).
+            self.scheduler.add_job(
+                self.purge_expired_metrics_job,
+                "interval",
+                hours=6,
+                id="metrics_retention_purge",
+                replace_existing=True,
+                next_run_time=datetime.now(timezone.utc) + timedelta(minutes=STARTUP_JOB_DELAY_MINUTES),
+            )
             # PostgreSQL: the coming days' snapshot partitions, made at startup and checked every hour (v4 item 17).
             self.scheduler.add_job(
                 self.snapshot_partitions_job,
@@ -87,15 +98,17 @@ class ClusterPollerService:
                 id="audit_chain_anchor",
                 replace_existing=True,
             )
-            # The anchors above check each chain from its signed checkpoint; this re-hashes every record (v4 item 17).
+            # The anchors above check each chain from its signed checkpoint; this re-hashes every record of each org
+            # whose last full check (stored, so restarts don't postpone it) is older than AUDIT_FULL_VERIFY_HOURS.
             self.scheduler.add_job(
                 self.audit_full_verify_job,
                 "interval",
-                hours=audit_full_verify_hours(),
+                hours=1,
                 id="audit_full_verify",
                 replace_existing=True,
                 max_instances=1,
                 coalesce=True,
+                next_run_time=datetime.now(timezone.utc) + timedelta(minutes=STARTUP_JOB_DELAY_MINUTES),
             )
             self.scheduler.start()
             self.is_running = True
