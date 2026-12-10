@@ -33,7 +33,7 @@ from app.db.models import (
     utc_now_str,
 )
 from app.services.audit import get_client_ip, record_audit_event
-from app.services.remediation_policy import record_incident_event
+from app.services.remediation_policy import record_incident_event, runs_no_agent_demo, simulate_demo_fix
 from app.services.stale_fixes import expire_if_stale
 
 logger = logging.getLogger(__name__)
@@ -365,6 +365,10 @@ def apply_slack_action_decision(
         details=f"Slack interactive {decision} by {slack_user}",
         ts=now_iso,
     )
+    if decision == "approve":
+        cluster = db.query(ClusterDB).filter(ClusterDB.id == act.cluster_id).first()
+        if runs_no_agent_demo(cluster):
+            simulate_demo_fix(db, act.cluster_id, act.pod_name, act, utc_now_str())
     db.commit()
     record_audit_event(
         db,

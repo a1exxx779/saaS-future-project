@@ -7,7 +7,7 @@ from typing import Any, Optional
 
 from sqlalchemy.orm import Session
 
-from app.db.models import ClusterDB, IncidentEventDB, RemediationActionDB, RemediationPolicyDB
+from app.db.models import ClusterDB, IncidentDB, IncidentEventDB, RemediationActionDB, RemediationPolicyDB
 from app.services.ai_gateway import _resolve_ai_config
 from app.services.fix_planner import same_workload
 from app.services.organizations import require_org_id
@@ -269,6 +269,29 @@ def record_incident_event(
             ts=ts or datetime.now(timezone.utc).isoformat(),
         )
     )
+
+
+DEMO_SIMULATED = "Demo cluster: the fix was simulated; nothing ran in a real cluster."
+
+
+def runs_no_agent_demo(cluster: Optional[ClusterDB]) -> bool:
+    """A demo cluster no agent pushes to: its fixes are simulated. (A demo cluster an agent pushes to gets them
+    dispatched like any agent cluster.)"""
+    return bool(cluster is not None and cluster.is_mock and not cluster.last_telemetry_pushed_at)
+
+
+def simulate_demo_fix(db: Session, cluster_id: str, pod_name: str, act: Optional[RemediationActionDB], now: str) -> None:
+    """On a demo cluster a fix 'runs' at once: the workload's open incidents resolve and a PENDING fix becomes
+    SIMULATED. No agent runs there, so without this an approved fix would wait forever. The caller commits."""
+    open_incs = db.query(IncidentDB).filter(IncidentDB.cluster_id == cluster_id, IncidentDB.status == "ACTIVE").all()
+    for inc in open_incs:
+        if pod_name in ("target-workload", "all") or same_workload(inc.pod_name, pod_name):
+            inc.status = "RESOLVED"
+            inc.resolved_at = now
+    if act is not None and act.status == "PENDING":
+        act.status = "SIMULATED"
+        act.completed_at = now
+        act.verification_details = DEMO_SIMULATED
 
 
 # Raising memory again and again usually means a leak: the limit only buys time, and each raise takes more of the node.

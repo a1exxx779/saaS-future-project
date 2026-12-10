@@ -236,6 +236,7 @@ def test_approving_a_fix_whose_deployment_moved_on_is_refused(cluster):
 
 def test_approving_a_current_fix_works(cluster):
     _incident(cluster)
+    _push(cluster, [_issue()], deployments=_deployments("3"))  # an agent reports this cluster: it runs the fix
     act_id = _action(cluster, "PENDING_APPROVAL", action="rollback", revision="3")
     assert client.post(f"/api/v1/remediations/{act_id}/approve").status_code == 200
     assert _status(act_id)[0] == "PENDING"
