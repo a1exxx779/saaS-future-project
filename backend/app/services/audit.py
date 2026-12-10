@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import os
 import threading
 from datetime import datetime
 from typing import Any, Optional
@@ -14,6 +13,7 @@ from fastapi import Request
 from sqlalchemy import event, inspect, text
 from sqlalchemy.orm import Session
 
+from app.core.client_ip import client_ip
 from app.core.time_utils import format_utc_iso, utc_now
 from app.db.models import AuditLogDB, gen_uuid
 from app.services.organizations import require_org_id
@@ -26,19 +26,8 @@ _AUDIT_CHAIN_LOCK = threading.RLock()
 
 
 def get_client_ip(request: Optional[Request]) -> Optional[str]:
-    """Extracts the client IP address, honoring X-Forwarded-For only from trusted proxies."""
-    if not request:
-        return None
-    peer_ip = request.client.host if request.client else None
-    trusted_proxies = {
-        p.strip()
-        for p in os.getenv("TRUSTED_PROXY_IPS", "127.0.0.1,::1").split(",")
-        if p.strip()
-    }
-    forwarded = request.headers.get("X-Forwarded-For")
-    if forwarded and peer_ip and ("*" in trusted_proxies or peer_ip in trusted_proxies):
-        return forwarded.split(",")[0].strip()
-    return peer_ip
+    """The client's IP address, from X-Forwarded-For only through trusted proxies (app.core.client_ip)."""
+    return client_ip(request)
 
 
 def compute_audit_entry_hash(

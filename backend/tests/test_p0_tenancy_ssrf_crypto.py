@@ -5,10 +5,10 @@ import os
 import sys
 import uuid
 from datetime import datetime, timedelta, timezone
-from unittest.mock import MagicMock
 
 import pytest
 from fastapi.testclient import TestClient
+from starlette.requests import Request
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
@@ -325,15 +325,20 @@ def test_rate_limiter_ignores_untrusted_forwarded_for(monkeypatch):
 
     monkeypatch.setenv("TRUSTED_PROXY_IPS", "127.0.0.1")
 
-    untrusted_req = MagicMock()
-    untrusted_req.client = MagicMock(host="198.51.100.42")
-    untrusted_req.headers = {"X-Forwarded-For": "203.0.113.99"}
+    untrusted_req = Request(
+        {"type": "http", "headers": [(b"x-forwarded-for", b"203.0.113.99")], "client": ("198.51.100.42", 40000)}
+    )
     assert RateLimitMiddleware._resolve_client_ip(untrusted_req) == "198.51.100.42"
     assert get_client_ip(untrusted_req) == "198.51.100.42"
 
-    trusted_req = MagicMock()
-    trusted_req.client = MagicMock(host="127.0.0.1")
-    trusted_req.headers = {"X-Forwarded-For": "203.0.113.99, 10.0.0.1"}
+    # Through a trusted proxy, the address it appended (the rightmost) is the client: entries further left were
+    # written by the client. 10.0.0.1 is the client here unless it is a trusted proxy itself (item 26, part A).
+    trusted_req = Request(
+        {"type": "http", "headers": [(b"x-forwarded-for", b"203.0.113.99, 10.0.0.1")], "client": ("127.0.0.1", 40000)}
+    )
+    assert RateLimitMiddleware._resolve_client_ip(trusted_req) == "10.0.0.1"
+    assert get_client_ip(trusted_req) == "10.0.0.1"
+    monkeypatch.setenv("TRUSTED_PROXY_IPS", "127.0.0.1,10.0.0.0/8")
     assert RateLimitMiddleware._resolve_client_ip(trusted_req) == "203.0.113.99"
     assert get_client_ip(trusted_req) == "203.0.113.99"
 
