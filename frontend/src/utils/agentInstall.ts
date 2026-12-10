@@ -33,6 +33,32 @@ export function parseNamespaces(text: string): { namespaces: string[]; invalid: 
   return { namespaces, invalid };
 }
 
+// Words a POSIX shell passes through unchanged, as Python's shlex.quote leaves them bare.
+const SHELL_SAFE = /^[A-Za-z0-9_@%+=:,./-]+$/;
+
+/**
+ * One shell word for any value (POSIX shells): bare when nothing in it is special, otherwise in single quotes,
+ * where nothing expands ($, backticks, ! and \ stay literal). A ' inside is written as '\''.
+ */
+export function shellQuote(value: string): string {
+  const s = String(value ?? '');
+  if (SHELL_SAFE.test(s)) return s;
+  return `'${s.replace(/'/g, `'\\''`)}'`;
+}
+
+/**
+ * A value for Helm's --set-string: a comma would start the next key and a leading { a list, so commas, braces and
+ * backslashes are escaped with a backslash, which Helm removes.
+ */
+export function helmSetValue(value: string): string {
+  return String(value ?? '').replace(/[\\,{}]/g, (c) => `\\${c}`);
+}
+
+/** One --set-string flag, quoted for the shell. --set-string keeps the value a string ("123", "true", "null"). */
+function helmSetString(key: string, value: string): string {
+  return `--set-string ${shellQuote(`${key}=${helmSetValue(value)}`)}`;
+}
+
 /** Reads a value into a shell variable without echoing it, so it stays out of the screen, history and process list. */
 function hiddenPrompt(variable: string): string {
   return `printf 'Agent token: '; stty -echo; read -r ${variable}; stty echo; echo`;
@@ -77,10 +103,10 @@ export function helmInstallCommand({
     `helm upgrade --install ${AGENT_RELEASE_NAME} ${AGENT_CHART_REF}`,
     ...(version ? [`--version ${version}`] : []),
     `--namespace ${AGENT_NAMESPACE}`,
-    `--set saasUrl="${saasUrl}"`,
+    helmSetString('saasUrl', saasUrl),
     `--set clusterTokenSecretName=${AGENT_TOKEN_SECRET}`,
-    ...(clusterId ? [`--set clusterId="${clusterId}"`] : []),
-    `--set clusterName="${clusterName}"`,
+    ...(clusterId ? [helmSetString('clusterId', clusterId)] : []),
+    helmSetString('clusterName', clusterName),
     `--set rbac.profile=${profile}`,
     ...(profile === 'remediation-namespaced' ? [`--set 'rbac.remediationNamespaces={${namespaces.join(',')}}'`] : []),
   ];
@@ -94,13 +120,24 @@ export interface StandaloneAgentOptions {
   interval?: number;
 }
 
+/** The agent.py command line (without the token, which it reads from CLUSTER_TOKEN). */
+export function agentRunCommand({ saasUrl, clusterName, clusterId, interval = 15 }: Partial<StandaloneAgentOptions>): string {
+  return [
+    'python3 agent.py',
+    ...(saasUrl ? [`--url ${shellQuote(saasUrl)}`] : []),
+    `--cluster ${shellQuote(clusterName || '')}`,
+    ...(clusterId ? [`--cluster-id ${shellQuote(clusterId)}`] : []),
+    `--interval ${Math.trunc(Number(interval)) || 15}`,
+  ].join(' ');
+}
+
+/** Downloads agent.py from the server. */
+export function agentDownloadCommand(saasUrl: string): string {
+  return `curl -fsSL ${shellQuote(`${saasUrl}/agent.py`)} -o agent.py`;
+}
+
 /** Runs agent.py outside the cluster with the local kubeconfig; the token is read at a hidden prompt into CLUSTER_TOKEN. */
 export function standaloneAgentCommand({ saasUrl, clusterName, clusterId, interval = 15 }: StandaloneAgentOptions): string {
-  const run = [
-    `python3 agent.py --url "${saasUrl}"`,
-    `--cluster "${clusterName}"`,
-    ...(clusterId ? [`--cluster-id "${clusterId}"`] : []),
-    `--interval ${interval}`,
-  ].join(' ');
-  return [`curl -fsSL ${saasUrl}/agent.py -o agent.py`, `${hiddenPrompt('CLUSTER_TOKEN')}; export CLUSTER_TOKEN`, run].join('\n');
+  const run = agentRunCommand({ saasUrl, clusterName, clusterId, interval });
+  return [agentDownloadCommand(saasUrl), `${hiddenPrompt('CLUSTER_TOKEN')}; export CLUSTER_TOKEN`, run].join('\n');
 }

@@ -83,7 +83,7 @@ describe('Pre-P3 PR C Frontend Hardening & P2 UI Wiring', () => {
     // Modal must NOT close immediately — must show one-time token, canonical Helm keys, and live heartbeat status
     expect(onClose).not.toHaveBeenCalled();
     expect(await screen.findByTestId('issued-agent-token')).toHaveTextContent('zq_live_secret_token_987654');
-    expect(screen.getByText(/--set saasUrl=/)).toBeInTheDocument();
+    expect(screen.getByText(/--set-string saasUrl=/)).toBeInTheDocument();
     // v4 item 8: the published OCI chart, not a path into a repo checkout
     expect(screen.getByText(/oci:\/\/ghcr\.io\/.+\/charts\/zelqora-agent/)).toBeInTheDocument();
     // v4 item 8, part B: the token is read into a Secret at a hidden prompt, never put on a command line

@@ -2,8 +2,11 @@ import { describe, it, expect } from 'vitest';
 import {
   AGENT_CHART_REF,
   agentChartVersion,
+  agentRunCommand,
   helmInstallCommand,
+  helmSetValue,
   parseNamespaces,
+  shellQuote,
   standaloneAgentCommand,
   tokenSecretCommand,
 } from '../utils/agentInstall';
@@ -14,7 +17,9 @@ describe('agent install command (v4 item 8)', () => {
     const cmd = helmInstallCommand({ saasUrl: 'https://z.example.com', clusterName: 'prod', clusterId: 'c-1' });
     expect(cmd.startsWith(`helm upgrade --install zelqora-agent ${AGENT_CHART_REF} `)).toBe(true);
     expect(cmd).toContain('--namespace zelqora-system');
-    expect(cmd).toContain('--set clusterId="c-1"');
+    expect(cmd).toContain('--set-string clusterId=c-1');
+    expect(cmd).toContain('--set-string clusterName=prod');
+    expect(cmd).toContain('--set-string saasUrl=https://z.example.com');
     expect(cmd).not.toContain('./charts/');
     expect(cmd).not.toContain('k8s-pulse');
   });
@@ -40,7 +45,7 @@ describe('agent install command (v4 item 8)', () => {
     expect(secret.split('\n').pop()).toBe('unset ZQ_TOKEN');
     const cli = standaloneAgentCommand({ saasUrl: 'https://z.example.com', clusterName: 'prod', clusterId: 'c-1' });
     expect(cli).toContain('read -r CLUSTER_TOKEN; stty echo; echo; export CLUSTER_TOKEN');
-    expect(cli).toContain('python3 agent.py --url "https://z.example.com" --cluster "prod" --cluster-id "c-1" --interval 15');
+    expect(cli).toContain('python3 agent.py --url https://z.example.com --cluster prod --cluster-id c-1 --interval 15');
     expect(cli).not.toContain('--token');
   });
 
@@ -59,6 +64,36 @@ describe('agent install command (v4 item 8)', () => {
     expect(agentChartVersion(null)).toBeNull();
     expect(helmInstallCommand({ saasUrl: 'u', clusterName: 'c', version: '1.14.1' })).toContain(' --version 1.14.1 ');
     expect(helmInstallCommand({ saasUrl: 'u', clusterName: 'c', version: null })).not.toContain('--version');
+  });
+
+  // v4 item 26, part F: a cluster name is typed by the user and goes into a command they paste into a shell.
+  it('quotes values for the shell so nothing in them expands or splits', () => {
+    expect(shellQuote('prod-eu.1')).toBe('prod-eu.1');
+    expect(shellQuote('')).toBe("''");
+    expect(shellQuote('my cluster')).toBe("'my cluster'");
+    expect(shellQuote('$(rm -rf ~)')).toBe("'$(rm -rf ~)'");
+    expect(shellQuote('a`id`b')).toBe("'a`id`b'");
+    expect(shellQuote("it's")).toBe("'it'\\''s'");
+    expect(shellQuote('$HOME')).toBe("'$HOME'");
+  });
+
+  it('escapes what Helm --set-string would treat as syntax', () => {
+    expect(helmSetValue('prod')).toBe('prod');
+    expect(helmSetValue('eu,prod')).toBe('eu\\,prod');
+    expect(helmSetValue('{a}')).toBe('\\{a\\}');
+    expect(helmSetValue('a\\b')).toBe('a\\\\b');
+  });
+
+  it('builds commands that survive a comma, $ or quote in the cluster name', () => {
+    const name = "eu,prod $(id) it's";
+    const helm = helmInstallCommand({ saasUrl: 'https://z.example.com', clusterName: name, clusterId: 'c-1' });
+    // One shell word, in single quotes; the comma escaped for Helm so it can't start a second key.
+    expect(helm).toContain("--set-string 'clusterName=eu\\,prod $(id) it'\\''s'");
+    expect(helm).not.toContain('"');
+    const cli = standaloneAgentCommand({ saasUrl: 'https://z.example.com', clusterName: name });
+    expect(cli).toContain("--cluster 'eu,prod $(id) it'\\''s'");
+    expect(agentRunCommand({ clusterName: 'a b', interval: 10 })).toBe("python3 agent.py --cluster 'a b' --interval 10");
+    expect(helmInstallCommand({ saasUrl: 'u', clusterName: '123' })).toContain('--set-string clusterName=123');
   });
 
   it('puts one flag per line for docs', () => {

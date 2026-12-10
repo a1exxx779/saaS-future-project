@@ -1,5 +1,6 @@
 import React from 'react';
 import { Check, Copy, Cpu, HardDrive, Lock, RefreshCw, Shield } from 'lucide-react';
+import { agentRunCommand } from '../../utils/agentInstall';
 import { formatUsage, withoutRequestsNote } from '../../utils/usage';
 
 export function ClusterEventsTab({ events = [] }) {
@@ -228,10 +229,10 @@ export function ClusterSecurityTab({
             fontSize: '0.8rem',
             color: '#38BDF8'
           }}>
-            <span>python3 agent.py --cluster &quot;{cluster.name}&quot; --interval 10</span>
+            <span>{agentRunCommand({ clusterName: cluster.name, interval: 10 })}</span>
             <button
               className="btn btn-secondary"
-              onClick={() => handleCopyCmd(`python3 agent.py --cluster "${cluster.name}" --interval 10`, 'agent_run_cmd')}
+              onClick={() => handleCopyCmd(agentRunCommand({ clusterName: cluster.name, interval: 10 }), 'agent_run_cmd')}
               style={{ padding: '3px 8px', fontSize: '0.75rem' }}
             >
               {copiedCmd === 'agent_run_cmd' ? <Check size={12} color="#4ADE80" /> : <Copy size={12} />}

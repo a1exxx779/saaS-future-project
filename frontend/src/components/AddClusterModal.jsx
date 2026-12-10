@@ -6,6 +6,8 @@ import { apiFetch } from '../api/client';
 import useSystemStatus from '../hooks/useSystemStatus';
 import {
   agentChartVersion,
+  agentDownloadCommand,
+  agentRunCommand,
   helmInstallCommand,
   parseNamespaces,
   standaloneAgentCommand,
@@ -182,7 +184,7 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
     setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 2000);
   };
 
-  const agentPreviewCommand = `curl -fsSL ${baseOrigin}/agent.py -o agent.py && python3 agent.py --url "${baseOrigin}" --cluster "${name || 'My-K8s-Cluster'}" --interval 15`;
+  const agentPreviewCommand = `${agentDownloadCommand(baseOrigin)} && ${agentRunCommand({ saasUrl: baseOrigin, clusterName: name || 'My-K8s-Cluster', interval: 15 })}`;
 
   return (
     <Modal
