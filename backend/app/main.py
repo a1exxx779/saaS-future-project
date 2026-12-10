@@ -269,6 +269,8 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    # Paginated lists (GET /clusters) put the total and the next page in these headers.
+    expose_headers=["X-Total-Count", "Link"],
 )
 
 app.include_router(router, prefix="/api/v1")

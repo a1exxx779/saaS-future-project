@@ -7,6 +7,12 @@ from typing import Any, Optional
 logger = logging.getLogger("response_cache")
 
 
+def clusters_list_key(org_id: str, page: Optional[str] = None) -> str:
+    """Cache key of an org's cluster list; each page is `<key>:<page>`, so invalidating the org's list drops them all."""
+    key = f"clusters_list_{org_id}"
+    return f"{key}:{page}" if page else key
+
+
 class InMemoryCache:
     def __init__(self, default_ttl_seconds: int = 15):
         self.default_ttl = default_ttl_seconds
@@ -30,14 +36,14 @@ class InMemoryCache:
         self._cache.pop(key, None)
 
     def invalidate_cluster(self, cluster_id: str, org_id: Optional[str] = None):
-        """Invalidates only cache entries belonging to a specific cluster (and its org's list view)."""
-        list_key = f"clusters_list_{org_id}" if org_id else None
+        """Invalidates only cache entries belonging to a specific cluster (and every page of its org's list view)."""
+        list_key = clusters_list_key(org_id) if org_id else None
         keys_to_delete = [
             k
             for k in list(self._cache.keys())
             if k.endswith(f"_{cluster_id}")
             or f"_{cluster_id}_" in k
-            or (list_key and k == list_key)
+            or (list_key and (k == list_key or k.startswith(list_key + ":")))
             or (list_key is None and k.startswith("clusters_list_"))
         ]
         for k in keys_to_delete:
@@ -126,7 +132,12 @@ class SharedResponseCache(InMemoryCache):
         if client is None:
             return super().invalidate_cluster(cluster_id, org_id)
         cid = _glob_escape(cluster_id)
-        patterns = [f"*_{cid}", f"*_{cid}_*", f"clusters_list_{_glob_escape(org_id)}" if org_id else "clusters_list_*"]
+        patterns = [f"*_{cid}", f"*_{cid}_*"]
+        if org_id:
+            list_key = _glob_escape(clusters_list_key(org_id))
+            patterns += [list_key, list_key + ":*"]
+        else:
+            patterns.append("clusters_list_*")
         try:
             self._delete_matching(client, patterns)
         except Exception as exc:

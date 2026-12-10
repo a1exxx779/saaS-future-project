@@ -139,12 +139,12 @@ Last verified: 2026-12-09 against `main` at `9190da3`. Each entry is marked:
 - **Outbound-only agent.** Customer clusters need no inbound access; actions are pulled with the push response and HMAC-signed. Evidence: `telemetry_routes.py`, the agent.
 - **One function decides the fix** (`fix_planner.plan_fix`). UI, copilot, auto-heal and API all use it, and an LLM never chooses the action. Recorded as issue #75, item 23 (2026-12).
 - **AI actions wait for approval by default**; a person's own request runs directly when no policy is saved (`remediation_policy.py`).
+- **`GET /clusters` is paginated**: `limit` (default 100, max 500) and `offset`, oldest first, with `X-Total-Count` and `Link: rel="next"`; the body stays a plain list. Each page is cached as `clusters_list_<org>:<offset>:<limit>` and invalidating the org's list drops every page. The UI follows the pages (`frontend/src/api/clusterPages.ts`). Issue #75, item 10 (2026-12).
 - **Not planned:** microservices, a server-side operator, a service mesh or an event bus (issue #75, "Explicitly not planned").
 
 ## Technical debt and inconsistencies (verified)
 - The agent exists twice (`agent/main.py` and `backend/app/agent/push_agent.py`); only a test keeps them identical (issue #75, item 18).
 - `config.Settings.CORS_ORIGINS = ["*"]` is dead. The real CORS list comes from the `CORS_ORIGINS` env var in `main.py`, with `allow_credentials=True`.
-- `GET /clusters` isn't paginated (issue #75, item 10).
 - Mixed naming: ZELQORA versus k8s-pulse (see Product).
 
 ## Important constraints
