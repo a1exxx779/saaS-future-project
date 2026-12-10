@@ -99,6 +99,11 @@ Clusters connected with a kubeconfig are read by the worker, up to `DIRECT_COLLE
 - Request bodies are capped at `MAX_REQUEST_BODY_BYTES` (default 6 MiB) inside the backend, chunked uploads included, not only by nginx.
 - Each signed Slack webhook is accepted once. Set `REDIS_URL` so this holds across all workers.
 
+#### Client addresses and rate limits
+- Rate limits, login lockout and the audit log use the client's address. Behind a reverse proxy it comes from `X-Forwarded-For`, which is only read when the connection comes from an address in `TRUSTED_PROXY_IPS` (addresses and networks, comma-separated; default `127.0.0.1,::1`). The header is read from the right: the first address that isn't a trusted proxy is the client, so entries a client writes itself are ignored. `*` trusts any peer as one proxy and takes the address it reports; use it only when every request comes through that proxy.
+- `docker compose` trusts private Docker addresses (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), where the frontend's nginx runs. Anyone who can reach the backend's port 8000 directly from a private address can therefore set their own address; in production, expose only the frontend, or set `TRUSTED_PROXY_IPS` to your proxy's address.
+- Limits per minute: sign-in, registration, token refresh and SSO 30 per client address; other API requests 600 per client address. Agent telemetry pushes are limited per agent token (120; an agent pushes 4 times a minute), so many agents can share one NAT address, up to 6000 pushes a minute from one address. An address whose pushes are refused for a missing or invalid token 30 times in a minute gets 429 for every push until the minute is over.
+
 #### Outbound alerts
 - Admins add alert destinations per organization on the **Alerts** page (or through `/api/v1/alerts/destinations`): Slack, Teams or Discord incoming webhooks, a generic JSON webhook, or email. Each picks a minimum severity, its clusters (all, or a list) and its events (new incident, agent offline). Operators can send a test message to a destination; viewers see the list and each destination's last delivery result.
 - Webhook URLs and recipient lists are stored encrypted with `ZELQORA_ENC_KEY`; the API only shows a masked hint. URLs are checked against the outbound-request rules (https, no private addresses) when saved and again when sent.

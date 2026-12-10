@@ -23,7 +23,7 @@ Machine: GitHub-hosted `ubuntu-latest` runner, Linux-7.0.0-1020-azure-x86_64-wit
    - `max(4, agents / 2)` dashboard reads run at the same time. One read is `GET /api/v1/clusters?limit=500` followed by `GET /api/v1/audit-logs/verify`, and its latency is the sum of both.
 3. Removes the org's data. With `--purge-audit` it also deletes the org's audit rows, through the logged maintenance path that is refused outside development and test environments.
 
-Each agent, reader and the setup client send from their own client address, so the per-IP rate limits measure nothing here. Any non-2xx response is counted under **Errors** and listed by request and status in the JSON (`failed_responses`).
+Each agent, reader and the setup client send from their own client address, so the rate limits measure nothing here. Any non-2xx response is counted under **Errors** and listed by request and status in the JSON (`failed_responses`).
 
 ## How to read the numbers
 
@@ -38,7 +38,7 @@ Each agent, reader and the setup client send from their own client address, so t
 ## Findings
 
 1. **At about 500 agents, one API process of this size is at its limit.** Agents push every 15 seconds by default (`--interval`, `POLL_INTERVAL`), so 500 agents send about 33 pushes per second. In the 500-agent PostgreSQL run, one process on 2 vCPUs completed about 28 pushes per second (1000 in 36 s) while also serving the reads. This is an estimate from an in-process run, not a measured production limit. Above a few hundred agents, run several API processes behind a load balancer; they need Redis to share the cache and the rate limits.
-2. **The per-IP push limit caps agents behind one NAT address at about 30.** `POST /api/v1/telemetry/push` is limited to 120 requests per minute per client IP (`RATE_LIMITS["push"]` in `backend/app/main.py`). An agent pushing every 15 seconds uses 4 of them, so a customer with more than about 30 clusters leaving through one NAT gateway gets 429 responses. Before per-actor addresses were added to the benchmark, it hit exactly this. Not changed in this PR. Possible fixes: count pushes per cluster token instead of per IP, or raise the push limit and rely on the token check.
+2. **The per-IP push limit caps agents behind one NAT address at about 30.** `POST /api/v1/telemetry/push` is limited to 120 requests per minute per client IP (`RATE_LIMITS["push"]` in `backend/app/main.py`). An agent pushing every 15 seconds uses 4 of them, so a customer with more than about 30 clusters leaving through one NAT gateway gets 429 responses. Before per-actor addresses were added to the benchmark, it hit exactly this. **Fixed after this baseline** (issue #75, item 26 part A): pushes are now limited per agent token, with a ceiling of 6000 a minute per address.
 3. **Audit verification is the slowest read.** See item 17 above; this baseline is the number that item should improve.
 
 ## Running it again

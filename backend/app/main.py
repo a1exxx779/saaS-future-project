@@ -90,45 +90,124 @@ class ObservabilityMiddleware(BaseHTTPMiddleware):
             reset_request_id(token)
 
 
-# Requests per client IP per minute, per bucket. There is deliberately no environment switch that raises these:
-# the test suite overrides this mapping from a conftest fixture instead.
-DEFAULT_RATE_LIMITS = {"auth": 30, "push": 120, "api": 600}
+# Requests per minute, per bucket. There is deliberately no environment switch that raises these: the test suite
+# overrides this mapping from a conftest fixture instead.
+#   auth         sign-in, registration, token refresh and SSO, per client IP
+#   api          every other API request, per client IP
+#   push         agent telemetry pushes, per agent token (an agent pushes every 15 s: 4 a minute)
+#   push_ip      agent telemetry pushes from one IP, whatever the token: many agents can share a NAT address
+#   push_denied  pushes from one IP refused for a missing or invalid token; past this, that IP's pushes get 429
+DEFAULT_RATE_LIMITS = {"auth": 30, "api": 600, "push": 120, "push_ip": 6000, "push_denied": 30}
 RATE_LIMITS = dict(DEFAULT_RATE_LIMITS)
+RATE_LIMIT_WINDOW_SECONDS = 60
+
+
+def _agent_token_key(request: Request) -> Optional[str]:
+    """A rate-limit key for the agent token a push carries (a hash: the token itself is never stored), or None."""
+    token = (request.headers.get("x-zelqora-agent-token") or request.headers.get("x-cluster-token") or "").strip()
+    return "agent-" + hashlib.sha256(token.encode()).hexdigest()[:32] if token else None
+
+
+def _too_many_requests() -> Response:
+    return Response(
+        content='{"detail": "Rate limit exceeded. Please retry later."}',
+        status_code=429,
+        media_type="application/json",
+    )
 
 
 class RateLimitMiddleware(BaseHTTPMiddleware):
+    """Fixed one-minute windows in Redis when REDIS_URL is set (shared by every API process), else in memory."""
+
     def __init__(self, app):
         super().__init__(app)
         self.requests = defaultdict(list)
         self._redis = None
+        self._last_prune = 0.0
 
-    async def _is_redis_rate_limited(
-        self, client_ip: str, bucket: str, limit: int, window: int = 60
-    ) -> bool | None:
-        """Checks distributed Redis fixed-window rate limits, returning None if Redis is unavailable."""
+    def _redis_key(self, key: str, bucket: str, window: int) -> str:
+        return f"zelqora:ratelimit:{bucket}:{key}:{int(time.time() // window)}"
+
+    def _redis_client(self):
         from app.config import settings
 
         if not settings.REDIS_URL:
             return None
-        try:
+        if self._redis is None:
             import redis.asyncio as aioredis
 
-            if self._redis is None:
-                self._redis = aioredis.from_url(
-                    settings.REDIS_URL,
-                    socket_connect_timeout=0.5,
-                    socket_timeout=0.5,
-                )
-            key = f"zelqora:ratelimit:{bucket}:{client_ip}:{int(time.time() // window)}"
-            count = await self._redis.incr(key)
+            self._redis = aioredis.from_url(settings.REDIS_URL, socket_connect_timeout=0.5, socket_timeout=0.5)
+        return self._redis
+
+    def _redis_failed(self, exc: Exception) -> None:
+        logger.warning("Redis rate limiter unavailable (%s); falling back to in-memory bucket", exc)
+        metrics_registry.inc_error("rate_limit_redis")
+        self._redis = None
+
+    async def _is_redis_rate_limited(self, key: str, bucket: str, limit: int, window: int = 60) -> bool | None:
+        """Counts this request in Redis and says whether it is over the limit; None if Redis is unavailable."""
+        try:
+            client = self._redis_client()
+            if client is None:
+                return None
+            redis_key = self._redis_key(key, bucket, window)
+            count = await client.incr(redis_key)
             if count == 1:
-                await self._redis.expire(key, window + 2)
+                await client.expire(redis_key, window + 2)
             return int(count) > limit
         except Exception as exc:
-            logger.warning("Redis rate limiter unavailable (%s); falling back to in-memory bucket", exc)
-            metrics_registry.inc_error("rate_limit_redis")
-            self._redis = None
+            self._redis_failed(exc)
             return None
+
+    async def _redis_count(self, key: str, bucket: str, window: int) -> int | None:
+        """This window's count in Redis without adding to it; None if Redis is unavailable."""
+        try:
+            client = self._redis_client()
+            if client is None:
+                return None
+            return int(await client.get(self._redis_key(key, bucket, window)) or 0)
+        except Exception as exc:
+            self._redis_failed(exc)
+            return None
+
+    def _recent(self, key: str, bucket: str, now: float) -> list[float]:
+        times = [t for t in self.requests.get((key, bucket), ()) if now - t < RATE_LIMIT_WINDOW_SECONDS]
+        # With one key per agent token there can be thousands of keys: prune now and then, not on every request.
+        if len(self.requests) > 1000 and now - self._last_prune > 10:
+            self._last_prune = now
+            self.requests = defaultdict(
+                list,
+                {k: kept for k, v in self.requests.items() if (kept := [t for t in v if now - t < RATE_LIMIT_WINDOW_SECONDS])},
+            )
+        return times
+
+    async def _hit(self, key: str, bucket: str) -> bool:
+        """Counts a request against `bucket` for `key`. True when it is over the limit (and must be refused)."""
+        limit = RATE_LIMITS[bucket]
+        over = await self._is_redis_rate_limited(key, bucket, limit, RATE_LIMIT_WINDOW_SECONDS)
+        if over is not None:
+            return over
+        now = time.time()
+        times = self._recent(key, bucket, now)
+        if len(times) >= limit:
+            self.requests[(key, bucket)] = times
+            return True
+        times.append(now)
+        self.requests[(key, bucket)] = times
+        return False
+
+    async def _is_over(self, key: str, bucket: str) -> bool:
+        """True when `key` has already reached the limit of `bucket`, without counting this request."""
+        count = await self._redis_count(key, bucket, RATE_LIMIT_WINDOW_SECONDS)
+        if count is None:
+            count = len(self._recent(key, bucket, time.time()))
+        return count >= RATE_LIMITS[bucket]
+
+    async def _count(self, key: str, bucket: str) -> None:
+        """Adds one to `bucket` for `key`."""
+        if await self._is_redis_rate_limited(key, bucket, RATE_LIMITS[bucket], RATE_LIMIT_WINDOW_SECONDS) is None:
+            now = time.time()
+            self.requests[(key, bucket)] = [*self._recent(key, bucket, now), now]
 
     @staticmethod
     def _resolve_client_ip(request: Request) -> str:
@@ -138,47 +217,30 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
 
     async def dispatch(self, request: Request, call_next):
         client_ip = self._resolve_client_ip(request)
-
         path = request.url.path
-        now = time.time()
 
-        is_auth_route = any(
-            seg in path for seg in ("/auth/login", "/auth/register", "/auth/refresh", "/auth/oidc/")
-        )
-        bucket = "auth" if is_auth_route else ("push" if "/telemetry/push" in path else "api")
-        limit = RATE_LIMITS[bucket]
-        window = 60.0
-        redis_limited = await self._is_redis_rate_limited(client_ip, bucket, limit, int(window))
-        if redis_limited is True:
-            return Response(
-                content='{"detail": "Rate limit exceeded. Please retry later."}',
-                status_code=429,
-                media_type="application/json",
-            )
-        if redis_limited is False:
-            return await call_next(request)
+        if "/telemetry/push" in path:
+            return await self._dispatch_push(request, call_next, client_ip)
 
-        bucket_key = (client_ip, bucket)
-        req_times = [t for t in self.requests[bucket_key] if now - t < window]
-        if len(req_times) >= limit:
-            return Response(
-                content='{"detail": "Rate limit exceeded. Please retry later."}',
-                status_code=429,
-                media_type="application/json",
-            )
-
-        req_times.append(now)
-        self.requests[bucket_key] = req_times
-        if len(self.requests) > 1000:
-            self.requests = defaultdict(
-                list,
-                {
-                    k: [t for t in v if now - t < window]
-                    for k, v in self.requests.items()
-                    if any(now - t < window for t in v)
-                },
-            )
+        is_auth_route = any(seg in path for seg in ("/auth/login", "/auth/register", "/auth/refresh", "/auth/oidc/"))
+        if await self._hit(client_ip, "auth" if is_auth_route else "api"):
+            return _too_many_requests()
         return await call_next(request)
+
+    async def _dispatch_push(self, request: Request, call_next, client_ip: str):
+        """Agent pushes are limited per agent token, so agents behind one NAT address don't share a limit. An address
+        that keeps sending pushes without a valid token is cut off, and one address has a high overall ceiling."""
+        if await self._is_over(client_ip, "push_denied"):
+            return _too_many_requests()
+        if await self._hit(client_ip, "push_ip"):
+            return _too_many_requests()
+        agent_key = _agent_token_key(request)
+        if agent_key is not None and await self._hit(agent_key, "push"):
+            return _too_many_requests()
+        response = await call_next(request)
+        if response.status_code in (401, 403):
+            await self._count(client_ip, "push_denied")
+        return response
 
 
 @asynccontextmanager
