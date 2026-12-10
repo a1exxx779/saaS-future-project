@@ -8,6 +8,7 @@ from sqlalchemy.orm import relationship
 
 from app.core.time_utils import UTCDateTime, format_utc_display, utc_now
 from app.db.database import Base
+from app.db.snapshot_partitions import install_default_partition_after_create
 
 
 def utc_now_str():
@@ -161,12 +162,16 @@ class RemediationActionDB(Base):
 
 
 class TelemetrySnapshotDB(Base):
+    """A cluster's history, one row at most every TELEMETRY_SNAPSHOT_INTERVAL_SECONDS (the cluster row keeps the latest
+    push). On PostgreSQL the table is partitioned by UTC day (v4 item 17, part A; app/db/snapshot_partitions.py), so
+    `ts` is part of the primary key, as PostgreSQL requires of a partition key."""
+
     __tablename__ = "telemetry_snapshots"
 
     id = Column(String, primary_key=True, index=True, default=lambda: gen_uuid("snap"))
     cluster_id = Column(String, ForeignKey("clusters.id"), nullable=False, index=True)
     org_id = Column(String, ForeignKey("organizations.id", name="fk_telemetry_snapshots_org_id"), nullable=False, index=True)
-    ts = Column(UTCDateTime, nullable=False, index=True, default=utc_now)
+    ts = Column(UTCDateTime, primary_key=True, nullable=False, index=True, default=utc_now)
     nodes = Column(Integer, default=0)
     pods_total = Column(Integer, default=0)
     issues_count = Column(Integer, default=0)
@@ -174,7 +179,13 @@ class TelemetrySnapshotDB(Base):
     cpu_used = Column(Float, nullable=True)
     mem_used = Column(Float, nullable=True)
 
-    __table_args__ = (Index("idx_telemetry_snap_cluster_ts", "cluster_id", "ts"),)
+    __table_args__ = (
+        Index("idx_telemetry_snap_cluster_ts", "cluster_id", "ts"),
+        {"postgresql_partition_by": "RANGE (ts)"},
+    )
+
+
+event.listen(TelemetrySnapshotDB.__table__, "after_create", install_default_partition_after_create)
 
 
 class IncidentEventDB(Base):

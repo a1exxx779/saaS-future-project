@@ -233,14 +233,14 @@ def test_step14_snapshots_trends_mttr_purge_and_per_cluster_cache():
         )
         assert r2.status_code == 200
 
-        # Real trends from TelemetrySnapshotDB
+        # Real trends from TelemetrySnapshotDB. The history keeps one snapshot a minute (v4 item 17, part A): the
+        # second push, seconds after the first, updates the cluster but adds no snapshot.
         trends_res = client.get(f"/api/v1/clusters/{cid}/trends")
         assert trends_res.status_code == 200
         trends = trends_res.json()
         assert trends["source"] == "telemetry_snapshots"
-        assert len(trends["points"]) >= 2
+        assert len(trends["points"]) == 1
         assert trends["points"][0]["cpu_usage_pct"] == 50.0
-        assert trends["points"][1]["cpu_usage_pct"] == 25.0
 
         # MTTR breakdown per namespace & pod
         mttr_res = client.get(f"/api/v1/clusters/{cid}/mttr")
@@ -259,7 +259,7 @@ def test_step14_snapshots_trends_mttr_purge_and_per_cluster_cache():
         db.commit()
         purged = purge_expired_metrics(db, retention_days=7)
         assert purged >= 2
-        assert db.query(TelemetrySnapshotDB).filter(TelemetrySnapshotDB.cluster_id == cid).count() == 2
+        assert db.query(TelemetrySnapshotDB).filter(TelemetrySnapshotDB.cluster_id == cid).count() == 1
         db.close()
     finally:
         response_cache.clear()

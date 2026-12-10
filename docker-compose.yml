@@ -23,6 +23,8 @@ x-backend-env: &backend-env
   KUBECONFIG_CLUSTERS_ENABLED: ${KUBECONFIG_CLUSTERS_ENABLED:-false}
   # How often the worker reads clusters connected with a kubeconfig (seconds, minimum 10).
   DIRECT_COLLECT_INTERVAL_SECONDS: ${DIRECT_COLLECT_INTERVAL_SECONDS:-30}
+  # A cluster's history keeps at most one snapshot this often (seconds; 0 keeps every push).
+  TELEMETRY_SNAPSHOT_INTERVAL_SECONDS: ${TELEMETRY_SNAPSHOT_INTERVAL_SECONDS:-60}
   # Email alerts (optional): without SMTP_HOST and SMTP_FROM, email destinations can't be added.
   SMTP_HOST: ${SMTP_HOST:-}
   SMTP_PORT: ${SMTP_PORT:-}

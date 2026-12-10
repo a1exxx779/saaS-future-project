@@ -13,8 +13,9 @@ from app.core.crypto import decrypt_secret
 from app.core.leader_lock import DistributedLeaderLock
 from app.core.observability import metrics_registry
 from app.core.time_utils import format_utc_display, parse_utc_datetime
-from app.db.database import SessionLocal
+from app.db.database import SessionLocal, engine
 from app.db.models import ClusterDB, IncidentDB, utc_now_str
+from app.db.snapshot_partitions import ensure_partitions
 from app.k8s.collector import K8sClusterCollector
 from app.models.schemas import ClusterOverview, NamespaceUsage, NodeStatus, PodIssue
 from app.services.alerting import alert_for_agent_offline, alert_for_incident, schedule_alerts
@@ -54,6 +55,15 @@ class ClusterPollerService:
         if not self.is_running:
             self.scheduler.add_job(self.poll_all_clusters, "interval", seconds=self.poll_interval, id="k8s_cluster_poller", replace_existing=True)
             self.scheduler.add_job(self.purge_expired_metrics_job, "interval", hours=6, id="metrics_retention_purge", replace_existing=True)
+            # PostgreSQL: the coming days' snapshot partitions, made at startup and checked every hour (v4 item 17).
+            self.scheduler.add_job(
+                self.snapshot_partitions_job,
+                "interval",
+                hours=1,
+                id="snapshot_partitions",
+                replace_existing=True,
+                next_run_time=datetime.now(timezone.utc),
+            )
             self.scheduler.add_job(
                 self.collect_direct_clusters_job,
                 "interval",
@@ -91,6 +101,20 @@ class ClusterPollerService:
             return purge_expired_metrics(db)
         finally:
             db.close()
+
+    @staticmethod
+    def _ensure_partitions_sync() -> list:
+        with engine.begin() as conn:
+            return ensure_partitions(conn)
+
+    async def snapshot_partitions_job(self):
+        try:
+            return await run_in_threadpool(self._ensure_partitions_sync)
+        except Exception as exc:
+            # Pushes still work: rows without a daily partition go to the default partition.
+            logger.error("Error in snapshot_partitions_job: %s", exc)
+            metrics_registry.inc_error("snapshot_partitions")
+            return []
 
     async def purge_expired_metrics_job(self):
         acquired = await run_in_threadpool(self.purge_lock.try_acquire)
