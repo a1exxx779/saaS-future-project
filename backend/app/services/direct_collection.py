@@ -11,6 +11,7 @@ import asyncio
 import json
 import logging
 import os
+import threading
 from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Optional
 
@@ -28,6 +29,14 @@ logger = logging.getLogger(__name__)
 
 # Shown in place of a collection time until the worker has collected a direct cluster.
 AWAITING_COLLECTION = "Waiting for the first collection"
+
+# Returned by _collect_unless_busy when this process is still collecting the cluster.
+BUSY = "busy"
+
+# Clusters this process is collecting right now. A collection that took longer than the timeout keeps running in its
+# thread; while it does, later passes skip that cluster instead of starting a second collection beside it.
+_in_flight: set[str] = set()
+_in_flight_lock = threading.Lock()
 
 
 def _int_env(name: str, default: int, minimum: int) -> int:
@@ -59,15 +68,24 @@ def telemetry_json(overview: ClusterOverview) -> str:
     return json.dumps(overview.model_dump(exclude={"agent_token"}))
 
 
-def store_overview(cluster: ClusterDB, overview: ClusterOverview, collected_at: Optional[str] = None) -> None:
-    cluster.raw_telemetry_json = telemetry_json(overview)
-    cluster.overall_status = overview.overall_status
-    cluster.total_nodes = overview.total_nodes
-    cluster.ready_nodes = overview.ready_nodes
-    cluster.total_pods = overview.total_pods
-    cluster.problematic_pods_count = overview.problematic_pods_count
+def overview_values(overview: ClusterOverview, collected_at: Optional[str] = None) -> dict[str, Any]:
+    """The cluster columns a collection sets."""
+    values: dict[str, Any] = {
+        "raw_telemetry_json": telemetry_json(overview),
+        "overall_status": overview.overall_status,
+        "total_nodes": overview.total_nodes,
+        "ready_nodes": overview.ready_nodes,
+        "total_pods": overview.total_pods,
+        "problematic_pods_count": overview.problematic_pods_count,
+    }
     if collected_at:
-        cluster.last_telemetry_pushed_at = collected_at
+        values["last_telemetry_pushed_at"] = collected_at
+    return values
+
+
+def store_overview(cluster: ClusterDB, overview: ClusterOverview, collected_at: Optional[str] = None) -> None:
+    for column, value in overview_values(overview, collected_at).items():
+        setattr(cluster, column, value)
 
 
 def awaiting_collection_overview(cluster: ClusterDB, token_prefix: Optional[str] = None) -> ClusterOverview:
@@ -96,6 +114,9 @@ def collect_and_store(cluster_id: str) -> Optional[dict[str, Any]]:
 
     Runs in a worker thread: the Kubernetes client is synchronous. An unreachable cluster is stored as
     "Unreachable" with the reason (K8sClusterCollector never raises for that).
+
+    The result is stored only if nothing newer was stored after this collection began: a collection that outlived
+    the timeout (or ran on a worker that lost the lock) finishes later and must not replace a newer result.
     """
     from app.services.fix_planner import attach_fix_plans
 
@@ -104,20 +125,32 @@ def collect_and_store(cluster_id: str) -> Optional[dict[str, Any]]:
         cluster = db.query(ClusterDB).filter(ClusterDB.id == cluster_id).first()
         if cluster is None or not is_direct_cluster(cluster):
             return None
+        started = datetime.now(timezone.utc)
         collector = K8sClusterCollector(kubeconfig_str=decrypt_secret(cluster.kubeconfig_content), is_mock=False)
         overview = collector.get_cluster_overview(cluster_id=cluster.id, name=cluster.name)
         overview.provider = cluster.provider or overview.provider
         overview.connection_mode = cluster.connection_mode
         now = datetime.now(timezone.utc)
         overview.last_checked_at = now.strftime("%Y-%m-%d %H:%M:%S UTC")
-        store_overview(cluster, overview, now.isoformat())
         org_id = cluster.org_id
+        stored = (
+            db.query(ClusterDB)
+            .filter(
+                ClusterDB.id == cluster_id,
+                or_(ClusterDB.last_telemetry_pushed_at.is_(None), ClusterDB.last_telemetry_pushed_at < started),
+            )
+            .update(overview_values(overview, now.isoformat()), synchronize_session=False)
+        )
         db.commit()
     except Exception:
         db.rollback()
         raise
     finally:
         db.close()
+
+    if not stored:
+        logger.info("Not storing the collection of cluster %s: a newer one was stored while it ran", cluster_id)
+        return None
 
     response_cache.invalidate_cluster(cluster_id, org_id)
     return {
@@ -149,25 +182,56 @@ def _direct_cluster_ids() -> list[str]:
         db.close()
 
 
-async def collect_direct_clusters(publish: Callable[[dict[str, Any]], Awaitable[None]]) -> dict[str, int]:
-    """Collects every direct cluster, a few at a time, each within the timeout; publishes each result."""
+def _collect_unless_busy(cluster_id: str) -> Optional[dict[str, Any]] | str:
+    """collect_and_store, unless this process is still collecting the cluster (then BUSY).
+
+    The cluster is marked in the worker thread itself, so the mark is always cleared when that thread ends.
+    """
+    with _in_flight_lock:
+        if cluster_id in _in_flight:
+            return BUSY
+        _in_flight.add(cluster_id)
+    try:
+        return collect_and_store(cluster_id)
+    finally:
+        with _in_flight_lock:
+            _in_flight.discard(cluster_id)
+
+
+async def collect_direct_clusters(
+    publish: Callable[[dict[str, Any]], Awaitable[None]],
+    should_continue: Optional[Callable[[], bool]] = None,
+) -> dict[str, int]:
+    """Collects every direct cluster, a few at a time, each within the timeout; publishes each result.
+
+    should_continue is asked before each cluster starts; once it says no (the worker lost its lock), the clusters
+    not yet started are skipped and left to the worker that holds the lock now.
+    """
     ids = await run_in_threadpool(_direct_cluster_ids)
     gate = asyncio.Semaphore(collect_concurrency())
     timeout = collect_timeout_seconds()
-    counts = {"collected": 0, "timed_out": 0, "failed": 0}
+    counts = {"collected": 0, "timed_out": 0, "failed": 0, "busy": 0, "skipped": 0}
 
     async def one(cid: str) -> None:
         async with gate:
+            if should_continue is not None and not should_continue():
+                counts["skipped"] += 1
+                return
             try:
-                event = await asyncio.wait_for(run_in_threadpool(collect_and_store, cid), timeout=timeout)
+                event = await asyncio.wait_for(run_in_threadpool(_collect_unless_busy, cid), timeout=timeout)
             except asyncio.TimeoutError:
-                # The thread finishes on its own; its result is stored if it completes. Nothing waits for it here.
+                # The thread finishes on its own and stores its result only if nothing newer was stored meanwhile.
+                # Until it ends, later passes skip the cluster (BUSY). Nothing waits for it here.
                 counts["timed_out"] += 1
                 logger.warning("Collecting cluster %s took over %ss; moving on", cid, timeout)
                 return
             except Exception as exc:
                 counts["failed"] += 1
                 logger.warning("Collecting cluster %s failed: %s", cid, exc)
+                return
+            if event == BUSY:
+                counts["busy"] += 1
+                logger.warning("Cluster %s is still being collected by an earlier pass; skipped", cid)
                 return
             if event:
                 counts["collected"] += 1

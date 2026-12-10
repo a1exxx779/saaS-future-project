@@ -197,7 +197,7 @@ def test_collection_runs_concurrently_with_a_timeout_and_publishes_results(monke
     started = time.monotonic()
     counts = asyncio.run(dc.collect_direct_clusters(publish))
     assert time.monotonic() - started < 0.9  # the slow cluster didn't hold up the run
-    assert counts == {"collected": 2, "timed_out": 1, "failed": 1}
+    assert counts == {"collected": 2, "timed_out": 1, "failed": 1, "busy": 0, "skipped": 0}
     assert sorted(published) == ["a", "b"]
 
 
@@ -229,8 +229,9 @@ def test_the_poller_schedules_collection_and_never_collects_inline(user, monkeyp
             asyncio.run(poller._evaluate_cluster_health(db, cluster))  # nothing stored yet: skipped, no call
         ran = []
 
-        async def fake_collect(publish):
+        async def fake_collect(publish, should_continue=None):
             ran.append(publish)
+            assert should_continue() is True  # the job holds the lock: keep going
             return {"collected": 1, "timed_out": 0, "failed": 0}
 
         monkeypatch.setattr("app.services.poller.collect_direct_clusters", fake_collect)

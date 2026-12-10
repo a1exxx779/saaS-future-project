@@ -89,7 +89,7 @@ The backend image runs three ways, chosen by command and `ZELQORA_ROLE`:
 
 Each agent push with failing pods queues one analysis job, which diagnoses them and proposes fixes. If the worker falls behind, it doesn't act on old telemetry: the queue keeps the newest `ANALYSIS_QUEUE_MAX` jobs (default 1000), a job older than `ANALYSIS_JOB_MAX_AGE_SECONDS` (default 300) is dropped, and a job acts only on pods the cluster still reports as failing. Newer pushes queue jobs for what still fails. Dropped jobs are counted in `zelqora_background_errors_total` (`analysis_queue_full`, `analysis_stale_job`).
 
-Clusters connected with a kubeconfig are read by the worker, up to `DIRECT_COLLECT_CONCURRENCY` (default 8) at a time and each within `DIRECT_COLLECT_TIMEOUT_SECONDS` (default 25); the API shows the last collection and never calls a cluster while serving a page. A cluster that is unreachable shows as Unreachable with the reason.
+Clusters connected with a kubeconfig are read by the worker, up to `DIRECT_COLLECT_CONCURRENCY` (default 8) at a time and each within `DIRECT_COLLECT_TIMEOUT_SECONDS` (default 25); the API shows the last collection and never calls a cluster while serving a page. A cluster that is unreachable shows as Unreachable with the reason. A collection that outlasts the timeout finishes in the background and is stored only if nothing newer was stored meanwhile; until it ends, later passes skip that cluster.
 
 A cluster connected with a kubeconfig gets incidents and alerts, but ZELQORA proposes no fixes for it: nothing runs a fix there. The cluster view shows the fix and its `kubectl` command for you to run, and installing the agent lets ZELQORA run it. A fix that was waiting on such a cluster before this change becomes *Expired, not run* on the next poll. A pod that is only being created (`ContainerCreating`, as during every rollout) is not an issue; the reasons that are match the agent's. On a demo cluster without an agent, an approved fix is simulated.
 
@@ -155,7 +155,7 @@ unset ZQ_TOKEN
 # 2. Install the agent, read-only.
 helm upgrade --install zelqora-agent oci://ghcr.io/a1exxx779/saas-future-project/charts/zelqora-agent \
   --version 1.14.1 --namespace zelqora-system \
-  --set saasUrl="https://zelqora.example.com" --set clusterTokenSecretName=zelqora-agent-token --set clusterName="prod" \
+  --set-string saasUrl=https://zelqora.example.com --set clusterTokenSecretName=zelqora-agent-token --set-string clusterName=prod \
   --set rbac.profile=readonly
 ```
 

@@ -176,7 +176,9 @@ def list_clusters(
         token_pfx = c.token.token_prefix if c.token and not c.token.is_revoked else None
         overview = _stored_overview(c, token_pfx)
 
-        # Heartbeat Liveness Sentinel for Outbound Agent Clusters (> 45s since last push)
+        # Heartbeat Liveness Sentinel for Outbound Agent Clusters (> 45s since last push). Shown in the response only:
+        # the poller stores the status (and alerts once it changes). Storing it here could replace a push that arrived
+        # while the page loaded, and would make the poller see no change, so the Offline alert was never sent.
         if not c.is_mock and (c.connection_mode == "agent-push" or c.kubeconfig_content == "agent-push") and c.last_telemetry_pushed_at:
             try:
                 pushed_dt = parse_utc_datetime(c.last_telemetry_pushed_at)
@@ -186,7 +188,6 @@ def list_clusters(
                 age_sec = (datetime.now(timezone.utc) - pushed_dt).total_seconds()
                 if age_sec > 45:
                     overview.overall_status = "Warning" if age_sec < 90 else "Offline"
-                    c.overall_status = overview.overall_status
                     disconnect_issue = PodIssue(
                         namespace="zelqora-agent",
                         pod_name="outbound-daemon",
@@ -198,13 +199,11 @@ def list_clusters(
                     overview.issues.insert(0, disconnect_issue)
                     if overview.overall_status != "Offline":
                         overview.problematic_pods_count = max(overview.problematic_pods_count, 1)
-                        c.problematic_pods_count = overview.problematic_pods_count
             except Exception as exc:
                 logging.getLogger(__name__).warning("Cluster overview enrichment failed: %s", exc)
 
         overviews.append(attach_fix_plans(overview))
 
-    db.commit()
     response_cache.set(cache_key, {"total": total, "items": overviews}, ttl_seconds=5)
     _set_page_headers(request, response, total, limit, offset)
     return overviews

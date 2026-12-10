@@ -1,3 +1,5 @@
+import asyncio
+import contextlib
 import json
 import logging
 import os
@@ -39,6 +41,8 @@ class ClusterPollerService:
         self.anchor_lock = DistributedLeaderLock("audit_anchor", ttl_seconds=300)
         self.direct_interval = collect_interval_seconds()
         self.direct_lock = DistributedLeaderLock("direct_collection", ttl_seconds=max(60, self.direct_interval * 3))
+        # A pass can outlast the lock's TTL (many clusters, slow ones); the lock is renewed this often while it runs.
+        self.direct_renew_seconds = max(5, self.direct_lock.ttl_seconds // 3)
         self.anchor_interval_minutes = max(1, int(os.getenv("AUDIT_ANCHOR_INTERVAL_MINUTES", "15")))
 
     def start(self):
@@ -125,8 +129,21 @@ class ClusterPollerService:
         acquired = await run_in_threadpool(self.direct_lock.try_acquire)
         if not acquired:
             return {}
+        lock_lost = asyncio.Event()
+
+        async def keep_lock() -> None:
+            # Without renewal the lock expires mid-pass and a second worker starts collecting the same clusters.
+            while True:
+                await asyncio.sleep(self.direct_renew_seconds)
+                if not await run_in_threadpool(self.direct_lock.renew):
+                    lock_lost.set()
+                    logger.warning("Lost the direct collection lock during a pass; not starting more clusters")
+                    metrics_registry.inc_error("direct_collection_lock_lost")
+                    return
+
+        renewer = asyncio.create_task(keep_lock())
         try:
-            counts = await collect_direct_clusters(broadcaster.broadcast)
+            counts = await collect_direct_clusters(broadcaster.broadcast, should_continue=lambda: not lock_lost.is_set())
             if counts.get("timed_out") or counts.get("failed"):
                 metrics_registry.inc_error("direct_collection")
             return counts
@@ -135,6 +152,9 @@ class ClusterPollerService:
             metrics_registry.inc_error("direct_collection")
             return {}
         finally:
+            renewer.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await renewer
             await run_in_threadpool(self.direct_lock.release)
 
     async def poll_all_clusters(self):
@@ -196,6 +216,19 @@ class ClusterPollerService:
                     if age_sec > 45:
                         new_status = "Warning" if age_sec < 90 else "Offline"
                         status_changed = cluster.overall_status != new_status
+                        if status_changed:
+                            # Stored only if no push arrived since this poll read the cluster: that push is newer
+                            # than this verdict, and its status must not be replaced with Offline.
+                            still_silent = (
+                                db.query(ClusterDB)
+                                .filter(
+                                    ClusterDB.id == cluster.id,
+                                    ClusterDB.last_telemetry_pushed_at == cluster.last_telemetry_pushed_at,
+                                )
+                                .update({ClusterDB.overall_status: new_status}, synchronize_session=False)
+                            )
+                            if not still_silent:
+                                return
                         cluster.overall_status = new_status
 
                         if status_changed:
