@@ -283,7 +283,7 @@ def get_cluster_detail(cluster_id: str, db: Session = Depends(get_db), user: Use
         if issue.root_cause and issue.suggested_action:
             continue
 
-        diag = get_cached_diagnosis(cluster_id, issue.pod_name, issue.status, issue.restart_count)
+        diag = get_cached_diagnosis(cluster_id, issue.pod_name, issue.status, issue.restart_count, issue.namespace)
         if not diag:
             diag = diagnose_pod_issue(
                 pod_name=issue.pod_name,

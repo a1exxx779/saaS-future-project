@@ -10,6 +10,7 @@ from typing import Annotated, Any, List, Literal, Optional
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, StringConstraints
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
@@ -43,9 +44,11 @@ from app.services.change_tracking_service import (
     detect_and_record_telemetry_changes,
 )
 from app.services.fix_planner import classify_agent_result, failure_family, same_workload
+from app.services.incidents import namespace_of, pod_key, same_pod
 from app.services.remediation_policy import (
     evaluate_and_queue_remediation,
     is_action_throttled,
+    normalize_action_name,
     record_incident_event,
     same_target,
 )
@@ -366,7 +369,7 @@ def _expire_unreported_actions(db: Session, c_id: str, active_issue_pods: Option
             continue
         if active_issue_pods is None:
             seen = "The pod's current state is unknown."
-        elif act.pod_name in active_issue_pods:
+        elif pod_key(act.namespace, act.pod_name) in active_issue_pods:
             seen = "The pod still shows the error."
         else:
             seen = "The pod no longer shows the error, but a replaced pod can fail under a new name."
@@ -560,7 +563,7 @@ def _ingest_telemetry_db_sync(
     for iss in pushed_issues:
         iss_dict = iss if isinstance(iss, dict) else (iss.model_dump() if hasattr(iss, "model_dump") else dict(iss))
         p_name = iss_dict.get("pod_name")
-        p_ns = iss_dict.get("namespace", "default")
+        p_ns = namespace_of(iss_dict.get("namespace"))
         p_status = iss_dict.get("status", "CrashLoopBackOff")
         p_msg = iss_dict.get("message") or f"Pod {p_name} entered status {p_status}"
         p_reason = iss_dict.get("last_reason")
@@ -571,10 +574,10 @@ def _ingest_telemetry_db_sync(
 
         if not p_name:
             continue
-        active_issue_pods.add(p_name)
+        active_issue_pods.add(pod_key(p_ns, p_name))
         issues_for_worker.append(dict(iss_dict))
 
-        diag = get_cached_diagnosis(c_id, p_name, p_status, p_restarts)
+        diag = get_cached_diagnosis(c_id, p_name, p_status, p_restarts, p_ns)
         if not diag:
             diag = diagnose_pod_issue(
                 pod_name=p_name,
@@ -595,7 +598,7 @@ def _ingest_telemetry_db_sync(
 
         apply_diagnosis_to_issue(iss_dict, diag, payload.deployments or [])
 
-        existing_inc = db.query(IncidentDB).filter(IncidentDB.cluster_id == c_id, IncidentDB.pod_name == p_name, IncidentDB.status == "ACTIVE").first()
+        existing_inc = db.query(IncidentDB).filter(IncidentDB.cluster_id == c_id, same_pod(p_ns, p_name), IncidentDB.status == "ACTIVE").first()
         if not existing_inc:
             inc = IncidentDB(
                 cluster_id=c_id,
@@ -680,7 +683,7 @@ def _ingest_telemetry_db_sync(
     if payload.issues is not None and payload.problematic_pods_count == len(pushed_issues):
         open_incidents = db.query(IncidentDB).filter(IncidentDB.cluster_id == c_id, IncidentDB.status == "ACTIVE").all()
         for inc in open_incidents:
-            if inc.pod_name not in active_issue_pods:
+            if pod_key(inc.namespace, inc.pod_name) not in active_issue_pods:
                 inc.status = "RESOLVED"
                 inc.resolved_at = utc_now_str()
                 record_incident_event(
@@ -854,6 +857,8 @@ async def ingest_agent_telemetry(
                 "org_id": org_id,
                 "issues": issues_for_worker,
                 "deployments": payload.deployments or [],
+                # The worker drops a job this old (it would act on stale telemetry): see analysis_worker.
+                "pushed_at": datetime.now(timezone.utc).isoformat(),
             }
         )
 
@@ -932,6 +937,33 @@ def agent_handshake(
     }
 
 
+def _dispatched_action_for(db: Session, c_id: str, payload: RemediationAckPayload) -> Optional[RemediationActionDB]:
+    """The fix a result without an action ID reports on (an old agent's): the latest one handed to the agent for this
+    pod in this namespace, of the same action when the result names one. Never a fix in another namespace, nor one
+    that was never dispatched. A result whose action ID is unknown matches nothing."""
+    ns = namespace_of(payload.namespace)
+    in_namespace = (
+        or_(RemediationActionDB.namespace == ns, RemediationActionDB.namespace.is_(None))
+        if ns == "default"
+        else RemediationActionDB.namespace == ns
+    )
+    candidates = (
+        db.query(RemediationActionDB)
+        .filter(
+            RemediationActionDB.cluster_id == c_id,
+            RemediationActionDB.pod_name == payload.pod_name,
+            in_namespace,
+            RemediationActionDB.status == "DISPATCHED",
+        )
+        .order_by(RemediationActionDB.dispatched_at.desc())
+        .all()
+    )
+    if "action_type" in payload.model_fields_set and payload.action_type:
+        wanted = normalize_action_name(payload.action_type)
+        candidates = [a for a in candidates if normalize_action_name(a.action_type or "") == wanted]
+    return candidates[0] if candidates else None
+
+
 def _acknowledge_remediation_db_sync(
     db: Session,
     payload: RemediationAckPayload,
@@ -971,17 +1003,8 @@ def _acknowledge_remediation_db_sync(
     # (and could turn a REGRESSED fix back into COMPLETED).
     if act_rec and _already_reported(act_rec):
         return c_id, act_rec.status, now_iso, None
-    if not act_rec:
-        act_rec = (
-            db.query(RemediationActionDB)
-            .filter(
-                RemediationActionDB.cluster_id == c_id,
-                RemediationActionDB.pod_name == payload.pod_name,
-                RemediationActionDB.status.in_(["PENDING", "DISPATCHED"]),
-            )
-            .order_by(RemediationActionDB.queued_at.desc())
-            .first()
-        )
+    if not act_rec and not payload.action_id:
+        act_rec = _dispatched_action_for(db, c_id, payload)
 
     rolled_back = bool(payload.rolled_back)
     final_status, outcome_note = classify_agent_result(
@@ -1001,7 +1024,7 @@ def _acknowledge_remediation_db_sync(
     ]
     latest_inc = matched_incs[0] if matched_incs else (
         db.query(IncidentDB)
-        .filter(IncidentDB.cluster_id == c_id, IncidentDB.pod_name == payload.pod_name)
+        .filter(IncidentDB.cluster_id == c_id, same_pod(payload.namespace, payload.pod_name))
         .order_by(IncidentDB.created_at.desc())
         .first()
     )

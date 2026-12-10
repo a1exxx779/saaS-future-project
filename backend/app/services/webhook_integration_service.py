@@ -33,6 +33,7 @@ from app.db.models import (
     utc_now_str,
 )
 from app.services.audit import get_client_ip, record_audit_event
+from app.services.incidents import same_pod
 from app.services.remediation_policy import record_incident_event, runs_no_agent_demo, simulate_demo_fix
 from app.services.stale_fixes import expire_if_stale
 
@@ -501,7 +502,7 @@ def sync_external_alert_incident(
     if act in ("resolved", "resolve", "close", "closed"):
         open_incs = (
             scoped_query(db, IncidentDB, user)
-            .filter(IncidentDB.cluster_id == cluster_id, IncidentDB.pod_name == pod_name, IncidentDB.status == "ACTIVE")
+            .filter(IncidentDB.cluster_id == cluster_id, same_pod(namespace, pod_name), IncidentDB.status == "ACTIVE")
             .all()
         )
         for inc in open_incs:
@@ -522,7 +523,7 @@ def sync_external_alert_incident(
     elif act in ("acknowledge", "acknowledged", "ack"):
         open_incs = (
             scoped_query(db, IncidentDB, user)
-            .filter(IncidentDB.cluster_id == cluster_id, IncidentDB.pod_name == pod_name, IncidentDB.status == "ACTIVE")
+            .filter(IncidentDB.cluster_id == cluster_id, same_pod(namespace, pod_name), IncidentDB.status == "ACTIVE")
             .all()
         )
         for inc in open_incs:
@@ -541,7 +542,7 @@ def sync_external_alert_incident(
     else:
         existing = (
             scoped_query(db, IncidentDB, user)
-            .filter(IncidentDB.cluster_id == cluster_id, IncidentDB.pod_name == pod_name, IncidentDB.status == "ACTIVE")
+            .filter(IncidentDB.cluster_id == cluster_id, same_pod(namespace, pod_name), IncidentDB.status == "ACTIVE")
             .first()
         )
         if not existing:

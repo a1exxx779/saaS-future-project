@@ -2,17 +2,26 @@
 
 Supports Redis queue (`zelqora:analysis:queue`) when REDIS_URL is configured, with an
 in-process asyncio.Queue worker fallback so single-container deployments work seamlessly.
+
+A job is one agent push's issues. Every push with issues queues one, so a slow or stopped worker falls behind: the
+queue keeps at most ANALYSIS_QUEUE_MAX jobs (the oldest are dropped), a job older than ANALYSIS_JOB_MAX_AGE_SECONDS
+is dropped unread, and a job acts only on pods the cluster still reports as failing. Newer pushes queue newer jobs
+for what still fails (roadmap item 26, part D).
 """
 
 import asyncio
 import json
 import logging
+import os
+from datetime import datetime, timezone
 from typing import Any, Optional
 
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.core.cache import response_cache
+from app.core.observability import metrics_registry
+from app.core.time_utils import parse_utc_datetime
 from app.db.database import SessionLocal
 from app.db.models import ClusterDB, IncidentDB, IncidentEventDB, utc_now_str
 from app.services.ai_copilot import diagnose_pod_issue
@@ -20,6 +29,7 @@ from app.services.ai_gateway import call_custom_ai_copilot, is_custom_ai_ready
 from app.services.ai_learning import enrich_deterministic_diagnosis_with_memory
 from app.services.alerting import alert_for_incident, schedule_alerts
 from app.services.fix_planner import plan_fix
+from app.services.incidents import namespace_of, pod_key, same_pod
 from app.services.observability_context_service import (
     fetch_pod_observability_context,
     is_observability_context_enabled,
@@ -33,6 +43,42 @@ logger = logging.getLogger("analysis_worker")
 _DIAGNOSIS_CACHE: dict[str, dict[str, Any]] = {}
 ANALYSIS_QUEUE_KEY = "zelqora:analysis:queue"
 DIAG_CACHE_PREFIX = "zelqora:diag:"
+ANALYSIS_QUEUE_MAX = 1000
+ANALYSIS_JOB_MAX_AGE_SECONDS = 300
+
+
+def _positive_int_env(name: str, default: int) -> int:
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        logger.warning("%s=%r is not a whole number; using %d", name, raw, default)
+        return default
+    if value < 1:
+        logger.warning("%s=%r must be at least 1; using %d", name, raw, default)
+        return default
+    return value
+
+
+def analysis_queue_max() -> int:
+    return _positive_int_env("ANALYSIS_QUEUE_MAX", ANALYSIS_QUEUE_MAX)
+
+
+def analysis_job_max_age_seconds() -> int:
+    return _positive_int_env("ANALYSIS_JOB_MAX_AGE_SECONDS", ANALYSIS_JOB_MAX_AGE_SECONDS)
+
+
+def analysis_job_age_seconds(job: dict[str, Any], now: Optional[datetime] = None) -> Optional[float]:
+    """How long ago the push behind this job arrived, or None for a job without the time (queued by an older API)."""
+    try:
+        pushed = parse_utc_datetime(job.get("pushed_at")) if job.get("pushed_at") else None
+    except (ValueError, TypeError):
+        pushed = None
+    if pushed is None:
+        return None
+    return ((now or datetime.now(timezone.utc)) - pushed).total_seconds()
 
 
 def compute_restart_bucket(restart_count: int) -> int:
@@ -47,13 +93,16 @@ def compute_restart_bucket(restart_count: int) -> int:
     return 11
 
 
-def build_diag_cache_key(cluster_id: str, pod_name: str, status: str, restart_count: int) -> str:
+def build_diag_cache_key(cluster_id: str, pod_name: str, status: str, restart_count: int, namespace: Optional[str] = None) -> str:
     bucket = compute_restart_bucket(restart_count)
-    return f"{cluster_id}:{pod_name}:{status}:{bucket}"
+    # With the namespace: two namespaces' `redis-0` have different logs and causes.
+    return f"{cluster_id}:{namespace_of(namespace)}/{pod_name}:{status}:{bucket}"
 
 
-def get_cached_diagnosis(cluster_id: str, pod_name: str, status: str, restart_count: int) -> Optional[dict[str, Any]]:
-    key = build_diag_cache_key(cluster_id, pod_name, status, restart_count)
+def get_cached_diagnosis(
+    cluster_id: str, pod_name: str, status: str, restart_count: int, namespace: Optional[str] = None
+) -> Optional[dict[str, Any]]:
+    key = build_diag_cache_key(cluster_id, pod_name, status, restart_count, namespace)
     cached = _DIAGNOSIS_CACHE.get(key)
     if cached:
         return cached
@@ -73,8 +122,10 @@ def get_cached_diagnosis(cluster_id: str, pod_name: str, status: str, restart_co
     return None
 
 
-def set_cached_diagnosis(cluster_id: str, pod_name: str, status: str, restart_count: int, diag: dict[str, Any]):
-    key = build_diag_cache_key(cluster_id, pod_name, status, restart_count)
+def set_cached_diagnosis(
+    cluster_id: str, pod_name: str, status: str, restart_count: int, diag: dict[str, Any], namespace: Optional[str] = None
+):
+    key = build_diag_cache_key(cluster_id, pod_name, status, restart_count, namespace)
     _DIAGNOSIS_CACHE[key] = diag
     if settings.REDIS_URL:
         try:
@@ -110,6 +161,13 @@ def apply_diagnosis_to_issue(
 async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None) -> dict[str, Any]:
     """Runs LLM/SRE diagnosis for queued telemetry issues, caches results, and applies remediation policy."""
     org_id = require_org_id(job.get("org_id"))  # before opening a session, so a bad job can't leak one
+    age = analysis_job_age_seconds(job)
+    max_age = analysis_job_max_age_seconds()
+    if age is not None and age > max_age:
+        # Its fixes would be for telemetry minutes old: a newer push has queued a job for what still fails.
+        logger.warning("Dropped an analysis job for %s queued %.0f s ago (over %d s)", job.get("cluster_id"), age, max_age)
+        metrics_registry.inc_error("analysis_stale_job")
+        return {"cluster_id": job.get("cluster_id"), "diagnosed_count": 0, "queued_actions": [], "skipped": "stale"}
     own_db = db is None
     if own_db:
         db = SessionLocal()
@@ -123,13 +181,17 @@ async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None
     new_alerts: list = []  # incidents this job opened; alerted after the commit
 
     try:
-        enriched_by_pod: dict[str, dict[str, Any]] = {}
+        cluster = db.query(ClusterDB).filter(ClusterDB.id == cluster_id).first()
+        still_failing = _reported_pods(cluster)
+        enriched_by_pod: dict[tuple[str, Optional[str]], dict[str, Any]] = {}
         for raw_iss in issues:
             iss_dict = dict(raw_iss)
             p_name = iss_dict.get("pod_name")
             if not p_name:
                 continue
-            p_ns = iss_dict.get("namespace", "default")
+            p_ns = namespace_of(iss_dict.get("namespace"))
+            if still_failing is not None and pod_key(p_ns, p_name) not in still_failing:
+                continue  # recovered since this push: no diagnosis, no incident, no fix
             p_status = iss_dict.get("status", "CrashLoopBackOff")
             p_msg = iss_dict.get("message") or f"Pod {p_name} entered status {p_status}"
             p_reason = iss_dict.get("last_reason")
@@ -162,7 +224,7 @@ async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None
                     if matched_changes >= 3:
                         break
 
-            diag = get_cached_diagnosis(cluster_id, p_name, p_status, p_restarts)
+            diag = get_cached_diagnosis(cluster_id, p_name, p_status, p_restarts, p_ns)
             obs_ctx: Optional[dict[str, Any]] = None
             if not diag and is_observability_context_enabled(org_id=org_id):
                 obs_ctx = await fetch_pod_observability_context(
@@ -212,14 +274,14 @@ async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None
                 )
                 enrich_deterministic_diagnosis_with_memory(db, diag, p_status, p_reason, p_msg, org_id=org_id)
 
-            set_cached_diagnosis(cluster_id, p_name, p_status, p_restarts, diag)
+            set_cached_diagnosis(cluster_id, p_name, p_status, p_restarts, diag, p_ns)
             apply_diagnosis_to_issue(iss_dict, diag, deployments)
             diagnosed_count += 1
 
             # Ensure incident exists and has root cause
             inc = (
                 db.query(IncidentDB)
-                .filter(IncidentDB.cluster_id == cluster_id, IncidentDB.pod_name == p_name, IncidentDB.status == "ACTIVE")
+                .filter(IncidentDB.cluster_id == cluster_id, same_pod(p_ns, p_name), IncidentDB.status == "ACTIVE")
                 .first()
             )
             if not inc:
@@ -277,17 +339,16 @@ async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None
                 if pol_res.get("queued") or pol_res.get("pending_approval"):
                     queued_actions.append(pol_res)
 
-            enriched_by_pod[p_name] = iss_dict
+            enriched_by_pod[pod_key(p_ns, p_name)] = iss_dict
 
         # Update stored cluster telemetry JSON with enriched diagnoses
-        cluster = db.query(ClusterDB).filter(ClusterDB.id == cluster_id).first()
         if cluster and cluster.raw_telemetry_json and enriched_by_pod:
             try:
                 raw_obj = json.loads(cluster.raw_telemetry_json)
                 existing_issues = (raw_obj.get("issues") or [])
                 if isinstance(existing_issues, list):
                     raw_obj["issues"] = [
-                        enriched_by_pod.get(i.get("pod_name"), i) if isinstance(i, dict) else i
+                        enriched_by_pod.get(pod_key(i.get("namespace"), i.get("pod_name")), i) if isinstance(i, dict) else i
                         for i in existing_issues
                     ]
                     cluster.raw_telemetry_json = json.dumps(raw_obj)
@@ -309,6 +370,19 @@ async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None
     finally:
         if own_db:
             db.close()
+
+
+def _reported_pods(cluster: Optional[ClusterDB]) -> Optional[set[tuple[str, Optional[str]]]]:
+    """The pods the cluster's latest stored telemetry reports as failing, or None when unknown."""
+    if cluster is None or not cluster.raw_telemetry_json:
+        return None
+    try:
+        issues = (json.loads(cluster.raw_telemetry_json) or {}).get("issues")
+    except (ValueError, TypeError, AttributeError):
+        return None
+    if not isinstance(issues, list):
+        return None
+    return {pod_key(i.get("namespace"), i.get("pod_name")) for i in issues if isinstance(i, dict)}
 
 
 class AnalysisWorker:
@@ -352,19 +426,35 @@ class AnalysisWorker:
             self._redis = None
 
     async def enqueue(self, job: dict[str, Any]) -> str:
-        """Enqueues a telemetry analysis job to Redis (if configured) or local asyncio.Queue."""
+        """Enqueues a telemetry analysis job to Redis (if configured) or local asyncio.Queue. Either keeps at most
+        ANALYSIS_QUEUE_MAX jobs: past that, the oldest are dropped (counted as `analysis_queue_full`)."""
+        job.setdefault("pushed_at", datetime.now(timezone.utc).isoformat())
+        limit = analysis_queue_max()
         if settings.REDIS_URL:
             try:
                 import redis.asyncio as aioredis
 
                 if not self._redis:
                     self._redis = aioredis.from_url(settings.REDIS_URL, socket_connect_timeout=1.0, socket_timeout=1.0)
-                await self._redis.lpush(ANALYSIS_QUEUE_KEY, json.dumps(job))
+                length = await self._redis.lpush(ANALYSIS_QUEUE_KEY, json.dumps(job))
+                if isinstance(length, int) and length > limit:
+                    # Workers take jobs from the tail (oldest first): keep the newest `limit`.
+                    await self._redis.ltrim(ANALYSIS_QUEUE_KEY, 0, limit - 1)
+                    logger.warning("Analysis queue over %d jobs: dropped the %d oldest", limit, length - limit)
+                    metrics_registry.inc_error("analysis_queue_full")
                 return "redis"
             except Exception as exc:
                 logger.warning("Redis unreachable, analysing this telemetry in this process instead: %s", exc)
 
-        await self._queue.put(job)
+        dropped = 0
+        while self._queue.qsize() >= limit:
+            self._queue.get_nowait()
+            self._queue.task_done()
+            dropped += 1
+        if dropped:
+            logger.warning("Analysis queue over %d jobs: dropped the %d oldest", limit, dropped)
+            metrics_registry.inc_error("analysis_queue_full")
+        self._queue.put_nowait(job)
         return "asyncio"
 
     async def _worker_loop(self):
