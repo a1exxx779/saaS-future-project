@@ -17,7 +17,7 @@ x-backend-env: &backend-env
   AUDIT_ANCHOR_KEY: ${AUDIT_ANCHOR_KEY:-}
   AUDIT_ANCHOR_WEBHOOK_URL: ${AUDIT_ANCHOR_WEBHOOK_URL:-}
   AUDIT_ANCHOR_INTERVAL_MINUTES: ${AUDIT_ANCHOR_INTERVAL_MINUTES:-15}
-  # How often the worker re-hashes every org's whole audit chain (hours).
+  # Each org's whole audit chain is re-hashed when its last full check is older than this (hours).
   AUDIT_FULL_VERIFY_HOURS: ${AUDIT_FULL_VERIFY_HOURS:-24}
   # Real clusters connect through the agent. true also allows connecting one with a kubeconfig (the server then
   # stores its credentials and calls its API server): for self-hosted trials only. Shared by the backend and the

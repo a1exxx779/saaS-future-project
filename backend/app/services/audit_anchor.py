@@ -13,9 +13,13 @@ database cannot also forge anchors.
 Checkpoints (v4 item 17, part B): each org's latest valid anchor is also kept in `audit_chain_checkpoints`, and
 `verify_audit_chain` checks only what changed since it instead of re-hashing the whole log. It proves the checkpoint's
 signature, that the entry it ends at is still there unchanged, that every entry added since hashes and links up, and
-that the org has exactly the checkpoint's entries plus those (so none was deleted or inserted before it). An old entry
-edited without recomputing any hash is found by the full check: `verify_audit_chain(full=True)`, which the worker runs
-every AUDIT_FULL_VERIFY_HOURS (24). On any doubt the incremental check falls back to the full one.
+that the org has exactly the checkpoint's entries plus those (an entry only deleted, or only inserted, before it
+changes that count). Entries before the checkpoint are not read: a change there that keeps the count (an entry edited,
+with or without its own hash recomputed; an entry deleted and another inserted) is found by the full check,
+`verify_audit_chain(full=True)`, which the worker runs on each org at least every AUDIT_FULL_VERIFY_HOURS (24), also
+across restarts (`audit_chain_checkpoints.full_verified_at`). A full check that finds the chain broken drops the
+checkpoint, so every later check is a full one and keeps reporting it. On any doubt the incremental check falls back
+to the full one.
 """
 
 from __future__ import annotations
@@ -29,6 +33,7 @@ from datetime import timedelta
 from typing import Any, Optional
 
 from sqlalchemy import distinct
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.time_utils import format_utc_iso, parse_utc_datetime, utc_now
@@ -121,7 +126,7 @@ def load_checkpoint(db: Session, org_id: str) -> Optional[dict[str, Any]]:
     """The org's stored checkpoint when it is a valid anchor signed with the current key, else None (the check is
     then a full one). A checkpoint whose signature doesn't match under the current key was altered: logged as an
     error. One signed with another key (the key was rotated) is just ignored."""
-    row = db.query(AuditChainCheckpointDB).filter(AuditChainCheckpointDB.org_id == org_id).first()
+    row = _checkpoint_row(db, org_id)
     if row is None:
         return None
     try:
@@ -144,28 +149,68 @@ def load_checkpoint(db: Session, org_id: str) -> Optional[dict[str, Any]]:
     return anchor
 
 
-def save_checkpoint(db: Session, anchor: dict[str, Any]) -> None:
-    """Keeps a valid, non-empty anchor as the org's checkpoint."""
+def _checkpoint_row(db: Session, org_id: str) -> Optional[AuditChainCheckpointDB]:
+    return db.query(AuditChainCheckpointDB).filter(AuditChainCheckpointDB.org_id == org_id).first()
+
+
+def save_checkpoint(db: Session, anchor: dict[str, Any], full_checked: bool = False) -> None:
+    """Keeps a valid, non-empty anchor as the org's checkpoint; `full_checked` when a full check produced it (the time
+    is kept until the next full check, so the worker knows when one is due)."""
     if anchor.get("chain_valid") is not True or not anchor.get("head_hash") or anchor.get("head_hash") == GENESIS_HASH:
         return
     body = json.dumps(anchor, sort_keys=True, separators=(",", ":"))
-    row = db.query(AuditChainCheckpointDB).filter(AuditChainCheckpointDB.org_id == anchor["org_id"]).first()
-    if row is None:
-        db.add(AuditChainCheckpointDB(org_id=anchor["org_id"], anchor_json=body))
-    else:
-        row.anchor_json = body
+    for attempt in range(2):
+        row = _checkpoint_row(db, anchor["org_id"])
+        if row is None:
+            row = AuditChainCheckpointDB(org_id=anchor["org_id"], anchor_json=body)
+            db.add(row)
+        else:
+            row.anchor_json = body
+        if full_checked:
+            row.full_verified_at = utc_now()
+        try:
+            db.commit()
+            return
+        except IntegrityError:
+            # Another process saved the org's first checkpoint at the same time: update that one instead.
+            db.rollback()
+            if attempt:
+                raise
+
+
+def forget_checkpoint(db: Session, org_id: str) -> None:
+    """Drops the org's checkpoint once a full check found its chain broken: every later check is then a full one and
+    keeps reporting it, instead of checking from the checkpoint and calling the chain valid."""
+    deleted = db.query(AuditChainCheckpointDB).filter(AuditChainCheckpointDB.org_id == org_id).delete(synchronize_session=False)
     db.commit()
+    if deleted:
+        logger.error("AUDIT_CHAIN_BROKEN org=%s: checkpoint dropped, checks stay full until the chain is valid", org_id)
 
 
-def _checkpoint_info(anchor: dict[str, Any]) -> dict[str, Any]:
-    return {"record_count": anchor.get("record_count"), "head_id": anchor.get("head_id"), "issued_at": anchor.get("issued_at")}
+def full_check_due(db: Session, org_id: str, hours: Optional[int] = None) -> bool:
+    """True when the org's chain had no full check in the last `hours` (AUDIT_FULL_VERIFY_HOURS)."""
+    row = _checkpoint_row(db, org_id)
+    if row is None or row.full_verified_at is None:
+        return True
+    last = parse_utc_datetime(row.full_verified_at)
+    return last is None or utc_now() - last >= timedelta(hours=hours or audit_full_verify_hours())
+
+
+def _checkpoint_info(anchor: dict[str, Any], full_verified_at: Any = None) -> dict[str, Any]:
+    return {
+        "record_count": anchor.get("record_count"),
+        "head_id": anchor.get("head_id"),
+        "issued_at": anchor.get("issued_at"),
+        "full_verified_at": format_utc_iso(full_verified_at) if full_verified_at else None,
+    }
 
 
 def _verify_since_checkpoint(db: Session, org_id: str, checkpoint: dict[str, Any]) -> Optional[dict[str, Any]]:
     """The check from the checkpoint on, or None when something doesn't add up (the caller then checks the full
     chain, which says what is wrong)."""
     query = org_audit_rows_query(db, org_id)
-    info = _checkpoint_info(checkpoint)
+    row = _checkpoint_row(db, org_id)
+    info = _checkpoint_info(checkpoint, row.full_verified_at if row else None)
     head = query.filter(AuditLogDB.entry_hash == checkpoint["head_hash"]).first()
     if head is None or head.id != checkpoint["head_id"] or expected_hash_for_row(head, org_id) != head.entry_hash:
         full = verify_org_audit_chain(db, org_id)
@@ -233,13 +278,16 @@ def verify_audit_chain(db: Session, org_id: str, full: bool = False) -> dict[str
     valid checkpoint, or when the check from the checkpoint doesn't add up. `mode` says which ran."""
     target_org = require_org_id(org_id)
     with _AUDIT_CHAIN_LOCK:
+        result = None
         if not full:
             checkpoint = load_checkpoint(db, target_org)
             if checkpoint is not None:
                 result = _verify_since_checkpoint(db, target_org, checkpoint)
-                if result is not None:
-                    return result
-        return {**verify_org_audit_chain(db, target_org), "mode": "full", "checkpoint": None}
+        if result is None:
+            result = {**verify_org_audit_chain(db, target_org), "mode": "full", "checkpoint": None}
+        if result["mode"] == "full" and not result["valid"]:
+            forget_checkpoint(db, target_org)
+        return result
 
 
 def build_audit_anchor(db: Session, org_id: str, full: bool = False) -> dict[str, Any]:
@@ -265,7 +313,7 @@ def build_audit_anchor(db: Session, org_id: str, full: bool = False) -> dict[str
     }
     payload["sig"] = _sign(payload, key)
     if payload["chain_valid"]:
-        save_checkpoint(db, payload)
+        save_checkpoint(db, payload, full_checked=check.get("mode") == "full")
     return payload
 
 
@@ -372,11 +420,14 @@ def build_all_audit_anchors(db: Session) -> list[dict[str, Any]]:
     return anchors
 
 
-def verify_all_audit_chains_full(db: Session) -> list[str]:
-    """The worker's full check of every org's chain (finds an old entry edited without recomputing hashes, which the
-    check from a checkpoint can't). Refreshes each valid org's checkpoint; returns the orgs whose chain is broken."""
+def verify_all_audit_chains_full(db: Session, only_due: bool = True) -> list[str]:
+    """The worker's full check of each org's chain whose last full check is older than AUDIT_FULL_VERIFY_HOURS (all
+    orgs when not `only_due`). It finds changes before the checkpoint that keep the entry count, which the check from
+    the checkpoint can't. Refreshes each valid org's checkpoint; returns the orgs whose chain is broken."""
     broken: list[str] = []
     for org in list_audit_orgs(db):
+        if only_due and not full_check_due(db, org):
+            continue
         try:
             anchor = build_audit_anchor(db, org, full=True)
         except Exception as exc:
