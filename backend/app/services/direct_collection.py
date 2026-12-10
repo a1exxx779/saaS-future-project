@@ -20,10 +20,11 @@ from starlette.concurrency import run_in_threadpool
 
 from app.core.cache import response_cache
 from app.core.crypto import decrypt_secret
+from app.core.secret_policy import is_dev_environment
 from app.db.database import SessionLocal
 from app.db.models import ClusterDB
 from app.k8s.collector import K8sClusterCollector
-from app.models.schemas import ClusterOverview
+from app.models.schemas import ClusterOverview, PodIssue
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +33,23 @@ AWAITING_COLLECTION = "Waiting for the first collection"
 
 # Returned by _collect_unless_busy when this process is still collecting the cluster.
 BUSY = "busy"
+
+# ZELQORA is a hosted service: a real cluster connects through the agent, which only makes outbound calls. Connecting
+# with a kubeconfig means storing the customer's credentials and calling their API server from our network, so it is
+# off outside development unless KUBECONFIG_CLUSTERS_ENABLED turns it on (demos, local development, self-hosted trials).
+KUBECONFIG_CLUSTERS_SETTING = "KUBECONFIG_CLUSTERS_ENABLED"
+KUBECONFIG_CLUSTERS_OFF = (
+    "Connecting a cluster with a kubeconfig is turned off on this service. Install the ZELQORA agent in the cluster "
+    "instead: it only makes outbound calls, and ZELQORA never stores your cluster's credentials."
+)
+AGENT_REQUIRED_STATUS = "AgentRequired"
+AGENT_REQUIRED_CHECKED_AT = "Not collected: kubeconfig connections are turned off"
+AGENT_REQUIRED_MESSAGE = (
+    "Kubeconfig connections are turned off on this service, so ZELQORA no longer connects to this cluster's API "
+    "server. Install the ZELQORA agent in the cluster to keep monitoring it: on the cluster's Security tab, issue an "
+    "agent token and run the agent with this cluster's name. Once the agent reports, the cluster switches to it and "
+    "the stored kubeconfig is deleted."
+)
 
 # Clusters this process is collecting right now. A collection that took longer than the timeout keeps running in its
 # thread; while it does, later passes skip that cluster instead of starting a second collection beside it.
@@ -44,6 +62,16 @@ def _int_env(name: str, default: int, minimum: int) -> int:
         return max(minimum, int(os.getenv(name, str(default))))
     except ValueError:
         return default
+
+
+def kubeconfig_clusters_enabled() -> bool:
+    """Whether clusters may be connected (and collected) with a kubeconfig: on in development, off elsewhere."""
+    raw = os.getenv(KUBECONFIG_CLUSTERS_SETTING, "").strip().lower()
+    if raw in ("1", "true", "yes", "on"):
+        return True
+    if raw in ("0", "false", "no", "off"):
+        return False
+    return is_dev_environment()
 
 
 def collect_interval_seconds() -> int:
@@ -107,6 +135,70 @@ def awaiting_collection_overview(cluster: ClusterDB, token_prefix: Optional[str]
         is_mock=cluster.is_mock,
         connection_mode=cluster.connection_mode,
     )
+
+
+def agent_required_overview(cluster: ClusterDB) -> ClusterOverview:
+    """What a kubeconfig cluster shows once kubeconfig connections are off: how to switch it to the agent."""
+    return ClusterOverview(
+        cluster_id=cluster.id,
+        name=cluster.name,
+        provider=cluster.provider or "Kubernetes Cluster",
+        overall_status="Unreachable",
+        total_nodes=0,
+        ready_nodes=0,
+        total_pods=0,
+        problematic_pods_count=1,
+        nodes=[],
+        issues=[
+            PodIssue(
+                pod_name="zelqora-agent",
+                namespace="zelqora-system",
+                status=AGENT_REQUIRED_STATUS,
+                restart_count=0,
+                message=AGENT_REQUIRED_MESSAGE,
+                last_reason="Kubeconfig connections are turned off",
+            )
+        ],
+        namespaces=[],
+        last_checked_at=AGENT_REQUIRED_CHECKED_AT,
+        connection_mode=cluster.connection_mode,
+    )
+
+
+def mark_agent_required(cluster_id: str) -> Optional[dict[str, Any]]:
+    """Stores the agent-required overview for a kubeconfig cluster, without connecting to it.
+
+    Returns the live event the first time; None when the cluster already shows it (or isn't a kubeconfig cluster).
+    The last collection time is kept: it is when ZELQORA last saw the cluster.
+    """
+    db = SessionLocal()
+    try:
+        cluster = db.query(ClusterDB).filter(ClusterDB.id == cluster_id).first()
+        if cluster is None or not is_direct_cluster(cluster):
+            return None
+        overview = agent_required_overview(cluster)
+        if cluster.raw_telemetry_json == telemetry_json(overview):
+            return None
+        store_overview(cluster, overview)
+        org_id = cluster.org_id
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+    response_cache.invalidate_cluster(cluster_id, org_id)
+    return {
+        "event": "CLUSTER_TELEMETRY_UPDATED",
+        "cluster_id": cluster_id,
+        "org_id": org_id,
+        "cluster_name": overview.name,
+        "overall_status": overview.overall_status,
+        "problematic_pods_count": overview.problematic_pods_count,
+        "cluster_data": overview.model_dump(mode="json", exclude={"agent_token"}),
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    }
 
 
 def collect_and_store(cluster_id: str) -> Optional[dict[str, Any]]:
@@ -208,6 +300,8 @@ async def collect_direct_clusters(
     not yet started are skipped and left to the worker that holds the lock now.
     """
     ids = await run_in_threadpool(_direct_cluster_ids)
+    if not kubeconfig_clusters_enabled():
+        return await _mark_all_agent_required(ids, publish)
     gate = asyncio.Semaphore(collect_concurrency())
     timeout = collect_timeout_seconds()
     counts = {"collected": 0, "timed_out": 0, "failed": 0, "busy": 0, "skipped": 0}
@@ -241,4 +335,24 @@ async def collect_direct_clusters(
                     logger.warning("Publishing the collection of cluster %s failed: %s", cid, exc)
 
     await asyncio.gather(*(one(cid) for cid in ids))
+    return counts
+
+
+async def _mark_all_agent_required(
+    ids: list[str], publish: Callable[[dict[str, Any]], Awaitable[None]]
+) -> dict[str, int]:
+    """Kubeconfig connections are off: no cluster is called; each shows how to switch to the agent."""
+    counts = {"collected": 0, "timed_out": 0, "failed": 0, "busy": 0, "skipped": 0, "agent_required": len(ids)}
+    for cid in ids:
+        try:
+            event = await run_in_threadpool(mark_agent_required, cid)
+        except Exception as exc:
+            counts["failed"] += 1
+            logger.warning("Marking cluster %s as needing the agent failed: %s", cid, exc)
+            continue
+        if event:
+            try:
+                await publish(event)
+            except Exception as exc:
+                logger.warning("Publishing the agent requirement of cluster %s failed: %s", cid, exc)
     return counts
