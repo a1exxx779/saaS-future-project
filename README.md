@@ -165,6 +165,8 @@ helm upgrade --install zelqora-agent oci://ghcr.io/a1exxx779/saas-future-project
 
 The agent (1.4.0+) reports its profile with its telemetry, and ZELQORA refuses a fix the profile doesn't allow before queuing it, with what to change. If Kubernetes still refuses a fix (an older agent, or `agent.py` run with a limited kubeconfig), the fix's result says so. To change the profile later, run `helm upgrade` with `--reuse-values --set rbac.profile=...`. To replace the token, delete the Secret, create it again as in step 1, and restart the agent with `kubectl -n zelqora-system rollout restart deployment/zelqora-agent`.
 
+**Fixes that wait too long don't run.** A proposed fix waits for approval, then for the agent. It becomes *Expired, not run* instead of running when its error went away (its incident resolved), when the Deployment moved to another revision since it was proposed (a rollback would otherwise undo the newer release), or when it waited more than `APPROVAL_EXPIRY_HOURS` (default 24) for approval or since its approval. Approving such a fix says why it expired. If the error is still there, the next telemetry proposes a fix for what is failing now.
+
 Running `agent.py` outside the cluster, set the token in the `CLUSTER_TOKEN` environment variable; `--token` still works but logs a warning, as it puts the token in shell history and the process list.
 
 Verify the chart before installing it:

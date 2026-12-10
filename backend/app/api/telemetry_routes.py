@@ -49,6 +49,7 @@ from app.services.remediation_policy import (
     record_incident_event,
     same_target,
 )
+from app.services.stale_fixes import expire_stale_fixes, expired_event, target_revision_for
 
 router = APIRouter()
 
@@ -635,6 +636,9 @@ def _ingest_telemetry_db_sync(
                 current_memory_mb=iss_dict.get("memory_limit_mb"),
                 respect_ai_toggle=True,
                 agent_permissions=payload.permissions.model_dump() if payload.permissions else None,
+                target_revision=target_revision_for(
+                    iss_dict["action_type"], p_ns, p_name, iss_dict.get("deployment_revision"), payload.deployments
+                ),
             )
             if pol_res.get("throttled"):
                 iss_dict["auto_heal_throttled"] = True
@@ -693,6 +697,8 @@ def _ingest_telemetry_db_sync(
 
     issues_known = payload.issues is not None and payload.problematic_pods_count == len(pushed_issues)
     _expire_unreported_actions(db, c_id, active_issue_pods if issues_known else None, now_iso)
+    # After incidents resolved above and before pending fixes are handed to the agent (in the caller).
+    expired_fixes = expire_stale_fixes(db, c_id, payload.deployments, now_iso)
 
     db.commit()
     # The fix was counted as a success when it was verified; the error coming back counts against it.
@@ -715,6 +721,7 @@ def _ingest_telemetry_db_sync(
         }
         for reg in regressions
     ]
+    fix_events = regression_events + [expired_event(act, cluster.name) for act in expired_fixes]
     response_cache.invalidate_cluster(c_id, org_id)
 
     cluster_dict = {
@@ -745,7 +752,7 @@ def _ingest_telemetry_db_sync(
         "is_mock": cluster.is_mock,
         "agent_update": agent_update_info(payload.agent_version or "1.1.0", cluster.connection_mode, cluster.is_mock),
     }
-    return c_id, org_id, issues_for_worker, cluster_dict, regression_events, new_alerts
+    return c_id, org_id, issues_for_worker, cluster_dict, fix_events, new_alerts
 
 
 def _dispatch_pending_actions_sync(
@@ -827,7 +834,7 @@ async def ingest_agent_telemetry(
     fallback_c_id = payload.cluster_id or f"cluster-{payload.cluster_name.lower().replace(' ', '-')}"
     run_inline_policy = (not analysis_worker.is_running()) and (not settings.REDIS_URL)
 
-    c_id, org_id, issues_for_worker, cluster_dict, regression_events, new_alerts = await run_in_threadpool(
+    c_id, org_id, issues_for_worker, cluster_dict, fix_events, new_alerts = await run_in_threadpool(
         _ingest_telemetry_db_sync,
         db,
         payload,
@@ -872,8 +879,8 @@ async def ingest_agent_telemetry(
     except Exception as exc:
         logging.getLogger(__name__).warning("Failed to broadcast telemetry event: %s", exc)
         metrics_registry.inc_error("telemetry_broadcast")
-    # An open cluster view would otherwise keep showing these fixes as verified until it reloads.
-    for event in regression_events:
+    # An open cluster view would otherwise keep showing these fixes as verified (or waiting) until it reloads.
+    for event in fix_events:
         broadcaster.publish_nowait(event)
 
     pending_actions = await run_in_threadpool(

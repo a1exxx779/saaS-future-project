@@ -34,6 +34,7 @@ from app.db.models import (
 )
 from app.services.audit import get_client_ip, record_audit_event
 from app.services.remediation_policy import record_incident_event
+from app.services.stale_fixes import expire_if_stale
 
 logger = logging.getLogger(__name__)
 
@@ -324,6 +325,21 @@ def apply_slack_action_decision(
     decision = (decision_raw or "").strip().lower()
     if decision not in ("approve", "reject"):
         raise HTTPException(status_code=400, detail="decision must be 'approve' or 'reject'.")
+    if decision == "approve":
+        stale = expire_if_stale(db, act)
+        if stale:
+            record_audit_event(
+                db,
+                action="SLACK_REMEDIATION_APPROVED",
+                org_id=user.org_id,
+                actor_id=user.id,
+                actor_email=user.email,
+                target=f"{act.cluster_id}/{act.pod_name}",
+                result="EXPIRED",
+                ip_address=get_client_ip(request),
+                details=f"action_id={act.id}, slack_user={slack_user}",
+            )
+            raise HTTPException(status_code=409, detail=stale)
 
     now_iso = datetime.now(timezone.utc).isoformat()
     actor_label = f"slack:{slack_user} ({user.email})"

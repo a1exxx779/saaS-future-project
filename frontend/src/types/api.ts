@@ -217,7 +217,8 @@ export interface RemediationAction {
     | 'REGRESSED'
     | 'SIMULATED'
     | 'FAILED'
-    | 'REJECTED';
+    | 'REJECTED'
+    | 'EXPIRED';
   proposed_command?: string | null;
   reason?: string | null;
   target_memory_limit?: string | null;

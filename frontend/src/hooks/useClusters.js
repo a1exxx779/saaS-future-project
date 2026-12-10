@@ -119,8 +119,8 @@ export function useClusters(token, triggerToast) {
           }));
         }
 
-        // 5. The agent's result for a fix, or a verified fix whose error came back
-        else if (payload.event === 'REMEDIATION_VERIFIED' || payload.event === 'REMEDIATION_REGRESSED') {
+        // 5. The agent's result for a fix, a verified fix whose error came back, or a waiting fix that expired
+        else if (['REMEDIATION_VERIFIED', 'REMEDIATION_REGRESSED', 'REMEDIATION_EXPIRED'].includes(payload.event)) {
           fetchClusters();
           window.dispatchEvent(new CustomEvent(REMEDIATION_UPDATE_EVENT, { detail: { cluster_id: payload.cluster_id } }));
           const where = `${payload.cluster_name || payload.cluster_id}: ${payload.namespace}/${payload.pod_name}`;
