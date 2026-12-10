@@ -1,0 +1,94 @@
+name: Load benchmark (PostgreSQL)
+
+# Runs backend/scripts/benchmark_load.py against PostgreSQL (and SQLite, for comparison) on one runner, so the
+# numbers are comparable within a run. The recorded baseline is in docs/benchmarks/. Run it by hand from the
+# Actions tab; it also runs on pull requests that change the benchmark.
+on:
+  workflow_dispatch:
+    inputs:
+      agents:
+        description: 'Agent counts to run, separated by spaces'
+        default: '100 500'
+      pushes:
+        description: 'Telemetry pushes per agent'
+        default: '2'
+  pull_request:
+    branches: [ main ]
+    paths:
+      - backend/scripts/benchmark_load.py
+      - backend/scripts/benchmark_summary.py
+      - .github/workflows/benchmark.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  benchmark:
+    name: Load benchmark (PostgreSQL 16 and SQLite)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: zelqora_bench
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: bench_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      AGENTS: ${{ github.event.inputs.agents || '100 500' }}
+      PUSHES: ${{ github.event.inputs.pushes || '2' }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up backend Python (cached virtualenv)
+        uses: ./.github/actions/setup-backend-python
+
+      - name: Check the inputs
+        run: |
+          # Only numbers reach the shell commands below.
+          [[ "$AGENTS" =~ ^[0-9]+( [0-9]+)*$ ]] || { echo "agents must be numbers separated by spaces"; exit 1; }
+          [[ "$PUSHES" =~ ^[0-9]+$ ]] || { echo "pushes must be a number"; exit 1; }
+
+      - name: Benchmark on PostgreSQL
+        env:
+          DATABASE_URL: postgresql://postgres:bench_password@127.0.0.1:5432/zelqora_bench
+        run: |
+          for n in $AGENTS; do
+            python backend/scripts/benchmark_load.py --agents "$n" --pushes "$PUSHES" --purge-audit \
+              --output "bench-results/postgresql-$n.json" > /dev/null
+          done
+
+      - name: Benchmark on SQLite (comparison)
+        env:
+          DATABASE_URL: sqlite:///${{ runner.temp }}/zelqora_bench.db
+        run: |
+          for n in $AGENTS; do
+            python backend/scripts/benchmark_load.py --agents "$n" --pushes "$PUSHES" --purge-audit \
+              --output "bench-results/sqlite-$n.json" > /dev/null
+          done
+
+      - name: Summary
+        run: |
+          {
+            echo "## Load benchmark"
+            echo
+            python backend/scripts/benchmark_summary.py bench-results/postgresql-*.json bench-results/sqlite-*.json
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the results
+        uses: actions/upload-artifact@v7
+        with:
+          name: load-benchmark-${{ github.run_id }}
+          path: bench-results/
