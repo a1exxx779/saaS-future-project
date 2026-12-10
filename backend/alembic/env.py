@@ -13,6 +13,7 @@ import app.db.models  # noqa: F401 (load all models for autogenerate)
 from app.config import settings
 from app.core.time_utils import UTCDateTime
 from app.db.database import Base, normalize_database_url, sqlalchemy_engine_url
+from app.db.snapshot_partitions import is_partition_table_name
 
 # Alembic Config object
 config = context.config
@@ -41,6 +42,14 @@ def compare_type(context, inspected_column, metadata_column, inspected_type, met
     return None  # alembic's default comparison
 
 
+def include_name(name, type_, parent_names):
+    """Leaves the partitions of telemetry_snapshots out of `alembic check`: the worker makes them (one per day), the
+    models declare only the partitioned table itself (v4 item 17, part A)."""
+    if type_ == "table" and is_partition_table_name(name):
+        return False
+    return True
+
+
 def get_url():
     return sqlalchemy_engine_url(normalize_database_url(os.getenv("DATABASE_URL", settings.DATABASE_URL)))
 
@@ -55,6 +64,7 @@ def run_migrations_offline() -> None:
         dialect_opts={"paramstyle": "named"},
         render_as_batch=True if "sqlite" in url else False,
         compare_type=compare_type,
+        include_name=include_name,
     )
 
     with context.begin_transaction():
@@ -78,6 +88,7 @@ def run_migrations_online() -> None:
             target_metadata=target_metadata,
             render_as_batch=True if "sqlite" in get_url() else False,
             compare_type=compare_type,
+            include_name=include_name,
         )
 
         with context.begin_transaction():

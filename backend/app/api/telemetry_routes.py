@@ -45,6 +45,7 @@ from app.services.change_tracking_service import (
 )
 from app.services.fix_planner import classify_agent_result, failure_family, same_workload
 from app.services.incidents import namespace_of, pod_key, same_pod
+from app.services.metrics_trend import snapshot_due
 from app.services.remediation_policy import (
     evaluate_and_queue_remediation,
     is_action_throttled,
@@ -669,18 +670,20 @@ def _ingest_telemetry_db_sync(
 
     cluster.last_telemetry_pushed_at = now_iso
 
-    db.add(
-        TelemetrySnapshotDB(
-            cluster_id=c_id,
-            org_id=org_id,
-            ts=now_iso,
-            nodes=payload.total_nodes,
-            pods_total=payload.total_pods,
-            issues_count=payload.problematic_pods_count,
-            cpu_used=cpu_used_pct,
-            mem_used=mem_used_pct,
+    # The cluster row has every push; its history at most one snapshot per TELEMETRY_SNAPSHOT_INTERVAL_SECONDS.
+    if snapshot_due(db, c_id, parse_utc_datetime(now_iso)):
+        db.add(
+            TelemetrySnapshotDB(
+                cluster_id=c_id,
+                org_id=org_id,
+                ts=now_iso,
+                nodes=payload.total_nodes,
+                pods_total=payload.total_pods,
+                issues_count=payload.problematic_pods_count,
+                cpu_used=cpu_used_pct,
+                mem_used=mem_used_pct,
+            )
         )
-    )
 
     if payload.issues is not None and payload.problematic_pods_count == len(pushed_issues):
         open_incidents = db.query(IncidentDB).filter(IncidentDB.cluster_id == c_id, IncidentDB.status == "ACTIVE").all()

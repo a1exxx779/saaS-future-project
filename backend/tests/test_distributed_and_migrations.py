@@ -75,7 +75,7 @@ def test_alembic_configuration_validity(tmp_path, monkeypatch):
     cfg = Config(alembic_ini_path)
     script = ScriptDirectory.from_config(cfg)
     head_rev = script.get_current_head()
-    assert head_rev == "018_remediation_target_revision"
+    assert head_rev == "019_partition_snapshots"
 
     # Verify the full migration chain applies cleanly on a fresh SQLite DB
     db_file = tmp_path / "alembic_e2e_test.db"
