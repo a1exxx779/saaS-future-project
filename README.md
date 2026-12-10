@@ -89,6 +89,8 @@ The backend image runs three ways, chosen by command and `ZELQORA_ROLE`:
 
 Clusters connected with a kubeconfig are read by the worker, up to `DIRECT_COLLECT_CONCURRENCY` (default 8) at a time and each within `DIRECT_COLLECT_TIMEOUT_SECONDS` (default 25); the API shows the last collection and never calls a cluster while serving a page. A cluster that is unreachable shows as Unreachable with the reason.
 
+`GET /api/v1/clusters` returns one page: `limit` (default 100, at most 500) and `offset`, oldest cluster first. The `X-Total-Count` header gives the number of clusters and, while there are more, `Link: <...>; rel="next"` the next page. A script that read the whole fleet from one call before must follow the `Link` header (or pass `limit=500` and page with `offset`).
+
 **Upgrading:** the image no longer runs migrations when the API starts. Outside development, the API and the worker refuse to start on a database whose schema isn't at the current migrations, and say so. With compose, `docker compose up` runs the migrations first. If you run the image yourself, run `alembic upgrade head` with the same `DATABASE_URL` before starting the new version.
 
 #### Sign-in security

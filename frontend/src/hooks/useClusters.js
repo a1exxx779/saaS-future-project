@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { soundFx } from '../utils/audioFx';
 import { apiFetch } from '../api/client';
+import { fetchAllClusters } from '../api/clusterPages';
 import { describeRemediationStatus, REMEDIATION_UPDATE_EVENT } from '../utils/remediationStatus';
 
 export function useClusters(token, triggerToast) {
@@ -19,11 +20,7 @@ export function useClusters(token, triggerToast) {
       if (token) {
         headers['Authorization'] = `Bearer ${token}`;
       }
-      const res = await apiFetch('/api/v1/clusters', { headers });
-      if (res.ok) {
-        const data = await res.json();
-        setClusters(data);
-      }
+      setClusters(await fetchAllClusters(apiFetch, { headers }));
     } catch (err) {
       console.warn("Backend API offline:", err);
     } finally {

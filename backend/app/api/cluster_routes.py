@@ -7,13 +7,14 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
+from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.api.telemetry_routes import broadcaster
-from app.core.cache import response_cache
+from app.core.cache import clusters_list_key, response_cache
 from app.core.crypto import decrypt_secret, encrypt_secret
 from app.core.egress import is_strict_environment
 from app.core.rbac import get_scoped_cluster, require_role, scoped_query
@@ -138,14 +139,37 @@ def _stored_overview(c: ClusterDB, token_pfx: Optional[str]) -> ClusterOverview:
     return overview
 
 
-@router.get("/clusters", response_model=list[ClusterOverview])
-def list_clusters(db: Session = Depends(get_db), user: UserDB = Depends(require_role("viewer"))):
-    cache_key = f"clusters_list_{user.org_id}"
-    cached = response_cache.get(cache_key)
-    if cached:
-        return cached
+CLUSTERS_PAGE_DEFAULT = 100
+CLUSTERS_PAGE_MAX = 500
 
-    clusters_db = scoped_query(db, ClusterDB, user).all()
+
+def _set_page_headers(request: Request, response: Response, total: int, limit: int, offset: int) -> None:
+    response.headers["X-Total-Count"] = str(total)
+    if offset + limit < total:
+        next_query = urlencode({"limit": limit, "offset": offset + limit})
+        response.headers["Link"] = f'<{request.url.path}?{next_query}>; rel="next"'
+
+
+@router.get("/clusters", response_model=list[ClusterOverview])
+def list_clusters(
+    request: Request,
+    response: Response,
+    limit: int = Query(CLUSTERS_PAGE_DEFAULT, ge=1, le=CLUSTERS_PAGE_MAX, description="Clusters per page."),
+    offset: int = Query(0, ge=0, description="Clusters to skip."),
+    db: Session = Depends(get_db),
+    user: UserDB = Depends(require_role("viewer")),
+):
+    """One page of the org's clusters, oldest first. `X-Total-Count` gives the number of clusters and, when
+    there are more, `Link: <...>; rel="next"` the next page."""
+    cache_key = clusters_list_key(user.org_id, f"{offset}:{limit}")
+    cached = response_cache.get(cache_key)
+    if cached is not None:
+        _set_page_headers(request, response, cached["total"], limit, offset)
+        return cached["items"]
+
+    query = scoped_query(db, ClusterDB, user)
+    total = query.count()
+    clusters_db = query.order_by(ClusterDB.created_at, ClusterDB.id).offset(offset).limit(limit).all()
 
     overviews = []
     for c in clusters_db:
@@ -181,7 +205,8 @@ def list_clusters(db: Session = Depends(get_db), user: UserDB = Depends(require_
         overviews.append(attach_fix_plans(overview))
 
     db.commit()
-    response_cache.set(cache_key, overviews, ttl_seconds=5)
+    response_cache.set(cache_key, {"total": total, "items": overviews}, ttl_seconds=5)
+    _set_page_headers(request, response, total, limit, offset)
     return overviews
 
 

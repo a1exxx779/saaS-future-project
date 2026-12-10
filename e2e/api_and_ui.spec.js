@@ -124,13 +124,15 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
   });
 
   test('Clusters API returns valid Kubernetes cluster list with seeded PodIssue and NamespaceUsage schema', async ({ request }) => {
-    const response = await request.get('http://127.0.0.1:8000/api/v1/clusters', {
+    // Paginated, oldest first: ask for the largest page so the seeded cluster is on it.
+    const response = await request.get('http://127.0.0.1:8000/api/v1/clusters?limit=500', {
       headers: { Authorization: `Bearer ${jwtToken}` }
     });
     expect(response.status()).toBe(200);
     const data = await response.json();
     expect(Array.isArray(data)).toBeTruthy();
     expect(data.length).toBeGreaterThan(0);
+    expect(Number(response.headers()['x-total-count'])).toBeGreaterThanOrEqual(data.length);
 
     const seeded = data.find((c) => c.cluster_id === seededClusterId);
     expect(seeded).toBeTruthy();
