@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from starlette.concurrency import run_in_threadpool
 
-from app.api.telemetry_routes import broadcaster, is_auto_heal_throttled
+from app.api.telemetry_routes import broadcaster
 from app.core.crypto import decrypt_secret
 from app.core.leader_lock import DistributedLeaderLock
 from app.core.observability import metrics_registry
@@ -15,12 +15,11 @@ from app.db.database import SessionLocal
 from app.db.models import ClusterDB, IncidentDB, utc_now_str
 from app.k8s.collector import K8sClusterCollector
 from app.models.schemas import ClusterOverview, NamespaceUsage, NodeStatus, PodIssue
-from app.services.ai_gateway import infer_action_type_from_issue
 from app.services.alerting import alert_for_agent_offline, alert_for_incident, schedule_alerts
 from app.services.audit_anchor import build_all_audit_anchors, deliver_audit_anchors
 from app.services.direct_collection import collect_direct_clusters, collect_interval_seconds, is_direct_cluster
 from app.services.metrics_trend import purge_expired_metrics
-from app.services.remediation_policy import evaluate_and_queue_remediation
+from app.services.stale_fixes import expire_stale_fixes, expired_event, stored_deployments
 
 logger = logging.getLogger("cluster_poller")
 
@@ -30,6 +29,8 @@ class ClusterPollerService:
         self.poll_interval = poll_interval_seconds
         # Alerts found during a poll, sent once its transaction commits (app.services.alerting).
         self.pending_alerts: list = []
+        # Live events (expired fixes) found during a poll, published once its transaction commits.
+        self.pending_events: list = []
         self.scheduler = AsyncIOScheduler()
         self.is_running = False
         self.leader_lock = DistributedLeaderLock("cluster_poller", ttl_seconds=max(30, poll_interval_seconds * 3))
@@ -143,6 +144,7 @@ class ClusterPollerService:
 
         db = SessionLocal()
         self.pending_alerts = []
+        self.pending_events = []
         try:
             clusters = await run_in_threadpool(self._load_clusters_sync, db)
 
@@ -155,6 +157,12 @@ class ClusterPollerService:
 
             await run_in_threadpool(db.commit)
             schedule_alerts(self.pending_alerts)
+            for event in self.pending_events:
+                try:
+                    await broadcaster.broadcast(event)
+                except Exception as exc:
+                    logger.warning("Failed to broadcast %s: %s", event.get("event"), exc)
+                    metrics_registry.inc_error("poller_broadcast")
             metrics_registry.inc_poller_run("success")
         except Exception as e:
             logger.error(f"Error in poll_all_clusters loop: {e}")
@@ -216,6 +224,11 @@ class ClusterPollerService:
                 except Exception as ex:
                     logger.warning(f"Error parsing last_telemetry_pushed_at: {ex}")
 
+        # Waiting fixes that can't run: on a kubeconfig cluster nothing runs them (they'd hold the workload's one open
+        # fix forever), and elsewhere they may have waited too long. Agent clusters are checked on each push instead.
+        for act in expire_stale_fixes(db, cluster.id, stored_deployments(cluster), now.isoformat(), cluster=cluster):
+            self.pending_events.append(expired_event(act, cluster.name))
+
         if cluster.raw_telemetry_json:
             try:
                 t = json.loads(cluster.raw_telemetry_json)
@@ -275,23 +288,8 @@ class ClusterPollerService:
                     db.add(inc)
 
                     self.pending_alerts.append(alert_for_incident(inc, issue.restart_count))
-
-                # Autonomous AI Auto-Heal: Evaluate tenant AI toggle & cluster remediation policy
-                p_ns = issue.namespace or "default"
-                if not is_auto_heal_throttled(db, cluster.id, issue.pod_name, p_ns):
-                    act_type = issue.action_type or infer_action_type_from_issue(
-                        issue.status, issue.last_reason, issue.message, issue.kubectl_fix_cmd
-                    )
-                    evaluate_and_queue_remediation(
-                        db=db,
-                        cluster_id=cluster.id,
-                        org_id=cluster_org,
-                        pod_name=issue.pod_name,
-                        namespace=p_ns,
-                        action_type=act_type,
-                        reason=issue.message or f"Poller auto-remediation for {issue.pod_name}",
-                        respect_ai_toggle=True,
-                    )
+                # No fix is proposed here: this loop runs for kubeconfig and demo clusters, and nothing runs a fix on
+                # either. Agent clusters get fixes from their pushes (app.api.telemetry_routes).
 
         open_incidents = db.query(IncidentDB).filter(IncidentDB.cluster_id == cluster.id, IncidentDB.status == "ACTIVE").all()
         for inc in open_incidents:

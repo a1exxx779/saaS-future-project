@@ -5,11 +5,13 @@ it can be wrong:
 
 - the error it was for went away (its incident resolved), so it would change a healthy workload;
 - the Deployment moved to another revision: a rollback would then undo the newer release, not the failing one;
-- it waited longer than APPROVAL_EXPIRY_HOURS (default 24) for approval, or since its approval.
+- it waited longer than APPROVAL_EXPIRY_HOURS (default 24) for approval, or since its approval;
+- its cluster is connected with a kubeconfig (item 26, part C): nothing runs fixes there, so it would wait forever
+  and, as the workload's one open fix, block any other.
 
 Such a fix becomes EXPIRED and is never dispatched. If the error is still there, the next telemetry proposes a
-fix for what is failing now. Checked on every agent push before pending fixes are handed to the agent, and when
-someone approves a fix.
+fix for what is failing now. Checked on every agent push before pending fixes are handed to the agent, on every
+poll for the other clusters (app.services.poller), and when someone approves a fix.
 """
 
 from __future__ import annotations
@@ -25,6 +27,7 @@ from sqlalchemy.orm import Session
 
 from app.core.time_utils import parse_utc_datetime
 from app.db.models import ClusterDB, IncidentDB, RemediationActionDB
+from app.services.direct_collection import is_direct_cluster
 from app.services.remediation_policy import normalize_action_name, record_incident_event, same_target
 
 logger = logging.getLogger(__name__)
@@ -33,6 +36,10 @@ APPROVAL_EXPIRY_HOURS = 24
 # Fixes that act on a Deployment's current version: they must not run on a later one.
 REVISION_BOUND_ACTIONS = frozenset({"restart", "rollback", "scale_memory"})
 WAITING_STATUSES = ("PENDING_APPROVAL", "PENDING")
+KUBECONFIG_REASON = (
+    "Not run: this cluster is connected with a kubeconfig, so ZELQORA can't run fixes on it. Run the command "
+    "yourself, or install the agent to fix it from here."
+)
 
 
 def infer_deployment_name(pod_name: str) -> str:
@@ -87,10 +94,16 @@ def stored_deployments(cluster: Optional[ClusterDB]) -> Optional[list]:
 
 
 def stale_reason(
-    db: Session, act: RemediationActionDB, deployments: Optional[Iterable[Any]], now: Optional[datetime] = None
+    db: Session,
+    act: RemediationActionDB,
+    deployments: Optional[Iterable[Any]],
+    now: Optional[datetime] = None,
+    cluster: Optional[ClusterDB] = None,
 ) -> Optional[str]:
     """Why this waiting fix must not run any more, or None. `deployments` is what the agent reported last (None or
-    an empty list when unknown: the revision is then not checked)."""
+    an empty list when unknown: the revision is then not checked). `cluster` is the fix's cluster, when loaded."""
+    if cluster is not None and is_direct_cluster(cluster):
+        return KUBECONFIG_REASON
     now = now or datetime.now(timezone.utc)
     action = normalize_action_name(act.action_type or "")
     namespace = act.namespace or "default"
@@ -147,7 +160,13 @@ def expire(db: Session, act: RemediationActionDB, reason: str, now_iso: str) -> 
     )
 
 
-def expire_stale_fixes(db: Session, cluster_id: str, deployments: Optional[Iterable[Any]], now_iso: str) -> list[RemediationActionDB]:
+def expire_stale_fixes(
+    db: Session,
+    cluster_id: str,
+    deployments: Optional[Iterable[Any]],
+    now_iso: str,
+    cluster: Optional[ClusterDB] = None,
+) -> list[RemediationActionDB]:
     """Expires the cluster's waiting fixes that must not run any more. Returns them (the caller commits)."""
     now = parse_utc_datetime(now_iso) or datetime.now(timezone.utc)
     deployments = list(deployments) if deployments else None
@@ -156,7 +175,7 @@ def expire_stale_fixes(db: Session, cluster_id: str, deployments: Optional[Itera
         RemediationActionDB.cluster_id == cluster_id, RemediationActionDB.status.in_(WAITING_STATUSES)
     )
     for act in waiting.all():
-        reason = stale_reason(db, act, deployments, now)
+        reason = stale_reason(db, act, deployments, now, cluster)
         if reason:
             expire(db, act, reason, now_iso)
             expired.append(act)
@@ -166,7 +185,7 @@ def expire_stale_fixes(db: Session, cluster_id: str, deployments: Optional[Itera
 def expire_if_stale(db: Session, act: RemediationActionDB) -> Optional[str]:
     """For someone approving `act`: expires and commits it when it must not run any more, and returns why."""
     cluster = db.query(ClusterDB).filter(ClusterDB.id == act.cluster_id).first()
-    reason = stale_reason(db, act, stored_deployments(cluster))
+    reason = stale_reason(db, act, stored_deployments(cluster), cluster=cluster)
     if reason:
         expire(db, act, reason, datetime.now(timezone.utc).isoformat())
         db.commit()

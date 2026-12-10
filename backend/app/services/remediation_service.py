@@ -14,7 +14,6 @@ from app.core.rbac import scoped_query
 from app.core.security import validate_k8s_name
 from app.db.models import (
     ClusterDB,
-    IncidentDB,
     RemediationActionDB,
     UserDB,
     utc_now_str,
@@ -28,7 +27,6 @@ from app.services.ai_gateway import (
 from app.services.ai_learning import enrich_deterministic_diagnosis_with_memory
 from app.services.analysis_worker import apply_diagnosis_to_issue
 from app.services.audit import record_audit_event
-from app.services.fix_planner import same_workload
 from app.services.observability_context_service import (
     fetch_pod_observability_context,
     is_observability_context_enabled,
@@ -37,6 +35,8 @@ from app.services.remediation_policy import (
     canonicalize_action,
     evaluate_and_queue_remediation,
     record_incident_event,
+    runs_no_agent_demo,
+    simulate_demo_fix,
     upsert_cluster_policy,
 )
 from app.services.restart_impact import assess_restart_impact
@@ -204,21 +204,8 @@ def trigger_self_healing_service(
                 )
             is_mock_cluster = bool(cluster_obj and cluster_obj.is_mock)
             if is_queued_or_ok and not is_live_agent and is_mock_cluster:
-                open_incs = (
-                    db.query(IncidentDB)
-                    .filter(IncidentDB.cluster_id == cluster_id, IncidentDB.status == "ACTIVE")
-                    .all()
-                )
-                now_utc = utc_now_str()
-                for inc in open_incs:
-                    if resolved_pod in ["target-workload", "all"] or same_workload(inc.pod_name, resolved_pod):
-                        inc.status = "RESOLVED"
-                        inc.resolved_at = now_utc
                 act_rec = db.query(RemediationActionDB).filter(RemediationActionDB.id == action_id).first() if action_id else None
-                if act_rec is not None and act_rec.status == "PENDING":
-                    act_rec.status = "SIMULATED"
-                    act_rec.completed_at = now_utc
-                    act_rec.verification_details = "Demo cluster: the fix was simulated; nothing ran in a real cluster."
+                simulate_demo_fix(db, cluster_id, resolved_pod, act_rec, utc_now_str())
                 db.commit()
 
             res["remote_agent_queued"] = True
@@ -408,6 +395,9 @@ def approve_remediation_action_service(
         details=f"Approved by {user.email} ({act.action_type})",
         ts=now_iso,
     )
+    cluster = db.query(ClusterDB).filter(ClusterDB.id == act.cluster_id).first()
+    if runs_no_agent_demo(cluster):
+        simulate_demo_fix(db, act.cluster_id, act.pod_name, act, utc_now_str())
     db.commit()
     record_audit_event(
         db,
@@ -423,7 +413,7 @@ def approve_remediation_action_service(
     return {
         "status": "APPROVED",
         "action_id": act.id,
-        "next_status": "PENDING",
+        "next_status": act.status,
         "approved_by": user.email,
         "approved_at": now_iso,
     }

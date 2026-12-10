@@ -102,7 +102,7 @@ def test_slack_form_urlencoded_and_slash_command_with_hmac_signature():
     act1_id = f"rem-{uuid.uuid4().hex[:8]}"
     act2_id = f"rem-{uuid.uuid4().hex[:8]}"
     try:
-        db.add(ClusterDB(id=c_id, name="slack-prod", org_id=org_id))
+        db.add(ClusterDB(id=c_id, name="slack-prod", org_id=org_id, connection_mode="agent-push"))
         db.add(
             RemediationActionDB(
                 id=act1_id,
@@ -318,7 +318,7 @@ def test_slack_query_integration_id_without_custom_headers_and_422_validation():
 
     db = SessionLocal()
     try:
-        db.add(ClusterDB(id=c_id, name="slack-qid", org_id=org_id))
+        db.add(ClusterDB(id=c_id, name="slack-qid", org_id=org_id, connection_mode="agent-push"))
         db.add(
             RemediationActionDB(
                 id=act_id,
