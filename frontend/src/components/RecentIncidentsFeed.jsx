@@ -41,8 +41,8 @@ export default function RecentIncidentsFeed({ onOpenIncidentsModal, searchQuery,
         ) : (
           incidents.map((inc) => (
             <div key={inc.id} className="incident-card">
-              <div className="zq-row-md">
-                <div style={{
+              <div className="zq-row-md incident-card-main">
+                <div className="incident-card-icon" style={{
                   width: '36px',
                   height: '36px',
                   borderRadius: '8px',
@@ -54,13 +54,13 @@ export default function RecentIncidentsFeed({ onOpenIncidentsModal, searchQuery,
                 }}>
                   <AlertTriangle size={18} color={inc.severity === 'CRITICAL' ? '#EF4444' : '#F59E0B'} />
                 </div>
-                <div>
+                <div className="incident-card-text">
                   <div style={{ fontWeight: 700, fontSize: '0.85rem', color: '#FFFFFF' }}>{inc.type}</div>
                   <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{inc.cluster} / {inc.target}</div>
                 </div>
               </div>
 
-              <div style={{ textAlign: 'right' }}>
+              <div className="incident-card-status">
                 <div style={{
                   fontSize: '0.7rem',
                   fontWeight: 700,

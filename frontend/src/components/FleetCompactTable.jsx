@@ -111,7 +111,8 @@ export default function FleetCompactTable({
         </div>
       </div>
 
-      {/* High-Density Data Table */}
+      {/* High-Density Data Table: scrolls sideways inside its card when the screen is narrower than the table */}
+      <div className="table-scroll" role="region" aria-label="Clusters table" tabIndex={0}>
       <table className="data-table" style={{ margin: 0 }}>
         <thead>
           <tr style={{ background: '#0F172A' }}>
@@ -234,6 +235,7 @@ export default function FleetCompactTable({
           )}
         </tbody>
       </table>
+      </div>
     </div>
   );
 }

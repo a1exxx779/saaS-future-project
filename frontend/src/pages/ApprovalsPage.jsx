@@ -174,9 +174,9 @@ export default function ApprovalsPage({ clusters = [], user = null, triggerToast
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
             {pendingItems.map((item) => (
-              <div key={item.action_id} style={{ border: '1px solid rgba(245, 158, 11, 0.35)', background: 'rgba(245, 158, 11, 0.06)', borderRadius: '12px', padding: '14px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
-                <div style={{ flex: 1, minWidth: '240px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
+              <div key={item.action_id} className="approval-item">
+                <div className="approval-item-body">
+                  <div className="approval-item-title">
                     <span style={{ fontWeight: 700, color: '#FBBF24', fontSize: '0.85rem' }}>{item.action_type.toUpperCase()}</span>
                     <span style={{ color: '#FFFFFF', fontWeight: 600, fontSize: '0.88rem' }}>{item.namespace}/{item.pod_name}</span>
                     <span style={{ color: 'var(--text-muted)', fontSize: '0.78rem' }}>on {item.cluster_name}</span>
@@ -188,18 +188,18 @@ export default function ApprovalsPage({ clusters = [], user = null, triggerToast
                     </code>
                   )}
                 </div>
-                <div style={{ display: 'flex', gap: '8px' }}>
+                <div className="approval-item-actions">
                   <button
                     type="button"
+                    className="approval-btn approval-btn-approve"
                     onClick={() => handleDecision(item.action_id, 'approve')}
-                    style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', padding: '8px 14px', borderRadius: '8px', background: '#10B981', border: 'none', color: '#FFFFFF', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer' }}
                   >
                     <CheckCircle size={15} /> Approve
                   </button>
                   <button
                     type="button"
+                    className="approval-btn approval-btn-reject"
                     onClick={() => handleDecision(item.action_id, 'reject')}
-                    style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', padding: '8px 14px', borderRadius: '8px', background: 'rgba(239, 68, 68, 0.2)', border: '1px solid rgba(239, 68, 68, 0.45)', color: '#FCA5A5', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer' }}
                   >
                     <XCircle size={15} /> Reject
                   </button>

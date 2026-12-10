@@ -26,111 +26,45 @@ export default function ClustersPage({
 
   return (
     <div className="zq-stack-lg">
-      {/* Top Toolbar with Density Switcher */}
-      <div style={{
-        background: 'var(--bg-card)',
-        border: '1px solid var(--border-color)',
-        borderRadius: '16px',
-        padding: '18px 24px',
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        flexWrap: 'wrap',
-        gap: '14px'
-      }}>
-        <div className="zq-row-md">
-          <h3 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#FFFFFF', margin: 0 }}>
-            Fleet Clusters ({filteredClusters.length})
-          </h3>
-          <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-            Enterprise Density Engine
-          </span>
+      {/* Top Toolbar with Density Switcher (wraps onto two rows on a phone) */}
+      <div className="clusters-toolbar">
+        <div className="clusters-toolbar-title">
+          <h3>Fleet Clusters ({filteredClusters.length})</h3>
+          <span>Enterprise Density Engine</span>
         </div>
 
-        <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
+        <div className="clusters-toolbar-actions">
           {/* Density Mode Switcher (Cards | Table | Honeycomb) */}
-          <div style={{
-            display: 'flex',
-            background: '#090D16',
-            border: '1px solid var(--border-color)',
-            borderRadius: '8px',
-            padding: '3px',
-            gap: '2px'
-          }}>
-            <button
-              onClick={() => changeViewMode('cards')}
-              style={{
-                background: viewMode === 'cards' ? 'linear-gradient(135deg, #3B82F6, #8B5CF6)' : 'transparent',
-                color: viewMode === 'cards' ? '#FFFFFF' : 'var(--text-muted)',
-                border: 'none',
-                borderRadius: '6px',
-                padding: '6px 10px',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                fontSize: '0.78rem',
-                fontWeight: 600
-              }}
-              title="Rich 3D Card Grid View"
-            >
-              <LayoutGrid size={14} />
-              <span>Cards</span>
-            </button>
-
-            <button
-              onClick={() => changeViewMode('table')}
-              style={{
-                background: viewMode === 'table' ? 'linear-gradient(135deg, #3B82F6, #8B5CF6)' : 'transparent',
-                color: viewMode === 'table' ? '#FFFFFF' : 'var(--text-muted)',
-                border: 'none',
-                borderRadius: '6px',
-                padding: '6px 10px',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                fontSize: '0.78rem',
-                fontWeight: 600
-              }}
-              title="High-Density Spreadsheet View (1,000+ Clusters)"
-            >
-              <Table size={14} />
-              <span>Table</span>
-            </button>
-
-            <button
-              onClick={() => changeViewMode('honeycomb')}
-              style={{
-                background: viewMode === 'honeycomb' ? 'linear-gradient(135deg, #3B82F6, #8B5CF6)' : 'transparent',
-                color: viewMode === 'honeycomb' ? '#FFFFFF' : 'var(--text-muted)',
-                border: 'none',
-                borderRadius: '6px',
-                padding: '6px 10px',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                fontSize: '0.78rem',
-                fontWeight: 600
-              }}
-              title="Compact Honeycomb Status Matrix"
-            >
-              <Grid size={14} />
-              <span>Honeycomb</span>
-            </button>
+          <div className="view-switch" role="group" aria-label="Cluster view">
+            {[
+              { mode: 'cards', label: 'Cards', icon: LayoutGrid, tip: 'Rich 3D Card Grid View' },
+              { mode: 'table', label: 'Table', icon: Table, tip: 'High-Density Spreadsheet View (1,000+ Clusters)' },
+              { mode: 'honeycomb', label: 'Honeycomb', icon: Grid, tip: 'Compact Honeycomb Status Matrix' },
+            ].map(({ mode, label, icon: Icon, tip }) => (
+              <button
+                key={mode}
+                type="button"
+                className={`view-switch-btn ${viewMode === mode ? 'is-active' : ''}`}
+                onClick={() => changeViewMode(mode)}
+                aria-pressed={viewMode === mode}
+                title={tip}
+              >
+                <Icon size={14} aria-hidden="true" />
+                <span>{label}</span>
+              </button>
+            ))}
           </div>
 
           {filteredClusters.length > 0 && handleDeleteAllClusters && (
-            <button 
-              className="btn btn-secondary" 
+            <button
+              type="button"
+              className="btn btn-secondary clusters-remove-all-btn"
               onClick={() => {
                 soundFx.playClick();
                 if (window.confirm(`⚠️ WARNING: Disconnect and remove ALL ${filteredClusters.length} cluster(s) from your ZELQORA fleet?`)) {
                   handleDeleteAllClusters();
                 }
               }}
-              style={{ borderColor: 'rgba(239, 68, 68, 0.5)', color: '#FCA5A5', padding: '6px 12px', fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '6px' }}
               title="Bulk Disconnect & Remove All Clusters"
             >
               <Trash2 size={13} />
@@ -138,7 +72,7 @@ export default function ClustersPage({
             </button>
           )}
 
-          <button className="btn btn-primary" onClick={() => { soundFx.playClick(); setShowAddModal(true); }} style={{ padding: '6px 14px', fontSize: '0.85rem' }}>
+          <button type="button" className="btn btn-primary clusters-connect-btn" onClick={() => { soundFx.playClick(); setShowAddModal(true); }}>
             + Connect Cluster
           </button>
         </div>

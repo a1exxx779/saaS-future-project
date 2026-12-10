@@ -87,14 +87,7 @@ test.describe('phone (390 px)', () => {
     await expect(page.getByText('ZELQORA Setup & Live Cluster Manual')).toBeVisible();
   });
 
-  for (const route of ['/incidents', '/approvals']) {
-    test(`${route} has no horizontal overflow`, async ({ page }) => {
-      await page.goto(route);
-      await expect(page.locator('.header-title')).toBeVisible();
-      await expectShellFits(page);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(PHONE.width);
-    });
-  }
+  // Each on-call page's own content: responsive_pages.spec.js.
 });
 
 test.describe('tablet (1024 px)', () => {
