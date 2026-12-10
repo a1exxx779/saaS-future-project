@@ -202,43 +202,23 @@ def backfill_audit_hash_chain(db: Session, org_id: Optional[str] = None) -> int:
 
 
 def _resolve_org_chain_head_hash(db: Session, org_id: str) -> str:
-    """Finds the current chain head hash for `org_id` by topological sink lookup."""
-    rows = (
-        _org_audit_rows_query(db, org_id)
-        .order_by(AuditLogDB.created_at.asc(), AuditLogDB.id.asc())
-        .all()
-    )
-    if not rows:
-        return GENESIS_HASH
-
-    hashed_rows = [r for r in rows if r.entry_hash]
-    if len(hashed_rows) < len(rows):
+    """The hash the org's next entry links to: the newest entry's, found through indexes instead of loading the whole
+    log (v4 item 17, part B). From the newest entry by time it follows the links forward, since an entry written by
+    a process whose clock is behind can be newer in the chain than its time says."""
+    query = _org_audit_rows_query(db, org_id)
+    if query.filter(AuditLogDB.entry_hash.is_(None)).first() is not None:
         backfill_audit_hash_chain(db, org_id=org_id)
-        rows = (
-            _org_audit_rows_query(db, org_id)
-            .order_by(AuditLogDB.created_at.asc(), AuditLogDB.id.asc())
-            .all()
-        )
-
-    referenced_prev = {r.prev_hash for r in rows if r.prev_hash}
-    tips = [r for r in rows if r.entry_hash and r.entry_hash not in referenced_prev]
-    if tips:
-        return str(tips[-1].entry_hash)
-    last_row = rows[-1]
-    if last_row.entry_hash:
-        return str(last_row.entry_hash)
-    return compute_audit_entry_hash(
-        entry_id=last_row.id,
-        org_id=last_row.org_id or org_id,
-        actor_id=last_row.actor_id,
-        actor_email=last_row.actor_email,
-        action=last_row.action,
-        target=last_row.target,
-        result=last_row.result,
-        ip_address=last_row.ip_address,
-        details=last_row.details,
-        prev_hash=last_row.prev_hash or GENESIS_HASH,
-    )
+    head = query.order_by(AuditLogDB.created_at.desc(), AuditLogDB.id.desc()).first()
+    if head is None:
+        return GENESIS_HASH
+    seen = {head.id}
+    while head.entry_hash:
+        following = query.filter(AuditLogDB.prev_hash == head.entry_hash).first()
+        if following is None or following.id in seen:
+            break
+        seen.add(following.id)
+        head = following
+    return str(head.entry_hash)
 
 
 def record_audit_event(

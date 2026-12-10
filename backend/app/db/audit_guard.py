@@ -181,4 +181,6 @@ def purge_audit_logs_for_orgs(db: Session, org_ids: list[str], *, reason: str) -
         placeholders = ", ".join(f":o{i}" for i in range(len(ids)))
         res = db.execute(text(f"DELETE FROM audit_logs WHERE org_id IN ({placeholders})"), params)
         deleted = int(res.rowcount or 0)
+        # Their checkpoints end at records that are gone now (v4 item 17, part B).
+        db.execute(text(f"DELETE FROM audit_chain_checkpoints WHERE org_id IN ({placeholders})"), params)
     return deleted
