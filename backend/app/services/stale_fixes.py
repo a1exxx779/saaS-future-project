@@ -61,13 +61,30 @@ def approval_expiry_hours() -> float:
         return APPROVAL_EXPIRY_HOURS
 
 
-def target_revision_for(action: str, namespace: str, pod_name: str, issue_revision: Any = None, deployments: Any = None) -> Optional[str]:
-    """The Deployment revision to record on a new fix: the failing issue's, else the reported Deployment's."""
+def target_revision_for(
+    action: str,
+    namespace: str,
+    pod_name: str,
+    issue_revision: Any = None,
+    deployments: Any = None,
+    owner_kind: Optional[str] = None,
+    owner_name: Optional[str] = None,
+) -> Optional[str]:
+    """The Deployment revision to record on a new fix: the failing issue's, else the reported Deployment's.
+
+    owner_kind/owner_name are the pod's controller as the agent reports it (None from agents before 1.3.0). Only a
+    Deployment's pods have a revision here: the agent reports Deployment revisions only. A StatefulSet's or
+    DaemonSet's pod records none (item 28): its revision isn't known, and the name guessed from the pod (db-0 -> db)
+    could belong to an unrelated Deployment, whose next rollout would then expire this fix.
+    """
     if normalize_action_name(action or "") not in REVISION_BOUND_ACTIONS:
+        return None
+    if owner_kind is not None and owner_kind != "Deployment":
         return None
     if issue_revision not in (None, ""):
         return str(issue_revision)
-    return deployment_revisions(deployments).get((namespace or "default", infer_deployment_name(pod_name or ""))) if deployments else None
+    workload = owner_name if owner_kind == "Deployment" and owner_name else infer_deployment_name(pod_name or "")
+    return deployment_revisions(deployments).get((namespace or "default", workload)) if deployments else None
 
 
 def deployment_revisions(deployments: Any) -> dict[tuple[str, str], str]:

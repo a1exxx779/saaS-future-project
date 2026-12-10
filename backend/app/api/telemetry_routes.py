@@ -636,7 +636,8 @@ def _ingest_telemetry_db_sync(
                 respect_ai_toggle=True,
                 agent_permissions=payload.permissions.model_dump() if payload.permissions else None,
                 target_revision=target_revision_for(
-                    iss_dict["action_type"], p_ns, p_name, iss_dict.get("deployment_revision"), payload.deployments
+                    iss_dict["action_type"], p_ns, p_name, iss_dict.get("deployment_revision"), payload.deployments,
+                    owner_kind=iss_dict.get("owner_kind"), owner_name=iss_dict.get("owner_name"),
                 ),
             )
             if pol_res.get("throttled"):

@@ -1,6 +1,12 @@
 import React from 'react';
 import { Check, Copy, Cpu, HardDrive, Lock, RefreshCw, Shield } from 'lucide-react';
-import { agentRunCommand } from '../../utils/agentInstall';
+import {
+  agentChartVersion,
+  helmInstallCommand,
+  standaloneAgentCommand,
+  tokenSecretCommand,
+} from '../../utils/agentInstall';
+import useSystemStatus from '../../hooks/useSystemStatus';
 import { formatUsage, withoutRequestsNote } from '../../utils/usage';
 
 export function ClusterEventsTab({ events = [] }) {
@@ -108,7 +114,27 @@ export function ClusterSecurityTab({
   setCopiedToken,
   copiedCmd,
   handleCopyCmd,
+  rotateError = null,
 }) {
+  // The same install commands as onboarding (item 28): the server URL, this cluster's ID and a token typed at a
+  // hidden prompt, so installing the agent here is how a kubeconfig cluster switches to it.
+  const { version: serverVersion } = useSystemStatus();
+  const saasUrl = typeof window !== 'undefined' && window.location?.origin ? window.location.origin : '';
+  const clusterId = cluster.cluster_id || cluster.id;
+  const secretCmd = tokenSecretCommand();
+  const helmCmd = helmInstallCommand({
+    saasUrl,
+    clusterId,
+    clusterName: cluster.name,
+    version: agentChartVersion(serverVersion),
+  });
+  const cliCmd = standaloneAgentCommand({ saasUrl, clusterName: cluster.name, clusterId });
+  const commands = [
+    { key: 'agent_secret_cmd', testId: 'security-agent-secret-command', title: '1. Store the agent token in the cluster (asks for it, hidden)', cmd: secretCmd },
+    { key: 'agent_helm_cmd', testId: 'security-agent-helm-command', title: '2. Install the agent with Helm (read-only)', cmd: helmCmd },
+    { key: 'agent_cli_cmd', testId: 'security-agent-cli-command', title: 'Or run the agent outside the cluster with your kubeconfig', cmd: cliCmd },
+  ];
+
   return (
     <div className="zq-stack">
       <div style={{
@@ -213,32 +239,29 @@ export function ClusterSecurityTab({
           </div>
         )}
 
-        <div style={{ marginTop: '18px' }}>
-          <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '6px' }}>
-            Run Outbound Agent with this Cluster:
-          </div>
-          <div style={{
-            background: 'rgba(0,0,0,0.6)',
-            padding: '10px 14px',
-            borderRadius: '8px',
-            border: '1px solid var(--border-color)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            fontFamily: 'monospace',
-            fontSize: '0.8rem',
-            color: '#38BDF8'
-          }}>
-            <span>{agentRunCommand({ clusterName: cluster.name, interval: 10 })}</span>
-            <button
-              className="btn btn-secondary"
-              onClick={() => handleCopyCmd(agentRunCommand({ clusterName: cluster.name, interval: 10 }), 'agent_run_cmd')}
-              style={{ padding: '3px 8px', fontSize: '0.75rem' }}
-            >
-              {copiedCmd === 'agent_run_cmd' ? <Check size={12} color="#4ADE80" /> : <Copy size={12} />}
-              <span>{copiedCmd === 'agent_run_cmd' ? 'Copied' : 'Copy'}</span>
-            </button>
-          </div>
+        {rotateError && (
+          <p className="zq-field-error" role="alert" data-testid="rotate-token-error">{rotateError}</p>
+        )}
+
+        <div className="zq-stack" data-testid="security-agent-install">
+          <div className="zq-step-title">Install the agent for this cluster</div>
+          <p className="zq-text-muted">
+            The commands ask for this cluster&apos;s agent token. It is shown only once: an admin rotates it above
+            (the previous token stops working) and copies the new one. Once the agent reports, a cluster connected
+            with a kubeconfig switches to it and its stored kubeconfig is deleted.
+          </p>
+          {commands.map(({ key, testId, title, cmd }) => (
+            <div key={key}>
+              <div className="zq-step-title">{title}</div>
+              <div className="zq-code-row">
+                <pre data-testid={testId}>{cmd}</pre>
+                <button type="button" className="btn btn-secondary zq-btn-copy" onClick={() => handleCopyCmd(cmd, key)}>
+                  {copiedCmd === key ? <Check size={12} color="#4ADE80" /> : <Copy size={12} />}
+                  <span>{copiedCmd === key ? 'Copied' : 'Copy'}</span>
+                </button>
+              </div>
+            </div>
+          ))}
         </div>
       </div>
     </div>

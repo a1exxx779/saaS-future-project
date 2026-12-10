@@ -72,6 +72,8 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster =
   const [tokenInfo, setTokenInfo] = useState(null);
   const [rotatingToken, setRotatingToken] = useState(false);
   const [freshToken, setFreshToken] = useState(null);
+  // Why the last rotation failed (only admins may rotate), shown instead of nothing happening.
+  const [rotateError, setRotateError] = useState(null);
   const [copiedToken, setCopiedToken] = useState(false);
 
   const [trackedActionId, setTrackedActionId] = useState(null);
@@ -215,15 +217,22 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster =
       return;
     }
     setRotatingToken(true);
+    setRotateError(null);
     try {
       const res = await apiFetch(`/api/v1/clusters/${encodeURIComponent(clusterId)}/token/rotate`, { method: 'POST' });
       if (res.ok) {
         const data = await res.json();
         setTokenInfo(data);
         setFreshToken(data.agent_token);
+      } else if (res.status === 403) {
+        setRotateError('Only an admin can rotate the agent token. Ask an admin of your organization to rotate it.');
+      } else {
+        const data = await res.json().catch(() => ({}));
+        setRotateError(`The token was not rotated: ${data.detail || `HTTP ${res.status}`}`);
       }
     } catch (e) {
       console.error('Failed to rotate token', e);
+      setRotateError('The token was not rotated: ZELQORA could not be reached.');
     } finally {
       setRotatingToken(false);
     }
@@ -468,6 +477,7 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster =
           setCopiedToken={setCopiedToken}
           copiedCmd={copiedCmd}
           handleCopyCmd={handleCopyCmd}
+          rotateError={rotateError}
         />
       )}
     </Modal>

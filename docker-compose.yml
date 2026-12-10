@@ -18,7 +18,8 @@ x-backend-env: &backend-env
   AUDIT_ANCHOR_WEBHOOK_URL: ${AUDIT_ANCHOR_WEBHOOK_URL:-}
   AUDIT_ANCHOR_INTERVAL_MINUTES: ${AUDIT_ANCHOR_INTERVAL_MINUTES:-15}
   # Real clusters connect through the agent. true also allows connecting one with a kubeconfig (the server then
-  # stores its credentials and calls its API server): for self-hosted trials only.
+  # stores its credentials and calls its API server): for self-hosted trials only. Shared by the backend and the
+  # worker, which must agree on it.
   KUBECONFIG_CLUSTERS_ENABLED: ${KUBECONFIG_CLUSTERS_ENABLED:-false}
   # How often the worker reads clusters connected with a kubeconfig (seconds, minimum 10).
   DIRECT_COLLECT_INTERVAL_SECONDS: ${DIRECT_COLLECT_INTERVAL_SECONDS:-30}
