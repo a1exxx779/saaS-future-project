@@ -57,4 +57,32 @@ describe('CostRadarModal', () => {
       expect(screen.getAllByText('LIVE API').length).toBe(3);
     });
   });
+
+  it('says which namespaces it could not check because their usage was not measured', async () => {
+    apiFetch.mockImplementation((url) => {
+      if (url === '/api/v1/cost-radar') {
+        return Promise.resolve({
+          ok: true,
+          json: () =>
+            Promise.resolve({
+              total_monthly_waste_usd: 0,
+              total_leaks_found: 0,
+              pricing_source: 'CLOUD_LIST_RATES',
+              unmeasured_namespaces: [
+                { cluster_name: 'c1', namespace: 'shop' },
+                { cluster_name: 'c1', namespace: 'batch' },
+              ],
+              leaks: [],
+            }),
+        });
+      }
+      return Promise.resolve({ ok: false, json: () => Promise.resolve({}) });
+    });
+
+    render(<CostRadarModal onClose={vi.fn()} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('cost-unmeasured').textContent).toMatch(/2 namespaces not checked/);
+    });
+  });
 });

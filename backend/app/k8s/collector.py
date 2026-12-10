@@ -415,6 +415,7 @@ class K8sClusterCollector:
         self.api_client = None
         self.core_v1 = None
         self.apps_v1 = None
+        self.custom_api = None
         self.connection_error: str | None = None
 
         if not self.is_mock:
@@ -453,6 +454,7 @@ class K8sClusterCollector:
             self.api_client = client.ApiClient(configuration=config_obj)
             self.core_v1 = client.CoreV1Api(api_client=self.api_client)
             self.apps_v1 = client.AppsV1Api(api_client=self.api_client)
+            self.custom_api = client.CustomObjectsApi(api_client=self.api_client)
             logger.info("Successfully connected to Kubernetes API Server.")
         except Exception as e:
             logger.warning(f"Could not connect to K8s cluster: {e!s}. Returning explicit Unreachable state.")
@@ -634,6 +636,25 @@ class K8sClusterCollector:
             if d.metadata and d.metadata.name
         ]
 
+    def _measured_pod_usage(self) -> "dict[tuple[str, str], tuple[float, float]] | None":
+        """Each pod's CPU (cores) and memory (MiB) use from metrics-server, by (namespace, pod). None when it can't be
+        read (no metrics-server, or RBAC doesn't allow it): usage is then reported as unknown, never estimated."""
+        if self.custom_api is None:
+            return None
+        try:
+            items = self.custom_api.list_cluster_custom_object("metrics.k8s.io", "v1beta1", "pods", _request_timeout=(2, 4))
+        except Exception as exc:
+            logger.debug("Pod metrics unavailable: %s", exc)
+            return None
+        usage: dict[tuple[str, str], tuple[float, float]] = {}
+        for item in (items or {}).get("items") or []:
+            meta = item.get("metadata") or {}
+            containers = item.get("containers") or []
+            cpu = sum(parse_k8s_cpu_cores((c.get("usage") or {}).get("cpu")) for c in containers)
+            mem = sum(parse_k8s_memory_mb((c.get("usage") or {}).get("memory")) for c in containers)
+            usage[(meta.get("namespace") or "default", meta.get("name") or "")] = (cpu, mem)
+        return usage
+
     def _collect_live_overview(self, cluster_id: str, name: str) -> ClusterOverview:
         # Fast 2s connect / 4s read timeout to prevent slow TCP drops
         nodes_list = self.core_v1.list_node(_request_timeout=(2, 4)).items
@@ -668,6 +689,10 @@ class K8sClusterCollector:
         namespace_pods_map: dict[str, int] = {}
         ns_cpu_req: dict[str, float] = {}
         ns_mem_req: dict[str, float] = {}
+        ns_without_requests: dict[str, int] = {}
+        pod_usage = self._measured_pod_usage()
+        ns_cpu_use: dict[str, float] = {}
+        ns_mem_use: dict[str, float] = {}
 
         for pod in pods_list:
             ns = pod.metadata.namespace
@@ -682,12 +707,15 @@ class K8sClusterCollector:
                 pod_cpu_r += parse_k8s_cpu_cores(reqs.get("cpu") or lims.get("cpu"))
                 pod_mem_r += parse_k8s_memory_mb(reqs.get("memory") or lims.get("memory"))
 
-            if pod_cpu_r <= 0.0:
-                pod_cpu_r = 0.15
-            if pod_mem_r <= 0.0:
-                pod_mem_r = 128.0
+            # A pod without a request is counted as such, not given an invented one.
+            if pod_cpu_r <= 0.0 or pod_mem_r <= 0.0:
+                ns_without_requests[ns] = ns_without_requests.get(ns, 0) + 1
             ns_cpu_req[ns] = ns_cpu_req.get(ns, 0.0) + pod_cpu_r
             ns_mem_req[ns] = ns_mem_req.get(ns, 0.0) + pod_mem_r
+            used = (pod_usage or {}).get((ns, pod.metadata.name))
+            if used is not None:
+                ns_cpu_use[ns] = ns_cpu_use.get(ns, 0.0) + used[0]
+                ns_mem_use[ns] = ns_mem_use.get(ns, 0.0) + used[1]
 
             # Check container statuses for crash loops / OOMKilled / errors
             container_statuses = pod.status.container_statuses or []
@@ -760,10 +788,11 @@ class K8sClusterCollector:
             NamespaceUsage(
                 namespace=ns,
                 pod_count=count,
-                cpu_request_cores=round(ns_cpu_req.get(ns, count * 0.15), 2),
-                memory_request_mb=round(ns_mem_req.get(ns, count * 128.0), 1),
-                cpu_usage_cores=round(ns_cpu_req.get(ns, count * 0.15) * (0.08 / 0.15), 2),
-                memory_usage_mb=round(ns_mem_req.get(ns, count * 128.0) * (85.0 / 128.0), 1),
+                cpu_request_cores=round(ns_cpu_req.get(ns, 0.0), 2),
+                memory_request_mb=round(ns_mem_req.get(ns, 0.0), 1),
+                cpu_usage_cores=round(ns_cpu_use.get(ns, 0.0), 2) if pod_usage is not None else None,
+                memory_usage_mb=round(ns_mem_use.get(ns, 0.0), 1) if pod_usage is not None else None,
+                pods_without_requests=ns_without_requests.get(ns, 0),
             )
             for ns, count in namespace_pods_map.items()
         ]

@@ -19,6 +19,7 @@ _ADDED = [
     ("1.3.0", "Memory is never raised above the largest node, and OnDelete StatefulSets and DaemonSets get fixed."),
     ("1.3.1", "A fix's result is resent when the connection drops, so a verified fix isn't shown as unconfirmed."),
     ("1.4.0", "Fixes its RBAC profile doesn't allow are refused up front, with how to allow them."),
+    ("1.5.0", "Without metrics-server, CPU and memory usage show as not measured instead of an estimate from requests."),
 ]
 
 
@@ -28,6 +29,12 @@ def _parse(version: Optional[str]) -> Optional[tuple[int, ...]]:
     if len(parts) != 3 or not all(p.isdigit() for p in parts):
         return None
     return tuple(int(p) for p in parts)
+
+
+def version_at_least(version: Optional[str], minimum: str) -> bool:
+    """Whether `version` is `minimum` or newer. False for a missing or unreadable version."""
+    current = _parse(version)
+    return current is not None and current >= _parse(minimum)
 
 
 def agent_update_info(version: Optional[str], connection_mode: Optional[str], is_mock: Optional[bool]) -> Optional[dict]:

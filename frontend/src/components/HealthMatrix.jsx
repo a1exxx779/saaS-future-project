@@ -1,16 +1,26 @@
 import React from 'react';
+import { isMeasured } from '../utils/usage';
 
 export default function HealthMatrix({ clusters = [] }) {
-  // Dynamic consumers from live clusters
-  const consumerList = (clusters || []).flatMap(c => 
-    (c.namespaces || []).map(ns => ({
-      name: `${ns.namespace}-workloads`,
-      cluster: c.name,
-      usage: Math.min(100, Math.round(((ns.cpu_usage_cores || 0.1) / Math.max(0.2, ns.cpu_request_cores || 0.5)) * 100)),
-      value: `${ns.cpu_usage_cores || 0.1} / ${ns.cpu_request_cores || 0.5} Cores`,
-      color: 'var(--accent-purple)'
-    }))
-  );
+  // Namespaces whose CPU use metrics-server measured, highest first (an unmeasured one has no figure to rank).
+  const consumerList = (clusters || [])
+    .flatMap(c =>
+      (c.namespaces || [])
+        .filter(ns => isMeasured(ns.cpu_usage_cores))
+        .map(ns => {
+          const used = Number(ns.cpu_usage_cores);
+          const requested = Number(ns.cpu_request_cores) || 0;
+          return {
+            name: `${ns.namespace}-workloads`,
+            cluster: c.name,
+            used,
+            usage: requested > 0 ? Math.min(100, Math.round((used / requested) * 100)) : 0,
+            value: requested > 0 ? `${used} / ${requested} Cores` : `${used} Cores (no request)`,
+            color: 'var(--accent-purple)'
+          };
+        })
+    )
+    .sort((a, b) => b.used - a.used);
 
   return (
     <div className="analytics-card">
@@ -22,7 +32,7 @@ export default function HealthMatrix({ clusters = [] }) {
 
       {consumerList.length === 0 ? (
         <div style={{ padding: '30px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
-          No cluster resource telemetry available.
+          No measured CPU usage yet. Usage comes from metrics-server: install it in a cluster to see this.
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>

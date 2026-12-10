@@ -20,7 +20,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 
-AGENT_VERSION = "1.4.0"
+AGENT_VERSION = "1.5.0"
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("zelqora-agent")
@@ -506,6 +506,9 @@ def collect_cluster_telemetry(cluster_name: str):
     nodes_data = run_kubectl_json(["get", "nodes"])
     pods_data = run_kubectl_json(["get", "pods", "-A"])
     pod_metrics = fetch_pod_metrics()
+    # Usage is what metrics-server measured. Without it (nothing measured) usage is reported as unknown, never
+    # estimated from requests.
+    usage_measured = bool(pod_metrics)
 
     nodes_list = nodes_data.get("items", [])
     pods_list = pods_data.get("items", [])
@@ -546,6 +549,7 @@ def collect_cluster_telemetry(cluster_name: str):
     ns_mem_req = {}
     ns_cpu_use = {}
     ns_mem_use = {}
+    ns_without_requests = {}
     deployments = collect_deployment_revisions()
     dep_rev_map = {
         (d["namespace"], d["name"]): d["revision"]
@@ -576,26 +580,21 @@ def collect_cluster_telemetry(cluster_name: str):
             pod_cpu_req += parse_k8s_cpu_cores(reqs.get("cpu") or lims.get("cpu"))
             pod_mem_req += parse_k8s_memory_mb(reqs.get("memory") or lims.get("memory"))
 
-        if pod_cpu_req <= 0.0:
-            pod_cpu_req = 0.15
-        if pod_mem_req <= 0.0:
-            pod_mem_req = 128.0
+        # A pod without a request is counted as such, not given an invented one.
+        if pod_cpu_req <= 0.0 or pod_mem_req <= 0.0:
+            ns_without_requests[ns] = ns_without_requests.get(ns, 0) + 1
 
         status = p.get("status", {})
         phase = status.get("phase", "Running")
 
-        if (ns, pod_name) in pod_metrics:
-            pod_cpu_use, pod_mem_use = pod_metrics[(ns, pod_name)]
-        elif phase in ["Succeeded", "Completed"]:
-            pod_cpu_use, pod_mem_use = 0.0, 0.0
-        else:
-            pod_cpu_use = round(pod_cpu_req * (0.08 / 0.15), 4)
-            pod_mem_use = round(pod_mem_req * 0.5, 2)
+        # None: not measured (a pod metrics-server hasn't listed yet, or no metrics-server).
+        pod_cpu_use, pod_mem_use = pod_metrics.get((ns, pod_name), (None, None))
 
         ns_cpu_req[ns] = ns_cpu_req.get(ns, 0.0) + pod_cpu_req
         ns_mem_req[ns] = ns_mem_req.get(ns, 0.0) + pod_mem_req
-        ns_cpu_use[ns] = ns_cpu_use.get(ns, 0.0) + pod_cpu_use
-        ns_mem_use[ns] = ns_mem_use.get(ns, 0.0) + pod_mem_use
+        if pod_cpu_use is not None:
+            ns_cpu_use[ns] = ns_cpu_use.get(ns, 0.0) + pod_cpu_use
+            ns_mem_use[ns] = ns_mem_use.get(ns, 0.0) + pod_mem_use
 
         # Skip successfully completed batch jobs or pods
         if phase in ["Succeeded", "Completed"]:
@@ -725,8 +724,8 @@ def collect_cluster_telemetry(cluster_name: str):
             if not status.get("containerStatuses"):
                 ready_c = total_c if phase == "Running" else 0
             total_restarts = sum(int(cs.get("restartCount", 0)) for cs in all_containers)
-            mem_pct = min(99, max(5, int(round((pod_mem_use / max(pod_mem_req, 1.0)) * 100))))
-            is_warn = mem_pct >= 85
+            mem_pct = int(round((pod_mem_use / pod_mem_req) * 100)) if pod_mem_use is not None and pod_mem_req > 0 else None
+            is_warn = mem_pct is not None and mem_pct >= 85
             workloads.append({
                 "namespace": ns,
                 "pod_name": pod_name,
@@ -748,10 +747,11 @@ def collect_cluster_telemetry(cluster_name: str):
         namespaces.append({
             "namespace": ns,
             "pod_count": cnt,
-            "cpu_request_cores": round(ns_cpu_req.get(ns, cnt * 0.15), 2),
-            "memory_request_mb": round(ns_mem_req.get(ns, cnt * 128.0), 1),
-            "cpu_usage_cores": round(ns_cpu_use.get(ns, cnt * 0.08), 2),
-            "memory_usage_mb": round(ns_mem_use.get(ns, cnt * 64.0), 1)
+            "cpu_request_cores": round(ns_cpu_req.get(ns, 0.0), 2),
+            "memory_request_mb": round(ns_mem_req.get(ns, 0.0), 1),
+            "cpu_usage_cores": round(ns_cpu_use.get(ns, 0.0), 2) if usage_measured else None,
+            "memory_usage_mb": round(ns_mem_use.get(ns, 0.0), 1) if usage_measured else None,
+            "pods_without_requests": ns_without_requests.get(ns, 0),
         })
 
     pvcs = collect_pvc_claims(pods_list)

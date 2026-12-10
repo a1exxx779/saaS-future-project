@@ -397,7 +397,8 @@ REPORT_METHODOLOGY = (
     "Incident-free time is the share of the last 30 days (or since a cluster was added) with no open pod incident; "
     "overlapping incidents count once. It measures pod-level incidents, not service availability, so it is not an SLA. "
     "MTTR is the mean measured time from detection to resolution. Incidents without usable timestamps are excluded "
-    "and counted as unmeasured. Idle cost is an estimate of current over-provisioning, not realised savings."
+    "and counted as unmeasured. Idle cost is an estimate of current over-provisioning, not realised savings; it counts "
+    "only namespaces whose usage metrics-server measured, and the others are listed as unmeasured."
 )
 
 
@@ -443,6 +444,7 @@ def generate_executive_fleet_summary_report(
     all_window_incidents: list[IncidentDB] = []
     all_leaks: list[dict[str, Any]] = []
     total_idle_cost = 0.0
+    unmeasured_namespaces = 0
     for c in clusters:
         c_incs = incidents_in_window(incidents_by_cluster.get(c.id, []), window_start)
         all_window_incidents.extend(c_incs)
@@ -465,6 +467,8 @@ def generate_executive_fleet_summary_report(
         radar = calculate_idle_cost_leaks([c], provider_rates=warm_rates, pricing_source=warm_src)
         idle_cost = float(radar.get("total_monthly_waste_usd", 0.0))
         total_idle_cost += idle_cost
+        c_unmeasured = len(radar.get("unmeasured_namespaces") or [])
+        unmeasured_namespaces += c_unmeasured
         all_leaks.extend(radar.get("leaks") or [])
 
         c_actions = [a for a in finished_actions if a.cluster_id == c.id]
@@ -480,6 +484,7 @@ def generate_executive_fleet_summary_report(
             "remediations_completed": sum(1 for a in c_actions if a.status == "COMPLETED"),
             "remediations_failed": sum(1 for a in c_actions if a.status in ("FAILED", "REGRESSED")),
             "idle_cost_detected_usd": idle_cost,
+            "idle_cost_unmeasured_namespaces": c_unmeasured,
             "is_mock": c.is_mock,
         })
 
@@ -529,6 +534,7 @@ def generate_executive_fleet_summary_report(
             "mean_time_to_detect_seconds": None,
             "mean_time_to_remediation_mttr": fleet_stats["mttr_str"],
             "idle_cost_detected_usd": round(total_idle_cost, 2),
+            "idle_cost_unmeasured_namespaces": unmeasured_namespaces,
             "security_compliance_score_pct": sec_score,
         },
         "clusters_breakdown": clusters_breakdown,
@@ -556,6 +562,12 @@ def generate_executive_fleet_summary_report(
         else:
             rec_text = "1. Connect a live Kubernetes cluster or launch a Demo Sandbox to begin tracking."
 
+        n_unmeasured = summary["idle_cost_unmeasured_namespaces"]
+        unmeasured_note = (
+            f" (not counted: {n_unmeasured} namespace{'s' if n_unmeasured != 1 else ''} without measured usage; install metrics-server)"
+            if n_unmeasured
+            else ""
+        )
         md_text = f"""# ZELQORA Executive Fleet Report
 **Report ID**: `{report_data["report_id"]}`
 **Generated At**: `{report_data["generated_at"]}`
@@ -583,7 +595,7 @@ def generate_executive_fleet_summary_report(
 ---
 
 ## Cost & Security
-* **Idle cloud cost detected (estimate)**: **${summary["idle_cost_detected_usd"]:,.2f} USD/month**
+* **Idle cloud cost detected (estimate)**: **${summary["idle_cost_detected_usd"]:,.2f} USD/month**{unmeasured_note}
 * **Built-in pod security checks score**: **{_fmt(summary["security_compliance_score_pct"], "%")}**
 
 ### Top Recommendations

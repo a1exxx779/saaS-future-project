@@ -1,5 +1,6 @@
 import React from 'react';
 import { Check, Copy, Cpu, HardDrive, Lock, RefreshCw, Shield } from 'lucide-react';
+import { formatUsage, withoutRequestsNote } from '../../utils/usage';
 
 export function ClusterEventsTab({ events = [] }) {
   return (
@@ -80,13 +81,13 @@ export function ClusterNamespacesTab({ namespaces = [] }) {
             <td>
               <div className="zq-row">
                 <Cpu size={14} color="var(--accent-blue)" />
-                <span>{ns.cpu_usage_cores} cores / {ns.cpu_request_cores} requested</span>
+                <span>{formatUsage(ns.cpu_usage_cores, 'cores')} / {ns.cpu_request_cores} requested{withoutRequestsNote(ns.pods_without_requests)}</span>
               </div>
             </td>
             <td>
               <div className="zq-row">
                 <HardDrive size={14} color="var(--accent-purple)" />
-                <span>{ns.memory_usage_mb} MB / {ns.memory_request_mb} MB</span>
+                <span>{formatUsage(ns.memory_usage_mb, 'MB')} / {ns.memory_request_mb} MB requested</span>
               </div>
             </td>
           </tr>

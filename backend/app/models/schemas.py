@@ -188,7 +188,9 @@ class WorkloadSummary(BaseModel):
     pod_template_hash: Optional[str] = None
     ready: str = "1/1"
     status: str = "Running"
-    memory_pct: int = 25
+    # Memory used as a share of the pod's memory request (or limit); None when usage isn't measured (no metrics-server)
+    # or the pod requests no memory.
+    memory_pct: Optional[int] = None
     restart_count: int = 0
     age: str = "1d"
     isWarning: Optional[bool] = False
@@ -198,10 +200,13 @@ class WorkloadSummary(BaseModel):
 class NamespaceUsage(BaseModel):
     namespace: str
     pod_count: int = 0
+    # What the pods request: a pod without a request adds nothing (it is counted in pods_without_requests).
     cpu_request_cores: float = 0.0
     memory_request_mb: float = 0.0
-    cpu_usage_cores: Optional[float] = 0.0
-    memory_usage_mb: Optional[float] = 0.0
+    # Measured by metrics-server; None when nothing measured them (no metrics-server): never estimated.
+    cpu_usage_cores: Optional[float] = None
+    memory_usage_mb: Optional[float] = None
+    pods_without_requests: int = 0
 
 
 class ClusterOverview(BaseModel):

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Layers, ShieldCheck, Cpu, HardDrive } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
+import { formatUsage, withoutRequestsNote } from '../utils/usage';
 
 export default function NamespacesView({ clusters = [] }) {
   // Extract all namespaces across all connected clusters
@@ -9,11 +10,11 @@ export default function NamespacesView({ clusters = [] }) {
       name: ns.namespace,
       clusterName: c.name,
       status: 'Active',
-      podCount: ns.pod_count || 1,
-      cpuRequest: `${ns.cpu_request_cores || 0.2} Cores`,
-      cpuUsage: `${ns.cpu_usage_cores || 0.1} Cores`,
-      memRequest: `${ns.memory_request_mb || 256} MiB`,
-      memUsage: `${ns.memory_usage_mb || 128} MiB`
+      podCount: ns.pod_count ?? 0,
+      cpuRequest: `${ns.cpu_request_cores ?? 0} Cores${withoutRequestsNote(ns.pods_without_requests)}`,
+      cpuUsage: formatUsage(ns.cpu_usage_cores, 'Cores'),
+      memRequest: `${ns.memory_request_mb ?? 0} MiB${withoutRequestsNote(ns.pods_without_requests)}`,
+      memUsage: formatUsage(ns.memory_usage_mb, 'MiB')
     }))
   );
 

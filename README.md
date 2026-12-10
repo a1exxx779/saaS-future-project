@@ -171,6 +171,8 @@ The agent (1.4.0+) reports its profile with its telemetry, and ZELQORA refuses a
 
 **Fixes that wait too long don't run.** A proposed fix waits for approval, then for the agent. It becomes *Expired, not run* instead of running when its error went away (its incident resolved), when the Deployment moved to another revision since it was proposed (a rollback would otherwise undo the newer release), or when it waited more than `APPROVAL_EXPIRY_HOURS` (default 24) for approval or since its approval. Approving such a fix says why it expired. If the error is still there, the next telemetry proposes a fix for what is failing now.
 
+**CPU and memory usage come from metrics-server.** Without it in the cluster, usage shows as *Not measured*: the CPU/memory history has gaps, and the cost report doesn't check those namespaces for over-provisioning (it says how many it skipped). Requests are what the pods request; a pod without requests adds nothing and is counted as a pod without requests. Agents before 1.5.0 estimated usage from requests when metrics-server was missing; the server recognises that estimate and drops it, but update the agent to stop sending it. Clusters connected with a kubeconfig read usage from metrics-server too, when the kubeconfig may read `pods.metrics.k8s.io`.
+
 Running `agent.py` outside the cluster, set the token in the `CLUSTER_TOKEN` environment variable; `--token` still works but logs a warning, as it puts the token in shell history and the process list.
 
 Verify the chart before installing it:

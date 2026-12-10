@@ -135,8 +135,10 @@ export interface NamespaceUsage {
   pod_count: number;
   cpu_request_cores: number;
   memory_request_mb: number;
-  cpu_usage_cores?: number;
-  memory_usage_mb?: number;
+  // Measured by metrics-server; null when not measured (never estimated).
+  cpu_usage_cores?: number | null;
+  memory_usage_mb?: number | null;
+  pods_without_requests?: number;
 }
 
 export interface WorkloadSummary {
@@ -148,7 +150,7 @@ export interface WorkloadSummary {
   pod_template_hash?: string | null;
   ready: string;
   status: string;
-  memory_pct: number;
+  memory_pct: number | null;
   restart_count: number;
   age: string;
   isWarning?: boolean;
@@ -234,10 +236,9 @@ export interface RemediationAction {
 export interface TelemetryTrendPoint {
   timestamp: string;
   ts?: string;
-  cpu_usage_pct: number;
-  memory_usage_pct: number;
-  cpu_cores: number;
-  memory_mb: number;
+  // null for a snapshot whose usage wasn't measured.
+  cpu_usage_pct: number | null;
+  memory_usage_pct: number | null;
   active_pods: number;
   issues_count?: number;
   nodes?: number;
