@@ -18,6 +18,7 @@ from app.models.schemas import ClusterOverview, NamespaceUsage, NodeStatus, PodI
 from app.services.ai_gateway import infer_action_type_from_issue
 from app.services.alerting import alert_for_agent_offline, alert_for_incident, schedule_alerts
 from app.services.audit_anchor import build_all_audit_anchors, deliver_audit_anchors
+from app.services.direct_collection import collect_direct_clusters, collect_interval_seconds, is_direct_cluster
 from app.services.metrics_trend import purge_expired_metrics
 from app.services.remediation_policy import evaluate_and_queue_remediation
 
@@ -34,12 +35,23 @@ class ClusterPollerService:
         self.leader_lock = DistributedLeaderLock("cluster_poller", ttl_seconds=max(30, poll_interval_seconds * 3))
         self.purge_lock = DistributedLeaderLock("metrics_purge", ttl_seconds=300)
         self.anchor_lock = DistributedLeaderLock("audit_anchor", ttl_seconds=300)
+        self.direct_interval = collect_interval_seconds()
+        self.direct_lock = DistributedLeaderLock("direct_collection", ttl_seconds=max(60, self.direct_interval * 3))
         self.anchor_interval_minutes = max(1, int(os.getenv("AUDIT_ANCHOR_INTERVAL_MINUTES", "15")))
 
     def start(self):
         if not self.is_running:
             self.scheduler.add_job(self.poll_all_clusters, "interval", seconds=self.poll_interval, id="k8s_cluster_poller", replace_existing=True)
             self.scheduler.add_job(self.purge_expired_metrics_job, "interval", hours=6, id="metrics_retention_purge", replace_existing=True)
+            self.scheduler.add_job(
+                self.collect_direct_clusters_job,
+                "interval",
+                seconds=self.direct_interval,
+                id="direct_cluster_collection",
+                replace_existing=True,
+                max_instances=1,
+                coalesce=True,
+            )
             self.scheduler.add_job(
                 self.audit_anchor_job,
                 "interval",
@@ -106,6 +118,23 @@ class ClusterPollerService:
         finally:
             await run_in_threadpool(self.anchor_lock.release)
 
+    async def collect_direct_clusters_job(self) -> dict:
+        """Collects clusters connected with a kubeconfig (one worker at a time) and publishes each result."""
+        acquired = await run_in_threadpool(self.direct_lock.try_acquire)
+        if not acquired:
+            return {}
+        try:
+            counts = await collect_direct_clusters(broadcaster.broadcast)
+            if counts.get("timed_out") or counts.get("failed"):
+                metrics_registry.inc_error("direct_collection")
+            return counts
+        except Exception as exc:
+            logger.error("Error in collect_direct_clusters_job: %s", exc)
+            metrics_registry.inc_error("direct_collection")
+            return {}
+        finally:
+            await run_in_threadpool(self.direct_lock.release)
+
     async def poll_all_clusters(self):
         acquired = await run_in_threadpool(self.leader_lock.try_acquire)
         if not acquired:
@@ -134,6 +163,14 @@ class ClusterPollerService:
         finally:
             await run_in_threadpool(db.close)
             await run_in_threadpool(self.leader_lock.release)
+
+    @staticmethod
+    def _local_overview(cluster: ClusterDB) -> ClusterOverview:
+        """A demo or agent cluster's overview, built without calling any cluster."""
+        kc_str = "agent-push" if cluster.connection_mode == "agent-push" else decrypt_secret(cluster.kubeconfig_content)
+        return K8sClusterCollector(kubeconfig_str=kc_str, is_mock=cluster.is_mock).get_cluster_overview(
+            cluster_id=cluster.id, name=cluster.name
+        )
 
     async def _evaluate_cluster_health(self, db, cluster: ClusterDB):
         now = datetime.now(timezone.utc)
@@ -197,13 +234,15 @@ class ClusterPollerService:
                     last_checked_at=format_utc_display(cluster.last_telemetry_pushed_at) or datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
                 )
             except Exception:
-                kc_str = "agent-push" if cluster.connection_mode == "agent-push" else decrypt_secret(cluster.kubeconfig_content)
-                collector = K8sClusterCollector(kubeconfig_str=kc_str, is_mock=cluster.is_mock)
-                overview = collector.get_cluster_overview(cluster_id=cluster.id, name=cluster.name)
+                if is_direct_cluster(cluster):
+                    return  # unreadable until the next collection replaces it
+                overview = self._local_overview(cluster)
+        elif is_direct_cluster(cluster):
+            # Kubeconfig clusters are read by collect_direct_clusters_job, never here: a slow cluster would hold up
+            # the whole poll (and the event loop). Nothing to evaluate until its first collection.
+            return
         else:
-            kc_str = "agent-push" if cluster.connection_mode == "agent-push" else decrypt_secret(cluster.kubeconfig_content)
-            collector = K8sClusterCollector(kubeconfig_str=kc_str, is_mock=cluster.is_mock)
-            overview = collector.get_cluster_overview(cluster_id=cluster.id, name=cluster.name)
+            overview = self._local_overview(cluster)
 
         cluster.overall_status = overview.overall_status
         cluster.ready_nodes = overview.ready_nodes

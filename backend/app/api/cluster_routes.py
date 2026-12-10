@@ -48,6 +48,7 @@ from app.services.ai_learning import enrich_deterministic_diagnosis_with_memory
 from app.services.alerting import remove_cluster_from_destinations
 from app.services.analysis_worker import get_cached_diagnosis
 from app.services.audit import get_client_ip, record_audit_event
+from app.services.direct_collection import awaiting_collection_overview, is_direct_cluster, store_overview
 from app.services.fix_planner import attach_fix_plans
 from app.services.metrics_trend import generate_24h_metrics_trend
 
@@ -119,6 +120,24 @@ def _build_overview_from_telemetry(c: ClusterDB, telemetry: dict, token_pfx: Opt
     )
 
 
+def _stored_overview(c: ClusterDB, token_pfx: Optional[str]) -> ClusterOverview:
+    """A cluster's overview from what is stored: the agent's last push, or the worker's last collection of a
+    kubeconfig cluster. Never calls the cluster, so a slow or unreachable one can't hold up the request."""
+    if c.raw_telemetry_json:
+        try:
+            return _build_overview_from_telemetry(c, json.loads(c.raw_telemetry_json), token_pfx)
+        except Exception as exc:
+            logging.getLogger(__name__).warning("Stored telemetry of cluster %s is unreadable: %s", c.id, exc)
+    if is_direct_cluster(c):
+        return awaiting_collection_overview(c, token_pfx)
+    # Demo and agent clusters: built locally, without a network call.
+    kc_str = "agent-push" if c.connection_mode == "agent-push" else decrypt_secret(c.kubeconfig_content)
+    overview = K8sClusterCollector(kubeconfig_str=kc_str, is_mock=c.is_mock).get_cluster_overview(cluster_id=c.id, name=c.name)
+    overview.provider = c.provider or overview.provider
+    overview.token_prefix = token_pfx
+    return overview
+
+
 @router.get("/clusters", response_model=list[ClusterOverview])
 def list_clusters(db: Session = Depends(get_db), user: UserDB = Depends(require_role("viewer"))):
     cache_key = f"clusters_list_{user.org_id}"
@@ -131,29 +150,7 @@ def list_clusters(db: Session = Depends(get_db), user: UserDB = Depends(require_
     overviews = []
     for c in clusters_db:
         token_pfx = c.token.token_prefix if c.token and not c.token.is_revoked else None
-        if c.raw_telemetry_json:
-            try:
-                t = json.loads(c.raw_telemetry_json)
-                overview = _build_overview_from_telemetry(c, t, token_pfx)
-            except Exception as exc:
-                logging.getLogger(__name__).warning(
-                    "Failed to build overview from stored telemetry for cluster %s; falling back to collector: %s", c.id, exc
-                )
-                kc_str = "agent-push" if c.connection_mode == "agent-push" else decrypt_secret(c.kubeconfig_content)
-                collector = K8sClusterCollector(kubeconfig_str=kc_str, is_mock=c.is_mock)
-                overview = collector.get_cluster_overview(cluster_id=c.id, name=c.name)
-                overview.token_prefix = token_pfx
-        else:
-            kc_str = "agent-push" if c.connection_mode == "agent-push" else decrypt_secret(c.kubeconfig_content)
-            collector = K8sClusterCollector(kubeconfig_str=kc_str, is_mock=c.is_mock)
-            overview = collector.get_cluster_overview(cluster_id=c.id, name=c.name)
-            overview.provider = c.provider
-            overview.token_prefix = token_pfx
-
-            c.overall_status = overview.overall_status
-            c.ready_nodes = overview.ready_nodes
-            c.total_nodes = overview.total_nodes
-            c.problematic_pods_count = overview.problematic_pods_count
+        overview = _stored_overview(c, token_pfx)
 
         # Heartbeat Liveness Sentinel for Outbound Agent Clusters (> 45s since last push)
         if not c.is_mock and (c.connection_mode == "agent-push" or c.kubeconfig_content == "agent-push") and c.last_telemetry_pushed_at:
@@ -254,20 +251,7 @@ def get_cluster_detail(cluster_id: str, db: Session = Depends(get_db), user: Use
     cluster = get_scoped_cluster(db, cluster_id, user)
 
     token_pfx = cluster.token.token_prefix if cluster.token and not cluster.token.is_revoked else None
-    if cluster.raw_telemetry_json:
-        try:
-            t = json.loads(cluster.raw_telemetry_json)
-            overview = _build_overview_from_telemetry(cluster, t, token_pfx)
-        except Exception:
-            kc_str = "agent-push" if cluster.connection_mode == "agent-push" else decrypt_secret(cluster.kubeconfig_content)
-            collector = K8sClusterCollector(kubeconfig_str=kc_str, is_mock=cluster.is_mock)
-            overview = collector.get_cluster_overview(cluster_id=cluster.id, name=cluster.name)
-            overview.token_prefix = token_pfx
-    else:
-        kc_str = "agent-push" if cluster.connection_mode == "agent-push" else decrypt_secret(cluster.kubeconfig_content)
-        collector = K8sClusterCollector(kubeconfig_str=kc_str, is_mock=cluster.is_mock)
-        overview = collector.get_cluster_overview(cluster_id=cluster.id, name=cluster.name)
-        overview.token_prefix = token_pfx
+    overview = _stored_overview(cluster, token_pfx)
 
     for issue in overview.issues:
         # Step 13: GET /clusters/{id} reads stored/cached diagnoses (zero LLM calls on GET path)
@@ -383,13 +367,10 @@ def register_cluster(
     overview.token_prefix = token_prefix
     overview.connection_mode = conn_mode
 
-    if new_cluster.is_mock:
-        new_cluster.raw_telemetry_json = json.dumps(overview.model_dump())
-        new_cluster.overall_status = overview.overall_status
-        new_cluster.total_nodes = overview.total_nodes
-        new_cluster.ready_nodes = overview.ready_nodes
-        new_cluster.total_pods = overview.total_pods
-        new_cluster.problematic_pods_count = overview.problematic_pods_count
+    # Demo clusters keep this overview; a kubeconfig cluster shows it until the worker's next collection. (Agent
+    # clusters wait for their agent's first push.) The agent token is never stored with it.
+    if new_cluster.is_mock or is_direct_cluster(new_cluster):
+        store_overview(new_cluster, overview, None if new_cluster.is_mock else datetime.now(timezone.utc).isoformat())
 
     db.commit()
     response_cache.invalidate_cluster(new_id, user.org_id)
