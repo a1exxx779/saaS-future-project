@@ -82,10 +82,12 @@ The backend image runs three ways, chosen by command and `ZELQORA_ROLE`:
 | --- | --- | --- | --- |
 | Migrations | `alembic upgrade head` | — | Applies the database migrations, then exits. Run it before starting (or upgrading) the API and worker. |
 | API | the image's default command (uvicorn) | `api` | HTTP only. Telemetry analysis is queued in Redis for a worker. |
-| Worker | `python -m app.worker` | `worker` | Cluster polling, metrics retention, audit anchors and the queued telemetry analysis. Health check: `python -m app.worker --check-health`. |
+| Worker | `python -m app.worker` | `worker` | Cluster polling, reading clusters connected with a kubeconfig (every `DIRECT_COLLECT_INTERVAL_SECONDS`, default 30), metrics retention, audit anchors and the queued telemetry analysis. Health check: `python -m app.worker --check-health`. |
 | Single process | the image's default command | `all` (default) | API and worker in one process, as before. |
 
 `docker compose up` runs them as the `migrate`, `backend` and `worker` services: `migrate` runs first, and the API and worker start once it has finished. `api` and `worker` share jobs, live events and locks through Redis, so both need `REDIS_URL`; you can run several workers (one polls at a time, and each queued job goes to one worker). Several API processes behind a load balancer share the response cache, login lockout and rate limits through Redis too. If Redis becomes unreachable, the API stops caching responses, and login lockout and rate limits are counted per process until it is back (reported in `zelqora_background_errors_total`).
+
+Clusters connected with a kubeconfig are read by the worker, up to `DIRECT_COLLECT_CONCURRENCY` (default 8) at a time and each within `DIRECT_COLLECT_TIMEOUT_SECONDS` (default 25); the API shows the last collection and never calls a cluster while serving a page. A cluster that is unreachable shows as Unreachable with the reason.
 
 **Upgrading:** the image no longer runs migrations when the API starts. Outside development, the API and the worker refuse to start on a database whose schema isn't at the current migrations, and say so. With compose, `docker compose up` runs the migrations first. If you run the image yourself, run `alembic upgrade head` with the same `DATABASE_URL` before starting the new version.
 
