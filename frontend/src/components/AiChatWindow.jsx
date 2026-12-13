@@ -3,6 +3,7 @@ import { apiFetch } from '../api/client';
 import { Bot, Send, Trash2, X, Minimize2, Maximize2, Check, Copy, Terminal, RefreshCw, Zap, ShieldAlert, CheckCircle2, XCircle } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 import { inferDeploymentName } from '../utils/deploymentName';
+import { formatAiProviderLabel } from '../utils/aiProviders';
 import RestartImpactNote from './RestartImpactNote';
 import FixPlanNote from './FixPlanNote';
 
@@ -63,12 +64,7 @@ export default function AiChatWindow({
       .then(res => res.json())
       .then(data => {
         if (data && data.enabled && (data.api_key_configured || data.provider === 'ollama' || data.ready)) {
-          const provName = data.provider === 'groq'
-            ? '⚡ Groq (Llama 3.3 70B)'
-            : data.provider === 'ollama'
-              ? `🦙 Local Ollama (${data.model_name || 'llama3.2'})`
-              : `Enterprise AI (${data.model_name || 'gpt-4o'})`;
-          setAiProviderLabel(provName);
+          setAiProviderLabel(formatAiProviderLabel(data.provider, data.model_name));
         } else {
           setAiProviderLabel('Built-in SRE Engine');
         }

@@ -398,6 +398,9 @@ def test_unusable_settings_are_refused(org_id):
     with pytest.raises(ValueError, match="needs a model name"):
         ai_gateway.update_ai_config(enabled=True, provider="openai_compatible", base_url="https://api.mistral.ai/v1",
                                     api_key="k", org_id=org_id)
+    with pytest.raises(ValueError, match="Azure OpenAI needs a model name"):
+        ai_gateway.update_ai_config(enabled=True, provider="azure_openai", base_url="https://res.openai.azure.com/openai/v1",
+                                    api_key="k", org_id=org_id)
 
 
 def test_the_settings_api_saves_claude_and_answers_400_for_an_unknown_provider(org_id):
