@@ -4,6 +4,12 @@ import { FileText, Download, ShieldCheck, DollarSign, Clock, Zap, CheckCircle2, 
 import { soundFx } from '../utils/audioFx';
 import Modal from './Modal';
 
+/**
+ * @param {{
+ *   clusters?: Array<object>,
+ *   onClose: () => void,
+ * }} props
+ */
 export default function FleetReportModal({ clusters = [], onClose }) {
   const [activeView, setActiveView] = useState('dashboard'); // 'dashboard' | 'finops_radar' | 'markdown'
   const [loading, setLoading] = useState(true);

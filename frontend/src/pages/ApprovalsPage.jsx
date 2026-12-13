@@ -7,6 +7,13 @@ const ALL_ACTIONS = ['restart', 'scale_memory', 'rollback', 'delete', 'clear_fin
 // Mirrors the backend default for clusters without a saved policy (coredns_reload is opt-in).
 const DEFAULT_ACTIONS = ALL_ACTIONS.filter((a) => a !== 'coredns_reload');
 
+/**
+ * @param {{
+ *   clusters?: Array<object>,
+ *   user?: object | null,
+ *   triggerToast?: (...args: any[]) => any,
+ * }} props
+ */
 export default function ApprovalsPage({ clusters = [], user = null, triggerToast }) {
   const isNonAdminUser = Boolean(user && String(user.role || '').toLowerCase() !== 'admin');
   const [approvals, setApprovals] = useState([]);

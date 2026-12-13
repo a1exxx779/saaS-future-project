@@ -3,6 +3,11 @@ import { Layers, ShieldCheck, Cpu, HardDrive } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 import { formatUsage, withoutRequestsNote } from '../utils/usage';
 
+/**
+ * @param {{
+ *   clusters?: Array<object>,
+ * }} props
+ */
 export default function NamespacesView({ clusters = [] }) {
   // Extract all namespaces across all connected clusters
   const allNamespaces = (clusters || []).flatMap(c => 

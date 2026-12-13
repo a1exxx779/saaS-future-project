@@ -5,6 +5,12 @@ import { soundFx } from '../utils/audioFx';
 import BranchCombobox from './BranchCombobox';
 import Modal from './Modal';
 
+/**
+ * @param {{
+ *   onClose: () => void,
+ *   triggerToast?: ((...args: any[]) => any) | null,
+ * }} props
+ */
 export default function GitOpsDriftModal({ onClose, triggerToast = null }) {
   const [loading, setLoading] = useState(true);
   const [driftData, setDriftData] = useState(null);

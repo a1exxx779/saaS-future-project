@@ -6,6 +6,16 @@ import { AI_PROVIDERS, getAiProvider } from '../utils/aiProviders';
 import MfaSettingsCard from '../components/MfaSettingsCard';
 import useSystemStatus from '../hooks/useSystemStatus';
 
+/**
+ * @param {{
+ *   user?: object | null,
+ *   retentionDays: number,
+ *   setRetentionDays: (...args: any[]) => any,
+ *   handlePurgeMetrics: (...args: any[]) => any,
+ *   onBackupRestored?: ((...args: any[]) => any) | null,
+ *   triggerToast?: (...args: any[]) => any,
+ * }} props
+ */
 export default function SettingsPage({
   user = null,
   retentionDays,

@@ -1,6 +1,13 @@
 import React from 'react';
 import { AlertTriangle, CheckCircle2 } from 'lucide-react';
 
+/**
+ * @param {{
+ *   onOpenIncidentsModal?: () => void,
+ *   searchQuery?: string,
+ *   clusters?: Array<object>,
+ * }} props
+ */
 export default function RecentIncidentsFeed({ onOpenIncidentsModal, searchQuery, clusters = [] }) {
   // Dynamically aggregate all live cluster issues
   const allIncidents = (clusters || []).flatMap(c => (c.issues || []).map((issue, idx) => ({
