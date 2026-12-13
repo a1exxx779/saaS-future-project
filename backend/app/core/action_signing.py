@@ -15,6 +15,10 @@ A dry run (v4 item 19) is signed the same way under its own prefix, `zelqora-dry
 against the fix prefix and a dry run against the dry-run prefix, so a dry run's signature can never make any agent
 (old ones included) change a cluster, and a fix's signature can't be used to ask for a dry run.
 
+A runbook (v4 item 20) is signed under `zelqora-runbook-v1`, and its dry run under `zelqora-runbook-dry-run-v1`; both
+messages also cover every step, so a step can't be added, removed, reordered or changed after signing. Agents before
+1.11.0 check every task against the fix prefix and so refuse a runbook.
+
 Generate a key pair with `python -m app.core.action_signing generate`.
 """
 
@@ -43,6 +47,9 @@ TTL_ENV = "ACTION_SIGNATURE_TTL_SECONDS"
 DEFAULT_TTL_SECONDS = 900
 MESSAGE_PREFIX = b"zelqora-action-v1\n"
 DRY_RUN_MESSAGE_PREFIX = b"zelqora-dry-run-v1\n"
+RUNBOOK_MESSAGE_PREFIX = b"zelqora-runbook-v1\n"
+RUNBOOK_DRY_RUN_MESSAGE_PREFIX = b"zelqora-runbook-dry-run-v1\n"
+_RUNBOOK_PREFIXES = (RUNBOOK_MESSAGE_PREFIX, RUNBOOK_DRY_RUN_MESSAGE_PREFIX)
 
 
 class ActionSigningConfigError(RuntimeError):
@@ -117,8 +124,8 @@ def check_action_signing_config() -> None:
 
 
 def action_message(action: dict[str, Any], token_hash: str, prefix: bytes = MESSAGE_PREFIX) -> bytes:
-    """The exact bytes signed for one fix (or, with DRY_RUN_MESSAGE_PREFIX, one dry run of it). Defaults match what
-    the agent uses when a field is missing."""
+    """The exact bytes signed for one fix (or, with DRY_RUN_MESSAGE_PREFIX, one dry run of it; with a runbook prefix,
+    a runbook, steps included). Defaults match what the agent uses when a field is missing."""
     body = {
         "action_id": str(action.get("action_id") or ""),
         "action_type": str(action.get("action_type") or "restart"),
@@ -130,19 +137,26 @@ def action_message(action: dict[str, Any], token_hash: str, prefix: bytes = MESS
         "target_memory_limit": str(action.get("target_memory_limit") or ""),
         "token_hash": token_hash,
     }
+    if prefix in _RUNBOOK_PREFIXES:
+        body["steps"] = list(action.get("runbook_steps") or [])
     return prefix + json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
 
 
 def ed25519_signature_fields(
     action: dict[str, Any], token_hash: str, now: Optional[float] = None, *, dry_run: bool = False
 ) -> dict[str, Any]:
-    """The fields to add to a dispatched fix (or, with `dry_run`, a dry run): expires_at, key_id, signature_ed25519."""
+    """The fields to add to a dispatched fix (or, with `dry_run`, a dry run): expires_at, key_id, signature_ed25519.
+
+    A runbook (action_type "runbook") is signed under the runbook prefixes, its steps included."""
     key, public_raw = _signing_key()
     fields = {
         "expires_at": int(now if now is not None else time.time()) + signature_ttl_seconds(),
         "key_id": key_id_for(public_raw),
     }
-    prefix = DRY_RUN_MESSAGE_PREFIX if dry_run else MESSAGE_PREFIX
+    if action.get("action_type") == "runbook":
+        prefix = RUNBOOK_DRY_RUN_MESSAGE_PREFIX if dry_run else RUNBOOK_MESSAGE_PREFIX
+    else:
+        prefix = DRY_RUN_MESSAGE_PREFIX if dry_run else MESSAGE_PREFIX
     signature = key.sign(action_message({**action, **fields}, token_hash, prefix))
     return {**fields, "signature_ed25519": base64.b64encode(signature).decode("ascii")}
 

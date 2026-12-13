@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Self-heal against real broken workloads in a KinD cluster (roadmap items 23, 24 and 19).
+"""Self-heal against real broken workloads in a KinD cluster (roadmap items 23, 24, 19 and 20).
 
 For each workload this checks the whole path a user sees: the agent reports the error, the server proposes the fix
 that matches it, the agent applies that fix to the right object, and the reported outcome is what really happened.
@@ -156,6 +156,8 @@ def deploy() -> None:
     kubectl("create", "deployment", "web", "--image=nginx:alpine", "-n", NS)
     kubectl("rollout", "status", "deployment/web", "-n", NS, "--timeout=120s")
     kubectl("set", "image", "deployment/web", "nginx=nginx:zq-does-not-exist", "-n", NS)
+    # A healthy workload for the runbook check (item 20): no other fix touches it, so no loop guard is in the way.
+    kubectl("create", "deployment", "rb-app", "--image=nginx:alpine", "-n", NS)
     for manifest in (OOM_APP, CRASHER, SLOWFAIL, OOM_STS, LONELY):
         kubectl("apply", "-f", "-", stdin=manifest)
 
@@ -315,6 +317,55 @@ def check_dry_run(api: Api, expect) -> None:
         api.call("POST", f"/remediations/{action_id}/reject")
 
 
+RUNBOOK_STEPS = [{"type": "scale_replicas", "replicas": 2}, {"type": "restart"}, {"type": "check_healthy"}]
+
+
+def check_runbook(api: Api, expect) -> None:
+    """Item 20: a runbook waiting for approval passes its dry run without changing anything, then runs for real once
+    approved: the workload ends with 2 ready copies, restarted, and the run is verified."""
+    api.call("PUT", f"/clusters/{api.cluster_id}/policy",
+             body={"mode": "approve", "max_actions_per_hour": 100, "allowed_actions": ["restart", "scale_replicas"]})
+    rb = api.call("POST", "/runbooks", body={"name": "Scale up and restart", "steps": RUNBOOK_STEPS})
+    expect(rb.get("version") == 1, f"a runbook is saved (got {rb})")
+    kubectl("rollout", "status", "deployment/rb-app", "-n", NS, "--timeout=120s")
+    pod = kubectl("get", "pods", "-n", NS, "-l", "app=rb-app", "-o", "jsonpath={.items[0].metadata.name}")
+    generation = kubectl("get", "deployment/rb-app", "-n", NS, "-o", "jsonpath={.metadata.generation}")
+    run = api.call("POST", f"/runbooks/{rb['id']}/run", body={"cluster_id": api.cluster_id, "pod_name": pod, "namespace": NS})
+    action_id = run.get("action_id")
+    expect(run.get("status") == "PENDING_APPROVAL" and bool(action_id), f"the run waits for approval (is {run.get('status')})")
+    if not action_id:
+        return
+
+    item: dict = {}
+    deadline = time.time() + 120
+    while time.time() < deadline:
+        listed = api.call("GET", "/remediations/approvals", status="PENDING_APPROVAL").get("approvals") or []
+        item = next((i for i in listed if i["action_id"] == action_id), {})
+        if (item.get("dry_run") or {}).get("state") in ("PASSED", "FAILED", "NO_ANSWER", "UNAVAILABLE"):
+            break
+        time.sleep(3)
+    dry = item.get("dry_run") or {}
+    commands = dry.get("commands") or []
+    expect(dry.get("state") == "PASSED", f"the runbook's dry run passes (is {dry.get('state')}: {dry.get('details')} {dry.get('stderr')})")
+    expect(len(commands) == 2 and all(c.endswith("--dry-run=server") for c in commands),
+           f"its scale and restart steps were dry-run, its health check wasn't (sent {commands})")
+    steps = ((item.get("preview") or {}).get("runbook") or {}).get("step_texts") or []
+    expect(len(steps) == 3, f"the approver sees the 3 steps (sees {steps})")
+    after = kubectl("get", "deployment/rb-app", "-n", NS, "-o", "jsonpath={.metadata.generation}")
+    expect(after == generation, f"the dry run changed nothing (generation {generation} -> {after})")
+
+    api.call("POST", f"/remediations/{action_id}/approve")
+    act = wait_for_status(api, action_id, "COMPLETED", timeout=300)
+    print(f"runbook: {act.get('status')} :: {act.get('verification_details')}", flush=True)
+    expect(act.get("status") == "COMPLETED", f"the approved runbook runs and is verified (is {act.get('status')})")
+    replicas = kubectl("get", "deployment/rb-app", "-n", NS, "-o", "jsonpath={.spec.replicas}")
+    ready = kubectl("get", "deployment/rb-app", "-n", NS, "-o", "jsonpath={.status.readyReplicas}")
+    restarted = kubectl("get", "deployment/rb-app", "-n", NS, "-o",
+                        "jsonpath={.spec.template.metadata.annotations.kubectl\\.kubernetes\\.io/restartedAt}")
+    expect(replicas == "2" and ready == "2", f"the workload runs 2 ready copies (spec {replicas}, ready {ready})")
+    expect(bool(restarted), "the workload was restarted by the runbook's second step")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--phase", choices=("all", "deploy", "verify"), default="all",
@@ -387,6 +438,7 @@ def main() -> int:
     expect(restarted == "lonely", "the pod with no controller was left alone")
 
     check_dry_run(api, expect)
+    check_runbook(api, expect)
 
     if failures:
         print(f"\n{len(failures)} check(s) failed", flush=True)

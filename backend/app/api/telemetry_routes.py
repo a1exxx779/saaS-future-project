@@ -30,7 +30,7 @@ from app.db.models import (
     UserDB,
     utc_now_str,
 )
-from app.services.agent_versions import agent_update_info
+from app.services.agent_versions import MIN_RUNBOOK_VERSION, agent_update_info, version_at_least
 from app.services.ai_copilot import diagnose_pod_issue
 from app.services.ai_learning import generate_error_signature, record_healing_feedback
 from app.services.alerting import alert_for_incident, schedule_alerts
@@ -54,6 +54,7 @@ from app.services.remediation_policy import (
     same_target,
 )
 from app.services.remediation_preview import dry_run_tasks, record_dry_run_result
+from app.services.runbooks import parse_steps
 from app.services.stale_fixes import expire_stale_fixes, expired_event, target_revision_for
 from app.services.trivy_operator import TrivyOperatorSummary
 from app.services.usage import drop_estimated_usage, usage_percent
@@ -152,7 +153,8 @@ class DryRunResultPayload(BaseModel):
     workload: Optional[_ShortText] = None
     container: Optional[_ShortText] = None
     memory_limit: Optional[Annotated[str, StringConstraints(max_length=32)]] = None
-    commands: List[Annotated[str, StringConstraints(max_length=1000)]] = Field(default_factory=list, max_length=4)
+    # A fix has at most 2 commands; a runbook (agent 1.11.0+) up to 2 for each of its 10 steps.
+    commands: List[Annotated[str, StringConstraints(max_length=1000)]] = Field(default_factory=list, max_length=20)
     details: Optional[Annotated[str, StringConstraints(max_length=4000)]] = None
     stderr: Optional[Annotated[str, StringConstraints(max_length=2000)]] = None
 
@@ -789,8 +791,12 @@ def _dispatch_pending_actions_sync(
     c_id: str,
     org_id: str,
     provided_hash: str,
+    agent_version: Optional[str] = None,
 ) -> list[dict[str, Any]]:
-    """Fetch, sign, and mark pending remediation actions as DISPATCHED in threadpool."""
+    """Fetch, sign, and mark pending remediation actions as DISPATCHED in threadpool.
+
+    A runbook goes only to an agent that runs runbooks (MIN_RUNBOOK_VERSION): an older one would refuse its signature,
+    so the run fails here with how to fix it instead of waiting for an answer that never comes."""
     pending_actions_db = (
         db.query(RemediationActionDB)
         .filter(
@@ -800,7 +806,26 @@ def _dispatch_pending_actions_sync(
         .all()
     )
     pending_actions = []
+    runs_runbooks = version_at_least(agent_version, MIN_RUNBOOK_VERSION)
     for act in pending_actions_db:
+        if act.action_type == "runbook" and not runs_runbooks:
+            note = (
+                f"The cluster's agent ({agent_version or 'unknown version'}) can't run runbooks: update it to "
+                f"{MIN_RUNBOOK_VERSION} or later, then start the run again. Nothing was changed."
+            )
+            act.status = "FAILED"
+            act.completed_at = datetime.now(timezone.utc).isoformat()
+            act.verification_details = note
+            record_incident_event(
+                db,
+                cluster_id=c_id,
+                org_id=org_id,
+                pod_name=act.pod_name,
+                namespace=act.namespace,
+                event_type="FAILED",
+                details=f"action_id={act.id}, {note}",
+            )
+            continue
         action_item = {
             "action_id": act.id,
             "cluster_id": c_id,
@@ -810,6 +835,10 @@ def _dispatch_pending_actions_sync(
             "target_memory_limit": act.target_memory_limit,
             "queued_at": act.queued_at,
         }
+        if act.action_type == "runbook":
+            # The copy taken when the run started; the signature covers every step.
+            action_item["runbook_steps"] = parse_steps(act.runbook_steps)
+            action_item["runbook_name"] = act.runbook_name
         # Signed with a key the database never holds: agents run a fix only with this signature (1.6.0+).
         action_item.update(ed25519_signature_fields(action_item, provided_hash))
         pending_actions.append(action_item)
@@ -921,6 +950,7 @@ async def ingest_agent_telemetry(
         c_id,
         org_id,
         provided_hash,
+        payload.agent_version,
     )
     dry_run_actions = await run_in_threadpool(
         _dispatch_dry_runs_sync,

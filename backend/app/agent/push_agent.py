@@ -13,6 +13,7 @@ import hmac
 import json
 import logging
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -23,7 +24,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
-AGENT_VERSION = "1.10.0"
+AGENT_VERSION = "1.11.0"
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("zelqora-agent")
@@ -1580,6 +1581,9 @@ def ed25519_verify(public_key: bytes, message: bytes, signature: bytes) -> bool:
 # signature never passes the check for a fix (and a fix's never passes the check for a dry run).
 ED25519_MESSAGE_PREFIX = b"zelqora-action-v1\n"
 ED25519_DRY_RUN_PREFIX = b"zelqora-dry-run-v1\n"
+# A runbook and its dry run (1.11.0): their messages also cover every step.
+ED25519_RUNBOOK_PREFIX = b"zelqora-runbook-v1\n"
+ED25519_RUNBOOK_DRY_RUN_PREFIX = b"zelqora-runbook-dry-run-v1\n"
 # How far the agent's clock may be ahead of the server's before a fix that just expired is still accepted.
 ED25519_CLOCK_SKEW_SECONDS = 300
 
@@ -1598,6 +1602,8 @@ def ed25519_action_message(task: dict, token_hash: str, prefix: bytes = ED25519_
         "target_memory_limit": str(task.get("target_memory_limit") or ""),
         "token_hash": token_hash,
     }
+    if prefix in (ED25519_RUNBOOK_PREFIX, ED25519_RUNBOOK_DRY_RUN_PREFIX):
+        body["steps"] = list(task.get("runbook_steps") or [])
     return prefix + json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
 
 
@@ -1659,9 +1665,12 @@ def _signature_refusal(
     return None
 
 
-def verify_action_ed25519(task: dict, token: str, public_keys: dict[str, bytes], now: float | None = None) -> str | None:
-    """None when the fix carries a valid, unexpired, unused Ed25519 signature for this cluster; else the reason."""
-    refusal = _signature_refusal(task, token, public_keys, ED25519_MESSAGE_PREFIX, now)
+def verify_action_ed25519(
+    task: dict, token: str, public_keys: dict[str, bytes], now: float | None = None, prefix: bytes = ED25519_MESSAGE_PREFIX
+) -> str | None:
+    """None when the fix (or, with ED25519_RUNBOOK_PREFIX, the runbook) carries a valid, unexpired, unused Ed25519
+    signature for this cluster; else the reason."""
+    refusal = _signature_refusal(task, token, public_keys, prefix, now)
     if refusal:
         return refusal
     current = int(now if now is not None else time.time())
@@ -1724,6 +1733,66 @@ def _post_agent_report(target_push_url: str | None, endpoint: str, payload: dict
         error,
     )
     return False
+
+
+def apply_workload_change(
+    action: str,
+    kind: str,
+    name: str,
+    ns: str,
+    pod: str,
+    pod_obj: dict | None,
+    memory_hint: str | None,
+    run,
+    add,
+    rollout_timeout: int,
+) -> tuple[bool, bool, bool, bool]:
+    """Makes one change to kind/name and verifies it: (exec_ok, rolled_out, verified, rolled_back).
+
+    `action` is restart, rollback, scale_memory or delete (pod `pod`). The caller holds the workload's lock; `run`
+    runs and records one kubectl command, `add` adds a note to the report. A fix runs one change, a runbook one per
+    step: both verify it the same way, and undo a restart or memory raise whose new pods never get ready.
+    """
+    exec_ok = verified = rolled_back = False
+    rolled_out = True
+    workload = _kubectl_get([kind, name, "-n", ns])
+    # An OnDelete StatefulSet/DaemonSet applies a template change only to pods created afterwards:
+    # the failing pod is replaced so the fix reaches it (the other pods keep running as they are).
+    on_delete = action != "delete" and is_on_delete(workload)
+    if action == "delete":
+        exec_ok = run(["delete", "pod", pod, "-n", ns, "--wait=false"])
+    elif action == "scale_memory":
+        limit, container, note = plan_memory_increase(
+            workload, pick_crashing_container(pod_obj), memory_hint, largest_node_memory_mb()
+        )
+        add(note)
+        if limit and container:
+            # Changing the pod template starts a rolling update by itself.
+            exec_ok = run(["set", "resources", f"{kind}/{name}", "-n", ns, "-c", container, f"--limits=memory={limit}"])
+    elif action == "restart":
+        exec_ok = run(["rollout", "restart", f"{kind}/{name}", "-n", ns])
+    else:
+        exec_ok = run(["rollout", "undo", f"{kind}/{name}", "-n", ns])
+
+    replaced = None
+    if exec_ok and on_delete:
+        replaced = pod_obj or {"metadata": {"name": pod}}
+        exec_ok = run(["delete", "pod", pod, "-n", ns, "--wait=false"])
+        add(f"{kind}/{name} uses the OnDelete update strategy, so pod {pod} was replaced to apply the change.")
+    if exec_ok:
+        rolled_out, verified, check = verify_workload(kind, name, ns, rollout_timeout, replaced)
+        add(check)
+        if not rolled_out and action in ("restart", "scale_memory"):
+            rolled_back = run(["rollout", "undo", f"{kind}/{name}", "-n", ns])
+            if rolled_back and on_delete:
+                # The replacement runs the changed template: replace it again to get the old one back.
+                listing = _kubectl_get(["pods", "-n", ns, "-l", _selector(workload)]) or {}
+                again = _replacement(listing.get("items") or [], replaced)
+                rolled_back = bool(again) and run(
+                    ["delete", "pod", again["metadata"]["name"], "-n", ns, "--wait=false"]
+                )
+            add("Rolled back to the previous version." if rolled_back else "Rolling back failed too.")
+    return exec_ok, rolled_out, verified, rolled_back
 
 
 def execute_and_verify_remediation(
@@ -1824,43 +1893,9 @@ def execute_and_verify_remediation(
                 # One change at a time per workload: a rollback undoing a failed rollout must not revert another
                 # fix's change, and a second memory raise must start from the first one's result.
                 with _workload_lock(f"{ns}/{kind}/{name}"):
-                    workload = _kubectl_get([kind, name, "-n", ns])
-                    # An OnDelete StatefulSet/DaemonSet applies a template change only to pods created afterwards:
-                    # the failing pod is replaced so the fix reaches it (the other pods keep running as they are).
-                    on_delete = action != "delete" and is_on_delete(workload)
-                    if action == "delete":
-                        exec_ok = run(["delete", "pod", pod, "-n", ns, "--wait=false"])
-                    elif action == "scale_memory":
-                        limit, container, note = plan_memory_increase(
-                            workload, pick_crashing_container(pod_obj), task.get("target_memory_limit"), largest_node_memory_mb()
-                        )
-                        add(note)
-                        if limit and container:
-                            # Changing the pod template starts a rolling update by itself.
-                            exec_ok = run(["set", "resources", f"{kind}/{name}", "-n", ns, "-c", container, f"--limits=memory={limit}"])
-                    elif action == "restart":
-                        exec_ok = run(["rollout", "restart", f"{kind}/{name}", "-n", ns])
-                    else:
-                        exec_ok = run(["rollout", "undo", f"{kind}/{name}", "-n", ns])
-
-                    replaced = None
-                    if exec_ok and on_delete:
-                        replaced = pod_obj or {"metadata": {"name": pod}}
-                        exec_ok = run(["delete", "pod", pod, "-n", ns, "--wait=false"])
-                        add(f"{kind}/{name} uses the OnDelete update strategy, so pod {pod} was replaced to apply the change.")
-                    if exec_ok:
-                        rolled_out, verified, check = verify_workload(kind, name, ns, rollout_timeout, replaced)
-                        add(check)
-                        if not rolled_out and action in ("restart", "scale_memory"):
-                            rolled_back = run(["rollout", "undo", f"{kind}/{name}", "-n", ns])
-                            if rolled_back and on_delete:
-                                # The replacement runs the changed template: replace it again to get the old one back.
-                                listing = _kubectl_get(["pods", "-n", ns, "-l", _selector(workload)]) or {}
-                                again = _replacement(listing.get("items") or [], replaced)
-                                rolled_back = bool(again) and run(
-                                    ["delete", "pod", again["metadata"]["name"], "-n", ns, "--wait=false"]
-                                )
-                            add("Rolled back to the previous version." if rolled_back else "Rolling back failed too.")
+                    exec_ok, rolled_out, verified, rolled_back = apply_workload_change(
+                        action, kind, name, ns, pod, pod_obj, task.get("target_memory_limit"), run, add, rollout_timeout
+                    )
         elif action == "clear_finalizers":
             exec_ok = run(["patch", "pod", pod, "-n", ns, "--type=merge", "-p", '{"metadata":{"finalizers":null}}'])
             if exec_ok:
@@ -1899,6 +1934,208 @@ def execute_and_verify_remediation(
     return ack_payload
 
 
+# ------------------------------------------------------------------------------------------------ runbooks (1.11.0)
+
+# Must match app.services.runbooks on the server: the steps a runbook may have, with the same limits. The server
+# checks them when a runbook is saved; the agent checks them again before running anything.
+RUNBOOK_MAX_STEPS = 10
+RUNBOOK_MAX_TOTAL_WAIT = 1800
+_RUNBOOK_STEP_FIELDS = {
+    "restart": set(),
+    "rollback": set(),
+    "scale_memory": {"memory_limit"},
+    "scale_replicas": {"replicas"},
+    "delete_pod": set(),
+    "wait": {"seconds"},
+    "check_healthy": set(),
+}
+_RUNBOOK_CHANGE_STEPS = {"restart": "restart", "rollback": "rollback", "scale_memory": "scale_memory", "delete_pod": "delete"}
+_RUNBOOK_MEMORY = re.compile(r"[1-9][0-9]{1,5}Mi")
+
+
+def _whole(value, low: int, high: int) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and low <= value <= high
+
+
+def validate_runbook_steps(steps) -> str | None:
+    """None when `steps` is a runbook this agent runs; else what is wrong."""
+    if not isinstance(steps, list) or not 1 <= len(steps) <= RUNBOOK_MAX_STEPS:
+        return f"a runbook has 1 to {RUNBOOK_MAX_STEPS} steps"
+    for index, step in enumerate(steps, start=1):
+        if not isinstance(step, dict) or step.get("type") not in _RUNBOOK_STEP_FIELDS:
+            return f"step {index} is not a known step"
+        kind = step["type"]
+        if set(step) - {"type"} - _RUNBOOK_STEP_FIELDS[kind]:
+            return f"step {index} ({kind}) has unknown fields"
+        if kind == "scale_replicas" and not _whole(step.get("replicas"), 1, 50):
+            return f"step {index}: replicas must be 1 to 50"
+        if kind == "wait" and not _whole(step.get("seconds"), 5, 600):
+            return f"step {index}: a wait is 5 to 600 seconds"
+        limit = step.get("memory_limit")
+        if kind == "scale_memory" and limit is not None and not (isinstance(limit, str) and _RUNBOOK_MEMORY.fullmatch(limit)):
+            return f"step {index}: the memory limit must be in Mi"
+    if sum(s.get("seconds", 0) for s in steps) > RUNBOOK_MAX_TOTAL_WAIT:
+        return f"a runbook waits at most {RUNBOOK_MAX_TOTAL_WAIT} seconds in all"
+    return None
+
+
+def replicas_patch_args(target: str, namespace: str, replicas: int) -> list[str]:
+    """`kubectl patch` setting the replica count: the `patch` permission the remediation profiles already grant."""
+    patch = json.dumps({"spec": {"replicas": replicas}}, separators=(",", ":"))
+    return ["patch", target, "-n", namespace, "--type=merge", "-p", patch]
+
+
+def execute_runbook(
+    task: dict,
+    cluster_name: str,
+    target_push_url: str | None = None,
+    token: str = "",
+    cluster_id: str | None = None,
+) -> dict:
+    """Runs a signed runbook's steps in order on the pod's workload, and reports the result as one fix.
+
+    Each change step is made and verified like a single fix (apply_workload_change), with the workload locked for the
+    whole run. The run stops at the first step that fails, at a change whose new pods never get ready, or at a
+    check_healthy step that finds failing pods; the steps before it stay done. `verified` is the last check of the
+    workload: the run ended with its pods ready and none failing.
+    """
+    act_id = task.get("action_id")
+    pod = task.get("pod_name", "")
+    ns = task.get("namespace", "default")
+    steps = task.get("runbook_steps")
+    rollout_timeout = int(os.getenv("ROLLOUT_VERIFY_TIMEOUT", "120"))
+    commands: list[str] = []
+    out: list[str] = []
+    err: list[str] = []
+    notes: list[str] = []
+    results: list[dict] = []
+    ack_payload = {
+        "action_id": act_id,
+        "cluster_id": (str(cluster_id or task.get("cluster_id") or "")).strip() or None,
+        "cluster_name": cluster_name,
+        "pod_name": str(pod),
+        "namespace": str(ns),
+        "action_type": "runbook",
+        "status": "FAILED",
+        "verified": False,
+        "rolled_back": False,
+    }
+
+    def finish(completed: bool, verified: bool, rolled_back: bool) -> dict:
+        status = "COMPLETED" if completed and not rolled_back else "FAILED"
+        ack_payload.update(
+            {
+                "status": status,
+                "verified": bool(verified and status == "COMPLETED"),
+                "rolled_back": rolled_back,
+                "verification_details": " ".join(notes) or None,
+                "executed_command": " && ".join(commands),
+                "stdout": "\n".join(out) or ("Completed" if status == "COMPLETED" else ""),
+                "stderr": "\n".join(err) or (None if status == "COMPLETED" else " ".join(notes) or None),
+                "steps": results,
+            }
+        )
+        _post_remediation_ack(target_push_url, ack_payload, token)
+        logger.info(f"      📘 Runbook {status} (verified={ack_payload['verified']}): {' '.join(notes)}")
+        return ack_payload
+
+    refusal = verify_action_ed25519(task, token, load_action_public_keys(), prefix=ED25519_RUNBOOK_PREFIX)
+    if refusal:
+        logger.error(f"[SECURITY] Runbook '{act_id}' rejected: {refusal}.")
+        ack_payload["stderr"] = f"Security Guard: {refusal}."
+        # A replayed copy reports nothing: its result would overwrite the result of the real run.
+        if refusal != REPLAYED_ACTION:
+            _post_remediation_ack(target_push_url, ack_payload, token)
+        return ack_payload
+    invalid = validate_runbook_steps(steps)
+    if invalid:
+        notes.append(f"Security Guard: {invalid}. Nothing was changed.")
+        return finish(False, False, False)
+    try:
+        pod = validate_k8s_name(pod, "pod_name")
+        ns = validate_k8s_name(ns, "namespace")
+    except ValueError as ve:
+        notes.append(f"Security Guard: {ve}")
+        return finish(False, False, False)
+
+    def run(args: list[str]) -> bool:
+        commands.append("kubectl " + " ".join(args))
+        res = _kubectl(args)
+        if res.stdout.strip():
+            out.append(res.stdout.strip())
+        if res.stderr.strip():
+            err.append(res.stderr.strip())
+            if res.returncode != 0 and "forbidden" in res.stderr.lower():
+                note = forbidden_note(ns)
+                if note not in step_notes:
+                    step_notes.append(note)
+        return res.returncode == 0
+
+    step_notes: list[str] = []
+
+    def add(note: str | None) -> None:
+        if note:
+            step_notes.append(note)
+
+    pod_obj = _kubectl_get(["pod", pod, "-n", ns])
+    kind, name = resolve_workload(pod, ns, pod_obj)
+    if not kind:
+        notes.append(
+            f"Pod {pod} isn't managed by a Deployment, StatefulSet or DaemonSet, so the runbook has nothing to act on. "
+            "Nothing was changed."
+        )
+        return finish(False, False, False)
+
+    completed = True
+    verified = False
+    rolled_back = False
+    try:
+        with _workload_lock(f"{ns}/{kind}/{name}"):
+            for index, step in enumerate(steps, start=1):
+                step_type = step["type"]
+                step_notes.clear()
+                ok = False
+                if step_type in _RUNBOOK_CHANGE_STEPS:
+                    # The pod the run was started for may be gone (replaced by an earlier step): read it again.
+                    current = _kubectl_get(["pod", pod, "-n", ns]) if index > 1 else pod_obj
+                    exec_ok, rolled_out, step_verified, step_rolled_back = apply_workload_change(
+                        _RUNBOOK_CHANGE_STEPS[step_type], kind, name, ns, pod, current, step.get("memory_limit"),
+                        run, add, rollout_timeout,
+                    )
+                    ok = exec_ok and rolled_out and not step_rolled_back
+                    verified = step_verified
+                    rolled_back = rolled_back or step_rolled_back
+                elif step_type == "scale_replicas":
+                    if kind == "daemonset":
+                        add("A DaemonSet runs one pod per node and has no replica count to set.")
+                    elif run(replicas_patch_args(f"{kind}/{name}", ns, step["replicas"])):
+                        rolled_out, verified, check = verify_workload(kind, name, ns, rollout_timeout)
+                        add(check)
+                        ok = rolled_out
+                elif step_type == "wait":
+                    time.sleep(step["seconds"])
+                    add(f"Waited {step['seconds']} s.")
+                    ok = True
+                else:  # check_healthy
+                    _, verified, check = verify_workload(kind, name, ns, rollout_timeout)
+                    add(check)
+                    ok = verified
+                results.append({"step": index, "type": step_type, "status": "OK" if ok else "FAILED", "details": " ".join(step_notes)[:1000]})
+                said = " ".join(step_notes).rstrip(".") or "no details"
+                notes.append(f"Step {index} ({step_type}) {'done' if ok else 'failed'}: {said}.")
+                if not ok:
+                    completed = False
+                    skipped = len(steps) - index
+                    if skipped:
+                        notes.append(f"Stopped there: the {skipped} step(s) after it didn't run.")
+                    break
+    except Exception as ex:
+        err.append(str(ex))
+        notes.append(f"The runbook stopped on an error: {ex}")
+        completed = False
+    return finish(completed, verified, rolled_back)
+
+
 # ------------------------------------------------------------------------------------------------ dry runs (1.10.0)
 
 # The commands a fix runs that change the cluster. A dry run sends each one with --dry-run=server: Kubernetes checks
@@ -1922,12 +2159,68 @@ DRY_RUN_PASSED_NOTE = (
 )
 
 
-def verify_dry_run_ed25519(task: dict, token: str, public_keys: dict[str, bytes], now: float | None = None) -> str | None:
-    """None when the dry run carries a valid, unexpired Ed25519 dry-run signature for this cluster; else the reason.
+def verify_dry_run_ed25519(
+    task: dict, token: str, public_keys: dict[str, bytes], now: float | None = None, prefix: bytes = ED25519_DRY_RUN_PREFIX
+) -> str | None:
+    """None when the dry run carries a valid, unexpired Ed25519 dry-run signature for this cluster (a runbook's: under
+    ED25519_RUNBOOK_DRY_RUN_PREFIX); else the reason.
 
     Not checked against replays: a dry run changes nothing, and the server asks for one again when someone wants it.
     """
-    return _signature_refusal(task, token, public_keys, ED25519_DRY_RUN_PREFIX, now)
+    return _signature_refusal(task, token, public_keys, prefix, now)
+
+
+def _dry_run_workload_change(action: str, kind: str, name: str, ns: str, pod: str, pod_obj, memory_hint, run, notes, report) -> bool:
+    """Sends one change to kind/name (restart, rollback, scale_memory, delete) with --dry-run=server through `run`."""
+    workload = _kubectl_get([kind, name, "-n", ns])
+    on_delete = action != "delete" and is_on_delete(workload)
+    if action == "delete":
+        ok = run(["delete", "pod", pod, "-n", ns, "--wait=false"], ns)
+    elif action == "scale_memory":
+        limit, container, note = plan_memory_increase(
+            workload, pick_crashing_container(pod_obj), memory_hint, largest_node_memory_mb()
+        )
+        if limit and container:
+            report["memory_limit"], report["container"] = limit, container
+            ok = run(["set", "resources", f"{kind}/{name}", "-n", ns, "-c", container, f"--limits=memory={limit}"], ns)
+        else:
+            notes.append(note)
+            ok = False
+    elif action == "restart":
+        ok = run(restart_patch_args(f"{kind}/{name}", ns), ns)
+    else:
+        ok = run(["rollout", "undo", f"{kind}/{name}", "-n", ns], ns)
+    if ok and on_delete:
+        notes.append(f"{kind}/{name} uses the OnDelete update strategy, so the fix also replaces pod {pod}.")
+        ok = run(["delete", "pod", pod, "-n", ns, "--wait=false"], ns)
+    return ok
+
+
+def _dry_run_runbook_steps(steps, kind: str, name: str, ns: str, pod: str, pod_obj, run, notes, report) -> bool:
+    """Dry-runs each change step of a runbook, in order, stopping at the first one Kubernetes refuses.
+
+    Every step is checked against the cluster as it is now: a dry run keeps nothing, so a step can't see what the
+    steps before it would change. Waits and health checks change nothing and aren't sent.
+    """
+    notes.append("Each step was checked against the cluster as it is now; waits and health checks only run for real.")
+    for index, step in enumerate(steps, start=1):
+        step_type = step["type"]
+        if step_type in _RUNBOOK_CHANGE_STEPS:
+            ok = _dry_run_workload_change(
+                _RUNBOOK_CHANGE_STEPS[step_type], kind, name, ns, pod, pod_obj, step.get("memory_limit"), run, notes, report
+            )
+        elif step_type == "scale_replicas":
+            if kind == "daemonset":
+                notes.append("A DaemonSet runs one pod per node and has no replica count to set.")
+                ok = False
+            else:
+                ok = run(replicas_patch_args(f"{kind}/{name}", ns, step["replicas"]), ns)
+        else:
+            continue
+        if not ok:
+            notes.append(f"Step {index} ({step_type}) would fail.")
+            return False
+    return True
 
 
 def dry_run_remediation(
@@ -1969,10 +2262,16 @@ def dry_run_remediation(
         _post_agent_report(target_push_url, "dry-run-result", report, token, "dry run")
         return report
 
-    refusal = verify_dry_run_ed25519(task, token, load_action_public_keys())
+    is_runbook = act_type == "runbook"
+    prefix = ED25519_RUNBOOK_DRY_RUN_PREFIX if is_runbook else ED25519_DRY_RUN_PREFIX
+    refusal = verify_dry_run_ed25519(task, token, load_action_public_keys(), prefix=prefix)
     if refusal:
         logger.error(f"[SECURITY] Dry run of '{act_id}' rejected: {refusal}.")
         notes.append(f"Security Guard: {refusal}.")
+        return finish(False)
+    invalid = validate_runbook_steps(task.get("runbook_steps")) if is_runbook else None
+    if invalid:
+        notes.append(f"Security Guard: {invalid}.")
         return finish(False)
     try:
         pod = validate_k8s_name(pod, "pod_name")
@@ -1998,33 +2297,17 @@ def dry_run_remediation(
     ok = False
     action = _ACTION_ALIASES.get(act_type, act_type)
     try:
-        if action in _WORKLOAD_ACTIONS or action == "delete":
+        if action in _WORKLOAD_ACTIONS or action in ("delete", "runbook"):
             pod_obj = _kubectl_get(["pod", pod, "-n", ns])
             kind, name = resolve_workload(pod, ns, pod_obj)
             if not kind:
                 notes.append(f"Pod {pod} isn't managed by a Deployment, StatefulSet or DaemonSet, so the fix would change nothing.")
             else:
                 report["workload"] = f"{kind}/{name}"
-                workload = _kubectl_get([kind, name, "-n", ns])
-                on_delete = action != "delete" and is_on_delete(workload)
-                if action == "delete":
-                    ok = run(["delete", "pod", pod, "-n", ns, "--wait=false"], ns)
-                elif action == "scale_memory":
-                    limit, container, note = plan_memory_increase(
-                        workload, pick_crashing_container(pod_obj), task.get("target_memory_limit"), largest_node_memory_mb()
-                    )
-                    if limit and container:
-                        report["memory_limit"], report["container"] = limit, container
-                        ok = run(["set", "resources", f"{kind}/{name}", "-n", ns, "-c", container, f"--limits=memory={limit}"], ns)
-                    else:
-                        notes.append(note)
-                elif action == "restart":
-                    ok = run(restart_patch_args(f"{kind}/{name}", ns), ns)
+                if action == "runbook":
+                    ok = _dry_run_runbook_steps(task.get("runbook_steps"), kind, name, ns, pod, pod_obj, run, notes, report)
                 else:
-                    ok = run(["rollout", "undo", f"{kind}/{name}", "-n", ns], ns)
-                if ok and on_delete:
-                    notes.append(f"{kind}/{name} uses the OnDelete update strategy, so the fix also replaces pod {pod}.")
-                    ok = run(["delete", "pod", pod, "-n", ns, "--wait=false"], ns)
+                    ok = _dry_run_workload_change(action, kind, name, ns, pod, pod_obj, task.get("target_memory_limit"), run, notes, report)
         elif action == "clear_finalizers":
             ok = run(["patch", "pod", pod, "-n", ns, "--type=merge", "-p", '{"metadata":{"finalizers":null}}'], ns)
         elif action == "coredns_reload":
@@ -2087,7 +2370,10 @@ def start_remediation_task(task: dict, cluster_name: str, target_url: str, token
 
     def _run() -> None:
         try:
-            execute_and_verify_remediation(task, cluster_name, target_url, token, cluster_id=cluster_id)
+            if task.get("action_type") == "runbook":
+                execute_runbook(task, cluster_name, target_url, token, cluster_id=cluster_id)
+            else:
+                execute_and_verify_remediation(task, cluster_name, target_url, token, cluster_id=cluster_id)
         except Exception as exc:
             logger.warning("Remediation %s crashed: %s", act_id, exc)
         finally:

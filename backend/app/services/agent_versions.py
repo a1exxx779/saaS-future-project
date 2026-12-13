@@ -17,6 +17,8 @@ MIN_VERIFIED_FIXES_VERSION = "1.2.0"
 MIN_SIGNED_FIXES_VERSION = "1.6.0"
 # Agents below this ignore the dry runs the server asks for (v4 item 19): the server doesn't send them any.
 MIN_DRY_RUN_VERSION = "1.10.0"
+# Agents from this version run runbooks (v4 item 20): signed under their own prefix, which older agents refuse.
+MIN_RUNBOOK_VERSION = "1.11.0"
 
 # What each version added that a user would miss, oldest first: (version, what an older agent doesn't do).
 _ADDED = [
@@ -31,6 +33,7 @@ _ADDED = [
     ("1.9.0", "Reads Trivy Operator's vulnerability, configuration audit and compliance reports, when it is installed."),
     ("1.9.1", "Reads Trivy Operator's reports a page at a time, so a cluster with many images doesn't run it out of memory."),
     ("1.10.0", "Checks a fix waiting for approval with a server-side dry run, so approvers see whether Kubernetes would accept it."),
+    ("1.11.0", "Runs runbooks: your own fixes made of restart, rollback, memory, scale, delete, wait and health-check steps."),
 ]
 
 

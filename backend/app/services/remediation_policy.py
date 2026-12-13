@@ -26,6 +26,12 @@ SUPPORTED_ACTIONS = frozenset(
     }
 )
 
+# Actions only a runbook step makes (v4 item 20, app.services.runbooks): a policy may allow them, but no single fix
+# proposes them. Not allowed by default.
+RUNBOOK_ONLY_ACTIONS = frozenset({"scale_replicas"})
+# The action of a runbook run: its steps are checked against the allowed actions one by one.
+RUNBOOK_ACTION = "runbook"
+
 # Safe default for clusters without a saved policy: cluster-wide DNS restarts are opt-in.
 DEFAULT_ALLOWED_ACTIONS = [
     "restart",
@@ -151,9 +157,12 @@ def upsert_cluster_policy(
         raise ValueError("Policy mode must be one of: 'auto', 'approve', 'off'.")
 
     requested = [str(a).strip() for a in allowed_actions if str(a).strip()]
-    unknown = sorted({a for a in requested if a != "*" and canonicalize_action(a) is None})
+    unknown = sorted(
+        {a for a in requested if a != "*" and canonicalize_action(a) is None and normalize_action_name(a) not in RUNBOOK_ONLY_ACTIONS}
+    )
     if unknown:
-        raise ValueError(f"Unsupported remediation action(s): {', '.join(unknown)}. Supported: {', '.join(sorted(SUPPORTED_ACTIONS))}.")
+        supported = ", ".join(sorted(SUPPORTED_ACTIONS | RUNBOOK_ONLY_ACTIONS))
+        raise ValueError(f"Unsupported remediation action(s): {', '.join(unknown)}. Supported: {supported}.")
     clean_actions = list(dict.fromkeys("*" if a == "*" else normalize_action_name(a) for a in requested)) or list(DEFAULT_ALLOWED_ACTIONS)
     clean_namespaces = [str(ns).strip() for ns in allowed_namespaces if str(ns).strip()] or ["*"]
     capped_rate = max(1, min(100, int(max_actions_per_hour)))
@@ -388,6 +397,7 @@ def evaluate_and_queue_remediation(
     initiated_by: str = "ai",
     agent_permissions: Optional[dict] = None,
     target_revision: Optional[str] = None,
+    runbook: Optional[dict[str, Any]] = None,
 ) -> dict[str, Any]:
     """Evaluates per-cluster policy and queues either PENDING (auto) or PENDING_APPROVAL (approve).
 
@@ -400,6 +410,9 @@ def evaluate_and_queue_remediation(
 
     `target_revision` is the failing pod's Deployment revision (app.services.stale_fixes.target_revision_for): the
     fix is not run once the Deployment moved on.
+
+    `runbook` ({"id", "name", "version", "steps"}, steps already normalized) queues a runbook run (action_type
+    "runbook", app.services.runbooks): it acts on the workload, and each of its change steps must be allowed.
     """
     ai_cfg = _resolve_ai_config(org_id)
     if respect_ai_toggle and not (ai_cfg.get("enabled") and ai_cfg.get("auto_heal", True)):
@@ -412,7 +425,7 @@ def evaluate_and_queue_remediation(
     if mode == "off":
         return {"queued": False, "status": "BLOCKED_BY_POLICY", "reason": "Cluster remediation policy mode is 'off'"}
 
-    canonical_action = canonicalize_action(action_type)
+    canonical_action = RUNBOOK_ACTION if runbook is not None else canonicalize_action(action_type)
     if canonical_action is None:
         return {
             "queued": False,
@@ -447,7 +460,18 @@ def evaluate_and_queue_remediation(
         mode = "approve"
 
     allowed_acts = {normalize_action_name(a) for a in policy["allowed_actions"]}
-    if "*" not in policy["allowed_actions"] and canonical_action not in allowed_acts:
+    if runbook is not None:
+        from app.services.runbooks import step_policy_actions
+
+        needed = step_policy_actions(runbook["steps"])
+        missing = [a for a in needed if a not in allowed_acts]
+        if "*" not in policy["allowed_actions"] and missing:
+            return {
+                "queued": False,
+                "status": "BLOCKED_BY_POLICY",
+                "reason": f"The runbook needs action(s) the cluster's policy doesn't allow: {', '.join(missing)}",
+            }
+    elif "*" not in policy["allowed_actions"] and canonical_action not in allowed_acts:
         return {
             "queued": False,
             "status": "BLOCKED_BY_POLICY",
@@ -493,15 +517,20 @@ def evaluate_and_queue_remediation(
         return {"queued": False, "status": "THROTTLED", "throttled": True, "reason": throttle_msg}
 
     target_limit, _ = compute_scaled_memory_limit(current_memory_mb) if canonical_action == "scale_memory" else (None, None)
-    preview = execute_self_healing(
-        cluster_id=cluster_id,
-        pod_name=pod_name,
-        namespace=namespace,
-        action=action_type,
-        dry_run=True,
-        current_memory_mb=current_memory_mb,
-    )
-    proposed_cmd = preview.get("proposed_command") or preview.get("executed_command")
+    if runbook is not None:
+        from app.services.runbooks import steps_summary
+
+        proposed_cmd = f"Runbook '{runbook['name']}' (version {runbook['version']}): {steps_summary(runbook['steps'])}"
+    else:
+        preview = execute_self_healing(
+            cluster_id=cluster_id,
+            pod_name=pod_name,
+            namespace=namespace,
+            action=action_type,
+            dry_run=True,
+            current_memory_mb=current_memory_mb,
+        )
+        proposed_cmd = preview.get("proposed_command") or preview.get("executed_command")
 
     now_iso = datetime.now(timezone.utc).isoformat()
     act_status = "PENDING_APPROVAL" if mode == "approve" else "PENDING"
@@ -521,6 +550,11 @@ def evaluate_and_queue_remediation(
         target_revision=target_revision,
         queued_at=now_iso,
     )
+    if runbook is not None:
+        new_act.runbook_id = runbook["id"]
+        new_act.runbook_name = runbook["name"]
+        new_act.runbook_version = runbook["version"]
+        new_act.runbook_steps = json.dumps(runbook["steps"])
     if act_status == "PENDING_APPROVAL":
         # The approver sees whether Kubernetes would accept the fix: the agent checks it with a dry run (v4 item 19).
         from app.services.remediation_preview import dry_run_unavailable_reason, mark_dry_run_requested

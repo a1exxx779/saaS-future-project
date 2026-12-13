@@ -30,7 +30,7 @@ from sqlalchemy.orm import Session
 from app.core.action_signing import ed25519_signature_fields
 from app.core.time_utils import parse_utc_datetime
 from app.db.models import ClusterDB, RemediationActionDB, UserDB
-from app.services.agent_versions import MIN_DRY_RUN_VERSION, version_at_least
+from app.services.agent_versions import MIN_DRY_RUN_VERSION, MIN_RUNBOOK_VERSION, version_at_least
 from app.services.audit import record_audit_event
 from app.services.direct_collection import is_direct_cluster
 from app.services.remediation_policy import normalize_action_name
@@ -141,7 +141,38 @@ def _change_text(action: str, workload: str, namespace: str, pod: str, act: Reme
         )
     if action == "coredns_reload":
         return "Restarts CoreDNS, the cluster's DNS: lookups from every namespace can slow down while it restarts."
+    if action == "runbook":
+        from app.services.runbooks import parse_steps, steps_summary
+
+        return (
+            f"Runs runbook '{act.runbook_name}' (version {act.runbook_version}) on {workload} in {namespace}, "
+            f"stopping at the first step that fails: {steps_summary(parse_steps(act.runbook_steps))}."
+        )
     return f"Runs '{action}' on {pod}."
+
+
+# Runbook steps that change the pod template, so every pod of the workload is replaced.
+_TEMPLATE_STEPS = frozenset({"restart", "rollback", "scale_memory"})
+
+
+def _runbook_step_types(act: RemediationActionDB) -> set[str]:
+    from app.services.runbooks import parse_steps
+
+    return {str(s.get("type")) for s in parse_steps(act.runbook_steps) if isinstance(s, dict)}
+
+
+def _runbook_view(act: RemediationActionDB) -> dict[str, Any]:
+    """The runbook a run was started from, and the copy of its steps it runs."""
+    from app.services.runbooks import parse_steps, step_text
+
+    steps = parse_steps(act.runbook_steps)
+    return {
+        "id": act.runbook_id,
+        "name": act.runbook_name,
+        "version": act.runbook_version,
+        "steps": steps,
+        "step_texts": [step_text(s) for s in steps if isinstance(s, dict)],
+    }
 
 
 def build_preview(act: RemediationActionDB, cluster: Optional[ClusterDB], now: Optional[datetime] = None) -> dict[str, Any]:
@@ -153,11 +184,23 @@ def build_preview(act: RemediationActionDB, cluster: Optional[ClusterDB], now: O
     deployments = _telemetry(cluster).get("deployments") or []
     target_ns, target = ("kube-system", "coredns") if action == "coredns_reload" else (namespace, pod)
     dep = find_deployment(deployments, target_ns, target) if isinstance(deployments, list) else None
-    impact = assess_restart_impact(deployments if isinstance(deployments, list) else [], namespace, pod, action)
+    step_types = _runbook_step_types(act) if action == "runbook" else set()
+    if action == "runbook":
+        # A runbook replaces the workload's pods when a step changes the pod template, as a restart does.
+        impact_action = "restart" if step_types & _TEMPLATE_STEPS else "delete" if "delete_pod" in step_types else "none"
+    else:
+        impact_action = action
+    impact = assess_restart_impact(deployments if isinstance(deployments, list) else [], namespace, pod, impact_action)
 
     replicas = dep.get("replicas") if dep else None
-    if action == "delete":
-        pods_replaced: Optional[int] = 1
+    pods_replaced: Optional[int]
+    if action == "runbook":
+        if step_types & _TEMPLATE_STEPS:
+            pods_replaced = replicas if isinstance(replicas, int) else None
+        else:
+            pods_replaced = 1 if "delete_pod" in step_types else 0
+    elif action == "delete":
+        pods_replaced = 1
     elif action == "clear_finalizers":
         pods_replaced = 0
     else:
@@ -178,6 +221,7 @@ def build_preview(act: RemediationActionDB, cluster: Optional[ClusterDB], now: O
         "image": (dep or {}).get("image") or None,
         "revision": revision,
         "cluster_wide": action == "coredns_reload",
+        "runbook": _runbook_view(act) if action == "runbook" else None,
         "impact": {"level": impact["level"], "summary": impact["summary"]} if impact else None,
         "data_age_seconds": int((now - pushed).total_seconds()) if pushed else None,
     }
@@ -218,6 +262,8 @@ def build_rollback_plan(
     `reversible` is "yes", "no" or "nothing_to_undo" (a restart: the new pods run what the old ones ran).
     """
     action = preview.get("action") or normalize_action_name(act.action_type or "")
+    if action == "runbook":
+        return _runbook_rollback_plan(act, preview, dry_run)
     namespace = preview.get("namespace") or act.namespace or "default"
     pod = act.pod_name or ""
     ref = _workload_ref(preview, dry_run)
@@ -317,6 +363,86 @@ def build_rollback_plan(
     }
 
 
+def _runbook_rollback_plan(
+    act: RemediationActionDB, preview: dict[str, Any], dry_run: Optional[dict[str, Any]]
+) -> dict[str, Any]:
+    """The rollback plan of a runbook run: it stops at the first failing step, and the steps before it stay done."""
+    from app.services.runbooks import parse_steps
+
+    steps = [s for s in parse_steps(act.runbook_steps) if isinstance(s, dict)]
+    types = {str(s.get("type")) for s in steps}
+    namespace = preview.get("namespace") or act.namespace or "default"
+    ref = _workload_ref(preview, dry_run)
+    target = ref or str(preview.get("workload") or act.pod_name or "")
+    revision = preview.get("revision") if ref == f"deployment/{preview.get('workload')}" else None
+    revision = str(revision) if revision is not None else None
+    replicas = preview.get("replicas")
+    valid_ns = bool(_K8S_NAME.fullmatch(namespace))
+    commands: list[str] = []
+    caveats: list[str] = []
+    undo_parts: list[str] = []
+
+    auto = (
+        " A restart or memory-raise step whose new pods aren't ready in time is undone by the agent before it stops."
+        if types & {"restart", "scale_memory"}
+        else ""
+    )
+    on_failure = (
+        "The runbook stops at the first step that fails, or at a health check that finds failing pods; the steps "
+        f"before it stay done and the rest don't run.{auto} The run is then reported as failed and the incident "
+        "stays open."
+    )
+    watch = (
+        f"Each change step is verified like a single fix: the agent waits for the new pods to be ready "
+        f"({_ROLLOUT_TIMEOUT_TEXT}) and checks for about 15 s that none fails. For {_REGRESSION_WATCH_MINUTES} minutes "
+        f"after the run, the same kind of error on {target} marks it as regressed; nothing is undone automatically then."
+    )
+
+    if types & {"rollback", "scale_memory"}:
+        undo_parts.append(f"Put the pod template back by rolling {target} back to the revision running now.")
+        if ref and valid_ns:
+            commands.append(_undo_command(ref, namespace, revision))
+            if "--to-revision" not in commands[-1]:
+                caveats.append(
+                    "Without a known revision, the undo goes back one revision only: after several template steps, "
+                    "check `kubectl rollout history` for the one to return to."
+                )
+    if "scale_replicas" in types:
+        if isinstance(replicas, int) and not isinstance(replicas, bool) and ref and valid_ns:
+            undo_parts.append(f"Scale {target} back to its {replicas} {'copy' if replicas == 1 else 'copies'}.")
+            patch = json.dumps({"spec": {"replicas": replicas}}, separators=(",", ":"))
+            commands.append(f"kubectl patch {ref} -n {namespace} --type=merge -p '{patch}'")
+        else:
+            undo_parts.append(f"Scale {target} back to the number of copies it had before the run.")
+    if "delete_pod" in types:
+        caveats.append(
+            "A deleted pod can't be brought back: its replacement is a new pod, and anything kept only in the old one "
+            "(emptyDir volumes, files written in the container) is lost."
+        )
+    if (types & {"rollback", "scale_memory", "scale_replicas"}) and not (ref and valid_ns):
+        caveats.append("The workload isn't known yet: a dry run names it.")
+
+    if "delete_pod" in types:
+        reversible = "no"
+    elif undo_parts:
+        reversible = "yes"
+    else:
+        reversible = "nothing_to_undo"
+        undo_parts.append("Nothing to undo: its steps only restart pods, wait or check, so the pods run what they ran before.")
+    if "delete_pod" in types and undo_parts:
+        undo_parts.insert(0, "Partly:")
+    elif "delete_pod" in types:
+        undo_parts.append("Can't be undone: it deletes a pod.")
+    return {
+        "reversible": reversible,
+        "on_failure": on_failure,
+        "watch": watch,
+        "undo": " ".join(undo_parts),
+        "undo_commands": commands,
+        "caveats": caveats,
+    }
+
+
 def request_dry_run_service(
     db: Session,
     *,
@@ -373,7 +499,11 @@ def dry_run_tasks(db: Session, cluster_id: str, token_hash: str, agent_version: 
         .all()
     )
     tasks = []
+    runs_runbooks = version_at_least(agent_version, MIN_RUNBOOK_VERSION)
     for act in waiting:
+        if act.action_type == "runbook" and not runs_runbooks:
+            # Signed under the runbook dry-run prefix, which this agent doesn't know: it would only refuse it.
+            continue
         task = {
             "action_id": act.id,
             "cluster_id": cluster_id,
@@ -383,6 +513,10 @@ def dry_run_tasks(db: Session, cluster_id: str, token_hash: str, agent_version: 
             "target_memory_limit": act.target_memory_limit,
             "requested_at": _iso(act.dry_run_requested_at),
         }
+        if act.action_type == "runbook":
+            from app.services.runbooks import parse_steps
+
+            task["runbook_steps"] = parse_steps(act.runbook_steps)
         task.update(ed25519_signature_fields(task, token_hash, dry_run=True))
         tasks.append(task)
         act.dry_run_status = DRY_RUN_SENT

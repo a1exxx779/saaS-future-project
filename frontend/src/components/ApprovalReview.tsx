@@ -1,3 +1,12 @@
+/** The runbook a run was started from (v4 item 20), with the copy of its steps the run executes. */
+export interface RunbookRun {
+  id: string | null;
+  name: string | null;
+  version: number | null;
+  steps: Array<Record<string, unknown>>;
+  step_texts: string[];
+}
+
 /** What the server says a fix waiting for approval would do (v4 item 19): from the agent's last report. */
 export interface ApprovalPreview {
   action: string;
@@ -11,6 +20,7 @@ export interface ApprovalPreview {
   image: string | null;
   revision: string | null;
   cluster_wide: boolean;
+  runbook?: RunbookRun | null;
   impact: { level: string; summary: string } | null;
   data_age_seconds: number | null;
 }
@@ -115,6 +125,19 @@ export default function ApprovalReview({ preview, dryRun, rollbackPlan, onRunDry
         <section className="approval-review-part" aria-label="What this fix changes">
           <h5 className="approval-review-heading">What it changes</h5>
           <p className="approval-review-text">{preview.change}</p>
+          {preview.runbook && (
+            <div className="approval-review-runbook">
+              <p className="approval-review-meta">
+                Runbook <strong>{preview.runbook.name}</strong>, version {preview.runbook.version}: stops at the first step that fails.
+              </p>
+              <ol className="approval-review-steps" aria-label="Runbook steps">
+                {preview.runbook.step_texts.map((text, index) => (
+                  // Steps can repeat, so the position is part of the key.
+                  <li key={`${index}-${text}`}>{text}</li>
+                ))}
+              </ol>
+            </div>
+          )}
           <ul className="approval-review-facts">
             {pods != null && <li>{pods === 0 ? 'No pod replaced' : `${pods} ${pods === 1 ? 'pod' : 'pods'} replaced`}</li>}
             {preview.replicas != null && preview.ready_replicas != null && (

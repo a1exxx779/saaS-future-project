@@ -156,6 +156,12 @@ class RemediationActionDB(Base):
     dry_run_requested_at = Column(UTCDateTime, nullable=True)
     dry_run_completed_at = Column(UTCDateTime, nullable=True)
     dry_run_result = Column(Text, nullable=True)
+    # A runbook run (action_type "runbook", v4 item 20): the runbook and version it came from, and a copy of its steps
+    # as JSON. The copy is what is approved, signed and run, even if the runbook is edited or deleted since. Migration 022.
+    runbook_id = Column(String, nullable=True)
+    runbook_name = Column(String, nullable=True)
+    runbook_version = Column(Integer, nullable=True)
+    runbook_steps = Column(Text, nullable=True)
     approved_by = Column(String, nullable=True)
     approved_at = Column(UTCDateTime, nullable=True)
     verification_details = Column(Text, nullable=True)
@@ -165,6 +171,26 @@ class RemediationActionDB(Base):
     completed_at = Column(UTCDateTime, nullable=True)
 
     __table_args__ = (Index("idx_remediation_cluster_status", "cluster_id", "status"),)
+
+
+class RunbookDB(Base):
+    """A customer-defined fix (v4 item 20): an ordered list of steps from a fixed set (app.services.runbooks), never a
+    command. Editing it makes a new version; a run keeps a copy of the steps it was started with. Migration 022."""
+
+    __tablename__ = "runbooks"
+
+    id = Column(String, primary_key=True, index=True, default=lambda: gen_uuid("rb"))
+    org_id = Column(String, ForeignKey("organizations.id", name="fk_runbooks_org_id"), nullable=False, index=True)
+    name = Column(String, nullable=False)
+    description = Column(Text, nullable=True)
+    steps_json = Column(Text, nullable=False)
+    version = Column(Integer, nullable=False, default=1)
+    created_by = Column(String, nullable=True)
+    created_at = Column(UTCDateTime, default=utc_now)
+    updated_by = Column(String, nullable=True)
+    updated_at = Column(UTCDateTime, default=utc_now, onupdate=utc_now)
+
+    __table_args__ = (UniqueConstraint("org_id", "name", name="uq_runbooks_org_name"),)
 
 
 class TelemetrySnapshotDB(Base):
