@@ -53,7 +53,9 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d k8s_pulse"]
+      # Over TCP: on first start the image runs a temporary server on the Unix socket only while it creates the
+      # database, then restarts. A socket check passes during that phase and migrate's TCP connection is refused.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d k8s_pulse"]
       interval: 5s
       timeout: 5s
       retries: 5
