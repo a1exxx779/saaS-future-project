@@ -446,6 +446,37 @@
   color: var(--text-muted);
 }
 
+/* Security audit: Trivy Operator status, compliance frameworks and CVE links (v4 item 13) */
+.zq-audit-notes {
+  margin: 0 0 var(--space-4);
+  padding-left: 18px;
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+}
+
+.zq-audit-compliance {
+  margin-bottom: var(--space-5);
+}
+
+.zq-audit-compliance h3 {
+  font-size: 1rem;
+  margin-bottom: var(--space-2);
+}
+
+.zq-audit-controls {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 0.78rem;
+}
+
+.zq-audit-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: 4px;
+  font-size: 0.75rem;
+}
+
 /* Agent onboarding: permission choice and multi-line install commands */
 .zq-step-title {
   font-size: 0.78rem;

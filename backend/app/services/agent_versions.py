@@ -26,6 +26,7 @@ _ADDED = [
     ("1.6.0", "Can run fixes: they are now signed with the server's Ed25519 key, which older agents can't check."),
     ("1.7.0", "Runs only fixes with the server's Ed25519 signature; without its public key it runs none."),
     ("1.8.0", "Security checks find containers that may run as root, include init containers, and name the standard each comes from."),
+    ("1.9.0", "Reads Trivy Operator's vulnerability, configuration audit and compliance reports, when it is installed."),
 ]
 
 

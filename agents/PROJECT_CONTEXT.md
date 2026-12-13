@@ -45,7 +45,7 @@ Last verified: 2026-12-09 against `main` at `9190da3`. Each entry is marked:
   - LLM: an OpenAI-compatible API, configured per org (default Groq, `openai/gpt-oss-120b`; Ollama supported).
   - GitOps: Argo CD and Flux status, plus manifests fetched from GitHub.
   - Cloud pricing APIs: AWS, Azure, GCP.
-  - Image scanning: Trivy, optional and run by the agent.
+  - Image scanning: Trivy, optional and run by the agent (`ENABLE_TRIVY_SCAN`). Trivy Operator, when the customer installs it: the agent (1.9.0+) reads its vulnerability, config audit and compliance reports (`services/trivy_operator.py` validates them).
 - **CI/CD** (`.github/workflows`):
   - `ci.yml` jobs (the Python jobs share `.github/actions/setup-backend-python`: a virtualenv from `requirements-dev.txt`, cached on the lock's hash):
     - backend: ruff, lock check, pip-audit, pytest with coverage (agent ≥75% gate);
@@ -99,7 +99,7 @@ Last verified: 2026-12-09 against `main` at `9190da3`. Each entry is marked:
 | Hash-chained audit log, external anchoring | Implemented | `services/audit*.py`, migrations `011_audit_append_only_triggers`, `020_audit_chain_checkpoints` | The full check (`?full=true`, the worker's daily check) still loads every row |
 | GitOps drift, Argo/Flux status | Implemented | `gitops_service.py` | Default repo URL hard-coded to this repository (`gitops_service.py:49`) |
 | Cost radar, cloud pricing | Implemented | `cost_radar.py`, `cloud_pricing_service.py` | — |
-| Security posture checks | Partial | `security_audit.py`, agent `_extract_pod_security_findings` | 6 checks on every container (init containers included), each labelled with its standard: 4 from Pod Security Standards (Baseline/Restricted), 2 ZELQORA best practice; none is a CIS control. The agent sends the 50 most severe. No scanner integration yet (item 13, part B) |
+| Security posture checks | Partial | `security_audit.py`, agent `_extract_pod_security_findings` | 6 checks on every container (init containers included), each labelled with its standard: 4 from Pod Security Standards (Baseline/Restricted), 2 ZELQORA best practice; none is a CIS control. The agent sends the 50 most severe. Trivy Operator's reports, when installed: vulnerable images and failed config checks as findings labelled with that scanner, and its compliance reports (CIS, NSA) under the framework's own name (item 13, part B). Its config checks can repeat the agent's own pod checks; they are not merged |
 | Outbound alert routing per org | Implemented | `services/alerting.py`, `api/alert_routes.py`, migration `016_alert_destinations`, `frontend/src/components/AlertDestinationsCard.jsx` | Destinations are managed on the Alerts page. The browser-only Slack URL and the free-URL `POST /alerts/test` endpoint are removed. Inbound Alertmanager, PagerDuty and Kubernetes-event incidents are not forwarded to destinations |
 | Hard tenant isolation (organizations table, FKs) | Implemented | `organizations` table, migration `014_organizations`, `services/organizations.py` | — |
 | Billing / plan limits, SAML, SCIM, SIEM export | Planned | issue #75, item 22 | — |

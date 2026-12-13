@@ -84,6 +84,18 @@ def fresh_agent_replay_memory():
     push_agent._SEEN_ACTIONS.clear()
 
 
+@pytest.fixture(autouse=True)
+def no_trivy_operator(monkeypatch):
+    """Telemetry tests see a cluster without Trivy Operator and never run a real kubectl for its reports; the
+    tests of that reader import it directly. Each test starts with nothing cached."""
+    from app.agent import push_agent
+
+    monkeypatch.setattr(push_agent, "read_trivy_operator_resource", lambda plural, cluster_scoped=False: ([], "not_installed"))
+    push_agent._TRIVY_OPERATOR_CACHE.update(at=None, data=None)
+    yield
+    push_agent._TRIVY_OPERATOR_CACHE.update(at=None, data=None)
+
+
 @pytest.fixture
 def admin_stream_token():
     """A real short-lived stream token for the default admin test user, as the browser sends to /terminal/ws."""

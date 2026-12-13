@@ -26,6 +26,11 @@ rules:
   - apiGroups: ["metrics.k8s.io"]
     resources: ["pods", "nodes"]
     verbs: ["get", "list"]
+  # Trivy Operator's results, when it is installed: vulnerability, configuration audit and compliance reports.
+  # Read only; the agent never runs a scan or changes them.
+  - apiGroups: ["aquasecurity.github.io"]
+    resources: ["vulnerabilityreports", "configauditreports", "clustercompliancereports"]
+    verbs: ["get", "list"]
 {{- if eq (include "zelqora-agent.profile" .) "remediation" }}
   {{- include "zelqora-agent.remediationRules" . | nindent 2 }}
 {{- end }}
