@@ -197,7 +197,7 @@ export function ClusterIssuesTab({
                         <span>{issueRemediation.label}</span>
                       </button>
                     </div>
-                    <FixPlanNote plan={issue.fix_plan} />
+                    <FixPlanNote plan={issue.fix_plan} proposal={issue.runbook_proposal} />
                     <RestartImpactNote impact={issueRemediation.automatic ? issue.restart_impact : null} />
 
                     <div className="zq-ai-box">

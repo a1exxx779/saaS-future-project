@@ -54,7 +54,7 @@ from app.services.remediation_policy import (
     same_target,
 )
 from app.services.remediation_preview import dry_run_tasks, record_dry_run_result
-from app.services.runbooks import parse_steps
+from app.services.runbooks import parse_steps, proposal_view, propose_runbook_for_issue
 from app.services.stale_fixes import expire_stale_fixes, expired_event, target_revision_for
 from app.services.trivy_operator import TrivyOperatorSummary
 from app.services.usage import drop_estimated_usage, usage_percent
@@ -637,23 +637,40 @@ def _ingest_telemetry_db_sync(
                 ts=now_iso,
             )
 
-        if run_inline_policy and iss_dict["action_type"]:
-            pol_res = evaluate_and_queue_remediation(
-                db=db,
+        pol_res: Optional[dict[str, Any]] = None
+        if run_inline_policy:
+            permissions = payload.permissions.model_dump() if payload.permissions else None
+            # A runbook the organization linked to this error is proposed in place of the built-in fix (v4 item 20).
+            pol_res = propose_runbook_for_issue(
+                db,
                 cluster_id=c_id,
                 org_id=org_id,
                 pod_name=p_name,
                 namespace=p_ns,
-                action_type=iss_dict["action_type"],
+                plan_kind=(iss_dict.get("fix_plan") or {}).get("kind"),
                 reason=diag.get("root_cause") or p_msg,
-                current_memory_mb=iss_dict.get("memory_limit_mb"),
-                respect_ai_toggle=True,
-                agent_permissions=payload.permissions.model_dump() if payload.permissions else None,
-                target_revision=target_revision_for(
-                    iss_dict["action_type"], p_ns, p_name, iss_dict.get("deployment_revision"), payload.deployments,
-                    owner_kind=iss_dict.get("owner_kind"), owner_name=iss_dict.get("owner_name"),
-                ),
+                agent_permissions=permissions,
             )
+            if pol_res is not None:
+                iss_dict["runbook_proposal"] = proposal_view(pol_res)
+            elif iss_dict["action_type"]:
+                pol_res = evaluate_and_queue_remediation(
+                    db=db,
+                    cluster_id=c_id,
+                    org_id=org_id,
+                    pod_name=p_name,
+                    namespace=p_ns,
+                    action_type=iss_dict["action_type"],
+                    reason=diag.get("root_cause") or p_msg,
+                    current_memory_mb=iss_dict.get("memory_limit_mb"),
+                    respect_ai_toggle=True,
+                    agent_permissions=permissions,
+                    target_revision=target_revision_for(
+                        iss_dict["action_type"], p_ns, p_name, iss_dict.get("deployment_revision"), payload.deployments,
+                        owner_kind=iss_dict.get("owner_kind"), owner_name=iss_dict.get("owner_name"),
+                    ),
+                )
+        if pol_res is not None:
             if pol_res.get("throttled"):
                 iss_dict["auto_heal_throttled"] = True
                 base_sug = iss_dict.get("suggested_action") or ""

@@ -36,6 +36,7 @@ from app.services.observability_context_service import (
 )
 from app.services.organizations import require_org_id
 from app.services.remediation_policy import evaluate_and_queue_remediation, record_incident_event
+from app.services.runbooks import proposal_view, propose_runbook_for_issue
 from app.services.stale_fixes import target_revision_for
 
 logger = logging.getLogger("analysis_worker")
@@ -314,22 +315,36 @@ async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None
                 details=f"provider={diag.get('ai_provider')}, action={iss_dict['action_type']}, root_cause={diag.get('root_cause')}",
             )
 
-            # Evaluate per-cluster remediation policy (nothing to queue when no automatic fix would help)
-            pol_res = evaluate_and_queue_remediation(
-                db=db,
+            # A runbook the organization linked to this error type is proposed, for approval, in place of the
+            # built-in fix. Otherwise the per-cluster remediation policy decides (nothing to queue when no
+            # automatic fix would help).
+            pol_res = propose_runbook_for_issue(
+                db,
                 cluster_id=cluster_id,
                 org_id=org_id,
                 pod_name=p_name,
                 namespace=p_ns,
-                action_type=iss_dict["action_type"],
+                plan_kind=(iss_dict.get("fix_plan") or {}).get("kind"),
                 reason=diag.get("root_cause") or p_msg,
-                current_memory_mb=current_mem_mb,
-                respect_ai_toggle=True,
-                target_revision=target_revision_for(
-                    iss_dict["action_type"], p_ns, p_name, iss_dict.get("deployment_revision"), deployments,
-                    owner_kind=iss_dict.get("owner_kind"), owner_name=iss_dict.get("owner_name"),
-                ),
-            ) if iss_dict["action_type"] else {"queued": False, "status": "NO_AUTOMATIC_FIX"}
+            )
+            if pol_res is not None:
+                iss_dict["runbook_proposal"] = proposal_view(pol_res)
+            else:
+                pol_res = evaluate_and_queue_remediation(
+                    db=db,
+                    cluster_id=cluster_id,
+                    org_id=org_id,
+                    pod_name=p_name,
+                    namespace=p_ns,
+                    action_type=iss_dict["action_type"],
+                    reason=diag.get("root_cause") or p_msg,
+                    current_memory_mb=current_mem_mb,
+                    respect_ai_toggle=True,
+                    target_revision=target_revision_for(
+                        iss_dict["action_type"], p_ns, p_name, iss_dict.get("deployment_revision"), deployments,
+                        owner_kind=iss_dict.get("owner_kind"), owner_name=iss_dict.get("owner_name"),
+                    ),
+                ) if iss_dict["action_type"] else {"queued": False, "status": "NO_AUTOMATIC_FIX"}
             if pol_res.get("throttled"):
                 iss_dict["auto_heal_throttled"] = True
                 base_sug = iss_dict.get("suggested_action") or ""

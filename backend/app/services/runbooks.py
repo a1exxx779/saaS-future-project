@@ -11,6 +11,11 @@ signature covers every step, app.core.action_signing) and run, even if the runbo
 
 The agent (1.11.0+, MIN_RUNBOOK_VERSION) checks the signature and the steps again, runs the steps in order with the
 workload locked, verifies each change like a single fix, and stops at the first step that fails.
+
+A runbook can also be linked to error types (part B): the fix planner's kinds, such as "oom_killed". When an error of
+one of them appears on a cluster whose agent runs runbooks, the runbook is proposed instead of the built-in fix, and
+always waits for a person's approval (propose_runbook_for_issue). Each error type belongs to at most one runbook of an
+organization, so which one is proposed is never a guess.
 """
 
 from __future__ import annotations
@@ -47,6 +52,21 @@ STEP_TYPES: dict[str, tuple[tuple[str, bool], ...]] = {
     "delete_pod": (),
     "wait": (("seconds", True),),
     "check_healthy": (),
+}
+
+# The error types a runbook can be proposed for: the fix planner's kinds of a failing pod that has a workload to act
+# on, with how the Runbooks page names them. A stuck terminating pod, a lost node or a pod without a controller has
+# none, so no runbook is proposed for them.
+TRIGGER_KINDS: dict[str, str] = {
+    "oom_killed": "Out of memory (OOMKilled)",
+    "crash_loop": "Crash loop",
+    "crash_after_rollout": "Crashing since a rollout",
+    "probe_failing": "Failing health probe",
+    "image_not_found": "Image not found",
+    "image_access_denied": "Image access denied",
+    "image_pull": "Image pull failing",
+    "config_missing": "Missing config or secret",
+    "unschedulable": "Pod can't be scheduled",
 }
 
 # The policy action each change step needs in the cluster's allowed actions. Waits and checks change nothing.
@@ -132,6 +152,27 @@ def step_policy_actions(steps: list[dict[str, Any]]) -> list[str]:
     return list(dict.fromkeys(STEP_POLICY_ACTION[s["type"]] for s in steps if s.get("type") in STEP_POLICY_ACTION))
 
 
+def normalize_triggers(raw: Any) -> list[str]:
+    """The error types in a fixed order without repeats, or ValueError naming an unknown one."""
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise ValueError("Triggers must be a list of error types.")
+    unknown = sorted({str(t)[:40] for t in raw if not isinstance(t, str) or t not in TRIGGER_KINDS})
+    if unknown:
+        raise ValueError(f"Unknown error type(s): {', '.join(unknown)}. Known: {', '.join(TRIGGER_KINDS)}.")
+    return [kind for kind in TRIGGER_KINDS if kind in raw]
+
+
+def parse_triggers(text: Optional[str]) -> list[str]:
+    """Stored triggers, [] when missing or unreadable; unknown kinds are dropped."""
+    try:
+        triggers = json.loads(text) if text else []
+    except (ValueError, TypeError):
+        return []
+    return [t for t in triggers if t in TRIGGER_KINDS] if isinstance(triggers, list) else []
+
+
 def parse_steps(text: Optional[str]) -> list[dict[str, Any]]:
     """Steps stored as JSON, [] when missing or unreadable."""
     try:
@@ -166,6 +207,7 @@ def runbook_view(rb: RunbookDB) -> dict[str, Any]:
         "steps": steps,
         "step_texts": [step_text(s) for s in steps],
         "policy_actions": step_policy_actions(steps),
+        "triggers": parse_triggers(rb.triggers_json),
         "created_by": rb.created_by,
         "created_at": rb.created_at,
         "updated_by": rb.updated_by,
@@ -207,11 +249,40 @@ def _audit(db: Session, user: UserDB, action: str, target: str, details: str, cl
 
 def list_runbooks_service(db: Session, user: UserDB) -> dict[str, Any]:
     rows = scoped_query(db, RunbookDB, user).order_by(RunbookDB.name).all()
-    return {"runbooks": [runbook_view(rb) for rb in rows], "min_agent_version": MIN_RUNBOOK_VERSION}
+    return {
+        "runbooks": [runbook_view(rb) for rb in rows],
+        "min_agent_version": MIN_RUNBOOK_VERSION,
+        # What the editor offers: every step type with its limits, and every error type a runbook can be linked to.
+        "step_types": [
+            {"type": kind, "params": [{"name": name, "required": required} for name, required in params]}
+            for kind, params in STEP_TYPES.items()
+        ],
+        "trigger_kinds": [{"kind": kind, "label": label} for kind, label in TRIGGER_KINDS.items()],
+        "limits": {
+            "max_steps": MAX_STEPS,
+            "replicas": list(REPLICAS_RANGE),
+            "wait_seconds": list(WAIT_RANGE),
+            "max_total_wait_seconds": MAX_TOTAL_WAIT_SECONDS,
+        },
+    }
 
 
 def get_runbook_service(db: Session, runbook_id: str, user: UserDB) -> dict[str, Any]:
     return runbook_view(_owned(db, runbook_id, user))
+
+
+def _check_triggers_free(db: Session, user: UserDB, triggers: list[str], runbook_id: Optional[str]) -> None:
+    """409 when another runbook of the organization already handles one of these error types."""
+    if not triggers:
+        return
+    for other in scoped_query(db, RunbookDB, user).filter(RunbookDB.id != (runbook_id or "")).all():
+        taken = sorted(set(parse_triggers(other.triggers_json)) & set(triggers))
+        if taken:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Runbook '{other.name}' is already proposed for {', '.join(TRIGGER_KINDS[t] for t in taken)}: "
+                "each error type has one runbook.",
+            )
 
 
 def _commit_or_conflict(db: Session, name: str) -> None:
@@ -223,46 +294,76 @@ def _commit_or_conflict(db: Session, name: str) -> None:
 
 
 def create_runbook_service(
-    db: Session, *, user: UserDB, name: Any, description: Any, steps: Any, client_ip: Optional[str] = None
+    db: Session,
+    *,
+    user: UserDB,
+    name: Any,
+    description: Any,
+    steps: Any,
+    triggers: Any = None,
+    client_ip: Optional[str] = None,
 ) -> dict[str, Any]:
     try:
         clean_name, clean_description = _clean_text(name, description)
         clean_steps = normalize_steps(steps)
+        clean_triggers = normalize_triggers(triggers)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
+    _check_triggers_free(db, user, clean_triggers, None)
     rb = RunbookDB(
         org_id=user.org_id,
         name=clean_name,
         description=clean_description,
         steps_json=json.dumps(clean_steps),
+        triggers_json=json.dumps(clean_triggers),
         version=1,
         created_by=user.email,
         updated_by=user.email,
     )
     db.add(rb)
     _commit_or_conflict(db, clean_name)
-    _audit(db, user, "RUNBOOK_CREATE", rb.id, f"name={clean_name}, version=1, steps={steps_summary(clean_steps)}", client_ip)
+    _audit(
+        db, user, "RUNBOOK_CREATE", rb.id,
+        f"name={clean_name}, version=1, triggers={','.join(clean_triggers) or 'none'}, steps={steps_summary(clean_steps)}",
+        client_ip,
+    )
     return runbook_view(rb)
 
 
 def update_runbook_service(
-    db: Session, *, runbook_id: str, user: UserDB, name: Any, description: Any, steps: Any, client_ip: Optional[str] = None
+    db: Session,
+    *,
+    runbook_id: str,
+    user: UserDB,
+    name: Any,
+    description: Any,
+    steps: Any,
+    triggers: Any = None,
+    client_ip: Optional[str] = None,
 ) -> dict[str, Any]:
     """Saves a new version. Runs already started keep the steps they were started with."""
     rb = _owned(db, runbook_id, user)
     try:
         clean_name, clean_description = _clean_text(name, description)
         clean_steps = normalize_steps(steps)
+        clean_triggers = normalize_triggers(triggers)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
-    new_steps = json.dumps(clean_steps)
-    if (clean_name, clean_description, new_steps) == (rb.name, rb.description, rb.steps_json):
+    _check_triggers_free(db, user, clean_triggers, rb.id)
+    new_steps, new_triggers = json.dumps(clean_steps), json.dumps(clean_triggers)
+    unchanged = (clean_name, clean_description, new_steps) == (rb.name, rb.description, rb.steps_json)
+    if unchanged and clean_triggers == parse_triggers(rb.triggers_json):
         return runbook_view(rb)
-    rb.name, rb.description, rb.steps_json = clean_name, clean_description, new_steps
+    rb.name, rb.description, rb.steps_json, rb.triggers_json = clean_name, clean_description, new_steps, new_triggers
     rb.version = (rb.version or 1) + 1
     rb.updated_by = user.email
     _commit_or_conflict(db, clean_name)
-    _audit(db, user, "RUNBOOK_UPDATE", rb.id, f"name={clean_name}, version={rb.version}, steps={steps_summary(clean_steps)}", client_ip)
+    _audit(
+        db, user, "RUNBOOK_UPDATE", rb.id,
+        f"name={clean_name}, version={rb.version}, triggers={','.join(clean_triggers) or 'none'}, "
+        f"steps={steps_summary(clean_steps)}",
+        client_ip,
+    )
     return runbook_view(rb)
 
 
@@ -338,3 +439,70 @@ def run_runbook_service(
         code = 429 if res.get("status") == "THROTTLED" else 409
         raise HTTPException(status_code=code, detail=res.get("reason") or "The cluster's policy didn't allow this run.")
     return {**res, "runbook": runbook_view(rb)}
+
+
+def runbook_for_error(db: Session, org_id: str, plan_kind: Optional[str]) -> Optional[RunbookDB]:
+    """The organization's runbook linked to this error type, or None."""
+    if not plan_kind or plan_kind not in TRIGGER_KINDS:
+        return None
+    for rb in db.query(RunbookDB).filter(RunbookDB.org_id == org_id).order_by(RunbookDB.name).all():
+        if plan_kind in parse_triggers(rb.triggers_json):
+            return rb
+    return None
+
+
+def proposal_view(res: dict[str, Any]) -> dict[str, Any]:
+    """What an issue shows about the runbook proposed for it: which one, and what the policy did with it."""
+    return {
+        **(res.get("runbook") or {}),
+        "status": res.get("status") or ("PENDING_APPROVAL" if res.get("pending_approval") else None),
+        "action_id": res.get("action_id"),
+        "reason": res.get("reason"),
+    }
+
+
+def propose_runbook_for_issue(
+    db: Session,
+    *,
+    cluster_id: str,
+    org_id: str,
+    pod_name: str,
+    namespace: str,
+    plan_kind: Optional[str],
+    reason: str,
+    agent_permissions: Optional[dict] = None,
+) -> Optional[dict[str, Any]]:
+    """Proposes the runbook linked to this error, for approval, in place of the built-in fix.
+
+    None (the built-in fix is used, as without runbooks) when no runbook is linked to the error type, when the
+    cluster's agent can't run runbooks, or when the runbook's stored steps can't be read. Otherwise the result of
+    queuing it through the cluster's policy, with "runbook": {"id", "name", "version"}: a proposal always waits for
+    approval (app.services.remediation_policy), and one the policy refuses is reported, not replaced by the built-in
+    fix, because the organization chose the runbook for this error.
+    """
+    from app.services.remediation_policy import evaluate_and_queue_remediation
+
+    rb = runbook_for_error(db, org_id, plan_kind)
+    if rb is None:
+        return None
+    cluster = db.query(ClusterDB).filter(ClusterDB.id == cluster_id, ClusterDB.org_id == org_id).first()
+    if runbook_unavailable_reason(cluster) is not None:
+        return None
+    try:
+        steps = normalize_steps(parse_steps(rb.steps_json))
+    except ValueError:
+        return None
+    res = evaluate_and_queue_remediation(
+        db,
+        cluster_id,
+        org_id,
+        pod_name,
+        namespace,
+        "runbook",
+        reason=f"Runbook '{rb.name}' (version {rb.version}), linked to {TRIGGER_KINDS[plan_kind]}: {reason}",
+        respect_ai_toggle=True,
+        initiated_by="ai",
+        agent_permissions=agent_permissions,
+        runbook={"id": rb.id, "name": rb.name, "version": rb.version, "steps": steps},
+    )
+    return {**res, "runbook": {"id": rb.id, "name": rb.name, "version": rb.version}}

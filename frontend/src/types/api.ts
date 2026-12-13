@@ -14,6 +14,7 @@ export type TabId =
   | 'reports'
   | 'incidents'
   | 'approvals'
+  | 'runbooks'
   | 'pods'
   | 'nodes'
   | 'namespaces'
@@ -102,6 +103,18 @@ export interface PodIssue {
   auto_heal_throttled?: boolean;
   restart_impact?: RestartImpact | null;
   fix_plan?: FixPlan | null;
+  /** The organization's runbook proposed for this error in place of the built-in fix (v4 item 20). */
+  runbook_proposal?: RunbookProposal | null;
+}
+
+/** A runbook linked to an issue's error type and what the cluster's policy did with it. */
+export interface RunbookProposal {
+  id: string;
+  name: string;
+  version: number;
+  status: string | null;
+  action_id: string | null;
+  reason: string | null;
 }
 
 /** What self-heal does for an issue (backend/app/services/fix_planner.py). */
