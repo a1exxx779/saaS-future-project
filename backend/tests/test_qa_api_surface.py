@@ -41,8 +41,18 @@ from tests.db_cleanup import ensure_orgs
 
 client = TestClient(app, raise_server_exceptions=False)
 
+def _api_routes() -> list:
+    """Every API route with its full path and dependencies. FastAPI 0.16x keeps an included router as one entry of
+    `app.routes` and lists its routes through `iter_route_contexts`; older versions copy them into `app.routes`."""
+    try:
+        from fastapi.routing import iter_route_contexts
+    except ImportError:
+        return [r for r in app.routes if isinstance(r, APIRoute)]
+    return [c for c in iter_route_contexts(app.routes) if isinstance(c.original_route, APIRoute)]
+
+
 ROUTES = sorted(
-    ((m, r) for r in app.routes if isinstance(r, APIRoute) for m in r.methods if m not in ("HEAD", "OPTIONS")),
+    ((m, r) for r in _api_routes() for m in r.methods if m not in ("HEAD", "OPTIONS")),
     key=lambda mr: (mr[1].path, mr[0]),
 )
 
