@@ -11,6 +11,16 @@ const INBOUND_WEBHOOK_PATHS = {
   slack: '/api/v1/integrations/slack/actions',
 };
 
+/**
+ * @param {{
+ *   alertPersona: string,
+ *   setAlertPersona: (...args: any[]) => any,
+ *   clusters?: Array<object>,
+ *   handleSoundTest: (...args: any[]) => any,
+ *   triggerToast?: (...args: any[]) => any,
+ *   user?: object | null,
+ * }} props
+ */
 export default function AlertsPage({
   alertPersona,
   setAlertPersona,

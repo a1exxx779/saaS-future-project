@@ -1,11 +1,52 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import type { Dispatch, SetStateAction } from 'react';
 import { soundFx } from '../utils/audioFx';
 import { apiFetch } from '../api/client';
 import { fetchAllClusters } from '../api/clusterPages';
 import { describeRemediationStatus, REMEDIATION_UPDATE_EVENT } from '../utils/remediationStatus';
+import type { ClusterOverview } from '../types/api';
+import type { TriggerToast } from './useToast';
 
-export function useClusters(token, triggerToast) {
-  const [clusters, setClusters] = useState([]);
+/** A cluster as the fleet views hold it: the API's overview, plus the fix the live stream says is running. */
+export type FleetCluster = ClusterOverview & {
+  is_remediating?: boolean;
+  remediating_pod?: string;
+};
+
+/** A message on /api/v1/stream/events. */
+interface StreamEvent {
+  event?: string;
+  cluster_data?: Partial<FleetCluster>;
+  cluster_id?: string;
+  cluster_name?: string;
+  namespace?: string;
+  pod_name?: string;
+  status?: string;
+  post_heal_pod_status?: string;
+  verification_details?: string;
+}
+
+export interface AddClusterResult {
+  success: boolean;
+  cluster?: FleetCluster;
+  error?: string;
+}
+
+export interface UseClustersResult {
+  clusters: FleetCluster[];
+  setClusters: Dispatch<SetStateAction<FleetCluster[]>>;
+  loading: boolean;
+  fetchClusters: () => Promise<void>;
+  handleAddCluster: (newClusterData: Record<string, unknown>) => Promise<AddClusterResult>;
+  handleDeleteCluster: (clusterId: string) => Promise<void>;
+  handleDeleteAllClusters: () => Promise<void>;
+}
+
+const clusterKey = (c: Partial<FleetCluster>): string | undefined => c.cluster_id || c.id;
+const errorText = (err: unknown): string | undefined => (err instanceof Error ? err.message : undefined);
+
+export function useClusters(token: string | null, triggerToast?: TriggerToast | null): UseClustersResult {
+  const [clusters, setClusters] = useState<FleetCluster[]>([]);
   const [loading, setLoading] = useState(false);
   const triggerToastRef = useRef(triggerToast);
 
@@ -16,11 +57,11 @@ export function useClusters(token, triggerToast) {
   const fetchClusters = useCallback(async () => {
     setLoading(true);
     try {
-      const headers = {};
+      const headers: Record<string, string> = {};
       if (token) {
         headers['Authorization'] = `Bearer ${token}`;
       }
-      setClusters(await fetchAllClusters(apiFetch, { headers }));
+      setClusters(await fetchAllClusters<FleetCluster>(apiFetch, { headers }));
     } catch (err) {
       console.warn("Backend API offline:", err);
     } finally {
@@ -32,44 +73,27 @@ export function useClusters(token, triggerToast) {
     fetchClusters();
 
     // Instant Real-Time Server-Sent Events (SSE) Stream using short-lived scoped stream token
-    let eventSource = null;
-    let reconnectTimer = null;
+    let eventSource: EventSource | null = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
     let sseAttempts = 0;
     let cancelled = false;
 
-    const startStream = async () => {
-      const bearerToken = token || localStorage.getItem('zelqora_token') || '';
-      let streamToken = '';
-      if (bearerToken) {
-        try {
-          const stRes = await apiFetch('/api/v1/auth/stream-token', {
-            method: 'POST',
-            headers: { Authorization: `Bearer ${bearerToken}` },
-          });
-          if (stRes.ok) {
-            const stData = await stRes.json();
-            streamToken = stData?.stream_token || '';
-          }
-        } catch {}
-      }
-      if (cancelled) return;
-      eventSource = new EventSource('/api/v1/stream/events' + (streamToken ? `?token=${encodeURIComponent(streamToken)}` : ''));
-      eventSource.onmessage = (event) => {
+    const handleMessage = (event: MessageEvent<string>) => {
       try {
-        const payload = JSON.parse(event.data);
+        const payload = JSON.parse(event.data) as StreamEvent;
 
         // 1. Live Telemetry Update: 0ms in-memory merge
         if (payload.event === 'CLUSTER_TELEMETRY_UPDATED') {
           if (payload.cluster_data) {
             const incoming = payload.cluster_data;
             setClusters((prev) => {
-              const idx = prev.findIndex((c) => (c.cluster_id || c.id) === (incoming.cluster_id || incoming.id));
+              const idx = prev.findIndex((c) => clusterKey(c) === clusterKey(incoming));
               if (idx >= 0) {
                 const next = [...prev];
                 next[idx] = { ...next[idx], ...incoming, is_remediating: false };
                 return next;
               }
-              return [...prev, incoming];
+              return [...prev, incoming as FleetCluster];
             });
           } else {
             fetchClusters();
@@ -83,9 +107,9 @@ export function useClusters(token, triggerToast) {
         // 2. Cluster Registration: Instant append
         else if (payload.event === 'CLUSTER_CREATED') {
           if (payload.cluster_data) {
-            const newCluster = payload.cluster_data;
+            const newCluster = payload.cluster_data as FleetCluster;
             setClusters((prev) => {
-              const exists = prev.some((c) => (c.cluster_id || c.id) === (newCluster.cluster_id || newCluster.id));
+              const exists = prev.some((c) => clusterKey(c) === clusterKey(newCluster));
               if (exists) return prev;
               return [...prev, newCluster];
             });
@@ -100,7 +124,7 @@ export function useClusters(token, triggerToast) {
           if (payload.cluster_id === 'all') {
             setClusters([]);
           } else {
-            setClusters((prev) => prev.filter((c) => (c.cluster_id || c.id) !== payload.cluster_id));
+            setClusters((prev) => prev.filter((c) => clusterKey(c) !== payload.cluster_id));
           }
           soundFx.playClick();
         }
@@ -108,7 +132,7 @@ export function useClusters(token, triggerToast) {
         // 4. Optimistic Remediation: Instant status feedback
         else if (payload.event === 'REMEDIATION_TRIGGERED') {
           setClusters((prev) => prev.map((c) => {
-            if ((c.cluster_id || c.id) === payload.cluster_id) {
+            if (clusterKey(c) === payload.cluster_id) {
               return {
                 ...c,
                 is_remediating: true,
@@ -120,7 +144,7 @@ export function useClusters(token, triggerToast) {
         }
 
         // 5. The agent's result for a fix, a verified fix whose error came back, or a waiting fix that expired
-        else if (['REMEDIATION_VERIFIED', 'REMEDIATION_REGRESSED', 'REMEDIATION_EXPIRED'].includes(payload.event)) {
+        else if (['REMEDIATION_VERIFIED', 'REMEDIATION_REGRESSED', 'REMEDIATION_EXPIRED'].includes(payload.event ?? '')) {
           fetchClusters();
           window.dispatchEvent(new CustomEvent(REMEDIATION_UPDATE_EVENT, { detail: { cluster_id: payload.cluster_id } }));
           const where = `${payload.cluster_name || payload.cluster_id}: ${payload.namespace}/${payload.pod_name}`;
@@ -143,11 +167,33 @@ export function useClusters(token, triggerToast) {
       }
     };
 
-      eventSource.onopen = () => {
+    const startStream = async () => {
+      const bearerToken = token || localStorage.getItem('zelqora_token') || '';
+      let streamToken = '';
+      if (bearerToken) {
+        try {
+          const stRes = await apiFetch('/api/v1/auth/stream-token', {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${bearerToken}` },
+          });
+          if (stRes.ok) {
+            const stData = (await stRes.json()) as { stream_token?: string } | null;
+            streamToken = stData?.stream_token || '';
+          }
+        } catch {
+          // No stream token: the stream opens without one and the server decides what it may send.
+        }
+      }
+      if (cancelled) return;
+      const source = new EventSource('/api/v1/stream/events' + (streamToken ? `?token=${encodeURIComponent(streamToken)}` : ''));
+      eventSource = source;
+      source.onmessage = handleMessage;
+
+      source.onopen = () => {
         sseAttempts = 0;
       };
 
-      eventSource.onerror = () => {
+      source.onerror = () => {
         if (eventSource) {
           eventSource.close();
           eventSource = null;
@@ -174,20 +220,17 @@ export function useClusters(token, triggerToast) {
     };
   }, [token, fetchClusters]);
 
-  const handleAddCluster = async (newClusterData) => {
+  const authHeaders = (): Record<string, string> => (token ? { Authorization: `Bearer ${token}` } : {});
+
+  const handleAddCluster = async (newClusterData: Record<string, unknown>): Promise<AddClusterResult> => {
     soundFx.playHealSweep();
     try {
-      const headers = { 'Content-Type': 'application/json' };
-      if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
-      }
-
       const res = await apiFetch('/api/v1/clusters', {
         method: 'POST',
-        headers,
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify(newClusterData)
       });
-      const data = await res.json().catch(() => ({}));
+      const data = (await res.json().catch(() => ({}))) as FleetCluster & { detail?: string };
       if (res.ok) {
         setClusters((prev) => [...prev, data]);
         if (triggerToast) triggerToast("Cluster connected & saved to ZELQORA database!", "success");
@@ -199,7 +242,7 @@ export function useClusters(token, triggerToast) {
       }
     } catch (err) {
       console.error("Failed to register cluster:", err);
-      const errorMsg = err.message || "Failed to connect to backend API";
+      const errorMsg = errorText(err) || "Failed to connect to backend API";
       if (triggerToast) triggerToast(errorMsg, "error");
       return { success: false, error: errorMsg };
     }
@@ -207,40 +250,36 @@ export function useClusters(token, triggerToast) {
 
   // A cluster leaves the view only when the server removed it (or it was already gone). A refused or failed delete
   // keeps it and says why: it still exists, and hiding it would only bring it back at the next refresh.
-  const deleteFailure = async (res) => {
-    const data = await res.json().catch(() => ({}));
+  const deleteFailure = async (res: Response): Promise<string> => {
+    const data = (await res.json().catch(() => ({}))) as { detail?: string } | null;
     return data?.detail || `the server answered ${res.status}`;
   };
 
-  const handleDeleteCluster = async (clusterId) => {
+  const handleDeleteCluster = async (clusterId: string): Promise<void> => {
     soundFx.playClick();
     try {
-      const headers = {};
-      if (token) headers['Authorization'] = `Bearer ${token}`;
       const res = await apiFetch(`/api/v1/clusters/${clusterId}`, {
         method: 'DELETE',
-        headers
+        headers: authHeaders()
       });
       if (res.ok || res.status === 404) {
-        setClusters((prev) => prev.filter((c) => (c.cluster_id || c.id) !== clusterId));
+        setClusters((prev) => prev.filter((c) => clusterKey(c) !== clusterId));
         if (triggerToast) triggerToast("Cluster disconnected and removed from fleet.", "success");
         soundFx.playSuccess();
       } else if (triggerToast) {
         triggerToast(`Couldn't remove the cluster: ${await deleteFailure(res)}.`, "error");
       }
     } catch (err) {
-      if (triggerToast) triggerToast(`Couldn't remove the cluster: ${err?.message || 'the server could not be reached'}.`, "error");
+      if (triggerToast) triggerToast(`Couldn't remove the cluster: ${errorText(err) || 'the server could not be reached'}.`, "error");
     }
   };
 
-  const handleDeleteAllClusters = async () => {
+  const handleDeleteAllClusters = async (): Promise<void> => {
     soundFx.playClick();
     try {
-      const headers = {};
-      if (token) headers['Authorization'] = `Bearer ${token}`;
       const res = await apiFetch('/api/v1/clusters', {
         method: 'DELETE',
-        headers
+        headers: authHeaders()
       });
       if (res.ok) {
         setClusters([]);
@@ -250,7 +289,7 @@ export function useClusters(token, triggerToast) {
         triggerToast(`Couldn't remove the clusters: ${await deleteFailure(res)}.`, "error");
       }
     } catch (err) {
-      if (triggerToast) triggerToast(`Couldn't remove the clusters: ${err?.message || 'the server could not be reached'}.`, "error");
+      if (triggerToast) triggerToast(`Couldn't remove the clusters: ${errorText(err) || 'the server could not be reached'}.`, "error");
     }
   };
 
@@ -264,4 +303,3 @@ export function useClusters(token, triggerToast) {
     handleDeleteAllClusters
   };
 }
-

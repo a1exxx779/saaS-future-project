@@ -3,6 +3,12 @@ import { apiFetch } from '../api/client';
 import { CheckCircle2, ShieldAlert, FileText } from 'lucide-react';
 import Modal from './Modal';
 
+/**
+ * @param {{
+ *   user?: object | null,
+ *   onClose: () => void,
+ * }} props
+ */
 export default function IncidentHistoryModal({ user = null, onClose }) {
   const [incidents, setIncidents] = useState([]);
   const [loading, setLoading] = useState(true);

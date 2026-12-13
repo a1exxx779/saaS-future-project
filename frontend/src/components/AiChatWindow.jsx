@@ -36,6 +36,12 @@ function findIssueForTarget(clusters, targetName, namespace) {
   return null;
 }
 
+/**
+ * @param {{
+ *   clusters?: Array<object>,
+ *   triggerToast?: (...args: any[]) => any,
+ * }} props
+ */
 export default function AiChatWindow({
   clusters = [],
   triggerToast,

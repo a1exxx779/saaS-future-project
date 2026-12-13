@@ -1,11 +1,34 @@
 import { useState, useEffect } from 'react';
+import type { Dispatch, SetStateAction } from 'react';
 import { soundFx } from '../utils/audioFx';
+import type { AlertPersona } from '../utils/audioFx';
 import { apiFetch } from '../api/client';
+import type { Toast, ToastType, TriggerToast } from './useToast';
 
-export function useAlerts(clusters = [], externalTriggerToast = null) {
-  const [alertToast, setAlertToast] = useState(null);
+export type SoundTest = 'siren' | 'heal' | 'orbit' | 'click' | 'success';
+
+interface ClusterIssues {
+  name?: string;
+  issues?: Array<{ pod_name?: string; status?: string; namespace?: string }> | null;
+}
+
+export interface UseAlertsResult {
+  alertToast: Toast | null;
+  triggerToast: TriggerToast;
+  sirenActive: boolean;
+  setSirenActive: Dispatch<SetStateAction<boolean>>;
+  alertPersona: AlertPersona;
+  setAlertPersona: Dispatch<SetStateAction<AlertPersona>>;
+  retentionDays: number;
+  setRetentionDays: Dispatch<SetStateAction<number>>;
+  handleSoundTest: (soundType: SoundTest | string) => Promise<void>;
+  handlePurgeMetrics: () => Promise<void>;
+}
+
+export function useAlerts(clusters: ClusterIssues[] | null = [], externalTriggerToast: TriggerToast | null = null): UseAlertsResult {
+  const [alertToast, setAlertToast] = useState<Toast | null>(null);
   const [sirenActive, setSirenActive] = useState(false);
-  const [alertPersona, setAlertPersona] = useState(() => localStorage.getItem('zelqora_alert_persona') || 'devops_witty');
+  const [alertPersona, setAlertPersona] = useState<AlertPersona>(() => localStorage.getItem('zelqora_alert_persona') || 'devops_witty');
   const [retentionDays, setRetentionDays] = useState(7);
 
   // Alert destinations are stored per organization on the server now. Clear the browser-only
@@ -18,7 +41,7 @@ export function useAlerts(clusters = [], externalTriggerToast = null) {
     }
   }, []);
 
-  const triggerToast = (msg, type = "info") => {
+  const triggerToast: TriggerToast = (msg: string, type: ToastType = "info") => {
     if (externalTriggerToast) {
       externalTriggerToast(msg, type);
     } else {
@@ -27,7 +50,7 @@ export function useAlerts(clusters = [], externalTriggerToast = null) {
     }
   };
 
-  const handleSoundTest = async (soundType) => {
+  const handleSoundTest = async (soundType: SoundTest | string): Promise<void> => {
     if (soundType === 'siren') {
       setSirenActive(true);
       soundFx.playWarningSiren();
@@ -59,11 +82,11 @@ export function useAlerts(clusters = [], externalTriggerToast = null) {
   };
 
   // Says what the server did: how many records it removed, or why it removed none (purging needs the admin role).
-  const handlePurgeMetrics = async () => {
+  const handlePurgeMetrics = async (): Promise<void> => {
     soundFx.playClick();
     try {
       const res = await apiFetch(`/api/v1/system/purge-metrics?days=${retentionDays}`, { method: 'POST' });
-      const data = await res.json().catch(() => ({}));
+      const data = (await res.json().catch(() => ({}))) as { purged_records?: number; retention_days?: number; detail?: string } | null;
       if (res.ok) {
         const purged = typeof data?.purged_records === 'number' ? `${data.purged_records} telemetry records` : 'Telemetry records';
         triggerToast(`${purged} older than ${data?.retention_days ?? retentionDays} days purged.`, "success");
@@ -71,7 +94,7 @@ export function useAlerts(clusters = [], externalTriggerToast = null) {
         triggerToast(`Metrics weren't purged: ${data?.detail || `the server answered ${res.status}`}.`, "error");
       }
     } catch (err) {
-      triggerToast(`Metrics weren't purged: ${err?.message || 'the server could not be reached'}.`, "error");
+      triggerToast(`Metrics weren't purged: ${(err instanceof Error && err.message) || 'the server could not be reached'}.`, "error");
     }
   };
 

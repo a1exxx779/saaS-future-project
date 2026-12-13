@@ -1,15 +1,38 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Orbit, RefreshCw, ArrowRight } from 'lucide-react';
 import FleetHoneycombHeatmap from '../components/FleetHoneycombHeatmap';
 import RecentIncidentsFeed from '../components/RecentIncidentsFeed';
 import HealthMatrix from '../components/HealthMatrix';
 import { soundFx } from '../utils/audioFx';
 
+const WIDGET_ORDER_KEY = 'zelqora_widget_order';
+const DEFAULT_WIDGET_ORDER = ['orbit_feed', 'matrix_map'];
+
+// The saved order is kept only if it names known widgets; any widget it is
+// missing is appended, so a stale or edited value can never hide a widget.
+export function loadWidgetOrder() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(WIDGET_ORDER_KEY) || 'null');
+    if (!Array.isArray(parsed)) return [...DEFAULT_WIDGET_ORDER];
+    const known = parsed.filter((key, i) => DEFAULT_WIDGET_ORDER.includes(key) && parsed.indexOf(key) === i);
+    return [...known, ...DEFAULT_WIDGET_ORDER.filter((key) => !known.includes(key))];
+  } catch {
+    return [...DEFAULT_WIDGET_ORDER];
+  }
+}
+
+/**
+ * @param {{
+ *   filteredClusters: Array<any>,
+ *   clusters: Array<any>,
+ *   searchQuery: string,
+ *   setSelectedCluster: (cluster: any) => void,
+ *   setShowIncidentsModal: (open?: boolean) => void,
+ *   onOpenShowcase?: () => void,
+ *   triggerToast?: (message: string, type?: any) => void,
+ * }} props
+ */
 export default function OverviewPage({
-  widgetOrder,
-  setWidgetOrder,
-  draggedWidget,
-  setDraggedWidget,
   filteredClusters,
   clusters,
   searchQuery,
@@ -18,6 +41,9 @@ export default function OverviewPage({
   onOpenShowcase,
   triggerToast,
 }) {
+  const [widgetOrder, setWidgetOrder] = useState(loadWidgetOrder);
+  const [draggedWidget, setDraggedWidget] = useState(null);
+
   const handleDragStart = (e, index) => {
     setDraggedWidget(index);
     e.dataTransfer.effectAllowed = 'move';
@@ -31,7 +57,7 @@ export default function OverviewPage({
     newOrder.splice(index, 0, draggedItem);
     setDraggedWidget(index);
     setWidgetOrder(newOrder);
-    localStorage.setItem('zelqora_widget_order', JSON.stringify(newOrder));
+    localStorage.setItem(WIDGET_ORDER_KEY, JSON.stringify(newOrder));
   };
 
   const handleDragEnd = () => {
@@ -41,9 +67,8 @@ export default function OverviewPage({
 
   const resetWidgetOrder = () => {
     soundFx.playClick();
-    const defaultOrder = ['orbit_feed', 'matrix_map'];
-    setWidgetOrder(defaultOrder);
-    localStorage.setItem('zelqora_widget_order', JSON.stringify(defaultOrder));
+    setWidgetOrder([...DEFAULT_WIDGET_ORDER]);
+    localStorage.setItem(WIDGET_ORDER_KEY, JSON.stringify(DEFAULT_WIDGET_ORDER));
     if (triggerToast) triggerToast('Dashboard widget layout reset to default!', 'info');
   };
 
