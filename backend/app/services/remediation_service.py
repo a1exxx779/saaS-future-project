@@ -39,7 +39,7 @@ from app.services.remediation_policy import (
     simulate_demo_fix,
     upsert_cluster_policy,
 )
-from app.services.remediation_preview import build_preview, dry_run_view
+from app.services.remediation_preview import build_preview, build_rollback_plan, dry_run_view
 from app.services.restart_impact import assess_restart_impact
 from app.services.self_healing import execute_self_healing
 from app.services.stale_fixes import expire_if_stale, target_revision_for
@@ -328,12 +328,18 @@ def list_remediation_approvals_service(
     now = datetime.now(timezone.utc)
 
     def _review(a: RemediationActionDB) -> dict[str, Any]:
-        """For a fix waiting for approval: what it would do (preview) and the agent's dry run. A reviewed fix keeps
-        its dry run, if one was made."""
+        """For a fix waiting for approval: what it would do (preview), the agent's dry run and the rollback plan. A
+        reviewed fix keeps its dry run, if one was made."""
         cluster = clusters.get(a.cluster_id)
         if a.status == "PENDING_APPROVAL":
-            return {"preview": build_preview(a, cluster, now), "dry_run": dry_run_view(a, cluster, now)}
-        return {"preview": None, "dry_run": dry_run_view(a, cluster, now) if a.dry_run_status else None}
+            preview = build_preview(a, cluster, now)
+            dry_run = dry_run_view(a, cluster, now)
+            return {"preview": preview, "dry_run": dry_run, "rollback_plan": build_rollback_plan(a, preview, dry_run)}
+        return {
+            "preview": None,
+            "dry_run": dry_run_view(a, cluster, now) if a.dry_run_status else None,
+            "rollback_plan": None,
+        }
 
     return {
         "approvals": [

@@ -230,6 +230,7 @@ export default function ApprovalsPage({ clusters = [], user = null, triggerToast
                   <ApprovalReview
                     preview={item.preview}
                     dryRun={item.dry_run}
+                    rollbackPlan={item.rollback_plan}
                     running={dryRunning.has(item.action_id)}
                     onRunDryRun={() => requestDryRun(item.action_id)}
                   />

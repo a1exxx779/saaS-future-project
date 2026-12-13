@@ -31,9 +31,22 @@ export interface DryRun {
   stderr: string | null;
 }
 
+export type Reversible = 'yes' | 'no' | 'nothing_to_undo';
+
+/** What happens if the fix fails, how it is watched, and how it would be undone by hand (v4 item 19, part B). */
+export interface RollbackPlan {
+  reversible: Reversible;
+  on_failure: string;
+  watch: string;
+  undo: string;
+  undo_commands: string[];
+  caveats: string[];
+}
+
 export interface ApprovalReviewProps {
   preview?: ApprovalPreview | null;
   dryRun?: DryRun | null;
+  rollbackPlan?: RollbackPlan | null;
   /** Asks the agent for a new dry run. Not offered while one is waiting, or when none can be made. */
   onRunDryRun?: () => void;
   running?: boolean;
@@ -54,6 +67,12 @@ const DRY_RUN_LABEL: Record<DryRunState, { label: string; tone: string }> = {
   NO_ANSWER: { label: 'No answer', tone: 'warning' },
   NOT_RUN: { label: 'Not run', tone: 'muted' },
   UNAVAILABLE: { label: 'Not available', tone: 'muted' },
+};
+
+const REVERSIBLE_LABEL: Record<Reversible, { label: string; tone: string }> = {
+  yes: { label: 'Can be undone', tone: 'ok' },
+  nothing_to_undo: { label: 'Nothing to undo', tone: 'muted' },
+  no: { label: "Can't be undone", tone: 'danger' },
 };
 
 const RERUNNABLE: ReadonlySet<DryRunState> = new Set<DryRunState>(['PASSED', 'FAILED', 'NO_ANSWER', 'NOT_RUN']);
@@ -81,12 +100,14 @@ function dryRunText(dryRun: DryRun): string | null {
   }
 }
 
-/** A pending fix's preview (what changes, how many pods, what users notice) and its dry run, on the Approvals page. */
-export default function ApprovalReview({ preview, dryRun, onRunDryRun, running = false }: ApprovalReviewProps) {
-  if (!preview && !dryRun) return null;
+/** A pending fix's preview (what changes, how many pods, what users notice), its dry run and its rollback plan, on
+ * the Approvals page. */
+export default function ApprovalReview({ preview, dryRun, rollbackPlan, onRunDryRun, running = false }: ApprovalReviewProps) {
+  if (!preview && !dryRun && !rollbackPlan) return null;
   const pods = preview?.pods_replaced;
   const status = dryRun ? DRY_RUN_LABEL[dryRun.state] ?? DRY_RUN_LABEL.NOT_RUN : null;
   const text = dryRun ? dryRunText(dryRun) : null;
+  const undoable = rollbackPlan ? REVERSIBLE_LABEL[rollbackPlan.reversible] ?? REVERSIBLE_LABEL.no : null;
 
   return (
     <div className="approval-review">
@@ -135,6 +156,25 @@ export default function ApprovalReview({ preview, dryRun, onRunDryRun, running =
             <button type="button" className="approval-review-rerun" onClick={onRunDryRun} disabled={running}>
               {running ? 'Asking the agent…' : dryRun.state === 'NOT_RUN' ? 'Run a dry run' : 'Run the dry run again'}
             </button>
+          )}
+        </section>
+      )}
+
+      {rollbackPlan && undoable && (
+        <section className="approval-review-part" aria-label="If it fails">
+          <h5 className="approval-review-heading">
+            If it fails <span className={`approval-review-badge approval-tone-${undoable.tone}`}>{undoable.label}</span>
+          </h5>
+          <p className="approval-review-text">{rollbackPlan.on_failure}</p>
+          <p className="approval-review-meta approval-review-watch">{rollbackPlan.watch}</p>
+          <p className="approval-review-text">{rollbackPlan.undo}</p>
+          {rollbackPlan.undo_commands.map((command) => (
+            <code key={command} className="approval-review-code">{command}</code>
+          ))}
+          {rollbackPlan.caveats.length > 0 && (
+            <ul className="approval-review-caveats">
+              {rollbackPlan.caveats.map((caveat) => <li key={caveat}>{caveat}</li>)}
+            </ul>
           )}
         </section>
       )}

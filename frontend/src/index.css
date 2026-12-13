@@ -1786,6 +1786,19 @@ textarea:focus-visible {
   color: var(--text-muted);
 }
 
+.approval-review-watch {
+  margin-bottom: 6px;
+  line-height: 1.4;
+}
+
+.approval-review-caveats {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  color: var(--color-amber-300);
+}
+
 .approval-review-badge {
   padding: 1px 8px;
   border-radius: 999px;
