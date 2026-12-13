@@ -1,12 +1,11 @@
 import hashlib
 import os
-import sys
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
 
+from app.agent import push_agent as agent_main
 from app.core.cache import response_cache
 from app.db.database import SessionLocal
 from app.db.models import (
@@ -25,12 +24,6 @@ from app.services.metrics_trend import purge_expired_metrics
 from app.services.self_healing import compute_scaled_memory_limit
 from tests.action_keys import signed
 from tests.agent_fakes import FakeCluster, proc
-
-AGENT_DIR = str(Path(__file__).resolve().parents[2] / "agent")
-if AGENT_DIR not in sys.path:
-    sys.path.insert(0, AGENT_DIR)
-
-import main as agent_main  # noqa: E402
 
 client = TestClient(app)
 

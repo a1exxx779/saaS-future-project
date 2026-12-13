@@ -185,7 +185,7 @@ def test_no_silent_except_exception_pass_blocks():
     import pathlib
 
     repo_root = pathlib.Path(__file__).resolve().parents[2]
-    targets = list((repo_root / "backend" / "app").rglob("*.py")) + [repo_root / "agent" / "main.py"]
+    targets = list((repo_root / "backend" / "app").rglob("*.py")) + [repo_root / "agent.py"]
     violations = []
     for p in targets:
         src = p.read_text(encoding="utf-8")

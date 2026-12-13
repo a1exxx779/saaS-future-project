@@ -205,7 +205,7 @@ def test_c2a_agent_ack_payload_includes_cluster_id_and_payload_slicing(monkeypat
     assert ack2["cluster_id"] == "cluster-from-task"
 
     # Agent slices oversized lists to the server's pydantic max_length bounds
-    src = (ROOT / "agent" / "main.py").read_text(encoding="utf-8")
+    src = (ROOT / "backend" / "app" / "agent" / "push_agent.py").read_text(encoding="utf-8")
     for frag in ('nodes[:500]', 'issues[:1000]', 'namespaces[:500]', 'workloads[:2000]', 'pvcs[:1000]'):
         assert frag in src
 

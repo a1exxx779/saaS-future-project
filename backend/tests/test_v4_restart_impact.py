@@ -116,9 +116,8 @@ def test_cluster_api_and_self_heal_report_the_measured_impact():
         app.dependency_overrides.update(prev)
 
 
-def test_agent_reports_rollout_strategy_in_both_copies():
+def test_agent_reports_rollout_strategy():
     from pathlib import Path
 
-    root = Path(__file__).resolve().parents[2]
-    for rel in ("agent/main.py", "backend/app/agent/push_agent.py"):
-        assert '"strategy": str((spec.get("strategy") or {}).get("type") or "RollingUpdate")' in (root / rel).read_text(encoding="utf-8"), rel
+    source = Path(__file__).resolve().parents[2] / "backend" / "app" / "agent" / "push_agent.py"
+    assert '"strategy": str((spec.get("strategy") or {}).get("type") or "RollingUpdate")' in source.read_text(encoding="utf-8")

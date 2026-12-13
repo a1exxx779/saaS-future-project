@@ -5,10 +5,34 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def test_agent_single_source_of_truth():
-    canonical = (ROOT / "agent" / "main.py").read_text(encoding="utf-8")
-    backend_copy = (ROOT / "backend" / "app" / "agent" / "push_agent.py").read_text(encoding="utf-8")
-    assert canonical == backend_copy, "agent/main.py and backend/app/agent/push_agent.py have drifted!"
+AGENT_SOURCE = ROOT / "backend" / "app" / "agent" / "push_agent.py"
+
+
+def test_agent_has_one_source():
+    """v4 item 18: the agent is kept once, in push_agent.py; the image, agent.py and /agent.py are all built from it."""
+    assert not (ROOT / "agent" / "main.py").exists(), "agent/main.py is generated in the image; don't commit a copy"
+    dockerfile = (ROOT / "agent" / "Dockerfile").read_text(encoding="utf-8")
+    assert "COPY backend/app/agent/push_agent.py main.py" in dockerfile
+    assert 'CMD ["python", "main.py"]' in dockerfile
+    ignore = (ROOT / "agent" / "Dockerfile.dockerignore").read_text(encoding="utf-8").split()
+    assert ignore[ignore.index("*"):] == ["*", "!agent/requirements.txt", "!backend/app/agent/push_agent.py"]
+    assert "backend/app/agent/push_agent.py" in (ROOT / "agent.py").read_text(encoding="utf-8")
+
+
+def test_agent_image_is_built_from_the_repository_root():
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    assert "context: .\n          file: ./agent/Dockerfile" in ci.replace("\r\n", "\n")
+    deploy = (ROOT / ".github" / "workflows" / "deploy.yml").read_text(encoding="utf-8")
+    assert "context: ${{ matrix.component == 'agent' && '.' || format('./{0}', matrix.component) }}" in deploy
+
+
+def test_the_checkout_entrypoint_runs_the_agent_source():
+    import subprocess
+    import sys
+
+    res = subprocess.run([sys.executable, str(ROOT / "agent.py"), "--help"], capture_output=True, text=True, timeout=60)
+    assert res.returncode == 0, res.stderr
+    assert "--cluster-id" in res.stdout
 
 
 def test_dead_agent_and_ingest_stubs_removed():
@@ -17,7 +41,7 @@ def test_dead_agent_and_ingest_stubs_removed():
 
 
 def test_agent_supports_helm_canonical_env_vars():
-    canonical = (ROOT / "agent" / "main.py").read_text(encoding="utf-8")
+    canonical = AGENT_SOURCE.read_text(encoding="utf-8")
     for env_name in ("SAAS_URL", "CLUSTER_TOKEN", "CLUSTER_NAME", "CLUSTER_ID", "POLL_INTERVAL"):
         assert env_name in canonical
 

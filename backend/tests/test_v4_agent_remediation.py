@@ -2,7 +2,6 @@
 when the original error is gone. Runs against an in-memory cluster (tests/agent_fakes.py)."""
 
 import itertools
-import json
 import subprocess
 import threading
 
@@ -412,14 +411,6 @@ def test_only_real_deployment_pods_are_reported_as_deployment_pods():
     assert pa._pod_owner(argo_pod) == {"owner_kind": "ReplicaSet", "owner_name": "shop-6d5f8c9b7"}
     assert pa._pod_owner(plain_rs_pod) == {"owner_kind": "ReplicaSet", "owner_name": "shop-6d5f8c9b7"}
     assert pa._pod_owner({}) == {"owner_kind": "", "owner_name": ""}
-
-
-def test_both_agent_copies_match():
-    from pathlib import Path
-
-    root = Path(__file__).resolve().parents[2]
-    assert (root / "agent" / "main.py").read_text(encoding="utf-8") == json.loads(json.dumps(
-        (root / "backend" / "app" / "agent" / "push_agent.py").read_text(encoding="utf-8")))
 
 
 # --------------------------------------------------------------------------- item 24: memory ceiling, OnDelete

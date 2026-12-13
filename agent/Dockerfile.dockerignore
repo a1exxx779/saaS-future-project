@@ -1,0 +1,5 @@
+# Used instead of the root .dockerignore when building agent/Dockerfile (BuildKit reads <Dockerfile>.dockerignore).
+# The build context is the repository root; only the agent's source and its requirements are sent.
+*
+!agent/requirements.txt
+!backend/app/agent/push_agent.py

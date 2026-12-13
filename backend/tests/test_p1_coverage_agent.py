@@ -1,22 +1,14 @@
-"""Targeted unit/integration coverage tests for agent/main.py (P1-8)."""
+"""Targeted unit/integration coverage tests for the agent, backend/app/agent/push_agent.py (P1-8)."""
 
-import importlib.util
 import json
 import subprocess
-from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
 
+from app.agent import push_agent as agent_mod
 from tests.action_keys import signed
 from tests.agent_fakes import FakeCluster, proc
-
-# Load agent/main.py directly so coverage tracks agent/main.py regardless of PYTHONPATH
-_AGENT_MAIN_PATH = Path(__file__).resolve().parents[2] / "agent" / "main.py"
-_spec = importlib.util.spec_from_file_location("agent.main", _AGENT_MAIN_PATH)
-assert _spec is not None and _spec.loader is not None
-agent_mod = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(agent_mod)
 
 
 def test_agent_quantity_parsers_and_redaction():

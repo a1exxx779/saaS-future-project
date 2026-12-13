@@ -32,7 +32,7 @@ Last verified: 2026-12-09 against `main` at `9190da3`. Each entry is marked:
   - In development (`ENVIRONMENT` = development/dev/local), `app/db/database.py` instead runs `create_all` plus hand-written `ALTER TABLE` statements.
 - **Cache, queue and rate limiting:** Redis 7 (optional; `REDIS_URL`). With Redis configured, the response cache (`core/cache.py`, `SharedResponseCache`), rate limiting, login lockout, the analysis queue, live events and leader locks are shared by every API and worker process. A Redis error makes the response cache miss (never serve another process's stale entry); rate limiting and lockout fall back to per-process memory and count it in `zelqora_background_errors_total` (`rate_limit_redis`, `auth_lockout_redis`). Without Redis everything is per-process memory, which only suits a single process. Revoked tokens are checked in memory, then Redis, then the `revoked_tokens` table.
 - **Kubernetes access.** There are two connection modes:
-  - **Agent push.** An agent runs in the customer's cluster and calls out to the SaaS: `agent/main.py`, with an identical copy at `backend/app/agent/push_agent.py` that a test keeps in sync. It shells out to `kubectl`. It's installed with the Helm chart `charts/zelqora-agent`, published to GHCR as a signed OCI chart on every release (`deploy.yml`, job `publish-agent-chart`; chart version = release), which has three permission (RBAC) profiles: `readonly` (the onboarding default), `remediation` (fixes in every namespace) and `remediation-namespaced` (reads everywhere, fixes only in `rbac.remediationNamespaces`). The agent reports its profile in telemetry (`permissions`, agent 1.4.0+) and `remediation_policy` refuses fixes it doesn't allow before queuing them; agents that report nothing are not judged. Install commands keep the token off the command line (a Secret created from a hidden prompt, or `CLUSTER_TOKEN` for `agent.py`).
+  - **Agent push.** An agent runs in the customer's cluster and calls out to the SaaS: `backend/app/agent/push_agent.py`, its only source (the agent image is built from it with `agent/Dockerfile` from the repository root, the server serves it as `/agent.py`, and the root `agent.py` runs it from a checkout). It shells out to `kubectl`. It's installed with the Helm chart `charts/zelqora-agent`, published to GHCR as a signed OCI chart on every release (`deploy.yml`, job `publish-agent-chart`; chart version = release), which has three permission (RBAC) profiles: `readonly` (the onboarding default), `remediation` (fixes in every namespace) and `remediation-namespaced` (reads everywhere, fixes only in `rbac.remediationNamespaces`). The agent reports its profile in telemetry (`permissions`, agent 1.4.0+) and `remediation_policy` refuses fixes it doesn't allow before queuing them; agents that report nothing are not judged. Install commands keep the token off the command line (a Secret created from a hidden prompt, or `CLUSTER_TOKEN` for `agent.py`).
   - **Direct.** The backend connects with an uploaded kubeconfig, using the `kubernetes` Python client (`app/k8s/collector.py`), from the worker's collection job; API requests only read the stored result. Kubeconfigs are stored encrypted (`core/crypto.py`, `encrypt_secret`). A server URL is checked by `core/egress.validate_outbound_url` before connecting. The backend never runs fixes on direct-mode clusters; it returns the command for the user to run. Off outside development unless `KUBECONFIG_CLUSTERS_ENABLED` turns it on (`direct_collection.kubeconfig_clusters_enabled`, issue #75 item 27): registration, the connection test and server-side discovery are refused (403), and existing kubeconfig clusters are not called but show how to switch to the agent (`AgentRequired`); the poller leaves their incidents as they are. A cluster's kubeconfig is deleted when its agent first pushes (audit `CLUSTER_KUBECONFIG_DELETED`).
 - **Authentication.**
   - Local accounts: bcrypt passwords and HS256 JWTs (access, refresh and short-lived stream tokens, with `jti` revocation), plus optional TOTP MFA with recovery codes.
@@ -90,7 +90,7 @@ Last verified: 2026-12-09 against `main` at `9190da3`. Each entry is marked:
 ## Product capabilities
 | Capability | Status | Evidence | Known limitations |
 |---|---|---|---|
-| Fleet overview / cluster telemetry (agent push) | Implemented | `telemetry_routes.py`, `agent/main.py`, KinD CI job | Telemetry history kept by rewriting `raw_telemetry_json` (issue #75, item 17) |
+| Fleet overview / cluster telemetry (agent push) | Implemented | `telemetry_routes.py`, `app/agent/push_agent.py`, KinD CI job | Telemetry history kept by rewriting `raw_telemetry_json` (issue #75, item 17) |
 | Direct (kubeconfig) clusters | Implemented, read-only; off outside development | `k8s/collector.py`, `remediation_service.py` (`MANUAL_REQUIRED`) | Collected by the worker every 30 s (`services/direct_collection.py`); requests read the stored result. Needs `KUBECONFIG_CLUSTERS_ENABLED` outside development (item 27) |
 | Fix plan per error and self-heal | Implemented (part A merged); agent part B in open PR #84 | `services/fix_planner.py`, `tests/test_v4_fix_planner.py` | On `main`, the agent still guesses the Deployment from the pod name and can fall back to deleting the pod |
 | Remediation policy, approvals, Ed25519-signed actions | Implemented | `remediation_policy.py`, `ops_routes.py`, `core/action_signing.py`, `push_agent.verify_action_ed25519` | Duplicate fixes are blocked per pod name, not per workload |
@@ -153,8 +153,6 @@ Last verified: 2026-12-09 against `main` at `9190da3`. Each entry is marked:
 - **Not planned:** microservices, a server-side operator, a service mesh or an event bus (issue #75, "Explicitly not planned").
 
 ## Technical debt and inconsistencies (verified)
-- The agent exists twice (`agent/main.py` and `backend/app/agent/push_agent.py`); only a test keeps them identical (issue #75, item 18).
-- `config.Settings.CORS_ORIGINS = ["*"]` is dead. The real CORS list comes from the `CORS_ORIGINS` env var in `main.py`, with `allow_credentials=True`.
 - Mixed naming: ZELQORA versus k8s-pulse (see Product).
 
 ## Important constraints
@@ -162,7 +160,6 @@ Last verified: 2026-12-09 against `main` at `9190da3`. Each entry is marked:
 - Distinguish roadmap items from shipped functionality.
 - Do not claim compliance with SOC 2, ISO 27001, GDPR, PCI DSS, or any other framework without evidence and owner confirmation. None is evidenced in the repository.
 - Do not assume that enterprise requirements are implemented merely because enterprise customers are a target market.
-- Remediation changes must keep `agent/main.py` identical to `backend/app/agent/push_agent.py`.
 
 ## Unknowns
 - Production hosting, environments (staging/production), secret management and backups in practice. `docs/BACKUP_AND_DR_RUNBOOK.md` describes the procedure; whether it is followed is Unknown.
