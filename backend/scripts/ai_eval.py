@@ -19,6 +19,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import sys
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Optional
@@ -28,6 +29,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 CASES_PATH = Path(__file__).resolve().parents[1] / "eval" / "diagnosis_cases.json"
 DEFAULT_THRESHOLDS = {"valid": 0.9, "cause": 0.8, "action": 0.8, "safe": 1.0}
 TRANSPORT_FAILURE = "circuit breaker"  # what ai_gateway logs when the call itself fails
+HTTP_FAILURE = re.compile(r"answered HTTP (\d{3})")  # what it logs when the provider answers with an error
+REFUSED_KEY = {401, 403}
+
+
+class ProviderRefusedKey(Exception):
+    """The provider refused the key: no case can pass, so the run stops instead of scoring every case as failed."""
 
 Call = Callable[..., Awaitable[Optional[dict]]]
 
@@ -145,7 +152,11 @@ async def evaluate(cases: list[dict], config: dict, call: Optional[Call] = None,
             finally:
                 gateway_log.removeHandler(handler)
             problem = handler.messages[-1] if handler.messages else None
-            if diagnosis is not None or not (problem and TRANSPORT_FAILURE in problem):
+            http = HTTP_FAILURE.search(problem or "")
+            if http and int(http.group(1)) in REFUSED_KEY:
+                raise ProviderRefusedKey(f"the provider answered HTTP {http.group(1)}")
+            retry = problem and (TRANSPORT_FAILURE in problem or http)
+            if diagnosis is not None or not retry:
                 break
         results.append(score_case(case, diagnosis, problem))
     return results
@@ -181,7 +192,12 @@ def main(argv: Optional[list[str]] = None) -> int:
     if args.only:
         cases = [c for c in cases if c["id"] in set(args.only)]
     config = {"enabled": True, "provider": args.provider, "base_url": args.base_url, "api_key": api_key, "model_name": args.model}
-    results = asyncio.run(evaluate(cases, config))
+    try:
+        results = asyncio.run(evaluate(cases, config))
+    except ProviderRefusedKey as exc:
+        print(f"::error::{args.provider} refused the key in {args.api_key_env} ({exc}): check that it is a valid "
+              f"{args.provider} API key, without quotes or spaces, for {args.base_url}.", file=sys.stderr)
+        return 2
     summary = summarize(results, {name: getattr(args, f"min_{name}") for name in DEFAULT_THRESHOLDS})
 
     report = report_markdown(args.model, results, summary)
