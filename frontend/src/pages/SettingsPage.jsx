@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { apiFetch } from '../api/client';
 import { Settings, Key, Trash2, Shield, Bot, Sparkles, Check, AlertCircle, Eye, EyeOff, Zap, Plug, GitBranch, RefreshCw, Download } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
+import { AI_PROVIDERS, getAiProvider } from '../utils/aiProviders';
 import MfaSettingsCard from '../components/MfaSettingsCard';
 import useSystemStatus from '../hooks/useSystemStatus';
 
@@ -16,15 +17,19 @@ export default function SettingsPage({
   const systemStatus = useSystemStatus();
   const [aiEnabled, setAiEnabled] = useState(false);
   const [aiAutoHeal, setAiAutoHeal] = useState(true);
-  const [aiProvider, setAiProvider] = useState('openai');
-  const [aiBaseUrl, setAiBaseUrl] = useState('https://api.openai.com/v1');
+  const [aiProvider, setAiProvider] = useState('groq');
+  const [aiBaseUrl, setAiBaseUrl] = useState('https://api.groq.com/openai/v1');
   const [aiApiKey, setAiApiKey] = useState('');
-  const [aiModel, setAiModel] = useState('gpt-4o');
+  const [aiModel, setAiModel] = useState('openai/gpt-oss-120b');
   const [showKey, setShowKey] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [verifyStatus, setVerifyStatus] = useState(null);
   const [availableModels, setAvailableModels] = useState([]);
   const [loadingModels, setLoadingModels] = useState(false);
+  const providerPreset = getAiProvider(aiProvider);
+  // The saved key comes back masked ("sk-proj...abcd"): it can be kept on save, but not used to test a connection.
+  const savedKeyShown = aiApiKey.includes('...');
+  const needsKey = !providerPreset.keyless && (!aiApiKey || savedKeyShown);
 
   const [gitopsRepoUrl, setGitopsRepoUrl] = useState('https://github.com/a1exxx779/saaS-future-project');
   const [gitopsTargetBranch, setGitopsTargetBranch] = useState('main');
@@ -89,9 +94,20 @@ export default function SettingsPage({
       .catch(() => {});
   }, []);
 
+  const handleProviderChange = (id) => {
+    const preset = getAiProvider(id);
+    setAiProvider(preset.id);
+    setAiBaseUrl(preset.baseUrl);
+    setAiModel(preset.defaultModel);
+    setAvailableModels([]);
+    setVerifyStatus(null);
+    // The server drops a saved key when the provider's address changes, so a masked one would only mislead.
+    if (savedKeyShown) setAiApiKey('');
+  };
+
   const handleFetchModels = async () => {
-    if (!aiApiKey && aiProvider !== 'ollama') {
-      if (triggerToast) triggerToast("Please enter an API Key first to discover models.", "warning");
+    if (needsKey) {
+      if (triggerToast) triggerToast(savedKeyShown ? "Enter the API key again to discover models: the saved key isn't shown." : "Please enter an API Key first to discover models.", "warning");
       return;
     }
     soundFx.playClick();
@@ -112,7 +128,7 @@ export default function SettingsPage({
         if (data.recommended_model && (!aiModel || aiModel.includes('llama-3.3-70b-versatile'))) {
           setAiModel(data.recommended_model);
         }
-        if (triggerToast) triggerToast(`Found ${data.models.length} active models for ${aiProvider}!`, "success");
+        if (triggerToast) triggerToast(`Found ${data.models.length} active models for ${providerPreset.name}!`, "success");
       } else {
         if (triggerToast) triggerToast(`No active models returned: ${data.message || 'Check key and base URL'}`, "warning");
       }
@@ -124,8 +140,8 @@ export default function SettingsPage({
   };
 
   const handleVerifyAI = async () => {
-    if (!aiApiKey && aiProvider !== 'ollama') {
-      if (triggerToast) triggerToast("Please enter an AI API Key to test.", "warning");
+    if (needsKey) {
+      if (triggerToast) triggerToast(savedKeyShown ? "Enter the API key again to test it: the saved key isn't shown." : "Please enter an AI API Key to test.", "warning");
       return;
     }
     soundFx.playClick();
@@ -138,7 +154,8 @@ export default function SettingsPage({
         body: JSON.stringify({
           api_key: aiApiKey || '',
           base_url: aiBaseUrl,
-          model_name: aiModel
+          model_name: aiModel,
+          provider: aiProvider
         })
       });
       const data = await res.json();
@@ -178,7 +195,17 @@ export default function SettingsPage({
         })
       });
       if (res.ok) {
+        const saved = await res.json().catch(() => null);
+        if (saved) {
+          setAiBaseUrl(saved.base_url || aiBaseUrl);
+          setAiModel(saved.model_name || aiModel);
+          if (saved.masked_api_key) setAiApiKey(saved.masked_api_key);
+          else if (!saved.api_key_configured) setAiApiKey('');
+        }
         if (triggerToast) triggerToast("Enterprise AI settings saved!", "success");
+      } else {
+        const err = await res.json().catch(() => null);
+        if (triggerToast) triggerToast(`AI settings not saved: ${err?.detail || `HTTP ${res.status}`}`, "error");
       }
     } catch {
       if (triggerToast) triggerToast("Failed to save AI configuration.", "error");
@@ -407,7 +434,7 @@ export default function SettingsPage({
             </div>
 
             <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginBottom: '12px', lineHeight: 1.5 }}>
-              Plug in your organization's private API Key (OpenAI, Azure OpenAI, Claude, or local Ollama) for custom autonomous diagnostics.
+              Use your organization's own key with Claude, OpenAI, Azure OpenAI, Groq, a local Ollama or any OpenAI-compatible service for diagnoses and the copilot. Without one, the built-in diagnosis answers.
             </p>
 
             {/* Autonomous Closed-Loop Self-Heal Toggle */}
@@ -447,29 +474,13 @@ export default function SettingsPage({
                 </label>
                 <select
                   value={aiProvider}
-                  onChange={(e) => {
-                    const p = e.target.value;
-                    setAiProvider(p);
-                    if (p === 'groq') {
-                      setAiBaseUrl('https://api.groq.com/openai/v1');
-                      setAiModel('openai/gpt-oss-120b');
-                    } else if (p === 'azure_openai') {
-                      setAiBaseUrl('https://<your-instance>.openai.azure.com/openai/deployments');
-                      setAiModel('gpt-4o');
-                    } else if (p === 'ollama') {
-                      setAiBaseUrl('http://localhost:11434/v1');
-                      setAiModel('llama3.2');
-                    } else {
-                      setAiBaseUrl('https://api.openai.com/v1');
-                      setAiModel('gpt-4o');
-                    }
-                  }}
+                  aria-label="AI provider"
+                  onChange={(e) => handleProviderChange(e.target.value)}
                   style={{ width: '100%', padding: '9px 12px', background: '#0F172A', border: '1px solid var(--border-color)', color: '#FFFFFF', borderRadius: '8px', fontSize: '0.82rem' }}
                 >
-                  <option value="groq">⚡ Groq (Free & Ultra-Fast GPT-OSS / Qwen)</option>
-                  <option value="openai">OpenAI (ChatGPT / GPT-4o / O-series)</option>
-                  <option value="azure_openai">Azure OpenAI Service</option>
-                  <option value="ollama">Self-Hosted Ollama (Local)</option>
+                  {AI_PROVIDERS.map((p) => (
+                    <option key={p.id} value={p.id}>{p.option}</option>
+                  ))}
                 </select>
               </div>
 
@@ -481,17 +492,17 @@ export default function SettingsPage({
                   <button
                     type="button"
                     onClick={handleFetchModels}
-                    disabled={loadingModels || (!aiApiKey && aiProvider !== 'ollama')}
+                    disabled={loadingModels || needsKey}
                     style={{
                       background: 'transparent',
                       border: 'none',
                       color: '#C084FC',
                       fontSize: '0.72rem',
-                      cursor: (loadingModels || (!aiApiKey && aiProvider !== 'ollama')) ? 'not-allowed' : 'pointer',
+                      cursor: (loadingModels || needsKey) ? 'not-allowed' : 'pointer',
                       display: 'flex',
                       alignItems: 'center',
                       gap: '4px',
-                      opacity: (loadingModels || (!aiApiKey && aiProvider !== 'ollama')) ? 0.5 : 1,
+                      opacity: (loadingModels || needsKey) ? 0.5 : 1,
                       padding: 0
                     }}
                     title="Auto-discover live active models for this AI endpoint"
@@ -503,6 +514,7 @@ export default function SettingsPage({
 
                 {availableModels && availableModels.length > 0 ? (
                   <select
+                    aria-label="Model"
                     value={availableModels.includes(aiModel) ? aiModel : '__custom__'}
                     onChange={(e) => {
                       if (e.target.value !== '__custom__') {
@@ -520,19 +532,15 @@ export default function SettingsPage({
                 ) : (
                   <input
                     type="text"
+                    aria-label="Model"
                     value={aiModel}
                     onChange={(e) => setAiModel(e.target.value)}
-                    placeholder="openai/gpt-oss-120b, gpt-4o, qwen/qwen3.6-27b"
+                    placeholder={aiProvider === 'azure_openai' ? 'Your deployment name' : (providerPreset.defaultModel || 'Model id')}
                     style={{ width: '100%', padding: '9px 12px', background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', color: '#A7F3D0', borderRadius: '8px', fontSize: '0.82rem', fontFamily: 'monospace' }}
                   />
                 )}
                 <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '6px' }}>
-                  {(aiProvider === 'openai'
-                    ? ['gpt-4o', 'gpt-4o-mini', 'o1-mini']
-                    : aiProvider === 'ollama'
-                      ? ['llama3.2', 'qwen2.5-coder', 'mistral', 'deepseek-r1']
-                      : ['openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'qwen/qwen3.6-27b']
-                  ).map((preset) => (
+                  {providerPreset.models.map((preset) => (
                     <button
                       key={preset}
                       type="button"
@@ -562,24 +570,33 @@ export default function SettingsPage({
               </label>
               <input
                 type="text"
+                aria-label="API Base URL"
                 value={aiBaseUrl}
                 onChange={(e) => setAiBaseUrl(e.target.value)}
-                placeholder="https://api.openai.com/v1"
+                readOnly={providerPreset.fixedBaseUrl}
+                placeholder={providerPreset.baseUrlPlaceholder}
                 style={{ width: '100%', padding: '9px 12px', background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', color: '#FFFFFF', borderRadius: '8px', fontSize: '0.82rem', fontFamily: 'monospace' }}
               />
+              {providerPreset.fixedBaseUrl && (
+                <p className="zq-field-hint">Claude is only called at Anthropic&apos;s own endpoint.</p>
+              )}
+              {aiProvider === 'azure_openai' && (
+                <p className="zq-field-hint">Your resource&apos;s v1 endpoint, ending in /openai/v1. The model is your deployment name.</p>
+              )}
             </div>
 
             {/* API Key Input */}
             <div style={{ marginBottom: '16px' }}>
               <label style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: 600 }}>
-                Enterprise API Key (`sk-...` or Azure Key)
+                API Key
               </label>
               <div style={{ position: 'relative' }}>
                 <input
                   type={showKey ? "text" : "password"}
+                  aria-label="API Key"
                   value={aiApiKey}
                   onChange={(e) => setAiApiKey(e.target.value)}
-                  placeholder="sk-proj-xxxxxxxxxxxxxxxxxxxxxxxx"
+                  placeholder={providerPreset.keyPlaceholder}
                   style={{ width: '100%', padding: '9px 40px 9px 12px', background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', color: '#F8FAFC', borderRadius: '8px', fontSize: '0.82rem', fontFamily: 'monospace' }}
                 />
                 <button

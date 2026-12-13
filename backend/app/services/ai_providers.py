@@ -70,7 +70,8 @@ PROVIDERS: Dict[str, ProviderSpec] = {
             label="Azure OpenAI",
             api=OPENAI_API,
             base_url="",
-            default_model="gpt-4o-mini",
+            # The model is the customer's own deployment name: there is no default to guess.
+            default_model="",
             fallback_models=("gpt-4o", "gpt-4o-mini", "gpt-35-turbo"),
             key_header="api-key",
         ),

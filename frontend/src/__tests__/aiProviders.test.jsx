@@ -1,0 +1,163 @@
+import React from 'react';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import process from 'node:process';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import SettingsPage from '../pages/SettingsPage';
+import AiChatWindow from '../components/AiChatWindow';
+import { AI_PROVIDERS, formatAiProviderLabel, getAiProvider } from '../utils/aiProviders';
+
+vi.mock('../api/client', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, apiFetch: vi.fn() };
+});
+
+import { apiFetch } from '../api/client';
+
+const json = (body, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status }));
+
+const SAVED_GROQ = {
+  enabled: true,
+  provider: 'groq',
+  base_url: 'https://api.groq.com/openai/v1',
+  api_key_configured: true,
+  masked_api_key: 'gsk_abc...wxyz',
+  model_name: 'openai/gpt-oss-120b',
+  auto_heal: true,
+  ready: true,
+};
+
+function server({ aiConfig = SAVED_GROQ, save = null } = {}) {
+  const posts = [];
+  apiFetch.mockImplementation((input, init = {}) => {
+    const url = String(input);
+    if (init.method === 'POST') posts.push({ url, body: JSON.parse(init.body || '{}') });
+    if (url === '/api/v1/settings/ai-config' && init.method === 'POST') {
+      return save ? save(JSON.parse(init.body)) : json({ ...aiConfig, ...JSON.parse(init.body), masked_api_key: 'sk-ant-...9999' });
+    }
+    if (url === '/api/v1/settings/ai-config') return json(aiConfig);
+    if (url.endsWith('/ai-config/verify')) return json({ success: true, latency_ms: 812, model: 'claude-opus-5-5', message: 'ok' });
+    if (url === '/api/v1/system/status') return json({ version: '2.1.0', ready: true });
+    return json({});
+  });
+  return posts;
+}
+
+async function renderSettings() {
+  const triggerToast = vi.fn();
+  render(<SettingsPage triggerToast={triggerToast} retentionDays={7} setRetentionDays={vi.fn()} handlePurgeMetrics={vi.fn()} />);
+  await waitFor(() => expect(screen.getByLabelText('AI provider')).toHaveValue('groq'));
+  return triggerToast;
+}
+
+// Issue #75, item 29 part B: the Settings page offers the providers the server supports (part A, #130).
+describe('AI providers', () => {
+  it('match the server list: ids, endpoints and default models', () => {
+    const backend = readFileSync(resolve(process.cwd(), '../backend/app/services/ai_providers.py'), 'utf8');
+    const serverIds = [...backend.matchAll(/^\s+id="([a-z_]+)",/gm)].map((m) => m[1]);
+    expect(AI_PROVIDERS.map((p) => p.id).sort()).toEqual(serverIds.sort());
+    for (const preset of AI_PROVIDERS) {
+      const anthropicUrl = backend.match(/^ANTHROPIC_BASE_URL = "(.+)"/m)[1];
+      const block = backend.split(`id="${preset.id}",`)[1].split('ProviderSpec(')[0]
+        .replace('base_url=ANTHROPIC_BASE_URL', `base_url="${anthropicUrl}"`);
+      expect(block).toContain(`default_model="${preset.defaultModel}"`);
+      expect(block).toContain(`base_url=${preset.baseUrl ? `"${preset.baseUrl}"` : '""'}`);
+    }
+  });
+
+  it('name the model that answers in the copilot chat', () => {
+    expect(formatAiProviderLabel('anthropic', 'claude-sonnet-5-5')).toBe('Claude (claude-sonnet-5-5)');
+    expect(formatAiProviderLabel('anthropic', '')).toBe('Claude (claude-opus-5-5)');
+    expect(formatAiProviderLabel('groq', 'openai/gpt-oss-120b')).toBe('Groq (openai/gpt-oss-120b)');
+    expect(getAiProvider('something-old').id).toBe('openai_compatible');
+  });
+});
+
+describe('Settings: Bring Your Own AI', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('offers Claude with Anthropic’s endpoint, which cannot be edited, and its models', async () => {
+    server();
+    await renderSettings();
+    const options = [...screen.getByLabelText('AI provider').querySelectorAll('option')].map((o) => o.value);
+    expect(options).toEqual(['groq', 'openai', 'anthropic', 'azure_openai', 'ollama', 'openai_compatible']);
+
+    fireEvent.change(screen.getByLabelText('AI provider'), { target: { value: 'anthropic' } });
+    const baseUrl = screen.getByLabelText('API Base URL');
+    expect(baseUrl).toHaveValue('https://api.anthropic.com');
+    expect(baseUrl).toHaveAttribute('readonly');
+    expect(screen.getByLabelText('Model')).toHaveValue('claude-opus-5-5');
+    for (const model of ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']) {
+      expect(screen.getByRole('button', { name: model })).toBeInTheDocument();
+    }
+    expect(screen.getByLabelText('API Key')).toHaveAttribute('placeholder', 'sk-ant-...');
+    expect(screen.getByText(/only called at Anthropic/)).toBeInTheDocument();
+  });
+
+  it('clears the saved key when the provider changes, so it is entered for the new one', async () => {
+    server();
+    await renderSettings();
+    expect(screen.getByLabelText('API Key')).toHaveValue('gsk_abc...wxyz');
+    fireEvent.change(screen.getByLabelText('AI provider'), { target: { value: 'anthropic' } });
+    expect(screen.getByLabelText('API Key')).toHaveValue('');
+  });
+
+  it('does not test a connection with the masked saved key', async () => {
+    const posts = server();
+    const toast = await renderSettings();
+    fireEvent.click(screen.getByRole('button', { name: /Verify AI Key/i }));
+    expect(toast).toHaveBeenCalledWith(expect.stringMatching(/Enter the API key again/), 'warning');
+    expect(posts.filter((p) => p.url.endsWith('/verify'))).toEqual([]);
+  });
+
+  it('tests Claude with the provider named, and saves it', async () => {
+    const posts = server();
+    const toast = await renderSettings();
+    fireEvent.change(screen.getByLabelText('AI provider'), { target: { value: 'anthropic' } });
+    fireEvent.change(screen.getByLabelText('API Key'), { target: { value: 'sk-ant-new-key' } });
+
+    fireEvent.click(screen.getByRole('button', { name: /Verify AI Key/i }));
+    await waitFor(() => expect(posts.some((p) => p.url.endsWith('/verify'))).toBe(true));
+    expect(posts.find((p) => p.url.endsWith('/verify')).body).toEqual({
+      api_key: 'sk-ant-new-key',
+      base_url: 'https://api.anthropic.com',
+      model_name: 'claude-opus-5-5',
+      provider: 'anthropic',
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Save AI Settings/i }));
+    await waitFor(() => expect(toast).toHaveBeenCalledWith('Enterprise AI settings saved!', 'success'));
+    const saved = posts.find((p) => p.url === '/api/v1/settings/ai-config').body;
+    expect(saved).toMatchObject({ provider: 'anthropic', base_url: 'https://api.anthropic.com', api_key: 'sk-ant-new-key' });
+    // The key field shows the masked key the server returned, not the key itself.
+    await waitFor(() => expect(screen.getByLabelText('API Key')).toHaveValue('sk-ant-...9999'));
+  });
+
+  it('says why the server refused the settings', async () => {
+    server({ save: () => json({ detail: 'Azure OpenAI needs the v1 endpoint of your resource' }, 400) });
+    const toast = await renderSettings();
+    fireEvent.change(screen.getByLabelText('AI provider'), { target: { value: 'azure_openai' } });
+    expect(screen.getByLabelText('API Base URL')).toHaveAttribute('placeholder', 'https://<resource>.openai.azure.com/openai/v1');
+    fireEvent.click(screen.getByRole('button', { name: /Save AI Settings/i }));
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith('AI settings not saved: Azure OpenAI needs the v1 endpoint of your resource', 'error'),
+    );
+  });
+});
+
+describe('Copilot chat', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.HTMLElement.prototype.scrollIntoView = vi.fn();
+  });
+
+  it('names the provider and model that answer', async () => {
+    server({ aiConfig: { ...SAVED_GROQ, provider: 'anthropic', model_name: 'claude-sonnet-5-5', masked_api_key: 'sk-ant-...1234' } });
+    render(<AiChatWindow clusters={[]} triggerToast={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'AI SRE Copilot' }));
+    expect(await screen.findByText('Claude (claude-sonnet-5-5)')).toBeInTheDocument();
+  });
+});

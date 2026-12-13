@@ -253,8 +253,8 @@ const FAQ_DATA = [
     badgeBorder: 'rgba(236, 72, 153, 0.4)',
     badgeText: '#F472B6',
     question: 'Which LLM models power the Autonomous AI SRE Copilot?',
-    tags: ['groq', 'llama3', 'kimi', 'openai', 'llm', 'copilot', 'models'],
-    answer: `ZELQORA features a resilient multi-provider AI Gateway that supports **Groq LLaMA 3.3 70B Versatile**, **Moonshot Kimi K2**, **OpenAI GPT-4o**, and **DeepSeek R1**. If API keys are absent or an external provider rate limits, ZELQORA automatically switches to its local **Built-in SRE Reasoning Engine** with zero external dependencies.`
+    tags: ['claude', 'anthropic', 'openai', 'azure', 'groq', 'ollama', 'llm', 'copilot', 'models', 'api key'],
+    answer: `The model your organization chooses, with your own API key (Settings > Bring Your Own AI): **Claude** (Anthropic), **OpenAI**, **Azure OpenAI**, **Groq**, a self-hosted **Ollama**, or any OpenAI-compatible service such as Mistral, DeepSeek or OpenRouter. Usage is billed to your key by that provider. Without a key, or when the provider fails or rate limits, ZELQORA answers with its **Built-in SRE Reasoning Engine**, which needs no external service.`
   },
   {
     id: 'ai-privacy-and-logs',
