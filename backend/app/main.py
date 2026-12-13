@@ -274,7 +274,7 @@ tags_metadata = [
     },
     {
         "name": "operations",
-        "description": "GitOps Drift Sentinel, CIS Benchmark Security Audits, and FinOps Cloud Cost Optimization.",
+        "description": "GitOps Drift Sentinel, pod security checks (Pod Security Standards), and FinOps Cloud Cost Optimization.",
     },
     {
         "name": "reports",

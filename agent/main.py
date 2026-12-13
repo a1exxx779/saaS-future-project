@@ -22,7 +22,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 
-AGENT_VERSION = "1.7.0"
+AGENT_VERSION = "1.8.0"
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("zelqora-agent")
@@ -602,8 +602,10 @@ def collect_cluster_telemetry(cluster_name: str):
         if phase in ["Succeeded", "Completed"]:
             continue
 
-        if len(security_findings) < 50:
-            security_findings.extend(_extract_pod_security_findings(pod_name, ns, spec, containers))
+        # Every pod is checked; the cap below keeps the most severe findings.
+        security_findings.extend(
+            _extract_pod_security_findings(pod_name, ns, spec, containers + (spec.get("initContainers") or []))
+        )
 
         # Combine standard containerStatuses and initContainerStatuses
         all_containers = status.get("containerStatuses", []) + status.get("initContainerStatuses", [])
@@ -777,24 +779,42 @@ def collect_cluster_telemetry(cluster_name: str):
         "deployments": deployments[:500],
         "configmaps": configmaps[:500],
         "pvcs": pvcs[:1000],
-        "security_findings": security_findings[:50],
+        "security_findings": most_severe_findings(security_findings),
         "permissions": agent_permissions(),
         "pushed_at": datetime.now(timezone.utc).isoformat()
     }
 
 
+# Each check, the standard it comes from, and its id. Only the Pod Security Standards ones belong to a published
+# framework (https://kubernetes.io/docs/concepts/security/pod-security-standards/); the rest are ZELQORA best practice.
+PSS_BASELINE = "Pod Security Standards (Baseline)"
+PSS_RESTRICTED = "Pod Security Standards (Restricted)"
+BEST_PRACTICE = "ZELQORA best practice"
+_SEVERITY_ORDER = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
+MAX_SECURITY_FINDINGS = 50
+
+
+def most_severe_findings(findings: list[dict], limit: int = MAX_SECURITY_FINDINGS) -> list[dict]:
+    """The `limit` most severe findings, in their original order within a severity, so a cap keeps the critical ones."""
+    return sorted(findings, key=lambda f: _SEVERITY_ORDER.get(str(f.get("severity", "")).upper(), 4))[:limit]
+
+
 def _extract_pod_security_findings(pod_name: str, ns: str, spec: dict, containers: list) -> list[dict]:
-    """Extracts Pod Security Standards (PSS) and CIS Benchmark findings from a live PodSpec."""
+    """Pod Security Standards and best-practice findings for one pod, from its live PodSpec.
+
+    `containers` should include init containers: the standards apply to them too.
+    """
     findings = []
     pod_sc = spec.get("securityContext") or {}
 
-    def _add(severity: str, check_id: str, category: str, description: str, recommendation: str, container: str = "pod") -> None:
+    def _add(severity: str, check_id: str, standard: str, category: str, description: str, recommendation: str, container: str = "pod") -> None:
         findings.append({
             "pod_name": pod_name,
             "namespace": ns,
             "container_name": container,
             "severity": severity,
             "check_id": check_id,
+            "standard": standard,
             "category": category,
             "description": description,
             "recommendation": recommendation,
@@ -804,6 +824,7 @@ def _extract_pod_security_findings(pod_name: str, ns: str, spec: dict, container
         _add(
             "CRITICAL",
             "PSS-HOST-NET",
+            PSS_BASELINE,
             "Host Network Sharing",
             f"Pod '{pod_name}' sets hostNetwork=true, bypassing CNI network isolation.",
             "Disable spec.hostNetwork unless running a CNI/ingress daemon.",
@@ -812,10 +833,14 @@ def _extract_pod_security_findings(pod_name: str, ns: str, spec: dict, container
         _add(
             "CRITICAL",
             "PSS-HOST-PID",
+            PSS_BASELINE,
             "Host PID Sharing",
             f"Pod '{pod_name}' sets hostPID=true, exposing host processes to containers.",
             "Set spec.hostPID: false to enforce PID namespace isolation.",
         )
+
+    # Windows containers don't use runAsUser / runAsNonRoot (they have runAsUserName).
+    is_windows = str((spec.get("os") or {}).get("name") or "").lower() == "windows"
 
     for c in containers:
         if not isinstance(c, dict):
@@ -825,22 +850,39 @@ def _extract_pod_security_findings(pod_name: str, ns: str, spec: dict, container
         if c_sc.get("privileged") is True:
             _add(
                 "CRITICAL",
-                "CIS-5.2.1",
+                "PSS-PRIVILEGED",
+                PSS_BASELINE,
                 "Privileged Container",
                 f"Container '{c_name}' in '{pod_name}' runs in privileged mode with full host kernel capabilities.",
                 "Set securityContext.privileged: false and drop unnecessary capabilities.",
                 container=c_name,
             )
 
-        run_as_user = c_sc.get("runAsUser", pod_sc.get("runAsUser"))
-        run_as_non_root = c_sc.get("runAsNonRoot", pod_sc.get("runAsNonRoot"))
-        if run_as_user == 0 or run_as_non_root is False:
+        # The container's own setting wins over the pod's.
+        run_as_user = c_sc["runAsUser"] if "runAsUser" in c_sc else pod_sc.get("runAsUser")
+        run_as_non_root = c_sc["runAsNonRoot"] if "runAsNonRoot" in c_sc else pod_sc.get("runAsNonRoot")
+        if is_windows:
+            pass
+        elif run_as_user == 0:
             _add(
                 "HIGH",
-                "CIS-5.2.6",
+                "PSS-RUN-AS-NON-ROOT",
+                PSS_RESTRICTED,
                 "Root User Execution",
-                f"Container '{c_name}' in '{pod_name}' allows UID 0 (root) execution.",
-                "Enforce securityContext.runAsNonRoot: true and a non-zero runAsUser UID.",
+                f"Container '{c_name}' in '{pod_name}' runs as root (runAsUser: 0).",
+                "Set securityContext.runAsUser to a non-zero UID and runAsNonRoot: true.",
+                container=c_name,
+            )
+        elif not (isinstance(run_as_user, int) and run_as_user > 0) and run_as_non_root is not True:
+            # Neither setting: the container runs as its image's USER, which is root unless the image says otherwise.
+            _add(
+                "MEDIUM",
+                "PSS-RUN-AS-NON-ROOT",
+                PSS_RESTRICTED,
+                "Root User Execution",
+                f"Container '{c_name}' in '{pod_name}' may run as root: it sets neither runAsNonRoot: true nor a "
+                "non-zero runAsUser, so it runs as its image's user, which is often root.",
+                "Set securityContext.runAsNonRoot: true (Kubernetes then refuses to start it as root) and a non-zero runAsUser.",
                 container=c_name,
             )
 
@@ -849,7 +891,8 @@ def _extract_pod_security_findings(pod_name: str, ns: str, spec: dict, container
         if not lims.get("cpu") or not lims.get("memory"):
             _add(
                 "MEDIUM",
-                "CIS-5.1",
+                "ZQ-RESOURCE-LIMITS",
+                BEST_PRACTICE,
                 "Missing Resource Limits",
                 f"Container '{c_name}' in '{pod_name}' lacks strict CPU or memory limits.",
                 "Define explicit resources.limits.cpu and resources.limits.memory to prevent noisy-neighbor DoS.",
@@ -862,7 +905,8 @@ def _extract_pod_security_findings(pod_name: str, ns: str, spec: dict, container
             if ":" not in tag_part or tag_part.endswith(":latest"):
                 _add(
                     "MEDIUM",
-                    "PSS-IMG-TAG",
+                    "ZQ-IMAGE-TAG",
+                    BEST_PRACTICE,
                     "Mutable Image Tag",
                     f"Container '{c_name}' in '{pod_name}' uses mutable image '{image}' (:latest or untagged).",
                     "Pin container images to immutable release tags or SHA256 digests.",

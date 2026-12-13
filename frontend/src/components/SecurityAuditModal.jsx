@@ -109,7 +109,10 @@ export default function SecurityAuditModal({ onClose }) {
                         {item.severity}
                       </span>
                     </td>
-                    <td style={{ fontWeight: 600, color: 'var(--accent-cyan)' }}>{item.category}</td>
+                    <td>
+                      <div style={{ fontWeight: 600, color: 'var(--accent-cyan)' }}>{item.category}</div>
+                      {item.standard ? <div className="zq-text-muted">{item.standard}</div> : null}
+                    </td>
                     <td>
                       <div style={{ fontWeight: 600 }}>{item.resource}</div>
                       <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>ns: {item.namespace}</span>

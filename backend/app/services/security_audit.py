@@ -3,6 +3,33 @@ import logging
 
 logger = logging.getLogger("security_audit")
 
+PSS_BASELINE = "Pod Security Standards (Baseline)"
+PSS_RESTRICTED = "Pod Security Standards (Restricted)"
+BEST_PRACTICE = "ZELQORA best practice"
+TRIVY = "Trivy image scan"
+
+# What each check really is: (id, standard). Agents before 1.8.0 send the old ids, some of which claimed CIS
+# Benchmark sections the checks don't implement; they are shown under the current id and standard.
+_CHECKS = {
+    "PSS-HOST-NET": ("PSS-HOST-NET", PSS_BASELINE),
+    "PSS-HOST-PID": ("PSS-HOST-PID", PSS_BASELINE),
+    "PSS-PRIVILEGED": ("PSS-PRIVILEGED", PSS_BASELINE),
+    "CIS-5.2.1": ("PSS-PRIVILEGED", PSS_BASELINE),
+    "PSS-RUN-AS-NON-ROOT": ("PSS-RUN-AS-NON-ROOT", PSS_RESTRICTED),
+    "CIS-5.2.6": ("PSS-RUN-AS-NON-ROOT", PSS_RESTRICTED),
+    "ZQ-RESOURCE-LIMITS": ("ZQ-RESOURCE-LIMITS", BEST_PRACTICE),
+    "CIS-5.1": ("ZQ-RESOURCE-LIMITS", BEST_PRACTICE),
+    "ZQ-IMAGE-TAG": ("ZQ-IMAGE-TAG", BEST_PRACTICE),
+    "PSS-IMG-TAG": ("ZQ-IMAGE-TAG", BEST_PRACTICE),
+    "TRIVY_CVE": ("TRIVY_CVE", TRIVY),
+}
+
+
+def classify_check(check_id: object) -> tuple[str, str]:
+    """The current id and the standard of an agent check; an unknown id keeps its name and counts as best practice."""
+    raw = str(check_id or "").strip() or "UNKNOWN"
+    return _CHECKS.get(raw, (raw, BEST_PRACTICE))
+
 
 def _parse_raw_telemetry(cluster: object) -> dict:
     """Safely decodes ClusterDB.raw_telemetry_json if present."""
@@ -17,7 +44,7 @@ def _parse_raw_telemetry(cluster: object) -> dict:
 
 
 def _extract_raw_security_findings(cluster: object) -> list[dict]:
-    """Extracts pre-collected PSS/CIS security findings from cluster attributes or raw_telemetry_json."""
+    """Extracts the security findings the agent collected, from cluster attributes or raw_telemetry_json."""
     direct = getattr(cluster, "security_findings", None)
     if isinstance(direct, list):
         return [f for f in direct if isinstance(f, dict)]
@@ -42,7 +69,7 @@ def _issue_field(issue: object, key: str, default: object) -> object:
 
 
 def run_cluster_security_audit(clusters: list) -> dict:
-    """Scans running cluster container images and PodSpecs for PSS/CIS risks, root users, and missing limits."""
+    """Builds the security report from the agent's pod checks (Pod Security Standards and best practice) and issues."""
     findings = []
 
     if not clusters:
@@ -70,17 +97,18 @@ def run_cluster_security_audit(clusters: list) -> dict:
             sev = str(pf.get("severity", "MEDIUM")).upper()
             if sev not in ("CRITICAL", "HIGH", "MEDIUM"):
                 sev = "MEDIUM"
-            check_id = pf.get("check_id", "PSS")
-            category = pf.get("category", "Pod Security Standards")
+            check_id, standard = classify_check(pf.get("check_id"))
+            category = pf.get("category") or "Pod security check"
             findings.append({
                 "id": f"pss-{idx + 1:02d}-{f_idx + 1:02d}",
                 "severity": sev,
                 "category": category,
                 "check_id": check_id,
+                "standard": standard,
                 "cluster_name": c_name,
                 "namespace": ns,
                 "resource": f"pod/{p_name}",
-                "title": pf.get("title") or f"{check_id}: {category} on {p_name}",
+                "title": pf.get("title") or f"{category} on {p_name}",
                 "description": pf.get("description", "Pod Security Standard violation detected."),
                 "remediation": pf.get("recommendation") or pf.get("remediation") or "Apply restricted Pod Security Standards.",
             })
