@@ -35,6 +35,9 @@ class ProviderSpec:
     local: bool = False
     # Azure OpenAI takes the key in an `api-key` header; the others take `Authorization: Bearer`.
     key_header: str = "bearer"
+    # Serves OpenAI's reasoning models (GPT-5, the o-series): they take `max_completion_tokens` instead of
+    # `max_tokens`, accept only the default temperature and think before they answer, so calls wait longer.
+    reasoning_models: bool = False
 
 
 PROVIDERS: Dict[str, ProviderSpec] = {
@@ -55,6 +58,7 @@ PROVIDERS: Dict[str, ProviderSpec] = {
             base_url="https://api.openai.com/v1",
             default_model="gpt-4o-mini",
             fallback_models=("gpt-4o", "gpt-4o-mini", "gpt-4-turbo", "o1-preview", "o3-mini"),
+            reasoning_models=True,
         ),
         ProviderSpec(
             id="anthropic",
@@ -74,6 +78,7 @@ PROVIDERS: Dict[str, ProviderSpec] = {
             default_model="",
             fallback_models=("gpt-4o", "gpt-4o-mini", "gpt-35-turbo"),
             key_header="api-key",
+            reasoning_models=True,
         ),
         ProviderSpec(
             id="ollama",

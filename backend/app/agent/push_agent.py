@@ -19,10 +19,11 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
-AGENT_VERSION = "1.9.0"
+AGENT_VERSION = "1.9.1"
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("zelqora-agent")
@@ -841,30 +842,116 @@ def _trivy_rank(sev: str) -> int:
     return TRIVY_SEVERITIES.index(sev) if sev in TRIVY_SEVERITIES else len(TRIVY_SEVERITIES)
 
 
-def read_trivy_operator_resource(plural: str, cluster_scoped: bool = False) -> tuple[list[dict], str]:
-    """The items of one Trivy Operator report type and why they could not be read: ok, not_installed, forbidden or error."""
-    args = ["get", f"{plural}.{TRIVY_OPERATOR_GROUP}", "-o", "json"]
-    if not cluster_scoped:
-        args.insert(2, "-A")
+# Reports are listed a page at a time and each is cut down to what the summary uses before the next page is read, so
+# memory stays bounded however many images the cluster runs (a vulnerability report lists every CVE of its image).
+TRIVY_PAGE_SIZE = 20
+TRIVY_MAX_PAGES = 500
+TRIVY_READ_SECONDS = 120
+
+
+def _kubectl_raw_json(path: str, timeout: float) -> tuple[dict | None, str]:
+    """`kubectl get --raw <path>` as a dict, and ok, not_installed, forbidden or error."""
     try:
-        res = _kubectl(args, timeout=30)
+        res = _kubectl(["get", "--raw", path], timeout=timeout)
     except (subprocess.TimeoutExpired, OSError) as exc:
-        logger.warning("Could not read Trivy Operator %s: %s", plural, exc)
-        return [], "error"
+        logger.warning("Could not read %s: %s", path, exc)
+        return None, "error"
     if res.returncode != 0:
         err = (res.stderr or "").strip()
         lowered = err.lower()
-        if "doesn't have a resource type" in lowered or "could not find the requested resource" in lowered:
-            return [], "not_installed"
+        if "notfound" in lowered or "could not find the requested resource" in lowered or "404" in lowered:
+            return None, "not_installed"
         if "forbidden" in lowered:
-            return [], "forbidden"
-        logger.warning("Could not read Trivy Operator %s: %s", plural, err[:300])
-        return [], "error"
+            return None, "forbidden"
+        logger.warning("Could not read %s: %s", path, err[:300])
+        return None, "error"
     try:
-        items = json.loads(res.stdout or "{}").get("items") or []
-    except (ValueError, AttributeError):
-        return [], "error"
-    return [item for item in items if isinstance(item, dict)], "ok"
+        data = json.loads(res.stdout or "")
+    except ValueError:
+        return None, "error"
+    return (data, "ok") if isinstance(data, dict) else (None, "error")
+
+
+def _trivy_api_version() -> tuple[str | None, str]:
+    """The version of Trivy Operator's API group the cluster prefers (v1alpha1 today), or why it can't be read."""
+    data, status = _kubectl_raw_json(f"/apis/{TRIVY_OPERATOR_GROUP}", timeout=15)
+    if data is None:
+        return None, status
+    version = str((data.get("preferredVersion") or {}).get("version") or "")
+    return (version, "ok") if version else (None, "not_installed")
+
+
+def _slim_vulnerability_report(item: dict) -> dict:
+    report = item.get("report") or {}
+    vulns = [v for v in (report.get("vulnerabilities") or []) if isinstance(v, dict)]
+    vulns.sort(key=lambda v: (_trivy_rank(_trivy_severity(v.get("severity"))), -_score(v.get("score"))))
+    return {
+        "metadata": item.get("metadata") or {},
+        "report": {
+            "artifact": report.get("artifact") or {},
+            "registry": report.get("registry") or {},
+            "summary": report.get("summary") or {},
+            "vulnerabilities": vulns[:MAX_TRIVY_CVES_PER_IMAGE],
+        },
+    }
+
+
+def _slim_config_audit_report(item: dict) -> dict:
+    checks = (item.get("report") or {}).get("checks") or []
+    return {
+        "metadata": item.get("metadata") or {},
+        "report": {"checks": [c for c in checks if isinstance(c, dict) and c.get("success") is False]},
+    }
+
+
+def _slim_compliance_report(item: dict) -> dict:
+    # The detailed report (every resource checked) is left out: only the summary is sent.
+    status = item.get("status") or {}
+    return {
+        "metadata": {"name": (item.get("metadata") or {}).get("name")},
+        "spec": {"compliance": (item.get("spec") or {}).get("compliance") or {}},
+        "status": {
+            "totalCounts": status.get("totalCounts"),
+            "summary": status.get("summary"),
+            "summaryReport": {"controlCheck": (status.get("summaryReport") or {}).get("controlCheck") or []},
+        },
+    }
+
+
+_TRIVY_SLIM = {
+    "vulnerabilityreports": _slim_vulnerability_report,
+    "configauditreports": _slim_config_audit_report,
+    "clustercompliancereports": _slim_compliance_report,
+}
+
+
+def read_trivy_operator_resource(plural: str) -> tuple[list[dict], str]:
+    """The items of one Trivy Operator report type, in every namespace, cut down to what the summary uses, and why
+    they could not be read: ok, not_installed, forbidden or error."""
+    version, status = _trivy_api_version()
+    if version is None:
+        return [], status
+    slim = _TRIVY_SLIM.get(plural, lambda item: item)
+    base = f"/apis/{TRIVY_OPERATOR_GROUP}/{version}/{plural}?limit={TRIVY_PAGE_SIZE}"
+    deadline = time.monotonic() + TRIVY_READ_SECONDS
+    items: list[dict] = []
+    token = ""
+    for _ in range(TRIVY_MAX_PAGES):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            logger.warning("Reading Trivy Operator %s took longer than %ss; skipped this time.", plural, TRIVY_READ_SECONDS)
+            return [], "error"
+        path = base + (f"&continue={urllib.parse.quote(token, safe='')}" if token else "")
+        page, status = _kubectl_raw_json(path, timeout=min(30.0, remaining))
+        if page is None:
+            return [], status
+        items.extend(slim(item) for item in (page.get("items") or []) if isinstance(item, dict))
+        del page["items"]  # each page is dropped before the next is read
+        token = str((page.get("metadata") or {}).get("continue") or "")
+        if not token:
+            return items, "ok"
+    logger.warning("Trivy Operator %s has more than %s pages; skipped this time.", plural, TRIVY_MAX_PAGES)
+    return [], "error"
 
 
 def _report_owner(item: dict) -> dict:
@@ -987,7 +1074,7 @@ def collect_trivy_operator_reports(now: float | None = None) -> dict:
         return _TRIVY_OPERATOR_CACHE["data"]
     vuln_items, vuln_status = read_trivy_operator_resource("vulnerabilityreports")
     audit_items, audit_status = read_trivy_operator_resource("configauditreports")
-    compliance_items, compliance_status = read_trivy_operator_resource("clustercompliancereports", cluster_scoped=True)
+    compliance_items, compliance_status = read_trivy_operator_resource("clustercompliancereports")
     data = {
         "collected_at": datetime.now(timezone.utc).isoformat(),
         "vulnerabilities": {"status": vuln_status, **summarize_vulnerability_reports(vuln_items)},

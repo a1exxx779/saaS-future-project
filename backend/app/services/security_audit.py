@@ -1,5 +1,6 @@
 import json
 import logging
+import math
 
 from app.services.trivy_operator import (
     compliance_entries,
@@ -30,6 +31,46 @@ _CHECKS = {
     "PSS-IMG-TAG": ("ZQ-IMAGE-TAG", BEST_PRACTICE),
     "TRIVY_CVE": ("TRIVY_CVE", TRIVY),
 }
+
+
+# The security score. Each distinct failing check counts once, however many resources fail it: the same missing
+# setting on 100 pods is one problem to fix, not 100. It costs its severity's weight, more the more resources it
+# affects (x1 for one, x2 for ten, x3 for a hundred), and the total penalty P gives a score of 100 * e^(-P / 100):
+# every fix raises it and no fleet sits at a floor. Grades follow the usual A (90+) to F (below 60) scale.
+SEVERITY_WEIGHTS = {"CRITICAL": 10.0, "HIGH": 5.0, "MEDIUM": 2.0, "LOW": 0.5}
+SCORE_SCALE = 100.0
+_GRADES = ((90, "A"), (80, "B"), (70, "C"), (60, "D"))
+_SEVERITY_RANK = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
+MAX_SCORE_BREAKDOWN = 20
+
+
+def security_grade(score: int) -> str:
+    return next((grade for floor, grade in _GRADES if score >= floor), "F")
+
+
+def score_findings(findings: list[dict]) -> tuple[int, list[dict]]:
+    """The score (0 to 100) and what costs it most: one entry per distinct failing check, largest penalty first."""
+    checks: dict[tuple[str, str], dict] = {}
+    for f in findings:
+        severity = str(f.get("severity") or "MEDIUM").upper()
+        if severity not in SEVERITY_WEIGHTS:
+            severity = "MEDIUM"
+        check_id = str(f.get("check_id") or f.get("category") or "UNKNOWN")
+        standard = str(f.get("standard") or "")
+        entry = checks.setdefault(
+            (standard, check_id),
+            {"check_id": check_id, "standard": standard, "title": str(f.get("category") or check_id),
+             "severity": severity, "affected": 0},
+        )
+        entry["affected"] += 1
+        if _SEVERITY_RANK[severity] < _SEVERITY_RANK[entry["severity"]]:
+            entry["severity"] = severity
+    for entry in checks.values():
+        entry["penalty"] = round(SEVERITY_WEIGHTS[entry["severity"]] * (1 + math.log10(entry["affected"])), 1)
+    total = sum(entry["penalty"] for entry in checks.values())
+    score = round(100 * math.exp(-total / SCORE_SCALE))
+    breakdown = sorted(checks.values(), key=lambda e: (-e["penalty"], e["check_id"]))
+    return score, breakdown[:MAX_SCORE_BREAKDOWN]
 
 
 def classify_check(check_id: object) -> tuple[str, str]:
@@ -97,6 +138,7 @@ def run_cluster_security_audit(clusters: list) -> dict:
             "total_images_scanned": 0,
             "scanner_mode": "PSS_AND_RBAC_POSTURE",
             "findings": [],
+            "score_breakdown": [],
             "compliance": [],
             "trivy_operator": [],
         }
@@ -154,8 +196,7 @@ def run_cluster_security_audit(clusters: list) -> dict:
     medium_count = sum(1 for f in findings if f["severity"] == "MEDIUM")
     low_count = sum(1 for f in findings if f["severity"] == "LOW")
 
-    score = max(20, 100 - (critical_count * 20 + high_count * 12 + medium_count * 5))
-    grade = "A+" if score >= 90 else ("B" if score >= 75 else "C")
+    score, breakdown = score_findings(findings)
 
     has_trivy = any(
         f.get("check_id") == "TRIVY_CVE" or "trivy" in str(f.get("category", "")).lower()
@@ -165,7 +206,7 @@ def run_cluster_security_audit(clusters: list) -> dict:
 
     return {
         "security_score": score,
-        "security_grade": grade,
+        "security_grade": security_grade(score),
         "critical_vulnerabilities": critical_count,
         "high_risks": high_count,
         "medium_risks": medium_count,
@@ -177,6 +218,7 @@ def run_cluster_security_audit(clusters: list) -> dict:
         "total_images_scanned": max(len(findings), sum(getattr(c, "total_pods", 0) or 0 for c in clusters)),
         "scanner_mode": "PSS_RBAC_AND_TRIVY" if has_trivy else "PSS_AND_RBAC_POSTURE",
         "findings": findings,
+        "score_breakdown": breakdown,
         "compliance": compliance,
         "trivy_operator": trivy_operator,
     }

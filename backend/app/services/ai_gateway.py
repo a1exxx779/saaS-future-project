@@ -287,6 +287,51 @@ def _get_fallback_models_for_provider(provider: str) -> List[str]:
     return list(stored_provider(provider).fallback_models)
 
 
+# OpenAI's reasoning models think before they answer, and that thinking counts against the token limit: providers
+# that serve them get more time and room (`ProviderSpec.reasoning_models`).
+_REASONING_TIMEOUT = 30.0
+
+
+def _chat_payload(
+    spec: ProviderSpec, model: str, messages: List[Dict[str, Any]], *, temperature: float, max_tokens: Optional[int] = None
+) -> Dict[str, Any]:
+    """An OpenAI-style chat completion request, with the token limit under the name the provider's models accept."""
+    payload: Dict[str, Any] = {"model": model, "messages": messages, "temperature": temperature}
+    if max_tokens is not None:
+        payload["max_completion_tokens" if spec.reasoning_models else "max_tokens"] = max_tokens
+    return payload
+
+
+def _refused_temperature(resp: httpx.Response) -> bool:
+    """True when the provider answered 400 because the model accepts only the default temperature."""
+    if resp.status_code != 400:
+        return False
+    try:
+        error = (resp.json() or {}).get("error")
+    except (ValueError, AttributeError):
+        return False
+    if not isinstance(error, dict):
+        return False
+    return error.get("param") == "temperature" or "temperature" in str(error.get("message") or "").lower()
+
+
+async def _post_chat(
+    client: httpx.AsyncClient, endpoint: str, headers: Dict[str, str], payload: Dict[str, Any]
+) -> httpx.Response:
+    """Sends a chat completion; a model that accepts only the default temperature (the reasoning models) is asked
+    again without one, and `payload` keeps it out of any retry."""
+    resp = await client.post(endpoint, headers=headers, json=payload)
+    if "temperature" in payload and _refused_temperature(resp):
+        payload.pop("temperature")
+        resp = await client.post(endpoint, headers=headers, json=payload)
+    return resp
+
+
+def _reply_text(resp: httpx.Response) -> str:
+    """The answer of a chat completion; empty when the model used its whole token limit thinking."""
+    return str(resp.json()["choices"][0]["message"].get("content") or "").strip()
+
+
 async def _fetch_claude_models(spec: ProviderSpec, api_key: Optional[str]) -> Dict[str, Any]:
     """The Claude models the key can use, the provider's default first (a 404 recovery picks the first)."""
     try:
@@ -343,25 +388,27 @@ async def verify_ai_connection(
     headers = openai_style_headers(spec, api_key)
 
     target_model = model_name or "openai/gpt-oss-120b"
-    payload = {
-        "model": target_model,
-        "messages": [
+    payload = _chat_payload(
+        spec,
+        target_model,
+        [
             {"role": "system", "content": "You are ZELQORA Fleet Intelligence Copilot. Respond with 'PONG' to verify connection."},
             {"role": "user", "content": "PING"},
         ],
-        "max_tokens": 10,
-        "temperature": 0.0,
-    }
+        temperature=0.0,
+        # Only the status is checked; a reasoning model needs room to think before it answers at all.
+        max_tokens=256 if spec.reasoning_models else 10,
+    )
 
     start_t = time.perf_counter()
     try:
         async with safe_async_http_client(
             endpoint,
-            timeout=10.0,
+            timeout=_REASONING_TIMEOUT if spec.reasoning_models else 10.0,
             allow_local_ollama=(spec.local or is_local_ollama_port),
             client_cls=httpx.AsyncClient,
         ) as client:
-            resp = await client.post(endpoint, headers=headers, json=payload)
+            resp = await _post_chat(client, endpoint, headers, payload)
             elapsed_ms = round((time.perf_counter() - start_t) * 1000, 1)
 
             if resp.status_code == 200:
@@ -383,7 +430,7 @@ async def verify_ai_connection(
                     rec = available[0]
                     # Attempt verification with recommended active model
                     payload["model"] = rec
-                    retry_resp = await client.post(endpoint, headers=headers, json=payload)
+                    retry_resp = await _post_chat(client, endpoint, headers, payload)
                     retry_ms = round((time.perf_counter() - start_t) * 1000, 1)
                     if retry_resp.status_code == 200:
                         return {
@@ -626,22 +673,22 @@ async def call_custom_ai_copilot(
     validate_outbound_url(cleaned_base, allow_local_ollama=spec.local)
     endpoint = f"{cleaned_base}/chat/completions"
     headers = openai_style_headers(spec, cfg.get("api_key"))
-    payload = {
-        "model": cfg["model_name"],
-        "messages": [
+    payload = _chat_payload(
+        spec,
+        cfg["model_name"],
+        [
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": user_prompt},
         ],
-        "temperature": 0.1,
-    }
+        temperature=0.1,
+    )
 
     prov_label = cfg.get("provider", "openai").title()
 
     def _diagnosis(resp: httpx.Response, provider_name: str) -> Optional[Dict[str, Any]]:
-        content = resp.json()["choices"][0]["message"]["content"]
-        return _validated_diagnosis(content, provider_name, namespace, pod_name)
+        return _validated_diagnosis(_reply_text(resp), provider_name, namespace, pod_name)
 
-    req_timeout = 12.0 if spec.local else 6.0
+    req_timeout = 12.0 if spec.local else (_REASONING_TIMEOUT if spec.reasoning_models else 6.0)
     try:
         async with safe_async_http_client(
             endpoint,
@@ -649,7 +696,7 @@ async def call_custom_ai_copilot(
             allow_local_ollama=spec.local,
             client_cls=httpx.AsyncClient,
         ) as client:
-            resp = await client.post(endpoint, headers=headers, json=payload)
+            resp = await _post_chat(client, endpoint, headers, payload)
             if resp.status_code == 200:
                 return _diagnosis(resp, f"{prov_label} ({cfg['model_name']})")
             elif resp.status_code == 404:
@@ -660,7 +707,7 @@ async def call_custom_ai_copilot(
                 if models_info.get("models"):
                     cfg["model_name"] = models_info["models"][0]
                     payload["model"] = cfg["model_name"]
-                    retry_resp = await client.post(endpoint, headers=headers, json=payload)
+                    retry_resp = await _post_chat(client, endpoint, headers, payload)
                     if retry_resp.status_code == 200:
                         return _diagnosis(retry_resp, f"{prov_label} ({cfg['model_name']}) [Auto-Recovered]")
                     resp = retry_resp
@@ -759,14 +806,16 @@ async def call_copilot_chat(
         for m in messages[-10:]:
             chat_payload_messages.append({"role": m.get("role", "user"), "content": m.get("content", "")})
 
-        payload = {
-            "model": cfg["model_name"],
-            "messages": chat_payload_messages,
-            "temperature": 0.2,
-            "max_tokens": 900,
-        }
+        payload = _chat_payload(
+            spec,
+            cfg["model_name"],
+            chat_payload_messages,
+            temperature=0.2,
+            # A reasoning model's thinking counts against the limit too.
+            max_tokens=4096 if spec.reasoning_models else 900,
+        )
 
-        chat_timeout = 12.0 if spec.local else 8.0
+        chat_timeout = 12.0 if spec.local else (_REASONING_TIMEOUT if spec.reasoning_models else 8.0)
         provider_display = f"{prov_label.title()} ({cfg['model_name']})"
         try:
             async with safe_async_http_client(
@@ -775,10 +824,9 @@ async def call_copilot_chat(
                 allow_local_ollama=spec.local,
                 client_cls=httpx.AsyncClient,
             ) as client:
-                resp = await client.post(endpoint, headers=headers, json=payload)
-                if resp.status_code == 200:
-                    data = resp.json()
-                    content = data["choices"][0]["message"]["content"]
+                resp = await _post_chat(client, endpoint, headers, payload)
+                content = _reply_text(resp) if resp.status_code == 200 else ""
+                if content:
                     return {
                         "role": "assistant",
                         "content": content,
@@ -794,16 +842,17 @@ async def call_copilot_chat(
                         active_model = available[0]
                         cfg["model_name"] = active_model
                         payload["model"] = active_model
-                        retry_resp = await client.post(endpoint, headers=headers, json=payload)
-                        if retry_resp.status_code == 200:
-                            data = retry_resp.json()
-                            content = data["choices"][0]["message"]["content"]
+                        retry_resp = await _post_chat(client, endpoint, headers, payload)
+                        content = _reply_text(retry_resp) if retry_resp.status_code == 200 else ""
+                        if content:
                             return {
                                 "role": "assistant",
                                 "content": content,
                                 "provider": f"{prov_label.title()} ({active_model}) [Auto-Recovered]",
                                 "model": active_model,
                             }
+                elif resp.status_code == 200:
+                    logger.warning("Custom AI chat returned an empty answer, falling back to built-in copilot.")
                 else:
                     logger.warning(f"Custom AI chat returned HTTP {resp.status_code}, falling back to built-in copilot.")
         except Exception as ex:

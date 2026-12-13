@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import json
+import math
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -126,8 +127,9 @@ def test_security_audit_parses_raw_telemetry_and_critical_counts():
     assert report["high_risks"] == 1
     assert report["medium_risks"] == 1
     assert report["total_findings"] == 3
-    assert report["security_score"] == 100 - (20 + 12 + 5)
-    assert report["security_grade"] == "C"
+    # Three distinct checks on one pod each: critical 10 + high 5 + medium 2.
+    assert report["security_score"] == round(100 * math.exp(-(10 + 5 + 2) / 100)) == 84
+    assert report["security_grade"] == "B"
 
 
 def test_cost_radar_provider_pricing_and_memory_waste():

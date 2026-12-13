@@ -35,3 +35,24 @@ describe('security audit findings (v4 item 13)', () => {
     expect(screen.queryByText(/CIS/)).not.toBeInTheDocument();
   });
 });
+
+describe('security score (v4 item 30)', () => {
+  it('says how the score is counted and which checks cost the most', async () => {
+    apiFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        security_score: 62,
+        security_grade: 'D',
+        findings: [],
+        score_breakdown: [
+          { check_id: 'PSS-PRIVILEGED', title: 'Privileged Container', severity: 'CRITICAL', affected: 5, penalty: 17 },
+          { check_id: 'ZQ-RESOURCE-LIMITS', title: 'Missing Resource Limits', severity: 'MEDIUM', affected: 100, penalty: 6 },
+        ],
+      }),
+    });
+    render(<SecurityAuditModal onClose={vi.fn()} />);
+    await waitFor(() => expect(screen.getByText(/Costs the most/)).toBeInTheDocument());
+    expect(screen.getByText(/Privileged Container \(critical, 5 affected\) · Missing Resource Limits \(medium, 100 affected\)/)).toBeInTheDocument();
+    expect(screen.getByText(/Each failing check counts once/)).toBeInTheDocument();
+  });
+});

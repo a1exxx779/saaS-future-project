@@ -3,6 +3,7 @@ reports in the customer's cluster, the server validates them, and the audit show
 framework."""
 
 import json
+import math
 import subprocess
 import uuid
 from pathlib import Path
@@ -109,18 +110,50 @@ def _done(returncode=0, stdout="", stderr=""):
     return subprocess.CompletedProcess(args=[], returncode=returncode, stdout=stdout, stderr=stderr)
 
 
+GROUP = json.dumps({"kind": "APIGroup", "preferredVersion": {"groupVersion": "aquasecurity.github.io/v1alpha1", "version": "v1alpha1"}})
+
+
+def _api(pages):
+    """A fake `kubectl get --raw`: the API group, then `pages` (path prefix -> list of page dicts) in order."""
+    calls = []
+
+    def kubectl(args, timeout=15):
+        assert args[:2] == ["get", "--raw"] and timeout <= 30
+        path = args[2]
+        calls.append(path)
+        if path == "/apis/aquasecurity.github.io":
+            return _done(0, stdout=GROUP)
+        for prefix, queue in pages.items():
+            if path.startswith(prefix):
+                return _done(0, stdout=json.dumps(queue.pop(0)))
+        return _done(1, stderr="Error from server (NotFound): the server could not find the requested resource")
+
+    return kubectl, calls
+
+
 @pytest.mark.parametrize(
     "stderr, status",
     [
-        ('error: the server doesn\'t have a resource type "vulnerabilityreports"', "not_installed"),
         ("Error from server (NotFound): the server could not find the requested resource", "not_installed"),
         ('Error from server (Forbidden): vulnerabilityreports.aquasecurity.github.io is forbidden: User "x" cannot list', "forbidden"),
         ("Unable to connect to the server: dial tcp: i/o timeout", "error"),
     ],
 )
 def test_a_failed_read_says_why(stderr, status):
-    with patch.object(push_agent, "_kubectl", return_value=_done(1, stderr=stderr)):
+    def kubectl(args, timeout=15):
+        if args[2] == "/apis/aquasecurity.github.io":
+            return _done(0, stdout=GROUP)
+        return _done(1, stderr=stderr)
+
+    with patch.object(push_agent, "_kubectl", side_effect=kubectl):
         assert read_trivy_operator_resource("vulnerabilityreports") == ([], status)
+
+
+def test_without_the_api_group_trivy_operator_is_not_installed():
+    missing = _done(1, stderr="Error from server (NotFound): the server could not find the requested resource")
+    with patch.object(push_agent, "_kubectl", return_value=missing) as kubectl:
+        assert read_trivy_operator_resource("vulnerabilityreports") == ([], "not_installed")
+    assert kubectl.call_count == 1
 
 
 def test_a_read_that_times_out_or_cannot_run_is_an_error():
@@ -131,16 +164,67 @@ def test_a_read_that_times_out_or_cannot_run_is_an_error():
 
 
 def test_unreadable_output_is_an_error():
-    with patch.object(push_agent, "_kubectl", return_value=_done(0, stdout="not json")):
+    def kubectl(args, timeout=15):
+        return _done(0, stdout=GROUP if args[2] == "/apis/aquasecurity.github.io" else "not json")
+
+    with patch.object(push_agent, "_kubectl", side_effect=kubectl):
         assert read_trivy_operator_resource("vulnerabilityreports") == ([], "error")
 
 
-def test_namespaced_reports_are_read_in_every_namespace_and_compliance_cluster_wide():
-    with patch.object(push_agent, "_kubectl", return_value=_done(0, stdout=json.dumps({"items": [{"a": 1}, "junk"]}))) as kubectl:
-        assert read_trivy_operator_resource("vulnerabilityreports") == ([{"a": 1}], "ok")
-        assert kubectl.call_args.args[0] == ["get", "vulnerabilityreports.aquasecurity.github.io", "-A", "-o", "json"]
-        read_trivy_operator_resource("clustercompliancereports", cluster_scoped=True)
-        assert kubectl.call_args.args[0] == ["get", "clustercompliancereports.aquasecurity.github.io", "-o", "json"]
+def test_reports_are_read_a_page_at_a_time_in_the_preferred_version():
+    pages = {
+        "/apis/aquasecurity.github.io/v1alpha1/configauditreports?": [
+            {"items": [_audit_report("a", [_check("KSV001", "HIGH"), _check("KSV002", "LOW", success=True)])], "metadata": {"continue": "tok/1+="}},
+            {"items": [_audit_report("b"), "junk"], "metadata": {}},
+        ]
+    }
+    kubectl, calls = _api(pages)
+    with patch.object(push_agent, "_kubectl", side_effect=kubectl):
+        items, status = read_trivy_operator_resource("configauditreports")
+    assert status == "ok"
+    assert [i["metadata"]["name"] for i in items] == ["replicaset-a", "replicaset-b"]
+    assert calls[1] == "/apis/aquasecurity.github.io/v1alpha1/configauditreports?limit=20"
+    # The continue token is passed back encoded.
+    assert calls[2] == "/apis/aquasecurity.github.io/v1alpha1/configauditreports?limit=20&continue=tok%2F1%2B%3D"
+
+
+def test_each_report_keeps_only_what_the_summary_uses():
+    cves = [{"vulnerabilityID": f"CVE-{i}", "severity": "LOW", "score": i, "description": "x" * 1000} for i in range(40)]
+    cves.append({"vulnerabilityID": "CVE-WORST", "severity": "CRITICAL", "score": 9.8})
+    vuln = {
+        "metadata": {"name": "r", "namespace": "shop", "labels": {"trivy-operator.container.name": "api"}},
+        "report": {"artifact": {"repository": "shop/api", "tag": "1"}, "registry": {"server": "ghcr.io"},
+                   "summary": {"criticalCount": 1, "lowCount": 40}, "vulnerabilities": cves, "os": {"family": "debian"}},
+    }
+    compliance = {**_compliance(), "status": {**_compliance()["status"], "detailReport": {"results": [{"big": "x" * 5000}]}}}
+    pages = {
+        "/apis/aquasecurity.github.io/v1alpha1/vulnerabilityreports?": [{"items": [vuln]}],
+        "/apis/aquasecurity.github.io/v1alpha1/configauditreports?": [{"items": [_audit_report("a", [_check("KSV001", "HIGH"), _check("KSV002", "LOW", success=True)])]}],
+        "/apis/aquasecurity.github.io/v1alpha1/clustercompliancereports?": [{"items": [compliance]}],
+    }
+    kubectl, _ = _api(pages)
+    with patch.object(push_agent, "_kubectl", side_effect=kubectl):
+        [slim_vuln], _ = read_trivy_operator_resource("vulnerabilityreports")
+        [slim_audit], _ = read_trivy_operator_resource("configauditreports")
+        [slim_compliance], _ = read_trivy_operator_resource("clustercompliancereports")
+    kept = slim_vuln["report"]["vulnerabilities"]
+    assert len(kept) == push_agent.MAX_TRIVY_CVES_PER_IMAGE and kept[0]["vulnerabilityID"] == "CVE-WORST"
+    assert "os" not in slim_vuln["report"]
+    assert all(c["success"] is False for c in slim_audit["report"]["checks"])
+    assert "detailReport" not in slim_compliance["status"]
+    # The summaries read from the trimmed reports are the same as from the full ones.
+    assert summarize_vulnerability_reports([slim_vuln]) == summarize_vulnerability_reports([vuln])
+    assert summarize_compliance_reports([slim_compliance]) == summarize_compliance_reports([compliance])
+
+
+def test_a_read_that_never_ends_is_dropped():
+    endless = {"items": [], "metadata": {"continue": "more"}}
+
+    def kubectl(args, timeout=15):
+        return _done(0, stdout=GROUP if args[2] == "/apis/aquasecurity.github.io" else json.dumps(endless))
+
+    with patch.object(push_agent, "_kubectl", side_effect=kubectl), patch.object(push_agent, "TRIVY_MAX_PAGES", 3):
+        assert read_trivy_operator_resource("vulnerabilityreports") == ([], "error")
 
 
 # --- Summaries -----------------------------------------------------------------------------------------------------
@@ -216,9 +300,9 @@ def test_the_read_interval_is_bounded(monkeypatch, raw, expected):
 def test_reports_are_read_again_only_after_the_interval(monkeypatch):
     calls = []
 
-    def fake_read(plural, cluster_scoped=False):
+    def fake_read(plural):
         calls.append(plural)
-        return ([_compliance()] if cluster_scoped else []), "ok"
+        return ([_compliance()] if plural == "clustercompliancereports" else []), "ok"
 
     monkeypatch.setattr(push_agent, "read_trivy_operator_resource", fake_read)
     first = collect_trivy_operator_reports(now=1000.0)
@@ -265,7 +349,7 @@ def test_the_agent_sends_the_summary_with_each_push():
         patch("app.agent.push_agent.fetch_pod_metrics", return_value={}),
     ):
         telemetry = push_agent.collect_cluster_telemetry("c1")
-    assert telemetry["agent_version"] == "1.9.0"
+    assert telemetry["agent_version"] == "1.9.1"
     assert telemetry["trivy_operator"]["vulnerabilities"]["status"] == "not_installed"
 
 
@@ -329,8 +413,8 @@ def test_the_audit_shows_trivy_operator_results_under_their_own_scanner():
 
     assert audit["low_severity_count"] == 2
     assert audit["scanner_mode"] == "PSS_RBAC_AND_TRIVY"
-    # LOW findings don't lower the score: one critical, one medium.
-    assert audit["security_score"] == 100 - 20 - 5
+    # One critical (10), one medium (2) and two low (0.5 each) checks, each on one resource.
+    assert audit["security_score"] == round(100 * math.exp(-(10 + 2 + 0.5 + 0.5) / 100)) == 88
 
 
 def test_the_audit_lists_each_compliance_framework_by_its_name():

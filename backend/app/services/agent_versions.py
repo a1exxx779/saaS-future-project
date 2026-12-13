@@ -27,6 +27,7 @@ _ADDED = [
     ("1.7.0", "Runs only fixes with the server's Ed25519 signature; without its public key it runs none."),
     ("1.8.0", "Security checks find containers that may run as root, include init containers, and name the standard each comes from."),
     ("1.9.0", "Reads Trivy Operator's vulnerability, configuration audit and compliance reports, when it is installed."),
+    ("1.9.1", "Reads Trivy Operator's reports a page at a time, so a cluster with many images doesn't run it out of memory."),
 ]
 
 
