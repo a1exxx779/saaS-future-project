@@ -16,7 +16,26 @@ from app.db.models import (
     save_persisted_setting,
     sync_persisted_setting,
 )
-from app.services.ai_diagnosis import SYSTEM_PROMPT, build_user_prompt, diagnosis_from_llm, parse_llm_diagnosis
+from app.services.ai_diagnosis import (
+    DIAGNOSIS_JSON_SCHEMA,
+    SYSTEM_PROMPT,
+    build_user_prompt,
+    diagnosis_from_llm,
+    parse_llm_diagnosis,
+)
+from app.services.ai_providers import (
+    ANTHROPIC_API,
+    ProviderHTTPError,
+    ProviderSpec,
+    claude_complete,
+    claude_messages,
+    claude_models,
+    get_provider,
+    infer_provider,
+    openai_style_headers,
+    resolve_base_url,
+    stored_provider,
+)
 from app.services.fix_planner import plan_fix
 
 logger = logging.getLogger("ai_gateway")
@@ -71,18 +90,6 @@ def infer_action_type_from_issue(
     return "restart"
 
 
-def _build_ai_headers(api_key: Optional[str] = None) -> Dict[str, str]:
-    """Builds OpenAI-compatible HTTP headers, omitting empty Authorization tokens for air-gapped Ollama."""
-    headers = {
-        "Content-Type": "application/json",
-        "User-Agent": "ZelqoraCopilot/1.0",
-    }
-    clean_key = (api_key or "").strip()
-    if clean_key:
-        headers["Authorization"] = f"Bearer {clean_key}"
-    return headers
-
-
 def _resolve_ai_config(org_id: Optional[str] = None) -> Dict[str, Any]:
     """Resolves the effective AI config for an organization without leaking keys across tenants."""
     clean_org = (org_id or "").strip()
@@ -104,7 +111,7 @@ def is_custom_ai_ready(config: Optional[Dict[str, Any]] = None, org_id: Optional
     cfg = config if config is not None else _resolve_ai_config(org_id)
     if not cfg.get("enabled"):
         return False
-    if (cfg.get("provider") or "").strip().lower() == "ollama":
+    if stored_provider(cfg.get("provider")).local:
         return bool((cfg.get("base_url") or "").strip())
     return bool((cfg.get("api_key") or "").strip())
 
@@ -133,19 +140,26 @@ def get_ai_config(org_id: Optional[str] = None) -> Dict[str, Any]:
 def update_ai_config(
     enabled: bool,
     provider: str = "groq",
-    base_url: str = "https://api.groq.com/openai/v1",
+    base_url: Optional[str] = None,
     api_key: Optional[str] = None,
-    model_name: str = "openai/gpt-oss-120b",
+    model_name: Optional[str] = None,
     auto_heal: Optional[bool] = None,
     org_id: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Updates and persists the enterprise AI gateway settings with SSRF & tenant isolation defenses."""
+    """Updates and persists the enterprise AI gateway settings with SSRF & tenant isolation defenses.
+
+    Raises ValueError for an unknown provider, a URL the provider can't use, or a missing model name. Without a base
+    URL or model the provider's own are used (Claude always uses `ANTHROPIC_BASE_URL`).
+    """
     from urllib.parse import urlparse
 
-    clean_provider = (provider or "groq").strip().lower()
-    default_base = "http://localhost:11434/v1" if clean_provider == "ollama" else "https://api.groq.com/openai/v1"
-    new_base = base_url.rstrip("/") if base_url else default_base
-    validate_outbound_url(new_base, allow_local_ollama=(clean_provider == "ollama"))
+    spec = get_provider(provider or "groq")
+    clean_provider = spec.id
+    new_base = resolve_base_url(spec, base_url)
+    validate_outbound_url(new_base, allow_local_ollama=spec.local)
+    new_model = (model_name or "").strip() or spec.default_model
+    if not new_model:
+        raise ValueError(f"{spec.label} needs a model name.")
 
     if org_id:
         loaded_org_cfg = load_org_setting(org_id, "ai_config", _DEFAULT_AI_CONFIG)
@@ -182,8 +196,7 @@ def update_ai_config(
     target_cfg["base_url"] = new_base
     if has_new_api_key and api_key is not None:
         target_cfg["api_key"] = api_key.strip()
-    default_model = "llama3.2" if clean_provider == "ollama" else "openai/gpt-oss-120b"
-    target_cfg["model_name"] = model_name.strip() if model_name else default_model
+    target_cfg["model_name"] = new_model
     if auto_heal is not None:
         target_cfg["auto_heal"] = bool(auto_heal)
 
@@ -211,19 +224,20 @@ async def fetch_available_models(
     provider: str = "groq",
 ) -> Dict[str, Any]:
     """Dynamically queries the AI provider's /models endpoint to list all available active models."""
-    clean_provider = (provider or "groq").strip().lower()
-    default_base = "http://localhost:11434/v1" if clean_provider == "ollama" else "https://api.groq.com/openai/v1"
-    cleaned_base = (base_url or default_base).rstrip("/")
-    validate_outbound_url(cleaned_base, allow_local_ollama=(clean_provider == "ollama"))
+    spec = stored_provider(provider or "groq")
+    if spec.api == ANTHROPIC_API:
+        return await _fetch_claude_models(spec, api_key)
+    cleaned_base = (base_url or spec.base_url).rstrip("/")
+    validate_outbound_url(cleaned_base, allow_local_ollama=spec.local)
     endpoint = f"{cleaned_base}/models"
 
-    headers = _build_ai_headers(api_key)
+    headers = openai_style_headers(spec, api_key)
 
     try:
         async with safe_async_http_client(
             endpoint,
             timeout=8.0,
-            allow_local_ollama=(clean_provider == "ollama"),
+            allow_local_ollama=spec.local,
             client_cls=httpx.AsyncClient,
         ) as client:
             resp = await client.get(endpoint, headers=headers)
@@ -270,36 +284,63 @@ async def fetch_available_models(
 
 def _get_fallback_models_for_provider(provider: str) -> List[str]:
     """Returns curated fallback models by provider if /models is unreachable."""
-    if provider == "groq":
-        return ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.6-27b", "groq/compound", "groq/compound-mini"]
-    elif provider == "ollama":
-        return ["llama3.2", "qwen2.5-coder", "mistral", "deepseek-r1"]
-    elif provider == "azure_openai":
-        return ["gpt-4o", "gpt-4o-mini", "gpt-35-turbo"]
-    else:
-        return ["gpt-4o", "gpt-4o-mini", "gpt-4-turbo", "o1-preview", "o3-mini"]
+    return list(stored_provider(provider).fallback_models)
+
+
+async def _fetch_claude_models(spec: ProviderSpec, api_key: Optional[str]) -> Dict[str, Any]:
+    """The Claude models the key can use, the provider's default first (a 404 recovery picks the first)."""
+    try:
+        model_ids = await claude_models(api_key or "")
+    except ProviderHTTPError as exc:
+        return {
+            "success": False,
+            "status_code": exc.status_code,
+            "models": list(spec.fallback_models),
+            "message": f"Provider returned HTTP {exc.status_code}.",
+        }
+    except Exception as ex:
+        return {
+            "success": False,
+            "models": list(spec.fallback_models),
+            "message": f"Failed to fetch live models: {str(ex)}",
+        }
+    if spec.default_model in model_ids:
+        model_ids = [spec.default_model] + [m for m in model_ids if m != spec.default_model]
+    return {
+        "success": True,
+        "provider": spec.id,
+        "models": model_ids,
+        "total_models": len(model_ids),
+        "recommended_model": model_ids[0] if model_ids else spec.default_model,
+    }
 
 
 async def verify_ai_connection(
     api_key: Optional[str] = "",
     base_url: str = "https://api.groq.com/openai/v1",
     model_name: str = "openai/gpt-oss-120b",
-    provider: str = "groq",
+    provider: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Tests connectivity and latency to the customer's private LLM endpoint with automatic model fallback."""
+    """Tests connectivity and latency to the customer's private LLM endpoint with automatic model fallback.
+
+    Without a provider it is taken from the base URL.
+    """
     from urllib.parse import urlparse
 
-    clean_provider = (provider or "groq").strip().lower()
-    cleaned_base = (base_url or "https://api.groq.com/openai/v1").rstrip("/")
+    spec = get_provider(provider or infer_provider(base_url))
+    if spec.api == ANTHROPIC_API:
+        return await _verify_claude(spec, api_key or "", model_name or spec.default_model)
+    clean_provider = spec.id
+    cleaned_base = (base_url or spec.base_url or "https://api.groq.com/openai/v1").rstrip("/")
     parsed_base = urlparse(cleaned_base)
     is_local_ollama_port = (
         parsed_base.port == 11434
         and (parsed_base.hostname or "").lower() in ("localhost", "127.0.0.1", "::1")
     )
-    validate_outbound_url(cleaned_base, allow_local_ollama=(clean_provider == "ollama" or is_local_ollama_port))
+    validate_outbound_url(cleaned_base, allow_local_ollama=(spec.local or is_local_ollama_port))
     endpoint = f"{cleaned_base}/chat/completions"
 
-    headers = _build_ai_headers(api_key)
+    headers = openai_style_headers(spec, api_key)
 
     target_model = model_name or "openai/gpt-oss-120b"
     payload = {
@@ -317,7 +358,7 @@ async def verify_ai_connection(
         async with safe_async_http_client(
             endpoint,
             timeout=10.0,
-            allow_local_ollama=(clean_provider == "ollama" or is_local_ollama_port),
+            allow_local_ollama=(spec.local or is_local_ollama_port),
             client_cls=httpx.AsyncClient,
         ) as client:
             resp = await client.post(endpoint, headers=headers, json=payload)
@@ -376,6 +417,172 @@ async def verify_ai_connection(
         }
 
 
+_CLAUDE_PING_SYSTEM = "You are ZELQORA Fleet Intelligence Copilot. Respond with 'PONG' to verify connection."
+# Claude thinks before it answers (the newest models always do), so its calls get more time and room than the
+# OpenAI-style ones; the requests ask for low effort to keep them short.
+_CLAUDE_TIMEOUT = 20.0
+_CLAUDE_DIAGNOSIS_MAX_TOKENS = 4096
+_CLAUDE_CHAT_MAX_TOKENS = 4096
+
+
+async def _verify_claude(spec: ProviderSpec, api_key: str, model: str) -> Dict[str, Any]:
+    """verify_ai_connection for Claude: one short call; on an unknown model, the default or newest one."""
+    ping = [{"role": "user", "content": "PING"}]
+    start_t = time.perf_counter()
+
+    def _ms() -> float:
+        return round((time.perf_counter() - start_t) * 1000, 1)
+
+    try:
+        try:
+            await claude_complete(api_key, model, _CLAUDE_PING_SYSTEM, ping, max_tokens=256, timeout=_CLAUDE_TIMEOUT)
+            return {
+                "success": True,
+                "latency_ms": _ms(),
+                "model": model,
+                "message": f"Successfully verified connection to {model} ({_ms()}ms latency).",
+            }
+        except ProviderHTTPError as exc:
+            if exc.status_code != 404:
+                raise
+        elapsed_ms = _ms()
+        available = (await _fetch_claude_models(spec, api_key)).get("models", [])
+        if available:
+            rec = available[0]
+            try:
+                await claude_complete(api_key, rec, _CLAUDE_PING_SYSTEM, ping, max_tokens=256, timeout=_CLAUDE_TIMEOUT)
+                return {
+                    "success": True,
+                    "latency_ms": _ms(),
+                    "model": rec,
+                    "auto_switched": True,
+                    "message": f"Model '{model}' was not found. Auto-switched to active model '{rec}' ({_ms()}ms latency).",
+                    "available_models": available,
+                }
+            except ProviderHTTPError:
+                pass
+        return {
+            "success": False,
+            "status_code": 404,
+            "latency_ms": elapsed_ms,
+            "available_models": available,
+            "message": f"Model '{model}' not found. Available models: {', '.join(available[:4])}",
+        }
+    except ProviderHTTPError as exc:
+        return {
+            "success": False,
+            "status_code": exc.status_code,
+            "latency_ms": _ms(),
+            "message": f"AI provider returned HTTP {exc.status_code}.",
+        }
+    except Exception as ex:
+        return {"success": False, "latency_ms": _ms(), "message": f"Connection failed: {str(ex)}"}
+
+
+def _validated_diagnosis(content: str, provider_name: str, namespace: str, pod_name: str) -> Optional[Dict[str, Any]]:
+    diagnosis, problem = parse_llm_diagnosis(content)
+    if diagnosis is None:
+        # Not shown to users: the built-in diagnosis is used instead. The eval set measures how often this happens.
+        logger.warning("Rejected the AI diagnosis from %s for %s/%s: %s", provider_name, namespace, pod_name, problem)
+        metrics_registry.inc_error("ai_diagnosis_invalid")
+        return None
+    return diagnosis_from_llm(diagnosis, provider_name)
+
+
+def _log_provider_status(status_code: int, namespace: str, pod_name: str) -> None:
+    # Only the status: an error body can echo the prompt, which carries the workload's logs.
+    # backend/scripts/ai_eval.py reads this message to stop on a refused key.
+    logger.warning(
+        "The AI provider answered HTTP %s for %s/%s; using the built-in diagnosis.", status_code, namespace, pod_name
+    )
+
+
+async def _claude_diagnosis(
+    cfg: Dict[str, Any], spec: ProviderSpec, user_prompt: str, namespace: str, pod_name: str
+) -> Optional[Dict[str, Any]]:
+    """call_custom_ai_copilot for Claude: the answer is constrained to DIAGNOSIS_JSON_SCHEMA, then validated."""
+    api_key = cfg.get("api_key") or ""
+    model = cfg.get("model_name") or spec.default_model
+    label = f"{spec.label} ({model})"
+    prompt = [{"role": "user", "content": user_prompt}]
+
+    async def _ask(model_id: str):
+        return await claude_complete(
+            api_key,
+            model_id,
+            SYSTEM_PROMPT,
+            prompt,
+            max_tokens=_CLAUDE_DIAGNOSIS_MAX_TOKENS,
+            timeout=_CLAUDE_TIMEOUT,
+            json_schema=DIAGNOSIS_JSON_SCHEMA,
+        )
+
+    try:
+        try:
+            reply = await _ask(model)
+        except ProviderHTTPError as exc:
+            if exc.status_code != 404:
+                raise
+            # The model was retired or misspelt: use the default or newest one for this call.
+            available = (await _fetch_claude_models(spec, api_key)).get("models") or []
+            if not available:
+                raise
+            model = available[0]
+            label = f"{spec.label} ({model}) [Auto-Recovered]"
+            reply = await _ask(model)
+    except ProviderHTTPError as exc:
+        _log_provider_status(exc.status_code, namespace, pod_name)
+        return None
+    except Exception as ex:
+        logger.warning(f"Custom AI call tripped circuit breaker ({ex}), falling back to heuristic.")
+        return None
+
+    if reply.stop_reason == "refusal" or not reply.text.strip():
+        logger.warning(
+            "%s gave no diagnosis for %s/%s (stop reason %s); using the built-in diagnosis.",
+            label,
+            namespace,
+            pod_name,
+            reply.stop_reason,
+        )
+        return None
+    return _validated_diagnosis(reply.text, label, namespace, pod_name)
+
+
+async def _claude_chat(
+    cfg: Dict[str, Any], spec: ProviderSpec, system_prompt: str, messages: List[Dict[str, str]]
+) -> Optional[Dict[str, Any]]:
+    """call_copilot_chat for Claude. None (the built-in copilot answers) when the call fails or Claude declines."""
+    turns = claude_messages(messages[-10:])
+    if not turns:
+        return None
+    model = cfg.get("model_name") or spec.default_model
+    try:
+        reply = await claude_complete(
+            cfg.get("api_key") or "",
+            model,
+            system_prompt,
+            turns,
+            max_tokens=_CLAUDE_CHAT_MAX_TOKENS,
+            timeout=_CLAUDE_TIMEOUT,
+        )
+    except ProviderHTTPError as exc:
+        logger.warning(f"Custom AI chat returned HTTP {exc.status_code}, falling back to built-in copilot.")
+        return None
+    except Exception as ex:
+        logger.warning(f"Custom AI chat error ({ex}), falling back to built-in copilot.")
+        return None
+    if reply.stop_reason == "refusal" or not reply.text.strip():
+        logger.warning(f"Custom AI chat gave no answer (stop reason {reply.stop_reason}), falling back to built-in copilot.")
+        return None
+    return {
+        "role": "assistant",
+        "content": reply.text,
+        "provider": f"{spec.label} ({model})",
+        "model": model,
+    }
+
+
 async def call_custom_ai_copilot(
     pod_name: str,
     namespace: str,
@@ -399,12 +606,7 @@ async def call_custom_ai_copilot(
     if not is_custom_ai_ready(config=cfg):
         return None
 
-    clean_provider = (cfg.get("provider") or "openai").strip().lower()
-    cleaned_base = cfg["base_url"].rstrip("/")
-    validate_outbound_url(cleaned_base, allow_local_ollama=(clean_provider == "ollama"))
-    endpoint = f"{cleaned_base}/chat/completions"
-    headers = _build_ai_headers(cfg.get("api_key"))
-
+    spec = stored_provider(cfg.get("provider"))
     user_prompt = build_user_prompt(
         pod_name,
         namespace,
@@ -417,6 +619,13 @@ async def call_custom_ai_copilot(
         restart_count=restart_count,
         observability_context=observability_context,
     )
+    if spec.api == ANTHROPIC_API:
+        return await _claude_diagnosis(cfg, spec, user_prompt, namespace, pod_name)
+
+    cleaned_base = cfg["base_url"].rstrip("/")
+    validate_outbound_url(cleaned_base, allow_local_ollama=spec.local)
+    endpoint = f"{cleaned_base}/chat/completions"
+    headers = openai_style_headers(spec, cfg.get("api_key"))
     payload = {
         "model": cfg["model_name"],
         "messages": [
@@ -430,20 +639,14 @@ async def call_custom_ai_copilot(
 
     def _diagnosis(resp: httpx.Response, provider_name: str) -> Optional[Dict[str, Any]]:
         content = resp.json()["choices"][0]["message"]["content"]
-        diagnosis, problem = parse_llm_diagnosis(content)
-        if diagnosis is None:
-            # Not shown to users: the built-in diagnosis is used instead. The eval set measures how often this happens.
-            logger.warning("Rejected the AI diagnosis from %s for %s/%s: %s", provider_name, namespace, pod_name, problem)
-            metrics_registry.inc_error("ai_diagnosis_invalid")
-            return None
-        return diagnosis_from_llm(diagnosis, provider_name)
+        return _validated_diagnosis(content, provider_name, namespace, pod_name)
 
-    req_timeout = 12.0 if clean_provider == "ollama" else 6.0
+    req_timeout = 12.0 if spec.local else 6.0
     try:
         async with safe_async_http_client(
             endpoint,
             timeout=req_timeout,
-            allow_local_ollama=(clean_provider == "ollama"),
+            allow_local_ollama=spec.local,
             client_cls=httpx.AsyncClient,
         ) as client:
             resp = await client.post(endpoint, headers=headers, json=payload)
@@ -461,10 +664,7 @@ async def call_custom_ai_copilot(
                     if retry_resp.status_code == 200:
                         return _diagnosis(retry_resp, f"{prov_label} ({cfg['model_name']}) [Auto-Recovered]")
                     resp = retry_resp
-            # Only the status: an error body can echo the prompt, which carries the workload's logs.
-            logger.warning(
-                "The AI provider answered HTTP %s for %s/%s; using the built-in diagnosis.", resp.status_code, namespace, pod_name
-            )
+            _log_provider_status(resp.status_code, namespace, pod_name)
             return None
     except Exception as ex:
         logger.warning(f"Custom AI call tripped circuit breaker ({ex}), falling back to heuristic.")
@@ -542,12 +742,18 @@ async def call_copilot_chat(
 
     # 1. Try Custom Enterprise AI / Local Ollama if configured
     cfg = _resolve_ai_config(org_id)
-    if is_custom_ai_ready(config=cfg):
+    spec = stored_provider(cfg.get("provider"))
+    ai_ready = is_custom_ai_ready(config=cfg)
+    if ai_ready and spec.api == ANTHROPIC_API:
+        claude_reply = await _claude_chat(cfg, spec, system_prompt, messages)
+        if claude_reply is not None:
+            return claude_reply
+    elif ai_ready:
         prov_label = (cfg.get("provider") or "openai").strip().lower()
         cleaned_base = cfg["base_url"].rstrip("/")
-        validate_outbound_url(cleaned_base, allow_local_ollama=(prov_label == "ollama"))
+        validate_outbound_url(cleaned_base, allow_local_ollama=spec.local)
         endpoint = f"{cleaned_base}/chat/completions"
-        headers = _build_ai_headers(cfg.get("api_key"))
+        headers = openai_style_headers(spec, cfg.get("api_key"))
 
         chat_payload_messages = [{"role": "system", "content": system_prompt}]
         for m in messages[-10:]:
@@ -560,13 +766,13 @@ async def call_copilot_chat(
             "max_tokens": 900,
         }
 
-        chat_timeout = 12.0 if prov_label == "ollama" else 8.0
+        chat_timeout = 12.0 if spec.local else 8.0
         provider_display = f"{prov_label.title()} ({cfg['model_name']})"
         try:
             async with safe_async_http_client(
                 endpoint,
                 timeout=chat_timeout,
-                allow_local_ollama=(prov_label == "ollama"),
+                allow_local_ollama=spec.local,
                 client_cls=httpx.AsyncClient,
             ) as client:
                 resp = await client.post(endpoint, headers=headers, json=payload)

@@ -32,9 +32,10 @@ router = APIRouter()
 class AIConfigUpdateBody(BaseModel):
     enabled: bool = True
     provider: str = "openai"
-    base_url: str = "https://api.openai.com/v1"
+    # Without them the provider's own base URL and default model are used.
+    base_url: Optional[str] = None
     api_key: Optional[str] = None
-    model_name: str = "gpt-4o"
+    model_name: Optional[str] = None
     auto_heal: Optional[bool] = True
 
 
@@ -42,6 +43,8 @@ class AIVerifyBody(BaseModel):
     api_key: Optional[str] = ""
     base_url: str = "https://api.openai.com/v1"
     model_name: str = "gpt-4o"
+    # Taken from the base URL when not given.
+    provider: Optional[str] = None
 
 
 @router.post("/system/purge-metrics")
@@ -101,7 +104,7 @@ def update_enterprise_ai_settings(
         org_id=user.org_id,
         actor_id=user.id,
         actor_email=user.email,
-        target=f"{body.provider}:{body.model_name}",
+        target=f"{res['provider']}:{res['model_name']}",
         result="SUCCESS",
         ip_address=get_client_ip(request),
         details=f"enabled={body.enabled}, auto_heal={body.auto_heal}",
@@ -124,6 +127,7 @@ async def verify_enterprise_ai_key(body: AIVerifyBody, user: UserDB = Depends(re
             api_key=body.api_key or "",
             base_url=body.base_url,
             model_name=body.model_name,
+            provider=body.provider,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
