@@ -65,6 +65,18 @@ export default function SecurityAuditModal({ onClose }) {
                     Grade {audit.security_grade}
                   </span>
                 </div>
+                <p className="zq-field-hint">
+                  Each failing check counts once, weighted by its severity and how many resources fail it.
+                </p>
+                {Array.isArray(audit.score_breakdown) && audit.score_breakdown.length > 0 && (
+                  <p className="zq-field-hint">
+                    Costs the most:{' '}
+                    {audit.score_breakdown
+                      .slice(0, 3)
+                      .map((c) => `${c.title} (${c.severity.toLowerCase()}, ${c.affected} affected)`)
+                      .join(' · ')}
+                  </p>
+                )}
               </div>
 
               <div style={{ display: 'flex', gap: '16px', textAlign: 'center' }}>
@@ -224,7 +236,7 @@ function linkLabel(link) {
 function getFallbackAudit() {
   return {
     security_score: 100,
-    security_grade: "A+",
+    security_grade: "A",
     total_findings: 0,
     critical_vulnerabilities: 0,
     high_risks: 0,

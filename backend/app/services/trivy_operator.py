@@ -129,7 +129,7 @@ def parse_trivy_operator(raw: object) -> Optional[TrivyOperatorSummary]:
 
 
 def _finding_severity(sev: str) -> str:
-    # Trivy's UNKNOWN is shown as LOW: it is reported but does not lower the score.
+    # Trivy's UNKNOWN is shown as LOW: it is reported and counts least in the score.
     return "LOW" if sev == "UNKNOWN" else sev
 
 
