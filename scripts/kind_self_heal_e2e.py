@@ -192,10 +192,42 @@ def heal(api: Api, issue: dict) -> str:
     return res["action_id"]
 
 
+# The server expires a waiting fix when the error it was for went away before the agent got it (item 26). A workload
+# that fails on and off (slowfail) can be between failures right then; the product's answer is a new fix once the error
+# is back, so that is what the test does too, a few times at most.
+ERROR_WENT_AWAY = "the error it was for went away before it ran"
+MAX_REQUEUES = 3
+
+
+def requeue_if_error_went_away(api: Api, action_ids: dict[str, str], acts: dict, requeues: dict[str, int]) -> None:
+    for name, aid in list(action_ids.items()):
+        act = acts.get(aid) or {}
+        if act.get("status") != "EXPIRED":
+            continue
+        if ERROR_WENT_AWAY not in (act.get("verification_details") or ""):
+            raise SystemExit(f"The fix for {name} expired: {act.get('verification_details')}")
+        if requeues.get(name, 0) >= MAX_REQUEUES:
+            raise SystemExit(f"The fix for {name} expired {MAX_REQUEUES + 1} times: its error kept going away before it ran")
+        issue = next(
+            (i for i in api.issues() if i.get("namespace") == NS and i.get("pod_name", "").startswith(name)
+             and (i.get("fix_plan") or {}).get("action")),
+            None,
+        )
+        if issue is None:
+            print(f"{name}: fix expired (error went away); waiting for the error to come back", flush=True)
+            continue
+        requeues[name] = requeues.get(name, 0) + 1
+        print(f"{name}: fix expired (error went away); queuing a new one ({requeues[name]}/{MAX_REQUEUES})", flush=True)
+        action_ids[name] = heal(api, issue)
+
+
 def wait_for_outcomes(api: Api, action_ids: dict[str, str], timeout: int = 420) -> dict[str, dict]:
+    """The agent's report for every fix. `action_ids` is updated when a fix has to be queued again."""
     deadline = time.time() + timeout
+    requeues: dict[str, int] = {}
     while time.time() < deadline:
         acts = api.actions()
+        requeue_if_error_went_away(api, action_ids, acts, requeues)
         # Only the agent's own report counts: the ack handler records what it saw as "[Before -> After: ...]".
         done = {
             name: acts[aid]
