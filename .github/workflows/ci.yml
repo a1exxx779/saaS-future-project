@@ -576,7 +576,7 @@ jobs:
           export ACTION_SIGNING_PRIVATE_KEY="nWGxne/9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A="  # RFC 8032 test 1 secret, CI only
           fail() { echo "::error::$1"; docker compose ps -a; docker compose logs --tail=60; docker compose down -v; exit 1; }
           # --no-build: use the images built above; compose fails here instead of silently rebuilding if they are missing.
-          docker compose up -d --no-build
+          docker compose up -d --no-build || fail "the compose stack did not start"
           healthy=""
           for i in {1..45}; do
             if curl -fsS http://127.0.0.1:8000/healthz > /dev/null && curl -fsS http://127.0.0.1:3000/api/v1/health > /dev/null \
