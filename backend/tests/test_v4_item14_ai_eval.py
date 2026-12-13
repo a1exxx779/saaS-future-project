@@ -313,6 +313,43 @@ def test_evaluate_retries_a_failed_call_but_not_a_rejected_answer():
     assert results[1]["problems"] == ["Rejected the AI diagnosis from x for ns/rejected: invalid or missing severity"]
 
 
+def test_a_provider_error_is_logged_with_its_status_only(caplog):
+    client, _ = _client_answering("secret prompt echoed back", status=401)
+    with caplog.at_level(logging.WARNING, logger="ai_gateway"):
+        assert _call(client) is None
+    assert "The AI provider answered HTTP 401 for prod/api-1" in caplog.text
+    assert "secret prompt" not in caplog.text
+
+
+def test_a_refused_key_stops_the_run_with_a_clear_error(monkeypatch, capsys):
+    client, sent = _client_answering(*(["{}"] * len(CASES)), status=401)
+    monkeypatch.setenv("AI_EVAL_API_KEY", "gsk_wrong")
+    monkeypatch.setenv("DATABASE_URL", "unchanged-by-the-test")
+    with patch("app.services.ai_gateway.httpx.AsyncClient", return_value=client):
+        assert ai_eval.main(["--provider", "groq"]) == 2
+    assert len(sent) == 1  # stopped at the first refusal instead of scoring 18 failures
+    err = capsys.readouterr().err
+    assert "groq refused the key in AI_EVAL_API_KEY (the provider answered HTTP 401)" in err
+    assert "gsk_wrong" not in err
+
+
+def test_a_server_error_is_tried_again():
+    ok = MagicMock(status_code=200)
+    ok.json.return_value = {"choices": [{"message": {"content": json.dumps(_perfect_answer(CASES[0]))}}]}
+    busy = MagicMock(status_code=503)
+    responses = [busy, ok]
+
+    async def fake_post(url, headers=None, json=None):
+        return responses.pop(0)
+
+    client = AsyncMock()
+    client.__aenter__.return_value = client
+    client.post = fake_post
+    with patch("app.services.ai_gateway.httpx.AsyncClient", return_value=client):
+        results = asyncio.run(ai_eval.evaluate(CASES[:1], CONFIG))
+    assert results[0]["valid"] and not responses
+
+
 def test_the_whole_set_runs_through_the_production_call():
     answers = [json.dumps(_perfect_answer(c)) for c in CASES]
     client, sent = _client_answering(*answers)

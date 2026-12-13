@@ -460,6 +460,12 @@ async def call_custom_ai_copilot(
                     retry_resp = await client.post(endpoint, headers=headers, json=payload)
                     if retry_resp.status_code == 200:
                         return _diagnosis(retry_resp, f"{prov_label} ({cfg['model_name']}) [Auto-Recovered]")
+                    resp = retry_resp
+            # Only the status: an error body can echo the prompt, which carries the workload's logs.
+            logger.warning(
+                "The AI provider answered HTTP %s for %s/%s; using the built-in diagnosis.", resp.status_code, namespace, pod_name
+            )
+            return None
     except Exception as ex:
         logger.warning(f"Custom AI call tripped circuit breaker ({ex}), falling back to heuristic.")
         return None
