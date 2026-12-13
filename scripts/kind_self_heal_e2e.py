@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Self-heal against real broken workloads in a KinD cluster (roadmap items 23 and 24).
+"""Self-heal against real broken workloads in a KinD cluster (roadmap items 23, 24 and 19).
 
 For each workload this checks the whole path a user sees: the agent reports the error, the server proposes the fix
 that matches it, the agent applies that fix to the right object, and the reported outcome is what really happened.
@@ -129,11 +129,16 @@ class Api:
     def __init__(self, base: str, jwt: str, cluster_id: str):
         self.base, self.jwt, self.cluster_id = base.rstrip("/"), jwt, cluster_id
 
-    def call(self, method: str, path: str, **query: str) -> dict:
+    def call(self, method: str, path: str, body: dict | None = None, **query: str) -> dict:
         url = f"{self.base}{path}"
         if query:
             url += "?" + urllib.parse.urlencode(query)
-        req = urllib.request.Request(url, method=method, headers={"Authorization": f"Bearer {self.jwt}"})
+        headers = {"Authorization": f"Bearer {self.jwt}"}
+        data = None
+        if body is not None:
+            data = json.dumps(body).encode("utf-8")
+            headers["Content-Type"] = "application/json"
+        req = urllib.request.Request(url, data=data, method=method, headers=headers)
         with urllib.request.urlopen(req, timeout=30) as resp:
             return json.loads(resp.read().decode("utf-8") or "{}")
 
@@ -252,6 +257,37 @@ def wait_for_status(api: Api, action_id: str, status: str, timeout: int) -> dict
     return api.actions().get(action_id) or {}
 
 
+def check_dry_run(api: Api, expect) -> None:
+    """Item 19: a fix waiting for approval is checked with a server-side dry run that changes nothing.
+
+    Runs last: it switches the cluster to approval mode, which would hold the other fixes."""
+    api.call("PUT", f"/clusters/{api.cluster_id}/policy", body={"mode": "approve", "max_actions_per_hour": 100})
+    pod = kubectl("get", "pods", "-n", NS, "-l", "app=oom-app", "-o", "jsonpath={.items[0].metadata.name}")
+    generation = kubectl("get", "deployment/oom-app", "-n", NS, "-o", "jsonpath={.metadata.generation}")
+    res = api.call("POST", f"/clusters/{api.cluster_id}/self-heal", pod_name=pod, namespace=NS, action="restart")
+    action_id = res.get("action_id")
+    expect(res.get("status") == "PENDING_APPROVAL" and bool(action_id), f"in approval mode a restart waits for approval (is {res.get('status')})")
+    if not action_id:
+        return
+    dry: dict = {}
+    deadline = time.time() + 90
+    while time.time() < deadline:
+        listed = api.call("GET", "/remediations/approvals", status="PENDING_APPROVAL").get("approvals") or []
+        item = next((a for a in listed if a["action_id"] == action_id), {})
+        dry = item.get("dry_run") or {}
+        print(f"dry run of {action_id}: {dry.get('state')}", flush=True)
+        if dry.get("state") in ("PASSED", "FAILED", "NO_ANSWER", "UNAVAILABLE"):
+            break
+        time.sleep(3)
+    expect(dry.get("state") == "PASSED", f"the agent's dry run of the restart passes (is {dry.get('state')}: {dry.get('details')} {dry.get('stderr')})")
+    expect(dry.get("commands") == [f"kubectl rollout restart deployment/oom-app -n {NS} --dry-run=server"],
+           f"the dry run sent the restart with --dry-run=server (sent {dry.get('commands')})")
+    expect(item.get("preview", {}).get("workload") == "oom-app", "the preview names the deployment the fix would restart")
+    after = kubectl("get", "deployment/oom-app", "-n", NS, "-o", "jsonpath={.metadata.generation}")
+    expect(after == generation, f"the dry run changed nothing (generation {generation} -> {after})")
+    api.call("POST", f"/remediations/{action_id}/reject")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--phase", choices=("all", "deploy", "verify"), default="all",
@@ -322,6 +358,8 @@ def main() -> int:
 
     restarted = kubectl("get", "pod", "lonely", "-n", NS, "-o", "jsonpath={.metadata.name}", check=False)
     expect(restarted == "lonely", "the pod with no controller was left alone")
+
+    check_dry_run(api, expect)
 
     if failures:
         print(f"\n{len(failures)} check(s) failed", flush=True)

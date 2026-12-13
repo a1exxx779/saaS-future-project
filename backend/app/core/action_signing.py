@@ -11,6 +11,10 @@ The signed message is built the same way in the agent (push_agent.ed25519_action
 agent acts on, the hash of the cluster's token (so a fix signed for one cluster is refused by every other), an expiry
 and the key id. Change both together.
 
+A dry run (v4 item 19) is signed the same way under its own prefix, `zelqora-dry-run-v1`. An agent checks a fix
+against the fix prefix and a dry run against the dry-run prefix, so a dry run's signature can never make any agent
+(old ones included) change a cluster, and a fix's signature can't be used to ask for a dry run.
+
 Generate a key pair with `python -m app.core.action_signing generate`.
 """
 
@@ -38,6 +42,7 @@ PRIVATE_KEY_ENV = "ACTION_SIGNING_PRIVATE_KEY"
 TTL_ENV = "ACTION_SIGNATURE_TTL_SECONDS"
 DEFAULT_TTL_SECONDS = 900
 MESSAGE_PREFIX = b"zelqora-action-v1\n"
+DRY_RUN_MESSAGE_PREFIX = b"zelqora-dry-run-v1\n"
 
 
 class ActionSigningConfigError(RuntimeError):
@@ -111,8 +116,9 @@ def check_action_signing_config() -> None:
     logger.info("Fixes sent to agents are signed with Ed25519 key %s.", key_id_for(_signing_key()[1]))
 
 
-def action_message(action: dict[str, Any], token_hash: str) -> bytes:
-    """The exact bytes signed for one fix. Defaults match what the agent uses when a field is missing."""
+def action_message(action: dict[str, Any], token_hash: str, prefix: bytes = MESSAGE_PREFIX) -> bytes:
+    """The exact bytes signed for one fix (or, with DRY_RUN_MESSAGE_PREFIX, one dry run of it). Defaults match what
+    the agent uses when a field is missing."""
     body = {
         "action_id": str(action.get("action_id") or ""),
         "action_type": str(action.get("action_type") or "restart"),
@@ -124,17 +130,20 @@ def action_message(action: dict[str, Any], token_hash: str) -> bytes:
         "target_memory_limit": str(action.get("target_memory_limit") or ""),
         "token_hash": token_hash,
     }
-    return MESSAGE_PREFIX + json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
+    return prefix + json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
 
 
-def ed25519_signature_fields(action: dict[str, Any], token_hash: str, now: Optional[float] = None) -> dict[str, Any]:
-    """The fields to add to a dispatched fix: expires_at, key_id and signature_ed25519."""
+def ed25519_signature_fields(
+    action: dict[str, Any], token_hash: str, now: Optional[float] = None, *, dry_run: bool = False
+) -> dict[str, Any]:
+    """The fields to add to a dispatched fix (or, with `dry_run`, a dry run): expires_at, key_id, signature_ed25519."""
     key, public_raw = _signing_key()
     fields = {
         "expires_at": int(now if now is not None else time.time()) + signature_ttl_seconds(),
         "key_id": key_id_for(public_raw),
     }
-    signature = key.sign(action_message({**action, **fields}, token_hash))
+    prefix = DRY_RUN_MESSAGE_PREFIX if dry_run else MESSAGE_PREFIX
+    signature = key.sign(action_message({**action, **fields}, token_hash, prefix))
     return {**fields, "signature_ed25519": base64.b64encode(signature).decode("ascii")}
 
 

@@ -2,7 +2,8 @@
 
 Objects are kept per (kind, namespace, name). `get` returns them as JSON (or NotFound), `rollout` and
 `set resources` act on workloads, `patch`/`delete pod` remove the pod. `fail` overrides any command by substring,
-and `after_rollout` lets a test decide what the pods look like once a rollout finishes.
+and `after_rollout` lets a test decide what the pods look like once a rollout finishes. A command with
+`--dry-run=server` succeeds and changes nothing, as the API server's dry run does.
 """
 
 from __future__ import annotations
@@ -114,6 +115,8 @@ class FakeCluster:
         argv = list(cmd[1:])
         ns = argv[argv.index("-n") + 1] if "-n" in argv else "default"
         verb = argv[0] if argv else ""
+        if "--dry-run=server" in argv:
+            return proc(0, f"{' '.join(argv[:3])} (server dry run)")
         if verb == "get":
             return self._get(argv, ns)
         if verb == "rollout" and len(argv) > 2:

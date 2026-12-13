@@ -143,7 +143,12 @@ export function useClusters(token: string | null, triggerToast?: TriggerToast | 
           }));
         }
 
-        // 5. The agent's result for a fix, a verified fix whose error came back, or a waiting fix that expired
+        // 5. The agent's dry run of a fix waiting for approval: the Approvals page shows it
+        else if (payload.event === 'REMEDIATION_DRY_RUN') {
+          window.dispatchEvent(new CustomEvent(REMEDIATION_UPDATE_EVENT, { detail: { cluster_id: payload.cluster_id } }));
+        }
+
+        // 6. The agent's result for a fix, a verified fix whose error came back, or a waiting fix that expired
         else if (['REMEDIATION_VERIFIED', 'REMEDIATION_REGRESSED', 'REMEDIATION_EXPIRED'].includes(payload.event ?? '')) {
           fetchClusters();
           window.dispatchEvent(new CustomEvent(REMEDIATION_UPDATE_EVENT, { detail: { cluster_id: payload.cluster_id } }));

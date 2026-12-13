@@ -23,7 +23,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
-AGENT_VERSION = "1.9.1"
+AGENT_VERSION = "1.10.0"
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("zelqora-agent")
@@ -1576,14 +1576,17 @@ def ed25519_verify(public_key: bytes, message: bytes, signature: bytes) -> bool:
     return hmac.compare_digest(_ed_encode(_ed_add(_ed_mul(s, _ED_BASE), neg_ka)), r_bytes)
 
 
-# Must match app.core.action_signing.action_message on the server.
+# Must match app.core.action_signing.action_message on the server. A dry run is signed under its own prefix, so its
+# signature never passes the check for a fix (and a fix's never passes the check for a dry run).
 ED25519_MESSAGE_PREFIX = b"zelqora-action-v1\n"
+ED25519_DRY_RUN_PREFIX = b"zelqora-dry-run-v1\n"
 # How far the agent's clock may be ahead of the server's before a fix that just expired is still accepted.
 ED25519_CLOCK_SKEW_SECONDS = 300
 
 
-def ed25519_action_message(task: dict, token_hash: str) -> bytes:
-    """The bytes the server signed for this fix. Defaults are the values the agent acts on when a field is missing."""
+def ed25519_action_message(task: dict, token_hash: str, prefix: bytes = ED25519_MESSAGE_PREFIX) -> bytes:
+    """The bytes the server signed for this fix (or dry run, with ED25519_DRY_RUN_PREFIX). Defaults are the values the
+    agent acts on when a field is missing."""
     body = {
         "action_id": str(task.get("action_id") or ""),
         "action_type": str(task.get("action_type") or "restart"),
@@ -1595,7 +1598,7 @@ def ed25519_action_message(task: dict, token_hash: str) -> bytes:
         "target_memory_limit": str(task.get("target_memory_limit") or ""),
         "token_hash": token_hash,
     }
-    return ED25519_MESSAGE_PREFIX + json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
+    return prefix + json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
 
 
 def load_action_public_keys(raw: str | None = None) -> dict[str, bytes]:
@@ -1629,8 +1632,10 @@ _SEEN_ACTIONS: dict[str, int] = {}
 _SEEN_LOCK = threading.Lock()
 
 
-def verify_action_ed25519(task: dict, token: str, public_keys: dict[str, bytes], now: float | None = None) -> str | None:
-    """None when the fix carries a valid, unexpired, unused Ed25519 signature for this cluster; else the reason."""
+def _signature_refusal(
+    task: dict, token: str, public_keys: dict[str, bytes], prefix: bytes, now: float | None = None
+) -> str | None:
+    """None when `task` carries a valid, unexpired Ed25519 signature under `prefix` for this cluster; else the reason."""
     if not public_keys:
         return NO_PUBLIC_KEY
     if not token or not token.strip():
@@ -1646,11 +1651,21 @@ def verify_action_ed25519(task: dict, token: str, public_keys: dict[str, bytes],
     if len(signature) != 64:
         return "the fix has no valid Ed25519 signature"
     token_hash = hashlib.sha256(token.strip().encode("utf-8")).hexdigest()
-    if not ed25519_verify(key, ed25519_action_message(task, token_hash), signature):
+    if not ed25519_verify(key, ed25519_action_message(task, token_hash, prefix), signature):
         return "the Ed25519 signature does not match the fix"
     current = int(now if now is not None else time.time())
     if current > expires_at + ED25519_CLOCK_SKEW_SECONDS:
         return "the fix's signature has expired"
+    return None
+
+
+def verify_action_ed25519(task: dict, token: str, public_keys: dict[str, bytes], now: float | None = None) -> str | None:
+    """None when the fix carries a valid, unexpired, unused Ed25519 signature for this cluster; else the reason."""
+    refusal = _signature_refusal(task, token, public_keys, ED25519_MESSAGE_PREFIX, now)
+    if refusal:
+        return refusal
+    current = int(now if now is not None else time.time())
+    expires_at = int(task.get("expires_at"))
     act_id = str(task.get("action_id") or "")
     with _SEEN_LOCK:
         for seen_id, seen_expiry in list(_SEEN_ACTIONS.items()):
@@ -1669,10 +1684,15 @@ ACK_RETRY_DELAYS = (2, 5, 15)
 
 def _post_remediation_ack(target_push_url: str | None, ack_payload: dict, token: str) -> bool:
     """Sends the result of a fix to the server, resending on network errors and server errors. True when sent."""
+    return _post_agent_report(target_push_url, "remediation-ack", ack_payload, token, "action")
+
+
+def _post_agent_report(target_push_url: str | None, endpoint: str, payload: dict, token: str, what: str) -> bool:
+    """POSTs a report to /api/v1/telemetry/<endpoint>, resending on network errors and server errors. True when sent."""
     if not target_push_url:
         return False
-    ack_url = target_push_url.replace("/api/v1/telemetry/push", "/api/v1/telemetry/remediation-ack")
-    body = json.dumps(ack_payload).encode("utf-8")
+    ack_url = target_push_url.replace("/api/v1/telemetry/push", f"/api/v1/telemetry/{endpoint}")
+    body = json.dumps(payload).encode("utf-8")
     error = ""
     for attempt, delay in enumerate((0, *ACK_RETRY_DELAYS)):
         if delay:
@@ -1698,8 +1718,9 @@ def _post_remediation_ack(target_push_url: str | None, ack_payload: dict, token:
         except Exception as exc:
             error = str(exc)
     logger.warning(
-        "Could not report the result of action %s to the server (%s); it will show as unconfirmed.",
-        ack_payload.get("action_id"),
+        "Could not report the result of %s %s to the server (%s); it will show as unconfirmed.",
+        what,
+        payload.get("action_id"),
         error,
     )
     return False
@@ -1878,6 +1899,154 @@ def execute_and_verify_remediation(
     return ack_payload
 
 
+# ------------------------------------------------------------------------------------------------ dry runs (1.10.0)
+
+# The commands a fix runs that change the cluster. A dry run sends each one with --dry-run=server: Kubernetes checks
+# it as it would the real change (the agent's permissions, validation, quotas, admission webhooks) and keeps nothing.
+_MUTATING_VERBS = frozenset({"rollout", "set", "delete", "patch"})
+DRY_RUN_PASSED_NOTE = (
+    "Kubernetes accepted the change in a server-side dry run: the agent is allowed to make it, and it passes "
+    "validation, quotas and admission checks. Nothing was changed."
+)
+
+
+def verify_dry_run_ed25519(task: dict, token: str, public_keys: dict[str, bytes], now: float | None = None) -> str | None:
+    """None when the dry run carries a valid, unexpired Ed25519 dry-run signature for this cluster; else the reason.
+
+    Not checked against replays: a dry run changes nothing, and the server asks for one again when someone wants it.
+    """
+    return _signature_refusal(task, token, public_keys, ED25519_DRY_RUN_PREFIX, now)
+
+
+def dry_run_remediation(
+    task: dict,
+    cluster_name: str,
+    target_push_url: str | None = None,
+    token: str = "",
+    cluster_id: str | None = None,
+) -> dict:
+    """Checks that a fix waiting for approval would be accepted, without making it, and reports the result.
+
+    Resolves the workload the same way a fix does and sends each change with --dry-run=server. The report says
+    whether it passed, the commands and the reason it failed; never the objects (they can hold secrets in env).
+    """
+    act_id = task.get("action_id")
+    act_type = task.get("action_type", "restart")
+    pod = task.get("pod_name", "")
+    ns = task.get("namespace", "default")
+    report: dict = {
+        "action_id": act_id,
+        "cluster_id": (str(cluster_id or task.get("cluster_id") or "")).strip() or None,
+        "cluster_name": cluster_name,
+        "requested_at": str(task.get("requested_at") or ""),
+        "status": "FAILED",
+        "workload": None,
+        "container": None,
+        "memory_limit": None,
+        "commands": [],
+        "details": None,
+        "stderr": None,
+    }
+    notes: list[str] = []
+    errors: list[str] = []
+
+    def finish(ok: bool) -> dict:
+        report["status"] = "PASSED" if ok else "FAILED"
+        report["details"] = " ".join(([DRY_RUN_PASSED_NOTE] if ok else []) + notes) or None
+        report["stderr"] = "\n".join(errors)[:2000] or None
+        _post_agent_report(target_push_url, "dry-run-result", report, token, "dry run")
+        return report
+
+    refusal = verify_dry_run_ed25519(task, token, load_action_public_keys())
+    if refusal:
+        logger.error(f"[SECURITY] Dry run of '{act_id}' rejected: {refusal}.")
+        notes.append(f"Security Guard: {refusal}.")
+        return finish(False)
+    try:
+        pod = validate_k8s_name(pod, "pod_name")
+        ns = validate_k8s_name(ns, "namespace")
+    except ValueError as ve:
+        notes.append(f"Security Guard: {ve}")
+        return finish(False)
+
+    def run(args: list[str], namespace: str) -> bool:
+        if args[0] not in _MUTATING_VERBS:  # pragma: no cover - a programming error, never a server's choice
+            raise ValueError(f"not a change: {args[0]}")
+        full = [*args, "--dry-run=server"]
+        report["commands"].append("kubectl " + " ".join(full))
+        res = _kubectl(full)
+        if res.returncode == 0:
+            return True
+        message = (res.stderr or res.stdout or "").strip()
+        errors.append(message[:500])
+        if "forbidden" in message.lower():
+            notes.append(forbidden_note(namespace))
+        return False
+
+    ok = False
+    action = _ACTION_ALIASES.get(act_type, act_type)
+    try:
+        if action in _WORKLOAD_ACTIONS or action == "delete":
+            pod_obj = _kubectl_get(["pod", pod, "-n", ns])
+            kind, name = resolve_workload(pod, ns, pod_obj)
+            if not kind:
+                notes.append(f"Pod {pod} isn't managed by a Deployment, StatefulSet or DaemonSet, so the fix would change nothing.")
+            else:
+                report["workload"] = f"{kind}/{name}"
+                workload = _kubectl_get([kind, name, "-n", ns])
+                on_delete = action != "delete" and is_on_delete(workload)
+                if action == "delete":
+                    ok = run(["delete", "pod", pod, "-n", ns, "--wait=false"], ns)
+                elif action == "scale_memory":
+                    limit, container, note = plan_memory_increase(
+                        workload, pick_crashing_container(pod_obj), task.get("target_memory_limit"), largest_node_memory_mb()
+                    )
+                    if limit and container:
+                        report["memory_limit"], report["container"] = limit, container
+                        ok = run(["set", "resources", f"{kind}/{name}", "-n", ns, "-c", container, f"--limits=memory={limit}"], ns)
+                    else:
+                        notes.append(note)
+                elif action == "restart":
+                    ok = run(["rollout", "restart", f"{kind}/{name}", "-n", ns], ns)
+                else:
+                    ok = run(["rollout", "undo", f"{kind}/{name}", "-n", ns], ns)
+                if ok and on_delete:
+                    notes.append(f"{kind}/{name} uses the OnDelete update strategy, so the fix also replaces pod {pod}.")
+                    ok = run(["delete", "pod", pod, "-n", ns, "--wait=false"], ns)
+        elif action == "clear_finalizers":
+            ok = run(["patch", "pod", pod, "-n", ns, "--type=merge", "-p", '{"metadata":{"finalizers":null}}'], ns)
+        elif action == "coredns_reload":
+            report["workload"] = "deployment/coredns"
+            ok = run(["rollout", "restart", "deployment/coredns", "-n", "kube-system"], "kube-system")
+        else:
+            notes.append(f"Unknown action '{act_type}'.")
+    except Exception as ex:
+        errors.append(str(ex)[:500])
+        ok = False
+    return finish(ok)
+
+
+def start_dry_run_task(task: dict, cluster_name: str, target_url: str, token: str, cluster_id: str | None) -> bool:
+    """Runs one dry run in a background thread. Returns False when a dry run of the same fix is already running."""
+    key = f"dry-run:{task.get('action_id') or ''}"
+    with _RUNNING_LOCK:
+        if key in _RUNNING_ACTIONS:
+            return False
+        _RUNNING_ACTIONS.add(key)
+
+    def _run() -> None:
+        try:
+            dry_run_remediation(task, cluster_name, target_url, token, cluster_id=cluster_id)
+        except Exception as exc:
+            logger.warning("Dry run of %s crashed: %s", task.get("action_id"), exc)
+        finally:
+            with _RUNNING_LOCK:
+                _RUNNING_ACTIONS.discard(key)
+
+    threading.Thread(target=_run, name=key, daemon=True).start()
+    return True
+
+
 _RUNNING_ACTIONS: set[str] = set()
 _RUNNING_LOCK = threading.Lock()
 _WORKLOAD_LOCKS: dict[str, threading.Lock] = {}
@@ -2000,6 +2169,11 @@ def main():
                                 logger.info(f"  ⚡ Received {len(pending)} Remote Self-Healing Task(s) from ZELQORA Cloud:")
                                 for task in pending:
                                     start_remediation_task(task, args.cluster, target_url, args.token, effective_cluster_id)
+                            dry_runs = resp_data.get("dry_run_actions") or []
+                            if dry_runs:
+                                logger.info(f"  🔎 Checking {len(dry_runs)} fix(es) waiting for approval with a server-side dry run.")
+                                for task in dry_runs:
+                                    start_dry_run_task(task, args.cluster, target_url, args.token, effective_cluster_id)
                         except Exception as exc:
                             logger.warning("Failed to execute or acknowledge remediation action: %s", exc)
                 except Exception as ex:

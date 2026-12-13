@@ -15,6 +15,8 @@ MIN_VERIFIED_FIXES_VERSION = "1.2.0"
 # Agents below this can't check the server's Ed25519 signature, and the server no longer sends the older HMAC one:
 # they refuse every fix.
 MIN_SIGNED_FIXES_VERSION = "1.6.0"
+# Agents below this ignore the dry runs the server asks for (v4 item 19): the server doesn't send them any.
+MIN_DRY_RUN_VERSION = "1.10.0"
 
 # What each version added that a user would miss, oldest first: (version, what an older agent doesn't do).
 _ADDED = [
@@ -28,6 +30,7 @@ _ADDED = [
     ("1.8.0", "Security checks find containers that may run as root, include init containers, and name the standard each comes from."),
     ("1.9.0", "Reads Trivy Operator's vulnerability, configuration audit and compliance reports, when it is installed."),
     ("1.9.1", "Reads Trivy Operator's reports a page at a time, so a cluster with many images doesn't run it out of memory."),
+    ("1.10.0", "Checks a fix waiting for approval with a server-side dry run, so approvers see whether Kubernetes would accept it."),
 ]
 
 
