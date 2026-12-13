@@ -474,7 +474,8 @@ def test_the_report_endpoint_checks_the_agent_and_the_fix():
     assert foreign.status_code == 404
     assert _report(cluster, {**t, "action_id": "act-nope"}).status_code == 404
     assert _report(cluster, t, status="COMPLETED").status_code == 422
-    assert _report(cluster, t, commands=["x"] * 5).status_code == 422
+    # Up to 20 commands (a runbook of 10 steps, v4 item 20); more are refused.
+    assert _report(cluster, t, commands=["x"] * 21).status_code == 422
     assert _report(cluster, t, stderr="e" * 2001).status_code == 422
     assert _row(act_id).dry_run_status == "SENT"
 

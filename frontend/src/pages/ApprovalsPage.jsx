@@ -4,9 +4,10 @@ import { describeRemediationStatus, REMEDIATION_TONE_BADGE, REMEDIATION_UPDATE_E
 import { CheckCircle, XCircle, ShieldAlert, Sliders, RefreshCw, RotateCcw } from 'lucide-react';
 import ApprovalReview from '../components/ApprovalReview';
 
-const ALL_ACTIONS = ['restart', 'scale_memory', 'rollback', 'delete', 'clear_finalizers', 'coredns_reload'];
-// Mirrors the backend default for clusters without a saved policy (coredns_reload is opt-in).
-const DEFAULT_ACTIONS = ALL_ACTIONS.filter((a) => a !== 'coredns_reload');
+// scale_replicas is only made by a runbook step (v4 item 20).
+const ALL_ACTIONS = ['restart', 'scale_memory', 'rollback', 'delete', 'clear_finalizers', 'coredns_reload', 'scale_replicas'];
+// Mirrors the backend default for clusters without a saved policy (coredns_reload and scale_replicas are opt-in).
+const DEFAULT_ACTIONS = ALL_ACTIONS.filter((a) => a !== 'coredns_reload' && a !== 'scale_replicas');
 
 /**
  * @param {{
