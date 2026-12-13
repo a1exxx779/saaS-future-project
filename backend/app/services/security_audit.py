@@ -1,6 +1,13 @@
 import json
 import logging
 
+from app.services.trivy_operator import (
+    compliance_entries,
+    parse_trivy_operator,
+    trivy_operator_findings,
+    trivy_operator_status,
+)
+
 logger = logging.getLogger("security_audit")
 
 PSS_BASELINE = "Pod Security Standards (Baseline)"
@@ -69,8 +76,11 @@ def _issue_field(issue: object, key: str, default: object) -> object:
 
 
 def run_cluster_security_audit(clusters: list) -> dict:
-    """Builds the security report from the agent's pod checks (Pod Security Standards and best practice) and issues."""
+    """Builds the security report from the agent's pod checks (Pod Security Standards and best practice), Trivy
+    Operator's scans and compliance reports, and runtime issues. Each finding names the standard it comes from."""
     findings = []
+    compliance: list[dict] = []
+    trivy_operator: list[dict] = []
 
     if not clusters:
         return {
@@ -87,6 +97,8 @@ def run_cluster_security_audit(clusters: list) -> dict:
             "total_images_scanned": 0,
             "scanner_mode": "PSS_AND_RBAC_POSTURE",
             "findings": [],
+            "compliance": [],
+            "trivy_operator": [],
         }
 
     for idx, c in enumerate(clusters):
@@ -113,6 +125,13 @@ def run_cluster_security_audit(clusters: list) -> dict:
                 "remediation": pf.get("recommendation") or pf.get("remediation") or "Apply restricted Pod Security Standards.",
             })
 
+        summary = parse_trivy_operator(_parse_raw_telemetry(c).get("trivy_operator"))
+        trivy_operator.append(trivy_operator_status(c_name, summary))
+        if summary is not None:
+            for t_idx, tf in enumerate(trivy_operator_findings(summary)):
+                findings.append({"id": f"trivy-{idx + 1:02d}-{t_idx + 1:03d}", "cluster_name": c_name, **tf})
+            compliance.extend(compliance_entries(c_name, summary))
+
         issues = _extract_cluster_issues(c)
         for i_idx, issue in enumerate(issues):
             p_name = _issue_field(issue, "pod_name", "pod")
@@ -133,14 +152,16 @@ def run_cluster_security_audit(clusters: list) -> dict:
     critical_count = sum(1 for f in findings if f["severity"] == "CRITICAL")
     high_count = sum(1 for f in findings if f["severity"] == "HIGH")
     medium_count = sum(1 for f in findings if f["severity"] == "MEDIUM")
+    low_count = sum(1 for f in findings if f["severity"] == "LOW")
 
     score = max(20, 100 - (critical_count * 20 + high_count * 12 + medium_count * 5))
     grade = "A+" if score >= 90 else ("B" if score >= 75 else "C")
 
     has_trivy = any(
         f.get("check_id") == "TRIVY_CVE" or "trivy" in str(f.get("category", "")).lower()
+        or "trivy" in str(f.get("standard", "")).lower()
         for f in findings
-    )
+    ) or any(t.get("vulnerabilities") == "ok" or t.get("config_audit") == "ok" for t in trivy_operator)
 
     return {
         "security_score": score,
@@ -151,9 +172,11 @@ def run_cluster_security_audit(clusters: list) -> dict:
         "critical_severity_count": critical_count,
         "high_severity_count": high_count,
         "medium_severity_count": medium_count,
-        "low_severity_count": 0,
+        "low_severity_count": low_count,
         "total_findings": len(findings),
         "total_images_scanned": max(len(findings), sum(getattr(c, "total_pods", 0) or 0 for c in clusters)),
         "scanner_mode": "PSS_RBAC_AND_TRIVY" if has_trivy else "PSS_AND_RBAC_POSTURE",
         "findings": findings,
+        "compliance": compliance,
+        "trivy_operator": trivy_operator,
     }

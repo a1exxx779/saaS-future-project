@@ -91,6 +91,9 @@ export default function SecurityAuditModal({ onClose }) {
               </div>
             </div>
 
+            <TrivyOperatorNotes clusters={audit.trivy_operator} />
+            <ComplianceReports reports={audit.compliance} />
+
             {/* Findings Table */}
             <table className="data-table">
               <thead>
@@ -105,7 +108,7 @@ export default function SecurityAuditModal({ onClose }) {
                 {audit.findings.map((item) => (
                   <tr key={item.id}>
                     <td>
-                      <span className={`badge ${item.severity === 'CRITICAL' || item.severity === 'HIGH' ? 'badge-critical' : 'badge-warning'}`}>
+                      <span className={`badge ${item.severity === 'CRITICAL' || item.severity === 'HIGH' ? 'badge-critical' : (item.severity === 'LOW' ? 'badge-offline' : 'badge-warning')}`}>
                         {item.severity}
                       </span>
                     </td>
@@ -123,6 +126,13 @@ export default function SecurityAuditModal({ onClose }) {
                       <code style={{ background: 'rgba(0,0,0,0.5)', padding: '4px 8px', borderRadius: '4px', fontSize: '0.78rem', color: '#A7F3D0', display: 'block' }}>
                         Fix: {item.remediation}
                       </code>
+                      {Array.isArray(item.references) && item.references.length ? (
+                        <div className="zq-audit-links">
+                          {item.references.map((link) => (
+                            <a key={link} href={link} target="_blank" rel="noopener noreferrer">{linkLabel(link)}</a>
+                          ))}
+                        </div>
+                      ) : null}
                     </td>
                   </tr>
                 ))}
@@ -132,6 +142,83 @@ export default function SecurityAuditModal({ onClose }) {
         )}
     </Modal>
   );
+}
+
+const READ_PROBLEMS = {
+  not_installed: 'Trivy Operator is not installed, so there are no image vulnerability or compliance (CIS, NSA) reports.',
+  forbidden: "the agent isn't allowed to read Trivy Operator's reports: upgrade its Helm chart.",
+  error: "the agent couldn't read Trivy Operator's reports; see its log.",
+};
+
+// Why Trivy Operator's results are or aren't in the audit, per cluster.
+function TrivyOperatorNotes({ clusters }) {
+  if (!Array.isArray(clusters) || !clusters.length) return null;
+  return (
+    <ul className="zq-audit-notes" aria-label="Trivy Operator">
+      {clusters.map((c) => {
+        let text;
+        if (!c.reported) {
+          text = 'its agent is older than 1.9.0 and does not read Trivy Operator. Update the agent to see its reports.';
+        } else if (c.vulnerabilities === 'ok' || c.config_audit === 'ok') {
+          const shown = c.failed_checks_shown < c.failed_checks_total ? ` (the ${c.failed_checks_shown} most severe shown)` : '';
+          text = `Trivy Operator scanned ${c.images_scanned} images and reports ${c.failed_checks_total} failed configuration checks${shown}.`;
+        } else {
+          text = READ_PROBLEMS[c.vulnerabilities] || READ_PROBLEMS.error;
+        }
+        return (
+          <li key={c.cluster_name}>
+            <strong>{c.cluster_name}</strong>: {text}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+// The compliance frameworks Trivy Operator checked each cluster against, under their own names.
+function ComplianceReports({ reports }) {
+  if (!Array.isArray(reports) || !reports.length) return null;
+  return (
+    <section className="zq-audit-compliance" aria-labelledby="security-audit-compliance">
+      <h3 id="security-audit-compliance">Compliance (Trivy Operator)</h3>
+      <table className="data-table">
+        <thead>
+          <tr>
+            <th>Framework</th>
+            <th>Cluster</th>
+            <th>Passed</th>
+            <th>Failed</th>
+            <th>Failing controls</th>
+          </tr>
+        </thead>
+        <tbody>
+          {reports.map((r) => (
+            <tr key={`${r.cluster_name}-${r.framework_id || r.framework}`}>
+              <td>{r.framework}</td>
+              <td>{r.cluster_name}</td>
+              <td>{r.pass_count}</td>
+              <td>{r.fail_count}</td>
+              <td>
+                {r.failed_controls.length ? (
+                  <ul className="zq-audit-controls">
+                    {r.failed_controls.slice(0, 8).map((c) => (
+                      <li key={c.id}>{c.id} {c.name} ({c.severity}, {c.total_fail} failed)</li>
+                    ))}
+                    {r.failed_controls.length > 8 ? <li className="zq-text-muted">and {r.failed_controls.length - 8} more</li> : null}
+                  </ul>
+                ) : 'None'}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+function linkLabel(link) {
+  const last = link.split('/').filter(Boolean).pop();
+  return last || link;
 }
 
 function getFallbackAudit() {
@@ -146,6 +233,8 @@ function getFallbackAudit() {
     high_severity_count: 0,
     medium_severity_count: 0,
     low_severity_count: 0,
-    findings: []
+    findings: [],
+    compliance: [],
+    trivy_operator: []
   };
 }

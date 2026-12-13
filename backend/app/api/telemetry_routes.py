@@ -54,6 +54,7 @@ from app.services.remediation_policy import (
     same_target,
 )
 from app.services.stale_fixes import expire_stale_fixes, expired_event, target_revision_for
+from app.services.trivy_operator import TrivyOperatorSummary
 from app.services.usage import drop_estimated_usage, usage_percent
 
 router = APIRouter()
@@ -101,6 +102,8 @@ class TelemetryPushPayload(BaseModel):
     configmaps: Optional[List[Any]] = Field(default=None, max_length=500)
     security_findings: Optional[List[Any]] = Field(default=None, max_length=2000)
     pvcs: Optional[List[Any]] = Field(default=None, max_length=1000)
+    # What Trivy Operator found in the cluster, read by the agent (1.9.0+); absent from older agents.
+    trivy_operator: Optional[TrivyOperatorSummary] = None
     # What the agent may change, from its Helm chart's RBAC profile (agent 1.4.0+); absent when unknown.
     permissions: Optional[AgentPermissions] = None
 

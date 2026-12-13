@@ -22,7 +22,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 
-AGENT_VERSION = "1.8.0"
+AGENT_VERSION = "1.9.0"
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("zelqora-agent")
@@ -763,6 +763,7 @@ def collect_cluster_telemetry(cluster_name: str):
     trivy_findings = scan_images_with_trivy(workloads)
     if trivy_findings:
         security_findings.extend(trivy_findings)
+    trivy_operator = collect_trivy_operator_reports()
 
     return {
         "cluster_name": cluster_name,
@@ -780,6 +781,7 @@ def collect_cluster_telemetry(cluster_name: str):
         "configmaps": configmaps[:500],
         "pvcs": pvcs[:1000],
         "security_findings": most_severe_findings(security_findings),
+        "trivy_operator": trivy_operator,
         "permissions": agent_permissions(),
         "pushed_at": datetime.now(timezone.utc).isoformat()
     }
@@ -797,6 +799,203 @@ MAX_SECURITY_FINDINGS = 50
 def most_severe_findings(findings: list[dict], limit: int = MAX_SECURITY_FINDINGS) -> list[dict]:
     """The `limit` most severe findings, in their original order within a severity, so a cap keeps the critical ones."""
     return sorted(findings, key=lambda f: _SEVERITY_ORDER.get(str(f.get("severity", "")).upper(), 4))[:limit]
+
+
+# Trivy Operator (https://aquasecurity.github.io/trivy-operator/) scans the cluster itself and keeps its results as
+# custom resources. The agent reads them, never runs a scan, and sends a capped summary with every push.
+TRIVY_OPERATOR_GROUP = "aquasecurity.github.io"
+TRIVY_SEVERITIES = ("CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN")
+MAX_TRIVY_IMAGES = 50
+MAX_TRIVY_CVES_PER_IMAGE = 5
+MAX_TRIVY_FAILED_CHECKS = 200
+MAX_TRIVY_COMPLIANCE_REPORTS = 10
+MAX_TRIVY_FAILED_CONTROLS = 60
+MAX_TRIVY_TEXT = 300
+_TRIVY_OPERATOR_CACHE: dict = {"at": None, "data": None}
+
+
+def _text(value: object, limit: int = MAX_TRIVY_TEXT) -> str:
+    return str(value or "").strip()[:limit]
+
+
+def _count(value: object) -> int:
+    try:
+        return max(0, int(value or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _score(value: object) -> float:
+    try:
+        return float(value or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _trivy_severity(value: object) -> str:
+    sev = str(value or "").upper()
+    return sev if sev in TRIVY_SEVERITIES else "UNKNOWN"
+
+
+def _trivy_rank(sev: str) -> int:
+    return TRIVY_SEVERITIES.index(sev) if sev in TRIVY_SEVERITIES else len(TRIVY_SEVERITIES)
+
+
+def read_trivy_operator_resource(plural: str, cluster_scoped: bool = False) -> tuple[list[dict], str]:
+    """The items of one Trivy Operator report type and why they could not be read: ok, not_installed, forbidden or error."""
+    args = ["get", f"{plural}.{TRIVY_OPERATOR_GROUP}", "-o", "json"]
+    if not cluster_scoped:
+        args.insert(2, "-A")
+    try:
+        res = _kubectl(args, timeout=30)
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        logger.warning("Could not read Trivy Operator %s: %s", plural, exc)
+        return [], "error"
+    if res.returncode != 0:
+        err = (res.stderr or "").strip()
+        lowered = err.lower()
+        if "doesn't have a resource type" in lowered or "could not find the requested resource" in lowered:
+            return [], "not_installed"
+        if "forbidden" in lowered:
+            return [], "forbidden"
+        logger.warning("Could not read Trivy Operator %s: %s", plural, err[:300])
+        return [], "error"
+    try:
+        items = json.loads(res.stdout or "{}").get("items") or []
+    except (ValueError, AttributeError):
+        return [], "error"
+    return [item for item in items if isinstance(item, dict)], "ok"
+
+
+def _report_owner(item: dict) -> dict:
+    meta = item.get("metadata") or {}
+    labels = meta.get("labels") or {}
+    return {
+        "namespace": _text(labels.get("trivy-operator.resource.namespace") or meta.get("namespace"), 253),
+        "resource_kind": _text(labels.get("trivy-operator.resource.kind"), 63),
+        "resource_name": _text(labels.get("trivy-operator.resource.name") or meta.get("name"), 253),
+    }
+
+
+def summarize_vulnerability_reports(items: list[dict]) -> dict:
+    """Totals over every image Trivy Operator scanned, and the most vulnerable images with their worst CVEs."""
+    totals = {sev.lower(): 0 for sev in TRIVY_SEVERITIES}
+    images = []
+    for item in items:
+        report = item.get("report") or {}
+        summary = report.get("summary") or {}
+        counts = {sev.lower(): _count(summary.get(f"{sev.lower()}Count")) for sev in TRIVY_SEVERITIES}
+        for key, value in counts.items():
+            totals[key] += value
+        artifact = report.get("artifact") or {}
+        registry = (report.get("registry") or {}).get("server") or ""
+        repo = artifact.get("repository") or ""
+        image = f"{registry}/{repo}" if registry and repo else repo
+        if artifact.get("tag"):
+            image = f"{image}:{artifact['tag']}"
+        vulns = [v for v in (report.get("vulnerabilities") or []) if isinstance(v, dict)]
+        vulns.sort(key=lambda v: (_trivy_rank(_trivy_severity(v.get("severity"))), -_score(v.get("score"))))
+        labels = (item.get("metadata") or {}).get("labels") or {}
+        images.append({
+            **_report_owner(item),
+            "container": _text(labels.get("trivy-operator.container.name"), 253),
+            "image": _text(image, 512),
+            **counts,
+            "vulnerabilities": [
+                {
+                    "id": _text(v.get("vulnerabilityID"), 100),
+                    "severity": _trivy_severity(v.get("severity")),
+                    "package": _text(v.get("resource"), 200),
+                    "installed_version": _text(v.get("installedVersion"), 100),
+                    "fixed_version": _text(v.get("fixedVersion"), 100),
+                    "title": _text(v.get("title")),
+                    "link": _text(v.get("primaryLink"), 500),
+                }
+                for v in vulns[:MAX_TRIVY_CVES_PER_IMAGE]
+            ],
+        })
+    images.sort(key=lambda i: tuple(-i[sev.lower()] for sev in TRIVY_SEVERITIES))
+    return {"reports": len(items), "totals": totals, "images": images[:MAX_TRIVY_IMAGES]}
+
+
+def summarize_config_audit_reports(items: list[dict]) -> dict:
+    """Every failed configuration check, most severe first and capped, with how many there were in all."""
+    failed = []
+    for item in items:
+        owner = _report_owner(item)
+        for check in (item.get("report") or {}).get("checks") or []:
+            if not isinstance(check, dict) or check.get("success") is not False:
+                continue
+            messages = [str(m) for m in (check.get("messages") or []) if m]
+            failed.append({
+                **owner,
+                "check_id": _text(check.get("checkID"), 100),
+                "title": _text(check.get("title") or check.get("checkID")),
+                "category": _text(check.get("category"), 100),
+                "severity": _trivy_severity(check.get("severity")),
+                "message": _text("; ".join(messages) or check.get("description"), 500),
+                "remediation": _text(check.get("remediation"), 500),
+            })
+    failed.sort(key=lambda c: _trivy_rank(c["severity"]))
+    return {"reports": len(items), "failed_total": len(failed), "failed_checks": failed[:MAX_TRIVY_FAILED_CHECKS]}
+
+
+def summarize_compliance_reports(items: list[dict]) -> dict:
+    """Each compliance framework Trivy Operator checked the cluster against, its pass and fail counts, failing controls."""
+    reports = []
+    for item in items[:MAX_TRIVY_COMPLIANCE_REPORTS]:
+        compliance = (item.get("spec") or {}).get("compliance") or {}
+        status = item.get("status") or {}
+        counts = status.get("totalCounts") or status.get("summary") or {}
+        controls = [
+            {
+                "id": _text(c.get("id"), 50),
+                "name": _text(c.get("name")),
+                "severity": _trivy_severity(c.get("severity")),
+                "total_fail": _count(c.get("totalFail")),
+            }
+            for c in ((status.get("summaryReport") or {}).get("controlCheck") or [])
+            if isinstance(c, dict) and _count(c.get("totalFail")) > 0
+        ]
+        controls.sort(key=lambda c: (_trivy_rank(c["severity"]), -c["total_fail"]))
+        reports.append({
+            "name": _text((item.get("metadata") or {}).get("name"), 253),
+            "framework_id": _text(compliance.get("id"), 100),
+            "title": _text(compliance.get("title") or compliance.get("id")),
+            "version": _text(compliance.get("version"), 50),
+            "pass_count": _count(counts.get("passCount")),
+            "fail_count": _count(counts.get("failCount")),
+            "failed_controls": controls[:MAX_TRIVY_FAILED_CONTROLS],
+        })
+    return {"reports": reports}
+
+
+def trivy_operator_interval() -> int:
+    """How often the reports are read again: TRIVY_OPERATOR_INTERVAL seconds, 60 to 3600, 300 by default."""
+    try:
+        value = int(os.getenv("TRIVY_OPERATOR_INTERVAL", "300"))
+    except ValueError:
+        value = 300
+    return min(3600, max(60, value))
+
+
+def collect_trivy_operator_reports(now: float | None = None) -> dict:
+    """The Trivy Operator summary, read again once the interval has passed; between reads the last one is sent."""
+    now = time.monotonic() if now is None else now
+    cached_at = _TRIVY_OPERATOR_CACHE["at"]
+    if cached_at is not None and _TRIVY_OPERATOR_CACHE["data"] is not None and now - cached_at < trivy_operator_interval():
+        return _TRIVY_OPERATOR_CACHE["data"]
+    vuln_items, vuln_status = read_trivy_operator_resource("vulnerabilityreports")
+    audit_items, audit_status = read_trivy_operator_resource("configauditreports")
+    compliance_items, compliance_status = read_trivy_operator_resource("clustercompliancereports", cluster_scoped=True)
+    data = {
+        "collected_at": datetime.now(timezone.utc).isoformat(),
+        "vulnerabilities": {"status": vuln_status, **summarize_vulnerability_reports(vuln_items)},
+        "config_audit": {"status": audit_status, **summarize_config_audit_reports(audit_items)},
+        "compliance": {"status": compliance_status, **summarize_compliance_reports(compliance_items)},
+    }
+    _TRIVY_OPERATOR_CACHE.update(at=now, data=data)
+    return data
 
 
 def _extract_pod_security_findings(pod_name: str, ns: str, spec: dict, containers: list) -> list[dict]:
