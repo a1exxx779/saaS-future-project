@@ -1,4 +1,3 @@
-import json
 import logging
 import time
 from collections import defaultdict
@@ -8,6 +7,7 @@ import httpx
 
 from app.agent.push_agent import infer_deployment_name
 from app.core.egress import safe_async_http_client, validate_outbound_url
+from app.core.observability import metrics_registry
 from app.db.models import (
     get_persisted_setting_raw,
     load_org_setting,
@@ -16,6 +16,7 @@ from app.db.models import (
     save_persisted_setting,
     sync_persisted_setting,
 )
+from app.services.ai_diagnosis import SYSTEM_PROMPT, build_user_prompt, diagnosis_from_llm, parse_llm_diagnosis
 from app.services.fix_planner import plan_fix
 
 logger = logging.getLogger("ai_gateway")
@@ -387,9 +388,14 @@ async def call_custom_ai_copilot(
     restart_count: Optional[int] = None,
     org_id: Optional[str] = None,
     observability_context: Optional[Dict[str, Any]] = None,
+    config: Optional[Dict[str, Any]] = None,
 ) -> Optional[Dict[str, Any]]:
-    """Dispatches a diagnostic query to the customer's custom AI model with structured SRE output, grounded in live logs, events, and Prometheus/Loki context."""
-    cfg = _resolve_ai_config(org_id)
+    """Asks the org's model why a pod fails. Returns the validated diagnosis, or None (the caller then uses the built-in
+    one) when no model is configured, the call fails, or the answer doesn't match `LlmDiagnosis`.
+
+    `config` replaces the org's AI settings; the evaluation (`backend/scripts/ai_eval.py`) passes the model it scores.
+    """
+    cfg = config if config is not None else _resolve_ai_config(org_id)
     if not is_custom_ai_ready(config=cfg):
         return None
 
@@ -399,57 +405,40 @@ async def call_custom_ai_copilot(
     endpoint = f"{cleaned_base}/chat/completions"
     headers = _build_ai_headers(cfg.get("api_key"))
 
-    system_prompt = (
-        "You are ZELQORA Autonomous SRE Copilot, an elite Kubernetes Site Reliability Engineer.\n"
-        "Analyze the Kubernetes workload failure, crash logs, and events.\n"
-        "If crash logs are provided, perform surgical Root Cause Analysis (identify the exact code exception, bad query, or missing secret).\n"
-        "Select the exact remediation `action_type` from: 'scale_memory' (for OOMKilled/exit 137), 'rollback' (for ImagePullBackOff/ErrImagePull), "
-        "'clear_finalizers' (for stuck Terminating pods), 'coredns_reload' (for DNS failures), or 'restart' (for CrashLoopBackOff/panics).\n"
-        "Output ONLY valid JSON matching this schema:\n"
-        "{\n"
-        '  "root_cause": "Clear, precise technical explanation of the failure mechanism with log references if applicable",\n'
-        '  "action_type": "scale_memory" | "rollback" | "clear_finalizers" | "coredns_reload" | "restart",\n'
-        '  "suggested_action": "Targeted architectural or operational recommendation",\n'
-        '  "kubectl_fix_cmd": "Single-line or combined non-destructive kubectl command (e.g. kubectl set resources ... && kubectl rollout restart ...)",\n'
-        '  "blast_radius": ["List of affected services and databases"],\n'
-        '  "severity": "CRITICAL" | "HIGH" | "MEDIUM",\n'
-        '  "confidence_score": 95\n'
-        "}"
+    user_prompt = build_user_prompt(
+        pod_name,
+        namespace,
+        status,
+        last_reason=last_reason,
+        message=message,
+        container_name=container_name,
+        log_tail=log_tail,
+        recent_events=recent_events,
+        restart_count=restart_count,
+        observability_context=observability_context,
     )
-
-    user_prompt_parts = [
-        f"Pod: {pod_name}",
-        f"Namespace: {namespace}",
-        f"Container: {container_name or 'main'}",
-        f"Status: {status}",
-        f"ExitReason: {last_reason or 'Unknown'}",
-        f"ErrorMessage: {message or 'None'}",
-        f"RestartCount: {restart_count or 0}",
-    ]
-    if recent_events:
-        events_str = "\n".join([f"  - {e}" for e in recent_events])
-        user_prompt_parts.append(f"Recent Kubernetes Events:\n{events_str}")
-    if log_tail:
-        clean_logs = log_tail.strip()[-2000:]
-        user_prompt_parts.append(f"Container Crash Logs (stdout/stderr):\n```\n{clean_logs}\n```")
-    if observability_context and observability_context.get("prompt_block"):
-        user_prompt_parts.append(str(observability_context["prompt_block"]))
-
-    user_prompt = "\n".join(user_prompt_parts)
-
     payload = {
         "model": cfg["model_name"],
         "messages": [
-            {"role": "system", "content": system_prompt},
+            {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": user_prompt},
         ],
         "temperature": 0.1,
     }
 
     prov_label = cfg.get("provider", "openai").title()
-    provider_name = f"{prov_label} ({cfg['model_name']})"
 
-    req_timeout = 12.0 if (cfg.get("provider") or "").strip().lower() == "ollama" else 6.0
+    def _diagnosis(resp: httpx.Response, provider_name: str) -> Optional[Dict[str, Any]]:
+        content = resp.json()["choices"][0]["message"]["content"]
+        diagnosis, problem = parse_llm_diagnosis(content)
+        if diagnosis is None:
+            # Not shown to users: the built-in diagnosis is used instead. The eval set measures how often this happens.
+            logger.warning("Rejected the AI diagnosis from %s for %s/%s: %s", provider_name, namespace, pod_name, problem)
+            metrics_registry.inc_error("ai_diagnosis_invalid")
+            return None
+        return diagnosis_from_llm(diagnosis, provider_name)
+
+    req_timeout = 12.0 if clean_provider == "ollama" else 6.0
     try:
         async with safe_async_http_client(
             endpoint,
@@ -459,18 +448,7 @@ async def call_custom_ai_copilot(
         ) as client:
             resp = await client.post(endpoint, headers=headers, json=payload)
             if resp.status_code == 200:
-                data = resp.json()
-                content = data["choices"][0]["message"]["content"]
-                # Extract JSON block if surrounded by markdown code fences
-                if "```" in content:
-                    content = content.split("```json")[-1].split("```")[0].strip()
-                parsed = json.loads(content)
-                if not parsed.get("action_type"):
-                    parsed["action_type"] = infer_action_type_from_issue(
-                        status, last_reason, message, parsed.get("kubectl_fix_cmd")
-                    )
-                parsed["ai_provider"] = provider_name
-                return parsed
+                return _diagnosis(resp, f"{prov_label} ({cfg['model_name']})")
             elif resp.status_code == 404:
                 # Auto-heal deprecated model
                 models_info = await fetch_available_models(
@@ -481,17 +459,7 @@ async def call_custom_ai_copilot(
                     payload["model"] = cfg["model_name"]
                     retry_resp = await client.post(endpoint, headers=headers, json=payload)
                     if retry_resp.status_code == 200:
-                        data = retry_resp.json()
-                        content = data["choices"][0]["message"]["content"]
-                        if "```" in content:
-                            content = content.split("```json")[-1].split("```")[0].strip()
-                        parsed = json.loads(content)
-                        if not parsed.get("action_type"):
-                            parsed["action_type"] = infer_action_type_from_issue(
-                                status, last_reason, message, parsed.get("kubectl_fix_cmd")
-                            )
-                        parsed["ai_provider"] = f"{prov_label} ({cfg['model_name']}) [Auto-Recovered]"
-                        return parsed
+                        return _diagnosis(retry_resp, f"{prov_label} ({cfg['model_name']}) [Auto-Recovered]")
     except Exception as ex:
         logger.warning(f"Custom AI call tripped circuit breaker ({ex}), falling back to heuristic.")
         return None
