@@ -222,7 +222,9 @@ def test_approving_a_stale_fix_says_why_and_expires_it(cluster):
     with SessionLocal() as db:
         audit = db.query(AuditLogDB).filter(AuditLogDB.action == "REMEDIATION_APPROVE", AuditLogDB.details.contains(act_id)).all()
         assert [a.result for a in audit] == ["EXPIRED"]
-    listed = client.get("/api/v1/remediations/approvals").json()["approvals"]
+    # Filtered by status: the unfiltered list is the organization's latest 50 fixes, and this one was queued 25 hours
+    # ago in an organization the whole suite shares.
+    listed = client.get("/api/v1/remediations/approvals", params={"status": "EXPIRED"}).json()["approvals"]
     assert any(a["action_id"] == act_id and a["status"] == "EXPIRED" for a in listed)
 
 
