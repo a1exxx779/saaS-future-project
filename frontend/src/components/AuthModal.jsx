@@ -189,7 +189,7 @@ export default function AuthModal({ onClose, onAuthSuccess }) {
         maxWidth="440px"
       >
         {errorMsg && (
-          <div role="alert" style={{ background: 'rgba(239, 68, 68, 0.15)', border: '1px solid rgba(239, 68, 68, 0.3)', color: '#FCA5A5', padding: '10px 14px', borderRadius: '8px', marginBottom: '18px', fontSize: '0.85rem' }}>
+          <div role="alert" style={{ background: 'rgba(var(--rgb-red-500), 0.15)', border: '1px solid rgba(var(--rgb-red-500), 0.3)', color: 'var(--color-red-300)', padding: '10px 14px', borderRadius: '8px', marginBottom: '18px', fontSize: '0.85rem' }}>
             {errorMsg}
           </div>
         )}
@@ -248,7 +248,7 @@ export default function AuthModal({ onClose, onAuthSuccess }) {
       maxWidth="440px"
     >
 
-        <div style={{ display: 'flex', gap: '8px', marginBottom: '20px', background: 'rgba(0,0,0,0.3)', padding: '4px', borderRadius: '8px' }}>
+        <div style={{ display: 'flex', gap: '8px', marginBottom: '20px', background: 'rgba(var(--rgb-black), 0.3)', padding: '4px', borderRadius: '8px' }}>
           <button 
             type="button"
             className={`btn ${isLogin ? 'btn-primary' : 'btn-secondary'}`} 
@@ -272,7 +272,7 @@ export default function AuthModal({ onClose, onAuthSuccess }) {
             <button
               type="button"
               className="btn btn-secondary"
-              style={{ width: '100%', justifyContent: 'center', fontSize: '0.85rem', borderColor: 'rgba(6, 182, 212, 0.4)', color: '#22D3EE' }}
+              style={{ width: '100%', justifyContent: 'center', fontSize: '0.85rem', borderColor: 'rgba(var(--rgb-cyan-500), 0.4)', color: 'var(--color-cyan-400)' }}
               onClick={handleDemoLogin}
               disabled={submitting}
               data-testid="demo-login-button"
@@ -283,14 +283,14 @@ export default function AuthModal({ onClose, onAuthSuccess }) {
           <button
             type="button"
             className="btn btn-secondary"
-            style={{ width: '100%', justifyContent: 'center', fontSize: '0.85rem', borderColor: 'rgba(139, 92, 246, 0.45)', color: '#C4B5FD' }}
+            style={{ width: '100%', justifyContent: 'center', fontSize: '0.85rem', borderColor: 'rgba(var(--rgb-violet-500), 0.45)', color: 'var(--color-violet-300)' }}
             onClick={() => { setShowSsoForm((prev) => !prev); setErrorMsg(''); }}
             disabled={submitting}
           >
             <KeyRound size={15} /> Sign In with Enterprise SSO (OIDC)
           </button>
           {showSsoForm && (
-            <div style={{ background: 'rgba(139,92,246,0.08)', border: '1px solid rgba(139,92,246,0.28)', borderRadius: '10px', padding: '12px' }}>
+            <div style={{ background: 'rgba(var(--rgb-violet-500), 0.08)', border: '1px solid rgba(var(--rgb-violet-500), 0.28)', borderRadius: '10px', padding: '12px' }}>
               <label className="form-label" style={{ fontSize: '0.78rem' }}>Organization ID</label>
               <div style={{ display: 'flex', gap: '8px' }}>
                 <input
@@ -311,7 +311,7 @@ export default function AuthModal({ onClose, onAuthSuccess }) {
                 </button>
               </div>
               {ssoProviderInfo && (
-                <div style={{ marginTop: '8px', fontSize: '0.76rem', color: ssoProviderInfo.enabled ? '#34D399' : 'var(--text-muted)' }}>
+                <div style={{ marginTop: '8px', fontSize: '0.76rem', color: ssoProviderInfo.enabled ? 'var(--color-emerald-400)' : 'var(--text-muted)' }}>
                   {ssoProviderInfo.enabled
                     ? `🟢 SSO Ready: ${ssoProviderInfo.provider_name || 'OIDC SSO'}`
                     : `⚪ OIDC SSO is not enabled yet for '${ssoProviderInfo.org_id}'`}
@@ -322,7 +322,7 @@ export default function AuthModal({ onClose, onAuthSuccess }) {
         </div>
 
         {errorMsg && (
-          <div style={{ background: 'rgba(239, 68, 68, 0.15)', border: '1px solid rgba(239, 68, 68, 0.3)', color: '#FCA5A5', padding: '10px 14px', borderRadius: '8px', marginBottom: '18px', fontSize: '0.85rem' }}>
+          <div style={{ background: 'rgba(var(--rgb-red-500), 0.15)', border: '1px solid rgba(var(--rgb-red-500), 0.3)', color: 'var(--color-red-300)', padding: '10px 14px', borderRadius: '8px', marginBottom: '18px', fontSize: '0.85rem' }}>
             {errorMsg}
           </div>
         )}

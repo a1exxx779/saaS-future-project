@@ -66,16 +66,16 @@ export default function BranchCombobox({
           display: 'flex',
           alignItems: 'center',
           gap: '8px',
-          background: 'rgba(11, 17, 32, 0.95)',
-          border: `1px solid ${isOpen ? '#10B981' : 'rgba(139, 92, 246, 0.4)'}`,
+          background: 'rgba(var(--rgb-ink-700), 0.95)',
+          border: `1px solid ${isOpen ? 'var(--color-emerald-500)' : 'rgba(var(--rgb-violet-500), 0.4)'}`,
           borderRadius: '8px',
-          color: '#34D399',
+          color: 'var(--color-emerald-400)',
           padding: '6px 12px',
           fontSize: '0.82rem',
           fontFamily: 'monospace',
           fontWeight: 700,
           cursor: 'pointer',
-          boxShadow: isOpen ? '0 0 15px rgba(16, 185, 129, 0.3)' : 'none',
+          boxShadow: isOpen ? '0 0 15px rgba(var(--rgb-emerald-500), 0.3)' : 'none',
           transition: 'all 0.2s ease'
         }}
       >
@@ -92,22 +92,22 @@ export default function BranchCombobox({
           left: 0,
           width: '280px',
           maxHeight: '340px',
-          background: '#0B1120',
-          border: '1px solid rgba(139, 92, 246, 0.4)',
+          background: 'var(--color-ink-700)',
+          border: '1px solid rgba(var(--rgb-violet-500), 0.4)',
           borderRadius: '12px',
-          boxShadow: '0 10px 30px rgba(0, 0, 0, 0.7), 0 0 20px rgba(139, 92, 246, 0.15)',
+          boxShadow: '0 10px 30px rgba(var(--rgb-black), 0.7), 0 0 20px rgba(var(--rgb-violet-500), 0.15)',
           zIndex: 1000,
           display: 'flex',
           flexDirection: 'column',
           overflow: 'hidden'
         }}>
           {/* Header with Search Box */}
-          <div style={{ padding: '10px 12px', borderBottom: '1px solid rgba(255,255,255,0.08)', background: 'rgba(0,0,0,0.3)' }}>
+          <div style={{ padding: '10px 12px', borderBottom: '1px solid rgba(var(--rgb-white), 0.08)', background: 'rgba(var(--rgb-black), 0.3)' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
               <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', fontWeight: 700 }}>
                 Switch Target Branch
               </span>
-              <span style={{ fontSize: '0.68rem', color: 'var(--accent-cyan)', background: 'rgba(6, 182, 212, 0.15)', padding: '1px 6px', borderRadius: '4px' }}>
+              <span style={{ fontSize: '0.68rem', color: 'var(--accent-cyan)', background: 'rgba(var(--rgb-cyan-500), 0.15)', padding: '1px 6px', borderRadius: '4px' }}>
                 {availableBranches.length} branches
               </span>
             </div>
@@ -123,10 +123,10 @@ export default function BranchCombobox({
                 style={{
                   width: '100%',
                   padding: '6px 26px 6px 28px',
-                  background: 'rgba(0, 0, 0, 0.5)',
-                  border: '1px solid rgba(139, 92, 246, 0.3)',
+                  background: 'rgba(var(--rgb-black), 0.5)',
+                  border: '1px solid rgba(var(--rgb-violet-500), 0.3)',
                   borderRadius: '6px',
-                  color: '#FFFFFF',
+                  color: 'var(--color-white)',
                   fontSize: '0.78rem',
                   outline: 'none',
                   fontFamily: 'monospace'
@@ -161,25 +161,25 @@ export default function BranchCombobox({
                       fontSize: '0.8rem',
                       fontFamily: 'monospace',
                       cursor: 'pointer',
-                      background: isActive ? 'rgba(16, 185, 129, 0.15)' : 'transparent',
-                      color: isActive ? '#34D399' : '#E2E8F0',
-                      borderLeft: isActive ? '3px solid #10B981' : '3px solid transparent',
+                      background: isActive ? 'rgba(var(--rgb-emerald-500), 0.15)' : 'transparent',
+                      color: isActive ? 'var(--color-emerald-400)' : 'var(--color-slate-200)',
+                      borderLeft: isActive ? '3px solid var(--color-emerald-500)' : '3px solid transparent',
                       transition: 'background 0.15s ease'
                     }}
                     onMouseEnter={(e) => {
-                      if (!isActive) e.currentTarget.style.background = 'rgba(139, 92, 246, 0.15)';
+                      if (!isActive) e.currentTarget.style.background = 'rgba(var(--rgb-violet-500), 0.15)';
                     }}
                     onMouseLeave={(e) => {
                       if (!isActive) e.currentTarget.style.background = 'transparent';
                     }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', overflow: 'hidden' }}>
-                      <GitBranch size={13} color={isActive ? '#10B981' : 'var(--text-muted)'} />
+                      <GitBranch size={13} color={isActive ? 'var(--color-emerald-500)' : 'var(--text-muted)'} />
                       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {b}
                       </span>
                     </div>
-                    {isActive && <Check size={14} color="#10B981" />}
+                    {isActive && <Check size={14} color="var(--color-emerald-500)" />}
                   </div>
                 );
               })
@@ -202,11 +202,11 @@ export default function BranchCombobox({
                   fontFamily: 'monospace',
                   cursor: 'pointer',
                   color: 'var(--accent-cyan)',
-                  borderTop: '1px dashed rgba(255,255,255,0.1)',
-                  background: 'rgba(6, 182, 212, 0.08)'
+                  borderTop: '1px dashed rgba(var(--rgb-white), 0.1)',
+                  background: 'rgba(var(--rgb-cyan-500), 0.08)'
                 }}
-                onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(6, 182, 212, 0.15)'}
-                onMouseLeave={(e) => e.currentTarget.style.background = 'rgba(6, 182, 212, 0.08)'}
+                onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(var(--rgb-cyan-500), 0.15)'}
+                onMouseLeave={(e) => e.currentTarget.style.background = 'rgba(var(--rgb-cyan-500), 0.08)'}
               >
                 <Plus size={13} color="var(--accent-cyan)" />
                 <span>Target custom branch <strong>'{search.trim()}'</strong></span>
@@ -215,7 +215,7 @@ export default function BranchCombobox({
           </div>
 
           {/* Footer Note */}
-          <div style={{ padding: '6px 12px', background: 'rgba(0,0,0,0.4)', borderTop: '1px solid rgba(255,255,255,0.06)', fontSize: '0.7rem', color: 'var(--text-muted)', textAlign: 'right' }}>
+          <div style={{ padding: '6px 12px', background: 'rgba(var(--rgb-black), 0.4)', borderTop: '1px solid rgba(var(--rgb-white), 0.06)', fontSize: '0.7rem', color: 'var(--text-muted)', textAlign: 'right' }}>
             <span>Drift auto-reconciles against selected HEAD</span>
           </div>
         </div>

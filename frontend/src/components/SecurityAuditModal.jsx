@@ -28,7 +28,7 @@ export default function SecurityAuditModal({ onClose }) {
       headerContent={(
         <div>
           <h2 id="security-audit-modal-title" style={{ fontSize: '1.4rem', display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <ShieldAlert color="#3B82F6" size={24} />
+            <ShieldAlert color="var(--color-blue-500)" size={24} />
             ZELQORA Container Security & Vulnerability Audit
           </h2>
           <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginTop: '4px' }}>
@@ -44,8 +44,8 @@ export default function SecurityAuditModal({ onClose }) {
           <div>
             {/* Score Hero Banner */}
             <div style={{
-              background: 'linear-gradient(135deg, rgba(59, 130, 246, 0.15), rgba(139, 92, 246, 0.15))',
-              border: '1px solid rgba(59, 130, 246, 0.3)',
+              background: 'linear-gradient(135deg, rgba(var(--rgb-blue-500), 0.15), rgba(var(--rgb-violet-500), 0.15))',
+              border: '1px solid rgba(var(--rgb-blue-500), 0.3)',
               borderRadius: '16px',
               padding: '24px',
               display: 'flex',
@@ -58,7 +58,7 @@ export default function SecurityAuditModal({ onClose }) {
                   Overall Security Health Score
                 </span>
                 <div style={{ display: 'flex', alignItems: 'baseline', gap: '12px', marginTop: '6px' }}>
-                  <span style={{ fontSize: '3.2rem', fontWeight: 800, color: '#3B82F6', fontFamily: 'var(--font-heading)' }}>
+                  <span style={{ fontSize: '3.2rem', fontWeight: 800, color: 'var(--color-blue-500)', fontFamily: 'var(--font-heading)' }}>
                     {audit.security_score} / 100
                   </span>
                   <span className="badge badge-healthy" style={{ fontSize: '1.1rem', padding: '6px 14px' }}>
@@ -80,22 +80,22 @@ export default function SecurityAuditModal({ onClose }) {
               </div>
 
               <div style={{ display: 'flex', gap: '16px', textAlign: 'center' }}>
-                <div style={{ background: 'rgba(239, 68, 68, 0.15)', padding: '12px 18px', borderRadius: '10px', border: '1px solid rgba(239, 68, 68, 0.3)' }}>
-                  <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#EF4444' }}>
+                <div style={{ background: 'rgba(var(--rgb-red-500), 0.15)', padding: '12px 18px', borderRadius: '10px', border: '1px solid rgba(var(--rgb-red-500), 0.3)' }}>
+                  <div style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--color-red-500)' }}>
                     {audit.critical_vulnerabilities ?? audit.critical_severity_count ?? 0}
                   </div>
                   <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Critical</div>
                 </div>
 
-                <div style={{ background: 'rgba(245, 158, 11, 0.15)', padding: '12px 18px', borderRadius: '10px', border: '1px solid rgba(245, 158, 11, 0.3)' }}>
-                  <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#F59E0B' }}>
+                <div style={{ background: 'rgba(var(--rgb-amber-500), 0.15)', padding: '12px 18px', borderRadius: '10px', border: '1px solid rgba(var(--rgb-amber-500), 0.3)' }}>
+                  <div style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--color-amber-500)' }}>
                     {audit.high_risks ?? audit.high_severity_count ?? 0}
                   </div>
                   <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>High Risk</div>
                 </div>
 
-                <div style={{ background: 'rgba(59, 130, 246, 0.15)', padding: '12px 18px', borderRadius: '10px', border: '1px solid rgba(59, 130, 246, 0.3)' }}>
-                  <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#60A5FA' }}>
+                <div style={{ background: 'rgba(var(--rgb-blue-500), 0.15)', padding: '12px 18px', borderRadius: '10px', border: '1px solid rgba(var(--rgb-blue-500), 0.3)' }}>
+                  <div style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--color-blue-400)' }}>
                     {audit.medium_risks ?? audit.medium_severity_count ?? 0}
                   </div>
                   <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Medium</div>
@@ -133,9 +133,9 @@ export default function SecurityAuditModal({ onClose }) {
                       <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>ns: {item.namespace}</span>
                     </td>
                     <td>
-                      <div style={{ fontWeight: 600, color: '#F8FAFC', marginBottom: '2px' }}>{item.title}</div>
+                      <div style={{ fontWeight: 600, color: 'var(--color-slate-50)', marginBottom: '2px' }}>{item.title}</div>
                       <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '4px' }}>{item.description}</div>
-                      <code style={{ background: 'rgba(0,0,0,0.5)', padding: '4px 8px', borderRadius: '4px', fontSize: '0.78rem', color: '#A7F3D0', display: 'block' }}>
+                      <code style={{ background: 'rgba(var(--rgb-black), 0.5)', padding: '4px 8px', borderRadius: '4px', fontSize: '0.78rem', color: 'var(--color-emerald-200)', display: 'block' }}>
                         Fix: {item.remediation}
                       </code>
                       {Array.isArray(item.references) && item.references.length ? (

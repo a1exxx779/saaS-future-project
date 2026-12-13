@@ -25,7 +25,7 @@ export default function HealthMatrix({ clusters = [] }) {
   return (
     <div className="analytics-card">
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
-        <h4 style={{ fontSize: '0.95rem', fontWeight: 700, color: '#FFFFFF' }}>
+        <h4 style={{ fontSize: '0.95rem', fontWeight: 700, color: 'var(--color-white)' }}>
           Top Resource Consumers (CPU)
         </h4>
       </div>
@@ -39,10 +39,10 @@ export default function HealthMatrix({ clusters = [] }) {
           {consumerList.slice(0, 4).map((c, i) => (
             <div key={i}>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem', marginBottom: '6px' }}>
-                <span style={{ fontWeight: 600, color: '#F8FAFC' }}>{c.name} <span className="zq-text-muted">({c.cluster})</span></span>
+                <span style={{ fontWeight: 600, color: 'var(--color-slate-50)' }}>{c.name} <span className="zq-text-muted">({c.cluster})</span></span>
                 <span style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>{c.value}</span>
               </div>
-              <div className="progress-bar-bg" style={{ height: '6px', background: 'rgba(255,255,255,0.06)', borderRadius: '3px', overflow: 'hidden' }}>
+              <div className="progress-bar-bg" style={{ height: '6px', background: 'rgba(var(--rgb-white), 0.06)', borderRadius: '3px', overflow: 'hidden' }}>
                 <div 
                   className="progress-bar-fill"
                   style={{

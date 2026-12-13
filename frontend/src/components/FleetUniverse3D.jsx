@@ -1,6 +1,7 @@
 import React, { useRef, useEffect, useState, useCallback, useMemo } from 'react';
 import ClusterCombobox from './ClusterCombobox';
 import { soundFx } from '../utils/audioFx';
+import { paletteColor, paletteRgba } from '../utils/palette';
 
 export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster }) {
   const canvasRef = useRef(null);
@@ -201,7 +202,7 @@ export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster
         // Frustum Cull off-screen stars
         if (sx >= -10 && sx <= width + 10 && sy >= -10 && sy <= height + 10) {
           const alpha = Math.min(1, Math.max(0.1, 1 - star.z / 1000));
-          ctx.fillStyle = `rgba(192, 132, 252, ${alpha * 0.6})`;
+          ctx.fillStyle = paletteRgba('purple-400', alpha * 0.6);
           ctx.beginPath();
           ctx.arc(sx, sy, star.size * perspective * 1.4, 0, Math.PI * 2);
           ctx.fill();
@@ -211,10 +212,10 @@ export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster
       // 2. Draw 3D Central Core with Cached Gradient
       if (!cachedGradRef.current) {
         const coreGrad = ctx.createRadialGradient(centerX, centerY, 0, centerX, centerY, 60);
-        coreGrad.addColorStop(0, '#FFFFFF');
-        coreGrad.addColorStop(0.25, '#C084FC');
-        coreGrad.addColorStop(0.6, '#8B5CF6');
-        coreGrad.addColorStop(1, 'rgba(59, 130, 246, 0)');
+        coreGrad.addColorStop(0, paletteColor('white'));
+        coreGrad.addColorStop(0.25, paletteColor('purple-400'));
+        coreGrad.addColorStop(0.6, paletteColor('violet-500'));
+        coreGrad.addColorStop(1, paletteRgba('blue-500', 0));
         cachedGradRef.current = coreGrad;
       }
 
@@ -224,7 +225,7 @@ export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster
       ctx.fill();
 
       // Core white star
-      ctx.fillStyle = '#FFFFFF';
+      ctx.fillStyle = paletteColor('white');
       ctx.beginPath();
       ctx.arc(centerX, centerY, 14, 0, Math.PI * 2);
       ctx.fill();
@@ -297,7 +298,7 @@ export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster
         if (isHovered) baseSize *= 1.35;
         const planetSize = Math.max(isCritical ? 10 : 5, baseSize);
 
-        const color = isOffline ? '#64748B' : (isCritical ? '#EF4444' : (isWarning ? '#F59E0B' : '#10B981'));
+        const color = paletteColor(isOffline ? 'slate-500' : (isCritical ? 'red-500' : (isWarning ? 'amber-500' : 'emerald-500')));
 
         const labelText = isOffline
           ? `${c.name} (Offline)`
@@ -326,10 +327,10 @@ export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster
 
         // 3a. Draw Connecting Laser Beam to Core
         ctx.strokeStyle = hasActiveSearch 
-          ? `rgba(56, 189, 248, ${0.7 * perspective})` 
+          ? paletteRgba('sky-400', 0.7 * perspective)
           : (isOffline 
-              ? `rgba(100, 116, 139, ${0.15 * perspective})` 
-              : (isCritical ? `rgba(239, 68, 68, ${0.7 * perspective})` : `rgba(16, 185, 129, ${0.18 * perspective})`));
+              ? paletteRgba('slate-500', 0.15 * perspective)
+              : (isCritical ? paletteRgba('red-500', 0.7 * perspective) : paletteRgba('emerald-500', 0.18 * perspective)));
         ctx.lineWidth = (hasActiveSearch ? 2 : (isOffline ? 0.6 : (isCritical ? 1.8 : 0.8))) * perspective;
         ctx.beginPath();
         ctx.moveTo(centerX, centerY);
@@ -339,9 +340,9 @@ export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster
         // 3b. Draw 3D Planet Glow Sphere / Star Beacon
         const glowRadius = planetSize * (isHovered ? 3.0 : (isCritical ? 2.4 : 1.8));
         const planetGrad = ctx.createRadialGradient(screenX, screenY, 0, screenX, screenY, glowRadius);
-        planetGrad.addColorStop(0, '#FFFFFF');
+        planetGrad.addColorStop(0, paletteColor('white'));
         planetGrad.addColorStop(0.35, color);
-        planetGrad.addColorStop(1, 'rgba(0,0,0,0)');
+        planetGrad.addColorStop(1, paletteRgba('black', 0));
 
         ctx.fillStyle = planetGrad;
         ctx.beginPath();
@@ -350,7 +351,7 @@ export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster
 
         // Pulsing alert ring for critical or hovered nodes
         if (!isOffline && (isCritical || isHovered)) {
-          ctx.strokeStyle = isHovered ? '#C084FC' : `rgba(239, 68, 68, ${0.8 * perspective})`;
+          ctx.strokeStyle = isHovered ? paletteColor('purple-400') : paletteRgba('red-500', 0.8 * perspective);
           ctx.lineWidth = (isHovered ? 2.5 : 1.5) * perspective;
           ctx.beginPath();
           ctx.arc(screenX, screenY, planetSize * (isHovered ? 3.2 : 2.8), 0, Math.PI * 2);
@@ -361,11 +362,11 @@ export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster
         const showLabel = !isHighDensity || isCritical || isWarning || hasActiveSearch || isHovered;
         if (showLabel) {
           ctx.fillStyle = isHovered 
-            ? 'rgba(139, 92, 246, 0.75)'
+            ? paletteRgba('violet-500', 0.75)
             : (isCritical 
-                ? 'rgba(239, 68, 68, 0.4)' 
-                : (hasActiveSearch ? 'rgba(14, 165, 233, 0.4)' : 'rgba(15, 23, 42, 0.88)'));
-          ctx.strokeStyle = isHovered ? '#C084FC' : (isCritical ? '#EF4444' : (hasActiveSearch ? '#38BDF8' : 'rgba(255, 255, 255, 0.2)'));
+                ? paletteRgba('red-500', 0.4)
+                : (hasActiveSearch ? paletteRgba('sky-500', 0.4) : paletteRgba('slate-900', 0.88)));
+          ctx.strokeStyle = isHovered ? paletteColor('purple-400') : (isCritical ? paletteColor('red-500') : (hasActiveSearch ? paletteColor('sky-400') : paletteRgba('white', 0.2)));
           ctx.lineWidth = isHovered ? 1.5 : 1;
           
           ctx.beginPath();
@@ -373,7 +374,7 @@ export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster
           ctx.fill();
           ctx.stroke();
 
-          ctx.fillStyle = '#FFFFFF';
+          ctx.fillStyle = paletteColor('white');
           ctx.fillText(labelText, pillX + 7, pillY + 12 * perspective);
         }
       });
@@ -410,20 +411,20 @@ export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster
           left: `${mousePos.x}px`,
           top: `${mousePos.y - 14}px`,
           transform: 'translate(-50%, -100%)',
-          background: 'rgba(15, 23, 42, 0.96)',
+          background: 'rgba(var(--rgb-slate-900), 0.96)',
           backdropFilter: 'blur(16px)',
-          border: '1px solid rgba(139, 92, 246, 0.55)',
+          border: '1px solid rgba(var(--rgb-violet-500), 0.55)',
           borderRadius: '12px',
           padding: '12px 16px',
-          boxShadow: '0 15px 35px rgba(0, 0, 0, 0.8), 0 0 20px rgba(139, 92, 246, 0.35)',
+          boxShadow: '0 15px 35px rgba(var(--rgb-black), 0.8), 0 0 20px rgba(var(--rgb-violet-500), 0.35)',
           zIndex: 9999,
           pointerEvents: 'none',
           minWidth: '230px',
           fontSize: '0.8rem',
-          color: '#E2E8F0'
+          color: 'var(--color-slate-200)'
         }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-            <strong style={{ color: '#FFFFFF', fontSize: '0.88rem' }}>{hoveredCluster.name}</strong>
+            <strong style={{ color: 'var(--color-white)', fontSize: '0.88rem' }}>{hoveredCluster.name}</strong>
             <span className={`badge ${hoveredCluster.overall_status === 'Offline' ? 'badge-offline' : (hoveredCluster.overall_status === 'Healthy' ? 'badge-healthy' : (hoveredCluster.overall_status === 'Warning' ? 'badge-warning' : 'badge-critical'))}`} style={{ fontSize: '0.68rem', padding: '2px 6px' }}>
               {hoveredCluster.overall_status}
             </span>
@@ -431,11 +432,11 @@ export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster
           <div style={{ color: 'var(--text-muted)', fontSize: '0.75rem', marginBottom: '6px' }}>
             {hoveredCluster.provider || 'Kubernetes'} • 3D Telemetry
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', fontSize: '0.72rem', background: '#070A12', padding: '6px 8px', borderRadius: '6px' }}>
-            <div>Nodes: <span style={{ color: '#38BDF8', fontWeight: 700 }}>{hoveredCluster.ready_nodes || 0}/{hoveredCluster.total_nodes || 0}</span></div>
-            <div>Pods: <span style={{ color: '#A7F3D0', fontWeight: 700 }}>{hoveredCluster.total_pods || 0}</span></div>
-            <div>Failing: <span style={{ color: (hoveredCluster.problematic_pods_count || 0) > 0 ? '#EF4444' : '#10B981', fontWeight: 700 }}>{hoveredCluster.problematic_pods_count || 0}</span></div>
-            <div>Action: <span style={{ color: '#C084FC', fontWeight: 700 }}>⚡ Click to Inspect</span></div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', fontSize: '0.72rem', background: 'var(--color-ink-950)', padding: '6px 8px', borderRadius: '6px' }}>
+            <div>Nodes: <span style={{ color: 'var(--color-sky-400)', fontWeight: 700 }}>{hoveredCluster.ready_nodes || 0}/{hoveredCluster.total_nodes || 0}</span></div>
+            <div>Pods: <span style={{ color: 'var(--color-emerald-200)', fontWeight: 700 }}>{hoveredCluster.total_pods || 0}</span></div>
+            <div>Failing: <span style={{ color: (hoveredCluster.problematic_pods_count || 0) > 0 ? 'var(--color-red-500)' : 'var(--color-emerald-500)', fontWeight: 700 }}>{hoveredCluster.problematic_pods_count || 0}</span></div>
+            <div>Action: <span style={{ color: 'var(--color-purple-400)', fontWeight: 700 }}>⚡ Click to Inspect</span></div>
           </div>
         </div>
       )}

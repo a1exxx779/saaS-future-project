@@ -23,39 +23,39 @@ const STYLES: Record<RemediationActionType, { label: string; tag: string; badgeC
   scale_memory: {
     label: '⚡ Raise Memory Limit (+50%)',
     tag: 'Raise memory',
-    badgeColor: 'linear-gradient(135deg, #EF4444, #F59E0B)',
-    boxShadow: '0 0 14px rgba(239, 68, 68, 0.4)',
+    badgeColor: 'linear-gradient(135deg, var(--color-red-500), var(--color-amber-500))',
+    boxShadow: '0 0 14px rgba(var(--rgb-red-500), 0.4)',
   },
   rollback: {
     label: '⚡ Roll Back to Previous Version',
     tag: 'Roll back',
-    badgeColor: 'linear-gradient(135deg, #F59E0B, #D97706)',
-    boxShadow: '0 0 14px rgba(245, 158, 11, 0.4)',
+    badgeColor: 'linear-gradient(135deg, var(--color-amber-500), var(--color-amber-600))',
+    boxShadow: '0 0 14px rgba(var(--rgb-amber-500), 0.4)',
   },
   clear_finalizers: {
     label: '⚡ Clear Finalizers',
     tag: 'Clear finalizers',
-    badgeColor: 'linear-gradient(135deg, #8B5CF6, #6D28D9)',
-    boxShadow: '0 0 14px rgba(139, 92, 246, 0.4)',
+    badgeColor: 'linear-gradient(135deg, var(--color-violet-500), var(--color-violet-700))',
+    boxShadow: '0 0 14px rgba(var(--rgb-violet-500), 0.4)',
   },
   coredns_reload: {
     label: '⚡ Restart CoreDNS',
     tag: 'Restart DNS',
-    badgeColor: 'linear-gradient(135deg, #06B6D4, #0284C7)',
-    boxShadow: '0 0 14px rgba(6, 182, 212, 0.4)',
+    badgeColor: 'linear-gradient(135deg, var(--color-cyan-500), var(--color-sky-600))',
+    boxShadow: '0 0 14px rgba(var(--rgb-cyan-500), 0.4)',
   },
   restart: {
     label: '⚡ Try a Restart',
     tag: 'Restart',
-    badgeColor: 'linear-gradient(135deg, #EF4444, #F59E0B)',
-    boxShadow: '0 0 14px rgba(239, 68, 68, 0.4)',
+    badgeColor: 'linear-gradient(135deg, var(--color-red-500), var(--color-amber-500))',
+    boxShadow: '0 0 14px rgba(var(--rgb-red-500), 0.4)',
   },
 };
 
 const MANUAL = {
   label: 'No automatic fix',
   tag: 'Manual',
-  badgeColor: 'linear-gradient(135deg, #475569, #334155)',
+  badgeColor: 'linear-gradient(135deg, var(--color-slate-600), var(--color-slate-700))',
   boxShadow: 'none',
 };
 

@@ -21,9 +21,9 @@ export default function SplashScreenModal({ onClose, onOpenDocs, onOpenPresentat
       ariaLabelledBy="splash-screen-modal-title"
       overlayStyle={{ backdropFilter: 'blur(14px)' }}
       contentStyle={{
-        background: 'linear-gradient(135deg, #070A12 0%, #0F172A 100%)',
-        border: '1px solid rgba(139, 92, 246, 0.45)',
-        boxShadow: '0 0 70px rgba(139, 92, 246, 0.35)',
+        background: 'linear-gradient(135deg, var(--color-ink-950) 0%, var(--color-slate-900) 100%)',
+        border: '1px solid rgba(var(--rgb-violet-500), 0.45)',
+        boxShadow: '0 0 70px rgba(var(--rgb-violet-500), 0.35)',
         padding: '36px',
         borderRadius: '24px',
         position: 'relative',
@@ -36,19 +36,19 @@ export default function SplashScreenModal({ onClose, onOpenDocs, onOpenPresentat
             width: '46px',
             height: '46px',
             borderRadius: '12px',
-            background: 'linear-gradient(135deg, #3B82F6, #8B5CF6)',
+            background: 'linear-gradient(135deg, var(--color-blue-500), var(--color-violet-500))',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            boxShadow: '0 0 20px rgba(139, 92, 246, 0.6)'
+            boxShadow: '0 0 20px rgba(var(--rgb-violet-500), 0.6)'
           }}>
-            <Activity size={24} color="#FFFFFF" />
+            <Activity size={24} color="var(--color-white)" />
           </div>
           <div>
             <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--accent-cyan)', letterSpacing: '0.1em', textTransform: 'uppercase' }}>
               Fleet Intelligence & Autonomous Remediation
             </div>
-            <h2 id="splash-screen-modal-title" style={{ fontSize: '1.8rem', fontWeight: 800, color: '#FFFFFF', letterSpacing: '0.02em', margin: 0 }}>
+            <h2 id="splash-screen-modal-title" style={{ fontSize: '1.8rem', fontWeight: 800, color: 'var(--color-white)', letterSpacing: '0.02em', margin: 0 }}>
               Welcome to ZELQORA
             </h2>
           </div>
@@ -62,19 +62,19 @@ export default function SplashScreenModal({ onClose, onOpenDocs, onOpenPresentat
           right: '-90px',
           width: '280px',
           height: '280px',
-          background: 'radial-gradient(circle, rgba(139, 92, 246, 0.28) 0%, transparent 70%)',
+          background: 'radial-gradient(circle, rgba(var(--rgb-violet-500), 0.28) 0%, transparent 70%)',
           pointerEvents: 'none'
         }} />
 
         {/* Hero Tagline & Slogan */}
         <div style={{
-          background: 'rgba(255, 255, 255, 0.04)',
+          background: 'rgba(var(--rgb-white), 0.04)',
           borderLeft: '4px solid var(--accent-purple)',
           padding: '16px 20px',
           borderRadius: '0 12px 12px 0',
           marginBottom: '26px'
         }}>
-          <h3 style={{ fontSize: '1.15rem', color: '#FFFFFF', fontWeight: 700, marginBottom: '6px' }}>
+          <h3 style={{ fontSize: '1.15rem', color: 'var(--color-white)', fontWeight: 700, marginBottom: '6px' }}>
             "From pod crashes to reviewed, automated fixes."
           </h3>
           <p style={{ fontSize: '0.86rem', color: 'var(--text-secondary)', margin: 0, lineHeight: '1.5' }}>
@@ -85,44 +85,44 @@ export default function SplashScreenModal({ onClose, onOpenDocs, onOpenPresentat
         {/* 4-Pillar Modern Feature Grid */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '14px', marginBottom: '28px' }}>
           {/* Card 1: 3D Universe */}
-          <div style={{ background: 'rgba(0,0,0,0.35)', border: '1px solid var(--border-color)', borderRadius: '14px', padding: '16px' }}>
-            <div style={{ width: '32px', height: '32px', borderRadius: '8px', background: 'rgba(6, 182, 212, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '10px' }}>
+          <div style={{ background: 'rgba(var(--rgb-black), 0.35)', border: '1px solid var(--border-color)', borderRadius: '14px', padding: '16px' }}>
+            <div style={{ width: '32px', height: '32px', borderRadius: '8px', background: 'rgba(var(--rgb-cyan-500), 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '10px' }}>
               <Orbit size={18} color="var(--accent-cyan)" />
             </div>
-            <h4 style={{ fontSize: '0.9rem', color: '#FFFFFF', fontWeight: 700, marginBottom: '6px' }}>3D Fleet Galaxy</h4>
+            <h4 style={{ fontSize: '0.9rem', color: 'var(--color-white)', fontWeight: 700, marginBottom: '6px' }}>3D Fleet Galaxy</h4>
             <p style={{ fontSize: '0.76rem', color: 'var(--text-muted)', lineHeight: '1.4', margin: 0 }}>
               Orbital view of cluster health and node capacity, with instant search.
             </p>
           </div>
 
           {/* Card 2: 1-Click Self-Healing */}
-          <div style={{ background: 'rgba(0,0,0,0.35)', border: '1px solid var(--border-color)', borderRadius: '14px', padding: '16px' }}>
-            <div style={{ width: '32px', height: '32px', borderRadius: '8px', background: 'rgba(245, 158, 11, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '10px' }}>
-              <Zap size={18} color="#F59E0B" />
+          <div style={{ background: 'rgba(var(--rgb-black), 0.35)', border: '1px solid var(--border-color)', borderRadius: '14px', padding: '16px' }}>
+            <div style={{ width: '32px', height: '32px', borderRadius: '8px', background: 'rgba(var(--rgb-amber-500), 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '10px' }}>
+              <Zap size={18} color="var(--color-amber-500)" />
             </div>
-            <h4 style={{ fontSize: '0.9rem', color: '#FFFFFF', fontWeight: 700, marginBottom: '6px' }}>1-Click Self-Heal</h4>
+            <h4 style={{ fontSize: '0.9rem', color: 'var(--color-white)', fontWeight: 700, marginBottom: '6px' }}>1-Click Self-Heal</h4>
             <p style={{ fontSize: '0.76rem', color: 'var(--text-muted)', lineHeight: '1.4', margin: 0 }}>
               Instantly resolve CrashLoopBackOff and OOMKilled via rolling restarts and dynamic memory limit scaling.
             </p>
           </div>
 
           {/* Card 3: Zero-Inbound Security */}
-          <div style={{ background: 'rgba(0,0,0,0.35)', border: '1px solid var(--border-color)', borderRadius: '14px', padding: '16px' }}>
-            <div style={{ width: '32px', height: '32px', borderRadius: '8px', background: 'rgba(16, 185, 129, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '10px' }}>
-              <Shield size={18} color="#10B981" />
+          <div style={{ background: 'rgba(var(--rgb-black), 0.35)', border: '1px solid var(--border-color)', borderRadius: '14px', padding: '16px' }}>
+            <div style={{ width: '32px', height: '32px', borderRadius: '8px', background: 'rgba(var(--rgb-emerald-500), 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '10px' }}>
+              <Shield size={18} color="var(--color-emerald-500)" />
             </div>
-            <h4 style={{ fontSize: '0.9rem', color: '#FFFFFF', fontWeight: 700, marginBottom: '6px' }}>Zero-Port Egress</h4>
+            <h4 style={{ fontSize: '0.9rem', color: 'var(--color-white)', fontWeight: 700, marginBottom: '6px' }}>Zero-Port Egress</h4>
             <p style={{ fontSize: '0.76rem', color: 'var(--text-muted)', lineHeight: '1.4', margin: 0 }}>
               Outbound-only HTTPS polling with zero open inbound firewall ports, VPNs, or cluster secret exposure.
             </p>
           </div>
 
           {/* Card 4: FinOps & Reports */}
-          <div style={{ background: 'rgba(0,0,0,0.35)', border: '1px solid var(--border-color)', borderRadius: '14px', padding: '16px' }}>
-            <div style={{ width: '32px', height: '32px', borderRadius: '8px', background: 'rgba(139, 92, 246, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '10px' }}>
+          <div style={{ background: 'rgba(var(--rgb-black), 0.35)', border: '1px solid var(--border-color)', borderRadius: '14px', padding: '16px' }}>
+            <div style={{ width: '32px', height: '32px', borderRadius: '8px', background: 'rgba(var(--rgb-violet-500), 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '10px' }}>
               <DollarSign size={18} color="var(--accent-purple)" />
             </div>
-            <h4 style={{ fontSize: '0.9rem', color: '#FFFFFF', fontWeight: 700, marginBottom: '6px' }}>FinOps & Reports</h4>
+            <h4 style={{ fontSize: '0.9rem', color: 'var(--color-white)', fontWeight: 700, marginBottom: '6px' }}>FinOps & Reports</h4>
             <p style={{ fontSize: '0.76rem', color: 'var(--text-muted)', lineHeight: '1.4', margin: 0 }}>
               Idle-cost estimates for unattached storage and idle pods, plus measured incident and remediation reports.
             </p>
@@ -154,7 +154,7 @@ export default function SplashScreenModal({ onClose, onOpenDocs, onOpenPresentat
             <button 
               className="btn btn-secondary" 
               onClick={() => { soundFx.playClick(); onOpenPresentation(); }}
-              style={{ fontSize: '0.82rem', padding: '10px 14px', borderColor: 'rgba(6, 182, 212, 0.4)', color: 'var(--accent-cyan)', display: 'flex', alignItems: 'center', gap: '6px' }}
+              style={{ fontSize: '0.82rem', padding: '10px 14px', borderColor: 'rgba(var(--rgb-cyan-500), 0.4)', color: 'var(--accent-cyan)', display: 'flex', alignItems: 'center', gap: '6px' }}
             >
               <Play size={14} />
               <span>Interactive Demo</span>
@@ -163,7 +163,7 @@ export default function SplashScreenModal({ onClose, onOpenDocs, onOpenPresentat
             <button 
               className="btn btn-primary" 
               onClick={handleDismiss}
-              style={{ fontSize: '0.82rem', padding: '10px 18px', background: 'linear-gradient(135deg, #8B5CF6, #06B6D4)', display: 'flex', alignItems: 'center', gap: '6px' }}
+              style={{ fontSize: '0.82rem', padding: '10px 18px', background: 'linear-gradient(135deg, var(--color-violet-500), var(--color-cyan-500))', display: 'flex', alignItems: 'center', gap: '6px' }}
             >
               <span>Enter Dashboard</span>
               <ArrowRight size={15} />

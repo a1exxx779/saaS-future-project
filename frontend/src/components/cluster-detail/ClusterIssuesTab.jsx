@@ -166,12 +166,12 @@ export function ClusterIssuesTab({
                         <div style={{ fontWeight: 600, color: 'var(--text-primary)', marginTop: 'var(--space-1)', fontSize: '1rem', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                           <span>{issue.pod_name}</span>
                           {issue.deployment_revision && (
-                            <span className="badge" style={{ fontSize: 'var(--text-2xs)', background: 'rgba(6, 182, 212, 0.14)', border: '1px solid rgba(6, 182, 212, 0.35)', color: '#67E8F9' }}>
+                            <span className="badge" style={{ fontSize: 'var(--text-2xs)', background: 'rgba(var(--rgb-cyan-500), 0.14)', border: '1px solid rgba(var(--rgb-cyan-500), 0.35)', color: 'var(--color-cyan-300)' }}>
                               rev #{issue.deployment_revision}
                             </span>
                           )}
                           {Array.isArray(issue.configmap_refs) && issue.configmap_refs.length > 0 && (
-                            <span className="badge" style={{ fontSize: 'var(--text-2xs)', background: 'rgba(139, 92, 246, 0.14)', border: '1px solid rgba(139, 92, 246, 0.35)', color: '#DDD6FE' }}>
+                            <span className="badge" style={{ fontSize: 'var(--text-2xs)', background: 'rgba(var(--rgb-violet-500), 0.14)', border: '1px solid rgba(var(--rgb-violet-500), 0.35)', color: 'var(--color-violet-200)' }}>
                               cm: {issue.configmap_refs.join(', ')}
                             </span>
                           )}
@@ -202,7 +202,7 @@ export function ClusterIssuesTab({
 
                     <div className="zq-ai-box">
                       <div className="zq-between" style={{ marginBottom: 'var(--space-2)' }}>
-                        <div className="zq-row" style={{ fontSize: 'var(--text-sm)', color: '#60A5FA', fontWeight: 600 }}>
+                        <div className="zq-row" style={{ fontSize: 'var(--text-sm)', color: 'var(--color-blue-400)', fontWeight: 600 }}>
                           <Bot size={18} color="var(--accent-cyan)" />
                           <span>AI Root-Cause Diagnosis & SRE Action:</span>
                         </div>
@@ -211,9 +211,9 @@ export function ClusterIssuesTab({
                             className="badge"
                             style={{
                               fontSize: 'var(--text-2xs)',
-                              background: 'rgba(99, 102, 241, 0.2)',
-                              border: '1px solid rgba(99, 102, 241, 0.4)',
-                              color: '#A5B4FC',
+                              background: 'rgba(var(--rgb-indigo-500), 0.2)',
+                              border: '1px solid rgba(var(--rgb-indigo-500), 0.4)',
+                              color: 'var(--color-indigo-300)',
                             }}
                           >
                             ✨ {issue.ai_provider}
@@ -243,11 +243,11 @@ export function ClusterIssuesTab({
                       {/* An LLM diagnosis adds detail; the built-in one is the plan's problem, already shown above. */}
                       {issue.root_cause && issue.root_cause !== issue.fix_plan?.problem ? (
                         <div style={{ marginBottom: '10px', fontSize: 'var(--text-sm)', lineHeight: 1.45 }}>
-                          <div style={{ color: '#E2E8F0', marginBottom: 'var(--space-1)' }}>
-                            <strong style={{ color: '#93C5FD' }}>Root Cause:</strong> {issue.root_cause}
+                          <div style={{ color: 'var(--color-slate-200)', marginBottom: 'var(--space-1)' }}>
+                            <strong style={{ color: 'var(--color-blue-300)' }}>Root Cause:</strong> {issue.root_cause}
                           </div>
                           {issue.blast_radius && issue.blast_radius.length > 0 && (
-                            <div style={{ marginTop: 'var(--space-1)', fontSize: 'var(--text-xs)', color: '#F87171' }}>
+                            <div style={{ marginTop: 'var(--space-1)', fontSize: 'var(--text-xs)', color: 'var(--color-red-400)' }}>
                               ⚠️ <strong>Blast Radius:</strong>{' '}
                               {Array.isArray(issue.blast_radius) ? issue.blast_radius.join(', ') : issue.blast_radius}
                             </div>
@@ -303,12 +303,12 @@ export function ClusterIssuesTab({
                               </button>
                             </div>
                             {obsState?.error && (
-                              <div style={{ fontSize: '0.76rem', color: '#FCA5A5', background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.3)', borderRadius: '6px', padding: '8px 10px' }}>
+                              <div style={{ fontSize: '0.76rem', color: 'var(--color-red-300)', background: 'rgba(var(--rgb-red-500), 0.1)', border: '1px solid rgba(var(--rgb-red-500), 0.3)', borderRadius: '6px', padding: '8px 10px' }}>
                                 {obsState.error}
                               </div>
                             )}
                             {obsState?.data && (
-                              <div style={{ background: 'rgba(0, 0, 0, 0.45)', border: '1px solid var(--border-color)', borderRadius: '6px', padding: '8px 10px', fontSize: '0.76rem' }}>
+                              <div style={{ background: 'rgba(var(--rgb-black), 0.45)', border: '1px solid var(--border-color)', borderRadius: '6px', padding: '8px 10px', fontSize: '0.76rem' }}>
                                 {!obsState.data.enabled ? (
                                   <span className="zq-text-muted">
                                     Prometheus / Loki enrichment is disabled for this organization. Configure endpoints in <strong>Settings → Prometheus &amp; Loki AI Diagnosis Context</strong>.
@@ -316,7 +316,7 @@ export function ClusterIssuesTab({
                                 ) : (
                                   <div className="zq-stack-sm">
                                     {obsState.data.prometheus && (
-                                      <div style={{ color: '#93C5FD', fontFamily: 'var(--font-mono)' }}>
+                                      <div style={{ color: 'var(--color-blue-300)', fontFamily: 'var(--font-mono)' }}>
                                         <strong>Prometheus ({obsState.data.prometheus.window_minutes || 15}m):</strong>{' '}
                                         {obsState.data.prometheus.ok
                                           ? `CPU rate=${obsState.data.prometheus.cpu_cores_rate ?? 'n/a'} cores • WorkingSet=${obsState.data.prometheus.memory_working_set_mb ?? 'n/a'} MB • Restarts Δ=${obsState.data.prometheus.restarts_delta ?? 0}`
@@ -325,11 +325,11 @@ export function ClusterIssuesTab({
                                     )}
                                     {obsState.data.loki && (
                                       <div>
-                                        <div style={{ color: '#C4B5FD', fontWeight: 600, marginBottom: '4px' }}>
+                                        <div style={{ color: 'var(--color-violet-300)', fontWeight: 600, marginBottom: '4px' }}>
                                           Loki Historical Logs ({obsState.data.loki.line_count || 0} lines):
                                         </div>
                                         {Array.isArray(obsState.data.loki.lines) && obsState.data.loki.lines.length > 0 ? (
-                                          <pre className="zq-log-pre" style={{ color: '#E2E8F0' }}>
+                                          <pre className="zq-log-pre" style={{ color: 'var(--color-slate-200)' }}>
                                             {obsState.data.loki.lines.join('\n')}
                                           </pre>
                                         ) : (
@@ -410,9 +410,9 @@ export function ClusterIssuesTab({
                   key={idx}
                   style={{
                     background: w.isCrash
-                      ? 'rgba(239, 68, 68, 0.08)'
+                      ? 'rgba(var(--rgb-red-500), 0.08)'
                       : w.isWarning
-                        ? 'rgba(245, 158, 11, 0.08)'
+                        ? 'rgba(var(--rgb-amber-500), 0.08)'
                         : 'transparent',
                   }}
                 >
@@ -451,7 +451,7 @@ export function ClusterIssuesTab({
                   <td>
                     {w.memory_pct == null ? <span className="zq-text-muted">—</span> : (
                     <div className="zq-row">
-                      <div style={{ width: '60px', height: '6px', background: 'rgba(255,255,255,0.1)', borderRadius: '3px', overflow: 'hidden' }}>
+                      <div style={{ width: '60px', height: '6px', background: 'rgba(var(--rgb-white), 0.1)', borderRadius: '3px', overflow: 'hidden' }}>
                         <div
                           style={{
                             width: `${w.memory_pct}%`,
@@ -469,7 +469,7 @@ export function ClusterIssuesTab({
                         style={{
                           fontSize: '0.75rem',
                           fontFamily: 'var(--font-mono)',
-                          color: w.memory_pct > 85 ? '#F87171' : 'var(--text-muted)',
+                          color: w.memory_pct > 85 ? 'var(--color-red-400)' : 'var(--text-muted)',
                         }}
                       >
                         {w.memory_pct}%
@@ -495,7 +495,7 @@ export function ClusterIssuesTab({
                         style={{
                           padding: '3px 8px',
                           fontSize: 'var(--text-2xs)',
-                          background: 'linear-gradient(135deg, #EF4444, #10B981)',
+                          background: 'linear-gradient(135deg, var(--color-red-500), var(--color-emerald-500))',
                         }}
                       >
                         <Zap size={11} />

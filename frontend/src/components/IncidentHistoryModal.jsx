@@ -66,7 +66,7 @@ export default function IncidentHistoryModal({ user = null, onClose }) {
       headerContent={(
         <div>
           <h2 id="incident-history-modal-title" style={{ fontSize: '1.4rem', display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <ShieldAlert color="#EF4444" size={24} />
+            <ShieldAlert color="var(--color-red-500)" size={24} />
             Cluster Incident Audit Log
           </h2>
           <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginTop: '4px' }}>
@@ -80,8 +80,8 @@ export default function IncidentHistoryModal({ user = null, onClose }) {
           <div className="zq-empty-cell">Loading incident audit history...</div>
         ) : incidents.length === 0 ? (
           <div className="zq-empty-cell">
-            <CheckCircle2 size={36} color="#10B981" style={{ marginBottom: '12px' }} />
-            <p style={{ fontSize: '1.1rem', color: '#10B981', fontWeight: 600 }}>Zero Active Incidents!</p>
+            <CheckCircle2 size={36} color="var(--color-emerald-500)" style={{ marginBottom: '12px' }} />
+            <p style={{ fontSize: '1.1rem', color: 'var(--color-emerald-500)', fontWeight: 600 }}>Zero Active Incidents!</p>
             <p style={{ fontSize: '0.85rem', marginTop: '4px' }}>No cluster outages or failing pods detected in recent history.</p>
           </div>
         ) : (
@@ -108,10 +108,10 @@ export default function IncidentHistoryModal({ user = null, onClose }) {
                   </td>
                   <td style={{ fontWeight: 600 }}>{inc.cluster_name}</td>
                   <td>
-                    <div style={{ fontWeight: 500, color: '#F8FAFC' }}>{inc.pod_name || 'N/A'}</div>
+                    <div style={{ fontWeight: 500, color: 'var(--color-slate-50)' }}>{inc.pod_name || 'N/A'}</div>
                     <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>ns: {inc.namespace}</span>
                   </td>
-                  <td style={{ color: '#EF4444', fontWeight: 700 }}>{inc.issue_type}</td>
+                  <td style={{ color: 'var(--color-red-500)', fontWeight: 700 }}>{inc.issue_type}</td>
                   <td>
                     {inc.status === 'ACTIVE' ? (
                       <span className="badge badge-critical">
@@ -127,7 +127,7 @@ export default function IncidentHistoryModal({ user = null, onClose }) {
                   </td>
                   <td>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', alignItems: 'flex-start' }}>
-                      <span style={{ fontSize: '0.76rem', color: inc.assigned_to && inc.assigned_to !== 'unassigned' ? '#A7F3D0' : 'var(--text-muted)' }}>
+                      <span style={{ fontSize: '0.76rem', color: inc.assigned_to && inc.assigned_to !== 'unassigned' ? 'var(--color-emerald-200)' : 'var(--text-muted)' }}>
                         {inc.assigned_to && inc.assigned_to !== 'unassigned' ? inc.assigned_to : 'Unassigned'}
                       </span>
                       <button

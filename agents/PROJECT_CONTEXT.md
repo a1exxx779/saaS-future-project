@@ -18,6 +18,7 @@ Last verified: 2026-12-09 against `main` at `9190da3`. Each entry is marked:
 ## Platform and technology (verified)
 - **Frontend.**
   - Stack: React 18, Vite 7 (Vitest 5 for unit tests), react-router-dom 7. The code is mostly JSX, with TypeScript for newer files (`tsc --noEmit` in CI). xterm.js is used for the terminal UI. No global state library.
+  - Colours: every colour is defined once, in the palette at the top of `frontend/src/styles/tokens.css` (`--color-*`, with `--rgb-*` channels for translucent variants: `rgba(var(--rgb-violet-500), 0.3)`); the semantic tokens below it (`--accent-*`, `--status-*`, `--bg-*`) point at the palette. Components use the tokens, never colour literals; canvas and xterm code reads them through `src/utils/palette.ts`. `check-hardcoded-colors.mjs` fails CI on a literal or an undefined palette token (item 16, part A).
   - Served in production by nginx (`frontend/nginx.conf`, unprivileged image). nginx sets a CSP, X-Frame-Options and other security headers, and proxies `/api/` to the backend.
   - Layout breakpoints: phone below 768 px (navigation drawer, header tools in a "More" menu), tablet below 1200 px (icon rail, icon-only tools), desktop (full sidebar, collapsible to the rail). `hooks/useViewport.ts` and the `@media` rules in `index.css` must use the same values. Page titles and the sidebar entries come from `src/navigation.js`. The fleet KPI banner is on the Overview only.
 - **Backend.**
@@ -49,7 +50,7 @@ Last verified: 2026-12-09 against `main` at `9190da3`. Each entry is marked:
 - **CI/CD** (`.github/workflows`):
   - `ci.yml` jobs (the Python jobs share `.github/actions/setup-backend-python`: a virtualenv from `requirements-dev.txt`, cached on the lock's hash):
     - backend: ruff, lock check, pip-audit, pytest with coverage (agent ≥75% gate);
-    - frontend: ESLint, inline-style ratchet, tsc, `npm audit --omit=dev`, Vitest, build, bundle budget;
+    - frontend: ESLint, inline-style ratchet, colour-token gate, tsc, `npm audit --omit=dev`, Vitest, build, bundle budget;
     - Playwright E2E;
     - Postgres job: `alembic upgrade head`, `alembic check` (models match migrations), then the full backend suite;
     - Docker build check, then a compose smoke test on the images it built;
@@ -131,7 +132,7 @@ Last verified: 2026-12-09 against `main` at `9190da3`. Each entry is marked:
 | Frontend lint | `npm run --prefix frontend lint` | PASS |
 | Type check | `npm run --prefix frontend typecheck` | PASS |
 | Frontend tests | `npm run --prefix frontend test` (Vitest) | PASS, 79 tests |
-| Frontend build | `npm run build:frontend`; budgets: `check:bundle`, `check:styles` | NOT RUN in this audit |
+| Frontend build | `npm run build:frontend`; budgets: `check:bundle`, `check:styles`, `check:colors` | NOT RUN in this audit |
 | E2E | `npx playwright test --config=e2e/playwright.config.js` (needs backend :8000 and Vite :3000 running) | NOT RUN in this audit (passed 21/21 on 2026-12-09 on the PR #84 branch) |
 | Security checks | `pip-audit -r backend/requirements-dev.txt --require-hashes --disable-pip`; `npm audit --omit=dev --prefix frontend` | npm audit PASS (0 findings, including dev dependencies); pip-audit PASS (0 findings) |
 | All checks | `npm run verify` (root) | NOT RUN as one command |

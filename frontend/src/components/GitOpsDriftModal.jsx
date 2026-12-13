@@ -166,19 +166,19 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null }) {
             width: '40px',
             height: '40px',
             borderRadius: '12px',
-            background: 'linear-gradient(135deg, rgba(139, 92, 246, 0.3), rgba(6, 182, 212, 0.3))',
-            border: '1px solid rgba(139, 92, 246, 0.5)',
+            background: 'linear-gradient(135deg, rgba(var(--rgb-violet-500), 0.3), rgba(var(--rgb-cyan-500), 0.3))',
+            border: '1px solid rgba(var(--rgb-violet-500), 0.5)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            boxShadow: '0 0 15px rgba(139, 92, 246, 0.4)'
+            boxShadow: '0 0 15px rgba(var(--rgb-violet-500), 0.4)'
           }}>
             <GitBranch size={22} color="var(--accent-cyan)" />
           </div>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <h2 id="gitops-drift-modal-title" style={{ fontSize: '1.3rem', fontWeight: 800, color: '#FFFFFF', margin: 0 }}>GitOps Drift Sentinel</h2>
-              <span className="badge" style={{ background: 'rgba(139, 92, 246, 0.2)', border: '1px solid rgba(139, 92, 246, 0.4)', color: '#C084FC', fontSize: '0.72rem' }}>
+              <h2 id="gitops-drift-modal-title" style={{ fontSize: '1.3rem', fontWeight: 800, color: 'var(--color-white)', margin: 0 }}>GitOps Drift Sentinel</h2>
+              <span className="badge" style={{ background: 'rgba(var(--rgb-violet-500), 0.2)', border: '1px solid rgba(var(--rgb-violet-500), 0.4)', color: 'var(--color-purple-400)', fontSize: '0.72rem' }}>
                 {driftData?.gitops_engine || 'ArgoCD / Flux Engine'}
               </span>
             </div>
@@ -204,17 +204,17 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null }) {
 
         {/* Plug & Play Repository Connector Ribbon */}
         <div style={{
-          background: 'rgba(15, 23, 42, 0.9)',
-          border: '1px solid rgba(139, 92, 246, 0.35)',
+          background: 'rgba(var(--rgb-slate-900), 0.9)',
+          border: '1px solid rgba(var(--rgb-violet-500), 0.35)',
           borderRadius: '12px',
           padding: '12px 16px',
           marginBottom: '16px'
         }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <FolderGit2 size={16} color="#A78BFA" />
+              <FolderGit2 size={16} color="var(--color-violet-400)" />
               <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Target Repository:</span>
-              <span style={{ fontSize: '0.84rem', fontFamily: 'monospace', color: '#F8FAFC', fontWeight: 600 }}>
+              <span style={{ fontSize: '0.84rem', fontFamily: 'monospace', color: 'var(--color-slate-50)', fontWeight: 600 }}>
                 {driftData?.git_repo_url || 'github.com/a1exxx779/saaS-future-project'}
               </span>
             </div>
@@ -236,7 +236,7 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null }) {
                 style={{
                   padding: '4px 10px',
                   fontSize: '0.76rem',
-                  borderColor: 'rgba(139, 92, 246, 0.5)',
+                  borderColor: 'rgba(var(--rgb-violet-500), 0.5)',
                   color: 'var(--accent-purple)',
                   display: 'flex',
                   alignItems: 'center',
@@ -251,7 +251,7 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null }) {
 
           {/* Collapsible Plug and Play Custom Repository Setup Form */}
           {showConnectorForm && (
-            <form onSubmit={handleConnectRepository} style={{ marginTop: '14px', paddingTop: '14px', borderTop: '1px solid rgba(139, 92, 246, 0.2)' }}>
+            <form onSubmit={handleConnectRepository} style={{ marginTop: '14px', paddingTop: '14px', borderTop: '1px solid rgba(var(--rgb-violet-500), 0.2)' }}>
               <div style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--accent-cyan)', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <Plug size={15} />
                 <span>Connect Custom GitHub / GitLab / Bitbucket Repository</span>
@@ -268,7 +268,7 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null }) {
                     placeholder="e.g. https://github.com/my-org/k8s-manifests"
                     value={repoUrlInput}
                     onChange={(e) => setRepoUrlInput(e.target.value)}
-                    style={{ fontSize: '0.82rem', padding: '8px 12px', background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', color: '#A7F3D0', fontFamily: 'monospace', borderRadius: '8px', width: '100%' }}
+                    style={{ fontSize: '0.82rem', padding: '8px 12px', background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', color: 'var(--color-emerald-200)', fontFamily: 'monospace', borderRadius: '8px', width: '100%' }}
                     required
                   />
                 </div>
@@ -282,7 +282,7 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null }) {
                     placeholder="k8s/overlays/production"
                     value={manifestPathInput}
                     onChange={(e) => setManifestPathInput(e.target.value)}
-                    style={{ fontSize: '0.82rem', padding: '8px 12px', background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', color: '#F8FAFC', fontFamily: 'monospace', borderRadius: '8px', width: '100%' }}
+                    style={{ fontSize: '0.82rem', padding: '8px 12px', background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', color: 'var(--color-slate-50)', fontFamily: 'monospace', borderRadius: '8px', width: '100%' }}
                   />
                 </div>
                 <div>
@@ -295,7 +295,7 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null }) {
                     placeholder="ghp_******************** (Optional)"
                     value={authTokenInput}
                     onChange={(e) => setAuthTokenInput(e.target.value)}
-                    style={{ fontSize: '0.82rem', padding: '8px 12px', background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', color: '#F8FAFC', fontFamily: 'monospace', borderRadius: '8px', width: '100%' }}
+                    style={{ fontSize: '0.82rem', padding: '8px 12px', background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', color: 'var(--color-slate-50)', fontFamily: 'monospace', borderRadius: '8px', width: '100%' }}
                   />
                 </div>
               </div>
@@ -305,7 +305,7 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null }) {
                   type="submit"
                   className="btn btn-primary"
                   disabled={isConnectingRepo || !repoUrlInput.trim()}
-                  style={{ padding: '8px 16px', fontSize: '0.82rem', background: 'linear-gradient(135deg, #06B6D4, #3B82F6)', display: 'flex', alignItems: 'center', gap: '6px' }}
+                  style={{ padding: '8px 16px', fontSize: '0.82rem', background: 'linear-gradient(135deg, var(--color-cyan-500), var(--color-blue-500))', display: 'flex', alignItems: 'center', gap: '6px' }}
                 >
                   {isConnectingRepo ? <RefreshCw size={14} className="spin" /> : <Plug size={14} />}
                   <span>{isConnectingRepo ? 'Probing Remote Branches...' : 'Connect & Discover Branches'}</span>
@@ -320,9 +320,9 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null }) {
               marginTop: '10px',
               padding: '8px 12px',
               borderRadius: '6px',
-              background: connectMessage.type === 'success' ? 'rgba(16, 185, 129, 0.15)' : 'rgba(239, 68, 68, 0.15)',
-              border: `1px solid ${connectMessage.type === 'success' ? '#10B981' : '#EF4444'}`,
-              color: connectMessage.type === 'success' ? '#6EE7B7' : '#FCA5A5',
+              background: connectMessage.type === 'success' ? 'rgba(var(--rgb-emerald-500), 0.15)' : 'rgba(var(--rgb-red-500), 0.15)',
+              border: `1px solid ${connectMessage.type === 'success' ? 'var(--color-emerald-500)' : 'var(--color-red-500)'}`,
+              color: connectMessage.type === 'success' ? 'var(--color-emerald-300)' : 'var(--color-red-300)',
               fontSize: '0.78rem',
               fontWeight: 600
             }}>
@@ -338,21 +338,21 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null }) {
           gap: '12px',
           marginBottom: '20px'
         }}>
-          <div style={{ background: 'rgba(0, 0, 0, 0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '14px' }}>
+          <div style={{ background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '14px' }}>
             <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Fleet Drift Status</div>
-            <div style={{ fontSize: '1.4rem', fontWeight: 800, color: driftData?.drifts?.length === syncedIds.size ? '#34D399' : '#F59E0B', marginTop: '4px' }}>
+            <div style={{ fontSize: '1.4rem', fontWeight: 800, color: driftData?.drifts?.length === syncedIds.size ? 'var(--color-emerald-400)' : 'var(--color-amber-500)', marginTop: '4px' }}>
               {driftData?.drifts?.length === syncedIds.size ? '100% IN SYNC' : `${(driftData?.drifts?.length || 0) - syncedIds.size} OUT OF SYNC`}
             </div>
           </div>
 
-          <div style={{ background: 'rgba(0, 0, 0, 0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '14px' }}>
+          <div style={{ background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '14px' }}>
             <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Git Commit Head</div>
             <div style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--accent-cyan)', marginTop: '6px', fontFamily: 'monospace', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {driftData?.git_commit_head || `${targetBranch} @ HEAD`}
             </div>
           </div>
 
-          <div style={{ background: 'rgba(0, 0, 0, 0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '14px', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+          <div style={{ background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '14px', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
             <button 
               className="btn btn-primary" 
               onClick={handleSyncAll}
@@ -361,7 +361,7 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null }) {
                 width: '100%',
                 padding: '8px 12px',
                 fontSize: '0.82rem',
-                background: 'linear-gradient(135deg, #10B981, #06B6D4)',
+                background: 'linear-gradient(135deg, var(--color-emerald-500), var(--color-cyan-500))',
                 border: 'none',
                 opacity: driftData?.drifts?.length === syncedIds.size ? 0.6 : 1
               }}
@@ -380,9 +380,9 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null }) {
               <p>Scanning cluster fleet vs GitOps repository tree on branch <strong>'{targetBranch}'</strong>...</p>
             </div>
           ) : (driftData?.drifts || []).length === 0 ? (
-            <div style={{ textAlign: 'center', padding: '40px', background: 'rgba(16, 185, 129, 0.05)', border: '1px solid rgba(16, 185, 129, 0.2)', borderRadius: '12px' }}>
-              <CheckCircle2 size={32} color="#10B981" style={{ margin: '0 auto 10px auto' }} />
-              <h4 style={{ color: '#34D399', margin: '0 0 6px 0', fontSize: '1.05rem' }}>100% In-Sync with '{targetBranch}'</h4>
+            <div style={{ textAlign: 'center', padding: '40px', background: 'rgba(var(--rgb-emerald-500), 0.05)', border: '1px solid rgba(var(--rgb-emerald-500), 0.2)', borderRadius: '12px' }}>
+              <CheckCircle2 size={32} color="var(--color-emerald-500)" style={{ margin: '0 auto 10px auto' }} />
+              <h4 style={{ color: 'var(--color-emerald-400)', margin: '0 0 6px 0', fontSize: '1.05rem' }}>100% In-Sync with '{targetBranch}'</h4>
               <p style={{ color: 'var(--text-muted)', fontSize: '0.84rem', margin: 0 }}>
                 All live cluster deployments match declared manifests on branch <code>{targetBranch}</code>. Zero configuration drift detected.
               </p>
@@ -399,8 +399,8 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null }) {
               <div 
                 key={idx}
                 style={{
-                  background: isSynced ? 'rgba(16, 185, 129, 0.06)' : 'rgba(15, 23, 42, 0.8)',
-                  border: `1px solid ${isSynced ? 'rgba(16, 185, 129, 0.4)' : 'rgba(245, 158, 11, 0.3)'}`,
+                  background: isSynced ? 'rgba(var(--rgb-emerald-500), 0.06)' : 'rgba(var(--rgb-slate-900), 0.8)',
+                  border: `1px solid ${isSynced ? 'rgba(var(--rgb-emerald-500), 0.4)' : 'rgba(var(--rgb-amber-500), 0.3)'}`,
                   borderRadius: '12px',
                   padding: '16px',
                   transition: 'all 0.2s ease'
@@ -409,7 +409,7 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null }) {
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '12px' }}>
                   <div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
-                      <span className="badge" style={{ background: 'rgba(59, 130, 246, 0.15)', border: '1px solid rgba(59, 130, 246, 0.3)', color: '#60A5FA', fontSize: '0.72rem' }}>
+                      <span className="badge" style={{ background: 'rgba(var(--rgb-blue-500), 0.15)', border: '1px solid rgba(var(--rgb-blue-500), 0.3)', color: 'var(--color-blue-400)', fontSize: '0.72rem' }}>
                         {clusterName}
                       </span>
                       <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>/</span>
@@ -420,8 +420,8 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null }) {
                         {isSynced ? 'Synced' : drift.drift_type || 'Manifest Drift'}
                       </span>
                     </div>
-                    <div style={{ fontSize: '0.92rem', fontWeight: 700, color: '#FFFFFF' }}>
-                      {drift.resource_type || 'Deployment'}: <span style={{ color: '#F8FAFC' }}>{resourceName}</span>
+                    <div style={{ fontSize: '0.92rem', fontWeight: 700, color: 'var(--color-white)' }}>
+                      {drift.resource_type || 'Deployment'}: <span style={{ color: 'var(--color-slate-50)' }}>{resourceName}</span>
                     </div>
                   </div>
 
@@ -440,14 +440,14 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null }) {
                       style={{
                         padding: '6px 14px',
                         fontSize: '0.78rem',
-                        background: isSynced ? 'rgba(16, 185, 129, 0.2)' : 'linear-gradient(135deg, #8B5CF6, #06B6D4)',
-                        color: isSynced ? '#34D399' : '#FFFFFF',
-                        border: isSynced ? '1px solid rgba(16, 185, 129, 0.4)' : 'none'
+                        background: isSynced ? 'rgba(var(--rgb-emerald-500), 0.2)' : 'linear-gradient(135deg, var(--color-violet-500), var(--color-cyan-500))',
+                        color: isSynced ? 'var(--color-emerald-400)' : 'var(--color-white)',
+                        border: isSynced ? '1px solid rgba(var(--rgb-emerald-500), 0.4)' : 'none'
                       }}
                     >
                       {isSynced ? (
                         <>
-                          <CheckCircle2 size={13} color="#34D399" />
+                          <CheckCircle2 size={13} color="var(--color-emerald-400)" />
                           <span>Copied</span>
                         </>
                       ) : isSyncing ? (
@@ -470,7 +470,7 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null }) {
                   <div style={{
                     marginTop: '14px',
                     padding: '12px',
-                    background: 'rgba(0, 0, 0, 0.5)',
+                    background: 'rgba(var(--rgb-black), 0.5)',
                     borderRadius: '8px',
                     border: '1px solid var(--border-color)',
                     fontFamily: 'monospace',
@@ -480,10 +480,10 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null }) {
                       <span>📄 Live Cluster vs Git Target ({targetBranch})</span>
                       <span>CLI: <code>{drift.gitops_sync_command}</code></span>
                     </div>
-                    <div style={{ color: '#EF4444', marginBottom: '2px' }}>
+                    <div style={{ color: 'var(--color-red-500)', marginBottom: '2px' }}>
                       - live_cluster: {drift.live_value || drift.live_cluster_state || 'status: CrashLoopBackOff'}
                     </div>
-                    <div style={{ color: '#10B981' }}>
+                    <div style={{ color: 'var(--color-emerald-500)' }}>
                       + git_target ({targetBranch}): {drift.git_declared || `status: Running (1/1 replica from branch '${targetBranch}')`}
                     </div>
                   </div>
@@ -505,7 +505,7 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null }) {
           color: 'var(--text-muted)'
         }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <ShieldCheck size={14} color="#10B981" />
+            <ShieldCheck size={14} color="var(--color-emerald-500)" />
             <span>Plug-and-play GitOps sentinel active for branch <code>{targetBranch}</code>.</span>
           </div>
           <button className="btn btn-secondary" onClick={onClose} style={{ padding: '6px 14px', fontSize: '0.8rem' }}>

@@ -128,7 +128,7 @@ export default function FleetUniverseOrbit({ clusters, searchQuery, onSelectClus
       const x = 50 + Math.cos(angle) * rx;
       const y = 50 + Math.sin(angle) * ry;
       const isOff = c.overall_status === 'Offline';
-      const color = colorOverride || (isOff ? '#64748B' : (c.overall_status === 'Healthy' ? '#10B981' : (c.overall_status === 'Warning' ? '#F59E0B' : '#EF4444')));
+      const color = colorOverride || (isOff ? 'var(--color-slate-500)' : (c.overall_status === 'Healthy' ? 'var(--color-emerald-500)' : (c.overall_status === 'Warning' ? 'var(--color-amber-500)' : 'var(--color-red-500)')));
       displayClusters.push({
         ...c,
         x: Math.max(6, Math.min(94, x)),
@@ -160,7 +160,7 @@ export default function FleetUniverseOrbit({ clusters, searchQuery, onSelectClus
   }
 
   // Tier 4: Offline / Dormant (Outer Quiet Orbit)
-  placeOnRing(offlineClusters, 47, 33, 2.1, '#64748B');
+  placeOnRing(offlineClusters, 47, 33, 2.1, 'var(--color-slate-500)');
 
   const handleZoomIn = () => { soundFx.playClick(); setZoomLevel((prev) => Math.min(prev + 0.25, 2.2)); };
   const handleZoomOut = () => { soundFx.playClick(); setZoomLevel((prev) => Math.max(prev - 0.25, 0.6)); };
@@ -202,9 +202,9 @@ export default function FleetUniverseOrbit({ clusters, searchQuery, onSelectClus
       {/* Top Left: Controls Overlay Header & Focus Lens Filter Bar */}
       <div style={{ position: 'absolute', top: '16px', left: '20px', zIndex: 10, display: 'flex', flexDirection: 'column', gap: '8px' }}>
         <div>
-          <h3 style={{ fontSize: '1.2rem', fontWeight: 800, color: '#FFFFFF', fontFamily: 'var(--font-heading)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <h3 style={{ fontSize: '1.2rem', fontWeight: 800, color: 'var(--color-white)', fontFamily: 'var(--font-heading)', display: 'flex', alignItems: 'center', gap: '8px' }}>
             <span>Fleet Universe</span>
-            <span style={{ fontSize: '0.7rem', background: 'rgba(139, 92, 246, 0.25)', border: '1px solid rgba(139, 92, 246, 0.4)', padding: '2px 8px', borderRadius: '12px', color: '#C084FC', fontWeight: 700 }}>
+            <span style={{ fontSize: '0.7rem', background: 'rgba(var(--rgb-violet-500), 0.25)', border: '1px solid rgba(var(--rgb-violet-500), 0.4)', padding: '2px 8px', borderRadius: '12px', color: 'var(--color-purple-400)', fontWeight: 700 }}>
               {displayClusters.length} Nodes
             </span>
           </h3>
@@ -226,13 +226,13 @@ export default function FleetUniverseOrbit({ clusters, searchQuery, onSelectClus
           <button
             onClick={() => { soundFx.playClick(); setStatusFilter('ALL'); }}
             style={{
-              background: statusFilter === 'ALL' ? 'rgba(139, 92, 246, 0.35)' : 'rgba(15, 23, 42, 0.65)',
-              border: `1px solid ${statusFilter === 'ALL' ? '#C084FC' : 'rgba(255,255,255,0.1)'}`,
+              background: statusFilter === 'ALL' ? 'rgba(var(--rgb-violet-500), 0.35)' : 'rgba(var(--rgb-slate-900), 0.65)',
+              border: `1px solid ${statusFilter === 'ALL' ? 'var(--color-purple-400)' : 'rgba(var(--rgb-white), 0.1)'}`,
               borderRadius: '16px',
               padding: '3px 10px',
               fontSize: '0.72rem',
               fontWeight: 700,
-              color: statusFilter === 'ALL' ? '#FFFFFF' : 'var(--text-muted)',
+              color: statusFilter === 'ALL' ? 'var(--color-white)' : 'var(--text-muted)',
               cursor: 'pointer',
               display: 'flex',
               alignItems: 'center',
@@ -247,20 +247,20 @@ export default function FleetUniverseOrbit({ clusters, searchQuery, onSelectClus
             <button
               onClick={() => { soundFx.playClick(); setStatusFilter('CRITICAL'); }}
               style={{
-                background: statusFilter === 'CRITICAL' ? 'rgba(239, 68, 68, 0.35)' : 'rgba(15, 23, 42, 0.65)',
-                border: `1px solid ${statusFilter === 'CRITICAL' ? '#EF4444' : 'rgba(239,68,68,0.3)'}`,
+                background: statusFilter === 'CRITICAL' ? 'rgba(var(--rgb-red-500), 0.35)' : 'rgba(var(--rgb-slate-900), 0.65)',
+                border: `1px solid ${statusFilter === 'CRITICAL' ? 'var(--color-red-500)' : 'rgba(var(--rgb-red-500), 0.3)'}`,
                 borderRadius: '16px',
                 padding: '3px 10px',
                 fontSize: '0.72rem',
                 fontWeight: 700,
-                color: statusFilter === 'CRITICAL' ? '#FFFFFF' : '#EF4444',
+                color: statusFilter === 'CRITICAL' ? 'var(--color-white)' : 'var(--color-red-500)',
                 cursor: 'pointer',
                 display: 'flex',
                 alignItems: 'center',
                 gap: '5px'
               }}
             >
-              <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#EF4444', boxShadow: '0 0 6px #EF4444' }} />
+              <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: 'var(--color-red-500)', boxShadow: '0 0 6px var(--color-red-500)' }} />
               <span>Critical</span>
               <span>({criticalCount})</span>
             </button>
@@ -270,20 +270,20 @@ export default function FleetUniverseOrbit({ clusters, searchQuery, onSelectClus
             <button
               onClick={() => { soundFx.playClick(); setStatusFilter('WARNING'); }}
               style={{
-                background: statusFilter === 'WARNING' ? 'rgba(245, 158, 11, 0.35)' : 'rgba(15, 23, 42, 0.65)',
-                border: `1px solid ${statusFilter === 'WARNING' ? '#F59E0B' : 'rgba(245,158,11,0.3)'}`,
+                background: statusFilter === 'WARNING' ? 'rgba(var(--rgb-amber-500), 0.35)' : 'rgba(var(--rgb-slate-900), 0.65)',
+                border: `1px solid ${statusFilter === 'WARNING' ? 'var(--color-amber-500)' : 'rgba(var(--rgb-amber-500), 0.3)'}`,
                 borderRadius: '16px',
                 padding: '3px 10px',
                 fontSize: '0.72rem',
                 fontWeight: 700,
-                color: statusFilter === 'WARNING' ? '#FFFFFF' : '#F59E0B',
+                color: statusFilter === 'WARNING' ? 'var(--color-white)' : 'var(--color-amber-500)',
                 cursor: 'pointer',
                 display: 'flex',
                 alignItems: 'center',
                 gap: '5px'
               }}
             >
-              <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#F59E0B' }} />
+              <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: 'var(--color-amber-500)' }} />
               <span>Warning</span>
               <span>({warningCount})</span>
             </button>
@@ -293,20 +293,20 @@ export default function FleetUniverseOrbit({ clusters, searchQuery, onSelectClus
             <button
               onClick={() => { soundFx.playClick(); setStatusFilter('HEALTHY'); }}
               style={{
-                background: statusFilter === 'HEALTHY' ? 'rgba(16, 185, 129, 0.35)' : 'rgba(15, 23, 42, 0.65)',
-                border: `1px solid ${statusFilter === 'HEALTHY' ? '#10B981' : 'rgba(16,185,129,0.3)'}`,
+                background: statusFilter === 'HEALTHY' ? 'rgba(var(--rgb-emerald-500), 0.35)' : 'rgba(var(--rgb-slate-900), 0.65)',
+                border: `1px solid ${statusFilter === 'HEALTHY' ? 'var(--color-emerald-500)' : 'rgba(var(--rgb-emerald-500), 0.3)'}`,
                 borderRadius: '16px',
                 padding: '3px 10px',
                 fontSize: '0.72rem',
                 fontWeight: 700,
-                color: statusFilter === 'HEALTHY' ? '#FFFFFF' : '#10B981',
+                color: statusFilter === 'HEALTHY' ? 'var(--color-white)' : 'var(--color-emerald-500)',
                 cursor: 'pointer',
                 display: 'flex',
                 alignItems: 'center',
                 gap: '5px'
               }}
             >
-              <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#10B981' }} />
+              <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: 'var(--color-emerald-500)' }} />
               <span>Healthy</span>
               <span>({healthyCount})</span>
             </button>
@@ -316,20 +316,20 @@ export default function FleetUniverseOrbit({ clusters, searchQuery, onSelectClus
             <button
               onClick={() => { soundFx.playClick(); setStatusFilter('OFFLINE'); }}
               style={{
-                background: statusFilter === 'OFFLINE' ? 'rgba(100, 116, 139, 0.35)' : 'rgba(15, 23, 42, 0.65)',
-                border: `1px solid ${statusFilter === 'OFFLINE' ? '#94A3B8' : 'rgba(100, 116, 139, 0.3)'}`,
+                background: statusFilter === 'OFFLINE' ? 'rgba(var(--rgb-slate-500), 0.35)' : 'rgba(var(--rgb-slate-900), 0.65)',
+                border: `1px solid ${statusFilter === 'OFFLINE' ? 'var(--color-slate-400)' : 'rgba(var(--rgb-slate-500), 0.3)'}`,
                 borderRadius: '16px',
                 padding: '3px 10px',
                 fontSize: '0.72rem',
                 fontWeight: 700,
-                color: statusFilter === 'OFFLINE' ? '#FFFFFF' : '#94A3B8',
+                color: statusFilter === 'OFFLINE' ? 'var(--color-white)' : 'var(--color-slate-400)',
                 cursor: 'pointer',
                 display: 'flex',
                 alignItems: 'center',
                 gap: '5px'
               }}
             >
-              <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#64748B' }} />
+              <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: 'var(--color-slate-500)' }} />
               <span>Offline</span>
               <span>({offlineCount})</span>
             </button>
@@ -342,7 +342,7 @@ export default function FleetUniverseOrbit({ clusters, searchQuery, onSelectClus
         <button 
           className="btn btn-primary"
           onClick={() => { soundFx.playClick(); setIs3DMode(!is3DMode); }}
-          style={{ padding: '6px 12px', fontSize: '0.78rem', background: is3DMode ? 'linear-gradient(135deg, #06B6D4, #3B82F6)' : 'linear-gradient(135deg, #8B5CF6, #06B6D4)' }}
+          style={{ padding: '6px 12px', fontSize: '0.78rem', background: is3DMode ? 'linear-gradient(135deg, var(--color-cyan-500), var(--color-blue-500))' : 'linear-gradient(135deg, var(--color-violet-500), var(--color-cyan-500))' }}
           title="Toggle 2D Orbit / 3D Starfield"
         >
           {is3DMode ? <Orbit size={14} /> : <Sparkles size={14} />}
@@ -381,12 +381,12 @@ export default function FleetUniverseOrbit({ clusters, searchQuery, onSelectClus
           alignItems: 'center',
           justifyContent: 'center',
           gap: '12px',
-          background: 'rgba(7, 10, 18, 0.75)',
+          background: 'rgba(var(--rgb-ink-950), 0.75)',
           padding: '24px',
           textAlign: 'center'
         }}>
           <Filter size={40} color="var(--accent-purple)" />
-          <h4 style={{ fontSize: '1.1rem', color: '#FFFFFF' }}>No Clusters in Filter View</h4>
+          <h4 style={{ fontSize: '1.1rem', color: 'var(--color-white)' }}>No Clusters in Filter View</h4>
           <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', maxWidth: '380px' }}>
             {hasActiveSearch 
               ? `No clusters match the query "${searchQuery}".`
@@ -425,7 +425,7 @@ export default function FleetUniverseOrbit({ clusters, searchQuery, onSelectClus
                 y1={`${c.y}%`} 
                 x2="50%" 
                 y2="50%" 
-                stroke={c.isMatch ? '#38BDF8' : (c.isOffline ? 'rgba(100, 116, 139, 0.25)' : c.color)} 
+                stroke={c.isMatch ? 'var(--color-sky-400)' : (c.isOffline ? 'rgba(var(--rgb-slate-500), 0.25)' : c.color)} 
                 strokeWidth={c.isMatch ? "2" : (c.isOffline ? "0.6" : (c.isCritical ? "1.8" : "0.8"))} 
                 strokeOpacity={c.isMatch ? "0.8" : (c.isOffline ? "0.2" : (c.isCritical ? "0.7" : "0.25"))} 
                 strokeDasharray={c.isOffline ? "2 6" : (c.isCritical ? "none" : "4 6")} 
@@ -433,21 +433,21 @@ export default function FleetUniverseOrbit({ clusters, searchQuery, onSelectClus
             ))}
 
             {/* Concentric Galaxy Rings */}
-            <ellipse cx="50%" cy="50%" rx="46%" ry="32%" fill="none" stroke="rgba(139, 92, 246, 0.15)" strokeWidth="1.2" strokeDasharray="4 6" />
-            <ellipse cx="50%" cy="50%" rx="38%" ry="26%" fill="none" stroke="rgba(139, 92, 246, 0.2)" strokeWidth="1.5" strokeDasharray="4 4" />
-            <ellipse cx="50%" cy="50%" rx="30%" ry="21%" fill="none" stroke="rgba(245, 158, 11, 0.25)" strokeWidth="1.5" />
-            <ellipse cx="50%" cy="50%" rx="20%" ry="14%" fill="none" stroke="rgba(239, 68, 68, 0.35)" strokeWidth="1.8" />
+            <ellipse cx="50%" cy="50%" rx="46%" ry="32%" fill="none" stroke="rgba(var(--rgb-violet-500), 0.15)" strokeWidth="1.2" strokeDasharray="4 6" />
+            <ellipse cx="50%" cy="50%" rx="38%" ry="26%" fill="none" stroke="rgba(var(--rgb-violet-500), 0.2)" strokeWidth="1.5" strokeDasharray="4 4" />
+            <ellipse cx="50%" cy="50%" rx="30%" ry="21%" fill="none" stroke="rgba(var(--rgb-amber-500), 0.25)" strokeWidth="1.5" />
+            <ellipse cx="50%" cy="50%" rx="20%" ry="14%" fill="none" stroke="rgba(var(--rgb-red-500), 0.35)" strokeWidth="1.8" />
 
             <defs>
               <radialGradient id="coreGlow" cx="50%" cy="50%" r="50%">
-                <stop offset="0%" stopColor="#FFFFFF" stopOpacity="1" />
-                <stop offset="30%" stopColor="#C084FC" stopOpacity="1" />
-                <stop offset="70%" stopColor="#8B5CF6" stopOpacity="0.8" />
-                <stop offset="100%" stopColor="#3B82F6" stopOpacity="0" />
+                <stop offset="0%" stopColor="var(--color-white)" stopOpacity="1" />
+                <stop offset="30%" stopColor="var(--color-purple-400)" stopOpacity="1" />
+                <stop offset="70%" stopColor="var(--color-violet-500)" stopOpacity="0.8" />
+                <stop offset="100%" stopColor="var(--color-blue-500)" stopOpacity="0" />
               </radialGradient>
             </defs>
-            <circle cx="50%" cy="50%" r="35" fill="url(#coreGlow)" style={{ filter: 'drop-shadow(0 0 25px #8B5CF6)' }} />
-            <circle cx="50%" cy="50%" r="14" fill="#FFFFFF" opacity="0.95" />
+            <circle cx="50%" cy="50%" r="35" fill="url(#coreGlow)" style={{ filter: 'drop-shadow(0 0 25px var(--color-violet-500))' }} />
+            <circle cx="50%" cy="50%" r="14" fill="var(--color-white)" opacity="0.95" />
           </svg>
 
           {/* Orbiting Cluster Polyhedrons with Auto-LOD & Cloud Provider Badges */}
@@ -486,13 +486,13 @@ export default function FleetUniverseOrbit({ clusters, searchQuery, onSelectClus
                   boxShadow: c.isOffline
                     ? 'none'
                     : (c.isCritical 
-                        ? `0 0 20px #EF4444, 0 0 40px rgba(239, 68, 68, 0.7)`
-                        : (c.isMatch ? `0 0 25px #38BDF8` : `0 0 14px ${c.color}`)),
+                        ? `0 0 20px var(--color-red-500), 0 0 40px rgba(var(--rgb-red-500), 0.7)`
+                        : (c.isMatch ? `0 0 25px var(--color-sky-400)` : `0 0 14px ${c.color}`)),
                   border: isKeyboardSelected 
-                    ? '2px solid #C084FC' 
+                    ? '2px solid var(--color-purple-400)' 
                     : (c.isOffline
-                        ? '1px solid rgba(148, 163, 184, 0.4)'
-                        : (c.isCritical ? '2px solid #FFFFFF' : (c.isMatch ? '2px solid #38BDF8' : '1.5px solid rgba(255,255,255,0.9)'))),
+                        ? '1px solid rgba(var(--rgb-slate-400), 0.4)'
+                        : (c.isCritical ? '2px solid var(--color-white)' : (c.isMatch ? '2px solid var(--color-sky-400)' : '1.5px solid rgba(var(--rgb-white), 0.9)'))),
                   animation: (c.isCritical && !c.isOffline) ? 'pulseGlow 1.5s infinite' : 'none'
                 }} />
 
@@ -500,46 +500,46 @@ export default function FleetUniverseOrbit({ clusters, searchQuery, onSelectClus
                 {showFullBadge && (
                   <div style={{
                     background: isKeyboardSelected 
-                      ? 'rgba(139, 92, 246, 0.5)'
+                      ? 'rgba(var(--rgb-violet-500), 0.5)'
                       : (c.isOffline
-                          ? 'rgba(15, 23, 42, 0.85)'
+                          ? 'rgba(var(--rgb-slate-900), 0.85)'
                           : (c.isCritical 
-                              ? 'rgba(239, 68, 68, 0.3)' 
-                              : (c.isMatch ? 'rgba(14, 165, 233, 0.3)' : 'rgba(15, 23, 42, 0.88)'))),
+                              ? 'rgba(var(--rgb-red-500), 0.3)' 
+                              : (c.isMatch ? 'rgba(var(--rgb-sky-500), 0.3)' : 'rgba(var(--rgb-slate-900), 0.88)'))),
                     border: isKeyboardSelected 
-                      ? '1px solid #C084FC' 
+                      ? '1px solid var(--color-purple-400)' 
                       : (c.isOffline
-                          ? '1px solid rgba(100, 116, 139, 0.3)'
-                          : (c.isCritical ? '1px solid #EF4444' : (c.isMatch ? '1px solid #38BDF8' : '1px solid var(--border-color)'))),
+                          ? '1px solid rgba(var(--rgb-slate-500), 0.3)'
+                          : (c.isCritical ? '1px solid var(--color-red-500)' : (c.isMatch ? '1px solid var(--color-sky-400)' : '1px solid var(--border-color)'))),
                     padding: '3px 8px',
                     borderRadius: '6px',
                     fontSize: '0.72rem',
                     fontWeight: 700,
-                    color: '#FFFFFF',
+                    color: 'var(--color-white)',
                     display: 'flex',
                     flexDirection: 'column',
                     gap: '2px',
                     backdropFilter: 'blur(8px)',
-                    boxShadow: isKeyboardSelected ? '0 0 15px rgba(192, 132, 252, 0.5)' : (c.isCritical ? '0 0 15px rgba(239, 68, 68, 0.4)' : 'none'),
+                    boxShadow: isKeyboardSelected ? '0 0 15px rgba(var(--rgb-purple-400), 0.5)' : (c.isCritical ? '0 0 15px rgba(var(--rgb-red-500), 0.4)' : 'none'),
                     whiteSpace: 'nowrap'
                   }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
-                      {c.isOffline && <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#64748B' }} />}
-                      {c.isCritical && <AlertTriangle size={11} color="#EF4444" />}
+                      {c.isOffline && <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: 'var(--color-slate-500)' }} />}
+                      {c.isCritical && <AlertTriangle size={11} color="var(--color-red-500)" />}
                       <span>{c.name}</span>
                       {c.isOffline && (
-                        <span style={{ color: '#94A3B8', fontSize: '0.65rem', fontWeight: 600 }}>
+                        <span style={{ color: 'var(--color-slate-400)', fontSize: '0.65rem', fontWeight: 600 }}>
                           (Offline)
                         </span>
                       )}
                       {!c.isOffline && c.problematic_pods_count > 0 && (
-                        <span style={{ color: '#EF4444', fontSize: '0.68rem', fontWeight: 800 }}>
+                        <span style={{ color: 'var(--color-red-500)', fontSize: '0.68rem', fontWeight: 800 }}>
                           ({c.problematic_pods_count} crash)
                         </span>
                       )}
                     </div>
                     {c.provider && (
-                      <div style={{ fontSize: '0.62rem', color: '#94A3B8', fontWeight: 500 }}>
+                      <div style={{ fontSize: '0.62rem', color: 'var(--color-slate-400)', fontWeight: 500 }}>
                         {c.provider}
                       </div>
                     )}

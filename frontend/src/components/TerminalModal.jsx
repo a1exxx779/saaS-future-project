@@ -5,6 +5,7 @@ import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 import { soundFx } from '../utils/audioFx';
+import { paletteColor, paletteRgba } from '../utils/palette';
 import Modal from './Modal';
 
 export default function TerminalModal({ onClose }) {
@@ -33,27 +34,28 @@ export default function TerminalModal({ onClose }) {
       fontSize: 13,
       lineHeight: 1.25,
       theme: {
-        background: '#070A12',
-        foreground: '#F8FAFC',
-        cursor: '#06B6D4',
-        cursorAccent: '#070A12',
-        selectionBackground: 'rgba(139, 92, 246, 0.35)',
-        black: '#0F172A',
-        red: '#F87171',
-        green: '#34D399',
-        yellow: '#FBBF24',
-        blue: '#60A5FA',
-        magenta: '#C084FC',
-        cyan: '#22D3EE',
-        white: '#F8FAFC',
-        brightBlack: '#64748B',
-        brightRed: '#EF4444',
-        brightGreen: '#10B981',
-        brightYellow: '#F59E0B',
-        brightBlue: '#3B82F6',
-        brightMagenta: '#A855F7',
-        brightCyan: '#06B6D4',
-        brightWhite: '#FFFFFF'
+        // xterm parses these itself, so they are real colours read from the palette tokens.
+        background: paletteColor('ink-950'),
+        foreground: paletteColor('slate-50'),
+        cursor: paletteColor('cyan-500'),
+        cursorAccent: paletteColor('ink-950'),
+        selectionBackground: paletteRgba('violet-500', 0.35),
+        black: paletteColor('slate-900'),
+        red: paletteColor('red-400'),
+        green: paletteColor('emerald-400'),
+        yellow: paletteColor('amber-400'),
+        blue: paletteColor('blue-400'),
+        magenta: paletteColor('purple-400'),
+        cyan: paletteColor('cyan-400'),
+        white: paletteColor('slate-50'),
+        brightBlack: paletteColor('slate-500'),
+        brightRed: paletteColor('red-500'),
+        brightGreen: paletteColor('emerald-500'),
+        brightYellow: paletteColor('amber-500'),
+        brightBlue: paletteColor('blue-500'),
+        brightMagenta: paletteColor('purple-500'),
+        brightCyan: paletteColor('cyan-500'),
+        brightWhite: paletteColor('white')
       }
     });
 
@@ -246,16 +248,16 @@ export default function TerminalModal({ onClose }) {
         height: '620px',
         display: 'flex',
         flexDirection: 'column',
-        background: '#070A12',
-        border: '1px solid rgba(139, 92, 246, 0.5)',
-        boxShadow: '0 0 50px rgba(139, 92, 246, 0.25)',
+        background: 'var(--color-ink-950)',
+        border: '1px solid rgba(var(--rgb-violet-500), 0.5)',
+        boxShadow: '0 0 50px rgba(var(--rgb-violet-500), 0.25)',
         padding: '0',
         overflow: 'hidden'
       }}
     >
         {/* Top Header Bar */}
         <div style={{
-          background: '#0B0F1D',
+          background: 'var(--color-ink-750)',
           padding: '12px 18px',
           display: 'flex',
           justifyContent: 'space-between',
@@ -267,11 +269,11 @@ export default function TerminalModal({ onClose }) {
           {/* Left: Window Controls & Title */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             <div style={{ display: 'flex', gap: '6px' }}>
-              <div style={{ width: '11px', height: '11px', borderRadius: '50%', background: '#EF4444' }} />
-              <div style={{ width: '11px', height: '11px', borderRadius: '50%', background: '#F59E0B' }} />
-              <div style={{ width: '11px', height: '11px', borderRadius: '50%', background: '#10B981' }} />
+              <div style={{ width: '11px', height: '11px', borderRadius: '50%', background: 'var(--color-red-500)' }} />
+              <div style={{ width: '11px', height: '11px', borderRadius: '50%', background: 'var(--color-amber-500)' }} />
+              <div style={{ width: '11px', height: '11px', borderRadius: '50%', background: 'var(--color-emerald-500)' }} />
             </div>
-            <span style={{ fontSize: '0.86rem', fontFamily: 'monospace', color: '#A7F3D0', fontWeight: 800, marginLeft: '6px' }}>
+            <span style={{ fontSize: '0.86rem', fontFamily: 'monospace', color: 'var(--color-emerald-200)', fontWeight: 800, marginLeft: '6px' }}>
               ZELQORA Fleet Shell
             </span>
           </div>
@@ -281,21 +283,21 @@ export default function TerminalModal({ onClose }) {
             display: 'flex',
             alignItems: 'center',
             gap: '8px',
-            background: 'rgba(0, 0, 0, 0.4)',
+            background: 'rgba(var(--rgb-black), 0.4)',
             padding: '4px 12px',
             borderRadius: '20px',
-            border: '1px solid rgba(255, 255, 255, 0.08)',
+            border: '1px solid rgba(var(--rgb-white), 0.08)',
             fontSize: '0.74rem'
           }}>
             <div style={{
               width: '8px',
               height: '8px',
               borderRadius: '50%',
-              background: wsStatus === 'connected' ? '#10B981' : (wsStatus === 'connecting' ? '#F59E0B' : '#EF4444'),
-              boxShadow: wsStatus === 'connected' ? '0 0 8px #10B981' : 'none',
+              background: wsStatus === 'connected' ? 'var(--color-emerald-500)' : (wsStatus === 'connecting' ? 'var(--color-amber-500)' : 'var(--color-red-500)'),
+              boxShadow: wsStatus === 'connected' ? '0 0 8px var(--color-emerald-500)' : 'none',
               animation: wsStatus === 'connecting' ? 'pulse 1s infinite' : 'none'
             }} />
-            <span style={{ color: wsStatus === 'connected' ? '#A7F3D0' : (wsStatus === 'connecting' ? '#FDE68A' : '#FCA5A5'), fontWeight: 600 }}>
+            <span style={{ color: wsStatus === 'connected' ? 'var(--color-emerald-200)' : (wsStatus === 'connecting' ? 'var(--color-amber-200)' : 'var(--color-red-300)'), fontWeight: 600 }}>
               {wsStatus === 'connected' ? 'Console Connected' : (wsStatus === 'connecting' ? 'Connecting Socket...' : 'Shell Disconnected')}
             </span>
           </div>
@@ -308,7 +310,7 @@ export default function TerminalModal({ onClose }) {
               style={{ padding: '4px 10px', fontSize: '0.74rem', display: 'flex', alignItems: 'center', gap: '5px' }}
               title="Copy terminal buffer"
             >
-              {copied ? <Check size={12} color="#34D399" /> : <Copy size={12} />}
+              {copied ? <Check size={12} color="var(--color-emerald-400)" /> : <Copy size={12} />}
               <span>{copied ? 'Copied' : 'Copy'}</span>
             </button>
             <button
@@ -329,12 +331,12 @@ export default function TerminalModal({ onClose }) {
 
         {/* Quick SRE Command Pills Ribbon */}
         <div style={{
-          background: 'rgba(11, 15, 29, 0.6)',
+          background: 'rgba(var(--rgb-ink-750), 0.6)',
           padding: '8px 16px',
           display: 'flex',
           gap: '8px',
           overflowX: 'auto',
-          borderBottom: '1px solid rgba(255, 255, 255, 0.05)',
+          borderBottom: '1px solid rgba(var(--rgb-white), 0.05)',
           alignItems: 'center'
         }}>
           <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', fontWeight: 700 }}>
@@ -346,9 +348,9 @@ export default function TerminalModal({ onClose }) {
               onClick={() => handleQuickCommand(pill)}
               disabled={wsStatus !== 'connected'}
               style={{
-                background: 'rgba(139, 92, 246, 0.12)',
-                border: '1px solid rgba(139, 92, 246, 0.3)',
-                color: '#C084FC',
+                background: 'rgba(var(--rgb-violet-500), 0.12)',
+                border: '1px solid rgba(var(--rgb-violet-500), 0.3)',
+                color: 'var(--color-purple-400)',
                 padding: '3px 10px',
                 borderRadius: '5px',
                 fontSize: '0.74rem',
@@ -373,7 +375,7 @@ export default function TerminalModal({ onClose }) {
           style={{
             flex: 1,
             padding: '12px 16px',
-            background: '#070A12',
+            background: 'var(--color-ink-950)',
             overflow: 'hidden',
             display: 'flex',
             flexDirection: 'column'

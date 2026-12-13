@@ -252,38 +252,38 @@ export default function AiChatWindow({
 
         return (
           <div key={pIdx} style={{
-            background: 'rgba(0, 0, 0, 0.7)',
+            background: 'rgba(var(--rgb-black), 0.7)',
             border: isApproved 
-              ? '1px solid #10B981' 
+              ? '1px solid var(--color-emerald-500)' 
               : isDismissed 
-                ? '1px solid rgba(100, 116, 139, 0.3)' 
+                ? '1px solid rgba(var(--rgb-slate-500), 0.3)' 
                 : isK8sAction 
-                  ? '1px solid rgba(139, 92, 246, 0.5)' 
-                  : '1px solid rgba(139, 92, 246, 0.3)',
+                  ? '1px solid rgba(var(--rgb-violet-500), 0.5)' 
+                  : '1px solid rgba(var(--rgb-violet-500), 0.3)',
             borderRadius: '10px',
             margin: '12px 0',
             overflow: 'hidden',
-            boxShadow: isK8sAction && !isApproved && !isDismissed ? '0 0 15px rgba(139, 92, 246, 0.2)' : 'none'
+            boxShadow: isK8sAction && !isApproved && !isDismissed ? '0 0 15px rgba(var(--rgb-violet-500), 0.2)' : 'none'
           }}>
             <div style={{
               display: 'flex',
               justifyContent: 'space-between',
               alignItems: 'center',
               padding: '6px 12px',
-              background: 'rgba(255, 255, 255, 0.05)',
-              borderBottom: '1px solid rgba(255, 255, 255, 0.05)',
+              background: 'rgba(var(--rgb-white), 0.05)',
+              borderBottom: '1px solid rgba(var(--rgb-white), 0.05)',
               fontSize: '0.72rem',
               color: 'var(--text-muted)'
             }}>
               <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <Terminal size={12} color="#A78BFA" /> {isK8sAction ? '⚡ Proposed K8s Remediation' : 'bash command'}
+                <Terminal size={12} color="var(--color-violet-400)" /> {isK8sAction ? '⚡ Proposed K8s Remediation' : 'bash command'}
               </span>
               <button
                 onClick={() => handleCopy(cleanCode, codeId)}
                 style={{
                   background: 'transparent',
                   border: 'none',
-                  color: copiedCode === codeId ? '#34D399' : '#A78BFA',
+                  color: copiedCode === codeId ? 'var(--color-emerald-400)' : 'var(--color-violet-400)',
                   fontSize: '0.72rem',
                   cursor: 'pointer',
                   display: 'flex',
@@ -300,7 +300,7 @@ export default function AiChatWindow({
               padding: '10px 12px',
               fontFamily: 'monospace',
               fontSize: '0.8rem',
-              color: '#A7F3D0',
+              color: 'var(--color-emerald-200)',
               overflowX: 'auto',
               whiteSpace: 'pre-wrap'
             }}>
@@ -311,35 +311,35 @@ export default function AiChatWindow({
             {isK8sAction && (
               <div style={{
                 background: isApproved 
-                  ? 'rgba(16, 185, 129, 0.12)' 
+                  ? 'rgba(var(--rgb-emerald-500), 0.12)' 
                   : isDismissed 
-                    ? 'rgba(100, 116, 139, 0.08)' 
-                    : 'linear-gradient(135deg, rgba(139, 92, 246, 0.15), rgba(6, 182, 212, 0.12))',
-                borderTop: '1px solid rgba(255, 255, 255, 0.08)',
+                    ? 'rgba(var(--rgb-slate-500), 0.08)' 
+                    : 'linear-gradient(135deg, rgba(var(--rgb-violet-500), 0.15), rgba(var(--rgb-cyan-500), 0.12))',
+                borderTop: '1px solid rgba(var(--rgb-white), 0.08)',
                 padding: '10px 14px',
                 display: 'flex',
                 flexDirection: 'column',
                 gap: '8px'
               }}>
                 {isApproved ? (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#34D399', fontSize: '0.78rem', fontWeight: 600 }}>
-                    <CheckCircle2 size={15} color="#10B981" />
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--color-emerald-400)', fontSize: '0.78rem', fontWeight: 600 }}>
+                    <CheckCircle2 size={15} color="var(--color-emerald-500)" />
                     <span>✅ Authorized by Engineer • Remediation dispatched!</span>
                   </div>
                 ) : isFailed ? (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#F87171', fontSize: '0.78rem', fontWeight: 600 }}>
-                    <XCircle size={15} color="#EF4444" />
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--color-red-400)', fontSize: '0.78rem', fontWeight: 600 }}>
+                    <XCircle size={15} color="var(--color-red-500)" />
                     <span>{currentDecision?.error || 'Remediation failed.'}</span>
                   </div>
                 ) : isDismissed ? (
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-muted)', fontSize: '0.76rem' }}>
-                    <XCircle size={14} color="#94A3B8" />
+                    <XCircle size={14} color="var(--color-slate-400)" />
                     <span>🚫 Action Dismissed • Zero changes dispatched to cluster infrastructure.</span>
                   </div>
                 ) : (
                   <>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.76rem', color: '#A78BFA', fontWeight: 700 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.76rem', color: 'var(--color-violet-400)', fontWeight: 700 }}>
                         <ShieldAlert size={14} color="var(--accent-cyan)" />
                         <span>AI Action Proposal (Awaiting Your Authorization)</span>
                       </div>
@@ -367,8 +367,8 @@ export default function AiChatWindow({
                           padding: '6px 12px',
                           fontSize: '0.78rem',
                           fontWeight: 700,
-                          background: 'linear-gradient(135deg, #10B981, #059669)',
-                          color: '#FFFFFF',
+                          background: 'linear-gradient(135deg, var(--color-emerald-500), var(--color-emerald-600))',
+                          color: 'var(--color-white)',
                           border: 'none',
                           borderRadius: '6px',
                           cursor: isExecuting ? 'not-allowed' : 'pointer',
@@ -376,7 +376,7 @@ export default function AiChatWindow({
                           alignItems: 'center',
                           justifyContent: 'center',
                           gap: '6px',
-                          boxShadow: '0 0 12px rgba(16, 185, 129, 0.3)'
+                          boxShadow: '0 0 12px rgba(var(--rgb-emerald-500), 0.3)'
                         }}
                       >
                         {isExecuting ? <RefreshCw size={13} className="spin" /> : <Zap size={13} />}
@@ -391,8 +391,8 @@ export default function AiChatWindow({
                           padding: '6px 12px',
                           fontSize: '0.76rem',
                           color: 'var(--text-muted)',
-                          background: 'rgba(255, 255, 255, 0.05)',
-                          border: '1px solid rgba(255, 255, 255, 0.1)',
+                          background: 'rgba(var(--rgb-white), 0.05)',
+                          border: '1px solid rgba(var(--rgb-white), 0.1)',
                           borderRadius: '6px',
                           cursor: 'pointer',
                           display: 'flex',
@@ -424,7 +424,7 @@ export default function AiChatWindow({
               <code
                 key={tIdx}
                 style={{
-                  background: 'rgba(139, 92, 246, 0.18)',
+                  background: 'rgba(var(--rgb-violet-500), 0.18)',
                   padding: '1px 5px',
                   borderRadius: '4px',
                   fontFamily: 'monospace',
@@ -482,8 +482,8 @@ export default function AiChatWindow({
           {/* Header */}
           <div style={{
             padding: '14px 18px',
-            background: 'linear-gradient(135deg, rgba(139, 92, 246, 0.18), rgba(6, 182, 212, 0.12))',
-            borderBottom: '1px solid rgba(139, 92, 246, 0.25)',
+            background: 'linear-gradient(135deg, rgba(var(--rgb-violet-500), 0.18), rgba(var(--rgb-cyan-500), 0.12))',
+            borderBottom: '1px solid rgba(var(--rgb-violet-500), 0.25)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
@@ -494,20 +494,20 @@ export default function AiChatWindow({
                 width: '32px',
                 height: '32px',
                 borderRadius: '8px',
-                background: 'linear-gradient(135deg, #8B5CF6, #06B6D4)',
+                background: 'linear-gradient(135deg, var(--color-violet-500), var(--color-cyan-500))',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                boxShadow: '0 0 12px rgba(139, 92, 246, 0.4)'
+                boxShadow: '0 0 12px rgba(var(--rgb-violet-500), 0.4)'
               }}>
-                <Bot size={18} color="#FFFFFF" />
+                <Bot size={18} color="var(--color-white)" />
               </div>
               <div>
-                <div style={{ fontSize: '0.88rem', fontWeight: 800, color: '#FFFFFF', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <div style={{ fontSize: '0.88rem', fontWeight: 800, color: 'var(--color-white)', display: 'flex', alignItems: 'center', gap: '6px' }}>
                   ZELQORA SRE COPILOT
                 </div>
-                <div style={{ fontSize: '0.68rem', color: '#34D399', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '4px' }}>
-                  <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#34D399' }} />
+                <div style={{ fontSize: '0.68rem', color: 'var(--color-emerald-400)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '4px' }}>
+                  <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: 'var(--color-emerald-400)' }} />
                   {aiProviderLabel}
                 </div>
               </div>
@@ -569,16 +569,16 @@ export default function AiChatWindow({
                       padding: '12px 14px',
                       borderRadius: msg.role === 'user' ? '14px 14px 2px 14px' : '14px 14px 14px 2px',
                       background: msg.role === 'user' 
-                        ? 'linear-gradient(135deg, #3B82F6, #8B5CF6)' 
-                        : 'rgba(30, 41, 59, 0.85)',
+                        ? 'linear-gradient(135deg, var(--color-blue-500), var(--color-violet-500))' 
+                        : 'rgba(var(--rgb-slate-800), 0.85)',
                       border: msg.role === 'user' 
-                        ? '1px solid rgba(255,255,255,0.2)' 
-                        : '1px solid rgba(255,255,255,0.08)',
-                      color: '#FFFFFF',
+                        ? '1px solid rgba(var(--rgb-white), 0.2)' 
+                        : '1px solid rgba(var(--rgb-white), 0.08)',
+                      color: 'var(--color-white)',
                       fontSize: '0.84rem',
                       boxShadow: msg.role === 'user' 
-                        ? '0 4px 14px rgba(59, 130, 246, 0.3)' 
-                        : '0 4px 14px rgba(0, 0, 0, 0.3)'
+                        ? '0 4px 14px rgba(var(--rgb-blue-500), 0.3)' 
+                        : '0 4px 14px rgba(var(--rgb-black), 0.3)'
                     }}>
                       {renderMessageContent(msg.content, idx)}
                     </div>
@@ -590,11 +590,11 @@ export default function AiChatWindow({
 
                 {/* Loading indicator */}
                 {loading && (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 12px', background: 'rgba(30, 41, 59, 0.5)', borderRadius: '10px', width: 'fit-content' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 12px', background: 'rgba(var(--rgb-slate-800), 0.5)', borderRadius: '10px', width: 'fit-content' }}>
                     <div style={{ display: 'flex', gap: '4px' }}>
-                      <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#8B5CF6', animation: 'pulse 1s infinite' }} />
-                      <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#06B6D4', animation: 'pulse 1s infinite 0.2s' }} />
-                      <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#10B981', animation: 'pulse 1s infinite 0.4s' }} />
+                      <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: 'var(--color-violet-500)', animation: 'pulse 1s infinite' }} />
+                      <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: 'var(--color-cyan-500)', animation: 'pulse 1s infinite 0.2s' }} />
+                      <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: 'var(--color-emerald-500)', animation: 'pulse 1s infinite 0.4s' }} />
                     </div>
                     <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
                       SRE Copilot analyzing...
@@ -618,11 +618,11 @@ export default function AiChatWindow({
                       key={i}
                       onClick={() => handleSend(chip)}
                       style={{
-                        background: 'rgba(139, 92, 246, 0.12)',
-                        border: '1px solid rgba(139, 92, 246, 0.3)',
+                        background: 'rgba(var(--rgb-violet-500), 0.12)',
+                        border: '1px solid rgba(var(--rgb-violet-500), 0.3)',
                         borderRadius: '12px',
                         padding: '4px 10px',
-                        color: '#C084FC',
+                        color: 'var(--color-purple-400)',
                         fontSize: '0.72rem',
                         cursor: 'pointer'
                       }}
@@ -636,8 +636,8 @@ export default function AiChatWindow({
               {/* Input Footer */}
               <div style={{
                 padding: '12px 16px',
-                background: 'rgba(15, 23, 42, 0.85)',
-                borderTop: '1px solid rgba(255, 255, 255, 0.08)',
+                background: 'rgba(var(--rgb-slate-900), 0.85)',
+                borderTop: '1px solid rgba(var(--rgb-white), 0.08)',
                 display: 'flex',
                 gap: '8px',
                 alignItems: 'center'
@@ -652,11 +652,11 @@ export default function AiChatWindow({
                   disabled={loading}
                   style={{
                     flex: 1,
-                    background: '#0B1120',
-                    border: '1px solid rgba(139, 92, 246, 0.3)',
+                    background: 'var(--color-ink-700)',
+                    border: '1px solid rgba(var(--rgb-violet-500), 0.3)',
                     borderRadius: '10px',
                     padding: '10px 14px',
-                    color: '#FFFFFF',
+                    color: 'var(--color-white)',
                     fontSize: '0.82rem',
                     outline: 'none'
                   }}
@@ -665,11 +665,11 @@ export default function AiChatWindow({
                   onClick={() => handleSend()}
                   disabled={!input.trim() || loading}
                   style={{
-                    background: input.trim() && !loading ? 'linear-gradient(135deg, #8B5CF6, #06B6D4)' : 'rgba(255, 255, 255, 0.1)',
+                    background: input.trim() && !loading ? 'linear-gradient(135deg, var(--color-violet-500), var(--color-cyan-500))' : 'rgba(var(--rgb-white), 0.1)',
                     border: 'none',
                     borderRadius: '10px',
                     padding: '10px 14px',
-                    color: '#FFFFFF',
+                    color: 'var(--color-white)',
                     cursor: input.trim() && !loading ? 'pointer' : 'not-allowed',
                     display: 'flex',
                     alignItems: 'center',

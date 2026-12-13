@@ -26,7 +26,7 @@ export function ClusterEventsTab({ events = [] }) {
           <tr key={idx}>
             <td style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>{ev.timestamp}</td>
             <td><span className="badge badge-warning">{ev.type}</span></td>
-            <td style={{ color: '#EF4444', fontWeight: 700 }}>{ev.reason}</td>
+            <td style={{ color: 'var(--color-red-500)', fontWeight: 700 }}>{ev.reason}</td>
             <td style={{ fontWeight: 600 }}>{ev.object}</td>
             <td style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>{ev.message}</td>
           </tr>
@@ -139,8 +139,8 @@ export function ClusterSecurityTab({
   return (
     <div className="zq-stack">
       <div style={{
-        background: 'rgba(15, 23, 42, 0.8)',
-        border: '1px solid rgba(6, 182, 212, 0.3)',
+        background: 'rgba(var(--rgb-slate-900), 0.8)',
+        border: '1px solid rgba(var(--rgb-cyan-500), 0.3)',
         borderRadius: '12px',
         padding: '20px'
       }}>
@@ -166,24 +166,24 @@ export function ClusterSecurityTab({
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '14px', marginTop: '16px' }}>
-          <div style={{ background: 'rgba(0,0,0,0.4)', padding: '12px 16px', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
+          <div style={{ background: 'rgba(var(--rgb-black), 0.4)', padding: '12px 16px', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
             <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Token Prefix:</span>
-            <div style={{ fontSize: '0.95rem', fontWeight: 600, color: '#38BDF8', marginTop: '4px', fontFamily: 'monospace' }}>
+            <div style={{ fontSize: '0.95rem', fontWeight: 600, color: 'var(--color-sky-400)', marginTop: '4px', fontFamily: 'monospace' }}>
               {tokenInfo ? tokenInfo.token_prefix : (cluster.token_prefix || 'zq_live_••••••••')}
             </div>
           </div>
 
-          <div style={{ background: 'rgba(0,0,0,0.4)', padding: '12px 16px', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
+          <div style={{ background: 'rgba(var(--rgb-black), 0.4)', padding: '12px 16px', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
             <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Token Status:</span>
-            <div style={{ fontSize: '0.95rem', fontWeight: 600, color: '#4ADE80', marginTop: '4px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <div style={{ fontSize: '0.95rem', fontWeight: 600, color: 'var(--color-green-400)', marginTop: '4px', display: 'flex', alignItems: 'center', gap: '6px' }}>
               <Lock size={14} />
               <span>Active &amp; Cryptographically Isolated</span>
             </div>
           </div>
 
-          <div style={{ background: 'rgba(0,0,0,0.4)', padding: '12px 16px', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
+          <div style={{ background: 'rgba(var(--rgb-black), 0.4)', padding: '12px 16px', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
             <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Agent Version:</span>
-            <div style={{ fontSize: '0.95rem', fontWeight: 600, color: '#C084FC', marginTop: '4px', fontFamily: 'monospace' }}>
+            <div style={{ fontSize: '0.95rem', fontWeight: 600, color: 'var(--color-purple-400)', marginTop: '4px', fontFamily: 'monospace' }}>
               {cluster.agent_version ? `v${String(cluster.agent_version).replace(/^v/, '')}` : 'Unknown'}
             </div>
             <div className="zq-agent-version-state">
@@ -201,14 +201,14 @@ export function ClusterSecurityTab({
             marginTop: '16px',
             padding: '14px',
             borderRadius: '8px',
-            background: 'rgba(34, 197, 94, 0.1)',
-            border: '1px solid rgba(34, 197, 94, 0.4)'
+            background: 'rgba(var(--rgb-green-500), 0.1)',
+            border: '1px solid rgba(var(--rgb-green-500), 0.4)'
           }}>
-            <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#4ADE80', marginBottom: '6px' }}>
+            <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--color-green-400)', marginBottom: '6px' }}>
               🔑 Newly Issued Plaintext Token (Copy now — not stored in plaintext):
             </div>
             <div style={{
-              background: 'rgba(0,0,0,0.6)',
+              background: 'rgba(var(--rgb-black), 0.6)',
               padding: '8px 12px',
               borderRadius: '6px',
               display: 'flex',
@@ -216,7 +216,7 @@ export function ClusterSecurityTab({
               justifyContent: 'space-between',
               fontFamily: 'monospace',
               fontSize: '0.85rem',
-              color: '#FDE047'
+              color: 'var(--color-yellow-300)'
             }}>
               <span>{freshToken}</span>
               <button
@@ -233,7 +233,7 @@ export function ClusterSecurityTab({
                 }}
                 style={{ padding: '3px 8px', fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '4px' }}
               >
-                {copiedToken ? <Check size={12} color="#4ADE80" /> : <Copy size={12} />}
+                {copiedToken ? <Check size={12} color="var(--color-green-400)" /> : <Copy size={12} />}
                 <span>{copiedToken ? 'Copied' : 'Copy Token'}</span>
               </button>
             </div>
@@ -257,7 +257,7 @@ export function ClusterSecurityTab({
               <div className="zq-code-row">
                 <pre data-testid={testId}>{cmd}</pre>
                 <button type="button" className="btn btn-secondary zq-btn-copy" onClick={() => handleCopyCmd(cmd, key)}>
-                  {copiedCmd === key ? <Check size={12} color="#4ADE80" /> : <Copy size={12} />}
+                  {copiedCmd === key ? <Check size={12} color="var(--color-green-400)" /> : <Copy size={12} />}
                   <span>{copiedCmd === key ? 'Copied' : 'Copy'}</span>
                 </button>
               </div>

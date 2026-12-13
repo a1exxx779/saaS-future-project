@@ -321,14 +321,14 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster =
             style={{
               padding: '6px 14px',
               fontSize: '0.8rem',
-              background: 'linear-gradient(135deg, rgba(139, 92, 246, 0.25), rgba(6, 182, 212, 0.25))',
-              border: '1px solid rgba(139, 92, 246, 0.5)',
-              color: '#E9D5FF',
+              background: 'linear-gradient(135deg, rgba(var(--rgb-violet-500), 0.25), rgba(var(--rgb-cyan-500), 0.25))',
+              border: '1px solid rgba(var(--rgb-violet-500), 0.5)',
+              color: 'var(--color-purple-200)',
               cursor: aiScanLoading || healingLoading ? 'not-allowed' : 'pointer',
             }}
             title="Run connected AI Agent to scan cluster telemetry, diagnose failing pods, and queue verified self-healing"
           >
-            {aiScanLoading ? <RefreshCw size={14} className="spin" /> : <Bot size={14} color="#C084FC" />}
+            {aiScanLoading ? <RefreshCw size={14} className="spin" /> : <Bot size={14} color="var(--color-purple-400)" />}
             <span>{aiScanLoading ? 'AI Scanning...' : '🤖 AI Scan & Heal'}</span>
           </button>
 
@@ -345,10 +345,10 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster =
               fontSize: '0.8rem',
               background:
                 cluster.overall_status === 'Offline'
-                  ? 'linear-gradient(135deg, #64748B, #475569)'
+                  ? 'linear-gradient(135deg, var(--color-slate-500), var(--color-slate-600))'
                   : hasIssues
                     ? topRemediation.badgeColor
-                    : 'linear-gradient(135deg, #10B981, #059669)',
+                    : 'linear-gradient(135deg, var(--color-emerald-500), var(--color-emerald-600))',
               boxShadow: hasIssues && cluster.overall_status !== 'Offline' ? topRemediation.boxShadow : 'none',
               cursor: healingLoading || !topRemediation.automatic ? 'not-allowed' : 'pointer',
             }}
@@ -380,7 +380,7 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster =
                   onClose();
                 }
               }}
-              style={{ padding: '6px 12px', fontSize: '0.8rem', color: '#F87171' }}
+              style={{ padding: '6px 12px', fontSize: '0.8rem', color: 'var(--color-red-400)' }}
             >
               <Trash2 size={14} />
               <span>Disconnect Cluster</span>

@@ -4,10 +4,10 @@ import HealthMatrix from '../components/HealthMatrix';
 import { apiFetch } from '../api/client';
 
 const CHANGE_BADGE_COLORS = {
-  image_update: { bg: 'rgba(59,130,246,0.18)', border: 'rgba(59,130,246,0.45)', color: '#93C5FD', label: 'Image Update' },
-  deployment_revision: { bg: 'rgba(139,92,246,0.18)', border: 'rgba(139,92,246,0.45)', color: '#C4B5FD', label: 'Deployment Revision' },
-  configmap_update: { bg: 'rgba(16,185,129,0.18)', border: 'rgba(16,185,129,0.45)', color: '#6EE7B7', label: 'ConfigMap Hash' },
-  spec_template_update: { bg: 'rgba(245,158,11,0.18)', border: 'rgba(245,158,11,0.45)', color: '#FCD34D', label: 'PodSpec Template' },
+  image_update: { bg: 'rgba(var(--rgb-blue-500), 0.18)', border: 'rgba(var(--rgb-blue-500), 0.45)', color: 'var(--color-blue-300)', label: 'Image Update' },
+  deployment_revision: { bg: 'rgba(var(--rgb-violet-500), 0.18)', border: 'rgba(var(--rgb-violet-500), 0.45)', color: 'var(--color-violet-300)', label: 'Deployment Revision' },
+  configmap_update: { bg: 'rgba(var(--rgb-emerald-500), 0.18)', border: 'rgba(var(--rgb-emerald-500), 0.45)', color: 'var(--color-emerald-300)', label: 'ConfigMap Hash' },
+  spec_template_update: { bg: 'rgba(var(--rgb-amber-500), 0.18)', border: 'rgba(var(--rgb-amber-500), 0.45)', color: 'var(--color-amber-300)', label: 'PodSpec Template' },
 };
 
 export default function ResourcesPage({ clusters }) {
@@ -57,7 +57,7 @@ export default function ResourcesPage({ clusters }) {
         <div className="analytics-grid">
           <HealthMatrix clusters={clusters} />
           <div className="analytics-card">
-            <h4 style={{ fontSize: '0.95rem', color: '#FFFFFF', marginBottom: '14px' }}>Connected Cluster Allocations</h4>
+            <h4 style={{ fontSize: '0.95rem', color: 'var(--color-white)', marginBottom: '14px' }}>Connected Cluster Allocations</h4>
             {clusters.length === 0 ? (
               <div style={{ padding: '20px 0', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.82rem' }}>
                 No clusters connected.
@@ -67,7 +67,7 @@ export default function ResourcesPage({ clusters }) {
                 {clusters.map((c, i) => (
                   <li key={c.cluster_id || c.id || i} style={{ display: 'flex', justifyContent: 'space-between' }}>
                     <span>{c.name} ({c.total_nodes} Nodes)</span>
-                    <strong style={{ color: '#10B981' }}>{c.total_pods} Active Pods</strong>
+                    <strong style={{ color: 'var(--color-emerald-500)' }}>{c.total_pods} Active Pods</strong>
                   </li>
                 ))}
               </ul>
@@ -80,7 +80,7 @@ export default function ResourcesPage({ clusters }) {
       <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '24px 28px' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '12px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <GitCommit size={22} color="#8B5CF6" />
+            <GitCommit size={22} color="var(--color-violet-500)" />
             <div>
               <h3 style={{ fontSize: '1.15rem', margin: 0 }}>Deployment Revision & ConfigMap Change Tracking</h3>
               <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: 0 }}>
@@ -132,9 +132,9 @@ export default function ResourcesPage({ clusters }) {
             ) : (
               changes.map((chg) => {
                 const badge = CHANGE_BADGE_COLORS[chg.change_type] || {
-                  bg: 'rgba(148,163,184,0.18)',
-                  border: 'rgba(148,163,184,0.4)',
-                  color: '#CBD5E1',
+                  bg: 'rgba(var(--rgb-slate-400), 0.18)',
+                  border: 'rgba(var(--rgb-slate-400), 0.4)',
+                  color: 'var(--color-slate-300)',
                   label: chg.change_type || 'Change',
                 };
                 return (

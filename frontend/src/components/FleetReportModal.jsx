@@ -123,19 +123,19 @@ export default function FleetReportModal({ clusters = [], onClose }) {
             width: '42px',
             height: '42px',
             borderRadius: '12px',
-            background: 'linear-gradient(135deg, rgba(6, 182, 212, 0.3), rgba(16, 185, 129, 0.3))',
-            border: '1px solid rgba(6, 182, 212, 0.5)',
+            background: 'linear-gradient(135deg, rgba(var(--rgb-cyan-500), 0.3), rgba(var(--rgb-emerald-500), 0.3))',
+            border: '1px solid rgba(var(--rgb-cyan-500), 0.5)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            boxShadow: '0 0 15px rgba(6, 182, 212, 0.4)'
+            boxShadow: '0 0 15px rgba(var(--rgb-cyan-500), 0.4)'
           }}>
             <FileText size={22} color="var(--accent-cyan)" />
           </div>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <h2 id="fleet-report-modal-title" style={{ fontSize: '1.3rem', fontWeight: 800, color: '#FFFFFF', margin: 0 }}>Executive Fleet Health & FinOps Report</h2>
-              <span className="badge" style={{ background: 'rgba(16, 185, 129, 0.2)', border: '1px solid rgba(16, 185, 129, 0.4)', color: '#34D399', fontSize: '0.72rem' }}>
+              <h2 id="fleet-report-modal-title" style={{ fontSize: '1.3rem', fontWeight: 800, color: 'var(--color-white)', margin: 0 }}>Executive Fleet Health & FinOps Report</h2>
+              <span className="badge" style={{ background: 'rgba(var(--rgb-emerald-500), 0.2)', border: '1px solid rgba(var(--rgb-emerald-500), 0.4)', color: 'var(--color-emerald-400)', fontSize: '0.72rem' }}>
                 Measured data
               </span>
             </div>
@@ -151,7 +151,7 @@ export default function FleetReportModal({ clusters = [], onClose }) {
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '10px' }}>
           <div style={{
             display: 'flex',
-            background: 'rgba(15, 23, 42, 0.6)',
+            background: 'rgba(var(--rgb-slate-900), 0.6)',
             padding: '4px',
             borderRadius: '10px',
             border: '1px solid var(--border-color)',
@@ -161,7 +161,7 @@ export default function FleetReportModal({ clusters = [], onClose }) {
               onClick={() => { soundFx.playClick(); setActiveView('dashboard'); }}
               style={{
                 background: activeView === 'dashboard' ? 'var(--accent-cyan)' : 'transparent',
-                color: activeView === 'dashboard' ? '#0F172A' : 'var(--text-muted)',
+                color: activeView === 'dashboard' ? 'var(--color-slate-900)' : 'var(--text-muted)',
                 border: 'none',
                 padding: '6px 14px',
                 borderRadius: '6px',
@@ -181,8 +181,8 @@ export default function FleetReportModal({ clusters = [], onClose }) {
             <button
               onClick={() => { soundFx.playClick(); setActiveView('finops_radar'); }}
               style={{
-                background: activeView === 'finops_radar' ? '#F59E0B' : 'transparent',
-                color: activeView === 'finops_radar' ? '#0F172A' : 'var(--text-muted)',
+                background: activeView === 'finops_radar' ? 'var(--color-amber-500)' : 'transparent',
+                color: activeView === 'finops_radar' ? 'var(--color-slate-900)' : 'var(--text-muted)',
                 border: 'none',
                 padding: '6px 14px',
                 borderRadius: '6px',
@@ -203,7 +203,7 @@ export default function FleetReportModal({ clusters = [], onClose }) {
               onClick={() => { soundFx.playClick(); setActiveView('markdown'); }}
               style={{
                 background: activeView === 'markdown' ? 'var(--accent-cyan)' : 'transparent',
-                color: activeView === 'markdown' ? '#0F172A' : 'var(--text-muted)',
+                color: activeView === 'markdown' ? 'var(--color-slate-900)' : 'var(--text-muted)',
                 border: 'none',
                 padding: '6px 14px',
                 borderRadius: '6px',
@@ -227,7 +227,7 @@ export default function FleetReportModal({ clusters = [], onClose }) {
               onClick={handleCopyMarkdown}
               style={{ padding: '6px 12px', fontSize: '0.78rem', display: 'flex', alignItems: 'center', gap: '6px' }}
             >
-              {copied ? <CheckCircle2 size={14} color="#10B981" /> : <Copy size={14} />}
+              {copied ? <CheckCircle2 size={14} color="var(--color-emerald-500)" /> : <Copy size={14} />}
               <span>{copied ? 'Copied' : 'Copy'}</span>
             </button>
             <button
@@ -257,7 +257,7 @@ export default function FleetReportModal({ clusters = [], onClose }) {
             <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
               {/* KPI Cards Grid */}
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px' }}>
-                <div style={{ background: 'rgba(0, 0, 0, 0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '16px' }}>
+                <div style={{ background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '16px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>
                     <ShieldCheck size={14} color="var(--accent-green)" />
                     <span>Incident-free time</span>
@@ -268,18 +268,18 @@ export default function FleetReportModal({ clusters = [], onClose }) {
                   <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Last 30 days, pod incidents (not an SLA)</div>
                 </div>
 
-                <div style={{ background: 'rgba(0, 0, 0, 0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '16px' }}>
+                <div style={{ background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '16px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                    <DollarSign size={14} color="#FBBF24" />
+                    <DollarSign size={14} color="var(--color-amber-400)" />
                     <span>Idle Cost Detected</span>
                   </div>
-                  <div style={{ fontSize: '1.8rem', fontWeight: 800, color: '#FBBF24', margin: '4px 0' }}>
+                  <div style={{ fontSize: '1.8rem', fontWeight: 800, color: 'var(--color-amber-400)', margin: '4px 0' }}>
                     {summary.idle_cost_detected_usd != null ? `$${Number(summary.idle_cost_detected_usd).toLocaleString()}` : 'N/A'}
                   </div>
                   <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Estimated monthly over-provisioning</div>
                 </div>
 
-                <div style={{ background: 'rgba(0, 0, 0, 0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '16px' }}>
+                <div style={{ background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '16px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>
                     <Clock size={14} color="var(--accent-cyan)" />
                     <span>Mean Time Remediate</span>
@@ -292,12 +292,12 @@ export default function FleetReportModal({ clusters = [], onClose }) {
                   </div>
                 </div>
 
-                <div style={{ background: 'rgba(0, 0, 0, 0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '16px' }}>
+                <div style={{ background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '16px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>
                     <Zap size={14} color="var(--accent-purple)" />
                     <span>Remediation Success</span>
                   </div>
-                  <div style={{ fontSize: '1.8rem', fontWeight: 800, color: '#C084FC', margin: '4px 0' }}>
+                  <div style={{ fontSize: '1.8rem', fontWeight: 800, color: 'var(--color-purple-400)', margin: '4px 0' }}>
                     {summary.remediation_success_rate_pct != null ? `${summary.remediation_success_rate_pct}%` : 'N/A'}
                   </div>
                   <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{summary.remediations_completed != null ? `${summary.remediations_completed} completed, 30 days` : 'Completed vs failed actions'}</div>
@@ -305,8 +305,8 @@ export default function FleetReportModal({ clusters = [], onClose }) {
               </div>
 
               {/* Breakdown Table */}
-              <div style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '16px' }}>
-                <div style={{ fontSize: '0.9rem', fontWeight: 700, color: '#FFFFFF', marginBottom: '12px' }}>
+              <div style={{ background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '16px' }}>
+                <div style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--color-white)', marginBottom: '12px' }}>
                   Multi-Cluster Fleet Performance Breakdown ({breakdown.length})
                 </div>
                 <table className="data-table">
@@ -323,9 +323,9 @@ export default function FleetReportModal({ clusters = [], onClose }) {
                   <tbody>
                     {breakdown.map((row) => (
                       <tr key={row.cluster_id || row.cluster_name}>
-                        <td style={{ fontWeight: 600, color: '#FFFFFF' }}>{row.cluster_name}</td>
+                        <td style={{ fontWeight: 600, color: 'var(--color-white)' }}>{row.cluster_name}</td>
                         <td className="zq-text-muted">{row.provider}</td>
-                        <td style={{ color: row.incident_free_pct == null ? '#64748B' : (row.incident_free_pct >= 99.9 ? 'var(--accent-green)' : (row.incident_free_pct >= 98.0 ? 'var(--accent-amber)' : 'var(--accent-red)')), fontWeight: 700 }}>
+                        <td style={{ color: row.incident_free_pct == null ? 'var(--color-slate-500)' : (row.incident_free_pct >= 99.9 ? 'var(--accent-green)' : (row.incident_free_pct >= 98.0 ? 'var(--accent-amber)' : 'var(--accent-red)')), fontWeight: 700 }}>
                           {row.incident_free_pct != null ? `${row.incident_free_pct}%` : (row.overall_status === 'Offline' ? 'Offline' : '—')}
                         </td>
                         <td>
@@ -350,8 +350,8 @@ export default function FleetReportModal({ clusters = [], onClose }) {
             <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
               {/* Total Waste Banner */}
               <div style={{
-                background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.15), rgba(239, 68, 68, 0.15))',
-                border: '1px solid rgba(245, 158, 11, 0.35)',
+                background: 'linear-gradient(135deg, rgba(var(--rgb-amber-500), 0.15), rgba(var(--rgb-red-500), 0.15))',
+                border: '1px solid rgba(var(--rgb-amber-500), 0.35)',
                 borderRadius: '12px',
                 padding: '18px 22px',
                 display: 'flex',
@@ -362,7 +362,7 @@ export default function FleetReportModal({ clusters = [], onClose }) {
                   <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                     Total Monthly Cloud Waste Detected
                   </span>
-                  <div style={{ fontSize: '2.2rem', fontWeight: 800, color: '#F59E0B', fontFamily: 'var(--font-heading)', marginTop: '2px' }}>
+                  <div style={{ fontSize: '2.2rem', fontWeight: 800, color: 'var(--color-amber-500)', fontFamily: 'var(--font-heading)', marginTop: '2px' }}>
                     ${costReport.total_monthly_waste_usd} / month
                   </div>
                 </div>
@@ -374,8 +374,8 @@ export default function FleetReportModal({ clusters = [], onClose }) {
               </div>
 
               {/* Resource Leaks Table */}
-              <div style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '16px' }}>
-                <div style={{ fontSize: '0.9rem', fontWeight: 700, color: '#FFFFFF', marginBottom: '12px' }}>
+              <div style={{ background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '16px' }}>
+                <div style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--color-white)', marginBottom: '12px' }}>
                   Identified Cost Leaks & 1-Click Cleanups
                 </div>
                 <table className="data-table">
@@ -391,16 +391,16 @@ export default function FleetReportModal({ clusters = [], onClose }) {
                     {costReport.leaks.map((leak) => (
                       <tr key={leak.id}>
                         <td>
-                          <div style={{ fontWeight: 600, color: '#F8FAFC' }}>{leak.resource_name}</div>
-                          <span style={{ fontSize: '0.74rem', color: '#F59E0B' }}>{leak.resource_type}</span>
+                          <div style={{ fontWeight: 600, color: 'var(--color-slate-50)' }}>{leak.resource_name}</div>
+                          <span style={{ fontSize: '0.74rem', color: 'var(--color-amber-500)' }}>{leak.resource_type}</span>
                         </td>
                         <td>{leak.cluster_name}</td>
-                        <td style={{ color: '#EF4444', fontWeight: 700 }}>${leak.monthly_waste_usd} / mo</td>
+                        <td style={{ color: 'var(--color-red-500)', fontWeight: 700 }}>${leak.monthly_waste_usd} / mo</td>
                         <td>
                           <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '4px' }}>
                             {leak.recommendation}
                           </div>
-                          <code style={{ background: 'rgba(0,0,0,0.6)', padding: '4px 8px', borderRadius: '4px', fontSize: '0.75rem', color: '#A7F3D0', display: 'block' }}>
+                          <code style={{ background: 'rgba(var(--rgb-black), 0.6)', padding: '4px 8px', borderRadius: '4px', fontSize: '0.75rem', color: 'var(--color-emerald-200)', display: 'block' }}>
                             {leak.kubectl_cleanup_cmd}
                           </code>
                         </td>
@@ -417,13 +417,13 @@ export default function FleetReportModal({ clusters = [], onClose }) {
           {/* ========================================================================= */}
           {!loading && activeView === 'markdown' && (
             <div style={{
-              background: '#070A12',
+              background: 'var(--color-ink-950)',
               border: '1px solid var(--border-color)',
               borderRadius: '12px',
               padding: '16px',
               fontFamily: 'monospace',
               fontSize: '0.8rem',
-              color: '#E2E8F0',
+              color: 'var(--color-slate-200)',
               maxHeight: '400px',
               overflowY: 'auto',
               whiteSpace: 'pre-wrap'

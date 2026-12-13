@@ -62,7 +62,7 @@ export default function Sidebar({ activeTab, setActiveTab, mode = 'full', open =
       <div className="sidebar-top">
         <div className="sidebar-brand">
           <div className="sidebar-logo">
-            <Activity size={20} color="#FFFFFF" />
+            <Activity size={20} color="var(--color-white)" />
           </div>
           <h2 className="sidebar-brand-name sidebar-label">ZELQORA</h2>
           {isDrawer && (
@@ -93,7 +93,7 @@ export default function Sidebar({ activeTab, setActiveTab, mode = 'full', open =
                   }
                 }}
               >
-                <Icon size={18} color={isActive ? '#8B5CF6' : 'var(--text-muted)'} aria-hidden="true" />
+                <Icon size={18} color={isActive ? 'var(--color-violet-500)' : 'var(--text-muted)'} aria-hidden="true" />
                 <span className="sidebar-label">{item.label}</span>
               </div>
             );

@@ -87,19 +87,19 @@ export default function ClusterCard({ cluster, onSelect, triggerToast }) {
 
         <div className="cluster-metrics-row">
           <div className="metric-box">
-            <div className="metric-box-val" style={{ color: isOffline ? '#64748B' : (cluster.ready_nodes === cluster.total_nodes ? '#10B981' : '#F59E0B') }}>
+            <div className="metric-box-val" style={{ color: isOffline ? 'var(--color-slate-500)' : (cluster.ready_nodes === cluster.total_nodes ? 'var(--color-emerald-500)' : 'var(--color-amber-500)') }}>
               {cluster.ready_nodes} / {cluster.total_nodes}
             </div>
             <div className="metric-box-lbl">Nodes Ready</div>
           </div>
 
           <div className="metric-box">
-            <div className="metric-box-val" style={{ color: isOffline ? '#64748B' : 'inherit' }}>{cluster.total_pods}</div>
+            <div className="metric-box-val" style={{ color: isOffline ? 'var(--color-slate-500)' : 'inherit' }}>{cluster.total_pods}</div>
             <div className="metric-box-lbl">Total Pods</div>
           </div>
 
           <div className="metric-box">
-            <div className="metric-box-val" style={{ color: isOffline ? '#64748B' : (cluster.problematic_pods_count > 0 ? '#EF4444' : '#10B981') }}>
+            <div className="metric-box-val" style={{ color: isOffline ? 'var(--color-slate-500)' : (cluster.problematic_pods_count > 0 ? 'var(--color-red-500)' : 'var(--color-emerald-500)') }}>
               {cluster.problematic_pods_count}
             </div>
             <div className="metric-box-lbl">Pod Issues</div>
@@ -107,20 +107,20 @@ export default function ClusterCard({ cluster, onSelect, triggerToast }) {
         </div>
 
         {isOffline ? (
-          <div className="pod-crash-alert" style={{ background: 'rgba(100, 116, 139, 0.1)', border: '1px solid rgba(148, 163, 184, 0.25)', color: '#94A3B8' }}>
-            <Server size={18} color="#64748B" />
+          <div className="pod-crash-alert" style={{ background: 'rgba(var(--rgb-slate-500), 0.1)', border: '1px solid rgba(var(--rgb-slate-400), 0.25)', color: 'var(--color-slate-400)' }}>
+            <Server size={18} color="var(--color-slate-500)" />
             <div>Cluster is currently offline • Outbound agent disconnected</div>
           </div>
         ) : hasIssues ? (
           <div className="pod-crash-alert">
-            <AlertTriangle size={18} color="#EF4444" />
+            <AlertTriangle size={18} color="var(--color-red-500)" />
             <div>
               <strong>{cluster.issues[0].status}</strong> in <em>{cluster.issues[0].namespace}</em>: {cluster.issues[0].pod_name}
             </div>
           </div>
         ) : (
-          <div className="pod-crash-alert" style={{ background: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.2)', color: '#A7F3D0' }}>
-            <ShieldCheck size={18} color="#10B981" />
+          <div className="pod-crash-alert" style={{ background: 'rgba(var(--rgb-emerald-500), 0.08)', border: '1px solid rgba(var(--rgb-emerald-500), 0.2)', color: 'var(--color-emerald-200)' }}>
+            <ShieldCheck size={18} color="var(--color-emerald-500)" />
             <div>All pods running normally across all namespaces</div>
           </div>
         )}
@@ -131,7 +131,7 @@ export default function ClusterCard({ cluster, onSelect, triggerToast }) {
 
         <div className="cluster-card-actions">
           {isOffline ? (
-            <span style={{ fontSize: '0.75rem', color: '#64748B', display: 'flex', alignItems: 'center', gap: '4px', padding: '4px 8px' }}>
+            <span style={{ fontSize: '0.75rem', color: 'var(--color-slate-500)', display: 'flex', alignItems: 'center', gap: '4px', padding: '4px 8px' }}>
               ⚪ Dormant
             </span>
           ) : !hasIssues ? null : (
@@ -146,13 +146,13 @@ export default function ClusterCard({ cluster, onSelect, triggerToast }) {
                 alignItems: 'center',
                 gap: '5px',
                 background: healed 
-                  ? 'rgba(16, 185, 129, 0.2)' 
+                  ? 'rgba(var(--rgb-emerald-500), 0.2)' 
                   : hasIssues 
-                    ? 'linear-gradient(135deg, #EF4444, #F59E0B)' 
-                    : 'linear-gradient(135deg, #10B981, #059669)',
-                color: '#FFFFFF',
-                border: healed ? '1px solid #10B981' : 'none',
-                boxShadow: hasIssues ? '0 0 12px rgba(239, 68, 68, 0.4)' : 'none',
+                    ? 'linear-gradient(135deg, var(--color-red-500), var(--color-amber-500))' 
+                    : 'linear-gradient(135deg, var(--color-emerald-500), var(--color-emerald-600))',
+                color: 'var(--color-white)',
+                border: healed ? '1px solid var(--color-emerald-500)' : 'none',
+                boxShadow: hasIssues ? '0 0 12px rgba(var(--rgb-red-500), 0.4)' : 'none',
                 cursor: healing ? 'not-allowed' : 'pointer'
               }}
               title={targetIssue ? `${targetIssue.pod_name}: ${remediation.description}` : 'No failing pod has a safe automatic fix. Open the cluster to see what to do.'}
@@ -160,7 +160,7 @@ export default function ClusterCard({ cluster, onSelect, triggerToast }) {
               {healing ? (
                 <RefreshCw size={12} className="spin" />
               ) : healed ? (
-                <Check size={12} color="#34D399" />
+                <Check size={12} color="var(--color-emerald-400)" />
               ) : (
                 <Zap size={12} />
               )}

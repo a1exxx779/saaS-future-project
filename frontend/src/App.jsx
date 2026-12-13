@@ -335,7 +335,7 @@ export default function App() {
         {/* Alert Toast */}
         {alertToast && (
           <div className={`app-toast ${alertToast.type === 'error' ? 'is-error' : ''}`}>
-            <Activity size={18} color={alertToast.type === 'error' ? '#FFFFFF' : 'var(--accent-cyan)'} />
+            <Activity size={18} color={alertToast.type === 'error' ? 'var(--color-white)' : 'var(--accent-cyan)'} />
             {alertToast.msg}
           </div>
         )}
@@ -352,7 +352,7 @@ export default function App() {
             <div className="stats-banner">
               <div className="stat-card stat-card-wide" style={{ cursor: 'pointer' }} onClick={() => { soundFx.playClick(); navigateToTab('overview'); }}>
                 <div className="stat-title">Fleet Universe</div>
-                <div className="stat-value" style={{ color: '#FFFFFF', fontSize: '1.8rem' }}>
+                <div className="stat-value" style={{ color: 'var(--color-white)', fontSize: '1.8rem' }}>
                   Real-time Health
                 </div>
                 <div className="stat-desc" style={{ color: 'var(--text-muted)' }}>
@@ -363,36 +363,36 @@ export default function App() {
               <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => { soundFx.playClick(); navigateToTab('clusters'); }}>
                 <div className="stat-title">Total Clusters</div>
                 <div className="stat-value" style={{ color: 'var(--accent-cyan)' }}>{totalClustersCount}</div>
-                <div style={{ height: '4px', background: 'linear-gradient(90deg, #06B6D4, transparent)', borderRadius: '2px', marginTop: '6px' }} />
+                <div style={{ height: '4px', background: 'linear-gradient(90deg, var(--color-cyan-500), transparent)', borderRadius: '2px', marginTop: '6px' }} />
               </div>
 
               <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => { soundFx.playClick(); navigateToTab('clusters'); }}>
                 <div className="stat-title">Healthy</div>
-                <div className="stat-value" style={{ color: '#10B981' }}>{healthyClustersCount}</div>
-                <div style={{ height: '4px', background: 'linear-gradient(90deg, #10B981, transparent)', borderRadius: '2px', marginTop: '6px' }} />
+                <div className="stat-value" style={{ color: 'var(--color-emerald-500)' }}>{healthyClustersCount}</div>
+                <div style={{ height: '4px', background: 'linear-gradient(90deg, var(--color-emerald-500), transparent)', borderRadius: '2px', marginTop: '6px' }} />
               </div>
 
               <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => { soundFx.playClick(); navigateToTab('incidents'); }}>
                 <div className="stat-title">Warning</div>
-                <div className="stat-value" style={{ color: '#F59E0B' }}>{warningClustersCount}</div>
-                <div style={{ height: '4px', background: 'linear-gradient(90deg, #F59E0B, transparent)', borderRadius: '2px', marginTop: '6px' }} />
+                <div className="stat-value" style={{ color: 'var(--color-amber-500)' }}>{warningClustersCount}</div>
+                <div style={{ height: '4px', background: 'linear-gradient(90deg, var(--color-amber-500), transparent)', borderRadius: '2px', marginTop: '6px' }} />
               </div>
 
               <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => { soundFx.playClick(); navigateToTab('incidents'); }}>
                 <div className="stat-title">Critical</div>
-                <div className="stat-value" style={{ color: '#EF4444' }}>{criticalClustersCount}</div>
-                <div style={{ height: '4px', background: 'linear-gradient(90deg, #EF4444, transparent)', borderRadius: '2px', marginTop: '6px' }} />
+                <div className="stat-value" style={{ color: 'var(--color-red-500)' }}>{criticalClustersCount}</div>
+                <div style={{ height: '4px', background: 'linear-gradient(90deg, var(--color-red-500), transparent)', borderRadius: '2px', marginTop: '6px' }} />
               </div>
 
               <div className="stat-card stat-card-health" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }} onClick={() => { soundFx.playClick(); setShowScorecardModal(true); }}>
                 <div>
                   <div className="stat-title">Fleet Health</div>
-                  <div className="stat-value" style={{ color: totalClustersCount === 0 ? 'var(--text-muted)' : fleetHealthPct >= 80 ? '#10B981' : fleetHealthPct >= 50 ? '#F59E0B' : '#EF4444', fontSize: '1.8rem' }}>{totalClustersCount === 0 ? 'N/A' : `${fleetHealthPct}%`}</div>
+                  <div className="stat-value" style={{ color: totalClustersCount === 0 ? 'var(--text-muted)' : fleetHealthPct >= 80 ? 'var(--color-emerald-500)' : fleetHealthPct >= 50 ? 'var(--color-amber-500)' : 'var(--color-red-500)', fontSize: '1.8rem' }}>{totalClustersCount === 0 ? 'N/A' : `${fleetHealthPct}%`}</div>
                   <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{totalClustersCount === 0 ? 'Awaiting Cluster Connection' : `${healthyClustersCount} of ${totalClustersCount} clusters healthy`}</div>
                 </div>
                 <svg width="60" height="60" viewBox="0 0 36 36">
-                  <path stroke="rgba(255,255,255,0.1)" strokeWidth="3.5" fill="none" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" />
-                  <path stroke="#10B981" strokeDasharray={`${fleetHealthPct}, 100`} strokeWidth="3.5" strokeLinecap="round" fill="none" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" />
+                  <path stroke="rgba(var(--rgb-white), 0.1)" strokeWidth="3.5" fill="none" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" />
+                  <path stroke="var(--color-emerald-500)" strokeDasharray={`${fleetHealthPct}, 100`} strokeWidth="3.5" strokeLinecap="round" fill="none" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" />
                 </svg>
               </div>
             </div>
