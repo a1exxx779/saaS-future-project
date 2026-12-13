@@ -150,6 +150,12 @@ class RemediationActionDB(Base):
     target_memory_limit = Column(String, nullable=True)
     # The failing pod's Deployment revision when the fix was proposed; a fix isn't run once the Deployment moved on.
     target_revision = Column(String, nullable=True)
+    # Server-side dry run of a fix waiting for approval (v4 item 19): REQUESTED, SENT (to the agent), PASSED or FAILED;
+    # the agent's report is kept as JSON. Migration 021.
+    dry_run_status = Column(String, nullable=True)
+    dry_run_requested_at = Column(UTCDateTime, nullable=True)
+    dry_run_completed_at = Column(UTCDateTime, nullable=True)
+    dry_run_result = Column(Text, nullable=True)
     approved_by = Column(String, nullable=True)
     approved_at = Column(UTCDateTime, nullable=True)
     verification_details = Column(Text, nullable=True)

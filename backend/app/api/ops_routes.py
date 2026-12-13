@@ -39,6 +39,7 @@ from app.services.gitops_service import (
     validate_gitops_repo_url as _validate_gitops_repo_url,
 )
 from app.services.remediation_policy import get_cluster_policy
+from app.services.remediation_preview import request_dry_run_service
 from app.services.remediation_service import (
     approve_remediation_action_service,
     get_cluster_remediation_status_service,
@@ -227,6 +228,17 @@ def approve_remediation_action(
         user=user,
         client_ip=get_client_ip(request),
     )
+
+
+@router.post("/remediations/{action_id}/dry-run")
+def request_remediation_dry_run(
+    action_id: str,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: UserDB = Depends(require_role("operator")),
+):
+    """Asks the cluster's agent to check a fix waiting for approval with a server-side dry run (changes nothing)."""
+    return request_dry_run_service(db, action_id=action_id, user=user, client_ip=get_client_ip(request))
 
 
 @router.post("/remediations/{action_id}/reject")

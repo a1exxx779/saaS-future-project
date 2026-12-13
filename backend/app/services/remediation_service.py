@@ -39,6 +39,7 @@ from app.services.remediation_policy import (
     simulate_demo_fix,
     upsert_cluster_policy,
 )
+from app.services.remediation_preview import build_preview, dry_run_view
 from app.services.restart_impact import assess_restart_impact
 from app.services.self_healing import execute_self_healing
 from app.services.stale_fixes import expire_if_stale, target_revision_for
@@ -322,7 +323,18 @@ def list_remediation_approvals_service(
         )
     rows = q.order_by(RemediationActionDB.queued_at.desc()).limit(50).all()
 
-    cluster_names = {c.id: c.name for c in scoped_query(db, ClusterDB, user).all()}
+    clusters = {c.id: c for c in scoped_query(db, ClusterDB, user).all()}
+    cluster_names = {cid: c.name for cid, c in clusters.items()}
+    now = datetime.now(timezone.utc)
+
+    def _review(a: RemediationActionDB) -> dict[str, Any]:
+        """For a fix waiting for approval: what it would do (preview) and the agent's dry run. A reviewed fix keeps
+        its dry run, if one was made."""
+        cluster = clusters.get(a.cluster_id)
+        if a.status == "PENDING_APPROVAL":
+            return {"preview": build_preview(a, cluster, now), "dry_run": dry_run_view(a, cluster, now)}
+        return {"preview": None, "dry_run": dry_run_view(a, cluster, now) if a.dry_run_status else None}
+
     return {
         "approvals": [
             {
@@ -342,6 +354,7 @@ def list_remediation_approvals_service(
                 "verification_details": a.verification_details,
                 "queued_at": a.queued_at,
                 "completed_at": a.completed_at,
+                **_review(a),
             }
             for a in rows
         ],

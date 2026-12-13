@@ -1706,6 +1706,152 @@ textarea:focus-visible {
   color: var(--color-red-300);
 }
 
+/* Approvals: what a pending fix changes, and its dry run (v4 item 19) */
+.approval-review {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.approval-review-part {
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  background: rgba(var(--rgb-slate-950), 0.35);
+}
+
+.approval-review-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 6px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.approval-review-text {
+  margin: 0 0 6px;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--color-slate-200);
+  overflow-wrap: anywhere;
+}
+
+.approval-review-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  margin: 0 0 6px;
+  padding: 0;
+  list-style: none;
+}
+
+.approval-review-facts li {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(var(--rgb-slate-700), 0.45);
+  font-size: 0.72rem;
+  color: var(--color-slate-200);
+  overflow-wrap: anywhere;
+}
+
+.approval-review-facts .approval-review-fact-warning {
+  background: rgba(var(--rgb-amber-500), 0.18);
+  color: var(--color-amber-300);
+}
+
+.approval-review-mono,
+.approval-review-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.approval-review-impact {
+  margin: 0 0 6px;
+  padding: 6px 8px;
+  border-left: 3px solid currentColor;
+  border-radius: 4px;
+  font-size: 0.78rem;
+  line-height: 1.4;
+}
+
+.approval-review-meta {
+  margin: 0;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.approval-review-badge {
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.approval-review-code {
+  display: block;
+  margin: 0 0 6px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: rgba(var(--rgb-black), 0.35);
+  font-size: 0.72rem;
+  color: var(--color-blue-300);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.approval-review-code.approval-review-error {
+  color: var(--color-red-300);
+}
+
+.approval-review-rerun {
+  min-height: 32px;
+  padding: 5px 12px;
+  border: 1px solid rgba(var(--rgb-violet-400), 0.5);
+  border-radius: 8px;
+  background: rgba(var(--rgb-violet-500), 0.15);
+  color: var(--color-violet-200);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.approval-review-rerun:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+
+.approval-tone-ok {
+  background: rgba(var(--rgb-emerald-500), 0.14);
+  color: var(--color-emerald-300);
+}
+
+.approval-tone-warning {
+  background: rgba(var(--rgb-amber-500), 0.14);
+  color: var(--color-amber-300);
+}
+
+.approval-tone-danger {
+  background: rgba(var(--rgb-red-500), 0.14);
+  color: var(--color-red-300);
+}
+
+.approval-tone-pending {
+  background: rgba(var(--rgb-blue-500), 0.14);
+  color: var(--color-blue-300);
+}
+
+.approval-tone-muted {
+  background: rgba(var(--rgb-slate-500), 0.18);
+  color: var(--color-slate-300);
+}
+
 @media (max-width: 767.98px) {
   .approval-item-actions {
     width: 100%;

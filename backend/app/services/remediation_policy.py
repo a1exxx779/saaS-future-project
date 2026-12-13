@@ -507,22 +507,28 @@ def evaluate_and_queue_remediation(
     act_status = "PENDING_APPROVAL" if mode == "approve" else "PENDING"
     act_id = f"act-ai-{uuid.uuid4().hex[:8]}"
 
-    db.add(
-        RemediationActionDB(
-            id=act_id,
-            cluster_id=cluster_id,
-            org_id=org_id,
-            action_type=action_type,
-            pod_name=pod_name,
-            namespace=namespace,
-            status=act_status,
-            proposed_command=proposed_cmd,
-            reason=reason or f"Autonomous remediation for {pod_name}",
-            target_memory_limit=target_limit,
-            target_revision=target_revision,
-            queued_at=now_iso,
-        )
+    new_act = RemediationActionDB(
+        id=act_id,
+        cluster_id=cluster_id,
+        org_id=org_id,
+        action_type=action_type,
+        pod_name=pod_name,
+        namespace=namespace,
+        status=act_status,
+        proposed_command=proposed_cmd,
+        reason=reason or f"Autonomous remediation for {pod_name}",
+        target_memory_limit=target_limit,
+        target_revision=target_revision,
+        queued_at=now_iso,
     )
+    if act_status == "PENDING_APPROVAL":
+        # The approver sees whether Kubernetes would accept the fix: the agent checks it with a dry run (v4 item 19).
+        from app.services.remediation_preview import dry_run_unavailable_reason, mark_dry_run_requested
+
+        cluster = db.query(ClusterDB).filter(ClusterDB.id == cluster_id).first()
+        if dry_run_unavailable_reason(cluster) is None:
+            mark_dry_run_requested(new_act)
+    db.add(new_act)
     # Sessions don't autoflush: without this, a second issue of the same workload in the same telemetry push
     # wouldn't see this action and would queue a duplicate.
     db.flush()

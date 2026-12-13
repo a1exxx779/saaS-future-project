@@ -53,6 +53,7 @@ from app.services.remediation_policy import (
     record_incident_event,
     same_target,
 )
+from app.services.remediation_preview import dry_run_tasks, record_dry_run_result
 from app.services.stale_fixes import expire_stale_fixes, expired_event, target_revision_for
 from app.services.trivy_operator import TrivyOperatorSummary
 from app.services.usage import drop_estimated_usage, usage_percent
@@ -135,6 +136,25 @@ class RemediationAckPayload(BaseModel):
     executed_command: Optional[str] = None
     stdout: Optional[str] = None
     stderr: Optional[str] = None
+
+
+_ShortText = Annotated[str, StringConstraints(max_length=300)]
+
+
+class DryRunResultPayload(BaseModel):
+    """An agent's report on the dry run of a fix waiting for approval (agent 1.10.0+, v4 item 19)."""
+
+    action_id: Annotated[str, StringConstraints(min_length=1, max_length=128)]
+    cluster_id: Optional[_ShortText] = None
+    cluster_name: Optional[_ShortText] = None
+    requested_at: Annotated[str, StringConstraints(max_length=64)]
+    status: Literal["PASSED", "FAILED"]
+    workload: Optional[_ShortText] = None
+    container: Optional[_ShortText] = None
+    memory_limit: Optional[Annotated[str, StringConstraints(max_length=32)]] = None
+    commands: List[Annotated[str, StringConstraints(max_length=1000)]] = Field(default_factory=list, max_length=4)
+    details: Optional[Annotated[str, StringConstraints(max_length=4000)]] = None
+    stderr: Optional[Annotated[str, StringConstraints(max_length=2000)]] = None
 
 
 # Real-Time Distributed SSE Event Broadcaster (In-Memory + Multi-Replica Redis Pub/Sub Adapter)
@@ -902,6 +922,13 @@ async def ingest_agent_telemetry(
         org_id,
         provided_hash,
     )
+    dry_run_actions = await run_in_threadpool(
+        _dispatch_dry_runs_sync,
+        db,
+        c_id,
+        provided_hash,
+        payload.agent_version,
+    )
 
     return {
         "status": "success",
@@ -909,7 +936,17 @@ async def ingest_agent_telemetry(
         "agent_version": payload.agent_version or "1.1.0",
         "token_verified": True,
         "pending_actions": pending_actions,
+        # Fixes waiting for approval to check with a server-side dry run (agents older than 1.10.0 get none).
+        "dry_run_actions": dry_run_actions,
     }
+
+
+def _dispatch_dry_runs_sync(db: Session, c_id: str, provided_hash: str, agent_version: Optional[str]) -> list[dict[str, Any]]:
+    """Signs the cluster's requested dry runs for this agent and marks them SENT, in the threadpool."""
+    tasks = dry_run_tasks(db, c_id, provided_hash, agent_version)
+    if tasks:
+        db.commit()
+    return tasks
 
 
 @router.get("/agent/handshake")
@@ -1119,6 +1156,59 @@ def _acknowledge_remediation_db_sync(
         "timestamp": now_iso,
     }
     return c_id, final_status, now_iso, event_payload
+
+
+def _record_dry_run_db_sync(db: Session, payload: DryRunResultPayload, provided_hash: str) -> tuple[str, bool, Optional[str]]:
+    """Keeps an agent's dry-run report on its fix. Returns (cluster id, kept, org id)."""
+    token_rec = (
+        db.query(ClusterTokenDB)
+        .filter(ClusterTokenDB.token_hash == provided_hash, ClusterTokenDB.is_revoked.is_(False))
+        .first()
+    )
+    explicit_cid = (payload.cluster_id or "").strip()
+    if not token_rec or (explicit_cid and token_rec.cluster_id != explicit_cid):
+        raise HTTPException(status_code=403, detail="Invalid or unauthorized agent token for this cluster.")
+    c_id = token_rec.cluster_id
+    act = db.query(RemediationActionDB).filter(RemediationActionDB.id == payload.action_id).first()
+    # A fix of another cluster is not this agent's to report on, and its existence isn't confirmed either.
+    if act is None or act.cluster_id != c_id:
+        raise HTTPException(status_code=404, detail=f"Remediation action '{payload.action_id}' not found.")
+    kept = record_dry_run_result(act, payload.model_dump())
+    if kept:
+        db.commit()
+    return c_id, kept, act.org_id
+
+
+@router.post("/telemetry/dry-run-result")
+async def record_dry_run(
+    payload: DryRunResultPayload,
+    x_zelqora_agent_token: Optional[str] = Header(None),
+    x_cluster_token: Optional[str] = Header(None),
+    db: Session = Depends(get_db),
+):
+    """Receives the agent's report on the server-side dry run of a fix waiting for approval."""
+    token = x_zelqora_agent_token or x_cluster_token
+    if not token or not token.strip():
+        raise HTTPException(
+            status_code=401,
+            detail="Authentication token required via X-Zelqora-Agent-Token or X-Cluster-Token header.",
+        )
+    provided_hash = hashlib.sha256(token.strip().encode()).hexdigest()
+    c_id, kept, org_id = await run_in_threadpool(_record_dry_run_db_sync, db, payload, provided_hash)
+    if kept:
+        broadcaster.publish_nowait(
+            {
+                "event": "REMEDIATION_DRY_RUN",
+                "org_id": org_id,
+                "cluster_id": c_id,
+                "action_id": payload.action_id,
+                "status": payload.status,
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+            }
+        )
+    # 200 either way: a report on a fix decided meanwhile, or on an older dry run, is simply not kept (resending
+    # it wouldn't change that).
+    return {"status": "RECORDED" if kept else "IGNORED", "action_id": payload.action_id}
 
 
 @router.post("/telemetry/remediation-ack")

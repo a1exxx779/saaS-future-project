@@ -1,0 +1,143 @@
+/** What the server says a fix waiting for approval would do (v4 item 19): from the agent's last report. */
+export interface ApprovalPreview {
+  action: string;
+  workload: string;
+  namespace: string;
+  change: string;
+  pods_replaced: number | null;
+  replicas: number | null;
+  ready_replicas: number | null;
+  strategy: string | null;
+  image: string | null;
+  revision: string | null;
+  cluster_wide: boolean;
+  impact: { level: string; summary: string } | null;
+  data_age_seconds: number | null;
+}
+
+export type DryRunState = 'REQUESTED' | 'SENT' | 'PASSED' | 'FAILED' | 'NO_ANSWER' | 'NOT_RUN' | 'UNAVAILABLE';
+
+/** The agent's server-side dry run of the fix: Kubernetes checked the change and kept nothing. */
+export interface DryRun {
+  state: DryRunState;
+  requested_at: string | null;
+  completed_at: string | null;
+  unavailable_reason: string | null;
+  workload: string | null;
+  container: string | null;
+  memory_limit: string | null;
+  commands: string[] | null;
+  details: string | null;
+  stderr: string | null;
+}
+
+export interface ApprovalReviewProps {
+  preview?: ApprovalPreview | null;
+  dryRun?: DryRun | null;
+  /** Asks the agent for a new dry run. Not offered while one is waiting, or when none can be made. */
+  onRunDryRun?: () => void;
+  running?: boolean;
+}
+
+const IMPACT_TONE: Record<string, string> = {
+  no_interruption_expected: 'ok',
+  interruption_possible: 'warning',
+  interruption_expected: 'danger',
+  already_down: 'warning',
+};
+
+const DRY_RUN_LABEL: Record<DryRunState, { label: string; tone: string }> = {
+  PASSED: { label: 'Passed', tone: 'ok' },
+  FAILED: { label: 'Failed', tone: 'danger' },
+  REQUESTED: { label: 'Waiting for the agent', tone: 'pending' },
+  SENT: { label: 'Waiting for the agent', tone: 'pending' },
+  NO_ANSWER: { label: 'No answer', tone: 'warning' },
+  NOT_RUN: { label: 'Not run', tone: 'muted' },
+  UNAVAILABLE: { label: 'Not available', tone: 'muted' },
+};
+
+const RERUNNABLE: ReadonlySet<DryRunState> = new Set<DryRunState>(['PASSED', 'FAILED', 'NO_ANSWER', 'NOT_RUN']);
+
+/** "45 s", "12 min" or "3 h": how old the agent's report is. */
+export function formatAge(seconds: number): string {
+  if (seconds < 60) return `${Math.max(0, Math.round(seconds))} s`;
+  if (seconds < 3600) return `${Math.round(seconds / 60)} min`;
+  return `${Math.round(seconds / 3600)} h`;
+}
+
+function dryRunText(dryRun: DryRun): string | null {
+  switch (dryRun.state) {
+    case 'REQUESTED':
+    case 'SENT':
+      return 'The agent checks this fix with its next report.';
+    case 'NO_ANSWER':
+      return "The agent didn't answer. Check that it is running, then run the dry run again.";
+    case 'NOT_RUN':
+      return 'Not checked yet.';
+    case 'UNAVAILABLE':
+      return dryRun.unavailable_reason;
+    default:
+      return dryRun.details;
+  }
+}
+
+/** A pending fix's preview (what changes, how many pods, what users notice) and its dry run, on the Approvals page. */
+export default function ApprovalReview({ preview, dryRun, onRunDryRun, running = false }: ApprovalReviewProps) {
+  if (!preview && !dryRun) return null;
+  const pods = preview?.pods_replaced;
+  const status = dryRun ? DRY_RUN_LABEL[dryRun.state] ?? DRY_RUN_LABEL.NOT_RUN : null;
+  const text = dryRun ? dryRunText(dryRun) : null;
+
+  return (
+    <div className="approval-review">
+      {preview && (
+        <section className="approval-review-part" aria-label="What this fix changes">
+          <h5 className="approval-review-heading">What it changes</h5>
+          <p className="approval-review-text">{preview.change}</p>
+          <ul className="approval-review-facts">
+            {pods != null && <li>{pods === 0 ? 'No pod replaced' : `${pods} ${pods === 1 ? 'pod' : 'pods'} replaced`}</li>}
+            {preview.replicas != null && preview.ready_replicas != null && (
+              <li>{preview.ready_replicas} of {preview.replicas} ready now</li>
+            )}
+            {preview.strategy && <li>{preview.strategy}</li>}
+            {preview.revision && <li>Revision {preview.revision}</li>}
+            {preview.image && <li className="approval-review-mono">{preview.image}</li>}
+            {preview.cluster_wide && <li className="approval-review-fact-warning">Affects the whole cluster</li>}
+          </ul>
+          {preview.impact && (
+            <p className={`approval-review-impact approval-tone-${IMPACT_TONE[preview.impact.level] ?? 'muted'}`}>
+              {preview.impact.summary}
+            </p>
+          )}
+          {preview.data_age_seconds != null && (
+            <p className="approval-review-meta">From the agent&apos;s report {formatAge(preview.data_age_seconds)} ago.</p>
+          )}
+        </section>
+      )}
+
+      {dryRun && status && (
+        <section className="approval-review-part" aria-label="Dry run">
+          <h5 className="approval-review-heading">
+            Dry run <span className={`approval-review-badge approval-tone-${status.tone}`}>{status.label}</span>
+          </h5>
+          {text && <p className="approval-review-text">{text}</p>}
+          {dryRun.memory_limit && (
+            <p className="approval-review-text">
+              New memory limit: <strong>{dryRun.memory_limit}</strong>
+              {dryRun.container ? ` (container ${dryRun.container})` : ''}
+            </p>
+          )}
+          {dryRun.stderr && <code className="approval-review-code approval-review-error">{dryRun.stderr}</code>}
+          {(dryRun.commands || []).map((command) => (
+            <code key={command} className="approval-review-code">{command}</code>
+          ))}
+          {onRunDryRun && RERUNNABLE.has(dryRun.state) && (
+            <button type="button" className="approval-review-rerun" onClick={onRunDryRun} disabled={running}>
+              {running ? 'Asking the agent…' : dryRun.state === 'NOT_RUN' ? 'Run a dry run' : 'Run the dry run again'}
+            </button>
+          )}
+        </section>
+      )}
+    </div>
+  );
+}
