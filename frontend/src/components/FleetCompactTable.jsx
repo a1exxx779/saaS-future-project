@@ -79,21 +79,21 @@ export default function FleetCompactTable({
             onClick={() => { soundFx.playClick(); setStatusFilter('CRITICAL'); }}
             style={{ fontSize: '0.75rem', padding: '4px 10px', borderColor: statusFilter === 'CRITICAL' ? 'var(--color-red-500)' : 'rgba(var(--rgb-red-500), 0.4)', color: 'var(--color-red-300)' }}
           >
-            🔴 Critical Only ({clusters.filter(c => (c.overall_status === 'Critical' || (c.problematic_pods_count || 0) > 2) && c.overall_status !== 'Offline').length})
+            <span aria-hidden="true">🔴</span> Critical Only ({clusters.filter(c => (c.overall_status === 'Critical' || (c.problematic_pods_count || 0) > 2) && c.overall_status !== 'Offline').length})
           </button>
           <button
             className={`btn ${statusFilter === 'WARNING' ? 'btn-primary' : 'btn-secondary'}`}
             onClick={() => { soundFx.playClick(); setStatusFilter('WARNING'); }}
             style={{ fontSize: '0.75rem', padding: '4px 10px', borderColor: statusFilter === 'WARNING' ? 'var(--color-amber-500)' : 'rgba(var(--rgb-amber-500), 0.4)', color: 'var(--color-amber-200)' }}
           >
-            🟡 Warnings ({clusters.filter(c => (c.overall_status === 'Warning' || ((c.problematic_pods_count || 0) > 0 && (c.problematic_pods_count || 0) <= 2)) && c.overall_status !== 'Offline').length})
+            <span aria-hidden="true">🟡</span> Warnings ({clusters.filter(c => (c.overall_status === 'Warning' || ((c.problematic_pods_count || 0) > 0 && (c.problematic_pods_count || 0) <= 2)) && c.overall_status !== 'Offline').length})
           </button>
           <button
             className={`btn ${statusFilter === 'HEALTHY' ? 'btn-primary' : 'btn-secondary'}`}
             onClick={() => { soundFx.playClick(); setStatusFilter('HEALTHY'); }}
             style={{ fontSize: '0.75rem', padding: '4px 10px', color: 'var(--color-emerald-200)' }}
           >
-            🟢 Healthy ({clusters.filter(c => c.overall_status === 'Healthy' && (c.problematic_pods_count || 0) === 0 && c.overall_status !== 'Offline').length})
+            <span aria-hidden="true">🟢</span> Healthy ({clusters.filter(c => c.overall_status === 'Healthy' && (c.problematic_pods_count || 0) === 0 && c.overall_status !== 'Offline').length})
           </button>
           {offlineCount > 0 && (
             <button
@@ -101,7 +101,7 @@ export default function FleetCompactTable({
               onClick={() => { soundFx.playClick(); setStatusFilter('OFFLINE'); }}
               style={{ fontSize: '0.75rem', padding: '4px 10px', borderColor: statusFilter === 'OFFLINE' ? 'var(--color-slate-500)' : 'rgba(var(--rgb-slate-500), 0.4)', color: 'var(--color-slate-400)' }}
             >
-              ⚪ Offline ({offlineCount})
+              <span aria-hidden="true">⚪</span> Offline ({offlineCount})
             </button>
           )}
         </div>
@@ -188,14 +188,14 @@ export default function FleetCompactTable({
                     </span>
                   </td>
                   <td style={{ color: 'var(--text-muted)', fontSize: '0.8rem' }}>{c.provider}</td>
-                  <td style={{ color: isOffline ? 'var(--color-slate-500)' : (c.ready_nodes === c.total_nodes ? 'var(--color-emerald-500)' : 'var(--color-amber-500)'), fontWeight: 600 }}>
+                  <td style={{ color: isOffline ? 'var(--text-muted)' : (c.ready_nodes === c.total_nodes ? 'var(--color-emerald-500)' : 'var(--color-amber-500)'), fontWeight: 600 }}>
                     {c.ready_nodes} / {c.total_nodes}
                   </td>
-                  <td style={{ color: isOffline ? 'var(--color-slate-500)' : 'var(--color-slate-200)', fontWeight: 600 }}>{c.total_pods}</td>
+                  <td style={{ color: isOffline ? 'var(--text-muted)' : 'var(--color-slate-200)', fontWeight: 600 }}>{c.total_pods}</td>
                   <td>
                     <span style={{
                       fontWeight: 800,
-                      color: isOffline ? 'var(--color-slate-500)' : (c.problematic_pods_count > 0 ? 'var(--color-red-500)' : 'var(--color-emerald-500)'),
+                      color: isOffline ? 'var(--text-muted)' : (c.problematic_pods_count > 0 ? 'var(--color-red-500)' : 'var(--color-emerald-500)'),
                       background: (!isOffline && c.problematic_pods_count > 0) ? 'rgba(var(--rgb-red-500), 0.12)' : 'transparent',
                       padding: (!isOffline && c.problematic_pods_count > 0) ? '2px 8px' : '0',
                       borderRadius: '4px'

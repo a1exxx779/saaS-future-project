@@ -237,14 +237,14 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null }) {
                   padding: '4px 10px',
                   fontSize: '0.76rem',
                   borderColor: 'rgba(var(--rgb-violet-500), 0.5)',
-                  color: 'var(--accent-purple)',
+                  color: 'var(--accent-purple-text)',
                   display: 'flex',
                   alignItems: 'center',
                   gap: '5px'
                 }}
               >
                 <Plug size={13} />
-                <span>{showConnectorForm ? 'Close Form' : '🔌 Change Custom Repo'}</span>
+                <span>{showConnectorForm ? 'Close Form' : <><span aria-hidden="true">🔌</span> Change Custom Repo</>}</span>
               </button>
             </div>
           </div>
@@ -477,7 +477,7 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null }) {
                     fontSize: '0.78rem'
                   }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px', color: 'var(--text-muted)', fontSize: '0.72rem' }}>
-                      <span>📄 Live Cluster vs Git Target ({targetBranch})</span>
+                      <span><span aria-hidden="true">📄</span> Live Cluster vs Git Target ({targetBranch})</span>
                       <span>CLI: <code>{drift.gitops_sync_command}</code></span>
                     </div>
                     <div style={{ color: 'var(--color-red-500)', marginBottom: '2px' }}>

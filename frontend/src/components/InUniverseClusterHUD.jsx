@@ -184,15 +184,15 @@ export default function InUniverseClusterHUD({
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
           <div style={{ background: 'var(--color-ink-950)', border: '1px solid var(--border-color)', borderRadius: '10px', padding: '12px' }}>
             <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginBottom: '4px' }}>Nodes Ready</div>
-            <div style={{ fontSize: '1.25rem', fontWeight: 800, color: isOffline ? 'var(--color-slate-500)' : 'var(--color-sky-400)' }}>
+            <div style={{ fontSize: '1.25rem', fontWeight: 800, color: isOffline ? 'var(--text-muted)' : 'var(--color-sky-400)' }}>
               {cluster.ready_nodes} / {cluster.total_nodes}
             </div>
-            <div style={{ fontSize: '0.68rem', color: isOffline ? 'var(--color-slate-500)' : 'var(--color-emerald-500)' }}>{isOffline ? 'Offline' : '100% Control Plane Up'}</div>
+            <div style={{ fontSize: '0.68rem', color: isOffline ? 'var(--text-muted)' : 'var(--color-emerald-500)' }}>{isOffline ? 'Offline' : '100% Control Plane Up'}</div>
           </div>
 
           <div style={{ background: 'var(--color-ink-950)', border: '1px solid var(--border-color)', borderRadius: '10px', padding: '12px' }}>
             <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginBottom: '4px' }}>Total Fleet Pods</div>
-            <div style={{ fontSize: '1.25rem', fontWeight: 800, color: isOffline ? 'var(--color-slate-500)' : 'var(--color-emerald-200)' }}>
+            <div style={{ fontSize: '1.25rem', fontWeight: 800, color: isOffline ? 'var(--text-muted)' : 'var(--color-emerald-200)' }}>
               {cluster.total_pods || 0}
             </div>
             <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>Active Microservices</div>
@@ -200,10 +200,10 @@ export default function InUniverseClusterHUD({
 
           <div style={{ background: 'var(--color-ink-950)', border: '1px solid var(--border-color)', borderRadius: '10px', padding: '12px' }}>
             <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginBottom: '4px' }}>Pod Issues</div>
-            <div style={{ fontSize: '1.25rem', fontWeight: 800, color: isOffline ? 'var(--color-slate-500)' : ((cluster.problematic_pods_count || 0) > 0 ? 'var(--color-red-500)' : 'var(--color-emerald-500)') }}>
+            <div style={{ fontSize: '1.25rem', fontWeight: 800, color: isOffline ? 'var(--text-muted)' : ((cluster.problematic_pods_count || 0) > 0 ? 'var(--color-red-500)' : 'var(--color-emerald-500)') }}>
               {isOffline ? '—' : (cluster.problematic_pods_count || 0)}
             </div>
-            <div style={{ fontSize: '0.68rem', color: isOffline ? 'var(--color-slate-500)' : 'var(--color-red-300)' }}>
+            <div style={{ fontSize: '0.68rem', color: isOffline ? 'var(--text-muted)' : 'var(--color-red-300)' }}>
               {isOffline ? 'Cluster Dormant' : `${cluster.problematic_pods_count || 0} Requiring Action`}
             </div>
           </div>

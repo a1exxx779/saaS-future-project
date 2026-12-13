@@ -232,8 +232,8 @@ export default function ApprovalsPage({ clusters = [], user = null, triggerToast
         ) : (
           <form onSubmit={handleSavePolicy} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px' }}>
             <div>
-              <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '6px', fontWeight: 600 }}>Cluster</label>
-              <select
+              <label htmlFor="approvals-cluster" style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '6px', fontWeight: 600 }}>Cluster</label>
+              <select id="approvals-cluster"
                 value={selectedClusterId}
                 onChange={(e) => setSelectedClusterId(e.target.value)}
                 style={{ width: '100%', padding: '9px 10px', borderRadius: '8px', background: 'rgba(var(--rgb-slate-900), 0.7)', border: '1px solid var(--border-color)', color: 'var(--color-white)' }}
@@ -245,8 +245,8 @@ export default function ApprovalsPage({ clusters = [], user = null, triggerToast
             </div>
 
             <div>
-              <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '6px', fontWeight: 600 }}>Autonomy Mode</label>
-              <select
+              <label htmlFor="approvals-autonomy-mode" style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '6px', fontWeight: 600 }}>Autonomy Mode</label>
+              <select id="approvals-autonomy-mode"
                 value={policy.mode}
                 onChange={(e) => setPolicy({ ...policy, mode: e.target.value })}
                 style={{ width: '100%', padding: '9px 10px', borderRadius: '8px', background: 'rgba(var(--rgb-slate-900), 0.7)', border: '1px solid var(--border-color)', color: 'var(--color-white)' }}
@@ -258,8 +258,8 @@ export default function ApprovalsPage({ clusters = [], user = null, triggerToast
             </div>
 
             <div>
-              <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '6px', fontWeight: 600 }}>Max Actions / Hour</label>
-              <input
+              <label htmlFor="approvals-max-actions-hour" style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '6px', fontWeight: 600 }}>Max Actions / Hour</label>
+              <input id="approvals-max-actions-hour"
                 type="number"
                 min={1}
                 max={100}
@@ -270,8 +270,8 @@ export default function ApprovalsPage({ clusters = [], user = null, triggerToast
             </div>
 
             <div>
-              <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '6px', fontWeight: 600 }}>Allowed Namespaces (comma-separated; * excludes kube-system, kube-public and kube-node-lease unless listed)</label>
-              <input
+              <label htmlFor="approvals-allowed-namespaces-comma-separated-exclu" style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '6px', fontWeight: 600 }}>Allowed Namespaces (comma-separated; * excludes kube-system, kube-public and kube-node-lease unless listed)</label>
+              <input id="approvals-allowed-namespaces-comma-separated-exclu"
                 type="text"
                 value={nsInput}
                 onChange={(e) => setNsInput(e.target.value)}

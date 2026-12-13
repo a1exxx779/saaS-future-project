@@ -108,7 +108,7 @@ export default function ScorecardModal({ clusterId, onClose }) {
 
               <div style={{ background: 'rgba(var(--rgb-black), 0.3)', padding: '16px', borderRadius: '10px', border: '1px solid var(--border-color)' }}>
                 <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Mean Time to Recover (MTTR)</div>
-                <div style={{ fontSize: '1.6rem', fontWeight: 700, color: 'var(--accent-purple)' }}>{scorecard.mean_time_to_recover_minutes != null ? `${scorecard.mean_time_to_recover_minutes}m` : 'N/A'}</div>
+                <div style={{ fontSize: '1.6rem', fontWeight: 700, color: 'var(--accent-purple-text)' }}>{scorecard.mean_time_to_recover_minutes != null ? `${scorecard.mean_time_to_recover_minutes}m` : 'N/A'}</div>
               </div>
             </div>
 

@@ -144,11 +144,16 @@ export default function InteractiveDemoShowcase({ onClose }) {
           {/* Progress Indicators */}
           <div style={{ display: 'flex', gap: '8px', marginBottom: '24px' }}>
             {slides.map((s, idx) => (
-              <div 
+              <button
+                type="button"
                 key={s.id}
+                aria-label={`Slide ${idx + 1}`}
+                aria-current={activeSlide === idx ? 'step' : undefined}
                 onClick={() => { soundFx.playClick(); setActiveSlide(idx); }}
                 style={{
                   flex: 1,
+                  border: 'none',
+                  padding: 0,
                   height: '6px',
                   borderRadius: '3px',
                   background: activeSlide === idx ? current.highlightColor : 'rgba(var(--rgb-white), 0.15)',

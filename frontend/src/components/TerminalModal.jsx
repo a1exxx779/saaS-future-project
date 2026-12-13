@@ -360,7 +360,7 @@ export default function TerminalModal({ onClose }) {
                 display: 'flex',
                 alignItems: 'center',
                 gap: '5px',
-                opacity: wsStatus === 'connected' ? 1 : 0.6,
+                opacity: wsStatus === 'connected' ? 1 : 0.8,
                 transition: 'all 0.15s ease'
               }}
             >

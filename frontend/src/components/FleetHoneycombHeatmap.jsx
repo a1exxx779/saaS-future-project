@@ -197,9 +197,9 @@ export default function FleetHoneycombHeatmap({ clusters, onSelectCluster }) {
             {hoveredCluster.provider}
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', fontSize: '0.72rem', background: 'var(--color-ink-950)', padding: '6px 8px', borderRadius: '6px' }}>
-            <div>Nodes: <span style={{ color: hoveredCluster.overall_status === 'Offline' ? 'var(--color-slate-500)' : 'var(--color-sky-400)', fontWeight: 700 }}>{hoveredCluster.ready_nodes}/{hoveredCluster.total_nodes}</span></div>
-            <div>Pods: <span style={{ color: hoveredCluster.overall_status === 'Offline' ? 'var(--color-slate-500)' : 'var(--color-emerald-200)', fontWeight: 700 }}>{hoveredCluster.total_pods}</span></div>
-            <div>Failing: <span style={{ color: hoveredCluster.overall_status === 'Offline' ? 'var(--color-slate-500)' : (hoveredCluster.problematic_pods_count > 0 ? 'var(--color-red-500)' : 'var(--color-emerald-500)'), fontWeight: 700 }}>{hoveredCluster.overall_status === 'Offline' ? '—' : (hoveredCluster.problematic_pods_count || 0)}</span></div>
+            <div>Nodes: <span style={{ color: hoveredCluster.overall_status === 'Offline' ? 'var(--text-muted)' : 'var(--color-sky-400)', fontWeight: 700 }}>{hoveredCluster.ready_nodes}/{hoveredCluster.total_nodes}</span></div>
+            <div>Pods: <span style={{ color: hoveredCluster.overall_status === 'Offline' ? 'var(--text-muted)' : 'var(--color-emerald-200)', fontWeight: 700 }}>{hoveredCluster.total_pods}</span></div>
+            <div>Failing: <span style={{ color: hoveredCluster.overall_status === 'Offline' ? 'var(--text-muted)' : (hoveredCluster.problematic_pods_count > 0 ? 'var(--color-red-500)' : 'var(--color-emerald-500)'), fontWeight: 700 }}>{hoveredCluster.overall_status === 'Offline' ? '—' : (hoveredCluster.problematic_pods_count || 0)}</span></div>
             <div>Action: <span style={{ color: 'var(--color-purple-400)', fontWeight: 600 }}>Click to Inspect</span></div>
           </div>
         </div>

@@ -179,10 +179,10 @@ export default function AlertsPage({
               Plays a clean, synthesized audio cue directly in your browser whenever an incident is auto-detected or healed.
             </p>
 
-            <label style={{ fontSize: '0.8rem', color: 'var(--text-muted)', display: 'block', marginBottom: '6px', fontWeight: 600 }}>
+            <label htmlFor="alerts-audio-sound-theme" style={{ fontSize: '0.8rem', color: 'var(--text-muted)', display: 'block', marginBottom: '6px', fontWeight: 600 }}>
               Audio Sound Theme
             </label>
-            <select 
+            <select id="alerts-audio-sound-theme" 
               value={alertPersona}
               onChange={(e) => handlePersonaChange(e.target.value)}
               style={{
@@ -259,8 +259,8 @@ export default function AlertsPage({
               style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px', alignItems: 'end' }}
             >
               <div>
-                <label className="form-label">Provider</label>
-                <select
+                <label htmlFor="alerts-provider" className="form-label">Provider</label>
+                <select id="alerts-provider"
                   className="form-input"
                   value={intgProvider}
                   onChange={(e) => setIntgProvider(e.target.value)}
@@ -273,8 +273,8 @@ export default function AlertsPage({
               </div>
 
               <div>
-                <label className="form-label">Integration Name</label>
-                <input
+                <label htmlFor="alerts-integration-name" className="form-label">Integration Name</label>
+                <input id="alerts-integration-name"
                   type="text"
                   className="form-input"
                   placeholder="e.g. Prod PagerDuty Sync"
@@ -285,8 +285,8 @@ export default function AlertsPage({
               </div>
 
               <div>
-                <label className="form-label">HMAC Signing Secret (Optional)</label>
-                <input
+                <label htmlFor="alerts-hmac-signing-secret-optional" className="form-label">HMAC Signing Secret (Optional)</label>
+                <input id="alerts-hmac-signing-secret-optional"
                   type="password"
                   className="form-input"
                   placeholder="Provider signing secret"

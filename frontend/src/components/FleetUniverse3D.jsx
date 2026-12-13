@@ -436,7 +436,7 @@ export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster
             <div>Nodes: <span style={{ color: 'var(--color-sky-400)', fontWeight: 700 }}>{hoveredCluster.ready_nodes || 0}/{hoveredCluster.total_nodes || 0}</span></div>
             <div>Pods: <span style={{ color: 'var(--color-emerald-200)', fontWeight: 700 }}>{hoveredCluster.total_pods || 0}</span></div>
             <div>Failing: <span style={{ color: (hoveredCluster.problematic_pods_count || 0) > 0 ? 'var(--color-red-500)' : 'var(--color-emerald-500)', fontWeight: 700 }}>{hoveredCluster.problematic_pods_count || 0}</span></div>
-            <div>Action: <span style={{ color: 'var(--color-purple-400)', fontWeight: 700 }}>⚡ Click to Inspect</span></div>
+            <div>Action: <span style={{ color: 'var(--color-purple-400)', fontWeight: 700 }}><span aria-hidden="true">⚡</span> Click to Inspect</span></div>
           </div>
         </div>
       )}

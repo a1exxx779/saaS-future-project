@@ -36,7 +36,7 @@ export default function RecentIncidentsFeed({ onOpenIncidentsModal, searchQuery,
         {incidents.length === 0 ? (
           <div style={{ padding: '40px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.88rem' }}>
             <CheckCircle2 size={32} color="var(--color-emerald-500)" style={{ margin: '0 auto 10px', display: 'block' }} />
-            🟢 Zero active cluster incidents. All connected workloads healthy.
+            <span aria-hidden="true">🟢</span> Zero active cluster incidents. All connected workloads healthy.
           </div>
         ) : (
           incidents.map((inc) => (

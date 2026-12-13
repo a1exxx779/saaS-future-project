@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { GitBranch, Search, Check, ChevronDown, Plus, X } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
+import { activatableProps } from '../utils/a11y';
 
 export default function BranchCombobox({
   activeBranch,
@@ -62,6 +63,8 @@ export default function BranchCombobox({
           soundFx.playClick();
           setIsOpen(!isOpen);
         }}
+        aria-haspopup="true"
+        aria-expanded={isOpen}
         style={{
           display: 'flex',
           alignItems: 'center',
@@ -119,6 +122,13 @@ export default function BranchCombobox({
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
+                onKeyDown={(e) => {
+                  // Enter picks the first matching branch, or targets the typed name when none matches.
+                  if (e.key !== 'Enter' || !search.trim()) return;
+                  e.preventDefault();
+                  handleSelect(filteredBranches[0] ?? search.trim());
+                }}
+                aria-label="Search branches"
                 placeholder="Search or jump to branch..."
                 style={{
                   width: '100%',
@@ -136,6 +146,7 @@ export default function BranchCombobox({
                 <button
                   type="button"
                   onClick={() => setSearch('')}
+                  aria-label="Clear search"
                   style={{ position: 'absolute', right: '6px', top: '50%', transform: 'translateY(-50%)', background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: 0 }}
                 >
                   <X size={12} />
@@ -152,7 +163,8 @@ export default function BranchCombobox({
                 return (
                   <div
                     key={b}
-                    onClick={() => handleSelect(b)}
+                    {...activatableProps(() => handleSelect(b))}
+                    aria-current={isActive ? 'true' : undefined}
                     style={{
                       display: 'flex',
                       alignItems: 'center',
@@ -192,7 +204,7 @@ export default function BranchCombobox({
             {/* Custom Branch Creation/Selection Option */}
             {search.trim() && !isExactMatch && (
               <div
-                onClick={() => handleSelect(search.trim())}
+                {...activatableProps(() => handleSelect(search.trim()))}
                 style={{
                   display: 'flex',
                   alignItems: 'center',

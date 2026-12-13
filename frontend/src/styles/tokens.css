@@ -13,6 +13,7 @@
   --color-slate-200: #E2E8F0;
   --color-slate-300: #CBD5E1;
   --color-slate-400: #94A3B8;
+  --color-slate-450: #8190A5;
   --color-slate-500: #64748B;
   --color-slate-600: #475569;
   --color-slate-700: #334155;
@@ -78,6 +79,7 @@
   --rgb-slate-200: 226, 232, 240;
   --rgb-slate-300: 203, 213, 225;
   --rgb-slate-400: 148, 163, 184;
+  --rgb-slate-450: 129, 144, 165;
   --rgb-slate-500: 100, 116, 139;
   --rgb-slate-600: 71, 85, 105;
   --rgb-slate-700: 51, 65, 85;
@@ -156,12 +158,13 @@
   /* Typography Colors */
   --text-primary: var(--color-slate-50);
   --text-secondary: var(--color-slate-400);
-  --text-muted: var(--color-slate-500);
+  --text-muted: var(--color-slate-450); /* 4.5:1 or better on every dark surface (WCAG AA) */
   --text-code: var(--color-emerald-200);
 
   /* Accent & Status Colors */
   --accent-blue: var(--color-blue-500);
   --accent-purple: var(--color-violet-500);
+  --accent-purple-text: var(--color-violet-400); /* the accent as text: 4.5:1 or better on the dark surfaces */
   --accent-cyan: var(--color-cyan-500);
   --accent-green: var(--color-emerald-500);
   --accent-amber: var(--color-amber-500);

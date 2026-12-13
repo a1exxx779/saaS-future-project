@@ -325,7 +325,7 @@ export default function FleetReportModal({ clusters = [], onClose }) {
                       <tr key={row.cluster_id || row.cluster_name}>
                         <td style={{ fontWeight: 600, color: 'var(--color-white)' }}>{row.cluster_name}</td>
                         <td className="zq-text-muted">{row.provider}</td>
-                        <td style={{ color: row.incident_free_pct == null ? 'var(--color-slate-500)' : (row.incident_free_pct >= 99.9 ? 'var(--accent-green)' : (row.incident_free_pct >= 98.0 ? 'var(--accent-amber)' : 'var(--accent-red)')), fontWeight: 700 }}>
+                        <td style={{ color: row.incident_free_pct == null ? 'var(--text-muted)' : (row.incident_free_pct >= 99.9 ? 'var(--accent-green)' : (row.incident_free_pct >= 98.0 ? 'var(--accent-amber)' : 'var(--accent-red)')), fontWeight: 700 }}>
                           {row.incident_free_pct != null ? `${row.incident_free_pct}%` : (row.overall_status === 'Offline' ? 'Offline' : '—')}
                         </td>
                         <td>

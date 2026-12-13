@@ -46,6 +46,7 @@ import { useViewport } from './hooks/useViewport';
 import { pageTitle } from './navigation';
 import { Activity } from 'lucide-react';
 import { soundFx } from './utils/audioFx';
+import { activatableProps } from './utils/a11y';
 import { apiFetch } from './api/client';
 
 let _lastHandledOidcState = null;
@@ -350,7 +351,7 @@ export default function App() {
 
           return (
             <div className="stats-banner">
-              <div className="stat-card stat-card-wide" style={{ cursor: 'pointer' }} onClick={() => { soundFx.playClick(); navigateToTab('overview'); }}>
+              <div className="stat-card stat-card-wide" style={{ cursor: 'pointer' }} {...activatableProps(() => { soundFx.playClick(); navigateToTab('overview'); })}>
                 <div className="stat-title">Fleet Universe</div>
                 <div className="stat-value" style={{ color: 'var(--color-white)', fontSize: '1.8rem' }}>
                   Real-time Health
@@ -360,31 +361,31 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => { soundFx.playClick(); navigateToTab('clusters'); }}>
+              <div className="stat-card" style={{ cursor: 'pointer' }} {...activatableProps(() => { soundFx.playClick(); navigateToTab('clusters'); })}>
                 <div className="stat-title">Total Clusters</div>
                 <div className="stat-value" style={{ color: 'var(--accent-cyan)' }}>{totalClustersCount}</div>
                 <div style={{ height: '4px', background: 'linear-gradient(90deg, var(--color-cyan-500), transparent)', borderRadius: '2px', marginTop: '6px' }} />
               </div>
 
-              <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => { soundFx.playClick(); navigateToTab('clusters'); }}>
+              <div className="stat-card" style={{ cursor: 'pointer' }} {...activatableProps(() => { soundFx.playClick(); navigateToTab('clusters'); })}>
                 <div className="stat-title">Healthy</div>
                 <div className="stat-value" style={{ color: 'var(--color-emerald-500)' }}>{healthyClustersCount}</div>
                 <div style={{ height: '4px', background: 'linear-gradient(90deg, var(--color-emerald-500), transparent)', borderRadius: '2px', marginTop: '6px' }} />
               </div>
 
-              <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => { soundFx.playClick(); navigateToTab('incidents'); }}>
+              <div className="stat-card" style={{ cursor: 'pointer' }} {...activatableProps(() => { soundFx.playClick(); navigateToTab('incidents'); })}>
                 <div className="stat-title">Warning</div>
                 <div className="stat-value" style={{ color: 'var(--color-amber-500)' }}>{warningClustersCount}</div>
                 <div style={{ height: '4px', background: 'linear-gradient(90deg, var(--color-amber-500), transparent)', borderRadius: '2px', marginTop: '6px' }} />
               </div>
 
-              <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => { soundFx.playClick(); navigateToTab('incidents'); }}>
+              <div className="stat-card" style={{ cursor: 'pointer' }} {...activatableProps(() => { soundFx.playClick(); navigateToTab('incidents'); })}>
                 <div className="stat-title">Critical</div>
                 <div className="stat-value" style={{ color: 'var(--color-red-500)' }}>{criticalClustersCount}</div>
                 <div style={{ height: '4px', background: 'linear-gradient(90deg, var(--color-red-500), transparent)', borderRadius: '2px', marginTop: '6px' }} />
               </div>
 
-              <div className="stat-card stat-card-health" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }} onClick={() => { soundFx.playClick(); setShowScorecardModal(true); }}>
+              <div className="stat-card stat-card-health" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }} {...activatableProps(() => { soundFx.playClick(); setShowScorecardModal(true); })}>
                 <div>
                   <div className="stat-title">Fleet Health</div>
                   <div className="stat-value" style={{ color: totalClustersCount === 0 ? 'var(--text-muted)' : fleetHealthPct >= 80 ? 'var(--color-emerald-500)' : fleetHealthPct >= 50 ? 'var(--color-amber-500)' : 'var(--color-red-500)', fontSize: '1.8rem' }}>{totalClustersCount === 0 ? 'N/A' : `${fleetHealthPct}%`}</div>

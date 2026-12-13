@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useId } from 'react';
 import { Search, ChevronDown, Check, X } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 
@@ -14,6 +14,8 @@ export default function ClusterCombobox({
   const [highlightedIndex, setHighlightedIndex] = useState(0);
   const dropdownRef = useRef(null);
   const searchInputRef = useRef(null);
+  const listboxId = useId();
+  const optionId = (index) => `${listboxId}-option-${index}`;
 
   // Close dropdown on outside click
   useEffect(() => {
@@ -91,6 +93,8 @@ export default function ClusterCombobox({
           setIsOpen(!isOpen);
         }}
         onKeyDown={handleKeyDown}
+        aria-haspopup="listbox"
+        aria-expanded={isOpen}
         style={{
           display: 'flex',
           alignItems: 'center',
@@ -149,6 +153,12 @@ export default function ClusterCombobox({
               onChange={(e) => setSearch(e.target.value)}
               onKeyDown={handleKeyDown}
               placeholder={placeholder}
+              role="combobox"
+              aria-label="Search clusters"
+              aria-autocomplete="list"
+              aria-expanded={isOpen}
+              aria-controls={listboxId}
+              aria-activedescendant={filteredClusters.length > 0 ? optionId(highlightedIndex) : undefined}
               style={{
                 width: '100%',
                 background: 'var(--color-ink-950)',
@@ -164,6 +174,7 @@ export default function ClusterCombobox({
               <button
                 type="button"
                 onClick={() => setSearch('')}
+                aria-label="Clear search"
                 style={{ position: 'absolute', right: '8px', background: 'none', border: 'none', color: 'var(--color-slate-400)', cursor: 'pointer', padding: 0 }}
               >
                 <X size={13} />
@@ -172,7 +183,7 @@ export default function ClusterCombobox({
           </div>
 
           {/* Results List */}
-          <div style={{ maxHeight: '220px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '3px' }}>
+          <div id={listboxId} role="listbox" aria-label="Clusters" style={{ maxHeight: '220px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '3px' }}>
             {filteredClusters.length === 0 ? (
               <div style={{ padding: '16px', textAlign: 'center', color: 'var(--color-slate-400)', fontSize: '0.75rem' }}>
                 No clusters matching "{search}"
@@ -188,6 +199,9 @@ export default function ClusterCombobox({
                 return (
                   <div
                     key={c.cluster_id || c.name}
+                    id={optionId(index)}
+                    role="option"
+                    aria-selected={Boolean(isSelected)}
                     onClick={() => handleSelect(c)}
                     onMouseEnter={() => setHighlightedIndex(index)}
                     style={{
