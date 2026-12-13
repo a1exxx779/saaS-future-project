@@ -28,7 +28,7 @@ from sqlalchemy.orm import Session
 from app.core.time_utils import parse_utc_datetime
 from app.db.models import ClusterDB, IncidentDB, RemediationActionDB
 from app.services.direct_collection import is_direct_cluster
-from app.services.remediation_policy import normalize_action_name, record_incident_event, same_target
+from app.services.remediation_policy import claim_fix_status, normalize_action_name, record_incident_event, same_target
 
 logger = logging.getLogger(__name__)
 
@@ -161,10 +161,12 @@ def stale_reason(
     return None
 
 
-def expire(db: Session, act: RemediationActionDB, reason: str, now_iso: str) -> None:
-    act.status = "EXPIRED"
-    act.completed_at = now_iso
-    act.verification_details = reason
+def expire(db: Session, act: RemediationActionDB, reason: str, now_iso: str) -> bool:
+    """Expires the fix if it still waits (False when a push sent it, or someone decided it, since it was read)."""
+    if not claim_fix_status(
+        db, act, WAITING_STATUSES, {"status": "EXPIRED", "completed_at": now_iso, "verification_details": reason}
+    ):
+        return False
     record_incident_event(
         db,
         cluster_id=act.cluster_id,
@@ -175,6 +177,7 @@ def expire(db: Session, act: RemediationActionDB, reason: str, now_iso: str) -> 
         details=f"action_id={act.id}, action={act.action_type}. {reason}",
         ts=now_iso,
     )
+    return True
 
 
 def expire_stale_fixes(
@@ -193,8 +196,7 @@ def expire_stale_fixes(
     )
     for act in waiting.all():
         reason = stale_reason(db, act, deployments, now, cluster)
-        if reason:
-            expire(db, act, reason, now_iso)
+        if reason and expire(db, act, reason, now_iso):
             expired.append(act)
     return expired
 
@@ -203,10 +205,10 @@ def expire_if_stale(db: Session, act: RemediationActionDB) -> Optional[str]:
     """For someone approving `act`: expires and commits it when it must not run any more, and returns why."""
     cluster = db.query(ClusterDB).filter(ClusterDB.id == act.cluster_id).first()
     reason = stale_reason(db, act, stored_deployments(cluster), cluster=cluster)
-    if reason:
-        expire(db, act, reason, datetime.now(timezone.utc).isoformat())
+    if reason and expire(db, act, reason, datetime.now(timezone.utc).isoformat()):
         db.commit()
-    return reason
+        return reason
+    return None
 
 
 def expired_event(act: RemediationActionDB, cluster_name: Optional[str]) -> dict[str, Any]:

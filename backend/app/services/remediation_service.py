@@ -9,7 +9,6 @@ from typing import Any, Callable, Optional
 
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
-from sqlalchemy.orm.attributes import set_committed_value
 
 from app.core.rbac import scoped_query
 from app.core.security import validate_k8s_name
@@ -34,6 +33,7 @@ from app.services.observability_context_service import (
 )
 from app.services.remediation_policy import (
     canonicalize_action,
+    claim_fix_status,
     evaluate_and_queue_remediation,
     record_incident_event,
     runs_no_agent_demo,
@@ -376,16 +376,9 @@ def _decide_waiting_fix(db: Session, act: RemediationActionDB, values: dict[str,
     to commit takes effect; the other gets 409 and records nothing. Without it, a reject that read the fix before an
     approval committed would mark an approved (possibly already dispatched) fix REJECTED while the agent runs it.
     """
-    changed = (
-        db.query(RemediationActionDB)
-        .filter(RemediationActionDB.id == act.id, RemediationActionDB.status == "PENDING_APPROVAL")
-        .update(values, synchronize_session=False)
-    )
-    if changed != 1:
+    if not claim_fix_status(db, act, ("PENDING_APPROVAL",), values):
         db.rollback()
         raise HTTPException(status_code=409, detail=f"Action '{act.id}' was decided by someone else in the meantime.")
-    for key, value in values.items():
-        set_committed_value(act, key, value)
 
 
 def approve_remediation_action_service(
