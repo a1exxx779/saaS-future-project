@@ -34,8 +34,8 @@ from app.services.cost_radar import calculate_idle_cost_leaks
 from app.services.security_audit import run_cluster_security_audit
 
 
-def test_agent_extracts_pss_and_cis_findings():
-    """Agent should extract CRITICAL/HIGH/MEDIUM PSS & CIS findings from live PodSpecs."""
+def test_agent_extracts_pss_and_best_practice_findings():
+    """Agent should extract CRITICAL/HIGH/MEDIUM Pod Security Standards and best-practice findings from live PodSpecs."""
     pod = {
         "metadata": {"name": "risky-api-pod", "namespace": "production"},
         "spec": {
@@ -62,10 +62,10 @@ def test_agent_extracts_pss_and_cis_findings():
     check_ids = {f["check_id"]: f["severity"] for f in findings}
     assert check_ids["PSS-HOST-NET"] == "CRITICAL"
     assert check_ids["PSS-HOST-PID"] == "CRITICAL"
-    assert check_ids["CIS-5.2.1"] == "CRITICAL"
-    assert check_ids["CIS-5.2.6"] == "HIGH"
-    assert check_ids["CIS-5.1"] == "MEDIUM"
-    assert check_ids["PSS-IMG-TAG"] == "MEDIUM"
+    assert check_ids["PSS-PRIVILEGED"] == "CRITICAL"
+    assert check_ids["PSS-RUN-AS-NON-ROOT"] == "HIGH"
+    assert check_ids["ZQ-RESOURCE-LIMITS"] == "MEDIUM"
+    assert check_ids["ZQ-IMAGE-TAG"] == "MEDIUM"
 
     with (
         patch("app.agent.push_agent.run_kubectl_json") as mock_k8s,

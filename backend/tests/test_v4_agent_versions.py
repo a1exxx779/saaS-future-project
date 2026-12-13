@@ -23,14 +23,15 @@ def test_latest_is_the_agent_this_server_ships():
     "version, state, severity, missing",
     [
         # Below 1.6.0 an agent can't check the server's Ed25519 signature, so it runs no fixes at all.
-        ("1.1.0", "outdated", "critical", 7),
-        ("1.2.0", "outdated", "critical", 6),
-        ("1.2.9", "outdated", "critical", 6),
-        ("1.3.0", "outdated", "critical", 5),
-        ("1.3.1", "outdated", "critical", 4),
-        ("1.4.0", "outdated", "critical", 3),
-        ("1.5.0", "outdated", "critical", 2),
-        ("1.6.0", "outdated", "warning", 1),
+        ("1.1.0", "outdated", "critical", 8),
+        ("1.2.0", "outdated", "critical", 7),
+        ("1.2.9", "outdated", "critical", 7),
+        ("1.3.0", "outdated", "critical", 6),
+        ("1.3.1", "outdated", "critical", 5),
+        ("1.4.0", "outdated", "critical", 4),
+        ("1.5.0", "outdated", "critical", 3),
+        ("1.6.0", "outdated", "warning", 2),
+        ("1.7.0", "outdated", "warning", 1),
         ("1.10.0", "current", None, 0),  # compared as numbers, not text
         ("2.0.0", "current", None, 0),
         (None, "unknown", None, 0),

@@ -51,7 +51,7 @@ export default function Header({
     { key: 'gitops', label: 'GitOps', tip: 'GitOps Drift Sentinel & Continuous Auto-Reconciliation', icon: GitBranch, className: 'gitops-btn', onClick: run(onOpenGitOpsModal) },
     { key: 'reports', label: 'Reports & FinOps', tip: 'Executive fleet reports and FinOps', icon: FileText, className: 'report-btn', onClick: run(onOpenReportModal) },
     { key: 'terminal', label: 'Terminal', tip: 'Open Interactive Kubernetes Web Terminal', icon: Terminal, className: 'terminal-btn', onClick: run(onOpenTerminalModal) },
-    { key: 'security', label: 'Security', tip: 'CIS Benchmark & RBAC Security Audit', icon: Shield, className: 'security-btn', onClick: run(onOpenSecurityModal) },
+    { key: 'security', label: 'Security', tip: 'Pod security checks (Pod Security Standards) and image scans', icon: Shield, className: 'security-btn', onClick: run(onOpenSecurityModal) },
   ];
   const docsTool = { key: 'docs', label: 'Docs & Setup', tip: 'Live Cluster Setup Manual & Helm Guides', icon: BookOpen, className: 'docs-btn', onClick: run(onOpenDocsModal) };
   const tourTool = { key: 'tour', label: 'Product tour', tip: 'Welcome Interactive Product Tour', icon: HelpCircle, onClick: run(onOpenSplashTour) };

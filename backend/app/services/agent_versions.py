@@ -25,6 +25,7 @@ _ADDED = [
     ("1.5.0", "Without metrics-server, CPU and memory usage show as not measured instead of an estimate from requests."),
     ("1.6.0", "Can run fixes: they are now signed with the server's Ed25519 key, which older agents can't check."),
     ("1.7.0", "Runs only fixes with the server's Ed25519 signature; without its public key it runs none."),
+    ("1.8.0", "Security checks find containers that may run as root, include init containers, and name the standard each comes from."),
 ]
 
 
