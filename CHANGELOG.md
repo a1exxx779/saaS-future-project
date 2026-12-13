@@ -1,5 +1,64 @@
 # Changelog
 
+## [2.0.0](https://github.com/a1exxx779/saaS-future-project/compare/zelqora-v1.14.1...zelqora-v2.0.0) (2026-12-13)
+
+
+### ⚠ BREAKING CHANGES
+
+* **remediation:** agents before 1.6.0 run no fixes, and an agent without the server's public key runs none. Deployments must set ACTION_SIGNING_PRIVATE_KEY.
+
+### Features
+
+* **agent:** publish the agent chart as signed OCI chart zelqora-agent (v4 item 8, part A) ([14135e1](https://github.com/a1exxx779/saaS-future-project/commit/14135e1264399e826c36e764d2f10dca418b03f0))
+* **agent:** read-only onboarding, namespace-scoped remediation, token off the command line (v4 item 8, part B) ([fdbec78](https://github.com/a1exxx779/saaS-future-project/commit/fdbec7855da75ffd8429412ee697791f76fa3780))
+* **alerts:** alert destinations per organization (v4 item 5, part A) ([e4741bf](https://github.com/a1exxx779/saaS-future-project/commit/e4741bfe3e4131229c7f232eeac3e70494e620bb))
+* **alerts:** alert destinations settings UI; retire the browser Slack URL (v4 item 5, part B) ([88f968e](https://github.com/a1exxx779/saaS-future-project/commit/88f968edd8ce7249e1a87358a4ad0f614c6b05ad))
+* **api:** paginate GET /clusters and follow the pages in the UI (v4 item 10, part B) ([1fa9147](https://github.com/a1exxx779/saaS-future-project/commit/1fa91475e16a408b2fad38403348109044fe31f2))
+* **audit:** check the audit chain from a signed checkpoint; append without loading the log (v4 item 17, part B) ([ebbff94](https://github.com/a1exxx779/saaS-future-project/commit/ebbff94c46facf9f47f6bb77e9c8b6c65e43a4bd))
+* **backend:** collect kubeconfig clusters in the worker, not in requests (v4 item 10, part A) ([5a0522e](https://github.com/a1exxx779/saaS-future-project/commit/5a0522eac5f7c86b13237f9904ae30ee6ce1d2e8))
+* **backend:** run the API and the background worker as separate processes (v4 item 9, part A) ([96972d9](https://github.com/a1exxx779/saaS-future-project/commit/96972d9b7f1a084a97bd554eb752c3c87138d931))
+* **backend:** share the response cache and login lockout across API processes (v4 item 9, part B) ([9040de5](https://github.com/a1exxx779/saaS-future-project/commit/9040de5c2b9702b55685eebd955afc1559368c0e))
+* **bench:** run the load benchmark on PostgreSQL in CI (v4 item 12, part 1) ([e3a020c](https://github.com/a1exxx779/saaS-future-project/commit/e3a020c382d459c29d88fbe9a8642e8585422730))
+* **clusters:** agent-only connection for real clusters on the hosted service (v4 item 27) ([2ac616c](https://github.com/a1exxx779/saaS-future-project/commit/2ac616c051014730f1aa2c2da7ea01c99ffafe3a))
+* **clusters:** tell users when a cluster's agent is out of date (v4 item 24, part B) ([c5cc41e](https://github.com/a1exxx779/saaS-future-project/commit/c5cc41e0a273795537b7b3303fbfd2fa3f9d0157))
+* **frontend:** on-call pages fit phones and tablets (v4 item 11, part B) ([044f65e](https://github.com/a1exxx779/saaS-future-project/commit/044f65e26b15f75df24a22b17367b3e48fc63745))
+* **frontend:** responsive app shell for phones and tablets (v4 item 11, part A) ([a296acf](https://github.com/a1exxx779/saaS-future-project/commit/a296acf74d3a649dfa3cb040e11823d766b05e41))
+* **remediation:** Ed25519-signed fixes, with the HMAC kept for older agents ([#48](https://github.com/a1exxx779/saaS-future-project/issues/48) carry-over, part A) ([ff32edd](https://github.com/a1exxx779/saaS-future-project/commit/ff32edd9a9bd0a89b23470300785b7866da63fb6))
+* **remediation:** fixes run only with the server's Ed25519 signature ([#48](https://github.com/a1exxx779/saaS-future-project/issues/48) carry-over, part B) ([1c0cc1c](https://github.com/a1exxx779/saaS-future-project/commit/1c0cc1cd703b72e8fdf9d03ed54cecceda904ea4))
+* **remediation:** show whether a restart will interrupt users instead of promising zero downtime ([407aa7e](https://github.com/a1exxx779/saaS-future-project/commit/407aa7e4795f9d895e733279ef2414a1912bfa4f)), closes [#75](https://github.com/a1exxx779/saaS-future-project/issues/75)
+* **telemetry:** daily-partitioned snapshot history and a real 24h chart (v4 item 17, part A) ([7144e57](https://github.com/a1exxx779/saaS-future-project/commit/7144e5794f2e32a01af3456351c07c95aa00a9d7))
+* **tenancy:** no fallback to the default organization (v4 item 4, part B) ([cf5ebdc](https://github.com/a1exxx779/saaS-future-project/commit/cf5ebdc379dc13c1759ee3a77e1052f94da9815d))
+* **tenancy:** organizations table and hard tenant isolation (v4 item 4, part A) ([0aade59](https://github.com/a1exxx779/saaS-future-project/commit/0aade5996833b97c6ede6eb7b12b1e4a2ce82290))
+
+
+### Bug Fixes
+
+* **agent:** a crash-looping pod between restarts is not reported as fixed ([f42c221](https://github.com/a1exxx779/saaS-future-project/commit/f42c221790acc840fa3fbea804c6f691321c9e88))
+* **agent:** self-heal fixes the pod's real owner and only reports success when the error is gone (v4 item 23, part B) ([1433a69](https://github.com/a1exxx779/saaS-future-project/commit/1433a69c631cf550bb785a0403f2088769612e88))
+* **audit,telemetry:** findings from the item 17 review (v4 item 17, part B) ([78dc0ec](https://github.com/a1exxx779/saaS-future-project/commit/78dc0ecff327dc95d81b8f65496df669d9468797))
+* **backend:** classify a failed connection probe by its error, not its text ([db3fee3](https://github.com/a1exxx779/saaS-future-project/commit/db3fee326af8f16e0cd2c6ab0fb484a9e2b07f06))
+* **chart:** keep one ClusterRole name across RBAC profiles ([091acdd](https://github.com/a1exxx779/saaS-future-project/commit/091acdd230fb4613a307eb8174164d1e0c7fd861))
+* **clusters:** never replace newer cluster state; quote install commands (v4 item 26, part F) ([fb1a685](https://github.com/a1exxx779/saaS-future-project/commit/fb1a685615fb0618c69fe04b7dff00409909bae6))
+* **clusters:** working switch to the agent and safer revisions (v4 item 28) ([8f55cf9](https://github.com/a1exxx779/saaS-future-project/commit/8f55cf9bd5bf35c7792b01d965de310bec9a8631))
+* **e2e:** update Playwright specs for item 3 and drop remaining SLA wording ([0165210](https://github.com/a1exxx779/saaS-future-project/commit/0165210071dfcad70bdf64f27260225605804c69)), closes [#75](https://github.com/a1exxx779/saaS-future-project/issues/75)
+* **incidents:** match incidents per namespace and keep analysis fresh (v4 item 26, part D) ([9c3072c](https://github.com/a1exxx779/saaS-future-project/commit/9c3072c9dcef782d31032c8c02ced89d566b0836))
+* **k8s:** fail fast on unreachable API servers instead of retrying 3 times ([a8d45cc](https://github.com/a1exxx779/saaS-future-project/commit/a8d45cc4778a06e2b6ab2df3e2b2eb38cb3b80b5))
+* **remediation:** accurate regressions, live updates, resent agent results (v4 item 25) ([8ccb05d](https://github.com/a1exxx779/saaS-future-project/commit/8ccb05d153f48aa0028772bfd374b3e5c00e9a86))
+* **remediation:** an OnDelete pod replacement isn't the old delete-pod fallback ([07a388a](https://github.com/a1exxx779/saaS-future-project/commit/07a388aa41802fc14e3ecf855d5241fb09a90bd3))
+* **remediation:** catch fixes that don't hold, cap memory raises, handle OnDelete workloads (v4 item 24, part A) ([027ad7d](https://github.com/a1exxx779/saaS-future-project/commit/027ad7df9d27789ba7cdb8ec540e48dbfa0e9baa))
+* **remediation:** no fixes queued for kubeconfig clusters (v4 item 26, part C) ([a3d9b12](https://github.com/a1exxx779/saaS-future-project/commit/a3d9b12a7865cb6140227286c9e20344015f76e7))
+* **remediation:** review fixes for self-heal part B ([64efe33](https://github.com/a1exxx779/saaS-future-project/commit/64efe334585532608903a170b795fc5e7be47b54))
+* **remediation:** self-heal applies the fix that matches the error and reports the real outcome (v4 item 23, part A) ([d9cb424](https://github.com/a1exxx779/saaS-future-project/commit/d9cb424a6af58a4241c3bedf412581b3263e6f4d))
+* **remediation:** validate LLM actions and ship safe policy defaults (v4 item 1) ([41ae36a](https://github.com/a1exxx779/saaS-future-project/commit/41ae36afc4b49604d88984a4d766a36d43c51d38)), closes [#75](https://github.com/a1exxx779/saaS-future-project/issues/75)
+* **remediation:** waiting fixes expire instead of running stale (v4 item 26, part B) ([b6a2899](https://github.com/a1exxx779/saaS-future-project/commit/b6a2899eb264d42de3d5795c113a793c74192ca1))
+* **reports:** review fixes for item 3 (scorecard window, unknown and offline clusters) ([b1a0789](https://github.com/a1exxx779/saaS-future-project/commit/b1a07897869f16980be5b892439df1885a275db3)), closes [#75](https://github.com/a1exxx779/saaS-future-project/issues/75)
+* **reports:** show only measured figures in reports and UI (v4 item 3) ([b13de88](https://github.com/a1exxx779/saaS-future-project/commit/b13de885097c541a70d5b08a1321362f9e69a15f)), closes [#75](https://github.com/a1exxx779/saaS-future-project/issues/75)
+* **security:** ENVIRONMENT=test no longer relaxes production protections ([fad0692](https://github.com/a1exxx779/saaS-future-project/commit/fad06922d444a5e0f0520de6a30a57bfa2b99eb7)), closes [#75](https://github.com/a1exxx779/saaS-future-project/issues/75)
+* **security:** read the client's address safely and limit agent pushes per token (v4 item 26, part A) ([b3ce88a](https://github.com/a1exxx779/saaS-future-project/commit/b3ce88abd20c071caac90f2999b23a1327f588b4))
+* **security:** remove test-environment bypasses from app code (v4 item 2) ([deb6e60](https://github.com/a1exxx779/saaS-future-project/commit/deb6e60549f220fb277c1159548acfe5d5cdc45a)), closes [#75](https://github.com/a1exxx779/saaS-future-project/issues/75)
+* **tenancy:** keep unknown-account sign-in audits; live events need an org (v4 item 4, part B) ([089448f](https://github.com/a1exxx779/saaS-future-project/commit/089448f801994129fc2ae3e6415f33b17b49d590))
+* **usage:** report measured usage or none, never an estimate (v4 item 26, part E) ([abeac98](https://github.com/a1exxx779/saaS-future-project/commit/abeac98d8938aa879c3a4316ca131c8cc58acc57))
+
 ## [1.14.1](https://github.com/a1exxx779/saaS-future-project/compare/zelqora-v1.14.0...zelqora-v1.14.1) (2026-12-08)
 
 
