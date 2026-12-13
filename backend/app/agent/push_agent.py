@@ -1904,6 +1904,18 @@ def execute_and_verify_remediation(
 # The commands a fix runs that change the cluster. A dry run sends each one with --dry-run=server: Kubernetes checks
 # it as it would the real change (the agent's permissions, validation, quotas, admission webhooks) and keeps nothing.
 _MUTATING_VERBS = frozenset({"rollout", "set", "delete", "patch"})
+# `kubectl rollout restart` has no --dry-run flag. It restarts a workload by setting this annotation on the pod
+# template, so a dry run of a restart sends that same patch (it needs the same `patch` permission).
+RESTARTED_AT_ANNOTATION = "kubectl.kubernetes.io/restartedAt"
+
+
+def restart_patch_args(target: str, namespace: str) -> list[str]:
+    """The patch `kubectl rollout restart <target> -n <namespace>` makes, as kubectl arguments."""
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    patch = {"spec": {"template": {"metadata": {"annotations": {RESTARTED_AT_ANNOTATION: stamp}}}}}
+    return ["patch", target, "-n", namespace, "--type=merge", "-p", json.dumps(patch, separators=(",", ":"))]
+
+
 DRY_RUN_PASSED_NOTE = (
     "Kubernetes accepted the change in a server-side dry run: the agent is allowed to make it, and it passes "
     "validation, quotas and admission checks. Nothing was changed."
@@ -2007,7 +2019,7 @@ def dry_run_remediation(
                     else:
                         notes.append(note)
                 elif action == "restart":
-                    ok = run(["rollout", "restart", f"{kind}/{name}", "-n", ns], ns)
+                    ok = run(restart_patch_args(f"{kind}/{name}", ns), ns)
                 else:
                     ok = run(["rollout", "undo", f"{kind}/{name}", "-n", ns], ns)
                 if ok and on_delete:
@@ -2017,7 +2029,7 @@ def dry_run_remediation(
             ok = run(["patch", "pod", pod, "-n", ns, "--type=merge", "-p", '{"metadata":{"finalizers":null}}'], ns)
         elif action == "coredns_reload":
             report["workload"] = "deployment/coredns"
-            ok = run(["rollout", "restart", "deployment/coredns", "-n", "kube-system"], "kube-system")
+            ok = run(restart_patch_args("deployment/coredns", "kube-system"), "kube-system")
         else:
             notes.append(f"Unknown action '{act_type}'.")
     except Exception as ex:
