@@ -205,6 +205,13 @@ export function useClusters(token, triggerToast) {
     }
   };
 
+  // A cluster leaves the view only when the server removed it (or it was already gone). A refused or failed delete
+  // keeps it and says why: it still exists, and hiding it would only bring it back at the next refresh.
+  const deleteFailure = async (res) => {
+    const data = await res.json().catch(() => ({}));
+    return data?.detail || `the server answered ${res.status}`;
+  };
+
   const handleDeleteCluster = async (clusterId) => {
     soundFx.playClick();
     try {
@@ -214,17 +221,15 @@ export function useClusters(token, triggerToast) {
         method: 'DELETE',
         headers
       });
-      if (res.ok) {
+      if (res.ok || res.status === 404) {
         setClusters((prev) => prev.filter((c) => (c.cluster_id || c.id) !== clusterId));
         if (triggerToast) triggerToast("Cluster disconnected and removed from fleet.", "success");
         soundFx.playSuccess();
-      } else {
-        setClusters((prev) => prev.filter((c) => (c.cluster_id || c.id) !== clusterId));
-        if (triggerToast) triggerToast("Cluster removed from fleet view.", "info");
+      } else if (triggerToast) {
+        triggerToast(`Couldn't remove the cluster: ${await deleteFailure(res)}.`, "error");
       }
-    } catch {
-      setClusters((prev) => prev.filter((c) => (c.cluster_id || c.id) !== clusterId));
-      if (triggerToast) triggerToast("Cluster removed.", "info");
+    } catch (err) {
+      if (triggerToast) triggerToast(`Couldn't remove the cluster: ${err?.message || 'the server could not be reached'}.`, "error");
     }
   };
 
@@ -241,13 +246,11 @@ export function useClusters(token, triggerToast) {
         setClusters([]);
         if (triggerToast) triggerToast("All clusters disconnected and removed from fleet.", "success");
         soundFx.playSuccess();
-      } else {
-        setClusters([]);
-        if (triggerToast) triggerToast("Fleet cleared.", "info");
+      } else if (triggerToast) {
+        triggerToast(`Couldn't remove the clusters: ${await deleteFailure(res)}.`, "error");
       }
-    } catch {
-      setClusters([]);
-      if (triggerToast) triggerToast("Fleet cleared.", "info");
+    } catch (err) {
+      if (triggerToast) triggerToast(`Couldn't remove the clusters: ${err?.message || 'the server could not be reached'}.`, "error");
     }
   };
 

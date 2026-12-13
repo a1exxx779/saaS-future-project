@@ -104,9 +104,23 @@ jobs:
         run: |
           cd frontend && npm audit --omit=dev --audit-level=critical
 
-      - name: Run Vitest Unit Tests
+      - name: Run Vitest Unit Tests (with coverage)
+        # Fails when coverage drops below the floors in frontend/vite.config.js (v4 item 16, part C).
         run: |
-          cd frontend && npm run test
+          cd frontend && npm run test:coverage
+
+      - name: Frontend coverage summary
+        if: ${{ !cancelled() && hashFiles('frontend/coverage/coverage-summary.json') != '' }}
+        run: |
+          cd frontend && npm run --silent coverage:summary >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the frontend coverage report
+        if: ${{ !cancelled() && hashFiles('frontend/coverage/index.html') != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: frontend-coverage
+          path: frontend/coverage/
+          retention-days: 14
 
       - name: Build Frontend
         run: |

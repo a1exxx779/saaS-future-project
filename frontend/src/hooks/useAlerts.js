@@ -58,17 +58,20 @@ export function useAlerts(clusters = [], externalTriggerToast = null) {
     }
   };
 
+  // Says what the server did: how many records it removed, or why it removed none (purging needs the admin role).
   const handlePurgeMetrics = async () => {
     soundFx.playClick();
     try {
       const res = await apiFetch(`/api/v1/system/purge-metrics?days=${retentionDays}`, { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        triggerToast(`Purged telemetry log entries older than ${retentionDays} days!`, "success");
+        const purged = typeof data?.purged_records === 'number' ? `${data.purged_records} telemetry records` : 'Telemetry records';
+        triggerToast(`${purged} older than ${data?.retention_days ?? retentionDays} days purged.`, "success");
       } else {
-        triggerToast(`Metrics purge completed for ${retentionDays} days.`, "info");
+        triggerToast(`Metrics weren't purged: ${data?.detail || `the server answered ${res.status}`}.`, "error");
       }
-    } catch {
-      triggerToast(`Metrics purge completed for ${retentionDays} days.`, "info");
+    } catch (err) {
+      triggerToast(`Metrics weren't purged: ${err?.message || 'the server could not be reached'}.`, "error");
     }
   };
 
