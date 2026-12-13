@@ -1,4 +1,4 @@
-import { useEffect, useCallback } from 'react';
+import { useEffect, useCallback, useRef } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import type { ClusterOverview, TabId } from '../types/api';
 
@@ -111,7 +111,14 @@ export function useUrlRouter<TCluster extends IdentifiableCluster = ClusterOverv
     [navigate, searchParams, selectedCluster, setActiveTab]
   );
 
+  // Writes the selection into the URL when the selection changes, and only then. On mount the URL is the source of
+  // truth: nothing is selected yet, and the effect above selects the cluster a link names; writing the still empty
+  // selection back would drop ?cluster= from the link. Comparing with the last selection (not a "first run" flag)
+  // also holds when StrictMode runs the effect twice on mount.
+  const lastSelectionRef = useRef(selectedCluster);
   useEffect(() => {
+    if (lastSelectionRef.current === selectedCluster) return;
+    lastSelectionRef.current = selectedCluster;
     if (location.pathname === '/auth/oidc/callback') return;
     const currentCluster = searchParams.get('cluster') || null;
     const nextCluster = getClusterIdentifier(selectedCluster);

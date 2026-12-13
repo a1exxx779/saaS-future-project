@@ -10,6 +10,8 @@
     "lint": "eslint src --max-warnings 0",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "coverage:summary": "node scripts/coverage-summary.mjs",
     "check:bundle": "node scripts/check-bundle-budget.mjs",
     "check:styles": "node scripts/check-inline-styles.mjs",
     "check:colors": "node scripts/check-hardcoded-colors.mjs"
@@ -29,6 +31,7 @@
     "@types/react": "^18.2.66",
     "@types/react-dom": "^18.2.22",
     "@vitejs/plugin-react": "^5.2.0",
+    "@vitest/coverage-v8": "^5.1.2",
     "eslint": "^9.18.0",
     "eslint-plugin-react": "^7.37.5",
     "eslint-plugin-react-hooks": "^7.1.1",

@@ -30,6 +30,7 @@ Record verified commands here:
 - Use isolated test data and deterministic fixtures.
 - Do not use production secrets or customer data.
 - Do not weaken assertions or delete tests to obtain a green run.
+- Frontend coverage has floors (`test.coverage.thresholds` in `frontend/vite.config.js`). Don't lower one to get a green run: add the missing tests. Raise a floor when coverage has risen for good (keep it about a point under, since coverage moves a few tenths between runs).
 
 ## Reporting
 

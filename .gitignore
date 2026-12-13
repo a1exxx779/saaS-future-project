@@ -29,6 +29,7 @@ ENV/
 .pytest_cache/
 .coverage
 htmlcov/
+frontend/coverage/
 ruff_report.txt
 coverage_report.txt
 test-results/

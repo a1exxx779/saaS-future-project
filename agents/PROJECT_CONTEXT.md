@@ -51,7 +51,7 @@ Last verified: 2026-12-09 against `main` at `9190da3`. Each entry is marked:
 - **CI/CD** (`.github/workflows`):
   - `ci.yml` jobs (the Python jobs share `.github/actions/setup-backend-python`: a virtualenv from `requirements-dev.txt`, cached on the lock's hash):
     - backend: ruff, lock check, pip-audit, pytest with coverage (agent ≥75% gate);
-    - frontend: ESLint, inline-style ratchet, colour-token gate, tsc, `npm audit --omit=dev`, Vitest, build, bundle budget;
+    - frontend: ESLint, inline-style ratchet, colour-token gate, tsc, `npm audit --omit=dev`, Vitest with coverage (floors in `frontend/vite.config.js`; a table in the job summary and the `frontend-coverage` HTML artifact), build, bundle budget;
     - Playwright E2E;
     - Postgres job: `alembic upgrade head`, `alembic check` (models match migrations), then the full backend suite;
     - Docker build check, then a compose smoke test on the images it built;
@@ -132,7 +132,7 @@ Last verified: 2026-12-09 against `main` at `9190da3`. Each entry is marked:
 | Backend tests | `python -m pytest backend/tests` (SQLite by default; `TEST_DATABASE_URL` for Postgres) | PASS, 426 tests |
 | Frontend lint | `npm run --prefix frontend lint` | PASS |
 | Type check | `npm run --prefix frontend typecheck` | PASS |
-| Frontend tests | `npm run --prefix frontend test` (Vitest) | PASS, 79 tests |
+| Frontend tests | `npm run --prefix frontend test` (Vitest); with coverage and its floors: `npm run --prefix frontend test:coverage`, then `npm run --prefix frontend coverage:summary` for the table | PASS, 293 tests; coverage 60% of lines (`api/`, `hooks/`, `utils/` 97–100%) on 2026-12-13 |
 | Frontend build | `npm run build:frontend`; budgets: `check:bundle`, `check:styles`, `check:colors` | NOT RUN in this audit |
 | E2E | `npx playwright test --config=e2e/playwright.config.js` (needs backend :8000 and Vite :3000 running) | NOT RUN in this audit (passed 21/21 on 2026-12-09 on the PR #84 branch) |
 | Security checks | `pip-audit -r backend/requirements-dev.txt --require-hashes --disable-pip`; `npm audit --omit=dev --prefix frontend` | npm audit PASS (0 findings, including dev dependencies); pip-audit PASS (0 findings) |
