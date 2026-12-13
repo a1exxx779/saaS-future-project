@@ -23,7 +23,7 @@ export default function RecentIncidentsFeed({ onOpenIncidentsModal, searchQuery,
   return (
     <div className="incidents-feed" style={{ height: '440px' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-        <h3 style={{ fontSize: '1.05rem', fontWeight: 700, color: '#FFFFFF' }}>Recent Live Incidents</h3>
+        <h3 style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--color-white)' }}>Recent Live Incidents</h3>
         <button 
           onClick={onOpenIncidentsModal}
           style={{ background: 'transparent', border: 'none', color: 'var(--accent-blue)', fontSize: '0.82rem', fontWeight: 600, cursor: 'pointer' }}
@@ -35,7 +35,7 @@ export default function RecentIncidentsFeed({ onOpenIncidentsModal, searchQuery,
       <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', flex: 1, overflowY: 'auto' }}>
         {incidents.length === 0 ? (
           <div style={{ padding: '40px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.88rem' }}>
-            <CheckCircle2 size={32} color="#10B981" style={{ margin: '0 auto 10px', display: 'block' }} />
+            <CheckCircle2 size={32} color="var(--color-emerald-500)" style={{ margin: '0 auto 10px', display: 'block' }} />
             🟢 Zero active cluster incidents. All connected workloads healthy.
           </div>
         ) : (
@@ -46,16 +46,16 @@ export default function RecentIncidentsFeed({ onOpenIncidentsModal, searchQuery,
                   width: '36px',
                   height: '36px',
                   borderRadius: '8px',
-                  background: inc.severity === 'CRITICAL' ? 'rgba(239, 68, 68, 0.15)' : 'rgba(245, 158, 11, 0.15)',
-                  border: `1px solid ${inc.severity === 'CRITICAL' ? 'rgba(239, 68, 68, 0.3)' : 'rgba(245, 158, 11, 0.3)'}`,
+                  background: inc.severity === 'CRITICAL' ? 'rgba(var(--rgb-red-500), 0.15)' : 'rgba(var(--rgb-amber-500), 0.15)',
+                  border: `1px solid ${inc.severity === 'CRITICAL' ? 'rgba(var(--rgb-red-500), 0.3)' : 'rgba(var(--rgb-amber-500), 0.3)'}`,
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center'
                 }}>
-                  <AlertTriangle size={18} color={inc.severity === 'CRITICAL' ? '#EF4444' : '#F59E0B'} />
+                  <AlertTriangle size={18} color={inc.severity === 'CRITICAL' ? 'var(--color-red-500)' : 'var(--color-amber-500)'} />
                 </div>
                 <div className="incident-card-text">
-                  <div style={{ fontWeight: 700, fontSize: '0.85rem', color: '#FFFFFF' }}>{inc.type}</div>
+                  <div style={{ fontWeight: 700, fontSize: '0.85rem', color: 'var(--color-white)' }}>{inc.type}</div>
                   <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{inc.cluster} / {inc.target}</div>
                 </div>
               </div>
@@ -64,7 +64,7 @@ export default function RecentIncidentsFeed({ onOpenIncidentsModal, searchQuery,
                 <div style={{
                   fontSize: '0.7rem',
                   fontWeight: 700,
-                  color: inc.severity === 'CRITICAL' ? '#EF4444' : '#F59E0B',
+                  color: inc.severity === 'CRITICAL' ? 'var(--color-red-500)' : 'var(--color-amber-500)',
                   marginBottom: '2px'
                 }}>
                   {inc.severity}

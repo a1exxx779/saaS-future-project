@@ -222,8 +222,8 @@ export default function GitOpsPage({ clusters, setShowGitOpsModal }) {
         <form
           onSubmit={handleSaveControllers}
           style={{
-            background: 'rgba(15, 23, 42, 0.85)',
-            border: '1px solid rgba(6, 182, 212, 0.35)',
+            background: 'rgba(var(--rgb-slate-900), 0.85)',
+            border: '1px solid rgba(var(--rgb-cyan-500), 0.35)',
             borderRadius: '12px',
             padding: '16px',
             marginBottom: '20px',
@@ -232,7 +232,7 @@ export default function GitOpsPage({ clusters, setShowGitOpsModal }) {
             gap: '12px',
           }}
         >
-          <div style={{ gridColumn: 'span 2', fontWeight: 700, fontSize: '0.92rem', color: '#22D3EE' }}>
+          <div style={{ gridColumn: 'span 2', fontWeight: 700, fontSize: '0.92rem', color: 'var(--color-cyan-400)' }}>
             Argo CD & Flux v2 Live Controller API Configuration (Tokens encrypted at rest)
           </div>
           <div>
@@ -294,7 +294,7 @@ export default function GitOpsPage({ clusters, setShowGitOpsModal }) {
               Test Connection
             </button>
             {cfgFeedback && (
-              <span style={{ fontSize: '0.82rem', color: cfgFeedback.ok ? '#34D399' : '#FCA5A5' }}>
+              <span style={{ fontSize: '0.82rem', color: cfgFeedback.ok ? 'var(--color-emerald-400)' : 'var(--color-red-300)' }}>
                 {cfgFeedback.msg}
               </span>
             )}
@@ -310,8 +310,8 @@ export default function GitOpsPage({ clusters, setShowGitOpsModal }) {
           justifyContent: 'space-between',
           flexWrap: 'wrap',
           gap: '12px',
-          background: 'rgba(15, 23, 42, 0.8)',
-          border: '1px solid rgba(139, 92, 246, 0.3)',
+          background: 'rgba(var(--rgb-slate-900), 0.8)',
+          border: '1px solid rgba(var(--rgb-violet-500), 0.3)',
           borderRadius: '12px',
           padding: '12px 16px',
           marginBottom: '20px',
@@ -345,7 +345,7 @@ export default function GitOpsPage({ clusters, setShowGitOpsModal }) {
         </form>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <GitCommit size={15} color="#34D399" />
+          <GitCommit size={15} color="var(--color-emerald-400)" />
           <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Target Branch:</span>
           <BranchCombobox
             activeBranch={activeBranch}
@@ -357,23 +357,23 @@ export default function GitOpsPage({ clusters, setShowGitOpsModal }) {
 
       {/* Summary Metrics */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '16px', marginBottom: '20px' }}>
-        <div style={{ background: 'rgba(0,0,0,0.3)', padding: '16px', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
+        <div style={{ background: 'rgba(var(--rgb-black), 0.3)', padding: '16px', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
           <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Manifest Render Source</div>
           <div style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--accent-cyan)', fontFamily: 'monospace', marginTop: '4px' }}>
             {driftMeta?.git_manifest_source || 'TELEMETRY_AND_REVISION_HISTORY'}
           </div>
         </div>
-        <div style={{ background: 'rgba(0,0,0,0.3)', padding: '16px', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
+        <div style={{ background: 'rgba(var(--rgb-black), 0.3)', padding: '16px', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
           <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Argo CD Live Apps</div>
-          <div style={{ fontSize: '1.15rem', fontWeight: 800, color: '#C084FC', marginTop: '4px' }}>
+          <div style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--color-purple-400)', marginTop: '4px' }}>
             {liveStatus?.argocd_live?.connected
               ? `${argocdApps.length} Apps (${liveStatus.argocd_live.out_of_sync_count} OutOfSync)`
               : 'Not Connected'}
           </div>
         </div>
-        <div style={{ background: 'rgba(0,0,0,0.3)', padding: '16px', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
+        <div style={{ background: 'rgba(var(--rgb-black), 0.3)', padding: '16px', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
           <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Flux v2 Resources</div>
-          <div style={{ fontSize: '1.15rem', fontWeight: 800, color: '#10B981', marginTop: '4px' }}>
+          <div style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--color-emerald-500)', marginTop: '4px' }}>
             {liveStatus?.flux_live?.connected
               ? `${fluxResources.length} Active (${liveStatus.flux_live.failed_count} Failed)`
               : 'Not Connected'}
@@ -385,9 +385,9 @@ export default function GitOpsPage({ clusters, setShowGitOpsModal }) {
       {(argocdApps.length > 0 || fluxResources.length > 0) && (
         <div style={{ display: 'grid', gridTemplateColumns: argocdApps.length > 0 && fluxResources.length > 0 ? '1fr 1fr' : '1fr', gap: '16px', marginBottom: '20px' }}>
           {argocdApps.length > 0 && (
-            <div style={{ background: 'rgba(0,0,0,0.25)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '14px' }}>
+            <div style={{ background: 'rgba(var(--rgb-black), 0.25)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '14px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px', fontWeight: 700, fontSize: '0.9rem' }}>
-                <Layers size={16} color="#C084FC" /> Argo CD Applications
+                <Layers size={16} color="var(--color-purple-400)" /> Argo CD Applications
               </div>
               <table className="data-table">
                 <thead>
@@ -403,7 +403,7 @@ export default function GitOpsPage({ clusters, setShowGitOpsModal }) {
                     <tr key={app.name}>
                       <td style={{ fontWeight: 600 }}>{app.name}</td>
                       <td>
-                        <span style={{ color: app.sync_status === 'Synced' ? '#34D399' : '#FBBF24', fontWeight: 600 }}>
+                        <span style={{ color: app.sync_status === 'Synced' ? 'var(--color-emerald-400)' : 'var(--color-amber-400)', fontWeight: 600 }}>
                           {app.sync_status}
                         </span>
                       </td>
@@ -417,9 +417,9 @@ export default function GitOpsPage({ clusters, setShowGitOpsModal }) {
           )}
 
           {fluxResources.length > 0 && (
-            <div style={{ background: 'rgba(0,0,0,0.25)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '14px' }}>
+            <div style={{ background: 'rgba(var(--rgb-black), 0.25)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '14px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px', fontWeight: 700, fontSize: '0.9rem' }}>
-                <CheckCircle2 size={16} color="#34D399" /> Flux Kustomizations & HelmReleases
+                <CheckCircle2 size={16} color="var(--color-emerald-400)" /> Flux Kustomizations & HelmReleases
               </div>
               <table className="data-table">
                 <thead>
@@ -436,7 +436,7 @@ export default function GitOpsPage({ clusters, setShowGitOpsModal }) {
                       <td style={{ fontWeight: 600 }}>{r.name}</td>
                       <td>{r.kind}</td>
                       <td>
-                        <span style={{ color: r.ready ? '#34D399' : '#FCA5A5', fontWeight: 600 }}>
+                        <span style={{ color: r.ready ? 'var(--color-emerald-400)' : 'var(--color-red-300)', fontWeight: 600 }}>
                           {r.ready ? 'Ready' : 'Failed'}
                         </span>
                       </td>
@@ -472,7 +472,7 @@ export default function GitOpsPage({ clusters, setShowGitOpsModal }) {
           ) : (
             drifts.map((drift, idx) => (
               <tr key={idx}>
-                <td style={{ fontWeight: 600, color: '#F8FAFC' }}>{drift.cluster_name || drift.clusterName}</td>
+                <td style={{ fontWeight: 600, color: 'var(--color-slate-50)' }}>{drift.cluster_name || drift.clusterName}</td>
                 <td>{drift.namespace}</td>
                 <td>{drift.resource_name || drift.pod_name}</td>
                 <td>

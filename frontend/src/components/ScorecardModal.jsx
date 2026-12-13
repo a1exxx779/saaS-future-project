@@ -35,7 +35,7 @@ export default function ScorecardModal({ clusterId, onClose }) {
       headerContent={(
         <div>
           <h2 id="scorecard-modal-title" style={{ fontSize: '1.4rem', display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <Award color="#10B981" size={24} />
+            <Award color="var(--color-emerald-500)" size={24} />
             Cluster Incident Scorecard
           </h2>
           <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginTop: '4px' }}>
@@ -50,11 +50,11 @@ export default function ScorecardModal({ clusterId, onClose }) {
             {/* Scorecard Hero Card */}
             {(() => {
               const isDegraded = scorecard.incident_status !== 'NO_OPEN_INCIDENTS';
-              const heroBorder = isDegraded ? 'rgba(245, 158, 11, 0.35)' : 'rgba(16, 185, 129, 0.3)';
+              const heroBorder = isDegraded ? 'rgba(var(--rgb-amber-500), 0.35)' : 'rgba(var(--rgb-emerald-500), 0.3)';
               const heroBg = isDegraded
-                ? 'linear-gradient(135deg, rgba(245, 158, 11, 0.14), rgba(239, 68, 68, 0.12))'
-                : 'linear-gradient(135deg, rgba(16, 185, 129, 0.15), rgba(6, 182, 212, 0.15))';
-              const heroColor = isDegraded ? '#F59E0B' : '#10B981';
+                ? 'linear-gradient(135deg, rgba(var(--rgb-amber-500), 0.14), rgba(var(--rgb-red-500), 0.12))'
+                : 'linear-gradient(135deg, rgba(var(--rgb-emerald-500), 0.15), rgba(var(--rgb-cyan-500), 0.15))';
+              const heroColor = isDegraded ? 'var(--color-amber-500)' : 'var(--color-emerald-500)';
               const badgeClass = isDegraded ? 'badge badge-warning' : 'badge badge-healthy';
               const badgeText =
                 scorecard.incident_status === 'OPEN_INCIDENTS'
@@ -78,7 +78,7 @@ export default function ScorecardModal({ clusterId, onClose }) {
                   <span className={badgeClass} style={{ fontSize: '0.85rem', marginBottom: '12px' }}>
                     <ShieldCheck size={16} /> {badgeText}
                   </span>
-                  <h3 style={{ fontSize: '1.4rem', color: '#F8FAFC', margin: '8px 0' }}>{scorecard.cluster_name}</h3>
+                  <h3 style={{ fontSize: '1.4rem', color: 'var(--color-slate-50)', margin: '8px 0' }}>{scorecard.cluster_name}</h3>
                   <div style={{ fontSize: '3.2rem', fontWeight: 800, color: heroColor, fontFamily: 'var(--font-heading)' }}>
                     {scorecard.incident_free_percentage}
                   </div>
@@ -89,24 +89,24 @@ export default function ScorecardModal({ clusterId, onClose }) {
 
             {/* Metrics Breakdown Grid */}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '16px', marginBottom: '24px' }}>
-              <div style={{ background: 'rgba(0,0,0,0.3)', padding: '16px', borderRadius: '10px', border: '1px solid var(--border-color)' }}>
+              <div style={{ background: 'rgba(var(--rgb-black), 0.3)', padding: '16px', borderRadius: '10px', border: '1px solid var(--border-color)' }}>
                 <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Incidents Detected</div>
-                <div style={{ fontSize: '1.6rem', fontWeight: 700, color: '#F8FAFC' }}>{scorecard.incidents_detected}</div>
+                <div style={{ fontSize: '1.6rem', fontWeight: 700, color: 'var(--color-slate-50)' }}>{scorecard.incidents_detected}</div>
               </div>
 
-              <div style={{ background: 'rgba(0,0,0,0.3)', padding: '16px', borderRadius: '10px', border: '1px solid var(--border-color)' }}>
+              <div style={{ background: 'rgba(var(--rgb-black), 0.3)', padding: '16px', borderRadius: '10px', border: '1px solid var(--border-color)' }}>
                 <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Incidents Resolved</div>
-                <div style={{ fontSize: '1.6rem', fontWeight: 700, color: '#10B981' }}>{scorecard.incidents_resolved}</div>
+                <div style={{ fontSize: '1.6rem', fontWeight: 700, color: 'var(--color-emerald-500)' }}>{scorecard.incidents_resolved}</div>
               </div>
 
-              <div style={{ background: 'rgba(0,0,0,0.3)', padding: '16px', borderRadius: '10px', border: '1px solid var(--border-color)' }}>
+              <div style={{ background: 'rgba(var(--rgb-black), 0.3)', padding: '16px', borderRadius: '10px', border: '1px solid var(--border-color)' }}>
                 <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Incidents Without a Resolve Time</div>
                 <div style={{ fontSize: '1.6rem', fontWeight: 700, color: 'var(--accent-cyan)' }}>
                   {scorecard.incidents_unmeasured ?? 0}
                 </div>
               </div>
 
-              <div style={{ background: 'rgba(0,0,0,0.3)', padding: '16px', borderRadius: '10px', border: '1px solid var(--border-color)' }}>
+              <div style={{ background: 'rgba(var(--rgb-black), 0.3)', padding: '16px', borderRadius: '10px', border: '1px solid var(--border-color)' }}>
                 <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Mean Time to Recover (MTTR)</div>
                 <div style={{ fontSize: '1.6rem', fontWeight: 700, color: 'var(--accent-purple)' }}>{scorecard.mean_time_to_recover_minutes != null ? `${scorecard.mean_time_to_recover_minutes}m` : 'N/A'}</div>
               </div>

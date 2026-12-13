@@ -147,11 +147,11 @@ export default function ApprovalsPage({ clusters = [], user = null, triggerToast
       {/* Header */}
       <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '24px 28px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-          <div style={{ width: '42px', height: '42px', borderRadius: '10px', background: 'linear-gradient(135deg, #F59E0B, #8B5CF6)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <ShieldAlert size={22} color="#FFFFFF" />
+          <div style={{ width: '42px', height: '42px', borderRadius: '10px', background: 'linear-gradient(135deg, var(--color-amber-500), var(--color-violet-500))', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <ShieldAlert size={22} color="var(--color-white)" />
           </div>
           <div>
-            <h3 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#FFFFFF', margin: 0 }}>
+            <h3 style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--color-white)', margin: 0 }}>
               Remediation Approvals &amp; Policy Engine
             </h3>
             <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', margin: '4px 0 0 0' }}>
@@ -162,7 +162,7 @@ export default function ApprovalsPage({ clusters = [], user = null, triggerToast
         <button
           type="button"
           onClick={loadApprovals}
-          style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '8px 14px', borderRadius: '8px', background: 'rgba(139, 92, 246, 0.15)', border: '1px solid rgba(139, 92, 246, 0.4)', color: '#C4B5FD', cursor: 'pointer', fontWeight: 600, fontSize: '0.82rem' }}
+          style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '8px 14px', borderRadius: '8px', background: 'rgba(var(--rgb-violet-500), 0.15)', border: '1px solid rgba(var(--rgb-violet-500), 0.4)', color: 'var(--color-violet-300)', cursor: 'pointer', fontWeight: 600, fontSize: '0.82rem' }}
         >
           <RefreshCw size={14} /> Refresh
         </button>
@@ -170,7 +170,7 @@ export default function ApprovalsPage({ clusters = [], user = null, triggerToast
 
       {/* Pending Approvals Inbox */}
       <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '22px' }}>
-        <h4 style={{ fontSize: '1rem', fontWeight: 700, color: '#FFFFFF', margin: '0 0 14px 0' }}>
+        <h4 style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--color-white)', margin: '0 0 14px 0' }}>
           Pending Approvals ({pendingItems.length})
         </h4>
         {loading ? (
@@ -185,13 +185,13 @@ export default function ApprovalsPage({ clusters = [], user = null, triggerToast
               <div key={item.action_id} className="approval-item">
                 <div className="approval-item-body">
                   <div className="approval-item-title">
-                    <span style={{ fontWeight: 700, color: '#FBBF24', fontSize: '0.85rem' }}>{item.action_type.toUpperCase()}</span>
-                    <span style={{ color: '#FFFFFF', fontWeight: 600, fontSize: '0.88rem' }}>{item.namespace}/{item.pod_name}</span>
+                    <span style={{ fontWeight: 700, color: 'var(--color-amber-400)', fontSize: '0.85rem' }}>{item.action_type.toUpperCase()}</span>
+                    <span style={{ color: 'var(--color-white)', fontWeight: 600, fontSize: '0.88rem' }}>{item.namespace}/{item.pod_name}</span>
                     <span style={{ color: 'var(--text-muted)', fontSize: '0.78rem' }}>on {item.cluster_name}</span>
                   </div>
                   {item.reason && <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '6px' }}>{item.reason}</div>}
                   {item.proposed_command && (
-                    <code style={{ display: 'block', fontSize: '0.75rem', background: 'rgba(0,0,0,0.35)', padding: '6px 8px', borderRadius: '6px', color: '#93C5FD', wordBreak: 'break-all' }}>
+                    <code style={{ display: 'block', fontSize: '0.75rem', background: 'rgba(var(--rgb-black), 0.35)', padding: '6px 8px', borderRadius: '6px', color: 'var(--color-blue-300)', wordBreak: 'break-all' }}>
                       {item.proposed_command}
                     </code>
                   )}
@@ -221,8 +221,8 @@ export default function ApprovalsPage({ clusters = [], user = null, triggerToast
       {/* Per-Cluster Policy Configuration */}
       <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '22px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '14px' }}>
-          <Sliders size={18} color="#A78BFA" />
-          <h4 style={{ fontSize: '1rem', fontWeight: 700, color: '#FFFFFF', margin: 0 }}>
+          <Sliders size={18} color="var(--color-violet-400)" />
+          <h4 style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--color-white)', margin: 0 }}>
             Per-Cluster Remediation Policy
           </h4>
         </div>
@@ -236,7 +236,7 @@ export default function ApprovalsPage({ clusters = [], user = null, triggerToast
               <select
                 value={selectedClusterId}
                 onChange={(e) => setSelectedClusterId(e.target.value)}
-                style={{ width: '100%', padding: '9px 10px', borderRadius: '8px', background: 'rgba(15,23,42,0.7)', border: '1px solid var(--border-color)', color: '#FFFFFF' }}
+                style={{ width: '100%', padding: '9px 10px', borderRadius: '8px', background: 'rgba(var(--rgb-slate-900), 0.7)', border: '1px solid var(--border-color)', color: 'var(--color-white)' }}
               >
                 {clusters.map((c) => (
                   <option key={c.cluster_id} value={c.cluster_id}>{c.name}</option>
@@ -249,7 +249,7 @@ export default function ApprovalsPage({ clusters = [], user = null, triggerToast
               <select
                 value={policy.mode}
                 onChange={(e) => setPolicy({ ...policy, mode: e.target.value })}
-                style={{ width: '100%', padding: '9px 10px', borderRadius: '8px', background: 'rgba(15,23,42,0.7)', border: '1px solid var(--border-color)', color: '#FFFFFF' }}
+                style={{ width: '100%', padding: '9px 10px', borderRadius: '8px', background: 'rgba(var(--rgb-slate-900), 0.7)', border: '1px solid var(--border-color)', color: 'var(--color-white)' }}
               >
                 <option value="auto">auto (Execute automatically)</option>
                 <option value="approve">approve (Queue for approval)</option>
@@ -265,7 +265,7 @@ export default function ApprovalsPage({ clusters = [], user = null, triggerToast
                 max={100}
                 value={policy.max_actions_per_hour}
                 onChange={(e) => setPolicy({ ...policy, max_actions_per_hour: e.target.value })}
-                style={{ width: '100%', padding: '9px 10px', borderRadius: '8px', background: 'rgba(15,23,42,0.7)', border: '1px solid var(--border-color)', color: '#FFFFFF' }}
+                style={{ width: '100%', padding: '9px 10px', borderRadius: '8px', background: 'rgba(var(--rgb-slate-900), 0.7)', border: '1px solid var(--border-color)', color: 'var(--color-white)' }}
               />
             </div>
 
@@ -276,7 +276,7 @@ export default function ApprovalsPage({ clusters = [], user = null, triggerToast
                 value={nsInput}
                 onChange={(e) => setNsInput(e.target.value)}
                 placeholder="* or default, prod"
-                style={{ width: '100%', padding: '9px 10px', borderRadius: '8px', background: 'rgba(15,23,42,0.7)', border: '1px solid var(--border-color)', color: '#FFFFFF' }}
+                style={{ width: '100%', padding: '9px 10px', borderRadius: '8px', background: 'rgba(var(--rgb-slate-900), 0.7)', border: '1px solid var(--border-color)', color: 'var(--color-white)' }}
               />
             </div>
 
@@ -284,7 +284,7 @@ export default function ApprovalsPage({ clusters = [], user = null, triggerToast
               <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '8px', fontWeight: 600 }}>Allowed Actions</label>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
                 {ALL_ACTIONS.map((act) => (
-                  <label key={act} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem', color: '#E2E8F0', cursor: 'pointer', background: 'rgba(255,255,255,0.04)', padding: '6px 10px', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
+                  <label key={act} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem', color: 'var(--color-slate-200)', cursor: 'pointer', background: 'rgba(var(--rgb-white), 0.04)', padding: '6px 10px', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
                     <input
                       type="checkbox"
                       checked={(policy.allowed_actions || []).includes(act)}
@@ -303,9 +303,9 @@ export default function ApprovalsPage({ clusters = [], user = null, triggerToast
                 style={{
                   padding: '10px 18px',
                   borderRadius: '8px',
-                  background: isNonAdminUser ? 'rgba(148, 163, 184, 0.25)' : 'linear-gradient(135deg, #8B5CF6, #3B82F6)',
+                  background: isNonAdminUser ? 'rgba(var(--rgb-slate-400), 0.25)' : 'linear-gradient(135deg, var(--color-violet-500), var(--color-blue-500))',
                   border: 'none',
-                  color: '#FFFFFF',
+                  color: 'var(--color-white)',
                   fontWeight: 700,
                   fontSize: '0.85rem',
                   cursor: savingPolicy || isNonAdminUser ? 'not-allowed' : 'pointer',
@@ -327,24 +327,24 @@ export default function ApprovalsPage({ clusters = [], user = null, triggerToast
       {/* Recent Reviewed / Executed Actions */}
       {historyItems.length > 0 && (
         <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '22px' }}>
-          <h4 style={{ fontSize: '1rem', fontWeight: 700, color: '#FFFFFF', margin: '0 0 12px 0' }}>
+          <h4 style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--color-white)', margin: '0 0 12px 0' }}>
             Recent Remediation History ({historyItems.length})
           </h4>
           <div className="zq-stack-sm">
             {historyItems.slice(0, 15).map((item) => (
-              <div key={item.action_id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', padding: '10px 12px', borderRadius: '8px', background: 'rgba(255,255,255,0.02)', border: '1px solid var(--border-color)', fontSize: '0.82rem' }}>
+              <div key={item.action_id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', padding: '10px 12px', borderRadius: '8px', background: 'rgba(var(--rgb-white), 0.02)', border: '1px solid var(--border-color)', fontSize: '0.82rem' }}>
                 <div>
                   <div>
-                    <span style={{ fontWeight: 700, color: '#FFFFFF' }}>{item.namespace}/{item.pod_name}</span>
+                    <span style={{ fontWeight: 700, color: 'var(--color-white)' }}>{item.namespace}/{item.pod_name}</span>
                     <span style={{ color: 'var(--text-muted)', marginLeft: '8px' }}>{item.action_type}</span>
                     {item.rolled_back && (
-                      <span style={{ marginLeft: '8px', color: '#FBBF24', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                      <span style={{ marginLeft: '8px', color: 'var(--color-amber-400)', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                         <RotateCcw size={12} /> Auto-Rolled Back
                       </span>
                     )}
                   </div>
                   {item.verification_details && (
-                    <div style={{ fontSize: '0.74rem', color: '#93C5FD', marginTop: '4px', fontFamily: 'monospace' }}>
+                    <div style={{ fontSize: '0.74rem', color: 'var(--color-blue-300)', marginTop: '4px', fontFamily: 'monospace' }}>
                       {item.verification_details}
                     </div>
                   )}

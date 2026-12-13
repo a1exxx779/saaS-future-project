@@ -97,7 +97,7 @@ export default function MfaEnrollment({ authToken, onDone, onCancel }: MfaEnroll
             padding: '12px',
             userSelect: 'all',
             lineHeight: 1.6,
-            background: 'rgba(0,0,0,0.3)',
+            background: 'rgba(var(--rgb-black), 0.3)',
             borderRadius: '8px',
             fontFamily: 'var(--font-mono, monospace)',
           }}

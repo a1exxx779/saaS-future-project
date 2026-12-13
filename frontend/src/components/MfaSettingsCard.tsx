@@ -106,7 +106,7 @@ export default function MfaSettingsCard({ triggerToast }: MfaSettingsCardProps) 
           {newCodes && (
             <div style={{ marginBottom: '12px' }}>
               <p style={{ fontSize: 'var(--text-sm)' }}>New recovery codes (your old ones no longer work):</p>
-              <pre style={{ padding: '12px', background: 'rgba(0,0,0,0.3)', borderRadius: '8px', userSelect: 'all' }}>
+              <pre style={{ padding: '12px', background: 'rgba(var(--rgb-black), 0.3)', borderRadius: '8px', userSelect: 'all' }}>
                 {newCodes.join('\n')}
               </pre>
               <button type="button" className="btn btn-secondary" onClick={() => setNewCodes(null)}>

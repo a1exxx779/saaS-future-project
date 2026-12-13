@@ -308,7 +308,7 @@ export default function OrgAdminPage({ user, triggerToast }) {
     return (
       <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '28px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '10px' }}>
-          <Lock size={20} color="#F59E0B" />
+          <Lock size={20} color="var(--color-amber-500)" />
           <h2 style={{ fontSize: '1.3rem', margin: 0 }}>Organization Admin Console</h2>
         </div>
         <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>
@@ -337,12 +337,12 @@ export default function OrgAdminPage({ user, triggerToast }) {
       >
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <Users size={22} color="#8B5CF6" />
+            <Users size={22} color="var(--color-violet-500)" />
             <h2 style={{ fontSize: '1.35rem', fontWeight: 700, margin: 0 }}>Organization Admin Console</h2>
           </div>
           <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)', marginTop: '6px', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
             <span>Organization ID:</span>
-            <code style={{ background: 'rgba(139,92,246,0.15)', color: '#C4B5FD', padding: '2px 8px', borderRadius: '6px' }}>{orgId}</code>
+            <code style={{ background: 'rgba(var(--rgb-violet-500), 0.15)', color: 'var(--color-violet-300)', padding: '2px 8px', borderRadius: '6px' }}>{orgId}</code>
             <button
               type="button"
               className="btn btn-secondary"
@@ -362,7 +362,7 @@ export default function OrgAdminPage({ user, triggerToast }) {
       <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '22px 24px' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '14px' }}>
           <div className="zq-row">
-            <Shield size={18} color="#06B6D4" />
+            <Shield size={18} color="var(--color-cyan-500)" />
             <h3 style={{ fontSize: '1.08rem', margin: 0 }}>Organization Members ({members.length})</h3>
           </div>
           <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem', cursor: 'pointer' }}>
@@ -391,11 +391,11 @@ export default function OrgAdminPage({ user, triggerToast }) {
               {members.map((m) => {
                 const isSelf = m.id === user.id;
                 return (
-                  <tr key={m.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
+                  <tr key={m.id} style={{ borderBottom: '1px solid rgba(var(--rgb-white), 0.06)' }}>
                     <td style={{ padding: '10px 8px' }}>
                       <div style={{ fontWeight: 600 }}>
                         {m.full_name || m.email}{' '}
-                        {isSelf && <span style={{ fontSize: '0.72rem', color: '#22D3EE' }}>(You)</span>}
+                        {isSelf && <span style={{ fontSize: '0.72rem', color: 'var(--color-cyan-400)' }}>(You)</span>}
                       </div>
                       <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>{m.email}</div>
                     </td>
@@ -418,8 +418,8 @@ export default function OrgAdminPage({ user, triggerToast }) {
                         style={{
                           padding: '4px 10px',
                           fontSize: '0.76rem',
-                          borderColor: m.is_active ? 'rgba(16,185,129,0.4)' : 'rgba(239,68,68,0.4)',
-                          color: m.is_active ? '#34D399' : '#FCA5A5',
+                          borderColor: m.is_active ? 'rgba(var(--rgb-emerald-500), 0.4)' : 'rgba(var(--rgb-red-500), 0.4)',
+                          color: m.is_active ? 'var(--color-emerald-400)' : 'var(--color-red-300)',
                         }}
                         onClick={() => handleUpdateMember(m.id, { is_active: !m.is_active })}
                       >
@@ -427,7 +427,7 @@ export default function OrgAdminPage({ user, triggerToast }) {
                       </button>
                     </td>
                     <td style={{ padding: '10px 8px' }}>
-                      <span style={{ fontSize: '0.78rem', color: m.mfa_enabled ? '#34D399' : 'var(--text-muted)' }}>
+                      <span style={{ fontSize: '0.78rem', color: m.mfa_enabled ? 'var(--color-emerald-400)' : 'var(--text-muted)' }}>
                         {m.mfa_enabled ? 'On' : 'Off'}
                       </span>
                       {m.mfa_enabled && !isSelf && (
@@ -445,7 +445,7 @@ export default function OrgAdminPage({ user, triggerToast }) {
                       <button
                         type="button"
                         className="btn btn-secondary"
-                        style={{ padding: '5px 10px', fontSize: '0.78rem', color: '#FCA5A5' }}
+                        style={{ padding: '5px 10px', fontSize: '0.78rem', color: 'var(--color-red-300)' }}
                         disabled={isSelf}
                         title={isSelf ? 'Cannot remove your own account' : 'Remove member'}
                         onClick={() => handleRemoveMember(m)}
@@ -471,7 +471,7 @@ export default function OrgAdminPage({ user, triggerToast }) {
       {/* 2. Invitations Manager */}
       <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '22px 24px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '14px' }}>
-          <UserPlus size={18} color="#10B981" />
+          <UserPlus size={18} color="var(--color-emerald-500)" />
           <h3 style={{ fontSize: '1.08rem', margin: 0 }}>Invitations ({invites.length})</h3>
         </div>
 
@@ -516,8 +516,8 @@ export default function OrgAdminPage({ user, triggerToast }) {
         {newInviteToken && (
           <div
             style={{
-              background: 'rgba(16,185,129,0.12)',
-              border: '1px solid rgba(16,185,129,0.35)',
+              background: 'rgba(var(--rgb-emerald-500), 0.12)',
+              border: '1px solid rgba(var(--rgb-emerald-500), 0.35)',
               borderRadius: '10px',
               padding: '12px 14px',
               marginBottom: '16px',
@@ -529,7 +529,7 @@ export default function OrgAdminPage({ user, triggerToast }) {
             }}
           >
             <div style={{ fontSize: '0.84rem' }}>
-              <div style={{ fontWeight: 600, color: '#34D399', marginBottom: '4px' }}>
+              <div style={{ fontWeight: 600, color: 'var(--color-emerald-400)', marginBottom: '4px' }}>
                 One-Time Invite Token (shown once):
               </div>
               <code style={{ wordBreak: 'break-all' }}>{newInviteToken}</code>
@@ -559,11 +559,11 @@ export default function OrgAdminPage({ user, triggerToast }) {
               {invites.map((inv) => {
                 const isUsed = Boolean(inv.used_at);
                 return (
-                  <tr key={inv.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
+                  <tr key={inv.id} style={{ borderBottom: '1px solid rgba(var(--rgb-white), 0.06)' }}>
                     <td style={{ padding: '8px' }}>{inv.email || 'Any email'}</td>
                     <td style={{ padding: '8px' }}><code>{inv.role}</code></td>
                     <td style={{ padding: '8px' }}>
-                      <span style={{ color: isUsed ? '#9CA3AF' : '#34D399', fontWeight: 600 }}>
+                      <span style={{ color: isUsed ? 'var(--color-gray-400)' : 'var(--color-emerald-400)', fontWeight: 600 }}>
                         {isUsed ? 'Redeemed' : 'Active'}
                       </span>
                     </td>
@@ -573,7 +573,7 @@ export default function OrgAdminPage({ user, triggerToast }) {
                         <button
                           type="button"
                           className="btn btn-secondary"
-                          style={{ padding: '4px 9px', fontSize: '0.76rem', color: '#FCA5A5' }}
+                          style={{ padding: '4px 9px', fontSize: '0.76rem', color: 'var(--color-red-300)' }}
                           onClick={() => handleRevokeInvite(inv.id)}
                         >
                           Revoke
@@ -599,7 +599,7 @@ export default function OrgAdminPage({ user, triggerToast }) {
       <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '22px 24px' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px', flexWrap: 'wrap', gap: '8px' }}>
           <div className="zq-row">
-            <KeyRound size={18} color="#8B5CF6" />
+            <KeyRound size={18} color="var(--color-violet-500)" />
             <h3 style={{ fontSize: '1.08rem', margin: 0 }}>OpenID Connect (OIDC) Single Sign-On</h3>
           </div>
           <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.86rem', cursor: 'pointer' }}>
@@ -614,8 +614,8 @@ export default function OrgAdminPage({ user, triggerToast }) {
 
         <div
           style={{
-            background: 'rgba(139,92,246,0.08)',
-            border: '1px solid rgba(139,92,246,0.25)',
+            background: 'rgba(var(--rgb-violet-500), 0.08)',
+            border: '1px solid rgba(var(--rgb-violet-500), 0.25)',
             borderRadius: '10px',
             padding: '10px 14px',
             marginBottom: '16px',
@@ -746,9 +746,9 @@ export default function OrgAdminPage({ user, triggerToast }) {
               padding: '12px 14px',
               borderRadius: '10px',
               fontSize: '0.82rem',
-              background: oidcDiscovery.ok ? 'rgba(16,185,129,0.12)' : 'rgba(239,68,68,0.12)',
-              border: `1px solid ${oidcDiscovery.ok ? 'rgba(16,185,129,0.35)' : 'rgba(239,68,68,0.35)'}`,
-              color: oidcDiscovery.ok ? '#34D399' : '#FCA5A5',
+              background: oidcDiscovery.ok ? 'rgba(var(--rgb-emerald-500), 0.12)' : 'rgba(var(--rgb-red-500), 0.12)',
+              border: `1px solid ${oidcDiscovery.ok ? 'rgba(var(--rgb-emerald-500), 0.35)' : 'rgba(var(--rgb-red-500), 0.35)'}`,
+              color: oidcDiscovery.ok ? 'var(--color-emerald-400)' : 'var(--color-red-300)',
             }}
           >
             {oidcDiscovery.ok ? (

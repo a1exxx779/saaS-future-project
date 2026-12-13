@@ -138,15 +138,15 @@ export default function AlertsPage({
             width: '42px',
             height: '42px',
             borderRadius: '10px',
-            background: 'linear-gradient(135deg, #8B5CF6, #06B6D4)',
+            background: 'linear-gradient(135deg, var(--color-violet-500), var(--color-cyan-500))',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center'
           }}>
-            <Bell size={22} color="#FFFFFF" />
+            <Bell size={22} color="var(--color-white)" />
           </div>
           <div>
-            <h3 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#FFFFFF', margin: 0 }}>
+            <h3 style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--color-white)', margin: 0 }}>
               Alerting & Notifications
             </h3>
             <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', margin: '4px 0 0 0' }}>
@@ -170,8 +170,8 @@ export default function AlertsPage({
         }}>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '14px' }}>
-              <Volume2 size={18} color="#A78BFA" />
-              <h4 style={{ fontSize: '1rem', fontWeight: 700, color: '#FFFFFF', margin: 0 }}>
+              <Volume2 size={18} color="var(--color-violet-400)" />
+              <h4 style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--color-white)', margin: 0 }}>
                 1. Browser Sound Notifications
               </h4>
             </div>
@@ -188,9 +188,9 @@ export default function AlertsPage({
               style={{
                 width: '100%',
                 padding: '11px 14px',
-                background: '#0F172A',
+                background: 'var(--color-slate-900)',
                 border: '1px solid var(--border-color)',
-                color: '#FFFFFF',
+                color: 'var(--color-white)',
                 borderRadius: '8px',
                 marginBottom: '18px',
                 fontSize: '0.85rem'
@@ -207,7 +207,7 @@ export default function AlertsPage({
               className="btn btn-primary" 
               onClick={handleTestAlert}
               style={{
-                background: 'linear-gradient(135deg, #8B5CF6, #6366F1)',
+                background: 'linear-gradient(135deg, var(--color-violet-500), var(--color-indigo-500))',
                 fontSize: '0.82rem',
                 flex: 1,
                 justifyContent: 'center'
@@ -237,8 +237,8 @@ export default function AlertsPage({
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <Key size={18} color="#34D399" />
-              <h4 style={{ fontSize: '1rem', fontWeight: 700, color: '#FFFFFF', margin: 0 }}>
+              <Key size={18} color="var(--color-emerald-400)" />
+              <h4 style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--color-white)', margin: 0 }}>
                 3. Inbound Webhook Integrations (PagerDuty • Alertmanager • Opsgenie • Slack)
               </h4>
             </div>
@@ -310,13 +310,13 @@ export default function AlertsPage({
 
             {issuedIntg && (
               <div style={{
-                background: 'rgba(16, 185, 129, 0.1)',
-                border: '1px solid rgba(16, 185, 129, 0.35)',
+                background: 'rgba(var(--rgb-emerald-500), 0.1)',
+                border: '1px solid rgba(var(--rgb-emerald-500), 0.35)',
                 borderRadius: '10px',
                 padding: '12px 14px',
                 fontSize: '0.82rem'
               }}>
-                <div style={{ fontWeight: 700, color: '#6EE7B7', marginBottom: '6px' }}>
+                <div style={{ fontWeight: 700, color: 'var(--color-emerald-300)', marginBottom: '6px' }}>
                   One-Time Token Issued for {issuedIntg.name} ({issuedIntg.provider}) — copy now:
                 </div>
                 <div className="zq-code-row" style={{ marginBottom: '8px' }}>
@@ -327,7 +327,7 @@ export default function AlertsPage({
                     style={{ padding: '4px 10px', fontSize: '0.75rem' }}
                     onClick={() => copyIntegrationText(issuedIntg.webhook_token, 'tok')}
                   >
-                    {copiedIntgField === 'tok' ? <Check size={12} color="#34D399" /> : <Copy size={12} />}
+                    {copiedIntgField === 'tok' ? <Check size={12} color="var(--color-emerald-400)" /> : <Copy size={12} />}
                     <span>{copiedIntgField === 'tok' ? 'Copied' : 'Copy Token'}</span>
                   </button>
                 </div>
@@ -358,7 +358,7 @@ export default function AlertsPage({
                         <td style={{ fontWeight: 600 }}>{cfg.name}</td>
                         <td style={{ textTransform: 'uppercase', fontSize: '0.78rem', fontFamily: 'var(--font-mono)' }}>{cfg.provider}</td>
                         <td>
-                          <code style={{ fontSize: '0.75rem', color: '#93C5FD' }}>
+                          <code style={{ fontSize: '0.75rem', color: 'var(--color-blue-300)' }}>
                             {INBOUND_WEBHOOK_PATHS[cfg.provider] || '/api/v1/integrations/webhook'}
                           </code>
                         </td>
@@ -374,7 +374,7 @@ export default function AlertsPage({
                               type="button"
                               className="btn btn-secondary"
                               onClick={() => handleRevokeIntegration(cfg.id)}
-                              style={{ padding: '4px 10px', fontSize: '0.75rem', color: '#FCA5A5' }}
+                              style={{ padding: '4px 10px', fontSize: '0.75rem', color: 'var(--color-red-300)' }}
                             >
                               <Trash2 size={12} /> Revoke
                             </button>
@@ -392,7 +392,7 @@ export default function AlertsPage({
 
       {/* Integration Status Bar */}
       <div style={{
-        background: 'rgba(15, 23, 42, 0.6)',
+        background: 'rgba(var(--rgb-slate-900), 0.6)',
         border: '1px solid var(--border-color)',
         borderRadius: '12px',
         padding: '16px 20px',
@@ -402,8 +402,8 @@ export default function AlertsPage({
         flexWrap: 'wrap',
         gap: '14px'
       }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.85rem', color: '#E2E8F0', fontWeight: 600 }}>
-          <ShieldCheck size={16} color="#10B981" />
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.85rem', color: 'var(--color-slate-200)', fontWeight: 600 }}>
+          <ShieldCheck size={16} color="var(--color-emerald-500)" />
           <span>Live Notification Channels:</span>
         </div>
 
@@ -411,9 +411,9 @@ export default function AlertsPage({
           <span style={{
             padding: '4px 10px',
             borderRadius: '6px',
-            background: 'rgba(16, 185, 129, 0.15)',
-            border: '1px solid rgba(16, 185, 129, 0.3)',
-            color: '#34D399',
+            background: 'rgba(var(--rgb-emerald-500), 0.15)',
+            border: '1px solid rgba(var(--rgb-emerald-500), 0.3)',
+            color: 'var(--color-emerald-400)',
             display: 'inline-flex',
             alignItems: 'center',
             gap: '5px'
@@ -425,9 +425,9 @@ export default function AlertsPage({
           <span style={{
             padding: '4px 10px',
             borderRadius: '6px',
-            background: clusters && clusters.length > 0 ? 'rgba(59, 130, 246, 0.15)' : 'rgba(148, 163, 184, 0.1)',
-            border: `1px solid ${clusters && clusters.length > 0 ? 'rgba(59, 130, 246, 0.3)' : 'rgba(148, 163, 184, 0.2)'}`,
-            color: clusters && clusters.length > 0 ? '#60A5FA' : '#94A3B8'
+            background: clusters && clusters.length > 0 ? 'rgba(var(--rgb-blue-500), 0.15)' : 'rgba(var(--rgb-slate-400), 0.1)',
+            border: `1px solid ${clusters && clusters.length > 0 ? 'rgba(var(--rgb-blue-500), 0.3)' : 'rgba(var(--rgb-slate-400), 0.2)'}`,
+            color: clusters && clusters.length > 0 ? 'var(--color-blue-400)' : 'var(--color-slate-400)'
           }}>
             {clusters && clusters.length > 0 ? `🛡️ Fleet Scope: ${clusters.length} Cluster(s)` : '🛡️ Fleet Scope: 0 Clusters'}
           </span>

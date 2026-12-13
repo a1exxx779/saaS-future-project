@@ -97,7 +97,7 @@ export function ClusterDetailBanners({
 
       {healingLoading && (
         <div className="zq-banner zq-banner--info">
-          <Zap size={18} color="#60A5FA" className="spin" />
+          <Zap size={18} color="var(--color-blue-400)" className="spin" />
           <span>
             Dispatching remediation to <strong>{cluster.name}</strong>...
           </span>
@@ -113,14 +113,14 @@ export function ClusterDetailBanners({
                 {isScanFailed ? (
                   <XCircle size={20} color="var(--status-critical)" />
                 ) : (
-                  <Bot size={20} color="#C084FC" />
+                  <Bot size={20} color="var(--color-purple-400)" />
                 )}
                 <div>
                   <h4
                     style={{
                       margin: 0,
                       fontSize: 'var(--text-base)',
-                      color: isScanFailed ? 'var(--status-critical-fg)' : '#E9D5FF',
+                      color: isScanFailed ? 'var(--status-critical-fg)' : 'var(--color-purple-200)',
                       fontWeight: 700,
                     }}
                   >
@@ -128,7 +128,7 @@ export function ClusterDetailBanners({
                       ? 'Autonomous AI Scan Failed'
                       : `Autonomous AI Scan Completed (${aiScanResult.ai_provider || 'Built-in SRE Engine'})`}
                   </h4>
-                  <p style={{ margin: '4px 0 0 0', fontSize: 'var(--text-sm)', color: isScanFailed ? '#FECACA' : 'var(--status-offline-fg)' }}>
+                  <p style={{ margin: '4px 0 0 0', fontSize: 'var(--text-sm)', color: isScanFailed ? 'var(--color-red-200)' : 'var(--status-offline-fg)' }}>
                     {aiScanResult.message || aiScanResult.detail || aiScanResult.error_message}
                   </p>
                 </div>
@@ -165,7 +165,7 @@ export function ClusterDetailBanners({
                         {sr.queued_action_id ? `• Queued (#${sr.queued_action_id})` : ''}
                       </span>
                     </div>
-                    <div style={{ color: '#93C5FD' }}>
+                    <div style={{ color: 'var(--color-blue-300)' }}>
                       <strong>Root Cause:</strong> {sr.root_cause}
                     </div>
                     <div style={{ color: 'var(--text-code)', fontFamily: 'var(--font-mono)', marginTop: 'var(--space-1)' }}>
@@ -182,7 +182,7 @@ export function ClusterDetailBanners({
       {latestRemediation && (
         <div className="zq-banner--subtle zq-between">
           <div className="zq-row" style={{ fontSize: 'var(--text-xs)' }}>
-            <Activity size={16} color="#38BDF8" />
+            <Activity size={16} color="var(--color-sky-400)" />
             <div>
               <strong style={{ color: 'var(--text-primary)' }}>Latest fix:</strong>{' '}
               <span style={{ color: 'var(--status-offline-fg)', fontFamily: 'var(--font-mono)' }}>
@@ -262,7 +262,7 @@ export function ClusterDetailBanners({
                               ? 'Fix applied'
                               : `Fix not sent: ${healingResult.error_category || healingResult.policy_reason || 'Execution Error'}`}
                   </h4>
-                  <p style={{ margin: '4px 0 0 0', fontSize: 'var(--text-sm)', color: isPendingApproval || isManual ? '#FDE68A' : isOk ? '#E2E8F0' : '#FECACA' }}>
+                  <p style={{ margin: '4px 0 0 0', fontSize: 'var(--text-sm)', color: isPendingApproval || isManual ? 'var(--color-amber-200)' : isOk ? 'var(--color-slate-200)' : 'var(--color-red-200)' }}>
                     {healingResult.message || healingResult.policy_reason || healingResult.error_message}
                   </p>
                   {isPendingApproval && onNavigateApprovals && (
@@ -301,8 +301,8 @@ export function ClusterDetailBanners({
                   marginTop: 'var(--space-3)',
                   padding: 'var(--space-2) var(--space-3)',
                   borderRadius: 'var(--radius-xs)',
-                  background: isOk ? 'rgba(16, 185, 129, 0.15)' : 'rgba(59, 130, 246, 0.15)',
-                  color: isOk ? '#6EE7B7' : '#93C5FD',
+                  background: isOk ? 'rgba(var(--rgb-emerald-500), 0.15)' : 'rgba(var(--rgb-blue-500), 0.15)',
+                  color: isOk ? 'var(--color-emerald-300)' : 'var(--color-blue-300)',
                   fontSize: 'var(--text-xs)',
                   fontWeight: 600,
                 }}
@@ -326,11 +326,11 @@ export function ClusterDetailBanners({
                     marginBottom: '6px',
                   }}
                 >
-                  <Terminal size={14} color="#60A5FA" />
+                  <Terminal size={14} color="var(--color-blue-400)" />
                   <span>{isManual ? 'Command to run:' : 'Run this instead:'}</span>
                 </div>
                 <div className="zq-code-row">
-                  <code style={{ color: '#FDE68A' }}>{healingResult.suggested_fix}</code>
+                  <code style={{ color: 'var(--color-amber-200)' }}>{healingResult.suggested_fix}</code>
                   <button
                     type="button"
                     className="btn btn-secondary"
@@ -356,7 +356,7 @@ export function ClusterDetailBanners({
                   <span>{showRawStderr ? 'Hide' : 'View'} Raw K8s API Output</span>
                 </button>
                 {showRawStderr && (
-                  <pre className="zq-log-pre" style={{ marginTop: 'var(--space-2)', padding: '10px 14px', background: 'rgba(0,0,0,0.85)', borderRadius: 'var(--radius-xs)' }}>
+                  <pre className="zq-log-pre" style={{ marginTop: 'var(--space-2)', padding: '10px 14px', background: 'rgba(var(--rgb-black), 0.85)', borderRadius: 'var(--radius-xs)' }}>
                     {healingResult.raw_stderr}
                   </pre>
                 )}

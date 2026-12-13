@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "check:bundle": "node scripts/check-bundle-budget.mjs",
-    "check:styles": "node scripts/check-inline-styles.mjs"
+    "check:styles": "node scripts/check-inline-styles.mjs",
+    "check:colors": "node scripts/check-hardcoded-colors.mjs"
   },
   "dependencies": {
     "@xterm/addon-fit": "^0.11.0",

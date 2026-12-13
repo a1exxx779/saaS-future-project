@@ -34,7 +34,7 @@ export default function NamespacesView({ clusters = [] }) {
 
       {allNamespaces.length === 0 ? (
         <div style={{ textAlign: 'center', padding: '50px 20px', color: 'var(--text-muted)' }}>
-          <ShieldCheck size={36} color="#10B981" style={{ margin: '0 auto 12px', display: 'block' }} />
+          <ShieldCheck size={36} color="var(--color-emerald-500)" style={{ margin: '0 auto 12px', display: 'block' }} />
           No active cluster namespaces detected. Connect a Kubernetes cluster or start the agent.
         </div>
       ) : (
@@ -48,9 +48,9 @@ export default function NamespacesView({ clusters = [] }) {
                 style={{
                   padding: '14px 16px',
                   borderRadius: '10px',
-                  background: selectedNamespace === ns.name ? 'rgba(139, 92, 246, 0.15)' : 'rgba(0,0,0,0.2)',
+                  background: selectedNamespace === ns.name ? 'rgba(var(--rgb-violet-500), 0.15)' : 'rgba(var(--rgb-black), 0.2)',
                   border: `1px solid ${selectedNamespace === ns.name ? 'var(--accent-purple)' : 'var(--border-color)'}`,
-                  color: selectedNamespace === ns.name ? '#FFFFFF' : 'var(--text-secondary)',
+                  color: selectedNamespace === ns.name ? 'var(--color-white)' : 'var(--text-secondary)',
                   textAlign: 'left',
                   cursor: 'pointer',
                   display: 'flex',
@@ -72,10 +72,10 @@ export default function NamespacesView({ clusters = [] }) {
             const current = allNamespaces.find(n => n.name === selectedNamespace) || allNamespaces[0];
             if (!current) return null;
             return (
-              <div style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '24px' }}>
-                <h4 style={{ fontSize: '1.2rem', color: '#FFFFFF', marginBottom: '16px' }}>Namespace: {current.name}</h4>
+              <div style={{ background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '24px' }}>
+                <h4 style={{ fontSize: '1.2rem', color: 'var(--color-white)', marginBottom: '16px' }}>Namespace: {current.name}</h4>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '16px' }}>
-                  <div style={{ background: 'rgba(255,255,255,0.03)', padding: '16px', borderRadius: '8px' }}>
+                  <div style={{ background: 'rgba(var(--rgb-white), 0.03)', padding: '16px', borderRadius: '8px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--accent-cyan)', marginBottom: '8px' }}>
                       <Cpu size={18} />
                       <span style={{ fontSize: '0.85rem', fontWeight: 600 }}>CPU Usage & Limit</span>
@@ -83,8 +83,8 @@ export default function NamespacesView({ clusters = [] }) {
                     <div style={{ fontSize: '1.4rem', fontWeight: 800 }}>{current.cpuUsage}</div>
                     <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Requested: {current.cpuRequest}</div>
                   </div>
-                  <div style={{ background: 'rgba(255,255,255,0.03)', padding: '16px', borderRadius: '8px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#FBBF24', marginBottom: '8px' }}>
+                  <div style={{ background: 'rgba(var(--rgb-white), 0.03)', padding: '16px', borderRadius: '8px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--color-amber-400)', marginBottom: '8px' }}>
                       <HardDrive size={18} />
                       <span style={{ fontSize: '0.85rem', fontWeight: 600 }}>RAM Usage & Limit</span>
                     </div>

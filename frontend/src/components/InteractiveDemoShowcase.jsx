@@ -13,6 +13,7 @@ export default function InteractiveDemoShowcase({ onClose }) {
       tagline: "Multi-Cluster Observability in One View",
       description: "See every Kubernetes cluster you connect orbiting in a live 3D WebGL starfield. Beams connect clusters to the core and change color with each cluster's health state.",
       highlightColor: "var(--accent-cyan)",
+      highlightRgb: "var(--rgb-cyan-500)",
       badge: "Real-Time 3D Starfield",
       points: [
         "Interactive 3D camera rotation and zoom controls",
@@ -26,6 +27,7 @@ export default function InteractiveDemoShowcase({ onClose }) {
       tagline: "Instant Root-Cause Diagnostics & Rolling Fixes",
       description: "When pod crashes strike (OOMKilled, CrashLoopBackOff, ImagePullBackOff), ZELQORA's AI engine diagnoses root causes in milliseconds and generates copyable 1-liner remediation commands or triggers automated rolling rollouts.",
       highlightColor: "var(--accent-purple)",
+      highlightRgb: "var(--rgb-violet-500)",
       badge: "Autonomous Remediation",
       points: [
         "Rolling restarts and memory limit adjustments, with a note on whether users will notice",
@@ -38,7 +40,8 @@ export default function InteractiveDemoShowcase({ onClose }) {
       title: "3. Incident Siren Sentinel & Web Audio API",
       tagline: "Procedural Sci-Fi Synthesizer & Visual Emergency Strobes",
       description: "Experience ambient operational awareness with procedural Web Audio API synthesized audio profiles (Witty DevOps, Executive Summary, Standard SRE) and ambient edge red pulsing sirens during critical production outages.",
-      highlightColor: "#EF4444",
+      highlightColor: "var(--color-red-500)",
+      highlightRgb: "var(--rgb-red-500)",
       badge: "Ambient Siren Sentinel",
       points: [
         "Synthesized in-browser audio without external MP3 files",
@@ -51,7 +54,8 @@ export default function InteractiveDemoShowcase({ onClose }) {
       title: "4. Live In-Browser Kubernetes Web Terminal",
       tagline: "Secure Read-Only Diagnostic CLI at Your Fingertips",
       description: "Directly execute safe diagnostic kubectl commands (`kubectl get pods`, `kubectl top nodes`, `kubectl logs`) in an authentic cyberpunk terminal emulator with command history navigation and syntax highlighting.",
-      highlightColor: "#10B981",
+      highlightColor: "var(--color-emerald-500)",
+      highlightRgb: "var(--rgb-emerald-500)",
       badge: "Sandboxed Web Terminal",
       points: [
         "Read-only ServiceAccount RBAC protection",
@@ -86,23 +90,23 @@ export default function InteractiveDemoShowcase({ onClose }) {
       ariaLabel="Interactive Feature Demo"
       overlayStyle={{ backdropFilter: 'blur(16px)', zIndex: 4500 }}
       contentStyle={{
-        background: '#070A12',
+        background: 'var(--color-ink-950)',
         border: `1px solid ${current.highlightColor}`,
-        boxShadow: `0 0 50px ${current.highlightColor}33`,
+        boxShadow: `0 0 50px rgba(${current.highlightRgb}, 0.2)`,
         borderRadius: '24px',
         padding: '0',
         overflow: 'hidden',
         transition: 'all 0.3s ease'
       }}
       headerStyle={{
-        background: '#0F172A',
+        background: 'var(--color-slate-900)',
         padding: '16px 24px',
         borderBottom: '1px solid var(--border-color)',
         marginBottom: 0
       }}
       headerContent={(
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <span className="badge" style={{ background: `${current.highlightColor}22`, color: current.highlightColor, border: `1px solid ${current.highlightColor}55`, fontWeight: 700 }}>
+          <span className="badge" style={{ background: `rgba(${current.highlightRgb}, 0.133)`, color: current.highlightColor, border: `1px solid rgba(${current.highlightRgb}, 0.333)`, fontWeight: 700 }}>
             {current.badge}
           </span>
           <span style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
@@ -117,7 +121,7 @@ export default function InteractiveDemoShowcase({ onClose }) {
           <div style={{ fontSize: '0.85rem', fontWeight: 700, color: current.highlightColor, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '6px' }}>
             {current.tagline}
           </div>
-          <h2 style={{ fontSize: '1.6rem', fontWeight: 800, color: '#FFFFFF', marginBottom: '14px' }}>
+          <h2 style={{ fontSize: '1.6rem', fontWeight: 800, color: 'var(--color-white)', marginBottom: '14px' }}>
             {current.title}
           </h2>
           <p style={{ fontSize: '0.95rem', color: 'var(--text-secondary)', lineHeight: '1.6', marginBottom: '24px' }}>
@@ -125,11 +129,11 @@ export default function InteractiveDemoShowcase({ onClose }) {
           </p>
 
           {/* Interactive Feature Highlights */}
-          <div style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid var(--border-color)', borderRadius: '14px', padding: '20px', marginBottom: '28px' }}>
-            <h4 style={{ fontSize: '0.9rem', color: '#FFFFFF', marginBottom: '12px' }}>Key Capabilities:</h4>
+          <div style={{ background: 'rgba(var(--rgb-white), 0.03)', border: '1px solid var(--border-color)', borderRadius: '14px', padding: '20px', marginBottom: '28px' }}>
+            <h4 style={{ fontSize: '0.9rem', color: 'var(--color-white)', marginBottom: '12px' }}>Key Capabilities:</h4>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
               {current.points.map((pt, i) => (
-                <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.88rem', color: '#F8FAFC' }}>
+                <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.88rem', color: 'var(--color-slate-50)' }}>
                   <CheckCircle size={16} color={current.highlightColor} />
                   <span>{pt}</span>
                 </div>
@@ -147,7 +151,7 @@ export default function InteractiveDemoShowcase({ onClose }) {
                   flex: 1,
                   height: '6px',
                   borderRadius: '3px',
-                  background: activeSlide === idx ? current.highlightColor : 'rgba(255,255,255,0.15)',
+                  background: activeSlide === idx ? current.highlightColor : 'rgba(var(--rgb-white), 0.15)',
                   cursor: 'pointer',
                   transition: 'background 0.3s ease'
                 }}
@@ -171,7 +175,7 @@ export default function InteractiveDemoShowcase({ onClose }) {
               <button 
                 className="btn btn-primary" 
                 onClick={nextSlide}
-                style={{ background: `linear-gradient(135deg, ${current.highlightColor}, #3B82F6)`, color: '#FFFFFF', padding: '10px 18px' }}
+                style={{ background: `linear-gradient(135deg, ${current.highlightColor}, var(--color-blue-500))`, color: 'var(--color-white)', padding: '10px 18px' }}
               >
                 <span>{activeSlide === slides.length - 1 ? 'Enter Dashboard' : 'Next Feature'}</span>
                 <ArrowRight size={16} />

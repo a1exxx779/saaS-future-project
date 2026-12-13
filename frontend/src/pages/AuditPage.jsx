@@ -123,12 +123,12 @@ export default function AuditPage() {
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            borderColor: chainStatus.valid ? 'rgba(16,185,129,0.4)' : 'rgba(239,68,68,0.5)',
-            background: chainStatus.valid ? 'rgba(16,185,129,0.08)' : 'rgba(239,68,68,0.1)',
+            borderColor: chainStatus.valid ? 'rgba(var(--rgb-emerald-500), 0.4)' : 'rgba(var(--rgb-red-500), 0.5)',
+            background: chainStatus.valid ? 'rgba(var(--rgb-emerald-500), 0.08)' : 'rgba(var(--rgb-red-500), 0.1)',
             fontSize: '0.82rem',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: chainStatus.valid ? '#34d399' : '#fca5a5' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: chainStatus.valid ? 'var(--color-emerald-400)' : 'var(--color-red-300)' }}>
             {chainStatus.valid ? <CheckCircle2 size={16} /> : <AlertTriangle size={16} />}
             <strong>{chainStatus.valid ? 'SHA-256 Hash Chain Verified' : 'Hash Chain Tampering Detected'}</strong>
             <span style={{ opacity: 0.85 }}>— {chainStatus.message}</span>
@@ -142,7 +142,7 @@ export default function AuditPage() {
       )}
 
       {error && (
-        <div className="panel" style={{ padding: 16, borderColor: '#ef4444', color: '#fca5a5', marginBottom: 16 }}>
+        <div className="panel" style={{ padding: 16, borderColor: 'var(--color-red-500)', color: 'var(--color-red-300)', marginBottom: 16 }}>
           {error}
         </div>
       )}
@@ -150,7 +150,7 @@ export default function AuditPage() {
       <div className="panel" style={{ padding: 0, overflowX: 'auto' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
           <thead>
-            <tr style={{ textAlign: 'left', borderBottom: '1px solid var(--border-color, #27272a)' }}>
+            <tr style={{ textAlign: 'left', borderBottom: '1px solid var(--border-color, var(--color-zinc-800))' }}>
               <th style={{ padding: '10px 12px' }}>Timestamp</th>
               <th style={{ padding: '10px 12px' }}>Action</th>
               <th style={{ padding: '10px 12px' }}>Actor</th>
@@ -176,7 +176,7 @@ export default function AuditPage() {
               </tr>
             ) : (
               logs.map((entry) => (
-                <tr key={entry.id} style={{ borderBottom: '1px solid var(--border-color, #27272a)' }}>
+                <tr key={entry.id} style={{ borderBottom: '1px solid var(--border-color, var(--color-zinc-800))' }}>
                   <td style={{ padding: '9px 12px', whiteSpace: 'nowrap', opacity: 0.8 }}>{entry.created_at}</td>
                   <td style={{ padding: '9px 12px', fontFamily: 'monospace' }}>{entry.action}</td>
                   <td style={{ padding: '9px 12px' }}>{entry.actor_email || entry.actor_id || 'system'}</td>
@@ -187,8 +187,8 @@ export default function AuditPage() {
                         padding: '2px 8px',
                         borderRadius: 4,
                         fontSize: '0.75rem',
-                        background: entry.result === 'SUCCESS' || entry.result === 'COMPLETED' ? 'rgba(16,185,129,0.15)' : 'rgba(239,68,68,0.15)',
-                        color: entry.result === 'SUCCESS' || entry.result === 'COMPLETED' ? '#34d399' : '#f87171',
+                        background: entry.result === 'SUCCESS' || entry.result === 'COMPLETED' ? 'rgba(var(--rgb-emerald-500), 0.15)' : 'rgba(var(--rgb-red-500), 0.15)',
+                        color: entry.result === 'SUCCESS' || entry.result === 'COMPLETED' ? 'var(--color-emerald-400)' : 'var(--color-red-400)',
                       }}
                     >
                       {entry.result}

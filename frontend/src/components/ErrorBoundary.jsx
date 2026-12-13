@@ -39,52 +39,52 @@ export default class ErrorBoundary extends Component {
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          background: this.props.isModal ? 'rgba(15, 23, 42, 0.95)' : '#070A12',
+          background: this.props.isModal ? 'rgba(var(--rgb-slate-900), 0.95)' : 'var(--color-ink-950)',
           padding: '24px',
           fontFamily: "'Inter', sans-serif",
-          color: '#F8FAFC'
+          color: 'var(--color-slate-50)'
         }}>
           <div style={{
             maxWidth: '520px',
             width: '100%',
-            background: '#0B0F19',
-            border: '1px solid rgba(239, 68, 68, 0.4)',
+            background: 'var(--color-ink-850)',
+            border: '1px solid rgba(var(--rgb-red-500), 0.4)',
             borderRadius: '16px',
             padding: '28px',
-            boxShadow: '0 0 40px rgba(239, 68, 68, 0.15)',
+            boxShadow: '0 0 40px rgba(var(--rgb-red-500), 0.15)',
             textAlign: 'center'
           }}>
             <div style={{
               width: '54px',
               height: '54px',
               borderRadius: '14px',
-              background: 'rgba(239, 68, 68, 0.15)',
-              border: '1px solid rgba(239, 68, 68, 0.4)',
+              background: 'rgba(var(--rgb-red-500), 0.15)',
+              border: '1px solid rgba(var(--rgb-red-500), 0.4)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               margin: '0 auto 18px auto'
             }}>
-              <AlertTriangle size={28} color="#EF4444" />
+              <AlertTriangle size={28} color="var(--color-red-500)" />
             </div>
 
-            <h3 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#FFFFFF', margin: '0 0 8px 0' }}>
+            <h3 style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--color-white)', margin: '0 0 8px 0' }}>
               Fault Isolated by ZELQORA Guard
             </h3>
 
-            <p style={{ fontSize: '0.85rem', color: '#94A3B8', margin: '0 0 20px 0', lineHeight: 1.5 }}>
+            <p style={{ fontSize: '0.85rem', color: 'var(--color-slate-400)', margin: '0 0 20px 0', lineHeight: 1.5 }}>
               A UI component encountered an unexpected state. The application state has been safely contained without crashing the telemetry engine.
             </p>
 
             {this.state.error && (
               <div style={{
-                background: 'rgba(0, 0, 0, 0.4)',
-                border: '1px solid rgba(255, 255, 255, 0.08)',
+                background: 'rgba(var(--rgb-black), 0.4)',
+                border: '1px solid rgba(var(--rgb-white), 0.08)',
                 borderRadius: '8px',
                 padding: '12px',
                 fontSize: '0.75rem',
                 fontFamily: 'monospace',
-                color: '#FCA5A5',
+                color: 'var(--color-red-300)',
                 textAlign: 'left',
                 marginBottom: '20px',
                 maxHeight: '120px',
@@ -101,9 +101,9 @@ export default class ErrorBoundary extends Component {
                   display: 'flex',
                   alignItems: 'center',
                   gap: '6px',
-                  background: 'rgba(255, 255, 255, 0.1)',
-                  border: '1px solid rgba(255, 255, 255, 0.2)',
-                  color: '#FFFFFF',
+                  background: 'rgba(var(--rgb-white), 0.1)',
+                  border: '1px solid rgba(var(--rgb-white), 0.2)',
+                  color: 'var(--color-white)',
                   padding: '10px 18px',
                   borderRadius: '8px',
                   fontWeight: 600,
@@ -121,9 +121,9 @@ export default class ErrorBoundary extends Component {
                   display: 'flex',
                   alignItems: 'center',
                   gap: '6px',
-                  background: 'linear-gradient(135deg, #06B6D4, #3B82F6)',
+                  background: 'linear-gradient(135deg, var(--color-cyan-500), var(--color-blue-500))',
                   border: 'none',
-                  color: '#FFFFFF',
+                  color: 'var(--color-white)',
                   padding: '10px 18px',
                   borderRadius: '8px',
                   fontWeight: 700,

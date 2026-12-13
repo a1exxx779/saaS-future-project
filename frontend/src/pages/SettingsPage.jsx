@@ -381,15 +381,15 @@ export default function SettingsPage({
             width: '42px',
             height: '42px',
             borderRadius: '10px',
-            background: 'linear-gradient(135deg, #3B82F6, #8B5CF6)',
+            background: 'linear-gradient(135deg, var(--color-blue-500), var(--color-violet-500))',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center'
           }}>
-            <Settings size={22} color="#FFFFFF" />
+            <Settings size={22} color="var(--color-white)" />
           </div>
           <div>
-            <h3 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#FFFFFF', margin: 0 }}>
+            <h3 style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--color-white)', margin: 0 }}>
               Organization & Telemetry Settings
             </h3>
             <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', margin: '4px 0 0 0' }}>
@@ -406,8 +406,8 @@ export default function SettingsPage({
         {/* CARD 1: Custom Enterprise AI Key & Model */}
         <div style={{
           background: 'var(--bg-card)',
-          border: '1px solid rgba(139, 92, 246, 0.35)',
-          boxShadow: '0 0 30px rgba(139, 92, 246, 0.1)',
+          border: '1px solid rgba(var(--rgb-violet-500), 0.35)',
+          boxShadow: '0 0 30px rgba(var(--rgb-violet-500), 0.1)',
           borderRadius: '16px',
           padding: '24px',
           display: 'flex',
@@ -417,17 +417,17 @@ export default function SettingsPage({
           <div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <Bot size={20} color="#C084FC" />
-                <h4 style={{ fontSize: '1.05rem', fontWeight: 700, color: '#FFFFFF', margin: 0 }}>
+                <Bot size={20} color="var(--color-purple-400)" />
+                <h4 style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--color-white)', margin: 0 }}>
                   Bring Your Own AI (Enterprise Key)
                 </h4>
               </div>
-              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '0.8rem', color: '#A78BFA' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '0.8rem', color: 'var(--color-violet-400)' }}>
                 <input 
                   type="checkbox" 
                   checked={aiEnabled} 
                   onChange={(e) => setAiEnabled(e.target.checked)} 
-                  style={{ accentColor: '#8B5CF6' }}
+                  style={{ accentColor: 'var(--color-violet-500)' }}
                 />
                 <span>Enable Custom AI</span>
               </label>
@@ -439,8 +439,8 @@ export default function SettingsPage({
 
             {/* Autonomous Closed-Loop Self-Heal Toggle */}
             <div style={{
-              background: aiAutoHeal ? 'rgba(16, 185, 129, 0.1)' : 'rgba(255, 255, 255, 0.04)',
-              border: `1px solid ${aiAutoHeal ? 'rgba(16, 185, 129, 0.35)' : 'rgba(255, 255, 255, 0.1)'}`,
+              background: aiAutoHeal ? 'rgba(var(--rgb-emerald-500), 0.1)' : 'rgba(var(--rgb-white), 0.04)',
+              border: `1px solid ${aiAutoHeal ? 'rgba(var(--rgb-emerald-500), 0.35)' : 'rgba(var(--rgb-white), 0.1)'}`,
               borderRadius: '10px',
               padding: '10px 14px',
               marginBottom: '14px',
@@ -450,8 +450,8 @@ export default function SettingsPage({
               gap: '12px'
             }}>
               <div>
-                <div style={{ fontSize: '0.82rem', fontWeight: 700, color: aiAutoHeal ? '#34D399' : '#E2E8F0', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <Zap size={14} color={aiAutoHeal ? '#10B981' : '#94A3B8'} />
+                <div style={{ fontSize: '0.82rem', fontWeight: 700, color: aiAutoHeal ? 'var(--color-emerald-400)' : 'var(--color-slate-200)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <Zap size={14} color={aiAutoHeal ? 'var(--color-emerald-500)' : 'var(--color-slate-400)'} />
                   <span>Autonomous Closed-Loop Auto-Heal</span>
                 </div>
                 <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)', marginTop: '2px' }}>
@@ -462,7 +462,7 @@ export default function SettingsPage({
                 type="checkbox"
                 checked={aiAutoHeal}
                 onChange={(e) => setAiAutoHeal(e.target.checked)}
-                style={{ accentColor: '#10B981', width: '16px', height: '16px', cursor: 'pointer' }}
+                style={{ accentColor: 'var(--color-emerald-500)', width: '16px', height: '16px', cursor: 'pointer' }}
               />
             </div>
 
@@ -476,7 +476,7 @@ export default function SettingsPage({
                   value={aiProvider}
                   aria-label="AI provider"
                   onChange={(e) => handleProviderChange(e.target.value)}
-                  style={{ width: '100%', padding: '9px 12px', background: '#0F172A', border: '1px solid var(--border-color)', color: '#FFFFFF', borderRadius: '8px', fontSize: '0.82rem' }}
+                  style={{ width: '100%', padding: '9px 12px', background: 'var(--color-slate-900)', border: '1px solid var(--border-color)', color: 'var(--color-white)', borderRadius: '8px', fontSize: '0.82rem' }}
                 >
                   {AI_PROVIDERS.map((p) => (
                     <option key={p.id} value={p.id}>{p.option}</option>
@@ -496,7 +496,7 @@ export default function SettingsPage({
                     style={{
                       background: 'transparent',
                       border: 'none',
-                      color: '#C084FC',
+                      color: 'var(--color-purple-400)',
                       fontSize: '0.72rem',
                       cursor: (loadingModels || needsKey) ? 'not-allowed' : 'pointer',
                       display: 'flex',
@@ -521,7 +521,7 @@ export default function SettingsPage({
                         setAiModel(e.target.value);
                       }
                     }}
-                    style={{ width: '100%', padding: '9px 12px', background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', color: '#A7F3D0', borderRadius: '8px', fontSize: '0.82rem', fontFamily: 'monospace' }}
+                    style={{ width: '100%', padding: '9px 12px', background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', color: 'var(--color-emerald-200)', borderRadius: '8px', fontSize: '0.82rem', fontFamily: 'monospace' }}
                   >
                     {availableModels.map((m) => (
                       <option key={m} value={m}>
@@ -536,7 +536,7 @@ export default function SettingsPage({
                     value={aiModel}
                     onChange={(e) => setAiModel(e.target.value)}
                     placeholder={aiProvider === 'azure_openai' ? 'Your deployment name' : (providerPreset.defaultModel || 'Model id')}
-                    style={{ width: '100%', padding: '9px 12px', background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', color: '#A7F3D0', borderRadius: '8px', fontSize: '0.82rem', fontFamily: 'monospace' }}
+                    style={{ width: '100%', padding: '9px 12px', background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', color: 'var(--color-emerald-200)', borderRadius: '8px', fontSize: '0.82rem', fontFamily: 'monospace' }}
                   />
                 )}
                 <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '6px' }}>
@@ -546,9 +546,9 @@ export default function SettingsPage({
                       type="button"
                       onClick={() => setAiModel(preset)}
                       style={{
-                        background: aiModel === preset ? 'rgba(139, 92, 246, 0.3)' : 'rgba(255, 255, 255, 0.05)',
-                        border: `1px solid ${aiModel === preset ? '#A78BFA' : 'rgba(255, 255, 255, 0.1)'}`,
-                        color: aiModel === preset ? '#EDE9FE' : '#94A3B8',
+                        background: aiModel === preset ? 'rgba(var(--rgb-violet-500), 0.3)' : 'rgba(var(--rgb-white), 0.05)',
+                        border: `1px solid ${aiModel === preset ? 'var(--color-violet-400)' : 'rgba(var(--rgb-white), 0.1)'}`,
+                        color: aiModel === preset ? 'var(--color-violet-100)' : 'var(--color-slate-400)',
                         fontSize: '0.7rem',
                         padding: '2px 7px',
                         borderRadius: '4px',
@@ -575,7 +575,7 @@ export default function SettingsPage({
                 onChange={(e) => setAiBaseUrl(e.target.value)}
                 readOnly={providerPreset.fixedBaseUrl}
                 placeholder={providerPreset.baseUrlPlaceholder}
-                style={{ width: '100%', padding: '9px 12px', background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', color: '#FFFFFF', borderRadius: '8px', fontSize: '0.82rem', fontFamily: 'monospace' }}
+                style={{ width: '100%', padding: '9px 12px', background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', color: 'var(--color-white)', borderRadius: '8px', fontSize: '0.82rem', fontFamily: 'monospace' }}
               />
               {providerPreset.fixedBaseUrl && (
                 <p className="zq-field-hint">Claude is only called at Anthropic&apos;s own endpoint.</p>
@@ -597,7 +597,7 @@ export default function SettingsPage({
                   value={aiApiKey}
                   onChange={(e) => setAiApiKey(e.target.value)}
                   placeholder={providerPreset.keyPlaceholder}
-                  style={{ width: '100%', padding: '9px 40px 9px 12px', background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', color: '#F8FAFC', borderRadius: '8px', fontSize: '0.82rem', fontFamily: 'monospace' }}
+                  style={{ width: '100%', padding: '9px 40px 9px 12px', background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', color: 'var(--color-slate-50)', borderRadius: '8px', fontSize: '0.82rem', fontFamily: 'monospace' }}
                 />
                 <button
                   type="button"
@@ -619,9 +619,9 @@ export default function SettingsPage({
                 display: 'flex',
                 alignItems: 'center',
                 gap: '8px',
-                background: verifyStatus.success ? 'rgba(16, 185, 129, 0.12)' : 'rgba(239, 68, 68, 0.12)',
-                border: `1px solid ${verifyStatus.success ? 'rgba(16, 185, 129, 0.3)' : 'rgba(239, 68, 68, 0.3)'}`,
-                color: verifyStatus.success ? '#34D399' : '#FCA5A5'
+                background: verifyStatus.success ? 'rgba(var(--rgb-emerald-500), 0.12)' : 'rgba(var(--rgb-red-500), 0.12)',
+                border: `1px solid ${verifyStatus.success ? 'rgba(var(--rgb-emerald-500), 0.3)' : 'rgba(var(--rgb-red-500), 0.3)'}`,
+                color: verifyStatus.success ? 'var(--color-emerald-400)' : 'var(--color-red-300)'
               }}>
                 {verifyStatus.success ? <Check size={16} /> : <AlertCircle size={16} />}
                 <span>{verifyStatus.message}</span>
@@ -634,7 +634,7 @@ export default function SettingsPage({
               className="btn btn-secondary"
               onClick={handleVerifyAI}
               disabled={verifying}
-              style={{ flex: 1, justifyContent: 'center', borderColor: 'rgba(139, 92, 246, 0.4)', color: '#C084FC', fontSize: '0.82rem' }}
+              style={{ flex: 1, justifyContent: 'center', borderColor: 'rgba(var(--rgb-violet-500), 0.4)', color: 'var(--color-purple-400)', fontSize: '0.82rem' }}
             >
               <Zap size={14} />
               <span>{verifying ? "Testing..." : "Verify AI Key"}</span>
@@ -643,7 +643,7 @@ export default function SettingsPage({
             <button
               className="btn btn-primary"
               onClick={handleSaveAI}
-              style={{ background: 'linear-gradient(135deg, #8B5CF6, #06B6D4)', fontSize: '0.82rem' }}
+              style={{ background: 'linear-gradient(135deg, var(--color-violet-500), var(--color-cyan-500))', fontSize: '0.82rem' }}
             >
               <Sparkles size={14} />
               <span>Save AI Settings</span>
@@ -654,8 +654,8 @@ export default function SettingsPage({
         {/* CARD GITOPS: Plug & Play GitOps Sentinel Settings */}
         <div style={{
           background: 'var(--bg-card)',
-          border: '1px solid rgba(6, 182, 212, 0.35)',
-          boxShadow: '0 0 30px rgba(6, 182, 212, 0.1)',
+          border: '1px solid rgba(var(--rgb-cyan-500), 0.35)',
+          boxShadow: '0 0 30px rgba(var(--rgb-cyan-500), 0.1)',
           borderRadius: '16px',
           padding: '24px',
           display: 'flex',
@@ -668,8 +668,8 @@ export default function SettingsPage({
                 width: '36px',
                 height: '36px',
                 borderRadius: '8px',
-                background: 'linear-gradient(135deg, rgba(6, 182, 212, 0.25), rgba(139, 92, 246, 0.25))',
-                border: '1px solid rgba(6, 182, 212, 0.4)',
+                background: 'linear-gradient(135deg, rgba(var(--rgb-cyan-500), 0.25), rgba(var(--rgb-violet-500), 0.25))',
+                border: '1px solid rgba(var(--rgb-cyan-500), 0.4)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center'
@@ -677,7 +677,7 @@ export default function SettingsPage({
                 <GitBranch size={20} color="var(--accent-cyan)" />
               </div>
               <div>
-                <h4 style={{ fontSize: '1.05rem', fontWeight: 700, color: '#FFFFFF', margin: 0 }}>
+                <h4 style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--color-white)', margin: 0 }}>
                   Plug & Play GitOps Sentinel Target
                 </h4>
                 <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '2px 0 0 0' }}>
@@ -700,7 +700,7 @@ export default function SettingsPage({
                 placeholder="e.g. https://github.com/my-org/k8s-manifests"
                 value={gitopsRepoUrl}
                 onChange={(e) => setGitopsRepoUrl(e.target.value)}
-                style={{ width: '100%', padding: '9px 12px', background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', color: '#A7F3D0', borderRadius: '8px', fontSize: '0.82rem', fontFamily: 'monospace' }}
+                style={{ width: '100%', padding: '9px 12px', background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', color: 'var(--color-emerald-200)', borderRadius: '8px', fontSize: '0.82rem', fontFamily: 'monospace' }}
               />
             </div>
 
@@ -714,7 +714,7 @@ export default function SettingsPage({
                 placeholder="k8s/overlays/production"
                 value={gitopsManifestPath}
                 onChange={(e) => setGitopsManifestPath(e.target.value)}
-                style={{ width: '100%', padding: '9px 12px', background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', color: '#F8FAFC', borderRadius: '8px', fontSize: '0.82rem', fontFamily: 'monospace' }}
+                style={{ width: '100%', padding: '9px 12px', background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', color: 'var(--color-slate-50)', borderRadius: '8px', fontSize: '0.82rem', fontFamily: 'monospace' }}
               />
             </div>
 
@@ -726,7 +726,7 @@ export default function SettingsPage({
                 <select
                   value={gitopsTargetBranch}
                   onChange={(e) => setGitopsTargetBranch(e.target.value)}
-                  style={{ width: '100%', padding: '9px 12px', background: '#0F172A', border: '1px solid var(--border-color)', color: '#FFFFFF', borderRadius: '8px', fontSize: '0.82rem' }}
+                  style={{ width: '100%', padding: '9px 12px', background: 'var(--color-slate-900)', border: '1px solid var(--border-color)', color: 'var(--color-white)', borderRadius: '8px', fontSize: '0.82rem' }}
                 >
                   {gitopsAvailableBranches.map(b => (
                     <option key={b} value={b}>{b}</option>
@@ -743,7 +743,7 @@ export default function SettingsPage({
                   placeholder="ghp_******************** (Optional)"
                   value={gitopsAuthToken}
                   onChange={(e) => setGitopsAuthToken(e.target.value)}
-                  style={{ width: '100%', padding: '9px 12px', background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', color: '#F8FAFC', borderRadius: '8px', fontSize: '0.82rem', fontFamily: 'monospace' }}
+                  style={{ width: '100%', padding: '9px 12px', background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', color: 'var(--color-slate-50)', borderRadius: '8px', fontSize: '0.82rem', fontFamily: 'monospace' }}
                 />
               </div>
             </div>
@@ -753,7 +753,7 @@ export default function SettingsPage({
             className="btn btn-primary"
             onClick={handleSaveGitOps}
             disabled={savingGitops}
-            style={{ width: '100%', justifyContent: 'center', background: 'linear-gradient(135deg, #06B6D4, #3B82F6)', fontSize: '0.82rem', padding: '10px' }}
+            style={{ width: '100%', justifyContent: 'center', background: 'linear-gradient(135deg, var(--color-cyan-500), var(--color-blue-500))', fontSize: '0.82rem', padding: '10px' }}
           >
             {savingGitops ? <RefreshCw size={14} className="spin" /> : <Plug size={14} />}
             <span>{savingGitops ? "Connecting to Git Remote..." : "🔌 Connect & Discover Remote Branches"}</span>
@@ -763,8 +763,8 @@ export default function SettingsPage({
         {/* CARD 2: Security & Retention Settings */}
         <div className="zq-stack-lg">
           {/* Prometheus & Loki Observability Context Enrichment */}
-          <div style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '20px' }}>
-            <div style={{ fontSize: '0.9rem', fontWeight: 700, color: '#FFFFFF', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <div style={{ background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '20px' }}>
+            <div style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--color-white)', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '8px' }}>
               <Zap size={16} color="var(--accent-cyan)" />
               Prometheus & Loki AI Diagnosis Context
             </div>
@@ -772,7 +772,7 @@ export default function SettingsPage({
               Enrich AI root-cause diagnosis with live PromQL metrics (CPU rate, working-set RAM, restarts) and LogQL historical container logs.
             </p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '12px' }}>
-              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.8rem', color: '#E2E8F0' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.8rem', color: 'var(--color-slate-200)' }}>
                 <input type="checkbox" checked={promEnabled} onChange={(e) => setPromEnabled(e.target.checked)} />
                 <span>Enable Prometheus Context (`PromQL`)</span>
               </label>
@@ -782,18 +782,18 @@ export default function SettingsPage({
                   placeholder="https://prometheus.example.com"
                   value={promUrl}
                   onChange={(e) => setPromUrl(e.target.value)}
-                  style={{ padding: '8px 10px', background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', color: '#A7F3D0', borderRadius: '8px', fontSize: '0.8rem', fontFamily: 'monospace' }}
+                  style={{ padding: '8px 10px', background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', color: 'var(--color-emerald-200)', borderRadius: '8px', fontSize: '0.8rem', fontFamily: 'monospace' }}
                 />
                 <input
                   type="password"
                   placeholder="Bearer Token (Optional)"
                   value={promToken}
                   onChange={(e) => setPromToken(e.target.value)}
-                  style={{ padding: '8px 10px', background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', color: '#F8FAFC', borderRadius: '8px', fontSize: '0.8rem', fontFamily: 'monospace' }}
+                  style={{ padding: '8px 10px', background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', color: 'var(--color-slate-50)', borderRadius: '8px', fontSize: '0.8rem', fontFamily: 'monospace' }}
                 />
               </div>
 
-              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.8rem', color: '#E2E8F0', marginTop: '4px' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.8rem', color: 'var(--color-slate-200)', marginTop: '4px' }}>
                 <input type="checkbox" checked={lokiEnabled} onChange={(e) => setLokiEnabled(e.target.checked)} />
                 <span>Enable Grafana Loki Context (`LogQL`)</span>
               </label>
@@ -803,14 +803,14 @@ export default function SettingsPage({
                   placeholder="https://loki.example.com"
                   value={lokiUrl}
                   onChange={(e) => setLokiUrl(e.target.value)}
-                  style={{ padding: '8px 10px', background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', color: '#A7F3D0', borderRadius: '8px', fontSize: '0.8rem', fontFamily: 'monospace' }}
+                  style={{ padding: '8px 10px', background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', color: 'var(--color-emerald-200)', borderRadius: '8px', fontSize: '0.8rem', fontFamily: 'monospace' }}
                 />
                 <input
                   type="password"
                   placeholder="Bearer Token (Optional)"
                   value={lokiToken}
                   onChange={(e) => setLokiToken(e.target.value)}
-                  style={{ padding: '8px 10px', background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', color: '#F8FAFC', borderRadius: '8px', fontSize: '0.8rem', fontFamily: 'monospace' }}
+                  style={{ padding: '8px 10px', background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', color: 'var(--color-slate-50)', borderRadius: '8px', fontSize: '0.8rem', fontFamily: 'monospace' }}
                 />
               </div>
 
@@ -822,7 +822,7 @@ export default function SettingsPage({
                   max={1440}
                   value={obsWindowMin}
                   onChange={(e) => setObsWindowMin(Number(e.target.value))}
-                  style={{ width: '74px', padding: '6px 10px', background: '#0F172A', border: '1px solid var(--border-color)', color: '#FFFFFF', borderRadius: '8px', fontSize: '0.8rem' }}
+                  style={{ width: '74px', padding: '6px 10px', background: 'var(--color-slate-900)', border: '1px solid var(--border-color)', color: 'var(--color-white)', borderRadius: '8px', fontSize: '0.8rem' }}
                 />
                 <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>Max Logs:</span>
                 <input
@@ -831,7 +831,7 @@ export default function SettingsPage({
                   max={200}
                   value={obsMaxLogLines}
                   onChange={(e) => setObsMaxLogLines(Number(e.target.value))}
-                  style={{ width: '70px', padding: '6px 10px', background: '#0F172A', border: '1px solid var(--border-color)', color: '#FFFFFF', borderRadius: '8px', fontSize: '0.8rem' }}
+                  style={{ width: '70px', padding: '6px 10px', background: 'var(--color-slate-900)', border: '1px solid var(--border-color)', color: 'var(--color-white)', borderRadius: '8px', fontSize: '0.8rem' }}
                 />
                 <button
                   type="button"
@@ -856,23 +856,23 @@ export default function SettingsPage({
           </div>
 
           {/* Agent Secret Token Policy */}
-          <div style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '20px' }}>
-            <div style={{ fontSize: '0.9rem', fontWeight: 700, color: '#FFFFFF', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <div style={{ background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '20px' }}>
+            <div style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--color-white)', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '8px' }}>
               <Key size={16} color="var(--accent-purple)" />
               Per-Cluster Dynamic Agent Tokens (`X-Zelqora-Agent-Token`)
             </div>
             <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '10px', lineHeight: 1.5 }}>
               Global master tokens are disabled for zero-trust security. Every cluster receives a unique SHA-256 hashed dynamic agent token upon registration.
             </p>
-            <div style={{ padding: '10px 12px', background: 'rgba(139, 92, 246, 0.08)', border: '1px solid rgba(139, 92, 246, 0.25)', borderRadius: '8px', fontSize: '0.76rem', color: '#DDD6FE' }}>
+            <div style={{ padding: '10px 12px', background: 'rgba(var(--rgb-violet-500), 0.08)', border: '1px solid rgba(var(--rgb-violet-500), 0.25)', borderRadius: '8px', fontSize: '0.76rem', color: 'var(--color-violet-200)' }}>
               To view or rotate a cluster&apos;s agent token, open <strong>Clusters → Inspect → Agent Token</strong>.
             </div>
           </div>
 
           {/* Data Retention & Purge Policy */}
-          <div style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '20px' }}>
-            <div style={{ fontSize: '0.9rem', fontWeight: 700, color: '#FFFFFF', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <Trash2 size={16} color="#EF4444" />
+          <div style={{ background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '20px' }}>
+            <div style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--color-white)', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <Trash2 size={16} color="var(--color-red-500)" />
               Metrics Retention & Database Cleanup
             </div>
             <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '12px' }}>
@@ -882,27 +882,27 @@ export default function SettingsPage({
               <select 
                 value={retentionDays} 
                 onChange={(e) => setRetentionDays(Number(e.target.value))}
-                style={{ padding: '8px 12px', background: '#0F172A', border: '1px solid var(--border-color)', color: '#FFFFFF', borderRadius: '8px', fontSize: '0.85rem' }}
+                style={{ padding: '8px 12px', background: 'var(--color-slate-900)', border: '1px solid var(--border-color)', color: 'var(--color-white)', borderRadius: '8px', fontSize: '0.85rem' }}
               >
                 <option value={7}>Retain 7 Days</option>
                 <option value={14}>Retain 14 Days</option>
                 <option value={30}>Retain 30 Days</option>
               </select>
-              <button className="btn btn-secondary" onClick={handlePurgeMetrics} style={{ borderColor: 'rgba(239, 68, 68, 0.4)', color: '#FCA5A5' }}>
+              <button className="btn btn-secondary" onClick={handlePurgeMetrics} style={{ borderColor: 'rgba(var(--rgb-red-500), 0.4)', color: 'var(--color-red-300)' }}>
                 Purge Stale Metrics
               </button>
               <button
                 type="button"
                 className="btn btn-secondary"
                 onClick={handleExportBackup}
-                style={{ borderColor: 'rgba(59, 130, 246, 0.4)', color: '#93C5FD', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                style={{ borderColor: 'rgba(var(--rgb-blue-500), 0.4)', color: 'var(--color-blue-300)', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
               >
                 <Download size={14} />
                 <span>Export Backup (.json)</span>
               </button>
               <label
                 className="btn btn-secondary"
-                style={{ borderColor: 'rgba(16, 185, 129, 0.4)', color: '#6EE7B7', display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}
+                style={{ borderColor: 'rgba(var(--rgb-emerald-500), 0.4)', color: 'var(--color-emerald-300)', display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}
               >
                 <span>Import Backup (.json)</span>
                 <input type="file" accept=".json,application/json" onChange={handleImportBackup} style={{ display: 'none' }} />
@@ -911,8 +911,8 @@ export default function SettingsPage({
           </div>
 
           {/* Organization Info Box */}
-          <div style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '20px' }}>
-            <div style={{ fontSize: '0.9rem', fontWeight: 700, color: '#FFFFFF', marginBottom: '14px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <div style={{ background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '20px' }}>
+            <div style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--color-white)', marginBottom: '14px', display: 'flex', alignItems: 'center', gap: '8px' }}>
               <Shield size={16} color="var(--accent-cyan)" />
               Organization Security & Owner
             </div>
