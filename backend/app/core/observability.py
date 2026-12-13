@@ -253,16 +253,21 @@ def init_opentelemetry(app: Any, *, engine: Any = None, span_processor: Any = No
             # One span per request, not one per chunk sent or received.
             exclude_spans=["receive", "send"],
         )
-        if engine is not None:
+    except Exception as exc:
+        logger.warning("OpenTelemetry requested but could not be initialized: %s", exc)
+        return False
+
+    if engine is not None:
+        # Requests stay traced if the database instrumentation can't load.
+        try:
             from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
 
             # Statements are recorded with their placeholders, never the values.
             SQLAlchemyInstrumentor().instrument(engine=engine, tracer_provider=provider, enable_commenter=False)
-        logger.info("OpenTelemetry tracing enabled for %s", service_name)
-        return True
-    except Exception as exc:
-        logger.warning("OpenTelemetry requested but could not be initialized: %s", exc)
-        return False
+        except Exception as exc:
+            logger.warning("OpenTelemetry: database queries are not traced: %s", exc)
+    logger.info("OpenTelemetry tracing enabled for %s", service_name)
+    return True
 
 
 def shutdown_opentelemetry() -> None:

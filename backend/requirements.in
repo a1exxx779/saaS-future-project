@@ -25,3 +25,5 @@ opentelemetry-sdk>=1.30.0
 opentelemetry-exporter-otlp-proto-http>=1.30.0
 opentelemetry-instrumentation-fastapi>=0.51b0
 opentelemetry-instrumentation-sqlalchemy>=0.51b0
+# Its import loads SQLAlchemy's asyncio module, which needs greenlet (not installed by SQLAlchemy 2.1 itself).
+greenlet>=3.0
