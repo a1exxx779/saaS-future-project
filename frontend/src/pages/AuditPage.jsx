@@ -68,8 +68,9 @@ export default function AuditPage() {
 
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <Filter size={14} />
+            <Filter size={14} aria-hidden="true" />
             <select
+              aria-label="Filter by action"
               value={actionFilter}
               onChange={(e) => setActionFilter(e.target.value)}
               className="btn btn-secondary"

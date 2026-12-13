@@ -276,7 +276,7 @@ export default function AiChatWindow({
               color: 'var(--text-muted)'
             }}>
               <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <Terminal size={12} color="var(--color-violet-400)" /> {isK8sAction ? '⚡ Proposed K8s Remediation' : 'bash command'}
+                <Terminal size={12} color="var(--color-violet-400)" /> {isK8sAction ? <><span aria-hidden="true">⚡</span> Proposed K8s Remediation</> : 'bash command'}
               </span>
               <button
                 onClick={() => handleCopy(cleanCode, codeId)}
@@ -324,7 +324,7 @@ export default function AiChatWindow({
                 {isApproved ? (
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--color-emerald-400)', fontSize: '0.78rem', fontWeight: 600 }}>
                     <CheckCircle2 size={15} color="var(--color-emerald-500)" />
-                    <span>✅ Authorized by Engineer • Remediation dispatched!</span>
+                    <span><span aria-hidden="true">✅</span> Authorized by Engineer • Remediation dispatched!</span>
                   </div>
                 ) : isFailed ? (
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--color-red-400)', fontSize: '0.78rem', fontWeight: 600 }}>
@@ -334,7 +334,7 @@ export default function AiChatWindow({
                 ) : isDismissed ? (
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-muted)', fontSize: '0.76rem' }}>
                     <XCircle size={14} color="var(--color-slate-400)" />
-                    <span>🚫 Action Dismissed • Zero changes dispatched to cluster infrastructure.</span>
+                    <span><span aria-hidden="true">🚫</span> Action Dismissed • Zero changes dispatched to cluster infrastructure.</span>
                   </div>
                 ) : (
                   <>
@@ -380,7 +380,7 @@ export default function AiChatWindow({
                         }}
                       >
                         {isExecuting ? <RefreshCw size={13} className="spin" /> : <Zap size={13} />}
-                        <span>{isExecuting ? 'Dispatching Fix...' : '✓ Approve & 1-Click Self-Heal'}</span>
+                        <span>{isExecuting ? 'Dispatching Fix...' : <><span aria-hidden="true">✓</span> Approve & 1-Click Self-Heal</>}</span>
                       </button>
 
                       <button

@@ -205,7 +205,7 @@ export function ClusterSecurityTab({
             border: '1px solid rgba(var(--rgb-green-500), 0.4)'
           }}>
             <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--color-green-400)', marginBottom: '6px' }}>
-              🔑 Newly Issued Plaintext Token (Copy now — not stored in plaintext):
+              <span aria-hidden="true">🔑</span> Newly Issued Plaintext Token (Copy now — not stored in plaintext):
             </div>
             <div style={{
               background: 'rgba(var(--rgb-black), 0.6)',

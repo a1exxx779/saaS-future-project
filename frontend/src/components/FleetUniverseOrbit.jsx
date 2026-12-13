@@ -8,6 +8,7 @@ import InUniverseClusterHUD from './InUniverseClusterHUD';
 import ClusterCombobox from './ClusterCombobox';
 import { hasOpenModal } from './Modal';
 import { soundFx } from '../utils/audioFx';
+import { activatableProps } from '../utils/a11y';
 
 export default function FleetUniverseOrbit({ clusters, searchQuery, onSelectCluster }) {
   const [is3DMode, setIs3DMode] = useState(false);
@@ -346,7 +347,7 @@ export default function FleetUniverseOrbit({ clusters, searchQuery, onSelectClus
           title="Toggle 2D Orbit / 3D Starfield"
         >
           {is3DMode ? <Orbit size={14} /> : <Sparkles size={14} />}
-          <span>{is3DMode ? '2D Orbit' : '🚀 3D Starfield'}</span>
+          <span>{is3DMode ? '2D Orbit' : <><span aria-hidden="true">🚀</span> 3D Starfield</>}</span>
         </button>
 
         <button 
@@ -459,7 +460,7 @@ export default function FleetUniverseOrbit({ clusters, searchQuery, onSelectClus
             return (
               <div 
                 key={c.cluster_id || c.name} 
-                onClick={() => handleClusterClick(c)}
+                {...activatableProps(() => handleClusterClick(c))}
                 onMouseEnter={() => setHoveredClusterId(c.cluster_id || c.name)}
                 onMouseLeave={() => setHoveredClusterId(null)}
                 style={{

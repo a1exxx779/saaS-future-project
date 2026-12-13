@@ -33,7 +33,7 @@ export default function PodsPage({ clusters = [] }: PodsPageProps) {
           {issues.length === 0 ? (
             <tr>
               <td colSpan={6} className="zq-empty-cell">
-                🟢 Zero failing pods across all connected clusters.
+                <span aria-hidden="true">🟢</span> Zero failing pods across all connected clusters.
               </td>
             </tr>
           ) : (

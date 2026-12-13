@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef, useEffect } from 'react';
+import React, { useState, useMemo, useRef, useEffect, useId } from 'react';
 import { 
   Search, 
   HelpCircle, 
@@ -17,6 +17,7 @@ import {
   ArrowRight
 } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
+import { activatableProps } from '../utils/a11y';
 import { helmInstallCommand, standaloneAgentCommand, tokenSecretCommand } from '../utils/agentInstall';
 
 const FAQ_DATA = [
@@ -286,6 +287,7 @@ export default function FaqPage({ onOpenCopilot, onOpenDocs }) {
   const [copiedCodeId, setCopiedCodeId] = useState(null);
   const [isComboboxOpen, setIsComboboxOpen] = useState(false);
   const [focusedIndex, setFocusedIndex] = useState(-1);
+  const suggestionsId = useId();
 
   const comboboxRef = useRef(null);
 
@@ -477,6 +479,12 @@ export default function FaqPage({ onOpenCopilot, onOpenDocs }) {
               setFocusedIndex(-1);
             }}
             onKeyDown={handleKeyDown}
+            role="combobox"
+            aria-label="Search the FAQ"
+            aria-autocomplete="list"
+            aria-expanded={isComboboxOpen && suggestions.length > 0}
+            aria-controls={suggestionsId}
+            aria-activedescendant={isComboboxOpen && focusedIndex >= 0 && focusedIndex < suggestions.length ? `${suggestionsId}-${focusedIndex}` : undefined}
             style={{
               width: '100%',
               padding: '12px 14px 12px 42px',
@@ -528,9 +536,13 @@ export default function FaqPage({ onOpenCopilot, onOpenDocs }) {
               <div style={{ padding: '6px 12px', fontSize: '0.72rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', borderBottom: '1px solid rgba(var(--rgb-white), 0.06)' }}>
                 Matching Questions ({suggestions.length}) • Press Enter or Click to Jump
               </div>
+              <div id={suggestionsId} role="listbox" aria-label="Matching questions">
               {suggestions.map((faq, idx) => (
                 <div
                   key={faq.id}
+                  id={`${suggestionsId}-${idx}`}
+                  role="option"
+                  aria-selected={focusedIndex === idx}
                   onClick={() => handleSelectSuggestion(faq)}
                   onMouseEnter={() => setFocusedIndex(idx)}
                   style={{
@@ -557,6 +569,7 @@ export default function FaqPage({ onOpenCopilot, onOpenDocs }) {
                   </div>
                 </div>
               ))}
+              </div>
             </div>
           )}
         </div>
@@ -655,7 +668,9 @@ export default function FaqPage({ onOpenCopilot, onOpenDocs }) {
               >
                 {/* Accordion Header */}
                 <div 
-                  onClick={() => toggleAccordion(faq.id)}
+                  {...activatableProps(() => toggleAccordion(faq.id))}
+                  aria-expanded={isExpanded}
+                  aria-controls={`faq-answer-${faq.id}`}
                   style={{
                     padding: '18px 24px',
                     display: 'flex',
@@ -708,7 +723,7 @@ export default function FaqPage({ onOpenCopilot, onOpenDocs }) {
 
                 {/* Accordion Body */}
                 {isExpanded && (
-                  <div style={{
+                  <div id={`faq-answer-${faq.id}`} style={{
                     padding: '0 24px 24px 24px',
                     borderTop: '1px solid rgba(var(--rgb-white), 0.05)',
                     paddingTop: '18px',
@@ -828,7 +843,7 @@ export default function FaqPage({ onOpenCopilot, onOpenDocs }) {
                         alignItems: 'center',
                         gap: '10px'
                       }}>
-                        <span style={{ fontSize: '1rem' }}>💡</span>
+                        <span aria-hidden="true" style={{ fontSize: '1rem' }}>💡</span>
                         <span>{faq.tip}</span>
                       </div>
                     )}

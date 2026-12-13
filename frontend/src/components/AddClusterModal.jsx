@@ -498,7 +498,7 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
             marginBottom: '16px'
           }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem', fontWeight: 700, color: 'var(--accent-purple)' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem', fontWeight: 700, color: 'var(--accent-purple-text)' }}>
                 <Sparkles size={15} />
                 <span>Discovered Local Kube Contexts ({discoveredClusters.length})</span>
               </div>
@@ -540,8 +540,8 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
 
         <form onSubmit={handleSubmit}>
           <div className="form-group">
-            <label className="form-label">Cluster Display Name</label>
-            <input 
+            <label htmlFor="addcluster-cluster-display-name" className="form-label">Cluster Display Name</label>
+            <input id="addcluster-cluster-display-name" 
               type="text" 
               className="form-input" 
               placeholder="e.g. Production EKS US-East" 
@@ -552,8 +552,8 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
           </div>
 
           <div className="form-group">
-            <label className="form-label">Cloud Provider / Distribution</label>
-            <select 
+            <label htmlFor="addcluster-cloud-provider-distribution" className="form-label">Cloud Provider / Distribution</label>
+            <select id="addcluster-cloud-provider-distribution" 
               className="form-input" 
               value={provider} 
               onChange={(e) => setProvider(e.target.value)}
@@ -643,7 +643,7 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
                       <div style={{ marginLeft: '24px', color: 'var(--text-secondary)' }}>{validationResult.error}</div>
                       {validationResult.suggestion && (
                         <div style={{ marginLeft: '24px', color: 'var(--color-yellow-300)', fontSize: '0.78rem', marginTop: '2px' }}>
-                          💡 <em>{validationResult.suggestion}</em>
+                          <span aria-hidden="true">💡</span> <em>{validationResult.suggestion}</em>
                         </div>
                       )}
                     </div>
@@ -662,7 +662,7 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
               padding: '14px',
               marginBottom: '16px'
             }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--accent-purple)', fontWeight: 700, fontSize: '0.88rem', marginBottom: '8px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--accent-purple-text)', fontWeight: 700, fontSize: '0.88rem', marginBottom: '8px' }}>
                 <Terminal size={18} />
                 <span>Zero-Config Outbound Push Agent</span>
               </div>
@@ -705,7 +705,7 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
               </div>
 
               <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '8px' }}>
-                ✨ As soon as you run the command inside your cluster, Zelqora will auto-stream live node and pod metrics to your dashboard in real-time.
+                <span aria-hidden="true">✨</span> As soon as you run the command inside your cluster, Zelqora will auto-stream live node and pod metrics to your dashboard in real-time.
               </p>
             </div>
           )}
@@ -755,7 +755,7 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
                 onClick={() => { onClose(); onOpenDocs(); }}
                 style={{ background: 'transparent', border: 'none', color: 'var(--color-purple-400)', fontSize: '0.82rem', cursor: 'pointer', textDecoration: 'underline' }}
               >
-                📖 View Agent & RBAC Docs
+                <span aria-hidden="true">📖</span> View Agent & RBAC Docs
               </button>
             ) : <div />}
 

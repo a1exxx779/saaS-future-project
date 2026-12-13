@@ -460,6 +460,7 @@ export default function SettingsPage({
               </div>
               <input
                 type="checkbox"
+                aria-label="Autonomous closed-loop auto-heal"
                 checked={aiAutoHeal}
                 onChange={(e) => setAiAutoHeal(e.target.checked)}
                 style={{ accentColor: 'var(--color-emerald-500)', width: '16px', height: '16px', cursor: 'pointer' }}
@@ -602,6 +603,7 @@ export default function SettingsPage({
                 <button
                   type="button"
                   onClick={() => setShowKey(!showKey)}
+                  aria-label={showKey ? 'Hide API key' : 'Show API key'}
                   style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}
                 >
                   {showKey ? <EyeOff size={15} /> : <Eye size={15} />}
@@ -706,10 +708,10 @@ export default function SettingsPage({
 
             {/* Target Branch, Manifest Path & Personal Access Token */}
             <div style={{ marginBottom: '12px' }}>
-              <label style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: 600 }}>
+              <label htmlFor="settings-manifest-kustomize-helm-subdirectory-pat" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: 600 }}>
                 Manifest / Kustomize / Helm Subdirectory Path
               </label>
-              <input
+              <input id="settings-manifest-kustomize-helm-subdirectory-pat"
                 type="text"
                 placeholder="k8s/overlays/production"
                 value={gitopsManifestPath}
@@ -720,10 +722,10 @@ export default function SettingsPage({
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '16px' }}>
               <div>
-                <label style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: 600 }}>
+                <label htmlFor="settings-target-branch" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: 600 }}>
                   Target Branch
                 </label>
-                <select
+                <select id="settings-target-branch"
                   value={gitopsTargetBranch}
                   onChange={(e) => setGitopsTargetBranch(e.target.value)}
                   style={{ width: '100%', padding: '9px 12px', background: 'var(--color-slate-900)', border: '1px solid var(--border-color)', color: 'var(--color-white)', borderRadius: '8px', fontSize: '0.82rem' }}
@@ -735,10 +737,10 @@ export default function SettingsPage({
               </div>
 
               <div>
-                <label style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: 600 }}>
+                <label htmlFor="settings-personal-access-token-pat" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: 600 }}>
                   Personal Access Token (PAT)
                 </label>
-                <input 
+                <input id="settings-personal-access-token-pat" 
                   type="password"
                   placeholder="ghp_******************** (Optional)"
                   value={gitopsAuthToken}
@@ -756,7 +758,7 @@ export default function SettingsPage({
             style={{ width: '100%', justifyContent: 'center', background: 'linear-gradient(135deg, var(--color-cyan-500), var(--color-blue-500))', fontSize: '0.82rem', padding: '10px' }}
           >
             {savingGitops ? <RefreshCw size={14} className="spin" /> : <Plug size={14} />}
-            <span>{savingGitops ? "Connecting to Git Remote..." : "🔌 Connect & Discover Remote Branches"}</span>
+            <span>{savingGitops ? "Connecting to Git Remote..." : <><span aria-hidden="true">🔌</span> Connect & Discover Remote Branches</>}</span>
           </button>
         </div>
 
@@ -818,6 +820,7 @@ export default function SettingsPage({
                 <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>Window (min):</span>
                 <input
                   type="number"
+                  aria-label="Window (minutes)"
                   min={1}
                   max={1440}
                   value={obsWindowMin}
@@ -827,6 +830,7 @@ export default function SettingsPage({
                 <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>Max Logs:</span>
                 <input
                   type="number"
+                  aria-label="Max log lines"
                   min={5}
                   max={200}
                   value={obsMaxLogLines}
@@ -880,6 +884,7 @@ export default function SettingsPage({
             </p>
             <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
               <select 
+                aria-label="Retention period"
                 value={retentionDays} 
                 onChange={(e) => setRetentionDays(Number(e.target.value))}
                 style={{ padding: '8px 12px', background: 'var(--color-slate-900)', border: '1px solid var(--border-color)', color: 'var(--color-white)', borderRadius: '8px', fontSize: '0.85rem' }}

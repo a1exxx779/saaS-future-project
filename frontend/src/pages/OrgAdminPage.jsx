@@ -401,6 +401,7 @@ export default function OrgAdminPage({ user, triggerToast }) {
                     </td>
                     <td style={{ padding: '10px 8px' }}>
                       <select
+                        aria-label={`Role of ${m.full_name || m.email}`}
                         className="form-input"
                         style={{ width: '130px', padding: '5px 8px', fontSize: '0.82rem' }}
                         value={m.role}
@@ -490,16 +491,16 @@ export default function OrgAdminPage({ user, triggerToast }) {
             />
           </div>
           <div>
-            <label className="form-label">Assigned Role</label>
-            <select className="form-input" value={inviteRole} onChange={(e) => setInviteRole(e.target.value)}>
+            <label htmlFor="orgadmin-assigned-role" className="form-label">Assigned Role</label>
+            <select id="orgadmin-assigned-role" className="form-input" value={inviteRole} onChange={(e) => setInviteRole(e.target.value)}>
               <option value="viewer">viewer</option>
               <option value="operator">operator</option>
               <option value="admin">admin</option>
             </select>
           </div>
           <div>
-            <label className="form-label">Expires (hours)</label>
-            <input
+            <label htmlFor="orgadmin-expires-hours" className="form-label">Expires (hours)</label>
+            <input id="orgadmin-expires-hours"
               type="number"
               min={1}
               max={720}
@@ -653,8 +654,8 @@ export default function OrgAdminPage({ user, triggerToast }) {
             />
           </div>
           <div>
-            <label className="form-label">Issuer URL (Discovery Base)</label>
-            <input
+            <label htmlFor="orgadmin-issuer-url-discovery-base" className="form-label">Issuer URL (Discovery Base)</label>
+            <input id="orgadmin-issuer-url-discovery-base"
               type="url"
               className="form-input"
               placeholder="https://login.microsoftonline.com/<tenant>/v2.0"
@@ -663,8 +664,8 @@ export default function OrgAdminPage({ user, triggerToast }) {
             />
           </div>
           <div>
-            <label className="form-label">Client ID</label>
-            <input
+            <label htmlFor="orgadmin-client-id" className="form-label">Client ID</label>
+            <input id="orgadmin-client-id"
               type="text"
               className="form-input"
               placeholder="oidc-client-id"
@@ -673,8 +674,8 @@ export default function OrgAdminPage({ user, triggerToast }) {
             />
           </div>
           <div>
-            <label className="form-label">Client Secret (encrypted at rest)</label>
-            <input
+            <label htmlFor="orgadmin-client-secret-encrypted-at-rest" className="form-label">Client Secret (encrypted at rest)</label>
+            <input id="orgadmin-client-secret-encrypted-at-rest"
               type="password"
               className="form-input"
               placeholder="Optional for public PKCE clients"
@@ -683,8 +684,8 @@ export default function OrgAdminPage({ user, triggerToast }) {
             />
           </div>
           <div>
-            <label className="form-label">Scopes</label>
-            <input
+            <label htmlFor="orgadmin-scopes" className="form-label">Scopes</label>
+            <input id="orgadmin-scopes"
               type="text"
               className="form-input"
               value={oidcScopes}
@@ -692,8 +693,8 @@ export default function OrgAdminPage({ user, triggerToast }) {
             />
           </div>
           <div>
-            <label className="form-label">Allowed Email Domains (comma-separated)</label>
-            <input
+            <label htmlFor="orgadmin-allowed-email-domains-comma-separated" className="form-label">Allowed Email Domains (comma-separated)</label>
+            <input id="orgadmin-allowed-email-domains-comma-separated"
               type="text"
               className="form-input"
               placeholder="acme.com, engineering.acme.com"
@@ -702,8 +703,8 @@ export default function OrgAdminPage({ user, triggerToast }) {
             />
           </div>
           <div>
-            <label className="form-label">Default Role for New SSO Users</label>
-            <select
+            <label htmlFor="orgadmin-default-role-for-new-sso-users" className="form-label">Default Role for New SSO Users</label>
+            <select id="orgadmin-default-role-for-new-sso-users"
               className="form-input"
               value={oidcDefaultRole}
               onChange={(e) => setOidcDefaultRole(e.target.value)}

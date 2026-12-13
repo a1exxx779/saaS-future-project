@@ -1,0 +1,135 @@
+// @ts-check
+// Audit v4 item 16, part B: every page and the main dialogs pass axe's WCAG 2.1 A and AA checks.
+// A failure lists each rule with the elements it found, so the fix can start from the report.
+const { test, expect } = require('@playwright/test');
+const AxeBuilder = require('@axe-core/playwright').default;
+
+const API = 'http://127.0.0.1:8000';
+const WCAG = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
+
+let token = '';
+let user = '';
+
+test.beforeAll(async ({ request }) => {
+  // Its own account, so the cluster below doesn't change what the other specs see.
+  const email = 'e2e-access@zelqora.io';
+  const password = 'ZelqoraE2EPassword2026!';
+  await request.post(`${API}/api/v1/auth/register`, { data: { email, password, full_name: 'E2E Accessibility' } });
+  const login = await request.post(`${API}/api/v1/auth/login`, { data: { email, password } });
+  expect(login.status()).toBe(200);
+  const data = await login.json();
+  token = data.access_token;
+  user = JSON.stringify(data.user);
+
+  // One agent cluster with a failing pod, so cluster cards, the detail dialog and the incident views have content.
+  const headers = { Authorization: `Bearer ${token}` };
+  const existing = await (await request.get(`${API}/api/v1/clusters`, { headers })).json();
+  if (!JSON.stringify(existing).includes('Accessibility Check Cluster')) {
+    const reg = await request.post(`${API}/api/v1/clusters`, {
+      headers,
+      data: { name: 'Accessibility Check Cluster', is_mock: false, connection_mode: 'agent-push', kubeconfig_content: 'agent-push' },
+    });
+    expect(reg.status()).toBe(200);
+    const { cluster_id: clusterId, agent_token: agentToken } = await reg.json();
+    const push = await request.post(`${API}/api/v1/telemetry/push`, {
+      headers: { 'X-Zelqora-Agent-Token': agentToken },
+      data: {
+        cluster_name: 'Accessibility Check Cluster',
+        cluster_id: clusterId,
+        overall_status: 'Warning',
+        total_nodes: 2,
+        ready_nodes: 2,
+        total_pods: 8,
+        problematic_pods_count: 1,
+        nodes: [{ name: 'node-01', status: 'Ready', role: 'worker', cpu_capacity: '4', memory_capacity: '16Gi', kubelet_version: 'v1.30.0' }],
+        issues: [{ pod_name: 'checkout-6d9f7c8b5-q2w4e', namespace: 'shop', status: 'CrashLoopBackOff', restart_count: 9, message: 'Back-off restarting failed container' }],
+        namespaces: [{ namespace: 'shop', pod_count: 8, cpu_request_cores: 2.0, memory_request_mb: 4096.0, cpu_usage_cores: 1.1, memory_usage_mb: 2048.0 }],
+        deployments: [{ name: 'checkout', namespace: 'shop', replicas: 1, ready_replicas: 0, strategy: 'RollingUpdate' }],
+        pushed_at: new Date().toISOString(),
+      },
+    });
+    expect(push.ok()).toBeTruthy();
+  }
+});
+
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(({ t, u }) => {
+    localStorage.setItem('zelqora_hide_splash', 'true');
+    localStorage.setItem('zelqora_audio_muted', 'true');
+    localStorage.setItem('zelqora_token', t);
+    localStorage.setItem('zelqora_user', u);
+  }, { t: token, u: user });
+});
+
+/** Runs axe on the page (or one part of it) and fails with a readable list of what it found. */
+async function expectNoViolations(page, include) {
+  let builder = new AxeBuilder({ page }).withTags(WCAG);
+  if (include) builder = builder.include(include);
+  const { violations } = await builder.analyze();
+  const report = violations.map((v) =>
+    `${v.id} (${v.impact}): ${v.help}\n${v.nodes.slice(0, 12).map((n) => `    ${n.target.join(' ')}  ${(n.any[0] || n.all[0] || n.none[0])?.message ?? ''}`).join('\n')}`);
+  expect(report, report.join('\n')).toEqual([]);
+}
+
+const ROUTES = ['/', '/showcase', '/clusters', '/gitops', '/reports', '/incidents', '/pods', '/nodes', '/namespaces',
+  '/resources', '/alerts', '/faq', '/audit', '/organization', '/approvals', '/settings'];
+
+test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
+  for (const route of ROUTES) {
+    test(`page ${route}`, async ({ page }) => {
+      await page.goto(route);
+      await expect(page.locator('.header-title')).toBeVisible();
+      await page.waitForLoadState('networkidle');
+      await expectNoViolations(page);
+    });
+  }
+
+  const HEADER_DIALOGS = ['Docs & Setup', 'Terminal', 'Reports & FinOps', 'GitOps', 'Security', 'Welcome Interactive Product Tour'];
+  for (const name of HEADER_DIALOGS) {
+    test(`dialog: ${name}`, async ({ page }) => {
+      await page.goto('/');
+      await page.waitForLoadState('networkidle');
+      await page.getByRole('button', { name, exact: true }).click();
+      const dialog = page.getByRole('dialog').first();
+      await expect(dialog).toBeVisible();
+      await page.waitForLoadState('networkidle');
+      await expectNoViolations(page, '[role="dialog"]');
+    });
+  }
+
+  test('dialog: Connect Cluster', async ({ page }) => {
+    await page.goto('/clusters');
+    await page.getByRole('button', { name: /Connect Cluster/i }).first().click();
+    await expect(page.getByRole('dialog').first()).toBeVisible();
+    await expectNoViolations(page, '[role="dialog"]');
+  });
+
+  test('dialog: cluster detail', async ({ page }) => {
+    await page.goto('/clusters');
+    await page.getByRole('button', { name: /Inspect →/i }).first().click();
+    await expect(page.getByRole('dialog').first()).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    await expectNoViolations(page, '[role="dialog"]');
+  });
+
+  test('dialog: fleet health scorecard, opened from the keyboard', async ({ page }) => {
+    await page.goto('/');
+    const card = page.getByRole('button', { name: /Fleet Health/ });
+    await card.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('dialog').first()).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    await expectNoViolations(page, '[role="dialog"]');
+  });
+
+  test('signed out: the page and the sign-in dialog', async ({ page }) => {
+    // Runs after the signed-in init script above, so the app starts without a session.
+    await page.addInitScript(() => { localStorage.removeItem('zelqora_token'); localStorage.removeItem('zelqora_user'); });
+    await page.goto('/');
+    await page.waitForLoadState('networkidle');
+    await expectNoViolations(page);
+    await page.getByRole('button', { name: /Sign In/i }).first().click();
+    await expect(page.getByRole('dialog').first()).toBeVisible();
+    await expectNoViolations(page, '[role="dialog"]');
+  });
+});

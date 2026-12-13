@@ -16,7 +16,7 @@ export default function HealthMatrix({ clusters = [] }) {
             used,
             usage: requested > 0 ? Math.min(100, Math.round((used / requested) * 100)) : 0,
             value: requested > 0 ? `${used} / ${requested} Cores` : `${used} Cores (no request)`,
-            color: 'var(--accent-purple)'
+            color: 'var(--accent-purple-text)'
           };
         })
     )

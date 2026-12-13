@@ -277,7 +277,7 @@ export default function AuthModal({ onClose, onAuthSuccess }) {
               disabled={submitting}
               data-testid="demo-login-button"
             >
-              ⚡ Quick Demo Admin Sign In (1-Click)
+              <span aria-hidden="true">⚡</span> Quick Demo Admin Sign In (1-Click)
             </button>
           )}
           <button

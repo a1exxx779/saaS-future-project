@@ -216,7 +216,7 @@ export function ClusterIssuesTab({
                               color: 'var(--color-indigo-300)',
                             }}
                           >
-                            ✨ {issue.ai_provider}
+                            <span aria-hidden="true">✨</span> {issue.ai_provider}
                           </span>
                         )}
                       </div>
@@ -248,7 +248,7 @@ export function ClusterIssuesTab({
                           </div>
                           {issue.blast_radius && issue.blast_radius.length > 0 && (
                             <div style={{ marginTop: 'var(--space-1)', fontSize: 'var(--text-xs)', color: 'var(--color-red-400)' }}>
-                              ⚠️ <strong>Blast Radius:</strong>{' '}
+                              <span aria-hidden="true">⚠️</span> <strong>Blast Radius:</strong>{' '}
                               {Array.isArray(issue.blast_radius) ? issue.blast_radius.join(', ') : issue.blast_radius}
                             </div>
                           )}
@@ -262,7 +262,7 @@ export function ClusterIssuesTab({
                       {issue.log_tail && (
                         <details className="zq-details-log">
                           <summary style={{ color: 'var(--status-warning)' }}>
-                            📋 Live Container Crash Logs ({issue.container_name || 'container'} stdout/stderr tail)
+                            <span aria-hidden="true">📋</span> Live Container Crash Logs ({issue.container_name || 'container'} stdout/stderr tail)
                           </summary>
                           <div className="zq-details-log-body">
                             <pre className="zq-log-pre">{issue.log_tail}</pre>
@@ -366,7 +366,7 @@ export function ClusterIssuesTab({
             <div className="zq-healthy-empty">
               <CheckCircle2 size={36} color="var(--status-healthy)" style={{ margin: '0 auto 10px' }} />
               <p style={{ fontSize: 'var(--text-lg)', color: 'var(--status-healthy)', fontWeight: 600 }}>
-                🎉 Zero pod crashes or errors detected!
+                <span aria-hidden="true">🎉</span> Zero pod crashes or errors detected!
               </p>
               <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', marginTop: 'var(--space-1)' }}>
                 All running pods in this cluster are healthy with green SLO availability.
@@ -436,15 +436,15 @@ export function ClusterIssuesTab({
                   <td>
                     {w.isCrash ? (
                       <span className="badge badge-critical" style={{ fontSize: 'var(--text-2xs)' }}>
-                        🔴 {w.status}
+                        <span aria-hidden="true">🔴</span> {w.status}
                       </span>
                     ) : w.isWarning ? (
                       <span className="badge badge-warning" style={{ fontSize: 'var(--text-2xs)' }}>
-                        🟡 Pre-Crash Warning
+                        <span aria-hidden="true">🟡</span> Pre-Crash Warning
                       </span>
                     ) : (
                       <span className="badge badge-healthy" style={{ fontSize: 'var(--text-2xs)' }}>
-                        🟢 Running
+                        <span aria-hidden="true">🟢</span> Running
                       </span>
                     )}
                   </td>

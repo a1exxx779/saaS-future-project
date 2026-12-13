@@ -175,7 +175,7 @@ export default function DocsModal({ onClose }) {
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
                   <h4 style={{ color: 'var(--color-white)', fontSize: '0.95rem', fontWeight: 700 }}>Option A: Production Helm 3 Installation</h4>
-                  <span style={{ fontSize: '0.72rem', color: 'var(--accent-purple)', background: 'rgba(var(--rgb-violet-500), 0.15)', padding: '2px 8px', borderRadius: '4px', fontWeight: 600 }}>Recommended</span>
+                  <span style={{ fontSize: '0.72rem', color: 'var(--accent-purple-text)', background: 'rgba(var(--rgb-violet-500), 0.15)', padding: '2px 8px', borderRadius: '4px', fontWeight: 600 }}>Recommended</span>
                 </div>
                 <div style={{ position: 'relative', background: 'var(--color-ink-950)', border: '1px solid var(--border-color)', borderRadius: '8px', padding: '14px', fontFamily: 'monospace', fontSize: '0.82rem', color: 'var(--color-emerald-200)' }}>
                   # Store the token in a Secret (pasted at a hidden prompt), then install the signed OCI chart from GHCR<br />
@@ -189,7 +189,7 @@ export default function DocsModal({ onClose }) {
                   </button>
                 </div>
                 <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '6px' }}>
-                  💡 Unique tokens (<code style={{ color: 'var(--accent-purple)' }}>zq_live_...</code>) can be generated per-cluster in the <strong>Add Cluster → Outbound Agent</strong> modal.
+                  <span aria-hidden="true">💡</span> Unique tokens (<code style={{ color: 'var(--accent-purple-text)' }}>zq_live_...</code>) can be generated per-cluster in the <strong>Add Cluster → Outbound Agent</strong> modal.
                   The agent installs read-only: to let it apply fixes, set <code>rbac.profile=remediation-namespaced</code> with
                   {' '}<code>{"rbac.remediationNamespaces={payments,web}"}</code>, or <code>rbac.profile=remediation</code> for every namespace.
                 </p>
@@ -212,7 +212,7 @@ export default function DocsModal({ onClose }) {
 
               {/* Step 3: Verification */}
               <div style={{ background: 'var(--color-slate-900)', border: '1px solid var(--border-color)', borderRadius: '8px', padding: '12px' }}>
-                <span style={{ fontWeight: 700, color: 'var(--color-sky-400)', fontSize: '0.82rem' }}>✅ Verify Agent Status:</span>
+                <span style={{ fontWeight: 700, color: 'var(--color-sky-400)', fontSize: '0.82rem' }}><span aria-hidden="true">✅</span> Verify Agent Status:</span>
                 <div style={{ fontFamily: 'monospace', fontSize: '0.78rem', color: 'var(--color-slate-200)', marginTop: '4px' }}>
                   kubectl get pods -n zelqora-system -l app=zelqora-agent
                 </div>
@@ -296,7 +296,7 @@ export default function DocsModal({ onClose }) {
 
               {/* Zero-Docker Sandbox Callout */}
               <div style={{ background: 'rgba(var(--rgb-green-500), 0.08)', border: '1px solid rgba(var(--rgb-green-500), 0.25)', borderRadius: '8px', padding: '14px' }}>
-                <span style={{ fontWeight: 700, color: 'var(--color-emerald-400)', fontSize: '0.85rem' }}>✨ No Docker or Virtualization on your PC?</span>
+                <span style={{ fontWeight: 700, color: 'var(--color-emerald-400)', fontSize: '0.85rem' }}><span aria-hidden="true">✨</span> No Docker or Virtualization on your PC?</span>
                 <p style={{ fontSize: '0.8rem', color: 'var(--color-emerald-100)', margin: '4px 0 0 0' }}>
                   Click <strong>+ Add Cluster → Demo Sandbox</strong> on the dashboard to immediately launch an interactive 3-node simulation with 1-click self-healing and AI diagnostics with zero hardware requirements.
                 </p>
@@ -347,7 +347,7 @@ export default function DocsModal({ onClose }) {
 
               {/* Two-Way Remediation Loop */}
               <div style={{ background: 'rgba(var(--rgb-blue-500), 0.08)', border: '1px solid rgba(var(--rgb-blue-500), 0.25)', borderRadius: '8px', padding: '12px' }}>
-                <span style={{ fontWeight: 700, color: 'var(--color-blue-400)', fontSize: '0.82rem' }}>⚡ Two-Way Remote Self-Healing:</span>
+                <span style={{ fontWeight: 700, color: 'var(--color-blue-400)', fontSize: '0.82rem' }}><span aria-hidden="true">⚡</span> Two-Way Remote Self-Healing:</span>
                 <p style={{ fontSize: '0.8rem', color: 'var(--color-blue-100)', margin: '4px 0 0 0' }}>
                   During each push cycle, the agent automatically receives approved <strong>1-Click Self-Healing Tasks</strong> (memory scaling, rolling restarts, deployment rollbacks) and executes them natively using local <code style={{ color: 'var(--color-emerald-200)' }}>kubectl</code>.
                 </p>

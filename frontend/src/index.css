@@ -1420,6 +1420,9 @@ body {
 .sidebar-collapse-btn:focus-visible,
 .header-more-item:focus-visible,
 a:focus-visible,
+button:focus-visible,
+[role="button"]:focus-visible,
+[role="option"]:focus-visible,
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible {

@@ -92,6 +92,7 @@ export default function ResourcesPage({ clusters }) {
           <div className="zq-row">
             {clusters.length > 0 && (
               <select
+                aria-label="Cluster"
                 className="form-input"
                 style={{ width: '200px', padding: '6px 10px', fontSize: '0.82rem' }}
                 value={effectiveClusterId}

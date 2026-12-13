@@ -87,19 +87,19 @@ export default function ClusterCard({ cluster, onSelect, triggerToast }) {
 
         <div className="cluster-metrics-row">
           <div className="metric-box">
-            <div className="metric-box-val" style={{ color: isOffline ? 'var(--color-slate-500)' : (cluster.ready_nodes === cluster.total_nodes ? 'var(--color-emerald-500)' : 'var(--color-amber-500)') }}>
+            <div className="metric-box-val" style={{ color: isOffline ? 'var(--text-muted)' : (cluster.ready_nodes === cluster.total_nodes ? 'var(--color-emerald-500)' : 'var(--color-amber-500)') }}>
               {cluster.ready_nodes} / {cluster.total_nodes}
             </div>
             <div className="metric-box-lbl">Nodes Ready</div>
           </div>
 
           <div className="metric-box">
-            <div className="metric-box-val" style={{ color: isOffline ? 'var(--color-slate-500)' : 'inherit' }}>{cluster.total_pods}</div>
+            <div className="metric-box-val" style={{ color: isOffline ? 'var(--text-muted)' : 'inherit' }}>{cluster.total_pods}</div>
             <div className="metric-box-lbl">Total Pods</div>
           </div>
 
           <div className="metric-box">
-            <div className="metric-box-val" style={{ color: isOffline ? 'var(--color-slate-500)' : (cluster.problematic_pods_count > 0 ? 'var(--color-red-500)' : 'var(--color-emerald-500)') }}>
+            <div className="metric-box-val" style={{ color: isOffline ? 'var(--text-muted)' : (cluster.problematic_pods_count > 0 ? 'var(--color-red-500)' : 'var(--color-emerald-500)') }}>
               {cluster.problematic_pods_count}
             </div>
             <div className="metric-box-lbl">Pod Issues</div>
@@ -131,8 +131,8 @@ export default function ClusterCard({ cluster, onSelect, triggerToast }) {
 
         <div className="cluster-card-actions">
           {isOffline ? (
-            <span style={{ fontSize: '0.75rem', color: 'var(--color-slate-500)', display: 'flex', alignItems: 'center', gap: '4px', padding: '4px 8px' }}>
-              ⚪ Dormant
+            <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px', padding: '4px 8px' }}>
+              <span aria-hidden="true">⚪</span> Dormant
             </span>
           ) : !hasIssues ? null : (
             <button

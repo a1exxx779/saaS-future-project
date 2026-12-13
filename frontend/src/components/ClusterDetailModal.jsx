@@ -329,7 +329,7 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster =
             title="Run connected AI Agent to scan cluster telemetry, diagnose failing pods, and queue verified self-healing"
           >
             {aiScanLoading ? <RefreshCw size={14} className="spin" /> : <Bot size={14} color="var(--color-purple-400)" />}
-            <span>{aiScanLoading ? 'AI Scanning...' : '🤖 AI Scan & Heal'}</span>
+            <span>{aiScanLoading ? 'AI Scanning...' : <><span aria-hidden="true">🤖</span> AI Scan & Heal</>}</span>
           </button>
 
           <button
