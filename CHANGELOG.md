@@ -1,5 +1,18 @@
 # Changelog
 
+## [2.1.0](https://github.com/a1exxx779/saaS-future-project/compare/zelqora-v2.0.0...zelqora-v2.1.0) (2026-12-13)
+
+
+### Features
+
+* **agent:** read Trivy Operator's vulnerability, config audit and compliance reports (v4 item 13, part B) ([60b6d12](https://github.com/a1exxx779/saaS-future-project/commit/60b6d1228725861f25d3bb12944f1663531e83ff))
+
+
+### Bug Fixes
+
+* **agent:** catch containers that may run as root and label checks with their real standard (v4 item 13, part A) ([b140c15](https://github.com/a1exxx779/saaS-future-project/commit/b140c1512d877b586c5692be8ee5cb591f132e97))
+* **compose:** mark Postgres healthy only once it accepts TCP connections ([769901f](https://github.com/a1exxx779/saaS-future-project/commit/769901f290f8b18380f209abfdd533fe820263bf))
+
 ## [2.0.0](https://github.com/a1exxx779/saaS-future-project/compare/zelqora-v1.14.1...zelqora-v2.0.0) (2026-12-13)
 
 
