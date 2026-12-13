@@ -257,35 +257,62 @@ def wait_for_status(api: Api, action_id: str, status: str, timeout: int) -> dict
     return api.actions().get(action_id) or {}
 
 
+# Fixes checked with a dry run in approval mode: (workload, pod label, action). Together they send every kind of change
+# a fix makes with --dry-run=server: the restart's patch, rollout undo, set resources and (OnDelete) delete pod.
+DRY_RUN_CASES = (
+    ("deployment/oom-app", "app=oom-app", "restart"),
+    ("deployment/web", "app=web", "rollback"),
+    ("statefulset/oom-sts", "app=oom-sts", "scale_memory"),
+)
+
+
 def check_dry_run(api: Api, expect) -> None:
     """Item 19: a fix waiting for approval is checked with a server-side dry run that changes nothing.
 
     Runs last: it switches the cluster to approval mode, which would hold the other fixes."""
     api.call("PUT", f"/clusters/{api.cluster_id}/policy", body={"mode": "approve", "max_actions_per_hour": 100})
-    pod = kubectl("get", "pods", "-n", NS, "-l", "app=oom-app", "-o", "jsonpath={.items[0].metadata.name}")
-    generation = kubectl("get", "deployment/oom-app", "-n", NS, "-o", "jsonpath={.metadata.generation}")
-    res = api.call("POST", f"/clusters/{api.cluster_id}/self-heal", pod_name=pod, namespace=NS, action="restart")
-    action_id = res.get("action_id")
-    expect(res.get("status") == "PENDING_APPROVAL" and bool(action_id), f"in approval mode a restart waits for approval (is {res.get('status')})")
-    if not action_id:
-        return
-    dry: dict = {}
-    deadline = time.time() + 90
-    while time.time() < deadline:
+    queued: dict[str, tuple[str, str, str]] = {}
+    for workload, label, action in DRY_RUN_CASES:
+        pod = kubectl("get", "pods", "-n", NS, "-l", label, "-o", "jsonpath={.items[0].metadata.name}")
+        uid = kubectl("get", "pod", pod, "-n", NS, "-o", "jsonpath={.metadata.uid}")
+        generation = kubectl("get", workload, "-n", NS, "-o", "jsonpath={.metadata.generation}")
+        res = api.call("POST", f"/clusters/{api.cluster_id}/self-heal", pod_name=pod, namespace=NS, action=action)
+        ok = res.get("status") == "PENDING_APPROVAL" and bool(res.get("action_id"))
+        expect(ok, f"in approval mode a {action} of {workload} waits for approval (is {res.get('status')}: {res.get('message')})")
+        if ok:
+            queued[res["action_id"]] = (workload, generation, f"{pod}:{uid}")
+
+    results: dict[str, dict] = {}
+    deadline = time.time() + 120
+    while queued and time.time() < deadline:
         listed = api.call("GET", "/remediations/approvals", status="PENDING_APPROVAL").get("approvals") or []
-        item = next((a for a in listed if a["action_id"] == action_id), {})
-        dry = item.get("dry_run") or {}
-        print(f"dry run of {action_id}: {dry.get('state')}", flush=True)
-        if dry.get("state") in ("PASSED", "FAILED", "NO_ANSWER", "UNAVAILABLE"):
+        for item in listed:
+            dry = item.get("dry_run") or {}
+            if item["action_id"] in queued and dry.get("state") in ("PASSED", "FAILED", "NO_ANSWER", "UNAVAILABLE"):
+                results[item["action_id"]] = item
+        print(f"dry runs answered: { {aid: r['dry_run']['state'] for aid, r in results.items()} }", flush=True)
+        if len(results) == len(queued):
             break
         time.sleep(3)
-    expect(dry.get("state") == "PASSED", f"the agent's dry run of the restart passes (is {dry.get('state')}: {dry.get('details')} {dry.get('stderr')})")
-    expect(dry.get("commands") == [f"kubectl rollout restart deployment/oom-app -n {NS} --dry-run=server"],
-           f"the dry run sent the restart with --dry-run=server (sent {dry.get('commands')})")
-    expect(item.get("preview", {}).get("workload") == "oom-app", "the preview names the deployment the fix would restart")
-    after = kubectl("get", "deployment/oom-app", "-n", NS, "-o", "jsonpath={.metadata.generation}")
-    expect(after == generation, f"the dry run changed nothing (generation {generation} -> {after})")
-    api.call("POST", f"/remediations/{action_id}/reject")
+
+    for action_id, (workload, generation, pod_and_uid) in queued.items():
+        item = results.get(action_id) or {}
+        dry = item.get("dry_run") or {}
+        commands = dry.get("commands") or []
+        expect(dry.get("state") == "PASSED",
+               f"the dry run of the {item.get('action_type')} of {workload} passes (is {dry.get('state')}: {dry.get('details')} {dry.get('stderr')})")
+        expect(bool(commands) and all(c.endswith("--dry-run=server") for c in commands),
+               f"every change of the {workload} dry run was sent with --dry-run=server (sent {commands})")
+        expect(not any(c.startswith("kubectl rollout restart") for c in commands),
+               "a restart is dry-run as the patch kubectl makes (rollout restart has no --dry-run flag)")
+        expect((item.get("preview") or {}).get("workload") == workload.split("/", 1)[1],
+               f"the preview names {workload}")
+        after = kubectl("get", workload, "-n", NS, "-o", "jsonpath={.metadata.generation}")
+        expect(after == generation, f"the dry run changed nothing on {workload} (generation {generation} -> {after})")
+        pod, uid = pod_and_uid.split(":", 1)
+        now_uid = kubectl("get", "pod", pod, "-n", NS, "-o", "jsonpath={.metadata.uid}", check=False)
+        expect(now_uid == uid, f"pod {pod} was not deleted or replaced by the dry run")
+        api.call("POST", f"/remediations/{action_id}/reject")
 
 
 def main() -> int:

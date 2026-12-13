@@ -116,6 +116,8 @@ class FakeCluster:
         ns = argv[argv.index("-n") + 1] if "-n" in argv else "default"
         verb = argv[0] if argv else ""
         if "--dry-run=server" in argv:
+            if argv[:2] == ["rollout", "restart"]:  # as real kubectl: rollout restart has no --dry-run flag
+                return proc(1, "", "error: unknown flag: --dry-run")
             return proc(0, f"{' '.join(argv[:3])} (server dry run)")
         if verb == "get":
             return self._get(argv, ns)

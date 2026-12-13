@@ -5,6 +5,7 @@ import copy
 import hashlib
 import itertools
 import json
+import re
 import threading
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -62,6 +63,17 @@ def reports(monkeypatch):
     return sent
 
 
+def restart_cmd(target: str, ns: str) -> str:
+    """The dry run of a restart, as a pattern: the patch `kubectl rollout restart` makes (it has no --dry-run flag)."""
+    annotations = '{"spec":{"template":{"metadata":{"annotations":{"kubectl.kubernetes.io/restartedAt":"'
+    return (re.escape(f"kubectl patch {target} -n {ns} --type=merge -p {annotations}")
+            + r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ" + re.escape('"}}}}} --dry-run=server'))
+
+
+def matches(commands, patterns) -> bool:
+    return len(commands) == len(patterns) and all(re.fullmatch(p, c) for p, c in zip(patterns, commands))
+
+
 def dry_run(t):
     return pa.dry_run_remediation(dry_signed(t), "c1", "https://zelqora.example/api/v1/telemetry/push", token=AGENT_TOKEN)
 
@@ -77,11 +89,20 @@ def test_a_restart_is_checked_with_a_server_side_dry_run_and_nothing_changes(k8s
     report = dry_run(task("restart", pod))
     assert report["status"] == "PASSED"
     assert report["workload"] == "deployment/checkout"
-    assert report["commands"] == ["kubectl rollout restart deployment/checkout -n prod --dry-run=server"]
+    assert matches(report["commands"], [restart_cmd("deployment/checkout", "prod")]), report["commands"]
     assert "Nothing was changed" in report["details"]
     assert k8s.objects == before
     assert all("--dry-run=server" in c for c in _changes(k8s))
     assert reports == [("dry-run-result", report)]
+
+
+def test_a_restart_is_checked_as_the_patch_kubectl_makes_not_with_rollout_restart(k8s, reports):
+    """kubectl rollout restart has no --dry-run flag (found by the KinD job): a dry run with it always fails."""
+    pod = k8s.workload("checkout")
+    for action in ("restart", "coredns_reload"):
+        assert dry_run(task(action, pod))["status"] == "PASSED"
+    assert not k8s.ran("rollout restart")
+    assert k8s.ran("kubectl.kubernetes.io/restartedAt")
 
 
 def test_every_action_sends_only_dry_run_changes(k8s, reports):
@@ -90,15 +111,15 @@ def test_every_action_sends_only_dry_run_changes(k8s, reports):
     k8s.pod("stuck-0", finalizers=["kubernetes.io/pvc-protection"])
     before = copy.deepcopy(k8s.objects)
     expected = {
-        "rollback": "kubectl rollout undo deployment/checkout -n prod --dry-run=server",
-        "delete": f"kubectl delete pod {dep_pod} -n prod --wait=false --dry-run=server",
-        "scale_memory": "kubectl set resources deployment/checkout -n prod -c app --limits=memory=512Mi --dry-run=server",
-        "coredns_reload": "kubectl rollout restart deployment/coredns -n kube-system --dry-run=server",
+        "rollback": re.escape("kubectl rollout undo deployment/checkout -n prod --dry-run=server"),
+        "delete": re.escape(f"kubectl delete pod {dep_pod} -n prod --wait=false --dry-run=server"),
+        "scale_memory": re.escape("kubectl set resources deployment/checkout -n prod -c app --limits=memory=512Mi --dry-run=server"),
+        "coredns_reload": restart_cmd("deployment/coredns", "kube-system"),
     }
-    for action, command in expected.items():
+    for action, pattern in expected.items():
         report = dry_run(task(action, dep_pod))
         assert report["status"] == "PASSED", (action, report)
-        assert report["commands"] == [command]
+        assert matches(report["commands"], [pattern]), (action, report["commands"])
     report = dry_run(task("clear_finalizers", "stuck-0"))
     assert report["commands"] == [
         'kubectl patch pod stuck-0 -n prod --type=merge -p {"metadata":{"finalizers":null}} --dry-run=server'
@@ -127,10 +148,10 @@ def test_an_on_delete_statefulset_also_checks_replacing_the_pod(k8s, reports):
     pod = k8s.workload("postgres", kind="StatefulSet", update_strategy="OnDelete")
     report = dry_run(task("restart", pod))
     assert report["status"] == "PASSED"
-    assert report["commands"] == [
-        "kubectl rollout restart statefulset/postgres -n prod --dry-run=server",
-        f"kubectl delete pod {pod} -n prod --wait=false --dry-run=server",
-    ]
+    assert matches(report["commands"], [
+        restart_cmd("statefulset/postgres", "prod"),
+        re.escape(f"kubectl delete pod {pod} -n prod --wait=false --dry-run=server"),
+    ]), report["commands"]
     assert "OnDelete" in report["details"]
     assert ("pod", "prod", pod) in k8s.objects
 
@@ -138,7 +159,7 @@ def test_an_on_delete_statefulset_also_checks_replacing_the_pod(k8s, reports):
 def test_a_refusal_by_kubernetes_is_reported_with_how_to_allow_it(k8s, reports, monkeypatch):
     monkeypatch.setenv("RBAC_PROFILE", "readonly")
     pod = k8s.workload("checkout")
-    k8s.fail.append(("rollout restart", proc(1, "", 'Error from server (Forbidden): deployments.apps "checkout" is forbidden')))
+    k8s.fail.append(("restartedAt", proc(1, "", 'Error from server (Forbidden): deployments.apps "checkout" is forbidden')))
     report = dry_run(task("restart", pod))
     assert report["status"] == "FAILED"
     assert "Forbidden" in report["stderr"]
@@ -168,7 +189,7 @@ def test_unknown_actions_invalid_names_and_kubectl_errors_fail(k8s, reports):
     bad = dry_run(task("restart", "--all"))
     assert bad["status"] == "FAILED" and bad["details"].startswith("Security Guard:")
     pod = k8s.workload("checkout")
-    k8s.fail.append(("rollout restart", TimeoutError("kubectl timed out")))
+    k8s.fail.append(("restartedAt", TimeoutError("kubectl timed out")))
     timed_out = dry_run(task("restart", pod))
     assert timed_out["status"] == "FAILED" and "timed out" in timed_out["stderr"]
     assert _changes(k8s) == [c for c in _changes(k8s) if "--dry-run=server" in c]
@@ -533,6 +554,6 @@ def test_the_agent_and_server_together(k8s, monkeypatch):
     dry = _listed(act_id)["dry_run"]
     assert dry["state"] == "PASSED"
     assert dry["workload"] == "deployment/web"
-    assert dry["commands"] == ["kubectl rollout restart deployment/web -n shop --dry-run=server"]
+    assert matches(dry["commands"], [restart_cmd("deployment/web", NS)]), dry["commands"]
     assert _row(act_id).status == "PENDING_APPROVAL"
     assert all("--dry-run=server" in c for c in _changes(k8s))
