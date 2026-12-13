@@ -192,6 +192,9 @@ jobs:
     name: Live Kubernetes (KinD) Autonomous Remediation E2E
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    env:
+      # A valid Ed25519 public key (RFC 8032 test 1) for chart installs; the remediation profiles require one.
+      CHART_TEST_PUBLIC_KEY: 11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=
     steps:
       - uses: actions/checkout@v7
 
@@ -202,7 +205,11 @@ jobs:
         run: |
           helm lint charts/zelqora-agent --set saasUrl=https://zelqora.example.com --set clusterToken=zq_live_ci_test
           helm template zelqora-agent charts/zelqora-agent --set saasUrl=https://zelqora.example.com --set clusterToken=zq_live_ci_test > /dev/null
-          helm template zelqora-agent charts/zelqora-agent --set saasUrl=https://zelqora.example.com --set clusterToken=zq_live_ci_test --set rbac.profile=remediation > /dev/null
+          helm template zelqora-agent charts/zelqora-agent --set saasUrl=https://zelqora.example.com --set clusterToken=zq_live_ci_test --set rbac.profile=remediation --set-string actionSigningPublicKey="$CHART_TEST_PUBLIC_KEY" > /dev/null
+          # A profile that can change things refuses to render without the server's public key.
+          if helm template zelqora-agent charts/zelqora-agent --set saasUrl=https://zelqora.example.com --set clusterToken=zq_live_ci_test --set rbac.profile=remediation > /dev/null 2>&1; then
+            echo "::error::the remediation profile rendered without actionSigningPublicKey"; exit 1
+          fi
           helm template zelqora-agent charts/zelqora-agent --set saasUrl=https://zelqora.example.com --set clusterTokenSecretName=existing > /dev/null
           # Releases publish the chart with version == appVersion == the ZELQORA release (release-please bumps both).
           python3 - <<'PY'
@@ -227,7 +234,8 @@ jobs:
           kubectl create namespace zelqora-system
           for profile in readonly remediation; do
             helm install zelqora-agent charts/zelqora-agent -n zelqora-system --dry-run=server \
-              --set saasUrl=https://zelqora.example.com --set clusterToken=zq_live_ci_test --set rbac.profile=$profile > /dev/null
+              --set saasUrl=https://zelqora.example.com --set clusterToken=zq_live_ci_test --set rbac.profile=$profile \
+              --set-string actionSigningPublicKey="$CHART_TEST_PUBLIC_KEY" > /dev/null
           done
 
       - name: Check What Each Agent Profile Is Allowed To Do
@@ -247,7 +255,8 @@ jobs:
 
           helm install zelqora-agent charts/zelqora-agent -n zelqora-system --set saasUrl=https://zelqora.example.com \
             --set clusterTokenSecretName=zelqora-agent-token \
-            --set rbac.profile=remediation-namespaced --set 'rbac.remediationNamespaces={team-a}'
+            --set rbac.profile=remediation-namespaced --set 'rbac.remediationNamespaces={team-a}' \
+            --set-string actionSigningPublicKey="$CHART_TEST_PUBLIC_KEY"
           expect yes list pods --all-namespaces
           expect yes get deployments -n team-b
           expect yes patch deployments -n team-a
@@ -282,7 +291,9 @@ jobs:
             --set saasUrl=https://zelqora.example.com --set clusterToken=zq_upgrade_token --set rbac.profile=remediation
           kubectl get deployment/k8s-pulse-agent secret/k8s-pulse-agent-secret -n zq-upgrade
 
-          helm upgrade k8s-pulse-agent charts/zelqora-agent -n zq-upgrade --reuse-values
+          # The old chart had no signing key; the remediation profile now needs one.
+          helm upgrade k8s-pulse-agent charts/zelqora-agent -n zq-upgrade --reuse-values \
+            --set-string actionSigningPublicKey="$CHART_TEST_PUBLIC_KEY"
 
           kubectl get deployment/zelqora-agent serviceaccount/zelqora-agent -n zq-upgrade
           kubectl get clusterrole/zelqora-agent clusterrolebinding/zelqora-agent
@@ -316,6 +327,10 @@ jobs:
           # A returning error counts against a verified fix after 20 s instead of the default 60 s. Still well above
           # the agent's 2 s push interval used here, which is what the grace protects against.
           export REGRESSION_GRACE_SECONDS=20
+          # A signing key for this run: the backend signs every fix with it and the agent runs only fixes it signed.
+          SIGNING_KEYS=$(python -m app.core.action_signing generate)
+          export ACTION_SIGNING_PRIVATE_KEY=$(echo "$SIGNING_KEYS" | sed -n 's/^ACTION_SIGNING_PRIVATE_KEY=//p')
+          AGENT_PUBLIC_KEY=$(echo "$SIGNING_KEYS" | tail -n 1)
           
           # 1. Start FastAPI Backend
           python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000 > uvicorn.log 2>&1 &
@@ -353,7 +368,7 @@ jobs:
 
           # 3. Start ZELQORA Outbound Agent with dynamic per-cluster token
           # Rollouts that never get ready (the crash-loop scenario) are undone after a minute instead of two.
-          ROLLOUT_VERIFY_TIMEOUT=60 CLUSTER_TOKEN="$AGENT_TOKEN" python -u agent.py --cluster="Live KinD Fleet" --cluster-id="$CLUSTER_ID" --url=http://127.0.0.1:8000/api/v1/telemetry/push --interval=2 > agent.log 2>&1 &
+          ROLLOUT_VERIFY_TIMEOUT=60 ACTION_SIGNING_PUBLIC_KEYS="$AGENT_PUBLIC_KEY" CLUSTER_TOKEN="$AGENT_TOKEN" python -u agent.py --cluster="Live KinD Fleet" --cluster-id="$CLUSTER_ID" --url=http://127.0.0.1:8000/api/v1/telemetry/push --interval=2 > agent.log 2>&1 &
           AGENT_PID=$!
           
           # Wait for the agent's first report (the cluster then has nodes) instead of a fixed sleep.
@@ -373,6 +388,8 @@ jobs:
             fi
             sleep 1
           done
+
+          grep -q "Fixes must carry an Ed25519 signature" agent.log || { echo "::error::the agent did not load the public key"; cat agent.log; exit 1; }
 
           echo "=== DISCOVERED CLUSTERS FROM REAL K8S ==="
           curl -s -H "Authorization: Bearer $JWT_TOKEN" http://127.0.0.1:8000/api/v1/clusters
@@ -511,6 +528,8 @@ jobs:
         env:
           JWT_SECRET_KEY: ci-compose-validate-jwt-secret-0123456789abcdef
           ZELQORA_ENC_KEY: ci-compose-validate-enc-secret-0123456789abcdef
+          # RFC 8032 test 1 secret: public, for CI only.
+          ACTION_SIGNING_PRIVATE_KEY: nWGxne/9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A=
         run: |
           docker compose config -q
 
@@ -554,6 +573,7 @@ jobs:
         run: |
           export JWT_SECRET_KEY="ci-compose-smoke-jwt-secret-0123456789abcdef"
           export ZELQORA_ENC_KEY="ci-compose-smoke-enc-key-0123456789abcdef"
+          export ACTION_SIGNING_PRIVATE_KEY="nWGxne/9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A="  # RFC 8032 test 1 secret, CI only
           fail() { echo "::error::$1"; docker compose ps -a; docker compose logs --tail=60; docker compose down -v; exit 1; }
           # --no-build: use the images built above; compose fails here instead of silently rebuilding if they are missing.
           docker compose up -d --no-build

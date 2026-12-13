@@ -12,6 +12,9 @@ from app.agent.push_agent import AGENT_VERSION
 
 # Agents below this can replace a failed fix with a pod delete; their fixes are never shown as verified.
 MIN_VERIFIED_FIXES_VERSION = "1.2.0"
+# Agents below this can't check the server's Ed25519 signature, and the server no longer sends the older HMAC one:
+# they refuse every fix.
+MIN_SIGNED_FIXES_VERSION = "1.6.0"
 
 # What each version added that a user would miss, oldest first: (version, what an older agent doesn't do).
 _ADDED = [
@@ -20,7 +23,8 @@ _ADDED = [
     ("1.3.1", "A fix's result is resent when the connection drops, so a verified fix isn't shown as unconfirmed."),
     ("1.4.0", "Fixes its RBAC profile doesn't allow are refused up front, with how to allow them."),
     ("1.5.0", "Without metrics-server, CPU and memory usage show as not measured instead of an estimate from requests."),
-    ("1.6.0", "With the server's public key set, fixes must carry its Ed25519 signature, which a copy of the database can't forge."),
+    ("1.6.0", "Can run fixes: they are now signed with the server's Ed25519 key, which older agents can't check."),
+    ("1.7.0", "Runs only fixes with the server's Ed25519 signature; without its public key it runs none."),
 ]
 
 
@@ -41,7 +45,7 @@ def version_at_least(version: Optional[str], minimum: str) -> bool:
 def agent_update_info(version: Optional[str], connection_mode: Optional[str], is_mock: Optional[bool]) -> Optional[dict]:
     """None for a cluster without an agent; otherwise its version state.
 
-    `state` is "current", "outdated" (`severity` "critical" below MIN_VERIFIED_FIXES_VERSION, else "warning") or
+    `state` is "current", "outdated" (`severity` "critical" below MIN_SIGNED_FIXES_VERSION, else "warning") or
     "unknown" (no telemetry yet, or a version this server can't read). `missing` lists what updating would add.
     """
     if is_mock or connection_mode != "agent-push":
@@ -56,6 +60,6 @@ def agent_update_info(version: Optional[str], connection_mode: Optional[str], is
     return {
         **info,
         "state": "outdated",
-        "severity": "critical" if current < _parse(MIN_VERIFIED_FIXES_VERSION) else "warning",
+        "severity": "critical" if current < _parse(MIN_SIGNED_FIXES_VERSION) else "warning",
         "missing": [what for added_in, what in _ADDED if current < _parse(added_in)],
     }

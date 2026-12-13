@@ -1,9 +1,11 @@
 """Ed25519 signatures on the fixes the server sends to agents.
 
 The server signs each dispatched fix with a private key it reads from ACTION_SIGNING_PRIVATE_KEY, never from the
-database, and agents check the signature with the matching public key (the chart's actionSigningPublicKey). So a
-copy of the database is not enough to make an agent run a fix: the older HMAC signature is keyed on the cluster
-token's hash, which the database holds.
+database, and agents run a fix only with a valid signature from the matching public key (the chart's
+actionSigningPublicKey). So a copy of the database is not enough to make an agent change a cluster.
+
+Outside development the server refuses to start without the key. In development, without one, it signs with a key
+made at startup and lost at exit: agents then need its public key from /api/v1/system/status after each restart.
 
 The signed message is built the same way in the agent (push_agent.ed25519_action_message). It covers every field the
 agent acts on, the hash of the cluster's token (so a fix signed for one cluster is refused by every other), an expiry
@@ -64,17 +66,35 @@ def _load_key(raw_value: str) -> tuple[Ed25519PrivateKey, bytes]:
     return key, public_raw
 
 
-def _signing_key() -> Optional[tuple[Ed25519PrivateKey, bytes]]:
+@lru_cache(maxsize=1)
+def _development_key() -> tuple[Ed25519PrivateKey, bytes]:
+    key = Ed25519PrivateKey.generate()
+    public_raw = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    logger.warning(
+        "%s is not set: fixes are signed with a key made for this run only (public key %s). Agents need that key "
+        "again after every restart; set %s to keep one.",
+        PRIVATE_KEY_ENV,
+        public_key_text(public_raw),
+        PRIVATE_KEY_ENV,
+    )
+    return key, public_raw
+
+
+def _signing_key() -> tuple[Ed25519PrivateKey, bytes]:
     raw_value = os.getenv(PRIVATE_KEY_ENV, "").strip()
-    if not raw_value:
-        return None
-    return _load_key(raw_value)
+    if raw_value:
+        return _load_key(raw_value)
+    if is_dev_environment():
+        return _development_key()
+    raise ActionSigningConfigError(
+        f"{PRIVATE_KEY_ENV} is not set. Fixes can't be sent to agents without it outside development; generate one "
+        "with `python -m app.core.action_signing generate`."
+    )
 
 
-def signing_public_key() -> Optional[str]:
-    """The base64 public key agents check fixes with, or None when the server has no signing key."""
-    loaded = _signing_key()
-    return public_key_text(loaded[1]) if loaded else None
+def signing_public_key() -> str:
+    """The base64 public key agents check fixes with."""
+    return public_key_text(_signing_key()[1])
 
 
 def signature_ttl_seconds() -> int:
@@ -87,17 +107,8 @@ def signature_ttl_seconds() -> int:
 
 
 def check_action_signing_config() -> None:
-    """At startup: refuses a malformed key; warns when fixes go out without an Ed25519 signature."""
-    loaded = _signing_key()
-    if loaded:
-        logger.info("Fixes sent to agents are signed with Ed25519 key %s.", key_id_for(loaded[1]))
-        return
-    if not is_dev_environment():
-        logger.warning(
-            "%s is not set: fixes sent to agents carry only the HMAC signature, which anyone with a copy of the "
-            "database can forge. Generate a key with `python -m app.core.action_signing generate`.",
-            PRIVATE_KEY_ENV,
-        )
+    """At startup: refuses a malformed key, and a missing one outside development."""
+    logger.info("Fixes sent to agents are signed with Ed25519 key %s.", key_id_for(_signing_key()[1]))
 
 
 def action_message(action: dict[str, Any], token_hash: str) -> bytes:
@@ -117,11 +128,8 @@ def action_message(action: dict[str, Any], token_hash: str) -> bytes:
 
 
 def ed25519_signature_fields(action: dict[str, Any], token_hash: str, now: Optional[float] = None) -> dict[str, Any]:
-    """The fields to add to a dispatched fix: expires_at, key_id and signature_ed25519. Empty without a key."""
-    loaded = _signing_key()
-    if not loaded:
-        return {}
-    key, public_raw = loaded
+    """The fields to add to a dispatched fix: expires_at, key_id and signature_ed25519."""
+    key, public_raw = _signing_key()
     fields = {
         "expires_at": int(now if now is not None else time.time()) + signature_ttl_seconds(),
         "key_id": key_id_for(public_raw),

@@ -16,6 +16,7 @@ from app.db.database import SessionLocal
 from app.db.models import ClusterDB, IncidentDB, RemediationActionDB, UserDB
 from app.main import app
 from app.services.scorecard_service import compute_incident_mttr_and_uptime, compute_mttr_breakdown
+from tests.action_keys import TEST_PUBLIC_KEY
 from tests.db_cleanup import ensure_orgs
 
 NOW = datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc)
@@ -129,9 +130,9 @@ def test_system_status_reports_real_version_and_readiness_without_auth():
     assert body["version"] == APP_VERSION
     assert body["ready"] is True and body["database"] == "healthy"
     # Nothing beyond what /readyz and / already expose, plus the public key agents check fixes with (public by
-    # design: every agent install carries it; null here, where the server has no signing key).
+    # design: every agent install carries it).
     assert set(body) == {"version", "ready", "database", "poller", "action_signing_public_key"}
-    assert body["action_signing_public_key"] is None
+    assert body["action_signing_public_key"] == TEST_PUBLIC_KEY
 
 
 def test_scorecard_for_unknown_cluster_is_404_not_a_perfect_record():

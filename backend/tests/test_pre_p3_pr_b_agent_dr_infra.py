@@ -32,6 +32,7 @@ from app.services.audit import (
     record_audit_event,
     verify_org_audit_chain,
 )
+from tests.action_keys import AGENT_TOKEN, signed
 from tests.agent_fakes import FakeCluster
 from tests.db_cleanup import ensure_orgs
 
@@ -183,10 +184,10 @@ def test_c2a_agent_ack_payload_includes_cluster_id_and_payload_slicing(monkeypat
     monkeypatch.setattr(push_agent.urllib.request, "urlopen", _fake_urlopen)
 
     ack = push_agent.execute_and_verify_remediation(
-        {"action_id": "act-1", "action_type": "delete", "pod_name": "api-1", "namespace": "default"},
+        signed({"action_id": "act-1", "action_type": "delete", "pod_name": "api-1", "namespace": "default"}),
         "Prod",
         "https://zelqora.example.com/api/v1/telemetry/push",
-        "",
+        AGENT_TOKEN,
         cluster_id="cluster-abc12345",
     )
     assert ack["cluster_id"] == "cluster-abc12345"
@@ -196,10 +197,10 @@ def test_c2a_agent_ack_payload_includes_cluster_id_and_payload_slicing(monkeypat
     # Falls back to task-provided cluster_id (server includes it in pending_actions)
     captured.clear()
     ack2 = push_agent.execute_and_verify_remediation(
-        {"action_id": "act-2", "action_type": "delete", "pod_name": "api-2", "namespace": "default", "cluster_id": "cluster-from-task"},
+        signed({"action_id": "act-2", "action_type": "delete", "pod_name": "api-2", "namespace": "default", "cluster_id": "cluster-from-task"}),
         "Prod",
         "https://zelqora.example.com/api/v1/telemetry/push",
-        "",
+        AGENT_TOKEN,
     )
     assert ack2["cluster_id"] == "cluster-from-task"
 
