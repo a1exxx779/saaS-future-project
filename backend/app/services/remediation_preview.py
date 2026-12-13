@@ -8,6 +8,10 @@ Two parts:
   fix starts waiting for approval on a cluster with an agent, and again when someone asks. Dry runs are signed under
   their own prefix (app.core.action_signing), so their signature can never make an agent change anything.
 
+The rollback plan (part B): what happens if the fix fails and how it would be undone afterwards. It describes what
+the agent does (app.agent.push_agent.execute_and_verify_remediation) and what the server watches after
+(app.api.telemetry_routes), so it is built here from the preview and the dry run, and asks nothing of the agent.
+
 States of `remediation_actions.dry_run_status`: REQUESTED (waiting for the agent's next push), SENT (in a push
 answer), then PASSED or FAILED with the agent's report. A dry run sent but not answered within
 DRY_RUN_ANSWER_SECONDS shows as NO_ANSWER and can be asked for again.
@@ -16,6 +20,7 @@ DRY_RUN_ANSWER_SECONDS shows as NO_ANSWER and can be asked for again.
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime, timezone
 from typing import Any, Optional
 
@@ -175,6 +180,140 @@ def build_preview(act: RemediationActionDB, cluster: Optional[ClusterDB], now: O
         "cluster_wide": action == "coredns_reload",
         "impact": {"level": impact["level"], "summary": impact["summary"]} if impact else None,
         "data_age_seconds": int((now - pushed).total_seconds()) if pushed else None,
+    }
+
+
+# The agent's default wait for new pods to be ready (ROLLOUT_VERIFY_TIMEOUT), and how long the server then watches a
+# verified fix for the error coming back (app.api.telemetry_routes.REGRESSION_WATCH_SECONDS).
+_ROLLOUT_TIMEOUT_TEXT = "2 minutes unless the agent's ROLLOUT_VERIFY_TIMEOUT says otherwise"
+_REGRESSION_WATCH_MINUTES = 15
+# Used with fullmatch: `$` would also accept a name ending in a line break.
+_WORKLOAD_REF = re.compile(r"(deployment|statefulset|daemonset)/([a-z0-9]([-a-z0-9.]*[a-z0-9])?)")
+_K8S_NAME = re.compile(r"[a-z0-9]([-a-z0-9.]*[a-z0-9])?")
+
+
+def _workload_ref(preview: dict[str, Any], dry_run: Optional[dict[str, Any]]) -> Optional[str]:
+    """kind/name of the workload the fix changes: the dry run's (the agent resolved it), else a reported Deployment."""
+    reported = str((dry_run or {}).get("workload") or "")
+    if _WORKLOAD_REF.fullmatch(reported) and len(reported) <= 270:
+        return reported
+    name = str(preview.get("workload") or "")
+    # The preview found the Deployment in the agent's report only when it knows its replicas.
+    if preview.get("replicas") is not None and _K8S_NAME.fullmatch(name) and len(name) <= 253:
+        return f"deployment/{name}"
+    return None
+
+
+def _undo_command(ref: str, namespace: str, revision: Optional[str]) -> str:
+    """`kubectl rollout undo`, to `revision` when it's a Deployment revision (other kinds number theirs apart)."""
+    to = f" --to-revision={revision}" if revision and revision.isdigit() and ref.startswith("deployment/") else ""
+    return f"kubectl rollout undo {ref} -n {namespace}{to}"
+
+
+def build_rollback_plan(
+    act: RemediationActionDB, preview: dict[str, Any], dry_run: Optional[dict[str, Any]] = None
+) -> dict[str, Any]:
+    """What happens if `act` fails and how it would be undone once it ran, for the person approving it.
+
+    `reversible` is "yes", "no" or "nothing_to_undo" (a restart: the new pods run what the old ones ran).
+    """
+    action = preview.get("action") or normalize_action_name(act.action_type or "")
+    namespace = preview.get("namespace") or act.namespace or "default"
+    pod = act.pod_name or ""
+    ref = _workload_ref(preview, dry_run)
+    target = ref or str(preview.get("workload") or pod)
+    # The reported revision is that of the Deployment the preview found: only for that workload.
+    revision = preview.get("revision") if ref == f"deployment/{preview.get('workload')}" else None
+    revision = str(revision) if revision is not None else None
+    on_delete = "OnDelete" in str((dry_run or {}).get("details") or "")
+    valid_ns = bool(_K8S_NAME.fullmatch(namespace))
+    caveats: list[str] = []
+    commands: list[str] = []
+
+    watch = (
+        f"The agent waits for the new pods to be ready ({_ROLLOUT_TIMEOUT_TEXT}), then checks for about 15 s that "
+        f"none of them fails. For {_REGRESSION_WATCH_MINUTES} minutes after, the same kind of error on {target} marks "
+        "the fix as regressed; nothing is undone automatically then."
+    )
+    stays_open = "the fix is reported as failed or not confirmed and the incident stays open"
+
+    if action in ("restart", "scale_memory"):
+        again = f" and, as {target} uses OnDelete, replaces pod {pod} again" if on_delete else ""
+        on_failure = (
+            f"If the new pods aren't ready in time, the agent runs kubectl rollout undo on {target} by itself{again}, "
+            "and reports the fix as rolled back. If they become ready but still fail, nothing is undone: "
+            f"{stays_open}."
+        )
+    elif action == "rollback":
+        on_failure = (
+            "Not undone automatically: undoing a rollback would bring back the version that was failing. If the pods "
+            f"aren't ready in time or still fail, {stays_open}."
+        )
+    elif action == "delete":
+        on_failure = (
+            f"Nothing to undo automatically: the controller has already started a replacement. If it isn't ready in "
+            f"time or still fails, {stays_open}."
+        )
+    elif action == "clear_finalizers":
+        watch = (
+            f"The agent waits up to 30 s for pod {pod} to finish deleting. For {_REGRESSION_WATCH_MINUTES} minutes "
+            "after, the same kind of error on it marks the fix as regressed."
+        )
+        on_failure = "If the pod is still there after 30 s, the fix is reported as not confirmed. Nothing is undone."
+    elif action == "coredns_reload":
+        on_failure = (
+            "Not undone automatically: if the new CoreDNS pods aren't ready in time, the fix is reported as failed. "
+            "Check deployment/coredns in kube-system."
+        )
+    else:
+        on_failure = "Unknown action: the agent changes nothing and reports the fix as failed."
+
+    if action in ("restart", "coredns_reload"):
+        reversible = "nothing_to_undo"
+        undo = "Nothing to undo: the new pods run the same version and settings as the ones they replace."
+    elif action in ("scale_memory", "rollback"):
+        reversible = "yes"
+        if action == "scale_memory":
+            limit = (dry_run or {}).get("memory_limit")
+            raised = f" (raised to {limit})" if limit else ""
+            undo = f"Put the old memory limit back{raised} by rolling {target} back to the revision before the fix."
+            caveats.append("With the old limit, the out-of-memory kills come back.")
+        else:
+            now_running = f" (revision {revision})" if revision else ""
+            undo = f"Go back to the version running now{now_running} by rolling {target} back to it."
+            caveats.append("That is the version that was failing.")
+        if ref and valid_ns:
+            # Before the fix runs, the Deployment's current revision is the one to return to after either change.
+            commands.append(_undo_command(ref, namespace, revision))
+            if "--to-revision" not in commands[-1]:
+                caveats.append("Run it right after the fix: once something else changes the workload, it would undo that instead.")
+        else:
+            caveats.append("The workload isn't known yet: a dry run names it.")
+        if on_delete and _K8S_NAME.fullmatch(pod):
+            caveats.append(f"{target} uses OnDelete: the undo reaches a pod only once it's recreated, so delete the fixed pod after it.")
+    elif action == "delete":
+        reversible = "no"
+        undo = (
+            f"Can't be undone: pod {pod} is gone for good and its replacement is a new pod. Anything kept only in the "
+            "pod (emptyDir volumes, files written in the container) is lost."
+        )
+    elif action == "clear_finalizers":
+        reversible = "no"
+        undo = (
+            f"Can't be undone: pod {pod} is deleted without the cleanup its finalizers waited for. Check by hand what "
+            "they guarded, for example a volume still attached to a node or a resource outside the cluster."
+        )
+    else:
+        reversible = "no"
+        undo = "Nothing is known about undoing this action."
+
+    return {
+        "reversible": reversible,
+        "on_failure": on_failure,
+        "watch": watch,
+        "undo": undo,
+        "undo_commands": commands,
+        "caveats": caveats,
     }
 
 
