@@ -53,6 +53,9 @@ class JsonLogFormatter(logging.Formatter):
             "request_id": getattr(record, "request_id", None) or get_request_id(),
             "message": record.getMessage(),
         }
+        trace_ids = current_trace_ids()
+        if trace_ids:
+            payload["trace_id"], payload["span_id"] = trace_ids
         if record.exc_info:
             payload["exception"] = self.formatException(record.exc_info)
         return json.dumps(payload, default=str)
@@ -168,27 +171,106 @@ class MetricsRegistry:
 metrics_registry = MetricsRegistry()
 
 
-def init_opentelemetry(app: Any) -> bool:
-    """Optionally initialize OpenTelemetry FastAPI instrumentation if OTEL_EXPORTER_OTLP_ENDPOINT is set."""
-    endpoint = os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT", "").strip()
-    if not endpoint:
+# Routes left out of tracing: probes and scrapes (one span every few seconds, no value), and the event stream and
+# terminal, which stay open for minutes. Matched as regular expressions against the URL.
+TRACING_EXCLUDED_URLS = r"/healthz$,/readyz$,/metrics$,/api/v1/stream/events,/api/v1/terminal/ws"
+
+_tracer_provider: Any = None
+
+
+def tracing_requested() -> bool:
+    """Tracing is on when an OTLP endpoint is configured (the standard variables) and OTEL_SDK_DISABLED isn't true."""
+    if os.getenv("OTEL_SDK_DISABLED", "").strip().lower() == "true":
+        return False
+    return bool(
+        os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT", "").strip() or os.getenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "").strip()
+    )
+
+
+def current_trace_ids() -> tuple[str, str] | None:
+    """(trace_id, span_id) of the active span as hex, for log lines; None outside a recorded span."""
+    try:
+        from opentelemetry import trace
+    except ImportError:
+        return None
+    ctx = trace.get_current_span().get_span_context()
+    if not ctx.is_valid:
+        return None
+    return format(ctx.trace_id, "032x"), format(ctx.span_id, "016x")
+
+
+def _keep_path_only(span: Any, scope: dict[str, Any]) -> None:
+    """A request span records the path, not the query string: the event stream and the terminal take a token there,
+    and sign-in callbacks a code. Runs after the instrumentation sets its attributes, and overwrites them."""
+    if span is None or not span.is_recording():
+        return
+    attributes = getattr(span, "attributes", None) or {}
+    path = scope.get("path") or ""
+    if "http.target" in attributes:
+        span.set_attribute("http.target", path)
+    if "http.url" in attributes:
+        span.set_attribute("http.url", str(attributes["http.url"]).split("?", 1)[0])
+    if "url.query" in attributes:
+        span.set_attribute("url.query", "REDACTED")
+
+
+def init_opentelemetry(app: Any, *, engine: Any = None, span_processor: Any = None) -> bool:
+    """Traces the API's requests (and its database queries, given the engine) when tracing_requested().
+
+    Spans go over OTLP/HTTP to the collector the standard variables name (OTEL_EXPORTER_OTLP_ENDPOINT, a base URL
+    to which /v1/traces is added, or OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, the full URL; OTEL_EXPORTER_OTLP_HEADERS
+    for authentication). OTEL_SERVICE_NAME names the service (zelqora-backend), OTEL_TRACES_SAMPLER and its
+    argument choose how many requests are kept (all by default). `span_processor` replaces the exporter (tests).
+    """
+    global _tracer_provider
+    if span_processor is None and not tracing_requested():
         return False
 
     try:
         from opentelemetry import trace
-        from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
         from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
         from opentelemetry.sdk.resources import Resource
         from opentelemetry.sdk.trace import TracerProvider
-        from opentelemetry.sdk.trace.export import BatchSpanProcessor
 
-        service_name = os.getenv("OTEL_SERVICE_NAME", "zelqora-backend")
+        if span_processor is None:
+            from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+            from opentelemetry.sdk.trace.export import BatchSpanProcessor
+
+            # No endpoint argument: given one, the exporter would post to it as is, without /v1/traces.
+            span_processor = BatchSpanProcessor(OTLPSpanExporter())
+
+        service_name = os.getenv("OTEL_SERVICE_NAME", "").strip() or "zelqora-backend"
         provider = TracerProvider(resource=Resource.create({"service.name": service_name}))
-        provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter(endpoint=endpoint)))
-        trace.set_tracer_provider(provider)
-        FastAPIInstrumentor.instrument_app(app)
-        logger.info("OpenTelemetry FastAPI instrumentation enabled (endpoint=%s)", endpoint)
+        provider.add_span_processor(span_processor)
+        if _tracer_provider is None:
+            trace.set_tracer_provider(provider)
+        _tracer_provider = provider
+        FastAPIInstrumentor.instrument_app(
+            app,
+            tracer_provider=provider,
+            excluded_urls=TRACING_EXCLUDED_URLS,
+            server_request_hook=_keep_path_only,
+            # One span per request, not one per chunk sent or received.
+            exclude_spans=["receive", "send"],
+        )
+        if engine is not None:
+            from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
+
+            # Statements are recorded with their placeholders, never the values.
+            SQLAlchemyInstrumentor().instrument(engine=engine, tracer_provider=provider, enable_commenter=False)
+        logger.info("OpenTelemetry tracing enabled for %s", service_name)
         return True
     except Exception as exc:
         logger.warning("OpenTelemetry requested but could not be initialized: %s", exc)
         return False
+
+
+def shutdown_opentelemetry() -> None:
+    """Sends the spans still queued before the process exits."""
+    global _tracer_provider
+    if _tracer_provider is not None:
+        try:
+            _tracer_provider.shutdown()
+        except Exception as exc:
+            logger.warning("OpenTelemetry shutdown failed: %s", exc)
+        _tracer_provider = None

@@ -20,3 +20,8 @@ redis>=5.0.0
 pyyaml>=6.0
 websockets>=12.0
 cryptography>=42.0.0
+# OpenTelemetry tracing, on when OTEL_EXPORTER_OTLP_ENDPOINT (or ..._TRACES_ENDPOINT) is set (app/core/observability.py).
+opentelemetry-sdk>=1.30.0
+opentelemetry-exporter-otlp-proto-http>=1.30.0
+opentelemetry-instrumentation-fastapi>=0.51b0
+opentelemetry-instrumentation-sqlalchemy>=0.51b0
