@@ -354,6 +354,9 @@ async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None
                 iss_dict["auto_heal_throttled"] = False
                 if pol_res.get("queued") or pol_res.get("pending_approval"):
                     queued_actions.append(pol_res)
+            # Queueing locks the cluster's fix queue until commit (PostgreSQL): committed here, before the next pod's
+            # AI call, so pushes from the cluster aren't held up for the whole analysis.
+            db.commit()
 
             enriched_by_pod[pod_key(p_ns, p_name)] = iss_dict
 

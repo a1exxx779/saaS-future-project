@@ -1,11 +1,14 @@
 """Per-cluster remediation policy engine, dynamic memory scaling, and approval workflow helpers."""
 
+import hashlib
 import json
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Any, Optional
+from typing import Any, Iterable, Optional
 
+from sqlalchemy import text
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import set_committed_value
 
 from app.db.models import ClusterDB, IncidentDB, IncidentEventDB, RemediationActionDB, RemediationPolicyDB
 from app.services.ai_gateway import _resolve_ai_config
@@ -267,6 +270,46 @@ def derive_incident_assignee(timeline: list[IncidentEventDB]) -> str:
     return assignee
 
 
+def lock_cluster_queue(db: Session, cluster_id: str) -> None:
+    """On PostgreSQL, makes the caller the only one queueing fixes on this cluster until its transaction ends.
+
+    Queueing reads the open fixes and recent ones (one open fix per workload, the hourly limit), then inserts. Two
+    requests for the same cluster (overlapping pushes, the analysis worker, a person starting a fix) could both read
+    before either inserted, and both queue: two fixes on one workload, or more than the hourly limit. The advisory lock
+    is held until commit or rollback, so the second request reads after the first one's fix is committed.
+    SQLite (development and tests only) is not serialized this way.
+    """
+    try:
+        dialect_name = db.get_bind().dialect.name
+    except Exception:
+        dialect_name = ""
+    if dialect_name == "postgresql":
+        digest = hashlib.sha256(f"zelqora:remediation-queue:{cluster_id}".encode("utf-8")).digest()
+        db.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": int.from_bytes(digest[:8], "big") & 0x7FFFFFFFFFFFFFFF})
+
+
+def claim_fix_status(db: Session, act: RemediationActionDB, from_statuses: Iterable[str], values: dict[str, Any]) -> bool:
+    """Writes `values` on the fix only if its status is still one of `from_statuses` when the write happens. True when it
+    was written (the change is in the session, the caller commits); False when someone else moved the fix first.
+
+    Pushes, the poller, agent results and people's decisions all move fixes between statuses, each from what it read
+    a moment earlier. The UPDATE re-checks the status itself (PostgreSQL re-reads the row after waiting for its lock;
+    SQLite allows one writer at a time), so of two writers that read the same status only the first changes the fix.
+    Without it, two overlapping pushes both sent the same fix to the agent, and an expiry or a late UNVERIFIED could
+    overwrite a fix that had just been sent or reported on.
+    """
+    changed = (
+        db.query(RemediationActionDB)
+        .filter(RemediationActionDB.id == act.id, RemediationActionDB.status.in_(tuple(from_statuses)))
+        .update(values, synchronize_session=False)
+    )
+    if changed != 1:
+        return False
+    for key, value in values.items():
+        set_committed_value(act, key, value)
+    return True
+
+
 def record_incident_event(
     db: Session,
     cluster_id: str,
@@ -491,6 +534,7 @@ def evaluate_and_queue_remediation(
             return other.pod_name == pod_name
         return same_workload(other.pod_name, pod_name)
 
+    lock_cluster_queue(db, cluster_id)
     open_actions = (
         db.query(RemediationActionDB)
         .filter(

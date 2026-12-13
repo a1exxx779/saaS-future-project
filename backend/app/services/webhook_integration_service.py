@@ -34,7 +34,7 @@ from app.db.models import (
 )
 from app.services.audit import get_client_ip, record_audit_event
 from app.services.incidents import same_pod
-from app.services.remediation_policy import record_incident_event, runs_no_agent_demo, simulate_demo_fix
+from app.services.remediation_policy import claim_fix_status, record_incident_event, runs_no_agent_demo, simulate_demo_fix
 from app.services.stale_fixes import expire_if_stale
 
 logger = logging.getLogger(__name__)
@@ -345,16 +345,15 @@ def apply_slack_action_decision(
     now_iso = datetime.now(timezone.utc).isoformat()
     actor_label = f"slack:{slack_user} ({user.email})"
     if decision == "approve":
-        act.status = "PENDING"
-        act.approved_by = actor_label
-        act.approved_at = now_iso
+        values = {"status": "PENDING", "approved_by": actor_label, "approved_at": now_iso}
         evt_type = "APPROVED"
     else:
-        act.status = "REJECTED"
-        act.approved_by = actor_label
-        act.approved_at = now_iso
-        act.completed_at = now_iso
+        values = {"status": "REJECTED", "approved_by": actor_label, "approved_at": now_iso, "completed_at": now_iso}
         evt_type = "REJECTED"
+    # As on the Approvals page: only the first of two decisions read at once takes effect.
+    if not claim_fix_status(db, act, ("PENDING_APPROVAL",), values):
+        db.rollback()
+        raise HTTPException(status_code=409, detail=f"Action '{action_id}' was decided by someone else in the meantime.")
 
     record_incident_event(
         db,

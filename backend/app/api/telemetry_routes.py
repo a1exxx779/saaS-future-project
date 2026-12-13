@@ -11,6 +11,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import set_committed_value
 from starlette.concurrency import run_in_threadpool
 
 from app.api.auth import require_stream_user
@@ -47,6 +48,7 @@ from app.services.fix_planner import classify_agent_result, failure_family, same
 from app.services.incidents import namespace_of, pod_key, same_pod
 from app.services.metrics_trend import snapshot_due
 from app.services.remediation_policy import (
+    claim_fix_status,
     evaluate_and_queue_remediation,
     is_action_throttled,
     normalize_action_name,
@@ -388,21 +390,30 @@ def _expire_unreported_actions(db: Session, c_id: str, active_issue_pods: Option
             seen = "The pod still shows the error."
         else:
             seen = "The pod no longer shows the error, but a replaced pod can fail under a new name."
-        act.status = "UNVERIFIED"
-        act.completed_at = now_iso
-        act.verification_details = (
-            f"The agent didn't report a result within {UNREPORTED_ACTION_TIMEOUT_SECONDS // 60} minutes, "
-            f"so the fix wasn't confirmed. {seen}"
+        # Only while still DISPATCHED: a result the agent sent in the meantime is kept, not overwritten.
+        claim_fix_status(
+            db,
+            act,
+            ("DISPATCHED",),
+            {
+                "status": "UNVERIFIED",
+                "completed_at": now_iso,
+                "verification_details": (
+                    f"The agent didn't report a result within {UNREPORTED_ACTION_TIMEOUT_SECONDS // 60} minutes, "
+                    f"so the fix wasn't confirmed. {seen}"
+                ),
+            },
         )
 
 
 # Every recorded agent report starts with this; the UNVERIFIED written when no report came doesn't.
 _REPORT_PREFIX = "[Before -> After:"
+_REPORTED_STATUSES = ("COMPLETED", "UNVERIFIED", "REGRESSED", "FAILED")
 
 
 def _already_reported(act: RemediationActionDB) -> bool:
     """True when the agent's report on this action was already recorded, so another one is a resend."""
-    return act.status in ("COMPLETED", "UNVERIFIED", "REGRESSED", "FAILED") and (
+    return act.status in _REPORTED_STATUSES and (
         act.verification_details or ""
     ).startswith(_REPORT_PREFIX)
 
@@ -479,8 +490,12 @@ def _watch_for_regressions(db: Session, c_id: str, org_id: str, issues: list[dic
         status = hit.get("status") or "an error"
         minutes = max(1, int((now - parse_utc_datetime(act.completed_at)).total_seconds() // 60))
         note = f"Fixed, but the error came back: pod {hit.get('pod_name')} shows {status} {minutes} min after the fix."
-        act.status = "REGRESSED"
-        act.verification_details = f"{act.verification_details or ''} {note}".strip()
+        regressed_values = {
+            "status": "REGRESSED",
+            "verification_details": f"{act.verification_details or ''} {note}".strip(),
+        }
+        if not claim_fix_status(db, act, ("COMPLETED",), regressed_values):
+            continue  # Another push found it first: its feedback is counted once.
         record_incident_event(
             db,
             cluster_id=c_id,
@@ -812,6 +827,9 @@ def _dispatch_pending_actions_sync(
 ) -> list[dict[str, Any]]:
     """Fetch, sign, and mark pending remediation actions as DISPATCHED in threadpool.
 
+    Each fix is claimed (PENDING to DISPATCHED) before it is sent: of two pushes from the cluster that overlap, or a
+    push and an expiry, only one moves a fix, so the agent is never handed the same fix twice nor one just expired.
+
     A runbook goes only to an agent that runs runbooks (MIN_RUNBOOK_VERSION): an older one would refuse its signature,
     so the run fails here with how to fix it instead of waiting for an answer that never comes."""
     pending_actions_db = (
@@ -830,9 +848,9 @@ def _dispatch_pending_actions_sync(
                 f"The cluster's agent ({agent_version or 'unknown version'}) can't run runbooks: update it to "
                 f"{MIN_RUNBOOK_VERSION} or later, then start the run again. Nothing was changed."
             )
-            act.status = "FAILED"
-            act.completed_at = datetime.now(timezone.utc).isoformat()
-            act.verification_details = note
+            failed = {"status": "FAILED", "completed_at": datetime.now(timezone.utc).isoformat(), "verification_details": note}
+            if not claim_fix_status(db, act, ("PENDING",), failed):
+                continue
             record_incident_event(
                 db,
                 cluster_id=c_id,
@@ -843,6 +861,10 @@ def _dispatch_pending_actions_sync(
                 details=f"action_id={act.id}, {note}",
             )
             continue
+        if not claim_fix_status(
+            db, act, ("PENDING",), {"status": "DISPATCHED", "dispatched_at": datetime.now(timezone.utc).isoformat()}
+        ):
+            continue  # Sent by another push, or expired, since it was read.
         action_item = {
             "action_id": act.id,
             "cluster_id": c_id,
@@ -859,8 +881,6 @@ def _dispatch_pending_actions_sync(
         # Signed with a key the database never holds: agents run a fix only with this signature (1.6.0+).
         action_item.update(ed25519_signature_fields(action_item, provided_hash))
         pending_actions.append(action_item)
-        act.status = "DISPATCHED"
-        act.dispatched_at = datetime.now(timezone.utc).isoformat()
         record_incident_event(
             db,
             cluster_id=c_id,
@@ -1055,6 +1075,35 @@ def _dispatched_action_for(db: Session, c_id: str, payload: RemediationAckPayloa
     return candidates[0] if candidates else None
 
 
+def _claim_report(
+    db: Session, act: RemediationActionDB, final_status: str, now_iso: str, rolled_back: bool, details: str
+) -> bool:
+    """Writes the agent's report on `act` unless a report on it is recorded by the time of the write (the SQL form of
+    `_already_reported`). False when another copy of the report was recorded first. The UNVERIFIED written when no
+    report came in time is not a report: a late one still replaces it."""
+    not_reported = or_(
+        RemediationActionDB.status.notin_(_REPORTED_STATUSES),
+        RemediationActionDB.verification_details.is_(None),
+        ~RemediationActionDB.verification_details.startswith(_REPORT_PREFIX, autoescape=True),
+    )
+    values = {
+        "status": final_status,
+        "completed_at": now_iso,
+        "rolled_back": rolled_back,
+        "verification_details": details,
+    }
+    changed = (
+        db.query(RemediationActionDB)
+        .filter(RemediationActionDB.id == act.id, not_reported)
+        .update(values, synchronize_session=False)
+    )
+    if changed != 1:
+        return False
+    for key, value in values.items():
+        set_committed_value(act, key, value)
+    return True
+
+
 def _acknowledge_remediation_db_sync(
     db: Session,
     payload: RemediationAckPayload,
@@ -1129,11 +1178,11 @@ def _acknowledge_remediation_db_sync(
     raw_details = (payload.verification_details or payload.stderr or "").strip()
     combined_details = " ".join(p for p in (evidence_prefix, outcome_note, raw_details) if p)
 
-    if act_rec:
-        act_rec.status = final_status
-        act_rec.completed_at = now_iso
-        act_rec.rolled_back = rolled_back
-        act_rec.verification_details = combined_details
+    if act_rec and not _claim_report(db, act_rec, final_status, now_iso, rolled_back, combined_details):
+        # Another copy of this report (the agent resends when it gets no answer) was recorded while this one was
+        # read: counting it again would double the outcome, its events and its audit entry.
+        db.rollback()
+        return c_id, act_rec.status, now_iso, None
 
     cluster_obj = db.query(ClusterDB).filter(ClusterDB.id == c_id).first()
     if cluster_obj is None:
