@@ -1,6 +1,5 @@
 """Targeted unit/integration coverage tests for agent/main.py (P1-8)."""
 
-import hashlib
 import importlib.util
 import json
 import subprocess
@@ -9,6 +8,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from tests.action_keys import signed
 from tests.agent_fakes import FakeCluster, proc
 
 # Load agent/main.py directly so coverage tracks agent/main.py regardless of PYTHONPATH
@@ -200,20 +200,19 @@ def test_agent_remediation_actions_and_verification(monkeypatch):
         agent_mod.validate_k8s_name("--bad-flag")
 
     token = "secret-agent-tok"
-    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
 
-    # Invalid HMAC signature rejected
+    # A fix without the server's Ed25519 signature is rejected
     bad_sig_res = agent_mod.execute_and_verify_remediation(
         {"action_id": "a1", "pod_name": "p1", "namespace": "default", "signature": "bad"},
         "c1",
         token=token,
     )
     assert bad_sig_res["status"] == "FAILED"
-    assert "Invalid or missing HMAC" in bad_sig_res["stderr"]
+    assert "not signed with a key this agent trusts" in bad_sig_res["stderr"]
 
     # Invalid RFC 1123 pod name rejected
     bad_name_task = {"action_id": "a2", "pod_name": "bad;rm", "namespace": "default", "action_type": "restart"}
-    bad_name_task["signature"] = agent_mod.compute_action_signature(bad_name_task, token_hash)
+    bad_name_task = signed(bad_name_task, token)
     bad_name_res = agent_mod.execute_and_verify_remediation(bad_name_task, "c1", token=token)
     assert bad_name_res["status"] == "FAILED"
     assert "Security Guard" in bad_name_res["stderr"]
@@ -228,7 +227,7 @@ def test_agent_remediation_actions_and_verification(monkeypatch):
     api_pod = cluster.workload("api", ns="default")
     cluster.fail.append(("rollout status", proc(1, "", "rollout timed out")))
     scale_task = {"action_id": "a3", "pod_name": api_pod, "namespace": "default", "action_type": "scale_memory", "target_memory_limit": "512Mi"}
-    scale_task["signature"] = agent_mod.compute_action_signature(scale_task, token_hash)
+    scale_task = signed(scale_task, token)
     with (
         patch("subprocess.run", cluster),
         patch("urllib.request.urlopen", return_value=fake_resp) as mock_ack,
@@ -249,7 +248,7 @@ def test_agent_remediation_actions_and_verification(monkeypatch):
         web_pod = cluster.workload("web", ns="default")
         cluster.workload("coredns", ns="kube-system")
         t = {"action_id": f"a-{act_type}", "pod_name": web_pod, "namespace": "default", "action_type": act_type}
-        t["signature"] = agent_mod.compute_action_signature(t, token_hash)
+        t = signed(t, token)
         with patch("subprocess.run", cluster):
             res = agent_mod.execute_and_verify_remediation(t, "c1", token=token)
             assert res["status"] == "COMPLETED", (act_type, res)
@@ -259,7 +258,7 @@ def test_agent_remediation_actions_and_verification(monkeypatch):
     cluster = FakeCluster()
     cluster.pod("stuck-0", ns="default", finalizers=["example.com/hold"])
     t = {"action_id": "a-fin", "pod_name": "stuck-0", "namespace": "default", "action_type": "clear_finalizers"}
-    t["signature"] = agent_mod.compute_action_signature(t, token_hash)
+    t = signed(t, token)
     with patch("subprocess.run", cluster), patch("time.sleep"):
         res = agent_mod.execute_and_verify_remediation(t, "c1", token=token)
     assert res["status"] == "COMPLETED" and res["verified"] is True

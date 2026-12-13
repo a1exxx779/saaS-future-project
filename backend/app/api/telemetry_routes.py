@@ -1,6 +1,5 @@
 import asyncio
 import hashlib
-import hmac
 import json
 import logging
 import os
@@ -104,18 +103,6 @@ class TelemetryPushPayload(BaseModel):
     pvcs: Optional[List[Any]] = Field(default=None, max_length=1000)
     # What the agent may change, from its Helm chart's RBAC profile (agent 1.4.0+); absent when unknown.
     permissions: Optional[AgentPermissions] = None
-
-
-def sign_remediation_action(action_dict: dict, token_hash: str) -> str:
-    """Computes HMAC-SHA256 signature over canonical remediation action fields using the cluster token hash."""
-    msg = (
-        f"{action_dict.get('action_id') or ''}:"
-        f"{action_dict.get('action_type') or 'restart'}:"
-        f"{action_dict.get('namespace') or 'default'}:"
-        f"{action_dict.get('pod_name') or ''}:"
-        f"{action_dict.get('target_memory_limit') or ''}"
-    )
-    return hmac.new(token_hash.encode("utf-8"), msg.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
 def _detect_and_record_telemetry_changes(
@@ -800,8 +787,7 @@ def _dispatch_pending_actions_sync(
             "target_memory_limit": act.target_memory_limit,
             "queued_at": act.queued_at,
         }
-        # HMAC for agents before 1.6.0; agents with the public key check only the Ed25519 signature.
-        action_item["signature"] = sign_remediation_action(action_item, provided_hash)
+        # Signed with a key the database never holds: agents run a fix only with this signature (1.6.0+).
         action_item.update(ed25519_signature_fields(action_item, provided_hash))
         pending_actions.append(action_item)
         act.status = "DISPATCHED"

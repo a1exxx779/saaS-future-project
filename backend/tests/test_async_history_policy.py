@@ -23,6 +23,7 @@ from app.services.ai_gateway import _AI_CONFIG
 from app.services.analysis_worker import _DIAGNOSIS_CACHE, compute_restart_bucket, process_analysis_job
 from app.services.metrics_trend import purge_expired_metrics
 from app.services.self_healing import compute_scaled_memory_limit
+from tests.action_keys import signed
 from tests.agent_fakes import FakeCluster, proc
 
 AGENT_DIR = str(Path(__file__).resolve().parents[2] / "agent")
@@ -354,9 +355,10 @@ def test_step15_policy_approvals_dynamic_memory_and_auto_rollback():
         with patch.dict(os.environ, {"ROLLOUT_VERIFY_TIMEOUT": "1"}):
             with patch.object(agent_main.subprocess, "run", cluster):
                 ack_payload = agent_main.execute_and_verify_remediation(
-                    {"action_id": act_id, "action_type": "restart", "pod_name": "oom-api-1", "namespace": "default"},
+                    signed({"action_id": act_id, "action_type": "restart", "pod_name": "oom-api-1", "namespace": "default"}, tok),
                     cluster_name="Policy Cluster",
                     target_push_url=None,
+                    token=tok,
                 )
         assert ack_payload["rolled_back"] is True
         assert ack_payload["verified"] is False

@@ -22,7 +22,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 
-AGENT_VERSION = "1.6.0"
+AGENT_VERSION = "1.7.0"
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("zelqora-agent")
@@ -1158,29 +1158,6 @@ def _wait_pod_gone(pod: str, ns: str, timeout: int = 30) -> tuple[bool, str]:
         time.sleep(2)
 
 
-def compute_action_signature(task: dict, token_hash: str) -> str:
-    """Computes HMAC-SHA256 signature over canonical remediation action fields using the cluster token SHA-256 hash."""
-    msg = (
-        f"{task.get('action_id') or ''}:"
-        f"{task.get('action_type') or 'restart'}:"
-        f"{task.get('namespace') or 'default'}:"
-        f"{task.get('pod_name') or ''}:"
-        f"{task.get('target_memory_limit') or ''}"
-    )
-    return hmac.new(token_hash.encode("utf-8"), msg.encode("utf-8"), hashlib.sha256).hexdigest()
-
-
-def verify_action_signature(task: dict, token: str) -> bool:
-    """Verifies the HMAC-SHA256 signature on a dispatched remediation action."""
-    sig = str(task.get("signature") or "").strip()
-    if not sig or not token or not token.strip():
-        return False
-    token_hash = hashlib.sha256(token.strip().encode("utf-8")).hexdigest()
-    expected = compute_action_signature(task, token_hash)
-    return hmac.compare_digest(sig, expected)
-
-
-
 # --- Ed25519 signature check (RFC 8032), standard library only ---------------------------------------------------
 # The agent has no third-party packages, so it checks the server's Ed25519 signatures itself. It only verifies
 # public signatures and holds no secret, so constant-time arithmetic isn't needed. Same check as OpenSSL: the
@@ -1313,6 +1290,10 @@ def load_action_public_keys(raw: str | None = None) -> dict[str, bytes]:
 
 
 REPLAYED_ACTION = "the fix was already received once"
+NO_PUBLIC_KEY = (
+    "this agent has no server public key (ACTION_SIGNING_PUBLIC_KEYS, chart value actionSigningPublicKey), "
+    "so it runs no fixes"
+)
 # Fixes this agent already accepted, by action id, until their signature expires: a captured fix can't be replayed.
 _SEEN_ACTIONS: dict[str, int] = {}
 _SEEN_LOCK = threading.Lock()
@@ -1320,6 +1301,8 @@ _SEEN_LOCK = threading.Lock()
 
 def verify_action_ed25519(task: dict, token: str, public_keys: dict[str, bytes], now: float | None = None) -> str | None:
     """None when the fix carries a valid, unexpired, unused Ed25519 signature for this cluster; else the reason."""
+    if not public_keys:
+        return NO_PUBLIC_KEY
     if not token or not token.strip():
         return "the agent has no cluster token"
     key = public_keys.get(str(task.get("key_id") or ""))
@@ -1406,43 +1389,26 @@ def execute_and_verify_remediation(
     ns = task.get("namespace", "default")
     resolved_cluster_id = (str(cluster_id or task.get("cluster_id") or "")).strip() or None
 
-    public_keys = load_action_public_keys()
-    if public_keys:
-        # With the server's public key, only the Ed25519 signature counts: the HMAC key can be read from its database.
-        refusal = verify_action_ed25519(task, token, public_keys)
-        if refusal:
-            logger.error(f"[SECURITY] Remediation action '{act_id}' rejected: {refusal}.")
-            ack_payload = {
-                "action_id": act_id,
-                "cluster_id": resolved_cluster_id,
-                "cluster_name": cluster_name,
-                "pod_name": str(pod),
-                "namespace": str(ns),
-                "action_type": act_type,
-                "status": "FAILED",
-                "verified": False,
-                "stderr": f"Security Guard: {refusal}.",
-            }
-            # A replayed copy reports nothing: its result would overwrite the result of the real fix.
-            if refusal != REPLAYED_ACTION:
-                _post_remediation_ack(target_push_url, ack_payload, token)
-            return ack_payload
-    elif (token and token.strip()) or ("signature" in task):
-        if not verify_action_signature(task, token):
-            logger.error(f"[SECURITY] Remediation action '{act_id}' rejected: Invalid or missing HMAC signature.")
-            ack_payload = {
-                "action_id": act_id,
-                "cluster_id": resolved_cluster_id,
-                "cluster_name": cluster_name,
-                "pod_name": str(pod),
-                "namespace": str(ns),
-                "action_type": act_type,
-                "status": "FAILED",
-                "verified": False,
-                "stderr": "Security Guard: Invalid or missing HMAC action signature.",
-            }
+    # Every fix needs the server's Ed25519 signature, made for this cluster: a copy of the server's database can't
+    # produce one.
+    refusal = verify_action_ed25519(task, token, load_action_public_keys())
+    if refusal:
+        logger.error(f"[SECURITY] Remediation action '{act_id}' rejected: {refusal}.")
+        ack_payload = {
+            "action_id": act_id,
+            "cluster_id": resolved_cluster_id,
+            "cluster_name": cluster_name,
+            "pod_name": str(pod),
+            "namespace": str(ns),
+            "action_type": act_type,
+            "status": "FAILED",
+            "verified": False,
+            "stderr": f"Security Guard: {refusal}.",
+        }
+        # A replayed copy reports nothing: its result would overwrite the result of the real fix.
+        if refusal != REPLAYED_ACTION:
             _post_remediation_ack(target_push_url, ack_payload, token)
-            return ack_payload
+        return ack_payload
 
     # Strict parameter sanitization and flag injection defense
     try:
@@ -1651,9 +1617,8 @@ def main():
         logger.info("Fixes must carry an Ed25519 signature from key(s): %s", ", ".join(sorted(action_keys)))
     else:
         logger.warning(
-            "ACTION_SIGNING_PUBLIC_KEYS is not set: fixes are checked only with the HMAC signature, which anyone with "
-            "a copy of the server's database can forge. Set the server's public key (chart value "
-            "actionSigningPublicKey)."
+            "ACTION_SIGNING_PUBLIC_KEYS is not set: this agent reports telemetry but runs no fixes. Set the server's "
+            "public key (chart value actionSigningPublicKey) to let it apply approved fixes."
         )
 
     logger.info("=" * 65)

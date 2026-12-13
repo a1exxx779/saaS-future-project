@@ -4,26 +4,33 @@ import pytest
 
 from app.agent.push_agent import AGENT_VERSION
 from app.main import app
-from app.services.agent_versions import MIN_VERIFIED_FIXES_VERSION, _parse, agent_update_info
+from app.services.agent_versions import (
+    MIN_SIGNED_FIXES_VERSION,
+    MIN_VERIFIED_FIXES_VERSION,
+    _parse,
+    agent_update_info,
+)
 from tests.test_v4_fix_planner import _ack_setup, _cleanup, _with_user, client
 
 
 def test_latest_is_the_agent_this_server_ships():
     assert agent_update_info(AGENT_VERSION, "agent-push", False)["state"] == "current"
     assert agent_update_info(f"v{AGENT_VERSION}", "agent-push", False)["state"] == "current"
-    assert _parse(MIN_VERIFIED_FIXES_VERSION) <= _parse(AGENT_VERSION)
+    assert _parse(MIN_VERIFIED_FIXES_VERSION) <= _parse(MIN_SIGNED_FIXES_VERSION) <= _parse(AGENT_VERSION)
 
 
 @pytest.mark.parametrize(
     "version, state, severity, missing",
     [
-        ("1.1.0", "outdated", "critical", 6),
-        ("1.2.0", "outdated", "warning", 5),
-        ("1.2.9", "outdated", "warning", 5),
-        ("1.3.0", "outdated", "warning", 4),
-        ("1.3.1", "outdated", "warning", 3),
-        ("1.4.0", "outdated", "warning", 2),
-        ("1.5.0", "outdated", "warning", 1),
+        # Below 1.6.0 an agent can't check the server's Ed25519 signature, so it runs no fixes at all.
+        ("1.1.0", "outdated", "critical", 7),
+        ("1.2.0", "outdated", "critical", 6),
+        ("1.2.9", "outdated", "critical", 6),
+        ("1.3.0", "outdated", "critical", 5),
+        ("1.3.1", "outdated", "critical", 4),
+        ("1.4.0", "outdated", "critical", 3),
+        ("1.5.0", "outdated", "critical", 2),
+        ("1.6.0", "outdated", "warning", 1),
         ("1.10.0", "current", None, 0),  # compared as numbers, not text
         ("2.0.0", "current", None, 0),
         (None, "unknown", None, 0),

@@ -16,7 +16,7 @@ describe('out-of-date agent notice', () => {
       />,
     );
     expect(screen.getByRole('status')).toHaveClass('zq-banner--critical');
-    expect(screen.getByText(/v1\.1\.0\) is out of date: its fixes can't be verified/)).toBeInTheDocument();
+    expect(screen.getByText(/v1\.1\.0\) is out of date: it can't run fixes/)).toBeInTheDocument();
     expect(screen.getByText('Fixes only count once the error is gone.')).toBeInTheDocument();
     expect(screen.getByText(/run the Helm install command again/)).toBeInTheDocument();
   });

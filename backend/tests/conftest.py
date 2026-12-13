@@ -6,6 +6,12 @@ TEST_DB_FILE = Path(__file__).parent.parent / "test_k8s_pulse_isolated.db"
 os.environ["DATABASE_URL"] = os.getenv("TEST_DATABASE_URL") or f"sqlite:///{TEST_DB_FILE.as_posix()}"
 # The agent waits for new pods to settle before checking them; tests don't need the real wait.
 os.environ.setdefault("VERIFY_SETTLE_SECONDS", "0")
+# Fixes are signed and checked with the tests' own key pair, whatever key the developer's machine has set.
+from tests.action_keys import TEST_PRIVATE_KEY, TEST_PUBLIC_KEY  # noqa: E402
+
+os.environ["ACTION_SIGNING_PRIVATE_KEY"] = TEST_PRIVATE_KEY
+os.environ["ACTION_SIGNING_PUBLIC_KEYS"] = TEST_PUBLIC_KEY
+os.environ.pop("ACTION_SIGNATURE_TTL_SECONDS", None)
 
 import pytest  # noqa: E402
 
@@ -66,6 +72,16 @@ def relaxed_rate_limits():
     yield
     main.RATE_LIMITS.clear()
     main.RATE_LIMITS.update(saved)
+
+
+@pytest.fixture(autouse=True)
+def fresh_agent_replay_memory():
+    """Each test starts with an agent that has accepted no fix yet (tests reuse action ids such as "a1")."""
+    from app.agent import push_agent
+
+    push_agent._SEEN_ACTIONS.clear()
+    yield
+    push_agent._SEEN_ACTIONS.clear()
 
 
 @pytest.fixture

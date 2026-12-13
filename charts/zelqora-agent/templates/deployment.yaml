@@ -54,6 +54,9 @@ spec:
               value: {{ .Values.clusterName | quote }}
             - name: POLL_INTERVAL
               value: {{ .Values.pollInterval | quote }}
+            {{- if and (ne (include "zelqora-agent.profile" .) "readonly") (not .Values.actionSigningPublicKey) }}
+            {{- fail "actionSigningPublicKey is required with a remediation profile: the agent runs only fixes signed with the ZELQORA server's key (Add cluster shows it, as does /api/v1/system/status)" }}
+            {{- end }}
             {{- if .Values.actionSigningPublicKey }}
             # Fixes must carry a valid Ed25519 signature from this key
             - name: ACTION_SIGNING_PUBLIC_KEYS

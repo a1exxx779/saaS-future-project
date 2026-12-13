@@ -1,8 +1,10 @@
-"""Ed25519-signed fixes (carried over from #48, part A): the server signs with a key outside the database, agents
-with its public key run only fixes that carry a valid, unexpired, unused signature for their own cluster."""
+"""Ed25519-signed fixes (carried over from #48): the server signs with a key outside the database, and agents run
+only fixes that carry a valid, unexpired, unused signature for their own cluster (part A). Part B removed the older
+HMAC signature, keyed on the cluster token's hash that the database holds: agents now run nothing without Ed25519."""
 
 import base64
 import hashlib
+import hmac
 import os
 import time
 from unittest.mock import patch
@@ -14,13 +16,13 @@ from fastapi.testclient import TestClient
 
 from app.agent import push_agent
 from app.agent.push_agent import (
+    NO_PUBLIC_KEY,
     REPLAYED_ACTION,
     ed25519_action_message,
     ed25519_verify,
     execute_and_verify_remediation,
     load_action_public_keys,
     verify_action_ed25519,
-    verify_action_signature,
 )
 from app.core import action_signing
 from app.core.action_signing import (
@@ -155,10 +157,28 @@ def test_server_and_agent_build_the_same_message(server_key):
 # --- The server's signing key ---------------------------------------------------------------------------------------
 
 
-def test_without_a_key_the_server_sends_only_hmac(monkeypatch):
+def test_without_a_key_outside_development_nothing_is_signed(monkeypatch):
     monkeypatch.delenv("ACTION_SIGNING_PRIVATE_KEY", raising=False)
-    assert ed25519_signature_fields({"action_id": "a"}, TOKEN_HASH) == {}
-    assert signing_public_key() is None
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    with pytest.raises(ActionSigningConfigError):
+        check_action_signing_config()
+    with pytest.raises(ActionSigningConfigError):
+        ed25519_signature_fields({"action_id": "a"}, TOKEN_HASH)
+
+
+def test_without_a_key_development_signs_with_a_key_for_this_run(monkeypatch, caplog):
+    monkeypatch.delenv("ACTION_SIGNING_PRIVATE_KEY", raising=False)
+    monkeypatch.setenv("ENVIRONMENT", "development")
+    action_signing._development_key.cache_clear()
+    try:
+        with caplog.at_level("WARNING", logger="action_signing"):
+            public_text = signing_public_key()
+        assert public_text in caplog.text  # said once, so a developer can give it to a local agent
+        assert signing_public_key() == public_text  # the same key for the whole run
+        keys = load_action_public_keys(public_text)
+        assert verify_action_ed25519(_signed_action(), TOKEN, keys) is None
+    finally:
+        action_signing._development_key.cache_clear()
 
 
 def test_signature_fields_and_expiry(server_key):
@@ -182,12 +202,11 @@ def test_malformed_key_stops_startup(monkeypatch, bad):
         check_action_signing_config()
 
 
-def test_missing_key_outside_development_warns(monkeypatch, caplog):
-    monkeypatch.delenv("ACTION_SIGNING_PRIVATE_KEY", raising=False)
+def test_a_valid_key_passes_the_startup_check(server_key, monkeypatch, caplog):
     monkeypatch.setenv("ENVIRONMENT", "production")
-    with caplog.at_level("WARNING", logger="action_signing"):
+    with caplog.at_level("INFO", logger="action_signing"):
         check_action_signing_config()
-    assert "ACTION_SIGNING_PRIVATE_KEY is not set" in caplog.text
+    assert key_id_for(base64.b64decode(server_key)) in caplog.text
 
 
 def test_generate_prints_a_working_pair(capsys):
@@ -273,13 +292,21 @@ def test_agent_with_a_malformed_key_does_not_start(monkeypatch):
     assert exc.value.code == 1
 
 
-def test_execute_with_key_requires_ed25519_and_ignores_hmac(server_key, monkeypatch):
+def _old_hmac(task: dict) -> str:
+    """The signature agents before 1.7.0 accepted, keyed on the token hash the server's database holds."""
+    msg = ":".join(
+        str(task.get(k) or d)
+        for k, d in (("action_id", ""), ("action_type", "restart"), ("namespace", "default"), ("pod_name", ""), ("target_memory_limit", ""))
+    )
+    return hmac.new(TOKEN_HASH.encode(), msg.encode(), hashlib.sha256).hexdigest()
+
+
+def test_execute_requires_ed25519_and_refuses_the_old_hmac(server_key, monkeypatch):
     monkeypatch.setenv("ACTION_SIGNING_PUBLIC_KEYS", server_key)
     action = _signed_action()
-    # A valid HMAC alone is what a copy of the database can produce: refused once the agent has the public key.
+    # A valid HMAC is what anyone with a copy of the database can make: it no longer runs a fix.
     hmac_only = {k: v for k, v in action.items() if k not in ("signature_ed25519", "key_id", "expires_at")}
-    hmac_only["signature"] = push_agent.compute_action_signature(hmac_only, TOKEN_HASH)
-    assert verify_action_signature(hmac_only, TOKEN) is True
+    hmac_only["signature"] = _old_hmac(hmac_only)
     with patch("app.agent.push_agent.subprocess.run") as kubectl, patch("app.agent.push_agent._post_remediation_ack") as ack:
         refused = execute_and_verify_remediation(hmac_only, cluster_name="c", target_push_url="https://x", token=TOKEN)
     assert refused["status"] == "FAILED" and "Security Guard" in refused["stderr"]
@@ -301,19 +328,30 @@ def test_execute_with_key_requires_ed25519_and_ignores_hmac(server_key, monkeypa
     assert not ack.called
 
 
-def test_execute_without_key_keeps_the_hmac_check(monkeypatch):
+def test_agent_without_a_public_key_runs_no_fixes(server_key, monkeypatch):
     monkeypatch.delenv("ACTION_SIGNING_PUBLIC_KEYS", raising=False)
-    task = {"action_id": "a", "action_type": "restart", "pod_name": "p", "namespace": "default", "signature": "0" * 64}
-    with patch("app.agent.push_agent.subprocess.run") as kubectl:
-        refused = execute_and_verify_remediation(task, cluster_name="c", target_push_url=None, token=TOKEN)
-    assert "HMAC action signature" in refused["stderr"]
+    task = _signed_action()
+    task["signature"] = _old_hmac(task)
+    with patch("app.agent.push_agent.subprocess.run") as kubectl, patch("app.agent.push_agent._post_remediation_ack") as ack:
+        refused = execute_and_verify_remediation(task, cluster_name="c", target_push_url="https://x", token=TOKEN)
+    assert refused["status"] == "FAILED" and NO_PUBLIC_KEY in refused["stderr"]
     assert not kubectl.called
+    assert ack.called  # the user sees why the fix didn't run
+
+
+def test_agent_without_a_public_key_starts_and_says_it_runs_no_fixes(monkeypatch, caplog):
+    monkeypatch.delenv("ACTION_SIGNING_PUBLIC_KEYS", raising=False)
+    monkeypatch.setattr("sys.argv", ["agent.py", "--url", "https://zelqora.example", "--token", TOKEN])
+    monkeypatch.setattr(push_agent, "collect_cluster_telemetry", lambda name: (_ for _ in ()).throw(KeyboardInterrupt()))
+    with caplog.at_level("WARNING"):
+        push_agent.main()
+    assert "runs no fixes" in caplog.text
 
 
 # --- End to end: dispatched by the server, checked by the agent ----------------------------------------------------
 
 
-def test_dispatched_fix_carries_both_signatures(server_key):
+def test_dispatched_fix_carries_only_the_ed25519_signature(server_key):
     client = TestClient(app)
     db = SessionLocal()
     c_id = "cluster-ed25519-test"
@@ -351,7 +389,7 @@ def test_dispatched_fix_carries_both_signatures(server_key):
         )
         assert resp.status_code == 200
         (task,) = resp.json()["pending_actions"]
-        assert verify_action_signature(task, TOKEN) is True  # agents before 1.6.0 keep working
+        assert "signature" not in task  # no HMAC: a copy of the database can't make one the agent accepts
         assert before + 900 <= task["expires_at"] <= int(time.time()) + 900
         assert verify_action_ed25519(task, TOKEN, load_action_public_keys(server_key)) is None
     finally:

@@ -30,7 +30,7 @@ export function AgentUpdateBanner({ update }) {
     <div className={`zq-banner ${critical ? 'zq-banner--critical' : 'zq-banner--warning'}`} role="status">
       <strong>
         {critical
-          ? `This cluster's agent (v${update.current}) is out of date: its fixes can't be verified.`
+          ? `This cluster's agent (v${update.current}) is out of date: it can't run fixes.`
           : `This cluster's agent (v${update.current}) is older than the current v${update.latest}.`}
       </strong>
       <ul className="zq-banner__list">

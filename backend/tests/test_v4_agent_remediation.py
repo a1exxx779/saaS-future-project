@@ -1,6 +1,7 @@
 """Roadmap item 23, part B: the agent runs exactly the approved fix on the pod's real owner, and only reports success
 when the original error is gone. Runs against an in-memory cluster (tests/agent_fakes.py)."""
 
+import itertools
 import json
 import subprocess
 import threading
@@ -8,6 +9,7 @@ import threading
 import pytest
 
 from app.agent import push_agent as pa
+from tests.action_keys import AGENT_TOKEN, signed
 from tests.agent_fakes import FakeCluster, container_status, proc
 
 
@@ -22,11 +24,16 @@ def k8s(monkeypatch):
 
 
 def run(task):
-    return pa.execute_and_verify_remediation(task, "c1")
+    """Runs `task` as the server would send it: signed for this agent's token."""
+    return pa.execute_and_verify_remediation(signed(task), "c1", token=AGENT_TOKEN)
+
+
+_ids = itertools.count(1)
 
 
 def task(action, pod, ns="prod", **extra):
-    return {"action_id": f"a-{action}", "action_type": action, "pod_name": pod, "namespace": ns, **extra}
+    # A new id each time, as the server gives every fix: the agent refuses a fix it has already received.
+    return {"action_id": f"a-{action}-{next(_ids)}", "action_type": action, "pod_name": pod, "namespace": ns, **extra}
 
 
 # --------------------------------------------------------------------------- owner lookup

@@ -22,6 +22,7 @@ from app.services.remediation_policy import (
     reported_agent_permissions,
     upsert_cluster_policy,
 )
+from tests.action_keys import AGENT_TOKEN, signed
 from tests.agent_fakes import FakeCluster, proc
 from tests.db_cleanup import purge_clusters
 
@@ -218,7 +219,9 @@ def test_a_forbidden_fix_says_how_to_allow_it(monkeypatch, profile, hint):
     monkeypatch.setenv("RBAC_PROFILE", profile)
     pod = fake.workload("checkout")
     fake.fail.append(("rollout restart", proc(1, "", 'Error from server (Forbidden): deployments.apps "checkout" is forbidden')))
-    ack = pa.execute_and_verify_remediation({"action_id": "a1", "action_type": "restart", "pod_name": pod, "namespace": "prod"}, "c1")
+    ack = pa.execute_and_verify_remediation(
+        signed({"action_id": "a1", "action_type": "restart", "pod_name": pod, "namespace": "prod"}), "c1", token=AGENT_TOKEN
+    )
     assert ack["status"] == "FAILED" and ack["verified"] is False
     assert "isn't allowed to make it in namespace prod" in ack["verification_details"]
     assert hint in ack["verification_details"]
@@ -230,7 +233,9 @@ def test_a_non_permission_failure_gets_no_permission_note(monkeypatch):
     monkeypatch.setattr(pa.subprocess, "run", fake)
     pod = fake.workload("checkout")
     fake.fail.append(("rollout undo", proc(1, "", "error: no rollout history found")))
-    ack = pa.execute_and_verify_remediation({"action_id": "a2", "action_type": "rollback", "pod_name": pod, "namespace": "prod"}, "c1")
+    ack = pa.execute_and_verify_remediation(
+        signed({"action_id": "a2", "action_type": "rollback", "pod_name": pod, "namespace": "prod"}), "c1", token=AGENT_TOKEN
+    )
     assert ack["status"] == "FAILED" and "allowed" not in (ack["verification_details"] or "")
 
 

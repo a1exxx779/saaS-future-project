@@ -7,13 +7,12 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from fastapi.testclient import TestClient
 
 from app.agent.push_agent import (
-    compute_action_signature,
     execute_and_verify_remediation,
-    verify_action_signature,
+    load_action_public_keys,
+    verify_action_ed25519,
 )
 from app.api.telemetry_routes import (
     broadcaster,
-    sign_remediation_action,
     stream_live_telemetry_events,
 )
 from app.core.cache import response_cache
@@ -32,6 +31,7 @@ from app.main import RateLimitMiddleware, app
 from app.services.ai_gateway import _AI_CONFIG, call_copilot_chat, update_ai_config
 from app.services.cost_radar import calculate_idle_cost_leaks
 from app.services.security_audit import run_cluster_security_audit
+from tests.action_keys import TEST_PUBLIC_KEY
 from tests.agent_fakes import FakeCluster
 
 
@@ -76,8 +76,8 @@ def test_sse_stream_filters_by_org_id():
     assert event_names == ["CONNECTED", "SAFE_TEST"]
 
 
-def test_hmac_action_signing_and_agent_verification():
-    """Server signs pending actions with HMAC-SHA256 and agent rejects unsigned/tampered tasks."""
+def test_action_signing_and_agent_verification():
+    """Server signs pending actions with its Ed25519 key and the agent rejects unsigned or tampered tasks."""
     client = TestClient(app)
     db = SessionLocal()
     c_id = "cluster-hmac-test"
@@ -127,9 +127,10 @@ def test_hmac_action_signing_and_agent_verification():
         pending = resp.json()["pending_actions"]
         assert len(pending) == 1
         task = pending[0]
-        assert task["signature"] == sign_remediation_action(task, token_hash)
-        assert verify_action_signature(task, raw_token) is True
-        assert compute_action_signature(task, token_hash) == task["signature"]
+        assert "signature" not in task  # the HMAC keyed on the token hash (which the database holds) is gone
+        keys = load_action_public_keys(TEST_PUBLIC_KEY)
+        assert verify_action_ed25519({**task, "pod_name": "evil-pod"}, raw_token, keys) is not None
+        assert verify_action_ed25519(task, "tok_of_another_cluster", keys) is not None
 
         # Valid signed task executes kubectl on the pod's Deployment
         cluster = FakeCluster()
@@ -139,7 +140,7 @@ def test_hmac_action_signing_and_agent_verification():
         assert ack_ok["status"] == "COMPLETED"
         assert cluster.ran("rollout restart deployment/checkout -n default")
 
-        # Tampered pod_name fails HMAC verification before touching subprocess
+        # Tampered pod_name fails signature verification before touching subprocess
         tampered = dict(task, pod_name="evil-pod")
         with patch("app.agent.push_agent.subprocess.run") as mock_tamper_sub:
             ack_bad = execute_and_verify_remediation(
@@ -149,10 +150,10 @@ def test_hmac_action_signing_and_agent_verification():
                 token=raw_token,
             )
         assert ack_bad["status"] == "FAILED"
-        assert "HMAC action signature" in ack_bad["stderr"]
+        assert "Ed25519 signature does not match" in ack_bad["stderr"]
         assert not mock_tamper_sub.called
 
-        # Missing signature when token is supplied also fails HMAC verification
+        # A task without the server's signature fails verification too
         unsigned = {"action_id": "act-unsigned", "action_type": "restart", "pod_name": "checkout-1", "namespace": "default"}
         ack_unsigned = execute_and_verify_remediation(
             unsigned,
@@ -161,7 +162,7 @@ def test_hmac_action_signing_and_agent_verification():
             token=raw_token,
         )
         assert ack_unsigned["status"] == "FAILED"
-        assert "HMAC action signature" in ack_unsigned["stderr"]
+        assert "not signed with a key this agent trusts" in ack_unsigned["stderr"]
     finally:
         _cleanup_cluster(db, c_id)
         db.close()

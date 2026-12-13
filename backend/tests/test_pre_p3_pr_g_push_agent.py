@@ -6,7 +6,6 @@ here touches a real cluster or network.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import subprocess
 import sys
@@ -16,6 +15,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.agent import push_agent as pa
+from tests.action_keys import TEST_PUBLIC_KEY, signed
 from tests.agent_fakes import FakeCluster
 
 TOKEN = "zq_agent_token_for_tests"
@@ -80,8 +80,7 @@ class FakeUrlopen:
 
 
 def _signed(task: dict, token: str = TOKEN) -> dict:
-    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
-    return {**task, "signature": pa.compute_action_signature(task, token_hash)}
+    return signed(task, token)
 
 
 @pytest.fixture
@@ -102,21 +101,21 @@ def urlopen(monkeypatch):
 
 
 def test_signature_roundtrip_and_tamper_detection():
+    keys = pa.load_action_public_keys(TEST_PUBLIC_KEY)
     task = _signed({"action_id": "a1", "action_type": "restart", "namespace": "prod", "pod_name": "api-7b89f5d69-x92kl"})
-    assert pa.verify_action_signature(task, TOKEN)
-    assert pa.verify_action_signature(task, f"  {TOKEN}  ")  # token is stripped consistently
-    assert not pa.verify_action_signature({**task, "namespace": "kube-system"}, TOKEN)
-    assert not pa.verify_action_signature({**task, "action_type": "delete"}, TOKEN)
-    assert not pa.verify_action_signature(task, "other-token")
-    assert not pa.verify_action_signature({k: v for k, v in task.items() if k != "signature"}, TOKEN)
-    assert not pa.verify_action_signature(task, "   ")
+    assert pa.verify_action_ed25519(task, f"  {TOKEN}  ", keys) is None  # token is stripped consistently
+    assert pa.verify_action_ed25519({**task, "namespace": "kube-system"}, TOKEN, keys) is not None
+    assert pa.verify_action_ed25519({**task, "action_type": "delete"}, TOKEN, keys) is not None
+    assert pa.verify_action_ed25519(task, "other-token", keys) is not None
+    assert pa.verify_action_ed25519({k: v for k, v in task.items() if k != "signature_ed25519"}, TOKEN, keys) is not None
+    assert pa.verify_action_ed25519(task, "   ", keys) is not None
 
 
 def test_unsigned_action_is_rejected_and_acked_without_running_kubectl(kubectl, urlopen):
     task = {"action_id": "a1", "action_type": "delete", "namespace": "prod", "pod_name": "api-abcde"}
     ack = pa.execute_and_verify_remediation(task, "c1", PUSH_URL, TOKEN, cluster_id="cl-1")
     assert ack["status"] == "FAILED" and ack["verified"] is False
-    assert "HMAC" in ack["stderr"]
+    assert "not signed with a key this agent trusts" in ack["stderr"]
     assert kubectl.calls == []
     assert urlopen.requests[0].full_url == ACK_URL
     assert urlopen.requests[0].get_header("X-zelqora-agent-token") == TOKEN
