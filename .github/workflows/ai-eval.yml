@@ -1,0 +1,66 @@
+# Scores the AI diagnosis against the known incidents in backend/eval/diagnosis_cases.json (v4 item 14).
+# It calls a real model, so it runs only when the prompt, the output schema, the default model, the cases or the
+# evaluation change, or by hand (Actions > AI diagnosis evaluation > Run workflow) to try another model before
+# switching to it. It needs the repository secret AI_EVAL_API_KEY; the model, provider and endpoint default to the
+# ones ZELQORA ships, and repository variables AI_EVAL_MODEL / AI_EVAL_PROVIDER / AI_EVAL_BASE_URL override them.
+name: AI diagnosis evaluation
+
+on:
+  pull_request:
+    branches: [ main ]
+    paths:
+      - backend/app/services/ai_diagnosis.py
+      - backend/app/services/ai_gateway.py
+      - backend/eval/**
+      - backend/scripts/ai_eval.py
+      - .github/workflows/ai-eval.yml
+  workflow_dispatch:
+    inputs:
+      model:
+        description: Model to evaluate (empty for the default)
+        required: false
+        default: ""
+      provider:
+        description: Provider (groq, openai, ollama, ...; empty for the default)
+        required: false
+        default: ""
+      base_url:
+        description: OpenAI-compatible endpoint (empty for the default)
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  evaluate:
+    name: AI diagnosis evaluation
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up backend Python
+        uses: ./.github/actions/setup-backend-python
+
+      - name: Evaluate the diagnosis prompt and model
+        working-directory: backend
+        env:
+          AI_EVAL_API_KEY: ${{ secrets.AI_EVAL_API_KEY }}
+          AI_EVAL_MODEL: ${{ inputs.model || vars.AI_EVAL_MODEL }}
+          AI_EVAL_PROVIDER: ${{ inputs.provider || vars.AI_EVAL_PROVIDER }}
+          AI_EVAL_BASE_URL: ${{ inputs.base_url || vars.AI_EVAL_BASE_URL }}
+        run: python scripts/ai_eval.py --json-out ai-eval-results.json
+
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ai-eval-results
+          path: backend/ai-eval-results.json
+          if-no-files-found: ignore
+          retention-days: 30
