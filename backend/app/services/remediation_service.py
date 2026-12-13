@@ -9,6 +9,7 @@ from typing import Any, Callable, Optional
 
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import set_committed_value
 
 from app.core.rbac import scoped_query
 from app.core.security import validate_k8s_name
@@ -368,6 +369,25 @@ def list_remediation_approvals_service(
     }
 
 
+def _decide_waiting_fix(db: Session, act: RemediationActionDB, values: dict[str, Any]) -> None:
+    """Records a decision on a fix only if it still waits for approval when the decision is written.
+
+    Two decisions can read the same waiting fix at once. The status is re-checked by the UPDATE itself, so only the first
+    to commit takes effect; the other gets 409 and records nothing. Without it, a reject that read the fix before an
+    approval committed would mark an approved (possibly already dispatched) fix REJECTED while the agent runs it.
+    """
+    changed = (
+        db.query(RemediationActionDB)
+        .filter(RemediationActionDB.id == act.id, RemediationActionDB.status == "PENDING_APPROVAL")
+        .update(values, synchronize_session=False)
+    )
+    if changed != 1:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=f"Action '{act.id}' was decided by someone else in the meantime.")
+    for key, value in values.items():
+        set_committed_value(act, key, value)
+
+
 def approve_remediation_action_service(
     db: Session,
     *,
@@ -401,9 +421,7 @@ def approve_remediation_action_service(
         raise HTTPException(status_code=409, detail=stale)
 
     now_iso = datetime.now(timezone.utc).isoformat()
-    act.status = "PENDING"
-    act.approved_by = user.email
-    act.approved_at = now_iso
+    _decide_waiting_fix(db, act, {"status": "PENDING", "approved_by": user.email, "approved_at": now_iso})
     record_incident_event(
         db,
         cluster_id=act.cluster_id,
@@ -457,10 +475,9 @@ def reject_remediation_action_service(
         )
 
     now_iso = datetime.now(timezone.utc).isoformat()
-    act.status = "REJECTED"
-    act.approved_by = user.email
-    act.approved_at = now_iso
-    act.completed_at = now_iso
+    _decide_waiting_fix(
+        db, act, {"status": "REJECTED", "approved_by": user.email, "approved_at": now_iso, "completed_at": now_iso}
+    )
     record_incident_event(
         db,
         cluster_id=act.cluster_id,
@@ -496,13 +513,8 @@ async def run_autonomous_ai_cluster_scan_service(
     """Actively scans a cluster with the connected AI agent (or built-in SRE engine) and queues verified self-healing."""
     cluster = scoped_query(db, ClusterDB, user).filter(ClusterDB.id == cluster_id).first()
     if not cluster:
-        return {
-            "status": "NOT_FOUND",
-            "cluster_id": cluster_id,
-            "issues_scanned": 0,
-            "diagnoses": [],
-            "actions_queued": [],
-        }
+        # 404 like every other route that takes a cluster by ID; another organization's cluster answers the same.
+        raise HTTPException(status_code=404, detail="Cluster not found.")
 
     issues_list = []
     telemetry_dict = {}
