@@ -242,7 +242,7 @@ export default function InUniverseClusterHUD({
 
         {(!remediated && cluster.problematic_pods_count > 0) && (
           <>
-            <FixPlanNote plan={shownIssue?.fix_plan} />
+            <FixPlanNote plan={shownIssue?.fix_plan} proposal={shownIssue?.runbook_proposal} />
             <RestartImpactNote impact={fixableIssue?.restart_impact} />
           </>
         )}

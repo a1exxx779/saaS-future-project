@@ -30,6 +30,8 @@ class RunbookBody(BaseModel):
     description: Optional[str] = Field(default=None, max_length=2000)
     # Checked step by step by app.services.runbooks.normalize_steps (422 with what is wrong).
     steps: list[dict[str, Any]] = Field(max_length=50)
+    # Error types (fix-plan kinds) the runbook is proposed for; checked by normalize_triggers.
+    triggers: Optional[list[str]] = Field(default=None, max_length=20)
 
 
 class RunbookRunBody(BaseModel):
@@ -53,7 +55,13 @@ def create_runbook(
     body: RunbookBody, request: Request, db: Session = Depends(get_db), user: UserDB = Depends(require_role("admin"))
 ):
     return create_runbook_service(
-        db, user=user, name=body.name, description=body.description, steps=body.steps, client_ip=get_client_ip(request)
+        db,
+        user=user,
+        name=body.name,
+        description=body.description,
+        steps=body.steps,
+        triggers=body.triggers,
+        client_ip=get_client_ip(request),
     )
 
 
@@ -72,6 +80,7 @@ def update_runbook(
         name=body.name,
         description=body.description,
         steps=body.steps,
+        triggers=body.triggers,
         client_ip=get_client_ip(request),
     )
 

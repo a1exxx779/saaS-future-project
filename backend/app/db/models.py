@@ -184,6 +184,8 @@ class RunbookDB(Base):
     name = Column(String, nullable=False)
     description = Column(Text, nullable=True)
     steps_json = Column(Text, nullable=False)
+    # The error types (fix-plan kinds) it is proposed for, as a JSON list; NULL or []: run by hand only. Migration 023.
+    triggers_json = Column(Text, nullable=True)
     version = Column(Integer, nullable=False, default=1)
     created_by = Column(String, nullable=True)
     created_at = Column(UTCDateTime, default=utc_now)

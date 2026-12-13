@@ -458,6 +458,10 @@ def evaluate_and_queue_remediation(
     # Removing finalizers skips the cleanup they guard (often a storage detach): never without a person's OK.
     if canonical_action == "clear_finalizers" and initiated_by == "ai" and mode == "auto":
         mode = "approve"
+    # A runbook proposed for an error (v4 item 20, part B) is an organization's own fix chosen by an error type:
+    # a person approves each run.
+    if runbook is not None and initiated_by == "ai" and mode == "auto":
+        mode = "approve"
 
     allowed_acts = {normalize_action_name(a) for a in policy["allowed_actions"]}
     if runbook is not None:

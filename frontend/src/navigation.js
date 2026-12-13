@@ -1,6 +1,6 @@
 import {
   LayoutGrid, Orbit, Server, AlertOctagon, Layers, Cpu, Bell, Settings, Activity, ShieldCheck, GitBranch, FileText,
-  HelpCircle, CheckSquare, Users,
+  HelpCircle, CheckSquare, Users, BookOpen,
 } from 'lucide-react';
 
 // The app's pages, in sidebar order: `label` is the sidebar entry, `title` the header title on that page.
@@ -12,6 +12,7 @@ export const NAV_ITEMS = [
   { id: 'reports', label: 'REPORTS', title: 'Reports', icon: FileText },
   { id: 'incidents', label: 'INCIDENTS', title: 'Incidents', icon: AlertOctagon },
   { id: 'approvals', label: 'APPROVALS', title: 'Approvals', icon: CheckSquare },
+  { id: 'runbooks', label: 'RUNBOOKS', title: 'Runbooks', icon: BookOpen },
   { id: 'pods', label: 'PODS', title: 'Pods', icon: Layers },
   { id: 'nodes', label: 'NODES', title: 'Nodes', icon: Cpu },
   { id: 'namespaces', label: 'NAMESPACES', title: 'Namespaces', icon: Layers },

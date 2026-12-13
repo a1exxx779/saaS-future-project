@@ -72,7 +72,7 @@ async function expectNoViolations(page, include) {
 }
 
 const ROUTES = ['/', '/showcase', '/clusters', '/gitops', '/reports', '/incidents', '/pods', '/nodes', '/namespaces',
-  '/resources', '/alerts', '/faq', '/audit', '/organization', '/approvals', '/settings'];
+  '/resources', '/alerts', '/faq', '/audit', '/organization', '/approvals', '/runbooks', '/settings'];
 
 test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
   for (const route of ROUTES) {

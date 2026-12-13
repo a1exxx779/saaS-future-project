@@ -1055,6 +1055,73 @@ body {
   color: var(--color-emerald-300);
 }
 
+/* Runbooks page: the step builder and the list (v4 item 20) */
+.zq-runbook-fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.zq-runbook-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.zq-runbook-step {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+}
+
+.zq-runbook-step-num {
+  min-width: 22px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.zq-runbook-step-type {
+  flex: 1 1 220px;
+  max-width: 320px;
+}
+
+.zq-runbook-param {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.zq-runbook-param .form-input {
+  width: 140px;
+}
+
+.zq-runbook-step-actions {
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.zq-runbook-summary,
+.zq-runbook-triggers {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
 /* Bottom Analytics Row */
 .analytics-grid {
   display: grid;
