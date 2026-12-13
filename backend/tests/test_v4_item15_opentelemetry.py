@@ -146,6 +146,30 @@ def test_database_queries_are_child_spans_without_their_values():
         SQLAlchemyInstrumentor().uninstrument()
 
 
+def test_requests_stay_traced_when_the_database_instrumentation_cannot_load(monkeypatch, caplog):
+    import builtins
+
+    real_import = builtins.__import__
+
+    def no_sqlalchemy_instrumentation(name, *args, **kwargs):
+        if name == "opentelemetry.instrumentation.sqlalchemy":
+            raise ImportError("greenlet is missing")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", no_sqlalchemy_instrumentation)
+    with caplog.at_level(logging.WARNING, logger="app.core.observability"):
+        client, exporter = _traced(create_engine("sqlite://"))
+    client.get("/api/v1/clusters/c-1")
+    assert [s.name for s in exporter.get_finished_spans()] == ["GET /api/v1/clusters/{cluster_id}"]
+    assert "database queries are not traced: greenlet is missing" in caplog.text
+
+
+def test_the_database_instrumentation_can_load():
+    # Its import needs greenlet, which SQLAlchemy 2.1 doesn't install: requirements.in lists it.
+    import greenlet  # noqa: F401
+    from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor  # noqa: F401
+
+
 def test_the_service_name_comes_from_the_environment(monkeypatch):
     monkeypatch.setenv("OTEL_SERVICE_NAME", "zelqora-api-eu")
     exporter = InMemorySpanExporter()
