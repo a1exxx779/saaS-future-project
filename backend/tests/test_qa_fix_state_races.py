@@ -26,9 +26,28 @@ from app.services import remediation_policy, stale_fixes
 from app.services.remediation_policy import evaluate_and_queue_remediation
 from app.services.remediation_service import approve_remediation_action_service
 from app.services.webhook_integration_service import apply_slack_action_decision
-from tests.test_v4_item19a_dry_run import NS, POD, _register_cluster
+from tests import test_v4_item19a_dry_run as dry_run_tests
+from tests.db_cleanup import purge_clusters
+from tests.test_v4_item19a_dry_run import NS, POD
 
 AGENT_VERSION = "1.11.0"
+_registered: list[str] = []
+
+
+def _register_cluster(agent_version: str) -> dict:
+    cluster = dry_run_tests._register_cluster(agent_version=agent_version)
+    _registered.append(cluster["id"])
+    return cluster
+
+
+@pytest.fixture(autouse=True)
+def _purge_registered_clusters():
+    """The clusters (and fixes) of each test are removed after it: the organization is shared by the whole suite, and
+    its lists (the Approvals page shows the latest 50 fixes) must not fill up with these."""
+    yield
+    with SessionLocal() as db:
+        purge_clusters(db, *_registered)
+    _registered.clear()
 
 
 def _admin(org_id: str) -> UserDB:
