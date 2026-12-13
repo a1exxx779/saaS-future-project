@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Thin entrypoint delegating to the canonical agent implementation in agent/main.py."""
+"""Runs the ZELQORA agent from a checkout. Its only source is backend/app/agent/push_agent.py (the server serves the
+same file as /agent.py, and the agent image is built from it)."""
 
+import importlib.util
 import os
-import sys
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "agent"))
-
-from main import main  # noqa: E402
+_SOURCE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "backend", "app", "agent", "push_agent.py")
+_spec = importlib.util.spec_from_file_location("zelqora_agent", _SOURCE)
+_agent = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_agent)
 
 if __name__ == "__main__":
-    main()
+    _agent.main()

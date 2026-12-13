@@ -19,7 +19,7 @@ How changes move from a request to `main` in this repository. Engineering rules 
 ## Before you call a change done
 1. Run the focused tests for what changed, then the broader checks listed in `PROJECT_CONTEXT.md` (Development commands) that the change touches.
 2. Frontend changes: no new inline `style={{…}}`. `node frontend/scripts/check-inline-styles.mjs` is the CI gate; after removing inline styles, lower the baseline with `--update`.
-3. Agent changes: copy the agent and keep both copies identical (see `.claude/rules/kubernetes-operations.md`).
+3. Agent changes: edit `backend/app/agent/push_agent.py`, its only source, and bump `AGENT_VERSION` when behaviour changes (see `.claude/rules/kubernetes-operations.md`).
 4. E2E (`npx playwright test --config=e2e/playwright.config.js`) needs the backend on 127.0.0.1:8000 and Vite on 127.0.0.1:3000; restart the backend after backend changes (it runs without reload).
 5. Report every check as PASS, FAIL, NOT RUN or BLOCKED (see `TESTING.md`).
 6. After pushing, watch the PR's CI. A failure is investigated to its cause, not retried or weakened.

@@ -97,7 +97,8 @@ jobs:
       - name: Build ${{ matrix.component }} Container (with GHA Cache)
         uses: docker/build-push-action@v7
         with:
-          context: ./${{ matrix.component }}
+          # The agent image is built from the repository root: its source is backend/app/agent/push_agent.py.
+          context: ${{ matrix.component == 'agent' && '.' || format('./{0}', matrix.component) }}
           file: ./${{ matrix.component }}/Dockerfile
           load: true
           push: false

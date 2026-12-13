@@ -562,7 +562,7 @@ jobs:
       - name: Build Agent Image
         uses: docker/build-push-action@v7
         with:
-          context: ./agent
+          context: .
           file: ./agent/Dockerfile
           push: false
           tags: k8s-pulse-agent:ci

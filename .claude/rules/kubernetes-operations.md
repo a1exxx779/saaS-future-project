@@ -20,7 +20,7 @@ paths:
 These actions change customers' production clusters. A wrong fix, or a fix reported as working when it didn't, is worse than no fix.
 
 ## The agent
-- The agent exists twice: `backend/app/agent/push_agent.py` (edit this one) and `agent/main.py` (the shipped copy). After every edit run `cp backend/app/agent/push_agent.py agent/main.py`; `backend/tests/test_agent_packaging.py::test_agent_single_source_of_truth` fails if they differ.
+- The agent's only source is `backend/app/agent/push_agent.py`. The agent image is built from it (`agent/Dockerfile`, built from the repository root), the server serves it as `/agent.py`, and the root `agent.py` runs it from a checkout. Don't add a copy: `backend/tests/test_agent_packaging.py::test_agent_has_one_source` fails if `agent/main.py` exists.
 - Bump `AGENT_VERSION` when agent behavior changes, and keep the server working with older agents: they don't send fields added later (for example `owner_kind` is absent before 1.2.0).
 - When a version adds something users would miss, add it to `_ADDED` in `backend/app/services/agent_versions.py`: the cluster view tells users with an older agent what they're missing.
 - Every action names its target and runs exactly once. Never fall back to another action (for example deleting the pod when a rollout fails) and report it as the original.

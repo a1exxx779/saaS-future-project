@@ -9,7 +9,6 @@ x-backend-image: &backend-image
 
 x-backend-env: &backend-env
   ENVIRONMENT: ${ENVIRONMENT:-production}
-  MOCK_K8S_MODE: ${MOCK_K8S_MODE:-false}
   DATABASE_URL: postgresql://postgres:${DB_PASSWORD:-postgres_secret}@postgres:5432/k8s_pulse
   REDIS_URL: redis://redis:6379/0
   JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in environment or .env}
