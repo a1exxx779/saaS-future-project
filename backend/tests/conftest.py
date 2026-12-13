@@ -61,14 +61,16 @@ def isolated_test_database():
 
 @pytest.fixture(scope="session", autouse=True)
 def relaxed_rate_limits():
-    """The suite fires hundreds of requests from one client IP; raise the per-minute limits for the session.
+    """The suite fires thousands of requests from one client IP; lift the per-minute limits for the session.
 
+    No ceiling a test could reach: on the PostgreSQL CI job the suite sends more than 5,000 API requests in some
+    minutes, and a lower ceiling failed unrelated tests with 429 depending on how fast the runner was.
     Tests that exercise the real limits patch `app.main.RATE_LIMITS` back to `DEFAULT_RATE_LIMITS`.
     """
     from app import main
 
     saved = dict(main.RATE_LIMITS)
-    main.RATE_LIMITS.update({bucket: 5000 for bucket in main.RATE_LIMITS})
+    main.RATE_LIMITS.update({bucket: 10**6 for bucket in main.RATE_LIMITS})
     yield
     main.RATE_LIMITS.clear()
     main.RATE_LIMITS.update(saved)
