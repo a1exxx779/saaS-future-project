@@ -307,8 +307,14 @@ def test_evaluate_retries_a_failed_call_but_not_a_rejected_answer():
         return _perfect_answer(CASES[0])
 
     cases = [{**CASES[0], "incident": {**CASES[0]["incident"], "pod_name": pod}} for pod in ("flaky", "rejected")]
-    results = asyncio.run(ai_eval.evaluate(cases, CONFIG, call=fake_call))
+    waits = []
+
+    async def fake_sleep(seconds):
+        waits.append(seconds)
+
+    results = asyncio.run(ai_eval.evaluate(cases, CONFIG, call=fake_call, sleep=fake_sleep))
     assert calls == {"flaky": 2, "rejected": 1}
+    assert waits == [ai_eval.RETRY_DELAYS[0]]
     assert results[0]["valid"] and not results[0]["problems"]
     assert results[1]["problems"] == ["Rejected the AI diagnosis from x for ns/rejected: invalid or missing severity"]
 
@@ -333,11 +339,15 @@ def test_a_refused_key_stops_the_run_with_a_clear_error(monkeypatch, capsys):
     assert "gsk_wrong" not in err
 
 
-def test_a_server_error_is_tried_again():
+@pytest.mark.parametrize("status", [429, 500, 503])
+def test_a_rate_limit_or_server_error_is_tried_again_after_a_pause(status):
     ok = MagicMock(status_code=200)
     ok.json.return_value = {"choices": [{"message": {"content": json.dumps(_perfect_answer(CASES[0]))}}]}
-    busy = MagicMock(status_code=503)
-    responses = [busy, ok]
+    responses = [MagicMock(status_code=status), MagicMock(status_code=status), ok]
+    waits = []
+
+    async def fake_sleep(seconds):
+        waits.append(seconds)
 
     async def fake_post(url, headers=None, json=None):
         return responses.pop(0)
@@ -346,8 +356,26 @@ def test_a_server_error_is_tried_again():
     client.__aenter__.return_value = client
     client.post = fake_post
     with patch("app.services.ai_gateway.httpx.AsyncClient", return_value=client):
-        results = asyncio.run(ai_eval.evaluate(CASES[:1], CONFIG))
+        results = asyncio.run(ai_eval.evaluate(CASES[:1], CONFIG, sleep=fake_sleep))
     assert results[0]["valid"] and not responses
+    assert waits == [5, 15]
+
+
+def test_a_call_that_keeps_failing_gives_up_after_the_last_pause():
+    calls = []
+    log = logging.getLogger("ai_gateway")
+
+    async def always_limited(**incident):
+        calls.append(1)
+        log.warning("The AI provider answered HTTP 429 for ns/pod; using the built-in diagnosis.")
+        return None
+
+    async def no_wait(seconds):
+        return None
+
+    results = asyncio.run(ai_eval.evaluate(CASES[:1], CONFIG, call=always_limited, sleep=no_wait))
+    assert len(calls) == len(ai_eval.RETRY_DELAYS) + 1
+    assert results[0]["valid"] is False and "HTTP 429" in results[0]["problems"][0]
 
 
 def test_the_whole_set_runs_through_the_production_call():

@@ -135,16 +135,29 @@ class _GatewayLog(logging.Handler):
         self.messages.append(record.getMessage())
 
 
-async def evaluate(cases: list[dict], config: dict, call: Optional[Call] = None, attempts: int = 2) -> list[dict]:
-    """Runs every case through the production call. A call that fails (network, timeout) is tried again; a rejected
-    answer is not: it is the result."""
+# Seconds to wait before each new try of a call that failed (network, rate limit, server error). Free API tiers
+# limit requests per minute, and an immediate retry hits the same limit.
+RETRY_DELAYS = (5, 15, 30)
+
+
+async def evaluate(
+    cases: list[dict],
+    config: dict,
+    call: Optional[Call] = None,
+    retry_delays: tuple[float, ...] = RETRY_DELAYS,
+    sleep: Callable[[float], Awaitable[Any]] = asyncio.sleep,
+) -> list[dict]:
+    """Runs every case through the production call. A call that fails (network, timeout, rate limit, server error) is
+    tried again after a pause; a rejected answer is not: it is the result."""
     if call is None:
         from app.services.ai_gateway import call_custom_ai_copilot as call
     gateway_log = logging.getLogger("ai_gateway")
     results = []
     for case in cases:
         diagnosis, problem = None, None
-        for _ in range(max(1, attempts)):
+        for attempt in range(len(retry_delays) + 1):
+            if attempt:
+                await sleep(retry_delays[attempt - 1])
             handler = _GatewayLog()
             gateway_log.addHandler(handler)
             try:
