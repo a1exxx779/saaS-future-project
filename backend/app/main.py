@@ -27,11 +27,12 @@ from app.core.observability import (
     reset_request_id,
     sanitize_request_id,
     set_request_id,
+    shutdown_opentelemetry,
 )
 from app.core.process_role import ProcessRoleError, check_role_config, process_role
 from app.core.secret_policy import is_dev_environment
 from app.core.security import decode_access_token, is_token_revoked
-from app.db.database import get_db
+from app.db.database import engine, get_db
 from app.db.models import ClusterDB, IncidentDB, UserDB
 from app.services.poller import poller_service
 
@@ -257,6 +258,7 @@ async def lifespan(app: FastAPI):
     await start_services(role)
     yield
     await stop_services(role)
+    shutdown_opentelemetry()
 
 
 tags_metadata = [
@@ -320,7 +322,7 @@ app = FastAPI(
 app.add_middleware(GZipMiddleware, minimum_size=500)
 app.add_middleware(RateLimitMiddleware)
 app.add_middleware(ObservabilityMiddleware)
-init_opentelemetry(app)
+init_opentelemetry(app, engine=engine)
 # Outside every app middleware (inside CORS, so 413s still carry CORS headers): caps all request bodies.
 app.add_middleware(BodySizeLimitMiddleware)
 

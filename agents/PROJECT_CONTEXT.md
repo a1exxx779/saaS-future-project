@@ -63,7 +63,7 @@ Last verified: 2026-12-09 against `main` at `9190da3`. Each entry is marked:
   - `/healthz` and `/readyz` probes;
   - a Prometheus `/metrics` endpoint (needs `METRICS_BEARER_TOKEN` or an admin JWT);
   - request logging and metrics middleware (`core/observability.py`).
-  - OpenTelemetry code exists but isn't wired up (issue #75, item 15).
+  - OpenTelemetry tracing of the API's requests and database queries (`init_opentelemetry` in `core/observability.py`, issue #75 item 15), on when `OTEL_EXPORTER_OTLP_ENDPOINT` (or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`) is set; spans go over OTLP/HTTP. Spans record paths without query strings (the event stream and terminal take a token there); probes, `/metrics`, the event stream and the terminal aren't traced; JSON log lines in a traced request carry `trace_id` and `span_id`. The worker isn't traced.
 
 ## Module map (backend)
 - `api/`: HTTP routers.
@@ -104,7 +104,7 @@ Last verified: 2026-12-09 against `main` at `9190da3`. Each entry is marked:
 | Outbound alert routing per org | Implemented | `services/alerting.py`, `api/alert_routes.py`, migration `016_alert_destinations`, `frontend/src/components/AlertDestinationsCard.jsx` | Destinations are managed on the Alerts page. The browser-only Slack URL and the free-URL `POST /alerts/test` endpoint are removed. Inbound Alertmanager, PagerDuty and Kubernetes-event incidents are not forwarded to destinations |
 | Hard tenant isolation (organizations table, FKs) | Implemented | `organizations` table, migration `014_organizations`, `services/organizations.py` | — |
 | Billing / plan limits, SAML, SCIM, SIEM export | Planned | issue #75, item 22 | — |
-| OpenTelemetry tracing | Planned (code present, not wired) | `core/observability.py`, issue #75, item 15 | — |
+| OpenTelemetry tracing | Implemented (API process) | `core/observability.py`, issue #75, item 15 | Off without an OTLP endpoint; the worker isn't traced |
 
 ## Tenant isolation (verified)
 - Tenancy is an `org_id` string column on 12 tables. Each is `NOT NULL` with a foreign key to `organizations.id` (migration `014_organizations`). Org IDs never change: they are in audit-chain hashes and JWTs.

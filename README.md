@@ -101,6 +101,10 @@ A cluster connected with a kubeconfig gets incidents and alerts, but ZELQORA pro
 
 **Upgrading:** the image no longer runs migrations when the API starts. Outside development, the API and the worker refuse to start on a database whose schema isn't at the current migrations, and say so. With compose, `docker compose up` runs the migrations first. If you run the image yourself, run `alembic upgrade head` with the same `DATABASE_URL` before starting the new version.
 
+#### Tracing
+
+The API can send OpenTelemetry traces of its requests and database queries to any OTLP/HTTP collector (Jaeger, Tempo, Honeycomb, Datadog, ...). Set `OTEL_EXPORTER_OTLP_ENDPOINT` to the collector's base URL (for example `http://otel-collector:4318`; `/v1/traces` is added), and `OTEL_EXPORTER_OTLP_HEADERS` if it needs authentication. `OTEL_SERVICE_NAME` names the service (`zelqora-backend`), and `OTEL_TRACES_SAMPLER` / `OTEL_TRACES_SAMPLER_ARG` keep a share of requests instead of all. Without an endpoint, or with `OTEL_SDK_DISABLED=true`, nothing is traced. Spans record paths, never query strings, and database statements with placeholders, never values; health checks, `/metrics`, the event stream and the terminal aren't traced. Log lines written during a traced request carry its `trace_id`. The worker isn't traced yet.
+
 #### Sign-in security
 - Passwords need at least 12 characters (72 bytes at most, bcrypt's limit). Common, repetitive and email-based passwords are rejected.
 - **Two-factor authentication (TOTP):** users turn it on under **Settings**. Admins can require it for the whole organization and reset a member's MFA under **Org Admin**. With the requirement on, members without MFA must enroll at their next sign-in, and older sessions can't be refreshed. SSO (OIDC) sign-ins rely on the identity provider's MFA.
