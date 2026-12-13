@@ -101,6 +101,21 @@ class LlmDiagnosis(BaseModel):
         return value
 
 
+# The same answer as a JSON schema, for providers that can enforce one (Claude's structured output). The answer is
+# still checked with LlmDiagnosis: the schema can't express the length limit or the 0-100 range.
+DIAGNOSIS_JSON_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "root_cause": {"type": "string"},
+        "action_type": {"type": "string", "enum": list(LLM_ACTIONS)},
+        "severity": {"type": "string", "enum": ["CRITICAL", "HIGH", "MEDIUM"]},
+        "confidence_score": {"type": "integer"},
+    },
+    "required": ["root_cause", "action_type", "severity", "confidence_score"],
+    "additionalProperties": False,
+}
+
+
 _FENCE = re.compile(r"```(?:json)?\s*(.*?)```", re.DOTALL | re.IGNORECASE)
 
 

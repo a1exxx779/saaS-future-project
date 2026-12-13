@@ -9,8 +9,10 @@ case accepts. The run fails when a rate falls below its threshold.
     cd backend
     AI_EVAL_API_KEY=... python scripts/ai_eval.py --model openai/gpt-oss-120b
     python scripts/ai_eval.py --provider ollama --base-url http://localhost:11434/v1 --model llama3.2
+    AI_EVAL_ANTHROPIC_API_KEY=... python scripts/ai_eval.py --provider anthropic --model claude-sonnet-5-5
 
-The key is read from the environment (AI_EVAL_API_KEY by default), never from the command line. The script uses an
+The key is read from the environment (AI_EVAL_API_KEY by default, AI_EVAL_ANTHROPIC_API_KEY for anthropic), never
+from the command line. The script uses an
 in-memory database: it never reads or writes a local one.
 """
 
@@ -181,7 +183,11 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--model", default=os.getenv("AI_EVAL_MODEL") or None)
     parser.add_argument("--provider", default=os.getenv("AI_EVAL_PROVIDER") or None)
     parser.add_argument("--base-url", default=os.getenv("AI_EVAL_BASE_URL") or None)
-    parser.add_argument("--api-key-env", default="AI_EVAL_API_KEY", help="environment variable holding the API key")
+    parser.add_argument(
+        "--api-key-env",
+        default=None,
+        help="environment variable holding the API key (default AI_EVAL_API_KEY; AI_EVAL_ANTHROPIC_API_KEY for anthropic)",
+    )
     parser.add_argument("--cases", type=Path, default=CASES_PATH)
     parser.add_argument("--only", action="append", default=[], help="run only this case id (repeatable)")
     parser.add_argument("--json-out", type=Path, help="write every result and the summary to this file")
@@ -191,13 +197,25 @@ def main(argv: Optional[list[str]] = None) -> int:
     # Before the gateway is imported (in evaluate): it loads its settings from the database on import.
     os.environ["DATABASE_URL"] = "sqlite:///:memory:"
     from app.services.ai_gateway import _DEFAULT_AI_CONFIG
+    from app.services.ai_providers import get_provider, resolve_base_url
 
-    args.model = args.model or _DEFAULT_AI_CONFIG["model_name"]
-    args.provider = args.provider or _DEFAULT_AI_CONFIG["provider"]
-    args.base_url = args.base_url or _DEFAULT_AI_CONFIG["base_url"]
+    try:
+        spec = get_provider(args.provider or _DEFAULT_AI_CONFIG["provider"])
+        # Another provider than ZELQORA's default: its own default model and endpoint (Claude: always Anthropic's).
+        shipped = spec.id == _DEFAULT_AI_CONFIG["provider"]
+        args.provider = spec.id
+        args.model = args.model or (_DEFAULT_AI_CONFIG["model_name"] if shipped else spec.default_model)
+        args.base_url = resolve_base_url(spec, args.base_url or (_DEFAULT_AI_CONFIG["base_url"] if shipped else None))
+        if not args.model:
+            raise ValueError(f"{spec.label} needs --model.")
+    except ValueError as exc:
+        print(f"::error::{exc}", file=sys.stderr)
+        return 2
 
+    # Claude's key has its own variable, so a missing one is reported instead of another provider's key being sent.
+    args.api_key_env = args.api_key_env or ("AI_EVAL_ANTHROPIC_API_KEY" if spec.id == "anthropic" else "AI_EVAL_API_KEY")
     api_key = os.getenv(args.api_key_env, "").strip()
-    if not api_key and args.provider.lower() != "ollama":
+    if not api_key and not spec.local:
         print(f"::error::{args.api_key_env} is not set: the evaluation needs a key for {args.provider}.", file=sys.stderr)
         return 2
 

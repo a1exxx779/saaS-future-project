@@ -3,6 +3,7 @@
 # evaluation change, or by hand (Actions > AI diagnosis evaluation > Run workflow) to try another model before
 # switching to it. It needs the repository secret AI_EVAL_API_KEY; the model, provider and endpoint default to the
 # ones ZELQORA ships, and repository variables AI_EVAL_MODEL / AI_EVAL_PROVIDER / AI_EVAL_BASE_URL override them.
+# Claude (provider anthropic) uses the secret AI_EVAL_ANTHROPIC_API_KEY instead, so both keys can be kept.
 name: AI diagnosis evaluation
 
 on:
@@ -11,6 +12,7 @@ on:
     paths:
       - backend/app/services/ai_diagnosis.py
       - backend/app/services/ai_gateway.py
+      - backend/app/services/ai_providers.py
       - backend/eval/**
       - backend/scripts/ai_eval.py
       - .github/workflows/ai-eval.yml
@@ -21,11 +23,11 @@ on:
         required: false
         default: ""
       provider:
-        description: Provider (groq, openai, ollama, ...; empty for the default)
+        description: Provider (groq, openai, anthropic, azure_openai, openai_compatible; empty for the default)
         required: false
         default: ""
       base_url:
-        description: OpenAI-compatible endpoint (empty for the default)
+        description: Endpoint (empty for the provider's own; not used for anthropic)
         required: false
         default: ""
 
@@ -51,6 +53,7 @@ jobs:
         working-directory: backend
         env:
           AI_EVAL_API_KEY: ${{ secrets.AI_EVAL_API_KEY }}
+          AI_EVAL_ANTHROPIC_API_KEY: ${{ secrets.AI_EVAL_ANTHROPIC_API_KEY }}
           AI_EVAL_MODEL: ${{ inputs.model || vars.AI_EVAL_MODEL }}
           AI_EVAL_PROVIDER: ${{ inputs.provider || vars.AI_EVAL_PROVIDER }}
           AI_EVAL_BASE_URL: ${{ inputs.base_url || vars.AI_EVAL_BASE_URL }}
