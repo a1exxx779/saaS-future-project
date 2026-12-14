@@ -514,14 +514,27 @@ def _watch_for_regressions(db: Session, c_id: str, org_id: str, issues: list[dic
 
 
 # Telemetry Ingestion Endpoint
+def _unread_cluster(payload: TelemetryPushPayload) -> bool:
+    """Whether the agent couldn't list the cluster's pods (QA-025).
+
+    Agents up to 1.11.0 report a failed `kubectl get pods -A` (throttled, timed out, refused) as a cluster with no
+    pods and no errors. Taken at its word, that push closes every open incident and expires every fix waiting for
+    approval. A working agent always lists at least its own pod, so no pods with an empty workload list is that
+    failure. Newer agents send nothing instead.
+    """
+    return payload.total_pods == 0 and payload.workloads is not None and len(payload.workloads) == 0
+
+
 def _ingest_telemetry_db_sync(
     db: Session,
     payload: TelemetryPushPayload,
     fallback_c_id: str,
     provided_hash: str,
     run_inline_policy: bool,
-) -> tuple[str, str, list[dict[str, Any]], dict[str, Any], list[dict[str, Any]]]:
-    """Execute synchronous SQLAlchemy telemetry ingestion on a worker threadpool."""
+) -> tuple[str, str, list[dict[str, Any]], Optional[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+    """Execute synchronous SQLAlchemy telemetry ingestion on a worker threadpool.
+
+    The cluster's data is None when the push was ignored (`_unread_cluster`)."""
     token_rec = (
         db.query(ClusterTokenDB)
         .filter(
@@ -552,6 +565,15 @@ def _ingest_telemetry_db_sync(
         raise HTTPException(status_code=403, detail=f"Security violation: The cluster for this agent token ('{c_id}') no longer exists.")
     org_id = cluster.org_id
     now_iso = datetime.now(timezone.utc).isoformat()
+
+    if _unread_cluster(payload):
+        # Nothing is stored: not the empty snapshot, not "no errors", and not the push as a sign of life, so the
+        # cluster shows as not reporting while its agent can't read it.
+        logging.getLogger(__name__).warning(
+            "Cluster %s: its agent (%s) couldn't list the cluster's pods; the push was ignored", c_id, payload.agent_version
+        )
+        db.commit()  # the token's last use
+        return c_id, org_id, [], None, [], []
 
     # Detect image, Deployment revision, ConfigMap hash, and PodSpec diffs FIRST so stale diagnosis cache entries are evicted before lookup
     tracked_diffs = _detect_and_record_telemetry_changes(db, cluster, payload, c_id, org_id, now_iso)
@@ -964,7 +986,7 @@ async def ingest_agent_telemetry(
     # Instant sub-millisecond SSE broadcast to all connected UI clients
     try:
         loop = asyncio.get_event_loop()
-        if loop.is_running():
+        if loop.is_running() and cluster_dict is not None:
             asyncio.create_task(
                 broadcaster.broadcast(
                     {

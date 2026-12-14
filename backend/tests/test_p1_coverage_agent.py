@@ -41,7 +41,9 @@ def test_agent_kubectl_helpers_and_metrics():
         assert agent_mod.run_kubectl_json(["get", "nodes"])["items"][0]["metadata"]["name"] == "n1"
 
     with patch("subprocess.run", side_effect=subprocess.CalledProcessError(1, "kubectl", stderr="boom")):
-        assert agent_mod.run_kubectl_json(["get", "nodes"]) == {"items": []}
+        # Not an empty list: a failed list is not an empty cluster (QA-025).
+        with pytest.raises(agent_mod.ClusterUnreadable, match="kubectl get nodes failed: boom"):
+            agent_mod.run_kubectl_json(["get", "nodes"])
 
     with patch("subprocess.run", side_effect=FileNotFoundError()):
         with pytest.raises(SystemExit):
