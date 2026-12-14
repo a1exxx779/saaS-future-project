@@ -26,7 +26,11 @@ Round 4 tested the frontend when the API fails, is slow, or is clicked twice:
 - On the Approvals page, Save could write the default policy over a cluster's real one when its policy failed to load, or write the previous cluster's policy after a quick switch (QA-024). A failed load showed "No pending remediation approvals" (QA-022), and Approve could be sent twice (QA-023).
 - A runbook editor left open could overwrite a newer version (QA-020); the API now takes the version the editor opened.
 
-Large areas are still untested: agent fault injection, load, the frontend in a real browser under failure (E2E). See section I. The project is **not** shown production-ready by this round; see section J.
+Round 5 injected faults into the agent: kubectl failing, throttled, hanging, or answering with something unreadable.
+- One failed `kubectl get pods -A`, for example throttled by an overloaded API server, was reported as a cluster with no pods and no errors. The server took it at its word: every open incident closed, every fix waiting for approval expired, and the cluster showed as healthy (QA-025, HIGH). Agent 1.12.0 skips such a scan, and the server ignores that report from older agents.
+- A kubectl change that hung stopped the fix on an exception: a failed rollback after it went unreported (QA-026).
+
+Large areas are still untested: load, the frontend in a real browser under failure (E2E), the agent against a real API server under fault (only fakes were used). See section I. The project is **not** shown production-ready by this round; see section J.
 
 ## B. Architecture and feature map (verified)
 
@@ -60,7 +64,7 @@ Ordered by impact if broken, and by how little they were covered before.
 | 8 | Redis unavailable or flapping | Rate limits, queue, cache, locks | **PASS** after QA-017 and QA-018 (round 3): latency measured with Redis refusing and not answering; `test_qa_redis_outage.py`. Existing tests cover each fallback |
 | 9 | Frontend under API failure, slow responses, session expiry | Stuck or misleading UI | **PASS** after QA-020 to QA-024 (round 4), in component and client tests: session refresh across tabs, Approvals (list, decisions, policy), the runbook editor. Not driven in a real browser (E2E NOT RUN) |
 | 10 | Load and resource use | Slow pages, exhausted pools | NOT RUN in this round (baseline: `docs/benchmarks/postgres-baseline.md`) |
-| 11 | Helm chart and agent fault injection (kubectl errors, throttling, partial data) | Wrong fixes, agent crash | NOT RUN in this round (`tests/agent_fakes.py`, KinD in CI) |
+| 11 | Helm chart and agent fault injection (kubectl errors, throttling, partial data) | Wrong fixes, agent crash | **PASS** after QA-025 and QA-026 (round 5), with faked kubectl: lists refused, throttled, hung, truncated or without items; changes and rollbacks that hang; pods with missing fields. Not run against a real API server under fault; the Helm chart was not tested |
 
 ## D. Findings
 
@@ -245,6 +249,35 @@ Verified by reading, not changed:
 - **Fix:** answers for a cluster no longer selected are ignored. Save stays disabled until the selected cluster's policy has loaded, and a failed load is shown with Try again.
 - **Regression tests:** `qaRound4FailurePaths.test.jsx`.
 
+### QA-025: one failed pod listing closed every incident and expired every fix waiting for approval. HIGH, Confirmed, Fixed (round 5)
+- **Module:** `backend/app/agent/push_agent.py` (`run_kubectl_json`, `collect_cluster_telemetry`, `main`), `backend/app/api/telemetry_routes.py`.
+- **Steps:** `kubectl get pods -A` fails once (throttled with 429, a timeout, refused, a truncated answer) while a pod has an open incident and a fix waits for approval.
+- **Expected:** nothing changes; the server isn't told anything it can't know. **Actual:**
+  - The agent reported a cluster with no pods and no errors: `run_kubectl_json` turned any failure into an empty list.
+  - The server resolved every open incident ("Resolved by healthy telemetry push"), and the waiting fix expired ("the error it was for went away").
+  - The cluster showed `Healthy` with 0 pods, and its stored snapshot was replaced by the empty one, so the next real push was compared with nothing.
+  - With no timeout on the list, a hung API server also stopped every scan.
+- **Root cause:** a failed list and an empty list were the same answer.
+- **Fix:**
+  - **Agent 1.12.0:** a list that fails, doesn't answer within 60 s, or isn't a list raises `ClusterUnreadable`. A scan without the pods is skipped and logged, and nothing is pushed: the cluster shows as not reporting until it can read the cluster again. A node list that fails still leaves the scan running, as an agent run by hand may not be allowed to list nodes.
+  - **Server, for agents up to 1.11.0:** a push with no pods and an empty workload list is ignored, stored nowhere and not counted as a sign of life. A working agent always lists at least its own pod, so only a failed list looks like that.
+- **Evidence:** on the previous code, after the push an agent 1.11.0 makes when its pods list fails, the incident went from `ACTIVE` to `RESOLVED`, the fix from `PENDING_APPROVAL` to `EXPIRED`, and the cluster from `Warning`, 7 pods, 1 problem to `Healthy`, 0, 0.
+- **Changed tests:** `test_run_kubectl_json` and `test_agent_kubectl_helpers_and_metrics` asserted that a failed list returns an empty list, the defect itself. They now assert that it raises `ClusterUnreadable` with kubectl's error.
+- **Regression tests:** `backend/tests/test_qa_round5_agent_faults.py`.
+
+### QA-026: a kubectl change that hung stopped the fix's report short. LOW, Confirmed, Fixed (round 5)
+- **Module:** `backend/app/agent/push_agent.py` (`execute_and_verify_remediation`, `execute_runbook`).
+- **Steps:** a restart whose new pods never get ready, then the rollback (`kubectl rollout undo`) doesn't answer within 15 s. Or the change itself doesn't answer.
+- **Expected:** the report says the change was made, its pods failed, and undoing it failed too. **Actual:** the timeout was an exception that ended the fix: the report said only that the pods didn't become ready, not that the rollback failed, so the failed version looked undone. A change that hung was reported with Python's exception text, not that it may have been made. In a runbook, the step that hung was missing from the step list.
+- **Fix:** a kubectl change that doesn't finish in time is a failed command (`_kubectl_change`): the fix goes on as after any failure, and the report says "timed out after 15 s, so the change may or may not have been made: check the workload before trying again".
+- **Regression tests:** `test_qa_round5_agent_faults.py`.
+
+### QA-027: agent faults, behaviour by design or not changed. INFORMATIONAL
+- **Pods with `null` fields** (`status`, `spec`, `containerStatuses`, a container's `state`) make the scan fail, so nothing is pushed while such a pod exists. A real API server leaves empty fields out instead of sending `null`, so this was not changed (potential risk, not reproduced with a real API server). A pod without `status`, a Pending pod without container statuses and a crashing init container are handled.
+- **A node list that fails** reports 0 nodes for that scan (not changed; see QA-025).
+- **A result the agent can't send** within its retries (`ACK_RETRY_DELAYS`) is lost; the server marks the fix `UNVERIFIED` after its timeout (by design, item 13).
+- **A dry run whose kubectl hangs** is reported as failed; a dry run changes nothing.
+
 ### QA-009: verify routes resolve hostnames that users supply. INFORMATIONAL
 With real DNS, fuzzed hostnames made the OIDC, AI and observability verify routes wait on DNS timeouts. The handlers are synchronous and admin-only, so the cost is worker threads held for seconds, not a security issue. The harness disables DNS.
 
@@ -273,6 +306,8 @@ Not measured this round. Under hostile input every route answered within 3 s for
 - Redis outage × rate limits × revocation × lockout × cache × replay guard × queue × live events: QA-017 to QA-019.
 - Several tabs × session expiry × the refresh rate limit: QA-021.
 - The cluster picker × a slow policy answer × Save: QA-024.
+- A failed pod listing × incident resolution × fix expiry × change tracking: QA-025.
+- A hung kubectl × rollback × the fix's report × runbook steps: QA-026.
 - Not yet: worker restart mid-analysis, a user demoted while approving.
 
 ## H. Fixes in this round
@@ -291,14 +326,16 @@ Not measured this round. Under hostile input every route answered within 3 s for
 | QA-020 (round 4) | `backend/app/api/runbook_routes.py`, `backend/app/services/runbooks.py`, `frontend/src/pages/RunbooksPage.jsx` | `test_qa_round4_runbook_version.py`, `qaRound4FailurePaths.test.jsx` |
 | QA-021 (round 4) | `frontend/src/api/client.ts` | `qaRound4SessionRefresh.test.js` |
 | QA-022 to QA-024 (round 4) | `frontend/src/pages/ApprovalsPage.jsx`, `frontend/src/index.css` | `qaRound4FailurePaths.test.jsx` |
+| QA-025 (round 5) | `backend/app/agent/push_agent.py` (1.12.0), `backend/app/api/telemetry_routes.py`, `backend/app/services/agent_versions.py` | `test_qa_round5_agent_faults.py`, `test_pre_p3_pr_g_push_agent.py`, `test_p1_coverage_agent.py` |
+| QA-026 (round 5) | `backend/app/agent/push_agent.py` | `test_qa_round5_agent_faults.py` |
 
 ## I. Remaining work (next rounds)
-1. Agent fault injection with `agent_fakes` (kubectl errors, throttling, partial or malformed objects).
-2. Load: rerun the benchmark and add approval and runbook traffic; the cross-pod event listener after a network partition (QA-019).
-3. The round 4 journeys in a real browser (Playwright, a backend that fails on demand), and the other pages under failure.
+1. Load: rerun the benchmark and add approval and runbook traffic; the cross-pod event listener after a network partition (QA-019).
+2. The round 4 journeys in a real browser (Playwright, a backend that fails on demand), and the other pages under failure.
+3. The agent against a real API server under fault (KinD with the API server paused or throttled by API Priority and Fairness), and the Helm chart's install and upgrade paths.
 
 ## J. Production readiness
-Not established. The API's access control and input handling are strong under this round's tests. But hosting, backups, agent faults and load are untested here, and the project context lists no production deployment.
+Not established. The API's access control and input handling are strong under this round's tests. But hosting, backups and load are untested here, agent faults only with a faked kubectl, and the project context lists no production deployment.
 
 ## Regression inventory
 
@@ -308,6 +345,7 @@ Not established. The API's access control and input handling are strong under th
 | `backend/tests/test_qa_approval_race.py` | Approve/reject races; a dispatched fix is never marked rejected |
 | `backend/tests/test_qa_round3_races.py` | Incidents opened by two requests at once (pushes, alert webhooks; PostgreSQL), runbook trigger links (PostgreSQL), runbook edits saved at once, name conflicts on edit |
 | `backend/tests/test_qa_redis_outage.py` | Request latency with Redis not answering, the breaker's cooldown and skip, replays while Redis is down |
+| `backend/tests/test_qa_round5_agent_faults.py` | Agent scans whose pod list fails, hangs or is unreadable push nothing; the server ignores that push from older agents; kubectl changes and rollbacks that hang are reported |
 | `backend/tests/test_qa_round4_runbook_version.py` | Runbook saves based on an older version are refused; saves without a version still work |
 | `frontend/src/__tests__/qaRound4SessionRefresh.test.js` | Session refresh across tabs: one refresh at a time, another tab's pair is used, only a refusal signs out |
 | `frontend/src/__tests__/qaRound4FailurePaths.test.jsx` | Approvals: load errors, one decision per click, policy Save only for the loaded cluster; the runbook editor's version and conflict |
@@ -320,3 +358,4 @@ New routes are covered automatically. A new public route must be added to `PUBLI
 - **Round 2 (2026-12-14):** concurrency on fix statuses and queueing; QA-008 confirmed and fixed, QA-010 to QA-014. Each race replayed deterministically: the first writer pauses after its read while the second commits. 8 of the new tests fail on the previous code.
 - **Round 3 (2026-12-14):** the remaining read-then-insert paths and Redis failure; QA-015 to QA-019. Redis latency measured with a server that never answers and with a closed port. 4 of the new tests fail on the previous code. The others run on PostgreSQL only (their harness reproduces each duplicate when run unserialized) or check behaviour that was already correct.
 - **Round 4 (2026-12-14):** the frontend under failure: session expiry across tabs, 500s, a slow API, double clicks; QA-020 to QA-024. Component and client tests with a mocked API; a real browser was not used. 13 of the new tests fail on the previous code; the others check that compatible behaviour stays (creating a runbook, saving without a version, a refused refresh still signing out).
+- **Round 5 (2026-12-14):** agent fault injection with a faked kubectl; QA-025 to QA-027. 10 of the 12 new tests fail on the previous code; the 2 others check that a readable scan, and one whose node list fails, are still reported.

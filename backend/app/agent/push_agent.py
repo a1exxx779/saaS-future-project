@@ -24,23 +24,49 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
-AGENT_VERSION = "1.11.0"
+AGENT_VERSION = "1.12.0"
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("zelqora-agent")
 
 
+# How long a scan waits for one `kubectl get ... -A` list (a large cluster's pods take a few seconds).
+KUBECTL_LIST_TIMEOUT = 60
+# How long a fix waits for kubectl to make one change.
+KUBECTL_CHANGE_TIMEOUT = 15
+# The exit status a change that kubectl didn't finish in time is reported with (as coreutils `timeout` does).
+KUBECTL_TIMED_OUT = 124
+
+
+class ClusterUnreadable(RuntimeError):
+    """kubectl couldn't list what a scan reads (QA-025). Without the pods the scan is skipped: reported as a cluster
+    without pods, it would tell the server every error is gone, closing every open incident and expiring every fix
+    waiting for approval."""
+
+
 def run_kubectl_json(cmd_args: list[str]):
-    """Executes kubectl command and parses JSON output."""
+    """`kubectl <cmd_args> -o json` as a dict with a list of items. Raises ClusterUnreadable when kubectl fails, doesn't
+    answer within KUBECTL_LIST_TIMEOUT, or answers with something else."""
+    what = "kubectl " + " ".join(cmd_args)
     try:
-        res = subprocess.run(["kubectl"] + cmd_args + ["-o", "json"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=True)
-        return json.loads(res.stdout)
+        res = subprocess.run(
+            ["kubectl"] + cmd_args + ["-o", "json"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            check=True, timeout=KUBECTL_LIST_TIMEOUT,
+        )
+        data = json.loads(res.stdout)
+        if not isinstance(data, dict) or not isinstance(data.get("items"), list):
+            raise ValueError("the answer has no list of items")
+        return data
     except FileNotFoundError:
         logger.error("`kubectl` binary not found in PATH.")
         sys.exit(1)
     except subprocess.CalledProcessError as e:
-        logger.error(f"kubectl error: {e.stderr.strip()}")
-        return {"items": []}
+        problem = (e.stderr or "").strip()[:300] or f"exit status {e.returncode}"
+    except subprocess.TimeoutExpired:
+        problem = f"no answer within {KUBECTL_LIST_TIMEOUT} s"
+    except ValueError as e:  # not JSON (a truncated answer), or not a list
+        problem = f"unreadable answer ({e})"
+    raise ClusterUnreadable(f"{what} failed: {problem}")
 
 
 def redact_sensitive_strings(text: str) -> str:
@@ -507,7 +533,12 @@ def forbidden_note(namespace: str) -> str:
 
 
 def collect_cluster_telemetry(cluster_name: str):
-    nodes_data = run_kubectl_json(["get", "nodes"])
+    try:
+        nodes_data = run_kubectl_json(["get", "nodes"])
+    except ClusterUnreadable as exc:  # an agent run by hand may not be allowed to list nodes
+        logger.error("%s", exc)
+        nodes_data = {"items": []}
+    # Every incident, and every fix waiting for approval, depends on this list: without it nothing is reported.
     pods_data = run_kubectl_json(["get", "pods", "-A"])
     pod_metrics = fetch_pod_metrics()
     # Usage is what metrics-server measured. Without it (nothing measured) usage is reported as unknown, never
@@ -1248,6 +1279,20 @@ def _kubectl(args: list[str], timeout: float = 15) -> subprocess.CompletedProces
     return subprocess.run(["kubectl", *args], capture_output=True, text=True, timeout=timeout)
 
 
+def _kubectl_change(args: list[str]) -> subprocess.CompletedProcess:
+    """Runs a kubectl command that changes the cluster. Not finishing in time is a failed command, not an exception
+    (QA-026): the fix or runbook goes on as after any failure (a rollback still runs) and its report still goes out,
+    saying the change may have been made."""
+    try:
+        return _kubectl(args, KUBECTL_CHANGE_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        return subprocess.CompletedProcess(
+            ["kubectl", *args], KUBECTL_TIMED_OUT, "",
+            f"kubectl {' '.join(args[:2])} timed out after {KUBECTL_CHANGE_TIMEOUT} s, so the change may or may not have "
+            "been made: check the workload before trying again.",
+        )
+
+
 def _kubectl_get(args: list[str], timeout: float = 8) -> dict | None:
     """`kubectl get ... -o json` as a dict, or None when the object doesn't exist or can't be read."""
     try:
@@ -1863,12 +1908,14 @@ def execute_and_verify_remediation(
 
     def run(args: list[str]) -> bool:
         commands.append("kubectl " + " ".join(args))
-        res = _kubectl(args)
+        res = _kubectl_change(args)
         if res.stdout.strip():
             out.append(res.stdout.strip())
         if res.stderr.strip():
             err.append(res.stderr.strip())
-            if res.returncode != 0 and "forbidden" in res.stderr.lower():
+            if res.returncode == KUBECTL_TIMED_OUT:
+                add(res.stderr.strip())
+            elif res.returncode != 0 and "forbidden" in res.stderr.lower():
                 note = forbidden_note(ns if "kube-system" not in args else "kube-system")
                 if note not in (details or ""):
                     add(note)
@@ -2060,12 +2107,14 @@ def execute_runbook(
 
     def run(args: list[str]) -> bool:
         commands.append("kubectl " + " ".join(args))
-        res = _kubectl(args)
+        res = _kubectl_change(args)
         if res.stdout.strip():
             out.append(res.stdout.strip())
         if res.stderr.strip():
             err.append(res.stderr.strip())
-            if res.returncode != 0 and "forbidden" in res.stderr.lower():
+            if res.returncode == KUBECTL_TIMED_OUT:
+                step_notes.append(res.stderr.strip())
+            elif res.returncode != 0 and "forbidden" in res.stderr.lower():
                 note = forbidden_note(ns)
                 if note not in step_notes:
                     step_notes.append(note)
@@ -2482,6 +2531,10 @@ def main():
         except KeyboardInterrupt:
             logger.info("Agent stopped by user.")
             break
+        except ClusterUnreadable as e:
+            # Nothing is pushed: an empty report would close every open incident. The server shows the cluster as
+            # not reporting until a scan can read it again.
+            logger.error(f"Couldn't read the cluster, so nothing is reported this time: {e}")
         except Exception as e:
             logger.error(f"Error collecting telemetry: {e}")
 

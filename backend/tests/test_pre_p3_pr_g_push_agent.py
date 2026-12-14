@@ -230,7 +230,9 @@ def test_run_kubectl_json(monkeypatch):
         raise subprocess.CalledProcessError(1, "kubectl", stderr="forbidden\n")
 
     monkeypatch.setattr(pa.subprocess, "run", boom)
-    assert pa.run_kubectl_json(["get", "pods"]) == {"items": []}
+    # Not an empty list: reported as no pods, a failed list closed every incident (QA-025).
+    with pytest.raises(pa.ClusterUnreadable, match="kubectl get pods failed: forbidden"):
+        pa.run_kubectl_json(["get", "pods"])
 
     def missing(*a, **k):
         raise FileNotFoundError("kubectl")

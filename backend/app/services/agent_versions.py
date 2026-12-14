@@ -34,6 +34,7 @@ _ADDED = [
     ("1.9.1", "Reads Trivy Operator's reports a page at a time, so a cluster with many images doesn't run it out of memory."),
     ("1.10.0", "Checks a fix waiting for approval with a server-side dry run, so approvers see whether Kubernetes would accept it."),
     ("1.11.0", "Runs runbooks: your own fixes made of restart, rollback, memory, scale, delete, wait and health-check steps."),
+    ("1.12.0", "A scan that can't list the cluster's pods isn't reported as a cluster with no errors, and a fix whose kubectl command hangs still reports its result."),
 ]
 
 
