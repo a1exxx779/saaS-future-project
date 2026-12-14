@@ -298,8 +298,15 @@ Verified by reading, not changed:
   | 50% | 0 | 73.1 / 587 / 2470 | 98.4 / 1420 / 2574 | 882 / 1133 / 1861 | 980 / 2042 / 2116 |
 
   Every run waited for approval on every fix (`run PENDING_APPROVAL`), every decision answered 200, and no failing pod had a second incident or fix. SQLite has one writer at a time, which is where the long tails come from; production runs on PostgreSQL.
-- **PostgreSQL:** measured by the `Load benchmark (PostgreSQL)` workflow on this round's pull request; see the Rounds section.
-- **Not measured:** several API processes with Redis, a real network, hours-long runs (memory, connection pools).
+- **PostgreSQL 16, in CI** (`Load benchmark (PostgreSQL)` run 49349850774 on PR #147; GitHub-hosted runner, 4 CPUs; 10% fix share, 2 pushes per agent):
+
+  | Agents | Errors | Healthy push p50 / p95 / p99 (ms) | Failing push p50 / p95 / p99 (ms) | Fix flow p50 / p95 / p99 (ms) | Dashboard read p50 / p95 / p99 (ms) |
+  |---|---|---|---|---|---|
+  | 100 | 0 | 192 / 365 / 386 | 222 / 280 / 294 | 960 / 1160 / 1160 | 292 / 1053 / 1079 |
+  | 500 | 0 | 199 / 344 / 411 | 219 / 422 / 433 | 876 / 1185 / 1245 | 573 / 3871 / 3967 |
+
+  No errors and no duplicate incident or fix in either run. Pushes stay flat from 100 to 500 agents, failing ones included, so the per-cluster lock (rounds 2 and 3) adds no visible queueing at this load. The dashboard read p95 at 500 agents is 3.9 s, against 5.6 s in the baseline. The runner had 4 CPUs where the baseline's had 2, so this is not a like-for-like comparison: re-record the baseline before comparing.
+- **Not exercised:** every approved fix was still waiting for its cluster's next push when the runs ended (`PENDING`), so signing and sending approved fixes was not measured under load. Several API processes with Redis, a real network and hours-long runs (memory, connection pools) were not measured either.
 
 ### QA-027: agent faults, behaviour by design or not changed. INFORMATIONAL
 - **Pods with `null` fields** (`status`, `spec`, `containerStatuses`, a container's `state`) make the scan fail, so nothing is pushed while such a pod exists. A real API server leaves empty fields out instead of sending `null`, so this was not changed (potential risk, not reproduced with a real API server). A pod without `status`, a Pending pod without container statuses and a crashing init container are handled.
