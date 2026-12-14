@@ -30,7 +30,11 @@ Round 5 injected faults into the agent: kubectl failing, throttled, hanging, or 
 - One failed `kubectl get pods -A`, for example throttled by an overloaded API server, was reported as a cluster with no pods and no errors. The server took it at its word: every open incident closed, every fix waiting for approval expired, and the cluster showed as healthy (QA-025, HIGH). Agent 1.12.0 skips such a scan, and the server ignores that report from older agents.
 - A kubectl change that hung stopped the fix on an exception: a failed rollback after it went unreported (QA-026).
 
-Large areas are still untested: load, the frontend in a real browser under failure (E2E), the agent against a real API server under fault (only fakes were used). See section I. The project is **not** shown production-ready by this round; see section J.
+Round 6 tested load and the cross-process live events:
+- An API process's listener for the other processes' live events never recovered from a connection that died without being closed, as after a Redis failover to a new address or a dropped idle connection: live events from the other processes stopped until a restart (QA-028). It now checks its connection and reconnects.
+- The load benchmark now also drives fixes: agents reporting a failing pod, operators running a runbook on it, listing approvals and deciding. No errors, and every failing pod kept one incident and one fix (QA-029).
+
+Large areas are still untested: the frontend in a real browser under failure (E2E), the agent against a real API server under fault (only fakes were used), several API processes behind a load balancer. See section I. The project is **not** shown production-ready by this round; see section J.
 
 ## B. Architecture and feature map (verified)
 
@@ -63,7 +67,7 @@ Ordered by impact if broken, and by how little they were covered before.
 | 7 | Concurrency on fix statuses and queueing (dispatch, expiry, results, regressions, Slack decisions, policy limits) | Double dispatch, an expired fix run, limits exceeded | **PASS** after QA-008, QA-010 to QA-014 (round 2): `test_qa_fix_state_races.py`; the queueing test runs on PostgreSQL only (CI) |
 | 8 | Redis unavailable or flapping | Rate limits, queue, cache, locks | **PASS** after QA-017 and QA-018 (round 3): latency measured with Redis refusing and not answering; `test_qa_redis_outage.py`. Existing tests cover each fallback |
 | 9 | Frontend under API failure, slow responses, session expiry | Stuck or misleading UI | **PASS** after QA-020 to QA-024 (round 4), in component and client tests: session refresh across tabs, Approvals (list, decisions, policy), the runbook editor. Not driven in a real browser (E2E NOT RUN) |
-| 10 | Load and resource use | Slow pages, exhausted pools | NOT RUN in this round (baseline: `docs/benchmarks/postgres-baseline.md`) |
+| 10 | Load and resource use | Slow pages, exhausted pools | **PASS** for errors and consistency (round 6, QA-029): benchmark with fix and approval traffic, SQLite locally and PostgreSQL in CI. Latency is a regression measure, not a capacity figure. Several API processes and Redis under load NOT RUN |
 | 11 | Helm chart and agent fault injection (kubectl errors, throttling, partial data) | Wrong fixes, agent crash | **PASS** after QA-025 and QA-026 (round 5), with faked kubectl: lists refused, throttled, hung, truncated or without items; changes and rollbacks that hang; pods with missing fields. Not run against a real API server under fault; the Helm chart was not tested |
 
 ## D. Findings
@@ -207,7 +211,7 @@ Verified by reading, not changed:
 - **Token revocation:** falls back to the database.
 - **Poller:** stops, since its leader lock fails closed. Offline detection and fix expiry on the poller wait for Redis.
 - **Live events:** reach only the clients of the process that sent them.
-- **Not verified:** whether the cross-pod event listener recovers by itself after a network partition (its subscribe has no read timeout).
+- **Cross-pod event listener after a network partition:** it didn't recover; fixed in round 6 (QA-028).
 
 ### QA-020: a runbook editor left open overwrote a version saved meanwhile. LOW, Confirmed, Fixed (round 4)
 - **Module:** `backend/app/api/runbook_routes.py`, `backend/app/services/runbooks.py`, `frontend/src/pages/RunbooksPage.jsx`.
@@ -272,6 +276,31 @@ Verified by reading, not changed:
 - **Fix:** a kubectl change that doesn't finish in time is a failed command (`_kubectl_change`): the fix goes on as after any failure, and the report says "timed out after 15 s, so the change may or may not have been made: check the workload before trying again".
 - **Regression tests:** `test_qa_round5_agent_faults.py`.
 
+### QA-028: live events from other API processes stopped for good after their Redis connection silently died. LOW, Confirmed, Fixed (round 6)
+- **Module:** `backend/app/api/telemetry_routes.py` (`EventBroadcaster`).
+- **Steps:** with `REDIS_URL` set and more than one API process, the listener's connection to Redis stops being answered without being closed: Redis fails over to a new address, or a NAT, firewall or load balancer drops the idle connection.
+- **Expected:** the listener notices and reconnects. **Actual:** it waited for the next message with no timeout (`pubsub.listen()` blocks indefinitely in redis-py 8). Without traffic to send, TCP never notices a dead peer, so there was no error and no reconnect: each process's users saw only the live events of the process they were connected to (cluster updates, fix statuses) until a restart. Each reconnect also left the previous subscription's connection open, and a publish to an unreachable Redis waited for TCP to give up.
+- **Fix:**
+  - The listener reads with a 1 s timeout.
+  - After 10 s without anything from Redis it sends a PING (its pong is a message). After 30 s without anything it reconnects, logs a warning, and closes the old subscription.
+  - The Redis client has a 3 s connect and 5 s reply timeout, so a publish fails fast; the breaker (QA-018) then skips Redis.
+- **Evidence:** with a Redis stand-in that stops answering every open connection while accepting new ones, the previous listener never reconnected (no new subscription within 6 s, with the limits scaled down to 0.2 s and 0.8 s), with redis-py 8.1 (RESP2) and 8.2 (RESP3, as in CI). The fixed one reconnects and relays the next event. A quiet but healthy channel keeps its connection.
+- **Regression tests:** `backend/tests/test_qa_round6_live_events.py`.
+
+### QA-029: load with fix and approval traffic. INFORMATIONAL
+- **Benchmark:** `backend/scripts/benchmark_load.py` now also drives fixes (`--fix-share`, 10% of agents by default; see `docs/benchmarks/postgres-baseline.md`). Afterwards it checks for one active incident and one fix per failing pod and counts any difference as an error.
+- **SQLite, locally** (Windows, 20 CPUs, the app in-process, 100 agents, 2 pushes each):
+
+  | Fix share | Errors | Healthy push p50 / p95 / p99 (ms) | Failing push p50 / p95 / p99 (ms) | Fix flow p50 / p95 / p99 (ms) | Dashboard read p50 / p95 / p99 (ms) |
+  |---|---|---|---|---|---|
+  | 0 (before this round) | 0 | 73.9 / 1140 / 2106 | - | - | 322 / 1304 / 1318 |
+  | 10% | 0 | 73.3 / 740 / 2367 | 265 / 2842 / 3394 | 553 / 1416 / 1416 | 351 / 1019 / 1058 |
+  | 50% | 0 | 73.1 / 587 / 2470 | 98.4 / 1420 / 2574 | 882 / 1133 / 1861 | 980 / 2042 / 2116 |
+
+  Every run waited for approval on every fix (`run PENDING_APPROVAL`), every decision answered 200, and no failing pod had a second incident or fix. SQLite has one writer at a time, which is where the long tails come from; production runs on PostgreSQL.
+- **PostgreSQL:** measured by the `Load benchmark (PostgreSQL)` workflow on this round's pull request; see the Rounds section.
+- **Not measured:** several API processes with Redis, a real network, hours-long runs (memory, connection pools).
+
 ### QA-027: agent faults, behaviour by design or not changed. INFORMATIONAL
 - **Pods with `null` fields** (`status`, `spec`, `containerStatuses`, a container's `state`) make the scan fail, so nothing is pushed while such a pod exists. A real API server leaves empty fields out instead of sending `null`, so this was not changed (potential risk, not reproduced with a real API server). A pod without `status`, a Pending pod without container statuses and a crashing init container are handled.
 - **A node list that fails** reports 0 nodes for that scan (not changed; see QA-025).
@@ -294,7 +323,7 @@ With real DNS, fuzzed hostnames made the OIDC, AI and observability verify route
 - **Not verified:** CSRF and XSS in the browser, SSRF beyond the existing egress tests, dependency audit (CI runs pip-audit and npm audit). Tokens are in `localStorage`, a known trade-off.
 
 ## F. Performance
-Not measured this round. Under hostile input every route answered within 3 s for its whole batch of requests (most under 1 s), with DNS disabled.
+Round 6: see QA-029, and `docs/benchmarks/postgres-baseline.md` for the recorded baseline. Round 1: under hostile input every route answered within 3 s for its whole batch of requests (most under 1 s), with DNS disabled.
 
 ## G. Feature interactions
 - Approvals × dispatch × decisions by two people: QA-002, and in Slack QA-013.
@@ -308,6 +337,8 @@ Not measured this round. Under hostile input every route answered within 3 s for
 - The cluster picker × a slow policy answer × Save: QA-024.
 - A failed pod listing × incident resolution × fix expiry × change tracking: QA-025.
 - A hung kubectl × rollback × the fix's report × runbook steps: QA-026.
+- Pushes reporting failing pods × operators starting and deciding fixes × dashboard reads, under load: QA-029.
+- Several API processes × Redis pub/sub × a dead connection: QA-028.
 - Not yet: worker restart mid-analysis, a user demoted while approving.
 
 ## H. Fixes in this round
@@ -328,14 +359,16 @@ Not measured this round. Under hostile input every route answered within 3 s for
 | QA-022 to QA-024 (round 4) | `frontend/src/pages/ApprovalsPage.jsx`, `frontend/src/index.css` | `qaRound4FailurePaths.test.jsx` |
 | QA-025 (round 5) | `backend/app/agent/push_agent.py` (1.12.0), `backend/app/api/telemetry_routes.py`, `backend/app/services/agent_versions.py` | `test_qa_round5_agent_faults.py`, `test_pre_p3_pr_g_push_agent.py`, `test_p1_coverage_agent.py` |
 | QA-026 (round 5) | `backend/app/agent/push_agent.py` | `test_qa_round5_agent_faults.py` |
+| QA-028 (round 6) | `backend/app/api/telemetry_routes.py` | `test_qa_round6_live_events.py` |
+| QA-029 (round 6, the benchmark) | `backend/scripts/benchmark_load.py`, `backend/scripts/benchmark_summary.py`, `docs/benchmarks/postgres-baseline.md` | `test_qa_round6_load_benchmark.py`, `test_v4_load_benchmark.py` |
 
 ## I. Remaining work (next rounds)
-1. Load: rerun the benchmark and add approval and runbook traffic; the cross-pod event listener after a network partition (QA-019).
-2. The round 4 journeys in a real browser (Playwright, a backend that fails on demand), and the other pages under failure.
-3. The agent against a real API server under fault (KinD with the API server paused or throttled by API Priority and Fairness), and the Helm chart's install and upgrade paths.
+1. The round 4 journeys in a real browser (Playwright, a backend that fails on demand), and the other pages under failure.
+2. The agent against a real API server under fault (KinD with the API server paused or throttled by API Priority and Fairness), and the Helm chart's install and upgrade paths.
+3. Several API processes behind a load balancer with Redis, under load and for hours (memory, connection pools, live events across processes).
 
 ## J. Production readiness
-Not established. The API's access control and input handling are strong under this round's tests. But hosting, backups and load are untested here, agent faults only with a faked kubectl, and the project context lists no production deployment.
+Not established. The API's access control and input handling are strong under this round's tests. But hosting, backups and several API processes are untested here, load only in one process and agent faults only with a faked kubectl, and the project context lists no production deployment.
 
 ## Regression inventory
 
@@ -345,6 +378,8 @@ Not established. The API's access control and input handling are strong under th
 | `backend/tests/test_qa_approval_race.py` | Approve/reject races; a dispatched fix is never marked rejected |
 | `backend/tests/test_qa_round3_races.py` | Incidents opened by two requests at once (pushes, alert webhooks; PostgreSQL), runbook trigger links (PostgreSQL), runbook edits saved at once, name conflicts on edit |
 | `backend/tests/test_qa_redis_outage.py` | Request latency with Redis not answering, the breaker's cooldown and skip, replays while Redis is down |
+| `backend/tests/test_qa_round6_live_events.py` | The cross-process live-event listener reconnects after its Redis connection silently dies, and keeps a quiet one |
+| `backend/tests/test_qa_round6_load_benchmark.py` | The benchmark's fix traffic: runs, approvals, decisions, and its check for duplicate incidents and fixes |
 | `backend/tests/test_qa_round5_agent_faults.py` | Agent scans whose pod list fails, hangs or is unreadable push nothing; the server ignores that push from older agents; kubectl changes and rollbacks that hang are reported |
 | `backend/tests/test_qa_round4_runbook_version.py` | Runbook saves based on an older version are refused; saves without a version still work |
 | `frontend/src/__tests__/qaRound4SessionRefresh.test.js` | Session refresh across tabs: one refresh at a time, another tab's pair is used, only a refusal signs out |
@@ -359,3 +394,4 @@ New routes are covered automatically. A new public route must be added to `PUBLI
 - **Round 3 (2026-12-14):** the remaining read-then-insert paths and Redis failure; QA-015 to QA-019. Redis latency measured with a server that never answers and with a closed port. 4 of the new tests fail on the previous code. The others run on PostgreSQL only (their harness reproduces each duplicate when run unserialized) or check behaviour that was already correct.
 - **Round 4 (2026-12-14):** the frontend under failure: session expiry across tabs, 500s, a slow API, double clicks; QA-020 to QA-024. Component and client tests with a mocked API; a real browser was not used. 13 of the new tests fail on the previous code; the others check that compatible behaviour stays (creating a runbook, saving without a version, a refused refresh still signing out).
 - **Round 5 (2026-12-14):** agent fault injection with a faked kubectl; QA-025 to QA-027. 10 of the 12 new tests fail on the previous code; the 2 others check that a readable scan, and one whose node list fails, are still reported.
+- **Round 6 (2026-12-14):** load with fix and approval traffic, and the live-event listener after a partition; QA-028 and QA-029. The partition test fails on the previous code; the quiet-channel test passes on both, as it should. The benchmark's own tests cover the new traffic.

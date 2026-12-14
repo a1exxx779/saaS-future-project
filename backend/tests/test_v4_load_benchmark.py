@@ -56,4 +56,5 @@ def test_summary_table():
     }
     lines = table([result]).splitlines()
     assert lines[0].startswith("| Database | Agents | Pushes | Errors |")
-    assert lines[2] == "| postgresql 16.4 | 100 | 200 | 0 | 80.5 | 10 / 20.5 / 30 | 5 / 9 / 12 | 1.5 |"
+    # A result from before QA round 6 has no failing pushes or fix flows: those columns show "-".
+    assert lines[2] == "| postgresql 16.4 | 100 | 200 | 0 | 80.5 | 10 / 20.5 / 30 | 5 / 9 / 12 | - | - | 1.5 |"

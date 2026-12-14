@@ -163,6 +163,19 @@ class DryRunResultPayload(BaseModel):
     stderr: Optional[Annotated[str, StringConstraints(max_length=2000)]] = None
 
 
+# The cross-process listener's check on its Redis connection (QA-028): after this long without anything from Redis
+# it sends a PING, and after LIVE_EVENTS_SILENCE_SECONDS without an answer it reconnects. A connection that died
+# without being closed (failover to a new address, a NAT or load balancer dropping it) otherwise waits forever.
+LIVE_EVENTS_PING_SECONDS = 10.0
+LIVE_EVENTS_SILENCE_SECONDS = 30.0
+LIVE_EVENTS_READ_SECONDS = 1.0  # one read's wait: how often the listener looks at the time
+_LIVE_EVENTS_PING = "zelqora-live-events"
+
+
+class RedisSilent(ConnectionError):
+    """Nothing came from Redis on the live-event subscription for LIVE_EVENTS_SILENCE_SECONDS."""
+
+
 # Real-Time Distributed SSE Event Broadcaster (In-Memory + Multi-Replica Redis Pub/Sub Adapter)
 class EventBroadcaster:
     def __init__(self, redis_url: Optional[str] = None):
@@ -200,34 +213,64 @@ class EventBroadcaster:
 
         retry_delay = 1.0
         while not self._is_closing:
+            pubsub = None
             try:
                 if not self._redis_client:
-                    self._redis_client = aioredis.from_url(self.redis_url)
+                    self._redis_client = self._new_client(aioredis)
 
                 pubsub = self._redis_client.pubsub()
                 if asyncio.iscoroutine(pubsub):
                     pubsub = await pubsub
                 await pubsub.subscribe(self._channel_name)
                 retry_delay = 1.0
-
-                async for message in pubsub.listen():
-                    if self._is_closing:
-                        break
-                    if message and isinstance(message, dict) and message.get("type") == "message":
-                        data_val = message.get("data")
-                        if isinstance(data_val, bytes):
-                            data_val = data_val.decode("utf-8")
-                        event_data = json.loads(data_val)
-                        await self._fanout_local(event_data)
-
-                if not self._is_closing:
-                    await asyncio.sleep(retry_delay)
+                await self._relay(pubsub)
             except asyncio.CancelledError:
                 break
-            except Exception:
+            except Exception as exc:
                 if not self._is_closing:
+                    logging.getLogger(__name__).warning(
+                        "Live events from other API processes stopped (%s); reconnecting in %.0f s", exc, retry_delay
+                    )
                     await asyncio.sleep(retry_delay)
                     retry_delay = min(retry_delay * 2, 30.0)
+            finally:
+                if pubsub is not None:
+                    try:
+                        await pubsub.aclose()  # its connection, which a reconnect would otherwise leave open
+                    except Exception as exc:
+                        logging.getLogger(__name__).debug("Closing the live-event subscription failed: %s", exc)
+
+    def _new_client(self, aioredis):
+        # Bounded connects and replies: a publish to an unreachable Redis fails instead of waiting for TCP to give up.
+        # The subscription reads with its own timeout (_relay), so these don't cut a quiet subscription short.
+        return aioredis.from_url(self.redis_url, socket_connect_timeout=3, socket_timeout=5)
+
+    async def _relay(self, pubsub) -> None:
+        """Relays the channel's events to this process's listeners until Redis goes silent (RedisSilent) or the
+        broadcaster closes. Each read waits at most LIVE_EVENTS_READ_SECONDS, so a dead connection is noticed (QA-028)."""
+        loop = asyncio.get_running_loop()
+        heard = pinged = loop.time()
+        while not self._is_closing:
+            message = await pubsub.get_message(timeout=LIVE_EVENTS_READ_SECONDS)
+            now = loop.time()
+            if message is not None:
+                heard = now
+                if isinstance(message, dict) and message.get("type") == "message":
+                    data_val = message.get("data")
+                    if isinstance(data_val, bytes):
+                        data_val = data_val.decode("utf-8")
+                    try:
+                        event_data = json.loads(data_val)
+                    except (TypeError, ValueError):
+                        logging.getLogger(__name__).warning("Ignored a live event that isn't JSON")
+                        continue
+                    await self._fanout_local(event_data)
+                continue
+            if now - heard >= LIVE_EVENTS_SILENCE_SECONDS:
+                raise RedisSilent(f"no answer from Redis for {LIVE_EVENTS_SILENCE_SECONDS:g} s")
+            if now - heard >= LIVE_EVENTS_PING_SECONDS and now - pinged >= LIVE_EVENTS_PING_SECONDS:
+                await pubsub.ping(_LIVE_EVENTS_PING)  # its pong is a message, so it counts as hearing from Redis
+                pinged = now
 
     async def _fanout_local(self, event_data: dict):
         for q in list(self._listeners):
@@ -254,7 +297,7 @@ class EventBroadcaster:
                 import redis.asyncio as aioredis
 
                 if not self._redis_client:
-                    self._redis_client = aioredis.from_url(self.redis_url)
+                    self._redis_client = self._new_client(aioredis)
                     await self.start()
                 await self._redis_client.publish(self._channel_name, json.dumps(event_data))
             except Exception as exc:

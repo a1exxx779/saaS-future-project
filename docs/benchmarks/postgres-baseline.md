@@ -21,6 +21,8 @@ Machine: GitHub-hosted `ubuntu-latest` runner, Linux-7.0.0-1020-azure-x86_64-wit
 2. **Load**, from a pool of 16 threads:
    - every agent sends `--pushes` telemetry pushes (`POST /api/v1/telemetry/push`) with its own cluster token;
    - `max(4, agents / 2)` dashboard reads run at the same time. One read is `GET /api/v1/clusters?limit=500` followed by `GET /api/v1/audit-logs/verify`, and its latency is the sum of both.
+   - **From QA round 6:** a share of the agents (`--fix-share`, 10% by default) report a failing pod in every push. Their clusters are set to `approve` mode, and for each one an operator runs a runbook on the pod (`POST /runbooks/{id}/run`), lists the approvals and approves or rejects the fix. Its latency is the sum of the three (**Fix flow**). Pushes reporting the failing pod are measured as **Failing push**. **Push** stays healthy pushes only, so it compares with the baseline above; with fewer healthy pushes running alongside, expect it a little lower.
+   - Afterwards the run checks what the concurrent requests left: one active incident and one fix per failing pod. Any difference counts as an error and is listed (`consistency_problems`).
 3. Removes the org's data. With `--purge-audit` it also deletes the org's audit rows, through the logged maintenance path that is refused outside development and test environments.
 
 Each agent, reader and the setup client send from their own client address, so the rate limits measure nothing here. Any non-2xx response is counted under **Errors** and listed by request and status in the JSON (`failed_responses`).
@@ -43,11 +45,11 @@ Each agent, reader and the setup client send from their own client address, so t
 
 ## Running it again
 
-- **In CI:** Actions › *Load benchmark (PostgreSQL)* › *Run workflow*. Inputs: `agents` (agent counts separated by spaces, default `100 500`) and `pushes` (pushes per agent, default `2`). The table appears in the run's summary and the JSON files in the `load-benchmark-<run id>` artifact. The workflow also runs on pull requests that change the benchmark scripts or the workflow.
+- **In CI:** Actions › *Load benchmark (PostgreSQL)* › *Run workflow*. Inputs: `agents` (agent counts separated by spaces, default `100 500`) and `pushes` (pushes per agent, default `2`). The table appears in the run's summary and the JSON files in the `load-benchmark-<run id>` artifact. Results recorded before QA round 6 show `-` for Failing push and Fix flow. The workflow also runs on pull requests that change the benchmark scripts or the workflow.
 - **Locally**, against any database `DATABASE_URL` names (SQLite by default):
 
   ```bash
-  python backend/scripts/benchmark_load.py --agents 100 --pushes 2 --purge-audit --output result.json
+  python backend/scripts/benchmark_load.py --agents 100 --pushes 2 --fix-share 0.1 --purge-audit --output result.json
   python backend/scripts/benchmark_summary.py result.json
   ```
 
