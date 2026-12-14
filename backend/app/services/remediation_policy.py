@@ -1,15 +1,14 @@
 """Per-cluster remediation policy engine, dynamic memory scaling, and approval workflow helpers."""
 
-import hashlib
 import json
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable, Optional
 
-from sqlalchemy import text
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import set_committed_value
 
+from app.db.locks import advisory_xact_lock
 from app.db.models import ClusterDB, IncidentDB, IncidentEventDB, RemediationActionDB, RemediationPolicyDB
 from app.services.ai_gateway import _resolve_ai_config
 from app.services.fix_planner import same_workload
@@ -270,22 +269,20 @@ def derive_incident_assignee(timeline: list[IncidentEventDB]) -> str:
     return assignee
 
 
-def lock_cluster_queue(db: Session, cluster_id: str) -> None:
-    """On PostgreSQL, makes the caller the only one queueing fixes on this cluster until its transaction ends.
+def lock_cluster(db: Session, cluster_id: str) -> None:
+    """On PostgreSQL, makes the caller the only one queueing fixes or opening incidents on this cluster until its
+    transaction ends.
 
-    Queueing reads the open fixes and recent ones (one open fix per workload, the hourly limit), then inserts. Two
-    requests for the same cluster (overlapping pushes, the analysis worker, a person starting a fix) could both read
-    before either inserted, and both queue: two fixes on one workload, or more than the hourly limit. The advisory lock
-    is held until commit or rollback, so the second request reads after the first one's fix is committed.
-    SQLite (development and tests only) is not serialized this way.
+    Both read, then insert: queueing reads the open fixes and recent ones (one open fix per workload, the hourly limit),
+    opening an incident reads the pod's active incident. Two requests for the same cluster (overlapping pushes, the
+    analysis worker, a person starting a fix, an alert webhook) could both read before either inserted, and both
+    insert: two fixes on one workload, more than the hourly limit, two incidents (and two alerts) for one pod. The
+    advisory lock is held until commit or rollback, so the second request reads after the first one's row is committed.
+    One lock for both, so no two callers can take them in opposite orders. A caller locking several clusters takes them
+    in sorted order for the same reason. SQLite (development and tests only) is not serialized this way.
     """
-    try:
-        dialect_name = db.get_bind().dialect.name
-    except Exception:
-        dialect_name = ""
-    if dialect_name == "postgresql":
-        digest = hashlib.sha256(f"zelqora:remediation-queue:{cluster_id}".encode("utf-8")).digest()
-        db.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": int.from_bytes(digest[:8], "big") & 0x7FFFFFFFFFFFFFFF})
+    # The name from before the lock also covered incidents: processes of both versions still exclude each other.
+    advisory_xact_lock(db, f"zelqora:remediation-queue:{cluster_id}")
 
 
 def claim_fix_status(db: Session, act: RemediationActionDB, from_statuses: Iterable[str], values: dict[str, Any]) -> bool:
@@ -534,7 +531,7 @@ def evaluate_and_queue_remediation(
             return other.pod_name == pod_name
         return same_workload(other.pod_name, pod_name)
 
-    lock_cluster_queue(db, cluster_id)
+    lock_cluster(db, cluster_id)
     open_actions = (
         db.query(RemediationActionDB)
         .filter(

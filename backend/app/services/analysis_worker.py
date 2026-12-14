@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.core.cache import response_cache
 from app.core.observability import metrics_registry
+from app.core.redis_breaker import redis_failed, redis_usable
 from app.core.time_utils import parse_utc_datetime
 from app.db.database import SessionLocal
 from app.db.models import ClusterDB, IncidentDB, IncidentEventDB, utc_now_str
@@ -35,7 +36,7 @@ from app.services.observability_context_service import (
     is_observability_context_enabled,
 )
 from app.services.organizations import require_org_id
-from app.services.remediation_policy import evaluate_and_queue_remediation, record_incident_event
+from app.services.remediation_policy import evaluate_and_queue_remediation, lock_cluster, record_incident_event
 from app.services.runbooks import proposal_view, propose_runbook_for_issue
 from app.services.stale_fixes import target_revision_for
 
@@ -107,7 +108,7 @@ def get_cached_diagnosis(
     cached = _DIAGNOSIS_CACHE.get(key)
     if cached:
         return cached
-    if settings.REDIS_URL:
+    if settings.REDIS_URL and redis_usable():
         try:
             import redis
 
@@ -120,6 +121,7 @@ def get_cached_diagnosis(
                 return parsed
         except Exception as exc:
             logger.warning("Redis diagnosis cache get failed (%s); falling back to memory", exc)
+            redis_failed("diagnosis cache", exc)
     return None
 
 
@@ -128,7 +130,7 @@ def set_cached_diagnosis(
 ):
     key = build_diag_cache_key(cluster_id, pod_name, status, restart_count, namespace)
     _DIAGNOSIS_CACHE[key] = diag
-    if settings.REDIS_URL:
+    if settings.REDIS_URL and redis_usable():
         try:
             import redis
 
@@ -136,7 +138,8 @@ def set_cached_diagnosis(
             client.setex(f"{DIAG_CACHE_PREFIX}{key}", 600, json.dumps(diag))
             client.close()
         except Exception as exc:
-            logger.warning("Redis diagnosis cache get failed (%s); falling back to memory", exc)
+            logger.warning("Redis diagnosis cache set failed (%s); kept in memory only", exc)
+            redis_failed("diagnosis cache", exc)
 
 
 def apply_diagnosis_to_issue(
@@ -279,7 +282,9 @@ async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None
             apply_diagnosis_to_issue(iss_dict, diag, deployments)
             diagnosed_count += 1
 
-            # Ensure incident exists and has root cause
+            # Ensure incident exists and has root cause. Read, then opened if missing: one request at a time per cluster
+            # (PostgreSQL), released by the commit after this pod.
+            lock_cluster(db, cluster_id)
             inc = (
                 db.query(IncidentDB)
                 .filter(IncidentDB.cluster_id == cluster_id, same_pod(p_ns, p_name), IncidentDB.status == "ACTIVE")
@@ -449,7 +454,7 @@ class AnalysisWorker:
         ANALYSIS_QUEUE_MAX jobs: past that, the oldest are dropped (counted as `analysis_queue_full`)."""
         job.setdefault("pushed_at", datetime.now(timezone.utc).isoformat())
         limit = analysis_queue_max()
-        if settings.REDIS_URL:
+        if settings.REDIS_URL and redis_usable():
             try:
                 import redis.asyncio as aioredis
 
@@ -464,6 +469,7 @@ class AnalysisWorker:
                 return "redis"
             except Exception as exc:
                 logger.warning("Redis unreachable, analysing this telemetry in this process instead: %s", exc)
+                redis_failed("analysis queue", exc)
 
         dropped = 0
         while self._queue.qsize() >= limit:
@@ -480,7 +486,7 @@ class AnalysisWorker:
         while self._running:
             try:
                 job = None
-                if settings.REDIS_URL and self._consume_shared_queue:
+                if settings.REDIS_URL and self._consume_shared_queue and redis_usable():
                     try:
                         import redis.asyncio as aioredis
 
@@ -490,7 +496,8 @@ class AnalysisWorker:
                         if item:
                             raw = item.decode("utf-8") if isinstance(item, bytes) else item
                             job = json.loads(raw)
-                    except Exception:
+                    except Exception as exc:
+                        redis_failed("analysis queue", exc)
                         job = None
 
                 if job is None:

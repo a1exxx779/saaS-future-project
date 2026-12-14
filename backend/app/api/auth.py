@@ -12,6 +12,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from app.core.observability import metrics_registry
+from app.core.redis_breaker import redis_failed, redis_usable
 from app.core.secret_policy import is_dev_environment
 from app.core.security import (
     STREAM_TOKEN_EXPIRE_SECONDS,
@@ -148,7 +149,7 @@ def _get_redis_client():
     the zelqora_background_errors_total metric (component auth_lockout_redis).
     """
     redis_url = os.getenv("REDIS_URL", "").strip()
-    if not redis_url:
+    if not redis_url or not redis_usable():
         return None
     client = _LOCKOUT_REDIS.get(redis_url)
     if client is None:
@@ -166,6 +167,7 @@ def _get_redis_client():
 def _lockout_redis_failed(exc: Exception) -> None:
     logger.warning("Redis login lockout unavailable (%s); counting failed logins in this process only", exc)
     metrics_registry.inc_error("auth_lockout_redis")
+    redis_failed("login lockout", exc)
 
 
 def _is_login_locked(email_key: str, now_ts: float) -> bool:

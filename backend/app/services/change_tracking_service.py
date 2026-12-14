@@ -9,6 +9,7 @@ from typing import Any, Optional
 
 from sqlalchemy.orm import Session
 
+from app.core.redis_breaker import redis_failed, redis_usable
 from app.db.models import ClusterDB, IncidentEventDB
 from app.services.remediation_policy import record_incident_event
 
@@ -167,7 +168,7 @@ def _invalidate_diagnosis_cache_for_workload(cluster_id: str, workload: str) -> 
         for k in stale_keys:
             _DIAGNOSIS_CACHE.pop(k, None)
 
-        if settings.REDIS_URL:
+        if settings.REDIS_URL and redis_usable():
             import redis
 
             client = redis.from_url(settings.REDIS_URL, socket_connect_timeout=0.5, socket_timeout=0.5)
@@ -177,6 +178,9 @@ def _invalidate_diagnosis_cache_for_workload(cluster_id: str, workload: str) -> 
                     short_key = rk_str[len(DIAG_CACHE_PREFIX) :]
                     if _matches_workload_key(short_key):
                         client.delete(rk)
+            except Exception as exc:
+                redis_failed("diagnosis cache invalidation", exc)
+                raise
             finally:
                 client.close()
     except Exception as exc:

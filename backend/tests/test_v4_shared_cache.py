@@ -144,15 +144,39 @@ def test_delete_and_clear_reach_redis(shared_redis):
 
 
 def test_a_redis_error_is_a_cache_miss_never_a_stale_memory_entry(shared_redis):
+    from app.core import redis_breaker
+
     cache = SharedResponseCache()
     before = _errors("response_cache_redis")
     shared_redis.fail = True
+    # Each operation's own failure path: Redis is tried again for each (after a failure it is skipped for a while).
+    redis_breaker.reset()
     cache.set("clusters_list_org-a", [1])
+    redis_breaker.reset()
     assert cache.get("clusters_list_org-a") is None
+    redis_breaker.reset()
     cache.invalidate_cluster("cluster-1", "org-a")
+    redis_breaker.reset()
     cache.delete("x")
     assert cache._cache == {}
     assert _errors("response_cache_redis") == before + 4
+
+
+def test_while_redis_is_skipped_the_cache_misses_and_keeps_nothing_in_memory(shared_redis):
+    from app.core import redis_breaker
+
+    cache = SharedResponseCache()
+    cache.set("clusters_list_org-a", [1])
+    redis_breaker.redis_failed("test", RuntimeError("down"))
+    before = _errors("response_cache_redis")
+    cache.set("clusters_list_org-b", [2])
+    assert cache.get("clusters_list_org-a") is None  # a miss, not a read: Redis is skipped
+    cache.invalidate_cluster("cluster-1", "org-a")
+    cache.delete("x")
+    assert cache._cache == {}
+    assert _errors("response_cache_redis") == before  # nothing was tried, so nothing failed
+    redis_breaker.reset()
+    assert cache.get("clusters_list_org-a") == [1]  # and Redis is used again once it may be
 
 
 def test_one_client_is_reused(shared_redis):

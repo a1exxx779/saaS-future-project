@@ -27,9 +27,11 @@ from typing import Any, Optional
 from fastapi import HTTPException
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import set_committed_value
 
 from app.core.rbac import get_scoped_cluster, scoped_query
 from app.core.security import validate_k8s_name
+from app.db.locks import advisory_xact_lock
 from app.db.models import ClusterDB, RunbookDB, UserDB
 from app.services.agent_versions import MIN_RUNBOOK_VERSION, version_at_least
 from app.services.audit import record_audit_event
@@ -272,9 +274,14 @@ def get_runbook_service(db: Session, runbook_id: str, user: UserDB) -> dict[str,
 
 
 def _check_triggers_free(db: Session, user: UserDB, triggers: list[str], runbook_id: Optional[str]) -> None:
-    """409 when another runbook of the organization already handles one of these error types."""
+    """409 when another runbook of the organization already handles one of these error types.
+
+    Checked, then saved: on PostgreSQL the organization's runbook links are locked until the caller's commit, so two
+    admins linking the same error type at once can't both pass the check.
+    """
     if not triggers:
         return
+    advisory_xact_lock(db, f"zelqora:runbook-triggers:{user.org_id}")
     for other in scoped_query(db, RunbookDB, user).filter(RunbookDB.id != (runbook_id or "")).all():
         taken = sorted(set(parse_triggers(other.triggers_json)) & set(triggers))
         if taken:
@@ -354,9 +361,34 @@ def update_runbook_service(
     unchanged = (clean_name, clean_description, new_steps) == (rb.name, rb.description, rb.steps_json)
     if unchanged and clean_triggers == parse_triggers(rb.triggers_json):
         return runbook_view(rb)
-    rb.name, rb.description, rb.steps_json, rb.triggers_json = clean_name, clean_description, new_steps, new_triggers
-    rb.version = (rb.version or 1) + 1
-    rb.updated_by = user.email
+    read_version, read_name = rb.version, rb.name
+    values = {
+        "name": clean_name,
+        "description": clean_description,
+        "steps_json": new_steps,
+        "triggers_json": new_triggers,
+        "version": (read_version or 1) + 1,
+        "updated_by": user.email,
+    }
+    # Only over the version this edit read: of two edits saved at once, the second would otherwise replace the first
+    # without a trace, both recorded as the same new version.
+    try:
+        changed = (
+            db.query(RunbookDB)
+            .filter(RunbookDB.id == rb.id, RunbookDB.version == read_version)
+            .update(values, synchronize_session=False)
+        )
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=f"A runbook named '{clean_name}' already exists.")
+    if changed != 1:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail=f"Runbook '{read_name}' was changed by someone else in the meantime: reload it and edit again.",
+        )
+    for key, value in values.items():
+        set_committed_value(rb, key, value)
     _commit_or_conflict(db, clean_name)
     _audit(
         db, user, "RUNBOOK_UPDATE", rb.id,
