@@ -33,6 +33,7 @@ from app.core.observability import (
     shutdown_opentelemetry,
 )
 from app.core.process_role import ProcessRoleError, check_role_config, process_role
+from app.core.redis_breaker import redis_failed, redis_usable
 from app.core.secret_policy import is_dev_environment
 from app.core.security import decode_access_token, is_token_revoked
 from app.db.database import engine, get_db
@@ -136,7 +137,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
     def _redis_client(self):
         from app.config import settings
 
-        if not settings.REDIS_URL:
+        if not settings.REDIS_URL or not redis_usable():
             return None
         if self._redis is None:
             import redis.asyncio as aioredis
@@ -147,6 +148,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
     def _redis_failed(self, exc: Exception) -> None:
         logger.warning("Redis rate limiter unavailable (%s); falling back to in-memory bucket", exc)
         metrics_registry.inc_error("rate_limit_redis")
+        redis_failed("rate limiter", exc)
         self._redis = None
 
     async def _is_redis_rate_limited(self, key: str, bucket: str, limit: int, window: int = 60) -> bool | None:

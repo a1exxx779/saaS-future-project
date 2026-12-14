@@ -87,6 +87,16 @@ def fresh_agent_replay_memory():
 
 
 @pytest.fixture(autouse=True)
+def fresh_redis_breaker():
+    """Each test starts with Redis not skipped: a test that makes Redis fail must not change what the next one sees."""
+    from app.core import redis_breaker
+
+    redis_breaker.reset()
+    yield
+    redis_breaker.reset()
+
+
+@pytest.fixture(autouse=True)
 def no_trivy_operator(monkeypatch):
     """Telemetry tests see a cluster without Trivy Operator and never run a real kubectl for its reports; the
     tests of that reader import it directly. Each test starts with nothing cached."""

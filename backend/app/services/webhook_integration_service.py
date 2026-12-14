@@ -34,7 +34,13 @@ from app.db.models import (
 )
 from app.services.audit import get_client_ip, record_audit_event
 from app.services.incidents import same_pod
-from app.services.remediation_policy import claim_fix_status, record_incident_event, runs_no_agent_demo, simulate_demo_fix
+from app.services.remediation_policy import (
+    claim_fix_status,
+    lock_cluster,
+    record_incident_event,
+    runs_no_agent_demo,
+    simulate_demo_fix,
+)
 from app.services.stale_fixes import expire_if_stale
 
 logger = logging.getLogger(__name__)
@@ -539,6 +545,8 @@ def sync_external_alert_incident(
                 ts=now_iso,
             )
     else:
+        # Read, then opened if missing: one request at a time per cluster (PostgreSQL), as for agent pushes.
+        lock_cluster(db, cluster_id)
         existing = (
             scoped_query(db, IncidentDB, user)
             .filter(IncidentDB.cluster_id == cluster_id, same_pod(namespace, pod_name), IncidentDB.status == "ACTIVE")
@@ -574,6 +582,10 @@ def sync_external_alert_incident(
     return created_ids, resolved_ids, acknowledged_ids
 
 
+def _alert_cluster_id(payload: Any, labels: dict) -> str:
+    return payload.cluster_id or labels.get("cluster_id") or labels.get("cluster") or "cluster-01"
+
+
 async def ingest_alertmanager_webhook_service(
     db: Session,
     *,
@@ -585,10 +597,14 @@ async def ingest_alertmanager_webhook_service(
     resolved_ids: list[str] = []
     now_iso = datetime.now(timezone.utc).isoformat()
 
+    # One webhook can carry alerts for several clusters: their locks are taken up front in one order, so two webhooks
+    # naming the same clusters in another order can't deadlock.
+    for c_id in sorted({_alert_cluster_id(payload, alert.labels or {}) for alert in payload.alerts}):
+        lock_cluster(db, c_id)
     for alert in payload.alerts:
         labels = alert.labels or {}
         annotations = alert.annotations or {}
-        c_id = payload.cluster_id or labels.get("cluster_id") or labels.get("cluster") or "cluster-01"
+        c_id = _alert_cluster_id(payload, labels)
         pod_name = labels.get("pod") or labels.get("pod_name") or labels.get("alertname") or "alertmanager-target"
         namespace = labels.get("namespace") or "default"
         issue_type = labels.get("alertname") or "PrometheusAlert"

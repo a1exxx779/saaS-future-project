@@ -87,13 +87,24 @@ class SharedResponseCache(InMemoryCache):
     def _failed(self, operation: str, exc: Exception) -> None:
         logger.warning("Redis response cache %s failed (%s); serving uncached", operation, exc)
         from app.core.observability import metrics_registry
+        from app.core.redis_breaker import redis_failed
 
         metrics_registry.inc_error("response_cache_redis")
+        redis_failed("response cache", exc)
+
+    @staticmethod
+    def _skipped() -> bool:
+        """Redis just failed: a miss, a write or delete not made (never this process's memory, see the class)."""
+        from app.core.redis_breaker import redis_usable
+
+        return not redis_usable()
 
     def get(self, key: str) -> Optional[Any]:
         client = self._redis()
         if client is None:
             return super().get(key)
+        if self._skipped():
+            return None
         try:
             raw = client.get(self.PREFIX + key)
         except Exception as exc:
@@ -105,6 +116,8 @@ class SharedResponseCache(InMemoryCache):
         client = self._redis()
         if client is None:
             return super().set(key, value, ttl_seconds)
+        if self._skipped():
+            return
         from fastapi.encoders import jsonable_encoder
 
         ttl = ttl_seconds if ttl_seconds is not None else self.default_ttl
@@ -117,6 +130,8 @@ class SharedResponseCache(InMemoryCache):
         client = self._redis()
         if client is None:
             return super().delete(key)
+        if self._skipped():
+            return
         try:
             client.delete(self.PREFIX + key)
         except Exception as exc:
@@ -131,6 +146,8 @@ class SharedResponseCache(InMemoryCache):
         client = self._redis()
         if client is None:
             return super().invalidate_cluster(cluster_id, org_id)
+        if self._skipped():
+            return  # the entries expire within their TTL, as when the delete fails
         cid = _glob_escape(cluster_id)
         patterns = [f"*_{cid}", f"*_{cid}_*"]
         if org_id:
@@ -147,7 +164,7 @@ class SharedResponseCache(InMemoryCache):
     def clear(self):
         super().clear()
         client = self._redis()
-        if client is None:
+        if client is None or self._skipped():
             return
         try:
             self._delete_matching(client, ["*"])

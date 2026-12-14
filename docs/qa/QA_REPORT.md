@@ -16,7 +16,12 @@ Three defects were confirmed and fixed:
 
 Round 2 tested how fixes move between statuses when two writers act at once: overlapping pushes, the poller, resent agent results, two people deciding. Six more races were confirmed and fixed (QA-008, QA-010 to QA-014). Every status change of a fix is now a conditional write, and queueing a fix is serialized per cluster on PostgreSQL.
 
-Large areas are still untested: the frontend under failure, Redis failure, agent fault injection, load. See section I. The project is **not** shown production-ready by this round; see section J.
+Round 3 covered the remaining read-then-insert paths and Redis failure:
+- Duplicate incidents and runbook links, and lost runbook edits, were confirmed and fixed (QA-015, QA-016).
+- With Redis down or not answering, every API request was about 1.5 s slower, `/healthz` included, and an agent push 3 to 6 s slower (QA-018). Redis is now skipped for a few seconds after a failure.
+- A Slack replay could pass the replay guard while Redis was down (QA-017).
+
+Large areas are still untested: the frontend under failure, agent fault injection, load. See section I. The project is **not** shown production-ready by this round; see section J.
 
 ## B. Architecture and feature map (verified)
 
@@ -47,7 +52,7 @@ Ordered by impact if broken, and by how little they were covered before.
 | 5 | Remediation state machine under concurrency | A fix run against a person's decision | **PASS** after QA-002: approve/reject races |
 | 6 | Agent channel: forged, replayed, hostile pushes | Bad data stored, fixes misrouted | Partly: non-finite numbers (QA-007). Existing suites cover tokens, signatures, replay |
 | 7 | Concurrency on fix statuses and queueing (dispatch, expiry, results, regressions, Slack decisions, policy limits) | Double dispatch, an expired fix run, limits exceeded | **PASS** after QA-008, QA-010 to QA-014 (round 2): `test_qa_fix_state_races.py`; the queueing test runs on PostgreSQL only (CI) |
-| 8 | Redis unavailable or flapping | Rate limits, queue, cache, locks | NOT RUN in this round (existing tests cover fallbacks) |
+| 8 | Redis unavailable or flapping | Rate limits, queue, cache, locks | **PASS** after QA-017 and QA-018 (round 3): latency measured with Redis refusing and not answering; `test_qa_redis_outage.py`. Existing tests cover each fallback |
 | 9 | Frontend under API failure, slow responses, session expiry | Stuck or misleading UI | NOT RUN |
 | 10 | Load and resource use | Slow pages, exhausted pools | NOT RUN in this round (baseline: `docs/benchmarks/postgres-baseline.md`) |
 | 11 | Helm chart and agent fault injection (kubectl errors, throttling, partial data) | Wrong fixes, agent crash | NOT RUN in this round (`tests/agent_fakes.py`, KinD in CI) |
@@ -139,6 +144,61 @@ The Slack approve/reject path (`backend/app/services/webhook_integration_service
 - **Not covered:** SQLite (development and tests) is not serialized this way. Production runs PostgreSQL.
 - **Evidence:** run unserialized (on SQLite, with the PostgreSQL condition lifted), the test's two threads both queued a fix. On PostgreSQL the test asserts exactly one.
 - **Regression test:** `test_two_requests_queueing_on_one_workload_at_once_open_one_fix` (PostgreSQL only; runs in the CI PostgreSQL job).
+- **Since round 3:** the function is `lock_cluster` (built on `advisory_xact_lock` in `app/db/locks.py`, same lock name), and opening an incident takes it too (QA-015).
+
+### QA-015: two requests reporting a new failing pod at once opened two incidents, and sent two alerts. LOW, Confirmed, Fixed on PostgreSQL
+- **Modules:** `backend/app/api/telemetry_routes.py` (push), `backend/app/services/analysis_worker.py`, `backend/app/services/webhook_integration_service.py` (Alertmanager, PagerDuty, Opsgenie).
+- **Reproduce:** a push and the analysis worker, two alert webhooks, or two pushes in the same second read "no active incident for this pod", and both open one.
+- **Actual:** two active incidents for one pod, and an alert for each. On-call is paged twice.
+- **Root cause:** check-then-insert. A push writes the token's `last_used_at` first, which serializes two pushes on that row, but only when the second has changed. The worker and the webhooks write nothing first.
+- **Fix:** the per-cluster lock from QA-014, renamed `lock_cluster`, is taken before the active-incident read. It is one lock for both uses, so it can't be taken in two orders. An Alertmanager webhook that names several clusters takes their locks up front in sorted order, so two webhooks can't deadlock.
+- **Not covered:**
+  - SQLite (development) is not serialized this way.
+  - The poller, which opens incidents for kubeconfig and demo clusters, is not locked: it runs every cluster in one transaction. Its only concurrent writer is an alert webhook for such a cluster.
+- **Evidence:** run unserialized on SQLite, two alert webhooks both opened an incident.
+- **Regression tests:** `test_two_alert_webhooks_for_a_new_failing_pod_at_once_open_one_incident`, `test_two_pushes_reporting_a_new_failing_pod_at_once_open_one_incident` (both PostgreSQL only).
+
+### QA-016: runbooks: two edits saved at once were both recorded as the same version; two admins could link one error type to two runbooks. LOW, Confirmed, Fixed
+- **Module:** `backend/app/services/runbooks.py`.
+- **Actual:** two edits read version N; both were saved as N+1, the second replacing the first, with two audit entries for N+1. Two runbooks created or edited at once could pass the "one runbook per error type" check together.
+- **Fix:**
+  - An edit is a conditional write on the version it read. The later one gets 409 "changed by someone else in the meantime: reload it and edit again", and nothing is recorded.
+  - Linking error types takes a per-organization advisory lock (PostgreSQL) before the check.
+- **Not covered:** an editor working from a page loaded long before still overwrites a newer version: the API doesn't receive the version the editor saw. That needs an API change (send the version, answer 409 on a mismatch).
+- **Evidence:** the edit test fails on the previous code. Run unserialized on SQLite, two creates linking the same error type both succeeded.
+- **Regression tests:** `test_of_two_edits_of_a_runbook_saved_at_once_the_second_is_refused`, `test_an_edit_still_refuses_a_name_another_runbook_has`, `test_two_admins_linking_one_error_type_at_once_link_one_runbook` (PostgreSQL only).
+
+### QA-017: a Slack request replayed while Redis was down passed the replay guard. LOW, Confirmed, Fixed
+- **Module:** `backend/app/core/replay_guard.py`.
+- **Actual:** with Redis up, a request's one-time claim was stored in Redis only. If Redis then failed, the fallback (this process's memory) had never seen it, so a replay within the 5-minute signature window was accepted, even by the process that handled the original.
+- **Impact:** limited. The signature still has to be valid, and a replayed decision now loses to the original (QA-013).
+- **Fix:** claims are kept in memory as well. A request is accepted only if it is new to both Redis and this process. The client is created once and reused, instead of on every call.
+- **Regression tests:** `test_a_replay_arriving_while_redis_is_down_is_still_refused`, `test_a_replay_seen_only_by_another_process_is_refused_through_redis`.
+
+### QA-018: with Redis down or not answering, every request waited for Redis. MEDIUM, Confirmed, Fixed
+- **Modules:** every Redis use on a request: the rate limiter (`main.py`), token revocation (`core/security.py`), login lockout (`api/auth.py`), the response cache (`core/cache.py`), the replay guard, the diagnosis cache and analysis queue (`analysis_worker.py`), diagnosis cache invalidation (`change_tracking_service.py`), live events (`telemetry_routes.py`).
+- **Reproduce:** `REDIS_URL` pointing at a server that accepts connections and never answers, or at a closed port. The probe used the real app on a scratch database.
+- **Actual:**
+
+  | Request | No Redis configured | Redis not answering |
+  |---|---|---|
+  | `/healthz` | 3 ms | about 1,450 ms |
+  | `GET /clusters` | 5 to 15 ms | about 1,450 ms |
+  | Agent push | 18 to 49 ms | 2,900 to 6,300 ms |
+
+  Every Redis call waited for its connect timeout and the client's retries, on every request, with no memory of the last failure. With Kubernetes' default liveness timeout of 1 s, `/healthz` would fail, and pods could be restarted during a Redis outage.
+- **Fix:** `app/core/redis_breaker.py`. After a Redis failure, every caller in the process skips Redis for 5 s and uses its existing fallback, as if the call had failed. The first call after that tries again. No fallback changed. The leader lock is not affected: it fails closed on its own.
+- **Evidence:** after the fix, only the first request after the failure waits. With Redis not answering: `/healthz` 3 ms, `GET /clusters` 6 to 17 ms, a push 19 to 60 ms.
+- **Regression tests:** `test_requests_stay_fast_while_redis_does_not_answer` (a server that never answers), `test_redis_is_tried_again_after_the_cooldown`, `test_redis_is_not_called_while_skipped`; `test_while_redis_is_skipped_the_cache_misses_and_keeps_nothing_in_memory` in `test_v4_shared_cache.py`.
+
+### QA-019: Redis outage, behaviour by design. INFORMATIONAL
+Verified by reading, not changed:
+- **Analysis queue:** while Redis is down, the API analyses telemetry in its own process, so no job is lost.
+- **Login lockout:** counts failures per process.
+- **Token revocation:** falls back to the database.
+- **Poller:** stops, since its leader lock fails closed. Offline detection and fix expiry on the poller wait for Redis.
+- **Live events:** reach only the clients of the process that sent them.
+- **Not verified:** whether the cross-pod event listener recovers by itself after a network partition (its subscribe has no read timeout).
 
 ### QA-009: verify routes resolve hostnames that users supply. INFORMATIONAL
 With real DNS, fuzzed hostnames made the OIDC, AI and observability verify routes wait on DNS timeouts. The handlers are synchronous and admin-only, so the cost is worker threads held for seconds, not a security issue. The harness disables DNS.
@@ -162,7 +222,10 @@ Not measured this round. Under hostile input every route answered within 3 s for
 - Dispatch × expiry (push and poller) × agent results × the "no result" timeout × regressions: QA-008, QA-010 to QA-012.
 - Queueing from pushes × the analysis worker × people starting fixes: QA-014.
 - Runbooks × the AI proposal × the policy's auto mode: covered by item 20's tests (a proposal always waits for approval).
-- Not yet: Redis outage during dispatch, worker restart mid-analysis, a user demoted while approving.
+- Incidents from pushes × the analysis worker × alert webhooks: QA-015.
+- Runbook edits × trigger links × proposals: QA-016.
+- Redis outage × rate limits × revocation × lockout × cache × replay guard × queue × live events: QA-017 to QA-019.
+- Not yet: worker restart mid-analysis, a user demoted while approving.
 
 ## H. Fixes in this round
 | Finding | Files | Tests |
@@ -174,16 +237,18 @@ Not measured this round. Under hostile input every route answered within 3 s for
 | QA-010 (round 2) | `backend/app/services/stale_fixes.py` | `test_qa_fix_state_races.py` |
 | QA-013 (round 2) | `backend/app/services/webhook_integration_service.py` | `test_qa_fix_state_races.py` |
 | QA-014 (round 2) | `backend/app/services/remediation_policy.py`, `backend/app/services/analysis_worker.py` | `test_qa_fix_state_races.py` (PostgreSQL) |
+| QA-015 (round 3) | `backend/app/services/remediation_policy.py` (`lock_cluster`), `backend/app/db/locks.py`, `backend/app/api/telemetry_routes.py`, `backend/app/services/analysis_worker.py`, `backend/app/services/webhook_integration_service.py` | `test_qa_round3_races.py` (PostgreSQL) |
+| QA-016 (round 3) | `backend/app/services/runbooks.py` | `test_qa_round3_races.py` |
+| QA-017, QA-018 (round 3) | `backend/app/core/redis_breaker.py`, `backend/app/core/replay_guard.py`, and the Redis callers listed under QA-018 | `test_qa_redis_outage.py`, `test_v4_shared_cache.py` |
 
 ## I. Remaining work (next rounds)
-1. Remaining check-then-insert paths, not examined in round 2: unique runbook triggers per organization; incidents opened by overlapping pushes for one pod; dry runs sent twice (harmless: a dry run changes nothing).
-2. Redis failure and recovery for the analysis queue, locks and rate limits.
-3. Frontend journeys under failure: 401 mid-session, 500s, slow API, double submits on Approvals and Runbooks.
-4. Agent fault injection with `agent_fakes` (kubectl errors, throttling, partial or malformed objects).
-5. Load: rerun the benchmark and add approval and runbook traffic.
+1. Optimistic versions for runbook edits through the API (QA-016), and the cross-pod event listener after a network partition (QA-019).
+2. Frontend journeys under failure: 401 mid-session, 500s, slow API, double submits on Approvals and Runbooks.
+3. Agent fault injection with `agent_fakes` (kubectl errors, throttling, partial or malformed objects).
+4. Load: rerun the benchmark and add approval and runbook traffic.
 
 ## J. Production readiness
-Not established. The API's access control and input handling are strong under this round's tests. But hosting, backups, Redis failure modes and the frontend under failure are untested here, and the project context lists no production deployment.
+Not established. The API's access control and input handling are strong under this round's tests. But hosting, backups and the frontend under failure are untested here, and the project context lists no production deployment.
 
 ## Regression inventory
 
@@ -191,6 +256,8 @@ Not established. The API's access control and input handling are strong under th
 |---|---|
 | `backend/tests/test_qa_api_surface.py` | Every route: authentication (public list reviewed), roles, viewer-writable list, org admin roles, cross-tenant IDs and lists, hostile bodies (no 5xx, no internals, no slow routes) |
 | `backend/tests/test_qa_approval_race.py` | Approve/reject races; a dispatched fix is never marked rejected |
+| `backend/tests/test_qa_round3_races.py` | Incidents opened by two requests at once (pushes, alert webhooks; PostgreSQL), runbook trigger links (PostgreSQL), runbook edits saved at once, name conflicts on edit |
+| `backend/tests/test_qa_redis_outage.py` | Request latency with Redis not answering, the breaker's cooldown and skip, replays while Redis is down |
 | `backend/tests/test_qa_fix_state_races.py` | Two writers on one fix: overlapping dispatch, expiry against dispatch (both orders), resent results, the "no result" timeout against a result, regressions, Slack decisions; queueing on one workload (PostgreSQL) |
 
 New routes are covered automatically. A new public route must be added to `PUBLIC_ROUTES` with its reason, and a new route a viewer can change something through must be added to `VIEWER_MUTATIONS`.
@@ -198,3 +265,4 @@ New routes are covered automatically. A new public route must be added to `PUBLI
 ## Rounds
 - **Round 1 (2026-12-14):** discovery, route-wide harness, QA-001 to QA-009.
 - **Round 2 (2026-12-14):** concurrency on fix statuses and queueing; QA-008 confirmed and fixed, QA-010 to QA-014. Each race replayed deterministically: the first writer pauses after its read while the second commits. 8 of the new tests fail on the previous code.
+- **Round 3 (2026-12-14):** the remaining read-then-insert paths and Redis failure; QA-015 to QA-019. Redis latency measured with a server that never answers and with a closed port. 4 of the new tests fail on the previous code. The others run on PostgreSQL only (their harness reproduces each duplicate when run unserialized) or check behaviour that was already correct.

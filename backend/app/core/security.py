@@ -118,6 +118,10 @@ def _get_revocation_redis():
         _REVOCATION_REDIS_URL = None
         _REVOCATION_REDIS_CLIENT = None
         return None
+    from app.core.redis_breaker import redis_usable
+
+    if not redis_usable():
+        return None  # Redis just failed: the database (and this process's memory) answer meanwhile
     if _REVOCATION_REDIS_CLIENT is not None and _REVOCATION_REDIS_URL == redis_url:
         return _REVOCATION_REDIS_CLIENT
     try:
@@ -129,6 +133,12 @@ def _get_revocation_redis():
     except Exception:
         _REVOCATION_REDIS_CLIENT = None
         return None
+
+
+def _revocation_redis_failed(exc: Exception) -> None:
+    from app.core.redis_breaker import redis_failed
+
+    redis_failed("token revocation", exc)
 
 
 def revoke_token(jti: str | None, exp_ts: float | int | None = None, db=None) -> None:
@@ -149,6 +159,7 @@ def revoke_token(jti: str | None, exp_ts: float | int | None = None, db=None) ->
             r.setex(f"zelqora:revoked_jti:{jti}", ttl, "1")
         except Exception as exc:
             logger.warning("Failed to persist revoked JTI in Redis: %s", exc)
+            _revocation_redis_failed(exc)
 
     if db is not None:
         try:
@@ -186,6 +197,7 @@ def is_token_revoked(jti: str | None, db=None) -> bool:
                 return True
         except Exception as exc:
             logger.warning("Redis revocation lookup failed: %s", exc)
+            _revocation_redis_failed(exc)
 
     if db is not None:
         try:

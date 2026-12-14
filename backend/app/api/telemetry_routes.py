@@ -19,6 +19,7 @@ from app.config import settings
 from app.core.action_signing import ed25519_signature_fields
 from app.core.cache import response_cache
 from app.core.observability import metrics_registry
+from app.core.redis_breaker import redis_failed, redis_usable
 from app.core.security import validate_k8s_name
 from app.core.time_utils import format_utc_display, parse_utc_datetime
 from app.db.database import get_db
@@ -51,6 +52,7 @@ from app.services.remediation_policy import (
     claim_fix_status,
     evaluate_and_queue_remediation,
     is_action_throttled,
+    lock_cluster,
     normalize_action_name,
     record_incident_event,
     same_target,
@@ -247,7 +249,7 @@ class EventBroadcaster:
         await self._fanout_local(event_data)
 
         # 2. Distributed cross-pod fanout if Redis Pub/Sub is configured
-        if self.redis_url and not self._is_closing:
+        if self.redis_url and not self._is_closing and redis_usable():
             try:
                 import redis.asyncio as aioredis
 
@@ -258,6 +260,7 @@ class EventBroadcaster:
             except Exception as exc:
                 logging.getLogger(__name__).warning("Redis pubsub publish failed: %s", exc)
                 metrics_registry.inc_error("telemetry_redis_pubsub")
+                redis_failed("live events", exc)
 
     def publish_nowait(self, event_data: dict) -> bool:
         """Schedules a broadcast without awaiting it, from either the event loop or a sync route's worker thread.
@@ -585,6 +588,9 @@ def _ingest_telemetry_db_sync(
     )
     db.flush()
 
+    if pushed_issues:
+        # Each issue's active incident is read, then opened if missing: one request at a time per cluster (PostgreSQL).
+        lock_cluster(db, c_id)
     for iss in pushed_issues:
         iss_dict = iss if isinstance(iss, dict) else (iss.model_dump() if hasattr(iss, "model_dump") else dict(iss))
         p_name = iss_dict.get("pod_name")
