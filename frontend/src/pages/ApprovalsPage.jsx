@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch } from '../api/client';
 import { describeRemediationStatus, REMEDIATION_TONE_BADGE, REMEDIATION_UPDATE_EVENT } from '../utils/remediationStatus';
 import { CheckCircle, XCircle, ShieldAlert, Sliders, RefreshCw, RotateCcw } from 'lucide-react';
@@ -30,17 +30,30 @@ export default function ApprovalsPage({ clusters = [], user = null, triggerToast
   const [nsInput, setNsInput] = useState('*');
   const [savingPolicy, setSavingPolicy] = useState(false);
   const [dryRunning, setDryRunning] = useState(() => new Set());
+  // Fixes whose approve or reject is on its way: their buttons are off, so a double click sends one decision.
+  const [deciding, setDeciding] = useState(() => new Set());
+  const decidingNow = useRef(new Set()); // the same, read without waiting for a render
+  // Why the list couldn't be loaded. The last list shown stays: an empty one would read as "nothing to approve".
+  const [loadError, setLoadError] = useState('');
+  // The cluster whose policy the form shows, once loaded: until then (or when loading failed) it can't be saved,
+  // or the defaults, or another cluster's policy, would be written over this cluster's.
+  const [policyFor, setPolicyFor] = useState(null);
+  const [policyError, setPolicyError] = useState('');
+  const policyRequest = useRef(null);
 
   const loadApprovals = useCallback(async () => {
     setLoading(true);
     try {
       const res = await apiFetch('/api/v1/remediations/approvals');
-      if (res.ok) {
-        const data = await res.json();
-        setApprovals(data.approvals || []);
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setLoadError(`Couldn't load the approvals: ${data?.detail || `the server answered ${res.status}`}.`);
+        return;
       }
+      setApprovals(data?.approvals || []);
+      setLoadError('');
     } catch {
-      // handled gracefully
+      setLoadError("Couldn't load the approvals: the server can't be reached.");
     } finally {
       setLoading(false);
     }
@@ -48,15 +61,22 @@ export default function ApprovalsPage({ clusters = [], user = null, triggerToast
 
   const loadPolicy = useCallback(async (cid) => {
     if (!cid) return;
+    policyRequest.current = cid;
+    setPolicyFor(null);
+    setPolicyError('');
     try {
       const res = await apiFetch(`/api/v1/clusters/${cid}/policy`);
-      if (res.ok) {
-        const data = await res.json();
-        setPolicy(data);
-        setNsInput((data.allowed_namespaces || ['*']).join(', '));
+      const data = await res.json().catch(() => null);
+      if (policyRequest.current !== cid) return; // another cluster was chosen meanwhile
+      if (!res.ok || !data) {
+        setPolicyError(`Couldn't load this cluster's policy: ${data?.detail || `the server answered ${res.status}`}.`);
+        return;
       }
+      setPolicy(data);
+      setNsInput((data.allowed_namespaces || ['*']).join(', '));
+      setPolicyFor(cid);
     } catch {
-      // handled gracefully
+      if (policyRequest.current === cid) setPolicyError("Couldn't load this cluster's policy: the server can't be reached.");
     }
   }, []);
 
@@ -83,9 +103,12 @@ export default function ApprovalsPage({ clusters = [], user = null, triggerToast
   }, [selectedClusterId, loadPolicy]);
 
   const handleDecision = async (actionId, decision) => {
+    if (decidingNow.current.has(actionId)) return;
+    decidingNow.current.add(actionId);
+    setDeciding((prev) => new Set(prev).add(actionId));
     try {
       const res = await apiFetch(`/api/v1/remediations/${actionId}/${decision}`, { method: 'POST' });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
         if (triggerToast) {
           triggerToast(
@@ -103,6 +126,13 @@ export default function ApprovalsPage({ clusters = [], user = null, triggerToast
       }
     } catch {
       if (triggerToast) triggerToast(`Failed to ${decision} action.`, 'error');
+    } finally {
+      decidingNow.current.delete(actionId);
+      setDeciding((prev) => {
+        const next = new Set(prev);
+        next.delete(actionId);
+        return next;
+      });
     }
   };
 
@@ -141,7 +171,7 @@ export default function ApprovalsPage({ clusters = [], user = null, triggerToast
 
   const handleSavePolicy = async (e) => {
     e.preventDefault();
-    if (!selectedClusterId) return;
+    if (!selectedClusterId || policyFor !== selectedClusterId) return;
     setSavingPolicy(true);
     try {
       const namespaces = nsInput
@@ -158,7 +188,7 @@ export default function ApprovalsPage({ clusters = [], user = null, triggerToast
           max_actions_per_hour: Number(policy.max_actions_per_hour) || 6,
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
         setPolicy(data);
         if (triggerToast) triggerToast('Remediation policy saved.', 'success');
@@ -206,9 +236,17 @@ export default function ApprovalsPage({ clusters = [], user = null, triggerToast
         <h4 style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--color-white)', margin: '0 0 14px 0' }}>
           Pending Approvals ({pendingItems.length})
         </h4>
-        {loading ? (
+        {loadError && (
+          <div className="zq-approvals-error" role="alert">
+            <span>{loadError}</span>
+            <button type="button" className="btn btn-secondary zq-alertdest-btn-sm" onClick={loadApprovals}>
+              Try again
+            </button>
+          </div>
+        )}
+        {loading && approvals.length === 0 ? (
           <div style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>Loading approvals...</div>
-        ) : pendingItems.length === 0 ? (
+        ) : loadError && approvals.length === 0 ? null : pendingItems.length === 0 ? (
           <div style={{ color: 'var(--text-muted)', fontSize: '0.85rem', padding: '12px 0' }}>
             No pending remediation approvals. Clusters in <code>approve</code> mode will queue actions here before execution.
           </div>
@@ -241,6 +279,7 @@ export default function ApprovalsPage({ clusters = [], user = null, triggerToast
                     type="button"
                     className="approval-btn approval-btn-approve"
                     onClick={() => handleDecision(item.action_id, 'approve')}
+                    disabled={deciding.has(item.action_id)}
                   >
                     <CheckCircle size={15} /> Approve
                   </button>
@@ -248,6 +287,7 @@ export default function ApprovalsPage({ clusters = [], user = null, triggerToast
                     type="button"
                     className="approval-btn approval-btn-reject"
                     onClick={() => handleDecision(item.action_id, 'reject')}
+                    disabled={deciding.has(item.action_id)}
                   >
                     <XCircle size={15} /> Reject
                   </button>
@@ -339,7 +379,7 @@ export default function ApprovalsPage({ clusters = [], user = null, triggerToast
             <div style={{ gridColumn: '1 / -1', display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
               <button
                 type="submit"
-                disabled={savingPolicy || isNonAdminUser}
+                disabled={savingPolicy || isNonAdminUser || policyFor !== selectedClusterId}
                 style={{
                   padding: '10px 18px',
                   borderRadius: '8px',
@@ -348,12 +388,20 @@ export default function ApprovalsPage({ clusters = [], user = null, triggerToast
                   color: 'var(--color-white)',
                   fontWeight: 700,
                   fontSize: '0.85rem',
-                  cursor: savingPolicy || isNonAdminUser ? 'not-allowed' : 'pointer',
+                  cursor: savingPolicy || isNonAdminUser || policyFor !== selectedClusterId ? 'not-allowed' : 'pointer',
                   opacity: isNonAdminUser ? 0.65 : 1,
                 }}
               >
                 {savingPolicy ? 'Saving...' : 'Save Policy'}
               </button>
+              {policyError && (
+                <span className="zq-alertdest-bad" role="alert">
+                  {policyError}{' '}
+                  <button type="button" className="btn btn-secondary zq-alertdest-btn-sm" onClick={() => loadPolicy(selectedClusterId)}>
+                    Try again
+                  </button>
+                </span>
+              )}
               {isNonAdminUser && (
                 <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
                   Admin role required to modify cluster policy.

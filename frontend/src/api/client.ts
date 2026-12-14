@@ -42,32 +42,64 @@ function isPublicAuthPath(url: string): boolean {
   return PUBLIC_AUTH_PREFIXES.some((prefix) => url.startsWith(prefix));
 }
 
+/**
+ * Runs `fn` while holding a lock shared by every tab of this site (the Web Locks API), so tabs refresh the session
+ * one at a time. Without that API (older browsers, tests) it runs at once.
+ */
+function withRefreshLock<T>(fn: () => Promise<T>): Promise<T> {
+  const locks = typeof navigator !== 'undefined' ? (navigator as Navigator & { locks?: LockManager }).locks : undefined;
+  if (locks && typeof locks.request === 'function') {
+    return locks.request('zelqora-session-refresh', fn) as Promise<T>;
+  }
+  return fn();
+}
+
+function signOutLocally(): void {
+  localStorage.removeItem(TOKEN_STORAGE_KEY);
+  localStorage.removeItem(REFRESH_TOKEN_STORAGE_KEY);
+  window.dispatchEvent(new Event('zelqora:session-expired'));
+}
+
 export function createApiClient(options: ApiClientOptions = {}) {
   const getFetch = (): typeof fetch => options.fetchImpl || globalThis.fetch.bind(globalThis);
   let refreshPromise: Promise<string | null> | null = null;
 
+  /**
+   * Exchanges the refresh token for a new pair. Refresh tokens are single-use, and every tab shares them through
+   * localStorage: tabs whose access token expired together would each send the same refresh token, and the refused
+   * ones used to sign every tab out (QA-021). So tabs refresh one at a time, and a tab that finds the pair already
+   * replaced by another tab uses that pair. Only a refusal (401, 403) signs out: a rate limit or a server error
+   * leaves the session for the next try.
+   */
   async function refreshAccessToken(): Promise<string | null> {
     if (refreshPromise) return refreshPromise;
     const refreshToken = localStorage.getItem(REFRESH_TOKEN_STORAGE_KEY);
     if (!refreshToken) return null;
 
-    refreshPromise = getFetch()('/api/v1/auth/refresh', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refresh_token: refreshToken }),
+    const replacedByAnotherTab = () => {
+      const current = localStorage.getItem(REFRESH_TOKEN_STORAGE_KEY);
+      return current !== null && current !== refreshToken;
+    };
+
+    refreshPromise = withRefreshLock(async () => {
+      if (replacedByAnotherTab()) return localStorage.getItem(TOKEN_STORAGE_KEY);
+      if (localStorage.getItem(REFRESH_TOKEN_STORAGE_KEY) === null) return null; // signed out meanwhile
+      const r = await getFetch()('/api/v1/auth/refresh', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refresh_token: refreshToken }),
+      });
+      if (!r.ok) {
+        // Another tab spent the same token first (without the lock): its new pair is the session now.
+        if (replacedByAnotherTab()) return localStorage.getItem(TOKEN_STORAGE_KEY);
+        if (r.status === 401 || r.status === 403) signOutLocally();
+        return null;
+      }
+      const d = (await r.json()) as { access_token?: string; refresh_token?: string };
+      if (d?.access_token) localStorage.setItem(TOKEN_STORAGE_KEY, d.access_token);
+      if (d?.refresh_token) localStorage.setItem(REFRESH_TOKEN_STORAGE_KEY, d.refresh_token);
+      return d?.access_token || null;
     })
-      .then(async (r) => {
-        if (!r.ok) {
-          localStorage.removeItem(TOKEN_STORAGE_KEY);
-          localStorage.removeItem(REFRESH_TOKEN_STORAGE_KEY);
-          window.dispatchEvent(new Event('zelqora:session-expired'));
-          return null;
-        }
-        const d = (await r.json()) as { access_token?: string; refresh_token?: string };
-        if (d?.access_token) localStorage.setItem(TOKEN_STORAGE_KEY, d.access_token);
-        if (d?.refresh_token) localStorage.setItem(REFRESH_TOKEN_STORAGE_KEY, d.refresh_token);
-        return d?.access_token || null;
-      })
       .catch(() => null)
       .finally(() => {
         refreshPromise = null;
@@ -89,8 +121,10 @@ export function createApiClient(options: ApiClientOptions = {}) {
     const isPublicAuth = isPublicAuthPath(url);
     const { _retriedAuth = false, ...fetchInit } = init;
 
+    let sentToken: string | null = null;
     if (isApi && !isPublicAuth) {
       const token = localStorage.getItem(TOKEN_STORAGE_KEY);
+      sentToken = token;
       if (token) {
         const baseHeaders: HeadersInit =
           fetchInit.headers ||
@@ -112,7 +146,12 @@ export function createApiClient(options: ApiClientOptions = {}) {
       !url.startsWith('/api/v1/auth/logout') &&
       !_retriedAuth
     ) {
-      const newAccess = await refreshAccessToken();
+      // The session's token was sent, and another tab has replaced it since: retry with the new one, no refresh.
+      const stored = localStorage.getItem(TOKEN_STORAGE_KEY);
+      const sentSessionToken =
+        sentToken !== null && new Headers(fetchInit.headers || {}).get('Authorization') === `Bearer ${sentToken}`;
+      const newAccess =
+        sentSessionToken && stored && stored !== sentToken ? stored : await refreshAccessToken();
       if (newAccess) {
         const retryHeaders = new Headers(fetchInit.headers || {});
         retryHeaders.set('Authorization', `Bearer ${newAccess}`);

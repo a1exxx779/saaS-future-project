@@ -346,10 +346,21 @@ def update_runbook_service(
     description: Any,
     steps: Any,
     triggers: Any = None,
+    expected_version: Optional[int] = None,
     client_ip: Optional[str] = None,
 ) -> dict[str, Any]:
-    """Saves a new version. Runs already started keep the steps they were started with."""
+    """Saves a new version. Runs already started keep the steps they were started with.
+
+    `expected_version`, when given, is the version the editor loaded: an edit made over an older version than the
+    current one gets 409 instead of replacing changes the editor never saw (QA-016, QA-020).
+    """
     rb = _owned(db, runbook_id, user)
+    if expected_version is not None and expected_version != rb.version:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Runbook '{rb.name}' was changed by someone else since you opened it (it is now version "
+            f"{rb.version}): reload it and edit again.",
+        )
     try:
         clean_name, clean_description = _clean_text(name, description)
         clean_steps = normalize_steps(steps)

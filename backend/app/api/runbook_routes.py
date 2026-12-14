@@ -32,6 +32,9 @@ class RunbookBody(BaseModel):
     steps: list[dict[str, Any]] = Field(max_length=50)
     # Error types (fix-plan kinds) the runbook is proposed for; checked by normalize_triggers.
     triggers: Optional[list[str]] = Field(default=None, max_length=20)
+    # On an edit: the version the editor loaded. A newer one on the server answers 409 instead of being overwritten.
+    # Optional, so older clients still save (without that check). Ignored on create.
+    version: Optional[int] = Field(default=None, ge=1)
 
 
 class RunbookRunBody(BaseModel):
@@ -81,6 +84,7 @@ def update_runbook(
         description=body.description,
         steps=body.steps,
         triggers=body.triggers,
+        expected_version=body.version,
         client_ip=get_client_ip(request),
     )
 
