@@ -1761,6 +1761,27 @@ textarea:focus-visible {
   cursor: pointer;
 }
 
+.approval-btn:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+/* Approvals: the list couldn't be loaded (QA-022). The last list shown stays below. */
+.zq-approvals-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(var(--rgb-red-500), 0.45);
+  background: rgba(var(--rgb-red-500), 0.12);
+  color: var(--color-red-300);
+  font-size: 0.82rem;
+}
+
 .approval-btn-approve {
   background: var(--color-emerald-500);
   border: none;

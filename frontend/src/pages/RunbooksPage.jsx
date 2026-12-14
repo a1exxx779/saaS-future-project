@@ -160,6 +160,8 @@ export default function RunbooksPage({ clusters = [], user = null, triggerToast 
     setRunForm(null);
     setEditor({
       id: rb.id,
+      // The version this edit starts from: the server refuses the save (409) if someone saved a newer one meanwhile.
+      version: rb.version ?? null,
       name: rb.name,
       description: rb.description || '',
       steps: (rb.steps || []).map(toDraft),
@@ -212,6 +214,7 @@ export default function RunbooksPage({ clusters = [], user = null, triggerToast 
           description: editor.description.trim() || null,
           steps: built.steps,
           triggers: editor.triggers,
+          ...(editor.id && editor.version ? { version: editor.version } : {}),
         }),
       });
       if (!res.ok) {

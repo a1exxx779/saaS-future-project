@@ -21,7 +21,12 @@ Round 3 covered the remaining read-then-insert paths and Redis failure:
 - With Redis down or not answering, every API request was about 1.5 s slower, `/healthz` included, and an agent push 3 to 6 s slower (QA-018). Redis is now skipped for a few seconds after a failure.
 - A Slack replay could pass the replay guard while Redis was down (QA-017).
 
-Large areas are still untested: the frontend under failure, agent fault injection, load. See section I. The project is **not** shown production-ready by this round; see section J.
+Round 4 tested the frontend when the API fails, is slow, or is clicked twice:
+- With two tabs open when the access token expired, both refreshed with the same single-use refresh token, and the refused one signed every tab out. A rate-limited or failing refresh also signed the user out (QA-021).
+- On the Approvals page, Save could write the default policy over a cluster's real one when its policy failed to load, or write the previous cluster's policy after a quick switch (QA-024). A failed load showed "No pending remediation approvals" (QA-022), and Approve could be sent twice (QA-023).
+- A runbook editor left open could overwrite a newer version (QA-020); the API now takes the version the editor opened.
+
+Large areas are still untested: agent fault injection, load, the frontend in a real browser under failure (E2E). See section I. The project is **not** shown production-ready by this round; see section J.
 
 ## B. Architecture and feature map (verified)
 
@@ -53,7 +58,7 @@ Ordered by impact if broken, and by how little they were covered before.
 | 6 | Agent channel: forged, replayed, hostile pushes | Bad data stored, fixes misrouted | Partly: non-finite numbers (QA-007). Existing suites cover tokens, signatures, replay |
 | 7 | Concurrency on fix statuses and queueing (dispatch, expiry, results, regressions, Slack decisions, policy limits) | Double dispatch, an expired fix run, limits exceeded | **PASS** after QA-008, QA-010 to QA-014 (round 2): `test_qa_fix_state_races.py`; the queueing test runs on PostgreSQL only (CI) |
 | 8 | Redis unavailable or flapping | Rate limits, queue, cache, locks | **PASS** after QA-017 and QA-018 (round 3): latency measured with Redis refusing and not answering; `test_qa_redis_outage.py`. Existing tests cover each fallback |
-| 9 | Frontend under API failure, slow responses, session expiry | Stuck or misleading UI | NOT RUN |
+| 9 | Frontend under API failure, slow responses, session expiry | Stuck or misleading UI | **PASS** after QA-020 to QA-024 (round 4), in component and client tests: session refresh across tabs, Approvals (list, decisions, policy), the runbook editor. Not driven in a real browser (E2E NOT RUN) |
 | 10 | Load and resource use | Slow pages, exhausted pools | NOT RUN in this round (baseline: `docs/benchmarks/postgres-baseline.md`) |
 | 11 | Helm chart and agent fault injection (kubectl errors, throttling, partial data) | Wrong fixes, agent crash | NOT RUN in this round (`tests/agent_fakes.py`, KinD in CI) |
 
@@ -164,7 +169,7 @@ The Slack approve/reject path (`backend/app/services/webhook_integration_service
 - **Fix:**
   - An edit is a conditional write on the version it read. The later one gets 409 "changed by someone else in the meantime: reload it and edit again", and nothing is recorded.
   - Linking error types takes a per-organization advisory lock (PostgreSQL) before the check.
-- **Not covered:** an editor working from a page loaded long before still overwrites a newer version: the API doesn't receive the version the editor saw. That needs an API change (send the version, answer 409 on a mismatch).
+- **Not covered here:** an editor working from a page loaded long before still overwrote a newer version: the API didn't receive the version the editor saw. Fixed in round 4 (QA-020).
 - **Evidence:** the edit test fails on the previous code. Run unserialized on SQLite, two creates linking the same error type both succeeded.
 - **Regression tests:** `test_of_two_edits_of_a_runbook_saved_at_once_the_second_is_refused`, `test_an_edit_still_refuses_a_name_another_runbook_has`, `test_two_admins_linking_one_error_type_at_once_link_one_runbook` (PostgreSQL only).
 
@@ -200,6 +205,46 @@ Verified by reading, not changed:
 - **Live events:** reach only the clients of the process that sent them.
 - **Not verified:** whether the cross-pod event listener recovers by itself after a network partition (its subscribe has no read timeout).
 
+### QA-020: a runbook editor left open overwrote a version saved meanwhile. LOW, Confirmed, Fixed (round 4)
+- **Module:** `backend/app/api/runbook_routes.py`, `backend/app/services/runbooks.py`, `frontend/src/pages/RunbooksPage.jsx`.
+- **Steps:** admin A opens runbook version 2 in the editor. Admin B saves it (version 3). A saves.
+- **Expected:** A is told the runbook changed. **Actual:** A's save became version 4 and silently dropped B's changes.
+- **Root cause:** the save sent no version, so the server's check (QA-016) could only compare with what it had just read itself.
+- **Fix:** `PUT /api/v1/runbooks/{id}` takes an optional `version` (at least 1). If it isn't the current version, the answer is 409 "changed by someone else since you opened it (it is now version N): reload it and edit again", and nothing is saved. The editor sends the version it opened and shows the 409. The field is optional, so older clients and scripts keep saving as before; it is ignored on create.
+- **Regression tests:** `backend/tests/test_qa_round4_runbook_version.py`; `frontend/src/__tests__/qaRound4FailurePaths.test.jsx` (the editor sends the version and shows the conflict).
+
+### QA-021: two tabs whose session expired together signed the user out; so did a rate-limited refresh. MEDIUM, Confirmed, Fixed (round 4)
+- **Module:** `frontend/src/api/client.ts`.
+- **Steps:** keep two tabs open past the 60-minute access token, then use both (or let both poll).
+- **Expected:** both tabs keep working. **Actual:** each tab got a 401 and sent the same refresh token. Refresh tokens are single-use (`/auth/refresh`), so the second tab's refresh was refused and it cleared the shared tokens, signing every tab out. Separately, any failed refresh (a 429 from the rate limiter, a 503) also cleared the tokens.
+- **Root cause:** the tokens are shared by every tab through `localStorage`, but the "one refresh at a time" promise was per tab. A refused refresh was treated as a revoked session whatever the reason.
+- **Fix:**
+  - Tabs refresh one at a time through the Web Locks API (`navigator.locks`, lock `zelqora-session-refresh`). A tab that gets the lock after another tab replaced the pair uses that pair.
+  - Without that API, a refusal after another tab replaced the refresh token is not a sign-out either.
+  - A 401 on a request sent with an access token that another tab has since replaced is retried with the stored one, without a refresh.
+  - Only a 401 or 403 from `/auth/refresh` signs out; a 429, a 5xx or a network failure leaves the session for the next try.
+- **Evidence:** a test with two clients sharing `localStorage` and a server that accepts each refresh token once: on the previous code, one refresh was refused and the user signed out.
+- **Regression tests:** `frontend/src/__tests__/qaRound4SessionRefresh.test.js`.
+
+### QA-022: when the approvals couldn't be loaded, the page said there were none. LOW, Confirmed, Fixed (round 4)
+- **Module:** `frontend/src/pages/ApprovalsPage.jsx`.
+- **Actual:** a 500 or a network failure on `GET /remediations/approvals` left the list empty: "No pending remediation approvals". On a reload that failed, the fixes that were waiting disappeared from the page.
+- **Fix:** the page says the list couldn't be loaded, with the server's reason and Try again, and keeps the last list it showed.
+- **Regression tests:** `qaRound4FailurePaths.test.jsx` (Approvals page under failure).
+
+### QA-023: Approve and Reject could be sent twice. LOW, Confirmed, Fixed (round 4)
+- **Module:** `frontend/src/pages/ApprovalsPage.jsx`.
+- **Actual:** while a decision was on its way (a slow API), Approve and Reject stayed active: a double click sent two decisions, or an approve and a reject. The server keeps the first (QA-002), so no fix ran twice, but the user got a confusing error for the second.
+- **Fix:** both buttons of that fix are disabled until the answer arrives.
+- **Regression tests:** `qaRound4FailurePaths.test.jsx`.
+
+### QA-024: Save on the Approvals page could write the wrong policy to a cluster. MEDIUM, Confirmed, Fixed (round 4)
+- **Module:** `frontend/src/pages/ApprovalsPage.jsx`.
+- **Steps:** (a) the cluster's policy fails to load (500, network), and an admin clicks Save Policy; or (b) an admin picks cluster A, then cluster B before A's policy arrives, then saves.
+- **Expected:** a cluster's policy is only saved from that cluster's loaded policy. **Actual:** (a) the form still held the defaults (mode `approve`, every action), and Save wrote them over the cluster's policy: a cluster set to `off` would start queueing fixes. (b) A's late answer replaced B's in the form, and Save wrote A's policy to B, for example `auto` mode on a cluster meant to need approval.
+- **Fix:** answers for a cluster no longer selected are ignored. Save stays disabled until the selected cluster's policy has loaded, and a failed load is shown with Try again.
+- **Regression tests:** `qaRound4FailurePaths.test.jsx`.
+
 ### QA-009: verify routes resolve hostnames that users supply. INFORMATIONAL
 With real DNS, fuzzed hostnames made the OIDC, AI and observability verify routes wait on DNS timeouts. The handlers are synchronous and admin-only, so the cost is worker threads held for seconds, not a security issue. The harness disables DNS.
 
@@ -212,7 +257,8 @@ With real DNS, fuzzed hostnames made the OIDC, AI and observability verify route
   - `/metrics` closed outside development;
   - self-checked public routes (agent, webhooks, MFA, refresh) refuse without their credential;
   - no stack traces or internals in any response to 4,945 hostile bodies.
-- **Not verified this round:** CSRF and XSS in the browser, SSRF beyond the existing egress tests, dependency audit (CI runs pip-audit and npm audit), session handling in the browser (tokens are in `localStorage`, a known trade-off).
+- **Round 4:** session refresh across tabs (QA-021): only a refusal of the refresh token signs out, and the fix doesn't keep a session the server refused. Refresh tokens stay single-use.
+- **Not verified:** CSRF and XSS in the browser, SSRF beyond the existing egress tests, dependency audit (CI runs pip-audit and npm audit). Tokens are in `localStorage`, a known trade-off.
 
 ## F. Performance
 Not measured this round. Under hostile input every route answered within 3 s for its whole batch of requests (most under 1 s), with DNS disabled.
@@ -225,6 +271,8 @@ Not measured this round. Under hostile input every route answered within 3 s for
 - Incidents from pushes × the analysis worker × alert webhooks: QA-015.
 - Runbook edits × trigger links × proposals: QA-016.
 - Redis outage × rate limits × revocation × lockout × cache × replay guard × queue × live events: QA-017 to QA-019.
+- Several tabs × session expiry × the refresh rate limit: QA-021.
+- The cluster picker × a slow policy answer × Save: QA-024.
 - Not yet: worker restart mid-analysis, a user demoted while approving.
 
 ## H. Fixes in this round
@@ -240,15 +288,17 @@ Not measured this round. Under hostile input every route answered within 3 s for
 | QA-015 (round 3) | `backend/app/services/remediation_policy.py` (`lock_cluster`), `backend/app/db/locks.py`, `backend/app/api/telemetry_routes.py`, `backend/app/services/analysis_worker.py`, `backend/app/services/webhook_integration_service.py` | `test_qa_round3_races.py` (PostgreSQL) |
 | QA-016 (round 3) | `backend/app/services/runbooks.py` | `test_qa_round3_races.py` |
 | QA-017, QA-018 (round 3) | `backend/app/core/redis_breaker.py`, `backend/app/core/replay_guard.py`, and the Redis callers listed under QA-018 | `test_qa_redis_outage.py`, `test_v4_shared_cache.py` |
+| QA-020 (round 4) | `backend/app/api/runbook_routes.py`, `backend/app/services/runbooks.py`, `frontend/src/pages/RunbooksPage.jsx` | `test_qa_round4_runbook_version.py`, `qaRound4FailurePaths.test.jsx` |
+| QA-021 (round 4) | `frontend/src/api/client.ts` | `qaRound4SessionRefresh.test.js` |
+| QA-022 to QA-024 (round 4) | `frontend/src/pages/ApprovalsPage.jsx`, `frontend/src/index.css` | `qaRound4FailurePaths.test.jsx` |
 
 ## I. Remaining work (next rounds)
-1. Optimistic versions for runbook edits through the API (QA-016), and the cross-pod event listener after a network partition (QA-019).
-2. Frontend journeys under failure: 401 mid-session, 500s, slow API, double submits on Approvals and Runbooks.
-3. Agent fault injection with `agent_fakes` (kubectl errors, throttling, partial or malformed objects).
-4. Load: rerun the benchmark and add approval and runbook traffic.
+1. Agent fault injection with `agent_fakes` (kubectl errors, throttling, partial or malformed objects).
+2. Load: rerun the benchmark and add approval and runbook traffic; the cross-pod event listener after a network partition (QA-019).
+3. The round 4 journeys in a real browser (Playwright, a backend that fails on demand), and the other pages under failure.
 
 ## J. Production readiness
-Not established. The API's access control and input handling are strong under this round's tests. But hosting, backups and the frontend under failure are untested here, and the project context lists no production deployment.
+Not established. The API's access control and input handling are strong under this round's tests. But hosting, backups, agent faults and load are untested here, and the project context lists no production deployment.
 
 ## Regression inventory
 
@@ -258,6 +308,9 @@ Not established. The API's access control and input handling are strong under th
 | `backend/tests/test_qa_approval_race.py` | Approve/reject races; a dispatched fix is never marked rejected |
 | `backend/tests/test_qa_round3_races.py` | Incidents opened by two requests at once (pushes, alert webhooks; PostgreSQL), runbook trigger links (PostgreSQL), runbook edits saved at once, name conflicts on edit |
 | `backend/tests/test_qa_redis_outage.py` | Request latency with Redis not answering, the breaker's cooldown and skip, replays while Redis is down |
+| `backend/tests/test_qa_round4_runbook_version.py` | Runbook saves based on an older version are refused; saves without a version still work |
+| `frontend/src/__tests__/qaRound4SessionRefresh.test.js` | Session refresh across tabs: one refresh at a time, another tab's pair is used, only a refusal signs out |
+| `frontend/src/__tests__/qaRound4FailurePaths.test.jsx` | Approvals: load errors, one decision per click, policy Save only for the loaded cluster; the runbook editor's version and conflict |
 | `backend/tests/test_qa_fix_state_races.py` | Two writers on one fix: overlapping dispatch, expiry against dispatch (both orders), resent results, the "no result" timeout against a result, regressions, Slack decisions; queueing on one workload (PostgreSQL) |
 
 New routes are covered automatically. A new public route must be added to `PUBLIC_ROUTES` with its reason, and a new route a viewer can change something through must be added to `VIEWER_MUTATIONS`.
@@ -266,3 +319,4 @@ New routes are covered automatically. A new public route must be added to `PUBLI
 - **Round 1 (2026-12-14):** discovery, route-wide harness, QA-001 to QA-009.
 - **Round 2 (2026-12-14):** concurrency on fix statuses and queueing; QA-008 confirmed and fixed, QA-010 to QA-014. Each race replayed deterministically: the first writer pauses after its read while the second commits. 8 of the new tests fail on the previous code.
 - **Round 3 (2026-12-14):** the remaining read-then-insert paths and Redis failure; QA-015 to QA-019. Redis latency measured with a server that never answers and with a closed port. 4 of the new tests fail on the previous code. The others run on PostgreSQL only (their harness reproduces each duplicate when run unserialized) or check behaviour that was already correct.
+- **Round 4 (2026-12-14):** the frontend under failure: session expiry across tabs, 500s, a slow API, double clicks; QA-020 to QA-024. Component and client tests with a mocked API; a real browser was not used. 13 of the new tests fail on the previous code; the others check that compatible behaviour stays (creating a runbook, saving without a version, a refused refresh still signing out).
