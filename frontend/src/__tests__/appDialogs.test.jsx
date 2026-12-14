@@ -1,7 +1,7 @@
 // v4 item 16, part D: AppDialogs shows each dialog from the dialog state and wires its callbacks back to it.
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { useState } from 'react';
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 
 // Each dialog is a stub: a region named after it, a button per callback prop, and its data props as JSON.
 const { stub } = vi.hoisted(() => ({
@@ -132,7 +132,9 @@ describe('AppDialogs', () => {
     act(() => api.dialogs.open('scorecard'));
     expect((await propsOf('ScorecardModal')).clusterId).toBe('c-1');
     act(() => api.setSelected(CLUSTERS[1]));
-    expect((await propsOf('ScorecardModal')).clusterId).toBe('c-2');
+    // Selecting a cluster mounts the cluster view, a lazy chunk in the same Suspense boundary: until it loads, React
+    // keeps the open dialogs hidden with their previous props. Wait for the update instead of reading the old copy.
+    await waitFor(() => expect(JSON.parse(screen.getByTestId('ScorecardModal-props').textContent).clusterId).toBe('c-2'));
   });
 
   it('goes from the tour to the docs or the presentation, and back', async () => {

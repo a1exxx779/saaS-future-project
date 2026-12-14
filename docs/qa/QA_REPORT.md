@@ -308,6 +308,12 @@ Verified by reading, not changed:
   No errors and no duplicate incident or fix in either run. Pushes stay flat from 100 to 500 agents, failing ones included, so the per-cluster lock (rounds 2 and 3) adds no visible queueing at this load. The dashboard read p95 at 500 agents is 3.9 s, against 5.6 s in the baseline. The runner had 4 CPUs where the baseline's had 2, so this is not a like-for-like comparison: re-record the baseline before comparing.
 - **Not exercised:** every approved fix was still waiting for its cluster's next push when the runs ended (`PENDING`), so signing and sending approved fixes was not measured under load. Several API processes with Redis, a real network and hours-long runs (memory, connection pools) were not measured either.
 
+### QA-030: a frontend test read a dialog's props before React updated them. INFORMATIONAL (test fixed, product behaviour noted)
+- **Seen:** CI on PR #147 failed `appDialogs.test.jsx` › "scores the selected cluster, or the first one when none is selected" (expected `c-2`, got `c-1`). The same test passed on the PR's previous run, and the PR changes no frontend code.
+- **Cause:** every lazy dialog in `AppDialogs.tsx` shares one `Suspense` boundary with `fallback={null}`. Selecting a cluster mounts the lazy cluster view for the first time. While its chunk loads, React keeps the open dialogs hidden with their previous props, and the test read that copy at once. A slow runner loses the race. Reproduced every time by delaying the cluster view's mocked module by 50 ms.
+- **Fix (test only):** the test waits until the dialog shows the new cluster. It still requires both values.
+- **Product, not changed:** in the app, selecting a cluster for the first time while a dialog is open hides that dialog until the cluster view's code has loaded (a flash on a fast network, longer on a slow one). A `Suspense` boundary per dialog would avoid it.
+
 ### QA-027: agent faults, behaviour by design or not changed. INFORMATIONAL
 - **Pods with `null` fields** (`status`, `spec`, `containerStatuses`, a container's `state`) make the scan fail, so nothing is pushed while such a pod exists. A real API server leaves empty fields out instead of sending `null`, so this was not changed (potential risk, not reproduced with a real API server). A pod without `status`, a Pending pod without container statuses and a crashing init container are handled.
 - **A node list that fails** reports 0 nodes for that scan (not changed; see QA-025).
@@ -367,6 +373,7 @@ Round 6: see QA-029, and `docs/benchmarks/postgres-baseline.md` for the recorded
 | QA-025 (round 5) | `backend/app/agent/push_agent.py` (1.12.0), `backend/app/api/telemetry_routes.py`, `backend/app/services/agent_versions.py` | `test_qa_round5_agent_faults.py`, `test_pre_p3_pr_g_push_agent.py`, `test_p1_coverage_agent.py` |
 | QA-026 (round 5) | `backend/app/agent/push_agent.py` | `test_qa_round5_agent_faults.py` |
 | QA-028 (round 6) | `backend/app/api/telemetry_routes.py` | `test_qa_round6_live_events.py` |
+| QA-030 (round 6, a flaky test) | `frontend/src/__tests__/appDialogs.test.jsx` | the test itself |
 | QA-029 (round 6, the benchmark) | `backend/scripts/benchmark_load.py`, `backend/scripts/benchmark_summary.py`, `docs/benchmarks/postgres-baseline.md` | `test_qa_round6_load_benchmark.py`, `test_v4_load_benchmark.py` |
 
 ## I. Remaining work (next rounds)
