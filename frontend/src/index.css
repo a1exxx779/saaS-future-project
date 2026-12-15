@@ -1497,6 +1497,18 @@ textarea:focus-visible {
   outline-offset: 2px;
 }
 
+/* Native dropdown lists: the app is dark-only, so ask the browser for its dark list and give options dark
+   surfaces explicitly (Windows otherwise draws the open list white, under the app's light text). */
+select {
+  color-scheme: dark;
+}
+
+select option,
+select optgroup {
+  background-color: var(--bg-elevated);
+  color: var(--text-primary);
+}
+
 /* Respect OS / User Reduced Motion Preferences */
 @media (prefers-reduced-motion: reduce) {
   *,
