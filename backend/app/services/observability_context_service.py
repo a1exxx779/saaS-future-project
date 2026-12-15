@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import logging
+import math
 import re
 import time
 from typing import Any, Callable, Optional
@@ -70,6 +72,14 @@ def is_observability_context_enabled(org_id: Optional[str] = None) -> bool:
     prom_ok = bool(cfg.get("prometheus_enabled") and str(cfg.get("prometheus_url") or "").strip())
     loki_ok = bool(cfg.get("loki_enabled") and str(cfg.get("loki_url") or "").strip())
     return prom_ok or loki_ok
+
+
+def connected_observability(org_id: Optional[str] = None) -> dict[str, bool]:
+    """Which of the organization's stores the AI investigation can query: {"prometheus": bool, "loki": bool}."""
+    cfg = _resolve_raw_obs_config(org_id)
+    return {
+        name: bool(cfg.get(f"{name}_enabled") and str(cfg.get(f"{name}_url") or "").strip()) for name in ("prometheus", "loki")
+    }
 
 
 def get_observability_context_config(org_id: Optional[str] = None) -> dict[str, Any]:
@@ -252,6 +262,103 @@ async def query_prometheus_pod_metrics(
         return {"ok": False, "error": str(exc), **metrics}
 
 
+_TREND_POINTS = 12
+
+
+def _prom_series(payload: Any) -> list[float]:
+    """The values of the first series of a Prometheus range query, oldest first."""
+    data = payload.get("data") if isinstance(payload, dict) and payload.get("status") == "success" else None
+    result = data.get("result") if isinstance(data, dict) else None
+    first = result[0] if isinstance(result, list) and result and isinstance(result[0], dict) else {}
+    values: list[float] = []
+    for pair in first.get("values") or []:
+        try:
+            value = float(pair[1])
+        except (TypeError, ValueError, IndexError, KeyError):
+            continue
+        if math.isfinite(value):
+            values.append(value)
+    return values
+
+
+async def query_prometheus_pod_trend(
+    *,
+    prometheus_url: str,
+    auth_token: Optional[str] = None,
+    namespace: str,
+    pod_name: str,
+    window_minutes: int,
+    client_cls: Any = None,
+) -> Optional[dict[str, list[float]]]:
+    """A pod's memory (MiB), CPU (cores) and memory limit (MiB) over the window, in about a dozen points, oldest
+    first. None when Prometheus couldn't be read."""
+    clean_base = (prometheus_url or "").strip().rstrip("/")
+    ns = sanitize_label_value(namespace, "default")
+    pod = sanitize_label_value(pod_name, "workload")
+    win = min(max(int(window_minutes), 5), 1440)
+    endpoint = f"{clean_base}/api/v1/query_range"
+    end = int(time.time())
+    step = max(win * 60 // _TREND_POINTS, 15)
+    # container!="" leaves out the pod's own total, which would count every container twice.
+    labels = f'namespace="{ns}",pod="{pod}",container!=""'
+    queries = {
+        "memory_mib": f"sum(container_memory_working_set_bytes{{{labels}}}) / 1048576",
+        "cpu_cores": f"sum(rate(container_cpu_usage_seconds_total{{{labels}}}[5m]))",
+        "memory_limit_mib": f'sum(kube_pod_container_resource_limits{{{labels},resource="memory"}}) / 1048576',
+    }
+    try:
+        validate_outbound_url(clean_base, allow_local_ollama=False)
+        trend: dict[str, list[float]] = {}
+        async with safe_async_http_client(
+            endpoint, timeout=4.0, allow_local_ollama=False, client_cls=client_cls or httpx.AsyncClient
+        ) as client:
+            for key, promql in queries.items():
+                params = {"query": promql, "start": str(end - win * 60), "end": str(end), "step": str(step)}
+                resp = await client.get(endpoint, params=params, headers=_build_bearer_headers(auth_token))
+                if resp.status_code != 200:
+                    logger.warning("Prometheus answered HTTP %s for the usage of %s/%s", resp.status_code, ns, pod)
+                    return None
+                trend[key] = _prom_series(resp.json())
+        return trend
+    except Exception as exc:
+        logger.warning("Prometheus usage query failed for %s/%s: %s", ns, pod, exc)
+        metrics_registry.inc_error("observability_context_prometheus")
+        return None
+
+
+async def search_pod_logs(
+    *, org_id: str, namespace: str, pod_name: str, minutes: int, contains: str = "", max_lines: int = 60, client_cls: Any = None
+) -> Optional[list[str]]:
+    """A pod's log lines from the organization's Loki, oldest first; None when Loki couldn't be read."""
+    cfg = _resolve_raw_obs_config(org_id)
+    result = await query_loki_pod_logs(
+        loki_url=str(cfg.get("loki_url") or ""),
+        auth_token=str(cfg.get("loki_auth_token") or ""),
+        namespace=namespace,
+        pod_name=pod_name,
+        window_minutes=minutes,
+        max_lines=max_lines,
+        contains=contains,
+        client_cls=client_cls,
+    )
+    return None if "error" in result or "status_code" in result else list(result.get("lines") or [])
+
+
+async def pod_usage_trend(
+    *, org_id: str, namespace: str, pod_name: str, minutes: int, client_cls: Any = None
+) -> Optional[dict[str, list[float]]]:
+    """query_prometheus_pod_trend with the organization's Prometheus."""
+    cfg = _resolve_raw_obs_config(org_id)
+    return await query_prometheus_pod_trend(
+        prometheus_url=str(cfg.get("prometheus_url") or ""),
+        auth_token=str(cfg.get("prometheus_auth_token") or ""),
+        namespace=namespace,
+        pod_name=pod_name,
+        window_minutes=minutes,
+        client_cls=client_cls,
+    )
+
+
 async def query_loki_pod_logs(
     *,
     loki_url: str,
@@ -260,9 +367,11 @@ async def query_loki_pod_logs(
     pod_name: str = "workload",
     window_minutes: int = 15,
     max_lines: int = 30,
+    contains: str = "",
     client_cls: Any = None,
 ) -> dict[str, Any]:
-    """Queries Loki `/loki/api/v1/query_range` for historical container log lines of a pod."""
+    """Queries Loki `/loki/api/v1/query_range` for historical container log lines of a pod, with `contains` only those
+    with that exact text."""
     clean_base = (loki_url or "").strip().rstrip("/")
     if not clean_base:
         return {"ok": False, "lines": [], "error": "loki_url not configured"}
@@ -277,6 +386,9 @@ async def query_loki_pod_logs(
     now_ns = int(time.time() * 1_000_000_000)
     start_ns = now_ns - int(win * 60 * 1_000_000_000)
     logql = f'{{namespace="{ns}",pod="{pod}"}}'
+    if contains:
+        # A JSON string is a valid LogQL string: quotes, backslashes and line breaks in the text stay text.
+        logql += f" |= {json.dumps(contains, ensure_ascii=False)}"
 
     try:
         validate_outbound_url(clean_base, allow_local_ollama=False)

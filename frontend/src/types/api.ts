@@ -110,6 +110,8 @@ export interface PodIssue {
   log_tail?: string | null;
   recent_events?: string[] | null;
   ai_provider?: string | null;
+  /** What the AI looked up before this diagnosis; null when it didn't (v4 item 21). */
+  ai_checks?: string[] | null;
   root_cause?: string | null;
   action_type?: string | null;
   suggested_action?: string | null;

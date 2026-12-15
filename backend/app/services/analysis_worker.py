@@ -31,6 +31,7 @@ from app.services.ai_learning import enrich_deterministic_diagnosis_with_memory
 from app.services.alerting import alert_for_incident, schedule_alerts
 from app.services.fix_planner import plan_fix
 from app.services.incidents import namespace_of, pod_key, same_pod
+from app.services.investigation_evidence import InvestigationBudget
 from app.services.observability_context_service import (
     fetch_pod_observability_context,
     is_observability_context_enabled,
@@ -159,6 +160,7 @@ def apply_diagnosis_to_issue(
     iss_dict["blast_radius"] = []
     iss_dict["confidence_score"] = diag.get("confidence_score", 0.92)
     iss_dict["ai_provider"] = diag.get("ai_provider")
+    iss_dict["ai_checks"] = diag.get("checks")  # what an AI investigation looked up; None for any other diagnosis
     return iss_dict
 
 
@@ -188,6 +190,7 @@ async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None
         cluster = db.query(ClusterDB).filter(ClusterDB.id == cluster_id).first()
         still_failing = _reported_pods(cluster)
         enriched_by_pod: dict[tuple[str, Optional[str]], dict[str, Any]] = {}
+        investigations = InvestigationBudget()
         for raw_iss in issues:
             iss_dict = dict(raw_iss)
             p_name = iss_dict.get("pod_name")
@@ -256,6 +259,9 @@ async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None
                         restart_count=p_restarts,
                         org_id=org_id,
                         observability_context=obs_ctx,
+                        lookups=investigations.lookups_for(
+                            db, org_id=org_id, cluster=cluster, namespace=p_ns, pod_name=p_name
+                        ),
                     )
                 except Exception as exc:
                     logger.warning(f"Async AI copilot call failed for {cluster_id}/{p_name}: {exc}")
@@ -317,7 +323,8 @@ async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None
                 pod_name=p_name,
                 namespace=p_ns,
                 event_type="DIAGNOSED",
-                details=f"provider={diag.get('ai_provider')}, action={iss_dict['action_type']}, root_cause={diag.get('root_cause')}",
+                details=f"provider={diag.get('ai_provider')}, action={iss_dict['action_type']}, root_cause={diag.get('root_cause')}"
+                + (f", looked up: {'; '.join(diag['checks'])}" if diag.get("checks") else ""),
             )
 
             # A runbook the organization linked to this error type is proposed, for approval, in place of the

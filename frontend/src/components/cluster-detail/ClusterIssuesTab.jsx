@@ -17,6 +17,7 @@ import { classifyRemediationAction, confirmPlannedFix } from '../../utils/remedi
 import { inferDeploymentName } from '../../utils/deploymentName';
 import RestartImpactNote from '../RestartImpactNote';
 import FixPlanNote from '../FixPlanNote';
+import AiChecks from '../AiChecks';
 
 const BASE_HEALTHY_WORKLOADS = [
   { namespace: 'kube-system', pod_name: 'coredns-7c65d6cfc9-w82la', ready: '2/2', status: 'Running', memory_pct: 24, restart_count: 0, age: '14d' },
@@ -258,6 +259,8 @@ export function ClusterIssuesTab({
                           {issue.message || 'No error message was reported for this pod.'}
                         </p>
                       )}
+
+                      <AiChecks checks={issue.ai_checks} />
 
                       {issue.log_tail && (
                         <details className="zq-details-log">

@@ -330,6 +330,7 @@ def get_cluster_detail(cluster_id: str, db: Session = Depends(get_db), user: Use
         issue.blast_radius = br if isinstance(br, list) else ([br] if br else [])
         issue.confidence_score = diag.get("confidence_score")
         issue.ai_provider = diag.get("ai_provider")
+        issue.ai_checks = diag.get("checks")
 
     attach_fix_plans(overview)
     response_cache.set(cache_key, overview, ttl_seconds=10)

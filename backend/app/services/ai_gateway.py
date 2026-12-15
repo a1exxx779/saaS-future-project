@@ -1,7 +1,8 @@
+import asyncio
 import logging
 import time
 from collections import defaultdict
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import httpx
 
@@ -16,6 +17,7 @@ from app.db.models import (
     save_persisted_setting,
     sync_persisted_setting,
 )
+from app.services import ai_investigation
 from app.services.ai_diagnosis import (
     DIAGNOSIS_JSON_SCHEMA,
     SYSTEM_PROMPT,
@@ -23,8 +25,10 @@ from app.services.ai_diagnosis import (
     diagnosis_from_llm,
     parse_llm_diagnosis,
 )
+from app.services.ai_investigation import INVESTIGATION_PROMPT, Lookups, ToolCall, ToolSpec, Turn, investigate
 from app.services.ai_providers import (
     ANTHROPIC_API,
+    ClaudeConversation,
     ProviderHTTPError,
     ProviderSpec,
     claude_complete,
@@ -48,6 +52,8 @@ _DEFAULT_AI_CONFIG: Dict[str, Any] = {
     "api_key": "",
     "model_name": "openai/gpt-oss-120b",
     "auto_heal": True,
+    # The AI investigation (v4 item 21): more requests to the customer's provider per diagnosis, so it is opt-in.
+    "investigate": False,
 }
 _AI_CONFIG: Dict[str, Any]
 _LAST_SYNCED_AI_JSON: Optional[str]
@@ -116,6 +122,12 @@ def is_custom_ai_ready(config: Optional[Dict[str, Any]] = None, org_id: Optional
     return bool((cfg.get("api_key") or "").strip())
 
 
+def is_investigation_enabled(config: Optional[Dict[str, Any]] = None, org_id: Optional[str] = None) -> bool:
+    """True when the organization's model may look evidence up before it answers (off unless an admin turned it on)."""
+    cfg = config if config is not None else _resolve_ai_config(org_id)
+    return bool(cfg.get("investigate")) and is_custom_ai_ready(config=cfg)
+
+
 def get_ai_config(org_id: Optional[str] = None) -> Dict[str, Any]:
     """Returns the current enterprise AI configuration (with masked API key) scoped to org_id."""
     cfg = _resolve_ai_config(org_id)
@@ -134,6 +146,7 @@ def get_ai_config(org_id: Optional[str] = None) -> Dict[str, Any]:
         "masked_api_key": masked_key,
         "model_name": cfg["model_name"],
         "auto_heal": cfg.get("auto_heal", True),
+        "investigate": bool(cfg.get("investigate", False)),
     }
 
 
@@ -145,6 +158,7 @@ def update_ai_config(
     model_name: Optional[str] = None,
     auto_heal: Optional[bool] = None,
     org_id: Optional[str] = None,
+    investigate: Optional[bool] = None,
 ) -> Dict[str, Any]:
     """Updates and persists the enterprise AI gateway settings with SSRF & tenant isolation defenses.
 
@@ -199,6 +213,8 @@ def update_ai_config(
     target_cfg["model_name"] = new_model
     if auto_heal is not None:
         target_cfg["auto_heal"] = bool(auto_heal)
+    if investigate is not None:
+        target_cfg["investigate"] = bool(investigate)
 
     global _LAST_SYNCED_AI_JSON
     if org_id:
@@ -630,6 +646,149 @@ async def _claude_chat(
     }
 
 
+class _UseOneShot(Exception):
+    """The investigation gave no usable answer, but the provider works: the one-shot diagnosis is asked instead."""
+
+
+# Statuses that are about the request rather than the key, the rate limit or the provider: a model without tool
+# support, an unknown model (the one-shot diagnosis finds another), a history too long for the model.
+_INVESTIGATION_UNSUPPORTED = {400, 404, 413, 422}
+# Turns carry more text than the one-shot diagnosis, and the model thinks about what to look up.
+_INVESTIGATION_TIMEOUT = 20.0
+
+_PLAIN_ANSWER = "That call was not valid. Use only the lookups offered, or answer with the JSON object as plain text."
+
+
+def _failed_tool_call(resp: httpx.Response) -> bool:
+    """True when the provider refused the model's own malformed call (Groq answers 400 `tool_use_failed`)."""
+    if resp.status_code != 400:
+        return False
+    try:
+        error = (resp.json() or {}).get("error")
+    except (ValueError, AttributeError):
+        return False
+    return isinstance(error, dict) and error.get("code") == "tool_use_failed"
+
+
+def _rate_limit_wait(resp: httpx.Response) -> Optional[float]:
+    """Seconds to wait before one more try of a rate-limited turn, or None when that isn't worth it."""
+    if resp.status_code != 429:
+        return None
+    try:
+        wait = float(resp.headers.get("retry-after") or "")
+    except (ValueError, TypeError):
+        return None
+    return wait if 0 <= wait <= ai_investigation.MAX_RATE_LIMIT_WAIT_SECONDS else None
+
+
+class _ChatConversation:
+    """An investigation over OpenAI-style chat completions (`ai_investigation.Conversation`)."""
+
+    def __init__(
+        self,
+        client: httpx.AsyncClient,
+        endpoint: str,
+        headers: Dict[str, str],
+        payload: Dict[str, Any],
+        tools: Sequence[ToolSpec],
+    ):
+        self._client = client
+        self._endpoint = endpoint
+        self._headers = headers
+        self._payload = payload
+        self._messages: List[Dict[str, Any]] = payload["messages"]
+        payload["tools"] = [
+            {"type": "function", "function": {"name": t.name, "description": t.description, "parameters": t.parameters}}
+            for t in tools
+        ]
+
+    async def ask(self, *, final: bool) -> Turn:
+        self._payload["tool_choice"] = "none" if final else "auto"
+        resp = await _post_chat(self._client, self._endpoint, self._headers, self._payload)
+        wait = _rate_limit_wait(resp)
+        if wait is not None:
+            await asyncio.sleep(wait)
+            resp = await _post_chat(self._client, self._endpoint, self._headers, self._payload)
+        if _failed_tool_call(resp):
+            self._messages.append({"role": "user", "content": _PLAIN_ANSWER})
+            resp = await _post_chat(self._client, self._endpoint, self._headers, self._payload)
+        if resp.status_code != 200:
+            raise ProviderHTTPError(resp.status_code)
+        message = resp.json()["choices"][0]["message"]
+        content = str(message.get("content") or "")
+        calls = [
+            ToolCall(str(c.get("id") or ""), str((c.get("function") or {}).get("name") or ""), (c.get("function") or {}).get("arguments"))
+            for c in (message.get("tool_calls") or [])
+            if isinstance(c, dict)
+        ]
+        # Only these fields go back: providers refuse the others they send (Groq's `reasoning`).
+        turn: Dict[str, Any] = {"role": "assistant", "content": content}
+        if calls:
+            turn["tool_calls"] = message["tool_calls"]
+        self._messages.append(turn)
+        return Turn(text=content.strip(), calls=calls)
+
+    def add_results(self, results: Sequence[Tuple[ToolCall, str]]) -> None:
+        self._messages.extend({"role": "tool", "tool_call_id": call.id, "content": text} for call, text in results)
+
+
+async def _investigated_diagnosis(
+    cfg: Dict[str, Any], spec: ProviderSpec, user_prompt: str, namespace: str, pod_name: str, lookups: Lookups
+) -> Optional[Dict[str, Any]]:
+    """The diagnosis of a model that may look evidence up first. None when the provider fails (the built-in diagnosis
+    is used); raises _UseOneShot when only the investigation didn't work."""
+    model = cfg.get("model_name") or spec.default_model
+    try:
+        if spec.api == ANTHROPIC_API:
+            label = f"{spec.label} ({model})"
+            answer = await investigate(
+                ClaudeConversation(
+                    cfg.get("api_key") or "",
+                    model,
+                    INVESTIGATION_PROMPT,
+                    user_prompt,
+                    lookups.tools,
+                    max_tokens=_CLAUDE_DIAGNOSIS_MAX_TOKENS,
+                    timeout=_CLAUDE_TIMEOUT,
+                    json_schema=DIAGNOSIS_JSON_SCHEMA,
+                ),
+                lookups,
+            )
+        else:
+            label = f"{cfg.get('provider', 'openai').title()} ({model})"
+            cleaned_base = cfg["base_url"].rstrip("/")
+            validate_outbound_url(cleaned_base, allow_local_ollama=spec.local)
+            endpoint = f"{cleaned_base}/chat/completions"
+            payload = _chat_payload(
+                spec,
+                model,
+                [{"role": "system", "content": INVESTIGATION_PROMPT}, {"role": "user", "content": user_prompt}],
+                temperature=0.1,
+            )
+            async with safe_async_http_client(
+                endpoint,
+                timeout=_REASONING_TIMEOUT if spec.reasoning_models else _INVESTIGATION_TIMEOUT,
+                allow_local_ollama=spec.local,
+                client_cls=httpx.AsyncClient,
+            ) as client:
+                headers = openai_style_headers(spec, cfg.get("api_key"))
+                answer = await investigate(_ChatConversation(client, endpoint, headers, payload, lookups.tools), lookups)
+    except ProviderHTTPError as exc:
+        if exc.status_code in _INVESTIGATION_UNSUPPORTED:
+            raise _UseOneShot(f"HTTP {exc.status_code}") from None
+        _log_provider_status(exc.status_code, namespace, pod_name)
+        return None
+    except Exception as ex:
+        reason = "took too long" if isinstance(ex, (asyncio.TimeoutError, TimeoutError)) else ex
+        logger.warning(f"AI investigation tripped circuit breaker ({reason}), falling back to heuristic.")
+        return None
+
+    result = _validated_diagnosis(answer, label, namespace, pod_name)
+    if result is None:
+        raise _UseOneShot("no valid answer")
+    return {**result, "investigated": True, "checks": list(lookups.checks)}
+
+
 async def call_custom_ai_copilot(
     pod_name: str,
     namespace: str,
@@ -643,11 +802,14 @@ async def call_custom_ai_copilot(
     org_id: Optional[str] = None,
     observability_context: Optional[Dict[str, Any]] = None,
     config: Optional[Dict[str, Any]] = None,
+    lookups: Optional[Lookups] = None,
 ) -> Optional[Dict[str, Any]]:
     """Asks the org's model why a pod fails. Returns the validated diagnosis, or None (the caller then uses the built-in
     one) when no model is configured, the call fails, or the answer doesn't match `LlmDiagnosis`.
 
     `config` replaces the org's AI settings; the evaluation (`backend/scripts/ai_eval.py`) passes the model it scores.
+    With `lookups`, and when the organization turned the investigation on, the model may look evidence up first; the
+    result then has `investigated` and `checks` (what was looked up).
     """
     cfg = config if config is not None else _resolve_ai_config(org_id)
     if not is_custom_ai_ready(config=cfg):
@@ -666,6 +828,12 @@ async def call_custom_ai_copilot(
         restart_count=restart_count,
         observability_context=observability_context,
     )
+    if lookups is not None and is_investigation_enabled(config=cfg):
+        try:
+            return await _investigated_diagnosis(cfg, spec, user_prompt, namespace, pod_name, lookups)
+        except _UseOneShot as exc:
+            logger.warning("The AI investigation of %s/%s gave way to the one-shot diagnosis: %s", namespace, pod_name, exc)
+            metrics_registry.inc_error("ai_investigation_fallback")
     if spec.api == ANTHROPIC_API:
         return await _claude_diagnosis(cfg, spec, user_prompt, namespace, pod_name)
 

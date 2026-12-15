@@ -14,6 +14,8 @@ from urllib.parse import urlparse
 
 import anthropic
 
+from app.services.ai_investigation import ToolCall, ToolSpec, Turn
+
 ANTHROPIC_BASE_URL = "https://api.anthropic.com"
 
 OPENAI_API = "openai"
@@ -239,6 +241,70 @@ async def claude_complete(
 
     text = "".join(block.text for block in response.content if block.type == "text")
     return ClaudeReply(text=text, stop_reason=response.stop_reason)
+
+
+class ClaudeConversation:
+    """An investigation with Claude (`ai_investigation.Conversation`): each turn is one Messages API call.
+
+    The history only grows, and Claude's turns go back unchanged with their thinking blocks: the newest models refuse
+    an edited history. `tool_choice` is never forced, which they refuse too. As in `claude_complete`, a model that
+    refuses the effort setting, the JSON schema or strict tools (older models) is asked again without them. Raises
+    ProviderHTTPError for an error status; network errors propagate.
+    """
+
+    def __init__(
+        self,
+        api_key: str,
+        model: str,
+        system: str,
+        user_prompt: str,
+        tools: Sequence[ToolSpec],
+        *,
+        max_tokens: int,
+        timeout: float,
+        json_schema: Dict[str, Any],
+        max_retries: int = 1,
+    ):
+        self._api_key = api_key
+        self._timeout = timeout
+        self._max_retries = max_retries
+        self._messages: List[Dict[str, Any]] = [{"role": "user", "content": user_prompt}]
+        self._request: Dict[str, Any] = {"model": model, "max_tokens": max_tokens, "system": system}
+        self._tools = [{"name": t.name, "description": t.description, "input_schema": t.parameters} for t in tools]
+        self._structured: Dict[str, Any] = {
+            "tools": [{**tool, "strict": True} for tool in self._tools],
+            "output_config": {"effort": "low", "format": {"type": "json_schema", "schema": json_schema}},
+        }
+
+    async def ask(self, *, final: bool) -> Turn:
+        request = {**self._request, "messages": list(self._messages), "tool_choice": {"type": "none" if final else "auto"}}
+        async with _claude_client(self._api_key, self._timeout, self._max_retries) as client:
+            try:
+                try:
+                    response = await client.messages.create(**request, **self._structured)
+                except anthropic.BadRequestError:
+                    # Only on the first turn: the tools can't change once Claude has answered with thinking blocks.
+                    if len(self._messages) > 1 or "output_config" not in self._structured:
+                        raise
+                    self._structured = {"tools": self._tools}
+                    response = await client.messages.create(**request, **self._structured)
+            except anthropic.APIStatusError as exc:
+                raise ProviderHTTPError(exc.status_code) from None
+        if response.stop_reason in ("refusal", "max_tokens"):
+            return Turn(text="")  # a lookup cut off by the token limit can't be run
+        self._messages.append({"role": "assistant", "content": response.content})
+        return Turn(
+            text="".join(block.text for block in response.content if block.type == "text"),
+            calls=[ToolCall(b.id, b.name, b.input) for b in response.content if b.type == "tool_use"],
+        )
+
+    def add_results(self, results: Sequence[Tuple[ToolCall, str]]) -> None:
+        self._messages.append(
+            {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": call.id, "content": text} for call, text in results],
+            }
+        )
 
 
 async def claude_models(api_key: str, timeout: float = 8.0) -> List[str]:

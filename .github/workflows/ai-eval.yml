@@ -12,6 +12,7 @@ on:
     paths:
       - backend/app/services/ai_diagnosis.py
       - backend/app/services/ai_gateway.py
+      - backend/app/services/ai_investigation.py
       - backend/app/services/ai_providers.py
       - backend/eval/**
       - backend/scripts/ai_eval.py
@@ -42,7 +43,7 @@ jobs:
   evaluate:
     name: AI diagnosis evaluation
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
 
@@ -59,11 +60,25 @@ jobs:
           AI_EVAL_BASE_URL: ${{ inputs.base_url || vars.AI_EVAL_BASE_URL }}
         run: python scripts/ai_eval.py --json-out ai-eval-results.json
 
+      # The AI investigation (v4 item 21) on incidents whose cause has to be looked up, against the one-shot diagnosis.
+      # Several requests per incident: on a key with a low rate limit it spends most of its time waiting.
+      - name: Evaluate the AI investigation
+        working-directory: backend
+        env:
+          AI_EVAL_API_KEY: ${{ secrets.AI_EVAL_API_KEY }}
+          AI_EVAL_ANTHROPIC_API_KEY: ${{ secrets.AI_EVAL_ANTHROPIC_API_KEY }}
+          AI_EVAL_MODEL: ${{ inputs.model || vars.AI_EVAL_MODEL }}
+          AI_EVAL_PROVIDER: ${{ inputs.provider || vars.AI_EVAL_PROVIDER }}
+          AI_EVAL_BASE_URL: ${{ inputs.base_url || vars.AI_EVAL_BASE_URL }}
+        run: python scripts/ai_eval.py --investigate --json-out ai-investigation-results.json
+
       - name: Keep the results
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: ai-eval-results
-          path: backend/ai-eval-results.json
+          path: |
+            backend/ai-eval-results.json
+            backend/ai-investigation-results.json
           if-no-files-found: ignore
           retention-days: 30
