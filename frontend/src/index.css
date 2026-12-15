@@ -1060,6 +1060,76 @@ body {
   margin-bottom: 16px;
 }
 
+/* Org Admin: the plan and how much of it is used (v4 item 22, part B) */
+.zq-plan {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 16px;
+  padding: 22px 24px;
+}
+
+.zq-plan h3 {
+  font-size: 1.08rem;
+  margin: 0;
+}
+
+.zq-plan-rows {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  gap: 16px 28px;
+  margin-top: 14px;
+}
+
+.zq-plan-count {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.88rem;
+}
+
+.zq-plan-full {
+  color: var(--color-amber-400);
+}
+
+.zq-plan-meter {
+  display: block;
+  width: 100%;
+  height: 8px;
+  margin-top: 6px;
+  appearance: none;
+  border: 0;
+  border-radius: 4px;
+  overflow: hidden;
+  background: rgba(var(--rgb-white), 0.12);
+}
+
+.zq-plan-meter::-webkit-meter-inner-element,
+.zq-plan-meter::-webkit-meter-bar {
+  height: 100%;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+}
+
+.zq-plan-meter::-webkit-meter-optimum-value {
+  background: var(--color-cyan-500);
+}
+
+.zq-plan-meter::-moz-meter-bar {
+  background: var(--color-cyan-500);
+}
+
+.zq-plan-note,
+.zq-plan-hint {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  margin: 4px 0 0;
+}
+
+.zq-plan-hint {
+  margin-top: 12px;
+}
+
 /* Runbooks page: the step builder and the list (v4 item 20) */
 .zq-runbook-fieldset {
   border: 0;

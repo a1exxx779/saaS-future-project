@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.core.time_utils import format_utc_iso
 from app.db.models import ClusterDB, OrgInviteDB, UserDB
 from app.services.audit import record_audit_event
+from app.services.plans import require_room_for_user
 
 VALID_ROLES = ("viewer", "operator", "admin")
 
@@ -102,6 +103,8 @@ def update_org_member_service(
 
     prev_role = member.role
     prev_active = True if member.is_active is None else bool(member.is_active)
+    if new_active and not prev_active:
+        require_room_for_user(db, org_id)
     member.role = new_role
     member.is_active = new_active
     db.commit()

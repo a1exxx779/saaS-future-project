@@ -48,6 +48,7 @@ from app.services.change_tracking_service import (
 from app.services.fix_planner import classify_agent_result, failure_family, same_workload
 from app.services.incidents import namespace_of, pod_key, same_pod
 from app.services.metrics_trend import snapshot_due
+from app.services.plans import require_room_for_clusters
 from app.services.remediation_policy import (
     claim_fix_status,
     evaluate_and_queue_remediation,
@@ -617,6 +618,10 @@ def _ingest_telemetry_db_sync(
         )
         db.commit()  # the token's last use
         return c_id, org_id, [], None, [], []
+
+    if cluster.is_mock and cluster.last_telemetry_pushed_at is None:
+        # Demo clusters don't count toward the plan. One that an agent reports to shows a real cluster, so it does.
+        require_room_for_clusters(db, org_id)
 
     # Detect image, Deployment revision, ConfigMap hash, and PodSpec diffs FIRST so stale diagnosis cache entries are evicted before lookup
     tracked_diffs = _detect_and_record_telemetry_changes(db, cluster, payload, c_id, org_id, now_iso)

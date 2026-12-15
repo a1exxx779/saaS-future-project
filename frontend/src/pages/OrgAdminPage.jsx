@@ -13,6 +13,7 @@ import {
   Lock,
 } from 'lucide-react';
 import { apiFetch } from '../api/client';
+import PlanCard from '../components/PlanCard';
 
 export default function OrgAdminPage({ user, triggerToast }) {
   const isAdmin = (user?.role || '').toLowerCase() === 'admin';
@@ -20,6 +21,7 @@ export default function OrgAdminPage({ user, triggerToast }) {
   const callbackUrl = `${window.location.origin}/auth/oidc/callback`;
 
   const [members, setMembers] = useState([]);
+  const [plan, setPlan] = useState(null);
   const [requireMfa, setRequireMfa] = useState(false);
   const [invites, setInvites] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -60,12 +62,19 @@ export default function OrgAdminPage({ user, triggerToast }) {
     notify('Copied to clipboard.', 'success');
   };
 
+  // Again after anything that takes or frees a place, so the card never shows an old count.
+  const loadPlan = useCallback(async () => {
+    const res = await apiFetch('/api/v1/org/plan').catch(() => null);
+    if (res?.ok) setPlan(await res.json());
+  }, []);
+
   const loadOrgData = useCallback(async () => {
     if (!isAdmin) {
       setLoading(false);
       return;
     }
     setLoading(true);
+    loadPlan();
     try {
       const [memRes, invRes, ssoRes, secRes] = await Promise.all([
         apiFetch('/api/v1/org/members'),
@@ -103,7 +112,7 @@ export default function OrgAdminPage({ user, triggerToast }) {
     } finally {
       setLoading(false);
     }
-  }, [isAdmin, notify]);
+  }, [isAdmin, notify, loadPlan]);
 
   useEffect(() => {
     loadOrgData();
@@ -158,6 +167,7 @@ export default function OrgAdminPage({ user, triggerToast }) {
         return;
       }
       setMembers((prev) => prev.map((m) => (m.id === memberId ? data : m)));
+      loadPlan();
       notify(`Updated ${data.email}.`, 'success');
     } catch (err) {
       notify(`Error updating member: ${err.message}`, 'error');
@@ -176,6 +186,7 @@ export default function OrgAdminPage({ user, triggerToast }) {
         return;
       }
       setMembers((prev) => prev.filter((m) => m.id !== member.id));
+      loadPlan();
       notify(`Removed ${member.email} from organization.`, 'success');
     } catch (err) {
       notify(`Error removing member: ${err.message}`, 'error');
@@ -223,6 +234,7 @@ export default function OrgAdminPage({ user, triggerToast }) {
         return;
       }
       setInvites((prev) => prev.filter((inv) => inv.id !== inviteId));
+      loadPlan();
       notify('Invite revoked.', 'success');
     } catch (err) {
       notify(`Error revoking invite: ${err.message}`, 'error');
@@ -357,6 +369,8 @@ export default function OrgAdminPage({ user, triggerToast }) {
           <RefreshCw size={15} /> Refresh
         </button>
       </div>
+
+      {plan && <PlanCard plan={plan} />}
 
       {/* 1. Members Management */}
       <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '22px 24px' }}>

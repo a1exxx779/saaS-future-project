@@ -25,6 +25,8 @@ x-backend-env: &backend-env
   # stores its credentials and calls its API server): for self-hosted trials only. Shared by the backend and the
   # worker, which must agree on it.
   KUBECONFIG_CLUSTERS_ENABLED: ${KUBECONFIG_CLUSTERS_ENABLED:-false}
+  # The plan of an organization created by signing up: free, pro or enterprise (no limits).
+  SIGNUP_PLAN: ${SIGNUP_PLAN:-free}
   # How often the worker reads clusters connected with a kubeconfig (seconds, minimum 10).
   DIRECT_COLLECT_INTERVAL_SECONDS: ${DIRECT_COLLECT_INTERVAL_SECONDS:-30}
   # A cluster's history keeps at most one snapshot this often (seconds; 0 keeps every push).

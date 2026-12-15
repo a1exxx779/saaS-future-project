@@ -85,6 +85,7 @@ export default function AuditPage({ triggerToast }) {
               <option value="ORG_OIDC_CONFIG_UPDATE">ORG_OIDC_CONFIG_UPDATE</option>
               <option value="ORG_INVITE_CREATE">ORG_INVITE_CREATE</option>
               <option value="ORG_MEMBER_UPDATE">ORG_MEMBER_UPDATE</option>
+              <option value="ORG_PLAN_CHANGED">ORG_PLAN_CHANGED</option>
               <option value="CLUSTER_REGISTER">CLUSTER_REGISTER</option>
               <option value="CLUSTER_DELETE">CLUSTER_DELETE</option>
               <option value="CLUSTER_DELETE_ALL">CLUSTER_DELETE_ALL</option>

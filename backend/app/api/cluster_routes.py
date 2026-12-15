@@ -58,6 +58,7 @@ from app.services.direct_collection import (
 )
 from app.services.fix_planner import attach_fix_plans
 from app.services.metrics_trend import generate_24h_metrics_trend
+from app.services.plans import require_room_for_clusters
 
 router = APIRouter()
 public_router = APIRouter()
@@ -371,6 +372,9 @@ def register_cluster(
 
         sanitized_dict, _ = sanitize_and_validate_kubeconfig(req.kubeconfig_content or "")
         sanitized_kc_yaml = yaml.safe_dump(sanitized_dict)
+
+    if not req.is_mock:
+        require_room_for_clusters(db, user.org_id)
 
     new_id = f"cluster-{uuid.uuid4().hex[:8]}"
     # Only a kubeconfig cluster keeps its kubeconfig: a demo or agent cluster never uses one, so none is stored.

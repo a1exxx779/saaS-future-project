@@ -64,6 +64,7 @@ from app.services.org_admin_service import (
     update_org_member_service,
 )
 from app.services.organizations import UNKNOWN_ACCOUNT_ORG_ID, create_organization
+from app.services.plans import plan_view, require_room_for_invite, require_room_for_user
 
 router = APIRouter()
 org_router = APIRouter()
@@ -308,6 +309,7 @@ def register_user(req: UserRegister, request: Request, db: Session = Depends(get
             raise HTTPException(status_code=403, detail="Invite token is bound to a different email address.")
         org_id = invite_row.org_id
         assigned_role = invite_row.role if invite_row.role in ("viewer", "operator", "admin") else "viewer"
+        require_room_for_user(db, org_id)  # before the invite is used up, so it still works once there is room
         claimed = (
             db.query(OrgInviteDB)
             .filter(OrgInviteDB.id == invite_row.id, OrgInviteDB.used_at.is_(None))
@@ -745,6 +747,7 @@ def create_org_invite(
     if role_clean not in ("viewer", "operator", "admin"):
         raise HTTPException(status_code=400, detail="Role must be viewer, operator, or admin.")
 
+    require_room_for_invite(db, user.org_id)
     hours = min(max(int(payload.expires_hours or 72), 1), 720)
     raw_token = f"zq_inv_{secrets.token_urlsafe(24)}"
     token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
@@ -839,6 +842,12 @@ async def complete_oidc_callback(
         refresh_token=result["refresh_token"],
         user=user_resp,
     )
+
+
+@org_router.get("/plan")
+def get_org_plan(db: Session = Depends(get_db), user: UserDB = Depends(require_current_user)):
+    """The caller's organization's plan, its limits and what is used of them. Only the operator changes a plan."""
+    return plan_view(db, user.org_id)
 
 
 @org_router.get("/members")

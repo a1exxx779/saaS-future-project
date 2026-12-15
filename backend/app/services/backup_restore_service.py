@@ -21,6 +21,7 @@ from app.db.models import (
     UserDB,
 )
 from app.services.audit import record_audit_event
+from app.services.plans import require_room_for_clusters
 
 _VALID_POLICY_ACTIONS = ("restart", "scale_memory", "rollback", "delete", "clear_finalizers", "coredns_reload")
 
@@ -236,6 +237,15 @@ def _dedupe_by_key(items: list[Any], key_fn) -> list[dict[str, Any]]:
     return list(seen.values())
 
 
+def _is_demo_item(item: dict[str, Any]) -> bool:
+    return item.get("connection_mode") == "mock" and not item.get("last_telemetry_pushed_at")
+
+
+def _count_new_real_clusters(db: Session, clusters_in: list[dict[str, Any]]) -> int:
+    ids = {str(c["id"]).strip() for c in clusters_in if c.get("id") and c.get("name") and not _is_demo_item(c)}
+    return sum(1 for c_id in ids if db.query(ClusterDB.id).filter(ClusterDB.id == c_id).first() is None)
+
+
 def import_tenant_backup_bundle_service(
     db: Session,
     *,
@@ -275,6 +285,8 @@ def import_tenant_backup_bundle_service(
         "remediation_actions": 0,
         "learned_memories": 0,
     }
+    # All or nothing: a bundle with more clusters than the plan has room for is refused before anything is restored.
+    require_room_for_clusters(db, org_id, adding=_count_new_real_clusters(db, clusters_in))
     allowed_cluster_ids: set[str] = {c.id for c in scoped_query(db, ClusterDB, user).all()}
 
     for c_item in clusters_in:
@@ -290,6 +302,7 @@ def import_tenant_backup_bundle_service(
                 name=str(c_item["name"]),
                 provider=str(c_item.get("provider") or "Kubernetes"),
                 connection_mode=str(c_item.get("connection_mode") or "agent-push"),
+                is_mock=_is_demo_item(c_item),
                 overall_status=str(c_item.get("overall_status") or "Healthy"),
                 total_nodes=_safe_int(c_item.get("total_nodes"), 0),
                 total_pods=_safe_int(c_item.get("total_pods"), 0),
