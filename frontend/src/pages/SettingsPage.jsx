@@ -3,6 +3,7 @@ import { apiFetch } from '../api/client';
 import { Settings, Key, Trash2, Shield, Bot, Sparkles, Check, AlertCircle, Eye, EyeOff, Zap, Plug, GitBranch, RefreshCw, Download } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 import { AI_PROVIDERS, getAiProvider } from '../utils/aiProviders';
+import AiInvestigationToggle from '../components/AiInvestigationToggle';
 import MfaSettingsCard from '../components/MfaSettingsCard';
 import useSystemStatus from '../hooks/useSystemStatus';
 
@@ -27,6 +28,7 @@ export default function SettingsPage({
   const systemStatus = useSystemStatus();
   const [aiEnabled, setAiEnabled] = useState(false);
   const [aiAutoHeal, setAiAutoHeal] = useState(true);
+  const [aiInvestigate, setAiInvestigate] = useState(false);
   const [aiProvider, setAiProvider] = useState('groq');
   const [aiBaseUrl, setAiBaseUrl] = useState('https://api.groq.com/openai/v1');
   const [aiApiKey, setAiApiKey] = useState('');
@@ -66,6 +68,7 @@ export default function SettingsPage({
         if (data) {
           setAiEnabled(data.enabled ?? false);
           setAiAutoHeal(data.auto_heal ?? true);
+          setAiInvestigate(data.investigate ?? false);
           setAiProvider(data.provider || 'groq');
           setAiBaseUrl(data.base_url || 'https://api.groq.com/openai/v1');
           setAiModel(data.model_name || 'openai/gpt-oss-120b');
@@ -198,6 +201,7 @@ export default function SettingsPage({
         body: JSON.stringify({
           enabled: aiEnabled,
           auto_heal: aiAutoHeal,
+          investigate: aiInvestigate,
           provider: aiProvider,
           base_url: aiBaseUrl,
           api_key: aiApiKey.includes('...') ? null : aiApiKey,
@@ -476,6 +480,8 @@ export default function SettingsPage({
                 style={{ accentColor: 'var(--color-emerald-500)', width: '16px', height: '16px', cursor: 'pointer' }}
               />
             </div>
+
+            <AiInvestigationToggle checked={aiInvestigate} onChange={setAiInvestigate} />
 
             {/* Provider & Endpoint */}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.2fr', gap: '12px', marginBottom: '12px' }}>

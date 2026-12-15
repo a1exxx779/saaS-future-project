@@ -141,6 +141,15 @@ The API can send OpenTelemetry traces of its requests and database queries to an
 - Email needs an SMTP server from the operator: `SMTP_HOST` and `SMTP_FROM` (required), `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, and `SMTP_SECURITY` (`starttls`, the default; `ssl`; or `none`).
 - The same alert (org, cluster, pod, issue) is sent at most once every 5 minutes.
 
+#### AI investigation (off by default)
+With an organization's own AI model connected (**Settings > Bring Your Own AI**), the AI explains a failure from the failing pod's own report. Turn on **Look things up before diagnosing** to let it look for the cause elsewhere first, for example the crashed database behind a refused connection.
+
+- It can look at recent changes, other failing pods, the state of a workload, past incidents and fixes, and nodes, plus logs and memory/CPU trends when Loki or Prometheus is connected. Everything is read-only and limited to the failing pod's cluster. No agent update is needed.
+- Each diagnosis makes at most 5 lookups, and each batch of failing pods gets at most 3 investigations (one per workload); the rest are diagnosed the usual way.
+- It uses up to 7 requests to your AI provider for a diagnosis instead of 1, on your own key.
+- What was looked up is listed on the issue under **What the AI checked** and in the incident's history. Fixes are chosen, approved and run exactly as before.
+- If the model can't use lookups, or the investigation fails, the usual diagnosis is shown.
+
 #### Audit log export (SIEM)
 - Admins add up to 5 exports per organization on the **Audit Log** page (or through `/api/v1/audit-logs/exports`): a Splunk HTTP Event Collector (address, token, optional index) or a signed JSON webhook for other tools. An export starts with new events or with the whole log.
 - The worker sends new events every 15 seconds, in the order of the audit chain, up to 100 per request. If the receiver is down or refuses them, they wait and are sent again after 30 seconds, then with growing delays up to an hour, for as long as it takes; **Send test event** ends the wait once it gets through. Nothing is skipped, so an event the receiver keeps refusing holds up the ones after it until the cause is fixed. An event can arrive twice when an answer is lost: drop repeats by its `id`.

@@ -27,6 +27,7 @@ from app.services.ai_gateway import (
 from app.services.ai_learning import enrich_deterministic_diagnosis_with_memory
 from app.services.analysis_worker import apply_diagnosis_to_issue
 from app.services.audit import record_audit_event
+from app.services.investigation_evidence import InvestigationBudget
 from app.services.observability_context_service import (
     fetch_pod_observability_context,
     is_observability_context_enabled,
@@ -523,6 +524,7 @@ async def run_autonomous_ai_cluster_scan_service(
     diagnoses = []
     actions_queued = []
     updated_issues = []
+    investigations = InvestigationBudget()
 
     for iss in issues_list:
         p_name = iss.get("pod_name", "workload")
@@ -563,6 +565,9 @@ async def run_autonomous_ai_cluster_scan_service(
                     restart_count=p_restarts,
                     org_id=user.org_id,
                     observability_context=obs_ctx,
+                    lookups=investigations.lookups_for(
+                        db, org_id=user.org_id, cluster=cluster, namespace=p_ns, pod_name=p_name
+                    ),
                 )
             except Exception:
                 diag = None
@@ -630,6 +635,7 @@ async def run_autonomous_ai_cluster_scan_service(
                 "policy_status": policy_status,
                 "ai_provider": diag.get("ai_provider"),
                 "confidence_score": diag.get("confidence_score", 0.92),
+                "ai_checks": diag.get("checks"),
             }
         )
 

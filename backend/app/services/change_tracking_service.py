@@ -151,17 +151,21 @@ def _collect_configmap_hashes(configmaps: Optional[list[Any]]) -> dict[tuple[str
     return cms
 
 
-def _invalidate_diagnosis_cache_for_workload(cluster_id: str, workload: str) -> None:
+def _invalidate_diagnosis_cache_for_workload(cluster_id: str, workload: str, namespace: Optional[str] = None) -> None:
+    """Forgets the cached diagnoses of a workload's pods: they were made before this change. With a namespace, only
+    of the workload in that namespace."""
     try:
         from app.config import settings
         from app.services.analysis_worker import _DIAGNOSIS_CACHE, DIAG_CACHE_PREFIX
 
         def _matches_workload_key(cache_key: str) -> bool:
-            # cache_key format: "{cluster_id}:{pod_name}:{status}:{bucket}"
+            # cache_key format (build_diag_cache_key): "{cluster_id}:{namespace}/{pod_name}:{status}:{bucket}"
             parts = cache_key.split(":", 2)
             if len(parts) < 2 or parts[0] != cluster_id:
                 return False
-            cached_pod = parts[1]
+            cached_ns, _, cached_pod = parts[1].rpartition("/")
+            if namespace and cached_ns and cached_ns != namespace:
+                return False
             return cached_pod == workload or base_workload_name(cached_pod) == workload
 
         stale_keys = [k for k in list(_DIAGNOSIS_CACHE.keys()) if _matches_workload_key(k)]
@@ -173,7 +177,7 @@ def _invalidate_diagnosis_cache_for_workload(cluster_id: str, workload: str) -> 
 
             client = redis.from_url(settings.REDIS_URL, socket_connect_timeout=0.5, socket_timeout=0.5)
             try:
-                for rk in client.scan_iter(match=f"{DIAG_CACHE_PREFIX}{cluster_id}:{workload}*", count=50):
+                for rk in client.scan_iter(match=f"{DIAG_CACHE_PREFIX}{cluster_id}:*{workload}*", count=50):
                     rk_str = rk.decode("utf-8") if isinstance(rk, bytes) else str(rk)
                     short_key = rk_str[len(DIAG_CACHE_PREFIX) :]
                     if _matches_workload_key(short_key):
@@ -224,7 +228,7 @@ def detect_and_record_telemetry_changes(
             details=diff_text,
             ts=now_iso,
         )
-        _invalidate_diagnosis_cache_for_workload(cluster_id, target_pod)
+        _invalidate_diagnosis_cache_for_workload(cluster_id, target_pod, ns)
         recorded.append(diff_text)
 
     # 1. Container image diffs

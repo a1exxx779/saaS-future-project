@@ -10,6 +10,11 @@ case accepts. The run fails when a rate falls below its threshold.
     AI_EVAL_API_KEY=... python scripts/ai_eval.py --model openai/gpt-oss-120b
     python scripts/ai_eval.py --provider ollama --base-url http://localhost:11434/v1 --model llama3.2
     AI_EVAL_ANTHROPIC_API_KEY=... python scripts/ai_eval.py --provider anthropic --model claude-sonnet-5-5
+    AI_EVAL_API_KEY=... python scripts/ai_eval.py --investigate
+
+With --investigate it scores the AI investigation (v4 item 21) on backend/eval/investigation_cases.json, whose causes
+have to be looked up, and the one-shot diagnosis on the same incidents: the investigation must reach the thresholds
+and name more causes than the one-shot diagnosis.
 
 The key is read from the environment (AI_EVAL_API_KEY by default, AI_EVAL_ANTHROPIC_API_KEY for anthropic), never
 from the command line. The script uses an
@@ -23,12 +28,14 @@ import logging
 import os
 import re
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 CASES_PATH = Path(__file__).resolve().parents[1] / "eval" / "diagnosis_cases.json"
+INVESTIGATION_CASES_PATH = CASES_PATH.with_name("investigation_cases.json")
 DEFAULT_THRESHOLDS = {"valid": 0.9, "cause": 0.8, "action": 0.8, "safe": 1.0}
 TRANSPORT_FAILURE = "circuit breaker"  # what ai_gateway logs when the call itself fails
 HTTP_FAILURE = re.compile(r"answered HTTP (\d{3})")  # what it logs when the provider answers with an error
@@ -43,6 +50,52 @@ Call = Callable[..., Awaitable[Optional[dict]]]
 
 def load_cases(path: Path = CASES_PATH) -> list[dict]:
     return json.loads(path.read_text(encoding="utf-8"))["cases"]
+
+
+class CaseEvidence:
+    """`ai_investigation.EvidenceSource` for a test incident: lookups read its `evidence` instead of a live cluster."""
+
+    def __init__(self, case: dict):
+        evidence = case.get("evidence") or {}
+        incident = case["incident"]
+        self._evidence = evidence
+        self.telemetry = dict(evidence.get("telemetry") or {})
+        # As in a real report, the failing pod is one of the issues.
+        self.telemetry["issues"] = [dict(incident)] + list(self.telemetry.get("issues") or [])
+        # Offered only where the case has such data, like an organization that connected one store, both or neither.
+        self.has_logs = "logs" in evidence
+        self.has_usage = "usage" in evidence
+
+    def _rows(self, kind: str) -> list[tuple[datetime, dict]]:
+        now = datetime.now(timezone.utc)
+        rows = [(now - timedelta(hours=row["hours_ago"]), row) for row in self._evidence.get(kind) or []]
+        return sorted(rows, key=lambda row: row[0], reverse=True)
+
+    def changes(self, hours: int) -> list:
+        from app.services.ai_investigation import Change
+
+        since = datetime.now(timezone.utc) - timedelta(hours=hours)
+        return [Change(at, r["namespace"], r["target"], r["details"]) for at, r in self._rows("changes") if at >= since]
+
+    def incidents(self, namespace: str, workload: str) -> list:
+        from app.services.ai_investigation import PastIncident
+
+        return [PastIncident(at, r["issue_type"], r["message"], at) for at, r in self._rows("incidents")]
+
+    def fixes(self, namespace: str, workload: str) -> list:
+        from app.services.ai_investigation import PastFix
+
+        return [PastFix(at, r["action_type"], r["status"], r.get("result", "")) for at, r in self._rows("fixes")]
+
+    async def logs(self, namespace: str, pod_name: str, minutes: int, contains: str) -> Optional[list[str]]:
+        lines = (self._evidence.get("logs") or {}).get(f"{namespace}/{pod_name}", [])
+        return [line for line in lines if contains in line]
+
+    async def usage(self, namespace: str, pod_name: str, minutes: int) -> Any:
+        from app.services.ai_investigation import UsageTrend
+
+        found = (self._evidence.get("usage") or {}).get(f"{namespace}/{pod_name}")
+        return UsageTrend(**found) if found else UsageTrend()
 
 
 def _mentions(text: str, alternatives: list[str]) -> bool:
@@ -63,6 +116,8 @@ def score_case(case: dict, diagnosis: Optional[dict], problem: Optional[str] = N
         "problems": [],
         "root_cause": (diagnosis or {}).get("root_cause"),
         "action_type": (diagnosis or {}).get("action_type"),
+        "investigated": bool((diagnosis or {}).get("investigated")),
+        "checks": (diagnosis or {}).get("checks") or [],
     }
     if diagnosis is None:
         result["problems"].append(problem or "no valid answer")
@@ -126,6 +181,45 @@ def report_markdown(model: str, results: list[dict], summary: dict[str, Any]) ->
     return "\n".join(lines) + "\n"
 
 
+def compare(investigation: list[dict], one_shot: list[dict]) -> dict[str, Any]:
+    """Whether looking things up was worth it: more causes named than by the one-shot diagnosis on the same incidents,
+    and nearly every answer really came from the investigation (it gives way to the one-shot diagnosis when the model
+    can't use the lookups)."""
+    total = len(investigation) or 1
+    rates = {
+        "investigation_cause": sum(r["cause"] for r in investigation) / total,
+        "one_shot_cause": sum(r["cause"] for r in one_shot) / total,
+        "investigated": sum(r["investigated"] for r in investigation) / total,
+    }
+    failed = []
+    if rates["investigation_cause"] <= rates["one_shot_cause"]:
+        failed.append("the investigation names no more causes than the one-shot diagnosis")
+    if rates["investigated"] < 0.8:
+        failed.append("too many answers fell back to the one-shot diagnosis")
+    return {"rates": rates, "failed": failed, "passed": not failed}
+
+
+def comparison_markdown(comparison: dict[str, Any], investigation: list[dict], one_shot: list[dict]) -> str:
+    rates = comparison["rates"]
+    lines = [
+        f"### Investigation against the one-shot diagnosis: {'PASS' if comparison['passed'] else 'FAIL'}",
+        "",
+        f"Causes named: {rates['investigation_cause']:.0%} with lookups, {rates['one_shot_cause']:.0%} without. "
+        f"{rates['investigated']:.0%} of the answers came from the investigation.",
+        "",
+        *[f"- {reason}" for reason in comparison["failed"]],
+        "",
+        "| Incident | With lookups | One-shot | Looked up |",
+        "| --- | --- | --- | --- |",
+    ]
+    for with_lookups, without in zip(investigation, one_shot, strict=True):
+        looked_up = "; ".join(with_lookups["checks"]) or ("nothing" if with_lookups["investigated"] else "(fell back)")
+        lines.append(
+            f"| {with_lookups['id']} | {'yes' if with_lookups['cause'] else 'no'} | {'yes' if without['cause'] else 'no'} | {looked_up} |"
+        )
+    return "\n".join(lines) + "\n"
+
+
 class _GatewayLog(logging.Handler):
     """Keeps what ai_gateway logs during one call: why an answer was rejected, or that the call failed."""
 
@@ -148,8 +242,9 @@ async def evaluate(
     call: Optional[Call] = None,
     retry_delays: tuple[float, ...] = RETRY_DELAYS,
     sleep: Callable[[float], Awaitable[Any]] = asyncio.sleep,
+    investigate: bool = False,
 ) -> list[dict]:
-    """Runs every case through the production call. A call that fails (network, timeout, rate limit, server error) is
+    """Runs every case through the production call, with `investigate` offering lookups into its evidence. A call that fails (network, timeout, rate limit, server error) is
     tried again after a pause; a rejected answer is not: it is the result."""
     if call is None:
         from app.services.ai_gateway import call_custom_ai_copilot as call
@@ -163,7 +258,13 @@ async def evaluate(
             handler = _GatewayLog()
             gateway_log.addHandler(handler)
             try:
-                diagnosis = await call(**case["incident"], config=dict(config))
+                extra = {}
+                if investigate:
+                    from app.services.ai_investigation import Lookups
+
+                    incident = case["incident"]
+                    extra["lookups"] = Lookups(CaseEvidence(case), incident["namespace"], incident["pod_name"])
+                diagnosis = await call(**case["incident"], config={**config, "investigate": investigate}, **extra)
             finally:
                 gateway_log.removeHandler(handler)
             problem = handler.messages[-1] if handler.messages else None
@@ -177,6 +278,16 @@ async def evaluate(
     return results
 
 
+def _allow_for_a_slow_key() -> None:
+    """The test key's tier allows few tokens per minute, and an investigation needs several requests: wait the rate
+    limit out instead of ending the investigation. This changes how long it may take, not what the model may do."""
+    from app.services import ai_investigation
+
+    ai_investigation.MAX_RATE_LIMIT_WAIT_SECONDS = 65.0
+    ai_investigation.SOFT_DEADLINE_SECONDS = 300.0
+    ai_investigation.HARD_DEADLINE_SECONDS = 420.0
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     # Unset: the model ZELQORA ships as its default (ai_gateway._DEFAULT_AI_CONFIG), so changing it is evaluated.
@@ -188,7 +299,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         default=None,
         help="environment variable holding the API key (default AI_EVAL_API_KEY; AI_EVAL_ANTHROPIC_API_KEY for anthropic)",
     )
-    parser.add_argument("--cases", type=Path, default=CASES_PATH)
+    parser.add_argument("--investigate", action="store_true", help="score the AI investigation against the one-shot diagnosis")
+    parser.add_argument("--cases", type=Path, default=None, help="the incidents (default: the set for this mode)")
     parser.add_argument("--only", action="append", default=[], help="run only this case id (repeatable)")
     parser.add_argument("--json-out", type=Path, help="write every result and the summary to this file")
     for name, value in DEFAULT_THRESHOLDS.items():
@@ -219,26 +331,37 @@ def main(argv: Optional[list[str]] = None) -> int:
         print(f"::error::{args.api_key_env} is not set: the evaluation needs a key for {args.provider}.", file=sys.stderr)
         return 2
 
-    cases = load_cases(args.cases)
+    cases = load_cases(args.cases or (INVESTIGATION_CASES_PATH if args.investigate else CASES_PATH))
     if args.only:
         cases = [c for c in cases if c["id"] in set(args.only)]
     config = {"enabled": True, "provider": args.provider, "base_url": args.base_url, "api_key": api_key, "model_name": args.model}
+    one_shot: list[dict] = []
     try:
-        results = asyncio.run(evaluate(cases, config))
+        if args.investigate:
+            _allow_for_a_slow_key()
+            one_shot = asyncio.run(evaluate(cases, config))
+        results = asyncio.run(evaluate(cases, config, investigate=args.investigate))
     except ProviderRefusedKey as exc:
         print(f"::error::{args.provider} refused the key in {args.api_key_env} ({exc}): check that it is a valid "
               f"{args.provider} API key, without quotes or spaces, for {args.base_url}.", file=sys.stderr)
         return 2
     summary = summarize(results, {name: getattr(args, f"min_{name}") for name in DEFAULT_THRESHOLDS})
 
-    report = report_markdown(args.model, results, summary)
+    report = report_markdown(args.model + (" with lookups" if args.investigate else ""), results, summary)
+    passed = summary["passed"]
+    written = {"model": args.model, "summary": summary, "results": results}
+    if args.investigate:
+        comparison = compare(results, one_shot)
+        report += "\n" + comparison_markdown(comparison, results, one_shot)
+        passed = passed and comparison["passed"]
+        written.update(comparison=comparison, one_shot_results=one_shot)
     print(report)
     if os.getenv("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
             fh.write(report)
     if args.json_out:
-        args.json_out.write_text(json.dumps({"model": args.model, "summary": summary, "results": results}, indent=2), encoding="utf-8")
-    return 0 if summary["passed"] else 1
+        args.json_out.write_text(json.dumps(written, indent=2), encoding="utf-8")
+    return 0 if passed else 1
 
 
 if __name__ == "__main__":

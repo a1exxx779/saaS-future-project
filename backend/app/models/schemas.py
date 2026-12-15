@@ -166,6 +166,8 @@ class PodIssue(BaseModel):
     owner_kind: Optional[str] = None
     owner_name: Optional[str] = None
     ai_provider: Optional[str] = None
+    # What the AI looked up before this diagnosis (app.services.ai_investigation); None when it didn't.
+    ai_checks: Optional[list[str]] = None
     root_cause: Optional[str] = None
     action_type: Optional[str] = None
     suggested_action: Optional[str] = None

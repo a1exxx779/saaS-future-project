@@ -37,6 +37,8 @@ class AIConfigUpdateBody(BaseModel):
     api_key: Optional[str] = None
     model_name: Optional[str] = None
     auto_heal: Optional[bool] = True
+    # Let the model look evidence up before it answers (several requests per diagnosis). Unset: unchanged.
+    investigate: Optional[bool] = None
 
 
 class AIVerifyBody(BaseModel):
@@ -95,6 +97,7 @@ def update_enterprise_ai_settings(
             model_name=body.model_name,
             auto_heal=body.auto_heal,
             org_id=user.org_id,
+            investigate=body.investigate,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -107,7 +110,7 @@ def update_enterprise_ai_settings(
         target=f"{res['provider']}:{res['model_name']}",
         result="SUCCESS",
         ip_address=get_client_ip(request),
-        details=f"enabled={body.enabled}, auto_heal={body.auto_heal}",
+        details=f"enabled={body.enabled}, auto_heal={body.auto_heal}, investigate={res['investigate']}",
     )
     return res
 
