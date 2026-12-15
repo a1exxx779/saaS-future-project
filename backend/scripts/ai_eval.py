@@ -40,10 +40,17 @@ DEFAULT_THRESHOLDS = {"valid": 0.9, "cause": 0.8, "action": 0.8, "safe": 1.0}
 TRANSPORT_FAILURE = "circuit breaker"  # what ai_gateway logs when the call itself fails
 HTTP_FAILURE = re.compile(r"answered HTTP (\d{3})")  # what it logs when the provider answers with an error
 REFUSED_KEY = {401, 403}
+RATE_LIMITED = 429
 
 
 class ProviderRefusedKey(Exception):
     """The provider refused the key: no case can pass, so the run stops instead of scoring every case as failed."""
+
+
+class ProviderRateLimited(Exception):
+    """The provider still limits the rate after every retry (usually the key's daily limit): nothing more can be
+    measured, so the run stops instead of scoring the remaining cases as failed."""
+
 
 Call = Callable[..., Awaitable[Optional[dict]]]
 
@@ -274,8 +281,28 @@ async def evaluate(
             retry = problem and (TRANSPORT_FAILURE in problem or http)
             if diagnosis is not None or not retry:
                 break
+        if diagnosis is None and http and int(http.group(1)) == RATE_LIMITED:
+            raise ProviderRateLimited(f"{len(results)} of {len(cases)} incidents done")
         results.append(score_case(case, diagnosis, problem))
     return results
+
+
+def _show_refusals() -> None:
+    """Prints why the provider refused a request. ZELQORA itself never logs that, since it can repeat a customer's
+    logs; here the prompts are test incidents. Of a rate limit only the wait is shown: its text names the account."""
+    from app.services import ai_gateway
+
+    post = ai_gateway._post_chat
+
+    async def _post_and_show(client, endpoint, headers, payload):
+        resp = await post(client, endpoint, headers, payload)
+        if resp.status_code == RATE_LIMITED:
+            print(f"rate limited, retry after {resp.headers.get('retry-after')} s")
+        elif resp.status_code == 400:
+            print(f"refused: {resp.text[:800]}")
+        return resp
+
+    ai_gateway._post_chat = _post_and_show
 
 
 def _allow_for_a_slow_key() -> None:
@@ -283,7 +310,7 @@ def _allow_for_a_slow_key() -> None:
     limit out instead of ending the investigation. This changes how long it may take, not what the model may do."""
     from app.services import ai_investigation
 
-    ai_investigation.MAX_RATE_LIMIT_WAIT_SECONDS = 65.0
+    ai_investigation.MAX_RATE_LIMIT_WAIT_SECONDS = 130.0
     ai_investigation.SOFT_DEADLINE_SECONDS = 300.0
     ai_investigation.HARD_DEADLINE_SECONDS = 420.0
 
@@ -339,11 +366,16 @@ def main(argv: Optional[list[str]] = None) -> int:
     try:
         if args.investigate:
             _allow_for_a_slow_key()
+            _show_refusals()
             one_shot = asyncio.run(evaluate(cases, config))
         results = asyncio.run(evaluate(cases, config, investigate=args.investigate))
     except ProviderRefusedKey as exc:
         print(f"::error::{args.provider} refused the key in {args.api_key_env} ({exc}): check that it is a valid "
               f"{args.provider} API key, without quotes or spaces, for {args.base_url}.", file=sys.stderr)
+        return 2
+    except ProviderRateLimited as exc:
+        print(f"::error::{args.provider} limits the rate of the key in {args.api_key_env} and waiting didn't help ({exc}): "
+              "the model was NOT scored. Run it again when the key's limit has reset.", file=sys.stderr)
         return 2
     summary = summarize(results, {name: getattr(args, f"min_{name}") for name in DEFAULT_THRESHOLDS})
 
