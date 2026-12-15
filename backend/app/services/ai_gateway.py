@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 import time
 from collections import defaultdict
@@ -656,7 +657,24 @@ _INVESTIGATION_UNSUPPORTED = {400, 404, 413, 422}
 # Turns carry more text than the one-shot diagnosis, and the model thinks about what to look up.
 _INVESTIGATION_TIMEOUT = 20.0
 
-_PLAIN_ANSWER = "That call was not valid. Use only the lookups offered, or answer with the JSON object as plain text."
+# OpenAI-style models answer through this tool. Some (gpt-oss on Groq) otherwise send the answer as a call to a tool
+# that doesn't exist, or call one although `tool_choice` is "none", and the provider refuses the whole request. So the
+# last turn offers only this tool instead of forbidding tools. An answer given as text is accepted too, and the server
+# validates either one.
+SUBMIT_DIAGNOSIS = ToolSpec(
+    "submit_diagnosis",
+    "Give your final answer. Call it once, on its own, when you know the cause or no lookups are left.",
+    {
+        **DIAGNOSIS_JSON_SCHEMA,
+        # Models also write 0.9; a provider that checks arguments against the schema would refuse it as an integer.
+        "properties": {**DIAGNOSIS_JSON_SCHEMA["properties"], "confidence_score": {"type": "number"}},
+    },
+)
+_ANSWER_WITH_TOOL = (
+    f"\nGive this object by calling the {SUBMIT_DIAGNOSIS.name} tool with these fields as its arguments, not as text."
+)
+_INVALID_CALL = f"That call was not valid. Call only the tools offered, and answer with {SUBMIT_DIAGNOSIS.name}."
+_MAX_TRIES_PER_TURN = 6
 
 
 def _failed_tool_call(resp: httpx.Response) -> bool:
@@ -671,14 +689,13 @@ def _failed_tool_call(resp: httpx.Response) -> bool:
 
 
 def _rate_limit_wait(resp: httpx.Response) -> Optional[float]:
-    """Seconds to wait before one more try of a rate-limited turn, or None when that isn't worth it."""
+    """How many seconds the provider asks to wait, or None when it isn't a rate limit or doesn't say."""
     if resp.status_code != 429:
         return None
     try:
-        wait = float(resp.headers.get("retry-after") or "")
+        return max(0.0, float(resp.headers.get("retry-after") or ""))
     except (ValueError, TypeError):
         return None
-    return wait if 0 <= wait <= ai_investigation.MAX_RATE_LIMIT_WAIT_SECONDS else None
 
 
 class _ChatConversation:
@@ -699,21 +716,32 @@ class _ChatConversation:
         self._messages: List[Dict[str, Any]] = payload["messages"]
         payload["tools"] = [
             {"type": "function", "function": {"name": t.name, "description": t.description, "parameters": t.parameters}}
-            for t in tools
+            for t in (*tools, SUBMIT_DIAGNOSIS)
         ]
+        payload["tool_choice"] = "auto"
 
-    async def ask(self, *, final: bool) -> Turn:
-        self._payload["tool_choice"] = "none" if final else "auto"
-        resp = await _post_chat(self._client, self._endpoint, self._headers, self._payload)
-        wait = _rate_limit_wait(resp)
-        if wait is not None:
-            await asyncio.sleep(wait)
+    async def _post(self) -> httpx.Response:
+        """One turn's answer: a short rate limit is waited out, and a call the provider refused is tried once more."""
+        waited, corrected = 0.0, False
+        for _ in range(_MAX_TRIES_PER_TURN):
             resp = await _post_chat(self._client, self._endpoint, self._headers, self._payload)
-        if _failed_tool_call(resp):
-            self._messages.append({"role": "user", "content": _PLAIN_ANSWER})
-            resp = await _post_chat(self._client, self._endpoint, self._headers, self._payload)
+            wait = _rate_limit_wait(resp)
+            if wait is not None and waited + wait <= ai_investigation.MAX_RATE_LIMIT_WAIT_SECONDS:
+                waited += wait
+                await asyncio.sleep(wait)
+            elif _failed_tool_call(resp) and not corrected:
+                corrected = True
+                self._messages.append({"role": "user", "content": _INVALID_CALL})
+            else:
+                break
         if resp.status_code != 200:
             raise ProviderHTTPError(resp.status_code)
+        return resp
+
+    async def ask(self, *, final: bool) -> Turn:
+        if final:
+            self._payload["tools"] = self._payload["tools"][-1:]  # SUBMIT_DIAGNOSIS
+        resp = await self._post()
         message = resp.json()["choices"][0]["message"]
         content = str(message.get("content") or "")
         calls = [
@@ -721,6 +749,9 @@ class _ChatConversation:
             for c in (message.get("tool_calls") or [])
             if isinstance(c, dict)
         ]
+        answer = next((call for call in calls if call.name == SUBMIT_DIAGNOSIS.name), None)
+        if answer is not None:
+            return Turn(text=answer.arguments if isinstance(answer.arguments, str) else json.dumps(answer.arguments))
         # Only these fields go back: providers refuse the others they send (Groq's `reasoning`).
         turn: Dict[str, Any] = {"role": "assistant", "content": content}
         if calls:
@@ -762,7 +793,10 @@ async def _investigated_diagnosis(
             payload = _chat_payload(
                 spec,
                 model,
-                [{"role": "system", "content": INVESTIGATION_PROMPT}, {"role": "user", "content": user_prompt}],
+                [
+                    {"role": "system", "content": INVESTIGATION_PROMPT + _ANSWER_WITH_TOOL},
+                    {"role": "user", "content": user_prompt},
+                ],
                 temperature=0.1,
             )
             async with safe_async_http_client(

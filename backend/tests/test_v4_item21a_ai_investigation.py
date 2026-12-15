@@ -372,7 +372,8 @@ def test_the_model_looks_something_up_then_answers():
     result = _diagnose(fake, _lookups())
     assert result == {**ANSWER, "ai_provider": "Groq (eval-model)", "investigated": True,
                       "checks": ["Other failing pods in the cluster: 2 found"]}
-    assert sent[0]["messages"][0]["content"] == INVESTIGATION_PROMPT
+    system = sent[0]["messages"][0]["content"]
+    assert system.startswith(INVESTIGATION_PROMPT) and "submit_diagnosis" in system.removeprefix(INVESTIGATION_PROMPT)
     assert "orders-db: connection refused" in sent[0]["messages"][1]["content"]
     assert sent[0]["tool_choice"] == "auto" and sent[0]["tools"][0]["function"]["name"] == "get_recent_changes"
     assistant, tool = sent[1]["messages"][2:]
@@ -409,14 +410,63 @@ def test_a_provider_that_fails_isnt_asked_again(status, caplog):
     assert len(sent) == 1 and f"answered HTTP {status}" in caplog.text
 
 
-def test_a_short_rate_limit_is_waited_out_once_and_a_long_one_isnt():
+def _offered(payload):
+    return [tool["function"]["name"] for tool in payload["tools"]]
+
+
+def test_the_answer_may_come_as_a_call_to_the_answer_tool():
+    answer = {**ANSWER, "confidence_score": 0.9}
+    for arguments in (json.dumps(answer), answer):  # some servers send an object instead of a string
+        fake, sent = _chat_client(_call_message(), _call_message("submit_diagnosis", arguments, "call_2"))
+        lookups = _lookups()
+        result = _diagnose(fake, lookups)
+        assert result["investigated"] is True and result["confidence_score"] == 90
+        assert len(sent) == 2 and lookups.used == 1  # answering isn't a lookup
+
+
+def test_an_invalid_answer_from_the_answer_tool_is_refused_like_any_other():
+    bad = json.dumps({**ANSWER, "action_type": "delete_namespace"})
+    fake, sent = _chat_client(_call_message("submit_diagnosis", bad), {"content": json.dumps(ANSWER)})
+    assert "investigated" not in _diagnose(fake, _lookups()) and "tools" not in sent[1]
+
+
+def test_the_last_turn_offers_only_the_answer_tool_and_never_forbids_tools():
+    looks = [_call_message(call_id=f"call_{n}") for n in range(MAX_TURNS - 1)]
+    fake, sent = _chat_client(*looks, _call_message("submit_diagnosis", json.dumps(ANSWER)))
+    assert _diagnose(fake, _lookups())["investigated"] is True
+    assert [_offered(p) == ["submit_diagnosis"] for p in sent] == [False] * (MAX_TURNS - 1) + [True]
+    assert "list_failing_pods" in _offered(sent[0]) and "submit_diagnosis" in _offered(sent[0])
+    assert {p["tool_choice"] for p in sent} == {"auto"}
+    assert sent[-1]["messages"][-1]["content"].endswith(ANSWER_NOW)
+
+
+def test_a_rate_limit_after_a_refused_call_is_waited_out_too():
+    """What happened in the first real run: the refused call was asked again at once, hit the rate limit, and the
+    whole investigation was thrown away."""
+    failed = (400, {"error": {"code": "tool_use_failed"}}, {})
+    with patch("app.services.ai_gateway.asyncio.sleep", AsyncMock()) as slept:
+        fake, sent = _chat_client(_call_message(), failed, (429, {}, {"retry-after": "3"}), {"content": json.dumps(ANSWER)})
+        assert _diagnose(fake, _lookups())["investigated"] is True
+        slept.assert_awaited_once_with(3.0)
+        assert len(sent) == 4
+
+
+def test_a_call_refused_twice_gives_the_one_shot_diagnosis():
+    failed = (400, {"error": {"code": "tool_use_failed"}}, {})
+    fake, sent = _chat_client(failed, failed, {"content": json.dumps(ANSWER)})
+    assert "investigated" not in _diagnose(fake, _lookups())
+    assert len(sent) == 3 and "tools" not in sent[2]
+
+
+def test_a_turn_waits_out_short_rate_limits_up_to_its_limit_and_not_a_long_one():
     limited = (429, {}, {"retry-after": "2"})
     with patch("app.services.ai_gateway.asyncio.sleep", AsyncMock()) as slept:
         fake, _ = _chat_client(limited, {"content": json.dumps(ANSWER)})
         assert _diagnose(fake, _lookups())["investigated"] is True
         slept.assert_awaited_once_with(2.0)
-        fake, sent = _chat_client(limited, limited)
-        assert _diagnose(fake, _lookups()) is None and len(sent) == 2
+        slept.reset_mock()
+        fake, sent = _chat_client(limited, limited, limited)  # 2 + 2 s fit in the 5 s of a turn, 2 more don't
+        assert _diagnose(fake, _lookups()) is None and len(sent) == 3 and slept.await_count == 2
         fake, sent = _chat_client((429, {}, {"retry-after": "60"}))
         assert _diagnose(fake, _lookups()) is None and len(sent) == 1
 

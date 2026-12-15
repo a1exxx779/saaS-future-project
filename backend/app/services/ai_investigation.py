@@ -44,7 +44,7 @@ MAX_RESULT_CHARS = 4000
 # After SOFT_DEADLINE_SECONDS the model is asked for its answer; after HARD_DEADLINE_SECONDS the investigation stops.
 SOFT_DEADLINE_SECONDS = 30.0
 HARD_DEADLINE_SECONDS = 60.0
-# When the provider limits the rate in the middle of an investigation, it waits this long once per turn rather than
+# When the provider limits the rate in the middle of an investigation, a turn waits up to this long in all rather than
 # throwing away the turns already paid for.
 MAX_RATE_LIMIT_WAIT_SECONDS = 5.0
 
@@ -64,7 +64,7 @@ INVESTIGATION_PROMPT = (
     "them.\n" + CLASSIFY_AND_ANSWER_PROMPT
 )
 
-ANSWER_NOW = "No lookups are left. Answer now with the JSON object only."
+ANSWER_NOW = "No lookups are left. Give your answer now."
 
 
 # --- What a lookup reads -------------------------------------------------------------------------------------------

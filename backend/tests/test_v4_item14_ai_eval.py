@@ -365,17 +365,42 @@ def test_a_call_that_keeps_failing_gives_up_after_the_last_pause():
     calls = []
     log = logging.getLogger("ai_gateway")
 
-    async def always_limited(**incident):
+    async def always_failing(**incident):
         calls.append(1)
-        log.warning("The AI provider answered HTTP 429 for ns/pod; using the built-in diagnosis.")
+        log.warning("The AI provider answered HTTP 503 for ns/pod; using the built-in diagnosis.")
         return None
 
     async def no_wait(seconds):
         return None
 
-    results = asyncio.run(ai_eval.evaluate(CASES[:1], CONFIG, call=always_limited, sleep=no_wait))
+    results = asyncio.run(ai_eval.evaluate(CASES[:1], CONFIG, call=always_failing, sleep=no_wait))
     assert len(calls) == len(ai_eval.RETRY_DELAYS) + 1
-    assert results[0]["valid"] is False and "HTTP 429" in results[0]["problems"][0]
+    assert results[0]["valid"] is False and "HTTP 503" in results[0]["problems"][0]
+
+
+def test_a_rate_limit_that_stays_stops_the_run_without_a_score(monkeypatch, capsys, tmp_path):
+    """An exhausted key says nothing about the model: the run fails, saying so, and writes no rates."""
+    calls = []
+
+    async def always_limited(**incident):
+        calls.append(1)
+        logging.getLogger("ai_gateway").warning("The AI provider answered HTTP 429 for ns/pod; using the built-in diagnosis.")
+        return None
+
+    async def no_wait(seconds):
+        return None
+
+    with pytest.raises(ai_eval.ProviderRateLimited):
+        asyncio.run(ai_eval.evaluate(CASES[:2], CONFIG, call=always_limited, sleep=no_wait))
+    assert len(calls) == len(ai_eval.RETRY_DELAYS) + 1
+
+    async def limited(*args, **kwargs):
+        raise ai_eval.ProviderRateLimited("0 of 18 incidents done")
+
+    monkeypatch.setenv("AI_EVAL_API_KEY", "test-key")
+    monkeypatch.setattr(ai_eval, "evaluate", limited)
+    assert ai_eval.main([]) == 2
+    assert "NOT scored" in capsys.readouterr().err
 
 
 def test_the_whole_set_runs_through_the_production_call():
