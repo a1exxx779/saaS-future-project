@@ -28,9 +28,10 @@ import logging
 import os
 import re
 import sys
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Awaitable, Callable, Optional
+from typing import Any, Awaitable, Callable, Iterator, Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -287,22 +288,34 @@ async def evaluate(
     return results
 
 
-def _show_refusals() -> None:
-    """Prints why the provider refused a request. ZELQORA itself never logs that, since it can repeat a customer's
-    logs; here the prompts are test incidents. Of a rate limit only the wait is shown: its text names the account."""
+@contextmanager
+def _provider_replies() -> Iterator[None]:
+    """Prints why the provider refused a request and how many tokens the run used. ZELQORA itself never logs a refusal's
+    text, since it can repeat a customer's logs; here the prompts are test incidents. Of a rate limit only the wait is
+    shown: its text names the account."""
     from app.services import ai_gateway
 
     post = ai_gateway._post_chat
+    answered = tokens = 0
 
     async def _post_and_show(client, endpoint, headers, payload):
+        nonlocal answered, tokens
         resp = await post(client, endpoint, headers, payload)
-        if resp.status_code == RATE_LIMITED:
-            print(f"rate limited, retry after {resp.headers.get('retry-after')} s")
+        if resp.status_code == 200:
+            answered += 1
+            tokens += (resp.json().get("usage") or {}).get("total_tokens") or 0
+        elif resp.status_code == RATE_LIMITED:
+            print(f"rate limited, retry after {resp.headers.get('retry-after')} s", flush=True)
         elif resp.status_code == 400:
-            print(f"refused: {resp.text[:800]}")
+            print(f"refused: {resp.text[:800]}", flush=True)
         return resp
 
     ai_gateway._post_chat = _post_and_show
+    try:
+        yield
+    finally:
+        ai_gateway._post_chat = post
+        print(f"{answered} requests answered, {tokens} tokens", flush=True)
 
 
 def _allow_for_a_slow_key() -> None:
@@ -366,9 +379,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     try:
         if args.investigate:
             _allow_for_a_slow_key()
-            _show_refusals()
-            one_shot = asyncio.run(evaluate(cases, config))
-        results = asyncio.run(evaluate(cases, config, investigate=args.investigate))
+        with _provider_replies():
+            if args.investigate:
+                one_shot = asyncio.run(evaluate(cases, config))
+            results = asyncio.run(evaluate(cases, config, investigate=args.investigate))
     except ProviderRefusedKey as exc:
         print(f"::error::{args.provider} refused the key in {args.api_key_env} ({exc}): check that it is a valid "
               f"{args.provider} API key, without quotes or spaces, for {args.base_url}.", file=sys.stderr)

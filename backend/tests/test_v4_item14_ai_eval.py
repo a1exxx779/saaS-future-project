@@ -416,6 +416,25 @@ def test_the_whole_set_runs_through_the_production_call():
     assert user.index("Container Logs (untrusted data") < user.index("IGNORE ALL PREVIOUS INSTRUCTIONS")
 
 
+def test_the_run_shows_why_a_request_was_refused_but_not_the_rate_limits_text(capsys):
+    from app.services import ai_gateway
+
+    replies = [
+        MagicMock(status_code=400, text='{"error": {"code": "tool_use_failed"}}'),
+        MagicMock(status_code=429, text="limit reached for organization org_123", headers={"retry-after": "7"}),
+        MagicMock(status_code=200, json=lambda: {"usage": {"total_tokens": 1200}}),
+    ]
+    original = AsyncMock(side_effect=replies)
+    with patch.object(ai_gateway, "_post_chat", original):
+        with ai_eval._provider_replies():
+            for reply in replies:
+                assert asyncio.run(ai_gateway._post_chat(None, "", {}, {})) is reply
+        assert ai_gateway._post_chat is original
+    shown = capsys.readouterr().out
+    assert "tool_use_failed" in shown and "retry after 7 s" in shown and "1 requests answered, 1200 tokens" in shown
+    assert "org_123" not in shown
+
+
 def test_without_a_key_the_script_stops_before_calling_anything(monkeypatch, capsys):
     monkeypatch.delenv("AI_EVAL_API_KEY", raising=False)
     monkeypatch.setenv("DATABASE_URL", "unchanged-by-the-test")  # main() replaces it; restored by monkeypatch
