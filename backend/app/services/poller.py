@@ -24,6 +24,7 @@ from app.services.audit_anchor import (
     deliver_audit_anchors,
     verify_all_audit_chains_full,
 )
+from app.services.audit_export import export_pending_audit_events
 from app.services.direct_collection import (
     collect_direct_clusters,
     collect_interval_seconds,
@@ -38,6 +39,7 @@ logger = logging.getLogger("cluster_poller")
 
 # Jobs whose interval is hours (retention, the full audit check) first run this long after the worker starts.
 STARTUP_JOB_DELAY_MINUTES = 5
+AUDIT_EXPORT_INTERVAL_SECONDS = 15
 
 
 class ClusterPollerService:
@@ -54,6 +56,8 @@ class ClusterPollerService:
         self.anchor_lock = DistributedLeaderLock("audit_anchor", ttl_seconds=300)
         # A full check re-hashes every org's whole log: it may take a while, and one worker runs it.
         self.full_verify_lock = DistributedLeaderLock("audit_full_verify", ttl_seconds=3600)
+        # A pass starts no request after audit_export.PASS_SECONDS, so it ends well before the lock does.
+        self.export_lock = DistributedLeaderLock("audit_export", ttl_seconds=180)
         self.direct_interval = collect_interval_seconds()
         self.direct_lock = DistributedLeaderLock("direct_collection", ttl_seconds=max(60, self.direct_interval * 3))
         # A pass can outlast the lock's TTL (many clusters, slow ones); the lock is renewed this often while it runs.
@@ -109,6 +113,15 @@ class ClusterPollerService:
                 max_instances=1,
                 coalesce=True,
                 next_run_time=datetime.now(timezone.utc) + timedelta(minutes=STARTUP_JOB_DELAY_MINUTES),
+            )
+            self.scheduler.add_job(
+                self.audit_export_job,
+                "interval",
+                seconds=AUDIT_EXPORT_INTERVAL_SECONDS,
+                id="audit_export",
+                replace_existing=True,
+                max_instances=1,
+                coalesce=True,
             )
             self.scheduler.start()
             self.is_running = True
@@ -207,6 +220,23 @@ class ClusterPollerService:
             return 0
         finally:
             await run_in_threadpool(self.anchor_lock.release)
+
+    async def audit_export_job(self) -> dict:
+        """Sends new audit entries to each organization's security tools (one worker at a time)."""
+        acquired = await run_in_threadpool(self.export_lock.try_acquire)
+        if not acquired:
+            return {}
+        try:
+            counts = await export_pending_audit_events()
+            for _ in range(counts["failed"]):
+                metrics_registry.inc_error("audit_export")
+            return counts
+        except Exception as exc:
+            logger.error("Error in audit_export_job: %s", exc)
+            metrics_registry.inc_error("audit_export")
+            return {}
+        finally:
+            await run_in_threadpool(self.export_lock.release)
 
     async def collect_direct_clusters_job(self) -> dict:
         """Collects clusters connected with a kubeconfig (one worker at a time) and publishes each result."""

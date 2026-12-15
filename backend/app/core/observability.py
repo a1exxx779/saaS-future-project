@@ -69,6 +69,10 @@ def configure_structured_logging(level: str | None = None) -> None:
 
     root = logging.getLogger()
     root.setLevel(log_level)
+    # These log every outbound request with its full URL (and headers at DEBUG). A Slack or signed webhook's URL, and an
+    # Authorization header, are secrets, so they stay out of the log at any LOG_LEVEL.
+    for noisy in ("httpx", "httpcore"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
 
     if not root.handlers:
         handler = logging.StreamHandler()

@@ -201,7 +201,7 @@ def backfill_audit_hash_chain(db: Session, org_id: Optional[str] = None) -> int:
         return updated_count
 
 
-def _resolve_org_chain_head_hash(db: Session, org_id: str) -> str:
+def resolve_org_chain_head_hash(db: Session, org_id: str) -> str:
     """The hash the org's next entry links to: the newest entry's, found through indexes instead of loading the whole
     log (v4 item 17, part B). From the newest entry by time it follows the links forward, since an entry written by
     a process whose clock is behind can be newer in the chain than its time says."""
@@ -239,7 +239,7 @@ def record_audit_event(
         for attempt in range(3):
             try:
                 _acquire_pg_audit_lock_if_needed(db, target_org)
-                prev_hash = _resolve_org_chain_head_hash(db, target_org)
+                prev_hash = resolve_org_chain_head_hash(db, target_org)
                 entry_id = gen_uuid("aud")
                 created_at = utc_now()
                 entry_hash = compute_audit_entry_hash_v2(

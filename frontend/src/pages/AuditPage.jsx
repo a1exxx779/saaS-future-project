@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { apiFetch } from '../api/client';
+import AuditExportsCard from '../components/AuditExportsCard';
 import { ShieldCheck, RefreshCw, Filter, CheckCircle2, AlertTriangle } from 'lucide-react';
 
-export default function AuditPage() {
+/** @param {{ triggerToast?: (msg: string, type?: 'info' | 'success' | 'warning' | 'error') => void }} props */
+export default function AuditPage({ triggerToast }) {
   const [logs, setLogs] = useState([]);
   const [orgId, setOrgId] = useState('');
   const [actionFilter, setActionFilter] = useState('');
@@ -103,6 +105,10 @@ export default function AuditPage() {
               <option value="SYSTEM_DATA_EXPORT">SYSTEM_DATA_EXPORT</option>
               <option value="SYSTEM_DATA_IMPORT">SYSTEM_DATA_IMPORT</option>
               <option value="TERMINAL_EXEC">TERMINAL_EXEC</option>
+              <option value="AUDIT_EXPORT_CREATED">AUDIT_EXPORT_CREATED</option>
+              <option value="AUDIT_EXPORT_UPDATED">AUDIT_EXPORT_UPDATED</option>
+              <option value="AUDIT_EXPORT_DELETED">AUDIT_EXPORT_DELETED</option>
+              <option value="AUDIT_EXPORT_TESTED">AUDIT_EXPORT_TESTED</option>
             </select>
           </div>
           <button type="button" className="btn btn-secondary" onClick={verifyHashChain} disabled={verifyingChain}>
@@ -147,6 +153,9 @@ export default function AuditPage() {
           {error}
         </div>
       )}
+
+      {/* Only for those who can read the log: the server told us whose it is. */}
+      {orgId && <AuditExportsCard triggerToast={triggerToast} />}
 
       <div className="panel" style={{ padding: 0, overflowX: 'auto' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>

@@ -1055,6 +1055,11 @@ body {
   color: var(--color-emerald-300);
 }
 
+/* Audit exports: the alert destinations' card, above the audit log (v4 item 22) */
+.zq-auditexport {
+  margin-bottom: 16px;
+}
+
 /* Runbooks page: the step builder and the list (v4 item 20) */
 .zq-runbook-fieldset {
   border: 0;
