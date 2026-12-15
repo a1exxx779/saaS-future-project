@@ -41,6 +41,22 @@ export interface TokenResponse {
   user: UserResponse;
 }
 
+/** One entry of GET /api/v1/audit-logs/exports. The URL, token and signing secret are never returned. */
+export interface AuditExport {
+  id: string;
+  name: string;
+  kind: 'splunk' | 'webhook';
+  url_hint: string;
+  splunk_index: string | null;
+  enabled: boolean;
+  created_by: string | null;
+  created_at: string | null;
+  pending: number;
+  last_success_at: string | null;
+  last_error: string | null;
+  next_attempt_at: string | null;
+}
+
 /** GET /api/v1/auth/mfa/status */
 export interface MfaStatus {
   enabled: boolean;

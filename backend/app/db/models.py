@@ -374,6 +374,33 @@ class AuditChainCheckpointDB(Base):
     updated_at = Column(UTCDateTime, default=utc_now, onupdate=utc_now)
 
 
+class AuditExportDB(Base):
+    """Where an organization's audit events are sent (roadmap item 22, part A): a Splunk HTTP Event Collector or a
+    signed webhook. See app.services.audit_export for how the cursor moves."""
+
+    __tablename__ = "audit_exports"
+
+    id = Column(String, primary_key=True, default=lambda: gen_uuid("aexp"))
+    org_id = Column(String, ForeignKey("organizations.id", name="fk_audit_exports_org_id"), nullable=False, index=True)
+    name = Column(String, nullable=False)
+    kind = Column(String, nullable=False)  # splunk | webhook
+    url_enc = Column(Text, nullable=False)
+    url_hint = Column(String, nullable=False, default="")
+    secret_enc = Column(Text, nullable=False)  # the Splunk token, or the HMAC-SHA256 key for X-Zelqora-Signature
+    splunk_index = Column(String, nullable=True)  # NULL: the token's default index
+    enabled = Column(Boolean, nullable=False, default=True)
+    created_by = Column(String, nullable=True)
+    created_at = Column(UTCDateTime, default=utc_now, nullable=False)
+    # The last entry the receiver accepted: its entry_hash (GENESIS: none yet) and its time.
+    cursor_hash = Column(String, nullable=False, default="GENESIS")
+    cursor_at = Column(UTCDateTime, nullable=True)
+    last_attempt_at = Column(UTCDateTime, nullable=True)
+    last_success_at = Column(UTCDateTime, nullable=True)
+    last_error = Column(String, nullable=True)  # NULL once a batch is accepted
+    failures = Column(Integer, nullable=False, default=0)  # in a row
+    next_attempt_at = Column(UTCDateTime, nullable=True)  # set after a failure
+
+
 def _install_audit_guards_after_create(target, connection, **_kw) -> None:
     # Tables made by metadata.create_all (tests, local dev) get the same DB-level guard as migration 011.
     from app.db.audit_guard import install_audit_append_only_guards

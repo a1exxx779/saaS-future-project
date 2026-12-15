@@ -183,7 +183,7 @@ export default function App() {
         onOpenDocs={() => dialogs.open('docs')}
       />
     ),
-    audit: <AuditPage />,
+    audit: <AuditPage triggerToast={triggerToast} />,
     organization: <OrgAdminPage user={user} triggerToast={triggerToast} />,
     approvals: <ApprovalsPage clusters={clusters} user={user} triggerToast={triggerToast} />,
     runbooks: <RunbooksPage clusters={clusters} user={user} triggerToast={triggerToast} />,

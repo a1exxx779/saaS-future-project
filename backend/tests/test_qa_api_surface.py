@@ -26,6 +26,7 @@ from app.core.security import create_access_token
 from app.db.database import SessionLocal
 from app.db.models import (
     AlertDestinationDB,
+    AuditExportDB,
     ClusterDB,
     IncidentDB,
     IntegrationConfigDB,
@@ -234,7 +235,9 @@ def tenants():
                                   token_hash=uuid.uuid4().hex)
         invite = OrgInviteDB(org_id=org_a, email="invitee@zelqora.io", role="viewer", token_hash=uuid.uuid4().hex,
                              expires_at=utc_now() + timedelta(days=1))
-        db.add_all([inc, dest, cfg, invite])
+        export = AuditExportDB(org_id=org_a, name="qa", kind="webhook",
+                               url_enc=encrypt_secret("https://siem.example.com/hook"), secret_enc=encrypt_secret("s"))
+        db.add_all([inc, dest, cfg, invite, export])
         db.commit()
         act = evaluate_and_queue_remediation(db, cluster_id, org_a, "web-1", "shop", "restart", reason="qa",
                                              respect_ai_toggle=False)
@@ -245,6 +248,7 @@ def tenants():
             "action_id": act["action_id"],
             "runbook_id": rb.json()["id"],
             "destination_id": str(dest.id),
+            "export_id": str(export.id),
             "config_id": str(cfg.id),
             "invite_id": str(invite.id),
             "member_id": member_a.id,
@@ -381,7 +385,7 @@ def _snapshot(org_a: str) -> dict:
                 json.dumps({c.name: str(getattr(row, c.name)) for c in model.__table__.columns}, sort_keys=True)
                 for row in db.query(model).filter(model.org_id == org_a).all()
             )
-            for model in (ClusterDB, IncidentDB, RemediationActionDB, RunbookDB, AlertDestinationDB,
+            for model in (ClusterDB, IncidentDB, RemediationActionDB, RunbookDB, AlertDestinationDB, AuditExportDB,
                           IntegrationConfigDB, OrgInviteDB, UserDB)
         }
 
