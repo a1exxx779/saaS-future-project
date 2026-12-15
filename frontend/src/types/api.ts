@@ -214,6 +214,14 @@ export interface ClusterOverview {
   connection_mode?: ConnectionMode | null;
 }
 
+/** `GET /api/v1/org/plan`. A null limit is no limit; a null plan has none. */
+export interface OrgPlan {
+  plan: string | null;
+  name: string | null;
+  limits: { clusters: number | null; users: number | null };
+  usage: { clusters: number; users: number; open_invites: number };
+}
+
 export interface AgentUpdate {
   state: 'current' | 'outdated' | 'unknown';
   severity: 'critical' | 'warning' | null;

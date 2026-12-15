@@ -30,6 +30,7 @@ from app.core.security import (
 from app.db.models import UserDB, load_org_setting, save_org_setting
 from app.services.audit import record_audit_event
 from app.services.organizations import ensure_organization, require_org_id
+from app.services.plans import require_room_for_user
 
 logger = logging.getLogger("zelqora.oidc")
 
@@ -686,6 +687,7 @@ async def complete_oidc_callback_service(
         # SSO set up through OIDC_* settings names its organization in OIDC_DEFAULT_ORG_ID, which the operator
         # chose, so it may not exist yet; an organization's saved SSO settings can only exist for one that does.
         ensure_organization(db, org_id)
+        require_room_for_user(db, org_id)
         user = UserDB(
             id=f"usr-{uuid.uuid4().hex[:8]}",
             email=email_raw,

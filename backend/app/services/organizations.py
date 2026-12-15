@@ -10,6 +10,7 @@ import uuid
 from sqlalchemy.orm import Session
 
 from app.db.models import OrganizationDB
+from app.services.plans import signup_plan
 
 DEFAULT_ORG_ID = "org-default"
 DEFAULT_ORG_NAME = "Default organization"
@@ -36,16 +37,16 @@ def new_org_id() -> str:
 
 
 def create_organization(db: Session, name: str) -> OrganizationDB:
-    """Adds a new organization to the session and flushes it, so the caller can point rows at it in the same
+    """Adds a new organization, on the sign-up plan, to the session and flushes it, so the caller can point rows at it in the same
     transaction. The id is the primary key: a duplicate fails the flush instead of merging two tenants."""
-    org = OrganizationDB(id=new_org_id(), name=(name or "").strip()[:200] or "Organization")
+    org = OrganizationDB(id=new_org_id(), name=(name or "").strip()[:200] or "Organization", plan=signup_plan())
     db.add(org)
     db.flush()
     return org
 
 
 def ensure_organization(db: Session, org_id: str, name: str | None = None) -> OrganizationDB:
-    """Returns the organization `org_id`, creating it when it doesn't exist yet.
+    """Returns the organization `org_id`, creating it (without a plan: no limits) when it doesn't exist yet.
 
     Only for ids the operator configured (the default organization, `OIDC_DEFAULT_ORG_ID`), never for an id taken
     from a request: a client must not be able to create a tenant by naming one.

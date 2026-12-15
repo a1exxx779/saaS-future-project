@@ -201,7 +201,10 @@ def _ensure_dev_organizations() -> None:
     if not inspector.has_table("users"):
         return
     OrganizationDB.__table__.create(bind=engine, checkfirst=True)
+    has_plan = "plan" in {c["name"] for c in inspect(engine).get_columns("organizations")}
     with engine.begin() as conn:
+        if not has_plan:  # migration 025
+            conn.execute(text("ALTER TABLE organizations ADD COLUMN plan VARCHAR"))
         ids = set(SYSTEM_ORGANIZATIONS)
         for table in ("users", "clusters"):
             if inspector.has_table(table):

@@ -116,6 +116,24 @@ The API can send OpenTelemetry traces of its requests and database queries to an
 - `docker compose` trusts private Docker addresses (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), where the frontend's nginx runs. Anyone who can reach the backend's port 8000 directly from a private address can therefore set their own address; in production, expose only the frontend, or set `TRUSTED_PROXY_IPS` to your proxy's address.
 - Limits per minute: sign-in, registration, token refresh and SSO 30 per client address; other API requests 600 per client address. Agent telemetry pushes are limited per agent token (120; an agent pushes 4 times a minute), so many agents can share one NAT address, up to 6000 pushes a minute from one address. An address whose pushes are refused for a missing or invalid token 30 times in a minute gets 429 for every push until the minute is over.
 
+#### Plans and limits
+| Plan | Clusters | Users |
+| --- | --- | --- |
+| Free | 1 | 3 |
+| Pro | 10 | 25 |
+| Enterprise | no limit | no limit |
+
+- An organization created by signing up gets `SIGNUP_PLAN` (`free` by default). Organizations from before plans existed, and the ones named in the server's own settings, have no plan and no limits until you assign one. Self-hosting: set `SIGNUP_PLAN=enterprise`.
+- Plans are set by the operator on the server, never through the API. Each change is in the organization's audit log (`ORG_PLAN_CHANGED`).
+
+  ```bash
+  docker compose exec backend python -m app.manage_plans list
+  docker compose exec backend python -m app.manage_plans set <organization id> pro   # or free, enterprise, none
+  ```
+- A limit is checked when something is added: connecting a cluster, restoring a backup, inviting a user, joining with an invite, a first single sign-on, reactivating a suspended user. What doesn't fit is refused (HTTP 402) with the reason. Moving to a smaller plan never disconnects a cluster or a user.
+- Demo clusters don't count, unless an agent reports to one. Suspended users don't count. An open invite holds a place when another invite is created.
+- Admins see their plan and what they use of it on the **Organization** page, which also shows the organization ID; every member can read it at `GET /api/v1/org/plan`. The limits themselves are in `backend/app/services/plans.py`.
+
 #### Outbound alerts
 - Admins add alert destinations per organization on the **Alerts** page (or through `/api/v1/alerts/destinations`): Slack, Teams or Discord incoming webhooks, a generic JSON webhook, or email. Each picks a minimum severity, its clusters (all, or a list) and its events (new incident, agent offline). Operators can send a test message to a destination; viewers see the list and each destination's last delivery result.
 - Webhook URLs and recipient lists are stored encrypted with `ZELQORA_ENC_KEY`; the API only shows a masked hint. URLs are checked against the outbound-request rules (https, no private addresses) when saved and again when sent.

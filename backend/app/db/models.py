@@ -30,6 +30,7 @@ class OrganizationDB(Base):
 
     id = Column(String, primary_key=True)
     name = Column(String, nullable=False)
+    plan = Column(String, nullable=True)  # an id in app.services.plans.PLANS; NULL: no plan, no limits
     created_at = Column(UTCDateTime, default=utc_now, nullable=False)
 
 
