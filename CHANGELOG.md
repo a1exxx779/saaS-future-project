@@ -1,5 +1,36 @@
 # Changelog
 
+## [2.2.0](https://github.com/a1exxx779/saaS-future-project/compare/zelqora-v2.1.0...zelqora-v2.2.0) (2026-12-15)
+
+
+### Features
+
+* **ai:** let organizations use Claude and Azure OpenAI with their own key (v4 item 29, part A) ([64c537f](https://github.com/a1exxx779/saaS-future-project/commit/64c537f24713c8d580251f46f257065e35b7312e))
+* **ai:** validate the AI diagnosis against a schema and score it on known incidents (v4 item 14) ([456e3c0](https://github.com/a1exxx779/saaS-future-project/commit/456e3c017b9e13863cc2057ffcd1c901912dcb4f))
+* **frontend:** accessibility pass, checked by axe in Playwright (v4 item 16, part B) ([22a443e](https://github.com/a1exxx779/saaS-future-project/commit/22a443e13bc05f313238c118b2b06a44671d21e1))
+* **observability:** trace the API's requests and database queries with OpenTelemetry (v4 item 15) ([32b9bc6](https://github.com/a1exxx779/saaS-future-project/commit/32b9bc62b0e61a1bc22060e2b78020a49e7e49fe))
+* **remediation:** dry run and preview for fixes waiting for approval (v4 item 19, part A) ([2d85edb](https://github.com/a1exxx779/saaS-future-project/commit/2d85edb011f5a6b2f946150e4a643995c2d3d7da))
+* **remediation:** rollback plan for fixes waiting for approval (v4 item 19, part B) ([a124aa6](https://github.com/a1exxx779/saaS-future-project/commit/a124aa6476f652d810c4f982b27cc3ba3c4cc45d))
+* **remediation:** Runbooks page and runbooks proposed for linked error types (v4 item 20, part B) ([58eec08](https://github.com/a1exxx779/saaS-future-project/commit/58eec080aafdd72b85f71e1df762a7a590b609ab))
+* **remediation:** runbooks, customer-defined fixes under the same signing and policy (v4 item 20, part A) ([d0f5ecf](https://github.com/a1exxx779/saaS-future-project/commit/d0f5ecf2d5fabed208cfd5b75280cff3f44c1d5a))
+* **settings:** offer Claude and the other AI providers in Bring Your Own AI (v4 item 29, part B) ([d740267](https://github.com/a1exxx779/saaS-future-project/commit/d740267e8b35487ddac4c5012ec1ab8e1217ca28))
+
+
+### Bug Fixes
+
+* agent memory with Trivy Operator, OpenAI reasoning models, a security score that tells clusters apart (v4 item 30) ([dd800a9](https://github.com/a1exxx779/saaS-future-project/commit/dd800a9f522fa3ca503d0788a28b5d92eb79a730))
+* **agent:** dry-run a restart as the patch kubectl rollout restart makes ([99197ef](https://github.com/a1exxx779/saaS-future-project/commit/99197ef43f6bd243e1ad52d0623e855148fc7501))
+* **agent:** QA round 5, a failed pod listing no longer closes every incident ([a73c4c7](https://github.com/a1exxx779/saaS-future-project/commit/a73c4c71a233d7f71cbdd740cade153b9eb0d36b))
+* **ai:** stop the evaluation with a clear error when the provider refuses the key ([4d08534](https://github.com/a1exxx779/saaS-future-project/commit/4d08534b7166b92d9115fdd7ec35bab482a90a9b))
+* **ai:** wait before retrying an evaluation call that hit a rate limit ([c0561df](https://github.com/a1exxx779/saaS-future-project/commit/c0561dfd6cbbc7162468c8bc59bb9ef4813e0c9e))
+* **api:** QA round 1, a route-wide test harness and three fixes it found ([2dd4d34](https://github.com/a1exxx779/saaS-future-project/commit/2dd4d34773ba719b5cdb70711f0648b6d2f1b527))
+* **frontend:** make dropdown options readable on Windows ([1568d17](https://github.com/a1exxx779/saaS-future-project/commit/1568d17cbe7cfe2c9349390c37b282e71122c6db))
+* **observability:** install greenlet and keep request tracing when database tracing can't load ([0afe4e4](https://github.com/a1exxx779/saaS-future-project/commit/0afe4e45eeadb49a3fa01bc2c55ae25c21a209f7))
+* QA round 3, locked read-then-insert paths and fast Redis fallbacks ([a038d37](https://github.com/a1exxx779/saaS-future-project/commit/a038d3786622c3866eef85ef752e9501131079d9))
+* QA round 4, the frontend under failure, slow APIs and several tabs ([12e2192](https://github.com/a1exxx779/saaS-future-project/commit/12e2192a424d0e9b4080c85b59827865258a2da3))
+* QA round 6, live events recover after a dead Redis connection; fix traffic in the load benchmark ([647c0bc](https://github.com/a1exxx779/saaS-future-project/commit/647c0bca6375fc29c42928d9f3d17acb3c145aa2))
+* **remediation:** QA round 2, conditional fix status changes and a per-cluster queue lock ([c07ac06](https://github.com/a1exxx779/saaS-future-project/commit/c07ac06ca15d8c306f0f524ef8691406c8020011))
+
 ## [2.1.0](https://github.com/a1exxx779/saaS-future-project/compare/zelqora-v2.0.0...zelqora-v2.1.0) (2026-12-13)
 
 
