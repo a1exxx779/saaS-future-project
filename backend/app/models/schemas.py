@@ -179,6 +179,8 @@ class PodIssue(BaseModel):
     restart_impact: Optional[dict] = None
     # What self-heal does for this issue (see app.services.fix_planner): the problem, the fix, and whether it's automatic.
     fix_plan: Optional[dict] = None
+    # The organization's runbook proposed for this error in place of the built-in fix (app.services.runbooks).
+    runbook_proposal: Optional[dict] = None
 
 
 class WorkloadSummary(BaseModel):
