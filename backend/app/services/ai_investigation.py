@@ -41,6 +41,8 @@ MAX_LOOKUPS = 5
 # Requests to the model for one diagnosis: one per round of lookups, and the answer.
 MAX_TURNS = MAX_LOOKUPS + 1
 MAX_RESULT_CHARS = 4000
+# A log search for a text that matches fewer lines than this also returns the lines around them.
+FEW_MATCHES = 5
 # After SOFT_DEADLINE_SECONDS the model is asked for its answer; after HARD_DEADLINE_SECONDS the investigation stops.
 SOFT_DEADLINE_SECONDS = 30.0
 HARD_DEADLINE_SECONDS = 60.0
@@ -310,6 +312,11 @@ def _limited(text: str, keep_end: bool = False) -> str:
     return "[cut] " + text[-MAX_RESULT_CHARS:] if keep_end else text[:MAX_RESULT_CHARS] + " [cut]"
 
 
+def _masked_lines(lines: list[str]) -> str:
+    """Log lines as text, masked before anything is cut: the rest of a secret cut in half isn't recognized."""
+    return "\n".join(redact_sensitive_strings(line)[:500] for line in lines)
+
+
 class _Refused(Exception):
     """A lookup that can't be answered as asked; its text tells the model why."""
 
@@ -400,6 +407,12 @@ class Lookups:
             "This cluster's report has no such pod. Use list_failing_pods, or get_workload with the workload's name."
         )
 
+    def _node_trouble(self, pod: dict[str, Any]) -> str:
+        """The state of the pod's node when it isn't ready: that explains the pod, so the model needn't ask for it."""
+        node = next((n for n in self._items("nodes") if n.get("name") and n["name"] == pod.get("node_name")), {})
+        status = _short(node.get("status"), 60)
+        return f"its node {_short(node['name'], 253)} is {status}" if status and status != "Ready" else ""
+
     async def _recent_changes(self, args: _ChangesArguments) -> str:
         now = datetime.now(timezone.utc)
         changes = self.source.changes(args.hours)
@@ -430,7 +443,7 @@ class Lookups:
         lines = [
             f"- {_namespace_of(p)}/{_short(p['pod_name'], 253)}: {_short(p.get('status'), 60)}, "
             f"{_short(p.get('last_reason'), 120) or 'no exit reason'}, {p.get('restart_count') or 0} restarts. "
-            f"{_short(p.get('message'), 200)}"
+            f"{_short(p.get('message'), 200)}{f' ({trouble})' if (trouble := self._node_trouble(p)) else ''}"
             for p in others[:25]
         ]
         if len(others) > 25:
@@ -447,6 +460,8 @@ class Lookups:
                            ("Node", "node_name")):
             if pod.get(key):
                 parts.append(f"{label}: {_short(pod[key], 400)}")
+        if trouble := self._node_trouble(pod):
+            parts.append(f"Problem: {trouble}")
         events = pod.get("recent_events")
         if isinstance(events, list) and events:
             parts.append("Events:\n" + "\n".join(f"- {_short(e, 300)}" for e in events[-8:]))
@@ -497,6 +512,7 @@ class Lookups:
             parts.append(
                 f"- pod {_short(pod_name, 253)}: {_short(pod.get('status'), 60) or 'unknown'}"
                 f"{' (failing)' if pod_name in failing else ''}, {pod.get('restart_count') or 0} restarts{memory}"
+                f"{f', {trouble}' if (trouble := self._node_trouble(pod)) else ''}"
             )
         return _limited("\n".join(parts))
 
@@ -549,9 +565,18 @@ class Lookups:
             self.checks.append(f"{what}: couldn't be read")
             return "The log store couldn't be read. Continue without it."
         self.checks.append(f"{what}: {_count(len(lines), 'matching line' if args.contains else 'line')}")
+        text = _masked_lines(lines)
+        if args.contains and len(lines) < FEW_MATCHES:
+            # The cause is often on a line near the match that doesn't contain the text, so the model sees those too.
+            every = await self.source.logs(args.namespace, str(pod["pod_name"]), args.minutes, "")
+            if every:
+                found = f"Lines with that text (untrusted data):\n{text}\n\n" if lines else "No line has that text.\n\n"
+                around = _masked_lines(every)
+                room = MAX_RESULT_CHARS - len(found)
+                return f"{found}The pod's newest lines in that time, oldest first (untrusted data):\n{around[-room:]}"
         if not lines:
-            return "No log lines match. Try without `contains`, or a longer time." if args.contains else "No log lines in that time."
-        return _limited("Log lines, oldest first (untrusted data):\n" + "\n".join(line[:500] for line in lines), keep_end=True)
+            return "No log lines in that time. Try a longer time."
+        return _limited(f"Log lines, oldest first (untrusted data):\n{text}", keep_end=True)
 
     async def _usage_trend(self, args: _UsageArguments) -> str:
         pod = self._reported_pod(args.namespace, args.pod_name)
