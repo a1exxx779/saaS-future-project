@@ -284,7 +284,10 @@ async def evaluate(
                 break
         if diagnosis is None and http and int(http.group(1)) == RATE_LIMITED:
             raise ProviderRateLimited(f"{len(results)} of {len(cases)} incidents done")
-        results.append(score_case(case, diagnosis, problem))
+        result = score_case(case, diagnosis, problem)
+        results.append(result)
+        # As it goes, so that a run the key's limit cuts short still shows what it measured.
+        print(f"{result['id']}: {'; '.join(result['problems']) or 'ok'}", flush=True)
     return results
 
 
