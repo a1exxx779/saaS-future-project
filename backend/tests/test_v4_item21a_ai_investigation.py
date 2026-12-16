@@ -216,6 +216,59 @@ def test_log_search_keeps_the_newest_lines_and_the_models_text_out_of_the_checks
     assert lookups.checks == [f"Logs of shop/{POD}, last 90 min: 31 matching lines"]
 
 
+class _LogStore(Source):
+    """Filters like Loki: by the exact text."""
+
+    async def logs(self, namespace, pod_name, minutes, contains):
+        lines = await super().logs(namespace, pod_name, minutes, contains)
+        return [line for line in lines if contains in line]
+
+
+_STARTUP = ["INFO starting", "FATAL license expired, api_key=abc123", "INFO shutdown after fatal error (see above)"]
+
+
+@pytest.mark.parametrize("contains, found", [("fatal", "1 matching line"), ("panic", "0 matching lines")])
+def test_a_log_search_with_few_matches_also_returns_the_lines_around_them(contains, found):
+    source = _LogStore(log_lines=_STARTUP)
+    lookups = _lookups(source)
+    text = _run(lookups, "search_logs", {"namespace": NS, "pod_name": POD, "minutes": 60, "contains": contains})
+    assert "FATAL license expired" in text and "untrusted data" in text and "abc123" not in text
+    assert ("No line has that text" in text) is (contains == "panic")
+    assert [asked[-1] for asked in source.asked] == [contains, ""]
+    assert lookups.used == 1 and lookups.checks == [f"Logs of shop/{POD}, last 60 min: {found}"]
+
+
+def test_the_lines_around_a_match_stay_within_the_limit_and_many_matches_need_none():
+    source = _LogStore(log_lines=["fatal " + "y" * 600] * 4 + ["z" * 400] * 40)
+    text = _run(_lookups(source), "search_logs", {"namespace": NS, "pod_name": POD, "minutes": 60, "contains": "fatal"})
+    assert text.startswith("Lines with that text") and len(text) <= MAX_RESULT_CHARS + 100
+    source = _LogStore(log_lines=["fatal"] * 5 + ["other"])
+    text = _run(_lookups(source), "search_logs", {"namespace": NS, "pod_name": POD, "minutes": 60, "contains": "fatal"})
+    assert "other" not in text and len(source.asked) == 1
+
+
+def test_a_secret_where_the_lines_are_cut_is_still_masked():
+    for offset in range(0, 40, 3):
+        lines = ["password=hunter2hunter2hunter2"] + ["z" * 400] * 9 + ["z" * (300 + offset)]
+        for contains in ("", "panic"):
+            text = _run(_lookups(_LogStore(log_lines=lines)), "search_logs",
+                        {"namespace": NS, "pod_name": POD, "minutes": 60, "contains": contains})
+            assert "unter2" not in text
+
+
+def test_a_pod_on_a_node_that_isnt_ready_says_so_wherever_it_is_listed():
+    telemetry = _telemetry()
+    telemetry["issues"][1]["node_name"] = "worker-2"
+    telemetry["issues"][2]["node_name"] = "worker-1"
+    for tool, arguments in (
+        ("list_failing_pods", {}),
+        ("get_pod_report", {"namespace": NS, "pod_name": "orders-db-0"}),
+        ("get_workload", {"namespace": NS, "name": "orders-db"}),
+    ):
+        text = _run(_lookups(Source(telemetry)), tool, arguments)
+        assert text.count("its node worker-2 is NotReady") == 1 and "worker-1 is" not in text
+
+
 def test_a_store_that_cant_be_read_is_said_so():
     lookups = _lookups(Source(log_lines=None, trend=None))
     assert "couldn't be read" in _run(lookups, "search_logs", {"namespace": NS, "pod_name": POD, "minutes": 5, "contains": None})
