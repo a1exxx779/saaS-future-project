@@ -394,6 +394,13 @@ def test_a_rate_limit_that_stays_stops_the_run_without_a_score(monkeypatch, caps
         asyncio.run(ai_eval.evaluate(CASES[:2], CONFIG, call=always_limited, sleep=no_wait))
     assert len(calls) == len(ai_eval.RETRY_DELAYS) + 1
 
+    async def limited_after_one(**incident):
+        return _perfect_answer(CASES[0]) if incident["pod_name"] == CASES[0]["incident"]["pod_name"] else await always_limited()
+
+    with pytest.raises(ai_eval.ProviderRateLimited, match="1 of 2"):
+        asyncio.run(ai_eval.evaluate(CASES[:2], CONFIG, call=limited_after_one, sleep=no_wait))
+    assert f"{CASES[0]['id']}: ok" in capsys.readouterr().out  # what was measured isn't lost
+
     async def limited(*args, **kwargs):
         raise ai_eval.ProviderRateLimited("0 of 18 incidents done")
 
