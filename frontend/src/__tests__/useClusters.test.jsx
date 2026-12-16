@@ -102,7 +102,8 @@ describe('useClusters', () => {
     const staging = result.current.clusters.find((c) => c.cluster_id === 'c-staging');
     expect(staging).toMatchObject({ name: 'staging', overall_status: 'Critical', is_remediating: false });
     expect(result.current.clusters.map((c) => c.cluster_id)).toEqual(['c-prod', 'c-staging', 'c-new']);
-    expect(toast).toHaveBeenCalledWith(expect.stringContaining('staging'), 'info');
+    // Every cluster's agent sends one each 15 seconds: a message for each would never stop.
+    expect(toast).not.toHaveBeenCalled();
   });
 
   it('reloads the fleet for an update or a new cluster that carries no data', async () => {

@@ -82,7 +82,7 @@ export function useClusters(token: string | null, triggerToast?: TriggerToast | 
       try {
         const payload = JSON.parse(event.data) as StreamEvent;
 
-        // 1. Live Telemetry Update: 0ms in-memory merge
+        // 1. Live Telemetry Update: 0ms in-memory merge. Silent: every cluster's agent sends one each 15 seconds.
         if (payload.event === 'CLUSTER_TELEMETRY_UPDATED') {
           if (payload.cluster_data) {
             const incoming = payload.cluster_data;
@@ -97,10 +97,6 @@ export function useClusters(token: string | null, triggerToast?: TriggerToast | 
             });
           } else {
             fetchClusters();
-          }
-          soundFx.playOrbitPing();
-          if (payload.cluster_name && triggerToastRef.current) {
-            triggerToastRef.current(`📡 Real-time telemetry synchronized: ${payload.cluster_name}`, 'info');
           }
         }
 

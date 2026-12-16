@@ -18,7 +18,7 @@ from app.core.cache import clusters_list_key, response_cache
 from app.core.crypto import decrypt_secret, encrypt_secret
 from app.core.egress import is_strict_environment
 from app.core.rbac import get_scoped_cluster, require_role, scoped_query
-from app.core.time_utils import format_utc_display, parse_utc_datetime
+from app.core.time_utils import parse_utc_datetime
 from app.db.database import get_db
 from app.db.models import (
     ClusterDB,
@@ -39,16 +39,14 @@ from app.k8s.collector import (
 from app.models.schemas import (
     ClusterOverview,
     ClusterTokenResponse,
-    NamespaceUsage,
-    NodeStatus,
     PodIssue,
-    WorkloadSummary,
 )
 from app.services.ai_copilot import diagnose_pod_issue
 from app.services.ai_learning import enrich_deterministic_diagnosis_with_memory
 from app.services.alerting import remove_cluster_from_destinations
 from app.services.analysis_worker import get_cached_diagnosis
 from app.services.audit import get_client_ip, record_audit_event
+from app.services.cluster_overview import overview_from_telemetry
 from app.services.direct_collection import (
     KUBECONFIG_CLUSTERS_OFF,
     awaiting_collection_overview,
@@ -104,39 +102,12 @@ def health_check():
     return {"status": "healthy", "service": settings.PROJECT_NAME, "timestamp": datetime.now(timezone.utc).isoformat()}
 
 
-def _build_overview_from_telemetry(c: ClusterDB, telemetry: dict, token_pfx: Optional[str]) -> ClusterOverview:
-    """Builds a ClusterOverview response DTO from stored JSON telemetry without dropping agent metadata."""
-    return ClusterOverview(
-        cluster_id=c.id,
-        name=c.name,
-        provider=c.provider,
-        overall_status=c.overall_status,
-        total_nodes=c.total_nodes,
-        ready_nodes=c.ready_nodes,
-        total_pods=c.total_pods,
-        problematic_pods_count=c.problematic_pods_count,
-        nodes=[NodeStatus(**n) for n in (telemetry.get("nodes") or []) if isinstance(n, dict)],
-        issues=[PodIssue(**i) for i in (telemetry.get("issues") or []) if isinstance(i, dict)],
-        namespaces=[NamespaceUsage(**ns) for ns in (telemetry.get("namespaces") or []) if isinstance(ns, dict)],
-        workloads=[WorkloadSummary(**w) for w in (telemetry.get("workloads") or []) if isinstance(w, dict)],
-        deployments=[d for d in (telemetry.get("deployments") or []) if isinstance(d, dict)],
-        configmaps=[cm for cm in (telemetry.get("configmaps") or []) if isinstance(cm, dict)],
-        security_findings=[sf for sf in (telemetry.get("security_findings") or []) if isinstance(sf, dict)],
-        pvcs=[p for p in (telemetry.get("pvcs") or []) if isinstance(p, dict)],
-        last_checked_at=format_utc_display(c.last_telemetry_pushed_at) or datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
-        agent_version=telemetry.get("agent_version"),
-        token_prefix=token_pfx,
-        is_mock=c.is_mock,
-        connection_mode=c.connection_mode,
-    )
-
-
 def _stored_overview(c: ClusterDB, token_pfx: Optional[str]) -> ClusterOverview:
     """A cluster's overview from what is stored: the agent's last push, or the worker's last collection of a
     kubeconfig cluster. Never calls the cluster, so a slow or unreachable one can't hold up the request."""
     if c.raw_telemetry_json:
         try:
-            return _build_overview_from_telemetry(c, json.loads(c.raw_telemetry_json), token_pfx)
+            return overview_from_telemetry(c, json.loads(c.raw_telemetry_json), token_pfx)
         except Exception as exc:
             logging.getLogger(__name__).warning("Stored telemetry of cluster %s is unreadable: %s", c.id, exc)
     if is_direct_cluster(c):

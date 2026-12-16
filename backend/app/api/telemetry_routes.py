@@ -21,7 +21,7 @@ from app.core.cache import response_cache
 from app.core.observability import metrics_registry
 from app.core.redis_breaker import redis_failed, redis_usable
 from app.core.security import validate_k8s_name
-from app.core.time_utils import format_utc_display, parse_utc_datetime
+from app.core.time_utils import parse_utc_datetime
 from app.db.database import get_db
 from app.db.models import (
     ClusterDB,
@@ -32,7 +32,7 @@ from app.db.models import (
     UserDB,
     utc_now_str,
 )
-from app.services.agent_versions import MIN_RUNBOOK_VERSION, agent_update_info, version_at_least
+from app.services.agent_versions import MIN_RUNBOOK_VERSION, version_at_least
 from app.services.ai_copilot import diagnose_pod_issue
 from app.services.ai_learning import generate_error_signature, record_healing_feedback
 from app.services.alerting import alert_for_incident, schedule_alerts
@@ -45,7 +45,8 @@ from app.services.audit import get_client_ip, record_audit_event
 from app.services.change_tracking_service import (
     detect_and_record_telemetry_changes,
 )
-from app.services.fix_planner import classify_agent_result, failure_family, same_workload
+from app.services.cluster_overview import overview_from_telemetry
+from app.services.fix_planner import attach_fix_plans, classify_agent_result, failure_family, same_workload
 from app.services.incidents import namespace_of, pod_key, same_pod
 from app.services.metrics_trend import snapshot_due
 from app.services.plans import require_room_for_clusters
@@ -289,6 +290,14 @@ class EventBroadcaster:
                 metrics_registry.inc_error("telemetry_redis_pubsub")
 
     async def broadcast(self, event_data: dict):
+        # An event that isn't JSON would end every listener's stream and count as a Redis failure.
+        try:
+            message = json.dumps(event_data)
+        except (TypeError, ValueError) as exc:
+            logging.getLogger(__name__).error("Live event %s can't be sent: %s", event_data.get("event"), exc)
+            metrics_registry.inc_error("telemetry_broadcast")
+            return
+
         # 1. Immediate sub-millisecond local fanout
         await self._fanout_local(event_data)
 
@@ -300,7 +309,7 @@ class EventBroadcaster:
                 if not self._redis_client:
                     self._redis_client = self._new_client(aioredis)
                     await self.start()
-                await self._redis_client.publish(self._channel_name, json.dumps(event_data))
+                await self._redis_client.publish(self._channel_name, message)
             except Exception as exc:
                 logging.getLogger(__name__).warning("Redis pubsub publish failed: %s", exc)
                 metrics_registry.inc_error("telemetry_redis_pubsub")
@@ -569,6 +578,37 @@ def _unread_cluster(payload: TelemetryPushPayload) -> bool:
     return payload.total_pods == 0 and payload.workloads is not None and len(payload.workloads) == 0
 
 
+# What self-heal decided about an issue. Only the server sets these. The analysis worker does so shortly after a push, so
+# the next push keeps them until the worker decides again: otherwise they would disappear at every push.
+_SERVER_DECIDED = ("runbook_proposal", "auto_heal_throttled")
+
+
+def _decided_before(cluster: ClusterDB) -> dict[tuple[str, Optional[str]], dict[str, Any]]:
+    """The stored issues with such a decision, by pod."""
+    raw = cluster.raw_telemetry_json or ""
+    if not any(f'"{key}"' in raw for key in _SERVER_DECIDED):
+        return {}
+    try:
+        issues = json.loads(raw).get("issues")
+    except (ValueError, AttributeError):
+        return {}
+    return {
+        pod_key(i.get("namespace"), i.get("pod_name")): i
+        for i in (issues if isinstance(issues, list) else [])
+        if isinstance(i, dict) and any(i.get(key) for key in _SERVER_DECIDED)
+    }
+
+
+def _live_cluster_data(cluster: ClusterDB, telemetry: dict[str, Any], token_prefix: Optional[str]) -> dict[str, Any]:
+    """The cluster as GET /clusters returns it, for the live event; empty when the telemetry can't be read that way."""
+    try:
+        overview = attach_fix_plans(overview_from_telemetry(cluster, telemetry, token_prefix))
+        return overview.model_dump(mode="json", exclude={"agent_token"})
+    except Exception as exc:
+        logging.getLogger(__name__).warning("The pushed telemetry of cluster %s is unreadable: %s", cluster.id, exc)
+        return {}
+
+
 def _ingest_telemetry_db_sync(
     db: Session,
     payload: TelemetryPushPayload,
@@ -661,8 +701,11 @@ def _ingest_telemetry_db_sync(
     if pushed_issues:
         # Each issue's active incident is read, then opened if missing: one request at a time per cluster (PostgreSQL).
         lock_cluster(db, c_id)
+    decided_before = _decided_before(cluster) if pushed_issues and not run_inline_policy else {}
     for iss in pushed_issues:
         iss_dict = iss if isinstance(iss, dict) else (iss.model_dump() if hasattr(iss, "model_dump") else dict(iss))
+        for key in _SERVER_DECIDED:
+            iss_dict.pop(key, None)
         p_name = iss_dict.get("pod_name")
         p_ns = namespace_of(iss_dict.get("namespace"))
         p_status = iss_dict.get("status", "CrashLoopBackOff")
@@ -698,6 +741,9 @@ def _ingest_telemetry_db_sync(
             diag["confidence_score"] = 0.92
 
         apply_diagnosis_to_issue(iss_dict, diag, payload.deployments or [])
+        before = decided_before.get(pod_key(p_ns, p_name))
+        if before and before.get("status") == iss_dict.get("status"):
+            iss_dict.update({key: before[key] for key in _SERVER_DECIDED if before.get(key)})
 
         existing_inc = db.query(IncidentDB).filter(IncidentDB.cluster_id == c_id, same_pod(p_ns, p_name), IncidentDB.status == "ACTIVE").first()
         if not existing_inc:
@@ -863,34 +909,8 @@ def _ingest_telemetry_db_sync(
     fix_events = regression_events + [expired_event(act, cluster.name) for act in expired_fixes]
     response_cache.invalidate_cluster(c_id, org_id)
 
-    cluster_dict = {
-        "id": cluster.id,
-        "cluster_id": cluster.id,
-        "org_id": org_id,
-        "name": cluster.name,
-        "provider": cluster.provider,
-        "agent_version": payload.agent_version or "1.1.0",
-        "overall_status": cluster.overall_status,
-        "ready_nodes": cluster.ready_nodes,
-        "total_nodes": cluster.total_nodes,
-        "total_pods": cluster.total_pods,
-        "problematic_pods_count": cluster.problematic_pods_count,
-        "nodes": payload.nodes or [],
-        "issues": payload.issues or [],
-        "namespaces": payload.namespaces or [],
-        "workloads": payload.workloads or [],
-        "deployments": payload.deployments or [],
-        "configmaps": payload.configmaps or [],
-        "security_findings": payload.security_findings or [],
-        "pvcs": payload.pvcs or [],
-        "last_telemetry_pushed_at": cluster.last_telemetry_pushed_at,
-        "last_checked_at": format_utc_display(cluster.last_telemetry_pushed_at)
-        or datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
-        "token_prefix": token_rec.token_prefix if token_rec and not token_rec.is_revoked else None,
-        "connection_mode": cluster.connection_mode,
-        "is_mock": cluster.is_mock,
-        "agent_update": agent_update_info(payload.agent_version or "1.1.0", cluster.connection_mode, cluster.is_mock),
-    }
+    token_prefix = token_rec.token_prefix if not token_rec.is_revoked else None
+    cluster_dict = _live_cluster_data(cluster, payload.model_dump(), token_prefix)
     return c_id, org_id, issues_for_worker, cluster_dict, fix_events, new_alerts
 
 
@@ -1045,7 +1065,7 @@ async def ingest_agent_telemetry(
                         "agent_version": payload.agent_version or "1.1.0",
                         "overall_status": payload.overall_status,
                         "problematic_pods_count": payload.problematic_pods_count,
-                        "cluster_data": cluster_dict,
+                        "cluster_data": cluster_dict or None,  # without it the browser reloads
                         "timestamp": datetime.now(timezone.utc).isoformat(),
                     }
                 )
