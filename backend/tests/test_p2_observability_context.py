@@ -12,6 +12,7 @@ from app.core.security import create_access_token, get_password_hash
 from app.db.database import SessionLocal
 from app.db.models import ClusterDB, UserDB
 from app.main import app
+from app.services import observability_context_service
 from app.services.analysis_worker import process_analysis_job
 from app.services.observability_context_service import (
     fetch_pod_observability_context,
@@ -99,6 +100,31 @@ class _FakeObsAsyncClient:
                 {"status": "success", "data": {"resultType": "vector", "result": [{"metric": {}, "value": [1700000000, val]}]}},
             )
         return _MockHttpResponse(404, {"status": "error"})
+
+
+class _TwoContainerPod(_FakeObsAsyncClient):
+    """Prometheus for a pod with two containers. The kubelet also reports the pod's own total, with no container name."""
+
+    SERIES = {
+        "container_cpu_usage_seconds_total": {"app": 0.3, "proxy": 0.1, "": 0.4},
+        "container_memory_working_set_bytes": {"app": 200 * 1048576, "proxy": 56 * 1048576, "": 256 * 1048576},
+        "kube_pod_container_status_restarts_total": {"app": 2, "proxy": 1},  # no series for the pod itself
+    }
+
+    async def get(self, url: str, params: dict | None = None, headers: dict | None = None):
+        query = (params or {})["query"]
+        series = next(values for name, values in self.SERIES.items() if name in query)
+        total = sum(value for container, value in series.items() if container or 'container!=""' not in query)
+        value = total / 1048576 if "/ 1048576" in query else total
+        return _MockHttpResponse(200, {"status": "success", "data": {"result": [{"metric": {}, "value": [1, str(value)]}]}})
+
+
+def test_the_pods_own_total_isnt_added_to_its_containers(monkeypatch):
+    monkeypatch.setattr(observability_context_service, "validate_outbound_url", lambda url, **_: url)
+    monkeypatch.setattr("app.core.egress.validate_outbound_url", lambda url, **_: url)
+    metrics = asyncio.run(observability_context_service.query_prometheus_pod_metrics(
+        prometheus_url="https://prom.example.com", namespace="shop", pod_name="web-1", client_cls=_TwoContainerPod))
+    assert (metrics["cpu_cores_rate"], metrics["memory_working_set_mb"], metrics["restarts_delta"]) == (0.4, 256.0, 3.0)
 
 
 def test_label_sanitization_prevents_promql_and_logql_injection():
