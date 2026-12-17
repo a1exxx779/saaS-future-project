@@ -225,9 +225,10 @@ async def query_prometheus_pod_metrics(
     endpoint = f"{clean_base}/api/v1/query"
     headers = _build_bearer_headers(auth_token)
 
+    # container!="" leaves out the pod's own total, which would count every container twice.
     queries = {
-        "cpu_cores_rate": f'sum(rate(container_cpu_usage_seconds_total{{namespace="{ns}",pod="{pod}"}}[{win}m]))',
-        "memory_working_set_mb": f'sum(container_memory_working_set_bytes{{namespace="{ns}",pod="{pod}"}}) / 1048576',
+        "cpu_cores_rate": f'sum(rate(container_cpu_usage_seconds_total{{namespace="{ns}",pod="{pod}",container!=""}}[{win}m]))',
+        "memory_working_set_mb": f'sum(container_memory_working_set_bytes{{namespace="{ns}",pod="{pod}",container!=""}}) / 1048576',
         "restarts_delta": f'sum(increase(kube_pod_container_status_restarts_total{{namespace="{ns}",pod="{pod}"}}[{win}m]))',
     }
 
