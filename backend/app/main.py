@@ -36,6 +36,7 @@ from app.core.process_role import ProcessRoleError, check_role_config, process_r
 from app.core.redis_breaker import redis_failed, redis_usable
 from app.core.secret_policy import is_dev_environment
 from app.core.security import decode_access_token, is_token_revoked
+from app.core.website import serve_website, website_dir
 from app.db.database import engine, get_db
 from app.db.models import ClusterDB, IncidentDB, UserDB
 from app.services.poller import poller_service
@@ -385,7 +386,9 @@ app.add_middleware(
 app.include_router(router, prefix="/api/v1")
 
 
-@app.get("/", tags=["system"])
+WEBSITE_DIR = website_dir()
+
+
 def root():
     """Root platform status and documentation pointer."""
     return {
@@ -396,6 +399,12 @@ def root():
         "docs_url": "/docs" if API_DOCS_ENABLED else None,
         "openapi_url": "/openapi.json" if API_DOCS_ENABLED else None,
     }
+
+
+if WEBSITE_DIR:
+    serve_website(app, WEBSITE_DIR)
+else:
+    app.get("/", tags=["system"])(root)
 
 
 @app.get("/healthz", tags=["system"])

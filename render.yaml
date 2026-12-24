@@ -1,0 +1,65 @@
+# ZELQORA on Render's free plan: a demo and test setup, never for customers (docs/DEPLOY_RENDER.md says why).
+# Nothing here runs until somebody creates a Blueprint from this repository in their Render dashboard.
+services:
+  - type: web
+    name: zelqora
+    runtime: docker
+    plan: free
+    region: frankfurt # can't be changed after creation; the database must be in the same one
+    dockerfilePath: ./deploy/render/Dockerfile
+    dockerContext: .
+    healthCheckPath: /healthz
+    autoDeployTrigger: checksPass # main, once CI has passed
+    buildFilter:
+      paths:
+        - backend/app/**
+        - backend/alembic/**
+        - backend/alembic.ini
+        - backend/requirements.txt
+        - frontend/**
+        - deploy/render/**
+        - .github/release-please-manifest.json
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: zelqora-db
+          property: connectionString
+      # Render makes each of these once: 32 random bytes in base64, which is also the format of the signing key.
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: ZELQORA_ENC_KEY
+        generateValue: true
+      - key: ACTION_SIGNING_PRIVATE_KEY
+        generateValue: true
+      # The first account, created while there is none: Render asks for the address and makes the password.
+      - key: FIRST_ADMIN_EMAIL
+        sync: false
+      - key: FIRST_ADMIN_PASSWORD
+        generateValue: true
+      - key: ENVIRONMENT
+        value: production
+      - key: ZELQORA_ROLE
+        value: all # the API and the background work in one process, which needs no Redis
+      - key: KUBECONFIG_CLUSTERS_ENABLED
+        value: "false"
+      # The free database has 256 MB of memory.
+      - key: DB_POOL_SIZE
+        value: "5"
+      - key: DB_MAX_OVERFLOW
+        value: "10"
+      # Who may say which address a visitor has: Render's own proxies (private addresses) and Cloudflare, which is in
+      # front of them (https://www.cloudflare.com/ips/, read 2026-12-24). An address missing here is never a way in:
+      # visitors would then share that proxy's address, and its limits.
+      - key: TRUSTED_PROXY_IPS
+        value: "127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10,\
+          173.245.48.0/20,103.21.244.0/22,103.22.200.0/22,103.31.4.0/22,141.101.64.0/18,108.162.192.0/18,\
+          190.93.240.0/20,188.114.96.0/20,197.234.240.0/22,198.41.128.0/17,162.158.0.0/15,104.16.0.0/13,\
+          104.24.0.0/14,172.64.0.0/13,131.0.72.0/22,2400:cb00::/32,2606:4700::/32,2803:f800::/32,2405:b500::/32,\
+          2405:8100::/32,2a06:98c0::/29,2c0f:f248::/32"
+
+databases:
+  - name: zelqora-db
+    plan: free # deleted by Render 30 days after creation, plus 14 days of grace
+    region: frankfurt
+    postgresMajorVersion: "16"
+    ipAllowList: [] # only this workspace's own services can connect

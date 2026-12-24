@@ -63,7 +63,8 @@ Last verified: 2026-12-09 against `main` at `9190da3`. Each entry is marked:
   - `deploy.yml`: after CI passes on `main`, builds the backend, frontend and agent images, scans them with Trivy (fails on critical findings) and pushes them to GHCR. It signs them with cosign (keyless, pinned to v2.5.2) and attaches an SBOM and SLSA provenance. It then prunes each image's package (`scripts/ghcr_prune.py`): the newest 3 commit builds, every release and their signatures and attestations stay; older commit builds, signatures of deleted images and untagged versions older than a day go. **It does not deploy to any environment.**
   - `release-please.yml` handles versioning (currently 1.14.1).
   - Renovate (`renovate.json`) keeps image digests current.
-- **Infrastructure as code:** none for hosting the SaaS. There are no Terraform or Kubernetes manifests for the backend and frontend; only `docker-compose.yml` and the agent's Helm chart exist.
+- **Infrastructure as code:** none for hosting the SaaS in production. There are no Terraform or Kubernetes manifests for the backend and frontend; only `docker-compose.yml`, the agent's Helm chart and `render.yaml` exist.
+- **Render's free plan** (`render.yaml`, `docs/DEPLOY_RENDER.md`): a demo setup for test data only, not the choice of host. One image (`deploy/render/Dockerfile`, which repeats the steps of `backend/Dockerfile`: change both) runs `python -m app.single_service`: migrations, the first admin, then the API, the background work and the website in one process. `app/core/website.py` serves the website only when `FRONTEND_DIST_DIR` is set, with the headers of `frontend/nginx.conf` (a test compares them). The CI Docker job starts the image with the values in `render.yaml` (`scripts/render_image_check.py`).
 - **Observability:**
   - `/healthz` and `/readyz` probes;
   - a Prometheus `/metrics` endpoint (needs `METRICS_BEARER_TOKEN` or an admin JWT);

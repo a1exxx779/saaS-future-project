@@ -587,6 +587,20 @@ jobs:
           cache-from: type=gha,scope=agent
           cache-to: type=gha,mode=max,scope=agent
 
+      - name: Build Single-Service Image (Render)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ./deploy/render/Dockerfile
+          push: false
+          load: true
+          tags: zelqora-render:ci
+          cache-from: type=gha,scope=render
+          cache-to: type=gha,mode=max,scope=render
+
+      - name: Single-Service Image Check
+        run: python3 scripts/render_image_check.py zelqora-render:ci
+
       - name: Docker Compose Runtime Smoke Test
         run: |
           export JWT_SECRET_KEY="ci-compose-smoke-jwt-secret-0123456789abcdef"
