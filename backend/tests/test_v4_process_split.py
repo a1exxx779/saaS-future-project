@@ -203,6 +203,7 @@ def test_worker_health_follows_its_heartbeat_file(tmp_path):
 
 def test_worker_role_defaults_to_worker_and_refuses_another(monkeypatch):
     monkeypatch.setenv("REDIS_URL", "redis://r:6379/0")
+    monkeypatch.setenv("ZELQORA_ROLE", "all")  # so that the role the worker sets itself is undone after the test
     monkeypatch.delenv("ZELQORA_ROLE", raising=False)
     assert worker.resolve_role() == "worker"
     assert os.environ["ZELQORA_ROLE"] == "worker"
