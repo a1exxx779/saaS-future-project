@@ -7,7 +7,7 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qs
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import PlainTextResponse, RedirectResponse, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -44,6 +44,8 @@ from app.models.schemas import (
     OrgOidcVerifyRequest,
     OrgSamlConfigUpdate,
     OrgSecurityUpdate,
+    PasswordForgotRequest,
+    PasswordResetRequest,
     RefreshTokenRequest,
     SamlExchangeRequest,
     SamlStartRequest,
@@ -71,6 +73,12 @@ from app.services.org_admin_service import (
     update_org_member_service,
 )
 from app.services.organizations import UNKNOWN_ACCOUNT_ORG_ID
+from app.services.password_reset import (
+    email_password_changed,
+    email_reset_link,
+    require_reset_email,
+    reset_password,
+)
 from app.services.plans import plan_view, require_room_for_invite
 from app.services.saml_service import (
     SamlError,
@@ -86,6 +94,7 @@ from app.services.saml_service import (
     start_saml_login,
     validate_return_origin,
 )
+from app.services.sessions import is_current_session, session_claims, session_version
 from app.services.signup import (
     INVITE_EMAILED,
     awaits_confirmation,
@@ -119,7 +128,7 @@ def _user_response(user: UserDB) -> UserResponse:
 
 
 def _issue_session(user: UserDB) -> TokenResponse:
-    claims = {"sub": user.id, "email": user.email, "org_id": user.org_id, "role": user.role or "viewer"}
+    claims = session_claims(user)
     return TokenResponse(
         access_token=create_access_token(data=claims),
         refresh_token=create_refresh_token(data=claims),
@@ -130,7 +139,7 @@ def _issue_session(user: UserDB) -> TokenResponse:
 def _issue_mfa_token(user: UserDB, token_type: str) -> str:
     # Only /auth/mfa/* accepts these: get_current_user rejects any token_type other than "access".
     return create_access_token(
-        data={"sub": user.id, "org_id": user.org_id, "token_type": token_type},
+        data={"sub": user.id, "org_id": user.org_id, "sv": session_version(user), "token_type": token_type},
         expires_delta=timedelta(seconds=MFA_TOKEN_TTL_SECONDS),
     )
 
@@ -256,7 +265,7 @@ def _resolve_user_from_payload(payload: dict | None, db: Session) -> UserDB | No
     if is_token_revoked(payload.get("jti"), db):
         return None
     user = db.query(UserDB).filter(UserDB.id == payload["sub"]).first()
-    if not user or user.is_active is False:
+    if not user or user.is_active is False or not is_current_session(payload, user):
         return None
     return user
 
@@ -353,6 +362,28 @@ def confirm_registration(req: SignupConfirmRequest, request: Request, db: Sessio
     return _signed_up(db, confirm_signup(db, pending), request, ", email_confirmed=true")
 
 
+@router.post("/password/forgot", status_code=status.HTTP_202_ACCEPTED)
+def forgot_password(req: PasswordForgotRequest, request: Request, tasks: BackgroundTasks):
+    """Emails a link to choose a new password, if the address has an account. The answer doesn't tell whether it has."""
+    email = req.email.strip().lower()
+    if not is_email_address(email):
+        raise HTTPException(status_code=400, detail="That isn't a valid email address.")
+    require_reset_email()
+    tasks.add_task(email_reset_link, email, get_client_ip(request))
+    return {"message": "If this address has an account, an email is on its way."}
+
+
+@router.post("/password/reset")
+def choose_new_password(req: PasswordResetRequest, request: Request, tasks: BackgroundTasks, db: Session = Depends(get_db)):
+    """Sets a new password with the token of the emailed link, and ends every session of the account. It starts none: the
+    user signs in afterwards, with their second factor if they have one."""
+    client_ip = get_client_ip(request)
+    user = reset_password(db, token=req.token, password=req.password, client_ip=client_ip)
+    _clear_login_failures(_build_login_lock_key(user.email, client_ip))
+    tasks.add_task(email_password_changed, user.email)
+    return {"email": user.email}
+
+
 @router.post("/login", response_model=LoginResponse)
 def login_user(req: UserLogin, request: Request, db: Session = Depends(get_db)):
     email_key = req.email.lower().strip()
@@ -438,13 +469,7 @@ def login_user(req: UserLogin, request: Request, db: Session = Depends(get_db)):
 @router.post("/stream-token")
 def issue_stream_token(user: UserDB = Depends(require_current_user)):
     """Issues a short-lived (<=5m) scoped token for SSE/WebSocket query-string connections."""
-    claims = {
-        "sub": user.id,
-        "email": user.email,
-        "org_id": user.org_id,
-        "role": user.role or "viewer",
-    }
-    stream_tok = create_stream_token(data=claims, expires_seconds=STREAM_TOKEN_EXPIRE_SECONDS)
+    stream_tok = create_stream_token(data=session_claims(user), expires_seconds=STREAM_TOKEN_EXPIRE_SECONDS)
     return {"stream_token": stream_tok, "expires_in": STREAM_TOKEN_EXPIRE_SECONDS}
 
 
@@ -465,6 +490,8 @@ def refresh_access_token(body: RefreshTokenRequest, db: Session = Depends(get_db
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Your account has been suspended by an organization administrator.",
         )
+    if not is_current_session(payload, user):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Refresh token has been revoked.")
 
     if (
         not user.mfa_enabled

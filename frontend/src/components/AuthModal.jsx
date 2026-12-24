@@ -24,6 +24,9 @@ export default function AuthModal({ onClose, onAuthSuccess, emailLink = null }) 
   // Signing up with a password: 'check-email' after the form, 'confirm' after the link in the email.
   const [signUpStep, setSignUpStep] = useState(emailLink?.kind === 'confirm' ? 'confirm' : null);
   const [resent, setResent] = useState(false);
+  // A forgotten password: 'ask' for the link, 'sent', then 'choose' a new one after the link in the email.
+  const [resetStep, setResetStep] = useState(emailLink?.kind === 'reset' ? 'choose' : null);
+  const [passwordChanged, setPasswordChanged] = useState(false);
   const [ssoOrgId, setSsoOrgId] = useState(() => localStorage.getItem('zelqora_oidc_org') || 'org-default');
   const [showSsoForm, setShowSsoForm] = useState(false);
   const [ssoProviderInfo, setSsoProviderInfo] = useState(null);
@@ -186,6 +189,49 @@ export default function AuthModal({ onClose, onAuthSuccess, emailLink = null }) 
     setIsLogin(toLogin);
     setErrorMsg('');
     setResent(false);
+  };
+
+  const goToResetStep = (step) => {
+    setResetStep(step);
+    setPassword('');
+    setErrorMsg('');
+    setPasswordChanged(false);
+  };
+
+  // Both steps of a forgotten password: true when the server accepted the request.
+  const postReset = async (path, body) => {
+    setErrorMsg('');
+    setSubmitting(true);
+    try {
+      const res = await apiFetch(path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(formatApiError(data.detail) || 'That did not work. Try again.');
+      return data;
+    } catch (err) {
+      setErrorMsg(err.message);
+      return null;
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleAskForReset = async (e) => {
+    e.preventDefault();
+    if (await postReset('/api/v1/auth/password/forgot', { email })) goToResetStep('sent');
+  };
+
+  const handleChoosePassword = async (e) => {
+    e.preventDefault();
+    const data = await postReset('/api/v1/auth/password/reset', { token: emailLink.token, password });
+    if (!data) return;
+    goToResetStep(null);
+    setIsLogin(true);
+    setEmail(data.email || '');
+    setPasswordChanged(true);
   };
 
   const handleConfirmEmail = async (e) => {
@@ -394,6 +440,94 @@ export default function AuthModal({ onClose, onAuthSuccess, emailLink = null }) 
     );
   }
 
+  if (resetStep === 'ask') {
+    return (
+      <Modal onClose={onClose} title="Reset Your Password" maxWidth="440px">
+        {errorMsg && <div role="alert" className="zq-auth-error">{errorMsg}</div>}
+        <form onSubmit={handleAskForReset}>
+          <p className="zq-auth-text">Enter your account&apos;s email address. We&apos;ll send you a link to choose a new password.</p>
+          <div className="form-group">
+            <label className="form-label" htmlFor="reset-email">Email Address</label>
+            <input
+              id="reset-email"
+              type="email"
+              className="form-input"
+              autoComplete="username"
+              autoFocus
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+            />
+          </div>
+          <div className="zq-sso-actions">
+            <button type="button" className="btn btn-secondary" onClick={() => goToResetStep(null)} disabled={submitting}>
+              Back to sign in
+            </button>
+            <button type="submit" className="btn btn-primary" disabled={submitting}>
+              <Mail size={16} aria-hidden="true" /> {submitting ? 'Sending...' : 'Send link'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+    );
+  }
+
+  if (resetStep === 'sent') {
+    return (
+      <Modal onClose={onClose} title="Check Your Email" maxWidth="440px">
+        <p className="zq-auth-text">
+          If <strong>{email}</strong> has an account, an email is on its way. Its link works once, for an hour.
+        </p>
+        <p className="zq-auth-text">Nothing there after a few minutes? Check your spam folder and the address.</p>
+        <div className="zq-sso-actions">
+          <button type="button" className="btn btn-secondary" onClick={() => goToResetStep('ask')}>
+            Try again
+          </button>
+          <button type="button" className="btn btn-primary" onClick={() => goToResetStep(null)}>
+            Back to sign in
+          </button>
+        </div>
+      </Modal>
+    );
+  }
+
+  if (resetStep === 'choose') {
+    return (
+      <Modal onClose={onClose} title="Choose a New Password" maxWidth="440px">
+        {errorMsg && <div role="alert" className="zq-auth-error">{errorMsg}</div>}
+        <form onSubmit={handleChoosePassword}>
+          <div className="form-group">
+            <label className="form-label" htmlFor="reset-password">New password</label>
+            <input
+              id="reset-password"
+              type="password"
+              className="form-input"
+              autoComplete="new-password"
+              autoFocus
+              minLength={12}
+              maxLength={72}
+              aria-describedby="reset-password-rules"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+            />
+            <p id="reset-password-rules" className="zq-auth-text">
+              At least 12 characters. Changing it signs you out on every device.
+            </p>
+          </div>
+          <div className="zq-sso-actions">
+            <button type="button" className="btn btn-secondary" onClick={() => goToResetStep(null)} disabled={submitting}>
+              Back to sign in
+            </button>
+            <button type="submit" className="btn btn-primary" disabled={submitting}>
+              <ShieldCheck size={16} aria-hidden="true" /> {submitting ? 'Saving...' : 'Change password'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+    );
+  }
+
   return (
     <Modal
       onClose={onClose}
@@ -489,6 +623,10 @@ export default function AuthModal({ onClose, onAuthSuccess, emailLink = null }) 
           </div>
         )}
 
+        {passwordChanged && isLogin && (
+          <p className="zq-auth-text" role="status">Your password was changed. Sign in with the new one.</p>
+        )}
+
         {invited && !isLogin && (
           <p className="zq-auth-text">You were invited to an organization. Choose your name and password to join it.</p>
         )}
@@ -551,6 +689,11 @@ export default function AuthModal({ onClose, onAuthSuccess, emailLink = null }) 
               <p style={{ fontSize: 'var(--text-2xs)', color: 'var(--text-muted)', marginTop: '6px' }}>
                 At least 12 characters. Common or repetitive passwords are rejected.
               </p>
+            )}
+            {isLogin && (
+              <button type="button" className="zq-auth-link" onClick={() => goToResetStep('ask')} disabled={submitting}>
+                Forgot password?
+              </button>
             )}
           </div>
 

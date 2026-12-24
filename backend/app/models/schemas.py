@@ -38,6 +38,17 @@ class SignupConfirmRequest(BaseModel):
     password: str = Field(min_length=1, max_length=200)
 
 
+class PasswordForgotRequest(BaseModel):
+    email: str = Field(min_length=1, max_length=320)
+
+
+class PasswordResetRequest(BaseModel):
+    """The token in the emailed link and the new password, which is checked against the account's address too."""
+
+    token: str = Field(min_length=1, max_length=4000)
+    password: str = Field(min_length=1, max_length=200)
+
+
 class OrgInviteCreate(BaseModel):
     email: Optional[str] = None
     role: str = "viewer"

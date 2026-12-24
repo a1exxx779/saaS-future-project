@@ -81,6 +81,8 @@ export default function AuditPage({ triggerToast }) {
               <option value="">All Actions</option>
               <option value="AUTH_LOGIN">AUTH_LOGIN</option>
               <option value="AUTH_REGISTER">AUTH_REGISTER</option>
+              <option value="AUTH_PASSWORD_RESET_REQUEST">AUTH_PASSWORD_RESET_REQUEST</option>
+              <option value="AUTH_PASSWORD_RESET">AUTH_PASSWORD_RESET</option>
               <option value="AUTH_OIDC_LOGIN">AUTH_OIDC_LOGIN</option>
               <option value="ORG_OIDC_CONFIG_UPDATE">ORG_OIDC_CONFIG_UPDATE</option>
               <option value="AUTH_SAML_LOGIN">AUTH_SAML_LOGIN</option>

@@ -1298,6 +1298,17 @@ body {
   overflow-wrap: anywhere;
 }
 
+.zq-auth-link {
+  align-self: flex-start;
+  background: none;
+  border: 0;
+  color: var(--color-cyan-400);
+  cursor: pointer;
+  font-size: var(--text-sm);
+  padding: 4px 0;
+  text-decoration: underline;
+}
+
 .zq-invite-delivery {
   margin: 6px 0 0;
 }

@@ -258,7 +258,7 @@ def _send_confirmation(db: Session, req: UserRegister, email: str, invite_id: Op
         subject = "You already have a ZELQORA account"
         body = (
             "Somebody signed up to ZELQORA with this email address, but it already has an account.\n\n"
-            f"If it was you, sign in with it instead:\n\n{sp_base_url()}\n\n"
+            f"If it was you, sign in with it instead, or choose \"Forgot password?\" there:\n\n{sp_base_url()}\n\n"
             "If it wasn't you, there is nothing to do: your account hasn't changed.\n"
         )
     else:

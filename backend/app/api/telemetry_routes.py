@@ -63,6 +63,7 @@ from app.services.remediation_policy import (
 )
 from app.services.remediation_preview import dry_run_tasks, record_dry_run_result
 from app.services.runbooks import parse_steps, proposal_view, propose_runbook_for_issue
+from app.services.sessions import session_version
 from app.services.stale_fixes import expire_stale_fixes, expired_event, target_revision_for
 from app.services.trivy_operator import TrivyOperatorSummary
 from app.services.usage import drop_estimated_usage, usage_percent
@@ -376,15 +377,15 @@ broadcaster = EventBroadcaster()
 STREAM_ACCOUNT_CHECK_SECONDS = 15
 
 
-def _may_keep_streaming(user_id: str, org_id: str) -> bool:
+def _may_keep_streaming(user_id: str, org_id: str, opened_at_version: int) -> bool:
     try:
         with SessionLocal() as db:
-            row = db.query(UserDB.is_active, UserDB.org_id).filter(UserDB.id == user_id).first()
+            row = db.query(UserDB.is_active, UserDB.org_id, UserDB.session_version).filter(UserDB.id == user_id).first()
     except SQLAlchemyError as exc:
         # The stream ends and the browser opens a new one, which is checked again.
         logging.getLogger(__name__).warning("Ending a live stream: its account couldn't be checked (%s)", type(exc).__name__)
         return False
-    return row is not None and row[0] is not False and row[1] == org_id
+    return row is not None and row[0] is not False and row[1] == org_id and row[2] == opened_at_version
 
 
 # Real-Time Server-Sent Events (SSE) Telemetry Stream
@@ -394,7 +395,7 @@ async def stream_live_telemetry_events(
     user: UserDB = Depends(require_stream_user),
 ):
     """Server-Sent Events (SSE) stream of real-time, org-scoped cluster telemetry updates."""
-    user_org_id, user_id = user.org_id, getattr(user, "id", None)
+    user_org_id, user_id, opened_at_version = user.org_id, getattr(user, "id", None), session_version(user)
     queue = broadcaster.subscribe()
 
     async def event_generator():
@@ -414,9 +415,10 @@ async def stream_live_telemetry_events(
             while True:
                 if max_events and count >= max_events:
                     break
-                # The token was checked when the stream opened; a user suspended or removed since then loses it too.
+                # The token was checked when the stream opened; a user suspended or removed since then, or whose
+                # password changed, loses it too.
                 if time.monotonic() - checked_at >= STREAM_ACCOUNT_CHECK_SECONDS:
-                    if not await run_in_threadpool(_may_keep_streaming, user_id, user_org_id):
+                    if not await run_in_threadpool(_may_keep_streaming, user_id, user_org_id, opened_at_version):
                         break
                     checked_at = time.monotonic()
                 try:
