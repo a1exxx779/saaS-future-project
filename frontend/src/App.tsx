@@ -199,6 +199,7 @@ export default function App() {
         setRetentionDays={setRetentionDays}
         handlePurgeMetrics={handlePurgeMetrics}
         onBackupRestored={fetchClusters}
+        onSessionRenewed={session.renewed}
         triggerToast={triggerToast}
       />
     ),

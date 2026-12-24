@@ -147,6 +147,7 @@ The API can send OpenTelemetry traces of its requests and database queries to an
 - **Forgot password?** on the sign-in dialog emails a link that works once, for an hour, to choose a new password. That signs the account out everywhere, and a second factor is still needed to sign in. The answer doesn't tell whether the address has an account. An account that uses single sign-on gets no link while its organization's single sign-on is on, and a suspended one gets none; the email says so. At most 5 of these emails an hour go to one account.
 - Accounts that existed before, and people who join through OIDC, SAML or SCIM, have nothing to confirm.
 - This needs a mail server (`SMTP_HOST`, `SMTP_FROM` and the other settings under [Outbound alerts](#outbound-alerts)) and the service's public address (`SAML_SP_BASE_URL`), which the links open. Without a mail server, development creates accounts at once, and every other environment refuses to sign anybody up.
+- A signed-in user changes their password on the **Settings** page, with the current one. This device stays signed in, every other one is signed out, and the user gets an email about it when a mail server is set. Five wrong passwords in five minutes lock it, and sign-in from that address, for a minute.
 - The operator can create accounts and set passwords without email, on the command line. It asks for the password (or reads it with `--password-stdin`):
   ```bash
   docker compose exec backend python -m app.manage_users create you@example.com                                  # admin of a new organization

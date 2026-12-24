@@ -122,6 +122,7 @@ SELF_CHECKED = {
 VIEWER_MUTATIONS = {
     ("POST", "/api/v1/auth/logout"): "own session",
     ("POST", "/api/v1/auth/stream-token"): "own short-lived token for the event stream",
+    ("POST", "/api/v1/auth/password/change"): "own password, after checking the current one",
     ("POST", "/api/v1/auth/mfa/setup"): "own MFA",
     ("POST", "/api/v1/auth/mfa/enable"): "own MFA",
     ("POST", "/api/v1/auth/mfa/disable"): "own MFA",

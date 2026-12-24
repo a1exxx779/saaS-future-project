@@ -1,4 +1,5 @@
-"""Forgotten passwords and ending an account's sessions (roadmap item 31, part B), against a local SMTP server."""
+"""Forgotten passwords, changing a known one, and ending an account's sessions, against a local SMTP server (roadmap
+item 31, part B)."""
 
 import io
 import sqlite3
@@ -288,6 +289,76 @@ def test_the_new_password_follows_the_rules(client, smtp, user):
         res = _reset(client, token, bad)
         assert res.status_code == 422 and isinstance(res.json()["detail"], str)
     assert _reset(client, token).status_code == 200  # the link is still good
+
+
+# --- a signed-in user changes it --------------------------------------------------------------------------------
+
+
+def _change_password(client, token, current=OLD, password=NEW):
+    body = {"current_password": current, "password": password}
+    return client.post("/api/v1/auth/password/change", json=body, headers={"Authorization": f"Bearer {token}"})
+
+
+def test_changing_the_password_keeps_this_device_and_ends_the_others(client, smtp, user):
+    here, elsewhere = _login(client, user).json(), _login(client, user).json()
+    link = _link(client, smtp, user)
+    res = _change_password(client, here["access_token"])
+    assert res.status_code == 200 and res.json()["user"]["email"] == user.email
+    assert _me(client, res.json()["access_token"]) == 200
+    assert client.post("/api/v1/auth/refresh", json={"refresh_token": res.json()["refresh_token"]}).status_code == 200
+
+    for session in (here, elsewhere):
+        assert _me(client, session["access_token"]) == 401
+        assert client.post("/api/v1/auth/refresh", json={"refresh_token": session["refresh_token"]}).status_code == 401
+    assert _reset(client, link).status_code == 400  # a reset link sent before ends too
+    assert _login(client, user, OLD).status_code == 401 and _login(client, user, NEW).status_code == 200
+    message = smtp.to(user.email)[-1]
+    assert message["Subject"] == "Your ZELQORA password was changed"
+    assert "every other device" in message.get_content() and "somebody else knew your password" in message.get_content()
+    assert _audit(user, "AUTH_PASSWORD_CHANGE") == [(user.email, user.id, "SUCCESS", "sessions_ended=true")]
+
+
+def test_a_refused_change_changes_nothing(client, user):
+    token = _login(client, user).json()["access_token"]
+    assert client.post("/api/v1/auth/password/change", json={"current_password": OLD, "password": NEW}).status_code == 401
+    wrong = _change_password(client, token, current="Not-My-Password-31!")
+    assert (wrong.status_code, wrong.json()["detail"]) == (400, "That isn't your current password.")
+    for bad in ("short", "password1234", f"{user.email.split('@')[0]}-31!", OLD):
+        res = _change_password(client, token, password=bad)
+        assert res.status_code == 422 and isinstance(res.json()["detail"], str)
+    assert (_row(user).hashed_password, _row(user).session_version) == (OLD_HASH, 0)
+    assert _me(client, token) == 200
+    assert [a[2] for a in _audit(user, "AUTH_PASSWORD_CHANGE")] == ["FAILURE"]
+
+
+def test_a_stolen_session_cant_guess_the_password(client, user):
+    token = _login(client, user).json()["access_token"]
+    codes = [_change_password(client, token, current=f"Guess-Number-{n}-31!").status_code for n in range(6)]
+    assert codes == [400] * 5 + [429]
+    assert _change_password(client, token).status_code == 429  # the right one too, until the wait is over
+    assert _login(client, user).status_code == 429
+
+
+def test_single_sign_on_only_users_are_told_they_have_no_password(client):
+    user = _account(oidc_sub="s", oidc_issuer="https://idp.test")
+    token = create_access_token({"sub": user.id, "email": user.email, "org_id": user.org_id, "role": "admin", "sv": 0})
+    refused = _change_password(client, token, current="Whatever-This-Is-31!")
+    assert refused.status_code == 400 and "you have no password here" in refused.json()["detail"]
+
+
+def test_a_change_is_no_way_around_required_mfa(client, user):
+    """A session from before the organization required MFA can't be renewed: changing the password mustn't do it either."""
+    token = _login(client, user).json()["access_token"]
+    with SessionLocal() as db:
+        mfa_service.set_org_requires_mfa(db, user.org_id, True)
+    refused = _change_password(client, token)
+    assert refused.status_code == 403 and "requires MFA" in refused.json()["detail"]
+    assert _row(user).hashed_password == OLD_HASH
+
+
+def test_a_change_works_on_a_server_without_email(client, user):
+    token = _login(client, user).json()["access_token"]
+    assert _change_password(client, token).status_code == 200
 
 
 # --- sessions --------------------------------------------------------------------------------------------------
