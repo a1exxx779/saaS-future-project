@@ -103,7 +103,11 @@ class ObservabilityMiddleware(BaseHTTPMiddleware):
 #   push         agent telemetry pushes, per agent token (an agent pushes every 15 s: 4 a minute)
 #   push_ip      agent telemetry pushes from one IP, whatever the token: many agents can share a NAT address
 #   push_denied  pushes from one IP refused for a missing or invalid token; past this, that IP's pushes get 429
-DEFAULT_RATE_LIMITS = {"auth": 30, "api": 600, "push": 120, "push_ip": 6000, "push_denied": 30}
+#   scim         an identity provider's SCIM requests, per SCIM token
+#   scim_ip      SCIM requests from one IP, whatever the token: one provider serves many organizations from one address
+DEFAULT_RATE_LIMITS = {
+    "auth": 30, "api": 600, "push": 120, "push_ip": 6000, "push_denied": 30, "scim": 1500, "scim_ip": 6000,
+}
 RATE_LIMITS = dict(DEFAULT_RATE_LIMITS)
 RATE_LIMIT_WINDOW_SECONDS = 60
 
@@ -228,6 +232,12 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
 
         if "/telemetry/push" in path:
             return await self._dispatch_push(request, call_next, client_ip)
+        if path.startswith("/api/v1/scim/"):
+            token = (request.headers.get("authorization") or "").strip()
+            scim_key = "scim-" + hashlib.sha256(token.encode()).hexdigest()[:32]
+            if await self._hit(client_ip, "scim_ip") or await self._hit(scim_key, "scim"):
+                return _too_many_requests()
+            return await call_next(request)
 
         # /auth/saml/providers only says whether SAML is on, and the sign-in dialog asks while the organization is typed:
         # it doesn't use up the sign-in limit, which everyone behind one office address shares.

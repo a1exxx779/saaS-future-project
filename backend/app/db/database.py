@@ -149,6 +149,9 @@ def init_db():
                 if "oidc_sub" not in user_cols:
                     conn.execute(text("ALTER TABLE users ADD COLUMN oidc_sub VARCHAR"))
                     conn.execute(text("CREATE INDEX IF NOT EXISTS ix_users_oidc_sub ON users (oidc_sub)"))
+        if "scim_external_id" not in user_cols:  # migration 026
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE users ADD COLUMN scim_external_id VARCHAR"))
         mfa_cols = {
             "mfa_enabled": "BOOLEAN NOT NULL DEFAULT FALSE",  # FALSE works on SQLite and Postgres
             "mfa_secret_enc": "VARCHAR",
@@ -194,13 +197,14 @@ def _ensure_dev_organizations() -> None:
 
     from sqlalchemy import inspect
 
-    from app.db.models import OrganizationDB
+    from app.db.models import OrganizationDB, ScimTokenDB
     from app.services.organizations import SYSTEM_ORGANIZATIONS
 
     inspector = inspect(engine)
     if not inspector.has_table("users"):
         return
     OrganizationDB.__table__.create(bind=engine, checkfirst=True)
+    ScimTokenDB.__table__.create(bind=engine, checkfirst=True)  # migration 026
     has_plan = "plan" in {c["name"] for c in inspect(engine).get_columns("organizations")}
     with engine.begin() as conn:
         if not has_plan:  # migration 025

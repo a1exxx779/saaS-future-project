@@ -33,6 +33,7 @@ from app.db.models import (
     OrgInviteDB,
     RemediationActionDB,
     RunbookDB,
+    ScimTokenDB,
     UserDB,
     utc_now,
 )
@@ -243,7 +244,8 @@ def tenants():
                              expires_at=utc_now() + timedelta(days=1))
         export = AuditExportDB(org_id=org_a, name="qa", kind="webhook",
                                url_enc=encrypt_secret("https://siem.example.com/hook"), secret_enc=encrypt_secret("s"))
-        db.add_all([inc, dest, cfg, invite, export])
+        scim_token = ScimTokenDB(org_id=org_a, token_hash=uuid.uuid4().hex, token_hint="abcd")
+        db.add_all([inc, dest, cfg, invite, export, scim_token])
         db.commit()
         act = evaluate_and_queue_remediation(db, cluster_id, org_a, "web-1", "shop", "restart", reason="qa",
                                              respect_ai_toggle=False)
@@ -258,6 +260,8 @@ def tenants():
             "config_id": str(cfg.id),
             "invite_id": str(invite.id),
             "member_id": member_a.id,
+            "user_id": member_a.id,
+            "scim_token_id": scim_token.id,
         }
     return {"org_a": org_a, "org_b": org_b, "admin_a": admin_a, "token_a": token_a, "token_b": token_b,
             "viewer_b": viewer_b, "ids": ids}
@@ -353,8 +357,21 @@ def test_what_a_viewer_can_change_is_a_reviewed_list():
         if m in ("POST", "PUT", "PATCH", "DELETE") and (m, r.path) not in PUBLIC_ROUTES and _min_role(r) in (None, "viewer")
     }
     # The org/* routes check the admin role in their handlers (tested below); every other one is in the list.
-    unreviewed = sorted(k for k in open_to_viewers if k not in VIEWER_MUTATIONS and not k[1].startswith("/api/v1/org/"))
+    # The scim/* routes take a SCIM token and refuse every user's session (tested below).
+    unreviewed = sorted(
+        k for k in open_to_viewers if k not in VIEWER_MUTATIONS and not k[1].startswith(("/api/v1/org/", "/api/v1/scim/"))
+    )
     assert unreviewed == []
+
+
+def test_scim_routes_refuse_every_users_session(tenants):
+    """An identity provider's routes take only a SCIM token: not even the organization's own admin gets in."""
+    scim_routes = [(m, r) for m, r in ROUTES if r.path.startswith("/api/v1/scim/")]
+    assert len(scim_routes) >= 9
+    answers = {
+        f"{m} {r.path}": _call(m, _fill(r.path, tenants["ids"]), tenants["token_a"], json={}).status_code for m, r in scim_routes
+    }
+    assert set(answers.values()) == {401}, answers
 
 
 def test_org_administration_refuses_viewers_and_operators(tenants):
@@ -372,6 +389,9 @@ def test_org_administration_refuses_viewers_and_operators(tenants):
         ("GET", "/api/v1/org/sso/saml", None),
         ("GET", "/api/v1/org/sso/saml/metadata", None),
         ("PUT", "/api/v1/org/sso/saml", {"enabled": False}),
+        ("GET", "/api/v1/org/scim", None),
+        ("POST", "/api/v1/org/scim/tokens", None),
+        ("DELETE", f"/api/v1/org/scim/tokens/{ids['scim_token_id']}", None),
         ("GET", "/api/v1/org/export", None),
         ("POST", "/api/v1/org/import", {}),
     ]
@@ -395,7 +415,7 @@ def _snapshot(org_a: str) -> dict:
                 for row in db.query(model).filter(model.org_id == org_a).all()
             )
             for model in (ClusterDB, IncidentDB, RemediationActionDB, RunbookDB, AlertDestinationDB, AuditExportDB,
-                          IntegrationConfigDB, OrgInviteDB, UserDB)
+                          IntegrationConfigDB, OrgInviteDB, ScimTokenDB, UserDB)
         }
 
 

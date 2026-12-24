@@ -52,6 +52,23 @@ def _count_active_admins(db: Session, org_id: str, *, lock_rows: bool = False) -
     return sum(1 for r in rows if r.is_active is not False)
 
 
+def refuse_losing_last_admin(db: Session, member: UserDB, detail: str) -> None:
+    """Refuses (400) when `member`, about to be suspended, demoted or removed, is the only active admin left."""
+    if (member.role or "").lower() == "admin" and member.is_active is not False:
+        if _count_active_admins(db, member.org_id, lock_rows=True) <= 1:
+            raise HTTPException(status_code=400, detail=detail)
+
+
+def delete_member(db: Session, member: UserDB) -> None:
+    """Deletes an account and commits. The clusters it registered stay with the organization."""
+    # Detach owned clusters first and expire the ORM relationship so UserDB.clusters cascade='all, delete-orphan' never deletes org clusters
+    db.query(ClusterDB).filter(ClusterDB.owner_id == member.id).update({"owner_id": None}, synchronize_session=False)
+    db.flush()
+    db.expire(member, ["clusters"])
+    db.delete(member)
+    db.commit()
+
+
 def list_org_members_service(db: Session, *, actor: UserDB) -> dict[str, Any]:
     org_id = _require_org_admin(actor)
     rows = (
@@ -92,14 +109,8 @@ def update_org_member_service(
     if is_active is not None:
         new_active = bool(is_active)
 
-    was_active_admin = (member.role or "").lower() == "admin" and (member.is_active is not False)
-    will_be_active_admin = new_role == "admin" and new_active
-    if was_active_admin and not will_be_active_admin:
-        if _count_active_admins(db, org_id, lock_rows=True) <= 1:
-            raise HTTPException(
-                status_code=400,
-                detail="Cannot demote or suspend the last active admin of the organization.",
-            )
+    if not (new_role == "admin" and new_active):
+        refuse_losing_last_admin(db, member, "Cannot demote or suspend the last active admin of the organization.")
 
     prev_role = member.role
     prev_active = True if member.is_active is None else bool(member.is_active)
@@ -139,20 +150,9 @@ def remove_org_member_service(
     if not member:
         raise HTTPException(status_code=404, detail=f"Member '{member_id}' not found in organization.")
 
-    if (member.role or "").lower() == "admin" and (member.is_active is not False):
-        if _count_active_admins(db, org_id, lock_rows=True) <= 1:
-            raise HTTPException(
-                status_code=400,
-                detail="Cannot remove the last active admin of the organization.",
-            )
-
+    refuse_losing_last_admin(db, member, "Cannot remove the last active admin of the organization.")
     member_email = member.email
-    # Detach owned clusters first and expire the ORM relationship so UserDB.clusters cascade='all, delete-orphan' never deletes org clusters
-    db.query(ClusterDB).filter(ClusterDB.owner_id == member.id).update({"owner_id": None}, synchronize_session=False)
-    db.flush()
-    db.expire(member, ["clusters"])
-    db.delete(member)
-    db.commit()
+    delete_member(db, member)
 
     record_audit_event(
         db,

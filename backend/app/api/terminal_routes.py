@@ -467,6 +467,14 @@ def _execute_sre_command_isolated(
         return execute_sre_command(command, cmd_db, cluster_id, org_id)
 
 
+def _is_active_admin(user_id: str, org_id: str) -> bool:
+    with SessionLocal() as db:
+        user = db.query(UserDB).filter(UserDB.id == user_id, UserDB.org_id == org_id).first()
+        return bool(
+            user and user.is_active is not False and ROLE_LEVELS.get((user.role or "viewer").lower(), 0) >= ROLE_LEVELS["admin"]
+        )
+
+
 @ws_router.websocket("/terminal/ws")
 async def terminal_websocket_endpoint(
     websocket: WebSocket,
@@ -476,6 +484,7 @@ async def terminal_websocket_endpoint(
     only the built-in read-only fleet commands, never a process on a host or pod. Token-verified, no idle DB pool hold."""
     authenticated = False
     ws_org_id: Optional[str] = None
+    ws_user_id: Optional[str] = None
     auth_header = websocket.headers.get("authorization", "")
     bearer_token = auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else None
     raw_token = bearer_token or token
@@ -492,6 +501,7 @@ async def terminal_websocket_endpoint(
                         if ROLE_LEVELS.get(user_role, 0) >= ROLE_LEVELS["admin"]:
                             authenticated = True
                             ws_org_id = user.org_id
+                            ws_user_id = user.id
 
     if not authenticated:
         await websocket.accept()
@@ -537,6 +547,17 @@ async def terminal_websocket_endpoint(
         except Exception as exc:
             logging.getLogger(__name__).debug("Terminal WebSocket heartbeat stopped: %s", exc)
 
+    async def end_if_no_longer_admin() -> bool:
+        """The token was checked when the console opened. Before each command, the account is checked again: a user
+        suspended, removed or demoted since then runs nothing more."""
+        if await asyncio.get_running_loop().run_in_executor(None, _is_active_admin, ws_user_id, ws_org_id):
+            return False
+        await websocket.send_text(
+            json.dumps({"type": "raw", "data": "\r\n\x1b[31m[SECURITY GUARD] Your access has ended.\x1b[0m\r\n"})
+        )
+        await websocket.close(code=1008)
+        return True
+
     heartbeat_task = asyncio.create_task(heartbeat_loop())
 
     try:
@@ -575,6 +596,8 @@ async def terminal_websocket_endpoint(
                     current_line = ""
                     continue
 
+                if await end_if_no_longer_admin():
+                    return
                 loop = asyncio.get_event_loop()
                 stdout, stderr, exit_code = await loop.run_in_executor(
                     None, _execute_sre_command_isolated, command_to_exec, None, ws_org_id
@@ -612,6 +635,8 @@ async def terminal_websocket_endpoint(
                         current_line = ""
                         continue
 
+                    if await end_if_no_longer_admin():
+                        return
                     loop = asyncio.get_event_loop()
                     stdout, stderr, exit_code = await loop.run_in_executor(
                         None, _execute_sre_command_isolated, trimmed_cmd, None, ws_org_id

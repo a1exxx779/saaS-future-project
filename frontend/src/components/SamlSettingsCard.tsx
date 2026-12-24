@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useId, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Check, Copy, Download, KeyRound, ShieldCheck } from 'lucide-react';
+import { Download, KeyRound, ShieldCheck } from 'lucide-react';
 import { apiFetch } from '../api/client';
 import type { OrgSamlConfig } from '../types/api';
+import CopyValue from './CopyValue';
 
 type Notify = (message: string, kind: 'success' | 'error' | 'info' | 'warning') => void;
 
@@ -28,30 +29,6 @@ function formFrom(config: OrgSamlConfig): Form {
     defaultRole: config.default_role,
     autoProvision: config.auto_provision,
   };
-}
-
-function CopyValue({ label, value }: { label: string; value: string }) {
-  const [copied, setCopied] = useState(false);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch {
-      setCopied(false);
-    }
-  };
-  return (
-    <div className="zq-saml-sp-row">
-      <div>
-        <div className="zq-saml-sp-label">{label}</div>
-        <code className="zq-saml-sp-value">{value}</code>
-      </div>
-      <button type="button" className="btn btn-secondary zq-saml-copy" onClick={copy} aria-label={`Copy ${label}`}>
-        {copied ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />} {copied ? 'Copied' : 'Copy'}
-      </button>
-    </div>
-  );
 }
 
 /** SAML single sign-on for the organization (admins only): what to give the identity provider, and its settings. */

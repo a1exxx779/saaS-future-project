@@ -1226,6 +1226,34 @@ body {
   resize: vertical;
 }
 
+.zq-scim-tokens {
+  list-style: none;
+  margin: 14px 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+  font-size: 0.84rem;
+}
+
+.zq-scim-tokens li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.zq-scim-tokens li > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.zq-scim-tokens li span {
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
 .zq-saml-certs {
   list-style: none;
   margin: 8px 0 0;

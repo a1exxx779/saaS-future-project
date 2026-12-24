@@ -85,6 +85,11 @@ export default function AuditPage({ triggerToast }) {
               <option value="ORG_OIDC_CONFIG_UPDATE">ORG_OIDC_CONFIG_UPDATE</option>
               <option value="AUTH_SAML_LOGIN">AUTH_SAML_LOGIN</option>
               <option value="ORG_SAML_CONFIG_UPDATE">ORG_SAML_CONFIG_UPDATE</option>
+              <option value="ORG_SCIM_TOKEN_CREATE">ORG_SCIM_TOKEN_CREATE</option>
+              <option value="ORG_SCIM_TOKEN_REVOKE">ORG_SCIM_TOKEN_REVOKE</option>
+              <option value="SCIM_USER_CREATE">SCIM_USER_CREATE</option>
+              <option value="SCIM_USER_UPDATE">SCIM_USER_UPDATE</option>
+              <option value="SCIM_USER_DELETE">SCIM_USER_DELETE</option>
               <option value="ORG_INVITE_CREATE">ORG_INVITE_CREATE</option>
               <option value="ORG_MEMBER_UPDATE">ORG_MEMBER_UPDATE</option>
               <option value="ORG_PLAN_CHANGED">ORG_PLAN_CHANGED</option>
