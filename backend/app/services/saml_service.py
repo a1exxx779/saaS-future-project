@@ -151,13 +151,14 @@ def _clean_org_id(org_id: str | None) -> str:
 
 
 def sp_base_url() -> str:
-    """The public address of this service (SAML_SP_BASE_URL), which identity providers send users back to."""
+    """The public address of this service (SAML_SP_BASE_URL), which identity providers send users back to and the
+    links in emails open."""
     raw = os.getenv("SAML_SP_BASE_URL", "").strip().rstrip("/")
     if not raw:
         if is_strict_environment():
             raise HTTPException(
                 status_code=503,
-                detail="SAML sign-in isn't set up on this server: the operator must set SAML_SP_BASE_URL.",
+                detail="This server's public address isn't set: the operator must set SAML_SP_BASE_URL.",
             )
         raw = "http://localhost:3000"
     parsed = urlparse(raw)

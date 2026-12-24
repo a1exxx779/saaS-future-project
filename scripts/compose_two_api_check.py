@@ -2,8 +2,12 @@
 
 Run by the CI compose smoke test against the compose `backend` service and a second API container:
 
-    python scripts/compose_two_api_check.py http://127.0.0.1:8000 http://127.0.0.1:8001
+    TWO_API_PASSWORD=... python scripts/compose_two_api_check.py http://127.0.0.1:8000 http://127.0.0.1:8001 <email>
 
+The account is made beforehand with `python -m app.manage_users create` in the container: the stack runs as production and
+has no mail server, so nobody can sign up.
+
+0. Signing up is refused, with the reason.
 1. A cluster view cached by API 1 is invalidated when API 2 creates or deletes the cluster: no stale reads.
 2. Failed logins counted by API 1 lock the account on API 2 too.
 """
@@ -11,6 +15,7 @@ Run by the CI compose smoke test against the compose `backend` service and a sec
 from __future__ import annotations
 
 import json
+import os
 import sys
 import urllib.error
 import urllib.request
@@ -42,12 +47,13 @@ def expect(condition: bool, message: str) -> None:
     print(f"ok: {message}")
 
 
-def main(api1: str, api2: str) -> None:
-    email = f"two-api-{uuid.uuid4().hex[:10]}@example.com"
-    password = "Two-Api-Check-" + uuid.uuid4().hex
-    status, reg = call(api1, "POST", "/api/v1/auth/register", {"email": email, "password": password})
-    expect(status == 200, f"registered a user on API 1 (HTTP {status})")
-    token = reg["access_token"]
+def main(api1: str, api2: str, email: str, password: str) -> None:
+    stranger = {"email": f"two-api-{uuid.uuid4().hex[:10]}@example.com", "password": "Two-Api-Check-" + uuid.uuid4().hex}
+    status, body = call(api1, "POST", "/api/v1/auth/register", stranger)
+    expect(status == 503 and "SMTP_HOST" in json.dumps(body), f"sign-up is refused without a mail server (HTTP {status})")
+    status, session = call(api1, "POST", "/api/v1/auth/login", {"email": email, "password": password})
+    expect(status == 200, f"the operator's account signed in on API 1 (HTTP {status})")
+    token = session["access_token"]
 
     # 1. The org's cluster list is cached by API 1, then API 2 adds a cluster.
     status, listing = call(api1, "GET", "/api/v1/clusters", token=token)
@@ -80,6 +86,6 @@ def main(api1: str, api2: str) -> None:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3:
-        sys.exit("usage: compose_two_api_check.py <api 1 base URL> <api 2 base URL>")
-    main(sys.argv[1].rstrip("/"), sys.argv[2].rstrip("/"))
+    if len(sys.argv) != 4 or not os.getenv("TWO_API_PASSWORD"):
+        sys.exit("usage: TWO_API_PASSWORD=... compose_two_api_check.py <api 1 base URL> <api 2 base URL> <email>")
+    main(sys.argv[1].rstrip("/"), sys.argv[2].rstrip("/"), sys.argv[3], os.environ["TWO_API_PASSWORD"])

@@ -267,7 +267,7 @@ def test_email_delivery_uses_the_operators_smtp_server(monkeypatch):
     monkeypatch.setenv("SMTP_PASSWORD", "p")
     server = MagicMock()
     server.__enter__.return_value = server
-    with patch("app.services.alerting.smtplib.SMTP", return_value=server) as smtp:
+    with patch("app.services.mailer.smtplib.SMTP", return_value=server) as smtp:
         ok, err = alerting._send_email("ops@example.com", Alert(
             org_id="o", cluster_id="c", cluster_name="prod\r\nBcc: x@evil.com", event="incident", severity="CRITICAL",
             issue_type="OOMKilled", summary="Pod api-0 OOMKilled", pod_name="api-0"), False)

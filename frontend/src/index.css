@@ -1291,6 +1291,31 @@ body {
   margin-top: 8px;
 }
 
+/* Sign-in dialog: confirming an email address (v4 item 31) */
+.zq-auth-text {
+  font-size: var(--text-sm);
+  margin: 0 0 12px;
+  overflow-wrap: anywhere;
+}
+
+.zq-invite-delivery {
+  margin: 6px 0 0;
+}
+
+.zq-auth-text:empty {
+  margin: 0;
+}
+
+.zq-auth-error {
+  background: rgba(var(--rgb-red-500), 0.15);
+  border: 1px solid rgba(var(--rgb-red-500), 0.3);
+  border-radius: 8px;
+  color: var(--color-red-300);
+  font-size: var(--text-sm);
+  margin-bottom: 16px;
+  padding: 10px 14px;
+}
+
 /* Runbooks page: the step builder and the list (v4 item 20) */
 .zq-runbook-fieldset {
   border: 0;

@@ -31,6 +31,13 @@ class UserRegister(BaseModel):
         return v
 
 
+class SignupConfirmRequest(BaseModel):
+    """The token in the emailed link and the password chosen at sign-up."""
+
+    token: str = Field(min_length=1, max_length=200)
+    password: str = Field(min_length=1, max_length=200)
+
+
 class OrgInviteCreate(BaseModel):
     email: Optional[str] = None
     role: str = "viewer"
@@ -123,7 +130,8 @@ class TokenResponse(BaseModel):
 class LoginResponse(BaseModel):
     """Either a full session (access_token + user) or an MFA step: `mfa_required` (enter a code) or
     `mfa_enrollment_required` (the org requires MFA; enroll first). `mfa_token` is a 5-minute token that
-    only the /auth/mfa/* endpoints accept."""
+    only the /auth/mfa/* endpoints accept. After a sign-up, `email_confirmation_required` says that nothing is created
+    until the link in the email is used."""
 
     access_token: Optional[str] = None
     refresh_token: Optional[str] = None
@@ -133,6 +141,7 @@ class LoginResponse(BaseModel):
     mfa_enrollment_required: bool = False
     mfa_token: Optional[str] = None
     mfa_token_expires_in: Optional[int] = None
+    email_confirmation_required: bool = False
 
 
 class MfaVerifyRequest(BaseModel):

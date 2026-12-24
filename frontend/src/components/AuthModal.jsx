@@ -1,16 +1,29 @@
 import React, { useState, useEffect } from 'react';
-import { ShieldCheck, KeyRound } from 'lucide-react';
+import { ShieldCheck, KeyRound, Mail } from 'lucide-react';
 import Modal from './Modal';
 import { apiFetch } from '../api/client';
 import { newSamlChallenge } from '../api/samlSignIn';
 import MfaEnrollment, { formatApiError } from './MfaEnrollment';
 
-export default function AuthModal({ onClose, onAuthSuccess }) {
-  const [isLogin, setIsLogin] = useState(true);
-  const [email, setEmail] = useState('');
+/**
+ * Sign-in and sign-up. `emailLink` is the link from an email the app was opened with: the dialog starts at its step.
+ *
+ * @param {{
+ *   onClose: () => void,
+ *   onAuthSuccess: (user: any, token: string) => void,
+ *   emailLink?: import('../hooks/useEmailLink').EmailLink | null,
+ * }} props
+ */
+export default function AuthModal({ onClose, onAuthSuccess, emailLink = null }) {
+  const invited = emailLink?.kind === 'invite';
+  const [isLogin, setIsLogin] = useState(!invited);
+  const [email, setEmail] = useState(invited ? emailLink.email : '');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
-  const [inviteToken, setInviteToken] = useState('');
+  const [inviteToken, setInviteToken] = useState(invited ? emailLink.token : '');
+  // Signing up with a password: 'check-email' after the form, 'confirm' after the link in the email.
+  const [signUpStep, setSignUpStep] = useState(emailLink?.kind === 'confirm' ? 'confirm' : null);
+  const [resent, setResent] = useState(false);
   const [ssoOrgId, setSsoOrgId] = useState(() => localStorage.getItem('zelqora_oidc_org') || 'org-default');
   const [showSsoForm, setShowSsoForm] = useState(false);
   const [ssoProviderInfo, setSsoProviderInfo] = useState(null);
@@ -46,8 +59,12 @@ export default function AuthModal({ onClose, onAuthSuccess }) {
     onClose();
   };
 
-  // Login/register either return a session or ask for an MFA step first.
+  // Login/register either return a session or ask for an MFA step or a confirmed address first.
   const handleAuthResponse = (data) => {
+    if (data.email_confirmation_required) {
+      setSignUpStep('check-email');
+      return;
+    }
     if (data.mfa_required && data.mfa_token) {
       setMfaCode('');
       setMfaStep({ kind: 'challenge', token: data.mfa_token });
@@ -164,6 +181,42 @@ export default function AuthModal({ onClose, onAuthSuccess }) {
     samlProviderInfo?.enabled ? `${samlProviderInfo.provider_name || 'SAML SSO'} (SAML)` : null,
   ].filter(Boolean);
 
+  const leaveSignUpStep = (toLogin) => {
+    setSignUpStep(null);
+    setIsLogin(toLogin);
+    setErrorMsg('');
+    setResent(false);
+  };
+
+  const handleConfirmEmail = async (e) => {
+    e.preventDefault();
+    setErrorMsg('');
+    setSubmitting(true);
+    try {
+      const res = await apiFetch('/api/v1/auth/register/confirm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: emailLink.token, password }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(formatApiError(data.detail) || 'The address could not be confirmed.');
+      }
+      leaveSignUpStep(true); // the link is used up: an MFA step that ends goes back to signing in
+      handleAuthResponse(data);
+    } catch (err) {
+      setErrorMsg(err.message);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  // Signing up again with the same details sends another email.
+  const handleResend = async (e) => {
+    setResent(false);
+    setResent(await handleSubmit(e));
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setErrorMsg('');
@@ -186,8 +239,10 @@ export default function AuthModal({ onClose, onAuthSuccess }) {
         throw new Error(formatApiError(data.detail) || "Authentication failed.");
       }
       handleAuthResponse(data);
+      return true;
     } catch (err) {
       setErrorMsg(err.message);
+      return false;
     } finally {
       setSubmitting(false);
     }
@@ -277,6 +332,64 @@ export default function AuthModal({ onClose, onAuthSuccess }) {
             />
           </>
         )}
+      </Modal>
+    );
+  }
+
+  if (signUpStep === 'check-email') {
+    return (
+      <Modal onClose={onClose} title="Check Your Email" maxWidth="440px">
+        {errorMsg && <div role="alert" className="zq-auth-error">{errorMsg}</div>}
+        <p className="zq-auth-text">
+          We sent an email to <strong>{email}</strong>. Open the link in it to finish creating your account. It works
+          once, for 24 hours.
+        </p>
+        <p className="zq-auth-text">Nothing there? Check your spam folder, or send it again.</p>
+        <p className="zq-auth-text" role="status">{resent ? 'Sent again.' : ''}</p>
+        <div className="zq-sso-actions">
+          <button type="button" className="btn btn-secondary" onClick={() => leaveSignUpStep(false)} disabled={submitting}>
+            Change address
+          </button>
+          <button type="button" className="btn btn-primary" onClick={handleResend} disabled={submitting}>
+            <Mail size={16} aria-hidden="true" /> {submitting ? 'Sending...' : 'Send again'}
+          </button>
+        </div>
+      </Modal>
+    );
+  }
+
+  if (signUpStep === 'confirm') {
+    return (
+      <Modal onClose={onClose} title="Confirm Your Email" maxWidth="440px">
+        {errorMsg && <div role="alert" className="zq-auth-error">{errorMsg}</div>}
+        <form onSubmit={handleConfirmEmail}>
+          <p className="zq-auth-text">
+            Enter the password you chose when you signed up. This creates your account and signs you in. If you
+            don&apos;t remember it, sign up again with the same address.
+          </p>
+          <div className="form-group">
+            <label className="form-label" htmlFor="confirm-email-password">Password</label>
+            <input
+              id="confirm-email-password"
+              type="password"
+              className="form-input"
+              autoComplete="current-password"
+              autoFocus
+              maxLength={200}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+            />
+          </div>
+          <div className="zq-sso-actions">
+            <button type="button" className="btn btn-secondary" onClick={() => leaveSignUpStep(true)} disabled={submitting}>
+              Back to sign in
+            </button>
+            <button type="submit" className="btn btn-primary" disabled={submitting}>
+              <ShieldCheck size={16} aria-hidden="true" /> {submitting ? 'Confirming...' : 'Confirm and sign in'}
+            </button>
+          </div>
+        </form>
       </Modal>
     );
   }
@@ -376,6 +489,10 @@ export default function AuthModal({ onClose, onAuthSuccess }) {
           </div>
         )}
 
+        {invited && !isLogin && (
+          <p className="zq-auth-text">You were invited to an organization. Choose your name and password to join it.</p>
+        )}
+
         <form onSubmit={handleSubmit}>
           {!isLogin && (
             <>
@@ -390,16 +507,18 @@ export default function AuthModal({ onClose, onAuthSuccess }) {
                   required
                 />
               </div>
-              <div className="form-group">
-                <label className="form-label">Organization Invite Token <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(optional)</span></label>
-                <input 
-                  type="text" 
-                  className="form-input" 
-                  placeholder="zq_inv_... (leave blank for new org)" 
-                  value={inviteToken}
-                  onChange={(e) => setInviteToken(e.target.value)}
-                />
-              </div>
+              {!invited && (
+                <div className="form-group">
+                  <label className="form-label">Organization Invite Token <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(optional)</span></label>
+                  <input 
+                    type="text" 
+                    className="form-input" 
+                    placeholder="zq_inv_... (leave blank for new org)" 
+                    value={inviteToken}
+                    onChange={(e) => setInviteToken(e.target.value)}
+                  />
+                </div>
+              )}
             </>
           )}
 

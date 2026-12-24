@@ -164,6 +164,11 @@ def init_db():
             with engine.begin() as conn:
                 for col in missing_mfa:
                     conn.execute(text(f"ALTER TABLE users ADD COLUMN {col} {mfa_cols[col]}"))
+    if inspector.has_table("org_invites"):
+        if "email_token_hash" not in {c["name"] for c in inspector.get_columns("org_invites")}:  # migration 027
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE org_invites ADD COLUMN email_token_hash VARCHAR"))
+                conn.execute(text("CREATE UNIQUE INDEX ix_org_invites_email_token_hash ON org_invites (email_token_hash)"))
     if inspector.has_table("incident_memories"):
         mem_cols = {c["name"] for c in inspector.get_columns("incident_memories")}
         if "org_id" not in mem_cols:
@@ -197,7 +202,7 @@ def _ensure_dev_organizations() -> None:
 
     from sqlalchemy import inspect
 
-    from app.db.models import OrganizationDB, ScimTokenDB
+    from app.db.models import OrganizationDB, PendingSignupDB, ScimTokenDB
     from app.services.organizations import SYSTEM_ORGANIZATIONS
 
     inspector = inspect(engine)
@@ -205,6 +210,7 @@ def _ensure_dev_organizations() -> None:
         return
     OrganizationDB.__table__.create(bind=engine, checkfirst=True)
     ScimTokenDB.__table__.create(bind=engine, checkfirst=True)  # migration 026
+    PendingSignupDB.__table__.create(bind=engine, checkfirst=True)  # migration 027
     has_plan = "plan" in {c["name"] for c in inspect(engine).get_columns("organizations")}
     with engine.begin() as conn:
         if not has_plan:  # migration 025
