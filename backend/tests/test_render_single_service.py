@@ -294,6 +294,7 @@ def test_the_blueprint_costs_nothing_and_holds_no_secret(blueprint):
         assert env[key] == {"key": key, "generateValue": True}
     assert env["FIRST_ADMIN_EMAIL"] == {"key": "FIRST_ADMIN_EMAIL", "sync": False}
     assert env["ENVIRONMENT"]["value"] == "production"
+    assert env["SIGNUP_INVITE_ONLY"]["value"] == "true"
     assert env["KUBECONFIG_CLUSTERS_ENABLED"]["value"] == "false"
     for path in (service["dockerfilePath"], *(p.removesuffix("/**") for p in service["buildFilter"]["paths"])):
         assert (REPO / path).exists(), path

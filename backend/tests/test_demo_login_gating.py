@@ -15,7 +15,7 @@ def test_demo_login_offered_in_dev_environments(monkeypatch, env):
     with TestClient(app) as client:
         res = client.get("/api/v1/auth/options")
     assert res.status_code == 200
-    assert res.json() == {"demo_login": True}
+    assert res.json() == {"demo_login": True, "invite_only": False}
 
 
 @pytest.mark.parametrize("env", ["production", "staging", "prod", "qa", "test"])
@@ -25,7 +25,7 @@ def test_demo_login_hidden_outside_dev(monkeypatch, env):
     with TestClient(app) as client:
         res = client.get("/api/v1/auth/options")
     assert res.status_code == 200
-    assert res.json() == {"demo_login": False}
+    assert res.json() == {"demo_login": False, "invite_only": False}
 
 
 def test_env_fallback_when_environment_unset(monkeypatch):

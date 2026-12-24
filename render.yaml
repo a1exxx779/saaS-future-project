@@ -40,6 +40,8 @@ services:
         value: production
       - key: ZELQORA_ROLE
         value: all # the API and the background work in one process, which needs no Redis
+      - key: SIGNUP_INVITE_ONLY
+        value: "true" # the address is public: only people somebody invited get an account
       - key: KUBECONFIG_CLUSTERS_ENABLED
         value: "false"
       # The free database has 256 MB of memory.

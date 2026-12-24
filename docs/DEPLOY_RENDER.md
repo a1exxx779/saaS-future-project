@@ -39,7 +39,13 @@ Render keeps both when it deploys again. Deleting the service deletes them.
 
 Without a mail server the first admin is the only account: nobody else can sign up, not even with an invite, and a forgotten password can't be reset. A trial with several people needs one.
 
-Choose a mail provider that accepts port 2525, and add these on the service's **Environment** page: `SMTP_HOST`, `SMTP_PORT` (`2525`), `SMTP_USERNAME`, `SMTP_PASSWORD` and `SMTP_FROM`.
+Choose a mail provider that accepts port 2525, and add these on the service's **Environment** page, then deploy: `SMTP_HOST`, `SMTP_PORT` (`2525`), `SMTP_USERNAME` and `SMTP_PASSWORD` (the login and key the provider gives you for SMTP, not your own sign-in), and `SMTP_FROM` (a sender address you verified there).
+
+## Who can join
+
+Only people you invite: `render.yaml` sets `SIGNUP_INVITE_ONLY` to `true`, because anybody can find the address. Set up [email](#email) first, then create an invite on the **Organization** page with the person's address. They open the link they get and choose a password. Your organization is on the Free plan, which has room for 3 users.
+
+To let anybody sign up, each with an organization of their own, set it to `"false"` in `render.yaml`.
 
 ## Visitors' addresses
 

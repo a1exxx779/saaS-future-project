@@ -103,6 +103,7 @@ from app.services.signup import (
     confirm_signup,
     email_invite,
     find_pending,
+    invite_only,
     start_signup,
 )
 
@@ -869,8 +870,9 @@ def create_org_invite(
 @router.get("/options")
 def get_auth_options():
     """Public sign-in options for the login screen. The one-click demo admin (fixed, publicly known
-    credentials) is offered only in development; every other environment hides it."""
-    return {"demo_login": is_dev_environment()}
+    credentials) is offered only in development; every other environment hides it. With `invite_only`, signing up
+    needs an invite."""
+    return {"demo_login": is_dev_environment(), "invite_only": invite_only()}
 
 
 @router.get("/oidc/providers")

@@ -14,12 +14,16 @@ Somebody who opens an invite ZELQORA emailed has already shown the address is th
 the admin doesn't prove that, so the emailed link has its own.
 
 Without email, development creates the account at once and every other environment refuses to sign anybody up.
+
+With SIGNUP_INVITE_ONLY on, nobody signs up without an invite, so nobody starts an organization of their own; the operator
+still can (`app.manage_users`).
 """
 
 from __future__ import annotations
 
 import hashlib
 import logging
+import os
 import secrets
 import uuid
 from datetime import timedelta
@@ -54,11 +58,18 @@ INVITE_EMAILED = "emailed=true"  # in the audit entry of an emailed invite, whic
 # The one-click demo admin (AuthModal.jsx): its address has no mailbox, and only development offers it.
 DEMO_ADMIN_EMAIL = "admin@zelqora.io"
 
+_INVITE_ONLY = "Accounts here are by invitation only. Ask an admin of your organization to invite you."
 _ALREADY_EXISTS = "User with this email already exists."
 _LINK_INVALID = (
     "This confirmation link has expired or was already used. If you confirmed your address before, sign in. "
     "Otherwise, sign up again to get a new link."
 )
+
+
+def invite_only() -> bool:
+    """Whether signing up needs an invite (SIGNUP_INVITE_ONLY). A value that isn't clearly "no" counts as yes: a typo
+    must not open the server to everybody."""
+    return os.getenv("SIGNUP_INVITE_ONLY", "").strip().lower() not in ("", "0", "false", "no", "off")
 
 
 def _hash(token: str) -> str:
@@ -208,6 +219,8 @@ def start_signup(db: Session, req: UserRegister) -> Optional[UserDB]:
     """The new account, or None when a confirmation email was sent instead."""
     email = req.email.lower()
     invite, address_proven = _find_invite(db, req.invite_token, email)
+    if invite is None and invite_only():
+        raise _refuse(_INVITE_ONLY, status.HTTP_403_FORBIDDEN)
     by_email = smtp_settings() is not None and not (is_dev_environment() and email == DEMO_ADMIN_EMAIL)
     if not address_proven and not by_email and not is_dev_environment():
         raise _refuse(
@@ -297,6 +310,8 @@ def confirm_signup(db: Session, pending: PendingSignupDB) -> UserDB:
                 "Your address is right, but the invite you signed up with was used, revoked or has expired. "
                 "Ask for a new one, then sign up again."
             ) from exc
+    elif invite_only():  # signed up before the setting was turned on
+        raise _refuse(_INVITE_ONLY, status.HTTP_403_FORBIDDEN)
     # Deleting the row is what makes the link work once: of two requests, one deletes it.
     if db.query(PendingSignupDB).filter(PendingSignupDB.id == pending.id).delete(synchronize_session=False) != 1:
         db.rollback()
