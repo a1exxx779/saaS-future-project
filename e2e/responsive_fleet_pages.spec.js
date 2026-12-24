@@ -117,6 +117,25 @@ for (const width of [320, 375, 768]) {
       });
     }
 
+    test('choosing a namespace far down the list shows its details without moving the list', async ({ page }) => {
+      const names = Array.from({ length: 30 }, (_, i) => `team-${i}-services`);
+      await page.route('**/api/v1/fleet/namespaces*', (route) => route.fulfill({
+        json: { total: names.length, items: names.map((namespace) => ({ ...inCluster, namespace, pod_count: 3 })) },
+      }));
+      await page.goto('/namespaces');
+      const button = page.getByRole('button', { name: names[20] });
+      await expect(button).toBeVisible();
+      await page.evaluate(() => document.fonts.ready); // a font that arrives later moves the page by a few pixels
+      // Safari doesn't keep the scroll position when something above changes its height; this makes Chromium the same.
+      await page.addStyleTag({ content: '* { overflow-anchor: none !important; }' });
+      await button.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+      const before = (await button.boundingBox())?.y ?? 0;
+      await button.click();
+      await expect(button).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.getByRole('heading', { name: `Namespace: ${names[20]}` })).toBeInViewport();
+      expect(Math.abs(((await button.boundingBox())?.y ?? 0) - before)).toBeLessThan(2);
+    });
+
     if (width === 768) return;
 
     test('GitOps still fits with the controller settings and the branch list open', async ({ page }) => {
@@ -133,21 +152,6 @@ for (const width of [320, 375, 768]) {
       const cell = page.getByRole('cell', { name: 'CreateContainerConfigError' });
       await expect(cell).toBeInViewport();
       expect(await cell.evaluate((el) => getComputedStyle(el, '::before').content)).toBe('"Status"');
-    });
-
-    test('tapping a namespace opens its details right below it', async ({ page }) => {
-      const names = Array.from({ length: 30 }, (_, i) => `team-${i}-services`);
-      await page.route('**/api/v1/fleet/namespaces*', (route) => route.fulfill({
-        json: { total: names.length, items: names.map((namespace) => ({ ...inCluster, namespace, pod_count: 3 })) },
-      }));
-      await page.goto('/namespaces');
-      const last = page.getByRole('button', { name: names[29] });
-      await last.click();
-      await expect(last).toHaveAttribute('aria-pressed', 'true');
-      const details = page.getByRole('heading', { name: `Namespace: ${names[29]}` });
-      const gap = ((await details.boundingBox())?.y ?? 9999) - ((await last.boundingBox())?.y ?? 0);
-      expect(gap).toBeGreaterThan(0);
-      expect(gap).toBeLessThan(150);
     });
   });
 }

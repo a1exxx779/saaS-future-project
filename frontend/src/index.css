@@ -2742,7 +2742,11 @@ svg.lucide {
   font-size: 0.72rem;
 }
 
+/* Beside the list it stays in view, however far down the list the chosen namespace is. */
 .zq-ns-details {
+  position: sticky;
+  top: 16px;
+  align-self: start;
   padding: 24px;
   border: 1px solid var(--border-color);
   border-radius: var(--radius-lg);
@@ -2856,6 +2860,11 @@ svg.lucide {
   .analytics-card,
   .zq-ns-details {
     padding: var(--space-4);
+  }
+
+  .zq-ns-details {
+    position: static;
+    align-self: auto;
   }
 
   .zq-gitops-field {

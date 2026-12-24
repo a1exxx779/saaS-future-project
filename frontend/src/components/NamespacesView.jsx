@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import { Layers, ShieldCheck, Cpu, HardDrive } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 import { useViewport } from '../hooks/useViewport';
@@ -59,6 +59,17 @@ export default function NamespacesView({ clusterCount }) {
   const detailsInList = useViewport() === 'phone';
   const details = current && <NamespaceDetails namespace={current} />;
 
+  // On a phone the details above the tapped namespace close, which would move it up the screen: Safari doesn't make up
+  // for that by itself. Scrolls so that it stays under the finger.
+  const tapped = useRef(null);
+  useLayoutEffect(() => {
+    if (!tapped.current) return;
+    const { button, top } = tapped.current;
+    tapped.current = null;
+    const moved = button.getBoundingClientRect().top - top;
+    if (moved) window.scrollBy(0, moved);
+  }, [chosen]);
+
   return (
     <div className="zq-page-card">
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
@@ -86,7 +97,11 @@ export default function NamespacesView({ clusterCount }) {
                 <button
                   type="button"
                   aria-pressed={current.key === ns.key}
-                  onClick={() => { soundFx.playClick(); setChosen(ns.key); }}
+                  onClick={(e) => {
+                    soundFx.playClick();
+                    tapped.current = { button: e.currentTarget, top: e.currentTarget.getBoundingClientRect().top };
+                    setChosen(ns.key);
+                  }}
                   style={{
                     padding: '14px 16px',
                     borderRadius: '10px',
