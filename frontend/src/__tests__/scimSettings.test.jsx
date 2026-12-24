@@ -8,9 +8,9 @@ import ScimSettingsCard from '../components/ScimSettingsCard';
 
 const jsonRes = (body, ok = true, status = ok ? 200 : 400) => Promise.resolve({ ok, status, json: () => Promise.resolve(body) });
 
-const TOKEN = { id: 'scim-1', hint: 'wxyz', created_by: 'admin@acme.test', created_at: '2026-12-24T09:00:00+00:00', last_used_at: null };
+const TOKEN = { id: 'scim-1', hint: 'wxyz', created_by: 'admin@acme.test', creator_is_admin: true, created_at: '2026-12-24T09:00:00+00:00', last_used_at: null };
 const SETTINGS = {
-  base_url: 'https://app.zelqora.test/api/v1/scim/v2', problem: null, sso_enabled: true, default_role: 'viewer', max_tokens: 2, tokens: [],
+  base_url: 'https://app.zelqora.test/api/v1/scim/v2', problem: null, sso_enabled: true, jit_enabled: false, default_role: 'viewer', max_tokens: 2, tokens: [],
 };
 
 /** A server that keeps the tokens the card makes and revokes. */
@@ -60,6 +60,15 @@ describe('the SCIM card', () => {
     render(<ScimSettingsCard notify={vi.fn()} />);
     expect(await screen.findByText(/provisioned users have no password/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Create SCIM Token' }).disabled).toBe(true);
+  });
+
+  it('warns about sign-up at first sign-in and about a token whose creator left', async () => {
+    serve({ jit_enabled: true, tokens: [TOKEN, { ...TOKEN, id: 'scim-2', hint: 'abcd', creator_is_admin: false }] });
+    render(<ScimSettingsCard notify={vi.fn()} />);
+    expect(await screen.findByText(/turn off Auto-provision/)).toBeTruthy();
+    const warned = screen.getAllByText(/Its creator is no longer an admin here/);
+    expect(warned).toHaveLength(1);
+    expect(warned[0].closest('li').textContent).toContain('Token ending in abcd');
   });
 
   it('says what the operator has to set, and why a request failed', async () => {

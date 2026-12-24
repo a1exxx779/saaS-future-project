@@ -9,13 +9,15 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import OperationalError
 
 from app import main
 from app.api import telemetry_routes
 from app.core.security import create_access_token, create_refresh_token, create_stream_token
 from app.db.database import SessionLocal
-from app.db.models import AuditLogDB, ClusterDB, OrganizationDB, ScimTokenDB, UserDB, save_org_setting
+from app.db.models import AuditLogDB, ClusterDB, OrganizationDB, OrgInviteDB, ScimTokenDB, UserDB, save_org_setting
 from app.main import app
+from app.services import plans
 from app.services.saml_service import SAML_SETTING_KEY
 from app.services.sso_accounts import sign_in_sso_identity
 from tests.db_cleanup import ensure_orgs
@@ -293,6 +295,74 @@ def test_an_open_console_runs_nothing_more_after_the_account_ends(client, org, t
     assert "access has ended" in seen
 
 
+def test_a_live_stream_whose_account_cannot_be_checked_ends_without_an_error(org, monkeypatch):
+    def no_database():
+        raise OperationalError("select", {}, Exception("down"))
+
+    monkeypatch.setattr(telemetry_routes, "STREAM_ACCOUNT_CHECK_SECONDS", 0)
+    monkeypatch.setattr(telemetry_routes, "SessionLocal", no_database)
+
+    async def read():
+        response = await telemetry_routes.stream_live_telemetry_events(user=org.admin)
+        return [e async for e in response.body_iterator]
+
+    assert len(asyncio.run(asyncio.wait_for(read(), 20))) == 1
+
+
+@pytest.mark.parametrize("how", ["scim deactivates", "scim deletes", "admin suspends", "admin demotes", "admin removes"])
+def test_an_admin_who_loses_access_cannot_come_back_with_an_invite_they_made(client, org, how):
+    leaving = _member(org.id, "admin", email=f"Leaving-{uuid.uuid4().hex[:8]}@acme.test")
+
+    def invite(admin):
+        made = client.post("/api/v1/org/invites", headers=_session(admin), json={"role": "admin", "expires_hours": 720})
+        assert made.status_code == 200, made.text
+        return made.json()["invite_token"]
+
+    kept, others = invite(leaving), invite(org.admin)
+    member_url = f"/api/v1/org/members/{leaving.id}"
+    res = {
+        "scim deactivates": lambda: _patch(client, org, leaving.id, {"op": "replace", "value": {"active": False}}),
+        "scim deletes": lambda: client.delete(f"{USERS}/{leaving.id}", headers=org.h),
+        "admin suspends": lambda: client.patch(member_url, headers=_session(org.admin), json={"is_active": False}),
+        "admin demotes": lambda: client.patch(member_url, headers=_session(org.admin), json={"role": "viewer"}),
+        "admin removes": lambda: client.delete(member_url, headers=_session(org.admin)),
+    }[how]()
+    assert res.status_code in (200, 204), res.text
+
+    def sign_up(token):
+        body = {"email": _mail("back"), "password": "Harbour-Lantern-42x", "full_name": "Back", "invite_token": token}
+        return client.post("/api/v1/auth/register", json=body).status_code
+
+    assert sign_up(kept) == 400 and sign_up(others) == 200
+    action = {"scim deactivates": "SCIM_USER_UPDATE", "scim deletes": "SCIM_USER_DELETE", "admin removes": "ORG_MEMBER_REMOVE"}
+    assert "open_invites_revoked=1" in _audit(org.id, action.get(how, "ORG_MEMBER_UPDATE"))[-1][3]
+
+
+def test_a_changed_email_doesnt_hide_who_made_an_invite_or_a_token(client, org):
+    leaving = _member(org.id, "admin")
+    client.post("/api/v1/org/invites", headers=_session(leaving), json={"role": "admin"})
+    client.post("/api/v1/org/scim/tokens", headers=_session(leaving))
+
+    def creators():
+        tokens = client.get("/api/v1/org/scim", headers=_session(org.admin)).json()["tokens"]
+        return sorted((t["created_by"], t["creator_is_admin"]) for t in tokens)
+
+    renamed = _mail("renamed")
+    _patch(client, org, leaving.id, {"op": "replace", "value": {"userName": renamed}})
+    assert creators() == sorted([(org.admin.email, True), (renamed, True)])
+    with SessionLocal() as db:  # and once more by the single sign-on, which can change it too
+        user = db.get(UserDB, leaving.id)
+        user.oidc_issuer, user.oidc_sub = "idp", "s-renamed"
+        db.commit()
+        again = _mail("again")
+        sign_in_sso_identity(db, org_id=org.id, issuer="idp", subject="s-renamed", email=again, full_name="", cfg={},
+                             protocol="SAML", audit_action="AUTH_SAML_LOGIN", audit_target="saml")
+    _patch(client, org, leaving.id, {"op": "replace", "value": {"active": False}})
+    assert creators() == sorted([(org.admin.email, True), (again, False)])
+    with SessionLocal() as db:
+        assert db.query(OrgInviteDB).filter(OrgInviteDB.org_id == org.id).count() == 0
+
+
 # --------------------------------------------------------------------------- the Organization page's rules
 
 
@@ -339,6 +409,28 @@ def test_plan_limits_hold_for_new_and_reactivated_users(client, org):
     assert row.is_active is False and row.full_name == "Ana Pop", "nothing of a refused change is kept"
     _patch(client, org, first["id"], {"op": "replace", "value": {"active": False}})
     assert _patch(client, org, waiting["id"], {"op": "replace", "value": {"active": True}}).status_code == 200
+
+
+def test_deactivated_accounts_cant_be_piled_up_to_reserve_email_addresses(client, org, monkeypatch):
+    monkeypatch.setattr(plans, "ACCOUNTS_PER_PLACE", 2)
+    _set_plan(org.id, "free")  # 3 places, so 6 accounts; the admin is one
+    made = [_create(client, org, active=False) for _ in range(5)]
+    assert "suspended ones included" in _refusal(client.post(USERS, headers=org.h, json=_okta_user(_mail(), active=False)), 402)
+    assert client.delete(f"{USERS}/{made[0]['id']}", headers=org.h).status_code == 204
+    _create(client, org, active=False)
+    _set_plan(org.id, None)
+    _create(client, org, active=False)
+
+
+def test_the_settings_say_when_first_sign_in_also_creates_accounts(client, org):
+    def jit():
+        return client.get("/api/v1/org/scim", headers=_session(org.admin)).json()["jit_enabled"]
+
+    assert jit() is False
+    _set_saml(org.id)
+    assert jit() is True
+    _set_saml(org.id, auto_provision=False)
+    assert jit() is False
 
 
 def test_single_sign_on_settings_give_the_role_and_the_allowed_domains(client, org):

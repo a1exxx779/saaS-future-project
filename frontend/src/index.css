@@ -1254,6 +1254,10 @@ body {
   overflow-wrap: anywhere;
 }
 
+.zq-scim-tokens li .zq-scim-warning {
+  color: var(--color-amber-400);
+}
+
 .zq-saml-certs {
   list-style: none;
   margin: 8px 0 0;

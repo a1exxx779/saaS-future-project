@@ -255,6 +255,8 @@ export interface ScimToken {
   /** The token's last 4 characters. */
   hint: string;
   created_by: string | null;
+  /** False once its creator was suspended, removed or demoted. */
+  creator_is_admin: boolean;
   created_at: string;
   last_used_at: string | null;
 }
@@ -270,6 +272,8 @@ export interface OrgScimSettings {
   base_url: string | null;
   problem: string | null;
   sso_enabled: boolean;
+  /** Single sign-on also creates an account at someone's first sign-in. */
+  jit_enabled: boolean;
   default_role: 'viewer' | 'operator' | 'admin';
   max_tokens: number;
   tokens: ScimToken[];

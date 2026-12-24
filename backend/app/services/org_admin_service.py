@@ -6,10 +6,11 @@ import logging
 from typing import Any
 
 from fastapi import HTTPException, status
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.time_utils import format_utc_iso
-from app.db.models import ClusterDB, OrgInviteDB, UserDB
+from app.db.models import ClusterDB, OrgInviteDB, ScimTokenDB, UserDB
 from app.services.audit import record_audit_event
 from app.services.plans import require_room_for_user
 
@@ -59,14 +60,40 @@ def refuse_losing_last_admin(db: Session, member: UserDB, detail: str) -> None:
             raise HTTPException(status_code=400, detail=detail)
 
 
-def delete_member(db: Session, member: UserDB) -> None:
-    """Deletes an account and commits. The clusters it registered stay with the organization."""
+def revoke_open_invites_of(db: Session, member: UserDB) -> str:
+    """Deletes the unused invites of a member who stops being an active admin, in the caller's transaction: with one
+    they kept, they could sign up again. Returns what to add to the audit entry's details."""
+    revoked = (
+        db.query(OrgInviteDB)
+        .filter(
+            OrgInviteDB.org_id == member.org_id,
+            OrgInviteDB.used_at.is_(None),
+            func.lower(OrgInviteDB.created_by) == member.email.lower(),
+        )
+        .delete(synchronize_session=False)
+    )
+    return f", open_invites_revoked={revoked}" if revoked else ""
+
+
+def follow_changed_email(db: Session, org_id: str, old: str, new: str) -> None:
+    """Invites and SCIM tokens name their creator by email: keeps that true when it changes (caller's transaction)."""
+    for model in (OrgInviteDB, ScimTokenDB):
+        db.query(model).filter(model.org_id == org_id, func.lower(model.created_by) == old.lower()).update(
+            {"created_by": new}, synchronize_session=False
+        )
+
+
+def delete_member(db: Session, member: UserDB) -> str:
+    """Deletes an account and its unused invites, and commits. The clusters it registered stay with the organization.
+    Returns what to add to the audit entry's details."""
+    invites = revoke_open_invites_of(db, member)
     # Detach owned clusters first and expire the ORM relationship so UserDB.clusters cascade='all, delete-orphan' never deletes org clusters
     db.query(ClusterDB).filter(ClusterDB.owner_id == member.id).update({"owner_id": None}, synchronize_session=False)
     db.flush()
     db.expire(member, ["clusters"])
     db.delete(member)
     db.commit()
+    return invites
 
 
 def list_org_members_service(db: Session, *, actor: UserDB) -> dict[str, Any]:
@@ -118,6 +145,7 @@ def update_org_member_service(
         require_room_for_user(db, org_id)
     member.role = new_role
     member.is_active = new_active
+    invites = "" if new_role == "admin" and new_active else revoke_open_invites_of(db, member)
     db.commit()
     db.refresh(member)
 
@@ -130,7 +158,7 @@ def update_org_member_service(
         target=member.email,
         result="SUCCESS",
         ip_address=client_ip,
-        details=f"member_id={member.id}, role:{prev_role}->{new_role}, active:{prev_active}->{new_active}",
+        details=f"member_id={member.id}, role:{prev_role}->{new_role}, active:{prev_active}->{new_active}{invites}",
     )
     return _serialize_member(member)
 
@@ -152,7 +180,7 @@ def remove_org_member_service(
 
     refuse_losing_last_admin(db, member, "Cannot remove the last active admin of the organization.")
     member_email = member.email
-    delete_member(db, member)
+    invites = delete_member(db, member)
 
     record_audit_event(
         db,
@@ -163,7 +191,7 @@ def remove_org_member_service(
         target=member_email,
         result="SUCCESS",
         ip_address=client_ip,
-        details=f"member_id={member_id}",
+        details=f"member_id={member_id}{invites}",
     )
     return {"status": "REMOVED", "member_id": member_id, "email": member_email}
 
