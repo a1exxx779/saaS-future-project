@@ -250,6 +250,31 @@ export interface OrgSamlConfig {
   sp_problem: string | null;
 }
 
+export interface ScimToken {
+  id: string;
+  /** The token's last 4 characters. */
+  hint: string;
+  created_by: string | null;
+  created_at: string;
+  last_used_at: string | null;
+}
+
+/** `POST /api/v1/org/scim/tokens`: the only answer that carries the token itself. */
+export interface NewScimToken extends ScimToken {
+  token: string;
+}
+
+/** `GET /api/v1/org/scim` */
+export interface OrgScimSettings {
+  /** Null when the server has no public address set (`problem` says why). */
+  base_url: string | null;
+  problem: string | null;
+  sso_enabled: boolean;
+  default_role: 'viewer' | 'operator' | 'admin';
+  max_tokens: number;
+  tokens: ScimToken[];
+}
+
 export interface AgentUpdate {
   state: 'current' | 'outdated' | 'unknown';
   severity: 'critical' | 'warning' | null;

@@ -53,7 +53,7 @@ from app.models.schemas import (
     UserRegister,
     UserResponse,
 )
-from app.services import mfa_service
+from app.services import mfa_service, scim
 from app.services.audit import get_client_ip, record_audit_event
 from app.services.oidc_service import (
     complete_oidc_callback_service,
@@ -1054,6 +1054,33 @@ def update_org_saml_settings(
     return save_org_saml_config(
         db, org_id=user.org_id, payload=payload.model_dump(), actor=user, client_ip=get_client_ip(request)
     )
+
+
+def _require_scim_admin(user: UserDB) -> None:
+    if (getattr(user, "role", None) or "viewer").lower() != "admin":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only organization admins can manage user provisioning.")
+
+
+@org_router.get("/scim")
+def get_org_scim_settings(db: Session = Depends(get_db), user: UserDB = Depends(require_current_user)):
+    """The SCIM address to give the identity provider and the organization's SCIM tokens, never their values."""
+    _require_scim_admin(user)
+    return scim.settings_view(db, user.org_id)
+
+
+@org_router.post("/scim/tokens", status_code=201)
+def create_org_scim_token(request: Request, db: Session = Depends(get_db), user: UserDB = Depends(require_current_user)):
+    """Makes a SCIM token, returned only in this answer."""
+    _require_scim_admin(user)
+    return scim.create_token(db, actor=user, client_ip=get_client_ip(request))
+
+
+@org_router.delete("/scim/tokens/{scim_token_id}")
+def revoke_org_scim_token(
+    scim_token_id: str, request: Request, db: Session = Depends(get_db), user: UserDB = Depends(require_current_user)
+):
+    _require_scim_admin(user)
+    return scim.revoke_token(db, actor=user, token_id=scim_token_id, client_ip=get_client_ip(request))
 
 
 @org_router.post("/sso/oidc/verify")

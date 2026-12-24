@@ -102,7 +102,7 @@ Last verified: 2026-12-09 against `main` at `9190da3`. Each entry is marked:
 | Remediation policy, approvals, Ed25519-signed actions | Implemented | `remediation_policy.py`, `ops_routes.py`, `core/action_signing.py`, `push_agent.verify_action_ed25519` | Duplicate fixes are blocked per pod name, not per workload |
 | AI diagnosis / copilot | Implemented; needs an LLM key per org | `ai_gateway.py`, `ai_diagnosis.py`, `ai_copilot.py` | Answers must match `LlmDiagnosis` or the built-in diagnosis is used; scored against 18 known incidents in `backend/eval/` (issue #75, item 14) |
 | AI investigation (looks evidence up before diagnosing) | Implemented, off by default per org | `ai_investigation.py`, `investigation_evidence.py`, `ClaudeConversation` in `ai_providers.py`, `AiChecks.tsx`, `AiInvestigationToggle.tsx` | Read-only lookups in one cluster; needs the org's own LLM key (issue #75, item 21, part A) |
-| Accounts, MFA, OIDC and SAML sign-in, org invites, RBAC | Implemented | `api/auth.py`, `core/rbac.py`, `org_admin_service.py`, `oidc_service.py`, `saml_service.py`, `sso_accounts.py`, `frontend/src/components/SamlSettingsCard.tsx` | No SCIM (issue #75, item 22). SAML: no encrypted assertions, no IdP-initiated sign-in, no single logout |
+| Accounts, MFA, OIDC and SAML sign-in, org invites, RBAC | Implemented | `api/auth.py`, `core/rbac.py`, `org_admin_service.py`, `oidc_service.py`, `saml_service.py`, `sso_accounts.py`, `frontend/src/components/SamlSettingsCard.tsx` | SAML: no encrypted assertions, no IdP-initiated sign-in, no single logout |
 | Hash-chained audit log, external anchoring | Implemented | `services/audit*.py`, migrations `011_audit_append_only_triggers`, `020_audit_chain_checkpoints` | The full check (`?full=true`, the worker's daily check) still loads every row |
 | GitOps drift, Argo/Flux status | Implemented | `gitops_service.py` | Default repo URL hard-coded to this repository (`gitops_service.py:49`) |
 | Cost radar, cloud pricing | Implemented | `cost_radar.py`, `cloud_pricing_service.py` | — |
@@ -111,11 +111,12 @@ Last verified: 2026-12-09 against `main` at `9190da3`. Each entry is marked:
 | Hard tenant isolation (organizations table, FKs) | Implemented | `organizations` table, migration `014_organizations`, `services/organizations.py` | — |
 | Audit log export (SIEM): Splunk HEC or signed webhook | Implemented | `services/audit_export.py`, `api/audit_export_routes.py`, migration `024_audit_exports`, `frontend/src/components/AuditExportsCard.tsx` | Managed on the Audit Log page (admins). No Sentinel, Datadog or syslog connector (issue #75, item 22, part A) |
 | Plan limits on clusters and users | Implemented | `services/plans.py`, `app/manage_plans.py`, migration `025_organization_plans`, `frontend/src/components/PlanCard.tsx` | Set by the operator on the command line; no prices or payments (issue #75, item 22, part B) |
-| Payments, SCIM | Planned | issue #75, item 22 | — |
+| User provisioning (SCIM 2.0) | Implemented | `services/scim.py`, `api/scim_routes.py`, migration `026_scim_provisioning`, `frontend/src/components/ScimSettingsCard.tsx` | Users only: no groups, no roles. `userName` must be the sign-in email. Not tried against a real Okta or Entra ID (issue #75, item 22, part D) |
+| Payments | Planned | issue #75, item 22 | — |
 | OpenTelemetry tracing | Implemented (API process) | `core/observability.py`, issue #75, item 15 | Off without an OTLP endpoint; the worker isn't traced |
 
 ## Tenant isolation (verified)
-- Tenancy is an `org_id` string column on 12 tables. Each is `NOT NULL` with a foreign key to `organizations.id` (migration `014_organizations`). Org IDs never change: they are in audit-chain hashes and JWTs.
+- Tenancy is an `org_id` string column on every tenant-owned table. Each is `NOT NULL` with a foreign key to `organizations.id` (migration `014_organizations`). Org IDs never change: they are in audit-chain hashes and JWTs.
 - Migration 014 gave rows without an org their parent's org (a cluster takes its owner's, cluster children take the cluster's). Rows with no such parent went to `org-unassigned`, which has no members; the migration logs the counts. Failed sign-ins for unknown emails are audited under `org-unknown` (no members; created by migration 015).
 - Reads go through `scoped_query` / `get_scoped_cluster` (`core/rbac.py`), which return 404 for another org's cluster.
 - `scoped_query` matches `org_id` exactly; the old NULL-row fallback for `org-default` is gone. Self-registration creates an organization with id `org-<uuid4>` (`services/organizations.py`); invited users join the inviter's org; OIDC sign-in creates its operator-configured org if missing.

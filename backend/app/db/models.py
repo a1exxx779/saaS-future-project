@@ -46,6 +46,7 @@ class UserDB(Base):
     is_active = Column(Boolean, default=True)
     oidc_issuer = Column(String, nullable=True)
     oidc_sub = Column(String, nullable=True, index=True)
+    scim_external_id = Column(String, nullable=True)  # the identity provider's own id for the user (SCIM externalId)
     # TOTP MFA (local accounts). Secrets are Fernet-encrypted; recovery codes are stored as SHA-256 hashes.
     mfa_enabled = Column(Boolean, nullable=False, default=False)
     mfa_secret_enc = Column(String, nullable=True)
@@ -312,6 +313,20 @@ class OrgInviteDB(Base):
     expires_at = Column(UTCDateTime, nullable=False)
     used_at = Column(UTCDateTime, nullable=True)
     created_at = Column(UTCDateTime, default=utc_now)
+
+
+class ScimTokenDB(Base):
+    """A bearer token an organization's identity provider calls the SCIM API with. The token itself is shown once."""
+
+    __tablename__ = "scim_tokens"
+
+    id = Column(String, primary_key=True, default=lambda: gen_uuid("scim"))
+    org_id = Column(String, ForeignKey("organizations.id", name="fk_scim_tokens_org_id"), nullable=False, index=True)
+    token_hash = Column(String, nullable=False, unique=True, index=True)
+    token_hint = Column(String, nullable=False)  # its last 4 characters, to tell two apart
+    created_by = Column(String, nullable=True)
+    created_at = Column(UTCDateTime, default=utc_now, nullable=False)
+    last_used_at = Column(UTCDateTime, nullable=True)
 
 
 class RevokedTokenDB(Base):

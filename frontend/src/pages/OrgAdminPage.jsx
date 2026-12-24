@@ -15,6 +15,7 @@ import {
 import { apiFetch } from '../api/client';
 import PlanCard from '../components/PlanCard';
 import SamlSettingsCard from '../components/SamlSettingsCard';
+import ScimSettingsCard from '../components/ScimSettingsCard';
 
 export default function OrgAdminPage({ user, triggerToast }) {
   const isAdmin = (user?.role || '').toLowerCase() === 'admin';
@@ -785,6 +786,9 @@ export default function OrgAdminPage({ user, triggerToast }) {
 
       {/* 4. SAML Single Sign-On */}
       <SamlSettingsCard orgId={orgId} notify={notify} />
+
+      {/* 5. SCIM user provisioning */}
+      <ScimSettingsCard notify={notify} />
     </div>
   );
 }

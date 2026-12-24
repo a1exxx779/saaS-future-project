@@ -3,6 +3,7 @@ import hashlib
 import json
 import logging
 import os
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Annotated, Any, List, Literal, Optional
 
@@ -22,7 +23,7 @@ from app.core.observability import metrics_registry
 from app.core.redis_breaker import redis_failed, redis_usable
 from app.core.security import validate_k8s_name
 from app.core.time_utils import parse_utc_datetime
-from app.db.database import get_db
+from app.db.database import SessionLocal, get_db
 from app.db.models import (
     ClusterDB,
     ClusterTokenDB,
@@ -371,6 +372,15 @@ class EventBroadcaster:
 broadcaster = EventBroadcaster()
 
 
+STREAM_ACCOUNT_CHECK_SECONDS = 15
+
+
+def _may_keep_streaming(user_id: str, org_id: str) -> bool:
+    with SessionLocal() as db:
+        row = db.query(UserDB.is_active, UserDB.org_id).filter(UserDB.id == user_id).first()
+    return row is not None and row[0] is not False and row[1] == org_id
+
+
 # Real-Time Server-Sent Events (SSE) Telemetry Stream
 @router.get("/stream/events")
 async def stream_live_telemetry_events(
@@ -378,11 +388,12 @@ async def stream_live_telemetry_events(
     user: UserDB = Depends(require_stream_user),
 ):
     """Server-Sent Events (SSE) stream of real-time, org-scoped cluster telemetry updates."""
-    user_org_id = user.org_id
+    user_org_id, user_id = user.org_id, getattr(user, "id", None)
     queue = broadcaster.subscribe()
 
     async def event_generator():
         count = 0
+        checked_at = time.monotonic()
         try:
             # Send initial connection handshake
             init_payload = {
@@ -397,6 +408,11 @@ async def stream_live_telemetry_events(
             while True:
                 if max_events and count >= max_events:
                     break
+                # The token was checked when the stream opened; a user suspended or removed since then loses it too.
+                if time.monotonic() - checked_at >= STREAM_ACCOUNT_CHECK_SECONDS:
+                    if not await run_in_threadpool(_may_keep_streaming, user_id, user_org_id):
+                        break
+                    checked_at = time.monotonic()
                 try:
                     event_data = await asyncio.wait_for(queue.get(), timeout=12.0)
                     evt_org = event_data.get("org_id") if isinstance(event_data, dict) else None

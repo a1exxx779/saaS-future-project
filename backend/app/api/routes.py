@@ -14,6 +14,7 @@ from app.api.ops_routes import router as ops_router
 from app.api.pricing_routes import router as pricing_router
 from app.api.report_routes import router as report_router
 from app.api.runbook_routes import router as runbook_router
+from app.api.scim_routes import router as scim_router
 from app.api.telemetry_routes import broadcaster
 from app.api.telemetry_routes import router as telemetry_router
 from app.api.terminal_routes import router as terminal_router
@@ -25,6 +26,8 @@ router = APIRouter()
 router.include_router(auth_router, prefix="/auth", tags=["auth"])
 router.include_router(org_router, prefix="/org", tags=["auth"], dependencies=[Depends(require_current_user)])
 router.include_router(cluster_public_router, tags=["health"])
+# Called by identity providers: every route takes a SCIM token, not a user's session
+router.include_router(scim_router, prefix="/scim/v2", tags=["auth"])
 
 # Protected operational endpoints with deny-by-default Bearer JWT enforcement
 router.include_router(cluster_router, tags=["clusters"], dependencies=[Depends(require_current_user)])
