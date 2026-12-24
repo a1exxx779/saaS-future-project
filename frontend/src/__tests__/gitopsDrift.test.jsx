@@ -51,6 +51,13 @@ describe('GitOpsDriftModal', () => {
     expect(apiFetch).toHaveBeenCalledWith('/api/v1/gitops/drift');
   });
 
+  it('opens with the form for another repository when asked to change it', async () => {
+    apiFetch.mockImplementation(() => answer(READ));
+    render(<GitOpsDriftModal onClose={vi.fn()} changeRepository />);
+    expect(screen.getByPlaceholderText('e.g. https://github.com/my-org/k8s-manifests')).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Close Form' })).toBeTruthy();
+  });
+
   it('reports a failed comparison as unknown, not as in sync', async () => {
     apiFetch.mockImplementation(() => answer({}, false));
     const { container } = render(<GitOpsDriftModal onClose={vi.fn()} />);

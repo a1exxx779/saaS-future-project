@@ -61,6 +61,13 @@ def _connect(org, **cfg):
     gitops.save_org_gitops_config(org.id, {**gitops._DEFAULT_GITOPS_CONFIG, "repo_url": REPO, "available_branches": ["main", "prod"], **cfg})
 
 
+def _connect_repo(org, url=REPO, token=None):
+    with SessionLocal() as db:
+        return gitops.connect_gitops_repository_service(
+            db, user=org.user, client_ip="203.0.113.9", repo_url=url, auth_token=token, validator_fn=lambda u, **k: u
+        )
+
+
 def _manifest(kind, name, image="shop/web:2", replicas=3, container="web"):
     count = "" if replicas is None else f"  replicas: {replicas}\n"
     return (
@@ -157,18 +164,18 @@ def test_values_from_git_are_quoted_in_the_command_to_paste(org):
 def test_a_repository_that_cannot_be_read_is_not_connected(org, monkeypatch):
     monkeypatch.setattr(gitops, "discover_remote_branches", lambda *a, **k: [])
     with pytest.raises(HTTPException) as refused:
-        gitops.connect_gitops_repository_service(org.id, REPO, "ghp_secret", validator_fn=lambda u, **k: u)
+        _connect_repo(org, token="ghp_secret")
     assert refused.value.status_code == 400 and "wasn't connected" in refused.value.detail and "ghp_secret" not in refused.value.detail
     assert gitops.get_org_gitops_config(org.id)["repo_url"] == ""
 
     monkeypatch.setattr(gitops, "discover_remote_branches", lambda *a, **k: ["prod"])
-    connected = gitops.connect_gitops_repository_service(org.id, REPO, validator_fn=lambda u, **k: u)
+    connected = _connect_repo(org)
     assert connected["branches"] == ["prod"] and connected["default_branch"] == "prod" and connected["message"].endswith("Found 1 branch.")
 
 
 def test_a_link_to_one_manifest_file_is_connected_without_branches(org):
     url = "https://raw.githubusercontent.com/acme/fleet/main/web.yaml"
-    connected = gitops.connect_gitops_repository_service(org.id, url, validator_fn=lambda u, **k: u)
+    connected = _connect_repo(org, url)
     assert connected["ok"] and connected["branches"] == []
 
 
@@ -192,7 +199,7 @@ def test_git_accepts_the_options_and_allows_only_https(monkeypatch):
 @pytest.mark.parametrize("branches, expected", [(["a", "main", "master"], "main"), (["a", "master"], "master"), (["b", "c"], "b")])
 def test_the_branch_compared_first_is_the_usual_one(org, monkeypatch, branches, expected):
     monkeypatch.setattr(gitops, "discover_remote_branches", lambda *a, **k: branches)
-    assert gitops.connect_gitops_repository_service(org.id, REPO, validator_fn=lambda u, **k: u)["default_branch"] == expected
+    assert _connect_repo(org)["default_branch"] == expected
 
 
 def test_argo_cd_and_flux_status_is_not_guessed_from_the_clusters_health(org):

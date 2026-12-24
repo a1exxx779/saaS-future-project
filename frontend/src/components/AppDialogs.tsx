@@ -107,6 +107,9 @@ export default function AppDialogs({
         )}
 
         {isOpen('gitops') && <GitOpsDriftModal onClose={() => close('gitops')} triggerToast={triggerToast} />}
+        {isOpen('gitopsRepository') && (
+          <GitOpsDriftModal changeRepository onClose={() => close('gitopsRepository')} triggerToast={triggerToast} />
+        )}
 
         {isOpen('report') && <FleetReportModal clusters={clusters} onClose={() => close('report')} />}
       </Suspense>

@@ -212,13 +212,47 @@ def _is_manifest_file_url(repo_url: str) -> bool:
     return (parsed.hostname or "").lower() == "raw.githubusercontent.com" or parsed.path.lower().endswith((".yaml", ".yml"))
 
 
+_REPO_ADDRESS = re.compile(r"[a-z][a-z0-9+.-]*://|git@|(?:www\.)?(?:github|gitlab|bitbucket)\.(?:com|org)/", re.IGNORECASE)
+# What git doesn't allow in a branch name (git check-ref-format).
+_NOT_IN_A_BRANCH_NAME = re.compile(r"[\x00-\x20\x7f~^:?*\[\\]|\.\.|//|@\{|^[-/]|[/.]$|(?:^|/)\.|\.lock(?:/|$)|^(?:@|HEAD)$")
+
+
+def _checked_branch(cfg: dict[str, Any], branch: str, validator_fn: Callable[..., str], *, just_read: bool) -> str:
+    """The branch name to save, or a 400 that says why it can't be compared. `cfg` gets the branches read on the way."""
+    name = branch.strip()
+    if _REPO_ADDRESS.match(name):
+        raise HTTPException(
+            status_code=400,
+            detail="That is a repository's address, not a branch. To compare with it, use Change repository.",
+        )
+    if not name or len(name) > 255 or _NOT_IN_A_BRANCH_NAME.search(name):
+        raise HTTPException(status_code=400, detail="That isn't a valid Git branch name.")
+    repo = str(cfg.get("repo_url") or "").strip()
+    if not repo or _is_manifest_file_url(repo):
+        return name
+    if name not in (cfg.get("available_branches") or []) and not just_read:
+        # It may be newer than the saved list.
+        token = decrypt_secret(str(cfg.get("auth_token_enc") or "")) or None
+        cfg["available_branches"] = (
+            discover_remote_branches(repo, token, validator_fn=validator_fn) or cfg.get("available_branches") or []
+        )
+    known = cfg.get("available_branches") or []
+    if known and name not in known:
+        raise HTTPException(status_code=400, detail=f"The repository has no branch named '{name}'.")
+    return name
+
+
 def connect_gitops_repository_service(
-    org_id: Optional[str],
+    db: Session,
+    *,
+    user: UserDB,
+    client_ip: Optional[str],
     repo_url: str,
     auth_token: Optional[str] = None,
     validator_fn: Callable[..., str] = validate_outbound_url,
 ) -> dict[str, Any]:
     """Reads the repository's branches and saves it as the organization's. One that can't be read isn't saved."""
+    org_id = user.org_id
     try:
         repo = validate_gitops_repo_url(repo_url, validator_fn=validator_fn)
     except ValueError as exc:
@@ -248,6 +282,17 @@ def connect_gitops_repository_service(
         cfg["auth_token_enc"] = ""
         cfg["auth_token_configured"] = False
     save_org_gitops_config(org_id, cfg)
+    replaced = f", replaces={mask_text(old_repo)}" if old_repo and old_repo != repo.rstrip("/") else ""
+    record_audit_event(
+        db,
+        action="GITOPS_REPOSITORY_CONNECT",
+        org_id=org_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        target=mask_text(repo),
+        ip_address=client_ip,
+        details=f"branch={default_branch}{replaced}",
+    )
 
     return {
         "ok": True,
@@ -257,6 +302,25 @@ def connect_gitops_repository_service(
         "message": f"Connected to '{repo}'."
         + ("" if is_file else f" Found {len(discovered_branches)} branch{'' if len(discovered_branches) == 1 else 'es'}."),
     }
+
+
+def remove_gitops_repository_service(db: Session, *, user: UserDB, client_ip: Optional[str]) -> dict[str, Any]:
+    """Disconnects the organization's repository and deletes its saved access token. Nothing changes in Git."""
+    cfg = get_org_gitops_config(user.org_id)
+    old_repo = str(cfg.get("repo_url") or "").strip()
+    if old_repo:
+        kept = {"auto_sync_interval_sec": cfg["auto_sync_interval_sec"]}
+        save_org_gitops_config(user.org_id, {**_DEFAULT_GITOPS_CONFIG, **kept, "available_branches": [], "auth_token_enc": ""})
+        record_audit_event(
+            db,
+            action="GITOPS_REPOSITORY_REMOVE",
+            org_id=user.org_id,
+            actor_id=user.id,
+            actor_email=user.email,
+            target=mask_text(old_repo),
+            ip_address=client_ip,
+        )
+    return get_gitops_configuration_service(user.org_id)
 
 
 def get_gitops_configuration_service(
@@ -316,7 +380,7 @@ def update_gitops_configuration_service(
             new_repo, effective_tok or None, validator_fn=validator_fn
         )
     if target_branch is not None:
-        cfg["target_branch"] = target_branch.strip()
+        cfg["target_branch"] = _checked_branch(cfg, target_branch, validator_fn, just_read=bool(repo_url and repo_url.strip()))
     if manifest_path is not None:
         cfg["manifest_path"] = manifest_path.strip()
     if auto_sync_interval_sec is not None:
@@ -334,7 +398,7 @@ def update_gitops_configuration_service(
         org_id=user.org_id,
         actor_id=user.id,
         actor_email=user.email,
-        target=cfg["repo_url"],
+        target=mask_text(cfg["repo_url"]),
         result="SUCCESS",
         ip_address=client_ip,
         details=f"branch={cfg['target_branch']}",

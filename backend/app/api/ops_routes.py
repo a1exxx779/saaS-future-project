@@ -320,9 +320,11 @@ def connect_gitops_repository(
 ):
     """Probes a remote Git repository (GitHub/GitLab/Bitbucket), validates reachability, and discovers live remote branches."""
     return connect_gitops_repository_service(
-        user.org_id,
-        req.repo_url,
-        req.auth_token,
+        db,
+        user=user,
+        client_ip=get_client_ip(request),
+        repo_url=req.repo_url,
+        auth_token=req.auth_token,
         validator_fn=validate_outbound_url,
     )
 

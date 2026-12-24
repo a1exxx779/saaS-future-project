@@ -1,5 +1,5 @@
 import React from 'react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import GitOpsPage from '../pages/GitOpsPage';
 import { GITOPS_CONNECTED_EVENT } from '../utils/gitopsDrift';
@@ -95,5 +95,113 @@ describe('GitOpsPage', () => {
     expect(await screen.findByText('Different image')).toBeTruthy();
     expect(screen.getByText('https://github.com/acme/fleet')).toBeTruthy();
     expect(screen.getByText('Git: image: web:2. Running: image: web:1.')).toBeTruthy();
+  });
+
+  describe('with a repository connected', () => {
+    const REPO = 'https://github.com/acme/fleet';
+    let connected, saved, refusal;
+
+    beforeEach(() => {
+      connected = true;
+      saved = [];
+      refusal = null;
+      const json = (body, ok = true) => Promise.resolve({ ok, json: () => Promise.resolve(body) });
+      apiFetch.mockImplementation((url, options = {}) => {
+        if (options.method) {
+          saved.push([options.method, url, options.body ? JSON.parse(options.body) : null]);
+          if (refusal) return json(refusal, false);
+          if (options.method === 'DELETE') connected = false;
+          return json({});
+        }
+        const repo = connected
+          ? { target_branch: 'main', available_branches: ['main', 'prod'], manifest_path: 'k8s' }
+          : { target_branch: 'main', available_branches: [], manifest_path: 'k8s/overlays/production' };
+        if (url === '/api/v1/gitops/config') return json({ ...repo, repo_url: connected ? REPO : '' });
+        if (url.startsWith('/api/v1/gitops/drift')) {
+          const branch = new URLSearchParams(url.split('?')[1]).get('branch');
+          return json({
+            ...repo, target_branch: branch || 'main', git_repo_url: connected ? REPO : '', drifts: [],
+            git_status: connected ? 'NOT_READ' : 'NOT_CONNECTED',
+          });
+        }
+        return json({});
+      });
+    });
+    afterEach(() => vi.restoreAllMocks());
+
+    const show = async (role = 'Admin', props = {}) => {
+      render(<GitOpsPage setShowGitOpsModal={vi.fn()} user={{ role }} {...props} />);
+      await screen.findByText(REPO);
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled());
+    };
+    const pickBranch = (name) => {
+      fireEvent.click(screen.getByRole('button', { name: 'main' }));
+      const search = screen.getByLabelText('Search branches');
+      fireEvent.change(search, { target: { value: name } });
+      fireEvent.keyDown(search, { key: 'Enter' });
+    };
+
+    it('lets an admin change it', async () => {
+      const onChangeRepository = vi.fn();
+      await show('Admin', { onChangeRepository });
+      fireEvent.click(screen.getByRole('button', { name: 'Change repository' }));
+      expect(onChangeRepository).toHaveBeenCalled();
+    });
+
+    it('removes it only after a confirmation, and then shows none', async () => {
+      await show();
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+      expect(confirm.mock.calls[0][0]).toMatch(/access token is deleted too/);
+      expect(saved).toEqual([]);
+
+      confirm.mockReturnValue(true);
+      fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+      expect(await screen.findByText('No Git repository is connected.')).toBeTruthy();
+      expect(saved).toEqual([['DELETE', '/api/v1/gitops/repository', null]]);
+      expect(screen.queryByText(REPO)).toBeNull();
+      expect(screen.getByRole('button', { name: 'Connect a repository' })).toBeTruthy();
+    });
+
+    it('keeps it and says why when it could not be removed', async () => {
+      await show();
+      vi.spyOn(window, 'confirm').mockReturnValue(true);
+      refusal = { detail: 'Not now.' };
+      fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent('Not now.');
+      expect(screen.getByText(REPO)).toBeTruthy();
+    });
+
+    it('says why a branch was refused and goes back to the one before', async () => {
+      await show();
+      refusal = { detail: "The repository has no branch named 'nope'." };
+      pickBranch('nope');
+      expect(await screen.findByRole('alert')).toHaveTextContent("The repository has no branch named 'nope'.");
+      expect(screen.getByRole('button', { name: 'main' })).toBeTruthy();
+      expect(apiFetch).not.toHaveBeenCalledWith('/api/v1/gitops/drift?branch=nope');
+
+      refusal = null;
+      pickBranch('prod');
+      expect(await screen.findByRole('button', { name: 'prod' })).toBeTruthy();
+      expect(screen.queryByRole('alert')).toBeNull();
+      await waitFor(() => expect(apiFetch).toHaveBeenCalledWith('/api/v1/gitops/drift?branch=prod'));
+    });
+
+    it('says when a manifest path was not saved', async () => {
+      await show();
+      refusal = {};
+      fireEvent.click(screen.getByRole('button', { name: 'Apply Path' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent("The change couldn't be saved. Try again.");
+      expect(screen.getByRole('button', { name: 'Apply Path' })).toBeEnabled();
+    });
+
+    it('lets others compare with another branch without saving anything', async () => {
+      await show('Viewer');
+      for (const name of ['Change repository', 'Remove', 'Apply Path']) expect(screen.queryByRole('button', { name })).toBeNull();
+      expect(screen.getByLabelText('GitOps manifest path')).toHaveAttribute('readonly');
+      pickBranch('prod');
+      await waitFor(() => expect(apiFetch).toHaveBeenCalledWith('/api/v1/gitops/drift?branch=prod'));
+      expect(saved).toEqual([]);
+    });
   });
 });

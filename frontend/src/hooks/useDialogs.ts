@@ -10,6 +10,7 @@ export type DialogName =
   | 'docs'
   | 'presentation'
   | 'gitops'
+  | 'gitopsRepository'
   | 'report'
   | 'auth'
   | 'tour';
