@@ -320,12 +320,18 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
   // 4. GITOPS DRIFT & SEARCHABLE BRANCH COMBOBOX
   // ---------------------------------------------------------------------------
   test('GitOps Drift page renders Searchable Branch Combobox and filters branches', async ({ page }) => {
+    // A connected repository, without contacting a real one.
+    const repo = { target_branch: 'main', available_branches: ['main', 'develop', 'release/v2'], manifest_path: 'k8s' };
+    await page.route('**/api/v1/gitops/config', (route) => route.fulfill({ json: { ...repo, repo_url: 'https://github.com/acme/fleet' } }));
+    await page.route('**/api/v1/gitops/drift*', (route) => route.fulfill({
+      json: { ...repo, git_status: 'NOT_READ', git_repo_url: 'https://github.com/acme/fleet', drifts: [] },
+    }));
     await page.goto('/');
     await ensureReady(page);
 
     // Switch to GitOps tab
     await page.locator('.sidebar-item').filter({ hasText: 'GITOPS DRIFT' }).click();
-    await expect(page.getByText('GitOps Continuous Reconciliation Engine')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'GitOps drift' })).toBeVisible();
 
     // Open Searchable Branch Combobox
     const branchBtn = page.locator('button').filter({ hasText: /main|develop|master/i }).first();
@@ -339,6 +345,15 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
     // Filter branches
     await searchInput.fill('release');
     await expect(page.getByText(/release/i).first()).toBeVisible();
+  });
+
+  test('GitOps Drift page claims nothing about Git before a repository is connected', async ({ page }) => {
+    await page.goto('/');
+    await ensureReady(page);
+    await page.locator('.sidebar-item').filter({ hasText: 'GITOPS DRIFT' }).click();
+    await expect(page.getByText('No Git repository is connected.')).toBeVisible();
+    await page.getByRole('button', { name: 'Connect a repository' }).click();
+    await expect(page.getByPlaceholder('e.g. https://github.com/my-org/k8s-manifests')).toBeVisible();
   });
 
   // ---------------------------------------------------------------------------

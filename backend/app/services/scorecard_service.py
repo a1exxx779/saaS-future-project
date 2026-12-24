@@ -25,6 +25,7 @@ from app.services.remediation_policy import (
     parse_assigned_to_detail,
     record_incident_event,
 )
+from app.services.secret_masking import mask_text
 
 
 def parse_incident_dt(ts_str: Optional[object]) -> Optional[datetime]:
@@ -286,7 +287,7 @@ def ingest_k8s_event_webhook_service(
         namespace=payload.namespace,
         pod_name=payload.pod_name or "workload-controller",
         severity=payload.severity,
-        message=payload.message,
+        message=mask_text(payload.message),
         status="ACTIVE",
         created_at=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
     )

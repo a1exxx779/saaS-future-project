@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { apiFetch } from '../api/client';
-import { GitBranch, RefreshCw, CheckCircle2, ShieldCheck, Sparkles, GitCommit, FolderGit2, Plug } from 'lucide-react';
+import { GitBranch, RefreshCw, CheckCircle2, Copy, ShieldCheck, GitCommit, FolderGit2, Plug } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 import BranchCombobox from './BranchCombobox';
 import Modal from './Modal';
+import { GITOPS_CONNECTED_EVENT, driftId, driftLabel, driftSummary } from '../utils/gitopsDrift';
 
 /**
  * @param {{
@@ -14,8 +15,7 @@ import Modal from './Modal';
 export default function GitOpsDriftModal({ onClose, triggerToast = null }) {
   const [loading, setLoading] = useState(true);
   const [driftData, setDriftData] = useState(null);
-  const [syncingId, setSyncingId] = useState(null);
-  const [syncedIds, setSyncedIds] = useState(new Set());
+  const [copiedIds, setCopiedIds] = useState(new Set());
   const [activeDiffId, setActiveDiffId] = useState(null);
   
   // Plug and Play Repo Connector State
@@ -27,12 +27,13 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null }) {
   const [connectMessage, setConnectMessage] = useState(null);
 
   const [targetBranch, setTargetBranch] = useState('main');
-  const [availableBranches, setAvailableBranches] = useState(['main', 'develop', 'master', 'staging', 'release/v1.0']);
+  const [availableBranches, setAvailableBranches] = useState([]);
 
-  const fetchDrift = useCallback(async (branchToFetch = 'main') => {
+  // Without a branch: the one chosen for the connected repository.
+  const fetchDrift = useCallback(async (branchToFetch = null) => {
     setLoading(true);
     try {
-      const res = await apiFetch(`/api/v1/gitops/drift?branch=${encodeURIComponent(branchToFetch)}`);
+      const res = await apiFetch(`/api/v1/gitops/drift${branchToFetch ? `?branch=${encodeURIComponent(branchToFetch)}` : ''}`);
       if (res.ok) {
         const data = await res.json();
         setDriftData(data);
@@ -40,19 +41,20 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null }) {
         if (data.available_branches) setAvailableBranches(data.available_branches);
         if (data.git_repo_url) setRepoUrlInput((prev) => prev || data.git_repo_url);
         if (data.manifest_path) setManifestPathInput(data.manifest_path);
+        if (data.git_status === 'NOT_CONNECTED') setShowConnectorForm(true);
       } else {
-        setDriftData(getFallbackDriftData(branchToFetch));
+        setDriftData(null);
       }
     } catch (e) {
-      console.warn("GitOps API offline, loading fallback:", e);
-      setDriftData(getFallbackDriftData(branchToFetch));
+      console.warn('GitOps comparison failed to load:', e);
+      setDriftData(null);
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    fetchDrift('main');
+    fetchDrift();
   }, [fetchDrift]);
 
   const handleConnectRepository = async (e) => {
@@ -87,6 +89,7 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null }) {
         setConnectMessage({ type: 'success', text: data.message });
         setShowConnectorForm(false);
         fetchDrift(data.default_branch || 'main');
+        window.dispatchEvent(new Event(GITOPS_CONNECTED_EVENT));
       } else {
         setConnectMessage({ type: 'error', text: data.detail || 'Failed to connect to Git repository.' });
       }
@@ -100,64 +103,33 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null }) {
   const handleBranchChange = (newBranch) => {
     soundFx.playClick();
     setTargetBranch(newBranch);
-    setSyncedIds(new Set());
+    setCopiedIds(new Set());
     fetchDrift(newBranch);
   };
 
-  // A rollout restart re-creates pods from the live spec, so it can't undo drift from Git. Until ZELQORA can apply
-  // Git manifests, "sync" copies the command that brings the live object back to the Git version.
-  const executeDriftReconcile = async (drift) => {
-    const resourceName = drift.resource_name || drift.deployment || 'workload';
-    if (!drift.gitops_sync_command) {
-      throw new Error(`No sync command is known for ${resourceName}.`);
-    }
-    if (navigator?.clipboard?.writeText) {
-      await navigator.clipboard.writeText(drift.gitops_sync_command).catch(() => {});
-    }
-    if (triggerToast) {
-      triggerToast(`Copied the command that syncs ${resourceName} to Git. Run it against the cluster.`, 'info');
-    }
-    return 'COPIED';
-  };
-
-  const handleSyncDrift = async (drift) => {
-    soundFx.playHealSweep();
-    const id = (drift.cluster_name || drift.cluster) + '-' + (drift.resource_name || drift.deployment);
-    setSyncingId(id);
-    try {
-      const status = await executeDriftReconcile(drift);
-      if (status === 'PENDING_APPROVAL') {
-        if (triggerToast) triggerToast('GitOps reconcile queued for human approval (/approvals).', 'warning');
-      } else {
-        setSyncedIds((prev) => new Set(prev).add(id));
-        soundFx.playSuccess();
-        if (triggerToast && status !== 'COPIED') {
-          triggerToast(`Dispatched GitOps reconciliation for ${drift.resource_name || drift.deployment}.`, 'success');
-        }
-      }
-    } catch (err) {
-      if (triggerToast) triggerToast(err.message || 'Failed to reconcile drift.', 'error');
-    } finally {
-      setSyncingId(null);
-    }
-  };
-
-  const handleSyncAll = async () => {
-    if (!driftData?.drifts?.length) return;
+  // ZELQORA doesn't apply Git manifests: it copies the command that brings the workload back to the Git version.
+  // Copying changes nothing in the cluster, so a copied difference is still listed as one.
+  const copyCommands = async (drifts) => {
+    const withCommand = drifts.filter((d) => d.gitops_sync_command);
     soundFx.playClick();
-    const commands = driftData.drifts.map((d) => d.gitops_sync_command).filter(Boolean);
-    if (!commands.length) {
-      if (triggerToast) triggerToast('No sync commands are known for these drifts.', 'error');
+    try {
+      await navigator.clipboard.writeText(withCommand.map((d) => d.gitops_sync_command).join('\n'));
+    } catch {
+      triggerToast?.("The browser didn't allow copying. Open the difference to select its command.", 'error');
       return;
     }
-    if (navigator?.clipboard?.writeText) {
-      await navigator.clipboard.writeText(commands.join('\n')).catch(() => {});
-    }
-    setSyncedIds(new Set(driftData.drifts.map((d) => (d.cluster_name || d.cluster) + '-' + (d.resource_name || d.deployment))));
-    if (triggerToast) {
-      triggerToast(`Copied ${commands.length} sync command(s). Run them against the clusters to match Git.`, 'info');
-    }
+    setCopiedIds((prev) => new Set([...prev, ...withCommand.map(driftId)]));
+    triggerToast?.(
+      withCommand.length === 1
+        ? `Copied the command that brings ${withCommand[0].resource_name} back to Git. Run it against the cluster.`
+        : `Copied ${withCommand.length} commands. Run them against the clusters to match Git.`,
+      'info'
+    );
   };
+
+  const drifts = driftData?.drifts || [];
+  const summary = driftSummary(driftData);
+  const repoUrl = driftData?.git_repo_url;
 
   return (
     <Modal
@@ -183,13 +155,10 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null }) {
           </div>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <h2 id="gitops-drift-modal-title" style={{ fontSize: '1.3rem', fontWeight: 800, color: 'var(--color-white)', margin: 0 }}>GitOps Drift Sentinel</h2>
-              <span className="badge" style={{ background: 'rgba(var(--rgb-violet-500), 0.2)', border: '1px solid rgba(var(--rgb-violet-500), 0.4)', color: 'var(--color-purple-400)', fontSize: '0.72rem' }}>
-                {driftData?.gitops_engine || 'ArgoCD / Flux Engine'}
-              </span>
+              <h2 id="gitops-drift-modal-title" style={{ fontSize: '1.3rem', fontWeight: 800, color: 'var(--color-white)', margin: 0 }}>GitOps drift</h2>
             </div>
             <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', margin: 0, marginTop: '2px' }}>
-              Plug-and-play multi-branch reconciliation between custom Git manifests and live cluster state
+              Compares the images and numbers of copies that run with the manifests in Git
             </p>
           </div>
         </div>
@@ -198,12 +167,12 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null }) {
         <button
           type="button"
           className="btn btn-secondary"
-          onClick={() => { soundFx.playClick(); fetchDrift(targetBranch); }}
+          onClick={() => { soundFx.playClick(); setCopiedIds(new Set()); fetchDrift(repoUrl ? targetBranch : null); }}
           style={{ padding: '6px 12px', fontSize: '0.8rem', color: 'var(--text-secondary)' }}
-          title="Refresh Drift Scan"
+          title="Compare again"
         >
           <RefreshCw size={14} className={loading ? "spin" : ""} />
-          <span>Rescan</span>
+          <span>Compare again</span>
         </button>
       )}
     >
@@ -221,12 +190,12 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null }) {
               <FolderGit2 size={16} color="var(--color-violet-400)" />
               <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Target Repository:</span>
               <span style={{ fontSize: '0.84rem', fontFamily: 'monospace', color: 'var(--color-slate-50)', fontWeight: 600 }}>
-                {driftData?.git_repo_url || 'github.com/a1exxx779/saaS-future-project'}
+                {repoUrl || (loading ? 'Loading…' : 'Not connected')}
               </span>
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              {repoUrl && <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                 <GitCommit size={15} color="var(--accent-cyan)" />
                 <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Branch:</span>
                 <BranchCombobox
@@ -234,7 +203,7 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null }) {
                   availableBranches={availableBranches}
                   onSelectBranch={handleBranchChange}
                 />
-              </div>
+              </div>}
 
               <button
                 className="btn btn-secondary"
@@ -250,7 +219,7 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null }) {
                 }}
               >
                 <Plug size={13} />
-                <span>{showConnectorForm ? 'Close Form' : <><span aria-hidden="true">🔌</span> Change Custom Repo</>}</span>
+                <span>{showConnectorForm ? 'Close Form' : repoUrl ? 'Change repository' : 'Connect a repository'}</span>
               </button>
             </div>
           </div>
@@ -260,7 +229,7 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null }) {
             <form onSubmit={handleConnectRepository} style={{ marginTop: '14px', paddingTop: '14px', borderTop: '1px solid rgba(var(--rgb-violet-500), 0.2)' }}>
               <div style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--accent-cyan)', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <Plug size={15} />
-                <span>Connect Custom GitHub / GitLab / Bitbucket Repository</span>
+                <span>Connect a GitHub repository, or link directly to one YAML file</span>
               </div>
               
               <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr 1fr', gap: '14px', marginBottom: '14px', alignItems: 'start' }}>
@@ -314,7 +283,7 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null }) {
                   style={{ padding: '8px 16px', fontSize: '0.82rem', background: 'linear-gradient(135deg, var(--color-cyan-500), var(--color-blue-500))', display: 'flex', alignItems: 'center', gap: '6px' }}
                 >
                   {isConnectingRepo ? <RefreshCw size={14} className="spin" /> : <Plug size={14} />}
-                  <span>{isConnectingRepo ? 'Probing Remote Branches...' : 'Connect & Discover Branches'}</span>
+                  <span>{isConnectingRepo ? 'Reading its branches…' : 'Connect'}</span>
                 </button>
               </div>
             </form>
@@ -337,76 +306,36 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null }) {
           )}
         </div>
 
-        {/* Status Metrics Banner */}
-        <div style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(3, 1fr)',
-          gap: '12px',
-          marginBottom: '20px'
-        }}>
-          <div style={{ background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '14px' }}>
-            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Fleet Drift Status</div>
-            <div style={{ fontSize: '1.4rem', fontWeight: 800, color: driftData?.drifts?.length === syncedIds.size ? 'var(--color-emerald-400)' : 'var(--color-amber-500)', marginTop: '4px' }}>
-              {driftData?.drifts?.length === syncedIds.size ? '100% IN SYNC' : `${(driftData?.drifts?.length || 0) - syncedIds.size} OUT OF SYNC`}
+        {/* What the comparison found */}
+        <div className="zq-between zq-gitops-summary" role="status">
+          <div>
+            <div className={`zq-gitops-title zq-gitops-title--${loading ? 'unknown' : summary.tone}`}>
+              {loading ? 'Comparing with Git…' : summary.title}
             </div>
+            {!loading && <p className="zq-gitops-detail">{summary.detail}</p>}
           </div>
-
-          <div style={{ background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '14px' }}>
-            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Git Commit Head</div>
-            <div style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--accent-cyan)', marginTop: '6px', fontFamily: 'monospace', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {driftData?.git_commit_head || `${targetBranch} @ HEAD`}
-            </div>
-          </div>
-
-          <div style={{ background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '14px', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
-            <button 
-              className="btn btn-primary" 
-              onClick={handleSyncAll}
-              disabled={syncingId === 'ALL' || driftData?.drifts?.length === syncedIds.size}
-              style={{
-                width: '100%',
-                padding: '8px 12px',
-                fontSize: '0.82rem',
-                background: 'linear-gradient(135deg, var(--color-emerald-500), var(--color-cyan-500))',
-                border: 'none',
-                opacity: driftData?.drifts?.length === syncedIds.size ? 0.6 : 1
-              }}
-            >
-              <Sparkles size={14} />
-              <span>{driftData?.drifts?.length === syncedIds.size ? 'All sync commands copied' : `Copy all commands to sync with '${targetBranch}'`}</span>
+          {!loading && drifts.length > 1 && (
+            <button type="button" className="btn btn-primary" onClick={() => copyCommands(drifts)}>
+              <Copy size={14} /> Copy all commands
             </button>
-          </div>
+          )}
         </div>
 
         {/* Drift Items Feed */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', maxHeight: '420px', overflowY: 'auto', paddingRight: '4px' }}>
-          {loading ? (
-            <div className="zq-empty-cell">
-              <RefreshCw size={24} className="spin" style={{ margin: '0 auto 10px auto' }} />
-              <p>Scanning cluster fleet vs GitOps repository tree on branch <strong>'{targetBranch}'</strong>...</p>
-            </div>
-          ) : (driftData?.drifts || []).length === 0 ? (
-            <div style={{ textAlign: 'center', padding: '40px', background: 'rgba(var(--rgb-emerald-500), 0.05)', border: '1px solid rgba(var(--rgb-emerald-500), 0.2)', borderRadius: '12px' }}>
-              <CheckCircle2 size={32} color="var(--color-emerald-500)" style={{ margin: '0 auto 10px auto' }} />
-              <h4 style={{ color: 'var(--color-emerald-400)', margin: '0 0 6px 0', fontSize: '1.05rem' }}>100% In-Sync with '{targetBranch}'</h4>
-              <p style={{ color: 'var(--text-muted)', fontSize: '0.84rem', margin: 0 }}>
-                All live cluster deployments match declared manifests on branch <code>{targetBranch}</code>. Zero configuration drift detected.
-              </p>
-            </div>
-          ) : (driftData?.drifts || []).map((drift, idx) => {
-            const clusterName = drift.cluster_name || drift.cluster;
-            const resourceName = drift.resource_name || drift.deployment;
-            const id = clusterName + '-' + resourceName;
-            const isSynced = syncedIds.has(id);
-            const isSyncing = syncingId === id || syncingId === 'ALL';
+          {!loading && drifts.map((drift) => {
+            const clusterName = drift.cluster_name;
+            const resourceName = drift.resource_name;
+            const id = driftId(drift);
+            const isCopied = copiedIds.has(id);
             const isExpanded = activeDiffId === id;
 
             return (
               <div 
-                key={idx}
+                key={id}
                 style={{
-                  background: isSynced ? 'rgba(var(--rgb-emerald-500), 0.06)' : 'rgba(var(--rgb-slate-900), 0.8)',
-                  border: `1px solid ${isSynced ? 'rgba(var(--rgb-emerald-500), 0.4)' : 'rgba(var(--rgb-amber-500), 0.3)'}`,
+                  background: 'rgba(var(--rgb-slate-900), 0.8)',
+                  border: '1px solid rgba(var(--rgb-amber-500), 0.3)',
                   borderRadius: '12px',
                   padding: '16px',
                   transition: 'all 0.2s ease'
@@ -422,8 +351,8 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null }) {
                       <span style={{ fontSize: '0.78rem', color: 'var(--accent-cyan)', fontWeight: 600 }}>
                         {drift.namespace}
                       </span>
-                      <span className={`badge ${isSynced ? 'badge-healthy' : 'badge-warning'}`} style={{ fontSize: '0.7rem' }}>
-                        {isSynced ? 'Synced' : drift.drift_type || 'Manifest Drift'}
+                      <span className="badge badge-warning" style={{ fontSize: '0.7rem' }}>
+                        {driftLabel(drift.drift_type)}
                       </span>
                     </div>
                     <div style={{ fontSize: '0.92rem', fontWeight: 700, color: 'var(--color-white)' }}>
@@ -437,36 +366,16 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null }) {
                       onClick={() => setActiveDiffId(isExpanded ? null : id)}
                       style={{ padding: '6px 12px', fontSize: '0.78rem', color: 'var(--text-secondary)' }}
                     >
-                      {isExpanded ? 'Hide Diff' : 'View Git Diff'}
+                      {isExpanded ? 'Hide difference' : 'Show difference'}
                     </button>
                     <button 
                       className="btn btn-primary" 
-                      onClick={() => handleSyncDrift(drift)}
-                      disabled={isSynced || isSyncing}
-                      style={{
-                        padding: '6px 14px',
-                        fontSize: '0.78rem',
-                        background: isSynced ? 'rgba(var(--rgb-emerald-500), 0.2)' : 'linear-gradient(135deg, var(--color-violet-500), var(--color-cyan-500))',
-                        color: isSynced ? 'var(--color-emerald-400)' : 'var(--color-white)',
-                        border: isSynced ? '1px solid rgba(var(--rgb-emerald-500), 0.4)' : 'none'
-                      }}
+                      onClick={() => copyCommands([drift])}
+                      disabled={!drift.gitops_sync_command}
+                      style={{ padding: '6px 14px', fontSize: '0.78rem' }}
                     >
-                      {isSynced ? (
-                        <>
-                          <CheckCircle2 size={13} color="var(--color-emerald-400)" />
-                          <span>Copied</span>
-                        </>
-                      ) : isSyncing ? (
-                        <>
-                          <RefreshCw size={13} className="spin" />
-                          <span>Copying...</span>
-                        </>
-                      ) : (
-                        <>
-                          <Sparkles size={13} />
-                          <span>Copy sync command</span>
-                        </>
-                      )}
+                      {isCopied ? <CheckCircle2 size={13} /> : <Copy size={13} />}
+                      <span>{isCopied ? 'Copied' : 'Copy command'}</span>
                     </button>
                   </div>
                 </div>
@@ -483,14 +392,14 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null }) {
                     fontSize: '0.78rem'
                   }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px', color: 'var(--text-muted)', fontSize: '0.72rem' }}>
-                      <span><span aria-hidden="true">📄</span> Live Cluster vs Git Target ({targetBranch})</span>
+                      <span>Running workload and Git ({targetBranch})</span>
                       <span>CLI: <code>{drift.gitops_sync_command}</code></span>
                     </div>
                     <div style={{ color: 'var(--color-red-500)', marginBottom: '2px' }}>
-                      - live_cluster: {drift.live_value || drift.live_cluster_state || 'status: CrashLoopBackOff'}
+                      - running: {drift.live_cluster_state}
                     </div>
                     <div style={{ color: 'var(--color-emerald-500)' }}>
-                      + git_target ({targetBranch}): {drift.git_declared || `status: Running (1/1 replica from branch '${targetBranch}')`}
+                      + Git: {drift.git_declared}
                     </div>
                   </div>
                 )}
@@ -512,7 +421,7 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null }) {
         }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
             <ShieldCheck size={14} color="var(--color-emerald-500)" />
-            <span>Plug-and-play GitOps sentinel active for branch <code>{targetBranch}</code>.</span>
+            <span>ZELQORA only reads your repository. It never changes it.</span>
           </div>
           <button className="btn btn-secondary" onClick={onClose} style={{ padding: '6px 14px', fontSize: '0.8rem' }}>
             Close
@@ -520,16 +429,4 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null }) {
         </div>
     </Modal>
   );
-}
-
-function getFallbackDriftData(branch = 'main') {
-  return {
-    gitops_engine: "ArgoCD & Flux Engine v2.10",
-    git_repo_url: "github.com/a1exxx779/saaS-future-project",
-    target_branch: branch,
-    available_branches: ["main", "develop", "master", "staging", "release/v1.0"],
-    git_commit_head: `${branch} @ HEAD`,
-    last_sync_scan: new Date().toISOString(),
-    drifts: []
-  };
 }

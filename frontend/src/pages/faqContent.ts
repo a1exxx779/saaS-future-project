@@ -152,10 +152,10 @@ export const FAQ_DATA: FaqEntry[] = [
       '**The Helm chart gives the agent no permission to read Kubernetes Secrets.** It can’t open volumes or databases either. This is what it works with:',
     bulletPoints: [
       '**Sent:** the names, status, images and resource numbers of nodes, pods, workloads, namespaces and storage claims, plus the results of the security checks.',
-      '**Sent for failing pods only:** their latest events and up to 35 lines of the failing container’s log. In the log, passwords, tokens and keys in common forms are masked before it leaves the cluster: `password=…`, JSON fields, database addresses, cloud keys and private keys.',
+      '**Sent for failing pods only:** their latest events and up to 35 lines of the failing container’s log. In the log, passwords, tokens and keys in common forms are masked before it leaves the cluster: `password=…`, JSON fields, database addresses, cloud keys and private keys. The server masks the log again, and error messages and events too, before it stores them.',
       '**Never sent:** the contents of ConfigMaps. The agent makes a SHA-256 fingerprint of them in the cluster and sends only that, to notice changes.',
     ],
-    tip: 'Masking recognizes common patterns, not every secret: a password in the middle of a sentence, for example, can get through. The safest rule is still not to write secrets to logs. Agents before 1.13.0 mask fewer forms, so keep the agent up to date.',
+    tip: 'Masking recognizes common patterns, not every secret: a password in the middle of a sentence, for example, can get through. The safest rule is still not to write secrets to logs. Agents before 1.13.0 mask fewer forms before the log leaves the cluster, so keep the agent up to date.',
   },
   {
     id: 'outbound-vs-inbound',
@@ -348,7 +348,7 @@ export const FAQ_DATA: FaqEntry[] = [
     tags: ['gitops', 'argocd', 'flux', 'drift', 'sync', 'git'],
     answer: 'It shows where your clusters differ from Git. It doesn’t change your repository or apply it for you.',
     bulletPoints: [
-      '**Drift:** the **GitOps Drift** page compares the images and the number of copies that are running with the manifests in the repository you connect. It also lists failing pods and recent changes to workloads.',
+      '**Drift:** the **GitOps Drift** page compares the images and the number of copies that are running with the manifests in the GitHub repository you connect. Until one is connected and readable, it shows no result.',
       '**Getting back to Git:** each difference comes with a command to copy and run yourself.',
       '**Argo CD and Flux:** connect them on the same page to see the sync status of your applications.',
     ],

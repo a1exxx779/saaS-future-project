@@ -108,9 +108,10 @@ spec:
                     "namespace": "payments",
                     "pod_name": "prod-checkout-7b9d8c6f5-abcde",
                     "image": "ghcr.io/acme/checkout-secure:v2.3.0",
-                    "ready": "1/1",
+                    "ready": "2/2",  # containers, not copies
                 }
             ],
+            "deployments": [{"namespace": "payments", "name": "prod-checkout", "replicas": 1}],
             "issues": [],
             "security_findings": [],
         }
@@ -385,8 +386,8 @@ def test_argocd_and_flux_live_controller_config_verify_and_status(monkeypatch):
 
 
 @pytest.mark.parametrize("check_id", ["ZQ-IMAGE-TAG", "PSS-IMG-TAG"])
-def test_an_image_without_a_fixed_version_is_drift_for_every_agent_version(check_id):
-    """Agents from 1.8.0 report the finding as ZQ-IMAGE-TAG, older ones as PSS-IMG-TAG."""
+def test_an_image_without_a_fixed_version_is_a_security_finding_not_drift(check_id):
+    """Agents from 1.8.0 report the finding as ZQ-IMAGE-TAG, older ones as PSS-IMG-TAG. It says nothing about Git."""
     org_id = f"org-tag-{uuid.uuid4().hex[:8]}"
     user, _ = _seed_user(org_id, role="admin")
     finding = {
@@ -407,9 +408,6 @@ def test_an_image_without_a_fixed_version_is_drift_for_every_agent_version(check
         )
         db.add(cluster)
         db.commit()
-        drifts = detect_gitops_drift_service(db, user=user, cluster_id=cluster.id, branch="main")["drifts"]
-        assert [(d["drift_type"], d["namespace"], d["deployment"]) for d in drifts] == [
-            ("UNPINNED_IMAGE_DRIFT (main)", "shop", "web-6d4cf56db6-abcde")
-        ]
+        assert detect_gitops_drift_service(db, user=user, cluster_id=cluster.id, branch="main")["drifts"] == []
     finally:
         db.close()

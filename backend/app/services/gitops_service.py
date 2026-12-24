@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import base64
-import hashlib
 import json
 import logging
 import os
+import re
+import shlex
 from typing import Any, Callable, Optional
 from urllib.parse import unquote, urlparse
 
@@ -14,14 +15,12 @@ import httpx
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
-from app.agent.push_agent import infer_deployment_name
 from app.core.crypto import decrypt_secret, encrypt_secret
 from app.core.egress import validate_outbound_url
 from app.core.rbac import scoped_query
 from app.db.database import SessionLocal
 from app.db.models import (
     ClusterDB,
-    IncidentEventDB,
     OrgSettingDB,
     UserDB,
     get_persisted_setting_raw,
@@ -34,6 +33,7 @@ from app.db.models import (
 from app.services.audit import record_audit_event
 from app.services.gitops_controllers_service import (
     _extract_bounded_yaml_text,
+    _extract_workload_from_doc,
     bounded_sync_http_get,
     fetch_live_argocd_applications,
     fetch_live_flux_resources,
@@ -43,17 +43,25 @@ from app.services.gitops_controllers_service import (
     safe_load_all_manifest_yaml,
 )
 from app.services.organizations import require_org_id
+from app.services.secret_masking import mask_text
 
 logger = logging.getLogger(__name__)
 
 _DEFAULT_GITOPS_CONFIG = {
-    "repo_url": "https://github.com/a1exxx779/saaS-future-project",
+    "repo_url": "",  # no repository connected
     "target_branch": "main",
-    "available_branches": ["main", "develop", "master", "staging", "release/v1.0"],
+    "available_branches": [],
     "manifest_path": "k8s/overlays/production",
     "auto_sync_interval_sec": 30,
     "auth_token_configured": False,
 }
+# Until 2.3.0 an organization that had connected nothing got this repository and one of these branch lists, and saving any
+# GitOps setting stored them. Nobody chose them, so they are read as "not connected" and "branches unknown".
+_OLD_DEFAULT_REPO_URL = "https://github.com/a1exxx779/saaS-future-project"
+_OLD_INVENTED_BRANCHES = (
+    ["main", "develop", "master", "staging", "release/v1.0"],
+    ["main", "master", "develop", "staging", "release/v1.0"],
+)
 _GITOPS_CONFIG, _LAST_SYNCED_GITOPS_JSON = load_persisted_setting_with_raw("gitops_config", _DEFAULT_GITOPS_CONFIG)
 
 
@@ -64,8 +72,24 @@ def _sync_gitops_config_from_db() -> None:
     )
 
 
+def _without_old_defaults(cfg: dict[str, Any]) -> dict[str, Any]:
+    if (
+        str(cfg.get("repo_url") or "").strip().rstrip("/") == _OLD_DEFAULT_REPO_URL
+        and cfg.get("manifest_path") == _DEFAULT_GITOPS_CONFIG["manifest_path"]
+    ):
+        cfg["repo_url"] = ""
+    if cfg.get("available_branches") in _OLD_INVENTED_BRANCHES:
+        cfg["available_branches"] = []
+    return cfg
+
+
 def get_org_gitops_config(org_id: Optional[str]) -> dict[str, Any]:
-    """Return GitOps configuration scoped to org_id, falling back to legacy env defaults for the operator's org-default."""
+    """The organization's GitOps configuration (`repo_url` is empty when no repository is connected)."""
+    return _without_old_defaults(_load_org_gitops_config(org_id))
+
+
+def _load_org_gitops_config(org_id: Optional[str]) -> dict[str, Any]:
+    """The stored configuration, falling back to legacy env defaults for the operator's org-default."""
     target_org = require_org_id(org_id)
     if target_org == "org-default":
         with SessionLocal() as db:
@@ -109,28 +133,15 @@ def validate_gitops_repo_url(
     return clean
 
 
-def get_active_git_commit(branch: str = "main") -> str:
-    """Retrieves the latest local commit SHA or a deterministic Git reference for the target branch."""
-    import subprocess
-
-    try:
-        res = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, timeout=2)
-        if res.returncode == 0 and res.stdout.strip():
-            return f"{branch} @ {res.stdout.strip()}"
-    except Exception as exc:
-        logger.warning("Local git rev-parse failed (%s)", type(exc).__name__)
-    return f"{branch} @ commit-{hashlib.md5(branch.encode()).hexdigest()[:7]}"
-
-
 def discover_remote_branches(
     repo_url: str,
     auth_token: Optional[str] = None,
     validator_fn: Callable[..., str] = validate_outbound_url,
 ) -> list[str]:
-    """Probes a remote Git URL via git ls-remote and returns the live list of remote branches."""
+    """The repository's branches, read with git ls-remote. Empty when they can't be read."""
     repo = repo_url.strip() if repo_url else ""
     if not repo:
-        return ["main", "master", "develop", "staging", "release/v1.0"]
+        return []
 
     clean_url = repo
     if "://" not in clean_url and not clean_url.startswith("git@"):
@@ -139,7 +150,7 @@ def discover_remote_branches(
     try:
         validator_fn(clean_url, allow_local_ollama=False)
     except ValueError:
-        return ["main", "master", "develop", "staging", "release/v1.0"]
+        return []
 
     parsed_url = urlparse(clean_url)
     git_env = os.environ.copy()
@@ -166,7 +177,9 @@ def discover_remote_branches(
                 "-c",
                 "http.followRedirects=false",
                 "-c",
-                "protocol.allow=https",
+                "protocol.allow=never",
+                "-c",
+                "protocol.https.allow=always",
                 "ls-remote",
                 "--heads",
                 "--",
@@ -184,13 +197,19 @@ def discover_remote_branches(
                     b_name = parts[1].replace("refs/heads/", "").strip()
                     if b_name and b_name not in discovered_branches:
                         discovered_branches.append(b_name)
+        elif res.returncode != 0:
+            reason = (mask_text(res.stderr) or "").strip().splitlines()[:1]
+            logger.warning("Git couldn't list the branches of a repository (exit status %s): %s", res.returncode, *(reason or [""]))
     except Exception as exc:
         logger.warning("Remote Git branch discovery failed (%s)", type(exc).__name__)
 
-    if not discovered_branches:
-        discovered_branches = ["main", "master", "develop", "staging", "release/v1.0"]
-
     return discovered_branches
+
+
+def _is_manifest_file_url(repo_url: str) -> bool:
+    """Whether the address is one YAML file rather than a repository, so it has no branches to list."""
+    parsed = urlparse(repo_url if "://" in repo_url else f"https://{repo_url}")
+    return (parsed.hostname or "").lower() == "raw.githubusercontent.com" or parsed.path.lower().endswith((".yaml", ".yml"))
 
 
 def connect_gitops_repository_service(
@@ -199,14 +218,23 @@ def connect_gitops_repository_service(
     auth_token: Optional[str] = None,
     validator_fn: Callable[..., str] = validate_outbound_url,
 ) -> dict[str, Any]:
-    """Probes a remote Git repository, validates reachability, discovers branches, and saves org config."""
+    """Reads the repository's branches and saves it as the organization's. One that can't be read isn't saved."""
     try:
         repo = validate_gitops_repo_url(repo_url, validator_fn=validator_fn)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    discovered_branches = discover_remote_branches(repo, auth_token, validator_fn=validator_fn)
-    default_branch = "main" if "main" in discovered_branches else (discovered_branches[0] if discovered_branches else "main")
+    is_file = _is_manifest_file_url(repo)
+    discovered_branches = [] if is_file else discover_remote_branches(repo, auth_token, validator_fn=validator_fn)
+    if not discovered_branches and not is_file:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"No branch could be read from '{repo}', so it wasn't connected. Check the address. A private GitHub "
+                "repository also needs an access token that can read it."
+            ),
+        )
+    default_branch = next((b for b in ("main", "master") if b in discovered_branches), (discovered_branches or ["main"])[0])
 
     cfg = get_org_gitops_config(org_id)
     old_repo = str(cfg.get("repo_url") or "").strip().rstrip("/")
@@ -226,7 +254,8 @@ def connect_gitops_repository_service(
         "repo_url": repo,
         "branches": discovered_branches,
         "default_branch": default_branch,
-        "message": f"Successfully connected to repository '{repo}'. Discovered {len(discovered_branches)} remote branch(es).",
+        "message": f"Connected to '{repo}'."
+        + ("" if is_file else f" Found {len(discovered_branches)} branch{'' if len(discovered_branches) == 1 else 'es'}."),
     }
 
 
@@ -237,13 +266,9 @@ def get_gitops_configuration_service(
     """Returns the active GitOps target repository, branch, and available branches for an organization."""
     cfg = get_org_gitops_config(org_id)
     active_repo = cfg["repo_url"]
-    stored_token = decrypt_secret(str(cfg.get("auth_token_enc") or "")) or ""
-    branches = list(
-        cfg.get("available_branches")
-        or discover_remote_branches(active_repo, stored_token or None, validator_fn=validator_fn)
-    )
+    branches = list(cfg.get("available_branches") or [])
     curr_branch = cfg["target_branch"]
-    if curr_branch not in branches:
+    if active_repo and curr_branch not in branches:
         branches.insert(0, curr_branch)
 
     return {
@@ -253,7 +278,6 @@ def get_gitops_configuration_service(
         "manifest_path": cfg["manifest_path"],
         "auto_sync_interval_sec": cfg["auto_sync_interval_sec"],
         "auth_token_configured": cfg.get("auth_token_configured", False),
-        "git_commit_head": get_active_git_commit(curr_branch),
     }
 
 
@@ -334,18 +358,16 @@ def fetch_git_manifest_workloads(
     http_get_fn: Callable[..., Any] = httpx.get,
     auth_token: Optional[str] = None,
     allow_env_token: bool = False,
-) -> tuple[dict[tuple[str, str], dict[str, Any]], str]:
-    """Fetches declared Kubernetes workloads from a remote raw/GitHub YAML manifest when reachable."""
+) -> tuple[dict[tuple[str, str], dict[str, Any]], Optional[str]]:
+    """The workloads declared in a GitHub repository or one YAML file, and how they were read: KUSTOMIZE_RENDERED,
+    HELM_RENDERED or LIVE_GIT_FETCH (plain YAML). Nothing and None when none could be read."""
     clean_repo = (repo_url or "").strip().rstrip("/")
     clean_branch = (branch or "main").strip().strip("/")
     clean_path = (manifest_path or "").strip().lstrip("/")
     if not clean_repo or "github.com/org/" in clean_repo:
-        return {}, "TELEMETRY_AND_REVISION_HISTORY"
+        return {}, None
     if not _is_safe_git_ref_or_subpath(clean_branch) or not _is_safe_git_ref_or_subpath(clean_path):
-        return {}, "TELEMETRY_AND_REVISION_HISTORY"
-
-    if clean_repo == _DEFAULT_GITOPS_CONFIG["repo_url"] and clean_path == _DEFAULT_GITOPS_CONFIG["manifest_path"]:
-        return {}, "TELEMETRY_AND_REVISION_HISTORY"
+        return {}, None
 
     if clean_repo.endswith(".git"):
         clean_repo = clean_repo[:-4]
@@ -376,7 +398,7 @@ def fetch_git_manifest_workloads(
                 candidate_urls.append(f"{base}/deployment.yaml")
 
     if not candidate_urls and not dir_base_url:
-        return {}, "TELEMETRY_AND_REVISION_HISTORY"
+        return {}, None
 
     headers = {"User-Agent": "ZelqoraGitOpsSentinel/1.0"}
     resolved_token = (auth_token or "").strip()
@@ -412,28 +434,113 @@ def fetch_git_manifest_workloads(
             for doc in safe_load_all_manifest_yaml(raw_manifest):
                 if not isinstance(doc, dict):
                     continue
-                kind = doc.get("kind")
-                if kind not in ("Deployment", "StatefulSet", "DaemonSet"):
-                    continue
-                meta = doc.get("metadata") or {}
-                name = str(meta.get("name") or "").strip()
-                if not name:
-                    continue
-                ns = str(meta.get("namespace") or "default").strip()
-                spec = doc.get("spec") or {}
-                pod_spec = (spec.get("template") or {}).get("spec") or {}
-                containers = pod_spec.get("containers") or []
-                image = containers[0].get("image") if containers and isinstance(containers[0], dict) else None
-                workloads[(ns, name)] = {
-                    "kind": kind,
-                    "replicas": spec.get("replicas"),
-                    "image": image,
-                }
+                extracted = _extract_workload_from_doc(doc, render_engine="raw_yaml")
+                if extracted:
+                    workloads[extracted[0]] = extracted[1]
             if workloads:
                 return workloads, "LIVE_GIT_FETCH"
         except Exception:
             continue
-    return {}, "TELEMETRY_AND_REVISION_HISTORY"
+    return {}, None
+
+
+# What `git_status` says about the comparison.
+GIT_NOT_CONNECTED = "NOT_CONNECTED"  # no repository is connected: nothing was compared
+GIT_NOT_READ = "NOT_READ"  # connected, but no manifest could be read from it: nothing was compared
+GIT_READ = "READ"
+
+
+def _whole_number(value: Any) -> Optional[int]:
+    try:
+        return int(value) if value is not None else None
+    except (ValueError, TypeError):
+        return None
+
+
+# What Kubernetes adds to a workload's name to name its pods.
+_POD_SUFFIX = {"Deployment": r"-[a-z0-9]{1,10}-[a-z0-9]{5}", "StatefulSet": r"-[0-9]+", "DaemonSet": r"-[a-z0-9]{5}"}
+
+
+def _live_workload(telemetry: dict[str, Any], ns: str, name: str, kind: str) -> Optional[dict[str, Any]]:
+    """The image a workload runs and, for a Deployment, the number of copies asked for. None when it isn't running.
+
+    Deployments come from the agent's own list. Other workloads are only known by their pods, which tell the image but not
+    the number of copies: a pod's "1/1" counts its containers."""
+    deployment = None
+    if kind == "Deployment":
+        deployment = next(
+            (
+                d for d in telemetry.get("deployments") or []
+                if isinstance(d, dict) and d.get("name") == name and (d.get("namespace") or "default") == ns
+            ),
+            None,
+        )
+    pod_name = re.compile(re.escape(name) + _POD_SUFFIX.get(kind, ""))
+    pod = next(
+        (
+            p for p in telemetry.get("workloads") or []
+            if isinstance(p, dict) and (p.get("namespace") or "default") == ns
+            and pod_name.fullmatch(str(p.get("pod_name") or ""))
+        ),
+        None,
+    )
+    if deployment is None and pod is None:
+        return None
+    return {
+        "image": str((deployment or {}).get("image") or (pod or {}).get("image") or "").strip(),
+        "replicas": _whole_number((deployment or {}).get("replicas")),
+    }
+
+
+def _workload_drifts(
+    cluster: ClusterDB, ns: str, name: str, declared: dict[str, Any], live: dict[str, Any], branch: str
+) -> list[dict[str, Any]]:
+    """Where a running workload differs from its manifest in Git: its image and its number of copies."""
+    kind = str(declared.get("kind") or "Deployment")
+    # Names and images come from a repository and end up in a command to paste into a shell.
+    target = shlex.quote(f"{kind.lower()}/{name}")
+    namespace = shlex.quote(ns)
+    common = {
+        "deployment": name,
+        "resource_name": name,
+        "resource_type": kind,
+        "namespace": ns,
+        "cluster_name": cluster.name,
+        "cluster": cluster.name,
+        "render_engine": str(declared.get("render_engine") or "raw_yaml"),
+        "status": "Drift Detected",
+    }
+    drifts = []
+    git_image, live_image = str(declared.get("image") or "").strip(), live["image"]
+    if git_image and live_image and live_image != git_image:
+        container = str(declared.get("container") or "*")
+        drifts.append(
+            {
+                **common,
+                "drift_type": f"GIT_IMAGE_MISMATCH ({branch})",
+                "git_declared": f"image: {git_image}",
+                "live_cluster_state": f"image: {live_image}",
+                "live_value": live_image,
+                "git_value": git_image,
+                "severity": "CRITICAL",
+                "gitops_sync_command": f"kubectl set image {target} {shlex.quote(f'{container}={git_image}')} -n {namespace}",
+            }
+        )
+    git_replicas, live_replicas = _whole_number(declared.get("replicas")), live["replicas"]
+    if git_replicas is not None and live_replicas is not None and live_replicas != git_replicas:
+        drifts.append(
+            {
+                **common,
+                "drift_type": f"GIT_REPLICA_DRIFT ({branch})",
+                "git_declared": f"replicas: {git_replicas}",
+                "live_cluster_state": f"replicas: {live_replicas}",
+                "live_value": str(live_replicas),
+                "git_value": str(git_replicas),
+                "severity": "WARNING",
+                "gitops_sync_command": f"kubectl scale {target} --replicas={git_replicas} -n {namespace}",
+            }
+        )
+    return drifts
 
 
 def detect_gitops_drift_service(
@@ -447,7 +554,10 @@ def detect_gitops_drift_service(
     http_get_fn: Callable[..., Any] = httpx.get,
     validator_fn: Callable[..., str] = validate_outbound_url,
 ) -> dict[str, Any]:
-    """Detects configuration drift between live cluster state and the target GitOps branch/repository."""
+    """Compares running workloads with the manifests in the organization's Git repository.
+
+    Only what was read from Git is reported. Without a repository, or when it can't be read, `git_status` says so, there
+    are no drifts and no sync score. Failing pods aren't drift: they are on the Incidents page."""
     cfg = get_org_gitops_config(user.org_id)
     configured_repo = str(cfg.get("repo_url") or "").strip().rstrip("/")
     if repo_url and repo_url.strip().rstrip("/") != configured_repo:
@@ -476,216 +586,58 @@ def detect_gitops_drift_service(
         allow_env_token=is_configured_repo and (user.org_id == "org-default"),
     )
 
-    query = scoped_query(db, ClusterDB, user)
-    if cluster_id:
-        query = query.filter(ClusterDB.id == cluster_id)
-    clusters = query.all()
-
-    drifts = []
-    seen_drift_keys = set()
-    total_workloads = 0
-    for c in clusters:
-        total_workloads += c.total_pods or 0
-        if c.raw_telemetry_json:
+    drifts: list[dict[str, Any]] = []
+    compared = drifted = 0
+    if git_workloads:
+        query = scoped_query(db, ClusterDB, user)
+        if cluster_id:
+            query = query.filter(ClusterDB.id == cluster_id)
+        for c in query.all():
             try:
-                t = json.loads(c.raw_telemetry_json)
-                if git_workloads:
-                    for wl in t.get("workloads", []) or []:
-                        if not isinstance(wl, dict):
-                            continue
-                        ns = str(wl.get("namespace") or "default")
-                        wl_name = str(wl.get("pod_name") or wl.get("name") or "")
-                        dep_name = infer_deployment_name(wl_name)
-                        declared = git_workloads.get((ns, dep_name)) or git_workloads.get((ns, wl_name))
-                        if not declared:
-                            continue
-                        live_img = (wl.get("image") or "").strip()
-                        git_img = (declared.get("image") or "").strip()
-                        render_engine = str(declared.get("render_engine") or "raw_yaml")
-                        if git_img and live_img and live_img != git_img and (c.id, ns, dep_name) not in seen_drift_keys:
-                            seen_drift_keys.add((c.id, ns, dep_name))
-                            drifts.append(
-                                {
-                                    "deployment": dep_name,
-                                    "resource_name": wl_name or dep_name,
-                                    "resource_type": declared.get("kind", "Deployment"),
-                                    "namespace": ns,
-                                    "cluster_name": c.name,
-                                    "cluster": c.name,
-                                    "render_engine": render_engine,
-                                    "drift_type": f"GIT_IMAGE_MISMATCH ({active_branch})",
-                                    "git_declared": f"image: {git_img}",
-                                    "live_cluster_state": f"image: {live_img}",
-                                    "live_value": live_img,
-                                    "git_value": git_img,
-                                    "severity": "CRITICAL",
-                                    "gitops_sync_command": f"kubectl set image deployment/{dep_name} *={git_img} -n {ns}",
-                                    "status": "Drift Detected",
-                                }
-                            )
-                        declared_replicas = None
-                        if declared.get("replicas") is not None:
-                            try:
-                                declared_replicas = int(declared["replicas"])
-                            except (ValueError, TypeError):
-                                declared_replicas = None
-                        live_replicas_raw = wl.get("replicas")
-                        if live_replicas_raw is None and isinstance(wl.get("ready"), str) and "/" in wl["ready"]:
-                            try:
-                                live_replicas_raw = int(wl["ready"].split("/", 1)[1])
-                            except (ValueError, TypeError):
-                                live_replicas_raw = None
-                        try:
-                            live_replicas = int(live_replicas_raw) if live_replicas_raw is not None else None
-                        except (ValueError, TypeError):
-                            live_replicas = None
-                        if (
-                            declared_replicas is not None
-                            and live_replicas is not None
-                            and live_replicas != declared_replicas
-                            and (c.id, ns, f"{dep_name}:replicas") not in seen_drift_keys
-                        ):
-                            seen_drift_keys.add((c.id, ns, f"{dep_name}:replicas"))
-                            drifts.append(
-                                {
-                                    "deployment": dep_name,
-                                    "resource_name": wl_name or dep_name,
-                                    "resource_type": declared.get("kind", "Deployment"),
-                                    "namespace": ns,
-                                    "cluster_name": c.name,
-                                    "cluster": c.name,
-                                    "render_engine": render_engine,
-                                    "drift_type": f"GIT_REPLICA_DRIFT ({active_branch})",
-                                    "git_declared": f"replicas: {declared_replicas}",
-                                    "live_cluster_state": f"replicas: {live_replicas}",
-                                    "live_value": str(live_replicas),
-                                    "git_value": str(declared_replicas),
-                                    "severity": "WARNING",
-                                    "gitops_sync_command": f"kubectl scale deployment/{dep_name} --replicas={declared_replicas} -n {ns}",
-                                    "status": "Drift Detected",
-                                }
-                            )
-                for issue in t.get("issues", []) or []:
-                    p_name = issue.get("pod_name", "workload")
-                    ns = issue.get("namespace", "default")
-                    reason = issue.get("status", "Mismatch")
-                    seen_drift_keys.add((c.id, ns, p_name))
-                    drifts.append(
-                        {
-                            "deployment": p_name,
-                            "resource_name": p_name,
-                            "resource_type": "Deployment",
-                            "namespace": ns,
-                            "cluster_name": c.name,
-                            "cluster": c.name,
-                            "drift_type": f"BRANCH_SPEC_DRIFT ({active_branch})",
-                            "git_declared": f"branch '{active_branch}' declared: Running (1/1 replica)",
-                            "live_cluster_state": f"status: {reason} ({issue.get('message', 'Failure')})",
-                            "live_value": f"status: {reason} (Out of Sync with {active_branch})",
-                            "git_value": f"branch: {active_branch} ({active_path})",
-                            "severity": "CRITICAL" if reason in ["CrashLoopBackOff", "OOMKilled"] else "WARNING",
-                            "gitops_sync_command": f"kubectl rollout restart deployment/{p_name} -n {ns}",
-                            "status": "Drift Detected",
-                        }
-                    )
-                for sf in t.get("security_findings", []) or []:
-                    if isinstance(sf, dict) and sf.get("check_id") in ("ZQ-IMAGE-TAG", "PSS-IMG-TAG"):  # PSS-IMG-TAG: agents before 1.8.0
-                        p_name = sf.get("pod_name", "workload")
-                        ns = sf.get("namespace", "default")
-                        if (c.id, ns, p_name) not in seen_drift_keys:
-                            seen_drift_keys.add((c.id, ns, p_name))
-                            drifts.append(
-                                {
-                                    "deployment": p_name,
-                                    "resource_name": p_name,
-                                    "resource_type": "Deployment",
-                                    "namespace": ns,
-                                    "cluster_name": c.name,
-                                    "cluster": c.name,
-                                    "drift_type": f"UNPINNED_IMAGE_DRIFT ({active_branch})",
-                                    "git_declared": f"branch '{active_branch}' immutable image tag ({active_path})",
-                                    "live_cluster_state": sf.get("description", "Mutable container image detected."),
-                                    "live_value": sf.get("description", "Mutable image tag (:latest/untagged)"),
-                                    "git_value": f"branch: {active_branch} ({active_path})",
-                                    "severity": "WARNING",
-                                    "gitops_sync_command": f"kubectl rollout history deployment/{p_name} -n {ns}",
-                                    "status": "Drift Detected",
-                                }
-                            )
-            except Exception as exc:
-                logger.warning("GitOps drift scan pod check failed: %s", exc)
-
-        tracked_changes = (
-            db.query(IncidentEventDB)
-            .filter(IncidentEventDB.cluster_id == c.id, IncidentEventDB.event_type == "CHANGE_TRACKED")
-            .order_by(IncidentEventDB.ts.desc())
-            .limit(25)
-            .all()
-        )
-        for chg in tracked_changes:
-            workload_name = chg.pod_name or "workload"
-            ns = chg.namespace or "default"
-            if (c.id, ns, workload_name) in seen_drift_keys:
+                telemetry = json.loads(c.raw_telemetry_json or "{}")
+            except ValueError as exc:
+                logger.warning("GitOps drift: the telemetry of cluster %s is unreadable: %s", c.id, exc)
                 continue
-            seen_drift_keys.add((c.id, ns, workload_name))
-            is_cm_resource = workload_name.startswith("configmap/")
-            sync_cmd = (
-                f"kubectl get {workload_name} -n {ns} -o yaml"
-                if is_cm_resource
-                else f"kubectl rollout status deployment/{workload_name} -n {ns}"
-            )
-            drifts.append(
-                {
-                    "deployment": workload_name,
-                    "resource_name": workload_name,
-                    "resource_type": "ConfigMap" if is_cm_resource else "Deployment",
-                    "namespace": ns,
-                    "cluster_name": c.name,
-                    "cluster": c.name,
-                    "drift_type": f"WORKLOAD_SPEC_DIFF ({active_branch})",
-                    "git_declared": f"branch '{active_branch}' ({active_path})",
-                    "live_cluster_state": chg.details or "Workload spec changed",
-                    "live_value": chg.details or "Workload spec changed",
-                    "git_value": f"branch: {active_branch} ({active_path})",
-                    "severity": "WARNING",
-                    "gitops_sync_command": sync_cmd,
-                    "status": "Drift Detected",
-                }
-            )
+            for (ns, name), declared in git_workloads.items():
+                live = _live_workload(telemetry, ns, name, str(declared.get("kind") or "Deployment"))
+                if live is None:
+                    continue
+                compared += 1
+                found = _workload_drifts(c, ns, name, declared, live, active_branch)
+                drifted += 1 if found else 0
+                drifts.extend(found)
 
-    total_audited = max(len(drifts), total_workloads)
-    synced = max(0, total_audited - len(drifts))
-    pct = round((synced / total_audited) * 100, 1) if total_audited > 0 else 100.0
-
-    branches = list(
-        (cfg.get("available_branches") if is_configured_repo else None)
-        or discover_remote_branches(active_repo, org_token or None, validator_fn=validator_fn)
-    )
-    if active_branch not in branches:
+    if is_configured_repo:
+        branches = list(cfg.get("available_branches") or [])
+    else:
+        branches = discover_remote_branches(active_repo, None, validator_fn=validator_fn)
+    if active_repo and active_branch not in branches:
         branches.insert(0, active_branch)
 
+    synced = compared - drifted
     return {
         "gitops_engine": "ArgoCD / Flux CD Compatible",
+        "git_status": GIT_READ if git_workloads else (GIT_NOT_READ if active_repo else GIT_NOT_CONNECTED),
         "git_manifest_source": git_manifest_source,
         "git_repo_url": active_repo,
         "target_branch": active_branch,
         "available_branches": branches,
         "manifest_path": active_path,
-        "git_commit_head": get_active_git_commit(active_branch),
-        "total_workloads_audited": total_audited,
+        "declared_workloads_count": len(git_workloads),
+        "total_workloads_audited": compared,
         "synced_workloads_count": synced,
-        "drifted_workloads_count": len(drifts),
-        "fleet_sync_status": f"{pct}% Synced",
+        "drifted_workloads_count": drifted,
+        "fleet_sync_status": f"{round(synced / compared * 100, 1)}% Synced" if compared else None,
         "drifts": drifts,
     }
 
 
 def get_argocd_and_flux_controller_status_service(db: Session, user: UserDB) -> dict[str, Any]:
-    """Returns Argo CD Application and Flux Kustomization controller reconciliation status per cluster."""
+    """Whether each cluster has the namespace Argo CD or Flux is usually installed in. Their sync status comes from their
+    own API, when connected (get_live_argocd_and_flux_status_service)."""
     clusters = scoped_query(db, ClusterDB, user).all()
     controllers = []
     for c in clusters:
-        in_sync = (c.problematic_pods_count or 0) == 0 and c.overall_status == "Healthy"
         argocd_detected = False
         flux_detected = False
         if c.raw_telemetry_json:
@@ -710,18 +662,8 @@ def get_argocd_and_flux_controller_status_service(db: Session, user: UserDB) -> 
             {
                 "cluster_id": c.id,
                 "cluster_name": c.name,
-                "argocd": {
-                    "installed": True,
-                    "namespace_detected": argocd_detected,
-                    "sync_status": "Synced" if in_sync else "OutOfSync",
-                    "health_status": "Healthy" if in_sync else "Degraded",
-                },
-                "flux": {
-                    "installed": True,
-                    "namespace_detected": flux_detected,
-                    "ready": in_sync,
-                    "reconciliation_status": "Reconciled" if in_sync else "ReconciliationFailed",
-                },
+                "argocd": {"namespace_detected": argocd_detected},
+                "flux": {"namespace_detected": flux_detected},
             }
         )
     return {"controllers": controllers, "total_clusters": len(controllers)}

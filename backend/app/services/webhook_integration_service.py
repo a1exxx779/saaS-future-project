@@ -41,6 +41,7 @@ from app.services.remediation_policy import (
     runs_no_agent_demo,
     simulate_demo_fix,
 )
+from app.services.secret_masking import mask_text
 from app.services.stale_fixes import expire_if_stale
 
 logger = logging.getLogger(__name__)
@@ -503,6 +504,7 @@ def sync_external_alert_incident(
         raise HTTPException(status_code=404, detail=f"Cluster '{cluster_id}' not found in your organization.")
     c_name = cluster.name
     act = (action or "trigger").strip().lower()
+    summary = mask_text(summary) or ""
 
     if act in ("resolved", "resolve", "close", "closed"):
         open_incs = (

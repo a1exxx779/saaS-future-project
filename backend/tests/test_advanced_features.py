@@ -91,7 +91,7 @@ def test_detect_gitops_drift():
     cfg_data = cfg_res.json()
     assert "target_branch" in cfg_data
     assert "available_branches" in cfg_data
-    assert "develop" in cfg_data["available_branches"]
+    assert "develop" not in cfg_data["available_branches"]  # nothing is connected, so no branch is known
 
     # 2. Update default GitOps branch to develop
     post_cfg = client.post("/api/v1/gitops/config", json={"target_branch": "develop"})
@@ -107,7 +107,7 @@ def test_detect_gitops_drift():
     assert "drifts" in data
     assert isinstance(data["drifts"], list)
 
-    # 4. Dynamic drift with live failing workload
+    # 4. A failing workload
     import json
 
     from app.db.database import SessionLocal
@@ -132,10 +132,10 @@ def test_detect_gitops_drift():
         res = client.get("/api/v1/gitops/drift?branch=develop")
         assert res.status_code == 200
         d = res.json()
-        assert d["drifted_workloads_count"] >= 1
-        assert any(x["deployment"] == "payments-api" for x in d["drifts"])
-        assert "gitops_sync_command" in d["drifts"][0]
-        assert "develop" in d["drifts"][0]["drift_type"]
+        # A failing pod isn't drift: without a repository nothing was compared, and nothing is claimed.
+        assert d["git_status"] == "NOT_CONNECTED"
+        assert d["drifts"] == [] and d["drifted_workloads_count"] == 0
+        assert d["fleet_sync_status"] is None
     finally:
         # Reset back to main branch
         client.post("/api/v1/gitops/config", json={"target_branch": "main"})

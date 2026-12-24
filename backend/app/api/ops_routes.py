@@ -27,9 +27,6 @@ from app.services.gitops_service import (
     update_gitops_configuration_service,
 )
 from app.services.gitops_service import (
-    get_active_git_commit as _get_active_git_commit,
-)
-from app.services.gitops_service import (
     get_org_gitops_config as _get_org_gitops_config,
 )
 from app.services.gitops_service import (
@@ -70,7 +67,6 @@ __all__ = [
     "_discover_remote_branches",
     "_fetch_git_manifest_workloads",
     "_fire_and_forget_broadcast",
-    "_get_active_git_commit",
     "_get_org_gitops_config",
     "_save_org_gitops_config",
     "_sync_gitops_config_from_db",
@@ -121,7 +117,7 @@ def _fetch_git_manifest_workloads(
     repo_url: str,
     branch: str,
     manifest_path: str,
-) -> tuple[dict[tuple[str, str], dict], str]:
+) -> tuple[dict[tuple[str, str], dict], Optional[str]]:
     """Compatibility wrapper delegating manifest workload fetch to gitops_service with the route's HTTP client hook."""
     return fetch_git_manifest_workloads(repo_url, branch, manifest_path, http_get_fn=httpx.get)
 
@@ -350,7 +346,7 @@ def detect_gitops_drift(
     db: Session = Depends(get_db),
     user: UserDB = Depends(require_role("viewer")),
 ):
-    """Detects configuration drift between live cluster state and the target GitOps branch/repository."""
+    """Compares running workloads with the manifests in the connected Git repository (see `git_status`)."""
     return detect_gitops_drift_service(
         db,
         user=user,

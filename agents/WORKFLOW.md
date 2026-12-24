@@ -3,7 +3,7 @@
 How changes move from a request to `main` in this repository. Engineering rules are in `AGENTS.md`; commands and project facts in `PROJECT_CONTEXT.md`.
 
 ## Branches and pull requests
-- The roadmap is GitHub issue #75. Work is done **one pull request per roadmap item**; a large item may be split into parts (for example item 23 part A and part B), each its own PR.
+- The roadmap is GitHub issue #163 ("v5 item N"), from the December 2026 audit. It follows #75 ("v4 item N"). Work is done **one pull request per roadmap item**; a large item may be split into parts (for example item 23 part A and part B), each its own PR.
 - Branch from an up-to-date `main`. Never commit directly to `main`.
 - Name the item in the PR title and body (for example "v4 item 23, part B") and say what changed, why, how it was verified, and anything a user or operator must do (for example update the agent).
 - **The owner merges. Never merge a pull request**, including your own, and never close one without being asked.

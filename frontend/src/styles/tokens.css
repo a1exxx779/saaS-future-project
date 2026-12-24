@@ -254,6 +254,39 @@
   color: var(--text-muted);
 }
 
+/* What the comparison with Git found (GitOps dialog) */
+.zq-gitops-summary {
+  gap: var(--space-4);
+  margin-bottom: var(--space-5);
+  padding: var(--space-4);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  background: rgba(var(--rgb-black), 0.3);
+}
+
+.zq-gitops-title {
+  font-size: 1.1rem;
+  font-weight: 800;
+}
+
+.zq-gitops-title--ok {
+  color: var(--color-emerald-400);
+}
+
+.zq-gitops-title--different {
+  color: var(--color-amber-500);
+}
+
+.zq-gitops-title--unknown {
+  color: var(--text-primary);
+}
+
+.zq-gitops-detail {
+  margin: var(--space-1) 0 0;
+  font-size: 0.84rem;
+  color: var(--text-secondary);
+}
+
 .zq-stack {
   display: flex;
   flex-direction: column;

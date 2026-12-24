@@ -11,6 +11,7 @@ import yaml
 from app.agent.push_agent import parse_k8s_cpu_cores, parse_k8s_memory_mb
 from app.core.egress import is_strict_environment, validate_outbound_url
 from app.models.schemas import ClusterOverview, NamespaceUsage, NodeStatus, PodIssue
+from app.services.secret_masking import mask_text
 
 logger = logging.getLogger("k8s_collector")
 
@@ -777,10 +778,10 @@ class K8sClusterCollector:
                             status=issue_status,
                             restart_count=cs.restart_count,
                             container_name=cs.name,
-                            message=msg,
+                            message=mask_text(msg),
                             last_reason=last_reason,
                             node_name=pod.spec.node_name,
-                            log_tail=log_tail,
+                            log_tail=mask_text(log_tail),
                         )
                     )
 

@@ -22,6 +22,7 @@ from app.db.models import (
 )
 from app.services.audit import record_audit_event
 from app.services.plans import require_room_for_clusters
+from app.services.secret_masking import mask_text
 
 _VALID_POLICY_ACTIONS = ("restart", "scale_memory", "rollback", "delete", "clear_finalizers", "coredns_reload")
 
@@ -387,7 +388,7 @@ def import_tenant_backup_bundle_service(
                     namespace=str(i_item.get("namespace") or "default"),
                     pod_name=str(i_item.get("pod_name") or "workload"),
                     severity=str(i_item.get("severity") or "CRITICAL"),
-                    message=str(i_item.get("message") or ""),
+                    message=mask_text(str(i_item.get("message") or "")),
                     status=str(i_item.get("status") or "ACTIVE"),
                     created_at=parse_utc_datetime(i_item.get("created_at")) or utc_now(),
                     resolved_at=parse_utc_datetime(i_item.get("resolved_at")),
@@ -418,7 +419,7 @@ def import_tenant_backup_bundle_service(
                     namespace=str(a_item.get("namespace") or "default"),
                     status=str(a_item.get("status") or "COMPLETED"),
                     rolled_back=bool(a_item.get("rolled_back", False)),
-                    verification_details=a_item.get("verification_details"),
+                    verification_details=mask_text(a_item.get("verification_details")),
                     queued_at=parse_utc_datetime(a_item.get("queued_at")) or utc_now(),
                     completed_at=parse_utc_datetime(a_item.get("completed_at")),
                 )
