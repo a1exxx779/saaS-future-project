@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { apiFetch } from '../api/client';
+import { SAML_CALLBACK_PATH, takeSamlVerifier } from '../api/samlSignIn';
 import { soundFx } from '../utils/audioFx';
 import type { TokenResponse, UserResponse } from '../types/api';
 import type { TriggerToast } from './useToast';
@@ -9,10 +10,13 @@ const TOKEN_KEY = 'zelqora_token';
 const REFRESH_TOKEN_KEY = 'zelqora_refresh_token';
 const USER_KEY = 'zelqora_user';
 export const OIDC_CALLBACK_PATH = '/auth/oidc/callback';
+export { SAML_CALLBACK_PATH };
 
 // The SSO callback's state already handled. Module-level so that StrictMode's second run of the effect (and a
 // remount) can't send the same one-time code twice.
 let lastHandledOidcState: string | null = null;
+// The same for a SAML sign-in's one-time code.
+let lastHandledSamlResult: string | null = null;
 
 function readStoredUser(): UserResponse | null {
   try {
@@ -41,13 +45,24 @@ export interface Session {
 /**
  * The signed-in user. On start it asks the server who the user is, so a changed role or a suspension takes effect
  * at once, and signs out if the server no longer accepts the session. It also completes an SSO sign-in that
- * returns to /auth/oidc/callback, and signs out when the API client reports that the session expired.
+ * returns to /auth/oidc/callback or /auth/saml/callback, and signs out when the API client reports that the session
+ * expired.
  */
 export function useSession(triggerToast: TriggerToast): Session {
   const location = useLocation();
   const navigate = useNavigate();
   const [user, setUser] = useState<UserResponse | null>(readStoredUser);
   const [token, setToken] = useState<string | null>(() => localStorage.getItem(TOKEN_KEY));
+
+  // Stores the session an SSO sign-in (OIDC or SAML) returned and tells the user.
+  const startSsoSession = (accessToken: string, refreshToken: string | null | undefined, ssoUser: UserResponse) => {
+    localStorage.setItem(TOKEN_KEY, accessToken);
+    if (refreshToken) localStorage.setItem(REFRESH_TOKEN_KEY, refreshToken);
+    localStorage.setItem(USER_KEY, JSON.stringify(ssoUser));
+    setUser(ssoUser);
+    setToken(accessToken);
+    triggerToast(`Signed in via SSO as ${ssoUser.email}`, 'success');
+  };
 
   const endLocalSession = useCallback(() => {
     clearStoredSession();
@@ -112,12 +127,7 @@ export function useSession(triggerToast: TriggerToast): Session {
         if (!res.ok || !data.access_token || !data.user) {
           throw new Error(data.detail || 'OIDC callback verification failed.');
         }
-        localStorage.setItem(TOKEN_KEY, data.access_token);
-        if (data.refresh_token) localStorage.setItem(REFRESH_TOKEN_KEY, data.refresh_token);
-        localStorage.setItem(USER_KEY, JSON.stringify(data.user));
-        setUser(data.user);
-        setToken(data.access_token);
-        triggerToast(`Signed in via SSO as ${data.user.email}`, 'success');
+        startSsoSession(data.access_token, data.refresh_token, data.user);
       } catch (err) {
         triggerToast(`OIDC SSO Error: ${err instanceof Error ? err.message : String(err)}`, 'error');
       }
@@ -125,6 +135,52 @@ export function useSession(triggerToast: TriggerToast): Session {
     // triggerToast is stable (useToast); the callback is handled once per state.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.pathname, location.search, navigate]);
+
+  // Complete a SAML sign-in: /auth/saml/callback#code=... (or #error=...). The server puts the result in the fragment,
+  // which never reaches a server; the code is exchanged with the secret this tab kept when the sign-in started.
+  useEffect(() => {
+    const isCallbackPath = location.pathname === SAML_CALLBACK_PATH || window.location.pathname === SAML_CALLBACK_PATH;
+    if (!isCallbackPath) return;
+
+    const params = new URLSearchParams((location.hash || window.location.hash).replace(/^#/, ''));
+    const code = params.get('code');
+    const errParam = params.get('error');
+    const resultKey = code || errParam || '__empty__';
+    if (lastHandledSamlResult === resultKey) return;
+    lastHandledSamlResult = resultKey;
+
+    navigate('/', { replace: true });
+
+    const verifier = takeSamlVerifier();
+    if (errParam) {
+      triggerToast(`SAML sign-in failed: ${errParam}`, 'error');
+      return;
+    }
+    if (!code) return;
+    if (!verifier) {
+      triggerToast('SAML sign-in failed: it was started in another tab or browser. Sign in again.', 'error');
+      return;
+    }
+
+    (async () => {
+      try {
+        const res = await apiFetch('/api/v1/auth/saml/exchange', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code, verifier }),
+        });
+        const data = (await res.json().catch(() => ({}))) as Partial<TokenResponse> & { detail?: string };
+        if (!res.ok || !data.access_token || !data.user) {
+          throw new Error(data.detail || 'The sign-in could not be completed.');
+        }
+        startSsoSession(data.access_token, data.refresh_token, data.user);
+      } catch (err) {
+        triggerToast(`SAML sign-in failed: ${err instanceof Error ? err.message : String(err)}`, 'error');
+      }
+    })();
+    // triggerToast is stable (useToast); the callback is handled once per code.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.pathname, location.hash, navigate]);
 
   // The API client could not refresh the session.
   useEffect(() => {

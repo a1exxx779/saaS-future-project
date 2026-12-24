@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Optional
 
-from pydantic import BaseModel, ValidationInfo, computed_field, field_validator
+from pydantic import BaseModel, Field, ValidationInfo, computed_field, field_validator
 
 from app.core.password_policy import password_policy_violation
 from app.core.time_utils import format_utc_iso
@@ -52,6 +52,31 @@ class OrgOidcConfigUpdate(BaseModel):
     allowed_domains: list[str] = []
     default_role: str = "viewer"
     auto_provision: bool = True
+
+
+class OrgSamlConfigUpdate(BaseModel):
+    """A field left out (None) keeps its saved value."""
+
+    enabled: Optional[bool] = None
+    provider_name: Optional[str] = Field(default=None, max_length=80)
+    idp_entity_id: Optional[str] = Field(default=None, max_length=1024)
+    idp_sso_url: Optional[str] = Field(default=None, max_length=2048)
+    idp_certificates: Optional[str] = Field(default=None, max_length=32768)
+    allowed_domains: Optional[list[str]] = None
+    default_role: Optional[str] = None
+    auto_provision: Optional[bool] = None
+
+
+class SamlStartRequest(BaseModel):
+    org_id: str = Field(max_length=64)
+    return_origin: str = Field(max_length=256)
+    # base64url(SHA-256(verifier)); the browser keeps the verifier and sends it to /auth/saml/exchange.
+    challenge: str = Field(max_length=64)
+
+
+class SamlExchangeRequest(BaseModel):
+    code: str = Field(max_length=4096)
+    verifier: str = Field(min_length=43, max_length=128)
 
 
 class OrgOidcVerifyRequest(BaseModel):

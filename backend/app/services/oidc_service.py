@@ -14,7 +14,7 @@ from typing import Any
 from urllib.parse import urlencode, urlparse
 
 import jwt
-from fastapi import HTTPException, status
+from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app.core.crypto import decrypt_secret, encrypt_secret
@@ -25,12 +25,11 @@ from app.core.security import (
     consume_token_jti_once,
     create_access_token,
     create_refresh_token,
-    get_password_hash,
 )
 from app.db.models import UserDB, load_org_setting, save_org_setting
 from app.services.audit import record_audit_event
-from app.services.organizations import ensure_organization, require_org_id
-from app.services.plans import require_room_for_user
+from app.services.organizations import require_org_id
+from app.services.sso_accounts import sign_in_sso_identity
 
 logger = logging.getLogger("zelqora.oidc")
 
@@ -617,102 +616,21 @@ async def complete_oidc_callback_service(
             detail="OIDC account email must be verified (`email_verified: true`) by the identity provider.",
         )
 
-    allowed_domains = cfg.get("allowed_domains") or []
-    email_domain = email_raw.split("@")[-1]
-    if allowed_domains and email_domain not in allowed_domains:
-        raise HTTPException(
-            status_code=403,
-            detail=f"Email domain '{email_domain}' is not permitted for organization '{org_id}' SSO.",
-        )
-
-    user = (
-        db.query(UserDB)
-        .filter(
-            UserDB.org_id == org_id,
-            UserDB.oidc_issuer == expected_issuer,
-            UserDB.oidc_sub == idp_sub,
-        )
-        .first()
+    full_name = str(id_claims.get("name") or "").strip() or " ".join(
+        p for p in [str(id_claims.get("given_name") or "").strip(), str(id_claims.get("family_name") or "").strip()] if p
     )
-    matched_by_subject = user is not None
-    if user is None:
-        user = db.query(UserDB).filter(UserDB.email == email_raw).first()
-
-    if user is not None:
-        if user.org_id != org_id:
-            raise HTTPException(
-                status_code=403,
-                detail="This email belongs to a different organization.",
-            )
-        if user.is_active is False:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Your account has been suspended by an organization administrator.",
-            )
-        if user.oidc_sub and (user.oidc_sub != idp_sub or (user.oidc_issuer and user.oidc_issuer != expected_issuer)):
-            raise HTTPException(
-                status_code=403,
-                detail="OIDC identity subject does not match the bound organization account.",
-            )
-        dirty_user = False
-        if not user.oidc_sub or user.oidc_issuer != expected_issuer:
-            user.oidc_issuer = expected_issuer
-            user.oidc_sub = idp_sub
-            dirty_user = True
-        if matched_by_subject and user.email != email_raw:
-            email_conflict = (
-                db.query(UserDB)
-                .filter(UserDB.email == email_raw, UserDB.id != user.id)
-                .first()
-            )
-            if email_conflict is None:
-                user.email = email_raw
-                dirty_user = True
-        if dirty_user:
-            db.commit()
-            db.refresh(user)
-    else:
-        if not cfg.get("auto_provision", True):
-            raise HTTPException(
-                status_code=403,
-                detail="Just-in-time provisioning is disabled for this organization. Ask an admin to invite you first.",
-            )
-        full_name = (
-            str(id_claims.get("name") or "").strip()
-            or " ".join(
-                p for p in [str(id_claims.get("given_name") or "").strip(), str(id_claims.get("family_name") or "").strip()] if p
-            )
-            or email_raw.split("@")[0].capitalize()
-        )
-        # SSO set up through OIDC_* settings names its organization in OIDC_DEFAULT_ORG_ID, which the operator
-        # chose, so it may not exist yet; an organization's saved SSO settings can only exist for one that does.
-        ensure_organization(db, org_id)
-        require_room_for_user(db, org_id)
-        user = UserDB(
-            id=f"usr-{uuid.uuid4().hex[:8]}",
-            email=email_raw,
-            hashed_password=get_password_hash(secrets.token_urlsafe(32)),
-            full_name=full_name,
-            org_id=org_id,
-            role=cfg["default_role"],
-            is_active=True,
-            oidc_issuer=expected_issuer,
-            oidc_sub=idp_sub,
-        )
-        db.add(user)
-        db.commit()
-        db.refresh(user)
-
-    record_audit_event(
+    user = sign_in_sso_identity(
         db,
-        action="AUTH_OIDC_LOGIN",
         org_id=org_id,
-        actor_id=user.id,
-        actor_email=user.email,
-        target=f"oidc:{cfg['provider_name']}",
-        result="SUCCESS",
-        ip_address=client_ip,
-        details=f"sub={idp_sub}, role={user.role}",
+        issuer=expected_issuer,
+        subject=idp_sub,
+        email=email_raw,
+        full_name=full_name,
+        cfg=cfg,
+        protocol="OIDC",
+        audit_action="AUTH_OIDC_LOGIN",
+        audit_target=f"oidc:{cfg['provider_name']}",
+        client_ip=client_ip,
     )
 
     jwt_claims = {

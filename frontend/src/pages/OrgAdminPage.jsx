@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '../api/client';
 import PlanCard from '../components/PlanCard';
+import SamlSettingsCard from '../components/SamlSettingsCard';
 
 export default function OrgAdminPage({ user, triggerToast }) {
   const isAdmin = (user?.role || '').toLowerCase() === 'admin';
@@ -310,7 +311,7 @@ export default function OrgAdminPage({ user, triggerToast }) {
       <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '28px' }}>
         <h2 style={{ fontSize: '1.3rem', marginBottom: '8px' }}>Organization Admin Console</h2>
         <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>
-          Sign in with an organization administrator account to manage members, invites, and OIDC Single Sign-On.
+          Sign in with an organization administrator account to manage members, invites, and Single Sign-On (OIDC and SAML).
         </p>
       </div>
     );
@@ -325,7 +326,7 @@ export default function OrgAdminPage({ user, triggerToast }) {
         </div>
         <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>
           You are signed in as <strong>{user.email}</strong> ({user.role}) in organization <code>{orgId}</code>.
-          Only users with the <code>admin</code> role can manage members, invitations, and OIDC SSO settings.
+          Only users with the <code>admin</code> role can manage members, invitations, and Single Sign-On settings.
         </p>
       </div>
     );
@@ -781,6 +782,9 @@ export default function OrgAdminPage({ user, triggerToast }) {
           </div>
         )}
       </div>
+
+      {/* 4. SAML Single Sign-On */}
+      <SamlSettingsCard orgId={orgId} notify={notify} />
     </div>
   );
 }
