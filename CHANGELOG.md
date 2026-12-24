@@ -1,5 +1,32 @@
 # Changelog
 
+## [2.3.0](https://github.com/a1exxx779/saaS-future-project/compare/zelqora-v2.2.0...zelqora-v2.3.0) (2026-12-24)
+
+
+### Features
+
+* **ai:** let the AI look evidence up before it diagnoses (v4 item 21, part A) ([2b04f28](https://github.com/a1exxx779/saaS-future-project/commit/2b04f28aa8316a6bcfad1e1d44b9524c4405a9f1))
+* **audit:** export the audit log to Splunk or a signed webhook (v4 item 22, part A) ([48d7d9c](https://github.com/a1exxx779/saaS-future-project/commit/48d7d9c680d82c371fc133f6b347e6314b9ed406))
+* **auth:** change your password on the Settings page ([43921d9](https://github.com/a1exxx779/saaS-future-project/commit/43921d9241fdcefe1eca85a7473a23bdb1cbbaf6))
+* **auth:** confirm email addresses at sign-up and email invites ([8cc47f7](https://github.com/a1exxx779/saaS-future-project/commit/8cc47f7fd7f1f0b84c370934d512624fc1125a1d))
+* **auth:** let identity providers manage users over SCIM (v4 item 22, part D) ([843bbc3](https://github.com/a1exxx779/saaS-future-project/commit/843bbc3e355966bd8143ef707b5f4db846678594))
+* **auth:** let people reset a forgotten password by email ([050dabe](https://github.com/a1exxx779/saaS-future-project/commit/050dabea6194a9dced9e5020f264a7514bdaad82))
+* **auth:** sign in with SAML 2.0 (v4 item 22, part C) ([469b83f](https://github.com/a1exxx779/saaS-future-project/commit/469b83fd69a4766b5089ca914b8414d57238aaf6))
+* **plans:** limit clusters and users by plan (v4 item 22, part B) ([3f69e7c](https://github.com/a1exxx779/saaS-future-project/commit/3f69e7cf45ccf36552dd529961fb8c4207b2c862))
+* **plans:** limit nodes as well as clusters and users ([0cc1b45](https://github.com/a1exxx779/saaS-future-project/commit/0cc1b45afef9b5f07d5460df0a222af3bc503edf))
+
+
+### Bug Fixes
+
+* **ai:** give the investigation the lines around a match and a node's state ([8ca77b7](https://github.com/a1exxx779/saaS-future-project/commit/8ca77b7991e2c8afd3c5432b4040a38d91ce2656))
+* **ai:** let OpenAI-style models answer the investigation through a tool ([e7b3c74](https://github.com/a1exxx779/saaS-future-project/commit/e7b3c74453241ae95b6283881908cbcba749e56d))
+* **ai:** send Loki and Prometheus data to the model once ([ea6f9fa](https://github.com/a1exxx779/saaS-future-project/commit/ea6f9faca253ffa8266bfc23055fe9c54a533d81))
+* **ai:** stop counting a pod's memory and CPU twice ([aa653dd](https://github.com/a1exxx779/saaS-future-project/commit/aa653dd9654ae990065b6c97f8695bd34fd094d3))
+* **auth:** close what a departing user could keep after SCIM takes access away ([238d711](https://github.com/a1exxx779/saaS-future-project/commit/238d711e58b04ec07dbe9e3bb84895cd9657f61c))
+* **auth:** refuse the SAML login code as an access token ([256bd71](https://github.com/a1exxx779/saaS-future-project/commit/256bd71bc361f90c517b097d759331829fe8295e))
+* **telemetry:** deliver live updates and show proposed runbooks ([e98f1d1](https://github.com/a1exxx779/saaS-future-project/commit/e98f1d1b465872f7dbe07bb100014b470aa35808))
+* **ui:** keep the audit log's filter bar on a phone's screen ([5632e25](https://github.com/a1exxx779/saaS-future-project/commit/5632e253274277c8104fb8a694f3c376d837e92c))
+
 ## [2.2.0](https://github.com/a1exxx779/saaS-future-project/compare/zelqora-v2.1.0...zelqora-v2.2.0) (2026-12-15)
 
 
