@@ -150,7 +150,7 @@ export default function App() {
         handleDeleteAllClusters={handleDeleteAllClusters}
       />
     ),
-    gitops: <GitOpsPage clusters={clusters} setShowGitOpsModal={() => dialogs.open('gitops')} />,
+    gitops: <GitOpsPage setShowGitOpsModal={() => dialogs.open('gitops')} />,
     reports: (
       <ReportsPage
         clusters={clusters}

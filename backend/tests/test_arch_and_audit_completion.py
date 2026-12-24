@@ -278,8 +278,10 @@ def test_auto_change_tracking_on_push_and_gitops_drift_and_version():
 
         drift_resp = client.get(f"/api/v1/gitops/drift?cluster_id={c_id}")
         assert drift_resp.status_code == 200
-        drift_items = drift_resp.json()["drifts"]
-        assert any("WORKLOAD_SPEC_DIFF" in d["drift_type"] and "billing:v1.2.0" in d["live_cluster_state"] for d in drift_items)
+        # A change seen in the cluster isn't drift from Git; it is listed with the cluster's changes.
+        assert drift_resp.json()["drifts"] == []
+        changes_resp = client.get(f"/api/v1/clusters/{c_id}/changes")
+        assert changes_resp.status_code == 200 and "billing:v1.2.0" in changes_resp.text
 
         ctrl_resp = client.get("/api/v1/integrations/gitops/controllers")
         assert ctrl_resp.status_code == 200

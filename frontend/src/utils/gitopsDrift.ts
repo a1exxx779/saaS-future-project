@@ -1,0 +1,98 @@
+/** What GET /api/v1/gitops/drift answers, and how the GitOps page and dialog put it into words. */
+export interface GitDrift {
+  git_status?: 'NOT_CONNECTED' | 'NOT_READ' | 'READ';
+  git_manifest_source?: string | null;
+  git_repo_url?: string;
+  target_branch?: string;
+  available_branches?: string[];
+  manifest_path?: string;
+  declared_workloads_count?: number;
+  total_workloads_audited?: number;
+  drifted_workloads_count?: number;
+  drifts?: DriftItem[];
+}
+
+export interface DriftItem {
+  cluster_name?: string;
+  namespace?: string;
+  resource_name?: string;
+  resource_type?: string;
+  drift_type?: string;
+  git_declared?: string;
+  live_cluster_state?: string;
+  gitops_sync_command?: string;
+}
+
+/** Sent on `window` when a repository was connected, so an open GitOps page loads its comparison. */
+export const GITOPS_CONNECTED_EVENT = 'zelqora:gitops-connected';
+
+const SOURCES: Record<string, string> = {
+  KUSTOMIZE_RENDERED: 'Kustomize',
+  HELM_RENDERED: 'Helm chart',
+  LIVE_GIT_FETCH: 'YAML files',
+};
+
+const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+export function driftLabel(driftType = ''): string {
+  if (driftType.startsWith('GIT_IMAGE_MISMATCH')) return 'Different image';
+  if (driftType.startsWith('GIT_REPLICA_DRIFT')) return 'Different number of copies';
+  return 'Different';
+}
+
+/** Identifies one difference: a workload can differ in its image and in its number of copies. */
+export function driftId(drift: DriftItem): string {
+  return [drift.cluster_name, drift.namespace, drift.resource_type, drift.resource_name, drift.drift_type].join('/');
+}
+
+/** Where the manifests came from, or why there are none. `null`: the comparison couldn't be loaded. */
+export function manifestSource(drift: GitDrift | null): string {
+  if (!drift) return 'Unknown';
+  if (drift.git_status === 'NOT_CONNECTED') return 'Not connected';
+  if (drift.git_status !== 'READ') return "Couldn't be read";
+  return SOURCES[drift.git_manifest_source || ''] || 'Git';
+}
+
+export interface DriftSummary {
+  /** `ok` only when workloads were compared and none differs. */
+  tone: 'ok' | 'different' | 'unknown';
+  title: string;
+  detail: string;
+}
+
+/** What the comparison found. It never says "in sync" unless something was read from Git and compared. */
+export function driftSummary(drift: GitDrift | null): DriftSummary {
+  if (!drift) {
+    return { tone: 'unknown', title: "The comparison couldn't be loaded", detail: 'Try again in a moment.' };
+  }
+  const branch = drift.target_branch || 'main';
+  if (drift.git_status === 'NOT_CONNECTED') {
+    return {
+      tone: 'unknown',
+      title: 'No Git repository is connected',
+      detail:
+        'Connect the repository that holds your Kubernetes manifests to see where your running workloads differ from it. An organization admin can connect one.',
+    };
+  }
+  if (drift.git_status !== 'READ') {
+    return {
+      tone: 'unknown',
+      title: 'No manifests could be read',
+      detail: `Nothing was found at "${drift.manifest_path || '/'}" on branch "${branch}", so nothing was compared. Check the path and branch, and the access token if the repository is private. ZELQORA reads GitHub repositories and direct links to a YAML file.`,
+    };
+  }
+  const compared = drift.total_workloads_audited || 0;
+  const declared = count(drift.declared_workloads_count || 0, 'workload', 'workloads');
+  if (!compared) {
+    return {
+      tone: 'unknown',
+      title: 'Nothing to compare',
+      detail: `Git declares ${declared} on branch "${branch}", but none runs in your clusters under the same name and namespace.`,
+    };
+  }
+  const drifted = drift.drifted_workloads_count || 0;
+  const comparedText = `${count(compared, 'running workload was', 'running workloads were')} compared with branch "${branch}".`;
+  return drifted
+    ? { tone: 'different', title: `${count(drifted, 'workload differs', 'workloads differ')} from Git`, detail: comparedText }
+    : { tone: 'ok', title: 'No differences found', detail: `${comparedText} Images and numbers of copies match.` };
+}

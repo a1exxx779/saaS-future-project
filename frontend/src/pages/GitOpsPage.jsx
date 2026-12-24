@@ -3,16 +3,17 @@ import { apiFetch } from '../api/client';
 import { GitBranch, GitCommit, RefreshCw, FolderGit2, CheckCircle2, Settings, AlertTriangle, Layers } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 import BranchCombobox from '../components/BranchCombobox';
+import { GITOPS_CONNECTED_EVENT, driftId, driftLabel, driftSummary, manifestSource } from '../utils/gitopsDrift';
 
-export default function GitOpsPage({ clusters, setShowGitOpsModal }) {
+export default function GitOpsPage({ setShowGitOpsModal }) {
   const [activeBranch, setActiveBranch] = useState('main');
-  const [repoUrl, setRepoUrl] = useState('github.com/a1exxx779/saaS-future-project');
+  const [repoUrl, setRepoUrl] = useState('');
   const [manifestPath, setManifestPath] = useState('k8s/overlays/production');
   const [savingPath, setSavingPath] = useState(false);
-  const [availableBranches, setAvailableBranches] = useState(['main', 'develop', 'master', 'staging', 'release/v1.0']);
+  const [availableBranches, setAvailableBranches] = useState([]);
   const [liveStatus, setLiveStatus] = useState(null);
   const [driftMeta, setDriftMeta] = useState(null);
-  const [loadingLive, setLoadingLive] = useState(false);
+  const [loadingLive, setLoadingLive] = useState(true);
 
   // Controller API Config Drawer
   const [showControllerConfig, setShowControllerConfig] = useState(false);
@@ -39,10 +40,16 @@ export default function GitOpsPage({ clusters, setShowGitOpsModal }) {
       if (liveRes.ok) {
         setLiveStatus(await liveRes.json());
       }
-      if (driftRes.ok) {
-        setDriftMeta(await driftRes.json());
+      const drift = driftRes.ok ? await driftRes.json() : null;
+      setDriftMeta(drift);
+      if (drift?.git_repo_url) {
+        setRepoUrl(drift.git_repo_url);
+        setActiveBranch(drift.target_branch);
+        setManifestPath(drift.manifest_path);
+        setAvailableBranches(drift.available_branches || []);
       }
     } catch (err) {
+      setDriftMeta(null);
       console.warn('GitOps live controller fetch error:', err);
     } finally {
       setLoadingLive(false);
@@ -76,6 +83,10 @@ export default function GitOpsPage({ clusters, setShowGitOpsModal }) {
       .catch(() => {});
 
     loadLiveControllers();
+    // A repository connected in the dialog, which opens over this page.
+    const reload = () => loadLiveControllers();
+    window.addEventListener(GITOPS_CONNECTED_EVENT, reload);
+    return () => window.removeEventListener(GITOPS_CONNECTED_EVENT, reload);
   }, [loadLiveControllers]);
 
   const handleSwitchBranch = async (branch) => {
@@ -173,10 +184,13 @@ export default function GitOpsPage({ clusters, setShowGitOpsModal }) {
     }
   };
 
-  const drifts =
-    driftMeta?.drifts && driftMeta.drifts.length > 0
-      ? driftMeta.drifts
-      : clusters.flatMap((c) => (c.issues || []).map((i) => ({ ...i, cluster_name: c.name })));
+  const drifts = driftMeta?.drifts || [];
+  const summary = driftSummary(driftMeta);
+  const notConnected = driftMeta?.git_status === 'NOT_CONNECTED';
+  const openDialog = () => {
+    soundFx.playClick();
+    setShowGitOpsModal(true);
+  };
 
   const argocdApps = liveStatus?.argocd_live?.applications || [];
   const fluxResources = liveStatus?.flux_live?.resources || [];
@@ -187,9 +201,9 @@ export default function GitOpsPage({ clusters, setShowGitOpsModal }) {
         <div className="zq-row-md">
           <GitBranch size={24} color="var(--accent-cyan)" />
           <div>
-            <h3 style={{ fontSize: '1.25rem', fontWeight: 800 }}>GitOps Continuous Reconciliation Engine</h3>
+            <h3 style={{ fontSize: '1.25rem', fontWeight: 800 }}>GitOps drift</h3>
             <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-              Argo CD & Flux v2 Controller APIs + Rendered Kustomize / Helm Drift Sentinel
+              Where your running workloads differ from the manifests in Git, and the state of Argo CD and Flux
             </p>
           </div>
         </div>
@@ -207,12 +221,9 @@ export default function GitOpsPage({ clusters, setShowGitOpsModal }) {
           <button
             type="button"
             className="btn btn-primary"
-            onClick={() => {
-              soundFx.playClick();
-              setShowGitOpsModal(true);
-            }}
+            onClick={openDialog}
           >
-            Launch Interactive Drift Sentinel Modal
+            {notConnected ? 'Connect a repository' : 'Repository and sync commands'}
           </button>
         </div>
       </div>
@@ -302,8 +313,8 @@ export default function GitOpsPage({ clusters, setShowGitOpsModal }) {
         </form>
       )}
 
-      {/* Target Branch Switcher Ribbon */}
-      <div
+      {/* Target Branch Switcher Ribbon: only for a connected repository */}
+      {repoUrl && <div
         style={{
           display: 'flex',
           alignItems: 'center',
@@ -353,14 +364,14 @@ export default function GitOpsPage({ clusters, setShowGitOpsModal }) {
             onSelectBranch={handleSwitchBranch}
           />
         </div>
-      </div>
+      </div>}
 
       {/* Summary Metrics */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '16px', marginBottom: '20px' }}>
         <div style={{ background: 'rgba(var(--rgb-black), 0.3)', padding: '16px', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
-          <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Manifest Render Source</div>
+          <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Git manifests</div>
           <div style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--accent-cyan)', fontFamily: 'monospace', marginTop: '4px' }}>
-            {driftMeta?.git_manifest_source || 'TELEMETRY_AND_REVISION_HISTORY'}
+            {loadingLive && !driftMeta ? 'Loading…' : manifestSource(driftMeta)}
           </div>
         </div>
         <div style={{ background: 'rgba(var(--rgb-black), 0.3)', padding: '16px', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
@@ -457,43 +468,40 @@ export default function GitOpsPage({ clusters, setShowGitOpsModal }) {
             <th>Cluster</th>
             <th>Namespace</th>
             <th>Resource</th>
-            <th>Drift Type</th>
-            <th>Declared vs Live ({activeBranch})</th>
+            <th>Difference</th>
+            <th>Git and running{repoUrl ? ` (${activeBranch})` : ''}</th>
             <th>Action</th>
           </tr>
         </thead>
         <tbody>
           {drifts.length === 0 ? (
             <tr>
-              <td colSpan="6" style={{ textAlign: 'center', padding: '30px', color: 'var(--text-muted)' }}>
-                Zero configuration drift detected. Fleet GitOps state is 100% synchronized with branch <code>'{activeBranch}'</code>.
+              <td colSpan="6" className="zq-empty-cell">
+                {loadingLive ? 'Comparing with Git…' : <><strong>{summary.title}.</strong> {summary.detail}</>}
               </td>
             </tr>
           ) : (
-            drifts.map((drift, idx) => (
-              <tr key={idx}>
-                <td style={{ fontWeight: 600, color: 'var(--color-slate-50)' }}>{drift.cluster_name || drift.clusterName}</td>
+            drifts.map((drift) => (
+              <tr key={driftId(drift)}>
+                <td style={{ fontWeight: 600, color: 'var(--color-slate-50)' }}>{drift.cluster_name}</td>
                 <td>{drift.namespace}</td>
-                <td>{drift.resource_name || drift.pod_name}</td>
+                <td>{drift.resource_name}</td>
                 <td>
                   <span className="badge badge-warning" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                    <AlertTriangle size={12} /> {drift.drift_type || drift.status}
+                    <AlertTriangle size={12} /> {driftLabel(drift.drift_type)}
                   </span>
                 </td>
                 <td style={{ fontSize: '0.8rem' }}>
-                  {drift.git_declared ? `${drift.git_declared} -> ${drift.live_cluster_state}` : `Drift Detected vs '${activeBranch}'`}
+                  Git: {drift.git_declared}. Running: {drift.live_cluster_state}.
                 </td>
                 <td>
                   <button
                     type="button"
                     className="btn btn-primary"
-                    onClick={() => {
-                      soundFx.playClick();
-                      setShowGitOpsModal(true);
-                    }}
+                    onClick={openDialog}
                     style={{ padding: '4px 12px', fontSize: '0.8rem' }}
                   >
-                    Reconcile
+                    Get the command
                   </button>
                 </td>
               </tr>

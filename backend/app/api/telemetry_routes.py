@@ -63,6 +63,7 @@ from app.services.remediation_policy import (
 )
 from app.services.remediation_preview import dry_run_tasks, record_dry_run_result
 from app.services.runbooks import parse_steps, proposal_view, propose_runbook_for_issue
+from app.services.secret_masking import mask_issue, mask_text
 from app.services.sessions import session_version
 from app.services.stale_fixes import expire_stale_fixes, expired_event, target_revision_for
 from app.services.trivy_operator import TrivyOperatorSummary
@@ -730,6 +731,7 @@ def _ingest_telemetry_db_sync(
         iss_dict = iss if isinstance(iss, dict) else (iss.model_dump() if hasattr(iss, "model_dump") else dict(iss))
         for key in _SERVER_DECIDED:
             iss_dict.pop(key, None)
+        mask_issue(iss_dict)  # before anything stores, shows or sends it
         p_name = iss_dict.get("pod_name")
         p_ns = namespace_of(iss_dict.get("namespace"))
         p_status = iss_dict.get("status", "CrashLoopBackOff")
@@ -1248,6 +1250,10 @@ def _acknowledge_remediation_db_sync(
             detail=f"Security violation: Invalid or unauthorized agent token for cluster '{explicit_cid or fallback_c_id}'.",
         )
     c_id = token_rec.cluster_id
+    # kubectl's output and the pod's new error can quote a secret too.
+    payload.verification_details = mask_text(payload.verification_details)
+    payload.stdout = mask_text(payload.stdout)
+    payload.stderr = mask_text(payload.stderr)
 
     now_iso = datetime.now(timezone.utc).isoformat()
 

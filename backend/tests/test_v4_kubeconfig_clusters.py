@@ -272,7 +272,7 @@ def _waiting_pod(name: str, reason: str) -> SimpleNamespace:
                 SimpleNamespace(
                     name="main",
                     restart_count=0,
-                    state=SimpleNamespace(waiting=SimpleNamespace(reason=reason, message=f"{reason} message"), terminated=None),
+                    state=SimpleNamespace(waiting=SimpleNamespace(reason=reason, message=f"{reason} message, token=hunter2"), terminated=None),
                 )
             ]
         ),
@@ -293,13 +293,15 @@ def test_a_pod_starting_up_is_not_an_issue_but_a_bad_image_name_is(tmp_path):
         core = MagicMock()
         core.list_node.return_value = SimpleNamespace(items=[])
         core.list_pod_for_all_namespaces.return_value = SimpleNamespace(items=pods)
-        core.read_namespaced_pod_log.return_value = "log line"
+        core.read_namespaced_pod_log.return_value = '{"password":"hunter2"}'
         core_cls.return_value = core
         overview = K8sClusterCollector(kubeconfig_path=str(kc_file), is_mock=False).get_cluster_overview("c-partc", "Part C")
     assert {(i.pod_name, i.status) for i in overview.issues} == {
         ("api-6c8d7f9b4-badimg", "InvalidImageName"),
         ("api-6c8d7f9b4-config", "CreateContainerConfigError"),
     }
+    assert "hunter2" not in overview.model_dump_json()  # secrets are masked, as in what the agent sends
+    assert {i.log_tail for i in overview.issues} == {'{"password":"***REDACTED***"}'}
 
 
 def test_the_collector_flags_the_same_waiting_reasons_as_the_agent():

@@ -407,6 +407,7 @@ def _extract_workload_from_doc(doc: dict[str, Any], render_engine: str) -> Optio
         {
             "kind": kind,
             "replicas": spec.get("replicas"),
+            "container": primary.get("name"),
             "image": primary.get("image"),
             "images": [c.get("image") for c in containers if c.get("image")],
             "cpu_limit": limits.get("cpu"),

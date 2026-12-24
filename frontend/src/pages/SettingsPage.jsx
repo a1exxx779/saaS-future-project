@@ -46,10 +46,10 @@ export default function SettingsPage({
   const savedKeyShown = aiApiKey.includes('...');
   const needsKey = !providerPreset.keyless && (!aiApiKey || savedKeyShown);
 
-  const [gitopsRepoUrl, setGitopsRepoUrl] = useState('https://github.com/a1exxx779/saaS-future-project');
+  const [gitopsRepoUrl, setGitopsRepoUrl] = useState('');
   const [gitopsTargetBranch, setGitopsTargetBranch] = useState('main');
   const [gitopsManifestPath, setGitopsManifestPath] = useState('k8s/overlays/production');
-  const [gitopsAvailableBranches, setGitopsAvailableBranches] = useState(['main', 'develop', 'master', 'staging', 'release/v1.0']);
+  const [gitopsAvailableBranches, setGitopsAvailableBranches] = useState([]);
   const [gitopsAuthToken, setGitopsAuthToken] = useState('');
   const [savingGitops, setSavingGitops] = useState(false);
 
@@ -750,7 +750,7 @@ export default function SettingsPage({
                   onChange={(e) => setGitopsTargetBranch(e.target.value)}
                   style={{ width: '100%', padding: '9px 12px', background: 'var(--color-slate-900)', border: '1px solid var(--border-color)', color: 'var(--color-white)', borderRadius: '8px', fontSize: '0.82rem' }}
                 >
-                  {gitopsAvailableBranches.map(b => (
+                  {(gitopsAvailableBranches.length ? gitopsAvailableBranches : [gitopsTargetBranch]).map(b => (
                     <option key={b} value={b}>{b}</option>
                   ))}
                 </select>
@@ -774,7 +774,7 @@ export default function SettingsPage({
           <button
             className="btn btn-primary"
             onClick={handleSaveGitOps}
-            disabled={savingGitops}
+            disabled={savingGitops || !gitopsRepoUrl.trim()}
             style={{ width: '100%', justifyContent: 'center', background: 'linear-gradient(135deg, var(--color-cyan-500), var(--color-blue-500))', fontSize: '0.82rem', padding: '10px' }}
           >
             {savingGitops ? <RefreshCw size={14} className="spin" /> : <Plug size={14} />}
