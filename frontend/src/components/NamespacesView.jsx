@@ -1,9 +1,37 @@
 import React, { useState } from 'react';
 import { Layers, ShieldCheck, Cpu, HardDrive } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
+import { useViewport } from '../hooks/useViewport';
 import { useFleetList } from '../hooks/useFleetList';
 import { formatUsage, withoutRequestsNote } from '../utils/usage';
 import { FleetListNotice, FleetListPager } from './FleetListParts';
+
+/** What one namespace uses and requests. */
+function NamespaceDetails({ namespace }) {
+  return (
+    <div className="zq-ns-details">
+      <h4 style={{ fontSize: '1.2rem', color: 'var(--color-white)', marginBottom: '16px' }}>Namespace: {namespace.name}</h4>
+      <div className="zq-tiles zq-tiles--wide">
+        <div style={{ background: 'rgba(var(--rgb-white), 0.03)', padding: '16px', borderRadius: '8px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--accent-cyan)', marginBottom: '8px' }}>
+            <Cpu size={18} />
+            <span style={{ fontSize: '0.85rem', fontWeight: 600 }}>CPU Usage & Limit</span>
+          </div>
+          <div style={{ fontSize: '1.4rem', fontWeight: 800 }}>{namespace.cpuUsage}</div>
+          <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Requested: {namespace.cpuRequest}</div>
+        </div>
+        <div style={{ background: 'rgba(var(--rgb-white), 0.03)', padding: '16px', borderRadius: '8px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--color-amber-400)', marginBottom: '8px' }}>
+            <HardDrive size={18} />
+            <span style={{ fontSize: '0.85rem', fontWeight: 600 }}>RAM Usage & Limit</span>
+          </div>
+          <div style={{ fontSize: '1.4rem', fontWeight: 800 }}>{namespace.memUsage}</div>
+          <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Requested: {namespace.memRequest}</div>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 /**
  * @param {{
@@ -27,9 +55,12 @@ export default function NamespacesView({ clusterCount }) {
 
   const [chosen, setChosen] = useState(null);
   const current = allNamespaces.find(n => n.key === chosen) || allNamespaces[0];
+  // A phone has no room beside the list, and below a long list a tap would seem to do nothing.
+  const detailsInList = useViewport() === 'phone';
+  const details = current && <NamespaceDetails namespace={current} />;
 
   return (
-    <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '28px' }}>
+    <div className="zq-page-card">
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
         <div className="zq-row-md">
           <Layers size={26} color="var(--accent-purple)" />
@@ -47,58 +78,41 @@ export default function NamespacesView({ clusterCount }) {
           No active cluster namespaces detected. Connect a Kubernetes cluster or start the agent.
         </div>
       ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: '300px 1fr', gap: '24px' }}>
+        <div className="zq-ns-layout">
           {/* Namespace List */}
           <div className="zq-stack-sm">
             {allNamespaces.map((ns) => (
-              <button
-                key={ns.key}
-                onClick={() => { soundFx.playClick(); setChosen(ns.key); }}
-                style={{
-                  padding: '14px 16px',
-                  borderRadius: '10px',
-                  background: current.key === ns.key ? 'rgba(var(--rgb-violet-500), 0.15)' : 'rgba(var(--rgb-black), 0.2)',
-                  border: `1px solid ${current.key === ns.key ? 'var(--accent-purple)' : 'var(--border-color)'}`,
-                  color: current.key === ns.key ? 'var(--color-white)' : 'var(--text-secondary)',
-                  textAlign: 'left',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center'
-                }}
-              >
-                <div>
-                  <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>{ns.name}</div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{ns.clusterName}</div>
-                </div>
-                <span className="badge badge-healthy" style={{ fontSize: '0.72rem' }}>{ns.podCount} Pods</span>
-              </button>
+              <React.Fragment key={ns.key}>
+                <button
+                  type="button"
+                  aria-pressed={current.key === ns.key}
+                  onClick={() => { soundFx.playClick(); setChosen(ns.key); }}
+                  style={{
+                    padding: '14px 16px',
+                    borderRadius: '10px',
+                    background: current.key === ns.key ? 'rgba(var(--rgb-violet-500), 0.15)' : 'rgba(var(--rgb-black), 0.2)',
+                    border: `1px solid ${current.key === ns.key ? 'var(--accent-purple)' : 'var(--border-color)'}`,
+                    color: current.key === ns.key ? 'var(--color-white)' : 'var(--text-secondary)',
+                    textAlign: 'left',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center'
+                  }}
+                >
+                  <div className="zq-ns-name">
+                    <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>{ns.name}</div>
+                    <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{ns.clusterName}</div>
+                  </div>
+                  <span className="badge badge-healthy zq-ns-pods">{ns.podCount} Pods</span>
+                </button>
+                {detailsInList && current.key === ns.key && details}
+              </React.Fragment>
             ))}
             <FleetListPager list={list} name="namespaces" />
           </div>
 
-          {/* Namespace Details */}
-          <div style={{ background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '24px' }}>
-            <h4 style={{ fontSize: '1.2rem', color: 'var(--color-white)', marginBottom: '16px' }}>Namespace: {current.name}</h4>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '16px' }}>
-              <div style={{ background: 'rgba(var(--rgb-white), 0.03)', padding: '16px', borderRadius: '8px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--accent-cyan)', marginBottom: '8px' }}>
-                  <Cpu size={18} />
-                  <span style={{ fontSize: '0.85rem', fontWeight: 600 }}>CPU Usage & Limit</span>
-                </div>
-                <div style={{ fontSize: '1.4rem', fontWeight: 800 }}>{current.cpuUsage}</div>
-                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Requested: {current.cpuRequest}</div>
-              </div>
-              <div style={{ background: 'rgba(var(--rgb-white), 0.03)', padding: '16px', borderRadius: '8px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--color-amber-400)', marginBottom: '8px' }}>
-                  <HardDrive size={18} />
-                  <span style={{ fontSize: '0.85rem', fontWeight: 600 }}>RAM Usage & Limit</span>
-                </div>
-                <div style={{ fontSize: '1.4rem', fontWeight: 800 }}>{current.memUsage}</div>
-                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Requested: {current.memRequest}</div>
-              </div>
-            </div>
-          </div>
+          {!detailsInList && details}
         </div>
       )}
     </div>

@@ -2638,3 +2638,302 @@ select optgroup {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* Fleet, GitOps, Reports, Resources and Settings pages on small screens (v5 item 5) */
+.zq-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 14px;
+  margin-bottom: 20px;
+}
+
+.zq-tiles--wide {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+}
+
+.zq-tiles--tables {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr));
+}
+
+.zq-tile {
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  background: rgba(var(--rgb-black), 0.3);
+  overflow-wrap: anywhere;
+}
+
+.zq-tile-title {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  text-transform: uppercase;
+}
+
+.zq-tile-note {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+/* An icon beside a long heading keeps its size. */
+svg.lucide {
+  flex-shrink: 0;
+}
+
+/* Two fields side by side; one above the other on a phone. */
+.zq-cols {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.zq-cols--wide-first {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 8px;
+}
+
+.zq-cols--field {
+  margin-bottom: 14px;
+}
+
+.zq-settings-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+  gap: 20px;
+}
+
+/* A name and its figure: a long name wraps, the figure stays whole. */
+.zq-name-value {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.zq-name-value > :first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.zq-name-value > :last-child {
+  flex-shrink: 0;
+  max-width: 50%;
+  text-align: right;
+}
+
+.zq-usage-row {
+  margin-bottom: 6px;
+  font-size: 0.78rem;
+}
+
+.zq-ns-layout {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr);
+  gap: 24px;
+}
+
+.zq-ns-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.zq-ns-pods {
+  flex-shrink: 0;
+  margin-left: 12px;
+  font-size: 0.72rem;
+}
+
+.zq-ns-details {
+  padding: 24px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  background: rgba(var(--rgb-black), 0.3);
+  overflow-wrap: anywhere;
+}
+
+.zq-ns-details .zq-tiles {
+  margin-bottom: 0;
+}
+
+.zq-gitops-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.zq-gitops-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.zq-gitops-repo {
+  font-size: 0.82rem;
+  color: var(--accent-cyan);
+  overflow-wrap: anywhere;
+}
+
+.zq-gitops-path {
+  width: 210px;
+  padding: 5px 10px;
+  font-size: 0.8rem;
+  font-family: var(--font-mono);
+}
+
+.zq-branch {
+  position: relative;
+  display: inline-block;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.zq-branch-trigger {
+  max-width: 100%;
+}
+
+.zq-branch-trigger svg {
+  flex-shrink: 0;
+}
+
+.zq-branch-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.zq-branch-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  width: 280px;
+}
+
+.zq-changes-cluster {
+  width: 200px;
+  padding: 6px 10px;
+  font-size: 0.82rem;
+}
+
+.zq-text-secondary {
+  color: var(--text-secondary);
+}
+
+.zq-cell-name {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.zq-pod-restarts {
+  font-weight: 700;
+  color: var(--status-critical);
+}
+
+.zq-pod-command {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--text-code);
+}
+
+.zq-cell-long {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 767.98px) {
+  .zq-page-card {
+    padding: var(--space-4);
+  }
+
+  .analytics-grid,
+  .zq-cols,
+  .zq-ns-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .analytics-card,
+  .zq-ns-details {
+    padding: var(--space-4);
+  }
+
+  .zq-gitops-field {
+    flex-wrap: wrap;
+    width: 100%;
+  }
+
+  .zq-gitops-label,
+  .zq-gitops-field .zq-branch {
+    width: 100%;
+  }
+
+  .zq-gitops-path {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+  }
+
+  .zq-gitops-field .zq-branch-menu {
+    width: 100%;
+  }
+
+  .zq-changes-tools {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .zq-changes-cluster {
+    flex: 1 1 140px;
+    width: auto;
+    min-width: 0;
+  }
+}
+
+/* Tables with many columns also need this on an upright tablet, where the columns would be a word wide. */
+@media (max-width: 1023.98px) {
+  /* Each row becomes a block: its name, then one line per column with the column's name (data-label) beside it. */
+  .zq-stack-table,
+  .zq-stack-table tbody,
+  .zq-stack-table tr,
+  .zq-stack-table td {
+    display: block;
+  }
+
+  .zq-stack-table thead {
+    display: none;
+  }
+
+  .zq-stack-table tr {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border-color);
+  }
+
+  .zq-stack-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+
+  .zq-stack-table td {
+    padding: 4px 0;
+    border-bottom: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .zq-stack-table td[data-label] {
+    display: grid;
+    grid-template-columns: 96px minmax(0, 1fr);
+    justify-items: start;
+    gap: 10px;
+  }
+
+  .zq-stack-table td[data-label]::before {
+    content: attr(data-label);
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--text-muted);
+  }
+
+  .zq-stack-table .zq-empty-cell {
+    padding: var(--space-5) 0;
+  }
+}

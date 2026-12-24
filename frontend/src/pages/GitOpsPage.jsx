@@ -196,7 +196,7 @@ export default function GitOpsPage({ setShowGitOpsModal }) {
   const fluxResources = liveStatus?.flux_live?.resources || [];
 
   return (
-    <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '24px' }}>
+    <div className="zq-page-card">
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '12px' }}>
         <div className="zq-row-md">
           <GitBranch size={24} color="var(--accent-cyan)" />
@@ -238,12 +238,10 @@ export default function GitOpsPage({ setShowGitOpsModal }) {
             borderRadius: '12px',
             padding: '16px',
             marginBottom: '20px',
-            display: 'grid',
-            gridTemplateColumns: '1fr 1fr',
-            gap: '12px',
           }}
+          className="zq-cols"
         >
-          <div style={{ gridColumn: 'span 2', fontWeight: 700, fontSize: '0.92rem', color: 'var(--color-cyan-400)' }}>
+          <div style={{ gridColumn: '1 / -1', fontWeight: 700, fontSize: '0.92rem', color: 'var(--color-cyan-400)' }}>
             Argo CD & Flux v2 Live Controller API Configuration (Tokens encrypted at rest)
           </div>
           <div>
@@ -280,7 +278,7 @@ export default function GitOpsPage({ setShowGitOpsModal }) {
               onChange={(e) => setFluxUrl(e.target.value)}
               style={{ marginBottom: '8px' }}
             />
-            <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '8px' }}>
+            <div className="zq-cols zq-cols--wide-first">
               <input
                 type="password"
                 className="form-input"
@@ -297,7 +295,7 @@ export default function GitOpsPage({ setShowGitOpsModal }) {
               />
             </div>
           </div>
-          <div style={{ gridColumn: 'span 2', display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+          <div style={{ gridColumn: '1 / -1', display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
             <button type="submit" className="btn btn-primary" disabled={savingCfg}>
               {savingCfg ? 'Saving...' : 'Save Controller Config'}
             </button>
@@ -328,22 +326,20 @@ export default function GitOpsPage({ setShowGitOpsModal }) {
           marginBottom: '20px',
         }}
       >
-        <div className="zq-row">
-          <FolderGit2 size={16} color="var(--accent-purple)" />
-          <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Target Repository:</span>
-          <code style={{ fontSize: '0.82rem', color: 'var(--accent-cyan)' }}>{repoUrl}</code>
+        <div className="zq-gitops-field">
+          <span className="zq-gitops-label"><FolderGit2 size={16} color="var(--accent-purple)" /> Target Repository:</span>
+          <code className="zq-gitops-repo">{repoUrl}</code>
         </div>
 
-        <form onSubmit={handleSaveManifestPath} className="zq-row">
-          <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Manifest Path:</span>
+        <form onSubmit={handleSaveManifestPath} className="zq-gitops-field">
+          <span className="zq-gitops-label">Manifest Path:</span>
           <input
             type="text"
-            className="form-input"
+            className="form-input zq-gitops-path"
             aria-label="GitOps manifest path"
             value={manifestPath}
             onChange={(e) => setManifestPath(e.target.value)}
             placeholder="k8s/overlays/production"
-            style={{ width: '210px', padding: '5px 10px', fontSize: '0.8rem', fontFamily: 'var(--font-mono)' }}
           />
           <button
             type="submit"
@@ -355,9 +351,8 @@ export default function GitOpsPage({ setShowGitOpsModal }) {
           </button>
         </form>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <GitCommit size={15} color="var(--color-emerald-400)" />
-          <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Target Branch:</span>
+        <div className="zq-gitops-field">
+          <span className="zq-gitops-label"><GitCommit size={15} color="var(--color-emerald-400)" /> Target Branch:</span>
           <BranchCombobox
             activeBranch={activeBranch}
             availableBranches={availableBranches}
@@ -367,23 +362,23 @@ export default function GitOpsPage({ setShowGitOpsModal }) {
       </div>}
 
       {/* Summary Metrics */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '16px', marginBottom: '20px' }}>
-        <div style={{ background: 'rgba(var(--rgb-black), 0.3)', padding: '16px', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
-          <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Git manifests</div>
+      <div className="zq-tiles zq-tiles--wide">
+        <div className="zq-tile">
+          <div className="zq-tile-title">Git manifests</div>
           <div style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--accent-cyan)', fontFamily: 'monospace', marginTop: '4px' }}>
             {loadingLive && !driftMeta ? 'Loading…' : manifestSource(driftMeta)}
           </div>
         </div>
-        <div style={{ background: 'rgba(var(--rgb-black), 0.3)', padding: '16px', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
-          <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Argo CD Live Apps</div>
+        <div className="zq-tile">
+          <div className="zq-tile-title">Argo CD Live Apps</div>
           <div style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--color-purple-400)', marginTop: '4px' }}>
             {liveStatus?.argocd_live?.connected
               ? `${argocdApps.length} Apps (${liveStatus.argocd_live.out_of_sync_count} OutOfSync)`
               : 'Not Connected'}
           </div>
         </div>
-        <div style={{ background: 'rgba(var(--rgb-black), 0.3)', padding: '16px', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
-          <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Flux v2 Resources</div>
+        <div className="zq-tile">
+          <div className="zq-tile-title">Flux v2 Resources</div>
           <div style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--color-emerald-500)', marginTop: '4px' }}>
             {liveStatus?.flux_live?.connected
               ? `${fluxResources.length} Active (${liveStatus.flux_live.failed_count} Failed)`
@@ -394,13 +389,13 @@ export default function GitOpsPage({ setShowGitOpsModal }) {
 
       {/* Live Argo CD & Flux Tables when connected */}
       {(argocdApps.length > 0 || fluxResources.length > 0) && (
-        <div style={{ display: 'grid', gridTemplateColumns: argocdApps.length > 0 && fluxResources.length > 0 ? '1fr 1fr' : '1fr', gap: '16px', marginBottom: '20px' }}>
+        <div className="zq-tiles zq-tiles--tables">
           {argocdApps.length > 0 && (
             <div style={{ background: 'rgba(var(--rgb-black), 0.25)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '14px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px', fontWeight: 700, fontSize: '0.9rem' }}>
                 <Layers size={16} color="var(--color-purple-400)" /> Argo CD Applications
               </div>
-              <table className="data-table">
+              <table className="data-table zq-stack-table">
                 <thead>
                   <tr>
                     <th>Application</th>
@@ -412,14 +407,14 @@ export default function GitOpsPage({ setShowGitOpsModal }) {
                 <tbody>
                   {argocdApps.map((app) => (
                     <tr key={app.name}>
-                      <td style={{ fontWeight: 600 }}>{app.name}</td>
-                      <td>
+                      <td className="zq-cell-name">{app.name}</td>
+                      <td data-label="Sync">
                         <span style={{ color: app.sync_status === 'Synced' ? 'var(--color-emerald-400)' : 'var(--color-amber-400)', fontWeight: 600 }}>
                           {app.sync_status}
                         </span>
                       </td>
-                      <td>{app.health_status}</td>
-                      <td><code>{String(app.target_revision || '').slice(0, 10)}</code></td>
+                      <td data-label="Health">{app.health_status}</td>
+                      <td data-label="Revision"><code>{String(app.target_revision || '').slice(0, 10)}</code></td>
                     </tr>
                   ))}
                 </tbody>
@@ -432,7 +427,7 @@ export default function GitOpsPage({ setShowGitOpsModal }) {
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px', fontWeight: 700, fontSize: '0.9rem' }}>
                 <CheckCircle2 size={16} color="var(--color-emerald-400)" /> Flux Kustomizations & HelmReleases
               </div>
-              <table className="data-table">
+              <table className="data-table zq-stack-table">
                 <thead>
                   <tr>
                     <th>Resource</th>
@@ -444,14 +439,14 @@ export default function GitOpsPage({ setShowGitOpsModal }) {
                 <tbody>
                   {fluxResources.map((r) => (
                     <tr key={`${r.kind}-${r.name}`}>
-                      <td style={{ fontWeight: 600 }}>{r.name}</td>
-                      <td>{r.kind}</td>
-                      <td>
+                      <td className="zq-cell-name">{r.name}</td>
+                      <td data-label="Kind">{r.kind}</td>
+                      <td data-label="Status">
                         <span style={{ color: r.ready ? 'var(--color-emerald-400)' : 'var(--color-red-300)', fontWeight: 600 }}>
                           {r.ready ? 'Ready' : 'Failed'}
                         </span>
                       </td>
-                      <td><code>{String(r.revision || '').slice(0, 14)}</code></td>
+                      <td data-label="Revision"><code>{String(r.revision || '').slice(0, 14)}</code></td>
                     </tr>
                   ))}
                 </tbody>
@@ -462,7 +457,7 @@ export default function GitOpsPage({ setShowGitOpsModal }) {
       )}
 
       {/* Drift Table */}
-      <table className="data-table">
+      <table className="data-table zq-stack-table">
         <thead>
           <tr>
             <th>Cluster</th>
@@ -483,18 +478,18 @@ export default function GitOpsPage({ setShowGitOpsModal }) {
           ) : (
             drifts.map((drift) => (
               <tr key={driftId(drift)}>
-                <td style={{ fontWeight: 600, color: 'var(--color-slate-50)' }}>{drift.cluster_name}</td>
-                <td>{drift.namespace}</td>
-                <td>{drift.resource_name}</td>
-                <td>
-                  <span className="badge badge-warning" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                <td className="zq-cell-name">{drift.cluster_name}</td>
+                <td data-label="Namespace">{drift.namespace}</td>
+                <td data-label="Resource">{drift.resource_name}</td>
+                <td data-label="Difference">
+                  <span className="badge badge-warning">
                     <AlertTriangle size={12} /> {driftLabel(drift.drift_type)}
                   </span>
                 </td>
-                <td style={{ fontSize: '0.8rem' }}>
+                <td data-label="Git and running" className="zq-cell-long">
                   Git: {drift.git_declared}. Running: {drift.live_cluster_state}.
                 </td>
-                <td>
+                <td data-label="Action">
                   <button
                     type="button"
                     className="btn btn-primary"

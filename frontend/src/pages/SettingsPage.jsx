@@ -395,6 +395,7 @@ export default function SettingsPage({
       <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '24px 28px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
           <div style={{
+            flexShrink: 0,
             width: '42px',
             height: '42px',
             borderRadius: '10px',
@@ -420,7 +421,7 @@ export default function SettingsPage({
       {user && <MfaSettingsCard triggerToast={triggerToast} />}
 
       {/* Main Grid */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '20px' }}>
+      <div className="zq-settings-grid">
         {/* CARD 1: Custom Enterprise AI Key & Model */}
         <div style={{
           background: 'var(--bg-card)',
@@ -488,7 +489,7 @@ export default function SettingsPage({
             <AiInvestigationToggle checked={aiInvestigate} onChange={setAiInvestigate} />
 
             {/* Provider & Endpoint */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.2fr', gap: '12px', marginBottom: '12px' }}>
+            <div className="zq-cols zq-cols--field">
               <div>
                 <label style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: 600 }}>
                   Provider
@@ -687,6 +688,7 @@ export default function SettingsPage({
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '14px' }}>
               <div style={{
+                flexShrink: 0,
                 width: '36px',
                 height: '36px',
                 borderRadius: '8px',
@@ -740,7 +742,7 @@ export default function SettingsPage({
               />
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '16px' }}>
+            <div className="zq-cols zq-cols--field">
               <div>
                 <label htmlFor="settings-target-branch" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: 600 }}>
                   Target Branch
@@ -798,7 +800,7 @@ export default function SettingsPage({
                 <input type="checkbox" checked={promEnabled} onChange={(e) => setPromEnabled(e.target.checked)} />
                 <span>Enable Prometheus Context (`PromQL`)</span>
               </label>
-              <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '8px' }}>
+              <div className="zq-cols zq-cols--wide-first">
                 <input
                   type="text"
                   placeholder="https://prometheus.example.com"
@@ -819,7 +821,7 @@ export default function SettingsPage({
                 <input type="checkbox" checked={lokiEnabled} onChange={(e) => setLokiEnabled(e.target.checked)} />
                 <span>Enable Grafana Loki Context (`LogQL`)</span>
               </label>
-              <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '8px' }}>
+              <div className="zq-cols zq-cols--wide-first">
                 <input
                   type="text"
                   placeholder="https://loki.example.com"

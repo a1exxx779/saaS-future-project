@@ -54,7 +54,7 @@ export default function BranchCombobox({
           setIsOpen(false);
         }
       }}
-      style={{ position: 'relative', display: 'inline-block' }}
+      className="zq-branch"
     >
       {/* Trigger Button */}
       <button
@@ -65,6 +65,7 @@ export default function BranchCombobox({
         }}
         aria-haspopup="true"
         aria-expanded={isOpen}
+        className="zq-branch-trigger"
         style={{
           display: 'flex',
           alignItems: 'center',
@@ -83,17 +84,13 @@ export default function BranchCombobox({
         }}
       >
         <GitBranch size={15} color="var(--accent-cyan)" />
-        <span>{activeBranch || 'select-branch'}</span>
+        <span className="zq-branch-name">{activeBranch || 'select-branch'}</span>
         <ChevronDown size={14} color="var(--text-muted)" style={{ transform: isOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }} />
       </button>
 
       {/* Dropdown Popover */}
       {isOpen && (
-        <div style={{
-          position: 'absolute',
-          top: 'calc(100% + 6px)',
-          left: 0,
-          width: '280px',
+        <div className="zq-branch-menu" style={{
           maxHeight: '340px',
           background: 'var(--color-ink-700)',
           border: '1px solid rgba(var(--rgb-violet-500), 0.4)',
