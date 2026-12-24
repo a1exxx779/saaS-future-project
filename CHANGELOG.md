@@ -1,5 +1,23 @@
 # Changelog
 
+## [2.4.0](https://github.com/a1exxx779/saaS-future-project/compare/zelqora-v2.3.0...zelqora-v2.4.0) (2026-12-24)
+
+
+### Features
+
+* **agent:** report the cloud provider, mask messages and events, match fixes by owner ([e54e61f](https://github.com/a1exxx779/saaS-future-project/commit/e54e61f8b79ca5ebd9558670b1ae3bea19dadf6b))
+* **clusters:** list clusters as summaries and load pods when one is opened ([0b08525](https://github.com/a1exxx779/saaS-future-project/commit/0b08525fa06fc68c79c524db830f5c26c90efe7d))
+* **deploy:** run ZELQORA as one service on Render's free plan ([e518e4f](https://github.com/a1exxx779/saaS-future-project/commit/e518e4f8d708edb8be6a2fe75b81908564e463c3))
+* **incidents:** one page for current and past incidents ([b3cd643](https://github.com/a1exxx779/saaS-future-project/commit/b3cd643ab805841abba3901cebfe111b0970e174))
+* **ui:** fit seven pages to a phone screen ([e1e851e](https://github.com/a1exxx779/saaS-future-project/commit/e1e851e8b868600cb61a06bcb9f6802134fd6604))
+
+
+### Bug Fixes
+
+* mask more secrets in logs, and make four views tell the truth ([0d39779](https://github.com/a1exxx779/saaS-future-project/commit/0d39779f45563280e377a8a8a6fb91740f17caca))
+* show only what was read from Git, and mask secrets on arrival ([4d5b7fb](https://github.com/a1exxx779/saaS-future-project/commit/4d5b7fb9a7639165e124392e5acdc80cbfa7b913))
+* **ui:** keep the chosen namespace and its details on screen ([406c42a](https://github.com/a1exxx779/saaS-future-project/commit/406c42a0a49b7931842eadf154630d15f919d650))
+
 ## [2.3.0](https://github.com/a1exxx779/saaS-future-project/compare/zelqora-v2.2.0...zelqora-v2.3.0) (2026-12-24)
 
 
