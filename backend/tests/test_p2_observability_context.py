@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import uuid
 
@@ -13,12 +14,15 @@ from app.db.database import SessionLocal
 from app.db.models import ClusterDB, UserDB
 from app.main import app
 from app.services import observability_context_service
+from app.services.ai_diagnosis import MAX_LOG_CHARS, build_user_prompt
 from app.services.analysis_worker import process_analysis_job
 from app.services.observability_context_service import (
     fetch_pod_observability_context,
     sanitize_label_value,
     update_observability_context_config,
+    with_observability,
 )
+from app.services.remediation_service import run_autonomous_ai_cluster_scan_service
 from tests.db_cleanup import ensure_orgs, purge_clusters
 
 
@@ -195,6 +199,31 @@ def test_observability_context_settings_tenant_isolation_and_ssrf_guard():
         app.dependency_overrides.update(prev)
 
 
+# As long as the prompt's limit for a log, so that anything added to it would push its first line out.
+OWN_LOG = "own first line\n" + "x" * (MAX_LOG_CHARS - 15)
+
+
+def _assert_prompt_has_everything_once(copilot_kwargs, ctx):
+    """What the model reads: the pod's own log in full, and each Loki line and Prometheus value once."""
+    known = inspect.signature(build_user_prompt).parameters
+    prompt = build_user_prompt(**{k: v for k, v in copilot_kwargs.items() if k in known})
+    assert "own first line" in prompt and "BackOff: restarting" in prompt
+    lines = ctx["loki_log_tail"].splitlines()
+    assert len(lines) == 2 and "OutOfMemoryError" in ctx["loki_log_tail"]
+    assert [prompt.count(line) for line in lines] == [1, 1]
+    assert prompt.count("512.75") == 1 and prompt.count("0.425") == 1
+
+
+def test_the_built_in_diagnosis_reads_loki_and_prometheus_too():
+    ctx = {"loki_log_tail": "from loki", "event_annotations": ["[Prometheus 15m] restarts_delta=4"], "prompt_block": "for the AI"}
+    events = ["BackOff"]
+    assert with_observability("own", events, ctx) == ("own\nfrom loki", ["BackOff", "[Prometheus 15m] restarts_delta=4"])
+    assert events == ["BackOff"]  # the caller's list, which the AI is given, stays as it was
+    assert with_observability(None, [], ctx)[0] == "from loki"
+    assert with_observability("own", events, None) == ("own", events)
+    assert len(with_observability("y" * 3000, [], ctx)[0]) == 2000
+
+
 def test_fetch_pod_observability_context_and_worker_enrichment(monkeypatch):
     org_id = f"org-{uuid.uuid4().hex[:8]}"
     with SessionLocal() as setup_db:
@@ -252,6 +281,8 @@ def test_fetch_pod_observability_context_and_worker_enrichment(monkeypatch):
                                 "status": "CrashLoopBackOff",
                                 "restart_count": 4,
                                 "message": "Back-off restarting failed container",
+                                "log_tail": OWN_LOG,
+                                "recent_events": ["BackOff: restarting"],
                             }
                         ]
                     }
@@ -294,6 +325,8 @@ def test_fetch_pod_observability_context_and_worker_enrichment(monkeypatch):
                             "status": "CrashLoopBackOff",
                             "restart_count": 4,
                             "message": "Back-off restarting failed container",
+                            "log_tail": OWN_LOG,
+                            "recent_events": ["BackOff: restarting"],
                         }
                     ],
                 },
@@ -301,9 +334,15 @@ def test_fetch_pod_observability_context_and_worker_enrichment(monkeypatch):
             )
         )
         assert res["diagnosed_count"] == 1
-        assert captured_kwargs.get("observability_context") is not None
-        assert "OutOfMemoryError" in (captured_kwargs.get("log_tail") or "")
-        assert any("[Prometheus 15m]" in ev for ev in (captured_kwargs.get("recent_events") or []))
+        _assert_prompt_has_everything_once(captured_kwargs, ctx)
+
+        # The scan an operator starts builds its prompt the same way.
+        captured_kwargs.clear()
+        monkeypatch.setattr("app.services.remediation_service.is_custom_ai_ready", lambda **kw: True)
+        monkeypatch.setattr("app.services.remediation_service.call_custom_ai_copilot", _fake_copilot)
+        operator = UserDB(id="usr-obs", email="obs@zelqora.test", org_id=org_id, role="admin")
+        asyncio.run(run_autonomous_ai_cluster_scan_service(db, cluster_id=c_id, user=operator, auto_heal=False))
+        _assert_prompt_has_everything_once(captured_kwargs, ctx)
     finally:
         purge_clusters(db, c_id)
         db.close()
