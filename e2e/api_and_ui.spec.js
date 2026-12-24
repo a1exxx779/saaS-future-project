@@ -34,6 +34,13 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
     expect(jwtToken).toBeTruthy();
     expect(e2eUser).toBeTruthy();
 
+    // A retry runs this again: the cluster it left would use up the plan's cluster limit.
+    const headers = { Authorization: `Bearer ${jwtToken}` };
+    const left = await (await request.get('http://127.0.0.1:8000/api/v1/clusters', { headers })).json();
+    for (const cluster of left.filter((c) => c.name === 'Production US-East Primary')) {
+      expect((await request.delete(`http://127.0.0.1:8000/api/v1/clusters/${cluster.cluster_id}`, { headers })).ok()).toBe(true);
+    }
+
     // 2. Register cluster via authenticated API to receive dynamic per-cluster agent token
     const regRes = await request.post('http://127.0.0.1:8000/api/v1/clusters', {
       headers: { Authorization: `Bearer ${jwtToken}` },
@@ -340,7 +347,8 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
 
     // Switch to GitOps tab
     await page.locator('.sidebar-item').filter({ hasText: 'GITOPS DRIFT' }).click();
-    await expect(page.getByRole('heading', { name: 'GitOps drift' })).toBeVisible();
+    // The page's title (level 1) has the same words.
+    await expect(page.getByRole('heading', { level: 3, name: 'GitOps drift' })).toBeVisible();
 
     // Open Searchable Branch Combobox
     const branchBtn = page.locator('button').filter({ hasText: /main|develop|master/i }).first();
