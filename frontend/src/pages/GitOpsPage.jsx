@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { apiFetch } from '../api/client';
 import { GitBranch, GitCommit, RefreshCw, FolderGit2, CheckCircle2, Settings, AlertTriangle, Layers, Plug, Trash2 } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
@@ -40,7 +40,11 @@ export default function GitOpsPage({ setShowGitOpsModal, onChangeRepository, use
   const [savingCfg, setSavingCfg] = useState(false);
   const [cfgFeedback, setCfgFeedback] = useState(null);
 
+  // Reading Git can take seconds. Only the newest request's answer is shown, so a late one can't bring back a removed
+  // repository or the branch before.
+  const newestLoad = useRef(0);
   const loadLiveControllers = useCallback(async (branchOverride = null) => {
+    const load = ++newestLoad.current;
     setLoadingLive(true);
     try {
       const driftUrl = branchOverride
@@ -50,10 +54,10 @@ export default function GitOpsPage({ setShowGitOpsModal, onChangeRepository, use
         apiFetch('/api/v1/gitops/controllers/live'),
         apiFetch(driftUrl),
       ]);
-      if (liveRes.ok) {
-        setLiveStatus(await liveRes.json());
-      }
+      const live = liveRes.ok ? await liveRes.json() : null;
       const drift = driftRes.ok ? await driftRes.json() : null;
+      if (load !== newestLoad.current) return;
+      if (live) setLiveStatus(live);
       setDriftMeta(drift);
       if (drift) setRepoUrl(drift.git_repo_url || '');
       if (drift?.git_repo_url) {
@@ -62,10 +66,10 @@ export default function GitOpsPage({ setShowGitOpsModal, onChangeRepository, use
         setAvailableBranches(drift.available_branches || []);
       }
     } catch (err) {
-      setDriftMeta(null);
+      if (load === newestLoad.current) setDriftMeta(null);
       console.warn('GitOps live controller fetch error:', err);
     } finally {
-      setLoadingLive(false);
+      if (load === newestLoad.current) setLoadingLive(false);
     }
   }, []);
 

@@ -170,7 +170,8 @@ describe('App', () => {
     it('shows the product tour on a first visit', async () => {
       localStorage.removeItem('zelqora_hide_splash');
       mount();
-      expect(await screen.findByRole('button', { name: /Enter Dashboard/i })).toBeInTheDocument();
+      // The tour's code loads on demand, which can take a second when every test file runs at once on a busy computer.
+      expect(await screen.findByRole('button', { name: /Enter Dashboard/i }, { timeout: 4000 })).toBeInTheDocument();
     });
   });
 

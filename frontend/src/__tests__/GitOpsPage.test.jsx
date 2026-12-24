@@ -163,6 +163,27 @@ describe('GitOpsPage', () => {
       expect(screen.getByRole('button', { name: 'Connect a repository' })).toBeTruthy();
     });
 
+    it('does not bring it back when a comparison asked for earlier is answered after the removal', async () => {
+      await show();
+      const usual = apiFetch.getMockImplementation();
+      let release;
+      apiFetch.mockImplementation((url, options) => (url === '/api/v1/gitops/drift?branch=main'
+        ? new Promise((resolve) => {
+          release = () => resolve({
+            ok: true, json: () => Promise.resolve({ git_status: 'NOT_READ', git_repo_url: REPO, target_branch: 'main', manifest_path: 'k8s', drifts: [] }),
+          });
+        })
+        : usual(url, options)));
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+      vi.spyOn(window, 'confirm').mockReturnValue(true);
+      fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+      expect(await screen.findByText('No Git repository is connected.')).toBeTruthy();
+      await act(async () => release());
+      expect(screen.queryByText(REPO)).toBeNull();
+      expect(screen.getByText('No Git repository is connected.')).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled();
+    });
+
     it('keeps it and says why when it could not be removed', async () => {
       await show();
       vi.spyOn(window, 'confirm').mockReturnValue(true);
