@@ -210,13 +210,15 @@ describe('useNavLayout', () => {
 describe('fleetSummary', () => {
   it('puts each cluster in one bucket, worst first', () => {
     expect(fleetBucket({ overall_status: 'Critical' })).toBe('critical');
-    expect(fleetBucket({ overall_status: 'Healthy', problematic_pods_count: 3, ready_nodes: 1, total_nodes: 1 })).toBe('critical');
+    expect(fleetBucket({ overall_status: 'Healthy', problematic_pods_count: 3, ready_nodes: 1, total_nodes: 1 })).toBe('warning');
+    expect(fleetBucket({ overall_status: 'Warning', problematic_pods_count: 3, ready_nodes: 1, total_nodes: 1 })).toBe('warning');
     expect(fleetBucket({ overall_status: 'Healthy', ready_nodes: 1, total_nodes: 2 })).toBe('critical');
     expect(fleetBucket({ overall_status: 'Warning', ready_nodes: 1, total_nodes: 1 })).toBe('warning');
     expect(fleetBucket({ overall_status: 'Healthy', problematic_pods_count: 1, ready_nodes: 1, total_nodes: 1 })).toBe('warning');
     expect(fleetBucket({ overall_status: 'Healthy', ready_nodes: 2, total_nodes: 2 })).toBe('healthy');
     expect(fleetBucket({ overall_status: 'Healthy', ready_nodes: 0, total_nodes: 0 })).toBe('other');
     expect(fleetBucket({ overall_status: 'Offline' })).toBe('other');
+    expect(fleetBucket({ overall_status: 'Offline', problematic_pods_count: 5, ready_nodes: 1, total_nodes: 2 })).toBe('other');
     expect(fleetBucket({ overall_status: null, problematic_pods_count: null, ready_nodes: null, total_nodes: null })).toBe('other');
   });
 
@@ -229,7 +231,7 @@ describe('fleetSummary', () => {
       { overall_status: 'Offline' },
     ];
     const s = summarizeFleet(fleet);
-    expect(s).toEqual({ total: 4, critical: 2, warning: 0, healthy: 1, other: 1, healthPct: 25 });
+    expect(s).toEqual({ total: 4, critical: 1, warning: 1, healthy: 1, other: 1, healthPct: 25 });
     expect(s.critical + s.warning + s.healthy + s.other).toBe(s.total);
   });
 

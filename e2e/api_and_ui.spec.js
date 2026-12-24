@@ -238,7 +238,7 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
     const docsBtn = page.getByRole('button', { name: /Docs & Setup/i });
     await docsBtn.click();
     await expect(page.getByText('ZELQORA Setup & Live Cluster Manual')).toBeVisible();
-    await expect(page.getByText('Quickstart (Helm / YAML)')).toBeVisible();
+    await expect(page.getByText('Quickstart (Helm / Script)')).toBeVisible();
   });
 
   test('Terminal modal opens and executes commands', async ({ page }) => {

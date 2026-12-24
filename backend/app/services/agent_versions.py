@@ -35,6 +35,7 @@ _ADDED = [
     ("1.10.0", "Checks a fix waiting for approval with a server-side dry run, so approvers see whether Kubernetes would accept it."),
     ("1.11.0", "Runs runbooks: your own fixes made of restart, rollback, memory, scale, delete, wait and health-check steps."),
     ("1.12.0", "A scan that can't list the cluster's pods isn't reported as a cluster with no errors, and a fix whose kubectl command hangs still reports its result."),
+    ("1.13.0", "Masks more secrets in the log lines it sends: in JSON, in database addresses, cloud keys and private keys."),
 ]
 
 

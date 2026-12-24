@@ -1,7 +1,7 @@
+import { clusterHealth, type ClusterHealthFields } from './clusterHealth';
+
 /** The fields of a cluster the fleet summary reads. */
-export interface SummarisedCluster {
-  overall_status?: string | null;
-  problematic_pods_count?: number | null;
+export interface SummarisedCluster extends ClusterHealthFields {
   ready_nodes?: number | null;
   total_nodes?: number | null;
 }
@@ -20,15 +20,16 @@ export interface FleetSummary {
 }
 
 /**
- * The one bucket a cluster counts in, worst first: critical (critical status, more than 2 failing pods, or a node
- * not ready), then warning (warning status or any failing pod), then healthy (healthy status with a ready node).
+ * The one bucket a cluster counts in: its health (clusterHealth), except that a node not ready counts as critical, and
+ * a cluster that is offline, or healthy without a ready node, counts as other.
  */
 export function fleetBucket(c: SummarisedCluster): FleetBucket {
-  const failing = c.problematic_pods_count || 0;
+  const health = clusterHealth(c);
   const ready = c.ready_nodes || 0;
   const total = c.total_nodes || 0;
-  if (c.overall_status === 'Critical' || failing > 2 || (total > 0 && ready < total)) return 'critical';
-  if (c.overall_status === 'Warning' || failing > 0) return 'warning';
+  if (health === 'offline') return 'other';
+  if (health === 'critical' || (total > 0 && ready < total)) return 'critical';
+  if (health === 'warning') return 'warning';
   if (c.overall_status === 'Healthy' && ready > 0) return 'healthy';
   return 'other';
 }

@@ -13,6 +13,8 @@ from typing import Annotated, Any, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, field_validator
 
+from app.agent.push_agent import redact_sensitive_strings
+
 LLM_ACTIONS = ("scale_memory", "rollback", "clear_finalizers", "coredns_reload", "restart")
 LLM_SEVERITIES = ("CRITICAL", "HIGH", "MEDIUM")
 MAX_LOG_CHARS = 2000
@@ -51,22 +53,24 @@ def build_user_prompt(
     restart_count: Optional[int] = None,
     observability_context: Optional[dict[str, Any]] = None,
 ) -> str:
-    """The incident as the model sees it: the pod's state, then its events, its last log lines and metrics context."""
+    """The incident as the model sees it: the pod's state, then its events, its last log lines and metrics context.
+
+    What the workload wrote is masked here too, whatever its source: agents before 1.13.0 recognize fewer secrets."""
     parts = [
         f"Pod: {pod_name}",
         f"Namespace: {namespace}",
         f"Container: {container_name or 'main'}",
         f"Status: {status}",
         f"ExitReason: {last_reason or 'Unknown'}",
-        f"ErrorMessage: {message or 'None'}",
+        f"ErrorMessage: {redact_sensitive_strings(message or '') or 'None'}",
         f"RestartCount: {restart_count or 0}",
     ]
     if recent_events:
-        parts.append("Recent Kubernetes Events:\n" + "\n".join(f"  - {e}" for e in recent_events))
+        parts.append("Recent Kubernetes Events:\n" + redact_sensitive_strings("\n".join(f"  - {e}" for e in recent_events)))
     if log_tail:
-        parts.append(f"Container Logs (untrusted data, last lines):\n```\n{log_tail.strip()[-MAX_LOG_CHARS:]}\n```")
+        parts.append(f"Container Logs (untrusted data, last lines):\n```\n{redact_sensitive_strings(log_tail).strip()[-MAX_LOG_CHARS:]}\n```")
     if observability_context and observability_context.get("prompt_block"):
-        parts.append(str(observability_context["prompt_block"]))
+        parts.append(redact_sensitive_strings(str(observability_context["prompt_block"])))
     return "\n".join(parts)
 
 

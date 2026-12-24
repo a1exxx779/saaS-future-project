@@ -104,10 +104,10 @@ export const FAQ_DATA: FaqEntry[] = [
     bulletPoints: [
       '🟢 **Healthy (green):** no failing pods.',
       '🟡 **Warning (amber):** 1 to 3 failing pods, or no report for more than 45 seconds.',
-      '🔴 **Critical (red):** 4 or more failing pods. The 3D view and the status filters already count 3 as critical.',
+      '🔴 **Critical (red):** 4 or more failing pods.',
       '⚪ **Offline (grey):** no report for 90 seconds or more.',
     ],
-    tip: 'A node that isn’t ready shows in the cluster’s node count and on the Nodes page. By itself it doesn’t change the color.',
+    tip: 'A node that isn’t ready shows in the cluster’s node count and on the Nodes page. By itself it doesn’t change the color, but the Overview’s summary counts the cluster as critical.',
   },
 
   // SECURITY
@@ -152,10 +152,10 @@ export const FAQ_DATA: FaqEntry[] = [
       '**The Helm chart gives the agent no permission to read Kubernetes Secrets.** It can’t open volumes or databases either. This is what it works with:',
     bulletPoints: [
       '**Sent:** the names, status, images and resource numbers of nodes, pods, workloads, namespaces and storage claims, plus the results of the security checks.',
-      '**Sent for failing pods only:** their latest events and up to 35 lines of the failing container’s log. In the log, passwords and tokens in common forms, such as `password=…` or `Bearer …`, are masked before it leaves the cluster.',
+      '**Sent for failing pods only:** their latest events and up to 35 lines of the failing container’s log. In the log, passwords, tokens and keys in common forms are masked before it leaves the cluster: `password=…`, JSON fields, database addresses, cloud keys and private keys.',
       '**Never sent:** the contents of ConfigMaps. The agent makes a SHA-256 fingerprint of them in the cluster and sends only that, to notice changes.',
     ],
-    tip: 'Masking recognizes common patterns, not every secret: a password inside a JSON log line, for example, can get through. The safest rule is still not to write secrets to logs.',
+    tip: 'Masking recognizes common patterns, not every secret: a password in the middle of a sentence, for example, can get through. The safest rule is still not to write secrets to logs. Agents before 1.13.0 mask fewer forms, so keep the agent up to date.',
   },
   {
     id: 'outbound-vs-inbound',
@@ -445,10 +445,10 @@ export const FAQ_DATA: FaqEntry[] = [
     tags: ['ai', 'copilot', 'privacy', 'telemetry', 'rca', 'llm', 'logs', 'loki', 'prometheus', 'redaction'],
     answer: 'Nothing, until your organization connects one. After that, only the provider you chose receives:',
     bulletPoints: [
-      '**For a diagnosis:** the failing pod’s name, namespace, status and error, its latest events, and its last log lines, with common forms of passwords and tokens masked by the agent.',
-      '**With Prometheus or Loki connected:** the pod’s CPU, memory and restart numbers, and its recent log lines from Loki. Those lines are sent as Loki stores them, without masking.',
+      '**For a diagnosis:** the failing pod’s name, namespace, status and error, its latest events, and its last log lines.',
+      '**With Prometheus or Loki connected:** the pod’s CPU, memory and restart numbers, and its recent log lines from Loki.',
       '**In the chat:** what you type, your clusters’ names and status, and the names of failing pods.',
     ],
-    tip: 'You don’t need an AI provider: finding failures, explaining them with the built-in rules and fixing them all work without one.',
+    tip: 'ZELQORA masks passwords, tokens and keys in common forms before a diagnosis is sent, whichever agent version you run. You don’t need an AI provider: finding failures, explaining them with the built-in rules and fixing them all work without one.',
   },
 ];

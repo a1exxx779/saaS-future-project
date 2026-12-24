@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { apiFetch } from '../api/client';
 import { Server, AlertTriangle, ShieldCheck, Zap, Check, RefreshCw } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
+import { clusterHealth } from '../utils/clusterHealth';
 import { classifyRemediationAction, confirmPlannedFix, firstFixableIssue } from '../utils/remediationClassifier';
 
 export default function ClusterCard({ cluster, onSelect, triggerToast }) {
@@ -10,10 +11,11 @@ export default function ClusterCard({ cluster, onSelect, triggerToast }) {
   const [healed, setHealed] = useState(false);
   const [pendingApproval, setPendingApproval] = useState(false);
 
-  const isOffline = cluster.overall_status === 'Offline';
+  const health = clusterHealth(cluster);
+  const isOffline = health === 'offline';
   const hasIssues = Boolean(cluster.issues && cluster.issues.length > 0) && !isOffline;
-  const isHealthy = cluster.overall_status === 'Healthy' && (cluster.problematic_pods_count || 0) === 0 && !isOffline;
-  const isWarning = cluster.overall_status === 'Warning' && !isOffline;
+  const isHealthy = health === 'healthy';
+  const isWarning = health === 'warning';
 
   const badgeClass = isOffline ? 'badge-offline' : (isHealthy ? 'badge-healthy' : (isWarning ? 'badge-warning' : 'badge-critical'));
   const dotClass = isOffline ? 'offline' : (isHealthy ? 'healthy' : (isWarning ? 'warning' : 'critical'));

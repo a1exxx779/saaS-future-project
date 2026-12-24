@@ -165,7 +165,7 @@ def plan_fix(issue: dict, deployments: Iterable[Any] = ()) -> dict[str, Any]:
             AGENT_DISCONNECTED,
             "The ZELQORA agent in this cluster stopped sending reports.",
             "Check that the agent pod is running and can reach ZELQORA.",
-            "kubectl get pods -n zelqora-agent",
+            "kubectl get pods -n zelqora-system",
         )
 
     # Stuck deleting. Clearing finalizers skips the cleanup they guard (often storage), so it needs a person's OK.

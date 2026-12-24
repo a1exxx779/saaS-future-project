@@ -6,6 +6,7 @@ import json
 import uuid
 from contextlib import asynccontextmanager
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.core.security import create_access_token, get_password_hash
@@ -380,4 +381,35 @@ def test_argocd_and_flux_live_controller_config_verify_and_status(monkeypatch):
         purge_audit_logs_for_orgs(db, [org_id], reason="test cleanup")
         db.query(UserDB).filter(UserDB.org_id == org_id).delete()
         db.commit()
+        db.close()
+
+
+@pytest.mark.parametrize("check_id", ["ZQ-IMAGE-TAG", "PSS-IMG-TAG"])
+def test_an_image_without_a_fixed_version_is_drift_for_every_agent_version(check_id):
+    """Agents from 1.8.0 report the finding as ZQ-IMAGE-TAG, older ones as PSS-IMG-TAG."""
+    org_id = f"org-tag-{uuid.uuid4().hex[:8]}"
+    user, _ = _seed_user(org_id, role="admin")
+    finding = {
+        "check_id": check_id,
+        "pod_name": "web-6d4cf56db6-abcde",
+        "namespace": "shop",
+        "description": "Container 'web' uses mutable image 'nginx:latest'.",
+    }
+    db = SessionLocal()
+    try:
+        cluster = ClusterDB(
+            id=f"cls-tag-{uuid.uuid4().hex[:8]}",
+            org_id=org_id,
+            name="eks-shop",
+            provider="AWS EKS",
+            total_pods=1,
+            raw_telemetry_json=json.dumps({"workloads": [], "issues": [], "security_findings": [finding]}),
+        )
+        db.add(cluster)
+        db.commit()
+        drifts = detect_gitops_drift_service(db, user=user, cluster_id=cluster.id, branch="main")["drifts"]
+        assert [(d["drift_type"], d["namespace"], d["deployment"]) for d in drifts] == [
+            ("UNPINNED_IMAGE_DRIFT (main)", "shop", "web-6d4cf56db6-abcde")
+        ]
+    finally:
         db.close()

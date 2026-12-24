@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Activity } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
+import { clusterHealth } from '../utils/clusterHealth';
 
 export default function FleetHoneycombHeatmap({ clusters, onSelectCluster }) {
   const [hoveredCluster, setHoveredCluster] = useState(null);
@@ -24,10 +25,10 @@ export default function FleetHoneycombHeatmap({ clusters, onSelectCluster }) {
     if (onSelectCluster) onSelectCluster(cluster);
   };
 
-  const offlineCount = clusters.filter(c => c.overall_status === 'Offline').length;
-  const healthyCount = clusters.filter(c => c.overall_status === 'Healthy' && (c.problematic_pods_count || 0) === 0).length;
-  const warningCount = clusters.filter(c => (c.overall_status === 'Warning' || (c.problematic_pods_count > 0 && c.problematic_pods_count <= 2)) && c.overall_status !== 'Offline').length;
-  const criticalCount = clusters.filter(c => (c.overall_status === 'Critical' || c.problematic_pods_count > 2) && c.overall_status !== 'Offline').length;
+  const offlineCount = clusters.filter(c => clusterHealth(c) === 'offline').length;
+  const healthyCount = clusters.filter(c => clusterHealth(c) === 'healthy').length;
+  const warningCount = clusters.filter(c => clusterHealth(c) === 'warning').length;
+  const criticalCount = clusters.filter(c => clusterHealth(c) === 'critical').length;
 
   return (
     <div style={{
@@ -102,9 +103,10 @@ export default function FleetHoneycombHeatmap({ clusters, onSelectCluster }) {
         border: '1px solid rgba(var(--rgb-white), 0.05)'
       }}>
         {clusters.map((c) => {
-          const isOffline = c.overall_status === 'Offline';
-          const isWarning = !isOffline && (c.overall_status === 'Warning' || (c.problematic_pods_count > 0 && c.problematic_pods_count <= 2));
-          const isCritical = !isOffline && (c.overall_status === 'Critical' || c.problematic_pods_count > 2);
+          const health = clusterHealth(c);
+          const isOffline = health === 'offline';
+          const isWarning = health === 'warning';
+          const isCritical = health === 'critical';
 
           let bg = 'var(--color-emerald-500)';
           let bgRgb = 'var(--rgb-emerald-500)';
