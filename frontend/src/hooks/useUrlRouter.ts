@@ -120,7 +120,7 @@ export function useUrlRouter<TCluster extends IdentifiableCluster = ClusterOverv
   useEffect(() => {
     if (lastSelectionRef.current === selectedCluster) return;
     lastSelectionRef.current = selectedCluster;
-    if (location.pathname === '/auth/oidc/callback') return;
+    if (location.pathname === '/auth/oidc/callback' || location.pathname === '/auth/saml/callback') return;
     const currentCluster = searchParams.get('cluster') || null;
     const nextCluster = getClusterIdentifier(selectedCluster);
     if (currentCluster === nextCluster) return;

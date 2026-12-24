@@ -8,6 +8,7 @@ const PUBLIC_AUTH_PREFIXES = [
   '/api/v1/auth/refresh',
   '/api/v1/auth/options',
   '/api/v1/auth/oidc/',
+  '/api/v1/auth/saml/',
 ];
 
 export class ApiError extends Error {

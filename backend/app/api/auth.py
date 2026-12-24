@@ -6,8 +6,10 @@ import time
 import uuid
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
+from urllib.parse import parse_qs
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.responses import PlainTextResponse, RedirectResponse, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
@@ -40,8 +42,11 @@ from app.models.schemas import (
     OrgMemberUpdate,
     OrgOidcConfigUpdate,
     OrgOidcVerifyRequest,
+    OrgSamlConfigUpdate,
     OrgSecurityUpdate,
     RefreshTokenRequest,
+    SamlExchangeRequest,
+    SamlStartRequest,
     TokenResponse,
     UserLogin,
     UserRegister,
@@ -65,6 +70,20 @@ from app.services.org_admin_service import (
 )
 from app.services.organizations import UNKNOWN_ACCOUNT_ORG_ID, create_organization
 from app.services.plans import plan_view, require_room_for_invite, require_room_for_user
+from app.services.saml_service import (
+    SamlError,
+    callback_redirect,
+    complete_saml_acs,
+    decode_relay_state,
+    exchange_saml_login_code,
+    get_org_saml_config_raw,
+    get_org_saml_config_view,
+    saml_ready,
+    save_org_saml_config,
+    sp_metadata_xml,
+    start_saml_login,
+    validate_return_origin,
+)
 
 router = APIRouter()
 org_router = APIRouter()
@@ -844,6 +863,62 @@ async def complete_oidc_callback(
     )
 
 
+# The identity provider posts its answer as a form: a base64 SAMLResponse (capped at 512 KiB) and the RelayState.
+_SAML_ACS_MAX_BODY = 1024 * 1024
+
+
+@router.get("/saml/providers")
+def get_saml_provider_info(org_id: str = "org-default", db: Session = Depends(get_db)):
+    """Public: whether SAML sign-in is on for an organization."""
+    target_org = (org_id or "org-default").strip()[:64] or "org-default"
+    cfg = get_org_saml_config_raw(db, target_org)
+    enabled = saml_ready(cfg)
+    return {"org_id": target_org, "enabled": enabled, "provider_name": cfg["provider_name"] if enabled else None}
+
+
+@router.post("/saml/start")
+def start_saml_sign_in(payload: SamlStartRequest, db: Session = Depends(get_db)):
+    """Returns the identity provider address that starts a SAML sign-in."""
+    return start_saml_login(db, org_id=payload.org_id, return_origin=payload.return_origin, challenge=payload.challenge)
+
+
+@router.post("/saml/{org_id}/acs", include_in_schema=False)
+async def saml_assertion_consumer(org_id: str, request: Request, db: Session = Depends(get_db)):
+    """The identity provider's answer arrives here. The browser goes back to the app with a one-time code, or with
+    the reason the sign-in failed; without a valid RelayState there is no app origin to go back to."""
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > _SAML_ACS_MAX_BODY:
+        return PlainTextResponse("Sign-in failed: the identity provider's answer is too large.", status_code=413)
+    body = await request.body()
+    if len(body) > _SAML_ACS_MAX_BODY:
+        return PlainTextResponse("Sign-in failed: the identity provider's answer is too large.", status_code=413)
+    form = parse_qs(body.decode("latin-1"), max_num_fields=20)
+    saml_response = (form.get("SAMLResponse") or [""])[0]
+    relay_state = (form.get("RelayState") or [""])[0]
+    try:
+        state = decode_relay_state(relay_state)
+        return_origin = validate_return_origin(str(state["ret"]))
+    except SamlError as exc:
+        return PlainTextResponse(f"Sign-in failed: {exc}", status_code=400)
+    except HTTPException as exc:
+        return PlainTextResponse(f"Sign-in failed: {exc.detail}", status_code=400)
+    try:
+        code = complete_saml_acs(
+            db, org_id=org_id, saml_response_b64=saml_response, state=state, client_ip=get_client_ip(request)
+        )
+    except SamlError as exc:
+        return RedirectResponse(callback_redirect(return_origin, error=str(exc)), status_code=303)
+    except HTTPException as exc:
+        return RedirectResponse(callback_redirect(return_origin, error=str(exc.detail)), status_code=303)
+    return RedirectResponse(callback_redirect(return_origin, code=code), status_code=303)
+
+
+@router.post("/saml/exchange", response_model=TokenResponse)
+def exchange_saml_sign_in(payload: SamlExchangeRequest, db: Session = Depends(get_db)):
+    """Turns the one-time code from a SAML sign-in, with the browser's secret, into a session."""
+    return _issue_session(exchange_saml_login_code(db, code=payload.code, verifier=payload.verifier))
+
+
 @org_router.get("/plan")
 def get_org_plan(db: Session = Depends(get_db), user: UserDB = Depends(require_current_user)):
     """The caller's organization's plan, its limits and what is used of them. Only the operator changes a plan."""
@@ -937,6 +1012,42 @@ def update_org_oidc_settings(
         payload=payload.model_dump(),
         actor=user,
         client_ip=get_client_ip(request),
+    )
+
+
+@org_router.get("/sso/saml")
+def get_org_saml_settings(db: Session = Depends(get_db), user: UserDB = Depends(require_current_user)):
+    """The organization's SAML settings and the addresses to give its identity provider (admin only)."""
+    if (getattr(user, "role", None) or "viewer").lower() != "admin":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only organization admins can view SSO settings.")
+    return get_org_saml_config_view(db, user.org_id)
+
+
+@org_router.get("/sso/saml/metadata")
+def get_org_saml_metadata(user: UserDB = Depends(require_current_user)):
+    """This service's SAML metadata for the organization, to load into its identity provider (admin only). Not public,
+    so that it doesn't tell anyone which organizations exist."""
+    if (getattr(user, "role", None) or "viewer").lower() != "admin":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only organization admins can view SSO settings.")
+    return Response(
+        content=sp_metadata_xml(user.org_id),
+        media_type="application/samlmetadata+xml",
+        headers={"Content-Disposition": 'attachment; filename="zelqora-saml-metadata.xml"'},
+    )
+
+
+@org_router.put("/sso/saml")
+def update_org_saml_settings(
+    payload: OrgSamlConfigUpdate,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: UserDB = Depends(require_current_user),
+):
+    """Updates the organization's SAML settings (admin only)."""
+    if (getattr(user, "role", None) or "viewer").lower() != "admin":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only organization admins can update SSO settings.")
+    return save_org_saml_config(
+        db, org_id=user.org_id, payload=payload.model_dump(), actor=user, client_ip=get_client_ip(request)
     )
 
 

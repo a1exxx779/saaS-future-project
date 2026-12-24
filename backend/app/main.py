@@ -229,7 +229,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         if "/telemetry/push" in path:
             return await self._dispatch_push(request, call_next, client_ip)
 
-        is_auth_route = any(seg in path for seg in ("/auth/login", "/auth/register", "/auth/refresh", "/auth/oidc/"))
+        is_auth_route = any(seg in path for seg in ("/auth/login", "/auth/register", "/auth/refresh", "/auth/oidc/", "/auth/saml/"))
         if await self._hit(client_ip, "auth" if is_auth_route else "api"):
             return _too_many_requests()
         return await call_next(request)

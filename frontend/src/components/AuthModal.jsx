@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { ShieldCheck, KeyRound } from 'lucide-react';
 import Modal from './Modal';
 import { apiFetch } from '../api/client';
+import { newSamlChallenge } from '../api/samlSignIn';
 import MfaEnrollment, { formatApiError } from './MfaEnrollment';
 
 export default function AuthModal({ onClose, onAuthSuccess }) {
@@ -13,6 +14,7 @@ export default function AuthModal({ onClose, onAuthSuccess }) {
   const [ssoOrgId, setSsoOrgId] = useState(() => localStorage.getItem('zelqora_oidc_org') || 'org-default');
   const [showSsoForm, setShowSsoForm] = useState(false);
   const [ssoProviderInfo, setSsoProviderInfo] = useState(null);
+  const [samlProviderInfo, setSamlProviderInfo] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
   // MFA step after a correct password: { kind: 'challenge' | 'enroll', token }
@@ -94,6 +96,14 @@ export default function AuthModal({ onClose, onAuthSuccess }) {
         .catch(() => {
           if (!cancelled) setSsoProviderInfo(null);
         });
+      apiFetch(`/api/v1/auth/saml/providers?org_id=${encodeURIComponent(targetOrg)}`)
+        .then((res) => (res.ok ? res.json() : null))
+        .then((info) => {
+          if (!cancelled) setSamlProviderInfo(info);
+        })
+        .catch(() => {
+          if (!cancelled) setSamlProviderInfo(null);
+        });
     }, 200);
     return () => {
       cancelled = true;
@@ -123,6 +133,36 @@ export default function AuthModal({ onClose, onAuthSuccess }) {
       setSubmitting(false);
     }
   };
+
+  const handleSamlLogin = async () => {
+    const targetOrg = (ssoOrgId || 'org-default').trim() || 'org-default';
+    setErrorMsg('');
+    setSubmitting(true);
+    try {
+      localStorage.setItem('zelqora_oidc_org', targetOrg);
+      const challenge = await newSamlChallenge();
+      const res = await apiFetch('/api/v1/auth/saml/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ org_id: targetOrg, return_origin: window.location.origin, challenge }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.redirect_url) {
+        throw new Error(formatApiError(data.detail) || `SAML sign-in is not enabled for organization '${targetOrg}'.`);
+      }
+      window.location.assign(data.redirect_url);
+    } catch (err) {
+      setErrorMsg(err.message);
+      setSubmitting(false);
+    }
+  };
+
+  // With SAML on and OIDC known to be off, a Continue button for OIDC could only fail.
+  const showOidcButton = !(samlProviderInfo?.enabled && ssoProviderInfo && !ssoProviderInfo.enabled);
+  const ssoReady = [
+    ssoProviderInfo?.enabled ? `${ssoProviderInfo.provider_name || 'OIDC SSO'} (OIDC)` : null,
+    samlProviderInfo?.enabled ? `${samlProviderInfo.provider_name || 'SAML SSO'} (SAML)` : null,
+  ].filter(Boolean);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -287,7 +327,7 @@ export default function AuthModal({ onClose, onAuthSuccess }) {
             onClick={() => { setShowSsoForm((prev) => !prev); setErrorMsg(''); }}
             disabled={submitting}
           >
-            <KeyRound size={15} /> Sign In with Enterprise SSO (OIDC)
+            <KeyRound size={15} /> Sign In with Enterprise SSO
           </button>
           {showSsoForm && (
             <div style={{ background: 'rgba(var(--rgb-violet-500), 0.08)', border: '1px solid rgba(var(--rgb-violet-500), 0.28)', borderRadius: '10px', padding: '12px' }}>
@@ -300,21 +340,30 @@ export default function AuthModal({ onClose, onAuthSuccess }) {
                   value={ssoOrgId}
                   onChange={(e) => setSsoOrgId(e.target.value)}
                 />
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  style={{ whiteSpace: 'nowrap' }}
-                  onClick={handleOidcLogin}
-                  disabled={submitting}
-                >
-                  Continue
-                </button>
+                {showOidcButton && (
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    style={{ whiteSpace: 'nowrap' }}
+                    onClick={handleOidcLogin}
+                    disabled={submitting}
+                  >
+                    {samlProviderInfo?.enabled ? 'Continue with OIDC' : 'Continue'}
+                  </button>
+                )}
               </div>
-              {ssoProviderInfo && (
-                <div style={{ marginTop: '8px', fontSize: '0.76rem', color: ssoProviderInfo.enabled ? 'var(--color-emerald-400)' : 'var(--text-muted)' }}>
-                  {ssoProviderInfo.enabled
-                    ? `🟢 SSO Ready: ${ssoProviderInfo.provider_name || 'OIDC SSO'}`
-                    : `⚪ OIDC SSO is not enabled yet for '${ssoProviderInfo.org_id}'`}
+              {samlProviderInfo?.enabled && (
+                <div className="zq-sso-actions">
+                  <button type="button" className="btn btn-primary" onClick={handleSamlLogin} disabled={submitting}>
+                    Continue with {samlProviderInfo.provider_name || 'SAML SSO'} (SAML)
+                  </button>
+                </div>
+              )}
+              {(ssoProviderInfo || samlProviderInfo) && (
+                <div style={{ marginTop: '8px', fontSize: '0.76rem', color: ssoReady.length ? 'var(--color-emerald-400)' : 'var(--text-muted)' }}>
+                  {ssoReady.length
+                    ? `🟢 SSO Ready: ${ssoReady.join(', ')}`
+                    : `⚪ SSO is not enabled yet for '${(ssoProviderInfo || samlProviderInfo).org_id}'`}
                 </div>
               )}
             </div>

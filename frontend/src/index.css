@@ -1130,6 +1130,135 @@ body {
   margin-top: 12px;
 }
 
+/* Org Admin: SAML single sign-on (v4 item 22, part C) */
+.zq-saml {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 16px;
+  padding: 22px 24px;
+}
+
+.zq-saml h3 {
+  font-size: 1.08rem;
+  margin: 0;
+}
+
+.zq-saml-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.zq-saml-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.86rem;
+  cursor: pointer;
+}
+
+.zq-saml-intro {
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  margin: 10px 0 14px;
+}
+
+.zq-saml-sp {
+  background: rgba(var(--rgb-violet-500), 0.08);
+  border: 1px solid rgba(var(--rgb-violet-500), 0.25);
+  border-radius: 10px;
+  padding: 10px 14px;
+  margin-bottom: 16px;
+  display: grid;
+  gap: 10px;
+  font-size: 0.82rem;
+}
+
+.zq-saml-sp-row,
+.zq-saml-sp-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.zq-saml-sp-row > div {
+  min-width: 0;
+}
+
+.zq-saml-sp-label,
+.zq-saml-sp-foot span {
+  color: var(--text-muted);
+}
+
+.zq-saml-sp-value {
+  overflow-wrap: anywhere;
+}
+
+.zq-saml-copy {
+  padding: 4px 9px;
+  font-size: 0.75rem;
+}
+
+.zq-saml-problem {
+  color: var(--color-amber-400);
+  font-size: 0.84rem;
+  margin: 0;
+}
+
+.zq-saml-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+  gap: 14px;
+}
+
+.zq-saml-wide {
+  grid-column: 1 / -1;
+}
+
+.zq-saml-cert {
+  min-height: 110px;
+  font-family: var(--font-mono, monospace);
+  font-size: 0.78rem;
+  resize: vertical;
+}
+
+.zq-saml-certs {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  font-size: 0.78rem;
+}
+
+.zq-saml-certs li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.zq-saml-certs strong {
+  color: var(--text-primary);
+}
+
+.zq-saml-certs .zq-saml-cert-expired span:last-child {
+  color: var(--color-red-300);
+}
+
+/* Sign-in dialog: the single sign-on choices */
+.zq-sso-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
 /* Runbooks page: the step builder and the list (v4 item 20) */
 .zq-runbook-fieldset {
   border: 0;

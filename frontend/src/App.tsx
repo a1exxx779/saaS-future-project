@@ -14,7 +14,7 @@ import type { FleetCluster } from './hooks/useClusters';
 import { useAlerts } from './hooks/useAlerts';
 import { useDialogs } from './hooks/useDialogs';
 import { useNavLayout } from './hooks/useNavLayout';
-import { useSession, OIDC_CALLBACK_PATH } from './hooks/useSession';
+import { useSession, OIDC_CALLBACK_PATH, SAML_CALLBACK_PATH } from './hooks/useSession';
 import { useToast } from './hooks/useToast';
 import { useUrlRouter } from './hooks/useUrlRouter';
 import { pageTitle } from './navigation';
@@ -256,6 +256,7 @@ export default function App() {
               <Route key={tab} path={`/${tab}`} element={pages[tab]} />
             ))}
             <Route path={OIDC_CALLBACK_PATH} element={overviewElement} />
+            <Route path={SAML_CALLBACK_PATH} element={overviewElement} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </Suspense>

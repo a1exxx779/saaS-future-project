@@ -224,6 +224,32 @@ export interface OrgPlan {
   usage: { clusters: number; users: number; open_invites: number };
 }
 
+/** A certificate the identity provider signs SAML answers with, as `GET /api/v1/org/sso/saml` describes it. */
+export interface SamlCertificate {
+  subject: string;
+  sha256_fingerprint: string;
+  not_valid_after: string;
+  expired: boolean;
+}
+
+/** `GET /api/v1/org/sso/saml`: the settings, and this service's addresses to give the identity provider. */
+export interface OrgSamlConfig {
+  org_id: string;
+  enabled: boolean;
+  provider_name: string;
+  idp_entity_id: string;
+  idp_sso_url: string;
+  idp_certificates: string;
+  certificates: SamlCertificate[];
+  allowed_domains: string[];
+  default_role: 'viewer' | 'operator' | 'admin';
+  auto_provision: boolean;
+  /** Null when the server has no public address set (`sp_problem` says why). */
+  entity_id: string | null;
+  acs_url: string | null;
+  sp_problem: string | null;
+}
+
 export interface AgentUpdate {
   state: 'current' | 'outdated' | 'unknown';
   severity: 'critical' | 'warning' | null;
