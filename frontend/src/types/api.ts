@@ -220,8 +220,8 @@ export interface ClusterOverview {
 export interface OrgPlan {
   plan: string | null;
   name: string | null;
-  limits: { clusters: number | null; users: number | null };
-  usage: { clusters: number; users: number; open_invites: number };
+  limits: { clusters: number | null; nodes: number | null; users: number | null };
+  usage: { clusters: number; nodes: number; users: number; open_invites: number };
 }
 
 /** A certificate the identity provider signs SAML answers with, as `GET /api/v1/org/sso/saml` describes it. */

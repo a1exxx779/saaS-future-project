@@ -11,8 +11,8 @@ import { apiFetch } from '../api/client';
 const FREE = {
   plan: 'free',
   name: 'Free',
-  limits: { clusters: 1, users: 3 },
-  usage: { clusters: 0, users: 1, open_invites: 0 },
+  limits: { clusters: 1, nodes: 10, users: 3 },
+  usage: { clusters: 0, nodes: 0, users: 1, open_invites: 0 },
 };
 const withUsage = (usage) => ({ ...FREE, usage: { ...FREE.usage, ...usage } });
 const jsonRes = (body, ok = true) => Promise.resolve({ ok, json: () => Promise.resolve(body) });
@@ -41,10 +41,20 @@ describe('PlanCard', () => {
     expect(screen.getByText(/No places left for clusters or users/)).toBeTruthy();
   });
 
+  it('says when the nodes are used up, and that connected clusters can still grow', () => {
+    const { rerender } = render(<PlanCard plan={withUsage({ nodes: 9 })} />);
+    expect(screen.getByText('9 of 10')).toBeTruthy();
+    expect(screen.queryByText(/No places left/)).toBeNull();
+    rerender(<PlanCard plan={withUsage({ nodes: 14 })} />);
+    expect(screen.getByText('14 of 10')).toBeTruthy();
+    expect(screen.getByText(/No places left for nodes\./)).toBeTruthy();
+    expect(screen.getByText(/connected clusters can still grow/)).toBeTruthy();
+  });
+
   it('shows an organization without a plan as unlimited', () => {
-    render(<PlanCard plan={{ ...FREE, plan: null, name: null, limits: { clusters: null, users: null } }} />);
+    render(<PlanCard plan={{ ...FREE, plan: null, name: null, limits: { clusters: null, nodes: null, users: null } }} />);
     expect(screen.getByRole('heading', { name: 'Plan: no limits' })).toBeTruthy();
-    expect(screen.getByText('0, no limit')).toBeTruthy();
+    expect(screen.getAllByText('0, no limit')).toHaveLength(2); // clusters and nodes
     expect(screen.queryByRole('meter')).toBeNull();
     expect(screen.queryByText(/No places left/)).toBeNull();
   });

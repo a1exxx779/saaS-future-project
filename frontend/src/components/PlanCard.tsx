@@ -18,8 +18,11 @@ function UsageRow({ label, used, limit, note }: { label: string; used: number; l
 /** The organization's plan and how much of it is used. Only the operator changes a plan, so there is nothing to edit. */
 export default function PlanCard({ plan }: { plan: OrgPlan }) {
   const { limits, usage } = plan;
-  const clustersFull = limits.clusters !== null && usage.clusters >= limits.clusters;
-  const usersFull = limits.users !== null && usage.users + usage.open_invites >= limits.users;
+  const full = [
+    limits.clusters !== null && usage.clusters >= limits.clusters && 'clusters',
+    limits.nodes !== null && usage.nodes >= limits.nodes && 'nodes',
+    limits.users !== null && usage.users + usage.open_invites >= limits.users && 'users',
+  ].filter(Boolean);
   return (
     <section className="zq-plan" aria-labelledby="plan-title">
       <div className="zq-row">
@@ -28,6 +31,16 @@ export default function PlanCard({ plan }: { plan: OrgPlan }) {
       </div>
       <div className="zq-plan-rows">
         <UsageRow label="Clusters" used={usage.clusters} limit={limits.clusters} note="Demo clusters don't count." />
+        <UsageRow
+          label="Nodes"
+          used={usage.nodes}
+          limit={limits.nodes}
+          note={
+            limits.nodes === null
+              ? 'In all clusters together.'
+              : 'In all clusters together. When all are used, no cluster can be added; connected clusters can still grow.'
+          }
+        />
         <UsageRow
           label="Users"
           used={usage.users}
@@ -39,10 +52,9 @@ export default function PlanCard({ plan }: { plan: OrgPlan }) {
           }
         />
       </div>
-      {(clustersFull || usersFull) && (
+      {full.length > 0 && (
         <p className="zq-plan-hint">
-          {clustersFull && usersFull ? 'No places left for clusters or users.' : clustersFull ? 'No places left for clusters.' : 'No places left for users.'}{' '}
-          Everything already connected keeps working. To add more, free a place or ask for a bigger plan.
+          No places left for {full.join(' or ')}. Everything already connected keeps working. To add more, free a place or ask for a bigger plan.
         </p>
       )}
     </section>

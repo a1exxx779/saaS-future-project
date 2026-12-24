@@ -3,7 +3,8 @@
     python -m app.manage_plans list
     python -m app.manage_plans set <organization id> free|pro|enterprise|none
 
-`none` removes the plan and its limits. Each change is written to the organization's audit log.
+`list` shows under OVER what an organization uses more of than its plan includes: nothing is cut off for that, so it's
+yours to follow up. `none` removes the plan and its limits. Each change is written to the organization's audit log.
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from sqlalchemy.orm import Session
 from app.db.database import SessionLocal
 from app.db.models import OrganizationDB
 from app.services.audit import record_audit_event
-from app.services.plans import PLANS, count_clusters, count_users
+from app.services.plans import PLANS, count_clusters, count_nodes, count_users, limits_exceeded
 
 NO_PLAN = "none"
 
@@ -45,7 +46,7 @@ def set_plan(db: Session, org_id: str, plan_id: str) -> tuple[Optional[str], Opt
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.manage_plans", description="Lists or sets organizations' plans.")
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("list", help="every organization with its plan, clusters and users")
+    commands.add_parser("list", help="every organization with its plan, what it uses and which limits it is over")
     setter = commands.add_parser("set", help="set an organization's plan")
     setter.add_argument("org_id")
     setter.add_argument("plan", choices=[*PLANS, NO_PLAN])
@@ -53,9 +54,13 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     with SessionLocal() as db:
         if args.command == "list":
-            print(f"{'ORGANIZATION':<42} {'PLAN':<11} {'CLUSTERS':>8} {'USERS':>6}  NAME")
+            print(f"{'ORGANIZATION':<42} {'PLAN':<11} {'CLUSTERS':>8} {'USERS':>6} {'NODES':>6}  {'OVER':<20} NAME")
             for org in db.query(OrganizationDB).order_by(OrganizationDB.created_at, OrganizationDB.id):
-                print(f"{org.id:<42} {org.plan or NO_PLAN:<11} {count_clusters(db, org.id):>8} {count_users(db, org.id):>6}  {org.name}")
+                over = ",".join(limits_exceeded(db, org.id)) or "-"
+                print(
+                    f"{org.id:<42} {org.plan or NO_PLAN:<11} {count_clusters(db, org.id):>8} {count_users(db, org.id):>6} "
+                    f"{count_nodes(db, org.id):>6}  {over:<20} {org.name}"
+                )
             return 0
         try:
             before, after = set_plan(db, args.org_id, args.plan)

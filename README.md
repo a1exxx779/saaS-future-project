@@ -122,11 +122,11 @@ The API can send OpenTelemetry traces of its requests and database queries to an
 - Limits per minute: sign-in, registration, token refresh and SSO 30 per client address; other API requests 600 per client address. Identity providers' SCIM requests are limited per SCIM token (1500), up to 6000 from one address. Agent telemetry pushes are limited per agent token (120; an agent pushes 4 times a minute), so many agents can share one NAT address, up to 6000 pushes a minute from one address. An address whose pushes are refused for a missing or invalid token 30 times in a minute gets 429 for every push until the minute is over.
 
 #### Plans and limits
-| Plan | Clusters | Users |
-| --- | --- | --- |
-| Free | 1 | 3 |
-| Pro | 10 | 25 |
-| Enterprise | no limit | no limit |
+| Plan | Clusters | Nodes, in all clusters together | Users |
+| --- | --- | --- | --- |
+| Free | 1 | 10 | 3 |
+| Pro | 10 | 50 | 25 |
+| Enterprise | no limit | no limit | no limit |
 
 - An organization created by signing up gets `SIGNUP_PLAN` (`free` by default). Organizations from before plans existed, and the ones named in the server's own settings, have no plan and no limits until you assign one. Self-hosting: set `SIGNUP_PLAN=enterprise`.
 - Plans are set by the operator on the server, never through the API. Each change is in the organization's audit log (`ORG_PLAN_CHANGED`).
@@ -136,6 +136,8 @@ The API can send OpenTelemetry traces of its requests and database queries to an
   docker compose exec backend python -m app.manage_plans set <organization id> pro   # or free, enterprise, none
   ```
 - A limit is checked when something is added: connecting a cluster, restoring a backup, inviting a user, joining with an invite, a first single sign-on, reactivating a suspended user. What doesn't fit is refused (HTTP 402) with the reason. Moving to a smaller plan never disconnects a cluster or a user.
+- Nodes are never refused: a connected cluster can grow past the limit and keeps its monitoring and fixes. An organization that uses all its nodes can't connect another cluster. Nodes are counted as each cluster last reported them, so an agent that can't list nodes adds none.
+- `manage_plans list` shows under `OVER` which limits an organization is over. Nothing else happens, so follow up with them yourself.
 - Demo clusters don't count, unless an agent reports to one. Suspended users don't count. An open invite holds a place when another invite is created.
 - Admins see their plan and what they use of it on the **Organization** page, which also shows the organization ID; every member can read it at `GET /api/v1/org/plan`. The limits themselves are in `backend/app/services/plans.py`.
 

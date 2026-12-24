@@ -1,4 +1,4 @@
-"""Plans and their limits on clusters and users (roadmap item 22, part B)."""
+"""Plans and their limits on clusters, nodes and users (roadmap item 22)."""
 
 import asyncio
 import uuid
@@ -93,11 +93,11 @@ def _register_user(**body):
     return client.post("/api/v1/auth/register", json={"email": email, "password": PASSWORD, **body})
 
 
-def _push(token, name="real"):
+def _push(token, name="real", nodes=1):
     return client.post(
         "/api/v1/telemetry/push",
         headers={"X-Zelqora-Agent-Token": token},
-        json={"cluster_name": name, "overall_status": "Healthy", "total_nodes": 1, "ready_nodes": 1, "total_pods": 3},
+        json={"cluster_name": name, "overall_status": "Healthy", "total_nodes": nodes, "ready_nodes": nodes, "total_pods": 3},
     )
 
 
@@ -105,10 +105,10 @@ def _push(token, name="real"):
 
 
 def test_the_plans_and_their_limits():
-    assert {p.id: (p.max_clusters, p.max_users) for p in plans.PLANS.values()} == {
-        "free": (1, 3),
-        "pro": (10, 25),
-        "enterprise": (None, None),
+    assert {p.id: (p.max_clusters, p.max_nodes, p.max_users) for p in plans.PLANS.values()} == {
+        "free": (1, 10, 3),
+        "pro": (10, 50, 25),
+        "enterprise": (None, None, None),
     }
 
 
@@ -209,7 +209,7 @@ def test_over_the_limit_nothing_stops_working(make_org):
         db.commit()
     assert [_push(t).status_code for t in tokens] == [200, 200, 200]
     assert client.get("/api/v1/clusters").status_code == 200
-    assert client.get("/api/v1/org/plan").json()["usage"] == {"clusters": 3, "users": 6, "open_invites": 0}
+    assert client.get("/api/v1/org/plan").json()["usage"] == {"clusters": 3, "nodes": 3, "users": 6, "open_invites": 0}
     assert _register_cluster().status_code == 402
 
 
@@ -219,6 +219,60 @@ def test_two_requests_cannot_both_take_the_last_place(make_org):
     with ThreadPoolExecutor(8) as pool:
         codes = sorted(r.status_code for r in pool.map(lambda _: _register_cluster(), range(8)))
     assert codes == [200] + [402] * 7
+    assert org.usage()["clusters"] == 1
+
+
+# --------------------------------------------------------------------------- nodes
+
+
+@pytest.mark.parametrize("plan, nodes, allowed", [("pro", 49, True), ("pro", 50, False), ("enterprise", 900, True), (None, 900, True)])
+def test_no_cluster_is_added_once_the_nodes_are_used(make_org, plan, nodes, allowed):
+    org = make_org(plan)
+    org.add_cluster(total_nodes=nodes - 9)
+    org.add_cluster(total_nodes=9)
+    added = _register_cluster()
+    assert added.status_code == (200 if allowed else 402)
+    if not allowed:
+        assert added.json()["detail"].startswith(
+            "The Pro plan includes 50 nodes in all clusters together. This organization's clusters have 50, so no cluster"
+        )
+
+
+def test_a_connected_cluster_grows_past_the_limit_and_keeps_reporting(make_org):
+    """Nodes often come from autoscaling during an incident: the cluster must not lose its monitoring then."""
+    org = make_org("pro")
+    token = _register_cluster().json()["agent_token"]
+    assert [_push(token, nodes=n).status_code for n in (3, 60, 61)] == [200, 200, 200]
+    assert org.usage()["nodes"] == 61
+    assert _register_cluster().status_code == 402
+    assert _push(token, nodes=12).status_code == 200  # it shrank again
+    assert _register_cluster().status_code == 200
+
+
+def test_which_nodes_count(make_org):
+    make_org("pro").add_cluster(total_nodes=40)  # another organization's
+    org = make_org("pro")
+    assert org.usage()["nodes"] == 0
+    org.add_cluster(total_nodes=4)
+    org.add_cluster(total_nodes=None)  # hasn't reported yet
+    org.add_cluster(total_nodes=-40)  # a wrong report hides no other nodes
+    org.add_cluster(is_mock=True, connection_mode="mock", total_nodes=30)  # a demo
+    org.add_cluster(is_mock=True, connection_mode="agent-push", total_nodes=5, last_telemetry_pushed_at=utc_now())  # shows a real one
+    assert org.usage()["nodes"] == 9
+
+
+def test_a_demo_cluster_becomes_real_only_while_nodes_are_left(make_org):
+    org = make_org("pro")
+    demo = _register_cluster(is_mock=True, connection_mode="mock").json()
+    org.add_cluster(total_nodes=50)
+    assert _push(demo["agent_token"]).status_code == 402
+
+
+def test_a_backup_adds_clusters_only_while_nodes_are_left(make_org):
+    org = make_org("pro")
+    existing = org.add_cluster(total_nodes=55)
+    assert client.post("/api/v1/org/import", json=_bundle({"id": existing, "total_nodes": 55})).status_code == 200
+    assert client.post("/api/v1/org/import", json=_bundle({})).status_code == 402
     assert org.usage()["clusters"] == 1
 
 
@@ -358,17 +412,17 @@ def test_a_first_single_sign_on_needs_a_place(make_org, plan, others, allowed):
 
 def test_every_member_sees_the_plan_and_its_use(make_org):
     org = make_org("free")
-    org.add_cluster()
+    org.add_cluster(total_nodes=4)
     org.add_invite()
     assert client.get("/api/v1/org/plan").json() == {
         "plan": "free",
         "name": "Free",
-        "limits": {"clusters": 1, "users": 3},
-        "usage": {"clusters": 1, "users": 1, "open_invites": 1},
+        "limits": {"clusters": 1, "nodes": 10, "users": 3},
+        "usage": {"clusters": 1, "nodes": 4, "users": 1, "open_invites": 1},
     }
     make_org(None)
     unlimited = client.get("/api/v1/org/plan").json()
-    assert (unlimited["plan"], unlimited["limits"]) == (None, {"clusters": None, "users": None})
+    assert (unlimited["plan"], unlimited["limits"]) == (None, {"clusters": None, "nodes": None, "users": None})
 
 
 def test_the_operator_sets_and_lists_plans(make_org, capsys):
@@ -388,7 +442,19 @@ def test_the_operator_sets_and_lists_plans(make_org, capsys):
     capsys.readouterr()
     assert manage_plans.main(["list"]) == 0
     line = next(row for row in capsys.readouterr().out.splitlines() if row.startswith(org.id))
-    assert line.split()[1:4] == ["none", "2", "1"]
+    assert line.split()[1:6] == ["none", "2", "1", "0", "-"]
+
+
+def test_the_operator_sees_who_is_over_a_limit(make_org, capsys):
+    at_limit, over = make_org("free"), make_org("free")
+    at_limit.add_cluster(total_nodes=10)
+    over.add_cluster(total_nodes=11)
+    for _ in range(3):
+        over.add_user()
+    assert manage_plans.main(["list"]) == 0
+    lines = {row.split()[0]: row.split()[1:6] for row in capsys.readouterr().out.splitlines()}
+    assert lines[at_limit.id] == ["free", "1", "1", "10", "-"]
+    assert lines[over.id] == ["free", "1", "4", "11", "nodes,users"]
 
 
 def test_the_operators_command_refuses_mistakes(capsys):
