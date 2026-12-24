@@ -83,6 +83,8 @@ export default function AuditPage({ triggerToast }) {
               <option value="AUTH_REGISTER">AUTH_REGISTER</option>
               <option value="AUTH_OIDC_LOGIN">AUTH_OIDC_LOGIN</option>
               <option value="ORG_OIDC_CONFIG_UPDATE">ORG_OIDC_CONFIG_UPDATE</option>
+              <option value="AUTH_SAML_LOGIN">AUTH_SAML_LOGIN</option>
+              <option value="ORG_SAML_CONFIG_UPDATE">ORG_SAML_CONFIG_UPDATE</option>
               <option value="ORG_INVITE_CREATE">ORG_INVITE_CREATE</option>
               <option value="ORG_MEMBER_UPDATE">ORG_MEMBER_UPDATE</option>
               <option value="ORG_PLAN_CHANGED">ORG_PLAN_CHANGED</option>

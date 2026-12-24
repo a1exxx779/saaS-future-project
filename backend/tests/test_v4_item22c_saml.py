@@ -26,7 +26,7 @@ from signxml import DigestAlgorithm, SignatureConfiguration, SignatureMethod, XM
 from app.core.security import ALGORITHM, SECRET_KEY, create_access_token, get_password_hash
 from app.db.database import SessionLocal
 from app.db.models import AuditLogDB, UserDB
-from app.main import app
+from app.main import RATE_LIMITS, app
 from app.services import saml_service as saml
 from tests.db_cleanup import ensure_orgs
 
@@ -176,6 +176,43 @@ def test_email_and_name_come_from_attributes_and_the_name_id_stays_the_subject(i
     )
     identity = _validate(idp, _signed(idp, name_format=saml.NAMEID_PERSISTENT, name_id="00u-carol", attributes=attrs))
     assert (identity.subject, identity.email, identity.full_name) == ("00u-carol", "carol@acme.test", "Carol Jones")
+
+
+def test_an_answer_signed_twice_is_accepted(idp):
+    """Okta's default: the assertion and the response are both signed, each signature right after the Issuer."""
+    place = '<ds:Signature xmlns:ds="http://www.w3.org/2000/09/xmldsig#" Id="placeholder"/>'
+    inner = assertion_xml(acs=ACS, audience=SP_ENTITY, request_id=RID).replace("</saml:Issuer>", "</saml:Issuer>" + place, 1)
+    response = etree.fromstring(response_xml(acs=ACS, request_id=RID).replace(
+        "<samlp:Status>", f'<saml:Issuer xmlns:saml="{saml.NS["saml"]}">{IDP}</saml:Issuer>{place}<samlp:Status>', 1))
+    response.append(idp.sign(etree.fromstring(inner)))
+    signed = idp.sign(response)
+    assert len(list(signed.iter(f"{{{saml.NS['ds']}}}SignatureValue"))) == 2
+    assert signed[1].tag == f"{{{saml.NS['ds']}}}Signature"
+    assert _validate(idp, etree.tostring(signed)).email == "alice@acme.test"
+
+
+def _attribute(name: str, value: str) -> str:
+    return f'<saml:Attribute Name="{name}"><saml:AttributeValue>{value}</saml:AttributeValue></saml:Attribute>'
+
+
+def test_attributes_sign_in_doesnt_use_are_ignored_and_email_is_preferred_over_mail(idp):
+    attrs = "<saml:AttributeStatement>" + "".join([
+        _attribute("mail", "alias@acme.test"),
+        _attribute("eduPersonTargetedID", "<saml:NameID>nested</saml:NameID>"),
+        _attribute("email", "primary@acme.test"),
+    ]) + "</saml:AttributeStatement>"
+    xml = _signed(idp, name_format=saml.NAMEID_PERSISTENT, name_id="00u-1", attributes=attrs)
+    assert _validate(idp, xml).email == "primary@acme.test"
+    # An ordered sequence: in a set the order, and so the chosen email, would change from one process to the next.
+    assert isinstance(saml._EMAIL_ATTRS, tuple) and saml._EMAIL_ATTRS[0] == "email"
+
+
+def test_an_answer_without_a_practical_end_time_is_accepted(idp):
+    end = re.compile(rb'NotOnOrAfter="[^"]+"')
+    unsigned = assertion_xml(acs=ACS, audience=SP_ENTITY, request_id=RID).encode()
+    response = etree.fromstring(response_xml(acs=ACS, request_id=RID))
+    response.append(idp.sign(etree.fromstring(end.sub(b'NotOnOrAfter="9999-12-31T23:59:59Z"', unsigned))))
+    assert _validate(idp, etree.tostring(response)).email == "alice@acme.test"
 
 
 def test_a_change_after_signing_is_refused(idp):
@@ -431,6 +468,47 @@ def test_the_whole_sign_in_creates_the_user_and_a_session(client, org, idp):
         assert {"ORG_SAML_CONFIG_UPDATE", "AUTH_SAML_LOGIN"} <= actions
 
 
+def test_the_login_code_and_the_relay_state_are_no_session(client, org, idp):
+    """Both are signed with the key access tokens use, and the code names a user: only the exchange may accept it."""
+    _configure(client, org, idp, default_role="admin")
+    started = _start(client, org)
+    email = f"gina-{uuid.uuid4().hex[:6]}@acme.test"
+    code = _fragment(_post_acs(client, org, _answer(idp, org, started, email=email), started["relay"]))["code"]
+    for token in (code, started["relay"]):
+        for path in ("/api/v1/auth/me", "/api/v1/org/members", "/api/v1/clusters"):
+            assert client.get(path, headers={"Authorization": f"Bearer {token}"}).status_code == 401, path
+        assert client.post("/api/v1/auth/refresh", json={"refresh_token": token}).status_code == 401
+        assert client.post("/api/v1/auth/stream-token", headers={"Authorization": f"Bearer {token}"}).status_code == 401
+    done = client.post("/api/v1/auth/saml/exchange", json={"code": code, "verifier": started["verifier"]})
+    assert done.status_code == 200
+
+
+def test_unreadable_requests_are_refused_not_errors(org):
+    with TestClient(app, raise_server_exceptions=False) as c:
+        many = c.post(f"/api/v1/auth/saml/{org['id']}/acs", content="&".join(f"a{i}=1" for i in range(21)),
+                      headers={"Content-Type": "application/x-www-form-urlencoded"})
+        assert many.status_code == 400
+        for body in (b'{"code":"x","verifier":"' + b"\\ud800" * 43 + b'"}',
+                     b'{"code":"\\ud800","verifier":"' + b"v" * 43 + b'"}',
+                     b'{"\\ud800":"x"}'):
+            res = c.post("/api/v1/auth/saml/exchange", content=body, headers={"Content-Type": "application/json"})
+            assert res.status_code == 422, res.text
+
+
+def test_looking_a_provider_up_doesnt_use_the_sign_in_limit(client, org, monkeypatch):
+    monkeypatch.setitem(RATE_LIMITS, "auth", 2)
+    body = {"org_id": org["id"], "return_origin": ORIGIN, "challenge": "a" * 43}
+    lookups = [client.get(f"/api/v1/auth/saml/providers?org_id={org['id']}").status_code for _ in range(5)]
+    assert lookups == [200] * 5
+    assert [client.post("/api/v1/auth/saml/start", json=body).status_code for _ in range(3)][-1] == 429
+
+
+def test_users_can_return_to_the_services_own_address(client, org, idp):
+    _configure(client, org, idp)
+    res = client.post("/api/v1/auth/saml/start", json={"org_id": org["id"], "return_origin": SP_BASE, "challenge": "a" * 43})
+    assert res.status_code == 200, res.text
+
+
 def test_a_relay_state_or_an_assertion_works_only_once(client, org, idp):
     _configure(client, org, idp)
     started = _start(client, org)
@@ -454,8 +532,8 @@ def test_an_answer_for_another_organization_or_without_our_relay_state_is_refuse
 
     no_state = _post_acs(client, org, answer, "")
     assert no_state.status_code == 400 and "wasn't started from ZELQORA" in no_state.text
-    forged = jwt.encode({"t": "saml_state", "jti": "x", "org": org["id"], "rid": "r", "ret": "https://evil.test",
-                         "ch": "c"}, "not-the-key", algorithm="HS256")
+    forged = jwt.encode({"token_type": "saml_state", "jti": "x", "org": org["id"], "rid": "r", "ret": "https://evil.test",
+                         "ch": "c"}, "not-the-key-" * 4, algorithm="HS256")
     assert _post_acs(client, org, answer, forged).status_code == 400
 
 
@@ -480,6 +558,9 @@ def test_accounts_in_another_org_suspended_or_outside_allowed_domains_dont_sign_
         started = _start(client, org)
         result = _fragment(_post_acs(client, org, _answer(idp, org, started, email=email), started["relay"]))
         assert match in result.get("error", ""), (email, result)
+        with SessionLocal() as db:
+            refused = db.query(AuditLogDB).filter(AuditLogDB.org_id == org["id"], AuditLogDB.actor_email == email).one()
+            assert (refused.action, refused.result) == ("AUTH_SAML_LOGIN", "FAILURE") and match in refused.details
 
 
 def test_sign_in_needs_saml_on_a_valid_challenge_and_an_allowed_origin(client, org, idp):
