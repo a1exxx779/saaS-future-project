@@ -50,14 +50,21 @@ function safeCopyToClipboard(text) {
 }
 
 /**
+ * `detailLoaded` says whether `cluster` has its pods, nodes and namespaces yet; `detailError` why they couldn't load.
+ *
  * @param {{
- *   cluster: import('../types/api').ClusterOverview | null | undefined;
+ *   cluster: (import('../types/api').ClusterSummary & Partial<import('../types/api').ClusterOverview>) | null | undefined;
+ *   detailLoaded?: boolean;
+ *   detailError?: string;
+ *   onReloadDetail?: (() => void) | null;
  *   onClose: () => void;
  *   onDeleteCluster?: ((clusterId: string) => void) | null;
  *   onNavigateApprovals?: (() => void) | null;
  * }} props
  */
-export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster = null, onNavigateApprovals = null }) {
+export default function ClusterDetailModal({
+  cluster, detailLoaded = true, detailError = '', onReloadDetail = null, onClose, onDeleteCluster = null, onNavigateApprovals = null,
+}) {
   const [activeTab, setActiveTab] = useState('issues');
   const [workloadView, setWorkloadView] = useState('failing');
   const [workloadSearch, setWorkloadSearch] = useState('');
@@ -352,18 +359,22 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster =
               cursor: healingLoading || !topRemediation.automatic ? 'not-allowed' : 'pointer',
             }}
             title={
-              !hasIssues
-                ? 'No failing pods to fix.'
-                : topIssue
-                  ? `${topIssue.pod_name}: ${topRemediation.description}`
-                  : 'None of the failing pods has a safe automatic fix. Each issue below says what to do.'
+              !detailLoaded
+                ? 'The failing pods are not loaded yet.'
+                : !hasIssues
+                  ? 'No failing pods to fix.'
+                  : topIssue
+                    ? `${topIssue.pod_name}: ${topRemediation.description}`
+                    : 'None of the failing pods has a safe automatic fix. Each issue below says what to do.'
             }
           >
             {healingLoading ? <RefreshCw size={14} className="spin" /> : <Zap size={14} />}
             <span>
               {healingLoading
                 ? 'Sending fix...'
-                : !hasIssues
+                : !detailLoaded
+                  ? 'Failing pods not loaded'
+                  : !hasIssues
                   ? 'No failing pods'
                   : topRemediation.label}
             </span>
@@ -404,6 +415,16 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster =
         onNavigateApprovals={onNavigateApprovals}
       />
 
+      {detailError && (
+        <div className="zq-approvals-error" role="alert">
+          <span>
+            Couldn&apos;t load this cluster&apos;s pods, nodes and namespaces: {detailError}
+            {detailLoaded && ' Those shown may be out of date.'}
+          </span>
+          <button type="button" className="btn btn-secondary" onClick={onReloadDetail}>Try again</button>
+        </div>
+      )}
+
       <div className="zq-tab-bar">
         <button
           type="button"
@@ -435,7 +456,7 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster =
           onClick={() => setActiveTab('namespaces')}
         >
           <Layers size={16} />
-          <span>Namespaces ({cluster.namespaces ? cluster.namespaces.length : 0})</span>
+          <span>Namespaces{detailLoaded && ` (${cluster.namespaces ? cluster.namespaces.length : 0})`}</span>
         </button>
         <button
           type="button"
@@ -450,7 +471,10 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster =
         </button>
       </div>
 
-      {activeTab === 'issues' && (
+      {!detailLoaded && !detailError && ['issues', 'nodes', 'namespaces'].includes(activeTab) && (
+        <p className="zq-empty-cell" role="status">Loading this cluster&apos;s {activeTab === 'issues' ? 'pods' : activeTab}…</p>
+      )}
+      {detailLoaded && activeTab === 'issues' && (
         <ClusterIssuesTab
           cluster={cluster}
           workloadView={workloadView}
@@ -463,8 +487,8 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster =
         />
       )}
       {activeTab === 'events' && <ClusterEventsTab events={events} />}
-      {activeTab === 'nodes' && <ClusterNodesTab nodes={cluster.nodes || []} />}
-      {activeTab === 'namespaces' && <ClusterNamespacesTab namespaces={cluster.namespaces || []} />}
+      {detailLoaded && activeTab === 'nodes' && <ClusterNodesTab nodes={cluster.nodes || []} />}
+      {detailLoaded && activeTab === 'namespaces' && <ClusterNamespacesTab namespaces={cluster.namespaces || []} />}
       {activeTab === 'security' && (
         <ClusterSecurityTab
           cluster={cluster}

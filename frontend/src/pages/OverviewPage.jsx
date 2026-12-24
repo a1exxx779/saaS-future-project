@@ -131,7 +131,7 @@ export default function OverviewPage({
               />
               <RecentIncidentsFeed
                 searchQuery={searchQuery}
-                clusters={clusters}
+                clusterCount={clusters.length}
                 onOpenIncidents={() => {
                   soundFx.playClick();
                   onOpenIncidents();
@@ -151,7 +151,7 @@ export default function OverviewPage({
               onDragEnd={handleDragEnd}
               style={{ cursor: 'grab', transition: 'transform 0.2s ease' }}
             >
-              <HealthMatrix clusters={clusters} />
+              <HealthMatrix clusterCount={clusters.length} />
             </div>
           );
         }

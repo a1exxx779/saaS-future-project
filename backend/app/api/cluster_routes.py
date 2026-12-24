@@ -4,6 +4,7 @@ import logging
 import os
 import secrets
 import uuid
+from collections.abc import Collection
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
@@ -11,14 +12,13 @@ from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.api.telemetry_routes import broadcaster
 from app.core.cache import clusters_list_key, response_cache
 from app.core.crypto import decrypt_secret, encrypt_secret
 from app.core.egress import is_strict_environment
 from app.core.rbac import get_scoped_cluster, require_role, scoped_query
-from app.core.time_utils import parse_utc_datetime
 from app.db.database import get_db
 from app.db.models import (
     ClusterDB,
@@ -38,15 +38,22 @@ from app.k8s.collector import (
 )
 from app.models.schemas import (
     ClusterOverview,
+    ClusterSummary,
     ClusterTokenResponse,
-    PodIssue,
 )
 from app.services.ai_copilot import diagnose_pod_issue
 from app.services.ai_learning import enrich_deterministic_diagnosis_with_memory
 from app.services.alerting import remove_cluster_from_destinations
 from app.services.analysis_worker import get_cached_diagnosis
 from app.services.audit import get_client_ip, record_audit_event
-from app.services.cluster_overview import overview_from_telemetry
+from app.services.cluster_overview import (
+    SUMMARY_LISTS,
+    live_cluster_data,
+    overview_from_telemetry,
+    show_silent_agent,
+    summarize,
+    top_issue,
+)
 from app.services.direct_collection import (
     KUBECONFIG_CLUSTERS_OFF,
     awaiting_collection_overview,
@@ -102,12 +109,18 @@ def health_check():
     return {"status": "healthy", "service": settings.PROJECT_NAME, "timestamp": datetime.now(timezone.utc).isoformat()}
 
 
-def _stored_overview(c: ClusterDB, token_pfx: Optional[str]) -> ClusterOverview:
+def stored_overview(c: ClusterDB, lists: Optional[Collection[str]] = None) -> ClusterOverview:
     """A cluster's overview from what is stored: the agent's last push, or the worker's last collection of a
-    kubeconfig cluster. Never calls the cluster, so a slow or unreachable one can't hold up the request."""
+    kubeconfig cluster. Never calls the cluster, so a slow or unreachable one can't hold up the request.
+    With `lists`, only those lists of the report need to be read (the others may be empty)."""
+    token_pfx = c.token.token_prefix if c.token and not c.token.is_revoked else None
+    return show_silent_agent(c, _reported_overview(c, token_pfx, lists))
+
+
+def _reported_overview(c: ClusterDB, token_pfx: Optional[str], lists: Optional[Collection[str]]) -> ClusterOverview:
     if c.raw_telemetry_json:
         try:
-            return overview_from_telemetry(c, json.loads(c.raw_telemetry_json), token_pfx)
+            return overview_from_telemetry(c, json.loads(c.raw_telemetry_json), token_pfx, lists)
         except Exception as exc:
             logging.getLogger(__name__).warning("Stored telemetry of cluster %s is unreadable: %s", c.id, exc)
     if is_direct_cluster(c):
@@ -131,7 +144,7 @@ def _set_page_headers(request: Request, response: Response, total: int, limit: i
         response.headers["Link"] = f'<{request.url.path}?{next_query}>; rel="next"'
 
 
-@router.get("/clusters", response_model=list[ClusterOverview])
+@router.get("/clusters", response_model=list[ClusterSummary])
 def list_clusters(
     request: Request,
     response: Response,
@@ -140,8 +153,9 @@ def list_clusters(
     db: Session = Depends(get_db),
     user: UserDB = Depends(require_role("viewer")),
 ):
-    """One page of the org's clusters, oldest first. `X-Total-Count` gives the number of clusters and, when
-    there are more, `Link: <...>; rel="next"` the next page."""
+    """One page of the org's clusters, oldest first, each as a summary: `GET /clusters/{id}` has its pods, nodes and
+    namespaces. `X-Total-Count` gives the number of clusters and, when there are more, `Link: <...>; rel="next"` the
+    next page."""
     cache_key = clusters_list_key(user.org_id, f"{offset}:{limit}")
     cached = response_cache.get(cache_key)
     if cached is not None:
@@ -150,44 +164,12 @@ def list_clusters(
 
     query = scoped_query(db, ClusterDB, user)
     total = query.count()
-    clusters_db = query.order_by(ClusterDB.created_at, ClusterDB.id).offset(offset).limit(limit).all()
+    clusters_db = query.options(selectinload(ClusterDB.token)).order_by(ClusterDB.created_at, ClusterDB.id).offset(offset).limit(limit).all()
 
-    overviews = []
-    for c in clusters_db:
-        token_pfx = c.token.token_prefix if c.token and not c.token.is_revoked else None
-        overview = _stored_overview(c, token_pfx)
-
-        # Heartbeat Liveness Sentinel for Outbound Agent Clusters (> 45s since last push). Shown in the response only:
-        # the poller stores the status (and alerts once it changes). Storing it here could replace a push that arrived
-        # while the page loaded, and would make the poller see no change, so the Offline alert was never sent.
-        if not c.is_mock and (c.connection_mode == "agent-push" or c.kubeconfig_content == "agent-push") and c.last_telemetry_pushed_at:
-            try:
-                pushed_dt = parse_utc_datetime(c.last_telemetry_pushed_at)
-                if pushed_dt is None:
-                    raise ValueError("Empty last_telemetry_pushed_at")
-
-                age_sec = (datetime.now(timezone.utc) - pushed_dt).total_seconds()
-                if age_sec > 45:
-                    overview.overall_status = "Warning" if age_sec < 90 else "Offline"
-                    disconnect_issue = PodIssue(
-                        namespace="zelqora-agent",
-                        pod_name="outbound-daemon",
-                        status="HeartbeatLost" if age_sec < 90 else "Offline",
-                        reason="Agent Disconnected" if age_sec < 90 else "Cluster Dormant",
-                        message=f"No telemetry received for {int(age_sec)}s. Environment is dormant or agent.py is stopped.",
-                        restart_count=0
-                    )
-                    overview.issues.insert(0, disconnect_issue)
-                    if overview.overall_status != "Offline":
-                        overview.problematic_pods_count = max(overview.problematic_pods_count, 1)
-            except Exception as exc:
-                logging.getLogger(__name__).warning("Cluster overview enrichment failed: %s", exc)
-
-        overviews.append(attach_fix_plans(overview))
-
-    response_cache.set(cache_key, {"total": total, "items": overviews}, ttl_seconds=5)
+    summaries = [summarize(stored_overview(c, SUMMARY_LISTS)) for c in clusters_db]
+    response_cache.set(cache_key, {"total": total, "items": summaries}, ttl_seconds=5)
     _set_page_headers(request, response, total, limit, offset)
-    return overviews
+    return summaries
 
 
 @router.get("/clusters/connection-options")
@@ -265,8 +247,7 @@ def get_cluster_detail(cluster_id: str, db: Session = Depends(get_db), user: Use
 
     cluster = get_scoped_cluster(db, cluster_id, user)
 
-    token_pfx = cluster.token.token_prefix if cluster.token and not cluster.token.is_revoked else None
-    overview = _stored_overview(cluster, token_pfx)
+    overview = stored_overview(cluster)
 
     for issue in overview.issues:
         # Step 13: GET /clusters/{id} reads stored/cached diagnoses (zero LLM calls on GET path)
@@ -395,6 +376,7 @@ def register_cluster(
     # clusters wait for their agent's first push.) The agent token is never stored with it.
     if new_cluster.is_mock or is_direct_cluster(new_cluster):
         store_overview(new_cluster, overview, None if new_cluster.is_mock else datetime.now(timezone.utc).isoformat())
+    overview.top_issue = top_issue(overview)
 
     db.commit()
     response_cache.invalidate_cluster(new_id, user.org_id)
@@ -416,7 +398,7 @@ def register_cluster(
         "org_id": user.org_id,
         "cluster_id": new_id,
         "cluster_name": req.name,
-        "cluster_data": overview.model_dump(),
+        "cluster_data": live_cluster_data(overview),
         "timestamp": datetime.now(timezone.utc).isoformat(),
     })
 

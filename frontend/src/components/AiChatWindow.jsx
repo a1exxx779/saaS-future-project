@@ -2,10 +2,9 @@ import React, { useState, useEffect, useRef } from 'react';
 import { apiFetch } from '../api/client';
 import { Bot, Send, Trash2, X, Minimize2, Maximize2, Check, Copy, Terminal, RefreshCw, Zap, ShieldAlert, CheckCircle2, XCircle } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
-import { inferDeploymentName } from '../utils/deploymentName';
+import { clustersFailing } from '../utils/proposedFix';
 import { formatAiProviderLabel } from '../utils/aiProviders';
-import RestartImpactNote from './RestartImpactNote';
-import FixPlanNote from './FixPlanNote';
+import ProposedFixNotes from './ProposedFixNotes';
 
 /** Namespace, target workload and remediation action named in a proposed kubectl command. */
 function parseRemediationCommand(codeText) {
@@ -22,18 +21,6 @@ function parseRemediationCommand(codeText) {
     targetName: deployMatch ? deployMatch[1] : null,
     action,
   };
-}
-
-/** The open issue (and its cluster) that a command targets, matched by namespace and pod or deployment name. */
-function findIssueForTarget(clusters, targetName, namespace) {
-  if (!targetName) return null;
-  for (const cluster of clusters || []) {
-    const issue = (cluster.issues || []).find(
-      (i) => i.namespace === namespace && (i.pod_name === targetName || inferDeploymentName(i.pod_name) === targetName),
-    );
-    if (issue) return { cluster, issue };
-  }
-  return null;
 }
 
 /**
@@ -101,18 +88,14 @@ export default function AiChatWindow({
     setInput('');
     setLoading(true);
 
-    // Compute live fleet context
+    // The server reads the fleet itself, failing pods included; it uses this only for an organization without clusters.
     const totalClusters = clusters.length;
     const totalPods = clusters.reduce((s, c) => s + (c.total_pods || 0), 0);
-    const crashingPods = clusters.flatMap(c => 
-      (c.issues || []).map(i => ({ pod_name: i.pod_name || i.pod, namespace: i.namespace || 'default', status: i.status || 'Error' }))
-    );
     const clustersSummary = clusters.map(c => `${c.name} (${c.overall_status})`).join(', ');
 
     const fleetCtx = {
       total_clusters: totalClusters,
       total_pods: totalPods,
-      crashing_pods: crashingPods,
       clusters_summary: clustersSummary
     };
 
@@ -175,22 +158,34 @@ export default function AiChatWindow({
     const { namespace, targetName, action } = parseRemediationCommand(codeText);
 
     // Find the cluster that runs this workload. Guessing (e.g. the first cluster) could change the wrong one.
-    const matchingCluster = targetName
-      ? (findIssueForTarget(clusters, targetName, namespace)?.cluster || (clusters.length === 1 ? clusters[0] : null))
-      : null;
+    let clusterId = null;
+    let several = false;
+    if (targetName && action) {
+      try {
+        const failing = await clustersFailing(targetName, namespace);
+        several = failing.length > 1;
+        if (failing.length === 1) clusterId = failing[0];
+        else if (!several && clusters.length === 1) clusterId = clusters[0].cluster_id || clusters[0].id;
+      } catch (err) {
+        const reason = `Nothing was sent: couldn't check which cluster runs ${targetName}. ${err.message}`;
+        setActionDecisions(prev => ({ ...prev, [codeId]: { status: 'FAILED', error: reason } }));
+        if (triggerToast) triggerToast(reason, "error");
+        return;
+      }
+    }
 
-    if (!targetName || !action || !matchingCluster) {
+    if (!targetName || !action || !clusterId) {
       const reason = !targetName
         ? "Could not determine target workload from command."
         : !action
           ? "ZELQORA can't run this command as a fix. Copy it and run it yourself."
-          : `Couldn't tell which cluster runs ${targetName}. Use the Heal button on that cluster instead.`;
+          : several
+            ? `${targetName} is failing in more than one cluster. Use the Heal button on the one you mean.`
+            : `Couldn't tell which cluster runs ${targetName}. Use the Heal button on that cluster instead.`;
       setActionDecisions(prev => ({ ...prev, [codeId]: { status: 'FAILED', error: reason } }));
       if (triggerToast) triggerToast(reason, "error");
       return;
     }
-
-    const clusterId = matchingCluster.cluster_id || matchingCluster.id;
 
     try {
       const res = await apiFetch(`/api/v1/clusters/${clusterId}/self-heal?pod_name=${encodeURIComponent(targetName)}&namespace=${encodeURIComponent(namespace)}&action=${encodeURIComponent(action)}`, {
@@ -352,15 +347,7 @@ export default function AiChatWindow({
                     </div>
                     {(() => {
                       const { namespace: ns, targetName: target, action: proposed } = parseRemediationCommand(cleanCode);
-                      const issue = findIssueForTarget(clusters, target, ns)?.issue;
-                      // Say so when this proposal differs from ZELQORA's own diagnosis of the pod.
-                      const differs = issue?.fix_plan && issue.fix_plan.action !== proposed;
-                      return (
-                        <>
-                          {differs && <FixPlanNote plan={issue.fix_plan} />}
-                          <RestartImpactNote impact={proposed ? issue?.restart_impact : null} />
-                        </>
-                      );
+                      return <ProposedFixNotes target={target} namespace={ns} action={proposed} />;
                     })()}
 
                     <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginTop: '2px' }}>

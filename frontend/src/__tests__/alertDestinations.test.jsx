@@ -219,7 +219,7 @@ describe('Browser-only Slack URL is retired', () => {
     mockApi();
     localStorage.setItem('zelqora_slack_url', 'https://hooks.slack.com/services/T/B/secret');
     const toast = vi.fn();
-    const clusters = [{ name: 'prod', issues: [{ pod_name: 'api', status: 'CrashLoopBackOff', namespace: 'default' }] }];
+    const clusters = [{ name: 'prod', top_issue: { pod_name: 'api', status: 'CrashLoopBackOff', namespace: 'default' } }];
     const { result } = renderHook(() => useAlerts(clusters, toast));
     expect(localStorage.getItem('zelqora_slack_url')).toBeNull();
     expect(result.current).not.toHaveProperty('slackUrl');

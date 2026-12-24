@@ -9,7 +9,7 @@ export type SoundTest = 'siren' | 'heal' | 'orbit' | 'click' | 'success';
 
 interface ClusterIssues {
   name?: string;
-  issues?: Array<{ pod_name?: string; status?: string; namespace?: string }> | null;
+  top_issue?: { pod_name?: string; status?: string; namespace?: string } | null;
 }
 
 export interface UseAlertsResult {
@@ -71,10 +71,10 @@ export function useAlerts(clusters: ClusterIssues[] | null = [], externalTrigger
       return;
     }
 
-    const allLiveIssues = activeClusters.flatMap((c) => (c.issues || []).map((i) => ({ ...i, cluster_name: c.name })));
-    if (allLiveIssues.length > 0) {
-      const topIssue = allLiveIssues[0];
-      triggerToast(`Sound test played. Top live issue: pod ${topIssue.pod_name} is ${topIssue.status} in ${topIssue.namespace} (${topIssue.cluster_name}).`, "warning");
+    const failing = activeClusters.find((c) => c.top_issue);
+    if (failing?.top_issue) {
+      const topIssue = failing.top_issue;
+      triggerToast(`Sound test played. Top live issue: pod ${topIssue.pod_name} is ${topIssue.status} in ${topIssue.namespace} (${failing.name}).`, "warning");
     } else {
       soundFx.playOrbitPing();
       triggerToast(`Sound test played. All ${activeClusters.length} connected cluster(s) are healthy.`, "success");

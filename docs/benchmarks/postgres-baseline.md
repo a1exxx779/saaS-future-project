@@ -34,7 +34,7 @@ Each agent, reader and the setup client send from their own client address, so t
 - **Throughput counts both pushes and reads.** The pushes are sent back to back, so throughput is what one Python process managed, not what the agents demand.
 - **PostgreSQL versus SQLite.** SQLite has the lower median push latency here (no network round trip, even a local one), but its tail is about four times worse at p99, because SQLite allows one writer at a time. PostgreSQL's push latency stays flat from 100 to 500 agents (p95 473 ms, then 344 ms).
 - **Reads slow down as the fleet grows.** Read p95 goes from 1.5 s at 100 agents to 5.6 s at 500. Two things drive it:
-  - the cluster list returns every cluster's overview (500 at 500 agents). Each page is cached for 5 seconds, so the cost is paid once per 5 seconds per page, not per reader;
+  - the cluster list returns every cluster's overview (500 at 500 agents). Each page is cached for 5 seconds, so the cost is paid once per 5 seconds per page, not per reader (since these runs the list returns a summary per cluster instead: issue #163, item 4. The numbers here are from before that);
   - `GET /audit-logs/verify` loads and re-hashes the org's whole audit chain on every call (`verify_org_audit_chain`, `.all()`), and the chain grows with every registration and action. Incremental verification from the last anchor is issue #75, item 17.
 
 ## Findings

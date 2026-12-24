@@ -1,11 +1,19 @@
 // Issue #75, item 26 part E: usage that wasn't measured shows as "Not measured", never as an invented figure.
 import React from 'react';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import NamespacesView from '../components/NamespacesView';
 import HealthMatrix from '../components/HealthMatrix';
 import { ClusterNamespacesTab } from '../components/cluster-detail/ClusterDetailTabs';
 import { formatUsage, withoutRequestsNote, NOT_MEASURED } from '../utils/usage';
+import { apiFetch } from '../api/client';
+
+vi.mock('../api/client', async (importOriginal) => ({ ...(await importOriginal()), apiFetch: vi.fn() }));
+
+/** The server's answer: these namespaces, of one cluster. */
+const reported = (...namespaces) => vi.mocked(apiFetch).mockImplementation(async () => new Response(JSON.stringify({
+  total: namespaces.length, items: namespaces.map((ns) => ({ cluster_id: 'c1', cluster_name: 'c1', ...ns })),
+})));
 
 const UNMEASURED = {
   namespace: 'shop',
@@ -36,25 +44,29 @@ describe('namespace views', () => {
     expect(screen.getByText(/Not measured \/ 512 MB requested/)).toBeInTheDocument();
   });
 
-  it('the namespaces page invents no usage or requests', () => {
-    render(<NamespacesView clusters={[{ name: 'c1', namespaces: [{ ...UNMEASURED, cpu_request_cores: 0, memory_request_mb: 0 }] }]} />);
-    expect(screen.getAllByText('Not measured')).toHaveLength(2);
+  it('the namespaces page invents no usage or requests', async () => {
+    reported({ ...UNMEASURED, cpu_request_cores: 0, memory_request_mb: 0 });
+    render(<NamespacesView clusterCount={1} />);
+    expect(await screen.findAllByText('Not measured')).toHaveLength(2);
     expect(screen.queryByText(/0\.1 Cores/)).toBeNull();
     expect(screen.queryByText(/256 MiB/)).toBeNull();
     expect(screen.getByText(/Requested: 0 Cores/)).toBeInTheDocument();
   });
 
-  it('the top consumers list only measured namespaces, highest first', () => {
+  it('the top consumers list only measured namespaces, highest first', async () => {
     const busy = { ...MEASURED, namespace: 'busy', cpu_usage_cores: 1.5 };
-    render(<HealthMatrix clusters={[{ name: 'c1', namespaces: [UNMEASURED, MEASURED, busy] }]} />);
-    const names = screen.getAllByText(/-workloads/).map((el) => el.textContent);
+    reported(busy, MEASURED, UNMEASURED); // the order the server gives for sort=cpu
+    render(<HealthMatrix clusterCount={1} />);
+    const names = (await screen.findAllByText(/-workloads/)).map((el) => el.textContent);
+    expect(apiFetch).toHaveBeenLastCalledWith('/api/v1/fleet/namespaces?sort=cpu&limit=4');
     expect(names[0]).toMatch(/^busy-workloads/);
     expect(names[1]).toMatch(/^web-workloads/);
     expect(screen.queryByText(/shop-workloads/)).toBeNull();
   });
 
-  it('without any measured usage the top consumers say how to get it', () => {
-    render(<HealthMatrix clusters={[{ name: 'c1', namespaces: [UNMEASURED] }]} />);
-    expect(screen.getByText(/install it in a cluster/)).toBeInTheDocument();
+  it('without any measured usage the top consumers say how to get it', async () => {
+    reported(UNMEASURED);
+    render(<HealthMatrix clusterCount={1} />);
+    expect(await screen.findByText(/install it in a cluster/)).toBeInTheDocument();
   });
 });

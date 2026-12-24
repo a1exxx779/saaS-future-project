@@ -1,4 +1,4 @@
-import type { ClusterOverview, UserResponse } from '../types/api';
+import type { ClusterSummary, UserResponse } from '../types/api';
 
 const TOKEN_STORAGE_KEY = 'zelqora_token';
 const REFRESH_TOKEN_STORAGE_KEY = 'zelqora_refresh_token';
@@ -272,7 +272,7 @@ export function createApiClient(options: ApiClientOptions = {}) {
     },
     clusters: {
       list: (headers: HeadersInit = {}) =>
-        requestJson<ClusterOverview[]>('/api/v1/clusters', { method: 'GET', headers }),
+        requestJson<ClusterSummary[]>('/api/v1/clusters', { method: 'GET', headers }),
       discover: () => requestJson('/api/v1/clusters/discover', { method: 'GET' }),
       validate: (payload: Record<string, unknown>) =>
         requestJson('/api/v1/clusters/validate', withJsonBody(payload, { method: 'POST' })),

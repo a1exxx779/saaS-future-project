@@ -74,6 +74,10 @@ const SAMPLE_CLUSTER: ClusterOverview = {
   workloads: [],
 };
 
+const inSampleCluster = { cluster_id: SAMPLE_CLUSTER.cluster_id, cluster_name: SAMPLE_CLUSTER.name };
+const fleetPage = (items: object[]) =>
+  Promise.resolve(new Response(JSON.stringify({ total: items.length, items: items.map((i) => ({ ...inSampleCluster, ...i })) })));
+
 describe('P2-FE3 — /showcase route, decomposed ClusterDetailModal, and TypeScript modules', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -89,6 +93,8 @@ describe('P2-FE3 — /showcase route, decomposed ClusterDetailModal, and TypeScr
       if (url.endsWith('/remediation-status')) {
         return Promise.resolve(new Response(JSON.stringify({ actions: [] }), { status: 200 }));
       }
+      if (url.startsWith('/api/v1/fleet/nodes')) return fleetPage(SAMPLE_CLUSTER.nodes);
+      if (url.startsWith('/api/v1/fleet/failing-pods')) return fleetPage(SAMPLE_CLUSTER.issues);
       return Promise.resolve(new Response(JSON.stringify({}), { status: 200 }));
     });
   });
@@ -151,12 +157,12 @@ describe('P2-FE3 — /showcase route, decomposed ClusterDetailModal, and TypeScr
     expect(classifyRemediationAction({ ...SAMPLE_CLUSTER.issues[0], fix_plan: null }).automatic).toBe(false);
     expect(classifyRemediationAction({ ...SAMPLE_CLUSTER.issues[0], fix_plan: { ...OOM_PLAN, action: null, automatic: false } }).action).toBeNull();
 
-    const { unmount: uNodes } = render(<NodesPage clusters={[SAMPLE_CLUSTER]} />);
-    expect(screen.getByText('ip-10-0-1-12')).toBeInTheDocument();
+    const { unmount: uNodes } = render(<NodesPage clusterCount={1} />);
+    expect(await screen.findByText('ip-10-0-1-12')).toBeInTheDocument();
     uNodes();
 
-    const { unmount: uPods } = render(<PodsPage clusters={[SAMPLE_CLUSTER]} />);
-    expect(screen.getByText('checkout-api-6d9f')).toBeInTheDocument();
+    const { unmount: uPods } = render(<PodsPage clusterCount={1} />);
+    expect(await screen.findByText('checkout-api-6d9f')).toBeInTheDocument();
     uPods();
 
     function CacheConsumer() {
@@ -245,12 +251,10 @@ describe('P2-FE3 — /showcase route, decomposed ClusterDetailModal, and TypeScr
     unmount();
 
     // PodsPage preserves true 0 restart count & Sidebar supports Enter/Space on 3D SHOWCASE
-    const zeroRestartCluster: ClusterOverview = {
-      ...SAMPLE_CLUSTER,
-      issues: [{ pod_name: 'init-job-1', namespace: 'batch', status: 'ImagePullBackOff', restart_count: 0 }],
-    };
-    const { unmount: uPods } = render(<PodsPage clusters={[zeroRestartCluster]} />);
-    expect(screen.getByText('0')).toBeInTheDocument();
+    vi.mocked(apiFetch).mockImplementation(() =>
+      fleetPage([{ pod_name: 'init-job-1', namespace: 'batch', status: 'ImagePullBackOff', restart_count: 0 }]));
+    const { unmount: uPods } = render(<PodsPage clusterCount={1} />);
+    expect(await screen.findByText('0')).toBeInTheDocument();
     uPods();
 
     const setActiveTab = vi.fn();

@@ -2,12 +2,12 @@ import React from 'react';
 import { Orbit, Play, ArrowLeft } from 'lucide-react';
 import FleetUniverseOrbit from '../components/FleetUniverseOrbit';
 import { soundFx } from '../utils/audioFx';
-import type { ClusterOverview } from '../types/api';
+import type { ClusterSummary } from '../types/api';
 
 export interface ShowcasePageProps {
-  filteredClusters: ClusterOverview[];
+  filteredClusters: ClusterSummary[];
   searchQuery: string;
-  setSelectedCluster: (cluster: ClusterOverview | null) => void;
+  setSelectedCluster: (cluster: ClusterSummary | null) => void;
   onOpenPresentation: () => void;
   onBackToOverview: () => void;
 }

@@ -201,14 +201,14 @@ describe('Pre-P3 PR C Frontend Hardening & P2 UI Wiring', () => {
           total_nodes: 3,
           total_pods: 10,
           problematic_pods_count: 1,
-          issues: [{
+          top_issue: {
             pod_name: 'pay-api-1', namespace: 'prod', status: 'CrashLoopBackOff', restart_count: 2,
             fix_plan: {
               kind: 'crash_loop', problem: 'The container keeps crashing on start.', action: 'restart', automatic: true,
               fix: 'Restart the pods.', command: 'kubectl rollout restart deployment/pay-api -n prod',
               needs_approval: false, may_not_help: true,
             },
-          }],
+          },
           last_checked_at: 'now',
         }}
         onSelect={vi.fn()}

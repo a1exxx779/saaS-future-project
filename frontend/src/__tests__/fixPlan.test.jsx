@@ -173,7 +173,7 @@ describe('results say what really happened', () => {
       <ClusterCard
         cluster={{
           cluster_id: 'c1', name: 'Prod', provider: 'EKS', overall_status: 'Critical', ready_nodes: 3, total_nodes: 3,
-          total_pods: 9, problematic_pods_count: 1, issues: [issue(plan())], last_checked_at: 'now',
+          total_pods: 9, problematic_pods_count: 1, top_issue: issue(plan()), last_checked_at: 'now',
         }}
         onSelect={vi.fn()}
         triggerToast={toast}

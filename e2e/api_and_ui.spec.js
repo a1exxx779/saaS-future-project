@@ -123,7 +123,7 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
     expect(text).toContain('zelqora_fleet_health_score_pct');
   });
 
-  test('Clusters API returns valid Kubernetes cluster list with seeded PodIssue and NamespaceUsage schema', async ({ request }) => {
+  test('Clusters API lists the seeded cluster as a summary and returns its pods and namespaces when it is opened', async ({ request }) => {
     // Paginated, oldest first: ask for the largest page so the seeded cluster is on it.
     const response = await request.get('http://127.0.0.1:8000/api/v1/clusters?limit=500', {
       headers: { Authorization: `Bearer ${jwtToken}` }
@@ -134,8 +134,17 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
     expect(data.length).toBeGreaterThan(0);
     expect(Number(response.headers()['x-total-count'])).toBeGreaterThanOrEqual(data.length);
 
-    const seeded = data.find((c) => c.cluster_id === seededClusterId);
-    expect(seeded).toBeTruthy();
+    const listed = data.find((c) => c.cluster_id === seededClusterId);
+    expect(listed).toBeTruthy();
+    expect(listed.top_issue.pod_name).toBe('payment-processor-7b89f5d69-x92kl');
+    expect(listed.top_issue.fix_plan.action).toBe('restart');
+    expect(listed.issues).toBeUndefined();
+
+    const opened = await request.get(`http://127.0.0.1:8000/api/v1/clusters/${seededClusterId}`, {
+      headers: { Authorization: `Bearer ${jwtToken}` }
+    });
+    expect(opened.status()).toBe(200);
+    const seeded = await opened.json();
     expect(seeded.issues.length).toBe(1);
     expect(seeded.issues[0].pod_name).toBe('payment-processor-7b89f5d69-x92kl');
     expect(seeded.issues[0].status).toBe('CrashLoopBackOff');

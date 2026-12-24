@@ -8,6 +8,7 @@ from app.api.auth import org_router, require_current_user
 from app.api.auth import router as auth_router
 from app.api.cluster_routes import public_router as cluster_public_router
 from app.api.cluster_routes import router as cluster_router
+from app.api.fleet_routes import router as fleet_router
 from app.api.gitops_routes import router as gitops_router
 from app.api.integration_routes import router as integration_router
 from app.api.ops_routes import router as ops_router
@@ -31,6 +32,7 @@ router.include_router(scim_router, prefix="/scim/v2", tags=["auth"])
 
 # Protected operational endpoints with deny-by-default Bearer JWT enforcement
 router.include_router(cluster_router, tags=["clusters"], dependencies=[Depends(require_current_user)])
+router.include_router(fleet_router, prefix="/fleet", tags=["clusters"], dependencies=[Depends(require_current_user)])
 router.include_router(ops_router, tags=["operations"], dependencies=[Depends(require_current_user)])
 router.include_router(runbook_router, tags=["operations"], dependencies=[Depends(require_current_user)])
 router.include_router(gitops_router, tags=["operations"], dependencies=[Depends(require_current_user)])

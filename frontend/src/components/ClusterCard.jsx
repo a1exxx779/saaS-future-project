@@ -3,7 +3,7 @@ import { apiFetch } from '../api/client';
 import { Server, AlertTriangle, ShieldCheck, Zap, Check, RefreshCw } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 import { clusterHealth } from '../utils/clusterHealth';
-import { classifyRemediationAction, confirmPlannedFix, firstFixableIssue } from '../utils/remediationClassifier';
+import { classifyRemediationAction, confirmPlannedFix } from '../utils/remediationClassifier';
 
 export default function ClusterCard({ cluster, onSelect, triggerToast }) {
   const [healing, setHealing] = useState(false);
@@ -13,15 +13,17 @@ export default function ClusterCard({ cluster, onSelect, triggerToast }) {
 
   const health = clusterHealth(cluster);
   const isOffline = health === 'offline';
-  const hasIssues = Boolean(cluster.issues && cluster.issues.length > 0) && !isOffline;
+  // The failing pod the server picked for the card: the first with an automatic fix, or the first.
+  const shownIssue = cluster.top_issue || null;
+  const hasIssues = Boolean(shownIssue) && !isOffline;
   const isHealthy = health === 'healthy';
   const isWarning = health === 'warning';
 
   const badgeClass = isOffline ? 'badge-offline' : (isHealthy ? 'badge-healthy' : (isWarning ? 'badge-warning' : 'badge-critical'));
   const dotClass = isOffline ? 'offline' : (isHealthy ? 'healthy' : (isWarning ? 'warning' : 'critical'));
 
-  const targetIssue = firstFixableIssue(cluster.issues);
-  const remediation = classifyRemediationAction(targetIssue || (cluster.issues && cluster.issues[0]));
+  const remediation = classifyRemediationAction(shownIssue);
+  const targetIssue = remediation.automatic ? shownIssue : null;
 
   const handleQuickHeal = async (e) => {
     e.stopPropagation();
@@ -117,7 +119,7 @@ export default function ClusterCard({ cluster, onSelect, triggerToast }) {
           <div className="pod-crash-alert">
             <AlertTriangle size={18} color="var(--color-red-500)" />
             <div>
-              <strong>{cluster.issues[0].status}</strong> in <em>{cluster.issues[0].namespace}</em>: {cluster.issues[0].pod_name}
+              <strong>{shownIssue.status}</strong> in <em>{shownIssue.namespace}</em>: {shownIssue.pod_name}
             </div>
           </div>
         ) : (

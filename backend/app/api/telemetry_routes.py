@@ -47,8 +47,8 @@ from app.services.audit import get_client_ip, record_audit_event
 from app.services.change_tracking_service import (
     detect_and_record_telemetry_changes,
 )
-from app.services.cluster_overview import overview_from_telemetry
-from app.services.fix_planner import attach_fix_plans, classify_agent_result, failure_family, same_workload
+from app.services.cluster_overview import SUMMARY_LISTS, live_cluster_data, overview_from_telemetry
+from app.services.fix_planner import classify_agent_result, failure_family, same_workload
 from app.services.incidents import namespace_of, pod_key, same_pod
 from app.services.metrics_trend import snapshot_due
 from app.services.plans import require_room_for_clusters
@@ -625,10 +625,9 @@ def _decided_before(cluster: ClusterDB) -> dict[tuple[str, Optional[str]], dict[
 
 
 def _live_cluster_data(cluster: ClusterDB, telemetry: dict[str, Any], token_prefix: Optional[str]) -> dict[str, Any]:
-    """The cluster as GET /clusters returns it, for the live event; empty when the telemetry can't be read that way."""
+    """The cluster as GET /clusters lists it, for the live event; empty when the telemetry can't be read that way."""
     try:
-        overview = attach_fix_plans(overview_from_telemetry(cluster, telemetry, token_prefix))
-        return overview.model_dump(mode="json", exclude={"agent_token"})
+        return live_cluster_data(overview_from_telemetry(cluster, telemetry, token_prefix, SUMMARY_LISTS))
     except Exception as exc:
         logging.getLogger(__name__).warning("The pushed telemetry of cluster %s is unreadable: %s", cluster.id, exc)
         return {}

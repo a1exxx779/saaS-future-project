@@ -4,11 +4,11 @@ import { soundFx } from '../utils/audioFx';
 import { apiFetch } from '../api/client';
 import { fetchAllClusters } from '../api/clusterPages';
 import { describeRemediationStatus, REMEDIATION_UPDATE_EVENT } from '../utils/remediationStatus';
-import type { ClusterOverview } from '../types/api';
+import type { ClusterOverview, ClusterSummary } from '../types/api';
 import type { TriggerToast } from './useToast';
 
-/** A cluster as the fleet views hold it: the API's overview, plus the fix the live stream says is running. */
-export type FleetCluster = ClusterOverview & {
+/** A cluster as the fleet views hold it: the API's summary, plus the fix the live stream says is running. */
+export type FleetCluster = ClusterSummary & {
   is_remediating?: boolean;
   remediating_pod?: string;
 };
@@ -28,7 +28,8 @@ interface StreamEvent {
 
 export interface AddClusterResult {
   success: boolean;
-  cluster?: FleetCluster;
+  /** With the agent's token, shown only now. */
+  cluster?: ClusterOverview;
   error?: string;
 }
 
@@ -231,7 +232,7 @@ export function useClusters(token: string | null, triggerToast?: TriggerToast | 
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify(newClusterData)
       });
-      const data = (await res.json().catch(() => ({}))) as FleetCluster & { detail?: string };
+      const data = (await res.json().catch(() => ({}))) as ClusterOverview & { detail?: string };
       if (res.ok) {
         setClusters((prev) => [...prev, data]);
         if (triggerToast) triggerToast("Cluster connected & saved to ZELQORA database!", "success");

@@ -66,12 +66,12 @@ describe('useAlerts', () => {
 
   it('names the top live issue, or says every cluster is healthy', async () => {
     const toast = vi.fn();
-    const failing = [{ name: 'prod', issues: [{ pod_name: 'api-1', status: 'CrashLoopBackOff', namespace: 'shop' }] }];
+    const failing = [{ name: 'prod', top_issue: { pod_name: 'api-1', status: 'CrashLoopBackOff', namespace: 'shop' } }];
     const { result, rerender } = renderHook(({ clusters }) => useAlerts(clusters, toast), { initialProps: { clusters: failing } });
     await act(() => result.current.handleSoundTest('click'));
     expect(toast).toHaveBeenLastCalledWith('Sound test played. Top live issue: pod api-1 is CrashLoopBackOff in shop (prod).', 'warning');
 
-    rerender({ clusters: [{ name: 'prod', issues: [] }, { name: 'dev' }] });
+    rerender({ clusters: [{ name: 'prod', top_issue: null }, { name: 'dev' }] });
     await act(() => result.current.handleSoundTest('click'));
     expect(toast).toHaveBeenLastCalledWith('Sound test played. All 2 connected cluster(s) are healthy.', 'success');
   });

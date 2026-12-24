@@ -1,31 +1,26 @@
 import React from 'react';
 import { AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { useFleetList } from '../hooks/useFleetList';
+import { FleetListNotice } from './FleetListParts';
 
 /**
  * @param {{
  *   onOpenIncidents?: () => void,
  *   searchQuery?: string,
- *   clusters?: Array<object>,
+ *   clusterCount: number,
  * }} props
  */
-export default function RecentIncidentsFeed({ onOpenIncidents, searchQuery, clusters = [] }) {
-  // Dynamically aggregate all live cluster issues
-  const allIncidents = (clusters || []).flatMap(c => (c.issues || []).map((issue, idx) => ({
-    id: `inc-${c.cluster_id || c.id}-${idx}`,
-    cluster: c.name,
+export default function RecentIncidentsFeed({ onOpenIncidents, searchQuery, clusterCount }) {
+  // The first failing pods of the fleet; the Pods page has them all.
+  const list = useFleetList('failing-pods', { clusterCount, pageSize: 50, search: searchQuery });
+  const incidents = (list.items || []).map((issue, idx) => ({
+    id: `inc-${issue.cluster_id}-${idx}`,
+    cluster: issue.cluster_name,
     type: issue.status || 'Warning',
     target: issue.pod_name,
     severity: (issue.status === 'CrashLoopBackOff' || issue.status === 'OOMKilled') ? 'CRITICAL' : 'WARNING',
     time: issue.last_reason || 'Active'
-  })));
-
-  const query = (searchQuery || '').toLowerCase().trim();
-  const incidents = query ? allIncidents.filter(inc => 
-    inc.cluster.toLowerCase().includes(query) ||
-    inc.type.toLowerCase().includes(query) ||
-    inc.target.toLowerCase().includes(query) ||
-    inc.severity.toLowerCase().includes(query)
-  ) : allIncidents;
+  }));
 
   return (
     <div className="incidents-feed" style={{ height: '440px' }}>
@@ -39,11 +34,20 @@ export default function RecentIncidentsFeed({ onOpenIncidents, searchQuery, clus
         </button>
       </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', flex: 1, overflowY: 'auto' }}>
-        {incidents.length === 0 ? (
+      {/* Focusable, so the keyboard can scroll it. */}
+      <div
+        role="region"
+        aria-label="Failing pods"
+        tabIndex={0}
+        style={{ display: 'flex', flexDirection: 'column', gap: '12px', flex: 1, overflowY: 'auto' }}
+      >
+        <FleetListNotice list={list} name="failing pods" />
+        {!list.items ? null : incidents.length === 0 ? (
           <div style={{ padding: '40px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.88rem' }}>
             <CheckCircle2 size={32} color="var(--color-emerald-500)" style={{ margin: '0 auto 10px', display: 'block' }} />
-            <span aria-hidden="true">🟢</span> Zero active cluster incidents. All connected workloads healthy.
+            {list.search
+              ? `No failing pod matches “${list.search}”.`
+              : <><span aria-hidden="true">🟢</span> Zero active cluster incidents. All connected workloads healthy.</>}
           </div>
         ) : (
           incidents.map((inc) => (
@@ -80,6 +84,9 @@ export default function RecentIncidentsFeed({ onOpenIncidents, searchQuery, clus
               </div>
             </div>
           ))
+        )}
+        {list.items && list.total > incidents.length && (
+          <p className="zq-empty-cell">The first {incidents.length} of {list.total} failing pods. The Pods page has them all.</p>
         )}
       </div>
     </div>
