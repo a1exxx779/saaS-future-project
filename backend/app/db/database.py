@@ -152,6 +152,9 @@ def init_db():
         if "scim_external_id" not in user_cols:  # migration 026
             with engine.begin() as conn:
                 conn.execute(text("ALTER TABLE users ADD COLUMN scim_external_id VARCHAR"))
+        if "session_version" not in user_cols:  # migration 028
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE users ADD COLUMN session_version INTEGER NOT NULL DEFAULT 0"))
         mfa_cols = {
             "mfa_enabled": "BOOLEAN NOT NULL DEFAULT FALSE",  # FALSE works on SQLite and Postgres
             "mfa_secret_enc": "VARCHAR",

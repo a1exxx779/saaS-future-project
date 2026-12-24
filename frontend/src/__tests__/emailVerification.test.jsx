@@ -134,6 +134,61 @@ describe('Opening an emailed invite', () => {
   });
 });
 
+describe('A forgotten password', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+  });
+
+  it('asks for the address and says only that an email may be on its way', async () => {
+    const posted = serve({ '/api/v1/auth/password/forgot': () => jsonRes({ message: 'ok' }, 202) });
+    openModal();
+    fill(screen.getByPlaceholderText('devops@company.com'), 'ana@acme.test');
+    fireEvent.click(screen.getByRole('button', { name: 'Forgot password?' }));
+    expect(screen.getByLabelText('Email Address')).toHaveValue('ana@acme.test');
+    fireEvent.click(screen.getByRole('button', { name: 'Send link' }));
+    const sent = await screen.findByRole('dialog', { name: 'Check Your Email' });
+    expect(sent).toHaveTextContent('If ana@acme.test has an account, an email is on its way');
+    expect(posted['/api/v1/auth/password/forgot']).toEqual([{ email: 'ana@acme.test' }]);
+    fireEvent.click(screen.getByRole('button', { name: 'Back to sign in' }));
+    expect(screen.getByRole('dialog', { name: 'Sign In to ZELQORA' })).toBeInTheDocument();
+  });
+
+  it('shows why the server cannot send a link', async () => {
+    serve({ '/api/v1/auth/password/forgot': () => jsonRes({ detail: "This server can't send email." }, 503) });
+    openModal();
+    fireEvent.click(screen.getByRole('button', { name: 'Forgot password?' }));
+    fill(screen.getByLabelText('Email Address'), 'ana@acme.test');
+    fireEvent.click(screen.getByRole('button', { name: 'Send link' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent("can't send email");
+  });
+
+  it('is not offered while signing up', () => {
+    serve({});
+    openModal();
+    fireEvent.click(screen.getByRole('button', { name: 'Register' }));
+    expect(screen.queryByRole('button', { name: 'Forgot password?' })).toBeNull();
+  });
+
+  it('chooses a new password with the link, then asks to sign in with it', async () => {
+    const answers = [() => jsonRes({ detail: 'This password is too common.' }, 422), () => jsonRes({ email: 'ana@acme.test' })];
+    const posted = serve({ '/api/v1/auth/password/reset': answers });
+    const { onAuthSuccess, onClose } = openModal({ emailLink: { kind: 'reset', token: 'reset-token' } });
+    fill(screen.getByLabelText('New password'), 'password1234');
+    fireEvent.click(screen.getByRole('button', { name: 'Change password' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('too common');
+
+    fill(screen.getByLabelText('New password'), PASSWORD);
+    fireEvent.click(screen.getByRole('button', { name: 'Change password' }));
+    expect(await screen.findByText(/Your password was changed. Sign in with the new one/)).toBeInTheDocument();
+    expect(posted['/api/v1/auth/password/reset'][1]).toEqual({ token: 'reset-token', password: PASSWORD });
+    expect(screen.getByPlaceholderText('devops@company.com')).toHaveValue('ana@acme.test');
+    expect(screen.getByPlaceholderText('••••••••••••')).toHaveValue('');
+    expect(onAuthSuccess).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
 describe('useEmailLink', () => {
   function Probe({ onOpened }) {
     const { emailLink, clearEmailLink } = useEmailLink(onOpened);
@@ -172,6 +227,7 @@ describe('useEmailLink', () => {
     expect(onOpened).not.toHaveBeenCalled();
     expect(readEmailLink('/clusters', '#token=x')).toBeNull();
     expect(readEmailLink('/auth/confirm', '#token=x')).toEqual({ kind: 'confirm', token: 'x' });
+    expect(readEmailLink('/auth/reset', '#token=x')).toEqual({ kind: 'reset', token: 'x' });
   });
 });
 

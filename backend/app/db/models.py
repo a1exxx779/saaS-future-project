@@ -53,6 +53,8 @@ class UserDB(Base):
     mfa_pending_secret_enc = Column(String, nullable=True)
     mfa_recovery_hashes = Column(Text, nullable=True)
     mfa_last_step = Column(Integer, nullable=True)
+    # In every token of a session (app.services.sessions): raising it ends the sessions started before.
+    session_version = Column(Integer, nullable=False, default=0, server_default="0")
     created_at = Column(UTCDateTime, default=utc_now)
 
     clusters = relationship("ClusterDB", back_populates="owner", cascade="all, delete-orphan")

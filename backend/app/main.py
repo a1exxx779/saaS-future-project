@@ -39,6 +39,7 @@ from app.core.security import decode_access_token, is_token_revoked
 from app.db.database import engine, get_db
 from app.db.models import ClusterDB, IncidentDB, UserDB
 from app.services.poller import poller_service
+from app.services.sessions import is_current_session
 
 configure_structured_logging()
 logger = logging.getLogger("zelqora.api")
@@ -242,7 +243,8 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         # /auth/saml/providers only says whether SAML is on, and the sign-in dialog asks while the organization is typed:
         # it doesn't use up the sign-in limit, which everyone behind one office address shares.
         is_auth_route = path != "/api/v1/auth/saml/providers" and any(
-            seg in path for seg in ("/auth/login", "/auth/register", "/auth/refresh", "/auth/oidc/", "/auth/saml/")
+            seg in path
+            for seg in ("/auth/login", "/auth/register", "/auth/password/", "/auth/refresh", "/auth/oidc/", "/auth/saml/")
         )
         if await self._hit(client_ip, "auth" if is_auth_route else "api"):
             return _too_many_requests()
@@ -479,7 +481,7 @@ def prometheus_metrics(
         ):
             raise HTTPException(status_code=401, detail="Invalid or missing metrics bearer token.")
         user = db.query(UserDB).filter(UserDB.id == payload["sub"]).first()
-        if not user:
+        if not user or not is_current_session(payload, user):
             raise HTTPException(status_code=401, detail="Invalid or missing metrics bearer token.")
         if user.is_active is False:
             raise HTTPException(status_code=403, detail="Account has been suspended.")

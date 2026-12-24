@@ -13,7 +13,7 @@ import { useClusters } from './hooks/useClusters';
 import type { FleetCluster } from './hooks/useClusters';
 import { useAlerts } from './hooks/useAlerts';
 import { useDialogs } from './hooks/useDialogs';
-import { useEmailLink, CONFIRM_EMAIL_PATH, INVITE_PATH } from './hooks/useEmailLink';
+import { useEmailLink, CONFIRM_EMAIL_PATH, INVITE_PATH, RESET_PASSWORD_PATH } from './hooks/useEmailLink';
 import { useNavLayout } from './hooks/useNavLayout';
 import { useSession, OIDC_CALLBACK_PATH, SAML_CALLBACK_PATH } from './hooks/useSession';
 import { useToast } from './hooks/useToast';
@@ -264,6 +264,7 @@ export default function App() {
             <Route path={SAML_CALLBACK_PATH} element={overviewElement} />
             <Route path={CONFIRM_EMAIL_PATH} element={overviewElement} />
             <Route path={INVITE_PATH} element={overviewElement} />
+            <Route path={RESET_PASSWORD_PATH} element={overviewElement} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </Suspense>

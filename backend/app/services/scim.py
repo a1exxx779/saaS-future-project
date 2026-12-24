@@ -111,7 +111,7 @@ def _token_view(row: ScimTokenDB, active_admins: set[str]) -> dict[str, Any]:
 def settings_view(db: Session, org_id: str) -> dict[str, Any]:
     rows = db.query(ScimTokenDB).filter(ScimTokenDB.org_id == org_id).order_by(ScimTokenDB.created_at.asc()).all()
     address = base_url()
-    configs = _active_sso(db, org_id)
+    configs = active_sso(db, org_id)
     admins = db.query(UserDB.email).filter(
         UserDB.org_id == org_id, UserDB.role == "admin", or_(UserDB.is_active.is_(None), UserDB.is_active.is_(True))
     )
@@ -356,7 +356,7 @@ def get_user(db: Session, org_id: str, user_id: str) -> UserDB:
     return user
 
 
-def _active_sso(db: Session, org_id: str) -> list[dict[str, Any]]:
+def active_sso(db: Session, org_id: str) -> list[dict[str, Any]]:
     saml, oidc = get_org_saml_config_raw(db, org_id), get_org_oidc_config_raw(db, org_id)
     return [cfg for cfg, on in ((saml, saml_ready(saml)), (oidc, oidc.get("enabled"))) if on]
 
@@ -429,7 +429,7 @@ def create_user(db: Session, token: ScimTokenDB, body: dict[str, Any], client_ip
     active = _boolean(staged.get("active", True), "active")
     org_id, token_id = token.org_id, token.id
     with _audited_refusals(db, token, "SCIM_USER_CREATE", email, client_ip):
-        configs = _active_sso(db, org_id)
+        configs = active_sso(db, org_id)
         _require_allowed_domain(configs, email)
         _require_free_email(db, org_id, email)
         # Hashed before the plan's lock is taken: it is slow on purpose.
@@ -465,7 +465,7 @@ def update_user(db: Session, token: ScimTokenDB, user_id: str, staged: dict[str,
     changes, invites = [], ""
     with _audited_refusals(db, token, "SCIM_USER_UPDATE", old_email, client_ip):
         if email != old_email.lower():
-            _require_allowed_domain(_active_sso(db, org_id), email)
+            _require_allowed_domain(active_sso(db, org_id), email)
             _require_free_email(db, org_id, email)
             follow_changed_email(db, org_id, old_email, email)
             user.email = email

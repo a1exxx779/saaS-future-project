@@ -142,12 +142,14 @@ The API can send OpenTelemetry traces of its requests and database queries to an
 #### Accounts and sign-up
 - People who sign up with a password confirm their email address first: ZELQORA emails a link that works once, for 24 hours, and the account is created when they open it and enter the password they chose. Until then nothing holds the address, so its owner can still sign up. The answer to a sign-up doesn't tell whether the address already has an account; its owner gets an email that says so.
 - Invites are emailed when the admin gives an address: opening that link and choosing a password is enough. The token shown on the **Organization** page works too, for an invite you'd rather pass on yourself, but its user confirms their address first. ZELQORA emails at most 50 invites a day for one organization, and 5 to one address.
+- **Forgot password?** on the sign-in dialog emails a link that works once, for an hour, to choose a new password. That signs the account out everywhere, and a second factor is still needed to sign in. The answer doesn't tell whether the address has an account. An account that uses single sign-on gets no link while its organization's single sign-on is on, and a suspended one gets none; the email says so. At most 5 of these emails an hour go to one account.
 - Accounts that existed before, and people who join through OIDC, SAML or SCIM, have nothing to confirm.
 - This needs a mail server (`SMTP_HOST`, `SMTP_FROM` and the other settings under [Outbound alerts](#outbound-alerts)) and the service's public address (`SAML_SP_BASE_URL`), which the links open. Without a mail server, development creates accounts at once, and every other environment refuses to sign anybody up.
-- The operator can create accounts without email, on the command line. It asks for the password (or reads it with `--password-stdin`):
+- The operator can create accounts and set passwords without email, on the command line. It asks for the password (or reads it with `--password-stdin`):
   ```bash
   docker compose exec backend python -m app.manage_users create you@example.com                                  # admin of a new organization
   docker compose exec backend python -m app.manage_users create you@example.com --org <organization id> --role viewer
+  docker compose exec backend python -m app.manage_users set-password you@example.com                            # signs the account out everywhere
   ```
 
 #### Outbound alerts

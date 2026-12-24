@@ -19,6 +19,7 @@ from app.db.models import ClusterDB, IncidentDB, UserDB
 from app.services.ai_copilot import diagnose_pod_issue
 from app.services.audit import get_client_ip, record_audit_event
 from app.services.organizations import require_org_id
+from app.services.sessions import is_current_session, session_version
 
 router = APIRouter()
 ws_router = APIRouter()
@@ -467,11 +468,14 @@ def _execute_sre_command_isolated(
         return execute_sre_command(command, cmd_db, cluster_id, org_id)
 
 
-def _is_active_admin(user_id: str, org_id: str) -> bool:
+def _is_active_admin(user_id: str, org_id: str, opened_at_version: int) -> bool:
     with SessionLocal() as db:
         user = db.query(UserDB).filter(UserDB.id == user_id, UserDB.org_id == org_id).first()
         return bool(
-            user and user.is_active is not False and ROLE_LEVELS.get((user.role or "viewer").lower(), 0) >= ROLE_LEVELS["admin"]
+            user
+            and user.is_active is not False
+            and session_version(user) == opened_at_version
+            and ROLE_LEVELS.get((user.role or "viewer").lower(), 0) >= ROLE_LEVELS["admin"]
         )
 
 
@@ -485,6 +489,7 @@ async def terminal_websocket_endpoint(
     authenticated = False
     ws_org_id: Optional[str] = None
     ws_user_id: Optional[str] = None
+    ws_session_version = 0
     auth_header = websocket.headers.get("authorization", "")
     bearer_token = auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else None
     raw_token = bearer_token or token
@@ -496,12 +501,13 @@ async def terminal_websocket_endpoint(
                 valid_type = (tok_type == "stream") if (not bearer_token and token) else (tok_type in (None, "access", "stream"))
                 if valid_type:
                     user = auth_db.query(UserDB).filter(UserDB.id == payload["sub"]).first()
-                    if user and user.is_active is not False:
+                    if user and user.is_active is not False and is_current_session(payload, user):
                         user_role = (getattr(user, "role", None) or "viewer").lower()
                         if ROLE_LEVELS.get(user_role, 0) >= ROLE_LEVELS["admin"]:
                             authenticated = True
                             ws_org_id = user.org_id
                             ws_user_id = user.id
+                            ws_session_version = session_version(user)
 
     if not authenticated:
         await websocket.accept()
@@ -549,8 +555,8 @@ async def terminal_websocket_endpoint(
 
     async def end_if_no_longer_admin() -> bool:
         """The token was checked when the console opened. Before each command, the account is checked again: a user
-        suspended, removed or demoted since then runs nothing more."""
-        if await asyncio.get_running_loop().run_in_executor(None, _is_active_admin, ws_user_id, ws_org_id):
+        suspended, removed or demoted since then, or whose password changed, runs nothing more."""
+        if await asyncio.get_running_loop().run_in_executor(None, _is_active_admin, ws_user_id, ws_org_id, ws_session_version):
             return False
         await websocket.send_text(
             json.dumps({"type": "raw", "data": "\r\n\x1b[31m[SECURITY GUARD] Your access has ended.\x1b[0m\r\n"})

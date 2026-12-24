@@ -29,6 +29,7 @@ from app.core.security import (
 from app.db.models import UserDB, load_org_setting, save_org_setting
 from app.services.audit import record_audit_event
 from app.services.organizations import require_org_id
+from app.services.sessions import session_claims
 from app.services.sso_accounts import sign_in_sso_identity
 
 logger = logging.getLogger("zelqora.oidc")
@@ -633,12 +634,7 @@ async def complete_oidc_callback_service(
         client_ip=client_ip,
     )
 
-    jwt_claims = {
-        "sub": user.id,
-        "email": user.email,
-        "org_id": user.org_id or org_id,
-        "role": user.role or "viewer",
-    }
+    jwt_claims = session_claims(user)
     return {
         "access_token": create_access_token(data=jwt_claims),
         "refresh_token": create_refresh_token(data=jwt_claims),
