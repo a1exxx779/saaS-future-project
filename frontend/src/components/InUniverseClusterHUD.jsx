@@ -5,7 +5,7 @@ import { soundFx } from '../utils/audioFx';
 import { clusterHealth } from '../utils/clusterHealth';
 import RestartImpactNote from './RestartImpactNote';
 import FixPlanNote from './FixPlanNote';
-import { classifyRemediationAction, confirmPlannedFix, firstFixableIssue } from '../utils/remediationClassifier';
+import { classifyRemediationAction, confirmPlannedFix } from '../utils/remediationClassifier';
 
 export default function InUniverseClusterHUD({
   cluster,
@@ -22,9 +22,9 @@ export default function InUniverseClusterHUD({
   const health = clusterHealth(cluster);
   const isOffline = health === 'offline';
   const isHealthy = health === 'healthy';
-  const fixableIssue = firstFixableIssue(cluster.issues);
-  const shownIssue = fixableIssue || (cluster.issues && cluster.issues[0]) || null;
+  const shownIssue = cluster.top_issue || null;
   const remediation = classifyRemediationAction(shownIssue);
+  const fixableIssue = remediation.automatic ? shownIssue : null;
   const isCritical = health === 'critical';
 
   const handleSelfHeal = async () => {
@@ -231,8 +231,8 @@ export default function InUniverseClusterHUD({
                 <>
                   <span style={{ color: 'var(--color-red-500)', fontWeight: 700 }}>{shownIssue.status}:</span> {shownIssue.pod_name}<br />
                   <span className="zq-text-muted">Namespace:</span> {shownIssue.namespace}<br />
-                  {!shownIssue.fix_plan && (shownIssue.root_cause || shownIssue.last_reason || shownIssue.message) && (
-                    <span style={{ color: 'var(--color-amber-400)' }}>{shownIssue.root_cause || shownIssue.last_reason || shownIssue.message}</span>
+                  {!shownIssue.fix_plan && shownIssue.last_reason && (
+                    <span style={{ color: 'var(--color-amber-400)' }}>{shownIssue.last_reason}</span>
                   )}
                 </>
               ) : (

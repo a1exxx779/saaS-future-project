@@ -169,9 +169,9 @@ export default function App() {
         triggerToast={triggerToast}
       />
     ),
-    pods: <PodsPage clusters={clusters} />,
-    nodes: <NodesPage clusters={clusters} />,
-    namespaces: <NamespacesView clusters={clusters} />,
+    pods: <PodsPage clusterCount={clusters.length} searchQuery={searchQuery} />,
+    nodes: <NodesPage clusterCount={clusters.length} />,
+    namespaces: <NamespacesView clusterCount={clusters.length} />,
     resources: <ResourcesPage clusters={clusters} />,
     alerts: (
       <AlertsPage

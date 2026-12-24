@@ -263,7 +263,22 @@ class NamespaceUsage(BaseModel):
     pods_without_requests: int = 0
 
 
-class ClusterOverview(BaseModel):
+class TopIssue(BaseModel):
+    """The one failing pod a cluster's card shows, without its log and events (services/cluster_overview.py)."""
+
+    pod_name: str
+    namespace: str
+    status: str
+    restart_count: int = 0
+    last_reason: Optional[str] = None
+    fix_plan: Optional[dict] = None
+    restart_impact: Optional[dict] = None
+    runbook_proposal: Optional[dict] = None
+
+
+class ClusterSummary(BaseModel):
+    """A cluster in GET /clusters and in the live events: no pods, nodes or namespaces, which load with the cluster."""
+
     cluster_id: str
     name: str
     provider: str  # "AKS", "EKS", "GKE", "Kind", "Generic K8s"
@@ -272,6 +287,25 @@ class ClusterOverview(BaseModel):
     ready_nodes: int
     total_pods: int
     problematic_pods_count: int
+    top_issue: Optional[TopIssue] = None
+    last_checked_at: str
+    agent_version: Optional[str] = None
+    token_prefix: Optional[str] = None
+    is_mock: Optional[bool] = False
+    connection_mode: Optional[str] = None
+
+    @computed_field
+    @property
+    def agent_update(self) -> Optional[dict]:
+        """Whether the cluster's agent is recent enough (services/agent_versions.py); None without an agent."""
+        from app.services.agent_versions import agent_update_info
+
+        return agent_update_info(self.agent_version, self.connection_mode, self.is_mock)
+
+
+class ClusterOverview(ClusterSummary):
+    """One cluster with everything its last report holds: GET /clusters/{id}."""
+
     nodes: list[NodeStatus] = []
     issues: list[PodIssue] = []
     namespaces: list[NamespaceUsage] = []
@@ -280,19 +314,8 @@ class ClusterOverview(BaseModel):
     configmaps: list[dict] = []
     security_findings: list[dict] = []
     pvcs: list[dict] = []
-    last_checked_at: str
-    agent_version: Optional[str] = None
+    # Only in the answer to the request that registered the cluster.
     agent_token: Optional[str] = None
-    token_prefix: Optional[str] = None
-    is_mock: Optional[bool] = False
-    connection_mode: Optional[str] = None
-    @computed_field
-    @property
-    def agent_update(self) -> Optional[dict]:
-        """Whether the cluster's agent is recent enough (services/agent_versions.py); None without an agent."""
-        from app.services.agent_versions import agent_update_info
-
-        return agent_update_info(self.agent_version, self.connection_mode, self.is_mock)
 
 
 class ClusterTokenResponse(BaseModel):

@@ -188,7 +188,12 @@ export interface WorkloadSummary {
   warningMsg?: string | null;
 }
 
-export interface ClusterOverview {
+/** The one failing pod a cluster's card shows: the first with an automatic fix, or the first. */
+export type TopIssue = Pick<PodIssue,
+  'pod_name' | 'namespace' | 'status' | 'restart_count' | 'last_reason' | 'fix_plan' | 'restart_impact' | 'runbook_proposal'>;
+
+/** A cluster in `GET /api/v1/clusters` and in the live events. Its pods, nodes and namespaces load when it is opened. */
+export interface ClusterSummary {
   cluster_id: string;
   id?: string;
   name: string;
@@ -198,6 +203,18 @@ export interface ClusterOverview {
   ready_nodes: number;
   total_pods: number;
   problematic_pods_count: number;
+  top_issue?: TopIssue | null;
+  last_checked_at: string;
+  agent_version?: string | null;
+  /** Whether the cluster's agent is recent enough; null for clusters without an agent. */
+  agent_update?: AgentUpdate | null;
+  token_prefix?: string | null;
+  is_mock?: boolean;
+  connection_mode?: ConnectionMode | null;
+}
+
+/** `GET /api/v1/clusters/{id}`: one cluster with everything its last report holds. */
+export interface ClusterOverview extends ClusterSummary {
   nodes: NodeStatus[];
   issues: PodIssue[];
   namespaces: NamespaceUsage[];
@@ -206,15 +223,25 @@ export interface ClusterOverview {
   configmaps?: Record<string, unknown>[];
   security_findings?: Record<string, unknown>[];
   pvcs?: Record<string, unknown>[];
-  last_checked_at: string;
-  agent_version?: string | null;
-  /** Whether the cluster's agent is recent enough; null for clusters without an agent. */
-  agent_update?: AgentUpdate | null;
+  /** Only in the answer to the request that registered the cluster. */
   agent_token?: string | null;
-  token_prefix?: string | null;
-  is_mock?: boolean;
-  connection_mode?: ConnectionMode | null;
 }
+
+/** One page of a `GET /api/v1/fleet/...` list; `total` counts every page. */
+export interface FleetPage<T> {
+  total: number;
+  items: T[];
+}
+
+/** Which cluster an entry of a fleet list belongs to. */
+export interface InCluster {
+  cluster_id: string;
+  cluster_name: string;
+}
+
+export type FleetFailingPod = InCluster & Pick<PodIssue, 'namespace' | 'pod_name' | 'status' | 'last_reason' | 'restart_count'>;
+export type FleetNode = InCluster & NodeStatus;
+export type FleetNamespace = InCluster & NamespaceUsage;
 
 /** `GET /api/v1/org/plan`. A null limit is no limit; a null plan has none. */
 export interface OrgPlan {

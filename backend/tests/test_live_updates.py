@@ -56,7 +56,14 @@ def _detail(cluster):
     return res.json()
 
 
-def test_a_push_sends_dashboards_what_the_cluster_api_returns(events):
+def _listed(cluster):
+    response_cache.clear()
+    res = client.get("/api/v1/clusters?limit=500")
+    assert res.status_code == 200, res.text
+    return next(c for c in res.json() if c["cluster_id"] == cluster["id"])
+
+
+def test_a_push_sends_dashboards_what_the_cluster_list_returns(events):
     cluster = _register_cluster(agent_version="1.11.0")
     events("")
     _push_issue(cluster)
@@ -64,10 +71,11 @@ def test_a_push_sends_dashboards_what_the_cluster_api_returns(events):
     sent = json.loads(json.dumps(event))
     assert (sent["cluster_id"], sent["org_id"]) == (cluster["id"], cluster["org"])
     assert "agent_token" not in sent["cluster_data"]
-    expected = _detail(cluster)
-    expected.pop("agent_token")
-    assert sent["cluster_data"] == expected
-    assert expected["issues"][0]["fix_plan"] and expected["deployments"]
+    assert sent["cluster_data"] == _listed(cluster)
+    assert sent["cluster_data"]["top_issue"]["fix_plan"]
+    # An open cluster loads the rest again when the event arrives.
+    detail = _detail(cluster)
+    assert detail["issues"][0]["fix_plan"] and detail["deployments"]
 
 
 def test_stored_telemetry_the_api_cant_read_makes_the_browser_reload_instead(events):
@@ -75,7 +83,7 @@ def test_stored_telemetry_the_api_cant_read_makes_the_browser_reload_instead(eve
     events("")
     res = client.post(
         "/api/v1/telemetry/push",
-        json={"cluster_id": cluster["id"], "cluster_name": "rb", "workloads": [{"pod_name": None}]},
+        json={"cluster_id": cluster["id"], "cluster_name": "rb", "issues": [{**OOM, "configmap_refs": "not a list"}]},
         headers={"X-Zelqora-Agent-Token": cluster["token"]},
     )
     assert res.status_code == 200, res.text
@@ -128,7 +136,8 @@ def test_what_the_worker_decided_stays_until_it_decides_again(ai_on, worker_on, 
     events("")
     _push_issue(cluster)
     [event] = events("CLUSTER_TELEMETRY_UPDATED")
-    assert event["cluster_data"]["issues"][0]["runbook_proposal"] == proposal
+    assert event["cluster_data"]["top_issue"]["runbook_proposal"] == proposal
+    assert _detail(cluster)["issues"][0]["runbook_proposal"] == proposal
     assert "runbook_proposal" not in worker_on[-1]["issues"][0]  # the worker decides from what the agent reported
 
     # Another error on the same pod: the proposal was for the old one.

@@ -25,6 +25,7 @@ from app.db.database import SessionLocal
 from app.db.models import ClusterDB
 from app.k8s.collector import K8sClusterCollector
 from app.models.schemas import ClusterOverview, PodIssue
+from app.services.cluster_overview import live_cluster_data
 
 logger = logging.getLogger(__name__)
 
@@ -93,7 +94,7 @@ def is_direct_cluster(cluster: ClusterDB) -> bool:
 
 def telemetry_json(overview: ClusterOverview) -> str:
     """What is stored in raw_telemetry_json. Never the agent token, which is shown once and stored only as a hash."""
-    return json.dumps(overview.model_dump(exclude={"agent_token"}))
+    return json.dumps(overview.model_dump(exclude={"agent_token", "top_issue"}))
 
 
 def overview_values(overview: ClusterOverview, collected_at: Optional[str] = None) -> dict[str, Any]:
@@ -196,7 +197,7 @@ def mark_agent_required(cluster_id: str) -> Optional[dict[str, Any]]:
         "cluster_name": overview.name,
         "overall_status": overview.overall_status,
         "problematic_pods_count": overview.problematic_pods_count,
-        "cluster_data": overview.model_dump(mode="json", exclude={"agent_token"}),
+        "cluster_data": live_cluster_data(overview),
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
 
@@ -210,8 +211,6 @@ def collect_and_store(cluster_id: str) -> Optional[dict[str, Any]]:
     The result is stored only if nothing newer was stored after this collection began: a collection that outlived
     the timeout (or ran on a worker that lost the lock) finishes later and must not replace a newer result.
     """
-    from app.services.fix_planner import attach_fix_plans
-
     db = SessionLocal()
     try:
         cluster = db.query(ClusterDB).filter(ClusterDB.id == cluster_id).first()
@@ -252,7 +251,7 @@ def collect_and_store(cluster_id: str) -> Optional[dict[str, Any]]:
         "cluster_name": overview.name,
         "overall_status": overview.overall_status,
         "problematic_pods_count": overview.problematic_pods_count,
-        "cluster_data": attach_fix_plans(overview).model_dump(mode="json", exclude={"agent_token"}),
+        "cluster_data": live_cluster_data(overview),
         "timestamp": now.isoformat(),
     }
 

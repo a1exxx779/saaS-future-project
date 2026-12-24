@@ -55,7 +55,7 @@ export default function ResourcesPage({ clusters }) {
         </div>
 
         <div className="analytics-grid">
-          <HealthMatrix clusters={clusters} />
+          <HealthMatrix clusterCount={clusters.length} />
           <div className="analytics-card">
             <h4 style={{ fontSize: '0.95rem', color: 'var(--color-white)', marginBottom: '14px' }}>Connected Cluster Allocations</h4>
             {clusters.length === 0 ? (

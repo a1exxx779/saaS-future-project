@@ -163,10 +163,12 @@ def test_list_clusters_keeps_pushed_issues_when_optional_telemetry_lists_are_omi
     listed = client.get("/api/v1/clusters")
     assert listed.status_code == 200
     seeded = next(c for c in listed.json() if c["cluster_id"] == cid)
-    assert [i["pod_name"] for i in seeded["issues"]] == ["payment-processor-7b89f5d69-x92kl"]
-    assert seeded["issues"][0]["deployment_revision"] == "3"
-    assert [n["namespace"] for n in seeded["namespaces"]] == ["finance"]
-    assert seeded["workloads"] == []
+    assert seeded["top_issue"]["pod_name"] == "payment-processor-7b89f5d69-x92kl"
+    detail = client.get(f"/api/v1/clusters/{cid}").json()
+    assert [i["pod_name"] for i in detail["issues"]] == ["payment-processor-7b89f5d69-x92kl"]
+    assert detail["issues"][0]["deployment_revision"] == "3"
+    assert [n["namespace"] for n in detail["namespaces"]] == ["finance"]
+    assert detail["workloads"] == []
 
 
 def test_sync_cluster_routes_deliver_sse_events_to_subscribers():

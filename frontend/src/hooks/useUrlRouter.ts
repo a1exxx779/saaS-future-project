@@ -1,6 +1,6 @@
 import { useEffect, useCallback, useRef } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import type { ClusterOverview, TabId } from '../types/api';
+import type { ClusterSummary, TabId } from '../types/api';
 
 export const VALID_TABS: ReadonlySet<string> = new Set<TabId>([
   'overview',
@@ -54,7 +54,7 @@ export function resolveTabFromLocation(pathname: string, searchParams: URLSearch
   return 'overview';
 }
 
-export interface UseUrlRouterParams<TCluster extends IdentifiableCluster = ClusterOverview> {
+export interface UseUrlRouterParams<TCluster extends IdentifiableCluster = ClusterSummary> {
   activeTab: string;
   setActiveTab: (tab: string) => void;
   selectedCluster: TCluster | null;
@@ -65,7 +65,7 @@ export interface UseUrlRouterParams<TCluster extends IdentifiableCluster = Clust
 /**
  * React Router-backed URL synchronization for active tab and selected cluster.
  */
-export function useUrlRouter<TCluster extends IdentifiableCluster = ClusterOverview>({
+export function useUrlRouter<TCluster extends IdentifiableCluster = ClusterSummary>({
   activeTab,
   setActiveTab,
   selectedCluster,

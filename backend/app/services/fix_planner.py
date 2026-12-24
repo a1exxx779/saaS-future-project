@@ -372,21 +372,27 @@ def _infer_name(pod: str) -> str:
     return infer_deployment_name(pod) if pod else "workload"
 
 
+def attach_fix_plan(issue: Any, deployments: list[Any]) -> dict[str, Any]:
+    """Sets one issue's `fix_plan`, and `restart_impact` for the action the plan would run. Returns the plan."""
+    data = issue.model_dump() if hasattr(issue, "model_dump") else dict(issue)
+    plan = plan_fix(data, deployments)
+    issue.fix_plan = plan
+    issue.action_type = plan["action"]
+    # A diagnosis stored before this plan (or written by an LLM) may name another fix: the plan wins.
+    issue.suggested_action = plan["fix"]
+    issue.kubectl_fix_cmd = plan["command"]
+    if not issue.root_cause:
+        issue.root_cause = plan["problem"]
+    if plan["action"] and issue.namespace != "zelqora-agent":
+        issue.restart_impact = assess_restart_impact(deployments, issue.namespace, issue.pod_name, plan["action"])
+    else:
+        issue.restart_impact = None
+    return plan
+
+
 def attach_fix_plans(overview: Any) -> Any:
-    """Sets `fix_plan` on every issue of a ClusterOverview, and `restart_impact` for the action the plan would run."""
+    """Sets `fix_plan` and `restart_impact` on every issue of a ClusterOverview."""
     deployments = getattr(overview, "deployments", None) or []
     for issue in getattr(overview, "issues", None) or []:
-        data = issue.model_dump() if hasattr(issue, "model_dump") else dict(issue)
-        plan = plan_fix(data, deployments)
-        issue.fix_plan = plan
-        issue.action_type = plan["action"]
-        # A diagnosis stored before this plan (or written by an LLM) may name another fix: the plan wins.
-        issue.suggested_action = plan["fix"]
-        issue.kubectl_fix_cmd = plan["command"]
-        if not issue.root_cause:
-            issue.root_cause = plan["problem"]
-        if plan["action"] and issue.namespace != "zelqora-agent":
-            issue.restart_impact = assess_restart_impact(deployments, issue.namespace, issue.pod_name, plan["action"])
-        else:
-            issue.restart_impact = None
+        attach_fix_plan(issue, deployments)
     return overview

@@ -7,7 +7,7 @@ import type { TriggerToast } from '../hooks/useToast';
 import type { UserResponse } from '../types/api';
 
 // Lazy chunks: each dialog's code loads the first time it opens (PR G-3). The sign-in dialog stays in the entry chunk.
-const ClusterDetailModal = lazy(() => import('./ClusterDetailModal'));
+const OpenCluster = lazy(() => import('./OpenCluster'));
 const AddClusterModal = lazy(() => import('./AddClusterModal'));
 const CostRadarModal = lazy(() => import('./CostRadarModal'));
 const ScorecardModal = lazy(() => import('./ScorecardModal'));
@@ -60,8 +60,9 @@ export default function AppDialogs({
       {/* No fallback, so nothing flashes while a dialog's code loads. */}
       <Suspense fallback={null}>
         {liveSelected && (
-          <ClusterDetailModal
-            cluster={liveSelected}
+          <OpenCluster
+            key={selectedKey}
+            summary={liveSelected}
             onClose={() => setSelectedCluster(null)}
             onDeleteCluster={onDeleteCluster}
             onNavigateApprovals={() => {

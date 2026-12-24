@@ -1,0 +1,30 @@
+import type { FleetListState } from '../hooks/useFleetList';
+
+type ListProps = { list: Pick<FleetListState<unknown>, 'items' | 'total' | 'page' | 'setPage' | 'pageSize' | 'error' | 'reload'>; name: string };
+
+/** Says that a fleet list couldn't be loaded, or that it is loading; nothing once it shows. */
+export function FleetListNotice({ list, name }: ListProps) {
+  if (list.error) {
+    return (
+      <div className="zq-approvals-error" role="alert">
+        <span>Couldn’t load the {name}: {list.error}{list.items && ' What is shown may be out of date.'}</span>
+        <button type="button" className="btn btn-secondary" onClick={list.reload}>Try again</button>
+      </div>
+    );
+  }
+  return list.items ? null : <p className="zq-empty-cell" role="status">Loading the {name}…</p>;
+}
+
+/** Which entries are shown, and the buttons to the other pages; nothing when they fit on one. */
+export function FleetListPager({ list, name }: ListProps) {
+  const { items, total, page, setPage, pageSize } = list;
+  if (!items || total <= pageSize) return null;
+  const first = page * pageSize + 1;
+  return (
+    <nav className="zq-inc-pager" aria-label={`Pages of ${name}`}>
+      <span role="status">{first} to {first + items.length - 1} of {total}</span>
+      <button type="button" className="btn btn-secondary" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</button>
+      <button type="button" className="btn btn-secondary" disabled={first + pageSize > total} onClick={() => setPage(page + 1)}>Next</button>
+    </nav>
+  );
+}

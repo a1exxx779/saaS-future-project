@@ -103,7 +103,8 @@ def test_cluster_api_and_self_heal_report_the_measured_impact():
         assert issues["worker-6c9d8f7b5-ab12c"]["restart_impact"]["level"] == NO_INTERRUPTION_EXPECTED
 
         listed = next(c for c in client.get("/api/v1/clusters").json() if c["cluster_id"] == cid)
-        assert listed["issues"][0]["restart_impact"]["level"] == INTERRUPTION_POSSIBLE
+        assert listed["top_issue"]["pod_name"] == POD
+        assert listed["top_issue"]["restart_impact"]["level"] == INTERRUPTION_POSSIBLE
 
         res = client.post(f"/api/v1/clusters/{cid}/self-heal?pod_name={POD}&namespace=prod&action=restart").json()
         assert res["restart_impact"]["level"] == INTERRUPTION_POSSIBLE
