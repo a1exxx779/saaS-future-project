@@ -1327,6 +1327,55 @@ body {
   padding: 10px 14px;
 }
 
+/* Audit Log page: the title and the filter bar wrap on a narrow screen, and a long action name can't widen the page */
+.zq-audit-head,
+.zq-audit-tools,
+.zq-audit-filter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.zq-audit-head {
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+
+.zq-audit-head > :first-child {
+  flex: 1 1 280px;
+}
+
+.zq-audit-tools {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.zq-audit-filter {
+  max-width: 100%;
+}
+
+.zq-audit-filter select {
+  min-width: 0;
+  padding: 6px 10px;
+}
+
+.panel.zq-audit-chain {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  font-size: 0.82rem;
+  margin-bottom: 14px;
+  padding: 10px 14px;
+}
+
+.zq-audit-chain svg {
+  vertical-align: text-bottom;
+}
+
 /* Runbooks page: the step builder and the list (v4 item 20) */
 .zq-runbook-fieldset {
   border: 0;

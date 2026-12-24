@@ -58,7 +58,7 @@ export default function AuditPage({ triggerToast }) {
 
   return (
     <div style={{ padding: '4px 0' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+      <div className="zq-audit-head">
         <div>
           <h2 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
             <ShieldCheck size={20} /> Immutable Audit Log
@@ -68,21 +68,21 @@ export default function AuditPage({ triggerToast }) {
           </p>
         </div>
 
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        <div className="zq-audit-tools">
+          <div className="zq-audit-filter">
             <Filter size={14} aria-hidden="true" />
             <select
               aria-label="Filter by action"
               value={actionFilter}
               onChange={(e) => setActionFilter(e.target.value)}
               className="btn btn-secondary"
-              style={{ padding: '6px 10px' }}
             >
               <option value="">All Actions</option>
               <option value="AUTH_LOGIN">AUTH_LOGIN</option>
               <option value="AUTH_REGISTER">AUTH_REGISTER</option>
               <option value="AUTH_PASSWORD_RESET_REQUEST">AUTH_PASSWORD_RESET_REQUEST</option>
               <option value="AUTH_PASSWORD_RESET">AUTH_PASSWORD_RESET</option>
+              <option value="AUTH_PASSWORD_CHANGE">AUTH_PASSWORD_CHANGE</option>
               <option value="AUTH_OIDC_LOGIN">AUTH_OIDC_LOGIN</option>
               <option value="ORG_OIDC_CONFIG_UPDATE">ORG_OIDC_CONFIG_UPDATE</option>
               <option value="AUTH_SAML_LOGIN">AUTH_SAML_LOGIN</option>
@@ -133,21 +133,15 @@ export default function AuditPage({ triggerToast }) {
 
       {chainStatus && (
         <div
-          className="panel"
+          className="panel zq-audit-chain"
           style={{
-            padding: '10px 14px',
-            marginBottom: 14,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
             borderColor: chainStatus.valid ? 'rgba(var(--rgb-emerald-500), 0.4)' : 'rgba(var(--rgb-red-500), 0.5)',
             background: chainStatus.valid ? 'rgba(var(--rgb-emerald-500), 0.08)' : 'rgba(var(--rgb-red-500), 0.1)',
-            fontSize: '0.82rem',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: chainStatus.valid ? 'var(--color-emerald-400)' : 'var(--color-red-300)' }}>
-            {chainStatus.valid ? <CheckCircle2 size={16} /> : <AlertTriangle size={16} />}
-            <strong>{chainStatus.valid ? 'SHA-256 Hash Chain Verified' : 'Hash Chain Tampering Detected'}</strong>
+          <div style={{ color: chainStatus.valid ? 'var(--color-emerald-400)' : 'var(--color-red-300)' }}>
+            {chainStatus.valid ? <CheckCircle2 size={16} /> : <AlertTriangle size={16} />}{' '}
+            <strong>{chainStatus.valid ? 'SHA-256 Hash Chain Verified' : 'Hash Chain Tampering Detected'}</strong>{' '}
             <span style={{ opacity: 0.85 }}>— {chainStatus.message}</span>
           </div>
           {chainStatus.chain_head_hash && (
