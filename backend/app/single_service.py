@@ -39,11 +39,10 @@ def migrate() -> None:
 
 def create_first_admin() -> None:
     """Creates the account in FIRST_ADMIN_EMAIL and FIRST_ADMIN_PASSWORD while there is no account at all. Once there
-    is one the two settings do nothing, so they can't bring back an account or a password somebody changed."""
+    is one the two settings do nothing, so they can't bring back an account or a password somebody changed. Without them
+    the app starts all the same, and the log says that nobody can sign in yet."""
     email = os.environ.pop("FIRST_ADMIN_EMAIL", "").strip()
     password = os.environ.pop("FIRST_ADMIN_PASSWORD", "").strip()
-    if not email or not password:
-        return
 
     from app.db.database import SessionLocal
     from app.db.models import UserDB
@@ -51,6 +50,15 @@ def create_first_admin() -> None:
 
     with SessionLocal() as db:
         if db.query(UserDB.id).first() is not None:
+            return
+        settings = (("FIRST_ADMIN_EMAIL", email), ("FIRST_ADMIN_PASSWORD", password))
+        missing = " and ".join(name for name, value in settings if not value)
+        if missing:
+            print(
+                f"WARNING: there is no account yet and none was created, because {missing} is not set. "
+                "Set it and deploy again to create the first admin.",
+                file=sys.stderr, flush=True,
+            )
             return
         create_user(db, email=email, password=password)
     print("The first admin account was created from FIRST_ADMIN_EMAIL.", flush=True)

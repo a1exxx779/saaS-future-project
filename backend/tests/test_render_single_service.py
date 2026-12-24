@@ -163,11 +163,27 @@ def test_a_restart_does_not_bring_the_first_password_back(monkeypatch, accounts)
         assert db.query(UserDB).one().hashed_password == "changed by the user"
 
 
-@pytest.mark.parametrize(("email", "password"), [("", "a-long-enough-password-1"), ("owner@example.com", "")])
-def test_without_both_settings_no_account_is_made(monkeypatch, accounts, email, password):
+@pytest.mark.parametrize(
+    ("email", "password", "missing"),
+    [
+        ("", "a-long-enough-password-1", "FIRST_ADMIN_EMAIL"),
+        ("owner@example.com", "", "FIRST_ADMIN_PASSWORD"),
+        ("", "", "FIRST_ADMIN_EMAIL and FIRST_ADMIN_PASSWORD"),
+    ],
+)
+def test_without_both_settings_no_account_is_made_and_the_log_says_so(monkeypatch, accounts, capsys, email, password, missing):
     _first_admin(monkeypatch, email, password)
     with accounts() as db:
         assert db.query(UserDB).count() == 0
+    message = capsys.readouterr().err
+    assert f"because {missing} is not set" in message
+    assert "a-long-enough-password-1" not in message
+
+
+def test_no_warning_once_there_is_an_account(monkeypatch, accounts, capsys):
+    _first_admin(monkeypatch, "owner@example.com", "the-generated-first-password-1")
+    _first_admin(monkeypatch, "", "")
+    assert capsys.readouterr().err == ""
 
 
 def test_a_refused_first_account_stops_the_start_and_says_why(monkeypatch, accounts, capsys):

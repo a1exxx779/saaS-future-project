@@ -23,6 +23,11 @@ The region is Frankfurt, and Render can't change it later. A new version is depl
 
 To connect a cluster, use **Connect Cluster** in ZELQORA. The commands it shows already contain the service's address.
 
+### If something goes wrong
+
+- **The sync keeps saying it is creating the database.** Open **Resources** in the Blueprint. If `zelqora-db` is *Available* there, the database is ready and only the sync is stuck: choose **Manual sync**, which should create just the web service. Then check `FIRST_ADMIN_EMAIL`, as below.
+- **ZELQORA answers "Invalid email or password" the first time.** Look at the service's **Environment** page. A manual sync can leave `FIRST_ADMIN_EMAIL` out, and then no account is created; the service's log has a line starting `WARNING: there is no account yet`. Add `FIRST_ADMIN_EMAIL` with your address, deploy, and sign in with the same `FIRST_ADMIN_PASSWORD`.
+
 ## Keep these safe
 
 - `ZELQORA_ENC_KEY` decrypts what the database holds encrypted, such as alert addresses and AI keys. If it is lost or changed, those have to be entered again.
@@ -44,7 +49,7 @@ If the audit log shows another address than yours, a proxy is missing from that 
 
 ## After 30 days
 
-- **To start again with an empty database:** delete `zelqora-db` in Render, then sync the Blueprint. It makes a new database, and the first admin again from the two `FIRST_ADMIN` settings. Clusters have to be connected again.
+- **To start again with an empty database:** delete `zelqora-db` in Render, then sync the Blueprint. It makes a new database, and the first admin again from the two `FIRST_ADMIN` settings, if both are still on the **Environment** page. Clusters have to be connected again.
 - **To keep the data:** upgrade the database to a paid plan in Render before the 14 extra days end, and set the same plan in `render.yaml`.
 
 ## Before customers use it
