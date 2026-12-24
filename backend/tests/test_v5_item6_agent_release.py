@@ -454,9 +454,12 @@ def test_the_effect_on_users_is_not_read_from_another_workload():
 
 
 def test_a_dry_runs_answer_is_masked_on_arrival(cluster):
-    _push(cluster, [_issue()], agent_version="1.13.0")
+    _push(cluster, agent_version="1.13.0")  # dry runs are asked of an agent whose version is known
+    # With automatic healing on (another test may leave it on), this push already proposes the fix.
+    sent = _push(cluster, [_issue()], agent_version="1.13.0")["dry_run_actions"]
     action_id = _heal(cluster)["action_id"]
-    asked = next(a for a in _push(cluster, [_issue()], agent_version="1.13.0")["dry_run_actions"] if a["action_id"] == action_id)
+    sent += _push(cluster, [_issue()], agent_version="1.13.0")["dry_run_actions"]
+    asked = next(a for a in sent if a["action_id"] == action_id)
     res = client.post(
         "/api/v1/telemetry/dry-run-result",
         json={"action_id": action_id, "cluster_id": cluster.id, "requested_at": asked["requested_at"], "status": "FAILED",
