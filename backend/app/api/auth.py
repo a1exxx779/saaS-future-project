@@ -700,23 +700,40 @@ def disable_mfa(
     db: Session = Depends(get_db),
     user: UserDB = Depends(require_current_user),
 ):
-    """Turns MFA off after re-checking the password and a current code. Refused while the org requires MFA."""
+    """Turns MFA off after re-checking the password and a current code. Refused while the org requires MFA. Wrong
+    passwords count with failed sign-ins and wrong codes with those of the second sign-in step, so a stolen session
+    can't be used to guess either."""
     if mfa_service.org_requires_mfa(db, user.org_id):
         raise HTTPException(status_code=403, detail="Your organization requires MFA; it cannot be turned off.")
+    client_ip = get_client_ip(request)
+
+    def audit(result: str, details: str | None = None) -> None:
+        record_audit_event(
+            db,
+            action="AUTH_MFA_DISABLE",
+            org_id=user.org_id,
+            actor_id=user.id,
+            actor_email=user.email,
+            target=user.id,
+            result=result,
+            ip_address=client_ip,
+            details=details,
+        )
+
+    lock_key = _build_login_lock_key(user.email, client_ip)
+    _require_not_locked(lock_key)
     if not user.hashed_password or not verify_password(body.password, user.hashed_password):
+        _record_login_failure(lock_key, time.time())
+        audit("FAILURE", "wrong password")
         raise HTTPException(status_code=400, detail="Password is incorrect.")
-    mfa_service.verify_second_factor(db, user, body.code)
+    try:
+        mfa_service.verify_second_factor(db, user, body.code)
+    except HTTPException as exc:
+        audit("FAILURE", f"code refused, status={exc.status_code}")
+        raise
     mfa_service.disable_mfa(db, user)
-    record_audit_event(
-        db,
-        action="AUTH_MFA_DISABLE",
-        org_id=user.org_id,
-        actor_id=user.id,
-        actor_email=user.email,
-        target=user.id,
-        result="SUCCESS",
-        ip_address=get_client_ip(request),
-    )
+    _clear_login_failures(lock_key)
+    audit("SUCCESS")
     return {"enabled": False}
 
 

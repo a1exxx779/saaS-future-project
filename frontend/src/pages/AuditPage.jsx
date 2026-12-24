@@ -163,7 +163,8 @@ export default function AuditPage({ triggerToast }) {
       {/* Only for those who can read the log: the server told us whose it is. */}
       {orgId && <AuditExportsCard triggerToast={triggerToast} />}
 
-      <div className="panel" style={{ padding: 0, overflowX: 'auto' }}>
+      {/* Wider than a small screen: focusable, so the arrow keys can scroll it. */}
+      <div className="panel" style={{ padding: 0, overflowX: 'auto' }} role="region" aria-label="Audit events" tabIndex={0}>
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
           <thead>
             <tr style={{ textAlign: 'left', borderBottom: '1px solid var(--border-color, var(--color-zinc-800))' }}>

@@ -31,6 +31,7 @@ export default function SettingsPage({
   const systemStatus = useSystemStatus();
   const [aiEnabled, setAiEnabled] = useState(false);
   const [aiAutoHeal, setAiAutoHeal] = useState(true);
+  const autoHealActive = aiAutoHeal && aiEnabled; // the server skips it while the organization's AI is off
   const [aiInvestigate, setAiInvestigate] = useState(false);
   const [aiProvider, setAiProvider] = useState('groq');
   const [aiBaseUrl, setAiBaseUrl] = useState('https://api.groq.com/openai/v1');
@@ -458,8 +459,8 @@ export default function SettingsPage({
 
             {/* Autonomous Closed-Loop Self-Heal Toggle */}
             <div style={{
-              background: aiAutoHeal ? 'rgba(var(--rgb-emerald-500), 0.1)' : 'rgba(var(--rgb-white), 0.04)',
-              border: `1px solid ${aiAutoHeal ? 'rgba(var(--rgb-emerald-500), 0.35)' : 'rgba(var(--rgb-white), 0.1)'}`,
+              background: autoHealActive ? 'rgba(var(--rgb-emerald-500), 0.1)' : 'rgba(var(--rgb-white), 0.04)',
+              border: `1px solid ${autoHealActive ? 'rgba(var(--rgb-emerald-500), 0.35)' : 'rgba(var(--rgb-white), 0.1)'}`,
               borderRadius: '10px',
               padding: '10px 14px',
               marginBottom: '14px',
@@ -469,13 +470,16 @@ export default function SettingsPage({
               gap: '12px'
             }}>
               <div>
-                <div style={{ fontSize: '0.82rem', fontWeight: 700, color: aiAutoHeal ? 'var(--color-emerald-400)' : 'var(--color-slate-200)', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <Zap size={14} color={aiAutoHeal ? 'var(--color-emerald-500)' : 'var(--color-slate-400)'} />
+                <div style={{ fontSize: '0.82rem', fontWeight: 700, color: autoHealActive ? 'var(--color-emerald-400)' : 'var(--color-slate-200)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <Zap size={14} color={autoHealActive ? 'var(--color-emerald-500)' : 'var(--color-slate-400)'} />
                   <span>Autonomous Closed-Loop Auto-Heal</span>
                 </div>
                 <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)', marginTop: '2px' }}>
-                  Automatically scan pushed telemetry, classify root cause, dispatch kubectl fixes, and verify pod recovery
+                  When a pod fails, ZELQORA prepares the fix by itself. It waits for your approval on the Approvals page, unless the cluster's fix policy is set to automatic.
                 </div>
+                {!aiEnabled && (
+                  <div className="zq-autoheal-off">Does nothing yet: it starts once your own AI is connected and “Enable Custom AI” is on.</div>
+                )}
               </div>
               <input
                 type="checkbox"

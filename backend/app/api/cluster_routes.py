@@ -11,7 +11,7 @@ from typing import Optional
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
 from sqlalchemy.orm import Session, selectinload
 
 from app.api.telemetry_routes import broadcaster
@@ -73,8 +73,18 @@ class ClusterAddRequest(BaseModel):
     name: str
     provider: str = "Azure AKS"
     kubeconfig_content: Optional[str] = None
-    is_mock: bool = True
+    is_mock: bool = False
     connection_mode: Optional[str] = None
+
+    @model_validator(mode="after")
+    def _real_unless_a_demo_is_asked_for(self):
+        """Without `is_mock`, `connection_mode: "mock"` asks for a demo, and a request with neither a mode nor a
+        kubeconfig is for a cluster that an agent will report."""
+        if "is_mock" not in self.model_fields_set:
+            self.is_mock = self.connection_mode == "mock"
+            if not self.connection_mode and not (self.kubeconfig_content or "").strip():
+                self.connection_mode = "agent-push"
+        return self
 
 
 @router.post("/clusters/validate")

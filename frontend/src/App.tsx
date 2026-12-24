@@ -64,6 +64,7 @@ export default function App() {
   const [selectedCluster, setSelectedCluster] = useState<FleetCluster | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const [copilotView, setCopilotView] = useState<'closed' | 'open' | 'minimized'>('closed');
 
   const { toast, triggerToast } = useToast();
   const session = useSession(triggerToast);
@@ -191,7 +192,7 @@ export default function App() {
     ),
     faq: (
       <FaqPage
-        onOpenCopilot={() => document.getElementById('ai-copilot-fab')?.click()}
+        onOpenCopilot={() => setCopilotView('open')}
         onOpenDocs={() => dialogs.open('docs')}
       />
     ),
@@ -240,6 +241,8 @@ export default function App() {
           onOpenGitOpsModal={() => dialogs.open('gitops')}
           onOpenReportModal={() => dialogs.open('report')}
           onOpenAuthModal={() => dialogs.open('auth')}
+          copilotOpen={copilotView === 'open'}
+          onToggleCopilot={() => setCopilotView((view) => (view === 'open' ? 'closed' : 'open'))}
           onLogout={session.logout}
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
@@ -279,7 +282,7 @@ export default function App() {
       </main>
 
       {/* Conversational AI SRE Copilot Chat Window */}
-      <AiChatWindow clusters={clusters} triggerToast={triggerToast} />
+      <AiChatWindow clusters={clusters} triggerToast={triggerToast} view={copilotView} onViewChange={setCopilotView} />
 
       <AppDialogs
         dialogs={dialogs}

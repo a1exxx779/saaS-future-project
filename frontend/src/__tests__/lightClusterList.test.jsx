@@ -215,8 +215,7 @@ describe('a fix the copilot proposes', () => {
       [FAILING]: failing,
       '/api/v1/clusters/c-2': { issues: [{ ...pod(1), pod_name: 'api-7c9d8f6b5-abcde', fix_plan: { ...PLAN, action: 'rollback', fix: 'Roll back.' } }] },
     });
-    render(<AiChatWindow clusters={CLUSTERS} triggerToast={vi.fn()} />);
-    fireEvent.click(screen.getByRole('button', { name: 'AI SRE Copilot' }));
+    render(<AiChatWindow clusters={CLUSTERS} triggerToast={vi.fn()} view="open" onViewChange={vi.fn()} />);
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'fix api' } });
     fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
     fireEvent.submit(screen.getByRole('textbox').closest('form') || screen.getByRole('textbox'));

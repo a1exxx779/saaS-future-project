@@ -445,7 +445,7 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
 
     // Switch to Resources tab
     await page.locator('.sidebar-item').filter({ hasText: 'RESOURCES' }).click();
-    await expect(page.getByText(/Fleet Resource Utilization/i)).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Fleet resources' })).toBeVisible();
 
     // Switch to FAQ tab
     await page.locator('.sidebar-item').filter({ hasText: 'FAQ' }).click();

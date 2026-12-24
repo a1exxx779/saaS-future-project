@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { BookOpen, Copy, Check, Terminal, Shield, Server, ArrowRight, Zap, CheckCircle2 } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 import Modal from './Modal';
+import useSystemStatus from '../hooks/useSystemStatus';
 import { helmInstallCommand, standaloneAgentCommand, tokenSecretCommand } from '../utils/agentInstall';
 
 // The token is typed at a hidden prompt into a Secret: never put in a command line (shell history, process list).
@@ -26,6 +27,7 @@ const renderLines = (cmd) => cmd.split('\n').map((line, i) => (
 export default function DocsModal({ onClose }) {
   const [activeDocTab, setActiveDocTab] = useState('quickstart');
   const [copiedSnippet, setCopiedSnippet] = useState(null);
+  const { apiDocs } = useSystemStatus();
 
   const copyToClipboard = (text, id) => {
     soundFx.playClick();
@@ -358,8 +360,8 @@ export default function DocsModal({ onClose }) {
 
         </div>
 
-        {/* Modal Footer: Interactive Swagger Documentation */}
-        <div style={{
+        {/* Modal Footer: the API's own documentation, on servers that have it */}
+        {apiDocs && <div style={{
           background: 'var(--color-slate-900)',
           padding: '14px 24px',
           display: 'flex',
@@ -372,7 +374,7 @@ export default function DocsModal({ onClose }) {
             <span>Interactive OpenAPI 3.0 & Swagger Engine</span>
           </div>
           <a
-            href="http://localhost:8000/docs"
+            href="/docs"
             target="_blank"
             rel="noopener noreferrer"
             onClick={() => soundFx.playClick()}
@@ -393,7 +395,7 @@ export default function DocsModal({ onClose }) {
             <span>Open Swagger API Portal (/docs)</span>
             <ArrowRight size={14} />
           </a>
-        </div>
+        </div>}
     </Modal>
   );
 }
