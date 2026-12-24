@@ -13,7 +13,7 @@ export default function NodesPage({ clusterCount }: NodesPageProps) {
       <h3 className="zq-page-title">Nodes Capacity &amp; Kubelet Versions</h3>
       <FleetListNotice list={list} name="nodes" />
       {list.items && (
-        <table className="data-table">
+        <table className="data-table zq-stack-table">
           <thead>
             <tr>
               <th>Node Name</th>
@@ -35,17 +35,17 @@ export default function NodesPage({ clusterCount }: NodesPageProps) {
             ) : (
               list.items.map((node, idx) => (
                 <tr key={`${node.cluster_id}-${node.name}-${idx}`}>
-                  <td style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{node.name}</td>
-                  <td>
+                  <td className="zq-cell-name zq-cell-long">{node.name}</td>
+                  <td data-label="Status">
                     <span className={`badge badge-${node.status === 'Ready' ? 'healthy' : 'warning'}`}>
                       {node.status}
                     </span>
                   </td>
-                  <td>{node.cluster_name}</td>
-                  <td>{node.role || 'worker'}</td>
-                  <td>{node.kubelet_version || 'v1.29.0'}</td>
-                  <td>{node.cpu_capacity || '4 cores'}</td>
-                  <td>{node.memory_capacity || '16Gi'}</td>
+                  <td data-label="Cluster">{node.cluster_name}</td>
+                  <td data-label="Role">{node.role || 'worker'}</td>
+                  <td data-label="Kubelet Version">{node.kubelet_version || 'v1.29.0'}</td>
+                  <td data-label="CPU Capacity">{node.cpu_capacity || '4 cores'}</td>
+                  <td data-label="RAM Capacity">{node.memory_capacity || '16Gi'}</td>
                 </tr>
               ))
             )}

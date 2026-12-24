@@ -38,7 +38,7 @@ export default function HealthMatrix({ clusterCount }) {
         <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
           {consumerList.map((c, i) => (
             <div key={i}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem', marginBottom: '6px' }}>
+              <div className="zq-name-value zq-usage-row">
                 <span style={{ fontWeight: 600, color: 'var(--color-slate-50)' }}>{c.name} <span className="zq-text-muted">({c.cluster})</span></span>
                 <span style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>{c.value}</span>
               </div>

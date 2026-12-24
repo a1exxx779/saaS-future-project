@@ -45,7 +45,7 @@ export default function ResourcesPage({ clusters }) {
 
   return (
     <div className="zq-stack-lg">
-      <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '28px' }}>
+      <div className="zq-page-card">
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '20px' }}>
           <Cpu size={24} color="var(--accent-cyan)" />
           <div>
@@ -65,7 +65,7 @@ export default function ResourcesPage({ clusters }) {
             ) : (
               <ul style={{ listStyle: 'none', display: 'flex', flexDirection: 'column', gap: '12px', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
                 {clusters.map((c, i) => (
-                  <li key={c.cluster_id || c.id || i} style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <li key={c.cluster_id || c.id || i} className="zq-name-value">
                     <span>{c.name} ({c.total_nodes} Nodes)</span>
                     <strong style={{ color: 'var(--color-emerald-500)' }}>{c.total_pods} Active Pods</strong>
                   </li>
@@ -77,7 +77,7 @@ export default function ResourcesPage({ clusters }) {
       </div>
 
       {/* Deployment Revision & ConfigMap Change Tracking Feed */}
-      <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '24px 28px' }}>
+      <div className="zq-page-card">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '12px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             <GitCommit size={22} color="var(--color-violet-500)" />
@@ -89,12 +89,11 @@ export default function ResourcesPage({ clusters }) {
             </div>
           </div>
 
-          <div className="zq-row">
+          <div className="zq-row-wrap zq-changes-tools">
             {clusters.length > 0 && (
               <select
                 aria-label="Cluster"
-                className="form-input"
-                style={{ width: '200px', padding: '6px 10px', fontSize: '0.82rem' }}
+                className="form-input zq-changes-cluster"
                 value={effectiveClusterId}
                 onChange={(e) => setSelectedClusterId(e.target.value)}
               >
@@ -114,7 +113,7 @@ export default function ResourcesPage({ clusters }) {
           </div>
         </div>
 
-        <table className="data-table">
+        <table className="data-table zq-stack-table">
           <thead>
             <tr>
               <th>Change Type</th>
@@ -140,7 +139,7 @@ export default function ResourcesPage({ clusters }) {
                 };
                 return (
                   <tr key={chg.id}>
-                    <td>
+                    <td data-label="Change Type">
                       <span
                         style={{
                           display: 'inline-flex',
@@ -158,15 +157,15 @@ export default function ResourcesPage({ clusters }) {
                         <Layers size={11} /> {badge.label}
                       </span>
                     </td>
-                    <td>
+                    <td data-label="Workload">
                       <code>{chg.namespace || 'default'}/{chg.pod_name}</code>
                     </td>
-                    <td style={{ fontSize: '0.82rem' }}>
+                    <td data-label="Change" className="zq-cell-long">
                       {chg.previous_value && chg.new_value
                         ? `${chg.previous_value} → ${chg.new_value}`
                         : chg.diff}
                     </td>
-                    <td style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>{chg.ts}</td>
+                    <td data-label="Timestamp" className="zq-text-muted">{chg.ts}</td>
                   </tr>
                 );
               })
