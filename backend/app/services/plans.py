@@ -43,6 +43,9 @@ PLANS = {
 SIGNUP_PLAN_SETTING = "SIGNUP_PLAN"
 DEFAULT_SIGNUP_PLAN = "free"
 
+# Accounts an organization may hold for each place in its plan, suspended ones included (see require_room_for_account).
+ACCOUNTS_PER_PLACE = 10
+
 # A demo cluster doesn't use up the plan, until an agent reports to it: then it shows a real cluster.
 _IS_DEMO = and_(ClusterDB.is_mock.is_(True), ClusterDB.last_telemetry_pushed_at.is_(None))
 
@@ -120,6 +123,21 @@ def require_room_for_user(db: Session, org_id: str) -> None:
         raise _refuse(
             f"This organization's {plan.name} plan includes {_several(plan.max_users, 'user')}, and every place is taken. "
             "An organization admin can free one by suspending or removing a user, or move to a bigger plan."
+        )
+
+
+def require_room_for_account(db: Session, org_id: str) -> None:
+    """Refuses (402) when the organization holds as many accounts as it may, suspended ones included. Those take no
+    place in the plan, but each keeps its email address from being used anywhere else, so SCIM can't add them without
+    end. Call it in the transaction that adds one."""
+    plan = _limited_plan(db, org_id, "max_users")
+    if plan is None:
+        return
+    most = plan.max_users * ACCOUNTS_PER_PLACE
+    if db.query(UserDB).filter(UserDB.org_id == org_id).count() >= most:
+        raise _refuse(
+            f"This organization holds {most} accounts, suspended ones included, the most its {plan.name} plan allows. An "
+            "organization admin can remove suspended users, or move to a bigger plan."
         )
 
 

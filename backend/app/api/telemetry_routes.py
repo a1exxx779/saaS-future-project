@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import or_
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import set_committed_value
 from starlette.concurrency import run_in_threadpool
@@ -376,8 +377,13 @@ STREAM_ACCOUNT_CHECK_SECONDS = 15
 
 
 def _may_keep_streaming(user_id: str, org_id: str) -> bool:
-    with SessionLocal() as db:
-        row = db.query(UserDB.is_active, UserDB.org_id).filter(UserDB.id == user_id).first()
+    try:
+        with SessionLocal() as db:
+            row = db.query(UserDB.is_active, UserDB.org_id).filter(UserDB.id == user_id).first()
+    except SQLAlchemyError as exc:
+        # The stream ends and the browser opens a new one, which is checked again.
+        logging.getLogger(__name__).warning("Ending a live stream: its account couldn't be checked (%s)", type(exc).__name__)
+        return False
     return row is not None and row[0] is not False and row[1] == org_id
 
 

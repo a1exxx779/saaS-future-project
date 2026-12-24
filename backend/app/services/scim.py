@@ -22,7 +22,7 @@ from datetime import timedelta
 from typing import Any, Iterator, Optional
 
 from fastapi import HTTPException
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -31,8 +31,14 @@ from app.core.time_utils import format_utc_iso, utc_now
 from app.db.models import ScimTokenDB, UserDB
 from app.services.audit import record_audit_event
 from app.services.oidc_service import get_org_oidc_config_raw
-from app.services.org_admin_service import VALID_ROLES, delete_member, refuse_losing_last_admin
-from app.services.plans import require_room_for_user
+from app.services.org_admin_service import (
+    VALID_ROLES,
+    delete_member,
+    follow_changed_email,
+    refuse_losing_last_admin,
+    revoke_open_invites_of,
+)
+from app.services.plans import require_room_for_account, require_room_for_user
 from app.services.saml_service import get_org_saml_config_raw, saml_ready, sp_base_url
 
 USER_SCHEMA = "urn:ietf:params:scim:schemas:core:2.0:User"
@@ -90,11 +96,13 @@ def _hash(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8", "replace")).hexdigest()
 
 
-def _token_view(row: ScimTokenDB) -> dict[str, Any]:
+def _token_view(row: ScimTokenDB, active_admins: set[str]) -> dict[str, Any]:
     return {
         "id": row.id,
         "hint": row.token_hint,
         "created_by": row.created_by,
+        # Someone who left may have kept the token. It isn't revoked with them: that would stop all provisioning.
+        "creator_is_admin": (row.created_by or "").lower() in active_admins,
         "created_at": format_utc_iso(row.created_at),
         "last_used_at": format_utc_iso(row.last_used_at) if row.last_used_at else None,
     }
@@ -104,13 +112,18 @@ def settings_view(db: Session, org_id: str) -> dict[str, Any]:
     rows = db.query(ScimTokenDB).filter(ScimTokenDB.org_id == org_id).order_by(ScimTokenDB.created_at.asc()).all()
     address = base_url()
     configs = _active_sso(db, org_id)
+    admins = db.query(UserDB.email).filter(
+        UserDB.org_id == org_id, UserDB.role == "admin", or_(UserDB.is_active.is_(None), UserDB.is_active.is_(True))
+    )
+    active_admins = {email.lower() for (email,) in admins}
     return {
         "base_url": address,
         "problem": None if address else "The operator must set SAML_SP_BASE_URL to this service's public https address first.",
         "sso_enabled": bool(configs),
+        "jit_enabled": any(c.get("auto_provision", True) for c in configs),
         "default_role": _default_role(configs),
         "max_tokens": MAX_TOKENS_PER_ORG,
-        "tokens": [_token_view(r) for r in rows],
+        "tokens": [_token_view(r, active_admins) for r in rows],
     }
 
 
@@ -123,7 +136,7 @@ def create_token(db: Session, *, actor: UserDB, client_ip: Optional[str]) -> dic
     db.commit()
     db.refresh(row)
     _audit_token(db, "ORG_SCIM_TOKEN_CREATE", row.id, actor, client_ip)
-    return {**_token_view(row), "token": raw}  # shown once
+    return {**_token_view(row, {actor.email.lower()}), "token": raw}  # shown once
 
 
 def revoke_token(db: Session, *, actor: UserDB, token_id: str, client_ip: Optional[str]) -> dict[str, Any]:
@@ -421,6 +434,7 @@ def create_user(db: Session, token: ScimTokenDB, body: dict[str, Any], client_ip
         _require_free_email(db, org_id, email)
         # Hashed before the plan's lock is taken: it is slow on purpose.
         password = get_password_hash(secrets.token_urlsafe(32))
+        require_room_for_account(db, org_id)
         if active:
             require_room_for_user(db, org_id)
         user = UserDB(
@@ -448,11 +462,12 @@ def update_user(db: Session, token: ScimTokenDB, user_id: str, staged: dict[str,
     was_active, old_email = user.is_active is not False, user.email
     email = _email(staged["username"]) if "username" in staged else old_email
     active = _boolean(staged["active"], "active") if "active" in staged else was_active
-    changes = []
+    changes, invites = [], ""
     with _audited_refusals(db, token, "SCIM_USER_UPDATE", old_email, client_ip):
         if email != old_email.lower():
             _require_allowed_domain(_active_sso(db, org_id), email)
             _require_free_email(db, org_id, email)
+            follow_changed_email(db, org_id, old_email, email)
             user.email = email
             changes.append(f"email:{old_email}->{email}")
         full_name = _full_name(staged, creating=False)
@@ -469,13 +484,14 @@ def update_user(db: Session, token: ScimTokenDB, user_id: str, staged: dict[str,
                 require_room_for_user(db, org_id)
             else:
                 refuse_losing_last_admin(db, user, "Cannot deactivate the last active admin of the organization.")
+                invites = revoke_open_invites_of(db, user)
             user.is_active = active
             changes.append(f"active:{was_active}->{active}")
         if not changes:  # identity providers repeat themselves; the audit log needn't
             return user
         _commit(db)
     db.refresh(user)
-    _audit_user(db, "SCIM_USER_UPDATE", org_id, token_id, user.email, client_ip, f"member_id={user.id}, {', '.join(changes)}"[:500])
+    _audit_user(db, "SCIM_USER_UPDATE", org_id, token_id, user.email, client_ip, f"member_id={user.id}, {', '.join(changes)}{invites}"[:500])
     return user
 
 
@@ -485,8 +501,8 @@ def delete_user(db: Session, token: ScimTokenDB, user_id: str, client_ip: Option
     email = user.email
     with _audited_refusals(db, token, "SCIM_USER_DELETE", email, client_ip):
         refuse_losing_last_admin(db, user, "Cannot remove the last active admin of the organization.")
-        delete_member(db, user)
-    _audit_user(db, "SCIM_USER_DELETE", org_id, token_id, email, client_ip, f"member_id={user_id}")
+        invites = delete_member(db, user)
+    _audit_user(db, "SCIM_USER_DELETE", org_id, token_id, email, client_ip, f"member_id={user_id}{invites}")
 
 
 # ---------------------------------------------------------------------------

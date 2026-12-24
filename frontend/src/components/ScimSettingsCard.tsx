@@ -97,6 +97,14 @@ export default function ScimSettingsCard({ notify }: { notify: Notify }) {
             <p className="zq-saml-problem">Turn on SAML or OIDC above too: provisioned users have no password, so they can sign in only through single sign-on.</p>
           )}
 
+          {settings.jit_enabled && settings.tokens.length > 0 && (
+            <p className="zq-saml-problem">
+              Once your identity provider adds your users, turn off Auto-provision (JIT) in the single sign-on settings
+              above. Otherwise someone whose sign-in email differs from the username sent here gets a second account, which
+              your identity provider can&apos;t deactivate.
+            </p>
+          )}
+
           <ul className="zq-scim-tokens" aria-label="SCIM tokens">
             {settings.tokens.map((token) => (
               <li key={token.id}>
@@ -107,6 +115,9 @@ export default function ScimSettingsCard({ notify }: { notify: Notify }) {
                     {token.created_by ? ` by ${token.created_by}` : ''} ·{' '}
                     {token.last_used_at ? `last used ${new Date(token.last_used_at).toLocaleString()}` : 'not used yet'}
                   </span>
+                  {!token.creator_is_admin && (
+                    <span className="zq-scim-warning">Its creator is no longer an admin here. Replace this token in case they kept it.</span>
+                  )}
                 </div>
                 <button type="button" className="btn btn-secondary zq-saml-copy" disabled={busy} onClick={() => revoke(token)}
                   aria-label={`Revoke the token ending in ${token.hint}`}>

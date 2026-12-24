@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.core.security import get_password_hash
 from app.db.models import UserDB
 from app.services.audit import record_audit_event
+from app.services.org_admin_service import follow_changed_email
 from app.services.organizations import ensure_organization
 from app.services.plans import require_room_for_user
 
@@ -83,6 +84,7 @@ def sign_in_sso_identity(
         if matched_by_subject and user.email != email:
             email_conflict = db.query(UserDB).filter(UserDB.email == email, UserDB.id != user.id).first()
             if email_conflict is None:
+                follow_changed_email(db, org_id, user.email, email)
                 user.email = email
                 dirty_user = True
         if dirty_user:
