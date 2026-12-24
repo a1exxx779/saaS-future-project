@@ -35,6 +35,7 @@ from app.services.investigation_evidence import InvestigationBudget
 from app.services.observability_context_service import (
     fetch_pod_observability_context,
     is_observability_context_enabled,
+    with_observability,
 )
 from app.services.organizations import require_org_id
 from app.services.remediation_policy import evaluate_and_queue_remediation, lock_cluster, record_incident_event
@@ -239,11 +240,6 @@ async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None
                     namespace=p_ns,
                     pod_name=p_name,
                 )
-                for ann in obs_ctx.get("event_annotations") or []:
-                    p_events.append(ann)
-                loki_tail = obs_ctx.get("loki_log_tail") or ""
-                if loki_tail:
-                    p_logs = f"{p_logs}\n{loki_tail}".strip()[-2000:] if p_logs else loki_tail
 
             if not diag and is_custom_ai_ready(org_id=org_id):
                 try:
@@ -268,6 +264,7 @@ async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None
                     diag = None
 
             if not diag:
+                known_logs, known_events = with_observability(p_logs, p_events, obs_ctx)
                 diag = diagnose_pod_issue(
                     pod_name=p_name,
                     namespace=p_ns,
@@ -275,8 +272,8 @@ async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None
                     last_reason=p_reason,
                     message=p_msg,
                     container_name=p_container,
-                    log_tail=p_logs,
-                    recent_events=p_events,
+                    log_tail=known_logs,
+                    recent_events=known_events,
                     deployments=deployments,
                     restart_count=p_restarts,
                     image=iss_dict.get("image"),

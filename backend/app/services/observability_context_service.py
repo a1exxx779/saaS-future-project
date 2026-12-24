@@ -520,6 +520,19 @@ async def fetch_pod_observability_context(
     }
 
 
+def with_observability(
+    log_tail: Optional[str], events: list[str], context: Optional[dict[str, Any]]
+) -> tuple[Optional[str], list[str]]:
+    """The pod's log and events with what Loki and Prometheus add, for the built-in diagnosis, which reads only those two.
+    The AI gets the pod's own and the context's `prompt_block` instead: with both, it would read the same lines twice."""
+    if not context:
+        return log_tail, events
+    loki = context.get("loki_log_tail") or ""
+    if loki:
+        log_tail = f"{log_tail}\n{loki}".strip()[-2000:] if log_tail else loki
+    return log_tail, [*events, *(context.get("event_annotations") or [])]
+
+
 async def verify_observability_connections(
     *,
     org_id: Optional[str] = None,

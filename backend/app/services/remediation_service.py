@@ -31,6 +31,7 @@ from app.services.investigation_evidence import InvestigationBudget
 from app.services.observability_context_service import (
     fetch_pod_observability_context,
     is_observability_context_enabled,
+    with_observability,
 )
 from app.services.remediation_policy import (
     canonicalize_action,
@@ -544,11 +545,6 @@ async def run_autonomous_ai_cluster_scan_service(
                 namespace=p_ns,
                 pod_name=p_name,
             )
-            for ann in obs_ctx.get("event_annotations") or []:
-                p_events.append(ann)
-            loki_tail = obs_ctx.get("loki_log_tail") or ""
-            if loki_tail:
-                p_logs = f"{p_logs}\n{loki_tail}".strip()[-2000:] if p_logs else loki_tail
 
         diag = None
         if is_custom_ai_ready(org_id=user.org_id):
@@ -573,6 +569,7 @@ async def run_autonomous_ai_cluster_scan_service(
                 diag = None
 
         if not diag:
+            known_logs, known_events = with_observability(p_logs, p_events, obs_ctx)
             diag = diagnose_pod_issue(
                 pod_name=p_name,
                 namespace=p_ns,
@@ -580,8 +577,8 @@ async def run_autonomous_ai_cluster_scan_service(
                 last_reason=p_reason,
                 message=p_msg,
                 container_name=p_container,
-                log_tail=p_logs,
-                recent_events=p_events,
+                log_tail=known_logs,
+                recent_events=known_events,
                 deployments=reported_deployments,
                 restart_count=p_restarts or 0,
                 image=iss.get("image"),
