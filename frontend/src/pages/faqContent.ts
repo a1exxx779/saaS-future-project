@@ -1,0 +1,454 @@
+// The questions and answers on the FAQ & Security page. Every statement here is about what the app does today: when
+// behaviour changes, change the answer with it. `__tests__/faqContent.test.jsx` compares the numbers with the server.
+//
+// Text may use **bold** and `code`; nothing else is formatted.
+import { helmInstallCommand, standaloneAgentCommand, tokenSecretCommand } from '../utils/agentInstall';
+
+export type FaqCategoryId =
+  | 'getting-started'
+  | 'security'
+  | 'accounts'
+  | 'self-healing'
+  | 'connectivity'
+  | 'finops'
+  | 'ai-copilot';
+
+export interface FaqEntry {
+  id: string;
+  category: FaqCategoryId;
+  question: string;
+  /** Extra words the search finds the question by. */
+  tags: string[];
+  answer: string;
+  bulletPoints?: string[];
+  steps?: { title: string; code: string }[];
+  tip?: string;
+}
+
+/** Each category's badge text and the palette colour (`--rgb-*`, `--color-*`) it is drawn in. */
+export const FAQ_CATEGORIES: Record<FaqCategoryId, { label: string; color: string }> = {
+  'getting-started': { label: '🚀 Getting Started', color: 'blue' },
+  security: { label: '🔒 Security & RBAC', color: 'emerald' },
+  accounts: { label: '👥 Accounts & Plans', color: 'sky' },
+  'self-healing': { label: '⚡ Self-Healing', color: 'amber' },
+  connectivity: { label: '🌐 Connectivity', color: 'violet' },
+  finops: { label: '💰 Costs & Reports', color: 'emerald' },
+  'ai-copilot': { label: '🤖 AI Copilot', color: 'pink' },
+};
+
+const EXAMPLE_URL = 'https://your-zelqora.example';
+const EXAMPLE_SIGNING_KEY = '<key shown by Connect Cluster>';
+
+export const FAQ_DATA: FaqEntry[] = [
+  // GETTING STARTED
+  {
+    id: 'connect-first-cluster',
+    category: 'getting-started',
+    question: 'How do I connect my first Kubernetes cluster?',
+    tags: ['quickstart', 'helm', 'agent', 'yaml', 'connect', 'setup', 'install', 'eks', 'aks', 'gke', 'kind'],
+    answer:
+      'On the **Clusters** page, click **+ Connect Cluster**, name the cluster and register it. ZELQORA then shows a token and the install commands, already filled in with your address, cluster and signing key. Run those. The commands below are the same ones with example values, so you can see what they do first.',
+    steps: [
+      {
+        title: 'Read-only (the default): watches and diagnoses, changes nothing',
+        code: `${tokenSecretCommand()}\n${helmInstallCommand({ saasUrl: EXAMPLE_URL, clusterName: 'My-Cluster', profile: 'readonly', multiline: true })}`,
+      },
+      {
+        title: 'With fixes, only in the namespaces you list (create the Secret as above first)',
+        code: helmInstallCommand({
+          saasUrl: EXAMPLE_URL,
+          clusterName: 'My-Cluster',
+          profile: 'remediation-namespaced',
+          namespaces: ['payments', 'web'],
+          actionSigningPublicKey: EXAMPLE_SIGNING_KEY,
+          multiline: true,
+        }),
+      },
+      {
+        title: 'Trying ZELQORA on your own computer: the agent as a script (needs python3 and kubectl)',
+        code: standaloneAgentCommand({ saasUrl: 'http://127.0.0.1:8000', clusterName: 'My-Cluster' }),
+      },
+    ],
+    tip: 'You paste the token at a hidden prompt, so it stays out of your shell history. The cluster fills in as soon as the agent sends its first report. The script runs with the permissions of your own kubeconfig.',
+  },
+  {
+    id: 'demo-sandbox',
+    category: 'getting-started',
+    question: 'Can I try ZELQORA without a Kubernetes cluster?',
+    tags: ['demo', 'sandbox', 'testing', 'simulation', 'mock', 'trial'],
+    answer:
+      'Yes. On the **Clusters** page, click **+ Connect Cluster**, choose **Demo Sandbox**, then **Launch Demo Cluster**. You get a made-up cluster with nodes, failing pods and diagnoses to explore.',
+    tip: 'Everything in a demo cluster is simulated, including the fixes. Demo clusters don’t count toward your plan’s limits.',
+  },
+  {
+    id: '3d-galaxy-navigation',
+    category: 'getting-started',
+    question: 'How do I use the 3D view of my clusters?',
+    tags: ['3d', 'galaxy', 'universe', 'controls', 'orbit', 'navigation', 'search', 'showcase'],
+    answer:
+      'Open **3D Showcase** in the sidebar. It starts as a flat orbit; the **3D Starfield** button switches to the 3D view.',
+    bulletPoints: [
+      '**Turn the view:** click and drag anywhere in the 3D view.',
+      '**Hold a planet still:** point at one and the movement stops, so it is easy to click.',
+      '**Open a cluster:** click its planet or its name.',
+      '**Find a cluster:** use the search box at the top, or the buttons that show only critical, warning, healthy or offline clusters.',
+      '**Start over:** **Reset** puts back the camera, the filter and the zoom.',
+    ],
+  },
+  {
+    id: 'health-colors',
+    category: 'getting-started',
+    question: 'What do the cluster colors mean?',
+    tags: ['status', 'colors', 'health', 'warning', 'critical', 'healthy', 'offline', 'green', 'amber', 'red', 'grey'],
+    answer: 'The color comes from the number of failing pods in the agent’s latest report, and from how long ago that report came:',
+    bulletPoints: [
+      '🟢 **Healthy (green):** no failing pods.',
+      '🟡 **Warning (amber):** 1 to 3 failing pods, or no report for more than 45 seconds.',
+      '🔴 **Critical (red):** 4 or more failing pods. The 3D view and the status filters already count 3 as critical.',
+      '⚪ **Offline (grey):** no report for 90 seconds or more.',
+    ],
+    tip: 'A node that isn’t ready shows in the cluster’s node count and on the Nodes page. By itself it doesn’t change the color.',
+  },
+
+  // SECURITY
+  {
+    id: 'rce-and-security',
+    category: 'security',
+    question: 'Can ZELQORA run commands in my cluster (Remote Code Execution)?',
+    tags: ['security', 'rce', 'backdoor', 'ciso', 'infosec', 'whitelist', 'allowlist', 'exec', 'shell', 'terminal'],
+    answer:
+      '**No.** There is no way to send the agent a command, a script or a `kubectl exec`. It knows a fixed list of changes and refuses everything else. With the default read-only install it can’t make even these:',
+    bulletPoints: [
+      '**Restart** a workload, the way `kubectl rollout restart` does.',
+      '**Raise the memory limit** of a container that ran out of memory.',
+      '**Roll back** a workload to its previous version.',
+      '**Delete a pod**, only when a Deployment, StatefulSet or DaemonSet will replace it.',
+      '**Clear the finalizers** of a pod that is stuck deleting.',
+      '**Restart the cluster’s DNS (CoreDNS)**, or **change the number of copies** in a runbook. Both are off until an admin allows them for the cluster.',
+    ],
+    tip: 'The Terminal in the header is a simulated console: it answers from the agent’s latest report and runs nothing in your cluster.',
+  },
+  {
+    id: 'signed-fixes',
+    category: 'security',
+    question: 'What stops somebody else from sending fixes to my agent?',
+    tags: ['signature', 'ed25519', 'signed', 'key', 'replay', 'token', 'tls', 'https'],
+    answer:
+      'Every fix is signed by the ZELQORA server, and the agent checks the signature before it does anything. The private key is kept outside the database, so a stolen copy of the database isn’t enough to change a cluster. The agent refuses a fix that:',
+    bulletPoints: [
+      'isn’t signed with the key you installed the agent with;',
+      'was made for another cluster’s token;',
+      'has expired (after 15 minutes, unless the operator of your ZELQORA server changed it);',
+      'was already used once.',
+    ],
+    tip: 'An agent installed without the key still reports, but runs no fixes. An admin can replace a cluster’s token at any time; the old one stops working at once.',
+  },
+  {
+    id: 'secrets-and-pii',
+    category: 'security',
+    question: 'What does the agent read and send? Can it see our Secrets?',
+    tags: ['secrets', 'privacy', 'pii', 'gdpr', 'rbac', 'configmaps', 'logs', 'permissions', 'data', 'masking', 'redaction'],
+    answer:
+      '**The Helm chart gives the agent no permission to read Kubernetes Secrets.** It can’t open volumes or databases either. This is what it works with:',
+    bulletPoints: [
+      '**Sent:** the names, status, images and resource numbers of nodes, pods, workloads, namespaces and storage claims, plus the results of the security checks.',
+      '**Sent for failing pods only:** their latest events and up to 35 lines of the failing container’s log. In the log, passwords and tokens in common forms, such as `password=…` or `Bearer …`, are masked before it leaves the cluster.',
+      '**Never sent:** the contents of ConfigMaps. The agent makes a SHA-256 fingerprint of them in the cluster and sends only that, to notice changes.',
+    ],
+    tip: 'Masking recognizes common patterns, not every secret: a password inside a JSON log line, for example, can get through. The safest rule is still not to write secrets to logs.',
+  },
+  {
+    id: 'outbound-vs-inbound',
+    category: 'security',
+    question: 'Do I have to open a port for ZELQORA?',
+    tags: ['egress', 'inbound', 'outbound', 'firewall', 'ports', 'vpn', 'nat'],
+    answer:
+      'No. The agent makes the connection, from your cluster to ZELQORA over HTTPS. It sends a report every 30 seconds (every 15 as a script) and gets any fix waiting for it in the reply. Nothing in your cluster listens for connections from ZELQORA, and ZELQORA doesn’t need the address of your cluster.',
+  },
+  {
+    id: 'data-protection',
+    category: 'security',
+    question: 'Who can see our data in ZELQORA, and how is it stored?',
+    tags: ['tenant', 'isolation', 'encryption', 'bcrypt', 'retention', 'organization', 'storage', 'privacy'],
+    answer: 'Only the members of your organization, and the people who operate the ZELQORA server.',
+    bulletPoints: [
+      '**Separate organizations:** every cluster, incident and setting belongs to one organization. Another organization’s users are told it doesn’t exist.',
+      '**Encrypted in the database:** the keys and tokens you save, such as AI keys, webhook addresses, single sign-on secrets and two-factor secrets.',
+      '**Never stored readable:** your password and your agents’ tokens. Only hashes of them are kept.',
+      '**Kept for a week:** the CPU and memory history is deleted after 7 days.',
+    ],
+  },
+  {
+    id: 'audit-log',
+    category: 'security',
+    question: 'What is in the audit log, and can somebody change it?',
+    tags: ['audit', 'siem', 'splunk', 'export', 'hash', 'chain', 'tamper', 'compliance', 'webhook'],
+    answer:
+      'It records sign-ins, changes to members, clusters and settings, and every fix that was asked for, approved, rejected or run: who, what, when and from which address.',
+    bulletPoints: [
+      '**Protected:** the database refuses to change or delete entries, and each entry is chained to the one before it. Editing one breaks the chain, and the whole chain is checked every day.',
+      '**Check it yourself:** the **Audit Log** page verifies the chain when you ask.',
+      '**Send it on:** admins can export it to Splunk or to a signed webhook, on the same page.',
+    ],
+  },
+  {
+    id: 'security-checks',
+    category: 'security',
+    question: 'What do the security checks look for?',
+    tags: ['pod security standards', 'cis', 'nsa', 'trivy', 'vulnerabilities', 'cve', 'score', 'privileged', 'posture'],
+    answer: 'The **Security** button in the header opens the results for your clusters, with a score from 0 to 100.',
+    bulletPoints: [
+      '**Built in:** four checks from the Kubernetes Pod Security Standards (privileged containers, the node’s network, the node’s processes, running as root) and two good practices (resource limits, fixed image versions).',
+      '**With Trivy Operator in your cluster:** vulnerable images, failed configuration checks and its compliance reports, such as the CIS benchmark, are shown too.',
+    ],
+    tip: 'The built-in checks are not a CIS benchmark or a full audit. The installed agent never starts a scan itself; it reads the results Trivy Operator already has.',
+  },
+  {
+    id: 'verify-agent',
+    category: 'security',
+    question: 'How do I check that the agent I install is genuine?',
+    tags: ['cosign', 'sbom', 'supply chain', 'signature', 'image', 'provenance', 'sigstore'],
+    answer:
+      'Every released image and Helm chart is signed. Check one with `cosign` before you install it, with your version in place of `<version>`. The images also carry a list of their contents (SBOM) and a record of how they were built.',
+    steps: [
+      {
+        title: 'Verify the agent image',
+        code: [
+          'cosign verify ghcr.io/a1exxx779/saas-future-project/agent:<version> \\',
+          "  --certificate-identity-regexp '^https://github.com/a1exxx779/saaS-future-project/' \\",
+          '  --certificate-oidc-issuer https://token.actions.githubusercontent.com',
+        ].join('\n'),
+      },
+    ],
+    tip: 'The agent’s container runs as a normal user, with a read-only file system and no extra privileges.',
+  },
+
+  // ACCOUNTS
+  {
+    id: 'team-and-roles',
+    category: 'accounts',
+    question: 'How do I add my team, and what may each person do?',
+    tags: ['invite', 'users', 'roles', 'viewer', 'operator', 'admin', 'members', 'rbac', 'team'],
+    answer: 'An admin invites people on the **Organization** page, by email or with an invite token to pass on. Each person has one of three roles:',
+    bulletPoints: [
+      '**Viewer:** sees everything in the organization except the admin settings, and changes nothing.',
+      '**Operator:** also connects clusters, runs and approves fixes, and runs runbooks.',
+      '**Admin:** also manages members, sign-in, AI, alerts, runbooks and each cluster’s fix rules.',
+    ],
+  },
+  {
+    id: 'sign-in-options',
+    category: 'accounts',
+    question: 'Can we use two-factor or single sign-on?',
+    tags: ['mfa', '2fa', 'totp', 'sso', 'saml', 'oidc', 'scim', 'okta', 'entra', 'login', 'provisioning'],
+    answer: 'Yes, both:',
+    bulletPoints: [
+      '**Two-factor:** turn it on under **Settings** with an authenticator app. Admins can require it for everybody who signs in with a password.',
+      '**Single sign-on:** admins connect an OpenID Connect or SAML 2.0 identity provider on the **Organization** page.',
+      '**Automatic accounts (SCIM 2.0):** your identity provider can create, update and suspend users. It doesn’t set roles or groups; an admin does that in ZELQORA.',
+    ],
+  },
+  {
+    id: 'password-help',
+    category: 'accounts',
+    question: 'How do I change or reset my password?',
+    tags: ['forgot', 'password', 'reset', 'email', 'change', 'lockout', 'locked'],
+    answer:
+      'To change it, open **Settings**. If you forgot it, use **Forgot password?** when you sign in: you get an email with a link that works once, for an hour. Either way, your other devices are signed out. Passwords need at least 12 characters.',
+    tip: 'No email? Your ZELQORA server may have no mail service set up, or your account may use single sign-on. Ask your admin.',
+  },
+  {
+    id: 'plan-limits',
+    category: 'accounts',
+    question: 'What are the limits of each plan?',
+    tags: ['plan', 'free', 'pro', 'enterprise', 'limits', 'nodes', 'clusters', 'users', 'price', 'billing'],
+    answer: 'Admins see their plan and how much of it is used on the **Organization** page.',
+    bulletPoints: [
+      '**Free:** 1 cluster, 10 nodes, 3 users.',
+      '**Pro:** 10 clusters, 50 nodes, 25 users.',
+      '**Enterprise:** no limits.',
+    ],
+    tip: 'Nodes are counted across all your clusters. Reaching a limit never disconnects anything: a cluster that grows past it is still monitored, but you can’t connect another. To change plan, ask whoever runs your ZELQORA server.',
+  },
+
+  // SELF-HEALING
+  {
+    id: 'self-healing-tailored-scenarios',
+    category: 'self-healing',
+    question: 'Which errors does Self-Heal fix, and what does it do for each?',
+    tags: ['scenarios', 'oom', 'exit 137', 'imagepullbackoff', 'finalizers', 'terminating', 'pending', 'crashloop', 'self-healing'],
+    answer:
+      'Every failing pod shows what is wrong and what the button will do before you click. Where no automatic fix would help, the button is disabled and ZELQORA says what to do instead:',
+    bulletPoints: [
+      '💥 **Out of memory (OOMKilled):** raises the memory limit of the crashing container by 50%, and by at least 256 MB, then replaces the pods. If that already happened twice in 24 hours, it stops and says so: that usually means a memory leak.',
+      '🚫 **Image can’t be downloaded (ImagePullBackOff / ErrImagePull):** rolls back to the previous version. If the registry refuses the login, or there is no earlier version, it tells you to fix the image or pull secret instead.',
+      '🔄 **Crash loop after a new version:** when the new version crashes while older copies still run, rolls back to the previous version.',
+      '🔁 **Other crash loops:** offers a restart, and says plainly that it only helps if the cause was temporary. The last error from the logs is shown.',
+      '🧟 **Stuck deleting (Terminating):** clears the pod’s finalizers, after asking you to confirm. When ZELQORA proposes this one itself, it always waits for approval.',
+      '✋ **No automatic fix:** waiting for a node (Pending), a missing secret or config map, failing health checks, a lost node, and pods that don’t belong to a Deployment, StatefulSet or DaemonSet. A restart can’t fix these, so ZELQORA shows the cause and a command to start from.',
+    ],
+  },
+  {
+    id: 'approvals',
+    category: 'self-healing',
+    question: 'Does ZELQORA ever change my cluster on its own?',
+    tags: ['approval', 'approve', 'auto', 'automatic', 'policy', 'dry run', 'slack', 'permissions', 'readonly'],
+    answer:
+      '**Not unless you set it up that way.** A new agent is read-only. Once you give it permission to fix things, an admin chooses the rules for each cluster on the **Approvals** page:',
+    bulletPoints: [
+      '**No rules saved yet:** a fix an operator clicks runs directly. A fix ZELQORA proposes waits for approval.',
+      '**approve:** every fix waits for approval, clicked ones too.',
+      '**auto:** fixes run without waiting. Clearing finalizers and runbooks that ZELQORA proposes still wait.',
+      '**off:** no fixes at all.',
+      '**Before you approve:** the page shows what would change, what your users would notice, how it can be undone, and the result of a dry run that Kubernetes checks without changing anything.',
+    ],
+    tip: 'ZELQORA proposes fixes by itself only when your organization has its own AI connected and Auto-Heal is on (Settings). The rules also limit which fixes and namespaces are allowed, and how many run in an hour (6 by default). A fix nobody approves within 24 hours expires.',
+  },
+  {
+    id: 'self-healing-cluster-safety',
+    category: 'self-healing',
+    question: 'Could a fix cause downtime?',
+    tags: ['safety', 'pdb', 'rolling restart', 'downtime', 'rbac', 'idempotency', 'guardrails', 'blast-radius', 'undo', 'rollback'],
+    answer: '**It can, for an app that runs a single copy**, and ZELQORA tells you which case applies before you click:',
+    bulletPoints: [
+      '**Two or more ready copies:** with the usual rolling update, the others keep serving while each pod is replaced.',
+      '**A single copy:** requests in progress can fail during the swap, and if the new copy doesn’t start, the app is down until the change is undone.',
+      '**The `Recreate` strategy:** Kubernetes stops every copy before starting new ones, so there is always a short outage.',
+      '**If it goes wrong:** when the new pods of a restart or a memory raise don’t become ready in time, the agent undoes the change. It doesn’t undo a rollback, a deleted pod or cleared finalizers.',
+      '**One at a time:** only one fix can be open per workload, so clicking twice doesn’t run it twice.',
+      '**Off limits:** `kube-system` and the other system namespaces, unless an admin lists them. The Helm chart gives the agent no permission to delete namespaces, workloads or storage.',
+    ],
+    tip: 'After a fix, ZELQORA watches the workload for 15 minutes and tells you if the error comes back.',
+  },
+  {
+    id: 'runbooks',
+    category: 'self-healing',
+    question: 'Can we define our own fixes?',
+    tags: ['runbook', 'custom', 'steps', 'scale', 'playbook', 'automation'],
+    answer:
+      'Yes, with **Runbooks**. An admin builds one from up to 10 steps: restart, roll back, raise memory, change the number of copies, delete the pod, wait, or check that the pods are healthy. No step can run a command of your own.',
+    bulletPoints: [
+      '**Same rules as any fix:** the cluster’s approval rules, permissions and limits apply, and the run stops at the first step that fails.',
+      '**Linked to an error:** a runbook can be proposed instead of the built-in fix, for example for every out-of-memory error. A proposed runbook always waits for approval.',
+    ],
+    tip: 'Changing the number of copies is off until an admin allows it for the cluster on the Approvals page.',
+  },
+  {
+    id: 'self-healing-deterministic-engine',
+    category: 'self-healing',
+    question: 'How does ZELQORA find the cause without an external AI?',
+    tags: ['deterministic', 'exitcode', 'kubelet', 'accuracy', 'offline', 'rules', 'detection'],
+    answer:
+      'Kubernetes records why a container failed, such as `OOMKilled` with exit code `137`, or `ImagePullBackOff`. ZELQORA’s built-in rules read that status, the pod’s events, its last log lines and the state of the rollout. An optional AI model can add a deeper explanation, but these rules always choose the fix.',
+  },
+  {
+    id: 'gitops-argocd-drift',
+    category: 'self-healing',
+    question: 'Does ZELQORA work with GitOps tools like Argo CD or Flux?',
+    tags: ['gitops', 'argocd', 'flux', 'drift', 'sync', 'git'],
+    answer: 'It shows where your clusters differ from Git. It doesn’t change your repository or apply it for you.',
+    bulletPoints: [
+      '**Drift:** the **GitOps Drift** page compares the images and the number of copies that are running with the manifests in the repository you connect. It also lists failing pods and recent changes to workloads.',
+      '**Getting back to Git:** each difference comes with a command to copy and run yourself.',
+      '**Argo CD and Flux:** connect them on the same page to see the sync status of your applications.',
+    ],
+    tip: 'A fix from ZELQORA changes the running cluster, not Git. Put the same change in your repository, or Argo CD or Flux may set it back.',
+  },
+
+  // CONNECTIVITY
+  {
+    id: 'airgapped-proxies',
+    category: 'connectivity',
+    question: 'Does it work with private, on-premises or air-gapped clusters?',
+    tags: ['airgap', 'air-gapped', 'proxy', 'on-prem', 'bare-metal', 'vpc', 'nat', 'private', 'kubeconfig'],
+    answer: 'It works with any cluster that can reach your ZELQORA address over HTTPS, wherever it runs.',
+    bulletPoints: [
+      '**Private and on-premises:** yes. Outgoing HTTPS is enough, also from behind NAT.',
+      '**Fully air-gapped:** no, not while the cluster has no route to the ZELQORA server.',
+      '**Company proxy:** the agent run as a script follows `HTTPS_PROXY`. The Helm chart has no proxy setting yet.',
+      '**Kubeconfig instead of the agent:** only where the operator of the ZELQORA server allows it, and read-only. ZELQORA doesn’t keep cluster credentials otherwise.',
+    ],
+  },
+  {
+    id: 'agent-disconnect-sentinel',
+    category: 'connectivity',
+    question: 'What happens if the agent stops or loses its connection?',
+    tags: ['disconnect', 'offline', 'heartbeat', 'alert', 'timeout', 'troubleshoot'],
+    answer:
+      'After 45 seconds without a report the cluster turns amber, and from 90 seconds it is shown as **Offline**. ZELQORA then alerts the destinations that asked for it. Your apps aren’t affected, and the cluster comes back by itself with the next report.',
+    steps: [
+      {
+        title: 'Check the agent (installed with Helm)',
+        code: 'kubectl -n zelqora-system get pods\nkubectl -n zelqora-system logs deployment/zelqora-agent --tail=50',
+      },
+    ],
+  },
+  {
+    id: 'alert-destinations',
+    category: 'connectivity',
+    question: 'Where can ZELQORA send alerts?',
+    tags: ['alerts', 'slack', 'teams', 'discord', 'webhook', 'email', 'notifications'],
+    answer:
+      'To Slack, Microsoft Teams, Discord, email, or your own signed webhook. Admins add destinations on the **Alerts** page and choose, for each one, the clusters, the lowest severity, and whether it gets new incidents, offline agents or both.',
+    tip: 'The same alert is sent at most once every 5 minutes. Email needs a mail service on the ZELQORA server.',
+  },
+
+  // COSTS & REPORTS
+  {
+    id: 'finops-cost-calculation',
+    category: 'finops',
+    question: 'How is wasted cloud spend worked out?',
+    tags: ['finops', 'cost', 'savings', 'cpu', 'memory', 'pricing', 'idle', 'pvc', 'opencost', 'metrics-server'],
+    answer: 'It is an estimate from each cluster’s latest report, not your cloud bill:',
+    bulletPoints: [
+      '**CPU and memory:** a namespace is listed when it asks for more than twice what it uses. The difference is priced per month.',
+      '**Storage:** volume claims that no pod uses, or that never got a volume, are listed with their monthly cost.',
+      '**Prices:** list prices for AWS, Azure and Google Cloud. An admin can switch on live prices, or connect OpenCost for your own rates.',
+    ],
+    tip: 'Usage comes from metrics-server. Without it in the cluster, ZELQORA doesn’t guess: it skips those namespaces and says how many.',
+  },
+  {
+    id: 'executive-sla-reporting',
+    category: 'finops',
+    question: 'How is the incident-free time in reports computed?',
+    tags: ['sla', 'uptime', 'incident-free', 'executive', 'report', 'mttr'],
+    answer:
+      'Incident-free time is the share of the last 30 days (or the time since a cluster was added, if shorter) during which the cluster had no open pod incident. Overlapping incidents are counted once, and incidents without a recorded resolve time are reported separately instead of guessed. It measures pod incidents only and is not an SLA. MTTR averages only incidents with both a start and a resolve time; with none, reports show N/A.',
+  },
+
+  // AI
+  {
+    id: 'ai-copilot-model',
+    category: 'ai-copilot',
+    question: 'Which AI models does ZELQORA use?',
+    tags: ['claude', 'anthropic', 'openai', 'azure', 'groq', 'ollama', 'llm', 'copilot', 'models', 'api key'],
+    answer:
+      'The one your organization chooses, with your own API key (**Settings > Bring Your Own AI**): **Claude** (Anthropic), **OpenAI**, **Azure OpenAI**, **Groq**, your own **Ollama** server, or any OpenAI-compatible service such as Mistral, DeepSeek or OpenRouter. The provider bills your key for the usage. Without a key, or when the provider fails, ZELQORA answers with its built-in rules, which need no external service.',
+    tip: 'The ZELQORA server calls the model, so an Ollama server needs a public https address, unless whoever runs your ZELQORA server allows a local one.',
+  },
+  {
+    id: 'ai-role',
+    category: 'ai-copilot',
+    question: 'What is the AI allowed to do?',
+    tags: ['ai', 'investigation', 'hallucination', 'lookups', 'autonomous', 'diagnosis', 'tools'],
+    answer: 'It explains. It never chooses or runs a fix:',
+    bulletPoints: [
+      '**Diagnosis:** it names the likely cause of a failure. The fix comes from ZELQORA’s own rules and follows your approval rules.',
+      '**Look things up before diagnosing** (off by default, in **Settings**): it may first look at recent changes, other pods, nodes, past incidents, and your logs and metrics when Loki or Prometheus is connected. These lookups are read-only, limited to that cluster, at most 5 per diagnosis, and listed on the issue.',
+      '**Copilot chat:** it answers questions about your clusters. AI answers can be wrong, so check a command before you run it.',
+    ],
+  },
+  {
+    id: 'ai-privacy-and-logs',
+    category: 'ai-copilot',
+    question: 'What is sent to the AI provider?',
+    tags: ['ai', 'copilot', 'privacy', 'telemetry', 'rca', 'llm', 'logs', 'loki', 'prometheus', 'redaction'],
+    answer: 'Nothing, until your organization connects one. After that, only the provider you chose receives:',
+    bulletPoints: [
+      '**For a diagnosis:** the failing pod’s name, namespace, status and error, its latest events, and its last log lines, with common forms of passwords and tokens masked by the agent.',
+      '**With Prometheus or Loki connected:** the pod’s CPU, memory and restart numbers, and its recent log lines from Loki. Those lines are sent as Loki stores them, without masking.',
+      '**In the chat:** what you type, your clusters’ names and status, and the names of failing pods.',
+    ],
+    tip: 'You don’t need an AI provider: finding failures, explaining them with the built-in rules and fixing them all work without one.',
+  },
+];
