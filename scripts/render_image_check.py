@@ -106,6 +106,8 @@ def main() -> None:
     expect("the website opens", status == 200 and '<div id="root">' in body, body[:300])
     expect("a page opens from its own address", call("/clusters", Accept="text/html") == (status, body))
     expect("an unknown API address answers JSON", call("/api/v1/nothing") == (404, '{"detail":"Not Found"}'))
+    refused = call("/api/v1/auth/register", body={"email": "stranger@example.com", "password": "Correct-Horse-31!"})
+    expect("nobody signs up without an invite", refused[0] == 403 and "by invitation only" in refused[1], refused)
     state = json.loads(call("/api/v1/system/status")[1])
     expect("the background work runs", state["poller"] == "running" and state["ready"], state)
     manifest = json.loads((Path(__file__).resolve().parents[1] / ".github/release-please-manifest.json").read_text())

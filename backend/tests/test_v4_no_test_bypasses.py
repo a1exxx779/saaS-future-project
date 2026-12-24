@@ -75,7 +75,7 @@ def test_environment_test_gets_production_protections(monkeypatch):
 
     monkeypatch.setenv("ENVIRONMENT", "test")
     monkeypatch.delenv("API_DOCS_ENABLED", raising=False)
-    assert get_auth_options() == {"demo_login": False}
+    assert get_auth_options() == {"demo_login": False, "invite_only": False}
     assert _api_docs_enabled() is False
     try:
         validate_jwt_secret_config("test", DEFAULT_DEV_SECRET)

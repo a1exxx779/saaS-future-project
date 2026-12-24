@@ -38,13 +38,17 @@ export default function AuthModal({ onClose, onAuthSuccess, emailLink = null }) 
   const [mfaCode, setMfaCode] = useState('');
   // The demo admin uses fixed, public credentials: only offer it when the backend runs in development.
   const [demoLoginEnabled, setDemoLoginEnabled] = useState(false);
+  // Signing up needs an invite (SIGNUP_INVITE_ONLY). The server enforces it; the form only says so.
+  const [inviteOnly, setInviteOnly] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     apiFetch('/api/v1/auth/options')
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (!cancelled) setDemoLoginEnabled(data?.demo_login === true);
+        if (cancelled) return;
+        setDemoLoginEnabled(data?.demo_login === true);
+        setInviteOnly(data?.invite_only === true);
       })
       .catch(() => {
         if (!cancelled) setDemoLoginEnabled(false);
@@ -631,6 +635,12 @@ export default function AuthModal({ onClose, onAuthSuccess, emailLink = null }) 
           <p className="zq-auth-text">You were invited to an organization. Choose your name and password to join it.</p>
         )}
 
+        {inviteOnly && !invited && !isLogin && (
+          <p className="zq-auth-text">
+            Accounts here are by invitation only. Open the link in your invite email, or enter the token an admin gave you.
+          </p>
+        )}
+
         <form onSubmit={handleSubmit}>
           {!isLogin && (
             <>
@@ -647,13 +657,18 @@ export default function AuthModal({ onClose, onAuthSuccess, emailLink = null }) 
               </div>
               {!invited && (
                 <div className="form-group">
-                  <label className="form-label">Organization Invite Token <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(optional)</span></label>
+                  <label className="form-label" htmlFor="invite-token">
+                    Organization Invite Token{' '}
+                    {!inviteOnly && <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(optional)</span>}
+                  </label>
                   <input 
+                    id="invite-token"
                     type="text" 
                     className="form-input" 
-                    placeholder="zq_inv_... (leave blank for new org)" 
+                    placeholder={inviteOnly ? 'zq_inv_...' : 'zq_inv_... (leave blank for new org)'}
                     value={inviteToken}
                     onChange={(e) => setInviteToken(e.target.value)}
+                    required={inviteOnly}
                   />
                 </div>
               )}
