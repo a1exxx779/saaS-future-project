@@ -5,7 +5,6 @@ import { soundFx } from '../utils/audioFx';
 import Header from '../components/Header';
 import ScorecardModal from '../components/ScorecardModal';
 import SecurityAuditModal from '../components/SecurityAuditModal';
-import IncidentHistoryModal from '../components/IncidentHistoryModal';
 import DocsModal from '../components/DocsModal';
 import SplashScreenModal from '../components/SplashScreenModal';
 import InteractiveDemoShowcase from '../components/InteractiveDemoShowcase';
@@ -107,12 +106,6 @@ describe('migrated modals accessible dialog behavior', () => {
             }),
         });
       }
-      if (url === '/api/v1/incidents') {
-        return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve([]),
-        });
-      }
       if (String(url).startsWith('/api/v1/scorecard/')) {
         return Promise.resolve({
           ok: true,
@@ -140,7 +133,6 @@ describe('migrated modals accessible dialog behavior', () => {
   it.each([
     ['ScorecardModal', (onClose) => <ScorecardModal clusterId="c-1" onClose={onClose} />, /99\.5%/i],
     ['SecurityAuditModal', (onClose) => <SecurityAuditModal onClose={onClose} />, /100 \/ 100/i],
-    ['IncidentHistoryModal', (onClose) => <IncidentHistoryModal onClose={onClose} />, /Zero Active Incidents/i],
     ['DocsModal', (onClose) => <DocsModal onClose={onClose} />, /ZELQORA Setup/i],
     ['SplashScreenModal', (onClose) => <SplashScreenModal onClose={onClose} onOpenDocs={vi.fn()} onOpenPresentation={vi.fn()} />, /Welcome to ZELQORA/i],
     ['InteractiveDemoShowcase', (onClose) => <InteractiveDemoShowcase onClose={onClose} />, /Interactive Feature Demo/i],
@@ -171,12 +163,6 @@ describe('migrated modals accessible dialog behavior', () => {
       expect(screen.getByText(/100 \/ 100/i)).toBeInTheDocument();
     });
     u1();
-
-    const { unmount: u2 } = render(<IncidentHistoryModal onClose={vi.fn()} />);
-    await waitFor(() => {
-      expect(screen.getByText(/Zero Active Incidents/i)).toBeInTheDocument();
-    });
-    u2();
 
     const { unmount: u3 } = render(<ScorecardModal clusterId="prod-01" onClose={vi.fn()} />);
     await waitFor(() => {

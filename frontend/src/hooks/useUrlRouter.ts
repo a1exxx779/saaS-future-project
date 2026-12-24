@@ -99,6 +99,7 @@ export function useUrlRouter<TCluster extends IdentifiableCluster = ClusterOverv
       setActiveTab(nextTab);
       const nextParams = new URLSearchParams(searchParams);
       nextParams.delete('tab');
+      nextParams.delete('incident'); // names the open incident on the Incidents page: another page isn't about it
       stripOidcParams(nextParams);
       if (clusterId) {
         nextParams.set('cluster', clusterId);

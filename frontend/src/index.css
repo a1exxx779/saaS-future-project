@@ -2362,3 +2362,279 @@ select optgroup {
     height: 58px;
   }
 }
+
+/* Incidents page (v5 item 3): the list, its filters, and one incident with its timeline */
+.zq-inc-bar,
+.zq-inc-states,
+.zq-inc-badges,
+.zq-inc-owner,
+.zq-inc-active,
+.zq-inc-actions,
+.zq-inc-pager,
+.zq-inc-waiting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.zq-inc-bar {
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.zq-inc-bar .zq-page-title {
+  flex: 1 1 auto;
+  margin: 0;
+}
+
+.zq-inc-states .btn[aria-pressed="true"] {
+  border-color: var(--accent-blue);
+  background: rgba(var(--rgb-blue-500), 0.2);
+  color: var(--color-white);
+}
+
+.zq-inc-count {
+  margin-left: 6px;
+  color: var(--text-secondary);
+}
+
+.zq-inc-states .btn[aria-pressed="true"] .zq-inc-count {
+  color: var(--color-blue-100);
+}
+
+.zq-inc-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+}
+
+.zq-inc-filter {
+  min-width: 0;
+}
+
+.zq-inc-active {
+  margin: 12px 0 0;
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.zq-inc-filters + .zq-approvals-error,
+.zq-inc-active + .zq-approvals-error,
+.zq-inc-back + .zq-approvals-error {
+  margin-top: 12px;
+}
+
+.zq-inc-table td {
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.zq-inc-table tbody tr {
+  position: relative;
+}
+
+.zq-inc-table tbody tr:hover {
+  background: var(--surface-subtle);
+}
+
+/* The incident's link covers its row, so all of it opens the incident; the owner's button stays above it. */
+.zq-inc-link {
+  font-weight: 700;
+  color: var(--color-red-300);
+}
+
+.zq-inc-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.zq-inc-table .btn {
+  position: relative;
+  z-index: 1;
+}
+
+.zq-inc-muted {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.zq-inc-narrow {
+  display: none;
+}
+
+.zq-inc-btn-sm {
+  padding: 4px 10px;
+  font-size: 0.75rem;
+}
+
+.zq-inc-badges .badge {
+  white-space: nowrap;
+}
+
+.zq-inc-actions {
+  margin-top: 16px;
+}
+
+.zq-inc-pager {
+  justify-content: flex-end;
+  margin-top: 16px;
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+}
+
+.zq-inc-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 14px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--color-blue-300);
+}
+
+.zq-inc-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.zq-inc-title {
+  margin: 0;
+  font-size: 1.3rem;
+  color: var(--text-primary);
+}
+
+.zq-inc-pod {
+  margin: 4px 0 0;
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.zq-inc-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 14px;
+  margin: 18px 0;
+}
+
+.zq-inc-facts dt {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.zq-inc-facts dd {
+  margin: 3px 0 0;
+  font-size: 0.88rem;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.zq-inc-waiting {
+  padding: 10px 12px;
+  border: 1px solid rgba(var(--rgb-amber-500), 0.4);
+  border-radius: 8px;
+  font-size: 0.85rem;
+  color: var(--color-amber-300);
+}
+
+.zq-inc-section {
+  margin: 20px 0 6px;
+  font-size: 0.95rem;
+  color: var(--text-primary);
+}
+
+.zq-inc-text {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.55;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.zq-inc-mono {
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+}
+
+.zq-inc-timeline {
+  margin: 10px 0 0 5px;
+  padding: 0;
+  list-style: none;
+  border-left: 2px solid var(--border-strong);
+}
+
+.zq-inc-timeline li {
+  position: relative;
+  padding: 0 0 16px 20px;
+}
+
+.zq-inc-timeline li::before {
+  content: "";
+  position: absolute;
+  left: -6px;
+  top: 5px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--color-blue-400);
+}
+
+.zq-inc-timeline li.is-ok::before {
+  background: var(--color-emerald-400);
+}
+
+.zq-inc-timeline li.is-warn::before {
+  background: var(--color-amber-400);
+}
+
+.zq-inc-timeline li.is-bad::before {
+  background: var(--color-red-400);
+}
+
+.zq-inc-timeline p {
+  margin: 3px 0 0;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.zq-inc-event {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  font-size: 0.88rem;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.zq-inc-event time {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+@media (max-width: 767.98px) {
+  .zq-inc-wide {
+    display: none;
+  }
+
+  .zq-inc-narrow {
+    display: block;
+  }
+
+  .zq-inc-table th,
+  .zq-inc-table td {
+    padding: 10px 6px;
+  }
+
+  .zq-inc-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

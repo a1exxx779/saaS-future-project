@@ -7,7 +7,6 @@ import Header from './components/Header';
 import AiChatWindow from './components/AiChatWindow';
 import AppDialogs from './components/AppDialogs';
 import FleetSummaryBanner from './components/FleetSummaryBanner';
-import RecentIncidentsFeed from './components/RecentIncidentsFeed';
 import { hasOpenModal } from './components/Modal';
 import { useClusters } from './hooks/useClusters';
 import type { FleetCluster } from './hooks/useClusters';
@@ -36,6 +35,7 @@ const AuditPage = lazy(() => import('./pages/AuditPage'));
 const OrgAdminPage = lazy(() => import('./pages/OrgAdminPage'));
 const GitOpsPage = lazy(() => import('./pages/GitOpsPage'));
 const ReportsPage = lazy(() => import('./pages/ReportsPage'));
+const IncidentsPage = lazy(() => import('./pages/IncidentsPage'));
 const PodsPage = lazy(() => import('./pages/PodsPage'));
 const NodesPage = lazy(() => import('./pages/NodesPage'));
 const ResourcesPage = lazy(() => import('./pages/ResourcesPage'));
@@ -123,7 +123,7 @@ export default function App() {
       clusters={clusters}
       searchQuery={searchQuery}
       setSelectedCluster={setSelectedCluster}
-      setShowIncidentsModal={() => dialogs.open('incidents')}
+      onOpenIncidents={() => navigateToTab('incidents')}
       onOpenShowcase={() => navigateToTab('showcase')}
       triggerToast={triggerToast}
     />
@@ -159,14 +159,15 @@ export default function App() {
       />
     ),
     incidents: (
-      <div className="zq-page-card">
-        <h3 style={{ fontSize: '1.2rem', marginBottom: '16px' }}>Active Incident Audit Log</h3>
-        <RecentIncidentsFeed
-          searchQuery={searchQuery}
-          clusters={clusters}
-          onOpenIncidentsModal={() => { soundFx.playClick(); dialogs.open('incidents'); }}
-        />
-      </div>
+      <IncidentsPage
+        user={user}
+        clusters={clusters}
+        searchQuery={searchQuery}
+        setSearchQuery={setSearchQuery}
+        setSelectedCluster={setSelectedCluster}
+        onOpenApprovals={() => navigateToTab('approvals')}
+        triggerToast={triggerToast}
+      />
     ),
     pods: <PodsPage clusters={clusters} />,
     nodes: <NodesPage clusters={clusters} />,
@@ -277,7 +278,6 @@ export default function App() {
       <AppDialogs
         dialogs={dialogs}
         clusters={clusters}
-        user={user}
         selectedCluster={selectedCluster}
         setSelectedCluster={setSelectedCluster}
         onAddCluster={handleAddCluster}

@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Optional
 
 from fastapi import HTTPException
-from sqlalchemy import or_
+from sqlalchemy import and_, or_, true
 from sqlalchemy.orm import Session
 
 from app.core.rbac import scoped_query
@@ -20,9 +20,9 @@ from app.db.models import (
     UserDB,
 )
 from app.services.audit import record_audit_event
+from app.services.incident_list import incident_window, without_repeated_diagnoses
 from app.services.remediation_policy import (
     derive_incident_assignee,
-    parse_assigned_to_detail,
     record_incident_event,
 )
 from app.services.secret_masking import mask_text
@@ -220,48 +220,6 @@ def build_cluster_scorecard(db: Session, cluster_id: str, user: UserDB) -> dict[
     }
 
 
-def list_org_incidents(db: Session, user: UserDB) -> list[dict[str, Any]]:
-    """Lists recent incidents for clusters in the caller's organization with assignee resolution."""
-    incidents = (
-        db.query(IncidentDB)
-        .join(ClusterDB, IncidentDB.cluster_id == ClusterDB.id)
-        .filter(ClusterDB.org_id == user.org_id)
-        .order_by(IncidentDB.created_at.desc())
-        .limit(50)
-        .all()
-    )
-    assign_events = (
-        db.query(IncidentEventDB)
-        .filter(IncidentEventDB.org_id == user.org_id, IncidentEventDB.event_type == "ASSIGNED")
-        .order_by(IncidentEventDB.ts.asc())
-        .all()
-    )
-    assignee_by_inc: dict[str, str] = {}
-    for ev in assign_events:
-        if ev.incident_id:
-            parsed = parse_assigned_to_detail(ev.details)
-            if parsed:
-                assignee_by_inc[ev.incident_id] = parsed
-
-    return [
-        {
-            "id": inc.id,
-            "cluster_id": inc.cluster_id,
-            "cluster_name": inc.cluster_name,
-            "issue_type": inc.issue_type,
-            "namespace": inc.namespace,
-            "pod_name": inc.pod_name,
-            "severity": inc.severity,
-            "message": inc.message,
-            "status": inc.status,
-            "assigned_to": assignee_by_inc.get(inc.id, "unassigned"),
-            "created_at": inc.created_at,
-            "resolved_at": inc.resolved_at,
-        }
-        for inc in incidents
-    ]
-
-
 def ingest_k8s_event_webhook_service(
     db: Session,
     payload: Any,
@@ -410,21 +368,38 @@ def get_incident_detail_service(db: Session, incident_id: str, user: UserDB) -> 
         if ns == "default"
         else RemediationActionDB.namespace == ns
     )
+    # And only around this incident: a StatefulSet's pod keeps its name, so an earlier incident's approvals, fixes and
+    # owner are not this one's.
+    start, end = incident_window(db, inc)
+
+    def within(column: Any) -> Any:
+        return and_(true(), *([column >= start] if start else []), *([column < end] if end else []))
+
     timeline = (
         db.query(IncidentEventDB)
         .filter(
             IncidentEventDB.cluster_id == inc.cluster_id,
-            (IncidentEventDB.incident_id == inc.id) | ((IncidentEventDB.pod_name == inc.pod_name) & event_ns),
+            or_(
+                IncidentEventDB.incident_id == inc.id,
+                and_(
+                    IncidentEventDB.incident_id.is_(None),
+                    IncidentEventDB.pod_name == inc.pod_name,
+                    event_ns,
+                    within(IncidentEventDB.ts),
+                ),
+            ),
         )
         .order_by(IncidentEventDB.ts.asc())
         .all()
     )
+    timeline = without_repeated_diagnoses(timeline)
     actions = (
         db.query(RemediationActionDB)
         .filter(
             RemediationActionDB.cluster_id == inc.cluster_id,
             RemediationActionDB.pod_name == inc.pod_name,
             action_ns,
+            within(RemediationActionDB.queued_at),
         )
         .order_by(RemediationActionDB.queued_at.desc())
         .all()
