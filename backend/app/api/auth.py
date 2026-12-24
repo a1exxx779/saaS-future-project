@@ -44,6 +44,7 @@ from app.models.schemas import (
     OrgOidcVerifyRequest,
     OrgSamlConfigUpdate,
     OrgSecurityUpdate,
+    PasswordChangeRequest,
     PasswordForgotRequest,
     PasswordResetRequest,
     RefreshTokenRequest,
@@ -74,6 +75,7 @@ from app.services.org_admin_service import (
 )
 from app.services.organizations import UNKNOWN_ACCOUNT_ORG_ID
 from app.services.password_reset import (
+    change_password,
     email_password_changed,
     email_reset_link,
     require_reset_email,
@@ -159,6 +161,14 @@ def _mfa_step_response(db: Session, user: UserDB) -> LoginResponse | None:
             mfa_token_expires_in=MFA_TOKEN_TTL_SECONDS,
         )
     return None
+
+
+_MFA_REQUIRED = "Your organization requires MFA. Sign in again to set it up."
+
+
+def _must_set_up_mfa(db: Session, user: UserDB) -> bool:
+    """The org started requiring MFA after this session began: the user has to sign in, and enroll, again."""
+    return not user.mfa_enabled and not user.oidc_sub and mfa_service.org_requires_mfa(db, user.org_id)
 
 
 def _decode_mfa_token(raw: str | None, expected_type: str, db: Session) -> tuple[UserDB, dict]:
@@ -380,8 +390,54 @@ def choose_new_password(req: PasswordResetRequest, request: Request, tasks: Back
     client_ip = get_client_ip(request)
     user = reset_password(db, token=req.token, password=req.password, client_ip=client_ip)
     _clear_login_failures(_build_login_lock_key(user.email, client_ip))
-    tasks.add_task(email_password_changed, user.email)
+    tasks.add_task(email_password_changed, user.email, by_link=True)
     return {"email": user.email}
+
+
+def _require_not_locked(lock_key: str) -> None:
+    if _is_login_locked(lock_key, time.time()):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many failed login attempts. Please wait before retrying.",
+        )
+
+
+@router.post("/password/change", response_model=TokenResponse)
+def change_own_password(
+    req: PasswordChangeRequest,
+    request: Request,
+    tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+    user: UserDB = Depends(require_current_user),
+):
+    """Replaces the password of the signed-in user, who gives the current one. Every session of the account ends; the
+    answer is a new one for this device. Wrong passwords count with failed sign-ins, so a stolen session can't be used to
+    guess the password."""
+    client_ip = get_client_ip(request)
+    lock_key = _build_login_lock_key(user.email, client_ip)
+    _require_not_locked(lock_key)
+    if not user.hashed_password or not verify_password(req.current_password, user.hashed_password):
+        _record_login_failure(lock_key, time.time())
+        record_audit_event(
+            db,
+            action="AUTH_PASSWORD_CHANGE",
+            org_id=user.org_id,
+            actor_id=user.id,
+            actor_email=user.email,
+            target=user.id,
+            result="FAILURE",
+            ip_address=client_ip,
+        )
+        detail = "That isn't your current password."
+        if user.oidc_sub or user.scim_external_id:
+            detail += " If you have only ever signed in through single sign-on, you have no password here."
+        raise HTTPException(status_code=400, detail=detail)  # 401 would tell the browser that the session ended
+    if _must_set_up_mfa(db, user):  # the new session would get around the organization's rule
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=_MFA_REQUIRED)
+    change_password(db, user, current=req.current_password, password=req.password, client_ip=client_ip)
+    _clear_login_failures(lock_key)
+    tasks.add_task(email_password_changed, user.email, by_link=False)
+    return _issue_session(user)
 
 
 @router.post("/login", response_model=LoginResponse)
@@ -390,11 +446,7 @@ def login_user(req: UserLogin, request: Request, db: Session = Depends(get_db)):
     client_ip = get_client_ip(request)
     lock_key = _build_login_lock_key(email_key, client_ip)
     now_ts = time.time()
-    if _is_login_locked(lock_key, now_ts):
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Too many failed login attempts. Please wait before retrying.",
-        )
+    _require_not_locked(lock_key)
 
     user = db.query(UserDB).filter(UserDB.email == email_key).first()
     target_hash = user.hashed_password if (user and user.hashed_password) else _DUMMY_PASSWORD_HASH
@@ -493,16 +545,8 @@ def refresh_access_token(body: RefreshTokenRequest, db: Session = Depends(get_db
     if not is_current_session(payload, user):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Refresh token has been revoked.")
 
-    if (
-        not user.mfa_enabled
-        and not user.oidc_sub
-        and mfa_service.org_requires_mfa(db, user.org_id)
-    ):
-        # The org started requiring MFA after this session began: make the user sign in (and enroll) again.
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Your organization requires MFA. Sign in again to set it up.",
-        )
+    if _must_set_up_mfa(db, user):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=_MFA_REQUIRED)
     if not consume_token_jti_once(payload.get("jti"), payload.get("exp"), db):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Refresh token has been revoked.")
     return _issue_session(user)

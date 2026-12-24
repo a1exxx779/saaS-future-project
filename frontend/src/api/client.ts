@@ -5,7 +5,8 @@ const REFRESH_TOKEN_STORAGE_KEY = 'zelqora_refresh_token';
 const PUBLIC_AUTH_PREFIXES = [
   '/api/v1/auth/login',
   '/api/v1/auth/register',
-  '/api/v1/auth/password/',
+  '/api/v1/auth/password/forgot',
+  '/api/v1/auth/password/reset',
   '/api/v1/auth/refresh',
   '/api/v1/auth/options',
   '/api/v1/auth/oidc/',
@@ -164,6 +165,39 @@ export function createApiClient(options: ApiClientOptions = {}) {
     return resp;
   }
 
+  /**
+   * Changes the signed-in user's password. The server ends every session and answers with a new one, stored here. The
+   * refresh lock is held meanwhile: a background request refused in between waits, then finds the new session instead of
+   * signing the user out with the old refresh token.
+   */
+  async function changePassword(currentPassword: string, password: string): Promise<AuthTokenPayload> {
+    const send = () =>
+      withRefreshLock(async () => {
+        const res = await getFetch()('/api/v1/auth/password/change', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${localStorage.getItem(TOKEN_STORAGE_KEY) || ''}`,
+          },
+          body: JSON.stringify({ current_password: currentPassword, password }),
+        });
+        const data = (await res.json().catch(() => null)) as (AuthTokenPayload & { detail?: unknown }) | null;
+        if (res.ok && data) {
+          localStorage.setItem(TOKEN_STORAGE_KEY, data.access_token);
+          if (data.refresh_token) localStorage.setItem(REFRESH_TOKEN_STORAGE_KEY, data.refresh_token);
+        }
+        return { res, data };
+      });
+    let answer = await send();
+    // The access token had expired. The refresh takes the lock itself, so it runs between the two tries.
+    if (answer.res.status === 401 && (await refreshAccessToken())) answer = await send();
+    const { res, data } = answer;
+    if (!res.ok || !data) {
+      throw new ApiError(typeof data?.detail === 'string' ? data.detail : `HTTP ${res.status}`, res.status, data);
+    }
+    return data;
+  }
+
   async function requestJson<T = unknown>(url: string, init: RequestInit = {}): Promise<T> {
     const res = await apiFetch(url, init);
     let data: unknown = null;
@@ -218,6 +252,7 @@ export function createApiClient(options: ApiClientOptions = {}) {
     delete: <T = unknown>(url: string, init: RequestInit = {}) =>
       requestJson<T>(url, { ...init, method: 'DELETE' }),
     auth: {
+      changePassword,
       login: (email: string, password: string) =>
         requestJson<AuthTokenPayload>(
           '/api/v1/auth/login',

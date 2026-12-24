@@ -38,6 +38,8 @@ export interface Session {
   token: string | null;
   /** After the sign-in dialog succeeded (it stores the tokens itself). */
   signedIn: (user: UserResponse, token: string) => void;
+  /** After the API client stored a new session for the same user (a changed password). */
+  renewed: (token: string) => void;
   /** Ends the session on the server, then in this browser. */
   logout: () => Promise<void>;
 }
@@ -222,5 +224,5 @@ export function useSession(triggerToast: TriggerToast): Session {
     [triggerToast]
   );
 
-  return { user, token, signedIn, logout };
+  return { user, token, signedIn, renewed: setToken, logout };
 }

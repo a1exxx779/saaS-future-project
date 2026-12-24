@@ -5,6 +5,7 @@ import { soundFx } from '../utils/audioFx';
 import { AI_PROVIDERS, getAiProvider } from '../utils/aiProviders';
 import AiInvestigationToggle from '../components/AiInvestigationToggle';
 import MfaSettingsCard from '../components/MfaSettingsCard';
+import PasswordCard from '../components/PasswordCard';
 import useSystemStatus from '../hooks/useSystemStatus';
 
 /**
@@ -14,6 +15,7 @@ import useSystemStatus from '../hooks/useSystemStatus';
  *   setRetentionDays: (...args: any[]) => any,
  *   handlePurgeMetrics: (...args: any[]) => any,
  *   onBackupRestored?: ((...args: any[]) => any) | null,
+ *   onSessionRenewed?: (token: string) => void,
  *   triggerToast?: (...args: any[]) => any,
  * }} props
  */
@@ -23,6 +25,7 @@ export default function SettingsPage({
   setRetentionDays,
   handlePurgeMetrics,
   onBackupRestored = null,
+  onSessionRenewed,
   triggerToast
 }) {
   const systemStatus = useSystemStatus();
@@ -413,6 +416,7 @@ export default function SettingsPage({
         </div>
       </div>
 
+      {user && <PasswordCard onSessionRenewed={onSessionRenewed} triggerToast={triggerToast} />}
       {user && <MfaSettingsCard triggerToast={triggerToast} />}
 
       {/* Main Grid */}

@@ -54,6 +54,65 @@ describe('API client: sessions', () => {
     expect(localStorage.getItem('zelqora_refresh_token')).toBe('still-valid');
   });
 
+  it('changes the password and keeps the new session', async () => {
+    localStorage.setItem('zelqora_token', 'old');
+    localStorage.setItem('zelqora_refresh_token', 'r-old');
+    const fetchImpl = vi.fn().mockResolvedValue(json({ access_token: 'new', refresh_token: 'r-new', user: {} }));
+    const session = await createApiClient({ fetchImpl }).auth.changePassword('Old-1', 'New-1');
+    expect(session.access_token).toBe('new');
+    expect(authHeader(fetchImpl.mock.calls[0])).toBe('Bearer old');
+    expect(JSON.parse(fetchImpl.mock.calls[0][1].body)).toEqual({ current_password: 'Old-1', password: 'New-1' });
+    expect([localStorage.getItem('zelqora_token'), localStorage.getItem('zelqora_refresh_token')]).toEqual(['new', 'r-new']);
+  });
+
+  it('refreshes an expired session before it changes the password, and keeps the session when that is refused', async () => {
+    localStorage.setItem('zelqora_token', 'expired');
+    localStorage.setItem('zelqora_refresh_token', 'r1');
+    const fetchImpl = vi.fn(async (url, init) => {
+      if (url === '/api/v1/auth/refresh') return json({ access_token: 'fresh', refresh_token: 'r2' });
+      return authHeader([url, init]) === 'Bearer fresh' ? json({ detail: "That isn't your current password." }, 400) : json({}, 401);
+    });
+    await expect(createApiClient({ fetchImpl }).auth.changePassword('Wrong-1', 'New-1')).rejects.toMatchObject({
+      status: 400,
+      message: "That isn't your current password.",
+    });
+    expect(localStorage.getItem('zelqora_token')).toBe('fresh');
+  });
+
+  it('a request refused while the password changes waits for the new session instead of signing out', async () => {
+    // The browser's lock, shared by every tab: one holder at a time.
+    let last = Promise.resolve();
+    vi.stubGlobal('navigator', { locks: { request: (_name, fn) => (last = last.then(fn, fn)) } });
+    const expired = vi.fn();
+    window.addEventListener('zelqora:session-expired', expired);
+    try {
+      localStorage.setItem('zelqora_token', 'old');
+      localStorage.setItem('zelqora_refresh_token', 'r-old');
+      let answerChange;
+      const changed = new Promise((resolve) => { answerChange = resolve; });
+      const fetchImpl = vi.fn(async (url, init) => {
+        if (url === '/api/v1/auth/password/change') {
+          await changed;
+          return json({ access_token: 'new', refresh_token: 'r-new', user: {} });
+        }
+        if (url === '/api/v1/auth/refresh') return json({ detail: 'revoked' }, 401); // the old session has ended
+        return authHeader([url, init]) === 'Bearer new' ? json({ ok: true }) : json({}, 401);
+      });
+      const client = createApiClient({ fetchImpl });
+      const change = client.auth.changePassword('Old-1', 'New-1');
+      const background = client.fetch('/api/v1/clusters'); // the server already refuses the old token
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      answerChange();
+      await change;
+      expect((await background).status).toBe(200);
+      expect(expired).not.toHaveBeenCalled();
+      expect(localStorage.getItem('zelqora_token')).toBe('new');
+    } finally {
+      window.removeEventListener('zelqora:session-expired', expired);
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('shares one refresh between requests that get a 401 at the same time', async () => {
     localStorage.setItem('zelqora_token', 'expired');
     localStorage.setItem('zelqora_refresh_token', 'r1');
