@@ -14,6 +14,7 @@ import {
 import Modal from './Modal';
 import { classifyRemediationAction, confirmPlannedFix, firstFixableIssue } from '../utils/remediationClassifier';
 import { isRemediationInFlight, REMEDIATION_UPDATE_EVENT } from '../utils/remediationStatus';
+import { clusterHealth } from '../utils/clusterHealth';
 import { ClusterDetailBanners } from './cluster-detail/ClusterDetailBanners';
 import { ClusterIssuesTab } from './cluster-detail/ClusterIssuesTab';
 import {
@@ -286,14 +287,12 @@ export default function ClusterDetailModal({ cluster, onClose, onDeleteCluster =
     }
   };
 
-  const statusColor =
-    cluster.overall_status === 'Healthy'
-      ? 'var(--status-healthy)'
-      : cluster.overall_status === 'Warning'
-        ? 'var(--status-warning)'
-        : cluster.overall_status === 'Offline'
-          ? 'var(--text-secondary)'
-          : 'var(--status-critical)';
+  const statusColor = {
+    healthy: 'var(--status-healthy)',
+    warning: 'var(--status-warning)',
+    critical: 'var(--status-critical)',
+    offline: 'var(--text-secondary)',
+  }[clusterHealth(cluster)];
 
   return (
     <Modal

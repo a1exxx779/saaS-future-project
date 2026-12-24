@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Trash2, ArrowUpDown } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
+import { clusterHealth } from '../utils/clusterHealth';
 
 export default function FleetCompactTable({
   clusters,
@@ -23,10 +24,10 @@ export default function FleetCompactTable({
 
   // Status filtering
   let filtered = clusters.filter(c => {
-    if (statusFilter === 'OFFLINE') return c.overall_status === 'Offline';
-    if (statusFilter === 'CRITICAL') return (c.overall_status === 'Critical' || (c.problematic_pods_count || 0) > 2) && c.overall_status !== 'Offline';
-    if (statusFilter === 'WARNING') return (c.overall_status === 'Warning' || ((c.problematic_pods_count || 0) > 0 && (c.problematic_pods_count || 0) <= 2)) && c.overall_status !== 'Offline';
-    if (statusFilter === 'HEALTHY') return c.overall_status === 'Healthy' && (c.problematic_pods_count || 0) === 0 && c.overall_status !== 'Offline';
+    if (statusFilter === 'OFFLINE') return clusterHealth(c) === 'offline';
+    if (statusFilter === 'CRITICAL') return clusterHealth(c) === 'critical';
+    if (statusFilter === 'WARNING') return clusterHealth(c) === 'warning';
+    if (statusFilter === 'HEALTHY') return clusterHealth(c) === 'healthy';
     return true;
   });
 
@@ -46,7 +47,7 @@ export default function FleetCompactTable({
     return sortAsc ? valA - valB : valB - valA;
   });
 
-  const offlineCount = clusters.filter(c => c.overall_status === 'Offline').length;
+  const offlineCount = clusters.filter(c => clusterHealth(c) === 'offline').length;
 
   return (
     <div style={{
@@ -79,21 +80,21 @@ export default function FleetCompactTable({
             onClick={() => { soundFx.playClick(); setStatusFilter('CRITICAL'); }}
             style={{ fontSize: '0.75rem', padding: '4px 10px', borderColor: statusFilter === 'CRITICAL' ? 'var(--color-red-500)' : 'rgba(var(--rgb-red-500), 0.4)', color: 'var(--color-red-300)' }}
           >
-            <span aria-hidden="true">🔴</span> Critical Only ({clusters.filter(c => (c.overall_status === 'Critical' || (c.problematic_pods_count || 0) > 2) && c.overall_status !== 'Offline').length})
+            <span aria-hidden="true">🔴</span> Critical Only ({clusters.filter(c => clusterHealth(c) === 'critical').length})
           </button>
           <button
             className={`btn ${statusFilter === 'WARNING' ? 'btn-primary' : 'btn-secondary'}`}
             onClick={() => { soundFx.playClick(); setStatusFilter('WARNING'); }}
             style={{ fontSize: '0.75rem', padding: '4px 10px', borderColor: statusFilter === 'WARNING' ? 'var(--color-amber-500)' : 'rgba(var(--rgb-amber-500), 0.4)', color: 'var(--color-amber-200)' }}
           >
-            <span aria-hidden="true">🟡</span> Warnings ({clusters.filter(c => (c.overall_status === 'Warning' || ((c.problematic_pods_count || 0) > 0 && (c.problematic_pods_count || 0) <= 2)) && c.overall_status !== 'Offline').length})
+            <span aria-hidden="true">🟡</span> Warnings ({clusters.filter(c => clusterHealth(c) === 'warning').length})
           </button>
           <button
             className={`btn ${statusFilter === 'HEALTHY' ? 'btn-primary' : 'btn-secondary'}`}
             onClick={() => { soundFx.playClick(); setStatusFilter('HEALTHY'); }}
             style={{ fontSize: '0.75rem', padding: '4px 10px', color: 'var(--color-emerald-200)' }}
           >
-            <span aria-hidden="true">🟢</span> Healthy ({clusters.filter(c => c.overall_status === 'Healthy' && (c.problematic_pods_count || 0) === 0 && c.overall_status !== 'Offline').length})
+            <span aria-hidden="true">🟢</span> Healthy ({clusters.filter(c => clusterHealth(c) === 'healthy').length})
           </button>
           {offlineCount > 0 && (
             <button
@@ -158,9 +159,10 @@ export default function FleetCompactTable({
             </tr>
           ) : (
             filtered.map((c) => {
-              const isOffline = c.overall_status === 'Offline';
-              const isHealthy = !isOffline && c.overall_status === 'Healthy';
-              const isWarning = !isOffline && c.overall_status === 'Warning';
+              const health = clusterHealth(c);
+              const isOffline = health === 'offline';
+              const isHealthy = health === 'healthy';
+              const isWarning = health === 'warning';
               const dotColor = isOffline ? 'var(--color-slate-500)' : (isHealthy ? 'var(--color-emerald-500)' : (isWarning ? 'var(--color-amber-500)' : 'var(--color-red-500)'));
               const badgeClass = isOffline ? 'badge-offline' : (isHealthy ? 'badge-healthy' : (isWarning ? 'badge-warning' : 'badge-critical'));
 

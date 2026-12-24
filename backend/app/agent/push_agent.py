@@ -24,7 +24,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
-AGENT_VERSION = "1.12.0"
+AGENT_VERSION = "1.13.0"
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("zelqora-agent")
@@ -69,13 +69,63 @@ def run_kubectl_json(cmd_args: list[str]):
     raise ClusterUnreadable(f"{what} failed: {problem}")
 
 
+_MASK = "***REDACTED***"
+# Names whose value is a secret, as the end of a longer name too (DB_PASSWORD, AWS_SECRET_ACCESS_KEY, clientSecret).
+_SECRET_NAME = (
+    r"(?:password|passwd|passphrase|pwd|secret|token|auth"
+    r"|(?:api|access|secret|private|signing|encryption|account|shared)[-_]?key)"
+)
+# A quoted value up to its closing quote (or the end of the line, when it was cut), in quotes escaped inside other
+# JSON too; or a bare word.
+_SECRET_VALUE = (
+    r"""(?P<value>\\+(?P<q>["'])[^\n]*?(?:\\{1,8}(?P=q)|$)|"(?:\\.|[^"\\\n])*(?:"|\\?$)|'(?:\\.|[^'\\\n])*(?:'|\\?$)|[^\s'"]+)"""
+)
+
+
+def _mask_value(match: "re.Match[str]") -> str:
+    """Masks a named value and keeps its name and quotes, so a JSON line stays readable."""
+    value = match.group("value")
+    opening = re.match(r"""\\*["']""", value)
+    quote = opening.group() if opening else ""
+    closing = quote if quote and len(value) > len(quote) and value.endswith(quote) else ""
+    return f"{match.group('name')}{quote}{_MASK}{closing}"
+
+
+_SECRET_PATTERNS = [
+    # A private key, from its first line to its last, or to the end of the text when the last line is missing.
+    (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)", re.DOTALL), _MASK),
+    # scheme://user:password@host, and user:password@tcp(host) as Go's MySQL driver writes it.
+    (re.compile(r"""(://[^\s:/@"']*:)[^\s/"']+@"""), rf"\1{_MASK}@"),
+    (re.compile(r"""(:)[^\s:@"']+(@(?:tcp|unix)\()"""), rf"\1{_MASK}\2"),
+    # HTTP credentials: the scheme stays, what follows goes.
+    (re.compile(r"(?i)\b(Bearer)\s+[A-Za-z0-9\-._~+/]+=*"), rf"\1 {_MASK}"),
+    (re.compile(r"""(?i)(authorization\\*["']?\s*[:=]\s*\\*["']?(?:basic|digest|token|apikey|negotiate|aws4-hmac-sha256)\s+)[^\n"'\\]+"""), rf"\1{_MASK}"),
+    (re.compile(r"""(?i)\b((?:set-)?cookie\\*["']?:\s*\\*["']?)[^\n"'\\]+"""), rf"\1{_MASK}"),
+    (re.compile(r"""([?&]sig=)[^\s&"']+"""), rf"\1{_MASK}"),
+    # Tokens with a known form, whatever is written before them: JWT, AWS, GitHub, GitLab, Slack, Google, OpenAI-style
+    # and Stripe keys.
+    (
+        re.compile(
+            r"(?<![\w-])eyJ[\w-]{8,}\.eyJ[\w-]{8,}(?:\.[\w-]+)?|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|\bgh[oprsu]_\w{20,}"
+            r"|\bgithub_pat_\w{20,}|\bglpat-[\w-]{16,}|\bxox[a-z]-[\w-]{10,}|\bAIza[\w-]{30,}|\b[sr]k[-_][\w-]{16,}"
+        ),
+        _MASK,
+    ),
+    # --password value
+    (re.compile(rf"(?im)(?P<name>(?<![\w-])--?[\w-]*{_SECRET_NAME}[ \t]+)(?![-=:]){_SECRET_VALUE}"), _mask_value),
+    # name=value, name: value, "name": "value", 'name' => 'value'. A quote before the colon must touch it, as in JSON:
+    # Kubernetes writes `volume "db-secret" : secret "db-secret" not found`, where nothing is secret.
+    (re.compile(rf"""(?im)(?P<name>{_SECRET_NAME}(?:\\*["'](?=:|\s*=>))?\s*(?::|=>|=)\s*){_SECRET_VALUE}"""), _mask_value),
+]
+
+
 def redact_sensitive_strings(text: str) -> str:
-    """Masks authorization tokens, passwords, and secrets from log traces."""
+    """Masks passwords, tokens and keys in log lines: values named as one (also in JSON), HTTP credentials, passwords
+    in URLs, private keys and tokens of a known form. Mask before cutting a text: half a secret isn't recognized."""
     if not text:
         return ""
-    import re
-    text = re.sub(r"(?i)(password|passwd|secret|token|api_?key|auth)\s*[:=]\s*['\"]?[^\s'\"]+['\"]?", r"\1=***REDACTED***", text)
-    text = re.sub(r"(?i)Bearer\s+[A-Za-z0-9\-\._~\+\/]+=*", "Bearer ***REDACTED***", text)
+    for pattern, replacement in _SECRET_PATTERNS:
+        text = pattern.sub(replacement, text)
     return text
 
 

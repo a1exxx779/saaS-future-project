@@ -8,7 +8,15 @@ import InUniverseClusterHUD from './InUniverseClusterHUD';
 import ClusterCombobox from './ClusterCombobox';
 import { hasOpenModal } from './Modal';
 import { soundFx } from '../utils/audioFx';
+import { clusterHealth } from '../utils/clusterHealth';
 import { activatableProps } from '../utils/a11y';
+
+const HEALTH_COLORS = {
+  healthy: 'var(--color-emerald-500)',
+  warning: 'var(--color-amber-500)',
+  critical: 'var(--color-red-500)',
+  offline: 'var(--color-slate-500)',
+};
 
 export default function FleetUniverseOrbit({ clusters, searchQuery, onSelectCluster }) {
   const [is3DMode, setIs3DMode] = useState(false);
@@ -27,16 +35,16 @@ export default function FleetUniverseOrbit({ clusters, searchQuery, onSelectClus
   // Filter clusters by health status lens
   const displayList = useMemo(() => rawList.filter((c) => {
     if (statusFilter === 'OFFLINE') {
-      return c.overall_status === 'Offline';
+      return clusterHealth(c) === 'offline';
     }
     if (statusFilter === 'CRITICAL') {
-      return (c.overall_status === 'Critical' || (c.problematic_pods_count || 0) > 2) && c.overall_status !== 'Offline';
+      return clusterHealth(c) === 'critical';
     }
     if (statusFilter === 'WARNING') {
-      return (c.overall_status === 'Warning' || ((c.problematic_pods_count || 0) > 0 && (c.problematic_pods_count || 0) <= 2)) && c.overall_status !== 'Critical' && c.overall_status !== 'Offline';
+      return clusterHealth(c) === 'warning';
     }
     if (statusFilter === 'HEALTHY') {
-      return c.overall_status === 'Healthy' && (c.problematic_pods_count || 0) === 0 && c.overall_status !== 'Offline';
+      return clusterHealth(c) === 'healthy';
     }
     return true;
   }), [rawList, statusFilter]);
@@ -46,10 +54,10 @@ export default function FleetUniverseOrbit({ clusters, searchQuery, onSelectClus
 
   // Counts for filter pills
   const totalCount = rawList.length;
-  const offlineCount = rawList.filter(c => c.overall_status === 'Offline').length;
-  const criticalCount = rawList.filter(c => (c.overall_status === 'Critical' || (c.problematic_pods_count || 0) > 2) && c.overall_status !== 'Offline').length;
-  const warningCount = rawList.filter(c => (c.overall_status === 'Warning' || ((c.problematic_pods_count || 0) > 0 && (c.problematic_pods_count || 0) <= 2)) && c.overall_status !== 'Critical' && c.overall_status !== 'Offline').length;
-  const healthyCount = rawList.filter(c => c.overall_status === 'Healthy' && (c.problematic_pods_count || 0) === 0 && c.overall_status !== 'Offline').length;
+  const offlineCount = rawList.filter(c => clusterHealth(c) === 'offline').length;
+  const criticalCount = rawList.filter(c => clusterHealth(c) === 'critical').length;
+  const warningCount = rawList.filter(c => clusterHealth(c) === 'warning').length;
+  const healthyCount = rawList.filter(c => clusterHealth(c) === 'healthy').length;
 
   const handleClusterClick = useCallback((c) => {
     soundFx.playOrbitPing();
@@ -115,10 +123,10 @@ export default function FleetUniverseOrbit({ clusters, searchQuery, onSelectClus
   }, [activeFullscreenCluster, displayList, isFullscreen, selectedClusterIndex, handleClusterClick]);
 
   // --- MATHEMATICAL MULTI-TIER FIBONACCI ORBITAL LAYOUT ---
-  const offlineClusters = displayList.filter(c => c.overall_status === 'Offline');
-  const criticalClusters = displayList.filter(c => (c.overall_status === 'Critical' || (c.problematic_pods_count || 0) > 2) && c.overall_status !== 'Offline');
-  const warningClusters = displayList.filter(c => (c.overall_status === 'Warning' || ((c.problematic_pods_count || 0) > 0 && (c.problematic_pods_count || 0) <= 2)) && !criticalClusters.includes(c) && c.overall_status !== 'Offline');
-  const healthyClusters = displayList.filter(c => !criticalClusters.includes(c) && !warningClusters.includes(c) && c.overall_status !== 'Offline');
+  const offlineClusters = displayList.filter(c => clusterHealth(c) === 'offline');
+  const criticalClusters = displayList.filter(c => clusterHealth(c) === 'critical');
+  const warningClusters = displayList.filter(c => clusterHealth(c) === 'warning');
+  const healthyClusters = displayList.filter(c => clusterHealth(c) === 'healthy');
 
   const displayClusters = [];
 
@@ -128,17 +136,17 @@ export default function FleetUniverseOrbit({ clusters, searchQuery, onSelectClus
       const angle = (idx / (count || 1)) * 2 * Math.PI + angleOffset;
       const x = 50 + Math.cos(angle) * rx;
       const y = 50 + Math.sin(angle) * ry;
-      const isOff = c.overall_status === 'Offline';
-      const color = colorOverride || (isOff ? 'var(--color-slate-500)' : (c.overall_status === 'Healthy' ? 'var(--color-emerald-500)' : (c.overall_status === 'Warning' ? 'var(--color-amber-500)' : 'var(--color-red-500)')));
+      const health = clusterHealth(c);
+      const color = colorOverride || HEALTH_COLORS[health];
       displayClusters.push({
         ...c,
         x: Math.max(6, Math.min(94, x)),
         y: Math.max(10, Math.min(90, y)),
         color,
         isMatch: hasActiveSearch,
-        isOffline: isOff,
-        isCritical: !isOff && (c.overall_status === 'Critical' || (c.problematic_pods_count || 0) > 2),
-        isWarning: !isOff && (c.overall_status === 'Warning' || (c.problematic_pods_count || 0) > 0)
+        isOffline: health === 'offline',
+        isCritical: health === 'critical',
+        isWarning: health === 'warning'
       });
     });
   };

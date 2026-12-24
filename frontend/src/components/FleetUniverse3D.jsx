@@ -1,6 +1,7 @@
 import React, { useRef, useEffect, useState, useCallback, useMemo } from 'react';
 import ClusterCombobox from './ClusterCombobox';
 import { soundFx } from '../utils/audioFx';
+import { clusterHealth } from '../utils/clusterHealth';
 import { paletteColor, paletteRgba } from '../utils/palette';
 
 export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster }) {
@@ -242,9 +243,8 @@ export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster
 
       // Sort clusters so critical ones rotate closer to center and render on top, offline at bottom
       const sortedClusters = [...displayClusters].sort((a, b) => {
-        const aCrit = a.overall_status === 'Critical' ? 2 : (a.overall_status === 'Warning' ? 1 : (a.overall_status === 'Offline' ? -1 : 0));
-        const bCrit = b.overall_status === 'Critical' ? 2 : (b.overall_status === 'Warning' ? 1 : (b.overall_status === 'Offline' ? -1 : 0));
-        return bCrit - aCrit;
+        const rank = { critical: 2, warning: 1, healthy: 0, offline: -1 };
+        return rank[clusterHealth(b)] - rank[clusterHealth(a)];
       });
 
       // Precalculate camera trig matrices
@@ -254,9 +254,10 @@ export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster
       const sinY = Math.sin(rotation.y);
 
       sortedClusters.forEach((c, idx) => {
-        const isOffline = c.overall_status === 'Offline';
-        const isCritical = (c.overall_status === 'Critical' || (c.problematic_pods_count || 0) > 2) && !isOffline;
-        const isWarning = (c.overall_status === 'Warning' || (c.problematic_pods_count || 0) > 0) && !isOffline;
+        const health = clusterHealth(c);
+        const isOffline = health === 'offline';
+        const isCritical = health === 'critical';
+        const isWarning = health === 'warning';
         const isHovered = hoveredCluster && (hoveredCluster.cluster_id || hoveredCluster.name) === (c.cluster_id || c.name);
 
         // Fibonacci Spiral Math for Collision-Free Distribution

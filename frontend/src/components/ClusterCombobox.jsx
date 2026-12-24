@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useId } from 'react';
 import { Search, ChevronDown, Check, X } from 'lucide-react';
+import { clusterHealth } from '../utils/clusterHealth';
 import { soundFx } from '../utils/audioFx';
 
 export default function ClusterCombobox({
@@ -192,9 +193,10 @@ export default function ClusterCombobox({
               filteredClusters.map((c, index) => {
                 const isSelected = selectedCluster && (selectedCluster.cluster_id || selectedCluster.name) === (c.cluster_id || c.name);
                 const isHighlighted = index === highlightedIndex;
-                const isOffline = c.overall_status === 'Offline';
-                const isCrit = !isOffline && (c.overall_status === 'Critical' || (c.problematic_pods_count || 0) > 2);
-                const isWarn = !isOffline && (c.overall_status === 'Warning' || (c.problematic_pods_count || 0) > 0);
+                const health = clusterHealth(c);
+                const isOffline = health === 'offline';
+                const isCrit = health === 'critical';
+                const isWarn = health === 'warning';
 
                 return (
                   <div

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { apiFetch } from '../api/client';
 import { X, Server, AlertTriangle, ShieldCheck, Zap, ExternalLink, RefreshCw } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
+import { clusterHealth } from '../utils/clusterHealth';
 import RestartImpactNote from './RestartImpactNote';
 import FixPlanNote from './FixPlanNote';
 import { classifyRemediationAction, confirmPlannedFix, firstFixableIssue } from '../utils/remediationClassifier';
@@ -18,12 +19,13 @@ export default function InUniverseClusterHUD({
 
   if (!cluster) return null;
 
-  const isOffline = cluster.overall_status === 'Offline';
-  const isHealthy = !isOffline && cluster.overall_status === 'Healthy' && (cluster.problematic_pods_count || 0) === 0;
+  const health = clusterHealth(cluster);
+  const isOffline = health === 'offline';
+  const isHealthy = health === 'healthy';
   const fixableIssue = firstFixableIssue(cluster.issues);
   const shownIssue = fixableIssue || (cluster.issues && cluster.issues[0]) || null;
   const remediation = classifyRemediationAction(shownIssue);
-  const isCritical = !isOffline && (cluster.overall_status === 'Critical' || (cluster.problematic_pods_count || 0) > 2);
+  const isCritical = health === 'critical';
 
   const handleSelfHeal = async () => {
     soundFx.playClick();

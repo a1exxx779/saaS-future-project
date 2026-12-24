@@ -12,6 +12,7 @@ from urllib.parse import urlparse
 
 import httpx
 
+from app.agent.push_agent import redact_sensitive_strings
 from app.core.crypto import decrypt_secret, encrypt_secret
 from app.core.egress import safe_async_http_client, validate_outbound_url
 from app.core.observability import metrics_registry
@@ -429,7 +430,9 @@ async def query_loki_pod_logs(
                             entries.append((ts_val, line_str))
 
             entries.sort(key=lambda item: item[0])
-            lines = [text for _, text in entries[-limit:]]
+            # The agent masks the lines it sends; these come straight from the log store. Masked together, because a
+            # private key spans several lines.
+            lines = redact_sensitive_strings("\n".join(text for _, text in entries[-limit:])).splitlines()
             return {
                 "ok": len(lines) > 0,
                 "window_minutes": win,

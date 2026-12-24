@@ -589,7 +589,7 @@ def detect_gitops_drift_service(
                         }
                     )
                 for sf in t.get("security_findings", []) or []:
-                    if isinstance(sf, dict) and sf.get("check_id") == "PSS-IMG-TAG":
+                    if isinstance(sf, dict) and sf.get("check_id") in ("ZQ-IMAGE-TAG", "PSS-IMG-TAG"):  # PSS-IMG-TAG: agents before 1.8.0
                         p_name = sf.get("pod_name", "workload")
                         ns = sf.get("namespace", "default")
                         if (c.id, ns, p_name) not in seen_drift_keys:

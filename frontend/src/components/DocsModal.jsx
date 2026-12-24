@@ -74,7 +74,7 @@ export default function DocsModal({ onClose }) {
               ZELQORA Setup & Live Cluster Manual
             </h3>
             <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-              Accurate, step-by-step connection guides for Cloud, Local Dev, and Private Air-Gapped Fleets
+              Step-by-step connection guides for cloud, local and private clusters
             </p>
           </div>
         </div>
@@ -103,7 +103,7 @@ export default function DocsModal({ onClose }) {
             }}
           >
             <Zap size={16} color={activeDocTab === 'quickstart' ? 'var(--color-violet-500)' : 'var(--text-muted)'} />
-            1. Quickstart (Helm / YAML)
+            1. Quickstart (Helm / Script)
           </button>
 
           <button 
@@ -149,7 +149,7 @@ export default function DocsModal({ onClose }) {
             }}
           >
             <Shield size={16} color={activeDocTab === 'agent_egress' ? 'var(--color-violet-500)' : 'var(--text-muted)'} />
-            3. Private VNet / Airgap Agent
+            3. Private Networks (Agent Script)
           </button>
         </div>
 
@@ -157,17 +157,17 @@ export default function DocsModal({ onClose }) {
         <div style={{ padding: '24px', overflowY: 'auto', flex: 1, fontSize: '0.86rem', lineHeight: '1.6', color: 'var(--text-secondary)' }}>
           
           {/* ========================================================================= */}
-          {/* TAB 1: QUICKSTART (HELM & YAML) */}
+          {/* TAB 1: QUICKSTART (HELM & SCRIPT) */}
           {/* ========================================================================= */}
           {activeDocTab === 'quickstart' && (
             <div className="zq-stack-lg">
               <div style={{ background: 'rgba(var(--rgb-emerald-500), 0.1)', border: '1px solid rgba(var(--rgb-emerald-500), 0.3)', borderRadius: '10px', padding: '14px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--color-emerald-400)', fontWeight: 700, fontSize: '0.9rem', marginBottom: '4px' }}>
                   <CheckCircle2 size={16} />
-                  Production Cloud Standard (AWS EKS • Google GKE • Azure AKS • OpenShift)
+                  Production clusters (AWS EKS • Google GKE • Azure AKS • self-managed)
                 </div>
                 <p style={{ fontSize: '0.82rem', color: 'var(--color-emerald-100)', margin: 0 }}>
-                  Deploy the lightweight ZELQORA Agent into any CNCF Kubernetes cluster using Helm 3 or a single kubectl manifest. It begins streaming telemetry in &lt; 5 seconds.
+                  Install the ZELQORA agent with Helm 3, or run it as a Python script. It sends its first report when it starts, then one every 30 seconds (every 15 as a script).
                 </p>
               </div>
 
@@ -189,9 +189,10 @@ export default function DocsModal({ onClose }) {
                   </button>
                 </div>
                 <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '6px' }}>
-                  <span aria-hidden="true">💡</span> Unique tokens (<code style={{ color: 'var(--accent-purple-text)' }}>zq_live_...</code>) can be generated per-cluster in the <strong>Add Cluster → Outbound Agent</strong> modal.
+                  <span aria-hidden="true">💡</span> Unique tokens (<code style={{ color: 'var(--accent-purple-text)' }}>zq_live_...</code>) are issued per cluster: <strong>Clusters → + Connect Cluster → Outbound Agent</strong>. It also shows these commands filled in for your cluster.
                   The agent installs read-only: to let it apply fixes, set <code>rbac.profile=remediation-namespaced</code> with
                   {' '}<code>{"rbac.remediationNamespaces={payments,web}"}</code>, or <code>rbac.profile=remediation</code> for every namespace.
+                  Both also need <code>actionSigningPublicKey</code>, which the commands in <strong>+ Connect Cluster</strong> include.
                 </p>
               </div>
 
@@ -298,14 +299,14 @@ export default function DocsModal({ onClose }) {
               <div style={{ background: 'rgba(var(--rgb-green-500), 0.08)', border: '1px solid rgba(var(--rgb-green-500), 0.25)', borderRadius: '8px', padding: '14px' }}>
                 <span style={{ fontWeight: 700, color: 'var(--color-emerald-400)', fontSize: '0.85rem' }}><span aria-hidden="true">✨</span> No Docker or Virtualization on your PC?</span>
                 <p style={{ fontSize: '0.8rem', color: 'var(--color-emerald-100)', margin: '4px 0 0 0' }}>
-                  Click <strong>+ Add Cluster → Demo Sandbox</strong> on the dashboard to immediately launch an interactive 3-node simulation with 1-click self-healing and AI diagnostics with zero hardware requirements.
+                  Click <strong>+ Connect Cluster → Demo Sandbox</strong> on the Clusters page to immediately launch an interactive 3-node simulation with 1-click self-healing and AI diagnostics with zero hardware requirements.
                 </p>
               </div>
             </div>
           )}
 
           {/* ========================================================================= */}
-          {/* TAB 3: PRIVATE VNET & AIRGAP AGENT */}
+          {/* TAB 3: PRIVATE NETWORKS (AGENT SCRIPT) */}
           {/* ========================================================================= */}
           {activeDocTab === 'agent_egress' && (
             <div className="zq-stack-lg">
@@ -315,7 +316,7 @@ export default function DocsModal({ onClose }) {
                   Zero Inbound Ports Security Architecture (Outbound Egress Only)
                 </div>
                 <p style={{ fontSize: '0.82rem', color: 'var(--color-violet-100)', margin: 0 }}>
-                  For private corporate VPCs, on-prem bare-metal, and air-gapped clusters. The agent only makes <strong>outbound HTTPS POST requests</strong> to the ZELQORA cloud. No firewall modifications or open ports needed.
+                  For clusters in private networks and on-premises. The agent only makes <strong>outbound HTTPS requests</strong> to your ZELQORA address, so no port has to be opened to the cluster. If your firewall limits outgoing traffic, allow that address. A fully air-gapped cluster, with no route to ZELQORA, can&apos;t be connected.
                 </p>
               </div>
 
@@ -340,7 +341,7 @@ export default function DocsModal({ onClose }) {
                 <ul style={{ margin: 0, paddingLeft: '18px', fontSize: '0.78rem', color: 'var(--text-muted)', display: 'flex', flexDirection: 'column', gap: '4px' }}>
                   <li><code style={{ color: 'var(--color-sky-400)' }}>--cluster</code>: The display name shown in your 3D Galaxy Orbit HUD.</li>
                   <li><code style={{ color: 'var(--color-sky-400)' }}>--url</code>: The Zelqora cloud backend URL (e.g. <code style={{ color: 'var(--color-emerald-200)' }}>https://zelqora.yourcompany.com</code>).</li>
-                  <li><code style={{ color: 'var(--color-sky-400)' }}>CLUSTER_TOKEN</code> (environment variable): the per-cluster token issued in the Add Cluster modal. Don&apos;t pass it with <code>--token</code>: command lines are kept in shell history and shown in the process list.</li>
+                  <li><code style={{ color: 'var(--color-sky-400)' }}>CLUSTER_TOKEN</code> (environment variable): the per-cluster token issued by + Connect Cluster. Don&apos;t pass it with <code>--token</code>: command lines are kept in shell history and shown in the process list.</li>
                   <li><code style={{ color: 'var(--color-sky-400)' }}>--interval</code>: Telemetry push frequency in seconds (default: 15s).</li>
                 </ul>
               </div>
