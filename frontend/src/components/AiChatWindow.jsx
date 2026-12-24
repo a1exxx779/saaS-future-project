@@ -23,18 +23,25 @@ function parseRemediationCommand(codeText) {
   };
 }
 
+export const COPILOT_BUTTON_ID = 'copilot-button';
+
 /**
  * @param {{
  *   clusters?: Array<object>,
  *   triggerToast?: (...args: any[]) => any,
- * }} props
+ *   view: 'closed' | 'open' | 'minimized',
+ *   onViewChange: (view: 'closed' | 'open' | 'minimized') => void,
+ * }} props The button that opens it is in the header, where it covers nothing.
  */
 export default function AiChatWindow({
   clusters = [],
   triggerToast,
+  view,
+  onViewChange,
 }) {
-  const [isOpen, setIsOpen] = useState(false);
-  const [isMinimized, setIsMinimized] = useState(false);
+  const isOpen = view !== 'closed';
+  const isMinimized = view === 'minimized';
+  const windowRef = useRef(null);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [copiedCode, setCopiedCode] = useState(null);
@@ -70,6 +77,17 @@ export default function AiChatWindow({
       messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
   }, [messages, isOpen, isMinimized, loading]);
+
+  // The button is far from the window in the page, so the keyboard follows: in when it opens, back when it closes.
+  useEffect(() => {
+    if (isOpen) windowRef.current?.focus();
+  }, [isOpen]);
+
+  const close = () => {
+    soundFx.playClick();
+    onViewChange('closed');
+    document.getElementById(COPILOT_BUTTON_ID)?.focus();
+  };
 
   const handleSend = async (textToSend) => {
     const text = textToSend || input;
@@ -448,30 +466,9 @@ export default function AiChatWindow({
 
   return (
     <>
-      {/* Floating Trigger Button (Bottom Right) */}
-      {!isOpen && (
-        <button
-          id="ai-copilot-fab"
-          type="button"
-          className="copilot-fab"
-          aria-label="AI SRE Copilot"
-          onClick={() => {
-            soundFx.playClick();
-            setIsOpen(true);
-            setIsMinimized(false);
-          }}
-        >
-          <span className="copilot-fab-icon">
-            <Bot size={20} aria-hidden="true" />
-            <span className="copilot-fab-dot" />
-          </span>
-          <span className="copilot-fab-label">AI SRE Copilot</span>
-        </button>
-      )}
-
       {/* Interactive Chat Window */}
       {isOpen && (
-        <div className={`copilot-window ${isMinimized ? 'is-minimized' : ''}`}>
+        <div ref={windowRef} role="region" aria-label="SRE Copilot" tabIndex={-1} className={`copilot-window ${isMinimized ? 'is-minimized' : ''}`}>
           {/* Header */}
           <div style={{
             padding: '14px 18px',
@@ -519,7 +516,7 @@ export default function AiChatWindow({
               )}
 
               <button
-                onClick={() => { soundFx.playClick(); setIsMinimized(!isMinimized); }}
+                onClick={() => { soundFx.playClick(); onViewChange(isMinimized ? 'open' : 'minimized'); }}
                 title={isMinimized ? "Maximize" : "Minimize"}
                 style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '4px', borderRadius: '4px' }}
               >
@@ -527,7 +524,7 @@ export default function AiChatWindow({
               </button>
 
               <button
-                onClick={() => { soundFx.playClick(); setIsOpen(false); }}
+                onClick={close}
                 title="Close chat"
                 style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '4px', borderRadius: '4px' }}
               >

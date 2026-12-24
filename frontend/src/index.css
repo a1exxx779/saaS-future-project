@@ -265,7 +265,7 @@ body {
   flex: 1;
   min-width: 0;
   transition: margin-left 0.2s ease;
-  padding: 24px 32px 100px 32px;
+  padding: 24px 32px 40px 32px;
   max-width: 1600px;
 }
 
@@ -342,10 +342,19 @@ body {
   border: 1px solid var(--border-color);
   border-radius: 10px;
   padding: 6px 14px;
-  min-width: 280px;
-  max-width: 420px;
+  min-width: 0;
   flex: 1;
   transition: all 0.2s ease;
+}
+
+/* The search box and the copilot button share one place, so the button never pushes the header onto another row */
+.header-search-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 280px;
+  max-width: 520px;
+  flex: 1;
 }
 
 .header-search-bar:focus-within {
@@ -359,6 +368,8 @@ body {
   color: var(--text-primary);
   font-size: 0.84rem;
   width: 100%;
+  min-width: 0;
+  text-overflow: ellipsis;
   outline: none;
 }
 
@@ -519,12 +530,30 @@ body {
   color: var(--color-white);
 }
 
-/* Tablet: tool buttons show icons only (their names stay in aria-label and the tooltip). */
+.header-copilot-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 6px 14px;
+  border: 1px solid rgba(var(--rgb-white), 0.2);
+  border-radius: 10px;
+  background: linear-gradient(135deg, var(--color-violet-500), var(--color-cyan-500));
+  color: var(--color-white);
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* Tablet and phone: tool buttons show icons only (their names stay in aria-label and the tooltip). */
+.header-phone .header-action-label,
 .header-tablet .header-action-label {
   display: none;
 }
 
-.header-tablet .header-search-bar {
+.header-tablet .header-search-group {
   min-width: 200px;
 }
 
@@ -561,7 +590,7 @@ body {
   gap: 6px;
 }
 
-.header-phone .header-search-bar {
+.header-phone .header-search-group {
   order: 3;
   flex: 1 1 100%;
   min-width: 0;
@@ -571,6 +600,16 @@ body {
 .header-phone .header-icon-btn {
   min-width: 40px;
   min-height: 40px;
+}
+
+.header-phone .header-copilot-btn,
+.header-phone .header-search-bar {
+  min-height: 40px;
+}
+
+.header-phone .header-copilot-btn {
+  min-width: 40px;
+  padding: 0;
 }
 
 .header-phone .header-user-pill {
@@ -664,7 +703,7 @@ body {
 /* Layout breakpoints (keep in step with hooks/useViewport.ts): tablet < 1200 px, phone < 768 px. */
 @media (max-width: 1199.98px) {
   .main-content {
-    padding: 20px 20px 100px 20px;
+    padding: 20px 20px 40px 20px;
   }
 
   .stats-banner {
@@ -682,7 +721,7 @@ body {
 
 @media (max-width: 767.98px) {
   .main-content {
-    padding: 14px 12px 96px 12px;
+    padding: 14px 12px 32px 12px;
   }
 
   .stats-banner {
@@ -1812,6 +1851,7 @@ body {
 .header-logout-btn:focus-visible,
 .sidebar-item:focus-visible,
 .sidebar-collapse-btn:focus-visible,
+.header-copilot-btn:focus-visible,
 .header-more-item:focus-visible,
 a:focus-visible,
 button:focus-visible,
@@ -1992,43 +2032,14 @@ select optgroup {
   outline-offset: -2px;
 }
 
-/* AI Copilot button and window */
-.copilot-fab {
-  position: fixed;
-  bottom: 24px;
-  right: 28px;
-  z-index: 600;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 12px 20px;
-  border: 1px solid rgba(var(--rgb-white), 0.2);
-  border-radius: 30px;
-  background: linear-gradient(135deg, var(--color-violet-500), var(--color-cyan-500));
-  color: var(--color-white);
-  font-weight: 700;
-  font-size: 0.9rem;
-  box-shadow: 0 10px 30px rgba(var(--rgb-violet-500), 0.45);
-  cursor: pointer;
-  transition: all 0.2s ease;
+/* Settings: auto-heal is on, but the organization's AI isn't */
+.zq-autoheal-off {
+  margin-top: 6px;
+  color: var(--color-amber-300);
+  font-size: 0.78rem;
 }
 
-.copilot-fab-icon {
-  position: relative;
-  display: flex;
-}
-
-.copilot-fab-dot {
-  position: absolute;
-  top: -2px;
-  right: -2px;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--color-emerald-500);
-  box-shadow: 0 0 6px var(--color-emerald-500);
-}
-
+/* AI Copilot window; its button is in the header (.header-copilot-btn) */
 .copilot-window {
   position: fixed;
   bottom: 24px;
@@ -2335,22 +2346,6 @@ select optgroup {
   .clusters-connect-btn {
     flex: 1 1 0;
     justify-content: center;
-  }
-
-  /* Icon-only Copilot button, so it covers less of the page */
-  .copilot-fab {
-    bottom: 16px;
-    right: 16px;
-    padding: 14px;
-  }
-
-  .copilot-fab-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
   }
 
   .copilot-window {

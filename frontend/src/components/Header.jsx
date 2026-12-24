@@ -1,14 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ChevronLeft, Search, Shield, User, LogOut, Volume2, VolumeX,
-  Terminal, BookOpen, HelpCircle, FileText, GitBranch, Menu, MoreHorizontal
+  Terminal, BookOpen, HelpCircle, FileText, GitBranch, Menu, MoreHorizontal, Bot
 } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 import { NAV_TOGGLE_ID } from './Sidebar';
+import { COPILOT_BUTTON_ID } from './AiChatWindow';
 
 /**
  * The header. On a tablet the tool buttons show icons only; on a phone they move into one "More" menu, a menu
- * button opens the navigation drawer, and search takes its own row.
+ * button opens the navigation drawer, and search takes its own row. The copilot's button is always here: floating
+ * over the page, it covered whatever was under it.
  */
 export default function Header({
   user,
@@ -25,6 +27,8 @@ export default function Header({
   onOpenGitOpsModal,
   onOpenReportModal,
   onOpenAuthModal,
+  copilotOpen = false,
+  onToggleCopilot,
   onLogout,
   searchQuery,
   onSearchChange,
@@ -137,19 +141,33 @@ export default function Header({
         </div>
       </div>
 
-      {/* 2. Global search (its own row on a phone) */}
-      <div className="header-search-bar">
-        <Search size={15} color="var(--text-muted)" />
-        <input
-          ref={searchInputRef}
-          type="text"
-          className="header-search-input"
-          aria-label="Search clusters, namespaces and pods"
-          placeholder={isPhone ? 'Search clusters, pods…' : 'Search clusters, namespaces, pods... (Ctrl+K / ⌘K)'}
-          value={searchQuery || ''}
-          onChange={(e) => onSearchChange && onSearchChange(e.target.value)}
-        />
-        <kbd className="header-search-kbd">⌘K</kbd>
+      {/* 2. Global search and the copilot (their own row on a phone) */}
+      <div className="header-search-group">
+        <div className="header-search-bar">
+          <Search size={15} color="var(--text-muted)" />
+          <input
+            ref={searchInputRef}
+            type="text"
+            className="header-search-input"
+            aria-label="Search clusters, namespaces and pods"
+            placeholder={isPhone ? 'Search clusters, pods…' : 'Search clusters, namespaces, pods... (Ctrl+K / ⌘K)'}
+            value={searchQuery || ''}
+            onChange={(e) => onSearchChange && onSearchChange(e.target.value)}
+          />
+          <kbd className="header-search-kbd">⌘K</kbd>
+        </div>
+        <button
+          id={COPILOT_BUTTON_ID}
+          type="button"
+          className="header-copilot-btn"
+          onClick={run(onToggleCopilot)}
+          aria-expanded={copilotOpen}
+          aria-label="AI SRE Copilot"
+          title="AI SRE Copilot"
+        >
+          <Bot size={16} aria-hidden="true" />
+          <span className="header-action-label">Copilot</span>
+        </button>
       </div>
 
       {/* 3. Right: tools and profile */}

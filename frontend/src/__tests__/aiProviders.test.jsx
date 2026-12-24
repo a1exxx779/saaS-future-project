@@ -156,8 +156,7 @@ describe('Copilot chat', () => {
 
   it('names the provider and model that answer', async () => {
     server({ aiConfig: { ...SAVED_GROQ, provider: 'anthropic', model_name: 'claude-sonnet-5-5', masked_api_key: 'sk-ant-...1234' } });
-    render(<AiChatWindow clusters={[]} triggerToast={vi.fn()} />);
-    fireEvent.click(screen.getByRole('button', { name: 'AI SRE Copilot' }));
+    render(<AiChatWindow clusters={[]} triggerToast={vi.fn()} view="open" onViewChange={vi.fn()} />);
     expect(await screen.findByText('Claude (claude-sonnet-5-5)')).toBeInTheDocument();
   });
 });

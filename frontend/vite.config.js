@@ -48,7 +48,8 @@ export default defineConfig({
         target: 'http://127.0.0.1:8000',
         changeOrigin: true,
         ws: true
-      }
+      },
+      '^/(docs|openapi\\.json)$': { target: 'http://127.0.0.1:8000', changeOrigin: true }
     }
   },
   preview: {
@@ -59,7 +60,8 @@ export default defineConfig({
         target: 'http://127.0.0.1:8000',
         changeOrigin: true,
         ws: true
-      }
+      },
+      '^/(docs|openapi\\.json)$': { target: 'http://127.0.0.1:8000', changeOrigin: true }
     }
   }
 })

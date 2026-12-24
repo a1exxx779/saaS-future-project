@@ -461,6 +461,8 @@ def system_status(db: Session = Depends(get_db)):
         "ready": db_status == "healthy",
         # Public by design: agents check the signature on each fix with it (chart value actionSigningPublicKey).
         "action_signing_public_key": signing_public_key(),
+        # Whether the Setup Manual links to /docs. Served with the website, its security policy blocks that page's scripts.
+        "api_docs": API_DOCS_ENABLED and not WEBSITE_DIR,
         "database": db_status,
         "poller": _poller_status(),
     }

@@ -130,8 +130,8 @@ def test_system_status_reports_real_version_and_readiness_without_auth():
     assert body["version"] == APP_VERSION
     assert body["ready"] is True and body["database"] == "healthy"
     # Nothing beyond what /readyz and / already expose, plus the public key agents check fixes with (public by
-    # design: every agent install carries it).
-    assert set(body) == {"version", "ready", "database", "poller", "action_signing_public_key"}
+    # design: every agent install carries it) and whether /docs can be opened (anyone can see that by opening it).
+    assert set(body) == {"version", "ready", "database", "poller", "action_signing_public_key", "api_docs"}
     assert body["action_signing_public_key"] == TEST_PUBLIC_KEY
 
 

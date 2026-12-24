@@ -49,8 +49,8 @@ export default function ResourcesPage({ clusters }) {
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '20px' }}>
           <Cpu size={24} color="var(--accent-cyan)" />
           <div>
-            <h3 style={{ fontSize: '1.3rem' }}>Fleet Resource Utilization & Quotas</h3>
-            <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>Global CPU, RAM, Network Packet RX/TX, and Persistent Volume Storage</p>
+            <h3 style={{ fontSize: '1.3rem' }}>Fleet resources</h3>
+            <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>Which namespaces use the most CPU, the nodes and pods of each cluster, and recent changes to workloads</p>
           </div>
         </div>
 

@@ -3,7 +3,6 @@ import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import ClustersPage from '../pages/ClustersPage';
-import AiChatWindow from '../components/AiChatWindow';
 
 const CLUSTER = {
   cluster_id: 'c-1',
@@ -61,14 +60,5 @@ describe('Clusters page', () => {
     const actions = container.querySelector('.cluster-card-footer .cluster-card-actions');
     expect(actions).not.toBeNull();
     expect(within(actions).getByRole('button', { name: /Inspect/ })).toBeInTheDocument();
-  });
-});
-
-describe('Copilot button', () => {
-  it('keeps its name when only its icon shows', () => {
-    render(<AiChatWindow clusters={[]} triggerToast={vi.fn()} />);
-    const fab = screen.getByRole('button', { name: 'AI SRE Copilot' });
-    expect(fab).toHaveClass('copilot-fab');
-    expect(fab.querySelector('.copilot-fab-label')).toHaveTextContent('AI SRE Copilot');
   });
 });
