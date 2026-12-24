@@ -75,6 +75,8 @@ The stack runs as production, where nobody can sign up until a mail server is se
 docker compose exec backend python -m app.manage_users create you@example.com
 ```
 
+To put a demo online instead, see [docs/DEPLOY_RENDER.md](docs/DEPLOY_RENDER.md): Render's free plan, test data only.
+
 - **Frontend Dashboard**: [http://localhost:3000](http://localhost:3000)
 - **Backend API Docs**: [http://localhost:8000/docs](http://localhost:8000/docs) (development only; set `API_DOCS_ENABLED=true` to expose `/docs`, `/redoc` and `/openapi.json` in production)
 - **Disaster Recovery & PITR Runbook**: [docs/BACKUP_AND_DR_RUNBOOK.md](docs/BACKUP_AND_DR_RUNBOOK.md)
@@ -90,6 +92,7 @@ The backend image runs three ways, chosen by command and `ZELQORA_ROLE`:
 | API | the image's default command (uvicorn) | `api` | HTTP only. Telemetry analysis is queued in Redis for a worker. |
 | Worker | `python -m app.worker` | `worker` | Cluster polling, reading clusters connected with a kubeconfig (every `DIRECT_COLLECT_INTERVAL_SECONDS`, default 30), metrics retention, audit anchors and the queued telemetry analysis. Health check: `python -m app.worker --check-health`. |
 | Single process | the image's default command | `all` (default) | API and worker in one process, as before. |
+| Single service | `python -m app.single_service` | `all` | Migrations, the first admin (`FIRST_ADMIN_EMAIL` and `FIRST_ADMIN_PASSWORD`, only while there is no account), then the single process, which also serves the website built into `FRONTEND_DIST_DIR`. The image is `deploy/render/Dockerfile`. |
 
 `docker compose up` runs them as the `migrate`, `backend` and `worker` services: `migrate` runs first, and the API and worker start once it has finished. `api` and `worker` share jobs, live events and locks through Redis, so both need `REDIS_URL`; you can run several workers (one polls at a time, and each queued job goes to one worker). Several API processes behind a load balancer share the response cache, login lockout and rate limits through Redis too. If Redis becomes unreachable, the API stops caching responses, and login lockout and rate limits are counted per process until it is back (reported in `zelqora_background_errors_total`).
 
