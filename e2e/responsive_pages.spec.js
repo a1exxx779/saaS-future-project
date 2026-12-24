@@ -54,6 +54,28 @@ for (const width of [360, 390]) {
       });
     }
 
+    test('the Incidents page fits with long names, in the list and in one incident', async ({ page }) => {
+      const incident = {
+        id: 'e2e-inc-1', cluster_id: 'c-e2e', cluster_name: 'Production US-East Primary', issue_type: 'CreateContainerConfigError',
+        namespace: PENDING_APPROVAL.namespace, pod_name: PENDING_APPROVAL.pod_name, severity: 'WARNING', status: 'ACTIVE',
+        message: `secret "${'payments-database-credentials-'.repeat(4)}" not found`, assigned_to: 'first.lastname-oncall@operations.example.com',
+        created_at: '2026-12-01T08:00:00Z', resolved_at: null,
+      };
+      const summary = { open: 120, resolved: 3400, namespaces: [incident.namespace], clusters: [], owners: [incident.assigned_to] };
+      const timeline = [{ id: 'ev-1', event_type: 'QUEUED', details: `action=scale_memory, mode=auto, cmd=${PENDING_APPROVAL.proposed_command}`, ts: '2026-12-01T08:01:00Z' }];
+      await page.route('**/api/v1/incidents?*', (route) => route.fulfill({ json: [incident] }));
+      await page.route('**/api/v1/incidents/summary?*', (route) => route.fulfill({ json: summary }));
+      await page.route('**/api/v1/incidents/e2e-inc-1', (route) => route.fulfill({ json: { ...incident, timeline, postmortem_markdown: '' } }));
+
+      await page.goto('/incidents');
+      const link = page.getByRole('link', { name: incident.issue_type });
+      await expect(link).toBeVisible();
+      expect(await pageWidth(page)).toBeLessThanOrEqual(width);
+      await link.click();
+      await expect(page.getByRole('article').getByText('Fix queued')).toBeVisible();
+      expect(await pageWidth(page)).toBeLessThanOrEqual(width);
+    });
+
     test('the Clusters page fits in each view, and the table scrolls inside its card', async ({ page }) => {
       await page.goto('/clusters');
       const views = page.getByRole('group', { name: 'Cluster view' });

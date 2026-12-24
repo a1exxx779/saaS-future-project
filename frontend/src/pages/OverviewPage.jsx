@@ -27,7 +27,7 @@ export function loadWidgetOrder() {
  *   clusters: Array<any>,
  *   searchQuery: string,
  *   setSelectedCluster: (cluster: any) => void,
- *   setShowIncidentsModal: (open?: boolean) => void,
+ *   onOpenIncidents: () => void,
  *   onOpenShowcase?: () => void,
  *   triggerToast?: (message: string, type?: any) => void,
  * }} props
@@ -37,7 +37,7 @@ export default function OverviewPage({
   clusters,
   searchQuery,
   setSelectedCluster,
-  setShowIncidentsModal,
+  onOpenIncidents,
   onOpenShowcase,
   triggerToast,
 }) {
@@ -132,9 +132,9 @@ export default function OverviewPage({
               <RecentIncidentsFeed
                 searchQuery={searchQuery}
                 clusters={clusters}
-                onOpenIncidentsModal={() => {
+                onOpenIncidents={() => {
                   soundFx.playClick();
-                  setShowIncidentsModal(true);
+                  onOpenIncidents();
                 }}
               />
             </div>

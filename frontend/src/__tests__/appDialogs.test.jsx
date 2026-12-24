@@ -23,7 +23,6 @@ const { stub } = vi.hoisted(() => ({
 vi.mock('../components/AuthModal', () => ({ default: stub('AuthModal') }));
 vi.mock('../components/ClusterDetailModal', () => ({ default: stub('ClusterDetailModal') }));
 vi.mock('../components/AddClusterModal', () => ({ default: stub('AddClusterModal') }));
-vi.mock('../components/IncidentHistoryModal', () => ({ default: stub('IncidentHistoryModal') }));
 vi.mock('../components/CostRadarModal', () => ({ default: stub('CostRadarModal') }));
 vi.mock('../components/ScorecardModal', () => ({ default: stub('ScorecardModal') }));
 vi.mock('../components/SecurityAuditModal', () => ({ default: stub('SecurityAuditModal') }));
@@ -51,7 +50,6 @@ function Harness({ clusters = CLUSTERS, initialSelected = null, handlers }) {
     <AppDialogs
       dialogs={dialogs}
       clusters={clusters}
-      user={{ email: 'ana@example.com', role: 'admin' }}
       selectedCluster={selected}
       setSelectedCluster={setSelected}
       {...handlers}
@@ -78,7 +76,6 @@ describe('AppDialogs', () => {
 
   it.each([
     ['addCluster', 'AddClusterModal'],
-    ['incidents', 'IncidentHistoryModal'],
     ['costRadar', 'CostRadarModal'],
     ['scorecard', 'ScorecardModal'],
     ['security', 'SecurityAuditModal'],
@@ -102,11 +99,9 @@ describe('AppDialogs', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it('passes the user, the fleet and the toast to the dialogs that need them', async () => {
+  it('passes the fleet and the toast to the dialogs that need them', async () => {
     const h = handlers();
     render(<Harness handlers={h} />);
-    act(() => api.dialogs.open('incidents'));
-    expect((await propsOf('IncidentHistoryModal')).user.email).toBe('ana@example.com');
     act(() => api.dialogs.open('report'));
     expect((await propsOf('FleetReportModal')).clusters).toHaveLength(2);
     act(() => api.dialogs.open('gitops'));

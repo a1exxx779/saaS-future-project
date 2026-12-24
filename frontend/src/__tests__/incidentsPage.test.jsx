@@ -1,0 +1,346 @@
+// v5 item 3: the Incidents page. Current and past incidents, filtered on the server; a row opens the incident.
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
+import { MemoryRouter, useLocation } from 'react-router-dom';
+
+vi.mock('../api/client', () => ({ apiFetch: vi.fn() }));
+
+import { apiFetch } from '../api/client';
+import IncidentsPage from '../pages/IncidentsPage';
+import { REMEDIATION_UPDATE_EVENT } from '../utils/remediationStatus';
+import { completeTimeline, describeEvent, formatDuration, incidentDuration, isWaitingForApproval, splitMessage } from '../utils/incidents';
+
+const OPERATOR = { id: 'u1', email: 'ana@example.com', role: 'operator', org_id: 'o1' };
+const ago = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
+const incident = (over = {}) => ({
+  id: 'inc-1', cluster_id: 'c-1', cluster_name: 'prod-eu', issue_type: 'CrashLoopBackOff', namespace: 'shop', pod_name: 'cart-0',
+  severity: 'CRITICAL', message: 'Back-off restarting [AI Root Cause: The database password is wrong]', status: 'ACTIVE',
+  assigned_to: 'unassigned', created_at: ago(125), resolved_at: null, ...over,
+});
+const summary = (over = {}) => ({
+  open: 1, resolved: 0, namespaces: ['default', 'shop'], clusters: [{ id: 'c-1', name: 'prod-eu' }], owners: ['bo@example.com'], ...over,
+});
+const answer = (body, status = 200) => ({ ok: status < 400, status, json: () => Promise.resolve(body) });
+
+let server;
+const requests = () => apiFetch.mock.calls.map(([url, init]) => `${init?.method || 'GET'} ${url.replace('/api/v1/incidents', '')}`);
+const lastList = () => new URLSearchParams(requests().filter((r) => r.startsWith('GET ?')).pop().slice(5));
+
+function Url() {
+  const { pathname, search } = useLocation();
+  return <output data-testid="url">{pathname + search}</output>;
+}
+let props;
+function mount(over = {}, entry = '/incidents') {
+  props = {
+    user: OPERATOR, clusters: [{ cluster_id: 'c-1', name: 'prod-eu' }], searchQuery: '', setSearchQuery: vi.fn(),
+    setSelectedCluster: vi.fn(), onOpenApprovals: vi.fn(), triggerToast: vi.fn(), ...over,
+  };
+  const tree = (p) => <MemoryRouter initialEntries={[entry]}><IncidentsPage {...p} /><Url /></MemoryRouter>;
+  const view = render(tree(props));
+  return { ...view, update: (more) => view.rerender(tree({ ...props, ...more })) };
+}
+const row = async (name) => (await screen.findByRole('link', { name })).closest('tr');
+
+beforeEach(() => {
+  server = {
+    list: () => answer([incident()]),
+    summary: () => answer(summary()),
+    detail: () => answer({ ...incident(), timeline: [], postmortem_markdown: '# Postmortem' }),
+    assign: () => answer({ status: 'ACTIVE' }),
+  };
+  apiFetch.mockReset();
+  apiFetch.mockImplementation(async (url, init) => {
+    const path = url.replace('/api/v1/incidents', '');
+    if (init?.method === 'PATCH') return server.assign(path, init);
+    if (path.startsWith('/summary')) return server.summary(path);
+    return path.startsWith('/') ? server.detail(path) : server.list(path);
+  });
+});
+afterEach(() => vi.useRealTimers());
+
+describe('the list', () => {
+  it('starts with the open incidents and says where, since when and whose', async () => {
+    mount();
+    const cells = within(await row('CrashLoopBackOff'));
+    for (const text of ['cart-0', 'prod-eu', 'shop', 'Open', 'Critical', 'Unassigned']) {
+      expect(cells.getByText(text)).toBeInTheDocument();
+    }
+    expect(cells.getAllByText('Open for 2 h 5 min')).toHaveLength(2); // its column, and the line a phone shows instead
+    expect(lastList().get('status')).toBe('ACTIVE');
+    expect(screen.getByRole('button', { name: 'Open1' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('asks the server for what is chosen, and starts again at the first page', async () => {
+    server.summary = () => answer(summary({ open: 120, resolved: 7 }));
+    mount();
+    await row('CrashLoopBackOff');
+    fireEvent.click(screen.getByRole('button', { name: 'Older' }));
+    await waitFor(() => expect(lastList().get('offset')).toBe('50'));
+
+    for (const [label, value] of [['Open during', '24'], ['Cluster', 'c-1'], ['Namespace', 'shop'], ['Severity', 'CRITICAL'], ['Owner', 'me']]) {
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Resolved7' }));
+    await waitFor(() => expect(Object.fromEntries(lastList())).toEqual({
+      since_hours: '24', cluster_id: 'c-1', namespace: 'shop', severity: 'CRITICAL', owner: 'me', status: 'RESOLVED', limit: '50', offset: '0',
+    }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    await waitFor(() => expect(Object.fromEntries(lastList())).toEqual({ status: 'RESOLVED', limit: '50', offset: '0' }));
+    expect(props.setSearchQuery).toHaveBeenCalledWith('');
+  });
+
+  it('pages through a long list', async () => {
+    server.summary = () => answer(summary({ open: 51 }));
+    server.list = (path) => answer(path.includes('offset=50')
+      ? [incident({ id: 'inc-51', issue_type: 'OOMKilled' })]
+      : Array.from({ length: 50 }, (_, i) => incident({ id: `inc-${i}`, issue_type: `Error ${i}` })));
+    mount();
+    expect(await screen.findByText('1 to 50 of 51')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Newer' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Older' }));
+    expect(await screen.findByText('51 to 51 of 51')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Older' })).toBeDisabled();
+  });
+
+  it('goes back a page when the last one emptied meanwhile', async () => {
+    let total = 51;
+    server.summary = () => answer(summary({ open: total }));
+    server.list = (path) => answer(path.includes('offset=50') && total === 50 ? [] : [incident()]);
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'Older' }));
+    await waitFor(() => expect(lastList().get('offset')).toBe('50'));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled());
+    total = 50;
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(lastList().get('offset')).toBe('0'));
+    await row('CrashLoopBackOff');
+  });
+
+  it('searches for what the header search says, once the typing pauses', async () => {
+    const view = mount();
+    await row('CrashLoopBackOff');
+    const before = requests().length;
+    view.update({ searchQuery: 'ca' });
+    view.update({ searchQuery: 'cart & co' });
+    expect(await screen.findByText('Matching “cart & co”.')).toBeInTheDocument();
+    await waitFor(() => expect(lastList().get('q')).toBe('cart & co'));
+    expect(requests().length).toBe(before + 2); // one list and one summary
+  });
+
+  it.each([
+    [{ open: 0, resolved: 4 }, 'No open incidents. Earlier ones are under Resolved.'],
+    [{ open: 0, resolved: 0 }, 'No incidents. One opens when a connected cluster reports a failing pod.'],
+  ])('says why it is empty: %o', async (counts, text) => {
+    server.list = () => answer([]);
+    server.summary = () => answer(summary(counts));
+    mount();
+    expect(await screen.findByText(text)).toBeInTheDocument();
+  });
+
+  it('never shows a failure as "no incidents", and keeps the last list', async () => {
+    server.list = () => answer({ detail: 'Database is busy' }, 503);
+    mount();
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load the incidents: Database is busy");
+    expect(screen.queryByText(/No incidents|No open incidents/)).toBeNull();
+
+    server.list = () => answer([incident()]);
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await row('CrashLoopBackOff');
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    apiFetch.mockRejectedValue(new TypeError('network'));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent("the server can't be reached. The list below may be out of date.");
+    await row('CrashLoopBackOff');
+  });
+
+  it('shows the latest request’s answer when an earlier one arrives after it', async () => {
+    let release;
+    server.list = (path) => (path.includes('status=ACTIVE')
+      ? new Promise((resolve) => { release = () => resolve(answer([incident({ issue_type: 'Late' })])); })
+      : answer([incident({ issue_type: 'Wanted', status: 'RESOLVED', resolved_at: ago(5) })]));
+    mount();
+    fireEvent.click(screen.getByRole('button', { name: /^Resolved/ }));
+    await row('Wanted');
+    await act(async () => release());
+    expect(screen.queryByText('Late')).toBeNull();
+    expect(within(await row('Wanted')).getAllByText('Lasted 2 h')).not.toHaveLength(0);
+  });
+
+  it('refreshes by itself and when a fix reports', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    mount();
+    await row('CrashLoopBackOff');
+    const lists = () => requests().filter((r) => r.startsWith('GET ?')).length;
+    expect(lists()).toBe(1);
+    await act(async () => { vi.advanceTimersByTime(30_000); });
+    expect(lists()).toBe(2);
+    await act(async () => { window.dispatchEvent(new CustomEvent(REMEDIATION_UPDATE_EVENT)); });
+    expect(lists()).toBe(3);
+  });
+
+  it('asks nothing of the server when nobody is signed in', () => {
+    mount({ user: null });
+    expect(screen.getByText(/Sign in to see/)).toBeInTheDocument();
+    expect(apiFetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('the owner', () => {
+  it.each([
+    ['unassigned', 'Claim', 'ana@example.com', 'Unassigned'],
+    ['bo@example.com', 'Take over', 'ana@example.com', 'bo@example.com'],
+    ['ana@example.com', 'Release', 'unassigned', 'You'],
+  ])('of an incident held by %s can be changed with "%s"', async (assigned_to, button, sent, shown) => {
+    server.list = () => answer([incident({ assigned_to })]);
+    mount();
+    expect(within(await row('CrashLoopBackOff')).getByText(shown)).toBeInTheDocument();
+    server.list = () => answer([incident({ assigned_to: sent })]);
+    fireEvent.click(screen.getByRole('button', { name: `${button} the incident on cart-0` }));
+    await waitFor(() => expect(requests()).toContain('PATCH /inc-1/assign'));
+    const [, init] = apiFetch.mock.calls.find(([, i]) => i?.method === 'PATCH');
+    expect(JSON.parse(init.body)).toEqual({ assigned_to: sent });
+    expect(await screen.findByRole('button', { name: `${sent === 'unassigned' ? 'Claim' : 'Release'} the incident on cart-0` })).toBeInTheDocument();
+  });
+
+  it('cannot be changed by a viewer', async () => {
+    mount({ user: { ...OPERATOR, role: 'viewer' } });
+    await row('CrashLoopBackOff');
+    expect(screen.queryByRole('button', { name: /the incident on/ })).toBeNull();
+  });
+
+  it('is reported when the change is refused', async () => {
+    server.assign = () => answer({ detail: 'Not allowed' }, 403);
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'Claim the incident on cart-0' }));
+    await waitFor(() => expect(props.triggerToast).toHaveBeenCalledWith("Couldn't change the owner: Not allowed", 'error'));
+  });
+});
+
+describe('one incident', () => {
+  const timeline = [
+    { id: 'e1', event_type: 'CHANGE_TRACKED', details: 'image cart:1 -> cart:2', ts: ago(130) },
+    { id: 'e2', event_type: 'DETECTED', details: 'status=CrashLoopBackOff, restarts=4', ts: ago(125) },
+    { id: 'e3', event_type: 'ASSIGNED', details: 'assigned_to=bo@example.com (by bo@example.com)', ts: ago(120) },
+    { id: 'e4', event_type: 'PENDING_APPROVAL', details: 'restart', ts: ago(119) },
+  ];
+  const withTimeline = (events, over = {}) => { server.detail = () => answer({ ...incident(over), timeline: events, postmortem_markdown: '# P' }); };
+
+  it('opens from its row, and the list comes back as it was', async () => {
+    withTimeline(timeline);
+    mount();
+    fireEvent.change(await screen.findByLabelText('Namespace'), { target: { value: 'shop' } });
+    fireEvent.click(within(await row('CrashLoopBackOff')).getByRole('link'));
+    expect(await screen.findByRole('article', { name: 'CrashLoopBackOff' })).toBeInTheDocument();
+    expect(screen.getByTestId('url')).toHaveTextContent('/incidents?incident=inc-1');
+    expect(screen.queryByRole('table')).toBeNull();
+
+    fireEvent.click(screen.getByRole('link', { name: 'All incidents' }));
+    await row('CrashLoopBackOff');
+    expect(screen.queryByRole('article')).toBeNull();
+    expect(screen.getByLabelText('Namespace')).toHaveValue('shop');
+  });
+
+  it('shows what happened, in order and in words', async () => {
+    withTimeline(timeline);
+    mount({}, '/?tab=incidents&incident=inc-1'); // the link the API gives
+    const page = within(await screen.findByRole('article'));
+    expect(page.getAllByRole('listitem').map((li) => li.querySelector('strong').textContent)).toEqual([
+      'Workload changed', 'Detected', 'Claimed by bo@example.com', 'Fix waiting for approval',
+    ]);
+    expect(page.getByText('image cart:1 -> cart:2')).toBeInTheDocument();
+    expect(page.getByText('The database password is wrong')).toBeInTheDocument();
+    expect(page.getByText('Back-off restarting')).toBeInTheDocument();
+    expect(requests().filter((r) => r.startsWith('GET ?'))).toEqual([]); // the list waits until it is shown
+  });
+
+  it('leads to the approval a fix waits for, and to the cluster', async () => {
+    withTimeline(timeline);
+    mount({}, '/incidents?incident=inc-1');
+    fireEvent.click(await screen.findByRole('button', { name: 'Review it' }));
+    expect(props.onOpenApprovals).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Open the cluster' }));
+    expect(props.setSelectedCluster).toHaveBeenCalledWith(props.clusters[0]);
+  });
+
+  it('offers no approval once decided, and no cluster that is gone', async () => {
+    withTimeline([...timeline, { id: 'e5', event_type: 'REJECTED', details: 'no', ts: ago(100) }]);
+    mount({ clusters: [] }, '/incidents?incident=inc-1');
+    await screen.findByText('Fix rejected');
+    expect(screen.queryByRole('button', { name: 'Review it' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Open the cluster' })).toBeNull();
+  });
+
+  it('says so when the incident cannot be loaded, with a way back', async () => {
+    server.detail = () => answer({ detail: "Incident 'inc-9' not found." }, 404);
+    mount({}, '/incidents?incident=inc-9');
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load this incident: Incident 'inc-9' not found.");
+    expect(screen.getByRole('link', { name: 'All incidents' })).toHaveAttribute('href', '/incidents');
+  });
+
+  it('downloads the postmortem the server wrote', async () => {
+    const saved = [];
+    const { createObjectURL, revokeObjectURL } = URL;
+    URL.createObjectURL = (blob) => { saved.push(blob); return 'blob:x'; };
+    URL.revokeObjectURL = () => {};
+    const click = vi.spyOn(window.HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    try {
+      mount({}, '/incidents?incident=inc-1');
+      fireEvent.click(await screen.findByRole('button', { name: 'Download postmortem' }));
+      expect(click.mock.contexts[0].download).toBe('postmortem-inc-1.md');
+      expect(saved[0].size).toBe('# Postmortem'.length);
+    } finally {
+      Object.assign(URL, { createObjectURL, revokeObjectURL });
+      click.mockRestore();
+    }
+  });
+});
+
+describe('the wording', () => {
+  it('gives durations in at most two units', () => {
+    const minute = 60_000;
+    expect([30_000, 45 * minute, 60 * minute, 125 * minute, 1440 * minute, 4560 * minute, -5, NaN].map(formatDuration)).toEqual(
+      ['under a minute', '45 min', '1 h', '2 h 5 min', '1 d', '3 d 4 h', 'under a minute', 'under a minute']);
+  });
+
+  it('claims no duration it does not know', () => {
+    expect(incidentDuration(incident({ status: 'RESOLVED', resolved_at: null }))).toBeNull();
+    expect(incidentDuration(incident({ created_at: null }))).toBeNull();
+  });
+
+  it('separates the likely cause from the message', () => {
+    expect(splitMessage('boom [1] [AI Root Cause: a [b] c]')).toEqual({ message: 'boom [1]', cause: 'a [b] c' });
+    expect(splitMessage('boom [AI Root Cause: None]')).toEqual({ message: 'boom', cause: '' });
+    expect(splitMessage(null)).toEqual({ message: '', cause: '' });
+  });
+
+  it('names who claimed, assigned and released, and shows an unknown event as it is', () => {
+    const label = (details) => describeEvent({ event_type: 'ASSIGNED', details }).label;
+    expect(label('assigned_to=a@x (by a@x)')).toBe('Claimed by a@x');
+    expect(label('assigned_to=b@x (by a@x)')).toBe('Assigned to b@x by a@x');
+    expect(label('assigned_to=unassigned (by a@x)')).toBe('Released by a@x');
+    expect(label('something else')).toBe('Owner changed');
+    expect(describeEvent({ event_type: 'NEW_KIND', details: 'x' })).toEqual({ label: 'NEW_KIND', tone: 'info', details: 'x' });
+  });
+
+  it('puts what the server recorded in words', () => {
+    const words = (event_type, details) => describeEvent({ event_type, details }).details;
+    expect(words('DETECTED', 'status=OOMKilled, restarts=1')).toBe('OOMKilled, 1 restart');
+    expect(words('DIAGNOSED', 'provider=Claude, action=scale_memory, root_cause=Out of memory, looked up: logs')).toBe('Out of memory, looked up: logs (Claude)');
+    expect(words('PENDING_APPROVAL', 'action=scale_memory, mode=approve, cmd=kubectl set resources x')).toBe('scale memory: kubectl set resources x');
+    expect(words('QUEUED', 'action=restart, mode=auto, cmd=None')).toBe('restart');
+    expect(words('DISPATCHED', 'action_id=act-1, action_type=clear_finalizers')).toBe('clear finalizers');
+    expect(words('FAILED', 'action_id=act-1, no answer from the agent')).toBe('no answer from the agent');
+    expect(words('REGRESSED', 'action=restart, it failed again')).toBe('it failed again');
+    expect(words('DETECTED', 'Alertmanager firing: high latency')).toBe('Alertmanager firing: high latency');
+  });
+
+  it('adds the start and end an incident without events lacks', () => {
+    const inc = incident({ status: 'RESOLVED', resolved_at: ago(5) });
+    expect(completeTimeline(inc, []).map((e) => e.event_type)).toEqual(['DETECTED', 'RESOLVED']);
+    expect(completeTimeline(incident(), [])).toHaveLength(1);
+    expect(isWaitingForApproval([])).toBe(false);
+  });
+});

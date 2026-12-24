@@ -3,7 +3,6 @@ import { useCallback, useMemo, useReducer } from 'react';
 /** The app's dialogs, other than a cluster's own detail (that one follows the selected cluster). */
 export type DialogName =
   | 'addCluster'
-  | 'incidents'
   | 'costRadar'
   | 'scorecard'
   | 'security'

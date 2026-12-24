@@ -392,6 +392,15 @@ export const FAQ_DATA: FaqEntry[] = [
       'To Slack, Microsoft Teams, Discord, email, or your own signed webhook. Admins add destinations on the **Alerts** page and choose, for each one, the clusters, the lowest severity, and whether it gets new incidents, offline agents or both.',
     tip: 'The same alert is sent at most once every 5 minutes. Email needs a mail service on the ZELQORA server.',
   },
+  {
+    id: 'incident-history',
+    category: 'connectivity',
+    question: 'Where do I see current and past incidents?',
+    tags: ['incidents', 'history', 'timeline', 'owner', 'on-call', 'postmortem', 'filter'],
+    answer:
+      'On the **Incidents** page. It starts with the open ones. Filter by time, cluster, namespace, severity or owner, or type in the search box at the top. Select an incident for its likely cause and everything that happened to it, in order.',
+    tip: 'Operators and admins can claim an incident, so others see who has it. Its page has its own link to share with your team, and a postmortem to download.',
+  },
 
   // COSTS & REPORTS
   {

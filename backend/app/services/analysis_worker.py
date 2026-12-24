@@ -30,6 +30,7 @@ from app.services.ai_gateway import call_custom_ai_copilot, is_custom_ai_ready
 from app.services.ai_learning import enrich_deterministic_diagnosis_with_memory
 from app.services.alerting import alert_for_incident, schedule_alerts
 from app.services.fix_planner import plan_fix
+from app.services.incident_list import last_diagnosis
 from app.services.incidents import namespace_of, pod_key, same_pod
 from app.services.investigation_evidence import InvestigationBudget
 from app.services.observability_context_service import (
@@ -312,17 +313,21 @@ async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None
             elif "[AI Root Cause:" not in (inc.message or ""):
                 inc.message = f"{p_msg} [AI Root Cause: {diag.get('root_cause')}]"
 
-            record_incident_event(
-                db,
-                incident_id=inc.id,
-                cluster_id=cluster_id,
-                org_id=org_id,
-                pod_name=p_name,
-                namespace=p_ns,
-                event_type="DIAGNOSED",
-                details=f"provider={diag.get('ai_provider')}, action={iss_dict['action_type']}, root_cause={diag.get('root_cause')}"
-                + (f", looked up: {'; '.join(diag['checks'])}" if diag.get("checks") else ""),
+            details = f"provider={diag.get('ai_provider')}, action={iss_dict['action_type']}, root_cause={diag.get('root_cause')}" + (
+                f", looked up: {'; '.join(diag['checks'])}" if diag.get("checks") else ""
             )
+            # Every report of a pod still failing comes through here: only a new diagnosis is news.
+            if details != last_diagnosis(db, inc.id):
+                record_incident_event(
+                    db,
+                    incident_id=inc.id,
+                    cluster_id=cluster_id,
+                    org_id=org_id,
+                    pod_name=p_name,
+                    namespace=p_ns,
+                    event_type="DIAGNOSED",
+                    details=details,
+                )
 
             # A runbook the organization linked to this error type is proposed, for approval, in place of the
             # built-in fix. Otherwise the per-cluster remediation policy decides (nothing to queue when no

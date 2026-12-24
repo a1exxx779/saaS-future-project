@@ -3,12 +3,12 @@ import { AlertTriangle, CheckCircle2 } from 'lucide-react';
 
 /**
  * @param {{
- *   onOpenIncidentsModal?: () => void,
+ *   onOpenIncidents?: () => void,
  *   searchQuery?: string,
  *   clusters?: Array<object>,
  * }} props
  */
-export default function RecentIncidentsFeed({ onOpenIncidentsModal, searchQuery, clusters = [] }) {
+export default function RecentIncidentsFeed({ onOpenIncidents, searchQuery, clusters = [] }) {
   // Dynamically aggregate all live cluster issues
   const allIncidents = (clusters || []).flatMap(c => (c.issues || []).map((issue, idx) => ({
     id: `inc-${c.cluster_id || c.id}-${idx}`,
@@ -32,10 +32,10 @@ export default function RecentIncidentsFeed({ onOpenIncidentsModal, searchQuery,
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
         <h3 style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--color-white)' }}>Recent Live Incidents</h3>
         <button 
-          onClick={onOpenIncidentsModal}
+          onClick={onOpenIncidents}
           style={{ background: 'transparent', border: 'none', color: 'var(--accent-blue)', fontSize: '0.82rem', fontWeight: 600, cursor: 'pointer' }}
         >
-          View all ({incidents.length})
+          View all incidents
         </button>
       </div>
 

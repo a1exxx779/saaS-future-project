@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Optional
 
 import httpx
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -35,6 +35,7 @@ from app.services.gitops_service import (
 from app.services.gitops_service import (
     validate_gitops_repo_url as _validate_gitops_repo_url,
 )
+from app.services.incident_list import IncidentFilters, incident_filters, list_org_incidents, summarize_org_incidents
 from app.services.remediation_policy import get_cluster_policy
 from app.services.remediation_preview import request_dry_run_service
 from app.services.remediation_service import (
@@ -54,7 +55,6 @@ from app.services.scorecard_service import (
     compute_incident_mttr_and_uptime,
     compute_mttr_breakdown,
     ingest_k8s_event_webhook_service,
-    list_org_incidents,
     parse_incident_dt,
 )
 from app.services.security_audit import run_cluster_security_audit
@@ -280,8 +280,25 @@ def get_cluster_scorecard(cluster_id: str, db: Session = Depends(get_db), user: 
 
 
 @router.get("/incidents")
-def list_incidents(db: Session = Depends(get_db), user: UserDB = Depends(require_role("viewer"))):
-    return list_org_incidents(db, user)
+def list_incidents(
+    filters: IncidentFilters = Depends(incident_filters),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
+    user: UserDB = Depends(require_role("viewer")),
+):
+    """One page of the organization's incidents that match the filters, newest first, each with its owner."""
+    return list_org_incidents(db, user, filters, limit=limit, offset=offset)
+
+
+@router.get("/incidents/summary")
+def get_incidents_summary(
+    filters: IncidentFilters = Depends(incident_filters),
+    db: Session = Depends(get_db),
+    user: UserDB = Depends(require_role("viewer")),
+):
+    """How many open and resolved incidents match the filters, and the clusters, namespaces and owners to filter by."""
+    return summarize_org_incidents(db, user, filters)
 
 
 @router.post("/k8s/events-webhook")

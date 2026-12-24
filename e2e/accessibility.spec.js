@@ -122,6 +122,18 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
     await expectNoViolations(page, '[role="dialog"]');
   });
 
+  test('an incident, opened from the list, and its timeline', async ({ page }) => {
+    await page.goto('/incidents');
+    await page.getByRole('link', { name: 'CrashLoopBackOff' }).first().click();
+    const incident = page.getByRole('article', { name: 'CrashLoopBackOff' });
+    await expect(incident.getByText('checkout-6d9f7c8b5-q2w4e')).toBeVisible();
+    await expect(incident.getByRole('listitem').first()).toContainText('Detected');
+    expect(new URL(page.url()).searchParams.get('incident')).toBeTruthy();
+    await expectNoViolations(page);
+    await incident.getByRole('link', { name: 'All incidents' }).click();
+    await expect(page.getByRole('table')).toBeVisible();
+  });
+
   test('signed out: the page and the sign-in dialog', async ({ page }) => {
     // Runs after the signed-in init script above, so the app starts without a session.
     await page.addInitScript(() => { localStorage.removeItem('zelqora_token'); localStorage.removeItem('zelqora_user'); });

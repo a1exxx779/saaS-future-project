@@ -337,3 +337,40 @@ export interface TelemetryTrendPoint {
   issues_count?: number;
   nodes?: number;
 }
+
+/** An incident as the list returns it. */
+export interface Incident {
+  id: string;
+  cluster_id: string;
+  cluster_name: string;
+  issue_type: string;
+  namespace: string | null;
+  pod_name: string | null;
+  severity: string;
+  message: string | null;
+  status: string; // ACTIVE | RESOLVED
+  assigned_to: string; // "unassigned" when nobody has it
+  created_at: string;
+  resolved_at: string | null;
+}
+
+export interface IncidentEvent {
+  id: string;
+  event_type: string;
+  details: string | null;
+  ts: string;
+}
+
+export interface IncidentDetail extends Incident {
+  timeline: IncidentEvent[];
+  postmortem_markdown: string;
+}
+
+/** Counts for the filters in use, and everything the incidents can be filtered by. */
+export interface IncidentSummary {
+  open: number;
+  resolved: number;
+  namespaces: string[];
+  clusters: Array<{ id: string; name: string }>;
+  owners: string[];
+}

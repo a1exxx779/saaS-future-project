@@ -98,6 +98,12 @@ describe('useUrlRouter', () => {
     expect(screen.getByTestId('selected')).toHaveTextContent('none');
   });
 
+  it('leaves the open incident behind when it goes to another page, and to the list', () => {
+    mount('/incidents?incident=inc-1&keep=1');
+    act(() => api.navigateToTab('incidents'));
+    expect(url()).toBe('/incidents?keep=1');
+  });
+
   it('navigates to a tab, keeping the selected cluster and dropping ?tab= and sign-in leftovers', () => {
     mount('/?tab=alerts&code=abc&state=xyz&iss=idp&keep=1');
     act(() => api.navigateToTab('pods', 'c-prod'));

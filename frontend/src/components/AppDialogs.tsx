@@ -9,7 +9,6 @@ import type { UserResponse } from '../types/api';
 // Lazy chunks: each dialog's code loads the first time it opens (PR G-3). The sign-in dialog stays in the entry chunk.
 const ClusterDetailModal = lazy(() => import('./ClusterDetailModal'));
 const AddClusterModal = lazy(() => import('./AddClusterModal'));
-const IncidentHistoryModal = lazy(() => import('./IncidentHistoryModal'));
 const CostRadarModal = lazy(() => import('./CostRadarModal'));
 const ScorecardModal = lazy(() => import('./ScorecardModal'));
 const SecurityAuditModal = lazy(() => import('./SecurityAuditModal'));
@@ -25,7 +24,6 @@ const clusterKey = (c: Partial<FleetCluster> | null | undefined): string | undef
 export interface AppDialogsProps {
   dialogs: Dialogs;
   clusters: FleetCluster[];
-  user: UserResponse | null;
   selectedCluster: FleetCluster | null;
   setSelectedCluster: (cluster: FleetCluster | null) => void;
   onAddCluster: (data: Record<string, unknown>) => Promise<AddClusterResult>;
@@ -42,7 +40,6 @@ export interface AppDialogsProps {
 export default function AppDialogs({
   dialogs,
   clusters,
-  user,
   selectedCluster,
   setSelectedCluster,
   onAddCluster,
@@ -82,7 +79,6 @@ export default function AppDialogs({
           />
         )}
 
-        {isOpen('incidents') && <IncidentHistoryModal user={user} onClose={() => close('incidents')} />}
 
         {isOpen('costRadar') && <CostRadarModal onClose={() => close('costRadar')} />}
 
