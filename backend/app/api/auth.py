@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qs
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import PlainTextResponse, RedirectResponse, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
@@ -892,7 +893,10 @@ async def saml_assertion_consumer(org_id: str, request: Request, db: Session = D
     body = await request.body()
     if len(body) > _SAML_ACS_MAX_BODY:
         return PlainTextResponse("Sign-in failed: the identity provider's answer is too large.", status_code=413)
-    form = parse_qs(body.decode("latin-1"), max_num_fields=20)
+    try:
+        form = parse_qs(body.decode("latin-1"), max_num_fields=20)
+    except ValueError:
+        return PlainTextResponse("Sign-in failed: the identity provider's answer couldn't be read.", status_code=400)
     saml_response = (form.get("SAMLResponse") or [""])[0]
     relay_state = (form.get("RelayState") or [""])[0]
     try:
@@ -903,8 +907,9 @@ async def saml_assertion_consumer(org_id: str, request: Request, db: Session = D
     except HTTPException as exc:
         return PlainTextResponse(f"Sign-in failed: {exc.detail}", status_code=400)
     try:
-        code = complete_saml_acs(
-            db, org_id=org_id, saml_response_b64=saml_response, state=state, client_ip=get_client_ip(request)
+        # In a thread: signature checks, bcrypt (new accounts) and the database would hold up every other request.
+        code = await run_in_threadpool(
+            complete_saml_acs, db, org_id=org_id, saml_response_b64=saml_response, state=state, client_ip=get_client_ip(request)
         )
     except SamlError as exc:
         return RedirectResponse(callback_redirect(return_origin, error=str(exc)), status_code=303)

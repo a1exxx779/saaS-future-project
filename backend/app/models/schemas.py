@@ -75,8 +75,8 @@ class SamlStartRequest(BaseModel):
 
 
 class SamlExchangeRequest(BaseModel):
-    code: str = Field(max_length=4096)
-    verifier: str = Field(min_length=43, max_length=128)
+    code: str = Field(max_length=4096, pattern=r"^[A-Za-z0-9_.-]+$")
+    verifier: str = Field(max_length=128, pattern=r"^[A-Za-z0-9_-]{43,}$")
 
 
 class OrgOidcVerifyRequest(BaseModel):

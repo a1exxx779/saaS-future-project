@@ -229,7 +229,11 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         if "/telemetry/push" in path:
             return await self._dispatch_push(request, call_next, client_ip)
 
-        is_auth_route = any(seg in path for seg in ("/auth/login", "/auth/register", "/auth/refresh", "/auth/oidc/", "/auth/saml/"))
+        # /auth/saml/providers only says whether SAML is on, and the sign-in dialog asks while the organization is typed:
+        # it doesn't use up the sign-in limit, which everyone behind one office address shares.
+        is_auth_route = path != "/api/v1/auth/saml/providers" and any(
+            seg in path for seg in ("/auth/login", "/auth/register", "/auth/refresh", "/auth/oidc/", "/auth/saml/")
+        )
         if await self._hit(client_ip, "auth" if is_auth_route else "api"):
             return _too_many_requests()
         return await call_next(request)
@@ -325,11 +329,14 @@ app = FastAPI(
 
 
 def _json_safe(value):
-    """`value` with every non-finite float written as text: JSON has no NaN or Infinity."""
+    """`value` with every non-finite float written as text (JSON has no NaN or Infinity) and every lone surrogate
+    ("\\ud800", which UTF-8 can't encode) as "?"."""
     if isinstance(value, float) and not math.isfinite(value):
         return str(value)
+    if isinstance(value, str):
+        return value.encode("utf-8", "replace").decode("utf-8")
     if isinstance(value, dict):
-        return {k: _json_safe(v) for k, v in value.items()}
+        return {_json_safe(k): _json_safe(v) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
         return [_json_safe(v) for v in value]
     return value
@@ -338,7 +345,8 @@ def _json_safe(value):
 @app.exception_handler(RequestValidationError)
 async def validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
     """FastAPI's own 422 answer. The errors echo the input, and a body with NaN, Infinity or a number too large for a
-    float (1e9999) parses to a float JSON can't write, which made the default handler fail with a 500."""
+    float (1e9999) parses to a float JSON can't write, which made the default handler fail with a 500. So did half of
+    a surrogate pair in a text or a field name."""
     return JSONResponse(status_code=422, content={"detail": _json_safe(jsonable_encoder(exc.errors()))})
 
 # Gzip compression middleware (compress API responses > 500 bytes)

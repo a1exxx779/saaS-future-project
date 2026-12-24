@@ -22,6 +22,7 @@ import logging
 import os
 import re
 import secrets
+import time
 import uuid
 import zlib
 from dataclasses import dataclass
@@ -77,35 +78,36 @@ _SIGNATURE_METHODS = frozenset(
     m for m in SignatureMethod if m.name.startswith(("RSA_SHA", "ECDSA_SHA")) and m.name not in ("RSA_SHA1", "ECDSA_SHA1")
 )
 
-# Attribute names identity providers commonly use, compared in lower case.
-_EMAIL_ATTRS = {
+# Attribute names identity providers commonly use, compared in lower case, the preferred name first.
+_EMAIL_ATTRS = (
     "email",
     "mail",
     "emailaddress",
     "user.email",
     "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress",
     "urn:oid:0.9.2342.19200300.100.1.3",
-}
-_DISPLAY_NAME_ATTRS = {
+)
+_DISPLAY_NAME_ATTRS = (
     "displayname",
     "http://schemas.microsoft.com/identity/claims/displayname",
     "urn:oid:2.16.840.1.113730.3.1.241",
-}
-_GIVEN_NAME_ATTRS = {
+)
+_GIVEN_NAME_ATTRS = (
     "givenname",
     "firstname",
     "first_name",
     "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/givenname",
     "urn:oid:2.5.4.42",
-}
-_SURNAME_ATTRS = {
+)
+_SURNAME_ATTRS = (
     "surname",
     "sn",
     "lastname",
     "last_name",
     "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/surname",
     "urn:oid:2.5.4.4",
-}
+)
+_READ_ATTRS = frozenset(_EMAIL_ATTRS + _DISPLAY_NAME_ATTRS + _GIVEN_NAME_ATTRS + _SURNAME_ATTRS)
 
 _ORG_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
 _CHALLENGE_RE = re.compile(r"^[A-Za-z0-9_-]{43}$")
@@ -135,7 +137,6 @@ class SamlIdentity:
     email: str
     full_name: str
     assertion_id: str
-    expires_at: datetime
 
 
 # ---------------------------------------------------------------------------
@@ -342,12 +343,14 @@ def save_org_saml_config(
 
 
 def validate_return_origin(return_origin: str) -> str:
-    """The app origin to send the browser back to: always one of the allowed origins, so this is no open redirect."""
+    """The app origin to send the browser back to: this service's own (SAML_SP_BASE_URL) or one in CORS_ORIGINS, so
+    this is no open redirect."""
     clean = (return_origin or "").strip().rstrip("/").lower()
     parsed = urlparse(clean)
     if parsed.scheme not in ("http", "https") or not parsed.netloc or parsed.path or parsed.query or parsed.fragment:
         raise HTTPException(status_code=400, detail="return_origin must be an origin such as https://app.example.com.")
-    if clean not in _allowed_redirect_origins():
+    service = urlparse(sp_base_url())
+    if clean != f"{service.scheme}://{service.netloc}".lower() and clean not in _allowed_redirect_origins():
         raise HTTPException(status_code=400, detail=f"Origin '{clean}' is not allowed to sign in.")
     return clean
 
@@ -378,7 +381,7 @@ def start_saml_login(db: Session, *, org_id: str, return_origin: str, challenge:
     now = datetime.now(timezone.utc)
     relay_state = jwt.encode(
         {
-            "t": "saml_state",
+            "token_type": "saml_state",
             "jti": uuid.uuid4().hex,
             "org": target_org,
             "rid": request_id,
@@ -406,7 +409,7 @@ def decode_relay_state(relay_state: str) -> dict[str, Any]:
         raise SamlError("The sign-in took too long. Start again from ZELQORA.") from exc
     except jwt.InvalidTokenError as exc:
         raise SamlError("This sign-in wasn't started from ZELQORA. Start it from the ZELQORA sign-in page.") from exc
-    if claims.get("t") != "saml_state" or not all(claims.get(k) for k in ("jti", "org", "rid", "ret", "ch")):
+    if claims.get("token_type") != "saml_state" or not all(claims.get(k) for k in ("jti", "org", "rid", "ret", "ch")):
         raise SamlError("This sign-in wasn't started from ZELQORA. Start it from the ZELQORA sign-in page.")
     return claims
 
@@ -457,16 +460,21 @@ def _verify_signed(root: etree._Element, location: str, expected_tag: str, certs
 
 
 def _attributes(assertion: etree._Element) -> dict[str, list[str]]:
+    """The values of the attributes sign-in uses. Others are skipped unread: some hold nested XML (group objects,
+    eduPersonTargetedID), which is no reason to refuse the sign-in."""
     values: dict[str, list[str]] = {}
     for attr in assertion.iterfind("saml:AttributeStatement/saml:Attribute", NS):
         names = {str(attr.get("Name") or "").strip().lower(), str(attr.get("FriendlyName") or "").strip().lower()}
+        names &= _READ_ATTRS
+        if not names:
+            continue
         texts = [_text(v) for v in attr.iterfind("saml:AttributeValue", NS)]
-        for name in names - {""}:
+        for name in names:
             values.setdefault(name, []).extend(t for t in texts if t)
     return values
 
 
-def _first(values: dict[str, list[str]], names: set[str]) -> str:
+def _first(values: dict[str, list[str]], names: tuple[str, ...]) -> str:
     for name in names:
         if values.get(name):
             return values[name][0]
@@ -557,7 +565,7 @@ def validate_saml_response(
     if name_id.get("Format") == NAMEID_TRANSIENT:
         raise SamlError("The identity provider sends a temporary user ID. Set its NameID format to persistent or email.")
 
-    confirmed_until: datetime | None = None
+    confirmed = False
     for confirmation in assertion.iterfind("saml:Subject/saml:SubjectConfirmation", NS):
         data = confirmation.find("saml:SubjectConfirmationData", NS)
         if confirmation.get("Method") != BEARER or data is None:
@@ -567,11 +575,11 @@ def validate_saml_response(
             data.get("Recipient") == acs_url
             and data.get("InResponseTo") == request_id
             and not_on_or_after is not None
-            and now < not_on_or_after + CLOCK_SKEW
+            and now - CLOCK_SKEW < not_on_or_after
         ):
-            confirmed_until = not_on_or_after
+            confirmed = True
             break
-    if confirmed_until is None:
+    if not confirmed:
         raise SamlError("The identity provider's answer isn't for this sign-in, or it has expired.")
 
     conditions = assertion.find("saml:Conditions", NS)
@@ -581,7 +589,7 @@ def validate_saml_response(
     conditions_until = _parse_time(conditions.get("NotOnOrAfter"))
     if not_before is not None and now + CLOCK_SKEW < not_before:
         raise SamlError("The identity provider's answer isn't valid yet. Check the server clocks.")
-    if conditions_until is not None and now >= conditions_until + CLOCK_SKEW:
+    if conditions_until is not None and now - CLOCK_SKEW >= conditions_until:
         raise SamlError("The identity provider's answer has expired.")
     restrictions = conditions.findall("saml:AudienceRestriction", NS)
     if not restrictions or any(
@@ -602,14 +610,12 @@ def validate_saml_response(
         p for p in (_first(attributes, _GIVEN_NAME_ATTRS), _first(attributes, _SURNAME_ATTRS)) if p
     )
 
-    expires_at = min(t for t in (confirmed_until, conditions_until) if t is not None)
     return SamlIdentity(
         issuer=cfg["idp_entity_id"],
         subject=subject,
         email=email,
         full_name=full_name.strip()[:200],
         assertion_id=assertion_id,
-        expires_at=expires_at,
     )
 
 
@@ -629,10 +635,11 @@ def complete_saml_acs(
     if not consume_token_jti_once(f"saml_state:{state['jti']}", state.get("exp"), db):
         raise SamlError("This sign-in was already used. Start again from ZELQORA.")
     cfg = get_org_saml_config_raw(db, target_org)
-    if not saml_ready(cfg):
-        raise SamlError("SAML sign-in is turned off for this organization.")
-    urls = sp_urls(target_org)
+    identity: SamlIdentity | None = None
     try:
+        if not saml_ready(cfg):
+            raise SamlError("SAML sign-in is turned off for this organization.")
+        urls = sp_urls(target_org)
         identity = validate_saml_response(
             saml_response_b64,
             cfg=cfg,
@@ -640,37 +647,43 @@ def complete_saml_acs(
             acs_url=urls["acs_url"],
             request_id=str(state["rid"]),
         )
-    except SamlError as exc:
+        # An assertion answers one request, whose state expires within STATE_TTL_SECONDS, so remembering it that long
+        # is enough.
+        assertion_key = hashlib.sha256(f"{identity.issuer}\n{identity.assertion_id}".encode("utf-8")).hexdigest()
+        if not consume_token_jti_once(f"saml_assertion:{assertion_key}", time.time() + STATE_TTL_SECONDS, db):
+            raise SamlError("This answer from the identity provider was already used.")
+        user = sign_in_sso_identity(
+            db,
+            org_id=target_org,
+            issuer=identity.issuer,
+            subject=identity.subject,
+            email=identity.email,
+            full_name=identity.full_name,
+            cfg=cfg,
+            protocol="SAML",
+            audit_action="AUTH_SAML_LOGIN",
+            audit_target=f"saml:{cfg['provider_name']}",
+            client_ip=client_ip,
+        )
+    except (SamlError, HTTPException) as exc:
+        reason = str(exc.detail) if isinstance(exc, HTTPException) else str(exc)
         record_audit_event(
             db,
             action="AUTH_SAML_LOGIN",
             org_id=target_org,
+            # The email only once the identity provider's signature vouched for it.
+            actor_email=identity.email if identity else None,
             target=f"saml:{cfg['provider_name']}",
             result="FAILURE",
             ip_address=client_ip,
-            details=str(exc)[:300],
+            details=reason[:300],
         )
         raise
-    assertion_key = hashlib.sha256(f"{identity.issuer}\n{identity.assertion_id}".encode("utf-8")).hexdigest()
-    if not consume_token_jti_once(f"saml_assertion:{assertion_key}", identity.expires_at.timestamp(), db):
-        raise SamlError("This answer from the identity provider was already used.")
-
-    user = sign_in_sso_identity(
-        db,
-        org_id=target_org,
-        issuer=identity.issuer,
-        subject=identity.subject,
-        email=identity.email,
-        full_name=identity.full_name,
-        cfg=cfg,
-        protocol="SAML",
-        audit_action="AUTH_SAML_LOGIN",
-        audit_target=f"saml:{cfg['provider_name']}",
-        client_ip=client_ip,
-    )
     return jwt.encode(
         {
-            "t": "saml_login",
+            # Every session check refuses a token_type it doesn't know. Without one this code, which names a user,
+            # would pass for an access token and skip the exchange below.
+            "token_type": "saml_login",
             "jti": uuid.uuid4().hex,
             "sub": user.id,
             "org": target_org,
@@ -695,7 +708,7 @@ def exchange_saml_login_code(db: Session, *, code: str, verifier: str) -> UserDB
         raise HTTPException(status_code=400, detail="The sign-in code has expired. Sign in again.") from exc
     except jwt.InvalidTokenError as exc:
         raise HTTPException(status_code=400, detail="Invalid sign-in code.") from exc
-    if claims.get("t") != "saml_login" or not claims.get("jti") or not claims.get("sub"):
+    if claims.get("token_type") != "saml_login" or not claims.get("jti") or not claims.get("sub"):
         raise HTTPException(status_code=400, detail="Invalid sign-in code.")
     digest = base64.urlsafe_b64encode(hashlib.sha256((verifier or "").encode("utf-8")).digest()).rstrip(b"=").decode()
     if not verifier or not hmac.compare_digest(digest, str(claims.get("ch") or "")):
