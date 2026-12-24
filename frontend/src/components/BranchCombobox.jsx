@@ -3,6 +3,9 @@ import { GitBranch, Search, Check, ChevronDown, Plus, X } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 import { activatableProps } from '../utils/a11y';
 
+/** Someone pasting a repository's address here wants another repository, not a branch. */
+const REPO_ADDRESS = /^(?:[a-z][a-z0-9+.-]*:\/\/|git@|(?:www\.)?(?:github|gitlab|bitbucket)\.(?:com|org)\/)/i;
+
 export default function BranchCombobox({
   activeBranch,
   availableBranches = [],
@@ -36,6 +39,8 @@ export default function BranchCombobox({
   const isExactMatch = availableBranches.some(
     b => b.toLowerCase() === search.toLowerCase().trim()
   );
+
+  const isAddress = REPO_ADDRESS.test(search.trim());
 
   const handleSelect = (branch) => {
     soundFx.playClick();
@@ -123,7 +128,7 @@ export default function BranchCombobox({
                   // Enter picks the first matching branch, or targets the typed name when none matches.
                   if (e.key !== 'Enter' || !search.trim()) return;
                   e.preventDefault();
-                  handleSelect(filteredBranches[0] ?? search.trim());
+                  if (!isAddress) handleSelect(filteredBranches[0] ?? search.trim());
                 }}
                 aria-label="Search branches"
                 placeholder="Search or jump to branch..."
@@ -194,12 +199,14 @@ export default function BranchCombobox({
               })
             ) : (
               <div style={{ padding: '16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.78rem' }}>
-                No branches matching "{search}"
+                {isAddress
+                  ? 'This is a repository address, not a branch. An admin can connect it with “Change repository”.'
+                  : `No branches matching "${search}"`}
               </div>
             )}
 
             {/* Custom Branch Creation/Selection Option */}
-            {search.trim() && !isExactMatch && (
+            {search.trim() && !isExactMatch && !isAddress && (
               <div
                 {...activatableProps(() => handleSelect(search.trim()))}
                 style={{

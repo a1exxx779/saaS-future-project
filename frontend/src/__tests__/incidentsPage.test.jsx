@@ -160,7 +160,8 @@ describe('the list', () => {
     let release;
     server.list = (path) => (path.includes('status=ACTIVE')
       ? new Promise((resolve) => { release = () => resolve(answer([incident({ issue_type: 'Late' })])); })
-      : answer([incident({ issue_type: 'Wanted', status: 'RESOLVED', resolved_at: ago(5) })]));
+      // Half a minute over two hours: the two times are read one after the other, perhaps a millisecond apart.
+      : answer([incident({ issue_type: 'Wanted', status: 'RESOLVED', resolved_at: ago(4.5) })]));
     mount();
     fireEvent.click(screen.getByRole('button', { name: /^Resolved/ }));
     await row('Wanted');

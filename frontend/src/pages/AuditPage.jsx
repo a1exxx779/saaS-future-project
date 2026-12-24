@@ -106,6 +106,8 @@ export default function AuditPage({ triggerToast }) {
               <option value="REMEDIATION_ACK">REMEDIATION_ACK</option>
               <option value="INTEGRATION_CONFIG_CREATE">INTEGRATION_CONFIG_CREATE</option>
               <option value="INTEGRATION_CONFIG_REVOKE">INTEGRATION_CONFIG_REVOKE</option>
+              <option value="GITOPS_REPOSITORY_CONNECT">GITOPS_REPOSITORY_CONNECT</option>
+              <option value="GITOPS_REPOSITORY_REMOVE">GITOPS_REPOSITORY_REMOVE</option>
               <option value="GITOPS_CONFIG_UPDATE">GITOPS_CONFIG_UPDATE</option>
               <option value="GITOPS_CONTROLLERS_CONFIG_UPDATE">GITOPS_CONTROLLERS_CONFIG_UPDATE</option>
               <option value="COST_RADAR_PRICING_CONFIG_UPDATE">COST_RADAR_PRICING_CONFIG_UPDATE</option>

@@ -1,15 +1,28 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { apiFetch } from '../api/client';
-import { GitBranch, GitCommit, RefreshCw, FolderGit2, CheckCircle2, Settings, AlertTriangle, Layers } from 'lucide-react';
+import { GitBranch, GitCommit, RefreshCw, FolderGit2, CheckCircle2, Settings, AlertTriangle, Layers, Plug, Trash2 } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 import BranchCombobox from '../components/BranchCombobox';
 import { GITOPS_CONNECTED_EVENT, driftId, driftLabel, driftSummary, manifestSource } from '../utils/gitopsDrift';
 
-export default function GitOpsPage({ setShowGitOpsModal }) {
+const errorText = (data, fallback) => (typeof data?.detail === 'string' ? data.detail : fallback);
+
+/**
+ * @param {{
+ *   setShowGitOpsModal: (show: boolean) => void,
+ *   onChangeRepository?: () => void,
+ *   user?: { role?: string } | null,
+ * }} props
+ */
+export default function GitOpsPage({ setShowGitOpsModal, onChangeRepository, user = null }) {
+  // Only an admin can save the repository, its branch and its path. Others can still compare with another branch.
+  const isAdmin = (user?.role || '').toLowerCase() === 'admin';
   const [activeBranch, setActiveBranch] = useState('main');
   const [repoUrl, setRepoUrl] = useState('');
   const [manifestPath, setManifestPath] = useState('k8s/overlays/production');
   const [savingPath, setSavingPath] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const [repoError, setRepoError] = useState('');
   const [availableBranches, setAvailableBranches] = useState([]);
   const [liveStatus, setLiveStatus] = useState(null);
   const [driftMeta, setDriftMeta] = useState(null);
@@ -42,8 +55,8 @@ export default function GitOpsPage({ setShowGitOpsModal }) {
       }
       const drift = driftRes.ok ? await driftRes.json() : null;
       setDriftMeta(drift);
+      if (drift) setRepoUrl(drift.git_repo_url || '');
       if (drift?.git_repo_url) {
-        setRepoUrl(drift.git_repo_url);
         setActiveBranch(drift.target_branch);
         setManifestPath(drift.manifest_path);
         setAvailableBranches(drift.available_branches || []);
@@ -84,44 +97,68 @@ export default function GitOpsPage({ setShowGitOpsModal }) {
 
     loadLiveControllers();
     // A repository connected in the dialog, which opens over this page.
-    const reload = () => loadLiveControllers();
+    const reload = () => {
+      setRepoError('');
+      loadLiveControllers();
+    };
     window.addEventListener(GITOPS_CONNECTED_EVENT, reload);
     return () => window.removeEventListener(GITOPS_CONNECTED_EVENT, reload);
   }, [loadLiveControllers]);
 
-  const handleSwitchBranch = async (branch) => {
-    soundFx.playClick();
-    setActiveBranch(branch);
+  /** Saves part of the repository's settings. Says why on the page when it wasn't saved. */
+  const saveRepoSettings = async (settings) => {
+    setRepoError('');
     try {
-      await apiFetch('/api/v1/gitops/config', {
+      const res = await apiFetch('/api/v1/gitops/config', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ target_branch: branch }),
+        body: JSON.stringify(settings),
       });
-    } catch (e) {
-      console.warn(e);
+      if (res.ok) return true;
+      setRepoError(errorText(await res.json().catch(() => null), "The change couldn't be saved. Try again."));
+    } catch {
+      setRepoError("The change couldn't be saved. Check your connection and try again.");
+    }
+    return false;
+  };
+
+  const handleSwitchBranch = async (branch) => {
+    soundFx.playClick();
+    const previous = activeBranch;
+    setActiveBranch(branch);
+    if (isAdmin && !(await saveRepoSettings({ target_branch: branch }))) {
+      setActiveBranch(previous);
+      return;
     }
     loadLiveControllers(branch);
+  };
+
+  const handleRemoveRepository = async () => {
+    soundFx.playClick();
+    if (!window.confirm(`Remove ${repoUrl} from ZELQORA?\n\nIts saved access token is deleted too. Nothing changes in the repository or in your clusters.`)) return;
+    setRemoving(true);
+    setRepoError('');
+    try {
+      const res = await apiFetch('/api/v1/gitops/repository', { method: 'DELETE' });
+      if (res.ok) {
+        setRepoUrl('');
+        await loadLiveControllers();
+      } else {
+        setRepoError(errorText(await res.json().catch(() => null), "The repository couldn't be removed. Try again."));
+      }
+    } catch {
+      setRepoError("The repository couldn't be removed. Check your connection and try again.");
+    } finally {
+      setRemoving(false);
+    }
   };
 
   const handleSaveManifestPath = async (e) => {
     e.preventDefault();
     soundFx.playClick();
     setSavingPath(true);
-    try {
-      const res = await apiFetch('/api/v1/gitops/config', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ manifest_path: manifestPath.trim() }),
-      });
-      if (res.ok) {
-        loadLiveControllers(activeBranch);
-      }
-    } catch (err) {
-      console.warn(err);
-    } finally {
-      setSavingPath(false);
-    }
+    if (await saveRepoSettings({ manifest_path: manifestPath.trim() })) loadLiveControllers(activeBranch);
+    setSavingPath(false);
   };
 
   const handleSaveControllers = async (e) => {
@@ -329,6 +366,14 @@ export default function GitOpsPage({ setShowGitOpsModal }) {
         <div className="zq-gitops-field">
           <span className="zq-gitops-label"><FolderGit2 size={16} color="var(--accent-purple)" /> Target Repository:</span>
           <code className="zq-gitops-repo">{repoUrl}</code>
+          {isAdmin && <span className="zq-gitops-actions">
+            <button type="button" className="btn btn-secondary zq-gitops-action" onClick={() => { soundFx.playClick(); onChangeRepository?.(); }}>
+              <Plug size={13} /> Change repository
+            </button>
+            <button type="button" className="btn btn-secondary zq-gitops-action" onClick={handleRemoveRepository} disabled={removing}>
+              <Trash2 size={13} /> {removing ? 'Removing…' : 'Remove'}
+            </button>
+          </span>}
         </div>
 
         <form onSubmit={handleSaveManifestPath} className="zq-gitops-field">
@@ -340,18 +385,19 @@ export default function GitOpsPage({ setShowGitOpsModal }) {
             value={manifestPath}
             onChange={(e) => setManifestPath(e.target.value)}
             placeholder="k8s/overlays/production"
+            readOnly={!isAdmin}
           />
-          <button
+          {isAdmin && <button
             type="submit"
             className="btn btn-secondary"
             disabled={savingPath}
             style={{ padding: '5px 10px', fontSize: '0.76rem' }}
           >
             {savingPath ? 'Saving...' : 'Apply Path'}
-          </button>
+          </button>}
         </form>
 
-        <div className="zq-gitops-field">
+        <div className="zq-gitops-field zq-gitops-field--end">
           <span className="zq-gitops-label"><GitCommit size={15} color="var(--color-emerald-400)" /> Target Branch:</span>
           <BranchCombobox
             activeBranch={activeBranch}
@@ -359,6 +405,7 @@ export default function GitOpsPage({ setShowGitOpsModal }) {
             onSelectBranch={handleSwitchBranch}
           />
         </div>
+        {repoError && <p role="alert" className="zq-gitops-error">{repoError}</p>}
       </div>}
 
       {/* Summary Metrics */}

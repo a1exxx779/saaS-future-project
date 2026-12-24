@@ -2771,6 +2771,16 @@ svg.lucide {
   min-width: 0;
 }
 
+/* At the right edge, so its menu opens towards the left. */
+.zq-gitops-field--end {
+  margin-left: auto;
+}
+
+.zq-gitops-field--end .zq-branch-menu {
+  right: 0;
+  left: auto;
+}
+
 .zq-gitops-label {
   display: inline-flex;
   align-items: center;
@@ -2783,6 +2793,26 @@ svg.lucide {
 .zq-gitops-repo {
   font-size: 0.82rem;
   color: var(--accent-cyan);
+  overflow-wrap: anywhere;
+}
+
+.zq-gitops-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.zq-gitops-action {
+  padding: 5px 10px;
+  font-size: 0.76rem;
+  white-space: nowrap;
+}
+
+.zq-gitops-error {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--color-red-300);
+  font-size: 0.82rem;
   overflow-wrap: anywhere;
 }
 

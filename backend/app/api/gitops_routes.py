@@ -1,4 +1,4 @@
-"""Thin HTTP router for Argo CD & Flux v2 GitOps controller API configuration, verification, and live status."""
+"""Thin HTTP router for Argo CD & Flux v2 GitOps controller API configuration, verification, and live status, and for removing the Git repository."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from app.services.gitops_controllers_service import (
     get_org_gitops_controllers_raw,
     save_org_gitops_controllers_config,
 )
-from app.services.gitops_service import get_live_argocd_and_flux_status_service
+from app.services.gitops_service import get_live_argocd_and_flux_status_service, remove_gitops_repository_service
 
 router = APIRouter()
 
@@ -40,6 +40,16 @@ class GitOpsControllersVerifyRequest(BaseModel):
     flux_url: Optional[str] = None
     flux_token: Optional[str] = None
     flux_namespace: Optional[str] = None
+
+
+@router.delete("/gitops/repository")
+def remove_gitops_repository(
+    request: Request,
+    db: Session = Depends(get_db),
+    user: UserDB = Depends(require_role("admin")),
+):
+    """Disconnects the Git repository and deletes its saved access token."""
+    return remove_gitops_repository_service(db, user=user, client_ip=get_client_ip(request))
 
 
 @router.get("/gitops/controllers/config")

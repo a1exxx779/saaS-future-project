@@ -10,9 +10,10 @@ import { GITOPS_CONNECTED_EVENT, driftId, driftLabel, driftSummary } from '../ut
  * @param {{
  *   onClose: () => void,
  *   triggerToast?: ((...args: any[]) => any) | null,
- * }} props
+ *   changeRepository?: boolean,
+ * }} props `changeRepository` opens it with the form for another repository.
  */
-export default function GitOpsDriftModal({ onClose, triggerToast = null }) {
+export default function GitOpsDriftModal({ onClose, triggerToast = null, changeRepository = false }) {
   const [loading, setLoading] = useState(true);
   const [driftData, setDriftData] = useState(null);
   const [copiedIds, setCopiedIds] = useState(new Set());
@@ -22,7 +23,7 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null }) {
   const [repoUrlInput, setRepoUrlInput] = useState('');
   const [manifestPathInput, setManifestPathInput] = useState('k8s/overlays/production');
   const [authTokenInput, setAuthTokenInput] = useState('');
-  const [showConnectorForm, setShowConnectorForm] = useState(false);
+  const [showConnectorForm, setShowConnectorForm] = useState(changeRepository);
   const [isConnectingRepo, setIsConnectingRepo] = useState(false);
   const [connectMessage, setConnectMessage] = useState(null);
 

@@ -83,6 +83,7 @@ describe('AppDialogs', () => {
     ['docs', 'DocsModal'],
     ['presentation', 'InteractiveDemoShowcase'],
     ['gitops', 'GitOpsDriftModal'],
+    ['gitopsRepository', 'GitOpsDriftModal'],
     ['report', 'FleetReportModal'],
     ['auth', 'AuthModal'],
   ])('opens %s as %s and closes it', async (name, component) => {
@@ -105,7 +106,10 @@ describe('AppDialogs', () => {
     act(() => api.dialogs.open('report'));
     expect((await propsOf('FleetReportModal')).clusters).toHaveLength(2);
     act(() => api.dialogs.open('gitops'));
-    await screen.findByRole('region', { name: 'GitOpsDriftModal' });
+    expect((await propsOf('GitOpsDriftModal')).changeRepository).toBeUndefined();
+    act(() => api.dialogs.close('gitops'));
+    act(() => api.dialogs.open('gitopsRepository'));
+    expect((await propsOf('GitOpsDriftModal')).changeRepository).toBe(true);
     act(() => api.dialogs.open('addCluster'));
     fireEvent.click(await screen.findByRole('button', { name: 'AddClusterModal.onSubmit' }));
     expect(h.onAddCluster).toHaveBeenCalled();

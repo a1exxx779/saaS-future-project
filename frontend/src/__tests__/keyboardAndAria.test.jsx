@@ -93,6 +93,16 @@ describe('BranchCombobox', () => {
     expect(onSelectBranch).toHaveBeenCalledWith('hotfix/login');
   });
 
+  it.each(['https://github.com/acme/other', 'git@github.com:acme/other.git', 'github.com/acme/other'])(
+    'explains that %s is a repository, instead of targeting it as a branch', (address) => {
+      const { input, onSelectBranch } = open();
+      fireEvent.change(input, { target: { value: address } });
+      expect(screen.getByText(/This is a repository address, not a branch/)).toBeTruthy();
+      expect(screen.queryByText(/Target custom branch/)).toBeNull();
+      fireEvent.keyDown(input, { key: 'Enter' });
+      expect(onSelectBranch).not.toHaveBeenCalled();
+    });
+
   it('does nothing on Enter with an empty search', () => {
     const { input, onSelectBranch } = open();
     fireEvent.keyDown(input, { key: 'Enter' });
