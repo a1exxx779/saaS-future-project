@@ -13,6 +13,7 @@ import { useClusters } from './hooks/useClusters';
 import type { FleetCluster } from './hooks/useClusters';
 import { useAlerts } from './hooks/useAlerts';
 import { useDialogs } from './hooks/useDialogs';
+import { useEmailLink, CONFIRM_EMAIL_PATH, INVITE_PATH } from './hooks/useEmailLink';
 import { useNavLayout } from './hooks/useNavLayout';
 import { useSession, OIDC_CALLBACK_PATH, SAML_CALLBACK_PATH } from './hooks/useSession';
 import { useToast } from './hooks/useToast';
@@ -68,6 +69,10 @@ export default function App() {
   const session = useSession(triggerToast);
   const { user } = session;
   const dialogs = useDialogs();
+  const { emailLink, clearEmailLink } = useEmailLink(() => {
+    dialogs.close('tour');
+    dialogs.open('auth');
+  });
   const nav = useNavLayout(activeTab);
   const {
     clusters,
@@ -257,6 +262,8 @@ export default function App() {
             ))}
             <Route path={OIDC_CALLBACK_PATH} element={overviewElement} />
             <Route path={SAML_CALLBACK_PATH} element={overviewElement} />
+            <Route path={CONFIRM_EMAIL_PATH} element={overviewElement} />
+            <Route path={INVITE_PATH} element={overviewElement} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </Suspense>
@@ -274,6 +281,8 @@ export default function App() {
         onAddCluster={handleAddCluster}
         onDeleteCluster={handleDeleteCluster}
         onSignedIn={session.signedIn}
+        emailLink={emailLink}
+        onEmailLinkDone={clearEmailLink}
         onOpenApprovals={() => navigateToTab('approvals')}
         triggerToast={triggerToast}
       />

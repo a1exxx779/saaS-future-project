@@ -12,6 +12,8 @@ from tests.action_keys import TEST_PRIVATE_KEY, TEST_PUBLIC_KEY  # noqa: E402
 os.environ["ACTION_SIGNING_PRIVATE_KEY"] = TEST_PRIVATE_KEY
 os.environ["ACTION_SIGNING_PUBLIC_KEYS"] = TEST_PUBLIC_KEY
 os.environ.pop("ACTION_SIGNATURE_TTL_SECONDS", None)
+# No test sends real email, whatever SMTP server the developer's .env names. Tests of email set their own.
+os.environ["SMTP_HOST"] = ""
 
 import pytest  # noqa: E402
 

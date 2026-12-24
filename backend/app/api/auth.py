@@ -3,7 +3,6 @@ import logging
 import os
 import secrets
 import time
-import uuid
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qs
@@ -48,6 +47,7 @@ from app.models.schemas import (
     RefreshTokenRequest,
     SamlExchangeRequest,
     SamlStartRequest,
+    SignupConfirmRequest,
     TokenResponse,
     UserLogin,
     UserRegister,
@@ -55,6 +55,7 @@ from app.models.schemas import (
 )
 from app.services import mfa_service, scim
 from app.services.audit import get_client_ip, record_audit_event
+from app.services.mailer import is_email_address
 from app.services.oidc_service import (
     complete_oidc_callback_service,
     fetch_oidc_discovery,
@@ -69,8 +70,8 @@ from app.services.org_admin_service import (
     revoke_org_invite_service,
     update_org_member_service,
 )
-from app.services.organizations import UNKNOWN_ACCOUNT_ORG_ID, create_organization
-from app.services.plans import plan_view, require_room_for_invite, require_room_for_user
+from app.services.organizations import UNKNOWN_ACCOUNT_ORG_ID
+from app.services.plans import plan_view, require_room_for_invite
 from app.services.saml_service import (
     SamlError,
     callback_redirect,
@@ -84,6 +85,14 @@ from app.services.saml_service import (
     sp_metadata_xml,
     start_saml_login,
     validate_return_origin,
+)
+from app.services.signup import (
+    INVITE_EMAILED,
+    awaits_confirmation,
+    confirm_signup,
+    email_invite,
+    find_pending,
+    start_signup,
 )
 
 router = APIRouter()
@@ -298,82 +307,50 @@ def require_stream_user(user: UserDB | None = Depends(get_stream_user)) -> UserD
     return user
 
 
-@router.post("/register", response_model=LoginResponse)
-def register_user(req: UserRegister, request: Request, db: Session = Depends(get_db)):
-    existing = db.query(UserDB).filter(UserDB.email == req.email.lower()).first()
-    if existing:
-        raise HTTPException(status_code=400, detail="User with this email already exists.")
-
-    user_id = f"usr-{uuid.uuid4().hex[:8]}"
-    hashed_pwd = get_password_hash(req.password)
-    now_dt = datetime.now(timezone.utc)
-    now_iso = now_dt.isoformat()
-
-    invite_row = None
-    if req.invite_token and req.invite_token.strip():
-        token_hash = hashlib.sha256(req.invite_token.strip().encode("utf-8")).hexdigest()
-        invite_row = db.query(OrgInviteDB).filter(OrgInviteDB.token_hash == token_hash).first()
-        if not invite_row:
-            raise HTTPException(status_code=400, detail="Invalid organization invite token.")
-        if invite_row.used_at:
-            raise HTTPException(status_code=400, detail="Organization invite token has already been used.")
-        try:
-            from app.core.time_utils import parse_utc_datetime
-
-            exp_dt = parse_utc_datetime(invite_row.expires_at) or (now_dt - timedelta(seconds=1))
-        except Exception:
-            exp_dt = now_dt - timedelta(seconds=1)
-        if exp_dt <= now_dt:
-            raise HTTPException(status_code=400, detail="Organization invite token has expired.")
-        if invite_row.email and invite_row.email.lower() != req.email.lower():
-            raise HTTPException(status_code=403, detail="Invite token is bound to a different email address.")
-        org_id = invite_row.org_id
-        assigned_role = invite_row.role if invite_row.role in ("viewer", "operator", "admin") else "viewer"
-        require_room_for_user(db, org_id)  # before the invite is used up, so it still works once there is room
-        claimed = (
-            db.query(OrgInviteDB)
-            .filter(OrgInviteDB.id == invite_row.id, OrgInviteDB.used_at.is_(None))
-            .update({"used_at": now_iso}, synchronize_session=False)
-        )
-        if claimed != 1:
-            db.rollback()
-            raise HTTPException(status_code=400, detail="Organization invite token has already been used.")
-    else:
-        # Always isolate self-registered accounts into a brand-new organization (ignore client org_id). It is
-        # created in this transaction: if anything below fails, neither the user nor the organization is kept.
-        display_name = (req.full_name or "").strip() or req.email.split("@")[0]
-        org_id = create_organization(db, f"{display_name}'s organization").id
-        assigned_role = "admin"
-
-    new_user = UserDB(
-        id=user_id,
-        email=req.email.lower(),
-        hashed_password=hashed_pwd,
-        full_name=req.full_name or req.email.split("@")[0].capitalize(),
-        org_id=org_id,
-        role=assigned_role,
-    )
-    db.add(new_user)
-    db.commit()
-    db.refresh(new_user)
-
+def _signed_up(db: Session, user: UserDB, request: Request, how: str) -> LoginResponse | TokenResponse:
+    """The answer to somebody whose account was just created."""
     record_audit_event(
         db,
         action="AUTH_REGISTER",
-        org_id=new_user.org_id,
-        actor_id=new_user.id,
-        actor_email=new_user.email,
-        target=new_user.id,
+        org_id=user.org_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        target=user.id,
         result="SUCCESS",
         ip_address=get_client_ip(request),
-        details=f"role={new_user.role}",
+        details=f"role={user.role}{how}",
     )
-
     # Invited into an org that requires MFA: enroll before getting a session.
-    mfa_step = _mfa_step_response(db, new_user)
-    if mfa_step is not None:
-        return mfa_step
-    return _issue_session(new_user)
+    return _mfa_step_response(db, user) or _issue_session(user)
+
+
+@router.post("/register", response_model=LoginResponse)
+def register_user(req: UserRegister, request: Request, db: Session = Depends(get_db)):
+    """Signs somebody up: the client's org_id is ignored, only an invite puts a user in an existing organization. With
+    email set up, nothing is created until the address is confirmed (`email_confirmation_required`)."""
+    user = start_signup(db, req)
+    if user is None:
+        return LoginResponse(email_confirmation_required=True)
+    return _signed_up(db, user, request, "")
+
+
+@router.post("/register/confirm", response_model=LoginResponse)
+def confirm_registration(req: SignupConfirmRequest, request: Request, db: Session = Depends(get_db)):
+    """Creates the account of a sign-up: the link in the email shows the address is theirs, and the password that they
+    are the one who signed up. Signs them in."""
+    pending = find_pending(db, req.token)
+    lock_key = _build_login_lock_key(pending.email, get_client_ip(request))
+    now_ts = time.time()
+    if _is_login_locked(lock_key, now_ts):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many failed attempts. Please wait before retrying.",
+        )
+    if not verify_password(req.password, pending.hashed_password):
+        _record_login_failure(lock_key, now_ts)
+        raise HTTPException(status_code=401, detail="That isn't the password you chose when you signed up.")
+    _clear_login_failures(lock_key)
+    return _signed_up(db, confirm_signup(db, pending), request, ", email_confirmed=true")
 
 
 @router.post("/login", response_model=LoginResponse)
@@ -392,6 +369,11 @@ def login_user(req: UserLogin, request: Request, db: Session = Depends(get_db)):
     target_hash = user.hashed_password if (user and user.hashed_password) else _DUMMY_PASSWORD_HASH
     password_ok = verify_password(req.password, target_hash)
     if not user or not password_ok:
+        if awaits_confirmation(db, email_key, req.password):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Confirm your email address first: open the link in the email you got when you signed up.",
+            )
         _record_login_failure(lock_key, now_ts)
         record_audit_event(
             db,
@@ -759,13 +741,18 @@ def create_org_invite(
     db: Session = Depends(get_db),
     user: UserDB = Depends(require_current_user),
 ):
-    """Creates a single-use, expiring invite token for the caller's organization (admin only)."""
+    """Creates a single-use, expiring invite for the caller's organization (admin only). With an address and email set up,
+    ZELQORA sends the invite itself; the token in the answer works too, but its user confirms their address first."""
     if (getattr(user, "role", None) or "viewer").lower() != "admin":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only organization admins can create invites.")
 
     role_clean = (payload.role or "viewer").strip().lower()
     if role_clean not in ("viewer", "operator", "admin"):
         raise HTTPException(status_code=400, detail="Role must be viewer, operator, or admin.")
+
+    email = (payload.email or "").strip().lower() or None
+    if email and not is_email_address(email):
+        raise HTTPException(status_code=400, detail="That isn't a valid email address.")
 
     require_room_for_invite(db, user.org_id)
     hours = min(max(int(payload.expires_hours or 72), 1), 720)
@@ -775,7 +762,7 @@ def create_org_invite(
 
     inv = OrgInviteDB(
         org_id=user.org_id,
-        email=payload.email.strip().lower() if payload.email else None,
+        email=email,
         role=role_clean,
         token_hash=token_hash,
         created_by=user.email,
@@ -784,6 +771,7 @@ def create_org_invite(
     db.add(inv)
     db.commit()
     db.refresh(inv)
+    emailed, email_problem = email_invite(db, inv, user.email)
     record_audit_event(
         db,
         action="ORG_INVITE_CREATE",
@@ -793,7 +781,7 @@ def create_org_invite(
         target=inv.email or "any-email",
         result="SUCCESS",
         ip_address=get_client_ip(request),
-        details=f"role={role_clean}, invite_id={inv.id}",
+        details=f"role={role_clean}, invite_id={inv.id}" + (f", {INVITE_EMAILED}" if emailed else ""),
     )
     return {
         "invite_id": inv.id,
@@ -802,6 +790,8 @@ def create_org_invite(
         "role": inv.role,
         "expires_at": inv.expires_at,
         "invite_token": raw_token,
+        "emailed": emailed,
+        "email_problem": email_problem,
     }
 
 

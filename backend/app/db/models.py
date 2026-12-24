@@ -309,10 +309,28 @@ class OrgInviteDB(Base):
     email = Column(String, nullable=True, index=True)
     role = Column(String, nullable=False, default="viewer")
     token_hash = Column(String, nullable=False, unique=True, index=True)
+    # The token in the link ZELQORA emailed, which only that mailbox has seen: using it proves the address.
+    email_token_hash = Column(String, nullable=True, unique=True, index=True)
     created_by = Column(String, nullable=True)
     expires_at = Column(UTCDateTime, nullable=False)
     used_at = Column(UTCDateTime, nullable=True)
     created_at = Column(UTCDateTime, default=utc_now)
+
+
+class PendingSignupDB(Base):
+    """A sign-up whose email address isn't confirmed yet (app.services.signup). It has no organization: the account and
+    its organization are created when the link is used. Several can wait for one address; the first to confirm gets it."""
+
+    __tablename__ = "pending_signups"
+
+    id = Column(String, primary_key=True, default=lambda: gen_uuid("signup"))
+    email = Column(String, nullable=False, index=True)
+    hashed_password = Column(String, nullable=False)
+    full_name = Column(String, nullable=True)
+    invite_id = Column(String, nullable=True)  # no foreign key: revoking an invite deletes it, and is checked on use
+    token_hash = Column(String, nullable=False, unique=True, index=True)
+    created_at = Column(UTCDateTime, default=utc_now, nullable=False)
+    expires_at = Column(UTCDateTime, nullable=False, index=True)
 
 
 class ScimTokenDB(Base):

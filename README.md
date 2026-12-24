@@ -69,6 +69,11 @@ docker compose up --build
 ```
 > **Note:** Postgres only applies `DB_PASSWORD` when it first initializes the `postgres_data` volume. If you already have a volume from an earlier run, either keep the old password (default `postgres_secret`) or change it in place with `docker compose exec postgres psql -U postgres -c "ALTER USER postgres PASSWORD '<new>';"` before restarting the backend. Running `docker compose down -v` also resets it, but **deletes all data**.
 
+The stack runs as production, where nobody can sign up until a mail server is set (see [Accounts and sign-up](#accounts-and-sign-up)). Create your first account yourself; the command asks for a password:
+```bash
+docker compose exec backend python -m app.manage_users create you@example.com
+```
+
 - **Frontend Dashboard**: [http://localhost:3000](http://localhost:3000)
 - **Backend API Docs**: [http://localhost:8000/docs](http://localhost:8000/docs) (development only; set `API_DOCS_ENABLED=true` to expose `/docs`, `/redoc` and `/openapi.json` in production)
 - **Disaster Recovery & PITR Runbook**: [docs/BACKUP_AND_DR_RUNBOOK.md](docs/BACKUP_AND_DR_RUNBOOK.md)
@@ -133,6 +138,17 @@ The API can send OpenTelemetry traces of its requests and database queries to an
 - A limit is checked when something is added: connecting a cluster, restoring a backup, inviting a user, joining with an invite, a first single sign-on, reactivating a suspended user. What doesn't fit is refused (HTTP 402) with the reason. Moving to a smaller plan never disconnects a cluster or a user.
 - Demo clusters don't count, unless an agent reports to one. Suspended users don't count. An open invite holds a place when another invite is created.
 - Admins see their plan and what they use of it on the **Organization** page, which also shows the organization ID; every member can read it at `GET /api/v1/org/plan`. The limits themselves are in `backend/app/services/plans.py`.
+
+#### Accounts and sign-up
+- People who sign up with a password confirm their email address first: ZELQORA emails a link that works once, for 24 hours, and the account is created when they open it and enter the password they chose. Until then nothing holds the address, so its owner can still sign up. The answer to a sign-up doesn't tell whether the address already has an account; its owner gets an email that says so.
+- Invites are emailed when the admin gives an address: opening that link and choosing a password is enough. The token shown on the **Organization** page works too, for an invite you'd rather pass on yourself, but its user confirms their address first. ZELQORA emails at most 50 invites a day for one organization, and 5 to one address.
+- Accounts that existed before, and people who join through OIDC, SAML or SCIM, have nothing to confirm.
+- This needs a mail server (`SMTP_HOST`, `SMTP_FROM` and the other settings under [Outbound alerts](#outbound-alerts)) and the service's public address (`SAML_SP_BASE_URL`), which the links open. Without a mail server, development creates accounts at once, and every other environment refuses to sign anybody up.
+- The operator can create accounts without email, on the command line. It asks for the password (or reads it with `--password-stdin`):
+  ```bash
+  docker compose exec backend python -m app.manage_users create you@example.com                                  # admin of a new organization
+  docker compose exec backend python -m app.manage_users create you@example.com --org <organization id> --role viewer
+  ```
 
 #### Outbound alerts
 - Admins add alert destinations per organization on the **Alerts** page (or through `/api/v1/alerts/destinations`): Slack, Teams or Discord incoming webhooks, a generic JSON webhook, or email. Each picks a minimum severity, its clusters (all, or a list) and its events (new incident, agent offline). Operators can send a test message to a destination; viewers see the list and each destination's last delivery result.

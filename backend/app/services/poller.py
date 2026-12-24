@@ -33,6 +33,7 @@ from app.services.direct_collection import (
 )
 from app.services.incidents import pod_key, same_pod
 from app.services.metrics_trend import purge_expired_metrics
+from app.services.signup import purge_expired_signups
 from app.services.stale_fixes import expire_stale_fixes, expired_event, stored_deployments
 
 logger = logging.getLogger("cluster_poller")
@@ -141,6 +142,7 @@ class ClusterPollerService:
     def _run_purge_sync() -> int:
         db = SessionLocal()
         try:
+            purge_expired_signups(db)
             return purge_expired_metrics(db)
         finally:
             db.close()

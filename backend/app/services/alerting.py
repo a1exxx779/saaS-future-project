@@ -16,15 +16,11 @@ import hashlib
 import hmac
 import json
 import logging
-import os
 import re
 import secrets
-import smtplib
-import ssl
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from email.message import EmailMessage
 from typing import Any, Iterable, Optional
 from urllib.parse import urlparse
 
@@ -37,6 +33,7 @@ from app.core.egress import safe_async_http_client, validate_outbound_url
 from app.core.time_utils import utc_now
 from app.db.database import SessionLocal
 from app.db.models import AlertDestinationDB
+from app.services.mailer import is_email_address, send_email, smtp_settings
 from app.services.notifier import send_discord_alert, send_msteams_alert, send_slack_alert
 
 logger = logging.getLogger("zelqora.alerting")
@@ -48,7 +45,6 @@ PERSONAS = ("devops_witty", "executive", "standard")
 MAX_DESTINATIONS_PER_ORG = 25
 MAX_EMAIL_RECIPIENTS = 10
 COOLDOWN_SECONDS = 300
-_EMAIL_RE = re.compile(r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9-]+)+$")
 # Incoming-webhook hosts per channel: a URL for another service would get a payload it can't read.
 _CHANNEL_HOSTS = {
     "slack": ("hooks.slack.com",),
@@ -106,30 +102,6 @@ def alert_for_agent_offline(cluster: Any, silent_seconds: int) -> Alert:
 # --- validation and masking ------------------------------------------------------------------------------------
 
 
-def smtp_settings() -> Optional[dict[str, Any]]:
-    """The operator's SMTP server, or None when email isn't set up (SMTP_HOST and SMTP_FROM are required)."""
-    host = os.getenv("SMTP_HOST", "").strip()
-    sender = os.getenv("SMTP_FROM", "").strip()
-    if not host or not sender:
-        return None
-    security = os.getenv("SMTP_SECURITY", "starttls").strip().lower()
-    if security not in ("starttls", "ssl", "none"):
-        security = "starttls"
-    default_port = {"ssl": 465, "starttls": 587, "none": 25}[security]
-    try:
-        port = int(os.getenv("SMTP_PORT", "") or default_port)
-    except ValueError:
-        port = default_port
-    return {
-        "host": host,
-        "port": port,
-        "security": security,
-        "username": os.getenv("SMTP_USERNAME", "").strip(),
-        "password": os.getenv("SMTP_PASSWORD", ""),
-        "sender": sender,
-    }
-
-
 def normalize_target(channel: str, target: str) -> str:
     """Validates a destination's target for its channel and returns the form to store. Raises ValueError."""
     if channel not in CHANNELS:
@@ -145,7 +117,7 @@ def normalize_target(channel: str, target: str) -> str:
             addr = part.strip().lower()
             if not addr:
                 continue
-            if len(addr) > 254 or not _EMAIL_RE.match(addr):
+            if not is_email_address(addr):
                 raise ValueError(f"'{part.strip()[:80]}' is not a valid email address.")
             if addr not in recipients:
                 recipients.append(addr)
@@ -366,14 +338,7 @@ def _one_line(text: str, limit: int) -> str:
 
 
 def _send_email(recipients: str, alert: Alert, is_test: bool) -> tuple[bool, Optional[str]]:
-    cfg = smtp_settings()
-    if cfg is None:
-        return False, "The operator has not configured an SMTP server (SMTP_HOST, SMTP_FROM)."
-    msg = EmailMessage()
     prefix = "[ZELQORA test]" if is_test else f"[ZELQORA {alert.severity}]"
-    msg["Subject"] = _one_line(f"{prefix} {alert.cluster_name}: {alert.summary}", 200)
-    msg["From"] = cfg["sender"]
-    msg["To"] = recipients
     lines = [
         "This is a test alert from ZELQORA." if is_test else f"ZELQORA alert ({alert.event.replace('_', ' ')})",
         "",
@@ -384,22 +349,8 @@ def _send_email(recipients: str, alert: Alert, is_test: bool) -> tuple[bool, Opt
     if alert.pod_name:
         lines.append(f"Pod:      {alert.namespace or 'default'}/{alert.pod_name}")
     lines += ["", alert.summary, *alert.details]
-    msg.set_content("\n".join(lines))
-    try:
-        if cfg["security"] == "ssl":
-            server: smtplib.SMTP = smtplib.SMTP_SSL(cfg["host"], cfg["port"], timeout=10, context=ssl.create_default_context())
-        else:
-            server = smtplib.SMTP(cfg["host"], cfg["port"], timeout=10)
-        with server:
-            if cfg["security"] == "starttls":
-                server.starttls(context=ssl.create_default_context())
-            if cfg["username"]:
-                server.login(cfg["username"], cfg["password"])
-            server.send_message(msg)
-        return True, None
-    except (smtplib.SMTPException, OSError) as exc:
-        logger.warning("Email alert delivery failed: %s", exc)
-        return False, f"SMTP: {type(exc).__name__}: {str(exc)[:200]}"
+    subject = _one_line(f"{prefix} {alert.cluster_name}: {alert.summary}", 200)
+    return send_email(recipients, subject, "\n".join(lines))
 
 
 async def route_alert(alert: Alert) -> int:

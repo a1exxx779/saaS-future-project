@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react';
 import AuthModal from './AuthModal';
 import type { Dialogs } from '../hooks/useDialogs';
+import type { EmailLink } from '../hooks/useEmailLink';
 import type { AddClusterResult, FleetCluster } from '../hooks/useClusters';
 import type { TriggerToast } from '../hooks/useToast';
 import type { UserResponse } from '../types/api';
@@ -30,6 +31,9 @@ export interface AppDialogsProps {
   onAddCluster: (data: Record<string, unknown>) => Promise<AddClusterResult>;
   onDeleteCluster: (clusterId: string) => Promise<void>;
   onSignedIn: (user: UserResponse, token: string) => void;
+  /** The link from an email the app was opened with: the sign-in dialog starts at its step. */
+  emailLink?: EmailLink | null;
+  onEmailLinkDone?: () => void;
   onOpenApprovals: () => void;
   triggerToast: TriggerToast;
 }
@@ -44,6 +48,8 @@ export default function AppDialogs({
   onAddCluster,
   onDeleteCluster,
   onSignedIn,
+  emailLink = null,
+  onEmailLinkDone,
   onOpenApprovals,
   triggerToast,
 }: AppDialogsProps) {
@@ -108,7 +114,17 @@ export default function AppDialogs({
         {isOpen('report') && <FleetReportModal clusters={clusters} onClose={() => close('report')} />}
       </Suspense>
 
-      {isOpen('auth') && <AuthModal onClose={() => close('auth')} onAuthSuccess={onSignedIn} />}
+      {isOpen('auth') && (
+        <AuthModal
+          key={emailLink?.token || 'auth'}
+          emailLink={emailLink}
+          onClose={() => {
+            close('auth');
+            onEmailLinkDone?.();
+          }}
+          onAuthSuccess={onSignedIn}
+        />
+      )}
     </>
   );
 }

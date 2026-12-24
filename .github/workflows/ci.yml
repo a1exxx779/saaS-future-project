@@ -613,7 +613,11 @@ jobs:
           # A second API process on the same Redis and database: no stale cached views, one login lockout.
           docker compose run -d --no-deps --name zq-api2 -p 8001:8000 backend > /dev/null
           for i in {1..30}; do curl -fsS http://127.0.0.1:8001/healthz > /dev/null && break; sleep 2; done
-          python3 scripts/compose_two_api_check.py http://127.0.0.1:8000 http://127.0.0.1:8001 \
+          # Production without a mail server signs nobody up: the operator's command makes the account.
+          TWO_API_PASSWORD="$(openssl rand -hex 24)"; export TWO_API_PASSWORD
+          echo "$TWO_API_PASSWORD" | docker compose exec -T backend python -m app.manage_users create two-api@example.com --password-stdin \
+            || fail "the operator could not create an account"
+          python3 scripts/compose_two_api_check.py http://127.0.0.1:8000 http://127.0.0.1:8001 two-api@example.com \
             || { docker logs --tail=60 zq-api2; docker rm -f zq-api2; fail "the two API processes disagreed"; }
           docker rm -f zq-api2 > /dev/null
 

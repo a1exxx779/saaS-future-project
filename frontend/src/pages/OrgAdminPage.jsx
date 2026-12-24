@@ -35,6 +35,7 @@ export default function OrgAdminPage({ user, triggerToast }) {
   const [inviteHours, setInviteHours] = useState(72);
   const [creatingInvite, setCreatingInvite] = useState(false);
   const [newInviteToken, setNewInviteToken] = useState('');
+  const [inviteDelivery, setInviteDelivery] = useState('');
 
   // OIDC SSO config state
   const [oidcEnabled, setOidcEnabled] = useState(false);
@@ -216,7 +217,16 @@ export default function OrgAdminPage({ user, triggerToast }) {
       }
       setNewInviteToken(data.invite_token || '');
       setInviteEmail('');
-      notify('Single-use invite token created.', 'success');
+      if (data.emailed) {
+        setInviteDelivery(`Invite emailed to ${data.email}. You don't need to send them this token.`);
+        notify(`Invite emailed to ${data.email}.`, 'success');
+      } else if (data.email_problem) {
+        setInviteDelivery(`${data.email_problem} Send ${data.email} this token yourself.`);
+        notify('Invite created, but it was not emailed.', 'warning');
+      } else {
+        setInviteDelivery('Send this token to the person you are inviting.');
+        notify('Single-use invite token created.', 'success');
+      }
       loadOrgData();
     } catch (err) {
       notify(`Error creating invite: ${err.message}`, 'error');
@@ -550,6 +560,7 @@ export default function OrgAdminPage({ user, triggerToast }) {
                 One-Time Invite Token (shown once):
               </div>
               <code style={{ wordBreak: 'break-all' }}>{newInviteToken}</code>
+              <p className="zq-invite-delivery">{inviteDelivery}</p>
             </div>
             <button
               type="button"
