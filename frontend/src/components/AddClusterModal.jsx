@@ -565,6 +565,11 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
               <option value="Bare-Metal / On-Prem">Bare-Metal / On-Premises</option>
               <option value="Docker Desktop / Kind">Docker Desktop / Kind / Minikube</option>
             </select>
+            {activeTab === 'agent' && (
+              <p className="form-hint">
+                Used for cost estimates. When the agent can tell from the nodes where the cluster runs, that replaces your choice.
+              </p>
+            )}
           </div>
 
           {/* TAB 1: Direct Kubeconfig */}

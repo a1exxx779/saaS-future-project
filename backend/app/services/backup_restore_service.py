@@ -23,6 +23,7 @@ from app.db.models import (
 from app.services.audit import record_audit_event
 from app.services.plans import require_room_for_clusters
 from app.services.secret_masking import mask_text
+from app.services.workload_owner import owner_of
 
 _VALID_POLICY_ACTIONS = ("restart", "scale_memory", "rollback", "delete", "clear_finalizers", "coredns_reload")
 
@@ -126,6 +127,8 @@ def export_tenant_backup_bundle_service(
                 "issue_type": i.issue_type,
                 "namespace": i.namespace,
                 "pod_name": i.pod_name,
+                "owner_kind": i.owner_kind,
+                "owner_name": i.owner_name,
                 "severity": i.severity,
                 "message": i.message,
                 "status": i.status,
@@ -140,6 +143,8 @@ def export_tenant_backup_bundle_service(
                 "cluster_id": a.cluster_id,
                 "action_type": a.action_type,
                 "pod_name": a.pod_name,
+                "owner_kind": a.owner_kind,
+                "owner_name": a.owner_name,
                 "namespace": a.namespace,
                 "status": a.status,
                 "rolled_back": a.rolled_back,
@@ -378,9 +383,12 @@ def import_tenant_backup_bundle_service(
         existing_inc = db.query(IncidentDB).filter(IncidentDB.id == i_id).first()
         _assert_not_owned_by_other_org(existing_inc, org_id, "incident", i_id)
         if existing_inc is None:
+            owner = owner_of(i_item)
             db.add(
                 IncidentDB(
                     id=i_id,
+                    owner_kind=owner[0] if owner else None,
+                    owner_name=owner[1] if owner else None,
                     org_id=org_id,
                     cluster_id=c_id,
                     cluster_name=str(i_item.get("cluster_name") or c_id),
@@ -409,9 +417,12 @@ def import_tenant_backup_bundle_service(
         existing_act = db.query(RemediationActionDB).filter(RemediationActionDB.id == a_id).first()
         _assert_not_owned_by_other_org(existing_act, org_id, "remediation_action", a_id)
         if existing_act is None:
+            owner = owner_of(a_item)
             db.add(
                 RemediationActionDB(
                     id=a_id,
+                    owner_kind=owner[0] if owner else None,
+                    owner_name=owner[1] if owner else None,
                     org_id=org_id,
                     cluster_id=c_id,
                     action_type=str(a_item.get("action_type") or "ROLLING_RESTART"),

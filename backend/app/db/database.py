@@ -172,6 +172,12 @@ def init_db():
             with engine.begin() as conn:
                 conn.execute(text("ALTER TABLE org_invites ADD COLUMN email_token_hash VARCHAR"))
                 conn.execute(text("CREATE UNIQUE INDEX ix_org_invites_email_token_hash ON org_invites (email_token_hash)"))
+    for table in ("incidents", "remediation_actions"):  # migration 030
+        if inspector.has_table(table):
+            missing_owner = {"owner_kind", "owner_name"} - {c["name"] for c in inspector.get_columns(table)}
+            with engine.begin() as conn:
+                for col in sorted(missing_owner):
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {col} VARCHAR"))
     if inspector.has_table("incident_memories"):
         mem_cols = {c["name"] for c in inspector.get_columns("incident_memories")}
         if "org_id" not in mem_cols:

@@ -152,10 +152,10 @@ export const FAQ_DATA: FaqEntry[] = [
       '**The Helm chart gives the agent no permission to read Kubernetes Secrets.** It can’t open volumes or databases either. This is what it works with:',
     bulletPoints: [
       '**Sent:** the names, status, images and resource numbers of nodes, pods, workloads, namespaces and storage claims, plus the results of the security checks.',
-      '**Sent for failing pods only:** their latest events and up to 35 lines of the failing container’s log. In the log, passwords, tokens and keys in common forms are masked before it leaves the cluster: `password=…`, JSON fields, database addresses, cloud keys and private keys. The server masks the log again, and error messages and events too, before it stores them.',
+      '**Sent for failing pods only:** their latest events and up to 35 lines of the failing container’s log. Passwords, tokens and keys in common forms are masked in the log, the error messages and the events before they leave the cluster: `password=…`, JSON fields, database addresses, cloud keys and private keys. The server masks them again before it stores them.',
       '**Never sent:** the contents of ConfigMaps. The agent makes a SHA-256 fingerprint of them in the cluster and sends only that, to notice changes.',
     ],
-    tip: 'Masking recognizes common patterns, not every secret: a password in the middle of a sentence, for example, can get through. The safest rule is still not to write secrets to logs. Agents before 1.13.0 mask fewer forms before the log leaves the cluster, so keep the agent up to date.',
+    tip: 'Masking recognizes common patterns, not every secret: a password in the middle of a sentence, for example, can get through. The safest rule is still not to write secrets to logs. Agents before 1.14.0 mask only the log before it leaves the cluster, so keep the agent up to date.',
   },
   {
     id: 'outbound-vs-inbound',
@@ -302,7 +302,7 @@ export const FAQ_DATA: FaqEntry[] = [
       '**off:** no fixes at all.',
       '**Before you approve:** the page shows what would change, what your users would notice, how it can be undone, and the result of a dry run that Kubernetes checks without changing anything.',
     ],
-    tip: 'ZELQORA proposes fixes by itself only when your organization has its own AI connected and Auto-Heal is on (Settings). The rules also limit which fixes and namespaces are allowed, and how many run in an hour (6 by default). A fix nobody approves within 24 hours expires.',
+    tip: 'ZELQORA proposes fixes by itself only when your organization has its own AI connected and Auto-Heal is on (Settings). The rules also limit which fixes and namespaces are allowed, and how many run in an hour (6 by default). A fix nobody approves within 24 hours expires, and so does one whose error went away or whose workload was updated meanwhile.',
   },
   {
     id: 'self-healing-cluster-safety',
@@ -413,6 +413,7 @@ export const FAQ_DATA: FaqEntry[] = [
       '**CPU and memory:** a namespace is listed when it asks for more than twice what it uses. The difference is priced per month.',
       '**Storage:** volume claims that no pod uses, or that never got a volume, are listed with their monthly cost.',
       '**Prices:** list prices for AWS, Azure and Google Cloud. An admin can switch on live prices, or connect OpenCost for your own rates.',
+      '**Which cloud:** the agent (1.14.0 or later) reads it from the cluster’s nodes. When the nodes don’t say, the provider chosen when the cluster was added counts.',
     ],
     tip: 'Usage comes from metrics-server. Without it in the cluster, ZELQORA doesn’t guess: it skips those namespaces and says how many.',
   },

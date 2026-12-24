@@ -34,10 +34,10 @@ from app.services.fix_planner import (
     UNSCHEDULABLE,
     classify_agent_result,
     plan_fix,
-    same_workload,
 )
 from app.services.remediation_policy import evaluate_and_queue_remediation, upsert_cluster_policy
 from app.services.self_healing import compute_scaled_memory_limit, execute_self_healing
+from app.services.workload_owner import same_workload
 from tests.db_cleanup import ensure_orgs, purge_clusters
 
 client = TestClient(app)

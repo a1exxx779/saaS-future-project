@@ -96,6 +96,9 @@ class IncidentDB(Base):
     issue_type = Column(String, nullable=False)
     namespace = Column(String, nullable=True)
     pod_name = Column(String, nullable=True)
+    # The pod's controller as the agent reports it ("" for none, NULL when nobody said): app.services.workload_owner.
+    owner_kind = Column(String, nullable=True)
+    owner_name = Column(String, nullable=True)
     severity = Column(String, default="CRITICAL")
     message = Column(Text, nullable=True)
     status = Column(String, default="ACTIVE", index=True)
@@ -152,7 +155,10 @@ class RemediationActionDB(Base):
     proposed_command = Column(Text, nullable=True)
     reason = Column(Text, nullable=True)
     target_memory_limit = Column(String, nullable=True)
-    # The failing pod's Deployment revision when the fix was proposed; a fix isn't run once the Deployment moved on.
+    # The pod's controller as the agent reports it ("" for none, NULL when nobody said): app.services.workload_owner.
+    owner_kind = Column(String, nullable=True)
+    owner_name = Column(String, nullable=True)
+    # The workload's version when the fix was proposed: a fix isn't run once the workload moved on.
     target_revision = Column(String, nullable=True)
     # Server-side dry run of a fix waiting for approval (v4 item 19): REQUESTED, SENT (to the agent), PASSED or FAILED;
     # the agent's report is kept as JSON. Migration 021.

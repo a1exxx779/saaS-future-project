@@ -41,7 +41,8 @@ from app.services.observability_context_service import (
 from app.services.organizations import require_org_id
 from app.services.remediation_policy import evaluate_and_queue_remediation, lock_cluster, record_incident_event
 from app.services.runbooks import proposal_view, propose_runbook_for_issue
-from app.services.stale_fixes import target_revision_for
+from app.services.stale_fixes import reported_revisions, target_revision_for
+from app.services.workload_owner import owner_of, remember_owner
 
 logger = logging.getLogger("analysis_worker")
 
@@ -184,6 +185,7 @@ async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None
     cluster_name = job.get("cluster_name", cluster_id)
     issues = job.get("issues", [])
     deployments = job.get("deployments") or []
+    revisions = reported_revisions(deployments, job.get("workload_revisions"))
     diagnosed_count = 0
     queued_actions: list[dict[str, Any]] = []
     new_alerts: list = []  # incidents this job opened; alerted after the commit
@@ -307,6 +309,7 @@ async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None
                     status="ACTIVE",
                     created_at=utc_now_str(),
                 )
+                remember_owner(inc, owner_of(iss_dict))
                 db.add(inc)
                 db.flush()
                 new_alerts.append(alert_for_incident(inc, p_restarts))
@@ -340,6 +343,7 @@ async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None
                 namespace=p_ns,
                 plan_kind=(iss_dict.get("fix_plan") or {}).get("kind"),
                 reason=diag.get("root_cause") or p_msg,
+                owner=owner_of(iss_dict),
             )
             if pol_res is not None:
                 iss_dict["runbook_proposal"] = proposal_view(pol_res)
@@ -355,9 +359,10 @@ async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None
                     current_memory_mb=current_mem_mb,
                     respect_ai_toggle=True,
                     target_revision=target_revision_for(
-                        iss_dict["action_type"], p_ns, p_name, iss_dict.get("deployment_revision"), deployments,
+                        iss_dict["action_type"], p_ns, p_name, iss_dict.get("deployment_revision"), revisions,
                         owner_kind=iss_dict.get("owner_kind"), owner_name=iss_dict.get("owner_name"),
                     ),
+                    owner=owner_of(iss_dict),
                 ) if iss_dict["action_type"] else {"queued": False, "status": "NO_AUTOMATIC_FIX"}
             if pol_res.get("throttled"):
                 iss_dict["auto_heal_throttled"] = True

@@ -36,6 +36,11 @@ _ADDED = [
     ("1.11.0", "Runs runbooks: your own fixes made of restart, rollback, memory, scale, delete, wait and health-check steps."),
     ("1.12.0", "A scan that can't list the cluster's pods isn't reported as a cluster with no errors, and a fix whose kubectl command hangs still reports its result."),
     ("1.13.0", "Masks more secrets in the log lines it sends: in JSON, in database addresses, cloud keys and private keys."),
+    (
+        "1.14.0",
+        "Reports where the cluster runs, so cost estimates use the right prices; masks secrets in error messages and events "
+        "before they leave the cluster; and a waiting fix is cancelled when its StatefulSet or DaemonSet moves to another version.",
+    ),
 ]
 
 

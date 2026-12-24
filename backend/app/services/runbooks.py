@@ -35,6 +35,7 @@ from app.db.locks import advisory_xact_lock
 from app.db.models import ClusterDB, RunbookDB, UserDB
 from app.services.agent_versions import MIN_RUNBOOK_VERSION, version_at_least
 from app.services.audit import record_audit_event
+from app.services.workload_owner import Owner
 
 MAX_STEPS = 10
 MAX_TOTAL_WAIT_SECONDS = 1800
@@ -514,6 +515,7 @@ def propose_runbook_for_issue(
     plan_kind: Optional[str],
     reason: str,
     agent_permissions: Optional[dict] = None,
+    owner: Optional[Owner] = None,
 ) -> Optional[dict[str, Any]]:
     """Proposes the runbook linked to this error, for approval, in place of the built-in fix.
 
@@ -546,6 +548,7 @@ def propose_runbook_for_issue(
         respect_ai_toggle=True,
         initiated_by="ai",
         agent_permissions=agent_permissions,
+        owner=owner,
         runbook={"id": rb.id, "name": rb.name, "version": rb.version, "steps": steps},
     )
     return {**res, "runbook": {"id": rb.id, "name": rb.name, "version": rb.version}}
