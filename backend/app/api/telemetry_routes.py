@@ -47,8 +47,9 @@ from app.services.audit import get_client_ip, record_audit_event
 from app.services.change_tracking_service import (
     detect_and_record_telemetry_changes,
 )
+from app.services.cloud_provider import provider_label
 from app.services.cluster_overview import SUMMARY_LISTS, live_cluster_data, overview_from_telemetry
-from app.services.fix_planner import classify_agent_result, failure_family, same_workload
+from app.services.fix_planner import classify_agent_result, failure_family
 from app.services.incidents import namespace_of, pod_key, same_pod
 from app.services.metrics_trend import snapshot_due
 from app.services.plans import require_room_for_clusters
@@ -65,9 +66,10 @@ from app.services.remediation_preview import dry_run_tasks, record_dry_run_resul
 from app.services.runbooks import parse_steps, proposal_view, propose_runbook_for_issue
 from app.services.secret_masking import mask_issue, mask_text
 from app.services.sessions import session_version
-from app.services.stale_fixes import expire_stale_fixes, expired_event, target_revision_for
+from app.services.stale_fixes import expire_stale_fixes, expired_event, reported_revisions, target_revision_for
 from app.services.trivy_operator import TrivyOperatorSummary
 from app.services.usage import drop_estimated_usage, usage_percent
+from app.services.workload_owner import owner_of, remember_owner, same_workload
 
 router = APIRouter()
 
@@ -111,6 +113,10 @@ class TelemetryPushPayload(BaseModel):
     namespaces: Optional[List[Any]] = Field(default=None, max_length=500)
     workloads: Optional[List[Any]] = Field(default=None, max_length=2000)
     deployments: Optional[List[Any]] = Field(default=None, max_length=500)
+    # The current version of each StatefulSet and DaemonSet (agent 1.14.0+): app.services.workload_owner.
+    workload_revisions: Optional[List[Any]] = Field(default=None, max_length=1000)
+    # Where the cluster's nodes run (agent 1.14.0+): app.services.cloud_provider.
+    cloud_provider: Optional[str] = None
     configmaps: Optional[List[Any]] = Field(default=None, max_length=500)
     security_findings: Optional[List[Any]] = Field(default=None, max_length=2000)
     pvcs: Optional[List[Any]] = Field(default=None, max_length=1000)
@@ -561,7 +567,7 @@ def _watch_for_regressions(db: Session, c_id: str, org_id: str, issues: list[dic
             (
                 iss for iss in issues
                 if (iss.get("namespace") or "default") == (act.namespace or "default")
-                and same_target(act.action_type, iss.get("pod_name"), act.pod_name)
+                and same_target(act.action_type, iss.get("pod_name"), act.pod_name, owner_of(iss), owner_of(act))
                 and (family is None or failure_family(iss.get("status")) == family)
             ),
             None,
@@ -687,6 +693,11 @@ def _ingest_telemetry_db_sync(
         # Demo clusters don't count toward the plan. One that an agent reports to shows a real cluster, so it does.
         require_room_for_clusters(db, org_id)
 
+    provider = provider_label(payload.cloud_provider)
+    if provider and provider != cluster.provider:
+        logging.getLogger(__name__).info("Cluster %s runs on %s, not %s: its agent says so", c_id, provider, cluster.provider)
+        cluster.provider = provider
+
     # Detect image, Deployment revision, ConfigMap hash, and PodSpec diffs FIRST so stale diagnosis cache entries are evicted before lookup
     tracked_diffs = _detect_and_record_telemetry_changes(db, cluster, payload, c_id, org_id, now_iso)
     if tracked_diffs:
@@ -707,6 +718,7 @@ def _ingest_telemetry_db_sync(
             mem_used_pct = round(sum(mem_vals) / len(mem_vals), 1)
 
     pushed_issues = payload.issues or []
+    revisions = reported_revisions(payload.deployments, payload.workload_revisions)
     enriched_issues = []
     active_issue_pods = set()
     issues_for_worker = []
@@ -784,6 +796,7 @@ def _ingest_telemetry_db_sync(
                 status="ACTIVE",
                 created_at=utc_now_str(),
             )
+            remember_owner(inc, owner_of(iss_dict))
             db.add(inc)
             db.flush()
             new_alerts.append(alert_for_incident(inc, p_restarts))
@@ -798,6 +811,8 @@ def _ingest_telemetry_db_sync(
                 details=f"status={p_status}, restarts={p_restarts}",
                 ts=now_iso,
             )
+        else:
+            remember_owner(existing_inc, owner_of(iss_dict))  # e.g. opened by an alert, which names no owner
 
         pol_res: Optional[dict[str, Any]] = None
         if run_inline_policy:
@@ -812,6 +827,7 @@ def _ingest_telemetry_db_sync(
                 plan_kind=(iss_dict.get("fix_plan") or {}).get("kind"),
                 reason=diag.get("root_cause") or p_msg,
                 agent_permissions=permissions,
+                owner=owner_of(iss_dict),
             )
             if pol_res is not None:
                 iss_dict["runbook_proposal"] = proposal_view(pol_res)
@@ -828,9 +844,10 @@ def _ingest_telemetry_db_sync(
                     respect_ai_toggle=True,
                     agent_permissions=permissions,
                     target_revision=target_revision_for(
-                        iss_dict["action_type"], p_ns, p_name, iss_dict.get("deployment_revision"), payload.deployments,
+                        iss_dict["action_type"], p_ns, p_name, iss_dict.get("deployment_revision"), revisions,
                         owner_kind=iss_dict.get("owner_kind"), owner_name=iss_dict.get("owner_name"),
                     ),
+                    owner=owner_of(iss_dict),
                 )
         if pol_res is not None:
             if pol_res.get("throttled"):
@@ -898,7 +915,7 @@ def _ingest_telemetry_db_sync(
     issues_known = payload.issues is not None and payload.problematic_pods_count == len(pushed_issues)
     _expire_unreported_actions(db, c_id, active_issue_pods if issues_known else None, now_iso)
     # After incidents resolved above and before pending fixes are handed to the agent (in the caller).
-    expired_fixes = expire_stale_fixes(db, c_id, payload.deployments, now_iso)
+    expired_fixes = expire_stale_fixes(db, c_id, revisions, now_iso)
 
     db.commit()
     if kubeconfig_deleted:
@@ -1071,6 +1088,7 @@ async def ingest_agent_telemetry(
                 "org_id": org_id,
                 "issues": issues_for_worker,
                 "deployments": payload.deployments or [],
+                "workload_revisions": payload.workload_revisions or [],
                 # The worker drops a job this old (it would act on stale telemetry): see analysis_worker.
                 "pushed_at": datetime.now(timezone.utc).isoformat(),
             }
@@ -1284,7 +1302,7 @@ def _acknowledge_remediation_db_sync(
     matched_incs = [
         inc
         for inc in open_incs
-        if same_workload(inc.pod_name, payload.pod_name)
+        if same_workload(inc.pod_name, payload.pod_name, owner_of(inc), owner_of(act_rec))
         and (not inc.namespace or not payload.namespace or inc.namespace == payload.namespace)
     ]
     latest_inc = matched_incs[0] if matched_incs else (
@@ -1394,6 +1412,9 @@ def _record_dry_run_db_sync(db: Session, payload: DryRunResultPayload, provided_
     # A fix of another cluster is not this agent's to report on, and its existence isn't confirmed either.
     if act is None or act.cluster_id != c_id:
         raise HTTPException(status_code=404, detail=f"Remediation action '{payload.action_id}' not found.")
+    # What Kubernetes answered can quote a secret, and agents before 1.14.0 don't mask it.
+    payload.details = mask_text(payload.details)
+    payload.stderr = mask_text(payload.stderr)
     kept = record_dry_run_result(act, payload.model_dump())
     if kept:
         db.commit()

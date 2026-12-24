@@ -4,7 +4,8 @@ A proposed fix waits for approval (PENDING_APPROVAL) and then for the agent (PEN
 it can be wrong:
 
 - the error it was for went away (its incident resolved), so it would change a healthy workload;
-- the Deployment moved to another revision: a rollback would then undo the newer release, not the failing one;
+- its workload (a Deployment, or with agent 1.14.0+ a StatefulSet or DaemonSet) moved to another version: a rollback
+  would then undo the newer release, not the failing one;
 - it waited longer than APPROVAL_EXPIRY_HOURS (default 24) for approval, or since its approval;
 - its cluster is connected with a kubeconfig (item 26, part C): nothing runs fixes there, so it would wait forever
   and, as the workload's one open fix, block any other.
@@ -29,24 +30,18 @@ from app.core.time_utils import parse_utc_datetime
 from app.db.models import ClusterDB, IncidentDB, RemediationActionDB
 from app.services.direct_collection import is_direct_cluster
 from app.services.remediation_policy import claim_fix_status, normalize_action_name, record_incident_event, same_target
+from app.services.workload_owner import make_owner, owner_of, workload_of, workload_revisions
 
 logger = logging.getLogger(__name__)
 
 APPROVAL_EXPIRY_HOURS = 24
-# Fixes that act on a Deployment's current version: they must not run on a later one.
+# Fixes that act on a workload's current version: they must not run on a later one.
 REVISION_BOUND_ACTIONS = frozenset({"restart", "rollback", "scale_memory"})
 WAITING_STATUSES = ("PENDING_APPROVAL", "PENDING")
 KUBECONFIG_REASON = (
     "Not run: this cluster is connected with a kubeconfig, so ZELQORA can't run fixes on it. Run the command "
     "yourself, or install the agent to fix it from here."
 )
-
-
-def infer_deployment_name(pod_name: str) -> str:
-    """The Deployment name the agent reports a pod's revision under (imported lazily, as fix_planner does)."""
-    from app.agent.push_agent import infer_deployment_name as infer
-
-    return infer(pod_name) if pod_name else ""
 
 
 def approval_expiry_hours() -> float:
@@ -66,59 +61,54 @@ def target_revision_for(
     namespace: str,
     pod_name: str,
     issue_revision: Any = None,
-    deployments: Any = None,
+    revisions: Any = None,
     owner_kind: Optional[str] = None,
     owner_name: Optional[str] = None,
 ) -> Optional[str]:
-    """The Deployment revision to record on a new fix: the failing issue's, else the reported Deployment's.
+    """The version to record on a new fix: a Deployment's revision (the failing issue's, else the reported one), or
+    the reported version of a StatefulSet or DaemonSet.
 
-    owner_kind/owner_name are the pod's controller as the agent reports it (None from agents before 1.3.0). Only a
-    Deployment's pods have a revision here: the agent reports Deployment revisions only. A StatefulSet's or
-    DaemonSet's pod records none (item 28): its revision isn't known, and the name guessed from the pod (db-0 -> db)
-    could belong to an unrelated Deployment, whose next rollout would then expire this fix.
+    owner_kind/owner_name are the pod's controller as the agent reports it (None from agents before 1.3.0). Agents
+    before 1.14.0 report no versions of StatefulSets and DaemonSets: a fix on one of those then records none, never
+    that of an unrelated Deployment with the name guessed from the pod (db-0 -> db).
     """
     if normalize_action_name(action or "") not in REVISION_BOUND_ACTIONS:
         return None
-    if owner_kind is not None and owner_kind != "Deployment":
-        return None
-    if issue_revision not in (None, ""):
+    if owner_kind in (None, "Deployment") and issue_revision not in (None, ""):
         return str(issue_revision)
-    workload = owner_name if owner_kind == "Deployment" and owner_name else infer_deployment_name(pod_name or "")
-    return deployment_revisions(deployments).get((namespace or "default", workload)) if deployments else None
+    workload = workload_of(pod_name or "", make_owner(owner_kind, owner_name))
+    if workload is None or not revisions:
+        return None
+    return workload_revisions(revisions).get((workload[0], namespace or "default", workload[1]))
 
 
-def deployment_revisions(deployments: Any) -> dict[tuple[str, str], str]:
-    """(namespace, name) -> revision from the agent's reported Deployments."""
-    out: dict[tuple[str, str], str] = {}
-    for dep in deployments or []:
-        if not isinstance(dep, dict):
-            continue
-        name, revision = dep.get("name"), dep.get("revision")
-        if name and revision not in (None, ""):
-            out[(str(dep.get("namespace") or "default"), str(name))] = str(revision)
-    return out
-
-
-def stored_deployments(cluster: Optional[ClusterDB]) -> Optional[list]:
-    """The Deployments of the cluster's last telemetry, or None when none were reported."""
+def stored_revisions(cluster: Optional[ClusterDB]) -> Optional[list]:
+    """The workload versions in the cluster's last telemetry, or None when none were reported."""
     if cluster is None or not cluster.raw_telemetry_json:
         return None
     try:
-        deployments = (json.loads(cluster.raw_telemetry_json) or {}).get("deployments")
-    except (ValueError, TypeError, AttributeError):
+        telemetry = json.loads(cluster.raw_telemetry_json)
+    except (ValueError, TypeError):
         return None
-    return deployments if isinstance(deployments, list) and deployments else None
+    if not isinstance(telemetry, dict):
+        return None
+    return reported_revisions(telemetry.get("deployments"), telemetry.get("workload_revisions")) or None
+
+
+def reported_revisions(deployments: Any, others: Any) -> list:
+    """The Deployments of a report and its `workload_revisions` (StatefulSets and DaemonSets, agent 1.14.0+)."""
+    return [entry for listed in (deployments, others) if isinstance(listed, list) for entry in listed]
 
 
 def stale_reason(
     db: Session,
     act: RemediationActionDB,
-    deployments: Optional[Iterable[Any]],
+    revisions: Optional[Iterable[Any]],
     now: Optional[datetime] = None,
     cluster: Optional[ClusterDB] = None,
 ) -> Optional[str]:
-    """Why this waiting fix must not run any more, or None. `deployments` is what the agent reported last (None or
-    an empty list when unknown: the revision is then not checked). `cluster` is the fix's cluster, when loaded."""
+    """Why this waiting fix must not run any more, or None. `revisions` is what the agent reported last (None or an
+    empty list when unknown: the version is then not checked). `cluster` is the fix's cluster, when loaded."""
     if cluster is not None and is_direct_cluster(cluster):
         return KUBECONFIG_REASON
     now = now or datetime.now(timezone.utc)
@@ -132,13 +122,16 @@ def stale_reason(
         waited = "since it was approved" if act.status == "PENDING" and act.approved_at else "for approval"
         return f"Not run: it waited more than {hours:g} hours {waited}. If the error is still there, a new fix is proposed."
 
-    if act.target_revision and action in REVISION_BOUND_ACTIONS and deployments:
-        workload = infer_deployment_name(act.pod_name or "")
-        current = deployment_revisions(deployments).get((namespace, workload))
+    workload = workload_of(act.pod_name or "", owner_of(act))
+    if act.target_revision and action in REVISION_BOUND_ACTIONS and revisions and workload:
+        kind, name = workload
+        current = workload_revisions(revisions).get((kind, namespace, name))
         if current is not None and current != act.target_revision:
             undo = " (a rollback would have undone the newer release)" if action == "rollback" else ""
+            # A StatefulSet's version is a generated name, which would tell a reader nothing.
+            moved = f"from revision {act.target_revision} to {current}" if kind == "Deployment" else "to another version"
             return (
-                f"Not run: deployment {workload} moved from revision {act.target_revision} to {current} since this fix "
+                f"Not run: {kind.lower()} {name} moved {moved} since this fix "
                 f"was proposed{undo}. If the error is still there, a new fix is proposed for the current version."
             )
 
@@ -154,7 +147,7 @@ def stale_reason(
             or_(IncidentDB.namespace == namespace, IncidentDB.namespace.is_(None)),
             or_(IncidentDB.status == "ACTIVE", and_(IncidentDB.status == "RESOLVED", IncidentDB.resolved_at >= queued)),
         )
-        if same_target(action, inc.pod_name, act.pod_name)
+        if same_target(action, inc.pod_name, act.pod_name, owner_of(inc), owner_of(act))
     ]
     if incidents and all(inc.status == "RESOLVED" for inc in incidents):
         return "Not run: the error it was for went away before it ran."
@@ -183,19 +176,19 @@ def expire(db: Session, act: RemediationActionDB, reason: str, now_iso: str) -> 
 def expire_stale_fixes(
     db: Session,
     cluster_id: str,
-    deployments: Optional[Iterable[Any]],
+    revisions: Optional[Iterable[Any]],
     now_iso: str,
     cluster: Optional[ClusterDB] = None,
 ) -> list[RemediationActionDB]:
     """Expires the cluster's waiting fixes that must not run any more. Returns them (the caller commits)."""
     now = parse_utc_datetime(now_iso) or datetime.now(timezone.utc)
-    deployments = list(deployments) if deployments else None
+    revisions = list(revisions) if revisions else None
     expired = []
     waiting = db.query(RemediationActionDB).filter(
         RemediationActionDB.cluster_id == cluster_id, RemediationActionDB.status.in_(WAITING_STATUSES)
     )
     for act in waiting.all():
-        reason = stale_reason(db, act, deployments, now, cluster)
+        reason = stale_reason(db, act, revisions, now, cluster)
         if reason and expire(db, act, reason, now_iso):
             expired.append(act)
     return expired
@@ -204,7 +197,7 @@ def expire_stale_fixes(
 def expire_if_stale(db: Session, act: RemediationActionDB) -> Optional[str]:
     """For someone approving `act`: expires and commits it when it must not run any more, and returns why."""
     cluster = db.query(ClusterDB).filter(ClusterDB.id == act.cluster_id).first()
-    reason = stale_reason(db, act, stored_deployments(cluster), cluster=cluster)
+    reason = stale_reason(db, act, stored_revisions(cluster), cluster=cluster)
     if reason and expire(db, act, reason, datetime.now(timezone.utc).isoformat()):
         db.commit()
         return reason

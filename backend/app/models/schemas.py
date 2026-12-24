@@ -236,6 +236,9 @@ class PodIssue(BaseModel):
 class WorkloadSummary(BaseModel):
     namespace: str = "default"
     pod_name: str
+    # As in PodIssue; reported for these pods from agent 1.14.0.
+    owner_kind: Optional[str] = None
+    owner_name: Optional[str] = None
     image: Optional[str] = None
     deployment_revision: Optional[str] = None
     configmap_refs: Optional[list[str]] = None

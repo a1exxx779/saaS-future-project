@@ -22,9 +22,10 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections import Counter
 from datetime import datetime, timezone
 
-AGENT_VERSION = "1.13.0"
+AGENT_VERSION = "1.14.0"
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("zelqora-agent")
@@ -120,13 +121,21 @@ _SECRET_PATTERNS = [
 
 
 def redact_sensitive_strings(text: str) -> str:
-    """Masks passwords, tokens and keys in log lines: values named as one (also in JSON), HTTP credentials, passwords
+    """Masks passwords, tokens and keys in log lines, error messages and events: values named as one (also in JSON), HTTP credentials, passwords
     in URLs, private keys and tokens of a known form. Mask before cutting a text: half a secret isn't recognized."""
     if not text:
         return ""
     for pattern, replacement in _SECRET_PATTERNS:
         text = pattern.sub(replacement, text)
     return text
+
+
+def _mask_fields(entry: dict, fields: tuple[str, ...]) -> dict:
+    """Masks those of `fields` that hold text, in place. Returns `entry`."""
+    for field in fields:
+        if isinstance(entry.get(field), str):
+            entry[field] = redact_sensitive_strings(entry[field])
+    return entry
 
 
 def fetch_pod_logs(pod_name: str, namespace: str, container_name: str | None = None, lines: int = 35) -> str:
@@ -165,7 +174,7 @@ def fetch_pod_events(pod_name: str, namespace: str, limit: int = 4) -> list[str]
         )
         if res.returncode == 0 and res.stdout.strip():
             lines = [line.strip() for line in res.stdout.strip().split("\n") if line.strip() and not line.startswith("LAST SEEN")]
-            return lines[-limit:]
+            return [redact_sensitive_strings(line) for line in lines[-limit:]]
     except Exception as exc:
         logger.debug("Agent helper command failed: %s", exc)
     return []
@@ -359,6 +368,9 @@ def _compute_pod_template_hash(spec: dict | None, containers: list | None) -> st
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()[:12]
 
 
+MAX_WORKLOAD_REVISIONS = 1000
+
+
 def collect_deployment_revisions() -> list[dict]:
     """Collects Deployment rollout revisions and referenced ConfigMaps across all namespaces."""
     deployments_out: list[dict] = []
@@ -409,6 +421,45 @@ def collect_deployment_revisions() -> list[dict]:
         logger.debug("Deployment revision collection skipped: %s", exc)
         return []
     return deployments_out
+
+
+def collect_workload_revisions() -> list[dict]:
+    """The current version of every StatefulSet and DaemonSet, so a fix waiting for approval isn't run on a later one.
+
+    A version changes with the pod template only: a StatefulSet's `updateRevision`, and for a DaemonSet the template
+    generation Kubernetes keeps in an annotation. Scaling changes neither. Empty when they can't be read.
+    """
+    out: list[dict] = []
+    try:
+        res = subprocess.run(
+            ["kubectl", "get", "statefulsets,daemonsets", "-A", "-o", "json"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=3.5,
+        )
+        if res.returncode != 0 or not res.stdout.strip():
+            return []
+        for item in json.loads(res.stdout).get("items") or []:
+            meta = item.get("metadata") or {}
+            kind, name = item.get("kind"), meta.get("name")
+            if kind == "StatefulSet":
+                revision = (item.get("status") or {}).get("updateRevision")
+            elif kind == "DaemonSet":
+                revision = (meta.get("annotations") or {}).get("deprecated.daemonset.template.generation") or meta.get("generation")
+            else:
+                continue
+            if name and revision:
+                out.append({
+                    "kind": kind,
+                    "name": str(name),
+                    "namespace": str(meta.get("namespace") or "default"),
+                    "revision": str(revision),
+                })
+    except Exception as exc:
+        logger.debug("StatefulSet and DaemonSet version collection skipped: %s", exc)
+        return []
+    return out[:MAX_WORKLOAD_REVISIONS]
 
 
 def collect_configmap_hashes(referenced_cms: set[tuple[str, str]] | None = None) -> list[dict]:
@@ -582,6 +633,39 @@ def forbidden_note(namespace: str) -> str:
     )
 
 
+# Where a node runs, from the start of its `spec.providerID` (set by the cloud's node controller).
+_CLOUD_OF_PROVIDER_ID = {
+    "aws": "aws", "azure": "azure", "gce": "gcp", "digitalocean": "digitalocean", "hcloud": "hetzner", "linode": "linode",
+    "openstack": "openstack", "vsphere": "vsphere", "kind": "kind",
+}
+
+
+def _node_cloud(node: dict) -> str | None:
+    """Where one node runs: a managed service (eks, aks, gke), <cloud>-openshift, or the cloud alone; None if unknown."""
+    provider_id = str((node.get("spec") or {}).get("providerID") or "")
+    cloud = _CLOUD_OF_PROVIDER_ID.get(provider_id.split("://", 1)[0]) if "://" in provider_id else None
+    if cloud not in ("aws", "azure", "gcp"):
+        return cloud
+    labels = (node.get("metadata") or {}).get("labels") or {}
+    kubelet = str(((node.get("status") or {}).get("nodeInfo") or {}).get("kubeletVersion") or "")
+    if any(label.startswith("node.openshift.io/") for label in labels):
+        return f"{cloud}-openshift"
+    if cloud == "aws" and ("-eks-" in kubelet or any(label.startswith("eks.amazonaws.com/") for label in labels)):
+        return "eks"
+    if cloud == "azure" and "kubernetes.azure.com/cluster" in labels:
+        return "aks"
+    if cloud == "gcp" and ("-gke." in kubelet or any(label.startswith("cloud.google.com/gke-") for label in labels)):
+        return "gke"
+    return cloud
+
+
+def detect_cloud_provider(nodes: list[dict]) -> str | None:
+    """Where most of the cluster's nodes run. None when the nodes don't say (bare metal, or nodes can't be listed):
+    the server then keeps what was chosen when the cluster was added."""
+    found = Counter(cloud for cloud in map(_node_cloud, nodes) if cloud)
+    return found.most_common(1)[0][0] if found else None
+
+
 def collect_cluster_telemetry(cluster_name: str):
     try:
         nodes_data = run_kubectl_json(["get", "nodes"])
@@ -702,7 +786,8 @@ def collect_cluster_telemetry(cluster_name: str):
         for cm_n in pod_cm_refs:
             referenced_cms.add((ns, cm_n))
         pod_tmpl_hash = _compute_pod_template_hash(spec, containers)
-        pod_dep_rev = dep_rev_map.get((ns, infer_deployment_name(pod_name)))
+        # By its real owner: a StatefulSet's pod db-0 isn't on the revision of an unrelated Deployment named db.
+        pod_dep_rev = dep_rev_map.get((ns, owner["owner_name"])) if owner["owner_kind"] == "Deployment" else None
 
         # Pods stuck deleting (a finalizer that never clears) and pods no node can take: no container status shows these.
         stuck_for = _seconds_since(metadata.get("deletionTimestamp")) if metadata.get("deletionTimestamp") else 0.0
@@ -816,6 +901,7 @@ def collect_cluster_telemetry(cluster_name: str):
             workloads.append({
                 "namespace": ns,
                 "pod_name": pod_name,
+                **owner,
                 "image": primary_image,
                 "deployment_revision": pod_dep_rev,
                 "configmap_refs": pod_cm_refs,
@@ -841,6 +927,8 @@ def collect_cluster_telemetry(cluster_name: str):
             "pods_without_requests": ns_without_requests.get(ns, 0),
         })
 
+    for issue in issues[:1000]:  # those sent; events and log lines are masked when they are read
+        _mask_fields(issue, ("message", "last_reason"))
     pvcs = collect_pvc_claims(pods_list)
     configmaps = collect_configmap_hashes(referenced_cms)
     trivy_findings = scan_images_with_trivy(workloads)
@@ -856,11 +944,13 @@ def collect_cluster_telemetry(cluster_name: str):
         "ready_nodes": ready_nodes,
         "total_pods": len(pods_list),
         "problematic_pods_count": len(issues),
+        "cloud_provider": detect_cloud_provider(nodes_list),
         "nodes": nodes[:500],
         "issues": issues[:1000],
         "namespaces": namespaces[:500],
         "workloads": workloads[:2000],
         "deployments": deployments[:500],
+        "workload_revisions": collect_workload_revisions(),
         "configmaps": configmaps[:500],
         "pvcs": pvcs[:1000],
         "security_findings": most_severe_findings(security_findings),
@@ -1791,10 +1881,15 @@ def _post_remediation_ack(target_push_url: str | None, ack_payload: dict, token:
     return _post_agent_report(target_push_url, "remediation-ack", ack_payload, token, "action")
 
 
+# The parts of a fix's or dry run's report that quote kubectl or a pod's error, which can name a secret.
+_REPORT_TEXTS = ("details", "verification_details", "stdout", "stderr")
+
+
 def _post_agent_report(target_push_url: str | None, endpoint: str, payload: dict, token: str, what: str) -> bool:
     """POSTs a report to /api/v1/telemetry/<endpoint>, resending on network errors and server errors. True when sent."""
     if not target_push_url:
         return False
+    payload = _mask_fields(dict(payload), _REPORT_TEXTS)
     ack_url = target_push_url.replace("/api/v1/telemetry/push", f"/api/v1/telemetry/{endpoint}")
     body = json.dumps(payload).encode("utf-8")
     error = ""
@@ -2219,7 +2314,7 @@ def execute_runbook(
                     _, verified, check = verify_workload(kind, name, ns, rollout_timeout)
                     add(check)
                     ok = verified
-                results.append({"step": index, "type": step_type, "status": "OK" if ok else "FAILED", "details": " ".join(step_notes)[:1000]})
+                results.append({"step": index, "type": step_type, "status": "OK" if ok else "FAILED", "details": redact_sensitive_strings(" ".join(step_notes))[:1000]})
                 said = " ".join(step_notes).rstrip(".") or "no details"
                 notes.append(f"Step {index} ({step_type}) {'done' if ok else 'failed'}: {said}.")
                 if not ok:
@@ -2388,7 +2483,7 @@ def dry_run_remediation(
         if res.returncode == 0:
             return True
         message = (res.stderr or res.stdout or "").strip()
-        errors.append(message[:500])
+        errors.append(redact_sensitive_strings(message)[:500])
         if "forbidden" in message.lower():
             notes.append(forbidden_note(namespace))
         return False
@@ -2415,7 +2510,7 @@ def dry_run_remediation(
         else:
             notes.append(f"Unknown action '{act_type}'.")
     except Exception as ex:
-        errors.append(str(ex)[:500])
+        errors.append(redact_sensitive_strings(str(ex))[:500])
         ok = False
     return finish(ok)
 

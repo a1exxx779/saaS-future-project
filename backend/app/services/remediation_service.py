@@ -45,7 +45,8 @@ from app.services.remediation_policy import (
 from app.services.remediation_preview import build_preview, build_rollback_plan, dry_run_view
 from app.services.restart_impact import assess_restart_impact
 from app.services.self_healing import execute_self_healing
-from app.services.stale_fixes import expire_if_stale, target_revision_for
+from app.services.stale_fixes import expire_if_stale, stored_revisions, target_revision_for
+from app.services.workload_owner import reported_owner
 
 logger = logging.getLogger(__name__)
 
@@ -122,7 +123,8 @@ def trigger_self_healing_service(
             deployments = (json.loads(cluster_obj.raw_telemetry_json) or {}).get("deployments") or []
         except (ValueError, TypeError, AttributeError):
             deployments = []
-    impact = assess_restart_impact(deployments, namespace, resolved_pod, resolved_action)
+    owner = reported_owner(cluster_obj, namespace, resolved_pod)
+    impact = assess_restart_impact(deployments, namespace, resolved_pod, resolved_action, owner=owner)
     res["restart_impact"] = impact
     if impact and res.get("status") != "FAILED" and not dry_run:
         res["blast_radius"] = impact["summary"]
@@ -161,7 +163,11 @@ def trigger_self_healing_service(
             reason=f"Manual SRE remediation for {resolved_pod}",
             respect_ai_toggle=False,
             initiated_by="human",
-            target_revision=target_revision_for(resolved_action, namespace, resolved_pod, None, deployments),
+            target_revision=target_revision_for(
+                resolved_action, namespace, resolved_pod, None, stored_revisions(cluster_obj),
+                owner_kind=owner[0] if owner else None, owner_name=owner[1] if owner else None,
+            ),
+            owner=owner,
         )
         pol_status = pol_res.get("status")
         if pol_status in ("BLOCKED_BY_POLICY", "THROTTLED"):

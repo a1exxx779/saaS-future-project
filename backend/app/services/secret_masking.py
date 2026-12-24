@@ -1,7 +1,7 @@
 """Masks secrets in the text the server receives, before it is stored, shown, sent in an alert or given to an AI model.
 
-The agent masks log lines before they leave the cluster, but an older agent masks fewer forms, and error messages and
-events weren't masked at all. So the server masks them again, with the agent's own patterns: masking twice changes nothing.
+The agent masks log lines, error messages, events and the output of a fix before they leave the cluster, but an older
+agent masks fewer forms, and only log lines before 1.14.0. So the server masks them again, with the agent's own patterns: masking twice changes nothing.
 """
 
 from __future__ import annotations

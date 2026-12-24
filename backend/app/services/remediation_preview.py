@@ -35,6 +35,7 @@ from app.services.audit import record_audit_event
 from app.services.direct_collection import is_direct_cluster
 from app.services.remediation_policy import normalize_action_name
 from app.services.restart_impact import assess_restart_impact, find_deployment
+from app.services.workload_owner import owner_of, workload_of
 
 DRY_RUN_REQUESTED = "REQUESTED"
 DRY_RUN_SENT = "SENT"
@@ -183,14 +184,17 @@ def build_preview(act: RemediationActionDB, cluster: Optional[ClusterDB], now: O
     pod = act.pod_name or ""
     deployments = _telemetry(cluster).get("deployments") or []
     target_ns, target = ("kube-system", "coredns") if action == "coredns_reload" else (namespace, pod)
-    dep = find_deployment(deployments, target_ns, target) if isinstance(deployments, list) else None
+    owner = None if action == "coredns_reload" else owner_of(act)
+    dep = find_deployment(deployments, target_ns, target, owner) if isinstance(deployments, list) else None
     step_types = _runbook_step_types(act) if action == "runbook" else set()
     if action == "runbook":
         # A runbook replaces the workload's pods when a step changes the pod template, as a restart does.
         impact_action = "restart" if step_types & _TEMPLATE_STEPS else "delete" if "delete_pod" in step_types else "none"
     else:
         impact_action = action
-    impact = assess_restart_impact(deployments if isinstance(deployments, list) else [], namespace, pod, impact_action)
+    impact = assess_restart_impact(
+        deployments if isinstance(deployments, list) else [], namespace, pod, impact_action, owner=owner
+    )
 
     replicas = dep.get("replicas") if dep else None
     pods_replaced: Optional[int]
@@ -205,7 +209,8 @@ def build_preview(act: RemediationActionDB, cluster: Optional[ClusterDB], now: O
         pods_replaced = 0
     else:
         pods_replaced = replicas if isinstance(replicas, int) else None
-    workload = (dep or {}).get("name") or (impact or {}).get("deployment") or target
+    owned_by = workload_of(pod, owner) if owner else None
+    workload = (owned_by[1] if owned_by else None) or (dep or {}).get("name") or (impact or {}).get("deployment") or target
     revision = (dep or {}).get("revision")
 
     pushed = parse_utc_datetime(cluster.last_telemetry_pushed_at) if cluster is not None else None

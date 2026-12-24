@@ -11,9 +11,9 @@ from sqlalchemy.orm.attributes import set_committed_value
 from app.db.locks import advisory_xact_lock
 from app.db.models import ClusterDB, IncidentDB, IncidentEventDB, RemediationActionDB, RemediationPolicyDB
 from app.services.ai_gateway import _resolve_ai_config
-from app.services.fix_planner import same_workload
 from app.services.organizations import require_org_id
 from app.services.self_healing import compute_scaled_memory_limit, execute_self_healing
+from app.services.workload_owner import Owner, owner_of, remember_owner, reported_owner, same_workload
 
 # Every action the server and agent know how to execute. Anything else (e.g. free text from an LLM) is rejected,
 # because both `execute_self_healing` and the agent fall through to a rolling restart for unknown names.
@@ -73,12 +73,14 @@ def normalize_action_name(action: str) -> str:
     return _ACTION_ALIASES.get(clean, clean)
 
 
-def same_target(action: str, pod_a: Optional[str], pod_b: Optional[str]) -> bool:
+def same_target(
+    action: str, pod_a: Optional[str], pod_b: Optional[str], owner_a: Optional[Owner] = None, owner_b: Optional[Owner] = None
+) -> bool:
     """True when a fix of `action` on pod_a and on pod_b acts on the same thing: the same pod for clearing
     finalizers or deleting a pod, the same workload for every other fix (it replaces every pod of the workload)."""
     if normalize_action_name(action or "") in _POD_LEVEL_ACTIONS:
         return bool(pod_a) and pod_a == pod_b
-    return same_workload(pod_a, pod_b)
+    return same_workload(pod_a, pod_b, owner_a, owner_b)
 
 
 def canonicalize_action(action: Any) -> Optional[str]:
@@ -201,6 +203,7 @@ def is_action_throttled(
     max_actions_per_hour: int = 6,
     max_pod_attempts_10m: int = 2,
     action: Optional[str] = None,
+    owner: Optional[Owner] = None,
 ) -> tuple[bool, str]:
     """Checks both cluster-wide hourly quota and the 10-minute loop guard.
 
@@ -213,7 +216,7 @@ def is_action_throttled(
     def _same_target(other: RemediationActionDB) -> bool:
         if this_action in _POD_LEVEL_ACTIONS or normalize_action_name(other.action_type or "") in _POD_LEVEL_ACTIONS:
             return other.pod_name == pod_name
-        return same_workload(other.pod_name, pod_name)
+        return same_workload(other.pod_name, pod_name, owner_of(other), owner)
 
     recent_cluster_actions = (
         db.query(RemediationActionDB)
@@ -346,7 +349,7 @@ def simulate_demo_fix(db: Session, cluster_id: str, pod_name: str, act: Optional
     SIMULATED. No agent runs there, so without this an approved fix would wait forever. The caller commits."""
     open_incs = db.query(IncidentDB).filter(IncidentDB.cluster_id == cluster_id, IncidentDB.status == "ACTIVE").all()
     for inc in open_incs:
-        if pod_name in ("target-workload", "all") or same_workload(inc.pod_name, pod_name):
+        if pod_name in ("target-workload", "all") or same_workload(inc.pod_name, pod_name, owner_of(inc), owner_of(act)):
             inc.status = "RESOLVED"
             inc.resolved_at = now
     if act is not None and act.status == "PENDING":
@@ -360,7 +363,7 @@ MAX_MEMORY_RAISES_PER_DAY = 2
 
 
 def _repeat_block_reason(
-    db: Session, cluster_id: str, namespace: str, pod_name: str, action: str, initiated_by: str
+    db: Session, cluster_id: str, namespace: str, pod_name: str, action: str, initiated_by: str, owner: Optional[Owner] = None
 ) -> Optional[str]:
     """Why this fix must not run again on this workload (this pod, for a per-pod fix) now, or None."""
     since = datetime.now(timezone.utc) - timedelta(hours=24)
@@ -372,7 +375,8 @@ def _repeat_block_reason(
             RemediationActionDB.queued_at >= since,
             RemediationActionDB.status.in_(["COMPLETED", "UNVERIFIED", "REGRESSED"]),
         )
-        if normalize_action_name(a.action_type or "") == action and same_target(action, a.pod_name, pod_name)
+        if normalize_action_name(a.action_type or "") == action
+        and same_target(action, a.pod_name, pod_name, owner_of(a), owner)
     ]
     if action == "scale_memory" and len(history) >= MAX_MEMORY_RAISES_PER_DAY:
         return (
@@ -438,6 +442,7 @@ def evaluate_and_queue_remediation(
     agent_permissions: Optional[dict] = None,
     target_revision: Optional[str] = None,
     runbook: Optional[dict[str, Any]] = None,
+    owner: Optional[Owner] = None,
 ) -> dict[str, Any]:
     """Evaluates per-cluster policy and queues either PENDING (auto) or PENDING_APPROVAL (approve).
 
@@ -448,8 +453,10 @@ def evaluate_and_queue_remediation(
     `agent_permissions` is what the agent reports in the telemetry being processed; without it, the permissions the
     agent last reported are read from the cluster. A fix the agent isn't allowed to apply is refused.
 
-    `target_revision` is the failing pod's Deployment revision (app.services.stale_fixes.target_revision_for): the
-    fix is not run once the Deployment moved on.
+    `target_revision` is the version of the failing pod's workload (app.services.stale_fixes.target_revision_for):
+    the fix is not run once the workload moved on.
+
+    `owner` is the pod's controller in the telemetry being processed; without it, the one the agent last reported.
 
     `runbook` ({"id", "name", "version", "steps"}, steps already normalized) queues a runbook run (action_type
     "runbook", app.services.runbooks): it acts on the workload, and each of its change steps must be allowed.
@@ -529,8 +536,10 @@ def evaluate_and_queue_remediation(
         other_action = normalize_action_name(other.action_type or "")
         if canonical_action in _POD_LEVEL_ACTIONS or other_action in _POD_LEVEL_ACTIONS:
             return other.pod_name == pod_name
-        return same_workload(other.pod_name, pod_name)
+        return same_workload(other.pod_name, pod_name, owner_of(other), owner)
 
+    if owner is None:
+        owner = reported_owner(db.query(ClusterDB).filter(ClusterDB.id == cluster_id).first(), namespace, pod_name)
     lock_cluster(db, cluster_id)
     open_actions = (
         db.query(RemediationActionDB)
@@ -546,7 +555,7 @@ def evaluate_and_queue_remediation(
     if existing_rem:
         return {"queued": False, "status": existing_rem.status, "action_id": existing_rem.id, "deduplicated": True}
 
-    blocked = _repeat_block_reason(db, cluster_id, namespace, pod_name, canonical_action, initiated_by)
+    blocked = _repeat_block_reason(db, cluster_id, namespace, pod_name, canonical_action, initiated_by, owner)
     if blocked:
         return {"queued": False, "status": "BLOCKED_BY_POLICY", "reason": blocked}
 
@@ -557,6 +566,7 @@ def evaluate_and_queue_remediation(
         namespace=namespace,
         max_actions_per_hour=policy["max_actions_per_hour"],
         action=canonical_action,
+        owner=owner,
     )
     if throttled:
         return {"queued": False, "status": "THROTTLED", "throttled": True, "reason": throttle_msg}
@@ -595,6 +605,7 @@ def evaluate_and_queue_remediation(
         target_revision=target_revision,
         queued_at=now_iso,
     )
+    remember_owner(new_act, owner)
     if runbook is not None:
         new_act.runbook_id = runbook["id"]
         new_act.runbook_name = runbook["name"]

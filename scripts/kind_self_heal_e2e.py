@@ -314,7 +314,22 @@ def check_dry_run(api: Api, expect) -> None:
         pod, uid = pod_and_uid.split(":", 1)
         now_uid = kubectl("get", "pod", pod, "-n", NS, "-o", "jsonpath={.metadata.uid}", check=False)
         expect(now_uid == uid, f"pod {pod} was not deleted or replaced by the dry run")
-        api.call("POST", f"/remediations/{action_id}/reject")
+        if workload.startswith("statefulset/"):
+            check_moved_on(api, expect, workload, action_id)
+        else:
+            api.call("POST", f"/remediations/{action_id}/reject")
+
+
+def check_moved_on(api: Api, expect, workload: str, action_id: str) -> None:
+    """v5 item 6: a fix waiting for approval expires when its StatefulSet gets another version, and only then."""
+    kubectl("annotate", workload, "-n", NS, "zelqora.test/touched=1")  # not a new version: its pod template is the same
+    time.sleep(15)  # several reports of the agent (it reports every 2 s here)
+    act = api.actions().get(action_id) or {}
+    expect(act.get("status") == "PENDING_APPROVAL", f"a change outside the pod template doesn't expire the fix (is {act.get('status')})")
+    kubectl("set", "env", workload, "-n", NS, "ZQ_NEW_VERSION=1")
+    act = wait_for_status(api, action_id, "EXPIRED", timeout=120)
+    expect(act.get("status") == "EXPIRED" and "moved to another version" in (act.get("verification_details") or ""),
+           f"the fix waiting on {workload} expires once it has a new version (is {act.get('status')}: {act.get('verification_details')})")
 
 
 RUNBOOK_STEPS = [{"type": "scale_replicas", "replicas": 2}, {"type": "restart"}, {"type": "check_healthy"}]
@@ -395,6 +410,10 @@ def main() -> int:
         print(("PASS " if ok else "FAIL ") + what, flush=True)
         if not ok:
             failures.append(what)
+
+    # The cluster was added without saying where it runs, which means Azure AKS; its agent reads the nodes.
+    provider = api.call("GET", f"/clusters/{api.cluster_id}").get("provider")
+    expect(provider == "Docker Desktop / Kind", f"the agent reports where the cluster runs (is {provider})")
 
     lonely = issues["lonely"]["fix_plan"]
     expect(lonely["action"] is None, "a pod with no controller gets no automatic fix")

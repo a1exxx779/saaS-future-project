@@ -1664,6 +1664,12 @@ body {
   margin-bottom: 4px;
 }
 
+.form-hint {
+  margin: 4px 0 0;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
 .form-input,
 .form-textarea {
   width: 100%;

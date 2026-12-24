@@ -20,6 +20,7 @@ import re
 from typing import Any, Iterable, Optional
 
 from app.services.restart_impact import assess_restart_impact, find_deployment
+from app.services.workload_owner import owner_of
 
 OOM_KILLED = "oom_killed"
 CRASH_AFTER_ROLLOUT = "crash_after_rollout"
@@ -127,11 +128,7 @@ def plan_fix(issue: dict, deployments: Iterable[Any] = ()) -> dict[str, Any]:
     # Agents from 1.2 report the pod's controller; older ones don't (None), and then the deployment report decides.
     owner_kind = issue.get("owner_kind")
     owner_name = issue.get("owner_name") or ""
-    dep = None
-    if owner_kind == "Deployment" and owner_name:
-        dep = find_deployment(deployments, ns, owner_name)
-    elif pod and owner_kind is None:
-        dep = find_deployment(deployments, ns, pod)
+    dep = find_deployment(deployments, ns, pod, owner_of(issue)) if pod else None
     dep_name = (dep or {}).get("name") or _infer_name(pod)
     target = f"deployment/{dep_name} -n {ns}"
     if owner_kind in _WORKLOAD_KINDS and owner_name:
@@ -313,13 +310,6 @@ def _not_a_deployment(pod: str, ns: str, describe: str, what: str) -> dict[str, 
     )
 
 
-def same_workload(pod_a: Optional[str], pod_b: Optional[str]) -> bool:
-    """True for the same pod, or two pods of the same Deployment (a fix replaces every pod of it)."""
-    if not pod_a or not pod_b:
-        return False
-    return pod_a == pod_b or _infer_name(pod_a) == _infer_name(pod_b)
-
-
 _FAILURE_FAMILIES = {
     "ImagePullBackOff": "image",
     "ErrImagePull": "image",
@@ -384,7 +374,9 @@ def attach_fix_plan(issue: Any, deployments: list[Any]) -> dict[str, Any]:
     if not issue.root_cause:
         issue.root_cause = plan["problem"]
     if plan["action"] and issue.namespace != "zelqora-agent":
-        issue.restart_impact = assess_restart_impact(deployments, issue.namespace, issue.pod_name, plan["action"])
+        issue.restart_impact = assess_restart_impact(
+            deployments, issue.namespace, issue.pod_name, plan["action"], owner=owner_of(data)
+        )
     else:
         issue.restart_impact = None
     return plan

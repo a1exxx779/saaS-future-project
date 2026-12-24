@@ -34,7 +34,7 @@ from app.services.direct_collection import (
 from app.services.incidents import pod_key, same_pod
 from app.services.metrics_trend import purge_expired_metrics
 from app.services.signup import purge_expired_signups
-from app.services.stale_fixes import expire_stale_fixes, expired_event, stored_deployments
+from app.services.stale_fixes import expire_stale_fixes, expired_event, stored_revisions
 
 logger = logging.getLogger("cluster_poller")
 
@@ -376,7 +376,7 @@ class ClusterPollerService:
 
         # Waiting fixes that can't run: on a kubeconfig cluster nothing runs them (they'd hold the workload's one open
         # fix forever), and elsewhere they may have waited too long. Agent clusters are checked on each push instead.
-        for act in expire_stale_fixes(db, cluster.id, stored_deployments(cluster), now.isoformat(), cluster=cluster):
+        for act in expire_stale_fixes(db, cluster.id, stored_revisions(cluster), now.isoformat(), cluster=cluster):
             self.pending_events.append(expired_event(act, cluster.name))
 
         if is_direct_cluster(cluster) and not kubeconfig_clusters_enabled():
