@@ -7,6 +7,7 @@ export type DialogName =
   | 'terminal'
   | 'docs'
   | 'auth'
+  | 'palette'
   | 'tour';
 
 /** What the product tour can open. Closing one of them goes back to the tour. */

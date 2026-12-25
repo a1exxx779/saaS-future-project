@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, lazy, Suspense } from 'react';
+import { useState, useEffect, lazy, Suspense } from 'react';
 import type { ReactElement } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { Activity } from 'lucide-react';
@@ -41,6 +41,8 @@ const PodsPage = lazy(() => import('./pages/PodsPage'));
 const NodesPage = lazy(() => import('./pages/NodesPage'));
 const ResourcesPage = lazy(() => import('./pages/ResourcesPage'));
 const FaqPage = lazy(() => import('./pages/FaqPage'));
+const loadCommandPalette = () => import('./components/CommandPalette');
+const CommandPalette = lazy(loadCommandPalette);
 
 // Shown while a code-split page chunk loads (usually a few ms on a warm cache).
 function RouteFallback() {
@@ -64,7 +66,6 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<string>('overview');
   const [selectedCluster, setSelectedCluster] = useState<FleetCluster | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
-  const searchInputRef = useRef<HTMLInputElement>(null);
   const [copilotView, setCopilotView] = useState<'closed' | 'open' | 'minimized'>('closed');
 
   const { toast, triggerToast } = useToast();
@@ -95,16 +96,23 @@ export default function App() {
   } = useAlerts(clusters, triggerToast);
   const { navigateToTab } = useUrlRouter({ activeTab, setActiveTab, selectedCluster, setSelectedCluster, clusters });
 
-  // Keyboard shortcuts: Ctrl/⌘+K focuses the search, Ctrl/⌘+B opens or closes the terminal. Neither acts over
+  // Loaded ahead of its first use: what is typed right after Ctrl+K shouldn't get lost while its code loads.
+  useEffect(() => {
+    loadCommandPalette().catch(() => {}); // offline for a moment: opening it tries again
+  }, []);
+
+  // Keyboard shortcuts: Ctrl/⌘+K opens or closes the command palette, Ctrl/⌘+B the terminal. Neither acts over
   // another open dialog (its focus trap keeps the keys).
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey)) return;
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
       const key = e.key.toLowerCase();
       if (key === 'k') {
-        if (hasOpenModal()) return;
+        const paletteOpen = dialogs.isOpen('palette');
+        if (!paletteOpen && hasOpenModal()) return;
         e.preventDefault();
-        searchInputRef.current?.focus();
+        if (paletteOpen) dialogs.close('palette');
+        else dialogs.open('palette');
       } else if (key === 'b') {
         const terminalOpen = dialogs.isOpen('terminal');
         if (!terminalOpen && hasOpenModal()) return;
@@ -232,7 +240,7 @@ export default function App() {
           onLogout={session.logout}
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
-          searchInputRef={searchInputRef}
+          onOpenPalette={() => dialogs.open('palette')}
         />
 
         {toast && (
@@ -265,6 +273,22 @@ export default function App() {
           </Routes>
         </Suspense>
       </main>
+
+      {dialogs.isOpen('palette') && (
+        <Suspense fallback={null}>
+          <CommandPalette
+            user={user}
+            clusters={clusters}
+            onClose={() => dialogs.close('palette')}
+            onOpenPage={(page) => navigateToTab(page)}
+            onOpenCluster={setSelectedCluster}
+            onSearchPage={(page, text) => { setSearchQuery(text); navigateToTab(page); }}
+            onOpenDialog={dialogs.open}
+            onOpenCopilot={() => setCopilotView('open')}
+            onSignOut={session.logout}
+          />
+        </Suspense>
+      )}
 
       {/* The copilot's window */}
       <AiChatWindow clusters={clusters} triggerToast={triggerToast} view={copilotView} onViewChange={setCopilotView} />

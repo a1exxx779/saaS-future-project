@@ -107,6 +107,21 @@ for (const width of [360, 390]) {
       }
     });
 
+    test('the command palette opens from the search box and fits', async ({ page }) => {
+      await page.goto('/');
+      const button = page.getByRole('button', { name: 'Go to a page or cluster' });
+      const size = await button.boundingBox();
+      expect(Math.min(size?.width ?? 0, size?.height ?? 0)).toBeGreaterThanOrEqual(32);
+      await button.click();
+      const dialog = page.getByRole('dialog', { name: 'Go to a page or cluster' });
+      await expect(dialog).toBeVisible();
+      await page.getByRole('combobox').fill('a');
+      expect(await dialog.evaluate((el) => [...el.querySelectorAll('*')].filter((n) => n.getBoundingClientRect().right > window.innerWidth).length)).toBe(0);
+      await page.getByRole('combobox').fill('approvals');
+      await page.getByRole('option', { name: /^Approvals/ }).click();
+      await expect(page).toHaveURL(/\/approvals$/);
+    });
+
     test('the Copilot button is an icon in the header that keeps its name', async ({ page }) => {
       await page.goto('/');
       const button = page.locator('header').getByRole('button', { name: 'Copilot' });
