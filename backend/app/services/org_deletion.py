@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 import os
+import unicodedata
 
 from fastapi import HTTPException, status
 from sqlalchemy import or_, select
@@ -35,12 +36,23 @@ def why_not_deletable(db: Session, org_id: str) -> str | None:
     invite-only one needs somebody who can sign in and invite."""
     if org_id in KEPT_ORG_IDS or org_id == os.getenv("OIDC_DEFAULT_ORG_ID", "").strip():
         return "This is the server's own organization, which ZELQORA needs to run. It can't be deleted."
-    if invite_only() and db.query(UserDB.id).filter(UserDB.org_id != org_id).first() is None:
+    others = db.query(UserDB.id).filter(UserDB.org_id != org_id, UserDB.is_active.isnot(False))
+    if invite_only() and others.first() is None:
         return (
-            "This is the only organization with accounts on this server, and signing up needs an invite: nobody could get in "
+            "This is the only organization with active accounts on this server, and signing up needs an invite: nobody could get in "
             "any more. It can't be deleted."
         )
     return None
+
+
+def is_typed_name(typed: str, name: str) -> bool:
+    """Whether somebody typed the organization's name. Phones turn a straight apostrophe into a curly one, and a page
+    shows several spaces as one: neither makes it another name."""
+
+    def plain(text: str) -> str:
+        return " ".join(unicodedata.normalize("NFC", text).replace("\u2018", "'").replace("\u2019", "'").split())
+
+    return plain(typed) == plain(name)
 
 
 def _delete_rows(db: Session, org_id: str) -> None:

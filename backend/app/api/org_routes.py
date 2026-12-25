@@ -22,7 +22,7 @@ from app.db.database import get_db
 from app.db.models import ClusterDB, OrganizationDB, UserDB
 from app.services import mfa_service
 from app.services.audit import get_client_ip, record_audit_event
-from app.services.org_deletion import delete_organization, why_not_deletable
+from app.services.org_deletion import delete_organization, is_typed_name, why_not_deletable
 from app.services.sessions import signed_in_within
 
 router = APIRouter()
@@ -99,7 +99,7 @@ def delete_own_organization(
     if problem:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=problem)
     org = db.get(OrganizationDB, org_id)
-    if org is None or body.name.strip() != org.name.strip():
+    if org is None or not is_typed_name(body.name, org.name):
         raise HTTPException(status_code=400, detail="That isn't the organization's name.")
 
     lock_key = _build_login_lock_key(user.email, client_ip)

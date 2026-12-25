@@ -54,6 +54,25 @@ describe('deleting', () => {
     expect(sent('/api/v1/org/delete')).toEqual([{ name: 'Acme', password: 'pw', code: null }]);
   });
 
+  it('takes the name as a phone types it', async () => {
+    open({ name: "Dana  Test's organization" });
+    await startDeleting();
+    const field = await screen.findByLabelText(/Type the organization's name/);
+    fireEvent.change(field, { target: { value: 'Dana Tests organization' } });
+    expect(screen.getByRole('button', { name: 'Delete everything' })).toBeDisabled();
+    fireEvent.change(field, { target: { value: 'Dana Test\u2019s organization ' } });
+    expect(screen.getByRole('button', { name: 'Delete everything' })).toBeEnabled();
+  });
+
+  it('asks for a new sign-in when the last one got too old while the page was open', async () => {
+    open({ needs_password: false });
+    const button = await screen.findByRole('button', { name: 'Delete organization…' });
+    apiFetch.mockResolvedValue(json({ ...TERMS, needs_password: false, needs_new_sign_in: true }));
+    fireEvent.click(button);
+    expect(await screen.findByText(/sign in again through single sign-on/)).toBeTruthy();
+    expect(screen.queryByRole('form')).toBeNull();
+  });
+
   it('shows why the server refused, and keeps the form', async () => {
     open({ needs_code: true }, { '/api/v1/org/delete': () => json({ detail: 'Password is incorrect.' }, 400) });
     await startDeleting();
@@ -123,8 +142,12 @@ describe('export and import', () => {
 
   it("refuses a file that isn't an export", async () => {
     open();
-    pick('not json');
-    await waitFor(() => expect(notify).toHaveBeenCalledWith("Couldn't import the file: it isn't a ZELQORA export", 'error'));
+    for (const text of ['not json', '{"name": "package"}', '[1]', 'null']) {
+      notify.mockClear();
+      pick(text);
+      await waitFor(() => expect(notify).toHaveBeenCalledWith("Couldn't import the file: it isn't a ZELQORA export", 'error'));
+      await waitFor(() => expect(screen.getByLabelText('Import a file')).toBeEnabled());
+    }
     expect(sent('/api/v1/org/import')).toEqual([]);
   });
 });
