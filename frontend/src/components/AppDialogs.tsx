@@ -11,7 +11,7 @@ const AddClusterModal = lazy(() => import('./AddClusterModal'));
 const SecurityAuditModal = lazy(() => import('./SecurityAuditModal'));
 const TerminalModal = lazy(() => import('./TerminalModal'));
 const DocsModal = lazy(() => import('./DocsModal'));
-const SplashScreenModal = lazy(() => import('./SplashScreenModal'));
+const ProductTour = lazy(() => import('./ProductTour'));
 
 const clusterKey = (c: Partial<FleetCluster> | null | undefined): string | undefined => c?.cluster_id || c?.id;
 
@@ -79,9 +79,9 @@ export default function AppDialogs({
         {isOpen('docs') && <DocsModal onClose={() => close('docs')} />}
 
         {isOpen('tour') && (
-          <SplashScreenModal
+          <ProductTour
             onClose={() => close('tour')}
-            onOpenDocs={() => dialogs.openFromTour('docs')}
+            onOpenDocs={() => dialogs.open('docs')}
           />
         )}
       </Suspense>

@@ -59,47 +59,23 @@ describe('useToast', () => {
 });
 
 describe('dialogReducer', () => {
-  const closed = { open: new Set(), returnToTour: null };
+  const closed = new Set();
 
   it('opens and closes a dialog, and returns the same state when nothing changes', () => {
     const opened = dialogReducer(closed, { type: 'open', name: 'scorecard' });
-    expect(opened.open.has('scorecard')).toBe(true);
+    expect(opened.has('scorecard')).toBe(true);
     expect(dialogReducer(opened, { type: 'open', name: 'scorecard' })).toBe(opened);
     const shut = dialogReducer(opened, { type: 'close', name: 'scorecard' });
-    expect(shut.open.has('scorecard')).toBe(false);
+    expect(shut.has('scorecard')).toBe(false);
     expect(dialogReducer(shut, { type: 'close', name: 'scorecard' })).toBe(shut);
-    expect(dialogReducer(shut, { type: 'unknown' })).toBe(shut);
+    expect(closed.size).toBe(0);
   });
 
   it('keeps several dialogs open at once', () => {
     let s = dialogReducer(closed, { type: 'open', name: 'terminal' });
     s = dialogReducer(s, { type: 'open', name: 'docs' });
-    expect([...s.open].sort()).toEqual(['docs', 'terminal']);
-  });
-
-  it('swaps the tour for a dialog opened from it, and brings the tour back when that dialog closes', () => {
-    const tour = dialogReducer(closed, { type: 'open', name: 'tour' });
-    const docs = dialogReducer(tour, { type: 'openFromTour', name: 'docs' });
-    expect([...docs.open]).toEqual(['docs']);
-    expect(docs.returnToTour).toBe('docs');
-    const back = dialogReducer(docs, { type: 'close', name: 'docs' });
-    expect([...back.open]).toEqual(['tour']);
-    expect(back.returnToTour).toBeNull();
-  });
-
-  it('does not bring the tour back when another dialog closes', () => {
-    let s = dialogReducer({ open: new Set(['tour']), returnToTour: null }, { type: 'openFromTour', name: 'presentation' });
-    s = dialogReducer(s, { type: 'open', name: 'docs' });
-    s = dialogReducer(s, { type: 'close', name: 'docs' });
-    expect(s.open.has('tour')).toBe(false);
-    s = dialogReducer(s, { type: 'close', name: 'presentation' });
-    expect([...s.open]).toEqual(['tour']);
-  });
-
-  it('does not reopen the tour for a dialog opened directly', () => {
-    let s = dialogReducer(closed, { type: 'open', name: 'docs' });
-    s = dialogReducer(s, { type: 'close', name: 'docs' });
-    expect(s.open.size).toBe(0);
+    expect([...s].sort()).toEqual(['docs', 'terminal']);
+    expect([...dialogReducer(s, { type: 'close', name: 'terminal' })]).toEqual(['docs']);
   });
 });
 
@@ -117,15 +93,14 @@ describe('useDialogs', () => {
     expect(result.current.isOpen('tour')).toBe(false);
   });
 
-  it('opens, closes and goes through the tour', () => {
+  it('opens and closes dialogs, and a closed tour stays closed', () => {
     const { result } = renderHook(() => useDialogs());
-    act(() => result.current.openFromTour('presentation'));
-    expect(result.current.isOpen('presentation')).toBe(true);
+    act(() => result.current.close('tour'));
+    act(() => result.current.open('docs'));
+    expect(result.current.isOpen('docs')).toBe(true);
+    act(() => result.current.close('docs'));
+    expect(result.current.isOpen('docs')).toBe(false);
     expect(result.current.isOpen('tour')).toBe(false);
-    act(() => result.current.close('presentation'));
-    expect(result.current.isOpen('tour')).toBe(true);
-    act(() => result.current.open('auth'));
-    expect(result.current.isOpen('auth')).toBe(true);
   });
 
   it('keeps the same object while nothing changes', () => {

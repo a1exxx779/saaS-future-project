@@ -1,6 +1,6 @@
 // UI item 6: the overview starts with what needs attention, then shows the state of the fleet and how fresh it is.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 vi.mock('../api/client', () => ({ apiFetch: vi.fn() }));
@@ -113,7 +113,7 @@ describe('OverviewPage', () => {
   afterEach(() => vi.useRealTimers());
 
   const show = async (props = {}) => {
-    const on = { onRetry: vi.fn(), setSelectedCluster: vi.fn(), onNavigate: vi.fn(), onConnectCluster: vi.fn(), onOpenDocs: vi.fn() };
+    const on = { onRetry: vi.fn(), setSelectedCluster: vi.fn(), onNavigate: vi.fn(), onConnectCluster: vi.fn(), onAddDemo: vi.fn(async () => {}), onOpenDocs: vi.fn() };
     const clusters = props.clusters || [cluster('prod')];
     render(
       <MemoryRouter>
@@ -222,9 +222,50 @@ describe('OverviewPage', () => {
     expect(onConnectCluster).toHaveBeenCalled();
   });
 
+  it('gives an admin three first steps, an operator two: only admins invite people', async () => {
+    const steps = () => screen.getAllByRole('listitem').map((li) => within(li).getByRole('heading').textContent);
+    await show({ clusters: [], user: { email: 'a@example.com', role: 'Admin' } });
+    expect(steps()).toEqual(['Connect a cluster', 'Or look around with a demo', 'Invite a colleague']);
+    expect(screen.getByRole('link', { name: 'Invite a colleague' })).toHaveAttribute('href', '/organization#invite');
+    cleanup();
+    await show({ clusters: [], user: { email: 'o@example.com', role: 'operator' } });
+    expect(steps()).toEqual(['Connect a cluster', 'Or look around with a demo']);
+  });
+
+  it('adds one demo cluster, however often the button is clicked, and lets it be tried again after a failure', async () => {
+    let answer;
+    const onAddDemo = vi.fn(() => new Promise((resolve) => { answer = resolve; }));
+    await show({ clusters: [], user: { email: 'a@example.com', role: 'admin' }, onAddDemo });
+    fireEvent.click(screen.getByRole('button', { name: 'Add a demo cluster' }));
+    const busy = screen.getByRole('button', { name: 'Adding the demo cluster…' });
+    expect(busy).toBeDisabled();
+    fireEvent.click(busy);
+    expect(onAddDemo).toHaveBeenCalledTimes(1);
+    await act(async () => answer());
+    expect(screen.getByRole('button', { name: 'Add a demo cluster' })).toBeEnabled();
+  });
+
+  it('says that demo data is made up, until a real cluster is connected', async () => {
+    const demo = cluster('demo', 'Healthy', { is_mock: true });
+    const { onConnectCluster } = await show({ clusters: [demo], user: { email: 'a@example.com', role: 'admin' } });
+    expect(screen.getByText(/This is a demo: everything in it is made up/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Connect a real cluster' }));
+    expect(onConnectCluster).toHaveBeenCalled();
+    cleanup();
+    await show({ clusters: [demo] });
+    expect(screen.getByText(/This is a demo: everything in it is made up/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Connect a real cluster' })).toBeNull();
+    cleanup();
+    await show({ clusters: [demo, cluster('prod')] });
+    expect(screen.queryByText(/This is a demo: everything in it is made up/)).toBeNull();
+  });
+
   it('tells a viewer who can connect a cluster', async () => {
     await show({ clusters: [] });
     expect(screen.queryByRole('button', { name: 'Connect a cluster' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add a demo cluster' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Invite a colleague' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Open the setup guide' })).toBeInTheDocument();
     expect(screen.getByText(/An operator or admin of your organization can connect one/)).toBeInTheDocument();
   });
 });

@@ -47,6 +47,15 @@ export interface UseClustersResult {
   handleDeleteAllClusters: () => Promise<void>;
 }
 
+/** The made-up cluster to try the app with, as the server is asked for it. */
+export const DEMO_CLUSTER = {
+  name: 'Demo Sandbox Cluster',
+  provider: 'Kubernetes Sandbox',
+  kubeconfig_content: '',
+  is_mock: true,
+  connection_mode: 'mock',
+};
+
 const clusterKey = (c: Partial<FleetCluster>): string | undefined => c.cluster_id || c.id;
 const errorText = (err: unknown): string | undefined => (err instanceof Error ? err.message : undefined);
 
@@ -260,8 +269,11 @@ export function useClusters(token: string | null, triggerToast?: TriggerToast | 
       });
       const data = (await res.json().catch(() => ({}))) as ClusterOverview & { detail?: string };
       if (res.ok) {
-        setClusters((prev) => [...prev, data]);
-        if (triggerToast) triggerToast("Cluster connected.", "success");
+        // The live stream may have announced it already, before this answer.
+        setClusters((prev) => (prev.some((c) => clusterKey(c) === clusterKey(data)) ? prev : [...prev, data]));
+        const added = newClusterData.is_mock ? 'Demo cluster added.'
+          : newClusterData.connection_mode === 'agent-push' ? 'Cluster added. It shows data once its agent reports.' : 'Cluster connected.';
+        if (triggerToast) triggerToast(added, "success");
         return { success: true, cluster: data };
       } else {
         const errorMsg = data.detail || `Registration failed with status ${res.status}`;

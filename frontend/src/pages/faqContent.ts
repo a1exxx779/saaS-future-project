@@ -77,7 +77,7 @@ export const FAQ_DATA: FaqEntry[] = [
     question: 'Can I try ZELQORA without a Kubernetes cluster?',
     tags: ['demo', 'sandbox', 'testing', 'simulation', 'mock', 'trial'],
     answer:
-      'Yes. On the **Clusters** page, click **+ Connect Cluster**, choose **Demo Sandbox**, then **Launch Demo Cluster**. You get a made-up cluster with nodes, failing pods and diagnoses to explore.',
+      'Yes. With no cluster yet, click **Add a demo cluster** on the **Overview**. Later, on the **Clusters** page, click **+ Connect Cluster**, choose **Demo Sandbox**, then **Launch Demo Cluster**. You get a made-up, healthy cluster with nodes, namespaces and their usage, to see how the pages look with data in them. Nothing in it fails, so there is no incident to try.',
     tip: 'Everything in a demo cluster is simulated, including the fixes. Demo clusters don’t count toward your plan’s limits.',
   },
   {

@@ -245,6 +245,52 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
     await expectNoViolations(page);
   });
 
+  test('a new organization: the tour and the first steps on a small phone, then the demo cluster', async ({ page, request }) => {
+    const mine = { email: `e2e-first-steps-${Date.now()}@zelqora.io`, password: credentials.password };
+    await request.post(`${API}/api/v1/auth/register`, { data: { ...mine, full_name: 'E2E First Steps' } });
+    const login = await request.post(`${API}/api/v1/auth/login`, { data: mine });
+    expect(login.status()).toBe(200);
+    const session = await login.json();
+    await page.addInitScript(({ t, u }) => { // after the init script above
+      localStorage.removeItem('zelqora_hide_splash');
+      localStorage.setItem('zelqora_token', t);
+      localStorage.setItem('zelqora_user', u);
+    }, { t: session.access_token, u: JSON.stringify(session.user) });
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.goto('/');
+
+    const tour = page.getByRole('dialog', { name: 'Product tour' });
+    await expect(tour).toContainText('No cluster is connected yet');
+    await expectNoViolations(page);
+    for (let step = 2; step <= 6; step += 1) {
+      if (step === 2) await tour.getByRole('button', { name: 'Next' }).focus();
+      await page.keyboard.press('Enter'); // the focus stays on "Next"
+      await expect(tour).toContainText(`${step} of 6`);
+      const card = await tour.boundingBox();
+      expect(card.x).toBeGreaterThanOrEqual(0);
+      expect(card.x + card.width).toBeLessThanOrEqual(320);
+      expect(card.y).toBeGreaterThanOrEqual(0);
+      expect(card.y + card.height).toBeLessThanOrEqual(568);
+    }
+    await expectNoViolations(page);
+    await page.keyboard.press('Escape');
+    await expect(tour).toHaveCount(0);
+
+    await expect(page.getByRole('heading', { level: 3 })).toHaveText(['Connect a cluster', 'Or look around with a demo', 'Invite a colleague']);
+    await expectNoViolations(page);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    await page.getByRole('link', { name: 'Invite a colleague' }).click();
+    await expect(page.getByLabel('Target Email (optional)')).toBeFocused();
+    await expect(page.getByLabel('Target Email (optional)')).toBeInViewport();
+    await page.goBack();
+
+    await page.getByRole('button', { name: 'Add a demo cluster' }).click();
+    await expect(page.getByText('This is a demo: everything in it is made up.')).toBeVisible();
+    await expect(page.locator('main.main-content')).toBeFocused();
+    await expectNoViolations(page);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  });
+
   test.describe('signed out', () => {
     test.beforeEach(async ({ page }) => {
       // Runs after the signed-in init script above, so the app starts without a session.

@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import OrgAdminPage from '../pages/OrgAdminPage';
 
 vi.mock('../api/client', () => ({
@@ -12,6 +12,27 @@ import { apiFetch } from '../api/client';
 describe('OrgAdminPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    window.history.replaceState(null, '', '/organization');
+  });
+
+  it('goes to the invitation form when opened to invite someone, and only then', async () => {
+    const admin = { id: 'u-admin', email: 'admin@acme.io', role: 'admin', org_id: 'org-acme' };
+    apiFetch.mockImplementation(async (url) => ({ ok: url !== '/api/v1/org/plan', json: async () => ({}) }));
+    const { unmount } = render(<OrgAdminPage user={admin} triggerToast={vi.fn()} />);
+    expect(await screen.findByText('No members found.')).toBeInTheDocument();
+    expect(document.body).toHaveFocus();
+    unmount();
+    window.history.replaceState(null, '', '/organization#invite');
+    render(<OrgAdminPage user={admin} triggerToast={vi.fn()} />);
+    await waitFor(() => expect(screen.getByLabelText('Target Email (optional)')).toHaveFocus());
+
+    // Loading the page's data again doesn't move the focus back to it.
+    const refresh = screen.getByRole('button', { name: 'Refresh' });
+    refresh.focus();
+    fireEvent.click(refresh);
+    await waitFor(() => expect(refresh).toBeDisabled());
+    await waitFor(() => expect(refresh).toBeEnabled());
+    expect(screen.getByLabelText('Target Email (optional)')).not.toHaveFocus();
   });
 
   it('shows admin-only notice for non-admin roles', () => {
