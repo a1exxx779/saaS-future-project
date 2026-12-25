@@ -19,7 +19,7 @@ Render's own description of these limits: <https://render.com/docs/free>.
 4. Open the service's address (`https://….onrender.com`) and sign in with that email and password. Then change the password in ZELQORA, under **Settings**. The one shown in Render stops working, and restarts don't bring it back.
 5. Open **Audit Log** and look at the IP column of your sign-in. It should be your own public address, the one a "what is my IP" page shows. If it isn't, see [Visitors' addresses](#visitors-addresses) before you give anybody else access.
 
-The region is Frankfurt, and Render can't change it later. A new version is deployed when `main` changes and its checks have passed.
+The region is Frankfurt, and Render can't change it later. A new version is deployed after every change to `main` whose checks have passed, also when only documentation changed. Each one uses some of the build minutes Render includes per month (500 on the Hobby plan, <https://render.com/docs/build-pipeline>). To leave one out, put `[skip render]` in the commit message.
 
 To connect a cluster, use **Connect Cluster** in ZELQORA. The commands it shows already contain the service's address.
 

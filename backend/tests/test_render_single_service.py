@@ -296,8 +296,14 @@ def test_the_blueprint_costs_nothing_and_holds_no_secret(blueprint):
     assert env["ENVIRONMENT"]["value"] == "production"
     assert env["SIGNUP_INVITE_ONLY"]["value"] == "true"
     assert env["KUBECONFIG_CLUSTERS_ENABLED"]["value"] == "false"
-    for path in (service["dockerfilePath"], *(p.removesuffix("/**") for p in service["buildFilter"]["paths"])):
-        assert (REPO / path).exists(), path
+    assert (REPO / service["dockerfilePath"]).exists()
+
+
+def test_every_merge_that_passes_ci_is_deployed(blueprint):
+    service = blueprint["services"][0]
+    assert service["autoDeployTrigger"] == "checksPass"
+    # A filter made Render skip merges whose last commit was outside it, together with the app changes before it.
+    assert "buildFilter" not in service
 
 
 def test_a_visitor_cannot_choose_their_address_through_renders_proxies(blueprint, monkeypatch):

@@ -9,16 +9,9 @@ services:
     dockerfilePath: ./deploy/render/Dockerfile
     dockerContext: .
     healthCheckPath: /healthz
-    autoDeployTrigger: checksPass # main, once CI has passed
-    buildFilter:
-      paths:
-        - backend/app/**
-        - backend/alembic/**
-        - backend/alembic.ini
-        - backend/requirements.txt
-        - frontend/**
-        - deploy/render/**
-        - .github/release-please-manifest.json
+    # main, once CI has passed. No buildFilter: with one, merges whose last commit only touched tests or documentation
+    # were not deployed, although earlier commits in them changed the app.
+    autoDeployTrigger: checksPass
     envVars:
       - key: DATABASE_URL
         fromDatabase:
