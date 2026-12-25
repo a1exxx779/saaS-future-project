@@ -293,6 +293,20 @@ export interface NewScimToken extends ScimToken {
   token: string;
 }
 
+/** `GET /api/v1/org/deletion`: what deleting the organization removes and what confirms it. */
+export interface OrgDeletionTerms {
+  name: string;
+  /** Why it can't be deleted (the server's own organization, or the only one of an invite-only server), or null. */
+  problem: string | null;
+  clusters: number;
+  users: number;
+  needs_password: boolean;
+  needs_code: boolean;
+  /** Single sign-on accounts have no password here: they confirm with a new sign-in. */
+  needs_new_sign_in: boolean;
+  sign_in_minutes: number;
+}
+
 /** `GET /api/v1/org/scim` */
 export interface OrgScimSettings {
   /** Null when the server has no public address set (`problem` says why). */

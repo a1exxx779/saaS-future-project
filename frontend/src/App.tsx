@@ -197,7 +197,9 @@ export default function App() {
       />
     ),
     audit: <AuditPage triggerToast={triggerToast} />,
-    organization: <OrgAdminPage user={user} triggerToast={triggerToast} />,
+    organization: (
+      <OrgAdminPage user={user} triggerToast={triggerToast} onImported={fetchClusters} onDeleted={session.organizationDeleted} />
+    ),
     approvals: <ApprovalsPage clusters={clusters} user={user} triggerToast={triggerToast} />,
     runbooks: <RunbooksPage clusters={clusters} user={user} triggerToast={triggerToast} />,
     settings: (
@@ -206,7 +208,6 @@ export default function App() {
         retentionDays={retentionDays}
         setRetentionDays={setRetentionDays}
         handlePurgeMetrics={handlePurgeMetrics}
-        onBackupRestored={fetchClusters}
         onSessionRenewed={session.renewed}
         triggerToast={triggerToast}
       />

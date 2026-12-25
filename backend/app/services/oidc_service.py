@@ -634,7 +634,7 @@ async def complete_oidc_callback_service(
         client_ip=client_ip,
     )
 
-    jwt_claims = session_claims(user)
+    jwt_claims = {**session_claims(user), "signed_in_at": int(time.time())}
     return {
         "access_token": create_access_token(data=jwt_claims),
         "refresh_token": create_refresh_token(data=jwt_claims),

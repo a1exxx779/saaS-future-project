@@ -13,11 +13,12 @@ import {
   Lock,
 } from 'lucide-react';
 import { apiFetch } from '../api/client';
+import OrganizationDataCard from '../components/OrganizationDataCard';
 import PlanCard from '../components/PlanCard';
 import SamlSettingsCard from '../components/SamlSettingsCard';
 import ScimSettingsCard from '../components/ScimSettingsCard';
 
-export default function OrgAdminPage({ user, triggerToast }) {
+export default function OrgAdminPage({ user, triggerToast, onImported, onDeleted }) {
   const isAdmin = (user?.role || '').toLowerCase() === 'admin';
   const orgId = user?.org_id || 'org-default';
   const callbackUrl = `${window.location.origin}/auth/oidc/callback`;
@@ -800,6 +801,9 @@ export default function OrgAdminPage({ user, triggerToast }) {
 
       {/* 5. SCIM user provisioning */}
       <ScimSettingsCard notify={notify} />
+
+      {/* 6. Export, import and deletion */}
+      <OrganizationDataCard orgId={orgId} notify={notify} onImported={onImported} onDeleted={onDeleted} />
     </div>
   );
 }

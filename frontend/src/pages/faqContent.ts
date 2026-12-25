@@ -176,6 +176,7 @@ export const FAQ_DATA: FaqEntry[] = [
       '**Encrypted in the database:** the keys and tokens you save, such as AI keys, webhook addresses, single sign-on secrets and two-factor secrets.',
       '**Never stored readable:** your password and your agents’ tokens. Only hashes of them are kept.',
       '**Kept for a week:** the CPU and memory history is deleted after 7 days.',
+      '**Yours to take or delete:** on the **Organization** page an admin can download all data as one file, and delete the organization with everything in it.',
     ],
   },
   {
@@ -186,7 +187,7 @@ export const FAQ_DATA: FaqEntry[] = [
     answer:
       'It records sign-ins, changes to members, clusters and settings, and every fix that was asked for, approved, rejected or run: who, what, when and from which address.',
     bulletPoints: [
-      '**Protected:** the database refuses to change or delete entries, and each entry is chained to the one before it. Editing one breaks the chain, and the whole chain is checked every day.',
+      '**Protected:** the database refuses to change or delete entries, and each entry is chained to the one before it. Editing one breaks the chain, and the whole chain is checked every day. The log goes only when an admin deletes the whole organization.',
       '**Check it yourself:** the **Audit Log** page verifies the chain when you ask.',
       '**Send it on:** admins can export it to Splunk or to a signed webhook, on the same page.',
     ],

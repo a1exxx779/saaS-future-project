@@ -75,7 +75,9 @@ To recover the PostgreSQL cluster to a specific UTC timestamp prior to an incide
 
 ## 3. Organization-Scoped Logical Backup & Restore
 
-Organization administrators can export and restore their tenant's clusters, remediation policies, incidents, remediation actions, and learned incident memories via the API or **Settings → Export / Import Backup (.json)**.
+Organization administrators can export and restore their tenant's clusters, remediation policies, incidents, remediation actions, and learned incident memories via the API or on the **Organization** page (**Download all data** / **Import a file**).
+
+The export also holds incident timelines, members, invites, runbooks, alert destinations and the whole audit log. These are for keeping: an import doesn't bring them back. Secrets, the settings that contain them, and the metrics history are left out. An import is limited by `MAX_REQUEST_BODY_BYTES` (6 MiB); the page sends only the parts that are imported.
 
 ### 3.1 Export Organization Bundle
 
@@ -95,6 +97,15 @@ curl -fsS -X POST \
 ```
 
 > **Cross-Tenant Isolation Guard:** `POST /api/v1/system/import` binds all restored entities strictly to the authenticated admin's `org_id` and returns `409 Conflict` if any entity ID in the bundle belongs to a different organization.
+
+### 3.3 Delete an Organization
+
+An admin deletes the organization on the **Organization** page (`POST /api/v1/org/delete`) with its name, their password and, with two-step sign-in, a code. Accounts from single sign-on must have signed in within the last 10 minutes instead. Everything goes at once, in one transaction: clusters, incidents, settings, accounts and the audit log. One entry stays in the audit log of the server's own organization (`org-default`): `ORG_DELETED` with the deleted organization's id and the time.
+
+- The server's own organizations (`org-default`, `org-unknown`, `org-unassigned`, and the one named in `OIDC_DEFAULT_ORG_ID`) can't be deleted. With `SIGNUP_INVITE_ONLY=true`, neither can the only one that has accounts: nobody could get in afterwards.
+- **Backups still hold the data** until they expire. After restoring one from before a deletion, delete the organization again: the `ORG_DELETED` entries made since that backup are lost with it, so compare with the server's log (`Organization … was deleted with all its data`).
+- Agents in the customer's clusters are refused from then on, and keep trying until they are uninstalled.
+- A signed audit anchor of a deleted organization no longer verifies: its log is gone.
 
 ---
 

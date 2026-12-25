@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { apiFetch } from '../api/client';
-import { Settings, Key, Trash2, Shield, Bot, Sparkles, Check, AlertCircle, Eye, EyeOff, Zap, Plug, GitBranch, RefreshCw, Download } from 'lucide-react';
+import { Settings, Key, Trash2, Shield, Bot, Sparkles, Check, AlertCircle, Eye, EyeOff, Zap, Plug, GitBranch, RefreshCw } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 import { AI_PROVIDERS, getAiProvider } from '../utils/aiProviders';
 import AiInvestigationToggle from '../components/AiInvestigationToggle';
@@ -14,7 +14,6 @@ import useSystemStatus from '../hooks/useSystemStatus';
  *   retentionDays: number,
  *   setRetentionDays: (...args: any[]) => any,
  *   handlePurgeMetrics: (...args: any[]) => any,
- *   onBackupRestored?: ((...args: any[]) => any) | null,
  *   onSessionRenewed?: (token: string) => void,
  *   triggerToast?: (...args: any[]) => any,
  * }} props
@@ -24,7 +23,6 @@ export default function SettingsPage({
   retentionDays,
   setRetentionDays,
   handlePurgeMetrics,
-  onBackupRestored = null,
   onSessionRenewed,
   triggerToast
 }) {
@@ -333,60 +331,6 @@ export default function SettingsPage({
       if (triggerToast) triggerToast("Network error connecting to Git repository.", "error");
     } finally {
       setSavingGitops(false);
-    }
-  };
-
-  const handleExportBackup = async () => {
-    soundFx.playClick();
-    try {
-      const res = await apiFetch('/api/v1/system/export');
-      if (!res.ok) {
-        if (triggerToast) triggerToast("Failed to export tenant backup.", "error");
-        return;
-      }
-      const bundle = await res.json();
-      const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `zelqora-backup-${bundle.org_id || 'tenant'}.json`;
-      a.click();
-      URL.revokeObjectURL(url);
-      if (triggerToast) triggerToast("Tenant JSON backup downloaded!", "success");
-    } catch {
-      if (triggerToast) triggerToast("Failed to export tenant backup.", "error");
-    }
-  };
-
-  const handleImportBackup = async (event) => {
-    const file = event.target?.files?.[0];
-    if (!file) return;
-    soundFx.playClick();
-    try {
-      const text = await file.text();
-      const parsed = JSON.parse(text);
-      const res = await apiFetch('/api/v1/system/import', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(parsed),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok) {
-        const cCount = data.restored_counts?.clusters ?? 0;
-        const iCount = data.restored_counts?.incidents ?? 0;
-        if (typeof onBackupRestored === 'function') {
-          onBackupRestored();
-        }
-        if (triggerToast) {
-          triggerToast(`Restored backup (${cCount} clusters, ${iCount} incidents)!`, 'success');
-        }
-      } else {
-        if (triggerToast) triggerToast(data.detail || 'Failed to restore tenant backup.', 'error');
-      }
-    } catch (e) {
-      if (triggerToast) triggerToast(`Invalid backup JSON file: ${e.message}`, 'error');
-    } finally {
-      event.target.value = '';
     }
   };
 
@@ -922,22 +866,6 @@ export default function SettingsPage({
               <button className="btn btn-secondary" onClick={handlePurgeMetrics} style={{ borderColor: 'rgba(var(--rgb-red-500), 0.4)', color: 'var(--color-red-300)' }}>
                 Purge Stale Metrics
               </button>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={handleExportBackup}
-                style={{ borderColor: 'rgba(var(--rgb-blue-500), 0.4)', color: 'var(--color-blue-300)', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-              >
-                <Download size={14} />
-                <span>Export Backup (.json)</span>
-              </button>
-              <label
-                className="btn btn-secondary"
-                style={{ borderColor: 'rgba(var(--rgb-emerald-500), 0.4)', color: 'var(--color-emerald-300)', display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}
-              >
-                <span>Import Backup (.json)</span>
-                <input type="file" accept=".json,application/json" onChange={handleImportBackup} style={{ display: 'none' }} />
-              </label>
             </div>
           </div>
 

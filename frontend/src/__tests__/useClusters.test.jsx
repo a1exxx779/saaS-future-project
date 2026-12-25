@@ -40,6 +40,9 @@ function serve(routes) {
 }
 const calls = (method, url) => server.mock.calls.filter(([u, i = {}]) => u === url && (i.method || 'GET') === method);
 
+const renderWithToken = () =>
+  renderHook(({ token }) => useClusters(token, vi.fn()), { initialProps: { token: 'session-token' } });
+
 async function mountWithStream(toast = vi.fn()) {
   const hook = renderHook(() => useClusters('session-token', toast));
   await waitFor(() => expect(hook.result.current.clusters).toHaveLength(2));
@@ -57,6 +60,38 @@ describe('useClusters', () => {
       'POST /api/v1/auth/stream-token': json({ stream_token: 'short lived/1' }),
     });
   });
+  it('clears the clusters when the session ends, and keeps them when its token is renewed', async () => {
+    const { result, rerender } = renderWithToken();
+    await waitFor(() => expect(result.current.clusters).toHaveLength(2));
+
+    serve({
+      'GET /api/v1/clusters?limit=500': () => json({ detail: 'Authentication required.' }, 401),
+      'POST /api/v1/auth/stream-token': json({ stream_token: 's' }),
+    });
+    rerender({ token: 'renewed-token' });
+    await waitFor(() => expect(calls('GET', '/api/v1/clusters?limit=500')).toHaveLength(1));
+    expect(result.current.clusters).toHaveLength(2);
+
+    rerender({ token: null });
+    expect(result.current.clusters).toEqual([]);
+  });
+
+  it("drops an answer that arrives after its session ended", async () => {
+    let answer;
+    serve({
+      'GET /api/v1/clusters?limit=500': (_url, init) =>
+        new Headers(init.headers).get('Authorization')
+          ? new Promise((resolve) => { answer = () => resolve(json([PROD])); })
+          : json({ detail: 'Authentication required.' }, 401),
+      'POST /api/v1/auth/stream-token': json({ stream_token: 's' }),
+    });
+    const { result, rerender } = renderWithToken();
+    await waitFor(() => expect(answer).toBeTypeOf('function'));
+    rerender({ token: null });
+    await act(async () => { answer(); await new Promise((r) => setTimeout(r, 20)); });
+    expect(result.current.clusters).toEqual([]);
+  });
+
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
