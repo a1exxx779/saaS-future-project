@@ -57,8 +57,8 @@ describe('the setup guide', () => {
 });
 
 it('the Resources page promises no network, memory or storage figures', () => {
-  const { container } = render(<ResourcesPage clusters={[]} />);
-  expect(screen.getByText(/Which namespaces use the most CPU/)).toBeTruthy();
+  const { container } = render(<ResourcesPage clusters={[]} loaded loadError="" onRetry={vi.fn()} setSelectedCluster={vi.fn()} />);
+  expect(screen.getByRole('heading', { name: 'Nodes and pods per cluster' })).toBeTruthy();
   expect(container.textContent).not.toMatch(/Network|Storage|RAM|Quota/);
 });
 

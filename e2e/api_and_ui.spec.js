@@ -490,11 +490,11 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
 
     // Switch to Namespaces tab
     await page.locator('.sidebar-item').filter({ hasText: 'NAMESPACES' }).click();
-    await expect(page.getByText('What each namespace runs, requests and uses')).toBeVisible();
+    await expect(page.getByRole('cell', { name: 'finance', exact: true })).toBeVisible();
 
     // Switch to Resources tab
     await page.locator('.sidebar-item').filter({ hasText: 'RESOURCES' }).click();
-    await expect(page.getByRole('heading', { name: 'Fleet resources' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Nodes and pods per cluster' })).toBeVisible();
 
     // Switch to FAQ tab
     await page.locator('.sidebar-item').filter({ hasText: 'FAQ' }).click();

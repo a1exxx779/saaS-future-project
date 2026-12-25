@@ -33,21 +33,23 @@ export interface FleetTableProps<T> {
   title: string;
   /** In the middle of a sentence: "failing pods". */
   name: string;
-  /** Every cluster: how fresh the figures are is said above the table. */
+  /** Every cluster: how fresh the figures are is said above the table, unless `note` says something else. */
   clusters: FleetCluster[];
+  note?: string;
   list: ShownList<T>;
   columns: Column<T>[];
   rowKey: (row: T, index: number) => string;
   sort: Sort;
   onSort: (sort: Sort) => void;
-  states: StateFilter[];
+  /** Buttons that choose a state. Without any the list only says how many there are. */
+  states?: StateFilter[];
   /** The state shown; empty for all. */
-  state: string;
-  onState: (state: string) => void;
-  counts: Record<string, number> | null;
+  state?: string;
+  onState?: (state: string) => void;
+  counts?: Record<string, number> | null;
   /** The search the list answers. */
-  search: string;
-  onClearSearch: () => void;
+  search?: string;
+  onClearSearch?: () => void;
   /** Why there is nothing, when neither the search nor the state is the reason. */
   empty: ReactNode;
   /** Buttons beside the title. */
@@ -59,7 +61,8 @@ const pressed = <T,>(column: Column<T>, sort: Sort): Sort =>
 
 /** A page with one table: its title, the states to choose from, columns that sort, and the pages. All fleet lists use it. */
 export default function FleetTable<T>({
-  title, name, clusters, list, columns, rowKey, sort, onSort, states, state, onState, counts, search, onClearSearch, empty, children,
+  title, name, clusters, note, list, columns, rowKey, sort, onSort, states = [], state = '', onState, counts = null, search = '', onClearSearch, empty,
+  children,
 }: FleetTableProps<T>) {
   const now = useNow();
   const titleId = useId();
@@ -74,19 +77,23 @@ export default function FleetTable<T>({
       <div className="zq-inc-bar">
         <div className="zq-table-title">
           <h2 id={titleId} className="zq-page-title">{title}</h2>
-          <p className="zq-section-note">{describeFreshness(clusters, now)}</p>
+          <p className="zq-section-note">{note ?? describeFreshness(clusters, now)}</p>
         </div>
         {children}
       </div>
       <div className="zq-table-tools">
-        <div className="zq-inc-states" role="group" aria-label="State">
-          {options.map((o) => (
-            <button key={o.value} type="button" className="btn btn-secondary zq-table-state" aria-pressed={state === o.value} onClick={() => onState(o.value)}>
-              {o.health && <span className={`pulse-dot ${o.health}`} aria-hidden="true" />}
-              {o.label}{o.count !== undefined && <>{' '}<span className="zq-inc-count">{o.count}</span></>}
-            </button>
-          ))}
-        </div>
+        {states.length > 0 ? (
+          <div className="zq-inc-states" role="group" aria-label="State">
+            {options.map((o) => (
+              <button key={o.value} type="button" className="btn btn-secondary zq-table-state" aria-pressed={state === o.value} onClick={() => onState?.(o.value)}>
+                {o.health && <span className={`pulse-dot ${o.health}`} aria-hidden="true" />}
+                {o.label}{o.count !== undefined && <>{' '}<span className="zq-inc-count">{o.count}</span></>}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <p className="zq-section-note">{list.total > 0 && `${list.total} in total`}</p>
+        )}
         {/* Where the rows are blocks there are no column titles to press. */}
         <div className="zq-table-sort">
           <label>

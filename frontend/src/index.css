@@ -1877,25 +1877,6 @@ input[type="radio"] {
   color: var(--text-secondary);
 }
 
-/* Bottom Analytics Row */
-.analytics-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 20px;
-}
-
-.analytics-card {
-  background: var(--frame), var(--bg-card);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-lg);
-  padding: 20px;
-}
-
-/* Inside a page panel, which has the frame already */
-.zq-page-card .analytics-card {
-  background: var(--bg-card);
-}
-
 /* Modals */
 .modal-overlay {
   position: fixed;
@@ -3472,39 +3453,6 @@ svg.lucide {
   font-size: var(--text-xs);
 }
 
-.zq-ns-layout {
-  display: grid;
-  grid-template-columns: 300px minmax(0, 1fr);
-  gap: 24px;
-}
-
-.zq-ns-name {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.zq-ns-pods {
-  flex-shrink: 0;
-  margin-left: 12px;
-  font-size: var(--text-2xs);
-}
-
-/* Beside the list it stays in view, however far down the list the chosen namespace is. */
-.zq-ns-details {
-  position: sticky;
-  top: 16px;
-  align-self: start;
-  padding: 24px;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-lg);
-  background: rgba(var(--rgb-black), 0.3);
-  overflow-wrap: anywhere;
-}
-
-.zq-ns-details .zq-tiles {
-  margin-bottom: 0;
-}
-
 .zq-gitops-field {
   display: flex;
   align-items: center;
@@ -3593,12 +3541,6 @@ svg.lucide {
   width: 280px;
 }
 
-.zq-changes-cluster {
-  width: 200px;
-  padding: 6px 10px;
-  font-size: var(--text-xs);
-}
-
 .zq-text-secondary {
   color: var(--text-secondary);
 }
@@ -3617,20 +3559,8 @@ svg.lucide {
     padding: var(--space-4);
   }
 
-  .analytics-grid,
-  .zq-cols,
-  .zq-ns-layout {
+  .zq-cols {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .analytics-card,
-  .zq-ns-details {
-    padding: var(--space-4);
-  }
-
-  .zq-ns-details {
-    position: static;
-    align-self: auto;
   }
 
   .zq-gitops-field {
@@ -3651,17 +3581,6 @@ svg.lucide {
 
   .zq-gitops-field .zq-branch-menu {
     width: 100%;
-  }
-
-  .zq-changes-tools {
-    width: 100%;
-    min-width: 0;
-  }
-
-  .zq-changes-cluster {
-    flex: 1 1 140px;
-    width: auto;
-    min-width: 0;
   }
 }
 

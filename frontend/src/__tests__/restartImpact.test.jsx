@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import RestartImpactNote from '../components/RestartImpactNote';
 import { ClusterIssuesTab } from '../components/cluster-detail/ClusterIssuesTab';
 import { inferDeploymentName } from '../utils/deploymentName';
@@ -79,6 +79,33 @@ describe('ClusterIssuesTab', () => {
   it('shows the restart impact next to the heal button', () => {
     render(<ClusterIssuesTab {...baseProps} cluster={{ cluster_id: 'c1', is_mock: false, issues: [issue] }} />);
     expect(screen.getByRole('note', { name: /Restart impact/ })).toHaveTextContent('Brief interruption possible');
+  });
+
+  it('shows no made-up pods for a demo cluster', () => {
+    const { container } = render(<ClusterIssuesTab {...baseProps} workloadView="all" cluster={{ cluster_id: 'demo', is_mock: true, total_pods: 34, issues: [], workloads: [] }} />);
+    expect(screen.getByText('The demo data has no list of pods.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'All workloads (0)' })).toBeInTheDocument();
+    expect(container.querySelector('table')).toBeNull();
+  });
+
+  it('says when no pod matches the search, or none was reported', () => {
+    const pods = { cluster_id: 'c1', issues: [], workloads: [{ namespace: 'shop', pod_name: 'web-1', ready: '1/1', status: 'Running', restart_count: 0 }] };
+    const { rerender } = render(<ClusterIssuesTab {...baseProps} workloadView="all" workloadSearch="nope" cluster={pods} />);
+    expect(screen.getByText('No pods match “nope”.')).toBeInTheDocument();
+    rerender(<ClusterIssuesTab {...baseProps} workloadView="all" cluster={pods} />);
+    expect(screen.getByText('web-1')).toBeInTheDocument();
+    rerender(<ClusterIssuesTab {...baseProps} workloadView="all" cluster={{ ...pods, workloads: [] }} />);
+    expect(screen.getByText('The last report has no list of pods.')).toBeInTheDocument();
+  });
+
+  it('offers the list of all pods only when there is one', () => {
+    const setWorkloadView = vi.fn();
+    const healthy = { cluster_id: 'c1', issues: [], workloads: [{ namespace: 'shop', pod_name: 'web-1' }] };
+    const { rerender } = render(<ClusterIssuesTab {...baseProps} setWorkloadView={setWorkloadView} cluster={healthy} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Show all pods (1)' }));
+    expect(setWorkloadView).toHaveBeenCalledWith('all');
+    rerender(<ClusterIssuesTab {...baseProps} cluster={{ ...healthy, workloads: [] }} />);
+    expect(screen.queryByRole('button', { name: /Show all pods/ })).toBeNull();
   });
 
   it('shows no invented numbers or sample pods for a real cluster', () => {

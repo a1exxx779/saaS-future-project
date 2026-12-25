@@ -26,7 +26,6 @@ import type { TabId } from './types/api';
 // The overview (the landing page), the app shell and the sign-in screen are in the entry chunk; every other page is
 // code-split so the first load ships only what the first paint needs (PR G-3). Dialogs load in AppDialogs.
 import OverviewPage from './pages/OverviewPage';
-const NamespacesView = lazy(() => import('./components/NamespacesView'));
 const ShowcasePage = lazy(() => import('./pages/ShowcasePage'));
 const ClustersPage = lazy(() => import('./pages/ClustersPage'));
 const AlertsPage = lazy(() => import('./pages/AlertsPage'));
@@ -39,6 +38,7 @@ const GitOpsPage = lazy(() => import('./pages/GitOpsPage'));
 const ReportsPage = lazy(() => import('./pages/ReportsPage'));
 const IncidentsPage = lazy(() => import('./pages/IncidentsPage'));
 const PodsPage = lazy(() => import('./pages/PodsPage'));
+const NamespacesPage = lazy(() => import('./pages/NamespacesPage'));
 const NodesPage = lazy(() => import('./pages/NodesPage'));
 const ResourcesPage = lazy(() => import('./pages/ResourcesPage'));
 const FaqPage = lazy(() => import('./pages/FaqPage'));
@@ -206,8 +206,8 @@ export default function App() {
     ),
     pods: <PodsPage clusters={clusters} searchQuery={searchQuery} setSearchQuery={setSearchQuery} setSelectedCluster={setSelectedCluster} />,
     nodes: <NodesPage clusters={clusters} searchQuery={searchQuery} setSearchQuery={setSearchQuery} setSelectedCluster={setSelectedCluster} />,
-    namespaces: <NamespacesView clusterCount={clusters.length} />,
-    resources: <ResourcesPage clusters={clusters} />,
+    namespaces: <NamespacesPage clusters={clusters} searchQuery={searchQuery} setSearchQuery={setSearchQuery} setSelectedCluster={setSelectedCluster} />,
+    resources: <ResourcesPage clusters={clusters} loaded={loadedAt !== null} loadError={loadError} onRetry={fetchClusters} setSelectedCluster={setSelectedCluster} />,
     alerts: (
       <AlertsPage
         alertPersona={alertPersona}
