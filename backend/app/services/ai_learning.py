@@ -77,7 +77,7 @@ def get_or_learn_diagnosis(
         db.commit()
 
         learned_insight = (
-            f"🧠 Self-Learned Resolution (Verified {existing.success_count}x with {existing.confidence_score}% historical confidence): "
+            f"Self-Learned Resolution (Verified {existing.success_count}x with {existing.confidence_score}% historical confidence): "
             f"{existing.success_count}/{max(1, total)} remediations succeeded cleanly."
         )
 
@@ -130,7 +130,7 @@ def get_or_learn_diagnosis(
         "suggested_action": suggested_action,
         "kubectl_fix_cmd": fix_cmd,
         "blast_radius": ["Core Service", "Session Dependencies"],
-        "learned_insight": "🧠 New signature cataloged. Auto-reinforcement model trained on this pattern.",
+        "learned_insight": "New signature cataloged. Auto-reinforcement model trained on this pattern.",
         "confidence_score": 94,
         "is_learned": False,
     }

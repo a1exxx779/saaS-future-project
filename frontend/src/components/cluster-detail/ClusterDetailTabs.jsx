@@ -24,11 +24,11 @@ export function ClusterEventsTab({ events = [] }) {
       <tbody>
         {events.map((ev, idx) => (
           <tr key={idx}>
-            <td style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>{ev.timestamp}</td>
+            <td style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>{ev.timestamp}</td>
             <td><span className="badge badge-warning">{ev.type}</span></td>
             <td style={{ color: 'var(--color-red-500)', fontWeight: 700 }}>{ev.reason}</td>
             <td style={{ fontWeight: 600 }}>{ev.object}</td>
-            <td style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>{ev.message}</td>
+            <td style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)' }}>{ev.message}</td>
           </tr>
         ))}
       </tbody>
@@ -141,15 +141,15 @@ export function ClusterSecurityTab({
       <div style={{
         background: 'rgba(var(--rgb-slate-900), 0.8)',
         border: '1px solid rgba(var(--rgb-cyan-500), 0.3)',
-        borderRadius: '12px',
+        borderRadius: 'var(--radius-lg)',
         padding: '20px'
       }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             <Shield size={22} color="var(--accent-cyan)" />
             <div>
-              <h3 style={{ fontSize: '1.1rem', margin: 0 }}>Cluster Cryptographic Agent Authentication</h3>
-              <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '4px 0 0 0' }}>
+              <h3 style={{ fontSize: 'var(--text-lg)', margin: 0 }}>Cluster Cryptographic Agent Authentication</h3>
+              <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', margin: '4px 0 0 0' }}>
                 Cryptographic SHA-256 token isolation ensures telemetry is only accepted for this specific cluster ID ({cluster.cluster_id}).
               </p>
             </div>
@@ -158,7 +158,7 @@ export function ClusterSecurityTab({
             className="btn btn-secondary"
             onClick={handleRotateToken}
             disabled={rotatingToken}
-            style={{ fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '6px' }}
+            style={{ fontSize: 'var(--text-xs)', display: 'flex', alignItems: 'center', gap: '6px' }}
           >
             <RefreshCw size={14} className={rotatingToken ? 'spin' : ''} />
             <span>{rotatingToken ? 'Rotating...' : 'Rotate Token'}</span>
@@ -166,24 +166,24 @@ export function ClusterSecurityTab({
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '14px', marginTop: '16px' }}>
-          <div style={{ background: 'rgba(var(--rgb-black), 0.4)', padding: '12px 16px', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
-            <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Token Prefix:</span>
-            <div style={{ fontSize: '0.95rem', fontWeight: 600, color: 'var(--color-sky-400)', marginTop: '4px', fontFamily: 'monospace' }}>
+          <div style={{ background: 'rgba(var(--rgb-black), 0.4)', padding: '12px 16px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)' }}>
+            <span style={{ fontSize: 'var(--text-2xs)', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Token Prefix:</span>
+            <div style={{ fontSize: 'var(--text-base)', fontWeight: 600, color: 'var(--color-cyan-400)', marginTop: '4px', fontFamily: 'var(--font-mono)' }}>
               {tokenInfo ? tokenInfo.token_prefix : (cluster.token_prefix || 'zq_live_••••••••')}
             </div>
           </div>
 
-          <div style={{ background: 'rgba(var(--rgb-black), 0.4)', padding: '12px 16px', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
-            <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Token Status:</span>
-            <div style={{ fontSize: '0.95rem', fontWeight: 600, color: 'var(--color-green-400)', marginTop: '4px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+          <div style={{ background: 'rgba(var(--rgb-black), 0.4)', padding: '12px 16px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)' }}>
+            <span style={{ fontSize: 'var(--text-2xs)', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Token Status:</span>
+            <div style={{ fontSize: 'var(--text-base)', fontWeight: 600, color: 'var(--color-green-400)', marginTop: '4px', display: 'flex', alignItems: 'center', gap: '6px' }}>
               <Lock size={14} />
               <span>Active &amp; Cryptographically Isolated</span>
             </div>
           </div>
 
-          <div style={{ background: 'rgba(var(--rgb-black), 0.4)', padding: '12px 16px', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
-            <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Agent Version:</span>
-            <div style={{ fontSize: '0.95rem', fontWeight: 600, color: 'var(--color-purple-400)', marginTop: '4px', fontFamily: 'monospace' }}>
+          <div style={{ background: 'rgba(var(--rgb-black), 0.4)', padding: '12px 16px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)' }}>
+            <span style={{ fontSize: 'var(--text-2xs)', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Agent Version:</span>
+            <div style={{ fontSize: 'var(--text-base)', fontWeight: 600, color: 'var(--color-purple-400)', marginTop: '4px', fontFamily: 'var(--font-mono)' }}>
               {cluster.agent_version ? `v${String(cluster.agent_version).replace(/^v/, '')}` : 'Unknown'}
             </div>
             <div className="zq-agent-version-state">
@@ -200,22 +200,22 @@ export function ClusterSecurityTab({
           <div style={{
             marginTop: '16px',
             padding: '14px',
-            borderRadius: '8px',
+            borderRadius: 'var(--radius-sm)',
             background: 'rgba(var(--rgb-green-500), 0.1)',
             border: '1px solid rgba(var(--rgb-green-500), 0.4)'
           }}>
-            <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--color-green-400)', marginBottom: '6px' }}>
-              <span aria-hidden="true">🔑</span> Newly Issued Plaintext Token (Copy now — not stored in plaintext):
+            <div style={{ fontSize: 'var(--text-xs)', fontWeight: 700, color: 'var(--color-green-400)', marginBottom: '6px' }}>
+              Newly Issued Plaintext Token (Copy now — not stored in plaintext):
             </div>
             <div style={{
               background: 'rgba(var(--rgb-black), 0.6)',
               padding: '8px 12px',
-              borderRadius: '6px',
+              borderRadius: 'var(--radius-sm)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
-              fontFamily: 'monospace',
-              fontSize: '0.85rem',
+              fontFamily: 'var(--font-mono)',
+              fontSize: 'var(--text-sm)',
               color: 'var(--color-yellow-300)'
             }}>
               <span>{freshToken}</span>
@@ -231,7 +231,7 @@ export function ClusterSecurityTab({
                   setCopiedToken(true);
                   setTimeout(() => setCopiedToken(false), 2000);
                 }}
-                style={{ padding: '3px 8px', fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '4px' }}
+                style={{ padding: '3px 8px', fontSize: 'var(--text-2xs)', display: 'flex', alignItems: 'center', gap: '4px' }}
               >
                 {copiedToken ? <Check size={12} color="var(--color-green-400)" /> : <Copy size={12} />}
                 <span>{copiedToken ? 'Copied' : 'Copy Token'}</span>

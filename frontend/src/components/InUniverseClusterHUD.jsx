@@ -89,7 +89,7 @@ export default function InUniverseClusterHUD({
       background: 'rgba(var(--rgb-ink-850), 0.92)',
       backdropFilter: 'blur(20px)',
       borderLeft: '1px solid rgba(var(--rgb-violet-500), 0.4)',
-      boxShadow: '-10px 0 40px rgba(var(--rgb-black), 0.8), 0 0 30px rgba(var(--rgb-violet-500), 0.2)',
+      boxShadow: '-10px 0 40px rgba(var(--rgb-black), 0.8)',
       zIndex: 200,
       display: 'flex',
       flexDirection: 'column',
@@ -110,8 +110,8 @@ export default function InUniverseClusterHUD({
           <div style={{
             width: '32px',
             height: '32px',
-            borderRadius: '8px',
-            background: 'linear-gradient(135deg, var(--color-blue-500), var(--color-violet-500))',
+            borderRadius: 'var(--radius-sm)',
+            background: 'var(--accent-soft)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center'
@@ -119,10 +119,10 @@ export default function InUniverseClusterHUD({
             <Server size={18} color="var(--color-white)" />
           </div>
           <div>
-            <h3 style={{ fontSize: '1.1rem', fontWeight: 800, margin: 0, color: 'var(--color-white)' }}>
+            <h3 style={{ fontSize: 'var(--text-lg)', fontWeight: 700, margin: 0, color: 'var(--color-white)' }}>
               {cluster.name}
             </h3>
-            <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+            <span style={{ fontSize: 'var(--text-2xs)', color: 'var(--text-muted)' }}>
               {cluster.provider} • Fullscreen HUD
             </span>
           </div>
@@ -133,7 +133,7 @@ export default function InUniverseClusterHUD({
           style={{
             background: 'rgba(var(--rgb-white), 0.08)',
             border: 'none',
-            borderRadius: '6px',
+            borderRadius: 'var(--radius-sm)',
             padding: '6px',
             cursor: 'pointer',
             color: 'var(--color-white)',
@@ -153,7 +153,7 @@ export default function InUniverseClusterHUD({
         <div style={{
           background: isOffline ? 'rgba(var(--rgb-slate-500), 0.15)' : (isHealthy ? 'rgba(var(--rgb-emerald-500), 0.12)' : 'rgba(var(--rgb-red-500), 0.15)'),
           border: `1px solid ${isOffline ? 'rgba(var(--rgb-slate-500), 0.4)' : (isHealthy ? 'rgba(var(--rgb-emerald-500), 0.4)' : 'rgba(var(--rgb-red-500), 0.4)')}`,
-          borderRadius: '12px',
+          borderRadius: 'var(--radius-lg)',
           padding: '14px 16px',
           display: 'flex',
           justifyContent: 'space-between',
@@ -168,65 +168,65 @@ export default function InUniverseClusterHUD({
               <AlertTriangle size={22} color="var(--color-red-500)" />
             )}
             <div>
-              <div style={{ fontWeight: 700, fontSize: '0.9rem', color: isOffline ? 'var(--color-slate-400)' : (isHealthy ? 'var(--color-emerald-200)' : 'var(--color-red-200)') }}>
+              <div style={{ fontWeight: 700, fontSize: 'var(--text-base)', color: isOffline ? 'var(--color-slate-400)' : (isHealthy ? 'var(--color-emerald-200)' : 'var(--color-red-200)') }}>
                 {isOffline ? 'Cluster Offline / Dormant' : (isHealthy ? 'Operational & Healthy' : 'Degraded Cluster Health')}
               </div>
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+              <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--text-muted)' }}>
                 {isOffline ? 'No agent heartbeat received (>90s). Sandbox or agent disconnected.' : (remediated ? 'Fix sent to the agent. The next report shows whether it worked.' : (isHealthy ? 'All pods passing readiness probes' : `${cluster.problematic_pods_count || 1} pod crash incident detected`))}
               </div>
             </div>
           </div>
 
-          <span className={`badge ${isOffline ? 'badge-offline' : (isHealthy ? 'badge-healthy' : 'badge-critical')}`} style={{ fontSize: '0.72rem' }}>
+          <span className={`badge ${isOffline ? 'badge-offline' : (isHealthy ? 'badge-healthy' : 'badge-critical')}`} style={{ fontSize: 'var(--text-2xs)' }}>
             {cluster.overall_status}
           </span>
         </div>
 
         {/* 4 Telemetry Metric Gauges */}
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-          <div style={{ background: 'var(--color-ink-950)', border: '1px solid var(--border-color)', borderRadius: '10px', padding: '12px' }}>
-            <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginBottom: '4px' }}>Nodes Ready</div>
-            <div style={{ fontSize: '1.25rem', fontWeight: 800, color: isOffline ? 'var(--text-muted)' : 'var(--color-sky-400)' }}>
+          <div style={{ background: 'var(--color-ink-950)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm)', padding: '12px' }}>
+            <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--text-muted)', marginBottom: '4px' }}>Nodes Ready</div>
+            <div style={{ fontSize: 'var(--text-xl)', fontWeight: 700, color: isOffline ? 'var(--text-muted)' : 'var(--color-cyan-400)' }}>
               {cluster.ready_nodes} / {cluster.total_nodes}
             </div>
-            <div style={{ fontSize: '0.68rem', color: isOffline ? 'var(--text-muted)' : 'var(--color-emerald-500)' }}>{isOffline ? 'Offline' : '100% Control Plane Up'}</div>
+            <div style={{ fontSize: 'var(--text-2xs)', color: isOffline ? 'var(--text-muted)' : 'var(--color-emerald-500)' }}>{isOffline ? 'Offline' : '100% Control Plane Up'}</div>
           </div>
 
-          <div style={{ background: 'var(--color-ink-950)', border: '1px solid var(--border-color)', borderRadius: '10px', padding: '12px' }}>
-            <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginBottom: '4px' }}>Total Fleet Pods</div>
-            <div style={{ fontSize: '1.25rem', fontWeight: 800, color: isOffline ? 'var(--text-muted)' : 'var(--color-emerald-200)' }}>
+          <div style={{ background: 'var(--color-ink-950)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm)', padding: '12px' }}>
+            <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--text-muted)', marginBottom: '4px' }}>Total Fleet Pods</div>
+            <div style={{ fontSize: 'var(--text-xl)', fontWeight: 700, color: isOffline ? 'var(--text-muted)' : 'var(--color-emerald-200)' }}>
               {cluster.total_pods || 0}
             </div>
-            <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>Active Microservices</div>
+            <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--text-muted)' }}>Active Microservices</div>
           </div>
 
-          <div style={{ background: 'var(--color-ink-950)', border: '1px solid var(--border-color)', borderRadius: '10px', padding: '12px' }}>
-            <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginBottom: '4px' }}>Pod Issues</div>
-            <div style={{ fontSize: '1.25rem', fontWeight: 800, color: isOffline ? 'var(--text-muted)' : ((cluster.problematic_pods_count || 0) > 0 ? 'var(--color-red-500)' : 'var(--color-emerald-500)') }}>
+          <div style={{ background: 'var(--color-ink-950)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm)', padding: '12px' }}>
+            <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--text-muted)', marginBottom: '4px' }}>Pod Issues</div>
+            <div style={{ fontSize: 'var(--text-xl)', fontWeight: 700, color: isOffline ? 'var(--text-muted)' : ((cluster.problematic_pods_count || 0) > 0 ? 'var(--color-red-500)' : 'var(--color-emerald-500)') }}>
               {isOffline ? '—' : (cluster.problematic_pods_count || 0)}
             </div>
-            <div style={{ fontSize: '0.68rem', color: isOffline ? 'var(--text-muted)' : 'var(--color-red-300)' }}>
+            <div style={{ fontSize: 'var(--text-2xs)', color: isOffline ? 'var(--text-muted)' : 'var(--color-red-300)' }}>
               {isOffline ? 'Cluster Dormant' : `${cluster.problematic_pods_count || 0} Requiring Action`}
             </div>
           </div>
 
-          <div style={{ background: 'var(--color-ink-950)', border: '1px solid var(--border-color)', borderRadius: '10px', padding: '12px' }}>
-            <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginBottom: '4px' }}>Ready Nodes</div>
-            <div style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--color-purple-400)' }}>
+          <div style={{ background: 'var(--color-ink-950)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm)', padding: '12px' }}>
+            <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--text-muted)', marginBottom: '4px' }}>Ready Nodes</div>
+            <div style={{ fontSize: 'var(--text-xl)', fontWeight: 700, color: 'var(--color-purple-400)' }}>
               {isOffline ? '—' : `${cluster.ready_nodes ?? 0} / ${cluster.total_nodes ?? 0}`}
             </div>
-            <div style={{ fontSize: '0.68rem', color: 'var(--color-emerald-500)' }}>{isOffline ? 'Cluster Dormant' : 'From the last agent report'}</div>
+            <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--color-emerald-500)' }}>{isOffline ? 'Cluster Dormant' : 'From the last agent report'}</div>
           </div>
         </div>
 
         {/* Failing Pod Workload Diagnostics */}
         {(!remediated && cluster.problematic_pods_count > 0) && (
-          <div style={{ background: 'rgba(var(--rgb-slate-900), 0.7)', border: '1px solid rgba(var(--rgb-red-500), 0.3)', borderRadius: '12px', padding: '14px' }}>
-            <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--color-red-300)', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+          <div style={{ background: 'rgba(var(--rgb-slate-900), 0.7)', border: '1px solid rgba(var(--rgb-red-500), 0.3)', borderRadius: 'var(--radius-lg)', padding: '14px' }}>
+            <div style={{ fontSize: 'var(--text-xs)', fontWeight: 700, color: 'var(--color-red-300)', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
               <AlertTriangle size={14} color="var(--color-red-500)" />
               <span>Root Cause Diagnosis:</span>
             </div>
-            <div style={{ fontFamily: 'monospace', fontSize: '0.78rem', color: 'var(--color-slate-200)', background: 'var(--color-ink-950)', padding: '10px', borderRadius: '6px', lineHeight: '1.5' }}>
+            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--text-xs)', color: 'var(--color-slate-200)', background: 'var(--color-ink-950)', padding: '10px', borderRadius: 'var(--radius-sm)', lineHeight: '1.5' }}>
               {shownIssue ? (
                 <>
                   <span style={{ color: 'var(--color-red-500)', fontWeight: 700 }}>{shownIssue.status}:</span> {shownIssue.pod_name}<br />
@@ -257,18 +257,17 @@ export default function InUniverseClusterHUD({
             title={fixableIssue ? `${fixableIssue.pod_name}: ${remediation.description}` : 'No failing pod has a safe automatic fix.'}
             style={{
               padding: '12px 16px',
-              background: 'linear-gradient(135deg, var(--color-red-500), var(--color-violet-500))',
+              background: 'var(--accent)',
               border: 'none',
-              borderRadius: '10px',
-              color: 'var(--color-white)',
-              fontWeight: 800,
-              fontSize: '0.9rem',
+              borderRadius: 'var(--radius-sm)',
+              color: 'var(--on-accent)',
+              fontWeight: 700,
+              fontSize: 'var(--text-base)',
               cursor: isRemediating || !fixableIssue ? 'not-allowed' : 'pointer',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               gap: '8px',
-              boxShadow: '0 0 25px rgba(var(--rgb-red-500), 0.5)',
               transition: 'all 0.2s ease'
             }}
           >
@@ -279,7 +278,7 @@ export default function InUniverseClusterHUD({
               </>
             ) : (
               <>
-                <Zap size={16} color="var(--color-white)" />
+                <Zap size={16} />
                 <span>{remediation.label}</span>
               </>
             )}
@@ -291,10 +290,10 @@ export default function InUniverseClusterHUD({
             style={{
               background: hudNotice.kind === 'warning' ? 'rgba(var(--rgb-amber-500), 0.15)' : 'rgba(var(--rgb-red-500), 0.15)',
               border: `1px solid ${hudNotice.kind === 'warning' ? 'var(--color-amber-500)' : 'var(--color-red-500)'}`,
-              borderRadius: '10px',
+              borderRadius: 'var(--radius-sm)',
               padding: '12px',
               color: hudNotice.kind === 'warning' ? 'var(--color-amber-200)' : 'var(--color-red-300)',
-              fontSize: '0.82rem',
+              fontSize: 'var(--text-xs)',
               fontWeight: 600,
             }}
           >
@@ -303,7 +302,7 @@ export default function InUniverseClusterHUD({
         )}
 
         {remediated && (
-          <div style={{ background: 'rgba(var(--rgb-emerald-500), 0.15)', border: '1px solid var(--color-emerald-500)', borderRadius: '10px', padding: '12px', textAlign: 'center', color: 'var(--color-emerald-200)', fontSize: '0.85rem', fontWeight: 700 }}>
+          <div style={{ background: 'rgba(var(--rgb-emerald-500), 0.15)', border: '1px solid var(--color-emerald-500)', borderRadius: 'var(--radius-sm)', padding: '12px', textAlign: 'center', color: 'var(--color-emerald-200)', fontSize: 'var(--text-sm)', fontWeight: 700 }}>
             {remediated.simulated
               ? `Demo cluster: ${remediated.tag} simulated for ${remediated.pod}.`
               : `${remediated.tag} sent for ${remediated.pod}. Open the full inspector to see whether it worked.`}
@@ -320,18 +319,18 @@ export default function InUniverseClusterHUD({
         justifyContent: 'space-between',
         alignItems: 'center'
       }}>
-        <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-          Press <kbd style={{ background: 'rgba(var(--rgb-white), 0.1)', padding: '2px 6px', borderRadius: '4px' }}>Esc</kbd> to close
+        <span style={{ fontSize: 'var(--text-2xs)', color: 'var(--text-muted)' }}>
+          Press <kbd style={{ background: 'rgba(var(--rgb-white), 0.1)', padding: '2px 6px', borderRadius: 'var(--radius-sm)' }}>Esc</kbd> to close
         </span>
         <button
           onClick={handleFullInspector}
           style={{
             background: 'transparent',
             border: '1px solid var(--border-color)',
-            borderRadius: '6px',
-            color: 'var(--color-sky-400)',
+            borderRadius: 'var(--radius-sm)',
+            color: 'var(--color-cyan-400)',
             padding: '6px 12px',
-            fontSize: '0.78rem',
+            fontSize: 'var(--text-xs)',
             fontWeight: 700,
             cursor: 'pointer',
             display: 'flex',

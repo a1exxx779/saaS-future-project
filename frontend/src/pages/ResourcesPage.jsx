@@ -4,7 +4,7 @@ import HealthMatrix from '../components/HealthMatrix';
 import { apiFetch } from '../api/client';
 
 const CHANGE_BADGE_COLORS = {
-  image_update: { bg: 'rgba(var(--rgb-blue-500), 0.18)', border: 'rgba(var(--rgb-blue-500), 0.45)', color: 'var(--color-blue-300)', label: 'Image Update' },
+  image_update: { bg: 'rgba(var(--rgb-cyan-500), 0.18)', border: 'rgba(var(--rgb-cyan-500), 0.45)', color: 'var(--color-cyan-300)', label: 'Image Update' },
   deployment_revision: { bg: 'rgba(var(--rgb-violet-500), 0.18)', border: 'rgba(var(--rgb-violet-500), 0.45)', color: 'var(--color-violet-300)', label: 'Deployment Revision' },
   configmap_update: { bg: 'rgba(var(--rgb-emerald-500), 0.18)', border: 'rgba(var(--rgb-emerald-500), 0.45)', color: 'var(--color-emerald-300)', label: 'ConfigMap Hash' },
   spec_template_update: { bg: 'rgba(var(--rgb-amber-500), 0.18)', border: 'rgba(var(--rgb-amber-500), 0.45)', color: 'var(--color-amber-300)', label: 'PodSpec Template' },
@@ -49,21 +49,21 @@ export default function ResourcesPage({ clusters }) {
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '20px' }}>
           <Cpu size={24} color="var(--accent-cyan)" />
           <div>
-            <h3 style={{ fontSize: '1.3rem' }}>Fleet resources</h3>
-            <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>Which namespaces use the most CPU, the nodes and pods of each cluster, and recent changes to workloads</p>
+            <h3 style={{ fontSize: 'var(--text-xl)' }}>Fleet resources</h3>
+            <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>Which namespaces use the most CPU, the nodes and pods of each cluster, and recent changes to workloads</p>
           </div>
         </div>
 
         <div className="analytics-grid">
           <HealthMatrix clusterCount={clusters.length} />
           <div className="analytics-card">
-            <h4 style={{ fontSize: '0.95rem', color: 'var(--color-white)', marginBottom: '14px' }}>Connected Cluster Allocations</h4>
+            <h4 style={{ fontSize: 'var(--text-base)', color: 'var(--color-white)', marginBottom: '14px' }}>Connected Cluster Allocations</h4>
             {clusters.length === 0 ? (
-              <div style={{ padding: '20px 0', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.82rem' }}>
+              <div style={{ padding: '20px 0', textAlign: 'center', color: 'var(--text-muted)', fontSize: 'var(--text-xs)' }}>
                 No clusters connected.
               </div>
             ) : (
-              <ul style={{ listStyle: 'none', display: 'flex', flexDirection: 'column', gap: '12px', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+              <ul style={{ listStyle: 'none', display: 'flex', flexDirection: 'column', gap: '12px', fontSize: 'var(--text-xs)', color: 'var(--text-secondary)' }}>
                 {clusters.map((c, i) => (
                   <li key={c.cluster_id || c.id || i} className="zq-name-value">
                     <span>{c.name} ({c.total_nodes} Nodes)</span>
@@ -82,8 +82,8 @@ export default function ResourcesPage({ clusters }) {
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             <GitCommit size={22} color="var(--color-violet-500)" />
             <div>
-              <h3 style={{ fontSize: '1.15rem', margin: 0 }}>Deployment Revision & ConfigMap Change Tracking</h3>
-              <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: 0 }}>
+              <h3 style={{ fontSize: 'var(--text-lg)', margin: 0 }}>Deployment Revision & ConfigMap Change Tracking</h3>
+              <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', margin: 0 }}>
                 Tracks Deployment rollouts, SHA-256 ConfigMap content updates, container image swaps, and PodSpec mutations
               </p>
             </div>
@@ -146,8 +146,8 @@ export default function ResourcesPage({ clusters }) {
                           alignItems: 'center',
                           gap: '5px',
                           padding: '3px 9px',
-                          borderRadius: '999px',
-                          fontSize: '0.74rem',
+                          borderRadius: 'var(--radius-pill)',
+                          fontSize: 'var(--text-2xs)',
                           fontWeight: 700,
                           background: badge.bg,
                           border: `1px solid ${badge.border}`,

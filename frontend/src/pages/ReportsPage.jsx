@@ -14,8 +14,8 @@ export default function ReportsPage({ clusters, setShowReportModal, setShowCostR
         <div className="zq-row-md">
           <FileText size={24} color="var(--color-emerald-400)" />
           <div>
-            <h3 style={{ fontSize: '1.25rem', fontWeight: 800 }}>Executive Fleet Reports</h3>
-            <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>Measured incidents, recovery times, remediation results and idle-cost estimates</p>
+            <h3 style={{ fontSize: 'var(--text-xl)', fontWeight: 700 }}>Executive Fleet Reports</h3>
+            <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>Measured incidents, recovery times, remediation results and idle-cost estimates</p>
           </div>
         </div>
         <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
@@ -29,7 +29,7 @@ export default function ReportsPage({ clusters, setShowReportModal, setShowCostR
               <span>Live Cost Radar & Cloud Pricing</span>
             </button>
           )}
-          <button className="btn btn-primary" onClick={() => { soundFx.playClick(); setShowReportModal(true); }} style={{ background: 'linear-gradient(135deg, var(--color-cyan-500), var(--color-blue-500))' }}>
+          <button className="btn btn-primary" onClick={() => { soundFx.playClick(); setShowReportModal(true); }}>
             Open Interactive Report Suite
           </button>
         </div>
@@ -38,28 +38,28 @@ export default function ReportsPage({ clusters, setShowReportModal, setShowCostR
       <div className="zq-tiles">
         <div className="zq-tile">
           <div className="zq-tile-title">Monitored Clusters</div>
-          <div style={{ fontSize: '1.8rem', fontWeight: 800, color: 'var(--color-emerald-400)', marginTop: '4px' }}>
+          <div style={{ fontSize: 'var(--text-2xl)', fontWeight: 700, color: 'var(--color-emerald-400)', marginTop: '4px' }}>
             {clusters.length}
           </div>
           <div className="zq-tile-note">Connected to this workspace</div>
         </div>
         <div className="zq-tile">
           <div className="zq-tile-title">Connected Fleet Pods</div>
-          <div style={{ fontSize: '1.8rem', fontWeight: 800, color: 'var(--color-amber-400)', marginTop: '4px' }}>
+          <div style={{ fontSize: 'var(--text-2xl)', fontWeight: 700, color: 'var(--color-amber-400)', marginTop: '4px' }}>
             {totalPods}
           </div>
           <div className="zq-tile-note">Live active containers</div>
         </div>
         <div className="zq-tile">
           <div className="zq-tile-title">Fleet Compute Nodes</div>
-          <div style={{ fontSize: '1.8rem', fontWeight: 800, color: 'var(--accent-cyan)', marginTop: '4px' }}>
+          <div style={{ fontSize: 'var(--text-2xl)', fontWeight: 700, color: 'var(--accent-cyan)', marginTop: '4px' }}>
             {totalNodes}
           </div>
           <div className="zq-tile-note">{readyNodes} Ready Nodes</div>
         </div>
         <div className="zq-tile">
           <div className="zq-tile-title">Active Incidents</div>
-          <div style={{ fontSize: '1.8rem', fontWeight: 800, color: activeIncidents > 0 ? 'var(--color-red-500)' : 'var(--color-emerald-500)', marginTop: '4px' }}>
+          <div style={{ fontSize: 'var(--text-2xl)', fontWeight: 700, color: activeIncidents > 0 ? 'var(--color-red-500)' : 'var(--color-emerald-500)', marginTop: '4px' }}>
             {activeIncidents}
           </div>
           <div className="zq-tile-note">Real-time cluster alerts</div>

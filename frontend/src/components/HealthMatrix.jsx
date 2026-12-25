@@ -24,14 +24,14 @@ export default function HealthMatrix({ clusterCount }) {
   return (
     <div className="analytics-card">
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
-        <h4 style={{ fontSize: '0.95rem', fontWeight: 700, color: 'var(--color-white)' }}>
+        <h4 style={{ fontSize: 'var(--text-base)', fontWeight: 700, color: 'var(--color-white)' }}>
           Top Resource Consumers (CPU)
         </h4>
       </div>
 
       <FleetListNotice list={list} name="CPU usage" />
       {!list.items ? null : consumerList.length === 0 ? (
-        <div style={{ padding: '30px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
+        <div style={{ padding: '30px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>
           No measured CPU usage yet. Usage comes from metrics-server: install it in a cluster to see this.
         </div>
       ) : (

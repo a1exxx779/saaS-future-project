@@ -13,9 +13,9 @@ export interface MfaSettingsCardProps {
 }
 
 const cardStyle: CSSProperties = {
-  background: 'var(--bg-card)',
+  background: 'var(--frame), var(--bg-card)',
   border: '1px solid var(--border-color)',
-  borderRadius: '16px',
+  borderRadius: 'var(--radius-lg)',
   padding: '24px',
 };
 
@@ -84,7 +84,7 @@ export default function MfaSettingsCard({ triggerToast }: MfaSettingsCardProps) 
     <div style={cardStyle} data-testid="mfa-settings-card">
       <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '10px' }}>
         {status.enabled ? <ShieldCheck size={20} color="var(--status-healthy)" /> : <ShieldOff size={20} color="var(--text-muted)" />}
-        <h4 style={{ fontSize: '1.05rem', fontWeight: 700, margin: 0 }}>Two-factor authentication</h4>
+        <h4 style={{ fontSize: 'var(--text-lg)', fontWeight: 700, margin: 0 }}>Two-factor authentication</h4>
         <span style={{ marginLeft: 'auto', fontSize: 'var(--text-2xs)', color: status.enabled ? 'var(--status-healthy)' : 'var(--text-muted)' }}>
           {status.enabled ? 'On' : 'Off'}
         </span>
@@ -106,7 +106,7 @@ export default function MfaSettingsCard({ triggerToast }: MfaSettingsCardProps) 
           {newCodes && (
             <div style={{ marginBottom: '12px' }}>
               <p style={{ fontSize: 'var(--text-sm)' }}>New recovery codes (your old ones no longer work):</p>
-              <pre style={{ padding: '12px', background: 'rgba(var(--rgb-black), 0.3)', borderRadius: '8px', userSelect: 'all' }}>
+              <pre style={{ padding: '12px', background: 'rgba(var(--rgb-black), 0.3)', borderRadius: 'var(--radius-sm)', userSelect: 'all' }}>
                 {newCodes.join('\n')}
               </pre>
               <button type="button" className="btn btn-secondary" onClick={() => setNewCodes(null)}>

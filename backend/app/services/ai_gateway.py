@@ -1078,7 +1078,7 @@ async def call_copilot_chat(
         plan = pod["fix_plan"]
         fix_label = "**Fix:**" if plan.get("automatic") else "**No safe automatic fix.** What to do:"
         tail = (
-            "🛡️ *Approve below to send this fix to the agent. The card shows whether users will notice.*"
+            "*Approve below to send this fix to the agent. The card shows whether users will notice.*"
             if plan.get("automatic")
             else "*Copy the command to start investigating.*"
         )
@@ -1093,10 +1093,10 @@ async def call_copilot_chat(
     if any(k in last_user_msg for k in ["oom", "137", "out of memory", "heap", "memory limit", "ram limit", "cgroup"]):
         pod = _pick(("oom_killed",))
         if pod:
-            reply = _plan_reply("🚨 **Out of memory:**", pod)
+            reply = _plan_reply("**Out of memory:**", pod)
         else:
             reply = (
-                "🚨 **Exit code 137 (OOMKilled)**\n\n"
+                "**Exit code 137 (OOMKilled)**\n\n"
                 "No pod in your fleet is being killed for memory right now.\n\n"
                 "When one is, the container used more memory than its limit. The fix is to raise the limit of that "
                 "container (ZELQORA raises it by 50% of its current value) or to find the memory leak. Note that exit "
@@ -1108,10 +1108,10 @@ async def call_copilot_chat(
     ):
         pod = _pick(("crash_after_rollout", "crash_loop", "probe_failing", "oom_killed", "not_a_deployment"))
         if pod:
-            reply = _plan_reply("🔄 **Crashing:**", pod)
+            reply = _plan_reply("**Crashing:**", pod)
         else:
             reply = (
-                "🔄 **CrashLoopBackOff**\n\n"
+                "**CrashLoopBackOff**\n\n"
                 "No pod in your fleet is crash looping right now.\n\n"
                 "When one is, Kubernetes is already restarting it after every crash, so another restart rarely helps. "
                 "The previous container's log shows why it exits: `kubectl logs <pod> -n <namespace> --previous`."
@@ -1134,7 +1134,7 @@ async def call_copilot_chat(
                 else "None of these has a safe automatic fix; each pod's details in the cluster view say what to do."
             )
             reply = (
-                f"📊 **ZELQORA Fleet Telemetry Status:**\n\n"
+                f"**ZELQORA Fleet Telemetry Status:**\n\n"
                 f"- **Connected Clusters:** {total_clusters}\n"
                 f"- **Total Monitored Pods:** {total_pods}\n"
                 f"- **Failing Workloads ({len(crashing_pods)}):**\n{failing_list}\n\n"
@@ -1142,7 +1142,7 @@ async def call_copilot_chat(
             )
         else:
             reply = (
-                f"🟢 **Fleet Status: Optimal Harmony!**\n\n"
+                f"**Fleet Status: Optimal Harmony!**\n\n"
                 f"- **Active Clusters:** {total_clusters}\n"
                 f"- **Total Pods:** {total_pods}\n"
                 f"- **Active Incidents:** 0 (All pods in Ready/Running status with zero restart spikes)\n\n"
@@ -1150,7 +1150,7 @@ async def call_copilot_chat(
             )
     else:
         reply = (
-            f"💡 **Autonomous SRE Copilot Analysis for:** *\"{last_user_msg}\"*\n\n"
+            f"**Autonomous SRE Copilot Analysis for:** *\"{last_user_msg}\"*\n\n"
             f"I have live telemetry visibility across your **{total_clusters} cluster(s)** and **{total_pods} pod(s)**.\n\n"
             f"**Recommended Kubernetes SRE Command:**\n"
             f"```bash\nkubectl get pods -A --field-selector=status.phase!=Running\n```\n\n"

@@ -182,9 +182,9 @@ export default function SettingsPage({
         setAvailableModels(data.available_models);
       }
       if (data.success) {
-        if (triggerToast) triggerToast(`✅ AI Key verified successfully (${data.latency_ms}ms latency)`, "success");
+        if (triggerToast) triggerToast(`AI Key verified successfully (${data.latency_ms}ms latency)`, "success");
       } else {
-        if (triggerToast) triggerToast(`⚠️ AI verification failed: ${data.message}`, "error");
+        if (triggerToast) triggerToast(`AI verification failed: ${data.message}`, "error");
       }
     } catch (e) {
       setVerifyStatus({ success: false, message: e.message || "Network error" });
@@ -320,7 +320,7 @@ export default function SettingsPage({
         }).catch(() => {});
         if (triggerToast) {
           triggerToast(
-            `🔌 Connected to ${gitopsRepoUrl} (branch '${chosenBranch}', path '${gitopsManifestPath.trim() || 'k8s/overlays/production'}')`,
+            `Connected to ${gitopsRepoUrl} (branch '${chosenBranch}', path '${gitopsManifestPath.trim() || 'k8s/overlays/production'}')`,
             "success"
           );
         }
@@ -337,14 +337,14 @@ export default function SettingsPage({
   return (
     <div className="zq-stack-lg">
       {/* Header */}
-      <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '24px 28px' }}>
+      <div className="zq-page-card">
         <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
           <div style={{
             flexShrink: 0,
             width: '42px',
             height: '42px',
-            borderRadius: '10px',
-            background: 'linear-gradient(135deg, var(--color-blue-500), var(--color-violet-500))',
+            borderRadius: 'var(--radius-sm)',
+            background: 'var(--accent-soft)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center'
@@ -352,10 +352,10 @@ export default function SettingsPage({
             <Settings size={22} color="var(--color-white)" />
           </div>
           <div>
-            <h3 style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--color-white)', margin: 0 }}>
+            <h3 style={{ fontSize: 'var(--text-xl)', fontWeight: 700, color: 'var(--color-white)', margin: 0 }}>
               Organization & Telemetry Settings
             </h3>
-            <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', margin: '4px 0 0 0' }}>
+            <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', margin: '4px 0 0 0' }}>
               Connect Custom Enterprise AI Keys, Agent Authentication, and Database Retention Policies
             </p>
           </div>
@@ -369,10 +369,9 @@ export default function SettingsPage({
       <div className="zq-settings-grid">
         {/* CARD 1: Custom Enterprise AI Key & Model */}
         <div style={{
-          background: 'var(--bg-card)',
+          background: 'var(--frame), var(--bg-card)',
           border: '1px solid rgba(var(--rgb-violet-500), 0.35)',
-          boxShadow: '0 0 30px rgba(var(--rgb-violet-500), 0.1)',
-          borderRadius: '16px',
+          borderRadius: 'var(--radius-lg)',
           padding: '24px',
           display: 'flex',
           flexDirection: 'column',
@@ -382,11 +381,11 @@ export default function SettingsPage({
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                 <Bot size={20} color="var(--color-purple-400)" />
-                <h4 style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--color-white)', margin: 0 }}>
+                <h4 style={{ fontSize: 'var(--text-lg)', fontWeight: 700, color: 'var(--color-white)', margin: 0 }}>
                   Bring Your Own AI (Enterprise Key)
                 </h4>
               </div>
-              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '0.8rem', color: 'var(--color-violet-400)' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: 'var(--text-xs)', color: 'var(--color-violet-400)' }}>
                 <input 
                   type="checkbox" 
                   checked={aiEnabled} 
@@ -397,7 +396,7 @@ export default function SettingsPage({
               </label>
             </div>
 
-            <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginBottom: '12px', lineHeight: 1.5 }}>
+            <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)', marginBottom: '12px', lineHeight: 1.5 }}>
               Use your organization's own key with Claude, OpenAI, Azure OpenAI, Groq, a local Ollama or any OpenAI-compatible service for diagnoses and the copilot. Without one, the built-in diagnosis answers.
             </p>
 
@@ -405,7 +404,7 @@ export default function SettingsPage({
             <div style={{
               background: autoHealActive ? 'rgba(var(--rgb-emerald-500), 0.1)' : 'rgba(var(--rgb-white), 0.04)',
               border: `1px solid ${autoHealActive ? 'rgba(var(--rgb-emerald-500), 0.35)' : 'rgba(var(--rgb-white), 0.1)'}`,
-              borderRadius: '10px',
+              borderRadius: 'var(--radius-sm)',
               padding: '10px 14px',
               marginBottom: '14px',
               display: 'flex',
@@ -414,11 +413,11 @@ export default function SettingsPage({
               gap: '12px'
             }}>
               <div>
-                <div style={{ fontSize: '0.82rem', fontWeight: 700, color: autoHealActive ? 'var(--color-emerald-400)' : 'var(--color-slate-200)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <div style={{ fontSize: 'var(--text-xs)', fontWeight: 700, color: autoHealActive ? 'var(--color-emerald-400)' : 'var(--color-slate-200)', display: 'flex', alignItems: 'center', gap: '6px' }}>
                   <Zap size={14} color={autoHealActive ? 'var(--color-emerald-500)' : 'var(--color-slate-400)'} />
                   <span>Autonomous Closed-Loop Auto-Heal</span>
                 </div>
-                <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+                <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--text-muted)', marginTop: '2px' }}>
                   When a pod fails, ZELQORA prepares the fix by itself. It waits for your approval on the Approvals page, unless the cluster's fix policy is set to automatic.
                 </div>
                 {!aiEnabled && (
@@ -439,14 +438,14 @@ export default function SettingsPage({
             {/* Provider & Endpoint */}
             <div className="zq-cols zq-cols--field">
               <div>
-                <label style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: 600 }}>
+                <label style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: 600 }}>
                   Provider
                 </label>
                 <select
                   value={aiProvider}
                   aria-label="AI provider"
                   onChange={(e) => handleProviderChange(e.target.value)}
-                  style={{ width: '100%', padding: '9px 12px', background: 'var(--color-slate-900)', border: '1px solid var(--border-color)', color: 'var(--color-white)', borderRadius: '8px', fontSize: '0.82rem' }}
+                  style={{ width: '100%', padding: '9px 12px', background: 'var(--color-slate-900)', border: '1px solid var(--border-color)', color: 'var(--color-white)', borderRadius: 'var(--radius-sm)', fontSize: 'var(--text-xs)' }}
                 >
                   {AI_PROVIDERS.map((p) => (
                     <option key={p.id} value={p.id}>{p.option}</option>
@@ -456,7 +455,7 @@ export default function SettingsPage({
 
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
-                  <label style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+                  <label style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', fontWeight: 600 }}>
                     Model Name
                   </label>
                   <button
@@ -467,7 +466,7 @@ export default function SettingsPage({
                       background: 'transparent',
                       border: 'none',
                       color: 'var(--color-purple-400)',
-                      fontSize: '0.72rem',
+                      fontSize: 'var(--text-2xs)',
                       cursor: (loadingModels || needsKey) ? 'not-allowed' : 'pointer',
                       display: 'flex',
                       alignItems: 'center',
@@ -491,7 +490,7 @@ export default function SettingsPage({
                         setAiModel(e.target.value);
                       }
                     }}
-                    style={{ width: '100%', padding: '9px 12px', background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', color: 'var(--color-emerald-200)', borderRadius: '8px', fontSize: '0.82rem', fontFamily: 'monospace' }}
+                    style={{ width: '100%', padding: '9px 12px', background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', color: 'var(--color-emerald-200)', borderRadius: 'var(--radius-sm)', fontSize: 'var(--text-xs)', fontFamily: 'var(--font-mono)' }}
                   >
                     {availableModels.map((m) => (
                       <option key={m} value={m}>
@@ -506,7 +505,7 @@ export default function SettingsPage({
                     value={aiModel}
                     onChange={(e) => setAiModel(e.target.value)}
                     placeholder={aiProvider === 'azure_openai' ? 'Your deployment name' : (providerPreset.defaultModel || 'Model id')}
-                    style={{ width: '100%', padding: '9px 12px', background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', color: 'var(--color-emerald-200)', borderRadius: '8px', fontSize: '0.82rem', fontFamily: 'monospace' }}
+                    style={{ width: '100%', padding: '9px 12px', background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', color: 'var(--color-emerald-200)', borderRadius: 'var(--radius-sm)', fontSize: 'var(--text-xs)', fontFamily: 'var(--font-mono)' }}
                   />
                 )}
                 <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '6px' }}>
@@ -519,11 +518,11 @@ export default function SettingsPage({
                         background: aiModel === preset ? 'rgba(var(--rgb-violet-500), 0.3)' : 'rgba(var(--rgb-white), 0.05)',
                         border: `1px solid ${aiModel === preset ? 'var(--color-violet-400)' : 'rgba(var(--rgb-white), 0.1)'}`,
                         color: aiModel === preset ? 'var(--color-violet-100)' : 'var(--color-slate-400)',
-                        fontSize: '0.7rem',
+                        fontSize: 'var(--text-2xs)',
                         padding: '2px 7px',
-                        borderRadius: '4px',
+                        borderRadius: 'var(--radius-sm)',
                         cursor: 'pointer',
-                        fontFamily: 'monospace'
+                        fontFamily: 'var(--font-mono)'
                       }}
                     >
                       {preset}
@@ -535,7 +534,7 @@ export default function SettingsPage({
 
             {/* API Endpoint Base URL */}
             <div style={{ marginBottom: '12px' }}>
-              <label style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: 600 }}>
+              <label style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: 600 }}>
                 API Base URL
               </label>
               <input
@@ -545,7 +544,7 @@ export default function SettingsPage({
                 onChange={(e) => setAiBaseUrl(e.target.value)}
                 readOnly={providerPreset.fixedBaseUrl}
                 placeholder={providerPreset.baseUrlPlaceholder}
-                style={{ width: '100%', padding: '9px 12px', background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', color: 'var(--color-white)', borderRadius: '8px', fontSize: '0.82rem', fontFamily: 'monospace' }}
+                style={{ width: '100%', padding: '9px 12px', background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', color: 'var(--color-white)', borderRadius: 'var(--radius-sm)', fontSize: 'var(--text-xs)', fontFamily: 'var(--font-mono)' }}
               />
               {providerPreset.fixedBaseUrl && (
                 <p className="zq-field-hint">Claude is only called at Anthropic&apos;s own endpoint.</p>
@@ -557,7 +556,7 @@ export default function SettingsPage({
 
             {/* API Key Input */}
             <div style={{ marginBottom: '16px' }}>
-              <label style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: 600 }}>
+              <label style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: 600 }}>
                 API Key
               </label>
               <div style={{ position: 'relative' }}>
@@ -567,7 +566,7 @@ export default function SettingsPage({
                   value={aiApiKey}
                   onChange={(e) => setAiApiKey(e.target.value)}
                   placeholder={providerPreset.keyPlaceholder}
-                  style={{ width: '100%', padding: '9px 40px 9px 12px', background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', color: 'var(--color-slate-50)', borderRadius: '8px', fontSize: '0.82rem', fontFamily: 'monospace' }}
+                  style={{ width: '100%', padding: '9px 40px 9px 12px', background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', color: 'var(--color-slate-50)', borderRadius: 'var(--radius-sm)', fontSize: 'var(--text-xs)', fontFamily: 'var(--font-mono)' }}
                 />
                 <button
                   type="button"
@@ -584,9 +583,9 @@ export default function SettingsPage({
             {verifyStatus && (
               <div style={{
                 padding: '10px 14px',
-                borderRadius: '8px',
+                borderRadius: 'var(--radius-sm)',
                 marginBottom: '16px',
-                fontSize: '0.8rem',
+                fontSize: 'var(--text-xs)',
                 display: 'flex',
                 alignItems: 'center',
                 gap: '8px',
@@ -605,7 +604,7 @@ export default function SettingsPage({
               className="btn btn-secondary"
               onClick={handleVerifyAI}
               disabled={verifying}
-              style={{ flex: 1, justifyContent: 'center', borderColor: 'rgba(var(--rgb-violet-500), 0.4)', color: 'var(--color-purple-400)', fontSize: '0.82rem' }}
+              style={{ flex: 1, justifyContent: 'center', borderColor: 'rgba(var(--rgb-violet-500), 0.4)', color: 'var(--color-purple-400)', fontSize: 'var(--text-xs)' }}
             >
               <Zap size={14} />
               <span>{verifying ? "Testing..." : "Verify AI Key"}</span>
@@ -614,7 +613,7 @@ export default function SettingsPage({
             <button
               className="btn btn-primary"
               onClick={handleSaveAI}
-              style={{ background: 'linear-gradient(135deg, var(--color-violet-500), var(--color-cyan-500))', fontSize: '0.82rem' }}
+              style={{ fontSize: 'var(--text-xs)' }}
             >
               <Sparkles size={14} />
               <span>Save AI Settings</span>
@@ -624,10 +623,9 @@ export default function SettingsPage({
 
         {/* CARD GITOPS: Plug & Play GitOps Sentinel Settings */}
         <div style={{
-          background: 'var(--bg-card)',
+          background: 'var(--frame), var(--bg-card)',
           border: '1px solid rgba(var(--rgb-cyan-500), 0.35)',
-          boxShadow: '0 0 30px rgba(var(--rgb-cyan-500), 0.1)',
-          borderRadius: '16px',
+          borderRadius: 'var(--radius-lg)',
           padding: '24px',
           display: 'flex',
           flexDirection: 'column',
@@ -639,8 +637,8 @@ export default function SettingsPage({
                 flexShrink: 0,
                 width: '36px',
                 height: '36px',
-                borderRadius: '8px',
-                background: 'linear-gradient(135deg, rgba(var(--rgb-cyan-500), 0.25), rgba(var(--rgb-violet-500), 0.25))',
+                borderRadius: 'var(--radius-sm)',
+                background: 'rgba(var(--rgb-cyan-500), 0.25)',
                 border: '1px solid rgba(var(--rgb-cyan-500), 0.4)',
                 display: 'flex',
                 alignItems: 'center',
@@ -649,22 +647,22 @@ export default function SettingsPage({
                 <GitBranch size={20} color="var(--accent-cyan)" />
               </div>
               <div>
-                <h4 style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--color-white)', margin: 0 }}>
+                <h4 style={{ fontSize: 'var(--text-lg)', fontWeight: 700, color: 'var(--color-white)', margin: 0 }}>
                   Plug & Play GitOps Sentinel Target
                 </h4>
-                <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '2px 0 0 0' }}>
+                <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', margin: '2px 0 0 0' }}>
                   Connect your company's custom Git repository and target branches
                 </p>
               </div>
             </div>
 
-            <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginBottom: '16px', lineHeight: 1.5 }}>
+            <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)', marginBottom: '16px', lineHeight: 1.5 }}>
               Specify the default Git target repository and authorization token for continuous multi-cluster configuration drift auditing.
             </p>
 
             {/* Target Git Repository URL */}
             <div style={{ marginBottom: '12px' }}>
-              <label style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: 600 }}>
+              <label style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: 600 }}>
                 Target Git Repository URL
               </label>
               <input 
@@ -672,13 +670,13 @@ export default function SettingsPage({
                 placeholder="e.g. https://github.com/my-org/k8s-manifests"
                 value={gitopsRepoUrl}
                 onChange={(e) => setGitopsRepoUrl(e.target.value)}
-                style={{ width: '100%', padding: '9px 12px', background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', color: 'var(--color-emerald-200)', borderRadius: '8px', fontSize: '0.82rem', fontFamily: 'monospace' }}
+                style={{ width: '100%', padding: '9px 12px', background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', color: 'var(--color-emerald-200)', borderRadius: 'var(--radius-sm)', fontSize: 'var(--text-xs)', fontFamily: 'var(--font-mono)' }}
               />
             </div>
 
             {/* Target Branch, Manifest Path & Personal Access Token */}
             <div style={{ marginBottom: '12px' }}>
-              <label htmlFor="settings-manifest-kustomize-helm-subdirectory-pat" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: 600 }}>
+              <label htmlFor="settings-manifest-kustomize-helm-subdirectory-pat" style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: 600 }}>
                 Manifest / Kustomize / Helm Subdirectory Path
               </label>
               <input id="settings-manifest-kustomize-helm-subdirectory-pat"
@@ -686,19 +684,19 @@ export default function SettingsPage({
                 placeholder="k8s/overlays/production"
                 value={gitopsManifestPath}
                 onChange={(e) => setGitopsManifestPath(e.target.value)}
-                style={{ width: '100%', padding: '9px 12px', background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', color: 'var(--color-slate-50)', borderRadius: '8px', fontSize: '0.82rem', fontFamily: 'monospace' }}
+                style={{ width: '100%', padding: '9px 12px', background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', color: 'var(--color-slate-50)', borderRadius: 'var(--radius-sm)', fontSize: 'var(--text-xs)', fontFamily: 'var(--font-mono)' }}
               />
             </div>
 
             <div className="zq-cols zq-cols--field">
               <div>
-                <label htmlFor="settings-target-branch" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: 600 }}>
+                <label htmlFor="settings-target-branch" style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: 600 }}>
                   Target Branch
                 </label>
                 <select id="settings-target-branch"
                   value={gitopsTargetBranch}
                   onChange={(e) => setGitopsTargetBranch(e.target.value)}
-                  style={{ width: '100%', padding: '9px 12px', background: 'var(--color-slate-900)', border: '1px solid var(--border-color)', color: 'var(--color-white)', borderRadius: '8px', fontSize: '0.82rem' }}
+                  style={{ width: '100%', padding: '9px 12px', background: 'var(--color-slate-900)', border: '1px solid var(--border-color)', color: 'var(--color-white)', borderRadius: 'var(--radius-sm)', fontSize: 'var(--text-xs)' }}
                 >
                   {(gitopsAvailableBranches.length ? gitopsAvailableBranches : [gitopsTargetBranch]).map(b => (
                     <option key={b} value={b}>{b}</option>
@@ -707,7 +705,7 @@ export default function SettingsPage({
               </div>
 
               <div>
-                <label htmlFor="settings-personal-access-token-pat" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: 600 }}>
+                <label htmlFor="settings-personal-access-token-pat" style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: 600 }}>
                   Personal Access Token (PAT)
                 </label>
                 <input id="settings-personal-access-token-pat" 
@@ -715,7 +713,7 @@ export default function SettingsPage({
                   placeholder="ghp_******************** (Optional)"
                   value={gitopsAuthToken}
                   onChange={(e) => setGitopsAuthToken(e.target.value)}
-                  style={{ width: '100%', padding: '9px 12px', background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', color: 'var(--color-slate-50)', borderRadius: '8px', fontSize: '0.82rem', fontFamily: 'monospace' }}
+                  style={{ width: '100%', padding: '9px 12px', background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', color: 'var(--color-slate-50)', borderRadius: 'var(--radius-sm)', fontSize: 'var(--text-xs)', fontFamily: 'var(--font-mono)' }}
                 />
               </div>
             </div>
@@ -725,26 +723,26 @@ export default function SettingsPage({
             className="btn btn-primary"
             onClick={handleSaveGitOps}
             disabled={savingGitops || !gitopsRepoUrl.trim()}
-            style={{ width: '100%', justifyContent: 'center', background: 'linear-gradient(135deg, var(--color-cyan-500), var(--color-blue-500))', fontSize: '0.82rem', padding: '10px' }}
+            style={{ width: '100%', justifyContent: 'center', fontSize: 'var(--text-xs)', padding: '10px' }}
           >
             {savingGitops ? <RefreshCw size={14} className="spin" /> : <Plug size={14} />}
-            <span>{savingGitops ? "Connecting to Git Remote..." : <><span aria-hidden="true">🔌</span> Connect & Discover Remote Branches</>}</span>
+            <span>{savingGitops ? "Connecting to Git Remote..." : 'Connect & Discover Remote Branches'}</span>
           </button>
         </div>
 
         {/* CARD 2: Security & Retention Settings */}
         <div className="zq-stack-lg">
           {/* Prometheus & Loki Observability Context Enrichment */}
-          <div style={{ background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '20px' }}>
-            <div style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--color-white)', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <div style={{ background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-lg)', padding: '20px' }}>
+            <div style={{ fontSize: 'var(--text-base)', fontWeight: 700, color: 'var(--color-white)', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '8px' }}>
               <Zap size={16} color="var(--accent-cyan)" />
               Prometheus & Loki AI Diagnosis Context
             </div>
-            <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '12px', lineHeight: 1.5 }}>
+            <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: '12px', lineHeight: 1.5 }}>
               Enrich AI root-cause diagnosis with live PromQL metrics (CPU rate, working-set RAM, restarts) and LogQL historical container logs.
             </p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '12px' }}>
-              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.8rem', color: 'var(--color-slate-200)' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--text-xs)', color: 'var(--color-slate-200)' }}>
                 <input type="checkbox" checked={promEnabled} onChange={(e) => setPromEnabled(e.target.checked)} />
                 <span>Enable Prometheus Context (`PromQL`)</span>
               </label>
@@ -754,18 +752,18 @@ export default function SettingsPage({
                   placeholder="https://prometheus.example.com"
                   value={promUrl}
                   onChange={(e) => setPromUrl(e.target.value)}
-                  style={{ padding: '8px 10px', background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', color: 'var(--color-emerald-200)', borderRadius: '8px', fontSize: '0.8rem', fontFamily: 'monospace' }}
+                  style={{ padding: '8px 10px', background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', color: 'var(--color-emerald-200)', borderRadius: 'var(--radius-sm)', fontSize: 'var(--text-xs)', fontFamily: 'var(--font-mono)' }}
                 />
                 <input
                   type="password"
                   placeholder="Bearer Token (Optional)"
                   value={promToken}
                   onChange={(e) => setPromToken(e.target.value)}
-                  style={{ padding: '8px 10px', background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', color: 'var(--color-slate-50)', borderRadius: '8px', fontSize: '0.8rem', fontFamily: 'monospace' }}
+                  style={{ padding: '8px 10px', background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', color: 'var(--color-slate-50)', borderRadius: 'var(--radius-sm)', fontSize: 'var(--text-xs)', fontFamily: 'var(--font-mono)' }}
                 />
               </div>
 
-              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.8rem', color: 'var(--color-slate-200)', marginTop: '4px' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--text-xs)', color: 'var(--color-slate-200)', marginTop: '4px' }}>
                 <input type="checkbox" checked={lokiEnabled} onChange={(e) => setLokiEnabled(e.target.checked)} />
                 <span>Enable Grafana Loki Context (`LogQL`)</span>
               </label>
@@ -775,19 +773,19 @@ export default function SettingsPage({
                   placeholder="https://loki.example.com"
                   value={lokiUrl}
                   onChange={(e) => setLokiUrl(e.target.value)}
-                  style={{ padding: '8px 10px', background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', color: 'var(--color-emerald-200)', borderRadius: '8px', fontSize: '0.8rem', fontFamily: 'monospace' }}
+                  style={{ padding: '8px 10px', background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', color: 'var(--color-emerald-200)', borderRadius: 'var(--radius-sm)', fontSize: 'var(--text-xs)', fontFamily: 'var(--font-mono)' }}
                 />
                 <input
                   type="password"
                   placeholder="Bearer Token (Optional)"
                   value={lokiToken}
                   onChange={(e) => setLokiToken(e.target.value)}
-                  style={{ padding: '8px 10px', background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', color: 'var(--color-slate-50)', borderRadius: '8px', fontSize: '0.8rem', fontFamily: 'monospace' }}
+                  style={{ padding: '8px 10px', background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', color: 'var(--color-slate-50)', borderRadius: 'var(--radius-sm)', fontSize: 'var(--text-xs)', fontFamily: 'var(--font-mono)' }}
                 />
               </div>
 
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginTop: '4px', flexWrap: 'wrap' }}>
-                <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>Window (min):</span>
+                <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>Window (min):</span>
                 <input
                   type="number"
                   aria-label="Window (minutes)"
@@ -795,9 +793,9 @@ export default function SettingsPage({
                   max={1440}
                   value={obsWindowMin}
                   onChange={(e) => setObsWindowMin(Number(e.target.value))}
-                  style={{ width: '74px', padding: '6px 10px', background: 'var(--color-slate-900)', border: '1px solid var(--border-color)', color: 'var(--color-white)', borderRadius: '8px', fontSize: '0.8rem' }}
+                  style={{ width: '74px', padding: '6px 10px', background: 'var(--color-slate-900)', border: '1px solid var(--border-color)', color: 'var(--color-white)', borderRadius: 'var(--radius-sm)', fontSize: 'var(--text-xs)' }}
                 />
-                <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>Max Logs:</span>
+                <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>Max Logs:</span>
                 <input
                   type="number"
                   aria-label="Max log lines"
@@ -805,14 +803,14 @@ export default function SettingsPage({
                   max={200}
                   value={obsMaxLogLines}
                   onChange={(e) => setObsMaxLogLines(Number(e.target.value))}
-                  style={{ width: '70px', padding: '6px 10px', background: 'var(--color-slate-900)', border: '1px solid var(--border-color)', color: 'var(--color-white)', borderRadius: '8px', fontSize: '0.8rem' }}
+                  style={{ width: '70px', padding: '6px 10px', background: 'var(--color-slate-900)', border: '1px solid var(--border-color)', color: 'var(--color-white)', borderRadius: 'var(--radius-sm)', fontSize: 'var(--text-xs)' }}
                 />
                 <button
                   type="button"
                   className="btn btn-secondary"
                   onClick={handleVerifyObservabilityContext}
                   disabled={verifyingObs}
-                  style={{ fontSize: '0.78rem', padding: '7px 12px' }}
+                  style={{ fontSize: 'var(--text-xs)', padding: '7px 12px' }}
                 >
                   {verifyingObs ? 'Verifying...' : 'Verify Endpoints'}
                 </button>
@@ -821,7 +819,7 @@ export default function SettingsPage({
                   className="btn btn-primary"
                   onClick={handleSaveObservabilityContext}
                   disabled={savingObs}
-                  style={{ fontSize: '0.78rem', padding: '7px 12px' }}
+                  style={{ fontSize: 'var(--text-xs)', padding: '7px 12px' }}
                 >
                   {savingObs ? 'Saving...' : 'Save Context Config'}
                 </button>
@@ -830,26 +828,26 @@ export default function SettingsPage({
           </div>
 
           {/* Agent Secret Token Policy */}
-          <div style={{ background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '20px' }}>
-            <div style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--color-white)', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <div style={{ background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-lg)', padding: '20px' }}>
+            <div style={{ fontSize: 'var(--text-base)', fontWeight: 700, color: 'var(--color-white)', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '8px' }}>
               <Key size={16} color="var(--accent-purple)" />
               Per-Cluster Dynamic Agent Tokens (`X-Zelqora-Agent-Token`)
             </div>
-            <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '10px', lineHeight: 1.5 }}>
+            <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: '10px', lineHeight: 1.5 }}>
               Global master tokens are disabled for zero-trust security. Every cluster receives a unique SHA-256 hashed dynamic agent token upon registration.
             </p>
-            <div style={{ padding: '10px 12px', background: 'rgba(var(--rgb-violet-500), 0.08)', border: '1px solid rgba(var(--rgb-violet-500), 0.25)', borderRadius: '8px', fontSize: '0.76rem', color: 'var(--color-violet-200)' }}>
+            <div style={{ padding: '10px 12px', background: 'rgba(var(--rgb-violet-500), 0.08)', border: '1px solid rgba(var(--rgb-violet-500), 0.25)', borderRadius: 'var(--radius-sm)', fontSize: 'var(--text-2xs)', color: 'var(--color-violet-200)' }}>
               To view or rotate a cluster&apos;s agent token, open <strong>Clusters → Inspect → Agent Token</strong>.
             </div>
           </div>
 
           {/* Data Retention & Purge Policy */}
-          <div style={{ background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '20px' }}>
-            <div style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--color-white)', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <div style={{ background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-lg)', padding: '20px' }}>
+            <div style={{ fontSize: 'var(--text-base)', fontWeight: 700, color: 'var(--color-white)', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '8px' }}>
               <Trash2 size={16} color="var(--color-red-500)" />
               Metrics Retention & Database Cleanup
             </div>
-            <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '12px' }}>
+            <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: '12px' }}>
               Prune raw metric timeseries entries older than retention limit.
             </p>
             <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
@@ -857,7 +855,7 @@ export default function SettingsPage({
                 aria-label="Retention period"
                 value={retentionDays} 
                 onChange={(e) => setRetentionDays(Number(e.target.value))}
-                style={{ padding: '8px 12px', background: 'var(--color-slate-900)', border: '1px solid var(--border-color)', color: 'var(--color-white)', borderRadius: '8px', fontSize: '0.85rem' }}
+                style={{ padding: '8px 12px', background: 'var(--color-slate-900)', border: '1px solid var(--border-color)', color: 'var(--color-white)', borderRadius: 'var(--radius-sm)', fontSize: 'var(--text-sm)' }}
               >
                 <option value={7}>Retain 7 Days</option>
                 <option value={14}>Retain 14 Days</option>
@@ -870,12 +868,12 @@ export default function SettingsPage({
           </div>
 
           {/* Organization Info Box */}
-          <div style={{ background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '20px' }}>
-            <div style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--color-white)', marginBottom: '14px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <div style={{ background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-lg)', padding: '20px' }}>
+            <div style={{ fontSize: 'var(--text-base)', fontWeight: 700, color: 'var(--color-white)', marginBottom: '14px', display: 'flex', alignItems: 'center', gap: '8px' }}>
               <Shield size={16} color="var(--accent-cyan)" />
               Organization Security & Owner
             </div>
-            <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)', display: 'flex', flexDirection: 'column', gap: '10px' }}>
               <div><strong>Organization ID:</strong> {user?.org_id || 'org-default'}</div>
               <div><strong>Account Owner:</strong> {user?.full_name || user?.email || 'Authenticated Operator'} {user?.role ? `(${user.role})` : ''}</div>
               <div><strong>Backend Version:</strong> {systemStatus.version ? `v${systemStatus.version}` : 'Unknown'}</div>

@@ -415,29 +415,29 @@ export default function FleetUniverse3D({ clusters, searchQuery, onSelectCluster
           background: 'rgba(var(--rgb-slate-900), 0.96)',
           backdropFilter: 'blur(16px)',
           border: '1px solid rgba(var(--rgb-violet-500), 0.55)',
-          borderRadius: '12px',
+          borderRadius: 'var(--radius-lg)',
           padding: '12px 16px',
-          boxShadow: '0 15px 35px rgba(var(--rgb-black), 0.8), 0 0 20px rgba(var(--rgb-violet-500), 0.35)',
+          boxShadow: '0 15px 35px rgba(var(--rgb-black), 0.8)',
           zIndex: 9999,
           pointerEvents: 'none',
           minWidth: '230px',
-          fontSize: '0.8rem',
+          fontSize: 'var(--text-xs)',
           color: 'var(--color-slate-200)'
         }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-            <strong style={{ color: 'var(--color-white)', fontSize: '0.88rem' }}>{hoveredCluster.name}</strong>
-            <span className={`badge ${hoveredCluster.overall_status === 'Offline' ? 'badge-offline' : (hoveredCluster.overall_status === 'Healthy' ? 'badge-healthy' : (hoveredCluster.overall_status === 'Warning' ? 'badge-warning' : 'badge-critical'))}`} style={{ fontSize: '0.68rem', padding: '2px 6px' }}>
+            <strong style={{ color: 'var(--color-white)', fontSize: 'var(--text-sm)' }}>{hoveredCluster.name}</strong>
+            <span className={`badge ${hoveredCluster.overall_status === 'Offline' ? 'badge-offline' : (hoveredCluster.overall_status === 'Healthy' ? 'badge-healthy' : (hoveredCluster.overall_status === 'Warning' ? 'badge-warning' : 'badge-critical'))}`} style={{ fontSize: 'var(--text-2xs)', padding: '2px 6px' }}>
               {hoveredCluster.overall_status}
             </span>
           </div>
-          <div style={{ color: 'var(--text-muted)', fontSize: '0.75rem', marginBottom: '6px' }}>
+          <div style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2xs)', marginBottom: '6px' }}>
             {hoveredCluster.provider || 'Kubernetes'} • 3D Telemetry
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', fontSize: '0.72rem', background: 'var(--color-ink-950)', padding: '6px 8px', borderRadius: '6px' }}>
-            <div>Nodes: <span style={{ color: 'var(--color-sky-400)', fontWeight: 700 }}>{hoveredCluster.ready_nodes || 0}/{hoveredCluster.total_nodes || 0}</span></div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', fontSize: 'var(--text-2xs)', background: 'var(--color-ink-950)', padding: '6px 8px', borderRadius: 'var(--radius-sm)' }}>
+            <div>Nodes: <span style={{ color: 'var(--color-cyan-400)', fontWeight: 700 }}>{hoveredCluster.ready_nodes || 0}/{hoveredCluster.total_nodes || 0}</span></div>
             <div>Pods: <span style={{ color: 'var(--color-emerald-200)', fontWeight: 700 }}>{hoveredCluster.total_pods || 0}</span></div>
             <div>Failing: <span style={{ color: (hoveredCluster.problematic_pods_count || 0) > 0 ? 'var(--color-red-500)' : 'var(--color-emerald-500)', fontWeight: 700 }}>{hoveredCluster.problematic_pods_count || 0}</span></div>
-            <div>Action: <span style={{ color: 'var(--color-purple-400)', fontWeight: 700 }}><span aria-hidden="true">⚡</span> Click to Inspect</span></div>
+            <div>Action: <span style={{ color: 'var(--color-purple-400)', fontWeight: 700 }}>Click to Inspect</span></div>
           </div>
         </div>
       )}

@@ -23,8 +23,8 @@ SECURITY_HEADERS = {
 }
 # {sockets}: this host's ws:// and wss:// addresses, for browsers whose 'self' doesn't cover WebSockets.
 CONTENT_SECURITY_POLICY = (
-    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
-    "font-src 'self' data: https://fonts.gstatic.com; connect-src 'self'{sockets}; img-src 'self' data: blob:; "
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+    "font-src 'self' data:; connect-src 'self'{sockets}; img-src 'self' data: blob:; "
     "worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
 )
 _HOST = re.compile(r"([A-Za-z0-9.-]+)(?::\d+)?")

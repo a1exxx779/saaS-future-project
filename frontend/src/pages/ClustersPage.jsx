@@ -61,7 +61,7 @@ export default function ClustersPage({
               className="btn btn-secondary clusters-remove-all-btn"
               onClick={() => {
                 soundFx.playClick();
-                if (window.confirm(`⚠️ WARNING: Disconnect and remove ALL ${filteredClusters.length} cluster(s) from your ZELQORA fleet?`)) {
+                if (window.confirm(`WARNING: Disconnect and remove ALL ${filteredClusters.length} cluster(s) from your ZELQORA fleet?`)) {
                   handleDeleteAllClusters();
                 }
               }}
@@ -82,12 +82,12 @@ export default function ClustersPage({
       {viewMode === 'cards' && (
         <div>
           {filteredClusters.length === 0 ? (
-            <div style={{ textAlign: 'center', padding: '48px', color: 'var(--text-muted)', background: 'var(--bg-card)', borderRadius: '16px' }}>
+            <div style={{ textAlign: 'center', padding: '48px', color: 'var(--text-muted)', background: 'var(--bg-card)', borderRadius: 'var(--radius-lg)' }}>
               No clusters matching "{searchQuery}"
               <button 
                 className="btn btn-secondary" 
                 onClick={() => setSearchQuery('')} 
-                style={{ marginLeft: '14px', fontSize: '0.75rem', padding: '4px 10px' }}
+                style={{ marginLeft: '14px', fontSize: 'var(--text-2xs)', padding: '4px 10px' }}
               >
                 Clear Search
               </button>

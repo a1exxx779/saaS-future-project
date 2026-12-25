@@ -25,10 +25,10 @@ export default function RecentIncidentsFeed({ onOpenIncidents, searchQuery, clus
   return (
     <div className="incidents-feed" style={{ height: '440px' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-        <h3 style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--color-white)' }}>Recent Live Incidents</h3>
+        <h3 style={{ fontSize: 'var(--text-lg)', fontWeight: 700, color: 'var(--color-white)' }}>Recent Live Incidents</h3>
         <button 
           onClick={onOpenIncidents}
-          style={{ background: 'transparent', border: 'none', color: 'var(--accent-blue)', fontSize: '0.82rem', fontWeight: 600, cursor: 'pointer' }}
+          style={{ background: 'transparent', border: 'none', color: 'var(--accent-blue)', fontSize: 'var(--text-xs)', fontWeight: 600, cursor: 'pointer' }}
         >
           View all incidents
         </button>
@@ -43,11 +43,11 @@ export default function RecentIncidentsFeed({ onOpenIncidents, searchQuery, clus
       >
         <FleetListNotice list={list} name="failing pods" />
         {!list.items ? null : incidents.length === 0 ? (
-          <div style={{ padding: '40px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.88rem' }}>
+          <div style={{ padding: '40px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>
             <CheckCircle2 size={32} color="var(--color-emerald-500)" style={{ margin: '0 auto 10px', display: 'block' }} />
             {list.search
               ? `No failing pod matches “${list.search}”.`
-              : <><span aria-hidden="true">🟢</span> Zero active cluster incidents. All connected workloads healthy.</>}
+              : 'Zero active cluster incidents. All connected workloads healthy.'}
           </div>
         ) : (
           incidents.map((inc) => (
@@ -56,7 +56,7 @@ export default function RecentIncidentsFeed({ onOpenIncidents, searchQuery, clus
                 <div className="incident-card-icon" style={{
                   width: '36px',
                   height: '36px',
-                  borderRadius: '8px',
+                  borderRadius: 'var(--radius-sm)',
                   background: inc.severity === 'CRITICAL' ? 'rgba(var(--rgb-red-500), 0.15)' : 'rgba(var(--rgb-amber-500), 0.15)',
                   border: `1px solid ${inc.severity === 'CRITICAL' ? 'rgba(var(--rgb-red-500), 0.3)' : 'rgba(var(--rgb-amber-500), 0.3)'}`,
                   display: 'flex',
@@ -66,21 +66,21 @@ export default function RecentIncidentsFeed({ onOpenIncidents, searchQuery, clus
                   <AlertTriangle size={18} color={inc.severity === 'CRITICAL' ? 'var(--color-red-500)' : 'var(--color-amber-500)'} />
                 </div>
                 <div className="incident-card-text">
-                  <div style={{ fontWeight: 700, fontSize: '0.85rem', color: 'var(--color-white)' }}>{inc.type}</div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{inc.cluster} / {inc.target}</div>
+                  <div style={{ fontWeight: 700, fontSize: 'var(--text-sm)', color: 'var(--color-white)' }}>{inc.type}</div>
+                  <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--text-muted)' }}>{inc.cluster} / {inc.target}</div>
                 </div>
               </div>
 
               <div className="incident-card-status">
                 <div style={{
-                  fontSize: '0.7rem',
+                  fontSize: 'var(--text-2xs)',
                   fontWeight: 700,
                   color: inc.severity === 'CRITICAL' ? 'var(--color-red-500)' : 'var(--color-amber-500)',
                   marginBottom: '2px'
                 }}>
                   {inc.severity}
                 </div>
-                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{inc.time}</div>
+                <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--text-muted)' }}>{inc.time}</div>
               </div>
             </div>
           ))

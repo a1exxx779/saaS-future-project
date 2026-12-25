@@ -25,7 +25,7 @@ export default function ShowcasePage({
         <div className="zq-row" style={{ gap: 'var(--space-3)' }}>
           <Orbit size={24} color="var(--accent-cyan)" />
           <div>
-            <h2 style={{ margin: 0, fontSize: 'var(--text-xl)', fontWeight: 800, color: 'var(--text-primary)' }}>
+            <h2 style={{ margin: 0, fontSize: 'var(--text-xl)', fontWeight: 700, color: 'var(--text-primary)' }}>
               3D Fleet Universe &amp; Topology Showcase
             </h2>
             <p style={{ margin: '4px 0 0 0', fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>

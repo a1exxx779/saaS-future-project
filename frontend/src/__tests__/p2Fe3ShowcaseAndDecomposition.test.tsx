@@ -137,7 +137,7 @@ describe('P2-FE3 — /showcase route, decomposed ClusterDetailModal, and TypeScr
     });
 
     // Blast radius banner & decomposed ClusterIssuesTab content
-    expect(screen.getByText(/checkout-api-6d9f 🔴 \(AFFECTED\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/checkout-api-6d9f \(AFFECTED\)/i)).toBeInTheDocument();
     expect(screen.getByText('checkout-api-6d9f')).toBeInTheDocument();
     expect(screen.getByText(/Container exceeded 512Mi memory limit/i)).toBeInTheDocument();
 

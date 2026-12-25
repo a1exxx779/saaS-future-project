@@ -334,7 +334,7 @@ export default function AuthModal({ onClose, onAuthSuccess, emailLink = null }) 
         maxWidth="440px"
       >
         {errorMsg && (
-          <div role="alert" style={{ background: 'rgba(var(--rgb-red-500), 0.15)', border: '1px solid rgba(var(--rgb-red-500), 0.3)', color: 'var(--color-red-300)', padding: '10px 14px', borderRadius: '8px', marginBottom: '18px', fontSize: '0.85rem' }}>
+          <div role="alert" style={{ background: 'rgba(var(--rgb-red-500), 0.15)', border: '1px solid rgba(var(--rgb-red-500), 0.3)', color: 'var(--color-red-300)', padding: '10px 14px', borderRadius: 'var(--radius-sm)', marginBottom: '18px', fontSize: 'var(--text-sm)' }}>
             {errorMsg}
           </div>
         )}
@@ -539,7 +539,7 @@ export default function AuthModal({ onClose, onAuthSuccess, emailLink = null }) 
       maxWidth="440px"
     >
 
-        <div style={{ display: 'flex', gap: '8px', marginBottom: '20px', background: 'rgba(var(--rgb-black), 0.3)', padding: '4px', borderRadius: '8px' }}>
+        <div style={{ display: 'flex', gap: '8px', marginBottom: '20px', background: 'rgba(var(--rgb-black), 0.3)', padding: '4px', borderRadius: 'var(--radius-sm)' }}>
           <button 
             type="button"
             className={`btn ${isLogin ? 'btn-primary' : 'btn-secondary'}`} 
@@ -563,26 +563,26 @@ export default function AuthModal({ onClose, onAuthSuccess, emailLink = null }) 
             <button
               type="button"
               className="btn btn-secondary"
-              style={{ width: '100%', justifyContent: 'center', fontSize: '0.85rem', borderColor: 'rgba(var(--rgb-cyan-500), 0.4)', color: 'var(--color-cyan-400)' }}
+              style={{ width: '100%', justifyContent: 'center', fontSize: 'var(--text-sm)', borderColor: 'rgba(var(--rgb-cyan-500), 0.4)', color: 'var(--color-cyan-400)' }}
               onClick={handleDemoLogin}
               disabled={submitting}
               data-testid="demo-login-button"
             >
-              <span aria-hidden="true">⚡</span> Quick Demo Admin Sign In (1-Click)
+              Quick Demo Admin Sign In (1-Click)
             </button>
           )}
           <button
             type="button"
             className="btn btn-secondary"
-            style={{ width: '100%', justifyContent: 'center', fontSize: '0.85rem', borderColor: 'rgba(var(--rgb-violet-500), 0.45)', color: 'var(--color-violet-300)' }}
+            style={{ width: '100%', justifyContent: 'center', fontSize: 'var(--text-sm)', borderColor: 'rgba(var(--rgb-violet-500), 0.45)', color: 'var(--color-violet-300)' }}
             onClick={() => { setShowSsoForm((prev) => !prev); setErrorMsg(''); }}
             disabled={submitting}
           >
             <KeyRound size={15} /> Sign In with Enterprise SSO
           </button>
           {showSsoForm && (
-            <div style={{ background: 'rgba(var(--rgb-violet-500), 0.08)', border: '1px solid rgba(var(--rgb-violet-500), 0.28)', borderRadius: '10px', padding: '12px' }}>
-              <label className="form-label" style={{ fontSize: '0.78rem' }}>Organization ID</label>
+            <div style={{ background: 'rgba(var(--rgb-violet-500), 0.08)', border: '1px solid rgba(var(--rgb-violet-500), 0.28)', borderRadius: 'var(--radius-sm)', padding: '12px' }}>
+              <label className="form-label" style={{ fontSize: 'var(--text-xs)' }}>Organization ID</label>
               <div style={{ display: 'flex', gap: '8px' }}>
                 <input
                   type="text"
@@ -611,10 +611,10 @@ export default function AuthModal({ onClose, onAuthSuccess, emailLink = null }) 
                 </div>
               )}
               {(ssoProviderInfo || samlProviderInfo) && (
-                <div style={{ marginTop: '8px', fontSize: '0.76rem', color: ssoReady.length ? 'var(--color-emerald-400)' : 'var(--text-muted)' }}>
+                <div style={{ marginTop: '8px', fontSize: 'var(--text-2xs)', color: ssoReady.length ? 'var(--color-emerald-400)' : 'var(--text-muted)' }}>
                   {ssoReady.length
-                    ? `🟢 SSO Ready: ${ssoReady.join(', ')}`
-                    : `⚪ SSO is not enabled yet for '${(ssoProviderInfo || samlProviderInfo).org_id}'`}
+                    ? `SSO Ready: ${ssoReady.join(', ')}`
+                    : `SSO is not enabled yet for '${(ssoProviderInfo || samlProviderInfo).org_id}'`}
                 </div>
               )}
             </div>
@@ -622,7 +622,7 @@ export default function AuthModal({ onClose, onAuthSuccess, emailLink = null }) 
         </div>
 
         {errorMsg && (
-          <div style={{ background: 'rgba(var(--rgb-red-500), 0.15)', border: '1px solid rgba(var(--rgb-red-500), 0.3)', color: 'var(--color-red-300)', padding: '10px 14px', borderRadius: '8px', marginBottom: '18px', fontSize: '0.85rem' }}>
+          <div style={{ background: 'rgba(var(--rgb-red-500), 0.15)', border: '1px solid rgba(var(--rgb-red-500), 0.3)', color: 'var(--color-red-300)', padding: '10px 14px', borderRadius: 'var(--radius-sm)', marginBottom: '18px', fontSize: 'var(--text-sm)' }}>
             {errorMsg}
           </div>
         )}

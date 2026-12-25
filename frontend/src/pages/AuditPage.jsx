@@ -63,7 +63,7 @@ export default function AuditPage({ triggerToast }) {
           <h2 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
             <ShieldCheck size={20} /> Immutable Audit Log
           </h2>
-          <p style={{ margin: '4px 0 0', opacity: 0.7, fontSize: '0.85rem' }}>
+          <p style={{ margin: '4px 0 0', opacity: 0.7, fontSize: 'var(--text-sm)' }}>
             Append-only SHA-256 hash-chained security &amp; operational trail {orgId ? `(${orgId})` : ''}
           </p>
         </div>
@@ -149,7 +149,7 @@ export default function AuditPage({ triggerToast }) {
             <span style={{ opacity: 0.85 }}>— {chainStatus.message}</span>
           </div>
           {chainStatus.chain_head_hash && (
-            <code style={{ fontSize: '0.75rem', opacity: 0.8 }}>
+            <code style={{ fontSize: 'var(--text-2xs)', opacity: 0.8 }}>
               head: {String(chainStatus.chain_head_hash).slice(0, 16)}…
             </code>
           )}
@@ -167,7 +167,7 @@ export default function AuditPage({ triggerToast }) {
 
       {/* Wider than a small screen: focusable, so the arrow keys can scroll it. */}
       <div className="panel" style={{ padding: 0, overflowX: 'auto' }} role="region" aria-label="Audit events" tabIndex={0}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--text-xs)' }}>
           <thead>
             <tr style={{ textAlign: 'left', borderBottom: '1px solid var(--border-color, var(--color-zinc-800))' }}>
               <th style={{ padding: '10px 12px' }}>Timestamp</th>
@@ -197,15 +197,15 @@ export default function AuditPage({ triggerToast }) {
               logs.map((entry) => (
                 <tr key={entry.id} style={{ borderBottom: '1px solid var(--border-color, var(--color-zinc-800))' }}>
                   <td style={{ padding: '9px 12px', whiteSpace: 'nowrap', opacity: 0.8 }}>{entry.created_at}</td>
-                  <td style={{ padding: '9px 12px', fontFamily: 'monospace' }}>{entry.action}</td>
+                  <td style={{ padding: '9px 12px', fontFamily: 'var(--font-mono)' }}>{entry.action}</td>
                   <td style={{ padding: '9px 12px' }}>{entry.actor_email || entry.actor_id || 'system'}</td>
-                  <td style={{ padding: '9px 12px', fontFamily: 'monospace' }}>{entry.target || '-'}</td>
+                  <td style={{ padding: '9px 12px', fontFamily: 'var(--font-mono)' }}>{entry.target || '-'}</td>
                   <td style={{ padding: '9px 12px' }}>
                     <span
                       style={{
                         padding: '2px 8px',
-                        borderRadius: 4,
-                        fontSize: '0.75rem',
+                        borderRadius: 'var(--radius-sm)',
+                        fontSize: 'var(--text-2xs)',
                         background: entry.result === 'SUCCESS' || entry.result === 'COMPLETED' ? 'rgba(var(--rgb-emerald-500), 0.15)' : 'rgba(var(--rgb-red-500), 0.15)',
                         color: entry.result === 'SUCCESS' || entry.result === 'COMPLETED' ? 'var(--color-emerald-400)' : 'var(--color-red-400)',
                       }}
@@ -215,7 +215,7 @@ export default function AuditPage({ triggerToast }) {
                   </td>
                   <td style={{ padding: '9px 12px', opacity: 0.8 }}>{entry.ip_address || '-'}</td>
                   <td style={{ padding: '9px 12px', opacity: 0.85 }}>{entry.details || '-'}</td>
-                  <td style={{ padding: '9px 12px', fontFamily: 'monospace', fontSize: '0.75rem', opacity: 0.8 }} title={entry.entry_hash || ''}>
+                  <td style={{ padding: '9px 12px', fontFamily: 'var(--font-mono)', fontSize: 'var(--text-2xs)', opacity: 0.8 }} title={entry.entry_hash || ''}>
                     {entry.entry_hash ? `${String(entry.entry_hash).slice(0, 12)}…` : '-'}
                   </td>
                 </tr>

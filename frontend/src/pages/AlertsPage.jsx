@@ -142,13 +142,13 @@ export default function AlertsPage({
   return (
     <div className="zq-stack-lg">
       {/* Header */}
-      <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '24px 28px' }}>
+      <div className="zq-page-card">
         <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
           <div style={{
             width: '42px',
             height: '42px',
-            borderRadius: '10px',
-            background: 'linear-gradient(135deg, var(--color-violet-500), var(--color-cyan-500))',
+            borderRadius: 'var(--radius-sm)',
+            background: 'var(--accent-soft)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center'
@@ -156,10 +156,10 @@ export default function AlertsPage({
             <Bell size={22} color="var(--color-white)" />
           </div>
           <div>
-            <h3 style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--color-white)', margin: 0 }}>
+            <h3 style={{ fontSize: 'var(--text-xl)', fontWeight: 700, color: 'var(--color-white)', margin: 0 }}>
               Alerting & Notifications
             </h3>
-            <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', margin: '4px 0 0 0' }}>
+            <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', margin: '4px 0 0 0' }}>
               Configure browser sound cues and where this organization's alerts are sent
             </p>
           </div>
@@ -170,9 +170,9 @@ export default function AlertsPage({
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '20px' }}>
         {/* CARD 1: Audio Notifications */}
         <div style={{
-          background: 'var(--bg-card)',
+          background: 'var(--frame), var(--bg-card)',
           border: '1px solid var(--border-color)',
-          borderRadius: '16px',
+          borderRadius: 'var(--radius-lg)',
           padding: '24px',
           display: 'flex',
           flexDirection: 'column',
@@ -181,15 +181,15 @@ export default function AlertsPage({
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '14px' }}>
               <Volume2 size={18} color="var(--color-violet-400)" />
-              <h4 style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--color-white)', margin: 0 }}>
+              <h4 style={{ fontSize: 'var(--text-base)', fontWeight: 700, color: 'var(--color-white)', margin: 0 }}>
                 1. Browser Sound Notifications
               </h4>
             </div>
-            <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginBottom: '18px', lineHeight: 1.5 }}>
+            <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)', marginBottom: '18px', lineHeight: 1.5 }}>
               Plays a clean, synthesized audio cue directly in your browser whenever an incident is auto-detected or healed.
             </p>
 
-            <label htmlFor="alerts-audio-sound-theme" style={{ fontSize: '0.8rem', color: 'var(--text-muted)', display: 'block', marginBottom: '6px', fontWeight: 600 }}>
+            <label htmlFor="alerts-audio-sound-theme" style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', display: 'block', marginBottom: '6px', fontWeight: 600 }}>
               Audio Sound Theme
             </label>
             <select id="alerts-audio-sound-theme" 
@@ -201,14 +201,14 @@ export default function AlertsPage({
                 background: 'var(--color-slate-900)',
                 border: '1px solid var(--border-color)',
                 color: 'var(--color-white)',
-                borderRadius: '8px',
+                borderRadius: 'var(--radius-sm)',
                 marginBottom: '18px',
-                fontSize: '0.85rem'
+                fontSize: 'var(--text-sm)'
               }}
             >
-              <option value="devops_witty">🔔 Subtle Chime (Gentle Harmonic for Open Offices)</option>
-              <option value="executive">🎵 Executive Bell (Warm Resonant Tone for Status Updates)</option>
-              <option value="standard">🚨 High-Priority Ping (Clean Sonar for Urgent Incidents)</option>
+              <option value="devops_witty">Subtle Chime (Gentle Harmonic for Open Offices)</option>
+              <option value="executive">Executive Bell (Warm Resonant Tone for Status Updates)</option>
+              <option value="standard">High-Priority Ping (Clean Sonar for Urgent Incidents)</option>
             </select>
           </div>
 
@@ -217,8 +217,7 @@ export default function AlertsPage({
               className="btn btn-primary" 
               onClick={handleTestAlert}
               style={{
-                background: 'linear-gradient(135deg, var(--color-violet-500), var(--color-indigo-500))',
-                fontSize: '0.82rem',
+                fontSize: 'var(--text-xs)',
                 flex: 1,
                 justifyContent: 'center'
               }}
@@ -236,9 +235,9 @@ export default function AlertsPage({
 
       {/* CARD 3: Inbound Incident & ChatOps Webhook Tokens (PagerDuty, Alertmanager, Opsgenie, Slack) */}
       <div style={{
-        background: 'var(--bg-card)',
+        background: 'var(--frame), var(--bg-card)',
         border: '1px solid var(--border-color)',
-        borderRadius: '16px',
+        borderRadius: 'var(--radius-lg)',
         padding: '24px',
         display: 'flex',
         flexDirection: 'column',
@@ -248,18 +247,18 @@ export default function AlertsPage({
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
               <Key size={18} color="var(--color-emerald-400)" />
-              <h4 style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--color-white)', margin: 0 }}>
+              <h4 style={{ fontSize: 'var(--text-base)', fontWeight: 700, color: 'var(--color-white)', margin: 0 }}>
                 3. Inbound Webhook Integrations (PagerDuty • Alertmanager • Opsgenie • Slack)
               </h4>
             </div>
-            <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', margin: '6px 0 0 0', lineHeight: 1.5 }}>
+            <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)', margin: '6px 0 0 0', lineHeight: 1.5 }}>
               Issue scoped <code>X-Zelqora-Integration-Token</code> credentials (<code>zq_int_...</code>) and optional HMAC signing secrets for external alert ingestion and Slack approval callbacks.
             </p>
           </div>
         </div>
 
         {intgAdminUnavailable ? (
-          <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', padding: '8px 0' }}>
+          <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', padding: '8px 0' }}>
             Sign in with an organization <strong>Admin</strong> account to create or revoke inbound integration tokens.
           </div>
         ) : (
@@ -322,9 +321,9 @@ export default function AlertsPage({
               <div style={{
                 background: 'rgba(var(--rgb-emerald-500), 0.1)',
                 border: '1px solid rgba(var(--rgb-emerald-500), 0.35)',
-                borderRadius: '10px',
+                borderRadius: 'var(--radius-sm)',
                 padding: '12px 14px',
-                fontSize: '0.82rem'
+                fontSize: 'var(--text-xs)'
               }}>
                 <div style={{ fontWeight: 700, color: 'var(--color-emerald-300)', marginBottom: '6px' }}>
                   One-Time Token Issued for {issuedIntg.name} ({issuedIntg.provider}) — copy now:
@@ -334,14 +333,14 @@ export default function AlertsPage({
                   <button
                     type="button"
                     className="btn btn-secondary"
-                    style={{ padding: '4px 10px', fontSize: '0.75rem' }}
+                    style={{ padding: '4px 10px', fontSize: 'var(--text-2xs)' }}
                     onClick={() => copyIntegrationText(issuedIntg.webhook_token, 'tok')}
                   >
                     {copiedIntgField === 'tok' ? <Check size={12} color="var(--color-emerald-400)" /> : <Copy size={12} />}
                     <span>{copiedIntgField === 'tok' ? 'Copied' : 'Copy Token'}</span>
                   </button>
                 </div>
-                <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--text-muted)' }}>
                   Endpoint:{' '}
                   <code>{`${typeof window !== 'undefined' ? window.location.origin : ''}${INBOUND_WEBHOOK_PATHS[issuedIntg.provider] || '/api/v1/integrations/pagerduty/webhook'}`}</code>{' '}
                   • Header: <code>X-Zelqora-Integration-Token</code>
@@ -366,15 +365,15 @@ export default function AlertsPage({
                     {integrationConfigs.map((cfg) => (
                       <tr key={cfg.id}>
                         <td style={{ fontWeight: 600 }}>{cfg.name}</td>
-                        <td style={{ textTransform: 'uppercase', fontSize: '0.78rem', fontFamily: 'var(--font-mono)' }}>{cfg.provider}</td>
+                        <td style={{ textTransform: 'uppercase', fontSize: 'var(--text-xs)', fontFamily: 'var(--font-mono)' }}>{cfg.provider}</td>
                         <td>
-                          <code style={{ fontSize: '0.75rem', color: 'var(--color-blue-300)' }}>
+                          <code style={{ fontSize: 'var(--text-2xs)', color: 'var(--color-cyan-300)' }}>
                             {INBOUND_WEBHOOK_PATHS[cfg.provider] || '/api/v1/integrations/webhook'}
                           </code>
                         </td>
                         <td>{cfg.has_signing_secret ? 'Enabled' : 'Token-only'}</td>
                         <td>
-                          <span className={`badge ${cfg.is_active ? 'badge-healthy' : 'badge-offline'}`} style={{ fontSize: '0.72rem' }}>
+                          <span className={`badge ${cfg.is_active ? 'badge-healthy' : 'badge-offline'}`} style={{ fontSize: 'var(--text-2xs)' }}>
                             {cfg.is_active ? 'Active' : 'Revoked'}
                           </span>
                         </td>
@@ -384,7 +383,7 @@ export default function AlertsPage({
                               type="button"
                               className="btn btn-secondary"
                               onClick={() => handleRevokeIntegration(cfg.id)}
-                              style={{ padding: '4px 10px', fontSize: '0.75rem', color: 'var(--color-red-300)' }}
+                              style={{ padding: '4px 10px', fontSize: 'var(--text-2xs)', color: 'var(--color-red-300)' }}
                             >
                               <Trash2 size={12} /> Revoke
                             </button>
@@ -404,7 +403,7 @@ export default function AlertsPage({
       <div style={{
         background: 'rgba(var(--rgb-slate-900), 0.6)',
         border: '1px solid var(--border-color)',
-        borderRadius: '12px',
+        borderRadius: 'var(--radius-lg)',
         padding: '16px 20px',
         display: 'flex',
         alignItems: 'center',
@@ -412,15 +411,15 @@ export default function AlertsPage({
         flexWrap: 'wrap',
         gap: '14px'
       }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.85rem', color: 'var(--color-slate-200)', fontWeight: 600 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--text-sm)', color: 'var(--color-slate-200)', fontWeight: 600 }}>
           <ShieldCheck size={16} color="var(--color-emerald-500)" />
           <span>Live Notification Channels:</span>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', fontSize: '0.78rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', fontSize: 'var(--text-xs)' }}>
           <span style={{
             padding: '4px 10px',
-            borderRadius: '6px',
+            borderRadius: 'var(--radius-sm)',
             background: 'rgba(var(--rgb-emerald-500), 0.15)',
             border: '1px solid rgba(var(--rgb-emerald-500), 0.3)',
             color: 'var(--color-emerald-400)',
@@ -434,12 +433,12 @@ export default function AlertsPage({
 
           <span style={{
             padding: '4px 10px',
-            borderRadius: '6px',
-            background: clusters && clusters.length > 0 ? 'rgba(var(--rgb-blue-500), 0.15)' : 'rgba(var(--rgb-slate-400), 0.1)',
-            border: `1px solid ${clusters && clusters.length > 0 ? 'rgba(var(--rgb-blue-500), 0.3)' : 'rgba(var(--rgb-slate-400), 0.2)'}`,
-            color: clusters && clusters.length > 0 ? 'var(--color-blue-400)' : 'var(--color-slate-400)'
+            borderRadius: 'var(--radius-sm)',
+            background: clusters && clusters.length > 0 ? 'rgba(var(--rgb-cyan-500), 0.15)' : 'rgba(var(--rgb-slate-400), 0.1)',
+            border: `1px solid ${clusters && clusters.length > 0 ? 'rgba(var(--rgb-cyan-500), 0.3)' : 'rgba(var(--rgb-slate-400), 0.2)'}`,
+            color: clusters && clusters.length > 0 ? 'var(--color-cyan-400)' : 'var(--color-slate-400)'
           }}>
-            {clusters && clusters.length > 0 ? `🛡️ Fleet Scope: ${clusters.length} Cluster(s)` : '🛡️ Fleet Scope: 0 Clusters'}
+            {clusters && clusters.length > 0 ? `Fleet Scope: ${clusters.length} Cluster(s)` : 'Fleet Scope: 0 Clusters'}
           </span>
         </div>
       </div>

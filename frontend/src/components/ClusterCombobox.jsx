@@ -103,14 +103,14 @@ export default function ClusterCombobox({
           background: 'rgba(var(--rgb-slate-900), 0.9)',
           backdropFilter: 'blur(12px)',
           border: `1px solid ${isOpen ? 'var(--color-purple-400)' : 'rgba(var(--rgb-violet-500), 0.35)'}`,
-          borderRadius: '24px',
+          borderRadius: 'var(--radius-lg)',
           padding: '6px 14px',
           color: 'var(--color-white)',
-          fontSize: '0.78rem',
+          fontSize: 'var(--text-xs)',
           fontWeight: 600,
           cursor: 'pointer',
           transition: 'all 0.2s ease',
-          boxShadow: isOpen ? '0 0 15px rgba(var(--rgb-purple-400), 0.35)' : '0 4px 12px rgba(var(--rgb-black), 0.5)',
+          boxShadow: '0 4px 12px rgba(var(--rgb-black), 0.5)',
           whiteSpace: 'nowrap'
         }}
         title="Search & select a cluster"
@@ -132,12 +132,12 @@ export default function ClusterCombobox({
             transform: align === 'top' ? 'translateX(-50%)' : 'none',
             width: '340px',
             maxWidth: '90vw',
-            background: 'rgba(var(--rgb-ink-700), 0.98)',
+            background: 'var(--color-ink-700)',
             backdropFilter: 'blur(24px)',
             border: '1px solid rgba(var(--rgb-violet-500), 0.6)',
-            borderRadius: '16px',
+            borderRadius: 'var(--radius-lg)',
             padding: '12px',
-            boxShadow: '0 20px 45px rgba(var(--rgb-black), 0.9), 0 0 30px rgba(var(--rgb-violet-500), 0.35)',
+            boxShadow: '0 20px 45px rgba(var(--rgb-black), 0.9)',
             zIndex: 999999,
             display: 'flex',
             flexDirection: 'column',
@@ -164,10 +164,10 @@ export default function ClusterCombobox({
                 width: '100%',
                 background: 'var(--color-ink-950)',
                 border: '1px solid rgba(var(--rgb-violet-500), 0.3)',
-                borderRadius: '8px',
+                borderRadius: 'var(--radius-sm)',
                 padding: '7px 28px 7px 32px',
                 color: 'var(--color-white)',
-                fontSize: '0.78rem',
+                fontSize: 'var(--text-xs)',
                 outline: 'none'
               }}
             />
@@ -186,7 +186,7 @@ export default function ClusterCombobox({
           {/* Results List */}
           <div id={listboxId} role="listbox" aria-label="Clusters" style={{ maxHeight: '220px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '3px' }}>
             {filteredClusters.length === 0 ? (
-              <div style={{ padding: '16px', textAlign: 'center', color: 'var(--color-slate-400)', fontSize: '0.75rem' }}>
+              <div style={{ padding: '16px', textAlign: 'center', color: 'var(--color-slate-400)', fontSize: 'var(--text-2xs)' }}>
                 No clusters matching "{search}"
               </div>
             ) : (
@@ -211,7 +211,7 @@ export default function ClusterCombobox({
                       alignItems: 'center',
                       justifyContent: 'space-between',
                       padding: '7px 10px',
-                      borderRadius: '8px',
+                      borderRadius: 'var(--radius-sm)',
                       background: isHighlighted 
                         ? 'rgba(var(--rgb-violet-500), 0.25)' 
                         : (isSelected ? 'rgba(var(--rgb-violet-500), 0.12)' : 'transparent'),
@@ -230,10 +230,10 @@ export default function ClusterCombobox({
                         boxShadow: isCrit ? '0 0 6px var(--color-red-500)' : 'none'
                       }} />
                       <div style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-                        <span style={{ color: 'var(--color-white)', fontSize: '0.78rem', fontWeight: 600, textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }}>
+                        <span style={{ color: 'var(--color-white)', fontSize: 'var(--text-xs)', fontWeight: 600, textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }}>
                           {c.name}
                         </span>
-                        <span style={{ color: 'var(--color-slate-400)', fontSize: '0.66rem' }}>
+                        <span style={{ color: 'var(--color-slate-400)', fontSize: 'var(--text-2xs)' }}>
                           {c.provider || 'Kubernetes'} • {c.ready_nodes || 0}/{c.total_nodes || 0} Nodes • {c.total_pods || 0} Pods
                         </span>
                       </div>
@@ -242,12 +242,12 @@ export default function ClusterCombobox({
                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                       {c.problematic_pods_count > 0 && (
                         <span style={{
-                          fontSize: '0.62rem',
+                          fontSize: 'var(--text-2xs)',
                           background: 'var(--color-red-500)',
                           color: 'var(--color-white)',
                           padding: '1px 5px',
-                          borderRadius: '4px',
-                          fontWeight: 800
+                          borderRadius: 'var(--radius-sm)',
+                          fontWeight: 700
                         }}>
                           {c.problematic_pods_count} crash
                         </span>

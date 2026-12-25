@@ -51,9 +51,9 @@ export default function FleetCompactTable({
 
   return (
     <div style={{
-      background: 'var(--bg-card)',
+      background: 'var(--frame), var(--bg-card)',
       border: '1px solid var(--border-color)',
-      borderRadius: '16px',
+      borderRadius: 'var(--radius-lg)',
       overflow: 'hidden'
     }}>
       {/* Table Triage Toolbar */}
@@ -71,44 +71,44 @@ export default function FleetCompactTable({
           <button
             className={`btn ${statusFilter === 'ALL' ? 'btn-primary' : 'btn-secondary'}`}
             onClick={() => { soundFx.playClick(); setStatusFilter('ALL'); }}
-            style={{ fontSize: '0.75rem', padding: '4px 10px' }}
+            style={{ fontSize: 'var(--text-2xs)', padding: '4px 10px' }}
           >
             All Fleets ({clusters.length})
           </button>
           <button
             className={`btn ${statusFilter === 'CRITICAL' ? 'btn-primary' : 'btn-secondary'}`}
             onClick={() => { soundFx.playClick(); setStatusFilter('CRITICAL'); }}
-            style={{ fontSize: '0.75rem', padding: '4px 10px', borderColor: statusFilter === 'CRITICAL' ? 'var(--color-red-500)' : 'rgba(var(--rgb-red-500), 0.4)', color: 'var(--color-red-300)' }}
+            style={{ fontSize: 'var(--text-2xs)', padding: '4px 10px', borderColor: statusFilter === 'CRITICAL' ? 'var(--color-red-500)' : 'rgba(var(--rgb-red-500), 0.4)', color: 'var(--color-red-300)' }}
           >
-            <span aria-hidden="true">🔴</span> Critical Only ({clusters.filter(c => clusterHealth(c) === 'critical').length})
+            <span className="pulse-dot critical" aria-hidden="true" /> Critical Only ({clusters.filter(c => clusterHealth(c) === 'critical').length})
           </button>
           <button
             className={`btn ${statusFilter === 'WARNING' ? 'btn-primary' : 'btn-secondary'}`}
             onClick={() => { soundFx.playClick(); setStatusFilter('WARNING'); }}
-            style={{ fontSize: '0.75rem', padding: '4px 10px', borderColor: statusFilter === 'WARNING' ? 'var(--color-amber-500)' : 'rgba(var(--rgb-amber-500), 0.4)', color: 'var(--color-amber-200)' }}
+            style={{ fontSize: 'var(--text-2xs)', padding: '4px 10px', borderColor: statusFilter === 'WARNING' ? 'var(--color-amber-500)' : 'rgba(var(--rgb-amber-500), 0.4)', color: 'var(--color-amber-200)' }}
           >
-            <span aria-hidden="true">🟡</span> Warnings ({clusters.filter(c => clusterHealth(c) === 'warning').length})
+            <span className="pulse-dot warning" aria-hidden="true" /> Warnings ({clusters.filter(c => clusterHealth(c) === 'warning').length})
           </button>
           <button
             className={`btn ${statusFilter === 'HEALTHY' ? 'btn-primary' : 'btn-secondary'}`}
             onClick={() => { soundFx.playClick(); setStatusFilter('HEALTHY'); }}
-            style={{ fontSize: '0.75rem', padding: '4px 10px', color: 'var(--color-emerald-200)' }}
+            style={{ fontSize: 'var(--text-2xs)', padding: '4px 10px', color: 'var(--color-emerald-200)' }}
           >
-            <span aria-hidden="true">🟢</span> Healthy ({clusters.filter(c => clusterHealth(c) === 'healthy').length})
+            <span className="pulse-dot healthy" aria-hidden="true" /> Healthy ({clusters.filter(c => clusterHealth(c) === 'healthy').length})
           </button>
           {offlineCount > 0 && (
             <button
               className={`btn ${statusFilter === 'OFFLINE' ? 'btn-primary' : 'btn-secondary'}`}
               onClick={() => { soundFx.playClick(); setStatusFilter('OFFLINE'); }}
-              style={{ fontSize: '0.75rem', padding: '4px 10px', borderColor: statusFilter === 'OFFLINE' ? 'var(--color-slate-500)' : 'rgba(var(--rgb-slate-500), 0.4)', color: 'var(--color-slate-400)' }}
+              style={{ fontSize: 'var(--text-2xs)', padding: '4px 10px', borderColor: statusFilter === 'OFFLINE' ? 'var(--color-slate-500)' : 'rgba(var(--rgb-slate-500), 0.4)', color: 'var(--color-slate-400)' }}
             >
-              <span aria-hidden="true">⚪</span> Offline ({offlineCount})
+              <span className="pulse-dot offline" aria-hidden="true" /> Offline ({offlineCount})
             </button>
           )}
         </div>
 
-        <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-          Showing {filtered.length} of {clusters.length} clusters (Sorted by {sortField} {sortAsc ? '▲' : '▼'})
+        <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--text-muted)' }}>
+          Showing {filtered.length} of {clusters.length} clusters (sorted by {sortField.replace('_', ' ')}, {sortAsc ? 'ascending' : 'descending'})
         </div>
       </div>
 
@@ -189,18 +189,18 @@ export default function FleetCompactTable({
                       {c.overall_status}
                     </span>
                   </td>
-                  <td style={{ color: 'var(--text-muted)', fontSize: '0.8rem' }}>{c.provider}</td>
+                  <td style={{ color: 'var(--text-muted)', fontSize: 'var(--text-xs)' }}>{c.provider}</td>
                   <td style={{ color: isOffline ? 'var(--text-muted)' : (c.ready_nodes === c.total_nodes ? 'var(--color-emerald-500)' : 'var(--color-amber-500)'), fontWeight: 600 }}>
                     {c.ready_nodes} / {c.total_nodes}
                   </td>
                   <td style={{ color: isOffline ? 'var(--text-muted)' : 'var(--color-slate-200)', fontWeight: 600 }}>{c.total_pods}</td>
                   <td>
                     <span style={{
-                      fontWeight: 800,
+                      fontWeight: 700,
                       color: isOffline ? 'var(--text-muted)' : (c.problematic_pods_count > 0 ? 'var(--color-red-500)' : 'var(--color-emerald-500)'),
                       background: (!isOffline && c.problematic_pods_count > 0) ? 'rgba(var(--rgb-red-500), 0.12)' : 'transparent',
                       padding: (!isOffline && c.problematic_pods_count > 0) ? '2px 8px' : '0',
-                      borderRadius: '4px'
+                      borderRadius: 'var(--radius-sm)'
                     }}>
                       {isOffline ? '—' : (c.problematic_pods_count || 0)}
                     </span>
@@ -210,7 +210,7 @@ export default function FleetCompactTable({
                       <button 
                         className="btn btn-primary"
                         onClick={() => { soundFx.playOrbitPing(); if (onSelectCluster) onSelectCluster(c); }}
-                        style={{ padding: '3px 10px', fontSize: '0.75rem' }}
+                        style={{ padding: '3px 10px', fontSize: 'var(--text-2xs)' }}
                       >
                         Inspect
                       </button>
@@ -223,7 +223,7 @@ export default function FleetCompactTable({
                               handleDeleteCluster(c.cluster_id || c.id);
                             }
                           }}
-                          style={{ padding: '3px 6px', fontSize: '0.75rem', borderColor: 'rgba(var(--rgb-red-500), 0.3)', color: 'var(--color-red-300)' }}
+                          style={{ padding: '3px 6px', fontSize: 'var(--text-2xs)', borderColor: 'rgba(var(--rgb-red-500), 0.3)', color: 'var(--color-red-300)' }}
                           title="Disconnect Cluster"
                         >
                           <Trash2 size={12} />

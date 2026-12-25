@@ -250,7 +250,6 @@ export default function TerminalModal({ onClose }) {
         flexDirection: 'column',
         background: 'var(--color-ink-950)',
         border: '1px solid rgba(var(--rgb-violet-500), 0.5)',
-        boxShadow: '0 0 50px rgba(var(--rgb-violet-500), 0.25)',
         padding: '0',
         overflow: 'hidden'
       }}
@@ -273,7 +272,7 @@ export default function TerminalModal({ onClose }) {
               <div style={{ width: '11px', height: '11px', borderRadius: '50%', background: 'var(--color-amber-500)' }} />
               <div style={{ width: '11px', height: '11px', borderRadius: '50%', background: 'var(--color-emerald-500)' }} />
             </div>
-            <span style={{ fontSize: '0.86rem', fontFamily: 'monospace', color: 'var(--color-emerald-200)', fontWeight: 800, marginLeft: '6px' }}>
+            <span style={{ fontSize: 'var(--text-sm)', fontFamily: 'var(--font-mono)', color: 'var(--color-emerald-200)', fontWeight: 700, marginLeft: '6px' }}>
               ZELQORA Fleet Shell
             </span>
           </div>
@@ -285,9 +284,9 @@ export default function TerminalModal({ onClose }) {
             gap: '8px',
             background: 'rgba(var(--rgb-black), 0.4)',
             padding: '4px 12px',
-            borderRadius: '20px',
+            borderRadius: 'var(--radius-lg)',
             border: '1px solid rgba(var(--rgb-white), 0.08)',
-            fontSize: '0.74rem'
+            fontSize: 'var(--text-2xs)'
           }}>
             <div style={{
               width: '8px',
@@ -307,7 +306,7 @@ export default function TerminalModal({ onClose }) {
             <button
               className="btn btn-secondary"
               onClick={copyTerminalOutput}
-              style={{ padding: '4px 10px', fontSize: '0.74rem', display: 'flex', alignItems: 'center', gap: '5px' }}
+              style={{ padding: '4px 10px', fontSize: 'var(--text-2xs)', display: 'flex', alignItems: 'center', gap: '5px' }}
               title="Copy terminal buffer"
             >
               {copied ? <Check size={12} color="var(--color-emerald-400)" /> : <Copy size={12} />}
@@ -320,7 +319,7 @@ export default function TerminalModal({ onClose }) {
                   xtermInstanceRef.current.clear();
                 }
               }}
-              style={{ padding: '4px 8px', fontSize: '0.74rem' }}
+              style={{ padding: '4px 8px', fontSize: 'var(--text-2xs)' }}
               title="Clear terminal buffer"
             >
               <Trash2 size={13} />
@@ -330,18 +329,8 @@ export default function TerminalModal({ onClose }) {
         </div>
 
         {/* Quick SRE Command Pills Ribbon */}
-        <div style={{
-          background: 'rgba(var(--rgb-ink-750), 0.6)',
-          padding: '8px 16px',
-          display: 'flex',
-          gap: '8px',
-          overflowX: 'auto',
-          borderBottom: '1px solid rgba(var(--rgb-white), 0.05)',
-          alignItems: 'center'
-        }}>
-          <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', fontWeight: 700 }}>
-            Live Commands:
-          </span>
+        <div className="zq-shell-commands">
+          <span>Live commands:</span>
           {quickPills.map((pill) => (
             <button
               key={pill}
@@ -352,9 +341,9 @@ export default function TerminalModal({ onClose }) {
                 border: '1px solid rgba(var(--rgb-violet-500), 0.3)',
                 color: 'var(--color-purple-400)',
                 padding: '3px 10px',
-                borderRadius: '5px',
-                fontSize: '0.74rem',
-                fontFamily: 'monospace',
+                borderRadius: 'var(--radius-sm)',
+                fontSize: 'var(--text-2xs)',
+                fontFamily: 'var(--font-mono)',
                 cursor: wsStatus === 'connected' ? 'pointer' : 'not-allowed',
                 whiteSpace: 'nowrap',
                 display: 'flex',

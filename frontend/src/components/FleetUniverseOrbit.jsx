@@ -211,13 +211,13 @@ export default function FleetUniverseOrbit({ clusters, searchQuery, onSelectClus
       {/* Top Left: Controls Overlay Header & Focus Lens Filter Bar */}
       <div style={{ position: 'absolute', top: '16px', left: '20px', zIndex: 10, display: 'flex', flexDirection: 'column', gap: '8px' }}>
         <div>
-          <h3 style={{ fontSize: '1.2rem', fontWeight: 800, color: 'var(--color-white)', fontFamily: 'var(--font-heading)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <h3 style={{ fontSize: 'var(--text-lg)', fontWeight: 700, color: 'var(--color-white)', fontFamily: 'var(--font-heading)', display: 'flex', alignItems: 'center', gap: '8px' }}>
             <span>Fleet Universe</span>
-            <span style={{ fontSize: '0.7rem', background: 'rgba(var(--rgb-violet-500), 0.25)', border: '1px solid rgba(var(--rgb-violet-500), 0.4)', padding: '2px 8px', borderRadius: '12px', color: 'var(--color-purple-400)', fontWeight: 700 }}>
+            <span style={{ fontSize: 'var(--text-2xs)', background: 'rgba(var(--rgb-violet-500), 0.25)', border: '1px solid rgba(var(--rgb-violet-500), 0.4)', padding: '2px 8px', borderRadius: 'var(--radius-lg)', color: 'var(--color-purple-400)', fontWeight: 700 }}>
               {displayClusters.length} Nodes
             </span>
           </h3>
-          <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+          <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
             {hasActiveSearch 
               ? `Search matching ${displayClusters.length} clusters for "${searchQuery}"`
               : `Interactive Fibonacci Starfield (${is3DMode ? '3D WebGL Hologram' : `Zoom: ${Math.round(zoomLevel * 100)}%`})`}
@@ -237,9 +237,9 @@ export default function FleetUniverseOrbit({ clusters, searchQuery, onSelectClus
             style={{
               background: statusFilter === 'ALL' ? 'rgba(var(--rgb-violet-500), 0.35)' : 'rgba(var(--rgb-slate-900), 0.65)',
               border: `1px solid ${statusFilter === 'ALL' ? 'var(--color-purple-400)' : 'rgba(var(--rgb-white), 0.1)'}`,
-              borderRadius: '16px',
+              borderRadius: 'var(--radius-lg)',
               padding: '3px 10px',
-              fontSize: '0.72rem',
+              fontSize: 'var(--text-2xs)',
               fontWeight: 700,
               color: statusFilter === 'ALL' ? 'var(--color-white)' : 'var(--text-muted)',
               cursor: 'pointer',
@@ -258,9 +258,9 @@ export default function FleetUniverseOrbit({ clusters, searchQuery, onSelectClus
               style={{
                 background: statusFilter === 'CRITICAL' ? 'rgba(var(--rgb-red-500), 0.35)' : 'rgba(var(--rgb-slate-900), 0.65)',
                 border: `1px solid ${statusFilter === 'CRITICAL' ? 'var(--color-red-500)' : 'rgba(var(--rgb-red-500), 0.3)'}`,
-                borderRadius: '16px',
+                borderRadius: 'var(--radius-lg)',
                 padding: '3px 10px',
-                fontSize: '0.72rem',
+                fontSize: 'var(--text-2xs)',
                 fontWeight: 700,
                 color: statusFilter === 'CRITICAL' ? 'var(--color-white)' : 'var(--color-red-500)',
                 cursor: 'pointer',
@@ -281,9 +281,9 @@ export default function FleetUniverseOrbit({ clusters, searchQuery, onSelectClus
               style={{
                 background: statusFilter === 'WARNING' ? 'rgba(var(--rgb-amber-500), 0.35)' : 'rgba(var(--rgb-slate-900), 0.65)',
                 border: `1px solid ${statusFilter === 'WARNING' ? 'var(--color-amber-500)' : 'rgba(var(--rgb-amber-500), 0.3)'}`,
-                borderRadius: '16px',
+                borderRadius: 'var(--radius-lg)',
                 padding: '3px 10px',
-                fontSize: '0.72rem',
+                fontSize: 'var(--text-2xs)',
                 fontWeight: 700,
                 color: statusFilter === 'WARNING' ? 'var(--color-white)' : 'var(--color-amber-500)',
                 cursor: 'pointer',
@@ -304,9 +304,9 @@ export default function FleetUniverseOrbit({ clusters, searchQuery, onSelectClus
               style={{
                 background: statusFilter === 'HEALTHY' ? 'rgba(var(--rgb-emerald-500), 0.35)' : 'rgba(var(--rgb-slate-900), 0.65)',
                 border: `1px solid ${statusFilter === 'HEALTHY' ? 'var(--color-emerald-500)' : 'rgba(var(--rgb-emerald-500), 0.3)'}`,
-                borderRadius: '16px',
+                borderRadius: 'var(--radius-lg)',
                 padding: '3px 10px',
-                fontSize: '0.72rem',
+                fontSize: 'var(--text-2xs)',
                 fontWeight: 700,
                 color: statusFilter === 'HEALTHY' ? 'var(--color-white)' : 'var(--color-emerald-500)',
                 cursor: 'pointer',
@@ -327,9 +327,9 @@ export default function FleetUniverseOrbit({ clusters, searchQuery, onSelectClus
               style={{
                 background: statusFilter === 'OFFLINE' ? 'rgba(var(--rgb-slate-500), 0.35)' : 'rgba(var(--rgb-slate-900), 0.65)',
                 border: `1px solid ${statusFilter === 'OFFLINE' ? 'var(--color-slate-400)' : 'rgba(var(--rgb-slate-500), 0.3)'}`,
-                borderRadius: '16px',
+                borderRadius: 'var(--radius-lg)',
                 padding: '3px 10px',
-                fontSize: '0.72rem',
+                fontSize: 'var(--text-2xs)',
                 fontWeight: 700,
                 color: statusFilter === 'OFFLINE' ? 'var(--color-white)' : 'var(--color-slate-400)',
                 cursor: 'pointer',
@@ -351,17 +351,17 @@ export default function FleetUniverseOrbit({ clusters, searchQuery, onSelectClus
         <button 
           className="btn btn-primary"
           onClick={() => { soundFx.playClick(); setIs3DMode(!is3DMode); }}
-          style={{ padding: '6px 12px', fontSize: '0.78rem', background: is3DMode ? 'linear-gradient(135deg, var(--color-cyan-500), var(--color-blue-500))' : 'linear-gradient(135deg, var(--color-violet-500), var(--color-cyan-500))' }}
+          style={{ padding: '6px 12px', fontSize: 'var(--text-xs)' }}
           title="Toggle 2D Orbit / 3D Starfield"
         >
           {is3DMode ? <Orbit size={14} /> : <Sparkles size={14} />}
-          <span>{is3DMode ? '2D Orbit' : <><span aria-hidden="true">🚀</span> 3D Starfield</>}</span>
+          <span>{is3DMode ? '2D Orbit' : '3D Starfield'}</span>
         </button>
 
         <button 
           className="btn btn-secondary" 
           onClick={handleResetView} 
-          style={{ padding: '6px 10px', fontSize: '0.75rem', borderRadius: '8px', display: 'flex', alignItems: 'center', gap: '4px' }} 
+          style={{ padding: '6px 10px', fontSize: 'var(--text-2xs)', borderRadius: 'var(--radius-sm)', display: 'flex', alignItems: 'center', gap: '4px' }} 
           title="Reset Camera, Filter & Zoom"
         >
           <RotateCcw size={14} />
@@ -370,12 +370,12 @@ export default function FleetUniverseOrbit({ clusters, searchQuery, onSelectClus
 
         {!is3DMode && (
           <>
-            <button className="btn btn-secondary" onClick={handleZoomIn} style={{ padding: '8px', borderRadius: '8px' }} title="Zoom In (+25%)"><ZoomIn size={16} /></button>
-            <button className="btn btn-secondary" onClick={handleZoomOut} style={{ padding: '8px', borderRadius: '8px' }} title="Zoom Out (-25%)"><ZoomOut size={16} /></button>
+            <button className="btn btn-secondary" onClick={handleZoomIn} style={{ padding: '8px', borderRadius: 'var(--radius-sm)' }} title="Zoom In (+25%)"><ZoomIn size={16} /></button>
+            <button className="btn btn-secondary" onClick={handleZoomOut} style={{ padding: '8px', borderRadius: 'var(--radius-sm)' }} title="Zoom Out (-25%)"><ZoomOut size={16} /></button>
           </>
         )}
 
-        <button className="btn btn-secondary" onClick={toggleFullscreen} style={{ padding: '8px', borderRadius: '8px' }} title="Toggle Fullscreen">
+        <button className="btn btn-secondary" onClick={toggleFullscreen} style={{ padding: '8px', borderRadius: 'var(--radius-sm)' }} title="Toggle Fullscreen">
           {isFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
         </button>
       </div>
@@ -395,8 +395,8 @@ export default function FleetUniverseOrbit({ clusters, searchQuery, onSelectClus
           textAlign: 'center'
         }}>
           <Filter size={40} color="var(--accent-purple)" />
-          <h4 style={{ fontSize: '1.1rem', color: 'var(--color-white)' }}>No Clusters in Filter View</h4>
-          <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', maxWidth: '380px' }}>
+          <h4 style={{ fontSize: 'var(--text-lg)', color: 'var(--color-white)' }}>No Clusters in Filter View</h4>
+          <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', maxWidth: '380px' }}>
             {hasActiveSearch 
               ? `No clusters match the query "${searchQuery}".`
               : `No clusters currently in ${statusFilter} state.`}
@@ -404,7 +404,7 @@ export default function FleetUniverseOrbit({ clusters, searchQuery, onSelectClus
           <button 
             className="btn btn-secondary" 
             onClick={handleResetView}
-            style={{ fontSize: '0.8rem', padding: '6px 14px' }}
+            style={{ fontSize: 'var(--text-xs)', padding: '6px 14px' }}
           >
             Show All Clusters
           </button>
@@ -434,7 +434,7 @@ export default function FleetUniverseOrbit({ clusters, searchQuery, onSelectClus
                 y1={`${c.y}%`} 
                 x2="50%" 
                 y2="50%" 
-                stroke={c.isMatch ? 'var(--color-sky-400)' : (c.isOffline ? 'rgba(var(--rgb-slate-500), 0.25)' : c.color)} 
+                stroke={c.isMatch ? 'var(--color-cyan-400)' : (c.isOffline ? 'rgba(var(--rgb-slate-500), 0.25)' : c.color)} 
                 strokeWidth={c.isMatch ? "2" : (c.isOffline ? "0.6" : (c.isCritical ? "1.8" : "0.8"))} 
                 strokeOpacity={c.isMatch ? "0.8" : (c.isOffline ? "0.2" : (c.isCritical ? "0.7" : "0.25"))} 
                 strokeDasharray={c.isOffline ? "2 6" : (c.isCritical ? "none" : "4 6")} 
@@ -452,7 +452,7 @@ export default function FleetUniverseOrbit({ clusters, searchQuery, onSelectClus
                 <stop offset="0%" stopColor="var(--color-white)" stopOpacity="1" />
                 <stop offset="30%" stopColor="var(--color-purple-400)" stopOpacity="1" />
                 <stop offset="70%" stopColor="var(--color-violet-500)" stopOpacity="0.8" />
-                <stop offset="100%" stopColor="var(--color-blue-500)" stopOpacity="0" />
+                <stop offset="100%" stopColor="var(--color-cyan-500)" stopOpacity="0" />
               </radialGradient>
             </defs>
             <circle cx="50%" cy="50%" r="35" fill="url(#coreGlow)" style={{ filter: 'drop-shadow(0 0 25px var(--color-violet-500))' }} />
@@ -496,12 +496,12 @@ export default function FleetUniverseOrbit({ clusters, searchQuery, onSelectClus
                     ? 'none'
                     : (c.isCritical 
                         ? `0 0 20px var(--color-red-500), 0 0 40px rgba(var(--rgb-red-500), 0.7)`
-                        : (c.isMatch ? `0 0 25px var(--color-sky-400)` : `0 0 14px ${c.color}`)),
+                        : (c.isMatch ? `0 0 25px var(--color-cyan-400)` : `0 0 14px ${c.color}`)),
                   border: isKeyboardSelected 
                     ? '2px solid var(--color-purple-400)' 
                     : (c.isOffline
                         ? '1px solid rgba(var(--rgb-slate-400), 0.4)'
-                        : (c.isCritical ? '2px solid var(--color-white)' : (c.isMatch ? '2px solid var(--color-sky-400)' : '1.5px solid rgba(var(--rgb-white), 0.9)'))),
+                        : (c.isCritical ? '2px solid var(--color-white)' : (c.isMatch ? '2px solid var(--color-cyan-400)' : '1.5px solid rgba(var(--rgb-white), 0.9)'))),
                   animation: (c.isCritical && !c.isOffline) ? 'pulseGlow 1.5s infinite' : 'none'
                 }} />
 
@@ -514,15 +514,15 @@ export default function FleetUniverseOrbit({ clusters, searchQuery, onSelectClus
                           ? 'rgba(var(--rgb-slate-900), 0.85)'
                           : (c.isCritical 
                               ? 'rgba(var(--rgb-red-500), 0.3)' 
-                              : (c.isMatch ? 'rgba(var(--rgb-sky-500), 0.3)' : 'rgba(var(--rgb-slate-900), 0.88)'))),
+                              : (c.isMatch ? 'rgba(var(--rgb-cyan-500), 0.3)' : 'rgba(var(--rgb-slate-900), 0.88)'))),
                     border: isKeyboardSelected 
                       ? '1px solid var(--color-purple-400)' 
                       : (c.isOffline
                           ? '1px solid rgba(var(--rgb-slate-500), 0.3)'
-                          : (c.isCritical ? '1px solid var(--color-red-500)' : (c.isMatch ? '1px solid var(--color-sky-400)' : '1px solid var(--border-color)'))),
+                          : (c.isCritical ? '1px solid var(--color-red-500)' : (c.isMatch ? '1px solid var(--color-cyan-400)' : '1px solid var(--border-color)'))),
                     padding: '3px 8px',
-                    borderRadius: '6px',
-                    fontSize: '0.72rem',
+                    borderRadius: 'var(--radius-sm)',
+                    fontSize: 'var(--text-2xs)',
                     fontWeight: 700,
                     color: 'var(--color-white)',
                     display: 'flex',
@@ -537,18 +537,18 @@ export default function FleetUniverseOrbit({ clusters, searchQuery, onSelectClus
                       {c.isCritical && <AlertTriangle size={11} color="var(--color-red-500)" />}
                       <span>{c.name}</span>
                       {c.isOffline && (
-                        <span style={{ color: 'var(--color-slate-400)', fontSize: '0.65rem', fontWeight: 600 }}>
+                        <span style={{ color: 'var(--color-slate-400)', fontSize: 'var(--text-2xs)', fontWeight: 600 }}>
                           (Offline)
                         </span>
                       )}
                       {!c.isOffline && c.problematic_pods_count > 0 && (
-                        <span style={{ color: 'var(--color-red-500)', fontSize: '0.68rem', fontWeight: 800 }}>
+                        <span style={{ color: 'var(--color-red-500)', fontSize: 'var(--text-2xs)', fontWeight: 700 }}>
                           ({c.problematic_pods_count} crash)
                         </span>
                       )}
                     </div>
                     {c.provider && (
-                      <div style={{ fontSize: '0.62rem', color: 'var(--color-slate-400)', fontWeight: 500 }}>
+                      <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--color-slate-400)', fontWeight: 500 }}>
                         {c.provider}
                       </div>
                     )}

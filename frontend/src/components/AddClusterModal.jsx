@@ -251,9 +251,9 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
               <div style={{
                 background: 'rgba(var(--rgb-amber-500), 0.12)',
                 border: '1px solid rgba(var(--rgb-amber-500), 0.4)',
-                borderRadius: '10px',
+                borderRadius: 'var(--radius-sm)',
                 padding: '12px 14px',
-                fontSize: '0.82rem',
+                fontSize: 'var(--text-xs)',
                 color: 'var(--color-amber-200)'
               }}>
                 <strong>Save Your One-Time Agent Token (`{cid}`):</strong> This plaintext token is shown only once and stored as an irreversible SHA-256 hash.
@@ -261,7 +261,7 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
                   marginTop: '8px',
                   background: 'rgba(var(--rgb-black), 0.55)',
                   border: '1px solid var(--border-color)',
-                  borderRadius: '8px',
+                  borderRadius: 'var(--radius-sm)',
                   padding: '8px 10px',
                   display: 'flex',
                   justifyContent: 'space-between',
@@ -273,7 +273,7 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
                   <button
                     type="button"
                     className="btn btn-secondary"
-                    style={{ padding: '4px 10px', fontSize: '0.75rem', flexShrink: 0 }}
+                    style={{ padding: '4px 10px', fontSize: 'var(--text-2xs)', flexShrink: 0 }}
                     onClick={() => copyText(tok, 'token')}
                   >
                     {copiedKey === 'token' ? <Check size={12} color="var(--color-emerald-400)" /> : <Copy size={12} />}
@@ -373,17 +373,17 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
               </div>
 
               <div style={{
-                background: isConnected ? 'rgba(var(--rgb-emerald-500), 0.14)' : 'rgba(var(--rgb-blue-500), 0.12)',
-                border: `1px solid ${isConnected ? 'var(--color-emerald-500)' : 'rgba(var(--rgb-blue-500), 0.35)'}`,
-                borderRadius: '10px',
+                background: isConnected ? 'rgba(var(--rgb-emerald-500), 0.14)' : 'rgba(var(--rgb-cyan-500), 0.12)',
+                border: `1px solid ${isConnected ? 'var(--color-emerald-500)' : 'rgba(var(--rgb-cyan-500), 0.35)'}`,
+                borderRadius: 'var(--radius-sm)',
                 padding: '12px 14px',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
                 gap: '12px',
-                fontSize: '0.82rem'
+                fontSize: 'var(--text-xs)'
               }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: isConnected ? 'var(--color-emerald-300)' : 'var(--color-blue-300)', fontWeight: 600 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: isConnected ? 'var(--color-emerald-300)' : 'var(--color-cyan-300)', fontWeight: 600 }}>
                   {isConnected ? <CheckCircle size={16} color="var(--color-emerald-500)" /> : <RefreshCw size={15} className="spin" />}
                   <span>
                     {isConnected
@@ -408,7 +408,7 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
           gap: '8px',
           background: 'rgba(var(--rgb-slate-900), 0.6)',
           padding: '6px',
-          borderRadius: '10px',
+          borderRadius: 'var(--radius-sm)',
           border: '1px solid var(--border-color)',
           marginBottom: '20px'
         }}>
@@ -417,14 +417,14 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
             type="button"
             onClick={() => { setActiveTab('direct'); setValidationResult(null); setSubmitError(null); }}
             style={{
-              background: activeTab === 'direct' ? 'linear-gradient(135deg, rgba(var(--rgb-cyan-500), 0.25), rgba(var(--rgb-blue-500), 0.25))' : 'transparent',
+              background: activeTab === 'direct' ? 'rgba(var(--rgb-cyan-500), 0.25)' : 'transparent',
               border: activeTab === 'direct' ? '1px solid var(--accent-cyan)' : '1px solid transparent',
               color: activeTab === 'direct' ? 'var(--color-white)' : 'var(--text-muted)',
               padding: '10px 14px',
-              borderRadius: '8px',
+              borderRadius: 'var(--radius-sm)',
               cursor: 'pointer',
               fontWeight: 600,
-              fontSize: '0.85rem',
+              fontSize: 'var(--text-sm)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -440,14 +440,14 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
             type="button"
             onClick={() => { setActiveTab('agent'); setValidationResult(null); setSubmitError(null); }}
             style={{
-              background: activeTab === 'agent' ? 'linear-gradient(135deg, rgba(var(--rgb-purple-500), 0.25), rgba(var(--rgb-pink-500), 0.25))' : 'transparent',
+              background: activeTab === 'agent' ? 'rgba(var(--rgb-purple-500), 0.25)' : 'transparent',
               border: activeTab === 'agent' ? '1px solid var(--accent-purple)' : '1px solid transparent',
               color: activeTab === 'agent' ? 'var(--color-white)' : 'var(--text-muted)',
               padding: '10px 14px',
-              borderRadius: '8px',
+              borderRadius: 'var(--radius-sm)',
               cursor: 'pointer',
               fontWeight: 600,
-              fontSize: '0.85rem',
+              fontSize: 'var(--text-sm)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -469,14 +469,14 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
               }
             }}
             style={{
-              background: activeTab === 'demo' ? 'linear-gradient(135deg, rgba(var(--rgb-green-500), 0.25), rgba(var(--rgb-emerald-500), 0.25))' : 'transparent',
+              background: activeTab === 'demo' ? 'rgba(var(--rgb-green-500), 0.25)' : 'transparent',
               border: activeTab === 'demo' ? '1px solid var(--accent-green)' : '1px solid transparent',
               color: activeTab === 'demo' ? 'var(--color-white)' : 'var(--text-muted)',
               padding: '10px 14px',
-              borderRadius: '8px',
+              borderRadius: 'var(--radius-sm)',
               cursor: 'pointer',
               fontWeight: 600,
-              fontSize: '0.85rem',
+              fontSize: 'var(--text-sm)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -493,12 +493,12 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
           <div style={{
             background: 'rgba(var(--rgb-violet-500), 0.08)',
             border: '1px solid rgba(var(--rgb-violet-500), 0.3)',
-            borderRadius: '12px',
+            borderRadius: 'var(--radius-lg)',
             padding: '12px',
             marginBottom: '16px'
           }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem', fontWeight: 700, color: 'var(--accent-purple-text)' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--text-xs)', fontWeight: 700, color: 'var(--accent-purple-text)' }}>
                 <Sparkles size={15} />
                 <span>Discovered Local Kube Contexts ({discoveredClusters.length})</span>
               </div>
@@ -522,8 +522,8 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
                     border: `1px solid ${name === ctx.context_name ? 'var(--accent-purple)' : 'var(--border-color)'}`,
                     color: 'var(--color-white)',
                     padding: '5px 10px',
-                    borderRadius: '6px',
-                    fontSize: '0.75rem',
+                    borderRadius: 'var(--radius-sm)',
+                    fontSize: 'var(--text-2xs)',
                     cursor: 'pointer',
                     display: 'flex',
                     alignItems: 'center',
@@ -586,8 +586,8 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
                     border: '1px solid var(--accent-cyan)',
                     color: 'var(--accent-cyan)',
                     padding: '4px 10px',
-                    borderRadius: '6px',
-                    fontSize: '0.75rem',
+                    borderRadius: 'var(--radius-sm)',
+                    fontSize: 'var(--text-2xs)',
                     fontWeight: 600,
                     cursor: kubeconfigContent.trim() ? 'pointer' : 'not-allowed',
                     display: 'flex',
@@ -627,10 +627,10 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
                 <div style={{
                   marginTop: '10px',
                   padding: '12px',
-                  borderRadius: '8px',
+                  borderRadius: 'var(--radius-sm)',
                   background: validationResult.ok ? 'rgba(var(--rgb-green-500), 0.1)' : 'rgba(var(--rgb-red-500), 0.1)',
                   border: `1px solid ${validationResult.ok ? 'rgba(var(--rgb-green-500), 0.4)' : 'rgba(var(--rgb-red-500), 0.4)'}`,
-                  fontSize: '0.82rem'
+                  fontSize: 'var(--text-xs)'
                 }}>
                   {validationResult.ok ? (
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--color-green-400)' }}>
@@ -647,8 +647,8 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
                       </div>
                       <div style={{ marginLeft: '24px', color: 'var(--text-secondary)' }}>{validationResult.error}</div>
                       {validationResult.suggestion && (
-                        <div style={{ marginLeft: '24px', color: 'var(--color-yellow-300)', fontSize: '0.78rem', marginTop: '2px' }}>
-                          <span aria-hidden="true">💡</span> <em>{validationResult.suggestion}</em>
+                        <div style={{ marginLeft: '24px', color: 'var(--color-yellow-300)', fontSize: 'var(--text-xs)', marginTop: '2px' }}>
+                          <em>{validationResult.suggestion}</em>
                         </div>
                       )}
                     </div>
@@ -663,29 +663,29 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
             <div style={{
               background: 'rgba(var(--rgb-slate-900), 0.8)',
               border: '1px solid rgba(var(--rgb-purple-500), 0.3)',
-              borderRadius: '10px',
+              borderRadius: 'var(--radius-sm)',
               padding: '14px',
               marginBottom: '16px'
             }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--accent-purple-text)', fontWeight: 700, fontSize: '0.88rem', marginBottom: '8px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--accent-purple-text)', fontWeight: 700, fontSize: 'var(--text-sm)', marginBottom: '8px' }}>
                 <Terminal size={18} />
                 <span>Zero-Config Outbound Push Agent</span>
               </div>
-              <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '12px', lineHeight: 1.5 }}>
+              <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)', marginBottom: '12px', lineHeight: 1.5 }}>
                 Ideal for <strong>Killercoda, Private VNets, Bare-Metal, or Behind Firewalls</strong> where your Zelqora server cannot establish direct inbound connections.
               </p>
 
               <div style={{
                 background: 'rgba(var(--rgb-black), 0.6)',
                 border: '1px solid var(--border-color)',
-                borderRadius: '8px',
+                borderRadius: 'var(--radius-sm)',
                 padding: '10px 12px',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
-                fontFamily: 'monospace',
-                fontSize: '0.8rem',
-                color: 'var(--color-sky-400)'
+                fontFamily: 'var(--font-mono)',
+                fontSize: 'var(--text-xs)',
+                color: 'var(--color-cyan-400)'
               }}>
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{agentPreviewCommand}</span>
                 <button
@@ -696,12 +696,12 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
                     border: `1px solid ${copiedKey === 'preview' ? 'var(--accent-green)' : 'var(--border-color)'}`,
                     color: copiedKey === 'preview' ? 'var(--accent-green)' : 'var(--color-white)',
                     padding: '4px 8px',
-                    borderRadius: '6px',
+                    borderRadius: 'var(--radius-sm)',
                     cursor: 'pointer',
                     display: 'flex',
                     alignItems: 'center',
                     gap: '4px',
-                    fontSize: '0.75rem'
+                    fontSize: 'var(--text-2xs)'
                   }}
                 >
                   {copiedKey === 'preview' ? <Check size={12} /> : <Copy size={12} />}
@@ -709,8 +709,8 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
                 </button>
               </div>
 
-              <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '8px' }}>
-                <span aria-hidden="true">✨</span> As soon as you run the command inside your cluster, Zelqora will auto-stream live node and pod metrics to your dashboard in real-time.
+              <p style={{ fontSize: 'var(--text-2xs)', color: 'var(--text-muted)', marginTop: '8px' }}>
+                As soon as you run the command inside your cluster, Zelqora will auto-stream live node and pod metrics to your dashboard in real-time.
               </p>
             </div>
           )}
@@ -720,15 +720,15 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
             <div style={{
               background: 'rgba(var(--rgb-green-500), 0.08)',
               border: '1px solid rgba(var(--rgb-green-500), 0.3)',
-              borderRadius: '10px',
+              borderRadius: 'var(--radius-sm)',
               padding: '14px',
               marginBottom: '16px'
             }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--accent-green)', fontWeight: 700, fontSize: '0.88rem', marginBottom: '6px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--accent-green)', fontWeight: 700, fontSize: 'var(--text-sm)', marginBottom: '6px' }}>
                 <Sparkles size={18} />
                 <span>Simulated Sandbox Environment</span>
               </div>
-              <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+              <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
                 Creates an interactive simulated cluster card with live node health metrics, real-time simulated pod crash loops, and AI root-cause diagnostics without requiring any real cloud credentials.
               </p>
             </div>
@@ -739,11 +739,11 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
             <div style={{
               marginBottom: '16px',
               padding: '10px 12px',
-              borderRadius: '8px',
+              borderRadius: 'var(--radius-sm)',
               background: 'rgba(var(--rgb-red-500), 0.15)',
               border: '1px solid var(--accent-red)',
               color: 'var(--color-red-400)',
-              fontSize: '0.82rem',
+              fontSize: 'var(--text-xs)',
               display: 'flex',
               alignItems: 'center',
               gap: '8px'
@@ -758,9 +758,9 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
               <button 
                 type="button" 
                 onClick={() => { onClose(); onOpenDocs(); }}
-                style={{ background: 'transparent', border: 'none', color: 'var(--color-purple-400)', fontSize: '0.82rem', cursor: 'pointer', textDecoration: 'underline' }}
+                style={{ background: 'transparent', border: 'none', color: 'var(--color-purple-400)', fontSize: 'var(--text-xs)', cursor: 'pointer', textDecoration: 'underline' }}
               >
-                <span aria-hidden="true">📖</span> View Agent & RBAC Docs
+                View Agent & RBAC Docs
               </button>
             ) : <div />}
 

@@ -138,11 +138,11 @@ export default function CostRadarModal({ onClose }) {
       ariaLabelledBy="cost-radar-modal-title"
       headerContent={(
         <div>
-          <h2 id="cost-radar-modal-title" style={{ fontSize: '1.4rem', display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <h2 id="cost-radar-modal-title" style={{ fontSize: 'var(--text-xl)', display: 'flex', alignItems: 'center', gap: '10px' }}>
             <DollarSign color="var(--color-amber-500)" size={24} />
             ZELQORA Cost Leak & Idle Resource Radar
           </h2>
-          <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginTop: '4px' }}>
+          <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', marginTop: '4px' }}>
             Live AWS Price List, Azure Retail Prices & GCP Cloud Billing lookups with automatic FinOps right-sizing
           </p>
         </div>
@@ -152,7 +152,7 @@ export default function CostRadarModal({ onClose }) {
           <button
             type="button"
             className="btn btn-secondary"
-            style={{ padding: '6px 10px', fontSize: '0.78rem' }}
+            style={{ padding: '6px 10px', fontSize: 'var(--text-xs)' }}
             onClick={() => setShowConfig((prev) => !prev)}
           >
             <Settings size={14} /> Cloud Pricing APIs
@@ -160,7 +160,7 @@ export default function CostRadarModal({ onClose }) {
           <button
             type="button"
             className="btn btn-secondary"
-            style={{ padding: '6px 10px', fontSize: '0.78rem' }}
+            style={{ padding: '6px 10px', fontSize: 'var(--text-xs)' }}
             onClick={handleRefreshLiveRates}
             disabled={refreshing}
           >
@@ -176,7 +176,7 @@ export default function CostRadarModal({ onClose }) {
             style={{
               background: 'rgba(var(--rgb-slate-900), 0.9)',
               border: '1px solid rgba(var(--rgb-amber-500), 0.35)',
-              borderRadius: '12px',
+              borderRadius: 'var(--radius-lg)',
               padding: '14px 16px',
               marginBottom: '18px',
               display: 'grid',
@@ -185,15 +185,15 @@ export default function CostRadarModal({ onClose }) {
             }}
           >
             <div style={{ gridColumn: 'span 3', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <strong style={{ fontSize: '0.88rem', color: 'var(--color-amber-300)' }}>Live Cloud Pricing API Connectors</strong>
-              <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem' }}>
+              <strong style={{ fontSize: 'var(--text-sm)', color: 'var(--color-amber-300)' }}>Live Cloud Pricing API Connectors</strong>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: 'var(--text-xs)' }}>
                 <input type="checkbox" checked={liveEnabled} onChange={(e) => setLiveEnabled(e.target.checked)} />
                 <span>Enable Live Cloud Pricing Lookups (6h cache)</span>
               </label>
             </div>
 
             <div>
-              <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.8rem', marginBottom: '6px' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: 'var(--text-xs)', marginBottom: '6px' }}>
                 <input type="checkbox" checked={azureEnabled} onChange={(e) => setAzureEnabled(e.target.checked)} />
                 <span>Azure Retail API (Keyless)</span>
               </label>
@@ -207,7 +207,7 @@ export default function CostRadarModal({ onClose }) {
             </div>
 
             <div>
-              <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.8rem', marginBottom: '6px' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: 'var(--text-xs)', marginBottom: '6px' }}>
                 <input type="checkbox" checked={awsEnabled} onChange={(e) => setAwsEnabled(e.target.checked)} />
                 <span>AWS Price List API (SigV4)</span>
               </label>
@@ -237,7 +237,7 @@ export default function CostRadarModal({ onClose }) {
             </div>
 
             <div>
-              <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.8rem', marginBottom: '6px' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: 'var(--text-xs)', marginBottom: '6px' }}>
                 <input type="checkbox" checked={gcpEnabled} onChange={(e) => setGcpEnabled(e.target.checked)} />
                 <span>GCP Cloud Billing API</span>
               </label>
@@ -259,7 +259,7 @@ export default function CostRadarModal({ onClose }) {
             </div>
 
             <div style={{ gridColumn: 'span 3', borderTop: '1px solid rgba(var(--rgb-white), 0.08)', paddingTop: '10px', display: 'grid', gridTemplateColumns: '1fr 1.5fr 1fr', gap: '10px', alignItems: 'center' }}>
-              <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.8rem' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: 'var(--text-xs)' }}>
                 <input type="checkbox" checked={opencostEnabled} onChange={(e) => setOpencostEnabled(e.target.checked)} />
                 <span>OpenCost / Custom FinOps API</span>
               </label>
@@ -284,7 +284,7 @@ export default function CostRadarModal({ onClose }) {
                 {savingCfg ? 'Saving...' : 'Save Pricing Config'}
               </button>
               {cfgMsg && (
-                <span style={{ fontSize: '0.82rem', color: cfgMsg.ok ? 'var(--color-emerald-400)' : 'var(--color-red-300)' }}>{cfgMsg.text}</span>
+                <span style={{ fontSize: 'var(--text-xs)', color: cfgMsg.ok ? 'var(--color-emerald-400)' : 'var(--color-red-300)' }}>{cfgMsg.text}</span>
               )}
             </div>
           </form>
@@ -296,9 +296,9 @@ export default function CostRadarModal({ onClose }) {
           <div>
             {/* Total Waste Card */}
             <div style={{
-              background: 'linear-gradient(135deg, rgba(var(--rgb-amber-500), 0.15), rgba(var(--rgb-red-500), 0.15))',
+              background: 'rgba(var(--rgb-amber-500), 0.15)',
               border: '1px solid rgba(var(--rgb-amber-500), 0.3)',
-              borderRadius: '12px',
+              borderRadius: 'var(--radius-lg)',
               padding: '20px 24px',
               display: 'flex',
               justifyContent: 'space-between',
@@ -306,13 +306,13 @@ export default function CostRadarModal({ onClose }) {
               marginBottom: '16px'
             }}>
               <div>
-                <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                <span style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                   Total Estimated Cloud Waste
                 </span>
-                <div style={{ fontSize: '2.4rem', fontWeight: 800, color: 'var(--color-amber-500)', fontFamily: 'var(--font-heading)' }}>
+                <div style={{ fontSize: 'var(--text-3xl)', fontWeight: 700, color: 'var(--color-amber-500)', fontFamily: 'var(--font-heading)' }}>
                   ${report.total_monthly_waste_usd} / month
                 </div>
-                <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+                <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--text-muted)', marginTop: '2px' }}>
                   Pricing Source: <code>{report.pricing_source || 'CLOUD_LIST_RATES'}</code>
                   {report.last_refreshed_at && (
                     <span> • Last refreshed: <code>{report.last_refreshed_at}</code></span>
@@ -320,7 +320,7 @@ export default function CostRadarModal({ onClose }) {
                 </div>
               </div>
               <div style={{ textAlign: 'right' }}>
-                <span className="badge badge-warning" style={{ fontSize: '0.9rem' }}>
+                <span className="badge badge-warning" style={{ fontSize: 'var(--text-base)' }}>
                   {report.total_leaks_found} Resource Leaks Detected
                 </span>
               </div>
@@ -337,14 +337,14 @@ export default function CostRadarModal({ onClose }) {
                       style={{
                         background: 'rgba(var(--rgb-black), 0.28)',
                         border: '1px solid var(--border-color)',
-                        borderRadius: '10px',
+                        borderRadius: 'var(--radius-sm)',
                         padding: '10px 12px',
-                        fontSize: '0.78rem',
+                        fontSize: 'var(--text-xs)',
                       }}
                     >
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
                         <strong>{entry.label}</strong>
-                        <span style={{ color: isLive ? 'var(--color-emerald-400)' : 'var(--color-slate-400)', fontWeight: 700, fontSize: '0.7rem' }}>
+                        <span style={{ color: isLive ? 'var(--color-emerald-400)' : 'var(--color-slate-400)', fontWeight: 700, fontSize: 'var(--text-2xs)' }}>
                           {isLive ? 'LIVE API' : 'LIST RATE'}
                         </span>
                       </div>
@@ -358,11 +358,11 @@ export default function CostRadarModal({ onClose }) {
             )}
 
             {orphanedPvcs.length > 0 && (
-              <div style={{ background: 'rgba(var(--rgb-red-500), 0.08)', border: '1px solid rgba(var(--rgb-red-500), 0.3)', borderRadius: '10px', padding: '12px 14px', marginBottom: '16px', fontSize: '0.8rem' }}>
+              <div style={{ background: 'rgba(var(--rgb-red-500), 0.08)', border: '1px solid rgba(var(--rgb-red-500), 0.3)', borderRadius: 'var(--radius-sm)', padding: '12px 14px', marginBottom: '16px', fontSize: 'var(--text-xs)' }}>
                 <strong style={{ color: 'var(--color-red-300)' }}>Orphaned PersistentVolumeClaims ({orphanedPvcs.length}):</strong>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '8px' }}>
                   {orphanedPvcs.map((pvc, idx) => (
-                    <span key={idx} className="badge badge-critical" style={{ fontFamily: 'var(--font-mono)', fontSize: '0.73rem' }}>
+                    <span key={idx} className="badge badge-critical" style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--text-2xs)' }}>
                       {pvc.cluster_name}: {pvc.namespace}/{pvc.name} ({pvc.capacity_gb}Gi • ${pvc.monthly_waste_usd}/mo)
                     </span>
                   ))}
@@ -392,15 +392,15 @@ export default function CostRadarModal({ onClose }) {
                   <tr key={leak.id}>
                     <td>
                       <div style={{ fontWeight: 600, color: 'var(--color-slate-50)' }}>{leak.resource_name}</div>
-                      <span style={{ fontSize: '0.78rem', color: 'var(--color-amber-500)' }}>{leak.resource_type}</span>
+                      <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-amber-500)' }}>{leak.resource_type}</span>
                     </td>
                     <td>{leak.cluster_name}</td>
                     <td style={{ color: 'var(--color-red-500)', fontWeight: 700 }}>${leak.monthly_waste_usd} / mo</td>
                     <td>
-                      <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginBottom: '4px' }}>
+                      <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)', marginBottom: '4px' }}>
                         {leak.recommendation}
                       </div>
-                      <code style={{ background: 'rgba(var(--rgb-black), 0.5)', padding: '4px 8px', borderRadius: '4px', fontSize: '0.78rem', color: 'var(--color-emerald-200)', display: 'block' }}>
+                      <code style={{ background: 'rgba(var(--rgb-black), 0.5)', padding: '4px 8px', borderRadius: 'var(--radius-sm)', fontSize: 'var(--text-xs)', color: 'var(--color-emerald-200)', display: 'block' }}>
                         {leak.kubectl_cleanup_cmd}
                       </code>
                     </td>

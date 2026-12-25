@@ -132,9 +132,9 @@ def execute_sre_command(
         issue_count = len(telemetry_issues) if telemetry_issues else (target_c.problematic_pods_count if target_c else 0)
         is_offline = bool(target_c and target_c.overall_status == "Offline")
         status_color = (
-            "⚫ OFFLINE (Dormant)"
+            "OFFLINE (Dormant)"
             if is_offline
-            else ("🟢 HEALTHY" if issue_count == 0 and ready_n == total_n else f"🔴 DEGRADED ({issue_count} Incidents Active)")
+            else ("HEALTHY" if issue_count == 0 and ready_n == total_n else f"DEGRADED ({issue_count} Incidents Active)")
         )
 
         # Compute real CPU & Memory utilization from telemetry namespaces and node capacities
@@ -196,7 +196,7 @@ def execute_sre_command(
 
         diag_output = (
             f"================================================================================\n"
-            f"🔍 ZELQORA AUTONOMOUS SRE DEEP DIAGNOSTIC SCAN REPORT\n"
+            f"ZELQORA AUTONOMOUS SRE DEEP DIAGNOSTIC SCAN REPORT\n"
             f"Target Cluster:     {target_name} ({provider_name})\n"
             f"Audit Timestamp:    {time.strftime('%Y-%m-%d %H:%M:%S UTC')}\n"
             f"Fleet Status:       {status_color}\n"
@@ -208,7 +208,7 @@ def execute_sre_command(
             f"[TEST 5/6] Incident & Remediation Queue Health ......... [{t5_pass}] ({active_db_incs} active, {resolved_db_incs} resolved in DB)\n"
             f"[TEST 6/6] Rolling Restart Node Capacity ............... [{t6_pass}] ({ready_n} Ready node(s) available for replacement pods)\n"
             f"--------------------------------------------------------------------------------\n"
-            f"🤖 AI SRE RECOMMENDATION:\n"
+            f"AI SRE RECOMMENDATION:\n"
             f"{ai_rec}\n"
             f"================================================================================"
         )
@@ -227,7 +227,7 @@ def execute_sre_command(
         target_name = target_c.name if target_c else (parts[1] if len(parts) > 1 else "cluster-01")
         output = (
             f"[AI SRE HEALER] Remediation requested for cluster '{target_name}'.\n"
-            f"⚡ Notice: Terminal self-heal operates in safe preview mode.\n"
+            f"Notice: Terminal self-heal operates in safe preview mode.\n"
             f"To dispatch a rolling remediation to your outbound agent, "
             f"use the UI Heal button or POST /api/v1/clusters/{target_c.id if target_c else 'cluster-01'}/self-heal."
         )
@@ -426,7 +426,7 @@ def execute_terminal_command(
         return TerminalExecResponse(
             command=cmd,
             stdout="",
-            stderr=f"❌ ACCESS DENIED: {reason}",
+            stderr=f"ACCESS DENIED: {reason}",
             exit_code=1,
             execution_ms=round(elapsed, 2),
             is_safe=False,
@@ -521,8 +521,8 @@ async def terminal_websocket_endpoint(
 
     welcome_banner = (
         "\r\n\x1b[38;2;139;92;246m╔══════════════════════════════════════════════════════════════════════════╗\x1b[0m\r\n"
-        "\x1b[38;2;139;92;246m║\x1b[0m  \x1b[1;38;2;6;182;212mZELQORA Fleet Console [xterm.js, simulated shell, no PTY] \x1b[0m            \x1b[38;2;139;92;246m║\x1b[0m\r\n"
-        "\x1b[38;2;139;92;246m║\x1b[0m  \x1b[38;2;167;243;208m• Snapshot-Backed Fleet Console (Read-Only Telemetry Stream)\x1b[0m          \x1b[38;2;139;92;246m║\x1b[0m\r\n"
+        "\x1b[38;2;139;92;246m║\x1b[0m  \x1b[1;38;2;6;182;212mZELQORA Fleet Console [xterm.js, simulated shell, no PTY] \x1b[0m              \x1b[38;2;139;92;246m║\x1b[0m\r\n"
+        "\x1b[38;2;139;92;246m║\x1b[0m  \x1b[38;2;167;243;208m• Snapshot-Backed Fleet Console (Read-Only Telemetry Stream)\x1b[0m            \x1b[38;2;139;92;246m║\x1b[0m\r\n"
         "\x1b[38;2;139;92;246m║\x1b[0m  \x1b[38;2;148;163;184m• Press TAB for Autocomplete | Type 'help' for Fleet Commands\x1b[0m           \x1b[38;2;139;92;246m║\x1b[0m\r\n"
         "\x1b[38;2;139;92;246m╚══════════════════════════════════════════════════════════════════════════╝\x1b[0m\r\n"
     )
@@ -597,7 +597,7 @@ async def terminal_websocket_endpoint(
                 is_safe, reason = is_command_safe(command_to_exec)
                 if not is_safe:
                     await websocket.send_text(
-                        json.dumps({"type": "raw", "data": f"\x1b[38;2;239;68;68m❌ BLOCKED BY SRE GUARD: {reason}\x1b[0m\r\n" + prompt_str})
+                        json.dumps({"type": "raw", "data": f"\x1b[38;2;239;68;68mBLOCKED BY SRE GUARD: {reason}\x1b[0m\r\n" + prompt_str})
                     )
                     current_line = ""
                     continue
@@ -636,7 +636,7 @@ async def terminal_websocket_endpoint(
                     is_safe, reason = is_command_safe(trimmed_cmd)
                     if not is_safe:
                         await websocket.send_text(
-                            json.dumps({"type": "raw", "data": f"\x1b[38;2;239;68;68m❌ BLOCKED BY SRE GUARD: {reason}\x1b[0m\r\n" + prompt_str})
+                            json.dumps({"type": "raw", "data": f"\x1b[38;2;239;68;68mBLOCKED BY SRE GUARD: {reason}\x1b[0m\r\n" + prompt_str})
                         )
                         current_line = ""
                         continue
