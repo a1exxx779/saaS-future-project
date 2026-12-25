@@ -117,11 +117,48 @@ describe('App', () => {
       expect(screen.getByText('staging-us')).toBeInTheDocument();
     });
 
-    it('focuses the search with Ctrl+K', async () => {
+    it('goes to a page and to a cluster with Ctrl+K', async () => {
       mount();
-      const search = await screen.findByRole('textbox', { name: /Search clusters/i });
+      await waitFor(() => expect(within(statCard('Clusters')).getByText('3')).toBeInTheDocument());
       fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
-      expect(search).toHaveFocus();
+      const field = await screen.findByRole('combobox', { name: 'Page, cluster or action' });
+      expect(field).toHaveFocus();
+      fireEvent.change(field, { target: { value: 'audit' } });
+      fireEvent.keyDown(field, { key: 'Enter' });
+      await waitFor(() => expect(location()).toBe('/audit'));
+      expect(screen.queryByRole('combobox', { name: 'Page, cluster or action' })).toBeNull();
+
+      fireEvent.click(screen.getByRole('button', { name: /^Go to a page or cluster/ }));
+      fireEvent.change(await screen.findByRole('combobox', { name: 'Page, cluster or action' }), { target: { value: 'staging' } });
+      fireEvent.click(screen.getByRole('option', { name: /staging-us/ }));
+      await waitFor(() => expect(location()).toMatch(/cluster=/));
+      expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    });
+
+    it('puts text typed after Ctrl+K into the search of a page', async () => {
+      mount();
+      fireEvent.keyDown(window, { key: 'k', metaKey: true });
+      fireEvent.change(await screen.findByRole('combobox', { name: 'Page, cluster or action' }), { target: { value: 'gke' } });
+      fireEvent.click(await screen.findByRole('option', { name: 'Search the clusters for “gke”' }));
+      await waitFor(() => expect(location()).toBe('/clusters'));
+      expect(screen.getByRole('textbox', { name: /Search clusters/i })).toHaveValue('gke');
+    });
+
+    it('opens and closes the palette with Ctrl+K, but not over another dialog', async () => {
+      mount();
+      const press = (extra = {}) => fireEvent.keyDown(window, { key: 'k', ctrlKey: true, ...extra });
+      const palette = () => screen.queryByRole('dialog', { name: 'Go to a page or cluster' });
+      await screen.findByRole('button', { name: 'Sign Out' });
+      press({ altKey: true }); // AltGr on some keyboards
+      expect(palette()).toBeNull();
+      press();
+      await waitFor(() => expect(palette()).not.toBeNull());
+      press();
+      expect(palette()).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Security' }));
+      await screen.findByRole('dialog');
+      press();
+      expect(palette()).toBeNull();
     });
 
     it('signs out: ends the session on the server, clears the browser, and says so', async () => {

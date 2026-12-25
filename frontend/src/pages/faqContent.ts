@@ -96,6 +96,20 @@ export const FAQ_DATA: FaqEntry[] = [
     ],
   },
   {
+    id: 'command-palette',
+    category: 'getting-started',
+    question: 'What is the fastest way to a page or a cluster?',
+    tags: ['shortcut', 'keyboard', 'ctrl', 'search', 'navigation', 'palette', 'find'],
+    answer:
+      'Press **Ctrl+K** (**⌘K** on a Mac), or the button in the search box at the top. Type a part of the name of a page, a cluster or an action and press **Enter**.',
+    bulletPoints: [
+      '**Without typing:** it lists the clusters that need attention, what you can do, and every page.',
+      '**Only what you may do:** connecting a cluster needs an operator or admin, the terminal an admin.',
+      '**It changes nothing by itself:** it opens the cluster. A fix is still started there, and asks for approval when the policy says so.',
+      '**Other text:** the last entries search the incidents, the failing pods or the clusters for what you typed.',
+    ],
+  },
+  {
     id: 'health-colors',
     category: 'getting-started',
     question: 'What do the cluster colors mean?',

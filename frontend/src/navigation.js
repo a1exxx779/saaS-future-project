@@ -5,44 +5,44 @@ import {
 
 /**
  * The app's pages as the menu shows them: a few groups, the pages used most first. `title` is the menu entry and the
- * header title; `label` replaces it in the menu.
+ * header title; `label` replaces it in the menu. `keywords` are other words the command palette finds the page by.
  */
 export const NAV_GROUPS = [
   {
     name: 'Operate',
     items: [
       { id: 'overview', title: 'Fleet Overview', label: 'Overview', icon: LayoutGrid },
-      { id: 'incidents', title: 'Incidents', icon: AlertOctagon },
-      { id: 'approvals', title: 'Approvals', icon: CheckSquare },
-      { id: 'runbooks', title: 'Runbooks', icon: BookOpen },
-      { id: 'alerts', title: 'Alerts', icon: Bell },
+      { id: 'incidents', title: 'Incidents', keywords: 'outage crash failing history', icon: AlertOctagon },
+      { id: 'approvals', title: 'Approvals', keywords: 'approve reject fixes policy automatic', icon: CheckSquare },
+      { id: 'runbooks', title: 'Runbooks', keywords: 'fix steps restart scale', icon: BookOpen },
+      { id: 'alerts', title: 'Alerts', keywords: 'slack teams discord email webhook pagerduty notifications sound', icon: Bell },
     ],
   },
   {
     name: 'Fleet',
     items: [
-      { id: 'clusters', title: 'Clusters', icon: Server },
-      { id: 'nodes', title: 'Nodes', icon: Cpu },
-      { id: 'pods', title: 'Pods', icon: Box },
-      { id: 'namespaces', title: 'Namespaces', icon: Layers },
-      { id: 'resources', title: 'Resources', icon: Gauge },
-      { id: 'showcase', title: '3D View', icon: Orbit },
+      { id: 'clusters', title: 'Clusters', keywords: 'connect remove kubernetes', icon: Server },
+      { id: 'nodes', title: 'Nodes', keywords: 'machines cpu memory', icon: Cpu },
+      { id: 'pods', title: 'Pods', keywords: 'failing crash restart', icon: Box },
+      { id: 'namespaces', title: 'Namespaces', keywords: 'teams usage', icon: Layers },
+      { id: 'resources', title: 'Resources', keywords: 'cpu memory capacity deployments', icon: Gauge },
+      { id: 'showcase', title: '3D View', keywords: 'three dimensions map', icon: Orbit },
     ],
   },
   {
     name: 'Changes and cost',
     items: [
-      { id: 'gitops', title: 'GitOps Drift', icon: GitBranch },
-      { id: 'reports', title: 'Reports', icon: FileText },
+      { id: 'gitops', title: 'GitOps Drift', keywords: 'git repository branch argo flux manifests', icon: GitBranch },
+      { id: 'reports', title: 'Reports', keywords: 'idle costs prices money recovery', icon: FileText },
     ],
   },
   {
     name: 'Manage',
     items: [
-      { id: 'organization', title: 'Organization', icon: Users },
-      { id: 'audit', title: 'Audit Log', icon: ShieldCheck },
-      { id: 'settings', title: 'Settings', icon: Settings },
-      { id: 'faq', title: 'FAQ & Security', icon: HelpCircle },
+      { id: 'organization', title: 'Organization', keywords: 'users members invite roles sso saml scim plan export import', icon: Users },
+      { id: 'audit', title: 'Audit Log', keywords: 'history who changed siem splunk', icon: ShieldCheck },
+      { id: 'settings', title: 'Settings', keywords: 'password two-factor mfa ai key prometheus loki retention', icon: Settings },
+      { id: 'faq', title: 'FAQ & Security', keywords: 'help questions answers', icon: HelpCircle },
     ],
   },
 ];

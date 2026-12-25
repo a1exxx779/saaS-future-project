@@ -85,6 +85,7 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
   }
 
   const DIALOGS = [
+    { name: 'command palette', button: 'Go to a page or cluster Ctrl K' },
     { name: 'Terminal', button: 'Terminal' },
     { name: 'Security', button: 'Security' },
     { name: 'Docs & Setup', button: 'More tools', item: 'Docs & Setup' },
@@ -105,6 +106,38 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
       await expectNoViolations(page, '[role="dialog"]');
     });
   }
+
+  test('the command palette goes to a page and a cluster from the keyboard, and hands the focus back', async ({ page }) => {
+    await page.goto('/');
+    await page.waitForLoadState('networkidle');
+    await page.getByRole('button', { name: 'Copilot' }).focus();
+    await page.keyboard.press('Control+k');
+    const field = page.getByRole('combobox', { name: 'Page, cluster or action' });
+    await expect(field).toBeFocused();
+    const top = (await field.boundingBox())?.y;
+    await field.fill('no such thing');
+    expect((await field.boundingBox())?.y).toBe(top); // a shorter list doesn't move the field
+    await page.keyboard.press('Tab'); // the close button, and then the field again: the focus stays in the dialog
+    await page.keyboard.press('Tab');
+    await expect(field).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(field).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Copilot' })).toBeFocused();
+
+    await page.keyboard.press('Control+k');
+    await page.keyboard.type('invite');
+    await expect(page.getByRole('option', { selected: true })).toContainText('Organization');
+    await expectNoViolations(page, '[role="dialog"]');
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\/organization$/);
+
+    await page.keyboard.press('Control+k');
+    await page.keyboard.press('ArrowUp'); // from the first entry to the last, which has to scroll into view
+    await expect(page.getByRole('option', { selected: true })).toBeInViewport({ ratio: 1 });
+    await page.getByRole('option', { name: /(Critical|Warning|Offline|Healthy)$/ }).first().click();
+    await expect(page).toHaveURL(/cluster=/);
+    await expect(page.getByRole('dialog')).toBeVisible();
+  });
 
   test('dialog: Connect Cluster', async ({ page }) => {
     await page.goto('/clusters');

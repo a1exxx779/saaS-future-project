@@ -1,15 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Search, Shield, User, LogOut, Volume2, VolumeX, Terminal, BookOpen, HelpCircle, Menu, MoreHorizontal, Bot,
+  Search, Shield, User, LogOut, Volume2, VolumeX, Terminal, BookOpen, HelpCircle, Menu, MoreHorizontal, Bot, Compass,
 } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 import { NAV_TOGGLE_ID } from './Sidebar';
 import { COPILOT_BUTTON_ID } from './AiChatWindow';
 
-const SEARCH_KEYS = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K';
+const PALETTE_KEYS = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K';
 
 /**
- * The header: the page title, search, the copilot, and the tools that have no page in the menu. Setup guide, tour and
+ * The header: the page title, search with the command palette's button, the copilot, and the tools that have no page in the menu. Setup guide, tour and
  * sounds are in the "More" menu. On a tablet the tool buttons show icons only; on a phone they are in "More" too, a
  * menu button opens the navigation drawer, and search takes its own row. The copilot's button is always here:
  * floating over the page, it covered whatever was under it.
@@ -30,7 +30,7 @@ export default function Header({
   onLogout,
   searchQuery,
   onSearchChange,
-  searchInputRef
+  onOpenPalette
 }) {
   const [soundEnabled, setSoundEnabled] = useState(() => soundFx.soundEnabled);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -136,7 +136,6 @@ export default function Header({
         <div className="header-search-bar">
           <Search size={15} color="var(--text-muted)" />
           <input
-            ref={searchInputRef}
             type="text"
             className="header-search-input"
             aria-label="Search clusters, namespaces and pods"
@@ -144,7 +143,17 @@ export default function Header({
             value={searchQuery || ''}
             onChange={(e) => onSearchChange && onSearchChange(e.target.value)}
           />
-          <kbd className="header-search-kbd">{SEARCH_KEYS}</kbd>
+          <button
+            type="button"
+            className="header-palette-btn"
+            onClick={run(onOpenPalette)}
+            aria-haspopup="dialog"
+            title={`Go to a page or cluster (${PALETTE_KEYS})`}
+          >
+            <Compass size={16} aria-hidden="true" />
+            <span className="zq-visually-hidden">Go to a page or cluster</span>{' '}
+            <kbd>{PALETTE_KEYS}</kbd>
+          </button>
         </div>
         <button
           id={COPILOT_BUTTON_ID}
