@@ -194,7 +194,7 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
 
   test('dialog: cluster detail', async ({ page }) => {
     await page.goto('/clusters');
-    await page.getByRole('button', { name: /Inspect →/i }).first().click();
+    await page.getByRole('button', { name: 'Open Accessibility Check Cluster' }).click();
     await expect(page.getByRole('dialog').first()).toBeVisible();
     await page.waitForLoadState('networkidle');
     await expectNoViolations(page, '[role="dialog"]');

@@ -1,0 +1,158 @@
+import { useId } from 'react';
+import type { ReactNode } from 'react';
+import { ArrowDown, ArrowUp, ArrowUpDown, X } from 'lucide-react';
+import type { FleetCluster } from '../hooks/useClusters';
+import { useNow } from '../hooks/useNow';
+import type { ClusterHealth } from '../utils/clusterHealth';
+import { clusterState, describeFreshness, lastReportAt, timeAgo } from '../utils/clusterState';
+import { FleetListNotice, FleetListPager } from './FleetListParts';
+import type { ShownList } from './FleetListParts';
+import '../styles/tables.css';
+
+export interface Sort {
+  key: string;
+  desc: boolean;
+}
+
+export interface Column<T> {
+  key: string;
+  title: string;
+  cell: (row: T) => ReactNode;
+  /** Sorts by this column. `desc`: the largest first, at the first press. */
+  sort?: 'asc' | 'desc';
+  className?: string;
+}
+
+export interface StateFilter {
+  value: string;
+  label: string;
+  health: ClusterHealth;
+}
+
+export interface FleetTableProps<T> {
+  title: string;
+  /** In the middle of a sentence: "failing pods". */
+  name: string;
+  /** Every cluster: how fresh the figures are is said above the table. */
+  clusters: FleetCluster[];
+  list: ShownList<T>;
+  columns: Column<T>[];
+  rowKey: (row: T, index: number) => string;
+  sort: Sort;
+  onSort: (sort: Sort) => void;
+  states: StateFilter[];
+  /** The state shown; empty for all. */
+  state: string;
+  onState: (state: string) => void;
+  counts: Record<string, number> | null;
+  /** The search the list answers. */
+  search: string;
+  onClearSearch: () => void;
+  /** Why there is nothing, when neither the search nor the state is the reason. */
+  empty: ReactNode;
+  /** Buttons beside the title. */
+  children?: ReactNode;
+}
+
+const pressed = <T,>(column: Column<T>, sort: Sort): Sort =>
+  ({ key: column.key, desc: sort.key === column.key ? !sort.desc : column.sort === 'desc' });
+
+/** A page with one table: its title, the states to choose from, columns that sort, and the pages. All fleet lists use it. */
+export default function FleetTable<T>({
+  title, name, clusters, list, columns, rowKey, sort, onSort, states, state, onState, counts, search, onClearSearch, empty, children,
+}: FleetTableProps<T>) {
+  const now = useNow();
+  const titleId = useId();
+  const sortable = columns.filter((c) => c.sort);
+  const total = counts ? Object.values(counts).reduce((sum, n) => sum + n, 0) : undefined;
+  const options = [{ value: '', label: 'All', health: null, count: total }, ...states.map((s) => ({ ...s, count: counts?.[s.value] }))]
+    .filter((o) => o.health !== 'offline' || o.count || o.value === state); // only when there are such
+  const Arrow = sort.desc ? ArrowDown : ArrowUp;
+
+  return (
+    <section className="zq-page-card" aria-labelledby={titleId}>
+      <div className="zq-inc-bar">
+        <div className="zq-table-title">
+          <h2 id={titleId} className="zq-page-title">{title}</h2>
+          <p className="zq-section-note">{describeFreshness(clusters, now)}</p>
+        </div>
+        {children}
+      </div>
+      <div className="zq-table-tools">
+        <div className="zq-inc-states" role="group" aria-label="State">
+          {options.map((o) => (
+            <button key={o.value} type="button" className="btn btn-secondary zq-table-state" aria-pressed={state === o.value} onClick={() => onState(o.value)}>
+              {o.health && <span className={`pulse-dot ${o.health}`} aria-hidden="true" />}
+              {o.label}{o.count !== undefined && <>{' '}<span className="zq-inc-count">{o.count}</span></>}
+            </button>
+          ))}
+        </div>
+        {/* Where the rows are blocks there are no column titles to press. */}
+        <div className="zq-table-sort">
+          <label>
+            Sort by{' '}
+            <select className="form-input" value={sort.key} onChange={(e) => onSort({ key: e.target.value, desc: columns.find((c) => c.key === e.target.value)?.sort === 'desc' })}>
+              {sortable.map((c) => <option key={c.key} value={c.key}>{c.title}</option>)}
+            </select>
+          </label>
+          <button type="button" className="btn btn-secondary" aria-label="Turn the order around" onClick={() => onSort({ ...sort, desc: !sort.desc })}><Arrow size={14} aria-hidden="true" /></button>
+        </div>
+      </div>
+      {search && (
+        <p className="zq-inc-active zq-table-search">
+          <span>Matching “{search}”.</span>
+          <button type="button" className="btn btn-secondary zq-inc-btn-sm" onClick={onClearSearch}><X size={12} aria-hidden="true" />Clear the search</button>
+        </p>
+      )}
+      <FleetListNotice list={list} name={name} />
+      {list.items?.length === 0 && !list.error && (
+        <p className="zq-empty-cell">{state ? `No ${name} in this state.` : search ? `No ${name} match “${search}”.` : empty}</p>
+      )}
+      {list.items && list.items.length > 0 && (
+        <div className="table-scroll">
+          <table className="data-table zq-stack-table zq-table" aria-labelledby={titleId}>
+            <thead>
+              <tr>
+                {columns.map((c) => {
+                  const active = c.key === sort.key;
+                  const Icon = active ? Arrow : ArrowUpDown;
+                  return (
+                    <th key={c.key} scope="col" className={c.className} aria-sort={active ? (sort.desc ? 'descending' : 'ascending') : undefined}>
+                      {c.sort ? (
+                        <button type="button" className="zq-table-by" onClick={() => onSort(pressed(c, sort))}>{c.title}<Icon size={12} aria-hidden="true" /></button>
+                      ) : c.title}
+                    </th>
+                  );
+                })}
+              </tr>
+            </thead>
+            <tbody>
+              {list.items.map((row, index) => (
+                <tr key={rowKey(row, index)}>
+                  {columns.map((c, i) => (
+                    <td key={c.key} data-label={i === 0 ? undefined : c.title} className={`${i === 0 ? 'zq-cell-name' : ''} ${c.className || ''}`}>{c.cell(row)}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <FleetListPager list={list} name={name} />
+    </section>
+  );
+}
+
+/** The cluster an entry belongs to: its name opens it. One that stopped reporting says when it last did. */
+export function InCluster({ id, name, clusters, onOpen }: { id: string; name: string; clusters: FleetCluster[]; onOpen: (cluster: FleetCluster) => void }) {
+  const now = useNow();
+  const cluster = clusters.find((c) => (c.cluster_id || c.id) === id);
+  if (!cluster) return <>{name}</>;
+  const last = clusterState(cluster).label === 'Offline' ? lastReportAt(cluster) : null;
+  return (
+    <>
+      <button type="button" className="zq-table-open" aria-label={`Open ${name}`} onClick={() => onOpen(cluster)}>{name}</button>
+      {last !== null && <div className="zq-inc-muted">Last report {timeAgo(last, now)}</div>}
+    </>
+  );
+}

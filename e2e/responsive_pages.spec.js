@@ -84,23 +84,19 @@ for (const width of [360, 390]) {
       expect(await pageWidth(page)).toBeLessThanOrEqual(width);
     });
 
-    test('the Clusters page fits in each view, and the table scrolls inside its card', async ({ page }) => {
+    test('the Clusters page fits, and is sorted from a list', async ({ page }) => {
       await page.goto('/clusters');
-      const views = page.getByRole('group', { name: 'Cluster view' });
-      await expect(views).toBeVisible();
-      for (const view of ['Cards', 'Table', 'Honeycomb']) {
-        const button = views.getByRole('button', { name: view });
-        await button.click();
-        await expect(button).toHaveAttribute('aria-pressed', 'true');
-        expect(await pageWidth(page)).toBeLessThanOrEqual(width);
-        if (view === 'Table') {
-          const region = page.getByRole('region', { name: 'Clusters table' });
-          await expect(region).toBeVisible();
-          const box = await region.boundingBox();
-          expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(width);
-        }
-      }
+      const table = page.getByRole('table', { name: 'Clusters' });
+      await expect(table).toBeVisible();
+      expect(await pageWidth(page)).toBeLessThanOrEqual(width);
+      const box = await table.boundingBox();
+      expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(width);
       await expect(page.getByRole('button', { name: '+ Connect Cluster' })).toBeInViewport();
+      const sort = page.getByRole('combobox', { name: 'Sort by' });
+      await expect(sort).toHaveValue('state');
+      await sort.selectOption({ label: 'Last report' });
+      await expect(sort).toHaveValue('report');
+      await expect(table).toBeVisible();
     });
 
     test('a pending approval wraps a long pod name and keeps Approve and Reject on screen', async ({ page }) => {

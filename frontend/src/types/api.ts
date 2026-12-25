@@ -236,6 +236,8 @@ export interface ClusterOverview extends ClusterSummary {
 export interface FleetPage<T> {
   total: number;
   items: T[];
+  /** How many match the search in each state, whichever state is asked for. Not for namespaces. */
+  counts?: Record<string, number>;
 }
 
 /** Which cluster an entry of a fleet list belongs to. */
@@ -244,8 +246,16 @@ export interface InCluster {
   cluster_name: string;
 }
 
-export type FleetFailingPod = InCluster & Pick<PodIssue, 'namespace' | 'pod_name' | 'status' | 'last_reason' | 'restart_count'>;
-export type FleetNode = InCluster & NodeStatus;
+export type FleetFailingPod = InCluster & Pick<PodIssue, 'namespace' | 'pod_name' | 'status' | 'last_reason' | 'restart_count' | 'node_name'> & {
+  /** "offline": its cluster stopped reporting, so this is from its last report. */
+  state?: 'critical' | 'warning' | 'offline';
+};
+export type FleetNode = InCluster & NodeStatus & {
+  state?: 'not_ready' | 'ready' | 'offline';
+  /** Null when the node's size wasn't reported. */
+  cpu_cores?: number | null;
+  memory_mb?: number | null;
+};
 export type FleetNamespace = InCluster & NamespaceUsage;
 
 /** `GET /api/v1/org/plan`. A null limit is no limit; a null plan has none. */

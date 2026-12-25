@@ -1,0 +1,188 @@
+/* The fleet's tables (components/FleetTable.tsx): Clusters, Nodes and Pods look and work the same. */
+.zq-table-title {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.zq-table-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.zq-table-state {
+  padding: 5px 12px;
+  font-size: var(--text-xs);
+}
+
+.zq-table-state .zq-inc-count {
+  margin-left: 0;
+}
+
+.zq-table-sort {
+  display: none;
+}
+
+.zq-table-remove {
+  border-color: var(--status-critical-border);
+  color: var(--status-critical-fg);
+}
+
+.zq-table th {
+  padding: 8px 12px;
+  white-space: nowrap;
+}
+
+.zq-table td {
+  padding: 8px 12px;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.zq-table .badge {
+  padding: 2px 8px;
+  white-space: nowrap;
+}
+
+.zq-table .zq-cell-name {
+  min-width: 130px;
+}
+
+.zq-table tbody tr {
+  position: relative;
+}
+
+.zq-table tbody tr:hover {
+  background: var(--surface-subtle);
+}
+
+/* A column's title is the button that sorts by it. */
+.zq-table-by {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.zq-table-by:hover,
+.zq-table th[aria-sort] .zq-table-by {
+  color: var(--text-primary);
+}
+
+.zq-table th[aria-sort] svg {
+  color: var(--accent);
+}
+
+/* A cluster's name opens it. */
+.zq-table-open {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-cyan-300);
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.zq-table-open:hover {
+  text-decoration: underline;
+}
+
+.zq-table-row::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.zq-table .btn {
+  position: relative;
+  z-index: 1;
+}
+
+.zq-table-fix {
+  text-align: left;
+}
+
+.zq-table .zq-inc-muted + .zq-table-fix {
+  margin-top: 6px;
+}
+
+.zq-table-wide {
+  min-width: 200px;
+}
+
+/* Room for every column on a small laptop and a tablet: their titles take two lines. */
+@media (max-width: 1279.98px) {
+  .zq-table th,
+  .zq-table td {
+    padding: 8px;
+  }
+
+  .zq-table th {
+    vertical-align: bottom;
+    white-space: normal;
+  }
+
+  .zq-table-by {
+    text-align: left;
+  }
+
+  .zq-table .zq-cell-name {
+    min-width: 110px;
+  }
+
+  .zq-table-wide {
+    min-width: 170px;
+  }
+}
+
+/* The rows are blocks here (.zq-stack-table): the column titles are gone, so a list sorts them. */
+@media (max-width: 1023.98px) {
+  .zq-table-sort {
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+  }
+
+  .zq-table-sort label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    white-space: nowrap;
+  }
+
+  .zq-table-sort .form-input {
+    padding: 6px 8px;
+  }
+
+  .zq-table-sort .btn {
+    padding: 8px;
+  }
+
+  .zq-table td {
+    padding: 4px 0;
+  }
+
+  .zq-table td:empty {
+    display: none;
+  }
+
+  .zq-table .zq-cell-name,
+  .zq-table-wide {
+    min-width: 0;
+  }
+
+  .zq-table .badge {
+    white-space: normal;
+  }
+}

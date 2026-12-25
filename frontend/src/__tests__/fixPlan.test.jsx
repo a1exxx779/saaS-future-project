@@ -8,7 +8,7 @@ vi.mock('../api/client', () => ({ apiFetch: vi.fn() }));
 import { apiFetch } from '../api/client';
 import { ClusterIssuesTab } from '../components/cluster-detail/ClusterIssuesTab';
 import { ClusterDetailBanners } from '../components/cluster-detail/ClusterDetailBanners';
-import ClusterCard from '../components/ClusterCard';
+import ClusterQuickFix from '../components/ClusterQuickFix';
 import { classifyRemediationAction, firstFixableIssue } from '../utils/remediationClassifier';
 import { describeRemediationStatus, isRemediationInFlight } from '../utils/remediationStatus';
 
@@ -162,7 +162,7 @@ describe('results say what really happened', () => {
     expect(screen.getByText('kubectl rollout restart deployment/api -n prod')).toBeInTheDocument();
   });
 
-  it('cluster card keeps showing the real status after a fix is sent', async () => {
+  it('the button in the table of clusters says a fix was sent, never that the cluster is healthy', async () => {
     apiFetch.mockResolvedValueOnce({
       ok: true,
       status: 200,
@@ -170,19 +170,11 @@ describe('results say what really happened', () => {
     });
     const toast = vi.fn();
     render(
-      <ClusterCard
-        cluster={{
-          cluster_id: 'c1', name: 'Prod', provider: 'EKS', overall_status: 'Critical', ready_nodes: 3, total_nodes: 3,
-          total_pods: 9, problematic_pods_count: 1, top_issue: issue(plan()), last_checked_at: 'now',
-        }}
-        onSelect={vi.fn()}
-        triggerToast={toast}
-      />,
+      <ClusterQuickFix cluster={{ cluster_id: 'c1', name: 'Prod', overall_status: 'Critical' }} issue={issue(plan())} triggerToast={toast} />,
     );
     fireEvent.click(screen.getByRole('button', { name: /Raise Memory Limit/i }));
     await waitFor(() => expect(screen.getByText('Fix sent')).toBeInTheDocument());
-    expect(screen.getByText('Critical')).toBeInTheDocument();
-    expect(screen.queryByText('Healthy')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Fix sent' })).toBeDisabled();
     expect(toast).toHaveBeenCalledWith(expect.stringContaining('sent to the agent'), 'success');
     expect(apiFetch.mock.calls[0][0]).toContain('action=scale_memory');
   });

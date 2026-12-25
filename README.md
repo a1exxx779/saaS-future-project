@@ -42,7 +42,7 @@ Incident detected → ZELQORA
 ```
 ┌────────────────────────────────────────────────────────────────────────┐
 │                   Dashboard UI (React + Vite + Modern CSS)             │
-│            - Cluster Cards | Pod Crash Inspector | Node Table          │
+│            - Cluster, Node and Pod Tables | 3D View                    │
 └───────────────────────────────────┬────────────────────────────────────┘
                                     │ REST API (JWT Bearer)
 ┌───────────────────────────────────▼────────────────────────────────────┐

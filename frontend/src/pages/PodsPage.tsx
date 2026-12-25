@@ -1,64 +1,64 @@
-import { FleetListNotice, FleetListPager } from '../components/FleetListParts';
+import { useState } from 'react';
+import { CopyButton } from '../components/CopyValue';
+import FleetTable, { InCluster } from '../components/FleetTable';
+import type { Column, Sort, StateFilter } from '../components/FleetTable';
+import StateBadge from '../components/StateBadge';
 import { useFleetList } from '../hooks/useFleetList';
+import type { FleetFailingPod } from '../types/api';
+import { isSilentAgent } from '../utils/attention';
+import type { FleetListPageProps } from './NodesPage';
 
-export interface PodsPageProps {
-  clusterCount: number;
-  /** The header's search box also searches here. */
-  searchQuery?: string;
-}
+const STATES: StateFilter[] = [
+  { value: 'critical', label: 'Critical', health: 'critical' },
+  { value: 'warning', label: 'Warning', health: 'warning' },
+  { value: 'offline', label: 'Cluster offline', health: 'offline' },
+];
 
-export default function PodsPage({ clusterCount, searchQuery = '' }: PodsPageProps) {
-  const list = useFleetList('failing-pods', { clusterCount, pageSize: 50, search: searchQuery });
+/** What the server's own entry for a cluster it hears nothing from says; empty for a pod. */
+const notAPod = (p: FleetFailingPod) => {
+  if (isSilentAgent(p)) return p.status === 'Offline' ? 'The cluster stopped reporting' : 'The cluster’s report is overdue';
+  return p.status === 'Unreachable' ? 'The cluster can’t be reached' : '';
+};
+
+/** Its last exit or reason, when that says more than its state. */
+const reasonOf = (p: FleetFailingPod) => (p.last_reason && p.last_reason !== p.status ? p.last_reason : '');
+
+export default function PodsPage({ clusters, searchQuery, setSearchQuery, setSelectedCluster }: FleetListPageProps) {
+  const [state, setState] = useState('');
+  const [sort, setSort] = useState<Sort>({ key: 'state', desc: false });
+  const list = useFleetList('failing-pods', {
+    clusterCount: clusters.length, pageSize: 50, search: searchQuery, state, sort: sort.key, order: sort.desc ? 'desc' : 'asc',
+  });
+
+  const ofPod = (cell: Column<FleetFailingPod>['cell']) => (p: FleetFailingPod) => (notAPod(p) ? null : cell(p));
+  const columns: Column<FleetFailingPod>[] = [
+    { key: 'pod', title: 'Pod', sort: 'asc', cell: (p) => notAPod(p) || p.pod_name },
+    {
+      key: 'state', title: 'State', sort: 'asc', cell: (p) => (notAPod(p) ? <StateBadge health="offline">No data</StateBadge> : (
+        <div>
+          <StateBadge health={p.state || 'warning'}>{p.status}</StateBadge>
+          {reasonOf(p) && <div className="zq-inc-muted">{reasonOf(p)}</div>}
+        </div>
+      )),
+    },
+    { key: 'cluster', title: 'Cluster', sort: 'asc', cell: (p) => <div><InCluster id={p.cluster_id} name={p.cluster_name} clusters={clusters} onOpen={setSelectedCluster} /></div> },
+    { key: 'namespace', title: 'Namespace', sort: 'asc', cell: ofPod((p) => p.namespace) },
+    { key: 'node', title: 'Node', sort: 'asc', cell: ofPod((p) => p.node_name || 'Not known') },
+    { key: 'restarts', title: 'Restarts', sort: 'desc', cell: ofPod((p) => p.restart_count ?? 0) },
+    {
+      key: 'command', title: 'Look into it', cell: ofPod((p) => (
+        <CopyButton label={`the command for ${p.pod_name}`} value={`kubectl describe pod ${p.pod_name} -n ${p.namespace}`} text="kubectl describe" className="zq-inc-btn-sm zq-table-fix" />
+      )),
+    },
+  ];
 
   return (
-    <div className="zq-page-card">
-      <h3 className="zq-page-title">Failing pods</h3>
-      <FleetListNotice list={list} name="failing pods" />
-      {list.items && (
-        <table className="data-table zq-stack-table">
-          <thead>
-            <tr>
-              <th>Pod</th>
-              <th>Cluster</th>
-              <th>Namespace</th>
-              <th>Status</th>
-              <th>Restarts</th>
-              <th>Command to look into it</th>
-            </tr>
-          </thead>
-          <tbody>
-            {list.items.length === 0 ? (
-              <tr>
-                <td colSpan={6} className="zq-empty-cell">
-                  {list.search
-                    ? `No failing pod matches “${list.search}”.`
-                    : 'No failing pods in any connected cluster.'}
-                </td>
-              </tr>
-            ) : (
-              list.items.map((pod, idx) => (
-                <tr key={`${pod.cluster_id}-${pod.namespace}-${pod.pod_name}-${idx}`}>
-                  <td className="zq-cell-name">{pod.pod_name}</td>
-                  <td data-label="Cluster" className="zq-text-secondary">{pod.cluster_name}</td>
-                  <td data-label="Namespace">{pod.namespace}</td>
-                  <td data-label="Status">
-                    <span className="badge badge-critical">{pod.status}</span>
-                  </td>
-                  <td data-label="Restarts" className="zq-pod-restarts">
-                    {pod.restart_count ?? 0}
-                  </td>
-                  <td data-label="Command to look into it" className="zq-cell-long">
-                    <code className="zq-pod-command">
-                      kubectl describe pod {pod.pod_name} -n {pod.namespace}
-                    </code>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      )}
-      <FleetListPager list={list} name="failing pods" />
-    </div>
+    <FleetTable
+      title="Failing pods" name="failing pods" clusters={clusters} list={list} columns={columns}
+      rowKey={(p, i) => `${p.cluster_id}/${p.namespace}/${p.pod_name}/${i}`}
+      sort={sort} onSort={setSort} states={STATES} state={state} onState={setState} counts={list.counts}
+      search={list.search} onClearSearch={() => setSearchQuery('')}
+      empty={clusters.length === 0 ? 'No cluster is connected yet.' : 'No failing pods in any connected cluster.'}
+    />
   );
 }

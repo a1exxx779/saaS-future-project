@@ -7,7 +7,7 @@ import Modal from '../components/Modal';
 import AddClusterModal from '../components/AddClusterModal';
 import { ClusterDetailBanners } from '../components/cluster-detail/ClusterDetailBanners';
 import { ClusterIssuesTab } from '../components/cluster-detail/ClusterIssuesTab';
-import ClusterCard from '../components/ClusterCard';
+import ClusterQuickFix from '../components/ClusterQuickFix';
 import AlertsPage from '../pages/AlertsPage';
 import IdleCosts from '../components/IdleCosts';
 
@@ -157,7 +157,7 @@ describe('Pre-P3 PR C Frontend Hardening & P2 UI Wiring', () => {
     expect(callCount).toBe(1);
   });
 
-  it('C-7 & H-1: PENDING_APPROVAL renders amber approval banner, ClusterCard blocks fake heal on error/policy, and stacked Modals portal with ascending z-index', async () => {
+  it('C-7 & H-1: PENDING_APPROVAL renders amber approval banner, ClusterQuickFix blocks fake heal on error/policy, and stacked Modals portal with ascending z-index', async () => {
     const onNavigateApprovals = vi.fn();
     render(
       <ClusterDetailBanners
@@ -182,7 +182,7 @@ describe('Pre-P3 PR C Frontend Hardening & P2 UI Wiring', () => {
     fireEvent.click(screen.getByRole('button', { name: /Open Approvals Inbox/i }));
     expect(onNavigateApprovals).toHaveBeenCalledTimes(1);
 
-    // ClusterCard does not fake success on network failure or PENDING_APPROVAL
+    // ClusterQuickFix does not fake success on network failure or PENDING_APPROVAL
     mockedApiFetch.mockResolvedValueOnce({
       ok: true,
       status: 200,
@@ -191,7 +191,7 @@ describe('Pre-P3 PR C Frontend Hardening & P2 UI Wiring', () => {
 
     const toastSpy = vi.fn();
     render(
-      <ClusterCard
+      <ClusterQuickFix
         cluster={{
           cluster_id: 'cls-1',
           name: 'Prod Cluster',
@@ -201,17 +201,16 @@ describe('Pre-P3 PR C Frontend Hardening & P2 UI Wiring', () => {
           total_nodes: 3,
           total_pods: 10,
           problematic_pods_count: 1,
-          top_issue: {
-            pod_name: 'pay-api-1', namespace: 'prod', status: 'CrashLoopBackOff', restart_count: 2,
-            fix_plan: {
-              kind: 'crash_loop', problem: 'The container keeps crashing on start.', action: 'restart', automatic: true,
-              fix: 'Restart the pods.', command: 'kubectl rollout restart deployment/pay-api -n prod',
-              needs_approval: false, may_not_help: true,
-            },
-          },
           last_checked_at: 'now',
         }}
-        onSelect={vi.fn()}
+        issue={{
+          pod_name: 'pay-api-1', namespace: 'prod', status: 'CrashLoopBackOff', restart_count: 2,
+          fix_plan: {
+            kind: 'crash_loop', problem: 'The container keeps crashing on start.', action: 'restart', automatic: true,
+            fix: 'Restart the pods.', command: 'kubectl rollout restart deployment/pay-api -n prod',
+            needs_approval: false, may_not_help: true,
+          },
+        }}
         triggerToast={toastSpy}
       />
     );

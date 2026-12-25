@@ -1,5 +1,5 @@
 /* global process */
-// Every view takes a cluster's health from one rule, so a cluster can't be amber on its card and red in the 3D view.
+// Every view takes a cluster's health from one rule, so a cluster can't be amber in the table and red in the 3D view.
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 
@@ -8,14 +8,15 @@ vi.mock('../utils/audioFx', () => ({ soundFx: new Proxy({}, { get: () => () => {
 import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { clusterHealth } from '../utils/clusterHealth';
-import FleetCompactTable from '../components/FleetCompactTable';
-import FleetHoneycombHeatmap from '../components/FleetHoneycombHeatmap';
 import FleetMap from '../components/FleetMap';
+import ClustersPage from '../pages/ClustersPage';
 
 const cluster = (name, overall_status, problematic_pods_count) => ({
   cluster_id: name, name, provider: 'AWS EKS', overall_status, problematic_pods_count,
   ready_nodes: 2, total_nodes: 2, total_pods: 20, issues: [],
 });
+
+const Table = ({ clusters }) => <ClustersPage clusters={clusters} filteredClusters={clusters} loaded loadError="" searchQuery="" />;
 
 describe('clusterHealth', () => {
   it.each([
@@ -38,8 +39,7 @@ describe('a cluster with 3 failing pods', () => {
   const fleet = [cluster('three-failing', 'Warning', 3), cluster('five-failing', 'Critical', 5)];
 
   it.each([
-    ['table', FleetCompactTable],
-    ['heatmap', FleetHoneycombHeatmap],
+    ['table', Table],
     ['3D view', FleetMap],
   ])('counts as a warning, not as critical, in the %s', (_, View) => {
     render(<View clusters={fleet} onSelectCluster={() => {}} />);
@@ -49,7 +49,7 @@ describe('a cluster with 3 failing pods', () => {
   });
 
   it('is under Warning, not Critical, in the table filters', () => {
-    render(<FleetCompactTable clusters={fleet} onSelectCluster={() => {}} />);
+    render(<Table clusters={fleet} />);
     fireEvent.click(screen.getByRole('button', { name: /critical/i }));
     expect(screen.queryByText('three-failing')).toBeNull();
     expect(screen.getByText('five-failing')).toBeInTheDocument();

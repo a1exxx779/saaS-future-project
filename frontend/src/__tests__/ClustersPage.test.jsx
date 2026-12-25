@@ -1,42 +1,192 @@
-// UI item 4: the button that removes every cluster names all of them, also while a search shows only a few.
-import { describe, it, expect, vi, afterEach } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+// The Clusters page (UI item 10): one table that sorts, filters and shows only what the clusters reported.
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+
+vi.mock('../utils/audioFx', () => ({ soundFx: new Proxy({}, { get: () => () => {} }) }));
+vi.mock('../api/client', async (importOriginal) => ({ ...(await importOriginal()), apiFetch: vi.fn() }));
+
+import { apiFetch } from '../api/client';
 import ClustersPage from '../pages/ClustersPage';
 
-vi.mock('../components/ClusterCard', () => ({ default: ({ cluster }) => <div>{cluster.name}</div> }));
+const NOW = new Date('2026-12-26T10:00:00Z');
+const cluster = (name, over = {}) => ({
+  cluster_id: `c-${name}`, name, provider: 'AWS EKS', overall_status: 'Healthy', total_nodes: 3, ready_nodes: 3, total_pods: 20,
+  problematic_pods_count: 0, last_checked_at: '2026-12-26 09:55:00 UTC', connection_mode: 'agent-push', ...over,
+});
+const PLAN = { action: 'restart', automatic: true, problem: 'It keeps crashing.', fix: 'Restart the pods.', needs_approval: false };
+const crash = { pod_name: 'api-1', namespace: 'shop', status: 'CrashLoopBackOff', restart_count: 7, fix_plan: PLAN };
+const FLEET = [
+  cluster('node-10', { total_pods: 5 }),
+  cluster('node-2', { total_pods: 40, is_mock: true }),
+  cluster('shop', { overall_status: 'Critical', problematic_pods_count: 4, top_issue: crash }),
+  cluster('small', { overall_status: 'Warning', problematic_pods_count: 1, top_issue: { ...crash, status: 'Pending', fix_plan: { automatic: false, fix: 'Add a node.' } } }),
+  cluster('gone', { overall_status: 'Offline', problematic_pods_count: 2, last_checked_at: '2026-12-26 07:00:00 UTC', top_issue: { pod_name: 'outbound-daemon', namespace: 'zelqora-agent', status: 'Offline' } }),
+  cluster('new', { total_nodes: 0, ready_nodes: 0, total_pods: 0, last_checked_at: 'Waiting for the first report' }),
+];
 
-const show = (props) => render(
+const page = (props = {}) => (
   <ClustersPage
-    filteredClusters={[]} clusterCount={0} searchQuery="" setSearchQuery={vi.fn()} setSelectedCluster={vi.fn()}
-    handleDeleteCluster={vi.fn()} setShowAddModal={vi.fn()} {...props}
-  />,
+    clusters={FLEET} filteredClusters={props.clusters || FLEET} loaded loadError="" onRetry={vi.fn()} searchQuery="" setSearchQuery={vi.fn()}
+    setSelectedCluster={vi.fn()} setShowAddModal={vi.fn()} handleDeleteCluster={vi.fn()} handleDeleteAllClusters={vi.fn()} {...props}
+  />
 );
-const EAST = { cluster_id: 'c-1', name: 'east', overall_status: 'Healthy' };
+const show = (props) => render(page(props));
+const rows = () => screen.getAllByRole('row').slice(1);
+const names = () => rows().map((r) => within(r).getAllByRole('cell')[0].textContent);
+const cells = (name) => within(screen.getByRole('button', { name: `Open ${name}` }).closest('tr')).getAllByRole('cell').map((c) => c.textContent);
+const header = (name) => screen.getByRole('columnheader', { name });
+const states = () => within(screen.getByRole('group', { name: 'State' }));
 
-describe('ClustersPage', () => {
-  afterEach(() => vi.restoreAllMocks());
+beforeEach(() => vi.useFakeTimers({ now: NOW, toFake: ['Date'] }));
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  apiFetch.mockReset();
+});
+
+describe('what each row says', () => {
+  it('gives the state, the problem and the figures, the worst first', () => {
+    show();
+    expect(names()).toEqual(['shop', 'gone', 'new', 'small', 'node-2', 'node-10']);
+    expect(cells('shop')).toEqual(['shop', 'Critical', 'CrashLoopBackOffshop/api-1Try a Restart', '4', '20', '3 of 3', 'AWS EKS', '5 min ago', '']);
+    expect(cells('node-2').slice(1, 4)).toEqual(['Healthy', 'None reported', '0']);
+    expect(cells('node-2').at(-2)).toBe('Demo data');
+  });
+
+  it('never makes a cluster look healthy that did not report, or stopped', () => {
+    show();
+    expect(cells('new').slice(1, 8)).toEqual(['No report yet', 'Waits for its first report', 'Not known', 'Not known', 'Not known', 'AWS EKS', 'Never']);
+    expect(cells('gone').slice(1, 4)).toEqual(['Offline', 'Stopped reporting', 'Not known']);
+    expect(cells('gone').at(-2)).toBe('3 h ago');
+    expect(states().getByRole('button', { name: 'Healthy 2' })).toBeInTheDocument();
+    expect(states().getByRole('button', { name: 'No data 2' })).toBeInTheDocument();
+  });
+
+  it('opens the cluster', () => {
+    const setSelectedCluster = vi.fn();
+    show({ setSelectedCluster });
+    fireEvent.click(screen.getByRole('button', { name: 'Open shop' }));
+    expect(setSelectedCluster).toHaveBeenCalledWith(FLEET[2]);
+  });
+});
+
+describe('sorting', () => {
+  it('sorts by a column, and the other way at the second press, what is not known last', () => {
+    show();
+    expect(header('State')).toHaveAttribute('aria-sort', 'ascending');
+    fireEvent.click(screen.getByRole('button', { name: 'Pods' }));
+    expect(names()).toEqual(['node-2', 'shop', 'small', 'gone', 'node-10', 'new']);
+    expect(header('Pods')).toHaveAttribute('aria-sort', 'descending');
+    expect(header('State')).not.toHaveAttribute('aria-sort');
+    fireEvent.click(screen.getByRole('button', { name: 'Pods' }));
+    expect(names()[0]).toBe('node-10');
+    expect(names().at(-1)).toBe('new');
+  });
+
+  it.each([
+    ['Cluster', 'big', 'small'], ['State', 'big', 'shop'], ['Problem', 'shop', 'node-10'], ['Failing pods', 'shop', 'new'],
+    ['Nodes ready', 'big', 'new'], ['Provider', 'big', 'node-10'], ['Last report', 'gone', 'node-2'],
+  ])('sorts by %s', (title, first, last) => {
+    show({ clusters: [...FLEET, cluster('big', { total_nodes: 9, ready_nodes: 9, provider: 'AKS' })] });
+    fireEvent.click(screen.getByRole('button', { name: title }));
+    expect([names()[0], names().at(-1)]).toEqual([first, last]);
+  });
+
+  it('puts node-2 before node-10', () => {
+    show();
+    fireEvent.click(screen.getByRole('button', { name: 'Cluster' }));
+    expect(names()).toEqual(['gone', 'new', 'node-2', 'node-10', 'shop', 'small']);
+  });
+
+  it('has a list for it where the rows are blocks without column titles', () => {
+    show();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Sort by' }), { target: { value: 'report' } });
+    expect(names()[0]).toBe('gone'); // the oldest report
+    fireEvent.click(screen.getByRole('button', { name: 'Turn the order around' }));
+    expect(names()[0]).toBe('shop');
+  });
+});
+
+describe('the states', () => {
+  it('narrows the table to one, and says when it is empty', () => {
+    show({ clusters: FLEET.slice(0, 3) });
+    expect(states().queryByRole('button', { name: /No data/ })).toBeNull();
+    fireEvent.click(states().getByRole('button', { name: 'Critical 1' }));
+    expect(states().getByRole('button', { name: 'Critical 1' })).toHaveAttribute('aria-pressed', 'true');
+    expect(names()).toEqual(['shop']);
+    fireEvent.click(states().getByRole('button', { name: 'Warning 0' }));
+    expect(screen.getByText('No clusters in this state.')).toBeInTheDocument();
+    fireEvent.click(states().getByRole('button', { name: 'All 3' }));
+    expect(rows()).toHaveLength(3);
+  });
+
+  it('shows a large fleet page by page, from the first page after a change', () => {
+    const many = Array.from({ length: 120 }, (_, i) => cluster(`c${i}`));
+    show({ clusters: many });
+    const pager = within(screen.getByRole('navigation', { name: 'Pages of clusters' }));
+    expect(rows()).toHaveLength(50);
+    fireEvent.click(pager.getByRole('button', { name: 'Next' }));
+    fireEvent.click(pager.getByRole('button', { name: 'Next' }));
+    expect(pager.getByText('101 to 120 of 120')).toBeInTheDocument();
+    expect(names()[0]).toBe('c100');
+    fireEvent.click(screen.getByRole('button', { name: 'Cluster' }));
+    expect(pager.getByText('1 to 50 of 120')).toBeInTheDocument();
+  });
+});
+
+describe('fixes and removing', () => {
+  it('offers a fix only where one is planned, and says why it was refused', async () => {
+    const triggerToast = vi.fn();
+    apiFetch.mockResolvedValue({ ok: false, status: 403, json: async () => ({ detail: 'Operators only.' }) });
+    show({ triggerToast });
+    fireEvent.click(screen.getByRole('button', { name: 'Try a Restart' })); // the only one
+    await waitFor(() => expect(triggerToast).toHaveBeenCalledWith('Operators only.', 'error'));
+    expect(screen.getByRole('button', { name: 'Try a Restart' })).toBeEnabled();
+    expect(screen.queryByText('Fix sent')).toBeNull();
+  });
 
   it('says how many clusters are removed, not how many the search shows', () => {
     const removeAll = vi.fn();
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
-    show({ filteredClusters: [EAST], clusterCount: 3, searchQuery: 'east', handleDeleteAllClusters: removeAll });
-    expect(screen.getByRole('heading', { name: 'Clusters (1 of 3)' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Remove All \(3\)/ }));
-    expect(confirm.mock.calls[0][0]).toMatch(/all 3 clusters.*This includes the clusters your search hides\./s);
-    expect(removeAll).not.toHaveBeenCalled();
-  });
-
-  it('tells an empty fleet from a search that matches nothing', () => {
     const setSearchQuery = vi.fn();
-    const { rerender } = show();
-    expect(screen.getByText('No cluster is connected yet.')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Remove All/ })).toBeNull();
-    rerender(
-      <ClustersPage filteredClusters={[]} clusterCount={3} searchQuery="nope" setSearchQuery={setSearchQuery} setSelectedCluster={vi.fn()}
-        handleDeleteCluster={vi.fn()} setShowAddModal={vi.fn()} />,
-    );
-    expect(screen.getByText(/No cluster matches “nope”/)).toBeInTheDocument();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    show({ filteredClusters: [FLEET[0]], searchQuery: 'node-10', setSearchQuery, handleDeleteAllClusters: removeAll });
+    expect(screen.getByText('Matching “node-10”.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove all (6)' }));
+    expect(confirm.mock.calls[0][0]).toMatch(/all 6 clusters.*This includes the clusters your search hides\./s);
+    expect(removeAll).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Clear the search' }));
     expect(setSearchQuery).toHaveBeenCalledWith('');
+  });
+
+  it('asks before removing one', () => {
+    const handleDeleteCluster = vi.fn();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    show({ handleDeleteCluster });
+    fireEvent.click(screen.getByRole('button', { name: 'Remove shop' }));
+    expect(handleDeleteCluster).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove shop' }));
+    expect(confirm).toHaveBeenLastCalledWith("Disconnect and remove cluster 'shop'?");
+    expect(handleDeleteCluster).toHaveBeenCalledWith('c-shop');
+  });
+});
+
+describe('without rows', () => {
+  it('tells an empty fleet from a search that matches nothing', () => {
+    const { rerender } = show({ clusters: [] });
+    expect(screen.getByText('No cluster is connected yet.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Remove all/ })).toBeNull();
+    rerender(page({ filteredClusters: [], searchQuery: 'nope' }));
+    expect(screen.getByText('No clusters match “nope”.')).toBeInTheDocument();
+  });
+
+  it('says that it is loading, or why it could not, instead of "none yet"', () => {
+    const onRetry = vi.fn();
+    const { rerender } = show({ clusters: [], loaded: false });
+    expect(screen.getByText('Loading the clusters…')).toBeInTheDocument();
+    expect(screen.queryByText('No cluster is connected yet.')).toBeNull();
+    rerender(page({ clusters: [], loaded: false, loadError: 'the server can’t be reached.', onRetry }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Couldn’t load the clusters: the server can’t be reached.');
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(onRetry).toHaveBeenCalled();
   });
 });

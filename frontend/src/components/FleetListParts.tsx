@@ -1,6 +1,7 @@
 import type { FleetListState } from '../hooks/useFleetList';
 
-type ListProps = { list: Pick<FleetListState<unknown>, 'items' | 'total' | 'page' | 'setPage' | 'pageSize' | 'error' | 'reload'>; name: string };
+export type ShownList<T> = Pick<FleetListState<T>, 'items' | 'total' | 'page' | 'setPage' | 'pageSize' | 'error' | 'reload'>;
+type ListProps = { list: ShownList<unknown>; name: string };
 
 /** Says that a fleet list couldn't be loaded, or that it is loading; nothing once it shows. */
 export function FleetListNotice({ list, name }: ListProps) {

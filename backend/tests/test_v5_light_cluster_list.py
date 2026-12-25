@@ -222,7 +222,7 @@ def test_failing_pods_come_one_page_at_a_time_in_the_lists_order(org):
     ]
     assert page["items"][1] == {
         "cluster_id": first, "cluster_name": "alpha", "namespace": "shop", "pod_name": FIXABLE["pod_name"],
-        "status": "OOMKilled", "last_reason": "OOMKilled", "restart_count": 4,
+        "status": "OOMKilled", "last_reason": "OOMKilled", "restart_count": 4, "node_name": None, "state": "critical",
     }
     assert [p["pod_name"] for p in _get("/fleet/failing-pods?limit=3&offset=3")["items"]] == [FIXABLE["pod_name"]]
 
@@ -267,7 +267,8 @@ def test_namespaces_by_cpu_put_unmeasured_ones_last(org):
 def test_the_fleet_pages_never_show_another_organization(org, path):
     other = _new_org()
     org(name="theirs", into=other)
-    assert _get(f"/fleet/{path}") == {"total": 0, "items": []}
+    empty = _get(f"/fleet/{path}")
+    assert (empty["total"], empty["items"], sum(empty.get("counts", {}).values())) == (0, [], 0)
     _sign_in_as(other)
     assert {i["cluster_name"] for i in _get(f"/fleet/{path}")["items"]} == {"theirs"}
     _sign_in_as(org.org_id)
@@ -285,7 +286,7 @@ def test_a_removed_cluster_leaves_the_fleet_pages_at_once(org):
     assert _get("/fleet/failing-pods")["total"] == 2  # and now cached
     with SessionLocal() as db:
         purge_clusters(db, cid)
-    assert _get("/fleet/failing-pods") == {"total": 0, "items": []}
+    assert _get("/fleet/failing-pods") == {"total": 0, "items": [], "counts": {"critical": 0, "offline": 0, "warning": 0}}
 
 
 @pytest.mark.parametrize("path", ["failing-pods", "nodes", "namespaces"])
