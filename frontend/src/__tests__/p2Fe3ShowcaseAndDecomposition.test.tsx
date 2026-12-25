@@ -5,7 +5,6 @@ import ShowcasePage from '../pages/ShowcasePage';
 import NodesPage from '../pages/NodesPage';
 import PodsPage from '../pages/PodsPage';
 import Sidebar from '../components/Sidebar';
-import FleetHoneycombHeatmap from '../components/FleetHoneycombHeatmap';
 import ClusterDetailModal from '../components/ClusterDetailModal';
 import { classifyRemediationAction } from '../utils/remediationClassifier';
 import { useQueryCache, invalidateQueryCache } from '../hooks/useQueryCache';
@@ -78,6 +77,8 @@ const inSampleCluster = { cluster_id: SAMPLE_CLUSTER.cluster_id, cluster_name: S
 const fleetPage = (items: object[]) =>
   Promise.resolve(new Response(JSON.stringify({ total: items.length, items: items.map((i) => ({ ...inSampleCluster, ...i })) })));
 
+const listProps = { clusters: [SAMPLE_CLUSTER], searchQuery: '', setSearchQuery: vi.fn(), setSelectedCluster: vi.fn() };
+
 describe('P2-FE3 — /showcase route, decomposed ClusterDetailModal, and TypeScript modules', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -139,11 +140,11 @@ describe('P2-FE3 — /showcase route, decomposed ClusterDetailModal, and TypeScr
     expect(classifyRemediationAction({ ...SAMPLE_CLUSTER.issues[0], fix_plan: null }).automatic).toBe(false);
     expect(classifyRemediationAction({ ...SAMPLE_CLUSTER.issues[0], fix_plan: { ...OOM_PLAN, action: null, automatic: false } }).action).toBeNull();
 
-    const { unmount: uNodes } = render(<NodesPage clusterCount={1} />);
+    const { unmount: uNodes } = render(<NodesPage {...listProps} />);
     expect(await screen.findByText('ip-10-0-1-12')).toBeInTheDocument();
     uNodes();
 
-    const { unmount: uPods } = render(<PodsPage clusterCount={1} />);
+    const { unmount: uPods } = render(<PodsPage {...listProps} />);
     expect(await screen.findByText('checkout-api-6d9f')).toBeInTheDocument();
     uPods();
 
@@ -235,7 +236,7 @@ describe('P2-FE3 — /showcase route, decomposed ClusterDetailModal, and TypeScr
     // PodsPage preserves true 0 restart count & the Sidebar entry for the 3D View is a link, which the keyboard opens
     vi.mocked(apiFetch).mockImplementation(() =>
       fleetPage([{ pod_name: 'init-job-1', namespace: 'batch', status: 'ImagePullBackOff', restart_count: 0 }]));
-    const { unmount: uPods } = render(<PodsPage clusterCount={1} />);
+    const { unmount: uPods } = render(<PodsPage {...listProps} />);
     expect(await screen.findByText('0')).toBeInTheDocument();
     uPods();
 
@@ -245,14 +246,5 @@ describe('P2-FE3 — /showcase route, decomposed ClusterDetailModal, and TypeScr
     expect(showcaseNav).toHaveAttribute('href', '/showcase');
     fireEvent.click(showcaseNav); // what Enter does on a link
     expect(setActiveTab).toHaveBeenCalledWith('showcase');
-
-    // FleetHoneycombHeatmap empty state & accessible tile aria-label
-    const { rerender: rerenderHoney } = render(
-      <FleetHoneycombHeatmap clusters={[]} onSelectCluster={vi.fn()} />
-    );
-    expect(screen.getByText(/No cluster is connected, or none matches the search/i)).toBeInTheDocument();
-
-    rerenderHoney(<FleetHoneycombHeatmap clusters={[SAMPLE_CLUSTER]} onSelectCluster={vi.fn()} />);
-    expect(screen.getByRole('button', { name: 'EKS Production (Critical)' })).toBeInTheDocument();
   });
 });

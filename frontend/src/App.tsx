@@ -182,10 +182,14 @@ export default function App() {
         searchQuery={searchQuery}
         setSearchQuery={setSearchQuery}
         setSelectedCluster={setSelectedCluster}
-        clusterCount={clusters.length}
+        clusters={clusters}
+        loaded={loadedAt !== null}
+        loadError={loadError}
+        onRetry={fetchClusters}
         setShowAddModal={() => dialogs.open('addCluster')}
         handleDeleteCluster={handleDeleteCluster}
         handleDeleteAllClusters={handleDeleteAllClusters}
+        triggerToast={triggerToast}
       />
     ),
     gitops: <GitOpsPage user={user} triggerToast={triggerToast} />,
@@ -200,8 +204,8 @@ export default function App() {
         triggerToast={triggerToast}
       />
     ),
-    pods: <PodsPage clusterCount={clusters.length} searchQuery={searchQuery} />,
-    nodes: <NodesPage clusterCount={clusters.length} />,
+    pods: <PodsPage clusters={clusters} searchQuery={searchQuery} setSearchQuery={setSearchQuery} setSelectedCluster={setSelectedCluster} />,
+    nodes: <NodesPage clusters={clusters} searchQuery={searchQuery} setSearchQuery={setSearchQuery} setSelectedCluster={setSelectedCluster} />,
     namespaces: <NamespacesView clusterCount={clusters.length} />,
     resources: <ResourcesPage clusters={clusters} />,
     alerts: (

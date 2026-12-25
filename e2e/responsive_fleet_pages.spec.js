@@ -53,10 +53,14 @@ const ANSWERS = {
   '**/api/v1/clusters/c-e2e/changes*': {
     changes: [{ id: 'chg-1', change_type: 'deployment_revision', namespace: NAMESPACE, pod_name: POD, previous_value: `${IMAGE}:2.13.9`, new_value: `${IMAGE}:2.14.0`, ts: '2026-12-24T10:00:00Z' }],
   },
-  '**/api/v1/fleet/failing-pods*': page1([{ ...inCluster, namespace: NAMESPACE, pod_name: POD, status: 'CreateContainerConfigError', restart_count: 1204 }]),
-  '**/api/v1/fleet/nodes*': page1([{
+  '**/api/v1/fleet/failing-pods*': { ...page1([{
+    ...inCluster, namespace: NAMESPACE, pod_name: POD, status: 'CreateContainerConfigError', state: 'warning', restart_count: 1204, node_name: NODE,
+    last_reason: 'secret "payments-database-credentials-production" not found',
+  }]), counts: { critical: 90, warning: 26, offline: 4 } },
+  '**/api/v1/fleet/nodes*': { ...page1([{
     ...inCluster, name: NODE, status: 'NotReady', role: 'control-plane', kubelet_version: 'v1.31.2-eks-7f9249a', cpu_capacity: '16', memory_capacity: '65842936Ki',
-  }]),
+    state: 'not_ready', cpu_cores: 16, memory_mb: 64299.7,
+  }]), counts: { not_ready: 1, ready: 115, offline: 4 } },
   '**/api/v1/fleet/namespaces*': page1([{
     ...inCluster, namespace: NAMESPACE, pod_count: 1280, cpu_request_cores: 128.25, cpu_usage_cores: 101.75, memory_request_mb: 1048576, memory_usage_mb: 786432, pods_without_requests: 14,
   }]),
@@ -164,7 +168,7 @@ for (const width of [320, 375, 768]) {
       await page.goto('/pods');
       const cell = page.getByRole('cell', { name: 'CreateContainerConfigError' });
       await expect(cell).toBeInViewport();
-      expect(await cell.evaluate((el) => getComputedStyle(el, '::before').content)).toBe('"Status"');
+      expect(await cell.evaluate((el) => getComputedStyle(el, '::before').content)).toBe('"State"');
     });
   });
 }

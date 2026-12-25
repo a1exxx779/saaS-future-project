@@ -302,7 +302,7 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
     const addBtn = page.getByRole('button', { name: /Connect Cluster/i }).first();
     await expect(addBtn).toBeVisible();
     await addBtn.click();
-    // Scope to the mode buttons: cluster cards also render "Outbound Agent • ID: …" provider labels
+    // Scope to the mode buttons: the table of clusters also shows "Outbound Agent" as a provider
     for (const mode of ['Direct Kubeconfig', 'Outbound Agent', 'Demo Sandbox']) {
       await expect(page.getByRole('button', { name: mode, exact: true })).toBeVisible();
     }
@@ -311,13 +311,13 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
   // ---------------------------------------------------------------------------
   // 3. CORE HERO FUNCTIONALITY (1-CLICK SELF-HEALING & ACTIONS)
   // ---------------------------------------------------------------------------
-  test('Cluster Card Quick Action sends the planned fix and keeps the real status', async ({ page }) => {
+  test('The fix in the table of clusters sends the planned fix and keeps the real status', async ({ page }) => {
     await page.goto('/');
     await ensureReady(page);
 
-    // Navigate to CLUSTERS tab to view cluster cards
+    // Navigate to CLUSTERS tab to view the table
     await page.locator('.sidebar-item').filter({ hasText: 'CLUSTERS' }).click();
-    await expect(page.getByRole('heading', { level: 3, name: /^Clusters \(/ })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: 'Clusters' })).toBeVisible();
 
     // The seeded crash loop's plan is a restart; the button says so
     const selfHealBtn = page.getByRole('button', { name: /Try a Restart/i }).first();
@@ -334,11 +334,10 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
 
     // Navigate to CLUSTERS tab
     await page.locator('.sidebar-item').filter({ hasText: 'CLUSTERS' }).click();
-    await expect(page.getByRole('heading', { level: 3, name: /^Clusters \(/ })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: 'Clusters' })).toBeVisible();
 
-    // Click cluster card to open inspector modal
-    const inspectBtn = page.getByRole('button', { name: /Inspect →/i }).first();
-    await inspectBtn.click();
+    // A click anywhere in the row opens the cluster
+    await page.getByRole('row').filter({ hasText: 'Production US-East Primary' }).click();
 
     // Each failing pod says what is wrong and what the button does
     await expect(page.getByRole('note', { name: 'Self-heal plan' }).first()).toContainText("What's wrong:");

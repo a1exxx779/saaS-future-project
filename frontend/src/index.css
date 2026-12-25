@@ -2077,15 +2077,6 @@ input[type="radio"] {
   animation: spin 1s linear infinite;
 }
 
-@keyframes pulseGlow {
-  0%, 100% {
-    box-shadow: 0 0 10px rgba(var(--rgb-red-500), 0.5);
-  }
-  50% {
-    box-shadow: 0 0 20px rgba(var(--rgb-red-500), 0.9), 0 0 30px rgba(var(--rgb-red-500), 0.4);
-  }
-}
-
 @keyframes slideInRight {
   from {
     transform: translateX(100%);
@@ -2097,7 +2088,7 @@ input[type="radio"] {
   }
 }
 
-/* Shared Form Controls, Panels & Cluster Cards */
+/* Shared form controls and panels */
 .form-group {
   display: flex;
   flex-direction: column;
@@ -2157,93 +2148,6 @@ input[type="radio"] {
   padding: 16px 20px;
 }
 
-.clusters-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr));
-  gap: 20px;
-}
-
-/* CSS Viewport Virtualization & Surface Styling for 1,000+ Scale */
-.cluster-card {
-  content-visibility: auto;
-  contain-intrinsic-size: 260px;
-  background: var(--bg-card);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-xl);
-  padding: 20px 22px;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  cursor: pointer;
-  transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
-}
-
-.cluster-card:hover {
-  background: var(--bg-card-hover);
-  border-color: var(--accent-line);
-}
-
-.cluster-card-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 12px;
-  margin-bottom: 16px;
-}
-
-.cluster-name {
-  font-size: var(--text-lg);
-  font-weight: 600;
-  color: var(--text-primary);
-  margin: 0 0 3px 0;
-}
-
-.cluster-provider {
-  font-size: var(--text-2xs);
-  color: var(--text-muted);
-}
-
-.cluster-metrics-row {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
-  margin-bottom: 14px;
-}
-
-.metric-box {
-  background: rgba(var(--rgb-black), 0.32);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  padding: 10px 12px;
-  text-align: center;
-}
-
-.metric-box-val {
-  font-size: var(--text-lg);
-  font-weight: 600;
-  font-family: var(--font-heading);
-  color: var(--text-primary);
-}
-
-.metric-box-lbl {
-  font-size: var(--text-2xs);
-  color: var(--text-muted);
-  margin-top: 2px;
-}
-
-.pod-crash-alert {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
-  border-radius: var(--radius-md);
-  background: var(--status-critical-bg);
-  border: 1px solid var(--status-critical-border);
-  color: var(--status-critical-fg);
-  font-size: var(--text-xs);
-  line-height: 1.4;
-}
-
 /* Keyboard Focus Indicators */
 .main-content:focus,
 .modal-content:focus {
@@ -2300,122 +2204,6 @@ select optgroup {
 }
 
 /* ------------------------------------------------------------------ On-call pages (item 11, part B) */
-
-/* Clusters page toolbar */
-.clusters-toolbar {
-  background: var(--frame), var(--bg-card);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-lg);
-  padding: 18px 24px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 14px;
-}
-
-.clusters-toolbar-title {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  min-width: 0;
-}
-
-.clusters-toolbar-title h3 {
-  font-size: var(--text-xl);
-  font-weight: 600;
-  color: var(--color-white);
-  margin: 0;
-}
-
-.clusters-toolbar-title span {
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-}
-
-.clusters-toolbar-actions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-
-.view-switch {
-  display: flex;
-  background: var(--color-ink-900);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-sm);
-  padding: 3px;
-  gap: 2px;
-}
-
-.view-switch-btn {
-  flex: 1 1 auto;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: 6px 10px;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-muted);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.view-switch-btn.is-active {
-  background: var(--accent-soft);
-  color: var(--color-cyan-300);
-}
-
-.view-switch-btn:focus-visible {
-  outline: 2px solid var(--accent-cyan);
-  outline-offset: 2px;
-}
-
-.clusters-remove-all-btn {
-  border-color: rgba(var(--rgb-red-500), 0.5);
-  color: var(--color-red-300);
-  padding: 6px 12px;
-  font-size: var(--text-xs);
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  white-space: nowrap;
-}
-
-.clusters-connect-btn {
-  padding: 6px 14px;
-  font-size: var(--text-sm);
-  white-space: nowrap;
-}
-
-/* Cluster card footer: the actions drop below the timestamp when there is no room */
-.cluster-card-footer {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 12px;
-  margin-top: 16px;
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-}
-
-.cluster-card-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-left: auto;
-}
-
-.cluster-card-actions .btn {
-  white-space: nowrap;
-}
 
 /* A wide table scrolls sideways inside its card instead of being cut off or widening the page */
 .table-scroll {
@@ -2944,25 +2732,6 @@ select optgroup {
     flex: 1 1 0;
     justify-content: center;
     min-height: 44px;
-  }
-
-  .clusters-toolbar {
-    padding: 14px;
-  }
-
-  .clusters-toolbar-actions {
-    width: 100%;
-  }
-
-  /* The view switch takes its own row; Remove all and Connect share the next one. */
-  .view-switch {
-    flex: 1 1 100%;
-  }
-
-  .clusters-remove-all-btn,
-  .clusters-connect-btn {
-    flex: 1 1 0;
-    justify-content: center;
   }
 
   .copilot-window {
@@ -3837,17 +3606,6 @@ svg.lucide {
 .zq-cell-name {
   font-weight: 600;
   color: var(--text-primary);
-}
-
-.zq-pod-restarts {
-  font-weight: 700;
-  color: var(--status-critical);
-}
-
-.zq-pod-command {
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  color: var(--text-code);
 }
 
 .zq-cell-long {

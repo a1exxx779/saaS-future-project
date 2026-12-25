@@ -12,13 +12,18 @@ export interface UseFleetListOptions {
   clusterCount: number;
   pageSize: number;
   search?: string;
-  sort?: 'cpu';
+  /** Only the entries in this state; empty for all. */
+  state?: string;
+  sort?: string;
+  order?: 'asc' | 'desc';
 }
 
 export interface FleetListState<T> {
   /** Null until the first answer. */
   items: T[] | null;
   total: number;
+  /** How many match the search in each state; null for a list without states. */
+  counts: Record<string, number> | null;
   /** Counted from 0. */
   page: number;
   setPage: (page: number) => void;
@@ -29,42 +34,49 @@ export interface FleetListState<T> {
   reload: () => void;
 }
 
+/** The page of a list, counted from 0. Once something else is listed (`view` changes) it is the first one again. */
+export function usePage(view: string): [number, (page: number) => void] {
+  const [at, setAt] = useState({ view, page: 0 });
+  const setPage = useCallback((page: number) => setAt({ view, page }), [view]);
+  return [at.view === view ? at.page : 0, setPage];
+}
+
 /** One page of the fleet's failing pods, nodes or namespaces, kept up to date while it is shown. */
 export function useFleetList<K extends keyof FleetLists>(
-  list: K, { clusterCount, pageSize, search = '', sort }: UseFleetListOptions
+  list: K, { clusterCount, pageSize, search = '', state, sort, order }: UseFleetListOptions
 ): FleetListState<FleetLists[K]> {
   const wanted = search.trim().slice(0, 200);
   const [q, setQ] = useState(wanted);
-  const [page, setPage] = useState(0);
-  const [shown, setShown] = useState<{ items: FleetLists[K][] | null; total: number }>({ items: null, total: 0 });
+  const [page, setPage] = usePage([q, state, sort, order].join('\n'));
+  const [shown, setShown] = useState<Pick<FleetListState<FleetLists[K]>, 'items' | 'total' | 'counts'>>({ items: null, total: 0, counts: null });
   const [error, setError] = useState('');
   const request = useRef(0);
 
   // Searches once the typing pauses.
   useEffect(() => {
     if (wanted === q) return undefined;
-    const timer = setTimeout(() => { setQ(wanted); setPage(0); }, SEARCH_DELAY_MS);
+    const timer = setTimeout(() => setQ(wanted), SEARCH_DELAY_MS);
     return () => clearTimeout(timer);
   }, [wanted, q]);
 
   const load = useCallback(async () => {
     const id = ++request.current;
     if (clusterCount === 0) {
-      setShown({ items: [], total: 0 });
+      setShown({ items: [], total: 0, counts: null });
       setError('');
       return;
     }
     try {
-      const answer = await fetchFleetList(list, { q, sort, limit: pageSize, offset: page * pageSize || undefined });
+      const answer = await fetchFleetList(list, { q, state, sort, order, limit: pageSize, offset: page * pageSize || undefined });
       if (request.current !== id) return; // a later request answers instead
       setError('');
       if (answer.items.length === 0 && page > 0) setPage(page - 1); // the last page emptied meanwhile
-      else setShown({ items: answer.items, total: answer.total });
+      else setShown({ items: answer.items, total: answer.total, counts: answer.counts || null });
     } catch (err) {
       // The last list stays: an empty one would read as "nothing is wrong".
       if (request.current === id) setError(messageOf(err));
     }
-  }, [list, q, sort, page, pageSize, clusterCount]);
+  }, [list, q, state, sort, order, page, setPage, pageSize, clusterCount]);
 
   useEffect(() => {
     load();

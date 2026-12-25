@@ -7,7 +7,7 @@ vi.mock('../api/client', async (importOriginal) => ({ ...(await importOriginal()
 
 import { apiFetch } from '../api/client';
 import AiChatWindow from '../components/AiChatWindow';
-import ClusterCard from '../components/ClusterCard';
+import ClusterQuickFix from '../components/ClusterQuickFix';
 import NamespacesView from '../components/NamespacesView';
 import OpenCluster from '../components/OpenCluster';
 import PodsPage from '../pages/PodsPage';
@@ -41,6 +41,10 @@ const pods = (total) => (url) => {
   return json({ total: all.length, items: all.slice(offset, offset + Number(q.get('limit'))) });
 };
 const FAILING = '/api/v1/fleet/failing-pods';
+const FLEET = [{ cluster_id: 'c-1', name: 'prod-eu', overall_status: 'Critical' }, { cluster_id: 'c-2', name: 'prod-us', overall_status: 'Healthy' }];
+const podsPage = (count, searchQuery = '') => (
+  <PodsPage clusters={FLEET.slice(0, count)} searchQuery={searchQuery} setSearchQuery={vi.fn()} setSelectedCluster={vi.fn()} />
+);
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -51,7 +55,7 @@ afterEach(() => vi.useRealTimers());
 describe('the fleet lists', () => {
   it('shows failing pods one page at a time', async () => {
     server({ [FAILING]: pods(120) });
-    render(<PodsPage clusterCount={2} />);
+    render(podsPage(2));
     const pager = await screen.findByRole('navigation', { name: 'Pages of failing pods' });
     expect(within(pager).getByText('1 to 50 of 120')).toBeInTheDocument();
     expect(within(pager).getByRole('button', { name: 'Previous' })).toBeDisabled();
@@ -65,21 +69,21 @@ describe('the fleet lists', () => {
 
   it('searches the whole fleet from the first page, and says when nothing matches', async () => {
     server({ [FAILING]: pods(120) });
-    const { rerender } = render(<PodsPage clusterCount={2} searchQuery="" />);
+    const { rerender } = render(podsPage(2));
     fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
     await screen.findByText('api-51');
-    rerender(<PodsPage clusterCount={2} searchQuery="api-117" />);
+    rerender(podsPage(2, 'api-117'));
     expect(await screen.findByText('api-117')).toBeInTheDocument();
-    expect(asked.at(-1)).toBe(`${FAILING}?q=api-117&limit=50`);
-    rerender(<PodsPage clusterCount={2} searchQuery="nope" />);
-    expect(await screen.findByText('No failing pod matches “nope”.')).toBeInTheDocument();
+    expect(asked.at(-1)).toBe(`${FAILING}?q=api-117&sort=state&order=asc&limit=50`);
+    rerender(podsPage(2, 'nope'));
+    expect(await screen.findByText('No failing pods match “nope”.')).toBeInTheDocument();
     expect(screen.queryByText(/No failing pods in any/)).toBeNull();
   });
 
   it('never says all is well when the list could not be loaded', async () => {
     let up = false;
     server({ [FAILING]: () => (up ? json({ total: 1, items: [pod(1)] }) : json({ detail: 'Database is busy' }, 503)) });
-    render(<PodsPage clusterCount={2} />);
+    render(podsPage(2));
     expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t load the failing pods: Database is busy');
     expect(screen.queryByText(/No failing pods in any/)).toBeNull();
     up = true;
@@ -90,10 +94,10 @@ describe('the fleet lists', () => {
 
   it('asks for nothing without clusters, and loads when the first one appears', async () => {
     server({ [FAILING]: pods(1) });
-    const { rerender } = render(<PodsPage clusterCount={0} />);
-    expect(await screen.findByText(/No failing pods in any/)).toBeInTheDocument();
+    const { rerender } = render(podsPage(0));
+    expect(await screen.findByText('No cluster is connected yet.')).toBeInTheDocument();
     expect(asked).toEqual([]);
-    rerender(<PodsPage clusterCount={1} />);
+    rerender(podsPage(1));
     expect(await screen.findByText('api-1')).toBeInTheDocument();
   });
 
@@ -101,7 +105,7 @@ describe('the fleet lists', () => {
     vi.useFakeTimers();
     let total = 1;
     server({ [FAILING]: (url) => pods(total)(url) });
-    render(<PodsPage clusterCount={1} />);
+    render(podsPage(1));
     await act(() => vi.advanceTimersByTimeAsync(0));
     expect(screen.queryByText('api-2')).toBeNull();
     total = 2;
@@ -119,12 +123,10 @@ describe('the fleet lists', () => {
   });
 });
 
-describe('a cluster card', () => {
-  it('shows the failing pod its button acts on', async () => {
+describe('the fix in the table of clusters', () => {
+  it('acts on the failing pod the server picked', async () => {
     server({});
-    const cluster = { cluster_id: 'c-1', name: 'prod-eu', overall_status: 'Critical', total_nodes: 1, ready_nodes: 1, total_pods: 9, problematic_pods_count: 3, top_issue: { ...pod(7), fix_plan: PLAN } };
-    render(<ClusterCard cluster={cluster} onSelect={vi.fn()} triggerToast={vi.fn()} />);
-    expect(screen.getByText(/api-7/)).toBeInTheDocument();
+    render(<ClusterQuickFix cluster={{ cluster_id: 'c-1', name: 'prod-eu' }} issue={{ ...pod(7), fix_plan: PLAN }} triggerToast={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: /Try a Restart/ }));
     await waitFor(() => expect(asked).toEqual([expect.stringContaining('POST /api/v1/clusters/c-1/self-heal?pod_name=api-7&namespace=shop&action=restart')]));
   });
