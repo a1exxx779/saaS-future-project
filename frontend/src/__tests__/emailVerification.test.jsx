@@ -39,7 +39,7 @@ function signUp() {
   fill(screen.getByPlaceholderText('e.g. Alex Morgan'), 'Ana Pop');
   fill(screen.getByPlaceholderText('devops@company.com'), 'ana@acme.test');
   fill(screen.getByPlaceholderText('••••••••••••'), PASSWORD);
-  fireEvent.click(screen.getByRole('button', { name: 'Create Account' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
 }
 
 describe('Signing up with an address to confirm', () => {
@@ -52,7 +52,7 @@ describe('Signing up with an address to confirm', () => {
     serve({ '/api/v1/auth/register': () => jsonRes({ email_confirmation_required: true, access_token: null }) });
     const { onAuthSuccess, onClose } = openModal();
     signUp();
-    expect(await screen.findByRole('dialog', { name: 'Check Your Email' })).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: 'Check your email' })).toBeInTheDocument();
     expect(screen.getByText('ana@acme.test')).toBeInTheDocument();
     expect(onAuthSuccess).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
@@ -79,7 +79,7 @@ describe('Signing up with an address to confirm', () => {
     signUp();
     fireEvent.click(await screen.findByRole('button', { name: 'Change address' }));
     expect(screen.getByPlaceholderText('devops@company.com')).toHaveValue('ana@acme.test');
-    expect(screen.getByRole('button', { name: 'Create Account' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Create account' })).toBeInTheDocument();
   });
 });
 
@@ -108,7 +108,7 @@ describe('Opening the confirmation link', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('already used');
     expect(onAuthSuccess).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Back to sign in' }));
-    expect(screen.getByRole('dialog', { name: 'Sign In to ZELQORA' })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Sign in to ZELQORA' })).toBeInTheDocument();
   });
 
   it('goes on to the MFA step an organization requires', async () => {
@@ -116,7 +116,7 @@ describe('Opening the confirmation link', () => {
     openModal({ emailLink });
     fill(screen.getByLabelText('Password'), PASSWORD);
     fireEvent.click(screen.getByRole('button', { name: 'Confirm and sign in' }));
-    expect(await screen.findByRole('dialog', { name: 'Set Up Two-Factor Authentication' })).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: 'Set up two-factor authentication' })).toBeInTheDocument();
   });
 });
 
@@ -128,7 +128,7 @@ describe('Opening an emailed invite', () => {
     expect(screen.queryByPlaceholderText(/zq_inv_/)).toBeNull();
     fill(screen.getByPlaceholderText('e.g. Alex Morgan'), 'Ana Pop');
     fill(screen.getByPlaceholderText('••••••••••••'), PASSWORD);
-    fireEvent.click(screen.getByRole('button', { name: 'Create Account' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
     await waitFor(() => expect(onAuthSuccess).toHaveBeenCalled());
     expect(posted['/api/v1/auth/register'][0]).toMatchObject({ email: 'ana@acme.test', invite_token: 'zq_inv_mail' });
   });
@@ -145,20 +145,20 @@ describe('A forgotten password', () => {
     openModal();
     fill(screen.getByPlaceholderText('devops@company.com'), 'ana@acme.test');
     fireEvent.click(screen.getByRole('button', { name: 'Forgot password?' }));
-    expect(screen.getByLabelText('Email Address')).toHaveValue('ana@acme.test');
+    expect(screen.getByLabelText('Email address')).toHaveValue('ana@acme.test');
     fireEvent.click(screen.getByRole('button', { name: 'Send link' }));
-    const sent = await screen.findByRole('dialog', { name: 'Check Your Email' });
+    const sent = await screen.findByRole('dialog', { name: 'Check your email' });
     expect(sent).toHaveTextContent('If ana@acme.test has an account, an email is on its way');
     expect(posted['/api/v1/auth/password/forgot']).toEqual([{ email: 'ana@acme.test' }]);
     fireEvent.click(screen.getByRole('button', { name: 'Back to sign in' }));
-    expect(screen.getByRole('dialog', { name: 'Sign In to ZELQORA' })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Sign in to ZELQORA' })).toBeInTheDocument();
   });
 
   it('shows why the server cannot send a link', async () => {
     serve({ '/api/v1/auth/password/forgot': () => jsonRes({ detail: "This server can't send email." }, 503) });
     openModal();
     fireEvent.click(screen.getByRole('button', { name: 'Forgot password?' }));
-    fill(screen.getByLabelText('Email Address'), 'ana@acme.test');
+    fill(screen.getByLabelText('Email address'), 'ana@acme.test');
     fireEvent.click(screen.getByRole('button', { name: 'Send link' }));
     expect(await screen.findByRole('alert')).toHaveTextContent("can't send email");
   });

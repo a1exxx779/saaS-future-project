@@ -106,6 +106,14 @@ describe('useClusters', () => {
     expect(latestStream().url).not.toContain('session-token');
   });
 
+  it('asks for nothing, and opens no stream, while nobody is signed in', async () => {
+    renderHook(() => useClusters(null, vi.fn()));
+    await act(async () => {});
+    expect(calls('GET', '/api/v1/clusters?limit=500')).toHaveLength(0);
+    expect(calls('POST', '/api/v1/auth/stream-token')).toHaveLength(0);
+    expect(latestStream()).toBeUndefined();
+  });
+
   it('opens the stream without a token when none can be had', async () => {
     serve({
       'GET /api/v1/clusters?limit=500': json([PROD, STAGING]),

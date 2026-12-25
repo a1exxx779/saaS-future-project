@@ -7,13 +7,13 @@ const AxeBuilder = require('@axe-core/playwright').default;
 const API = 'http://127.0.0.1:8000';
 const WCAG = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
 
+const credentials = { email: 'e2e-access@zelqora.io', password: 'ZelqoraE2EPassword2026!' };
 let token = '';
 let user = '';
 
 test.beforeAll(async ({ request }) => {
   // Its own account, so the cluster below doesn't change what the other specs see.
-  const email = 'e2e-access@zelqora.io';
-  const password = 'ZelqoraE2EPassword2026!';
+  const { email, password } = credentials;
   await request.post(`${API}/api/v1/auth/register`, { data: { email, password, full_name: 'E2E Accessibility' } });
   const login = await request.post(`${API}/api/v1/auth/login`, { data: { email, password } });
   expect(login.status()).toBe(200);
@@ -245,14 +245,57 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
     await expectNoViolations(page);
   });
 
-  test('signed out: the page and the sign-in dialog', async ({ page }) => {
-    // Runs after the signed-in init script above, so the app starts without a session.
-    await page.addInitScript(() => { localStorage.removeItem('zelqora_token'); localStorage.removeItem('zelqora_user'); });
-    await page.goto('/');
-    await page.waitForLoadState('networkidle');
-    await expectNoViolations(page);
-    await page.getByRole('button', { name: /Sign In/i }).first().click();
-    await expect(page.getByRole('dialog').first()).toBeVisible();
-    await expectNoViolations(page, '[role="dialog"]');
+  test.describe('signed out', () => {
+    test.beforeEach(async ({ page }) => {
+      // Runs after the signed-in init script above, so the app starts without a session.
+      await page.addInitScript(() => {
+        localStorage.removeItem('zelqora_token');
+        localStorage.removeItem('zelqora_user');
+      });
+    });
+
+    test('the sign-in screen, registering and SSO have no violations, and fit a small phone', async ({ page }) => {
+      await page.setViewportSize({ width: 320, height: 568 });
+      await page.goto('/');
+      await expect(page.getByRole('heading', { name: 'Sign in to ZELQORA' })).toBeVisible();
+      await expectNoViolations(page);
+      await page.getByRole('button', { name: 'Sign in with SSO' }).click();
+      await expect(page.getByLabel('Organization ID')).toBeVisible();
+      await expectNoViolations(page);
+      await page.getByRole('button', { name: 'Register' }).click();
+      await page.getByRole('button', { name: 'Create account' }).scrollIntoViewIfNeeded();
+      await expect(page.getByRole('button', { name: 'Create account' })).toBeInViewport();
+      await expectNoViolations(page);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    });
+
+    test('from the keyboard: a wrong password keeps the doors shut, the right one opens them onto the page', async ({ page }) => {
+      await page.goto('/clusters');
+      await page.getByLabel('Email address').focus();
+      await page.keyboard.type(credentials.email);
+      await page.keyboard.press('Tab');
+      await page.keyboard.type('not-the-password');
+      await page.keyboard.press('Enter');
+      await expect(page.getByRole('alert')).toBeVisible();
+      await expect(page.locator('.zq-entrance')).toBeVisible();
+
+      await page.getByLabel('Password').fill(credentials.password);
+      await page.keyboard.press('Enter');
+      await expect(page.locator('.zq-entrance')).toHaveCount(0, { timeout: 8000 });
+      await expect(page.locator('.header-title')).toHaveText('Clusters');
+      await expect(page.locator('main.main-content')).toBeFocused();
+      // Nothing of the movement stays behind on the page.
+      expect(await page.evaluate(() => getComputedStyle(document.querySelector('.app-layout')).transform)).toBe('none');
+    });
+
+    test('with reduced motion the doors only fade', async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.goto('/');
+      await page.getByLabel('Email address').fill(credentials.email);
+      await page.getByLabel('Password').fill(credentials.password);
+      await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+      await expect(page.locator('.zq-entrance')).toHaveCount(0);
+      await expect(page.locator('.header-title')).toBeVisible();
+    });
   });
 });

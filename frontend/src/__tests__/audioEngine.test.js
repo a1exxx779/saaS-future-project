@@ -25,11 +25,19 @@ class FakeAudioContext {
   resume = vi.fn(async () => { this.state = 'running'; });
   createOscillator() { const n = new FakeNode(); this.oscillators.push(n); return n; }
   createGain() { return new FakeNode(); }
+  // Noise, for the doors
+  sampleRate = 100;
+  sources = [];
+  filters = [];
+  createBuffer(channels, length) { const data = new Float32Array(length); return { getChannelData: () => data }; }
+  createBufferSource() { const n = new FakeNode(); this.sources.push(n); return n; }
+  createBiquadFilter() { const n = new FakeNode(); this.filters.push(n); return n; }
 }
 
 const SOUNDS = [
   'playClick', 'playOrbitPing', 'playSuccess', 'playHealSweep', 'playAiActivate', 'playWittyDevopsSound',
   'playExecutiveSound', 'playStandardSreSound', 'playIncidentAlarm', 'playCriticalAlert', 'playWarningSiren', 'playToggle',
+  'playDoorsOpen',
 ];
 
 describe('SciFiAudioEngine', () => {
@@ -77,6 +85,31 @@ describe('SciFiAudioEngine', () => {
       expect(osc.start).toHaveBeenCalled();
       expect(osc.stop).toHaveBeenCalled();
     }
+  });
+
+  it('plays the doors as tones and filtered noise, and stops all of it when the movement is skipped', () => {
+    const engine = new SciFiAudioEngine();
+    engine.setSoundEnabled(true);
+    const stop = engine.playDoorsOpen();
+    const { oscillators, sources, filters } = engine.audioCtx;
+    expect(sources.length).toBe(filters.length);
+    sources.forEach((source, i) => expect(source.connect).toHaveBeenCalledWith(filters[i]));
+    const all = [...oscillators, ...sources];
+    all.forEach((source) => expect(source.stop).toHaveBeenCalledTimes(1)); // its own end
+    stop();
+    all.forEach((source) => expect(source.stop).toHaveBeenCalledTimes(2));
+    stop(); // nothing is left to stop
+    all.forEach((source) => expect(source.stop).toHaveBeenCalledTimes(2));
+  });
+
+  it('hands the doors something to stop even when there is no sound', () => {
+    const muted = new SciFiAudioEngine();
+    expect(() => muted.playDoorsOpen()()).not.toThrow();
+    expect(FakeAudioContext.created).toBe(0);
+    vi.stubGlobal('AudioContext', undefined);
+    const withoutApi = new SciFiAudioEngine();
+    withoutApi.setSoundEnabled(true);
+    expect(() => withoutApi.playDoorsOpen()()).not.toThrow();
   });
 
   it('resumes a suspended context and creates only one', () => {

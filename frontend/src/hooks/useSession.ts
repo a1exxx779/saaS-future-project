@@ -27,6 +27,12 @@ function readStoredUser(): UserResponse | null {
   }
 }
 
+/** The address an identity provider sends back to with a code (without one, there is nothing to complete). */
+function returnsFromSso(pathname: string, search: string, hash: string): boolean {
+  if (pathname === OIDC_CALLBACK_PATH) return new URLSearchParams(search).has('code');
+  return pathname === SAML_CALLBACK_PATH && new URLSearchParams(hash.replace(/^#/, '')).has('code');
+}
+
 function clearStoredSession(): void {
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(REFRESH_TOKEN_KEY);
@@ -36,6 +42,8 @@ function clearStoredSession(): void {
 export interface Session {
   user: UserResponse | null;
   token: string | null;
+  /** This visit began with the answer of an identity provider: false once it was refused, or the session it gave ended. */
+  arrivedFromSso: boolean;
   /** After the sign-in dialog succeeded (it stores the tokens itself). */
   signedIn: (user: UserResponse, token: string) => void;
   /** After the API client stored a new session for the same user (a changed password). */
@@ -57,6 +65,7 @@ export function useSession(triggerToast: TriggerToast): Session {
   const navigate = useNavigate();
   const [user, setUser] = useState<UserResponse | null>(readStoredUser);
   const [token, setToken] = useState<string | null>(() => localStorage.getItem(TOKEN_KEY));
+  const [arrivedFromSso, setArrivedFromSso] = useState(() => returnsFromSso(location.pathname, location.search, location.hash));
 
   // Stores the session an SSO sign-in (OIDC or SAML) returned and tells the user.
   const startSsoSession = (accessToken: string, refreshToken: string | null | undefined, ssoUser: UserResponse) => {
@@ -72,6 +81,7 @@ export function useSession(triggerToast: TriggerToast): Session {
     clearStoredSession();
     setUser(null);
     setToken(null);
+    setArrivedFromSso(false);
   }, []);
 
   // Refresh the user (/auth/me) so role or suspension changes take effect immediately.
@@ -115,10 +125,14 @@ export function useSession(triggerToast: TriggerToast): Session {
     navigate('/', { replace: true });
 
     if (errParam) {
+      setArrivedFromSso(false);
       triggerToast(`OIDC Sign-In failed: ${errParam}`, 'error');
       return;
     }
-    if (!code || !state) return;
+    if (!code || !state) {
+      setArrivedFromSso(false);
+      return;
+    }
 
     (async () => {
       try {
@@ -133,6 +147,7 @@ export function useSession(triggerToast: TriggerToast): Session {
         }
         startSsoSession(data.access_token, data.refresh_token, data.user);
       } catch (err) {
+        setArrivedFromSso(false);
         triggerToast(`OIDC SSO Error: ${err instanceof Error ? err.message : String(err)}`, 'error');
       }
     })();
@@ -157,11 +172,13 @@ export function useSession(triggerToast: TriggerToast): Session {
 
     const verifier = takeSamlVerifier();
     if (errParam) {
+      setArrivedFromSso(false);
       triggerToast(`SAML sign-in failed: ${errParam}`, 'error');
       return;
     }
     if (!code) return;
     if (!verifier) {
+      setArrivedFromSso(false);
       triggerToast('SAML sign-in failed: it was started in another tab or browser. Sign in again.', 'error');
       return;
     }
@@ -179,6 +196,7 @@ export function useSession(triggerToast: TriggerToast): Session {
         }
         startSsoSession(data.access_token, data.refresh_token, data.user);
       } catch (err) {
+        setArrivedFromSso(false);
         triggerToast(`SAML sign-in failed: ${err instanceof Error ? err.message : String(err)}`, 'error');
       }
     })();
@@ -192,6 +210,7 @@ export function useSession(triggerToast: TriggerToast): Session {
       localStorage.removeItem(USER_KEY);
       setUser(null);
       setToken(null);
+      setArrivedFromSso(false);
       triggerToast('Session expired — please sign in again.', 'warning');
     };
     window.addEventListener('zelqora:session-expired', handleSessionExpired);
@@ -224,7 +243,6 @@ export function useSession(triggerToast: TriggerToast): Session {
 
   const signedIn = useCallback(
     (userData: UserResponse, jwtToken: string) => {
-      soundFx.playHealSweep();
       setUser(userData);
       setToken(jwtToken);
       triggerToast(`Welcome back to ZELQORA, ${userData.full_name || userData.email}!`, 'success');
@@ -232,5 +250,5 @@ export function useSession(triggerToast: TriggerToast): Session {
     [triggerToast]
   );
 
-  return { user, token, signedIn, renewed: setToken, logout, organizationDeleted };
+  return { user, token, arrivedFromSso, signedIn, renewed: setToken, logout, organizationDeleted };
 }

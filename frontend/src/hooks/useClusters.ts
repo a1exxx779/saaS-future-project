@@ -64,6 +64,7 @@ export function useClusters(token: string | null, triggerToast?: TriggerToast | 
     if (sessionRef.current && !token) {
       setClusters([]);
       setLoadedAt(null);
+      setLoadError('');
     }
     sessionRef.current = token;
   }, [token]);
@@ -95,6 +96,7 @@ export function useClusters(token: string | null, triggerToast?: TriggerToast | 
   }, [token]);
 
   useEffect(() => {
+    if (!token) return undefined; // signed out: the server has nothing to say
     fetchClusters();
 
     // Instant Real-Time Server-Sent Events (SSE) Stream using short-lived scoped stream token

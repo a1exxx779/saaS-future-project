@@ -1,5 +1,6 @@
 @import './styles/fonts.css';
 @import './styles/tokens.css';
+@import './styles/entrance.css';
 
 * {
   box-sizing: border-box;
@@ -813,7 +814,7 @@ input[type="radio"] {
   right: 24px;
   max-width: min(480px, calc(100vw - 32px));
   background: var(--color-slate-900);
-  border: 1px solid var(--accent-purple);
+  border: 1px solid var(--accent-line);
   color: var(--color-white);
   padding: 14px 20px;
   border-radius: var(--radius-sm);
@@ -1726,7 +1727,7 @@ input[type="radio"] {
   color: var(--color-red-300);
 }
 
-/* Sign-in dialog: the single sign-on choices */
+/* Sign-in: the single sign-on choices */
 .zq-sso-actions {
   display: flex;
   gap: 8px;
@@ -1734,7 +1735,7 @@ input[type="radio"] {
   margin-top: 8px;
 }
 
-/* Sign-in dialog: confirming an email address (v4 item 31) */
+/* Sign-in: confirming an email address (v4 item 31) */
 .zq-auth-text {
   font-size: var(--text-sm);
   margin: 0 0 12px;
@@ -2254,6 +2255,7 @@ input[type="radio"] {
 }
 
 /* Keyboard Focus Indicators */
+.main-content:focus,
 .modal-content:focus {
   outline: none;
 }

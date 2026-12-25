@@ -3,7 +3,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
-vi.mock('../utils/audioFx', () => ({ soundFx: { playClick: vi.fn(), playHealSweep: vi.fn() } }));
+vi.mock('../utils/audioFx', () => ({ soundFx: { playClick: vi.fn() } }));
 
 import { useSession, OIDC_CALLBACK_PATH } from '../hooks/useSession';
 

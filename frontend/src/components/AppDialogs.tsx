@@ -5,7 +5,7 @@ import type { EmailLink } from '../hooks/useEmailLink';
 import type { AddClusterResult, FleetCluster } from '../hooks/useClusters';
 import type { UserResponse } from '../types/api';
 
-// Lazy chunks: each dialog's code loads the first time it opens (PR G-3). The sign-in dialog stays in the entry chunk.
+// Lazy chunks: each dialog's code loads the first time it opens (PR G-3). Signing in stays in the entry chunk.
 const OpenCluster = lazy(() => import('./OpenCluster'));
 const AddClusterModal = lazy(() => import('./AddClusterModal'));
 const SecurityAuditModal = lazy(() => import('./SecurityAuditModal'));
