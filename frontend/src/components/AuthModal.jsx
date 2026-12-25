@@ -1,20 +1,23 @@
 import React, { useState, useEffect } from 'react';
-import { ShieldCheck, KeyRound, Mail } from 'lucide-react';
+import { ShieldCheck, Mail } from 'lucide-react';
 import Modal from './Modal';
 import { apiFetch } from '../api/client';
 import { newSamlChallenge } from '../api/samlSignIn';
 import MfaEnrollment, { formatApiError } from './MfaEnrollment';
 
 /**
- * Sign-in and sign-up. `emailLink` is the link from an email the app was opened with: the dialog starts at its step.
+ * Sign-in and sign-up, step by step. `emailLink` is the link from an email the app was opened with: it starts at its
+ * step. `Frame` is what a step is shown in: a dialog, or the panel on the doors of the sign-in screen (Entrance).
  *
  * @param {{
- *   onClose: () => void,
+ *   onClose?: () => void,
  *   onAuthSuccess: (user: any, token: string) => void,
+ *   onRefused?: () => void,
  *   emailLink?: import('../hooks/useEmailLink').EmailLink | null,
+ *   frame?: import('react').ComponentType<{ title?: import('react').ReactNode, children?: import('react').ReactNode }>,
  * }} props
  */
-export default function AuthModal({ onClose, onAuthSuccess, emailLink = null }) {
+export default function AuthModal({ onClose = () => {}, onAuthSuccess, onRefused, emailLink = null, frame: Frame = Modal }) {
   const invited = emailLink?.kind === 'invite';
   const [isLogin, setIsLogin] = useState(!invited);
   const [email, setEmail] = useState(invited ? emailLink.email : '');
@@ -57,6 +60,12 @@ export default function AuthModal({ onClose, onAuthSuccess, emailLink = null }) 
       cancelled = true;
     };
   }, []);
+
+  // Every attempt clears the message first, so the same refusal twice counts twice.
+  useEffect(() => {
+    if (errorMsg) onRefused?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [errorMsg]);
 
   const completeSession = (data) => {
     localStorage.setItem('zelqora_token', data.access_token);
@@ -328,19 +337,15 @@ export default function AuthModal({ onClose, onAuthSuccess, emailLink = null }) 
 
   if (mfaStep) {
     return (
-      <Modal
+      <Frame
         onClose={onClose}
-        title={mfaStep.kind === 'challenge' ? 'Two-Factor Verification' : 'Set Up Two-Factor Authentication'}
+        title={mfaStep.kind === 'challenge' ? 'Two-factor verification' : 'Set up two-factor authentication'}
         maxWidth="440px"
       >
-        {errorMsg && (
-          <div role="alert" style={{ background: 'rgba(var(--rgb-red-500), 0.15)', border: '1px solid rgba(var(--rgb-red-500), 0.3)', color: 'var(--color-red-300)', padding: '10px 14px', borderRadius: 'var(--radius-sm)', marginBottom: '18px', fontSize: 'var(--text-sm)' }}>
-            {errorMsg}
-          </div>
-        )}
+        {errorMsg && <div role="alert" className="zq-auth-error">{errorMsg}</div>}
         {mfaStep.kind === 'challenge' ? (
           <form onSubmit={handleMfaVerify} data-testid="mfa-challenge">
-            <p style={{ fontSize: 'var(--text-sm)', marginBottom: '12px' }}>
+            <p className="zq-auth-text">
               Enter the 6-digit code from your authenticator app, or one of your recovery codes.
             </p>
             <div className="form-group">
@@ -357,19 +362,18 @@ export default function AuthModal({ onClose, onAuthSuccess, emailLink = null }) 
                 required
               />
             </div>
-            <div style={{ display: 'flex', gap: '8px' }}>
+            <div className="zq-sso-actions">
               <button type="button" className="btn btn-secondary" onClick={() => { setMfaStep(null); setErrorMsg(''); }}>
                 Back
               </button>
-              <button type="submit" className="btn btn-primary" style={{ flex: 1, justifyContent: 'center' }} disabled={submitting}>
-                <ShieldCheck size={18} />
-                <span>{submitting ? 'Verifying...' : 'Verify'}</span>
+              <button type="submit" className="btn btn-primary" disabled={submitting}>
+                <ShieldCheck size={16} aria-hidden="true" /> {submitting ? 'Verifying...' : 'Verify'}
               </button>
             </div>
           </form>
         ) : (
           <>
-            <p style={{ fontSize: 'var(--text-sm)', marginBottom: '12px', color: 'var(--text-muted)' }}>
+            <p className="zq-auth-text">
               Your organization requires two-factor authentication. Set it up to finish signing in.
             </p>
             <MfaEnrollment
@@ -382,13 +386,13 @@ export default function AuthModal({ onClose, onAuthSuccess, emailLink = null }) 
             />
           </>
         )}
-      </Modal>
+      </Frame>
     );
   }
 
   if (signUpStep === 'check-email') {
     return (
-      <Modal onClose={onClose} title="Check Your Email" maxWidth="440px">
+      <Frame onClose={onClose} title="Check your email" maxWidth="440px">
         {errorMsg && <div role="alert" className="zq-auth-error">{errorMsg}</div>}
         <p className="zq-auth-text">
           We sent an email to <strong>{email}</strong>. Open the link in it to finish creating your account. It works
@@ -404,13 +408,13 @@ export default function AuthModal({ onClose, onAuthSuccess, emailLink = null }) 
             <Mail size={16} aria-hidden="true" /> {submitting ? 'Sending...' : 'Send again'}
           </button>
         </div>
-      </Modal>
+      </Frame>
     );
   }
 
   if (signUpStep === 'confirm') {
     return (
-      <Modal onClose={onClose} title="Confirm Your Email" maxWidth="440px">
+      <Frame onClose={onClose} title="Confirm your email" maxWidth="440px">
         {errorMsg && <div role="alert" className="zq-auth-error">{errorMsg}</div>}
         <form onSubmit={handleConfirmEmail}>
           <p className="zq-auth-text">
@@ -440,18 +444,18 @@ export default function AuthModal({ onClose, onAuthSuccess, emailLink = null }) 
             </button>
           </div>
         </form>
-      </Modal>
+      </Frame>
     );
   }
 
   if (resetStep === 'ask') {
     return (
-      <Modal onClose={onClose} title="Reset Your Password" maxWidth="440px">
+      <Frame onClose={onClose} title="Reset your password" maxWidth="440px">
         {errorMsg && <div role="alert" className="zq-auth-error">{errorMsg}</div>}
         <form onSubmit={handleAskForReset}>
           <p className="zq-auth-text">Enter your account&apos;s email address. We&apos;ll send you a link to choose a new password.</p>
           <div className="form-group">
-            <label className="form-label" htmlFor="reset-email">Email Address</label>
+            <label className="form-label" htmlFor="reset-email">Email address</label>
             <input
               id="reset-email"
               type="email"
@@ -472,13 +476,13 @@ export default function AuthModal({ onClose, onAuthSuccess, emailLink = null }) 
             </button>
           </div>
         </form>
-      </Modal>
+      </Frame>
     );
   }
 
   if (resetStep === 'sent') {
     return (
-      <Modal onClose={onClose} title="Check Your Email" maxWidth="440px">
+      <Frame onClose={onClose} title="Check your email" maxWidth="440px">
         <p className="zq-auth-text">
           If <strong>{email}</strong> has an account, an email is on its way. Its link works once, for an hour.
         </p>
@@ -491,13 +495,13 @@ export default function AuthModal({ onClose, onAuthSuccess, emailLink = null }) 
             Back to sign in
           </button>
         </div>
-      </Modal>
+      </Frame>
     );
   }
 
   if (resetStep === 'choose') {
     return (
-      <Modal onClose={onClose} title="Choose a New Password" maxWidth="440px">
+      <Frame onClose={onClose} title="Choose a new password" maxWidth="440px">
         {errorMsg && <div role="alert" className="zq-auth-error">{errorMsg}</div>}
         <form onSubmit={handleChoosePassword}>
           <div className="form-group">
@@ -528,195 +532,180 @@ export default function AuthModal({ onClose, onAuthSuccess, emailLink = null }) 
             </button>
           </div>
         </form>
-      </Modal>
+      </Frame>
     );
   }
 
   return (
-    <Modal
+    <Frame
       onClose={onClose}
-      title={isLogin ? 'Sign In to ZELQORA' : 'Create ZELQORA Account'}
+      title={isLogin ? 'Sign in to ZELQORA' : 'Create your ZELQORA account'}
       maxWidth="440px"
     >
+      {errorMsg && <div role="alert" className="zq-auth-error">{errorMsg}</div>}
 
-        <div style={{ display: 'flex', gap: '8px', marginBottom: '20px', background: 'rgba(var(--rgb-black), 0.3)', padding: '4px', borderRadius: 'var(--radius-sm)' }}>
-          <button 
-            type="button"
-            className={`btn ${isLogin ? 'btn-primary' : 'btn-secondary'}`} 
-            style={{ flex: 1, justifyContent: 'center', padding: '8px' }}
-            onClick={() => { setIsLogin(true); setErrorMsg(''); }}
-          >
-            Sign In
-          </button>
-          <button 
-            type="button"
-            className={`btn ${!isLogin ? 'btn-primary' : 'btn-secondary'}`} 
-            style={{ flex: 1, justifyContent: 'center', padding: '8px' }}
-            onClick={() => { setIsLogin(false); setErrorMsg(''); }}
-          >
-            Register
-          </button>
-        </div>
+      {passwordChanged && isLogin && (
+        <p className="zq-auth-text" role="status">Your password was changed. Sign in with the new one.</p>
+      )}
 
-        <div style={{ marginBottom: '16px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-          {demoLoginEnabled && (
-            <button
-              type="button"
-              className="btn btn-secondary"
-              style={{ width: '100%', justifyContent: 'center', fontSize: 'var(--text-sm)', borderColor: 'rgba(var(--rgb-cyan-500), 0.4)', color: 'var(--color-cyan-400)' }}
-              onClick={handleDemoLogin}
-              disabled={submitting}
-              data-testid="demo-login-button"
-            >
-              Sign in as the demo admin
-            </button>
-          )}
-          <button
-            type="button"
-            className="btn btn-secondary"
-            style={{ width: '100%', justifyContent: 'center', fontSize: 'var(--text-sm)', borderColor: 'rgba(var(--rgb-violet-500), 0.45)', color: 'var(--color-violet-300)' }}
-            onClick={() => { setShowSsoForm((prev) => !prev); setErrorMsg(''); }}
-            disabled={submitting}
-          >
-            <KeyRound size={15} /> Sign in with SSO
-          </button>
-          {showSsoForm && (
-            <div style={{ background: 'rgba(var(--rgb-violet-500), 0.08)', border: '1px solid rgba(var(--rgb-violet-500), 0.28)', borderRadius: 'var(--radius-sm)', padding: '12px' }}>
-              <label className="form-label" style={{ fontSize: 'var(--text-xs)' }}>Organization ID</label>
-              <div style={{ display: 'flex', gap: '8px' }}>
+      {invited && !isLogin && (
+        <p className="zq-auth-text">You were invited to an organization. Choose your name and password to join it.</p>
+      )}
+
+      {inviteOnly && !invited && !isLogin && (
+        <p className="zq-auth-text">
+          Accounts here are by invitation only. Open the link in your invite email, or enter the token an admin gave you.
+        </p>
+      )}
+
+      <form onSubmit={handleSubmit}>
+        {!isLogin && (
+          <>
+            <div className="form-group">
+              <label className="form-label" htmlFor="auth-name">Full name</label>
+              <input
+                id="auth-name"
+                type="text"
+                className="form-input"
+                placeholder="e.g. Alex Morgan"
+                autoComplete="name"
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                required
+              />
+            </div>
+            {!invited && (
+              <div className="form-group">
+                <label className="form-label" htmlFor="invite-token">
+                  Organization invite token{' '}
+                  {!inviteOnly && <span className="zq-auth-optional">(optional)</span>}
+                </label>
                 <input
+                  id="invite-token"
                   type="text"
                   className="form-input"
-                  placeholder="org-default"
-                  value={ssoOrgId}
-                  onChange={(e) => setSsoOrgId(e.target.value)}
+                  placeholder={inviteOnly ? 'zq_inv_...' : 'zq_inv_... (leave blank for new org)'}
+                  value={inviteToken}
+                  onChange={(e) => setInviteToken(e.target.value)}
+                  required={inviteOnly}
                 />
-                {showOidcButton && (
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    style={{ whiteSpace: 'nowrap' }}
-                    onClick={handleOidcLogin}
-                    disabled={submitting}
-                  >
-                    {samlProviderInfo?.enabled ? 'Continue with OIDC' : 'Continue'}
-                  </button>
-                )}
               </div>
-              {samlProviderInfo?.enabled && (
-                <div className="zq-sso-actions">
-                  <button type="button" className="btn btn-primary" onClick={handleSamlLogin} disabled={submitting}>
-                    Continue with {samlProviderInfo.provider_name || 'SAML SSO'} (SAML)
-                  </button>
-                </div>
-              )}
-              {(ssoProviderInfo || samlProviderInfo) && (
-                <div style={{ marginTop: '8px', fontSize: 'var(--text-2xs)', color: ssoReady.length ? 'var(--color-emerald-400)' : 'var(--text-muted)' }}>
-                  {ssoReady.length
-                    ? `SSO Ready: ${ssoReady.join(', ')}`
-                    : `SSO is not enabled yet for '${(ssoProviderInfo || samlProviderInfo).org_id}'`}
-                </div>
-              )}
-            </div>
+            )}
+          </>
+        )}
+
+        <div className="form-group">
+          <label className="form-label" htmlFor="auth-email">Email address</label>
+          <input
+            id="auth-email"
+            type="email"
+            className="form-input"
+            placeholder="devops@company.com"
+            autoComplete={isLogin ? 'username' : 'email'}
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            required
+          />
+        </div>
+
+        <div className="form-group">
+          <label className="form-label" htmlFor="auth-password">Password</label>
+          <input
+            id="auth-password"
+            type="password"
+            className="form-input"
+            placeholder="••••••••••••"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            minLength={isLogin ? undefined : 12}
+            maxLength={isLogin ? undefined : 72}
+            autoComplete={isLogin ? 'current-password' : 'new-password'}
+            aria-describedby={isLogin ? undefined : 'auth-password-rules'}
+            required
+          />
+          {!isLogin && (
+            <p id="auth-password-rules" className="form-hint">
+              At least 12 characters. Common or repetitive passwords are rejected.
+            </p>
+          )}
+          {isLogin && (
+            <button type="button" className="zq-auth-link" onClick={() => goToResetStep('ask')} disabled={submitting}>
+              Forgot password?
+            </button>
           )}
         </div>
 
-        {errorMsg && (
-          <div style={{ background: 'rgba(var(--rgb-red-500), 0.15)', border: '1px solid rgba(var(--rgb-red-500), 0.3)', color: 'var(--color-red-300)', padding: '10px 14px', borderRadius: 'var(--radius-sm)', marginBottom: '18px', fontSize: 'var(--text-sm)' }}>
-            {errorMsg}
-          </div>
+        <button type="submit" className="btn btn-primary zq-auth-wide" disabled={submitting}>
+          <ShieldCheck size={18} aria-hidden="true" />
+          <span>{submitting ? 'One moment...' : (isLogin ? 'Sign in' : 'Create account')}</span>
+        </button>
+      </form>
+
+      <div className="zq-auth-more">
+        <button
+          type="button"
+          className="zq-auth-link"
+          aria-expanded={showSsoForm}
+          onClick={() => { setShowSsoForm((prev) => !prev); setErrorMsg(''); }}
+          disabled={submitting}
+        >
+          Sign in with SSO
+        </button>
+        <button
+          type="button"
+          className="zq-auth-link"
+          onClick={() => { setIsLogin(!isLogin); setErrorMsg(''); }}
+          disabled={submitting}
+        >
+          {isLogin ? 'Register' : 'I have an account'}
+        </button>
+        {demoLoginEnabled && (
+          <button
+            type="button"
+            className="zq-auth-link"
+            onClick={handleDemoLogin}
+            disabled={submitting}
+            data-testid="demo-login-button"
+          >
+            Sign in as the demo admin
+          </button>
         )}
+      </div>
 
-        {passwordChanged && isLogin && (
-          <p className="zq-auth-text" role="status">Your password was changed. Sign in with the new one.</p>
-        )}
-
-        {invited && !isLogin && (
-          <p className="zq-auth-text">You were invited to an organization. Choose your name and password to join it.</p>
-        )}
-
-        {inviteOnly && !invited && !isLogin && (
-          <p className="zq-auth-text">
-            Accounts here are by invitation only. Open the link in your invite email, or enter the token an admin gave you.
-          </p>
-        )}
-
-        <form onSubmit={handleSubmit}>
-          {!isLogin && (
-            <>
-              <div className="form-group">
-                <label className="form-label">Full Name</label>
-                <input 
-                  type="text" 
-                  className="form-input" 
-                  placeholder="e.g. Alex Morgan" 
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  required
-                />
-              </div>
-              {!invited && (
-                <div className="form-group">
-                  <label className="form-label" htmlFor="invite-token">
-                    Organization Invite Token{' '}
-                    {!inviteOnly && <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(optional)</span>}
-                  </label>
-                  <input 
-                    id="invite-token"
-                    type="text" 
-                    className="form-input" 
-                    placeholder={inviteOnly ? 'zq_inv_...' : 'zq_inv_... (leave blank for new org)'}
-                    value={inviteToken}
-                    onChange={(e) => setInviteToken(e.target.value)}
-                    required={inviteOnly}
-                  />
-                </div>
-              )}
-            </>
-          )}
-
-          <div className="form-group">
-            <label className="form-label">Email Address</label>
-            <input 
-              type="email" 
-              className="form-input" 
-              placeholder="devops@company.com" 
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
+      {showSsoForm && (
+        <div className="zq-auth-sso">
+          <label className="form-label" htmlFor="sso-org">Organization ID</label>
+          <div className="zq-auth-sso-row">
+            <input
+              id="sso-org"
+              type="text"
+              className="form-input"
+              placeholder="org-default"
+              value={ssoOrgId}
+              onChange={(e) => setSsoOrgId(e.target.value)}
             />
-          </div>
-
-          <div className="form-group">
-            <label className="form-label">Password</label>
-            <input 
-              type="password" 
-              className="form-input" 
-              placeholder="••••••••••••" 
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              minLength={isLogin ? undefined : 12}
-              maxLength={isLogin ? undefined : 72}
-              autoComplete={isLogin ? 'current-password' : 'new-password'}
-              required
-            />
-            {!isLogin && (
-              <p style={{ fontSize: 'var(--text-2xs)', color: 'var(--text-muted)', marginTop: '6px' }}>
-                At least 12 characters. Common or repetitive passwords are rejected.
-              </p>
-            )}
-            {isLogin && (
-              <button type="button" className="zq-auth-link" onClick={() => goToResetStep('ask')} disabled={submitting}>
-                Forgot password?
+            {showOidcButton && (
+              <button type="button" className="btn btn-primary" onClick={handleOidcLogin} disabled={submitting}>
+                {samlProviderInfo?.enabled ? 'Continue with OIDC' : 'Continue'}
               </button>
             )}
           </div>
-
-          <button type="submit" className="btn btn-primary" style={{ width: '100%', justifyContent: 'center', marginTop: '10px' }} disabled={submitting}>
-            <ShieldCheck size={18} />
-            <span>{submitting ? 'Authenticating...' : (isLogin ? 'Sign In' : 'Create Account')}</span>
-          </button>
-        </form>
-    </Modal>
+          {samlProviderInfo?.enabled && (
+            <div className="zq-sso-actions">
+              <button type="button" className="btn btn-primary" onClick={handleSamlLogin} disabled={submitting}>
+                Continue with {samlProviderInfo.provider_name || 'SAML SSO'} (SAML)
+              </button>
+            </div>
+          )}
+          {(ssoProviderInfo || samlProviderInfo) && (
+            <p className="form-hint" role="status">
+              {ssoReady.length
+                ? `SSO Ready: ${ssoReady.join(', ')}`
+                : `SSO is not enabled yet for '${(ssoProviderInfo || samlProviderInfo).org_id}'`}
+            </p>
+          )}
+        </div>
+      )}
+    </Frame>
   );
 }

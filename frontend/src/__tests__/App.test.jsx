@@ -56,6 +56,7 @@ function Location() {
 }
 const mount = (entry = '/') => render(<MemoryRouter initialEntries={[entry]}><App /><Location /></MemoryRouter>);
 const location = () => screen.getByTestId('location').textContent;
+const signInScreen = () => screen.getByRole('heading', { name: 'Sign in to ZELQORA' });
 const statCard = (title) => screen.getByText(title, { selector: '.stat-title' }).closest('[role="button"]');
 
 describe('App', () => {
@@ -170,13 +171,14 @@ describe('App', () => {
       expect(localStorage.getItem('zelqora_token')).toBeNull();
       expect(localStorage.getItem('zelqora_refresh_token')).toBeNull();
       expect(localStorage.getItem('zelqora_user')).toBeNull();
-      expect(screen.getByRole('button', { name: /Sign In/i })).toBeInTheDocument();
+      expect(signInScreen()).toBeInTheDocument();
+      expect(screen.queryByRole('navigation')).toBeNull(); // nothing of the app is left behind the doors
     });
 
     it('signs out when the server no longer accepts the session', async () => {
       serve({ 'GET /api/v1/auth/me': () => json({ detail: 'Account suspended' }, 403) });
       mount();
-      expect(await screen.findByRole('button', { name: /Sign In/i })).toBeInTheDocument();
+      expect(await screen.findByRole('heading', { name: 'Sign in to ZELQORA' })).toBeInTheDocument();
       expect(localStorage.getItem('zelqora_token')).toBeNull();
       expect(localStorage.getItem('zelqora_user')).toBeNull();
     });
@@ -192,27 +194,103 @@ describe('App', () => {
       await screen.findByRole('button', { name: 'Sign Out' });
       act(() => window.dispatchEvent(new Event('zelqora:session-expired')));
       expect(await screen.findByText('Session expired — please sign in again.')).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: /Sign In/i })).toBeInTheDocument();
+      expect(signInScreen()).toBeInTheDocument();
     });
   });
 
   describe('signed out', () => {
-    it('offers sign-in and does not ask the server who the user is', async () => {
-      mount();
-      fireEvent.click(await screen.findByRole('button', { name: /Sign In/i }));
-      expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    const signInWithPassword = () => {
+      fireEvent.change(screen.getByLabelText('Email address'), { target: { value: USER.email } });
+      fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'Correct-Horse-Battery-9' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    };
+    const SESSION = { access_token: 'new-token', refresh_token: 'new-refresh', user: USER };
+
+    it('shows the sign-in screen alone, and asks the server for nothing of the app', () => {
+      mount('/audit');
+      expect(signInScreen()).toBeInTheDocument();
+      expect(screen.queryByRole('navigation')).toBeNull();
       expect(called('GET', '/api/v1/auth/me')).toBe(false);
+      expect(called('GET', '/api/v1/clusters?limit=500')).toBe(false);
     });
 
-    it('shows the product tour on a first visit', async () => {
-      localStorage.removeItem('zelqora_hide_splash');
+    it('keeps the shortcuts off until someone is signed in', () => {
       mount();
+      fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+      fireEvent.keyDown(window, { key: 'b', ctrlKey: true });
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('opens the page that was asked for after signing in, and moves the focus into it', async () => {
+      serve({ 'POST /api/v1/auth/login': () => json(SESSION) });
+      mount('/alerts');
+      signInWithPassword();
+      expect(await screen.findByRole('heading', { level: 1, name: /Alert/i })).toBeInTheDocument();
+      await waitFor(() => expect(screen.queryByRole('heading', { name: 'Sign in to ZELQORA' })).toBeNull());
+      expect(location()).toBe('/alerts');
+      expect(localStorage.getItem('zelqora_token')).toBe('new-token');
+      expect(screen.getByRole('main')).toHaveFocus();
+    });
+
+    it("doesn't show the next person the cluster that was open when the session ended", async () => {
+      signIn();
+      serve({ 'POST /api/v1/auth/login': () => json({ ...SESSION, user: { ...USER, id: 'u2' } }) });
+      mount('/clusters?cluster=c-prod');
+      expect(await screen.findByRole('dialog')).toBeInTheDocument();
+      act(() => window.dispatchEvent(new Event('zelqora:session-expired')));
+      expect(screen.queryByRole('dialog')).toBeNull();
+      routes['GET /api/v1/clusters?limit=500'] = () => json([]);
+      signInWithPassword();
+      expect(await screen.findByRole('navigation')).toBeInTheDocument();
+      await waitFor(() => expect(screen.queryByRole('heading', { name: 'Sign in to ZELQORA' })).toBeNull());
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('stays shut after a wrong password, and says why', async () => {
+      serve({ 'POST /api/v1/auth/login': () => json({ detail: 'Invalid email or password' }, 401) });
+      mount();
+      signInWithPassword();
+      expect(await screen.findByRole('alert')).toHaveTextContent('Invalid email or password');
+      expect(signInScreen()).toBeInTheDocument();
+      expect(screen.queryByRole('navigation')).toBeNull();
+    });
+
+    it('starts at the step of the link from an email, on the doors and not in a dialog', async () => {
+      mount('/auth/reset#token=reset-token');
+      expect(await screen.findByRole('heading', { name: 'Choose a new password' })).toBeInTheDocument();
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(location()).toBe('/');
+    });
+
+    it('shows the product tour on a first visit, once signed in', async () => {
+      localStorage.removeItem('zelqora_hide_splash');
+      serve({ 'POST /api/v1/auth/login': () => json(SESSION) });
+      mount();
+      expect(screen.queryByRole('button', { name: /Open the dashboard/i })).toBeNull();
+      signInWithPassword();
       // The tour's code loads on demand, which can take a second when every test file runs at once on a busy computer.
       expect(await screen.findByRole('button', { name: /Open the dashboard/i }, { timeout: 4000 })).toBeInTheDocument();
     });
   });
 
+  it('opens an email link in a dialog for someone who is signed in', async () => {
+    signIn();
+    mount('/auth/reset#token=reset-token');
+    expect(await screen.findByRole('dialog', { name: 'Choose a new password' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Sign Out' })).toBeInTheDocument();
+  });
+
   describe('SSO callback', () => {
+    it('says that it is signing in, instead of asking for a password, until the server answers', async () => {
+      let answer;
+      serve({ 'POST /api/v1/auth/oidc/callback': () => new Promise((resolve) => { answer = resolve; }) });
+      mount('/auth/oidc/callback?code=the-code&state=state-slow');
+      expect(screen.getByRole('heading', { name: 'Signing you in' })).toBeInTheDocument();
+      expect(screen.queryByLabelText('Password')).toBeNull();
+      await act(async () => answer(json({ detail: 'State expired' }, 400)));
+      expect(signInScreen()).toBeInTheDocument();
+    });
+
     it('signs in with the code and state, then leaves the callback URL', async () => {
       serve({
         'POST /api/v1/auth/oidc/callback': () => json({ access_token: 'sso-token', refresh_token: 'sso-refresh', user: USER }),

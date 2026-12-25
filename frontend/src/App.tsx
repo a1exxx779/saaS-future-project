@@ -1,4 +1,4 @@
-import { useState, useEffect, lazy, Suspense } from 'react';
+import { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import type { ReactElement } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { Activity } from 'lucide-react';
@@ -6,6 +6,8 @@ import Sidebar from './components/Sidebar';
 import Header from './components/Header';
 import AiChatWindow from './components/AiChatWindow';
 import AppDialogs from './components/AppDialogs';
+import AuthModal from './components/AuthModal';
+import Entrance, { EntrancePanel } from './components/Entrance';
 import { hasOpenModal } from './components/Modal';
 import { useClusters } from './hooks/useClusters';
 import type { FleetCluster } from './hooks/useClusters';
@@ -21,7 +23,7 @@ import { pageTitle } from './navigation';
 import { soundFx } from './utils/audioFx';
 import type { TabId } from './types/api';
 
-// The overview (the landing page), the app shell and the sign-in dialog are in the entry chunk; every other page is
+// The overview (the landing page), the app shell and the sign-in screen are in the entry chunk; every other page is
 // code-split so the first load ships only what the first paint needs (PR G-3). Dialogs load in AppDialogs.
 import OverviewPage from './pages/OverviewPage';
 const NamespacesView = lazy(() => import('./components/NamespacesView'));
@@ -60,6 +62,9 @@ const matchesSearch = (c: FleetCluster, query: string): boolean =>
  * The app shell: navigation, header, the page for the URL, and the dialogs. Its state lives in hooks, each owning
  * one concern: the session (useSession), the fleet and its live stream (useClusters), alert sounds and metrics
  * retention (useAlerts), open dialogs (useDialogs), the navigation layout (useNavLayout), the URL (useUrlRouter).
+ *
+ * Signed out there is only the sign-in screen: closed doors (Entrance). Signing in starts the app behind them and opens
+ * them; the dialogs and the shortcuts wait until they are open.
  */
 export default function App() {
   const [activeTab, setActiveTab] = useState<string>('overview');
@@ -70,10 +75,21 @@ export default function App() {
   const { toast, triggerToast } = useToast();
   const session = useSession(triggerToast);
   const { user } = session;
+  const signedIn = Boolean(session.token);
+  const [doorsShown, setDoorsShown] = useState(!signedIn);
+  if (!signedIn && !doorsShown) {
+    // Signed out: the doors are shut again. The cluster that was open isn't the next person's to see.
+    setDoorsShown(true);
+    setSelectedCluster(null);
+  }
+  const inside = signedIn && !doorsShown;
+  const [refusals, setRefusals] = useState(0);
+  const shellRef = useRef<HTMLDivElement>(null);
+  const mainRef = useRef<HTMLElement>(null);
   const dialogs = useDialogs();
   const { emailLink, clearEmailLink } = useEmailLink(() => {
     dialogs.close('tour');
-    dialogs.open('auth');
+    if (signedIn) dialogs.open('auth'); // signed out, the sign-in screen starts at the link's step
   });
   const nav = useNavLayout(activeTab);
   const navCounts = useNavCounts(user?.id, activeTab);
@@ -105,6 +121,7 @@ export default function App() {
   // Keyboard shortcuts: Ctrl/⌘+K opens or closes the command palette, Ctrl/⌘+B the terminal. Neither acts over
   // another open dialog (its focus trap keeps the keys).
   useEffect(() => {
+    if (!inside) return undefined;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
       const key = e.key.toLowerCase();
@@ -124,7 +141,7 @@ export default function App() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [dialogs]);
+  }, [dialogs, inside]);
 
   const query = searchQuery.toLowerCase();
   const filteredClusters = clusters.filter((c) => matchesSearch(c, query));
@@ -216,8 +233,8 @@ export default function App() {
     ),
   };
 
-  return (
-    <div className={`app-layout nav-${nav.mode} ${sirenActive ? 'siren-active' : ''}`}>
+  const shell = signedIn && (
+    <div ref={shellRef} className={`app-layout nav-${nav.mode} ${sirenActive ? 'siren-active' : ''}`}>
       <Sidebar
         activeTab={activeTab}
         setActiveTab={(tab: string) => { soundFx.playClick(); navigateToTab(tab); }}
@@ -229,7 +246,7 @@ export default function App() {
       />
       {nav.mode === 'drawer' && nav.open && <div className="nav-backdrop" onClick={nav.closeNav} aria-hidden="true" />}
 
-      <main className="main-content">
+      <main ref={mainRef} className="main-content" tabIndex={-1}>
         <Header
           user={user}
           title={pageTitle(activeTab)}
@@ -248,13 +265,6 @@ export default function App() {
           onSearchChange={setSearchQuery}
           onOpenPalette={() => dialogs.open('palette')}
         />
-
-        {toast && (
-          <div className={`app-toast ${toast.type === 'error' ? 'is-error' : ''}`} role={toast.type === 'error' ? 'alert' : 'status'}>
-            <Activity size={18} color={toast.type === 'error' ? 'var(--color-white)' : 'var(--accent-cyan)'} aria-hidden="true" />
-            {toast.msg}
-          </div>
-        )}
 
         <Suspense fallback={<RouteFallback />}>
           <Routes>
@@ -291,19 +301,63 @@ export default function App() {
 
       {/* The copilot's window */}
       <AiChatWindow clusters={clusters} user={user} triggerToast={triggerToast} view={copilotView} onViewChange={setCopilotView} />
-
-      <AppDialogs
-        dialogs={dialogs}
-        clusters={clusters}
-        selectedCluster={selectedCluster}
-        setSelectedCluster={setSelectedCluster}
-        onAddCluster={handleAddCluster}
-        onDeleteCluster={handleDeleteCluster}
-        onSignedIn={session.signedIn}
-        emailLink={emailLink}
-        onEmailLinkDone={clearEmailLink}
-        onOpenApprovals={() => navigateToTab('approvals')}
-      />
     </div>
+  );
+
+  return (
+    <>
+      {shell}
+
+      {inside && (
+        <AppDialogs
+          dialogs={dialogs}
+          clusters={clusters}
+          selectedCluster={selectedCluster}
+          setSelectedCluster={setSelectedCluster}
+          onAddCluster={handleAddCluster}
+          onDeleteCluster={handleDeleteCluster}
+          onSignedIn={session.signedIn}
+          emailLink={emailLink}
+          onEmailLinkDone={clearEmailLink}
+          onOpenApprovals={() => navigateToTab('approvals')}
+        />
+      )}
+
+      {doorsShown && (
+        <Entrance
+          opening={signedIn}
+          refusals={refusals}
+          behind={shellRef}
+          onOpened={() => {
+            setDoorsShown(false);
+            setRefusals(0);
+            clearEmailLink();
+            dialogs.close('auth');
+            mainRef.current?.focus({ preventScroll: true }); // the button that had the focus is gone
+          }}
+        >
+          {session.arrivedFromSso ? (
+            <EntrancePanel title="Signing you in">
+              <p className="zq-auth-text" role="status">Checking the answer from your identity provider…</p>
+            </EntrancePanel>
+          ) : (
+            <AuthModal
+              key={emailLink?.token || 'auth'}
+              frame={EntrancePanel}
+              emailLink={emailLink}
+              onAuthSuccess={session.signedIn}
+              onRefused={() => setRefusals((n) => n + 1)}
+            />
+          )}
+        </Entrance>
+      )}
+
+      {toast && (
+        <div className={`app-toast ${toast.type === 'error' ? 'is-error' : ''}`} role={toast.type === 'error' ? 'alert' : 'status'}>
+          <Activity size={18} color={toast.type === 'error' ? 'var(--color-white)' : 'var(--accent-cyan)'} aria-hidden="true" />
+          {toast.msg}
+        </div>
+      )}
+    </>
   );
 }

@@ -268,6 +268,62 @@ export class SciFiAudioEngine {
     }
   }
 
+  /** The doors of the sign-in screen: the lock, the seal, the doors rolling. Returns what stops it early. */
+  public playDoorsOpen(): () => void {
+    if (!this.soundEnabled) return () => {};
+    this.initContext();
+    const ctx = this.audioCtx;
+    if (!ctx) return () => {};
+
+    const playing: AudioScheduledSourceNode[] = [];
+    const stop = () => playing.splice(0).forEach((source) => source.stop());
+    try {
+      const now = ctx.currentTime;
+      // Swells from `start` to `peak`, then dies away until `end` (seconds).
+      const send = (source: AudioScheduledSourceNode, filter: AudioNode | null, volume: number, start: number, peak: number, end: number) => {
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(0.0001, now + start);
+        gain.gain.exponentialRampToValueAtTime(volume, now + peak);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + end);
+        if (filter) source.connect(filter);
+        (filter || source).connect(gain);
+        gain.connect(ctx.destination);
+        source.start(now + start);
+        source.stop(now + end);
+        playing.push(source);
+      };
+      const tone = (from: number, to: number, volume: number, start: number, end: number) => {
+        const osc = ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(from, now + start);
+        osc.frequency.exponentialRampToValueAtTime(to, now + end);
+        send(osc, null, volume, start, start + 0.012, end);
+      };
+      const hiss = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate); // a second of noise, repeated
+      const samples = hiss.getChannelData(0);
+      for (let i = 0; i < samples.length; i += 1) samples[i] = Math.random() * 2 - 1;
+      const noise = (type: BiquadFilterType, frequency: number, volume: number, start: number, peak: number, end: number) => {
+        const source = ctx.createBufferSource();
+        source.buffer = hiss;
+        source.loop = true;
+        const filter = ctx.createBiquadFilter();
+        filter.type = type;
+        filter.frequency.setValueAtTime(frequency, now + start);
+        send(source, filter, volume, start, peak, end);
+      };
+
+      noise('bandpass', 900, 0.03, 0.12, 0.3, 0.64); // the lock turns
+      tone(150, 46, 0.3, 0.6, 0.82); // and stops
+      noise('highpass', 3200, 0.04, 0.7, 0.76, 1.15); // the seal lets go
+      noise('lowpass', 150, 0.5, 0.82, 1.2, 1.85); // the doors roll
+      tone(90, 34, 0.25, 1.7, 2.05); // and stop
+    } catch (e) {
+      stop();
+      console.warn('Audio FX error:', e);
+    }
+    return stop;
+  }
+
   public playPersonaAlarm(persona: AlertPersona): void {
     if (persona === 'devops_witty') {
       this.playWittyDevopsSound();

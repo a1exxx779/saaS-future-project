@@ -80,7 +80,7 @@ describe('Live fix results', () => {
     const onUpdate = (e) => updates.push(e.detail);
     window.addEventListener(REMEDIATION_UPDATE_EVENT, onUpdate);
     try {
-      renderHook(() => useClusters(null, toast));
+      renderHook(() => useClusters('session-token', toast));
       await waitFor(() => expect(streams).toHaveLength(1));
       emit({
         event: 'REMEDIATION_REGRESSED',
@@ -103,7 +103,7 @@ describe('Live fix results', () => {
 
   it('does not call an unconfirmed fix a failure', async () => {
     const toast = vi.fn();
-    renderHook(() => useClusters(null, toast));
+    renderHook(() => useClusters('session-token', toast));
     await waitFor(() => expect(streams).toHaveLength(1));
     emit({ event: 'REMEDIATION_VERIFIED', cluster_id: 'c-1', namespace: 'prod', pod_name: 'api-1', status: 'UNVERIFIED' });
     expect(toast).toHaveBeenCalledWith('Ran, but not confirmed on c-1: prod/api-1.', 'info');

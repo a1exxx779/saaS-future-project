@@ -97,7 +97,7 @@ describe('The live stream', () => {
     const onUpdate = (e) => updates.push(e.detail);
     window.addEventListener(REMEDIATION_UPDATE_EVENT, onUpdate);
     try {
-      renderHook(() => useClusters(null, toast));
+      renderHook(() => useClusters('session-token', toast));
       await waitFor(() => expect(streams).toHaveLength(1));
       act(() => {
         streams[0].onmessage({
