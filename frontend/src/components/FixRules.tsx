@@ -1,0 +1,249 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { FormEvent } from 'react';
+import { apiFetch } from '../api/client';
+import type { FleetCluster } from '../hooks/useClusters';
+import type { TriggerToast } from '../hooks/useToast';
+import type { UserResponse } from '../types/api';
+import { formatTime } from '../utils/incidents';
+import { describeAction } from '../utils/remediationStatus';
+
+export interface FixRulesProps {
+  clusters: FleetCluster[];
+  user: UserResponse | null;
+  triggerToast?: TriggerToast;
+}
+
+/** A cluster's rules, as GET and PUT /api/v1/clusters/{id}/policy return them. */
+interface Policy {
+  mode: string;
+  allowed_actions: string[];
+  allowed_namespaces: string[];
+  max_actions_per_hour: number;
+  /** False until an admin saves rules: the others are then the server's defaults. */
+  configured?: boolean;
+  updated_at?: string | null;
+}
+
+/** The rules as they are typed. */
+interface Draft {
+  mode: string;
+  actions: string[];
+  namespaces: string;
+  perHour: string;
+}
+
+const MODES = [
+  { value: 'approve', label: 'Ask first', note: 'Every fix waits until somebody approves it, also one a person started.' },
+  { value: 'auto', label: 'Run without asking', note: 'Fixes run at once. Clearing finalizers and runbooks that ZELQORA proposes still wait.' },
+  { value: 'off', label: 'No fixes', note: 'ZELQORA changes nothing on this cluster.' },
+];
+
+const ACTIONS = [
+  { value: 'restart', note: 'Replaces every pod with a new copy of the same version.' },
+  { value: 'scale_memory', note: 'For a container that was killed because it used too much.' },
+  { value: 'rollback', note: 'When a new version made the workload fail.' },
+  { value: 'delete', note: 'Its workload starts a new one.' },
+  { value: 'clear_finalizers', note: 'For a pod that hangs while it is being deleted.' },
+  { value: 'coredns_reload', note: 'Affects name lookups in the whole cluster. Off by default.' },
+  { value: 'scale_replicas', note: 'Only as a step of a runbook. Off by default.' },
+];
+const ALL_ACTIONS = ACTIONS.map((a) => a.value);
+
+const draftOf = (policy: Policy): Draft => ({
+  mode: policy.mode,
+  actions: policy.allowed_actions?.includes('*') ? ALL_ACTIONS : policy.allowed_actions || [],
+  namespaces: (policy.allowed_namespaces || []).join(', '),
+  perHour: String(policy.max_actions_per_hour),
+});
+
+const namesIn = (text: string) => text.split(',').map((s) => s.trim()).filter(Boolean);
+
+/** Why the rules can't be saved as typed. The server would replace an empty list with one that allows more. */
+function problemWith(draft: Draft): string {
+  const perHour = Number(draft.perHour);
+  if (draft.actions.length === 0) return 'Choose at least one kind of fix. To allow none, choose “No fixes”.';
+  if (namesIn(draft.namespaces).length === 0) return 'Name at least one namespace, or enter * for all of them.';
+  if (!Number.isInteger(perHour) || perHour < 1 || perHour > 100) return 'The number of fixes in an hour must be between 1 and 100.';
+  return '';
+}
+
+/** What ZELQORA may do on a cluster. Everybody reads the rules; admins change them. */
+export default function FixRules({ clusters, user, triggerToast }: FixRulesProps) {
+  const readOnly = Boolean(user && user.role !== 'admin');
+  const idOf = (c: FleetCluster) => c.cluster_id || c.id || '';
+  const [chosen, setChosen] = useState('');
+  const clusterId = clusters.some((c) => idOf(c) === chosen) ? chosen : clusters[0] ? idOf(clusters[0]) : '';
+  // The rules of `clusterId`, once loaded. Until then nothing is shown or saved: the defaults, or another cluster's
+  // rules, would read as this cluster's, and could be written over them.
+  const [policy, setPolicy] = useState<Policy | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [error, setError] = useState('');
+  const [problem, setProblem] = useState('');
+  const [saving, setSaving] = useState(false);
+  const shown = useRef('');
+
+  const load = useCallback(async (id: string) => {
+    shown.current = id;
+    setPolicy(null);
+    setDraft(null);
+    setError('');
+    setProblem('');
+    if (!id) return;
+    try {
+      const res = await apiFetch(`/api/v1/clusters/${encodeURIComponent(id)}/policy`);
+      const data = await res.json().catch(() => null);
+      if (shown.current !== id) return; // another cluster was chosen meanwhile
+      if (!res.ok || !data?.mode) {
+        setError(`Couldn't load this cluster's rules: ${data?.detail || `the server answered ${res.status}`}.`);
+        return;
+      }
+      setPolicy(data);
+      setDraft(draftOf(data));
+    } catch {
+      if (shown.current === id) setError("Couldn't load this cluster's rules: the server can't be reached.");
+    }
+  }, []);
+
+  useEffect(() => {
+    load(clusterId);
+    return () => { shown.current = ''; };
+  }, [clusterId, load]);
+
+  const change = (part: Partial<Draft>) => {
+    setProblem('');
+    setDraft((prev) => prev && { ...prev, ...part });
+  };
+  const toggle = (action: string) => {
+    if (!draft) return;
+    change({ actions: draft.actions.includes(action) ? draft.actions.filter((a) => a !== action) : [...draft.actions, action] });
+  };
+
+  const save = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!draft || readOnly || saving) return;
+    const wrong = problemWith(draft);
+    setProblem(wrong);
+    if (wrong) return;
+    const id = clusterId;
+    setSaving(true);
+    try {
+      const res = await apiFetch(`/api/v1/clusters/${encodeURIComponent(id)}/policy`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: draft.mode,
+          allowed_actions: draft.actions,
+          allowed_namespaces: namesIn(draft.namespaces),
+          max_actions_per_hour: Number(draft.perHour),
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data) throw new Error(data?.detail || `the server answered ${res.status}`);
+      triggerToast?.('The rules were saved.', 'success');
+      if (shown.current !== id) return;
+      setPolicy(data);
+      setDraft(draftOf(data));
+    } catch (err) {
+      const why = `The rules were not saved: ${err instanceof TypeError ? "the server can't be reached" : err instanceof Error ? err.message : err}`;
+      triggerToast?.(why, 'error');
+      if (shown.current === id) setProblem(why);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <section className="zq-page-card" aria-labelledby="fix-rules-title">
+      <h2 id="fix-rules-title" className="zq-page-title">What ZELQORA may do</h2>
+      <p className="zq-section-note">Each cluster has its own rules. They apply to the fixes ZELQORA proposes and to those people start.</p>
+
+      {clusters.length === 0 ? <p className="zq-empty-cell">Connect a cluster to set its rules.</p> : (
+        <form className="zq-rules" onSubmit={save} noValidate>
+          <label className="zq-field zq-rules-short">
+            Cluster
+            <select className="form-input" value={clusterId} onChange={(e) => setChosen(e.target.value)} disabled={saving}>
+              {clusters.map((c) => <option key={idOf(c)} value={idOf(c)}>{c.name}</option>)}
+            </select>
+          </label>
+
+          {error && (
+            <div className="zq-approvals-error" role="alert">
+              <span>{error}</span>
+              <button type="button" className="btn btn-secondary" onClick={() => load(clusterId)}>Try again</button>
+            </div>
+          )}
+          {!draft && !error && <p className="zq-section-note" role="status">Loading the rules…</p>}
+
+          {draft && policy && (
+            <>
+              <p className="zq-section-note">
+                {policy.configured === false
+                  ? 'No rules were saved for this cluster yet. Until then, a fix a person starts runs directly and one ZELQORA proposes waits for approval. Below is what ZELQORA suggests.'
+                  : policy.updated_at ? `Last changed ${formatTime(policy.updated_at)}.` : ''}
+              </p>
+
+              <fieldset className="zq-fieldset" disabled={readOnly || saving}>
+                <legend>Before a fix runs</legend>
+                <div className="zq-rules-choices">
+                  {MODES.map((mode) => (
+                    <label key={mode.value} className={`zq-check zq-rules-choice ${draft.mode === mode.value ? 'is-chosen' : ''}`}>
+                      <input
+                        type="radio" name="fix-mode" value={mode.value} checked={draft.mode === mode.value}
+                        aria-label={mode.label} aria-describedby={`fix-mode-${mode.value}`}
+                        onChange={() => change({ mode: mode.value })}
+                      />
+                      <span><strong>{mode.label}</strong><span id={`fix-mode-${mode.value}`}>{mode.note}</span></span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+
+              <fieldset className="zq-fieldset" disabled={readOnly || saving}>
+                <legend>Allowed fixes</legend>
+                <div className="zq-rules-choices">
+                  {ACTIONS.map(({ value, note }) => (
+                    <label key={value} className="zq-check zq-rules-choice">
+                      <input
+                        type="checkbox" checked={draft.actions.includes(value)}
+                        aria-label={describeAction(value)} aria-describedby={`fix-action-${value}`}
+                        onChange={() => toggle(value)}
+                      />
+                      <span><strong>{describeAction(value)}</strong><span id={`fix-action-${value}`}>{note}</span></span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+
+              <fieldset className="zq-fieldset zq-rules-limits" disabled={readOnly || saving}>
+                <legend>Limits</legend>
+                <div className="zq-field">
+                  <label htmlFor="fix-namespaces">Namespaces</label>
+                  <input
+                    id="fix-namespaces" type="text" className="form-input" value={draft.namespaces} aria-describedby="fix-namespaces-note"
+                    onChange={(e) => change({ namespaces: e.target.value })}
+                  />
+                  <span id="fix-namespaces-note">
+                    Separate them with commas. * is all of them, except kube-system, kube-public and kube-node-lease: name those to include them.
+                  </span>
+                </div>
+                <div className="zq-field">
+                  <label htmlFor="fix-per-hour">Most fixes in an hour</label>
+                  <input
+                    id="fix-per-hour" type="number" min={1} max={100} className="form-input" value={draft.perHour} aria-describedby="fix-per-hour-note"
+                    onChange={(e) => change({ perHour: e.target.value })}
+                  />
+                  <span id="fix-per-hour-note">On this cluster, from 1 to 100.</span>
+                </div>
+              </fieldset>
+            </>
+          )}
+
+          {problem && <p className="zq-form-error" role="alert">{problem}</p>}
+          {readOnly ? <p className="zq-section-note">Only an admin can change these rules.</p> : (
+            <button type="submit" className="btn btn-primary zq-rules-save" disabled={!draft || saving}>{saving ? 'Saving…' : 'Save the rules'}</button>
+          )}
+        </form>
+      )}
+    </section>
+  );
+}

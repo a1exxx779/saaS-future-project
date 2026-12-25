@@ -217,6 +217,34 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
     await expect(page.getByRole('table')).toBeVisible();
   });
 
+  test('the approvals page: a waiting fix with its incident, a recent one, and the rules from the keyboard', async ({ page }) => {
+    const fix = { cluster_id: 'c-e2e', cluster_name: 'prod-eu', namespace: 'shop', pod_name: 'web-7d9f8b6c5d-abcde', action_type: 'restart', queued_at: new Date().toISOString() };
+    const waiting = {
+      ...fix, action_id: 'e2e-1', status: 'PENDING_APPROVAL', incident_id: 'inc-e2e', reason: 'CrashLoopBackOff',
+      proposed_command: 'kubectl rollout restart deployment/web -n shop',
+      preview: {
+        change: 'Restarts every pod of web.', pods_replaced: 3, replicas: 3, ready_replicas: 1, strategy: 'RollingUpdate', image: 'shop/web:1.4.2',
+        revision: '7', cluster_wide: true, impact: { level: 'interruption_possible', summary: 'Some requests may fail.' }, data_age_seconds: 42,
+      },
+      dry_run: { state: 'PASSED', details: 'Nothing was changed.', commands: ['kubectl rollout restart deployment/web --dry-run=server'] },
+      rollback_plan: { reversible: 'nothing_to_undo', on_failure: 'The old pods stay.', watch: 'The agent watches it.', undo: 'Nothing to undo.', undo_commands: [], caveats: ['It may fail again.'] },
+    };
+    const recent = { ...fix, action_id: 'e2e-2', status: 'FAILED', approved_by: 'ana@example.com', verification_details: 'The pod still fails.' };
+    await page.route('**/api/v1/remediations/approvals', (route) => route.fulfill({ json: { approvals: [waiting, recent] } }));
+    await page.goto('/approvals');
+    const item = page.getByRole('article', { name: /Restart shop\/web-7d9f8b6c5d-abcde on prod-eu/ });
+    await expect(item.getByRole('link', { name: /See the incident/ })).toHaveAttribute('href', '/incidents?incident=inc-e2e');
+    await expect(item.getByRole('button', { name: 'Approve' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Recent fixes' }).getByText('Fix failed')).toBeVisible();
+
+    const rules = page.getByRole('region', { name: 'What ZELQORA may do' });
+    const mode = rules.getByRole('radio', { name: 'Ask first' });
+    await mode.focus();
+    await page.keyboard.press('ArrowDown');
+    await expect(rules.getByRole('radio', { name: 'Run without asking' })).toBeChecked();
+    await expectNoViolations(page);
+  });
+
   test('signed out: the page and the sign-in dialog', async ({ page }) => {
     // Runs after the signed-in init script above, so the app starts without a session.
     await page.addInitScript(() => { localStorage.removeItem('zelqora_token'); localStorage.removeItem('zelqora_user'); });

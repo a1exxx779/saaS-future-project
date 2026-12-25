@@ -332,7 +332,7 @@ export default function ClusterDetailModal({
               color: 'var(--color-purple-200)',
               cursor: aiScanLoading || healingLoading ? 'not-allowed' : 'pointer',
             }}
-            title="Diagnoses the failing pods and sends or proposes their fixes, as this cluster's policy allows"
+            title="Diagnoses the failing pods and sends or proposes their fixes, as this cluster's rules allow"
           >
             {aiScanLoading ? <RefreshCw size={14} className="spin" /> : <Bot size={14} color="var(--color-purple-400)" />}
             <span>{aiScanLoading ? 'Diagnosing…' : 'Diagnose and fix'}</span>

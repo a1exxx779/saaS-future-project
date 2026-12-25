@@ -408,8 +408,41 @@ def test_an_incident_has_its_own_fixes_as_the_approvals_page_shows_them(ws):
     approvals = {a["action_id"]: a for a in client.get("/api/v1/remediations/approvals").json()["approvals"]}
     for fix in fixes:
         shown = approvals[fix["action_id"]]
-        assert {k: v for k, v in fix.items() if k not in ("preview", "cluster_name")} == {k: v for k, v in shown.items() if k not in ("preview", "cluster_name")}
+        only_there = ("preview", "cluster_name", "incident_id")
+        assert {k: v for k, v in fix.items() if k not in only_there} == {k: v for k, v in shown.items() if k not in only_there}
+        assert shown["incident_id"] == (inc if fix["action_id"] == waiting else None)
     assert fixes[0]["preview"]["change"] and fixes[0]["rollback_plan"] and fixes[1]["preview"] is None
+
+
+def test_a_waiting_fix_names_the_open_incident_it_would_solve(ws):
+    ws.incident(pod=POD, resolved=timedelta(minutes=30))
+    ws.incident(pod=POD, ns="other")
+    sibling, own = ws.incident(pod="web-6d9f7c8b5-zzzzz"), ws.incident(pod=POD, opened=timedelta(hours=2))
+    fix, elsewhere = ws.fix(timedelta(minutes=5), "PENDING_APPROVAL", POD), ws.fix(timedelta(minutes=5), "PENDING_APPROVAL", "api-0")
+
+    def named():
+        return {a["action_id"]: a["incident_id"] for a in client.get("/api/v1/remediations/approvals").json()["approvals"]}
+
+    assert named() == {fix: own, elsewhere: None}  # the pod's own incident, although another pod's is newer
+    with SessionLocal() as db:
+        db.query(IncidentDB).filter(IncidentDB.id == own).update({"status": "RESOLVED"})
+        db.commit()
+    assert named()[fix] == sibling  # the fix replaces every pod of the deployment
+
+    theirs = ws.another()
+    theirs.incident(pod=POD)
+    ws.sign_in()
+    assert named()[fix] == sibling
+
+
+def test_newer_fixes_never_push_a_waiting_one_off_the_approvals_list(ws):
+    waiting = ws.fix(timedelta(hours=20), "PENDING_APPROVAL", POD)
+    simulated = ws.fix(timedelta(minutes=1), "SIMULATED", "demo-0")
+    for i in range(55):
+        ws.fix(timedelta(minutes=5 + i), pod=f"db-{i}")
+    listed = client.get("/api/v1/remediations/approvals").json()
+    assert [a["action_id"] for a in listed["approvals"][:2]] == [waiting, simulated]  # a demo cluster's fix is listed too
+    assert (len(listed["approvals"]), listed["pending_count"]) == (50, 1)
 
 
 def test_a_fix_of_the_deployment_is_part_of_the_incident_of_each_of_its_pods(ws):

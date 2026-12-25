@@ -111,7 +111,7 @@ function dryRunText(dryRun: DryRun): string | null {
 }
 
 /** A pending fix's preview (what changes, how many pods, what users notice), its dry run and its rollback plan, on
- * the Approvals page. */
+ * the Approvals page and on an incident's. */
 export default function ApprovalReview({ preview, dryRun, rollbackPlan, onRunDryRun, running = false }: ApprovalReviewProps) {
   if (!preview && !dryRun && !rollbackPlan) return null;
   const pods = preview?.pods_replaced;
@@ -123,7 +123,7 @@ export default function ApprovalReview({ preview, dryRun, rollbackPlan, onRunDry
     <div className="approval-review">
       {preview && (
         <section className="approval-review-part" aria-label="What this fix changes">
-          <h5 className="approval-review-heading">What it changes</h5>
+          <h4 className="approval-review-heading">What it changes</h4>
           <p className="approval-review-text">{preview.change}</p>
           {preview.runbook && (
             <div className="approval-review-runbook">
@@ -161,9 +161,9 @@ export default function ApprovalReview({ preview, dryRun, rollbackPlan, onRunDry
 
       {dryRun && status && (
         <section className="approval-review-part" aria-label="Dry run">
-          <h5 className="approval-review-heading">
+          <h4 className="approval-review-heading">
             Dry run <span className={`approval-review-badge approval-tone-${status.tone}`}>{status.label}</span>
-          </h5>
+          </h4>
           {text && <p className="approval-review-text">{text}</p>}
           {dryRun.memory_limit && (
             <p className="approval-review-text">
@@ -176,7 +176,7 @@ export default function ApprovalReview({ preview, dryRun, rollbackPlan, onRunDry
             <code key={command} className="approval-review-code">{command}</code>
           ))}
           {onRunDryRun && RERUNNABLE.has(dryRun.state) && (
-            <button type="button" className="approval-review-rerun" onClick={onRunDryRun} disabled={running}>
+            <button type="button" className="btn btn-secondary zq-inc-btn-sm" onClick={onRunDryRun} disabled={running}>
               {running ? 'Asking the agent…' : dryRun.state === 'NOT_RUN' ? 'Run a dry run' : 'Run the dry run again'}
             </button>
           )}
@@ -185,9 +185,9 @@ export default function ApprovalReview({ preview, dryRun, rollbackPlan, onRunDry
 
       {rollbackPlan && undoable && (
         <section className="approval-review-part" aria-label="If it fails">
-          <h5 className="approval-review-heading">
+          <h4 className="approval-review-heading">
             If it fails <span className={`approval-review-badge approval-tone-${undoable.tone}`}>{undoable.label}</span>
-          </h5>
+          </h4>
           <p className="approval-review-text">{rollbackPlan.on_failure}</p>
           <p className="approval-review-meta approval-review-watch">{rollbackPlan.watch}</p>
           <p className="approval-review-text">{rollbackPlan.undo}</p>

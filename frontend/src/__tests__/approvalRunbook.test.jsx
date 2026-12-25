@@ -59,8 +59,8 @@ describe("The cluster's policy", () => {
       return reply(200, {});
     });
     render(<ApprovalsPage clusters={[{ cluster_id: 'c-1', name: 'prod-eu' }]} triggerToast={vi.fn()} />);
-    const box = await screen.findByRole('checkbox', { name: 'scale_replicas' });
+    const box = await screen.findByRole('checkbox', { name: 'Change the number of pods' });
     await vi.waitFor(() => expect(box).toBeChecked());
-    expect(screen.getByRole('checkbox', { name: 'coredns_reload' })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Restart CoreDNS' })).not.toBeChecked();
   });
 });
