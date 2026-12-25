@@ -123,7 +123,7 @@ export default function InUniverseClusterHUD({
               {cluster.name}
             </h3>
             <span style={{ fontSize: 'var(--text-2xs)', color: 'var(--text-muted)' }}>
-              {cluster.provider} • Fullscreen HUD
+              {cluster.provider}
             </span>
           </div>
         </div>
@@ -141,7 +141,7 @@ export default function InUniverseClusterHUD({
             alignItems: 'center',
             justifyContent: 'center'
           }}
-          title="Close HUD"
+          title="Close" aria-label="Close"
         >
           <X size={18} />
         </button>
@@ -169,10 +169,10 @@ export default function InUniverseClusterHUD({
             )}
             <div>
               <div style={{ fontWeight: 700, fontSize: 'var(--text-base)', color: isOffline ? 'var(--color-slate-400)' : (isHealthy ? 'var(--color-emerald-200)' : 'var(--color-red-200)') }}>
-                {isOffline ? 'Cluster Offline / Dormant' : (isHealthy ? 'Operational & Healthy' : 'Degraded Cluster Health')}
+                {isOffline ? 'Offline' : cluster.overall_status}
               </div>
               <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--text-muted)' }}>
-                {isOffline ? 'No agent heartbeat received (>90s). Sandbox or agent disconnected.' : (remediated ? 'Fix sent to the agent. The next report shows whether it worked.' : (isHealthy ? 'All pods passing readiness probes' : `${cluster.problematic_pods_count || 1} pod crash incident detected`))}
+                {isOffline ? 'The agent stopped reporting. The figures are from its last report.' : (remediated ? 'Fix sent to the agent. The next report shows whether it worked.' : (isHealthy ? 'No failing pods in the last report' : `Failing pods in the last report: ${cluster.problematic_pods_count || 0}`))}
               </div>
             </div>
           </div>
@@ -182,40 +182,27 @@ export default function InUniverseClusterHUD({
           </span>
         </div>
 
-        {/* 4 Telemetry Metric Gauges */}
+        {/* The last report's figures */}
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
           <div style={{ background: 'var(--color-ink-950)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm)', padding: '12px' }}>
-            <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--text-muted)', marginBottom: '4px' }}>Nodes Ready</div>
+            <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--text-muted)', marginBottom: '4px' }}>Nodes ready</div>
             <div style={{ fontSize: 'var(--text-xl)', fontWeight: 700, color: isOffline ? 'var(--text-muted)' : 'var(--color-cyan-400)' }}>
               {cluster.ready_nodes} / {cluster.total_nodes}
             </div>
-            <div style={{ fontSize: 'var(--text-2xs)', color: isOffline ? 'var(--text-muted)' : 'var(--color-emerald-500)' }}>{isOffline ? 'Offline' : '100% Control Plane Up'}</div>
           </div>
 
           <div style={{ background: 'var(--color-ink-950)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm)', padding: '12px' }}>
-            <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--text-muted)', marginBottom: '4px' }}>Total Fleet Pods</div>
+            <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--text-muted)', marginBottom: '4px' }}>Pods</div>
             <div style={{ fontSize: 'var(--text-xl)', fontWeight: 700, color: isOffline ? 'var(--text-muted)' : 'var(--color-emerald-200)' }}>
               {cluster.total_pods || 0}
             </div>
-            <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--text-muted)' }}>Active Microservices</div>
           </div>
 
           <div style={{ background: 'var(--color-ink-950)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm)', padding: '12px' }}>
-            <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--text-muted)', marginBottom: '4px' }}>Pod Issues</div>
+            <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--text-muted)', marginBottom: '4px' }}>Failing pods</div>
             <div style={{ fontSize: 'var(--text-xl)', fontWeight: 700, color: isOffline ? 'var(--text-muted)' : ((cluster.problematic_pods_count || 0) > 0 ? 'var(--color-red-500)' : 'var(--color-emerald-500)') }}>
               {isOffline ? '—' : (cluster.problematic_pods_count || 0)}
             </div>
-            <div style={{ fontSize: 'var(--text-2xs)', color: isOffline ? 'var(--text-muted)' : 'var(--color-red-300)' }}>
-              {isOffline ? 'Cluster Dormant' : `${cluster.problematic_pods_count || 0} Requiring Action`}
-            </div>
-          </div>
-
-          <div style={{ background: 'var(--color-ink-950)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm)', padding: '12px' }}>
-            <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--text-muted)', marginBottom: '4px' }}>Ready Nodes</div>
-            <div style={{ fontSize: 'var(--text-xl)', fontWeight: 700, color: 'var(--color-purple-400)' }}>
-              {isOffline ? '—' : `${cluster.ready_nodes ?? 0} / ${cluster.total_nodes ?? 0}`}
-            </div>
-            <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--color-emerald-500)' }}>{isOffline ? 'Cluster Dormant' : 'From the last agent report'}</div>
           </div>
         </div>
 
@@ -224,7 +211,7 @@ export default function InUniverseClusterHUD({
           <div style={{ background: 'rgba(var(--rgb-slate-900), 0.7)', border: '1px solid rgba(var(--rgb-red-500), 0.3)', borderRadius: 'var(--radius-lg)', padding: '14px' }}>
             <div style={{ fontSize: 'var(--text-xs)', fontWeight: 700, color: 'var(--color-red-300)', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
               <AlertTriangle size={14} color="var(--color-red-500)" />
-              <span>Root Cause Diagnosis:</span>
+              <span>What's failing</span>
             </div>
             <div style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--text-xs)', color: 'var(--color-slate-200)', background: 'var(--color-ink-950)', padding: '10px', borderRadius: 'var(--radius-sm)', lineHeight: '1.5' }}>
               {shownIssue ? (
@@ -249,7 +236,7 @@ export default function InUniverseClusterHUD({
           </>
         )}
 
-        {/* 1-Click Autonomous Self-Healing Action Button */}
+        {/* Sends the planned fix */}
         {(!remediated && (isCritical || cluster.problematic_pods_count > 0)) && (
           <button
             onClick={handleSelfHeal}
@@ -305,7 +292,7 @@ export default function InUniverseClusterHUD({
           <div style={{ background: 'rgba(var(--rgb-emerald-500), 0.15)', border: '1px solid var(--color-emerald-500)', borderRadius: 'var(--radius-sm)', padding: '12px', textAlign: 'center', color: 'var(--color-emerald-200)', fontSize: 'var(--text-sm)', fontWeight: 700 }}>
             {remediated.simulated
               ? `Demo cluster: ${remediated.tag} simulated for ${remediated.pod}.`
-              : `${remediated.tag} sent for ${remediated.pod}. Open the full inspector to see whether it worked.`}
+              : `${remediated.tag} sent for ${remediated.pod}. Open the cluster's details to see whether it worked.`}
           </div>
         )}
       </div>

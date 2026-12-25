@@ -26,7 +26,7 @@ export const NAV_GROUPS = [
       { id: 'pods', title: 'Pods', icon: Box },
       { id: 'namespaces', title: 'Namespaces', icon: Layers },
       { id: 'resources', title: 'Resources', icon: Gauge },
-      { id: 'showcase', title: '3D Showcase', icon: Orbit },
+      { id: 'showcase', title: '3D View', icon: Orbit },
     ],
   },
   {

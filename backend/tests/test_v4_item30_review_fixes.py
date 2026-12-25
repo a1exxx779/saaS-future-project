@@ -136,7 +136,7 @@ def test_an_empty_chat_answer_falls_back_to_the_built_in_copilot(monkeypatch):
     _fake_provider(monkeypatch, lambda payload: _answer(""))
     monkeypatch.setattr(ai_gateway, "_resolve_ai_config", lambda org_id=None: dict(OPENAI_CFG))
     reply = asyncio.run(ai_gateway.call_copilot_chat([{"role": "user", "content": "why is api failing?"}]))
-    assert reply["provider"] == "Built-in SRE Reasoning Engine"
+    assert reply["provider"] == "Built-in answers"
     assert reply["content"].strip()
 
 

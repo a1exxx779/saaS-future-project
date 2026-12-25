@@ -6,6 +6,12 @@ import { clustersFailing } from '../utils/proposedFix';
 import { formatAiProviderLabel } from '../utils/aiProviders';
 import ProposedFixNotes from './ProposedFixNotes';
 
+/** What happened to an approved fix. A demo cluster has no agent, so there it is only simulated. */
+const sentMessage = (result) => {
+  if (result?.status === 'PENDING_APPROVAL') return 'Sent for approval. It waits on the Approvals page.';
+  return result?.verification_state === 'SIMULATED' ? 'Approved. This is a demo cluster, so the fix was simulated.' : 'Approved. The fix was sent.';
+};
+
 /** Namespace, target workload and remediation action named in a proposed kubectl command. */
 function parseRemediationCommand(codeText) {
   const nsMatch = codeText.match(/-n\s+([a-zA-Z0-9_-]+)/);
@@ -45,13 +51,13 @@ export default function AiChatWindow({
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [copiedCode, setCopiedCode] = useState(null);
-  const [aiProviderLabel, setAiProviderLabel] = useState('Built-in SRE Engine');
+  const [aiProviderLabel, setAiProviderLabel] = useState('Built-in answers');
   const [actionDecisions, setActionDecisions] = useState({});
 
   const [messages, setMessages] = useState([
     {
       role: 'assistant',
-      content: "Hello! I am your **ZELQORA SRE Copilot**.\n\nI have real-time telemetry visibility across your Kubernetes fleet. Ask me about **pod crashes, root-cause fixes, FinOps cost leaks, or incident history**.",
+      content: "I can see what your clusters last reported. Ask me why a pod fails, how to fix it, or what is idle.",
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     }
   ]);
@@ -67,7 +73,7 @@ export default function AiChatWindow({
         if (data && data.enabled && (data.api_key_configured || data.provider === 'ollama' || data.ready)) {
           setAiProviderLabel(formatAiProviderLabel(data.provider, data.model_name));
         } else {
-          setAiProviderLabel('Built-in SRE Engine');
+          setAiProviderLabel('Built-in answers');
         }
       })
       .catch(() => {});
@@ -153,7 +159,7 @@ export default function AiChatWindow({
         ...prev,
         {
           role: 'assistant',
-          content: `Unable to connect to Copilot backend (${e.message}). All clusters remain monitored in offline mode.`,
+          content: `The copilot couldn’t be reached (${e.message}). Try again.`,
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
         }
       ]);
@@ -166,7 +172,7 @@ export default function AiChatWindow({
     soundFx.playClick();
     navigator.clipboard.writeText(codeText);
     setCopiedCode(id);
-    if (triggerToast) triggerToast("Command copied to clipboard!", "success");
+    if (triggerToast) triggerToast("Command copied.", "success");
     setTimeout(() => setCopiedCode(null), 2000);
   };
 
@@ -238,7 +244,7 @@ export default function AiChatWindow({
   const handleDismissRemediation = (codeId) => {
     soundFx.playClick();
     setActionDecisions(prev => ({ ...prev, [codeId]: { status: 'DISMISSED' } }));
-    if (triggerToast) triggerToast("Action proposal dismissed. Zero changes made to cluster.", "info");
+    if (triggerToast) triggerToast("Dismissed. Nothing was changed.", "info");
   };
 
   const clearChat = () => {
@@ -246,7 +252,7 @@ export default function AiChatWindow({
     setMessages([
       {
         role: 'assistant',
-        content: "Conversation history cleared. Ready for your next Kubernetes SRE question!",
+        content: "The conversation was cleared.",
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
       }
     ]);
@@ -343,7 +349,7 @@ export default function AiChatWindow({
                 {isApproved ? (
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--color-emerald-400)', fontSize: 'var(--text-xs)', fontWeight: 600 }}>
                     <CheckCircle2 size={15} color="var(--color-emerald-500)" />
-                    <span>Authorized by Engineer • Remediation dispatched!</span>
+                    <span>{sentMessage(currentDecision?.result)}</span>
                   </div>
                 ) : isFailed ? (
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--color-red-400)', fontSize: 'var(--text-xs)', fontWeight: 600 }}>
@@ -353,14 +359,14 @@ export default function AiChatWindow({
                 ) : isDismissed ? (
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-muted)', fontSize: 'var(--text-2xs)' }}>
                     <XCircle size={14} color="var(--color-slate-400)" />
-                    <span>Action Dismissed • Zero changes dispatched to cluster infrastructure.</span>
+                    <span>Dismissed. Nothing was changed.</span>
                   </div>
                 ) : (
                   <>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: 'var(--text-2xs)', color: 'var(--color-violet-400)', fontWeight: 700 }}>
                         <ShieldAlert size={14} color="var(--accent-cyan)" />
-                        <span>AI Action Proposal (Awaiting Your Authorization)</span>
+                        <span>Proposed fix: nothing happens until you approve it</span>
                       </div>
                     </div>
                     {(() => {
@@ -390,7 +396,7 @@ export default function AiChatWindow({
                         }}
                       >
                         {isExecuting ? <RefreshCw size={13} className="spin" /> : <Zap size={13} />}
-                        <span>{isExecuting ? 'Dispatching Fix...' : 'Approve & 1-Click Self-Heal'}</span>
+                        <span>{isExecuting ? 'Sending the fix…' : 'Approve and send the fix'}</span>
                       </button>
 
                       <button
@@ -465,9 +471,9 @@ export default function AiChatWindow({
 
   return (
     <>
-      {/* Interactive Chat Window */}
+      {/* The chat window */}
       {isOpen && (
-        <div ref={windowRef} role="region" aria-label="SRE Copilot" tabIndex={-1} className={`copilot-window ${isMinimized ? 'is-minimized' : ''}`}>
+        <div ref={windowRef} role="region" aria-label="Copilot" tabIndex={-1} className={`copilot-window ${isMinimized ? 'is-minimized' : ''}`}>
           {/* Header */}
           <div style={{
             padding: '14px 18px',
@@ -492,7 +498,7 @@ export default function AiChatWindow({
               </div>
               <div>
                 <div style={{ fontSize: 'var(--text-sm)', fontWeight: 700, color: 'var(--color-white)', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  ZELQORA SRE COPILOT
+                  Copilot
                 </div>
                 <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--color-emerald-400)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '4px' }}>
                   <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: 'var(--color-emerald-400)' }} />
@@ -582,7 +588,7 @@ export default function AiChatWindow({
                       <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: 'var(--color-emerald-500)', animation: 'pulse 1s infinite 0.4s' }} />
                     </div>
                     <span style={{ fontSize: 'var(--text-2xs)', color: 'var(--text-muted)' }}>
-                      SRE Copilot analyzing...
+                      Thinking…
                     </span>
                   </div>
                 )}
@@ -596,7 +602,7 @@ export default function AiChatWindow({
                   {[
                     "Are any pods failing?",
                     "How to fix Exit Code 137?",
-                    "Show FinOps cost waste",
+                    "What is idle and costs money?",
                     "kubectl cheat sheet"
                   ].map((chip, i) => (
                     <button
@@ -633,7 +639,7 @@ export default function AiChatWindow({
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && handleSend()}
-                  placeholder="Ask SRE Copilot (e.g. Exit 137, FinOps, scale pods)..."
+                  placeholder="Ask about your clusters"
                   disabled={loading}
                   style={{
                     flex: 1,

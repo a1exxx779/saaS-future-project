@@ -1,7 +1,8 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import GitOpsDriftModal from '../components/GitOpsDriftModal';
+import DriftList from '../components/DriftList';
+import RepositoryForm from '../components/RepositoryForm';
 import { driftSummary, manifestSource } from '../utils/gitopsDrift';
 
 vi.mock('../api/client', () => ({ apiFetch: vi.fn() }));
@@ -34,7 +35,7 @@ describe('driftSummary', () => {
   });
 });
 
-describe('GitOpsDriftModal', () => {
+describe('DriftList', () => {
   const writeText = vi.fn();
   beforeEach(() => {
     vi.clearAllMocks();
@@ -42,39 +43,66 @@ describe('GitOpsDriftModal', () => {
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
   });
 
-  it('offers to connect a repository when there is none', async () => {
-    apiFetch.mockImplementation(() => answer({ git_status: 'NOT_CONNECTED', git_repo_url: '', available_branches: [], drifts: [] }));
-    render(<GitOpsDriftModal onClose={vi.fn()} />);
-    expect(await screen.findByText('No Git repository is connected')).toBeTruthy();
-    expect(screen.getByText('Not connected')).toBeTruthy();
-    expect(screen.getByPlaceholderText('e.g. https://github.com/my-org/k8s-manifests')).toHaveProperty('value', '');
-    expect(apiFetch).toHaveBeenCalledWith('/api/v1/gitops/drift');
-  });
-
-  it('opens with the form for another repository when asked to change it', async () => {
-    apiFetch.mockImplementation(() => answer(READ));
-    render(<GitOpsDriftModal onClose={vi.fn()} changeRepository />);
-    expect(screen.getByPlaceholderText('e.g. https://github.com/my-org/k8s-manifests')).toBeTruthy();
-    expect(await screen.findByRole('button', { name: 'Close Form' })).toBeTruthy();
-  });
-
-  it('reports a failed comparison as unknown, not as in sync', async () => {
-    apiFetch.mockImplementation(() => answer({}, false));
-    const { container } = render(<GitOpsDriftModal onClose={vi.fn()} />);
-    expect(await screen.findByText("The comparison couldn't be loaded")).toBeTruthy();
-    expect(container.ownerDocument.body.textContent).not.toMatch(/in sync|No differences/i);
+  it('reports a failed comparison as unknown, not as in sync', () => {
+    const { container } = render(<DriftList drift={null} loading={false} />);
+    expect(screen.getByText("The comparison couldn't be loaded")).toBeTruthy();
+    expect(container.textContent).not.toMatch(/in sync|No differences/i);
   });
 
   it('copies commands without calling the workload synced', async () => {
-    apiFetch.mockImplementation(() => answer({ ...READ, drifts: [drift('GIT_IMAGE_MISMATCH', 'cmd-image'), drift('GIT_REPLICA_DRIFT', 'cmd-scale')] }));
-    render(<GitOpsDriftModal onClose={vi.fn()} />);
-    fireEvent.click((await screen.findAllByRole('button', { name: 'Copy command' }))[0]);
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Copied' })).toBeTruthy());
+    const drifts = [drift('GIT_IMAGE_MISMATCH', 'cmd-image'), drift('GIT_REPLICA_DRIFT', 'cmd-scale')];
+    render(<DriftList drift={{ ...READ, drifts }} loading={false} />);
+    const [image, scale] = screen.getAllByRole('button', { name: /^Copy the command for web: / });
+    fireEvent.click(image);
+    await waitFor(() => expect(image).toHaveTextContent('Copied'));
     expect(writeText).toHaveBeenLastCalledWith('cmd-image');
     // The workload's other difference isn't marked, and it still differs.
-    expect(screen.getAllByRole('button', { name: 'Copy command' })).toHaveLength(1);
+    expect(scale).not.toHaveTextContent('Copied');
     expect(screen.getByText('1 workload differs from Git')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Copy all commands' }));
     await waitFor(() => expect(writeText).toHaveBeenLastCalledWith('cmd-image\ncmd-scale'));
+  });
+
+  it('says when the browser refuses to copy', async () => {
+    writeText.mockRejectedValue(new Error('denied'));
+    const toast = vi.fn();
+    render(<DriftList drift={{ ...READ, drifts: [drift('GIT_IMAGE_MISMATCH', 'cmd-image')] }} loading={false} triggerToast={toast} />);
+    fireEvent.click(screen.getByRole('button', { name: /^Copy the command/ }));
+    await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.stringMatching(/didn't allow copying/), 'error'));
+    expect(screen.queryByText('Copied')).toBeNull();
+  });
+});
+
+describe('RepositoryForm', () => {
+  const show = () => {
+    const onConnected = vi.fn();
+    render(<RepositoryForm repoUrl="" manifestPath="k8s" onConnected={onConnected} onCancel={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText('Repository address'), { target: { value: ' https://github.com/acme/fleet ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+    return onConnected;
+  };
+  beforeEach(() => vi.clearAllMocks());
+
+  it('connects the repository and saves its folder', async () => {
+    apiFetch.mockImplementation(() => answer({ ok: true, default_branch: 'prod', message: 'Connected.' }));
+    const onConnected = show();
+    await waitFor(() => expect(onConnected).toHaveBeenCalledWith('prod', 'Connected.', ''));
+    expect(apiFetch.mock.calls.map(([url, { body }]) => [url, JSON.parse(body)])).toEqual([
+      ['/api/v1/gitops/repository/connect', { repo_url: 'https://github.com/acme/fleet' }],
+      ['/api/v1/gitops/config', { manifest_path: 'k8s' }],
+    ]);
+  });
+
+  it('says why a repository was refused', async () => {
+    apiFetch.mockImplementation(() => answer({ detail: 'The repository was not found.' }, false));
+    const onConnected = show();
+    expect(await screen.findByRole('alert')).toHaveTextContent('The repository was not found.');
+    expect(onConnected).not.toHaveBeenCalled();
+  });
+
+  it('says when the repository was connected but its folder was not saved', async () => {
+    apiFetch.mockImplementation((url) => (url.endsWith('/connect') ? answer({ ok: true }) : answer({ detail: 'Not a folder.' }, false)));
+    const onConnected = show();
+    await waitFor(() => expect(onConnected).toHaveBeenCalledWith('main', expect.any(String), expect.stringMatching(/path wasn’t saved: Not a folder\./)));
   });
 });

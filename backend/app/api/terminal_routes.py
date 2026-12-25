@@ -88,16 +88,16 @@ def execute_sre_command(
     # Handle built-in SRE diagnostic shortcuts
     if trimmed.lower() == "help":
         help_text = (
-            "AVAILABLE ZELQORA HYBRID SRE COMMANDS:\n"
-            "  kubectl get all -A           Deep multi-resource dump from cluster telemetry\n"
-            "  kubectl get pods [-A]        List active and failing pods across fleet namespaces\n"
-            "  kubectl top nodes            Inspect node CPU/RAM capacities and workloads\n"
-            "  kubectl top pods -A          Inspect per-pod CPU and memory resource consumption\n"
-            "  kubectl logs <pod-name>      Inspect container stdout/stderr log streams\n"
-            "  diagnose-cluster [id]        Run a full 6-point autonomous SRE deep scan on cluster\n"
-            "  echo <message>               Echo message to terminal\n"
-            "  clear                        Clear the terminal screen buffer\n"
-            "  help                         Display this diagnostic manual"
+            "ZELQORA COMMANDS (they answer from the agents' last reports):\n"
+            "  kubectl get all -A           List the pods of every namespace\n"
+            "  kubectl get pods [-A]        List the pods\n"
+            "  kubectl top nodes            Show the nodes' CPU and memory\n"
+            "  kubectl top pods -A          Show the pods' CPU and memory\n"
+            "  kubectl logs <pod-name>      Show a pod's last log lines\n"
+            "  diagnose-cluster [id]        Check a cluster's nodes, usage, pods and incidents\n"
+            "  echo <message>               Print a message\n"
+            "  clear                        Clear the screen\n"
+            "  help                         Show this list"
         )
         return help_text, "", 0
 
@@ -108,14 +108,19 @@ def execute_sre_command(
             target_c = _org_cluster_query(db, org_id).filter(
                 (ClusterDB.id == arg_target) | (ClusterDB.name.ilike(f"%{arg_target}%"))
             ).first()
+        if not target_c and len(parts) > 1:
+            return "", f"No cluster has the name or ID '{parts[1]}'.", 1
         if not target_c:
             target_c = _org_cluster_query(db, org_id).first()
 
-        target_name = target_c.name if target_c else (parts[1] if len(parts) > 1 else "cluster-01")
-        provider_name = target_c.provider if target_c else "Azure AKS"
-        ready_n = target_c.ready_nodes if target_c else 3
-        total_n = target_c.total_nodes if target_c else 3
-        total_pods = target_c.total_pods if target_c else 0
+        if not target_c:
+            return "No cluster is connected, so there is nothing to check.", "", 0
+
+        target_name = target_c.name
+        provider_name = target_c.provider
+        ready_n = target_c.ready_nodes
+        total_n = target_c.total_nodes
+        total_pods = target_c.total_pods
 
         telemetry_nodes = []
         telemetry_issues = []
@@ -132,9 +137,9 @@ def execute_sre_command(
         issue_count = len(telemetry_issues) if telemetry_issues else (target_c.problematic_pods_count if target_c else 0)
         is_offline = bool(target_c and target_c.overall_status == "Offline")
         status_color = (
-            "OFFLINE (Dormant)"
+            "OFFLINE"
             if is_offline
-            else ("HEALTHY" if issue_count == 0 and ready_n == total_n else f"DEGRADED ({issue_count} Incidents Active)")
+            else ("HEALTHY" if issue_count == 0 and ready_n == total_n else f"DEGRADED ({issue_count} failing pods)")
         )
 
         # Compute real CPU & Memory utilization from telemetry namespaces and node capacities
@@ -160,12 +165,11 @@ def execute_sre_command(
                 f"RAM {req_mem_mb:.0f}Mi"
             )
         t3_pass = "WARN" if issue_count > 0 else "PASS"
-        t4_pass = "WARN" if issue_count > 0 else "PASS"
 
         active_db_incs = db.query(IncidentDB).filter(IncidentDB.cluster_id == target_c.id, IncidentDB.status == "ACTIVE").count() if target_c else 0
         resolved_db_incs = db.query(IncidentDB).filter(IncidentDB.cluster_id == target_c.id, IncidentDB.status == "RESOLVED").count() if target_c else 0
-        t5_pass = "WARN" if active_db_incs > 0 else "PASS"
-        t6_pass = "PASS" if ready_n >= 1 and not is_offline else "WARN"
+        t4_pass = "WARN" if active_db_incs > 0 else "PASS"
+        t5_pass = "PASS" if ready_n >= 1 and not is_offline else "WARN"
 
         if telemetry_issues:
             first_iss = telemetry_issues[0]
@@ -191,24 +195,23 @@ def execute_sre_command(
             issue_summary = f"{issue_count} unhealthy workload(s) flagged"
             ai_rec = f"• Detected {issue_count} unhealthy pod(s) on {target_name}. Run `self-heal {target_c.id if target_c else target_name}` to reconcile."
         else:
-            issue_summary = f"0 failing pods across {total_pods} workloads"
-            ai_rec = f"• All {total_pods} workloads nominal across {ready_n}/{total_n} Ready nodes ({resolved_db_incs} historical incidents resolved)."
+            issue_summary = f"0 failing pods of {total_pods}"
+            ai_rec = f"• No pod is failing. {ready_n} of {total_n} nodes are ready."
 
         diag_output = (
             f"================================================================================\n"
-            f"ZELQORA AUTONOMOUS SRE DEEP DIAGNOSTIC SCAN REPORT\n"
-            f"Target Cluster:     {target_name} ({provider_name})\n"
-            f"Audit Timestamp:    {time.strftime('%Y-%m-%d %H:%M:%S UTC')}\n"
-            f"Fleet Status:       {status_color}\n"
+            f"CLUSTER CHECK\n"
+            f"Cluster:            {target_name} ({provider_name})\n"
+            f"Time:               {time.strftime('%Y-%m-%d %H:%M:%S UTC')}\n"
+            f"Status:             {status_color}\n"
             f"================================================================================\n"
-            f"[TEST 1/6] Control Plane & Node Readiness .............. [{t1_pass}] ({ready_n}/{total_n} Ready nodes)\n"
-            f"[TEST 2/6] Namespace CPU & Memory Allocation ........... [{t2_pass}] ({usage_line})\n"
-            f"[TEST 3/6] Pod OOMKilled & CrashLoop Backoff Analysis .. [{t3_pass}] ({issue_summary})\n"
-            f"[TEST 4/6] GitOps Drift Sentinel Audit ................. [{t4_pass}] ({'Drifted workloads detected' if issue_count > 0 else 'Cluster synced with target branch'})\n"
-            f"[TEST 5/6] Incident & Remediation Queue Health ......... [{t5_pass}] ({active_db_incs} active, {resolved_db_incs} resolved in DB)\n"
-            f"[TEST 6/6] Rolling Restart Node Capacity ............... [{t6_pass}] ({ready_n} Ready node(s) available for replacement pods)\n"
+            f"[1/5] Nodes ready ........... [{t1_pass}] ({ready_n}/{total_n} Ready nodes)\n"
+            f"[2/5] CPU and memory ........ [{t2_pass}] ({usage_line})\n"
+            f"[3/5] Failing pods .......... [{t3_pass}] ({issue_summary})\n"
+            f"[4/5] Incidents ............. [{t4_pass}] ({active_db_incs} open, {resolved_db_incs} resolved)\n"
+            f"[5/5] Room for restarts ..... [{t5_pass}] ({ready_n} ready nodes for replacement pods)\n"
             f"--------------------------------------------------------------------------------\n"
-            f"AI SRE RECOMMENDATION:\n"
+            f"WHAT TO DO:\n"
             f"{ai_rec}\n"
             f"================================================================================"
         )
@@ -221,15 +224,17 @@ def execute_sre_command(
             target_c = _org_cluster_query(db, org_id).filter(
                 (ClusterDB.id == arg_target) | (ClusterDB.name.ilike(f"%{arg_target}%"))
             ).first()
+        if not target_c and len(parts) > 1:
+            return "", f"No cluster has the name or ID '{parts[1]}'.", 1
         if not target_c:
             target_c = _org_cluster_query(db, org_id).first()
 
-        target_name = target_c.name if target_c else (parts[1] if len(parts) > 1 else "cluster-01")
+        if not target_c:
+            return "No cluster is connected, so there is nothing to fix.", "", 0
+        target_name = target_c.name
         output = (
-            f"[AI SRE HEALER] Remediation requested for cluster '{target_name}'.\n"
-            f"Notice: Terminal self-heal operates in safe preview mode.\n"
-            f"To dispatch a rolling remediation to your outbound agent, "
-            f"use the UI Heal button or POST /api/v1/clusters/{target_c.id if target_c else 'cluster-01'}/self-heal."
+            f"Nothing was sent to cluster '{target_name}': the terminal can't apply fixes.\n"
+            f"Use the Heal button on the cluster, or POST /api/v1/clusters/{target_c.id}/self-heal."
         )
         return output, "", 0
 
@@ -243,7 +248,7 @@ def execute_sre_command(
         if sub_cmd in ("delete", "apply", "create", "patch", "edit", "exec", "run", "drain", "cordon"):
             return (
                 "",
-                f"Security Guard: Destructive command 'kubectl {sub_cmd}' is prohibited in the fleet console. Use the automated UI remediation engine.",
+                f"Security Guard: Destructive command 'kubectl {sub_cmd}' can't be used here: the terminal only reads.",
                 1,
             )
 
@@ -254,7 +259,7 @@ def execute_sre_command(
         return _generate_kubectl_from_db(parts, db, cluster_id, org_id)
 
     # All arbitrary host system binaries (python, curl, docker, git, helm, rm, etc.) are strictly rejected
-    return "", f"bash: {main_cmd}: command not recognized or prohibited in fleet SRE sandbox. Type 'help' for available commands.", 127
+    return "", f"bash: {main_cmd}: unknown or prohibited command. Type 'help' for available commands.", 127
 
 
 def _generate_kubectl_from_db(
@@ -597,7 +602,7 @@ async def terminal_websocket_endpoint(
                 is_safe, reason = is_command_safe(command_to_exec)
                 if not is_safe:
                     await websocket.send_text(
-                        json.dumps({"type": "raw", "data": f"\x1b[38;2;239;68;68mBLOCKED BY SRE GUARD: {reason}\x1b[0m\r\n" + prompt_str})
+                        json.dumps({"type": "raw", "data": f"\x1b[38;2;239;68;68mBLOCKED: {reason}\x1b[0m\r\n" + prompt_str})
                     )
                     current_line = ""
                     continue
@@ -636,7 +641,7 @@ async def terminal_websocket_endpoint(
                     is_safe, reason = is_command_safe(trimmed_cmd)
                     if not is_safe:
                         await websocket.send_text(
-                            json.dumps({"type": "raw", "data": f"\x1b[38;2;239;68;68mBLOCKED BY SRE GUARD: {reason}\x1b[0m\r\n" + prompt_str})
+                            json.dumps({"type": "raw", "data": f"\x1b[38;2;239;68;68mBLOCKED: {reason}\x1b[0m\r\n" + prompt_str})
                         )
                         current_line = ""
                         continue

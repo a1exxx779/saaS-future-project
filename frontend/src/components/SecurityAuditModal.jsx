@@ -1,24 +1,28 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { apiFetch } from '../api/client';
 import { ShieldAlert } from 'lucide-react';
 import Modal from './Modal';
 
-export default function SecurityAuditModal({ onClose }) {
+export default function SecurityAuditModal({ onClose, clusterCount }) {
   const [audit, setAudit] = useState(null);
   const [loading, setLoading] = useState(true);
+  // Without results there is no score: showing one would claim that nothing was found.
+  const [failed, setFailed] = useState(false);
 
-  useEffect(() => {
+  const load = useCallback(() => {
+    setLoading(true);
     apiFetch('/api/v1/security-audit')
       .then((res) => (res.ok ? res.json() : null))
+      .catch(() => null)
       .then((data) => {
-        setAudit(data && Array.isArray(data.findings) ? data : getFallbackAudit());
-        setLoading(false);
-      })
-      .catch(() => {
-        setAudit(getFallbackAudit());
+        const usable = Boolean(data) && Array.isArray(data.findings);
+        setAudit(usable ? data : null);
+        setFailed(!usable);
         setLoading(false);
       });
   }, []);
+
+  useEffect(load, [load]);
 
   return (
     <Modal
@@ -29,17 +33,24 @@ export default function SecurityAuditModal({ onClose }) {
         <div>
           <h2 id="security-audit-modal-title" style={{ fontSize: 'var(--text-xl)', display: 'flex', alignItems: 'center', gap: '10px' }}>
             <ShieldAlert color="var(--color-cyan-500)" size={24} />
-            ZELQORA Container Security & Vulnerability Audit
+            Security checks
           </h2>
           <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', marginTop: '4px' }}>
-            Scans active cluster container images for root execution risks, missing limits, and CVE tags.
+            How the pods in your clusters are set up, and what Trivy Operator reports where it is installed
           </p>
         </div>
       )}
     >
 
         {loading ? (
-          <div className="zq-empty-cell">Running container security audit...</div>
+          <div className="zq-empty-cell" role="status">Loading the results…</div>
+        ) : failed ? (
+          <div className="zq-approvals-error" role="alert">
+            <span>Couldn’t load the security checks, so there is no score to show.</span>
+            <button type="button" className="btn btn-secondary" onClick={load}>Try again</button>
+          </div>
+        ) : clusterCount === 0 ? (
+          <div className="zq-empty-cell">No cluster is connected, so nothing was checked yet.</div>
         ) : (
           <div>
             {/* Score Hero Banner */}
@@ -55,7 +66,7 @@ export default function SecurityAuditModal({ onClose }) {
             }}>
               <div>
                 <span style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                  Overall Security Health Score
+                  Score
                 </span>
                 <div style={{ display: 'flex', alignItems: 'baseline', gap: '12px', marginTop: '6px' }}>
                   <span style={{ fontSize: 'var(--text-4xl)', fontWeight: 700, color: 'var(--color-cyan-500)', fontFamily: 'var(--font-heading)' }}>
@@ -91,7 +102,7 @@ export default function SecurityAuditModal({ onClose }) {
                   <div style={{ fontSize: 'var(--text-xl)', fontWeight: 700, color: 'var(--color-amber-500)' }}>
                     {audit.high_risks ?? audit.high_severity_count ?? 0}
                   </div>
-                  <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--text-secondary)' }}>High Risk</div>
+                  <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--text-secondary)' }}>High</div>
                 </div>
 
                 <div style={{ background: 'rgba(var(--rgb-cyan-500), 0.08)', padding: '12px 18px', borderRadius: 'var(--radius-sm)', border: '1px solid rgba(var(--rgb-cyan-500), 0.3)' }}>
@@ -113,10 +124,13 @@ export default function SecurityAuditModal({ onClose }) {
                   <th>Severity</th>
                   <th>Category</th>
                   <th>Resource</th>
-                  <th>Vulnerability Title & Remediation</th>
+                  <th>What was found, and how to fix it</th>
                 </tr>
               </thead>
               <tbody>
+                {audit.findings.length === 0 && (
+                  <tr><td colSpan={4} className="zq-empty-cell">No check found a problem.</td></tr>
+                )}
                 {audit.findings.map((item) => (
                   <tr key={item.id}>
                     <td>
@@ -231,22 +245,4 @@ function ComplianceReports({ reports }) {
 function linkLabel(link) {
   const last = link.split('/').filter(Boolean).pop();
   return last || link;
-}
-
-function getFallbackAudit() {
-  return {
-    security_score: 100,
-    security_grade: "A",
-    total_findings: 0,
-    critical_vulnerabilities: 0,
-    high_risks: 0,
-    medium_risks: 0,
-    critical_severity_count: 0,
-    high_severity_count: 0,
-    medium_severity_count: 0,
-    low_severity_count: 0,
-    findings: [],
-    compliance: [],
-    trivy_operator: []
-  };
 }

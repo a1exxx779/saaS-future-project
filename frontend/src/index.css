@@ -640,7 +640,7 @@ input[type="radio"] {
 /* Top Stats Cards Grid */
 .stats-banner {
   display: grid;
-  grid-template-columns: 2fr repeat(4, 1fr) 1.5fr;
+  grid-template-columns: repeat(4, 1fr) 1.5fr;
   gap: 16px;
   margin-bottom: 24px;
 }
@@ -677,10 +677,6 @@ input[type="radio"] {
 
   .stats-banner {
     grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
-  .stat-card-wide {
-    grid-column: 1 / -1;
   }
 
   .stat-card-health {
@@ -2708,6 +2704,166 @@ select optgroup {
 
 .zq-tile-note {
   font-size: var(--text-2xs);
+  color: var(--text-muted);
+}
+
+.zq-tile-value {
+  margin: 4px 0;
+  font-family: var(--font-heading);
+  font-size: var(--text-2xl);
+  font-weight: 600;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.zq-tile-value--text {
+  font-size: var(--text-lg);
+}
+
+@media (max-width: 640px) {
+  .zq-tile-value {
+    font-size: var(--text-lg);
+  }
+}
+
+.zq-tile-rate {
+  margin: 4px 0;
+  font-size: var(--text-sm);
+  color: var(--text-primary);
+}
+
+.zq-tiles--fields {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+}
+
+/* A panel's heading with its buttons. */
+.zq-section-head {
+  align-items: flex-start;
+  margin-bottom: 20px;
+}
+
+.zq-section-head .zq-page-title {
+  margin-bottom: 4px;
+}
+
+.zq-section-note {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.zq-method {
+  margin-top: 16px;
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+.zq-method summary {
+  cursor: pointer;
+  color: var(--text-primary);
+}
+
+.zq-method p {
+  margin: 8px 0 0;
+  max-width: 90ch;
+}
+
+.zq-command {
+  display: block;
+  margin: 6px 0;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-code);
+  color: var(--text-code);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+
+/* A form that opens inside a page's panel. */
+.zq-inline-form {
+  display: grid;
+  gap: 14px;
+  margin-bottom: 20px;
+  padding: 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: rgba(var(--rgb-black), 0.3);
+}
+
+.zq-inline-form .zq-tiles {
+  margin: 0;
+}
+
+.zq-fieldset {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.zq-fieldset legend {
+  margin-bottom: 8px;
+  padding: 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.zq-field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+.zq-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: var(--text-xs);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.zq-form-ok,
+.zq-form-error {
+  margin: 0;
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+
+.zq-form-ok {
+  color: var(--status-healthy-fg);
+}
+
+.zq-form-error {
+  color: var(--color-red-300);
+}
+
+.zq-settings-note {
+  padding: 20px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  background: rgba(var(--rgb-black), 0.3);
+}
+
+.zq-settings-note h4 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+  font-size: var(--text-base);
+}
+
+.zq-settings-note p {
+  margin: 0 0 12px;
+  font-size: var(--text-xs);
   color: var(--text-muted);
 }
 

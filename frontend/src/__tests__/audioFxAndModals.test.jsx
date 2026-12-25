@@ -3,11 +3,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { soundFx } from '../utils/audioFx';
 import Header from '../components/Header';
-import ScorecardModal from '../components/ScorecardModal';
 import SecurityAuditModal from '../components/SecurityAuditModal';
 import DocsModal from '../components/DocsModal';
 import SplashScreenModal from '../components/SplashScreenModal';
-import InteractiveDemoShowcase from '../components/InteractiveDemoShowcase';
 
 vi.mock('../api/client', () => ({
   apiFetch: vi.fn(),
@@ -105,23 +103,6 @@ describe('migrated modals accessible dialog behavior', () => {
             }),
         });
       }
-      if (String(url).startsWith('/api/v1/scorecard/')) {
-        return Promise.resolve({
-          ok: true,
-          json: () =>
-            Promise.resolve({
-              cluster_id: 'c-1',
-              cluster_name: 'c-1',
-              incident_free_percentage: '99.5%',
-              incident_status: 'NO_OPEN_INCIDENTS',
-              incidents_detected: 0,
-              incidents_resolved: 0,
-              incidents_unmeasured: 0,
-              mean_time_to_recover_minutes: 1,
-              shareable_url: null,
-            }),
-        });
-      }
       return Promise.resolve({
         ok: true,
         json: () => Promise.resolve({}),
@@ -130,11 +111,9 @@ describe('migrated modals accessible dialog behavior', () => {
   });
 
   it.each([
-    ['ScorecardModal', (onClose) => <ScorecardModal clusterId="c-1" onClose={onClose} />, /99\.5%/i],
-    ['SecurityAuditModal', (onClose) => <SecurityAuditModal onClose={onClose} />, /100 \/ 100/i],
-    ['DocsModal', (onClose) => <DocsModal onClose={onClose} />, /ZELQORA Setup/i],
-    ['SplashScreenModal', (onClose) => <SplashScreenModal onClose={onClose} onOpenDocs={vi.fn()} onOpenPresentation={vi.fn()} />, /Welcome to ZELQORA/i],
-    ['InteractiveDemoShowcase', (onClose) => <InteractiveDemoShowcase onClose={onClose} />, /Interactive Feature Demo/i],
+    ['SecurityAuditModal', (onClose) => <SecurityAuditModal clusterCount={1} onClose={onClose} />, /100 \/ 100/i],
+    ['DocsModal', (onClose) => <DocsModal onClose={onClose} />, /^Setup guide$/],
+    ['SplashScreenModal', (onClose) => <SplashScreenModal onClose={onClose} onOpenDocs={vi.fn()} />, /Welcome to ZELQORA/i],
   ])('%s renders role="dialog", aria-modal="true", and dismisses on Escape', async (_name, renderModal, readyText) => {
     const onClose = vi.fn();
     render(renderModal(onClose));
@@ -150,23 +129,21 @@ describe('migrated modals accessible dialog behavior', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('falls back safely without crashing when API endpoints return non-2xx JSON error bodies', async () => {
-    apiFetch.mockResolvedValue({
-      ok: false,
-      status: 500,
-      json: () => Promise.resolve({ detail: 'Internal Server Error' }),
-    });
+  it('shows no score when the security checks could not be loaded, and loads them on request', async () => {
+    const working = apiFetch.getMockImplementation();
+    apiFetch.mockResolvedValue({ ok: false, status: 500, json: () => Promise.resolve({ detail: 'Internal Server Error' }) });
+    render(<SecurityAuditModal clusterCount={1} onClose={vi.fn()} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t load the security checks');
+    expect(screen.queryByText(/100|A\+/)).toBeNull();
+    apiFetch.mockImplementation(working);
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText(/100 \/ 100/)).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
 
-    const { unmount: u1 } = render(<SecurityAuditModal onClose={vi.fn()} />);
-    await waitFor(() => {
-      expect(screen.getByText(/100 \/ 100/i)).toBeInTheDocument();
-    });
-    u1();
-
-    const { unmount: u3 } = render(<ScorecardModal clusterId="prod-01" onClose={vi.fn()} />);
-    await waitFor(() => {
-      expect(screen.getByText('prod-01')).toBeInTheDocument();
-    });
-    u3();
+  it('shows no security score without a cluster', async () => {
+    render(<SecurityAuditModal clusterCount={0} onClose={vi.fn()} />);
+    expect(await screen.findByText('No cluster is connected, so nothing was checked yet.')).toBeInTheDocument();
+    expect(screen.queryByText(/100/)).toBeNull();
   });
 });

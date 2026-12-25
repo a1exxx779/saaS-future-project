@@ -1,4 +1,4 @@
-/** What GET /api/v1/gitops/drift answers, and how the GitOps page and dialog put it into words. */
+/** What GET /api/v1/gitops/drift answers, and how the GitOps page puts it into words. */
 export interface GitDrift {
   git_status?: 'NOT_CONNECTED' | 'NOT_READ' | 'READ';
   git_manifest_source?: string | null;
@@ -22,9 +22,6 @@ export interface DriftItem {
   live_cluster_state?: string;
   gitops_sync_command?: string;
 }
-
-/** Sent on `window` when a repository was connected, so an open GitOps page loads its comparison. */
-export const GITOPS_CONNECTED_EVENT = 'zelqora:gitops-connected';
 
 const SOURCES: Record<string, string> = {
   KUSTOMIZE_RENDERED: 'Kustomize',

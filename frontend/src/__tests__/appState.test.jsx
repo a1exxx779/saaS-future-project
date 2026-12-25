@@ -243,30 +243,26 @@ describe('fleetSummary', () => {
 describe('FleetSummaryBanner', () => {
   it('shows the counts and opens the page behind each card', () => {
     const onNavigate = vi.fn();
-    const onOpenScorecard = vi.fn();
     const clusters = [
       { overall_status: 'Healthy', ready_nodes: 1, total_nodes: 1 },
       { overall_status: 'Critical', ready_nodes: 1, total_nodes: 1 },
     ];
-    render(<FleetSummaryBanner clusters={clusters} onNavigate={onNavigate} onOpenScorecard={onOpenScorecard} />);
-    expect(screen.getByText('Monitoring 2 clusters')).toBeInTheDocument();
+    render(<FleetSummaryBanner clusters={clusters} onNavigate={onNavigate} />);
+    expect(screen.getByText('2')).toBeInTheDocument();
     expect(screen.getByText('50%')).toBeInTheDocument();
     expect(screen.getByText('1 of 2 clusters healthy')).toBeInTheDocument();
     fireEvent.click(screen.getByText('Critical'));
     expect(onNavigate).toHaveBeenLastCalledWith('incidents');
-    fireEvent.click(screen.getByText('Total Clusters'));
+    fireEvent.click(screen.getByText('Clusters'));
     expect(onNavigate).toHaveBeenLastCalledWith('clusters');
-    fireEvent.click(screen.getByText('Fleet Universe'));
-    expect(onNavigate).toHaveBeenLastCalledWith('overview');
-    fireEvent.click(screen.getByText('Fleet Health'));
-    expect(onOpenScorecard).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByText('Fleet health'));
+    expect(onNavigate).toHaveBeenLastCalledWith('reports');
   });
 
   it('waits for a cluster when the fleet is empty', () => {
-    render(<FleetSummaryBanner clusters={[]} onNavigate={vi.fn()} onOpenScorecard={vi.fn()} />);
+    render(<FleetSummaryBanner clusters={[]} onNavigate={vi.fn()} />);
     expect(screen.getByText('N/A')).toBeInTheDocument();
-    expect(screen.getByText('Awaiting Cluster Connection')).toBeInTheDocument();
-    expect(screen.getByText('Monitoring 0 clusters')).toBeInTheDocument();
+    expect(screen.getByText('No cluster connected')).toBeInTheDocument();
   });
 });
 

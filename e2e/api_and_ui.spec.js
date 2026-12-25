@@ -4,7 +4,7 @@ const { test, expect } = require('@playwright/test');
 /** Helper to ensure any rogue splash tour overlay is dismissed */
 async function ensureReady(page) {
   try {
-    const enterBtn = page.getByRole('button', { name: /Enter Dashboard/i });
+    const enterBtn = page.getByRole('button', { name: /Open the dashboard/i });
     if (await enterBtn.isVisible({ timeout: 600 })) {
       await enterBtn.click({ force: true });
     }
@@ -227,17 +227,17 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
     await expect(page.getByText('Welcome to ZELQORA')).toBeVisible({ timeout: 5000 });
     await expect(page.getByText(/From pod crashes to reviewed, automated fixes/i)).toBeVisible();
     
-    // Dismiss splash tour via Enter Dashboard button
-    const enterBtn = page.getByRole('button', { name: /Enter Dashboard/i });
+    // Dismiss splash tour via its button
+    const enterBtn = page.getByRole('button', { name: /Open the dashboard/i });
     await enterBtn.click();
-    await expect(page.getByText('Fleet Universe').first()).toBeVisible();
+    await expect(page.getByText('Fleet health')).toBeVisible();
   });
 
-  test('Frontend dashboard renders logo and fleet universe stats', async ({ page }) => {
+  test('Frontend dashboard renders logo and fleet figures', async ({ page }) => {
     await page.goto('/');
     await ensureReady(page);
     await expect(page.locator('.sidebar-brand')).toContainText('ZELQORA');
-    await expect(page.getByText('Fleet Universe').first()).toBeVisible();
+    await expect(page.getByText('Fleet health')).toBeVisible();
   });
 
   test('Sidebar shows backend readiness and version from the API, not a hardcoded status', async ({ page }) => {
@@ -253,8 +253,8 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
     await ensureReady(page);
     await page.getByRole('button', { name: 'More tools' }).click();
     await page.getByRole('menuitem', { name: 'Docs & Setup' }).click();
-    await expect(page.getByText('ZELQORA Setup & Live Cluster Manual')).toBeVisible();
-    await expect(page.getByText('Quickstart (Helm / Script)')).toBeVisible();
+    await expect(page.getByText('Setup guide', { exact: true })).toBeVisible();
+    await expect(page.getByText('Quickstart (Helm or script)')).toBeVisible();
   });
 
   test('Terminal modal opens and executes commands', async ({ page }) => {
@@ -262,17 +262,17 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
     await ensureReady(page);
     const terminalBtn = page.getByRole('button', { name: /Terminal/i });
     await terminalBtn.click();
-    await expect(page.getByText('ZELQORA Fleet Shell')).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Terminal' })).toBeVisible();
   });
 
-  test('Executive Reports & FinOps modal opens with measured breakdown', async ({ page }) => {
+  test('The Reports page shows the measured report, per cluster, and the idle costs', async ({ page }) => {
     await page.goto('/reports');
     await ensureReady(page);
-    const reportBtn = page.getByRole('button', { name: 'Open Interactive Report Suite' });
-    await expect(reportBtn).toBeVisible();
-    await reportBtn.click();
-    await expect(page.getByText('Executive Fleet Health & FinOps Report')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Fleet report' })).toBeVisible();
     await expect(page.getByText('Incident-free time').first()).toBeVisible();
+    await expect(page.getByRole('columnheader', { name: 'Average time to recover' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Idle costs' })).toBeVisible();
+    await expect(page.getByText('Estimated idle cost')).toBeVisible();
     await expect(page.getByText(/Fleet SLA Uptime/i)).toHaveCount(0);
   });
 
@@ -297,7 +297,7 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
 
     // Navigate to CLUSTERS tab to view cluster cards
     await page.locator('.sidebar-item').filter({ hasText: 'CLUSTERS' }).click();
-    await expect(page.getByText(/Fleet Clusters/i)).toBeVisible();
+    await expect(page.getByRole('heading', { level: 3, name: /^Clusters \(/ })).toBeVisible();
 
     // The seeded crash loop's plan is a restart; the button says so
     const selfHealBtn = page.getByRole('button', { name: /Try a Restart/i }).first();
@@ -314,7 +314,7 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
 
     // Navigate to CLUSTERS tab
     await page.locator('.sidebar-item').filter({ hasText: 'CLUSTERS' }).click();
-    await expect(page.getByText(/Fleet Clusters/i)).toBeVisible();
+    await expect(page.getByRole('heading', { level: 3, name: /^Clusters \(/ })).toBeVisible();
 
     // Click cluster card to open inspector modal
     const inspectBtn = page.getByRole('button', { name: /Inspect →/i }).first();
@@ -368,9 +368,9 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
     await page.goto('/');
     await ensureReady(page);
     await page.locator('.sidebar-item').filter({ hasText: 'GITOPS DRIFT' }).click();
-    await expect(page.getByText('No Git repository is connected.')).toBeVisible();
+    await expect(page.getByText('No Git repository is connected')).toBeVisible();
     await page.getByRole('button', { name: 'Connect a repository' }).click();
-    await expect(page.getByPlaceholder('e.g. https://github.com/my-org/k8s-manifests')).toBeVisible();
+    await expect(page.getByLabel('Repository address')).toBeVisible();
   });
 
   // ---------------------------------------------------------------------------
@@ -381,50 +381,49 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
     await ensureReady(page);
 
     // Open AI Copilot Chat window
-    const chatTrigger = page.locator('button').filter({ hasText: /AI SRE Copilot|Copilot/i }).first();
+    const chatTrigger = page.locator('button').filter({ hasText: /Copilot/i }).first();
     await chatTrigger.click();
 
     // Verify Copilot greeting
-    await expect(page.getByText(/ZELQORA SRE Copilot/i).first()).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Copilot' })).toBeVisible();
 
     // Send inquiry about pod remediation
-    const input = page.getByPlaceholder(/Ask SRE Copilot/i);
+    const input = page.getByPlaceholder(/Ask about your clusters/i);
     await input.fill('Why is payment-processor crashing?');
     await input.press('Enter');
 
     // Verify the AI proposed remediation card appears with the Approve button
-    await expect(page.getByText(/Proposed K8s Remediation|Approve & 1-Click Self-Heal/i).first()).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(/Proposed fix: nothing happens until you approve it/).first()).toBeVisible({ timeout: 10000 });
 
-    // Click Approve & 1-Click Self-Heal inside the chat
-    const approveBtn = page.getByRole('button', { name: /Approve & 1-Click Self-Heal/i }).first();
+    // Approve it inside the chat
+    const approveBtn = page.getByRole('button', { name: /Approve and send the fix/ }).first();
     await expect(approveBtn).toBeVisible();
     await approveBtn.click();
-    await expect(page.getByText(/Authorized by Engineer/i).first()).toBeVisible();
+    await expect(page.getByText(/Approved\. (The fix was sent|This is a demo cluster, so the fix was simulated)\.|Sent for approval\./).first()).toBeVisible();
   });
 
   // ---------------------------------------------------------------------------
   // 6. DEDICATED ROUTES (/showcase, /organization, /audit) & SIDEBAR NAVIGATION
   // ---------------------------------------------------------------------------
-  test('Dedicated /showcase route renders 3D Fleet Universe & Topology Showcase', async ({ page }) => {
+  test('Dedicated /showcase route shows the clusters in 3D', async ({ page }) => {
     await page.goto('/showcase');
     await ensureReady(page);
-    await expect(page.getByText('3D Fleet Universe & Topology Showcase')).toBeVisible();
-    await expect(page.getByRole('button', { name: /Operational Overview/i })).toBeVisible();
-    await expect(page.getByRole('button', { name: /Launch Guided Tour/i })).toBeVisible();
+    await expect(page.getByText('Your clusters')).toBeVisible();
+    await expect(page.getByRole('button', { name: '3D', exact: true })).toBeVisible();
   });
 
-  test('Dedicated /organization route renders Organization Admin Console with authenticated member', async ({ page }) => {
+  test('Dedicated /organization route shows the organization with its authenticated member', async ({ page }) => {
     await page.goto('/organization');
     await ensureReady(page);
-    await expect(page.getByText('Organization Admin Console')).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: 'Organization' })).toBeVisible();
     await expect(page.getByText('e2e-operator@zelqora.io')).toBeVisible();
     await expect(page.getByText(/Invitations/i).first()).toBeVisible();
   });
 
-  test('Dedicated /audit route renders Immutable Audit Log and verifies SHA-256 hash chain', async ({ page }) => {
+  test('Dedicated /audit route shows the audit log and verifies SHA-256 hash chain', async ({ page }) => {
     await page.goto('/audit');
     await ensureReady(page);
-    await expect(page.getByText('Immutable Audit Log')).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: 'Audit log' })).toBeVisible();
     const verifyBtn = page.getByRole('button', { name: /Verify Chain/i });
     await expect(verifyBtn).toBeVisible();
     await verifyBtn.click();
@@ -437,11 +436,11 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
     
     // Switch to Alerts tab
     await page.locator('.sidebar-item').filter({ hasText: 'ALERTS' }).click();
-    await expect(page.getByText(/Alerting & Notifications/i)).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Sounds in this browser' })).toBeVisible();
 
     // Switch to Namespaces tab
     await page.locator('.sidebar-item').filter({ hasText: 'NAMESPACES' }).click();
-    await expect(page.getByText(/Multi-Tenant Namespace Isolation/i)).toBeVisible();
+    await expect(page.getByText('What each namespace runs, requests and uses')).toBeVisible();
 
     // Switch to Resources tab
     await page.locator('.sidebar-item').filter({ hasText: 'RESOURCES' }).click();
@@ -449,11 +448,11 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
 
     // Switch to FAQ tab
     await page.locator('.sidebar-item').filter({ hasText: 'FAQ' }).click();
-    await expect(page.getByText(/ZELQORA Knowledge Base & FAQ/i)).toBeVisible();
+    await expect(page.getByText('Questions and answers')).toBeVisible();
 
     // Switch to Settings tab
     await page.locator('.sidebar-item').filter({ hasText: 'SETTINGS' }).click();
-    await expect(page.getByText(/Organization & Telemetry Settings/i)).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Bring Your Own AI' })).toBeVisible();
   });
 
   test('FAQ & Security page opens, filters categories, and expands accordions', async ({ page }) => {
@@ -461,7 +460,7 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
     await ensureReady(page);
 
     await page.locator('.sidebar-item').filter({ hasText: 'FAQ' }).click();
-    await expect(page.getByText(/ZELQORA Knowledge Base & FAQ/i)).toBeVisible();
+    await expect(page.getByText('Questions and answers')).toBeVisible();
 
     // Click on Security category filter pill
     await page.getByRole('button', { name: /Security & RBAC/i }).first().click();

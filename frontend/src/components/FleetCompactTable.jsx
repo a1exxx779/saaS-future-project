@@ -73,21 +73,21 @@ export default function FleetCompactTable({
             onClick={() => { soundFx.playClick(); setStatusFilter('ALL'); }}
             style={{ fontSize: 'var(--text-2xs)', padding: '4px 10px' }}
           >
-            All Fleets ({clusters.length})
+            All ({clusters.length})
           </button>
           <button
             className={`btn ${statusFilter === 'CRITICAL' ? 'btn-primary' : 'btn-secondary'}`}
             onClick={() => { soundFx.playClick(); setStatusFilter('CRITICAL'); }}
             style={{ fontSize: 'var(--text-2xs)', padding: '4px 10px', borderColor: statusFilter === 'CRITICAL' ? 'var(--color-red-500)' : 'rgba(var(--rgb-red-500), 0.4)', color: 'var(--color-red-300)' }}
           >
-            <span className="pulse-dot critical" aria-hidden="true" /> Critical Only ({clusters.filter(c => clusterHealth(c) === 'critical').length})
+            <span className="pulse-dot critical" aria-hidden="true" /> Critical ({clusters.filter(c => clusterHealth(c) === 'critical').length})
           </button>
           <button
             className={`btn ${statusFilter === 'WARNING' ? 'btn-primary' : 'btn-secondary'}`}
             onClick={() => { soundFx.playClick(); setStatusFilter('WARNING'); }}
             style={{ fontSize: 'var(--text-2xs)', padding: '4px 10px', borderColor: statusFilter === 'WARNING' ? 'var(--color-amber-500)' : 'rgba(var(--rgb-amber-500), 0.4)', color: 'var(--color-amber-200)' }}
           >
-            <span className="pulse-dot warning" aria-hidden="true" /> Warnings ({clusters.filter(c => clusterHealth(c) === 'warning').length})
+            <span className="pulse-dot warning" aria-hidden="true" /> Warning ({clusters.filter(c => clusterHealth(c) === 'warning').length})
           </button>
           <button
             className={`btn ${statusFilter === 'HEALTHY' ? 'btn-primary' : 'btn-secondary'}`}

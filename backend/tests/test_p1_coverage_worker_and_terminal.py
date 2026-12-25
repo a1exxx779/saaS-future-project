@@ -251,7 +251,7 @@ def test_terminal_websocket_auth_json_and_keystrokes(monkeypatch):
 
                 ws.send_text(json.dumps({"command": "rm -rf /"}))
                 ws.receive_text()  # echo
-                assert "BLOCKED BY SRE GUARD" in json.loads(ws.receive_text())["data"]
+                assert "BLOCKED" in json.loads(ws.receive_text())["data"]
 
                 ws.send_text(json.dumps({"command": "echo ws-ok"}))
                 ws.receive_text()  # echo

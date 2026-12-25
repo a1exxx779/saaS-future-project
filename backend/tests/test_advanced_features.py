@@ -39,7 +39,7 @@ def test_generate_executive_fleet_summary_report_markdown():
     response = client.get("/api/v1/reports/fleet-summary?format=markdown")
     assert response.status_code == 200
     text = response.text
-    assert "# ZELQORA Executive Fleet Report" in text
+    assert "# ZELQORA Fleet Report" in text
     assert "Incident-free time" in text
     assert "SLA Uptime" not in text and "Target: 99.90%" not in text
 

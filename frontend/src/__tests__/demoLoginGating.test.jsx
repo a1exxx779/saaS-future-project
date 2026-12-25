@@ -32,6 +32,6 @@ describe('Demo admin sign-in is dev-only', () => {
     await waitFor(() => expect(apiFetch).toHaveBeenCalledWith('/api/v1/auth/options'));
     await new Promise((r) => setTimeout(r, 0));
     expect(screen.queryByTestId('demo-login-button')).toBeNull();
-    expect(screen.queryByText(/Quick Demo Admin/)).toBeNull();
+    expect(screen.queryByText(/demo admin/)).toBeNull();
   });
 });

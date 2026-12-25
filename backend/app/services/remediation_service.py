@@ -657,7 +657,7 @@ async def run_autonomous_ai_cluster_scan_service(
         else (
             f"{str(org_ai_cfg.get('provider', 'openai')).title()} ({org_ai_cfg.get('model_name', '')})"
             if is_custom_ai_ready(org_id=user.org_id)
-            else "Deterministic SRE Engine (Built-in)"
+            else "Built-in diagnosis"
         ),
         "message": (
             f"Scanned {len(diagnoses)} failing workload(s) and queued {len(actions_queued)} verified self-healing action(s)."

@@ -1,0 +1,91 @@
+import { useState } from 'react';
+import type { FormEvent } from 'react';
+import { Plug } from 'lucide-react';
+import { apiFetch } from '../api/client';
+import { soundFx } from '../utils/audioFx';
+
+export interface RepositoryFormProps {
+  /** The connected repository, if any: the form starts with it. */
+  repoUrl: string;
+  manifestPath: string;
+  /** Called with the server's message, or with why the path wasn't saved. The repository is connected either way. */
+  onConnected: (branch: string, message: string, pathError?: string) => void;
+  onCancel: () => void;
+}
+
+const post = (url: string, body: object) =>
+  apiFetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+const detailOf = (data: { detail?: unknown } | null, fallback: string) => (typeof data?.detail === 'string' ? data.detail : fallback);
+
+/** Connects the Git repository (or one YAML file) that the running workloads are compared with. */
+export default function RepositoryForm({ repoUrl, manifestPath, onConnected, onCancel }: RepositoryFormProps) {
+  const [url, setUrl] = useState(repoUrl);
+  const [path, setPath] = useState(manifestPath);
+  const [token, setToken] = useState('');
+  const [connecting, setConnecting] = useState(false);
+  const [error, setError] = useState('');
+
+  const connect = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!url.trim()) return;
+    soundFx.playClick();
+    setConnecting(true);
+    setError('');
+    try {
+      const res = await post('/api/v1/gitops/repository/connect', { repo_url: url.trim(), auth_token: token.trim() || undefined });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.ok) {
+        setError(detailOf(data, 'The repository couldn’t be connected. Try again.'));
+        return;
+      }
+      let pathError = '';
+      if (path.trim()) {
+        const saved = await post('/api/v1/gitops/config', { manifest_path: path.trim() }).catch(() => null);
+        if (!saved?.ok) {
+          pathError = `The repository is connected, but its path wasn’t saved: ${detailOf(await saved?.json().catch(() => null), 'try again below')}`;
+        }
+      }
+      onConnected(data.default_branch || 'main', data.message || 'The repository is connected.', pathError);
+    } catch {
+      setError('The repository couldn’t be connected. Check your connection and try again.');
+    } finally {
+      setConnecting(false);
+    }
+  };
+
+  return (
+    <form onSubmit={connect} className="zq-inline-form" aria-label="Git repository">
+      <p className="zq-section-note">
+        A GitHub repository, or a direct link to one YAML file. ZELQORA only reads it and never changes it.
+      </p>
+      <div className="zq-tiles zq-tiles--fields">
+        <label className="zq-field">
+          <span>Repository address</span>
+          <input
+            type="text"
+            className="form-input"
+            placeholder="https://github.com/my-org/k8s-manifests"
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            required
+          />
+        </label>
+        <label className="zq-field">
+          <span>Folder with the manifests</span>
+          <input type="text" className="form-input" placeholder="k8s/overlays/production" value={path} onChange={(e) => setPath(e.target.value)} />
+        </label>
+        <label className="zq-field">
+          <span>Access token (only for a private repository)</span>
+          <input type="password" className="form-input" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} />
+        </label>
+      </div>
+      {error && <p role="alert" className="zq-form-error">{error}</p>}
+      <div className="zq-row-wrap">
+        <button type="submit" className="btn btn-primary" disabled={connecting || !url.trim()}>
+          <Plug size={14} aria-hidden="true" /> {connecting ? 'Connecting…' : 'Connect'}
+        </button>
+        <button type="button" className="btn btn-secondary" onClick={onCancel}>Cancel</button>
+      </div>
+    </form>
+  );
+}

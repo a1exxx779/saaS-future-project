@@ -88,7 +88,7 @@ export function ClusterDetailBanners({
         <div className="zq-banner zq-banner--offline">
           <Server size={18} color="var(--text-secondary)" />
           <div>
-            <strong>Cluster is Currently Offline:</strong> Outbound push agent disconnected or environment is dormant. Showing last recorded telemetry state.
+            <strong>This cluster is offline:</strong> its agent stopped reporting. What is shown is from its last report.
           </div>
         </div>
       )}
@@ -99,7 +99,7 @@ export function ClusterDetailBanners({
         <div className="zq-banner zq-banner--info">
           <Zap size={18} color="var(--color-cyan-400)" className="spin" />
           <span>
-            Dispatching remediation to <strong>{cluster.name}</strong>...
+            Sending the fix to <strong>{cluster.name}</strong>…
           </span>
         </div>
       )}
@@ -125,8 +125,8 @@ export function ClusterDetailBanners({
                     }}
                   >
                     {isScanFailed
-                      ? 'Autonomous AI Scan Failed'
-                      : `Autonomous AI Scan Completed (${aiScanResult.ai_provider || 'Built-in SRE Engine'})`}
+                      ? 'The diagnosis failed'
+                      : `Diagnosis finished (${aiScanResult.ai_provider || 'built-in'})`}
                   </h4>
                   <p style={{ margin: '4px 0 0 0', fontSize: 'var(--text-sm)', color: isScanFailed ? 'var(--color-red-200)' : 'var(--status-offline-fg)' }}>
                     {aiScanResult.message || aiScanResult.detail || aiScanResult.error_message}
@@ -137,7 +137,7 @@ export function ClusterDetailBanners({
                 type="button"
                 className="zq-icon-dismiss"
                 onClick={() => setAiScanResult(null)}
-                aria-label="Dismiss AI scan result"
+                aria-label="Dismiss the diagnosis"
                 title="Dismiss"
               >
                 <X size={16} />

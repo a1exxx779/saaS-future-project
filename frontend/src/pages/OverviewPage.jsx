@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Orbit, RefreshCw, ArrowRight } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 import FleetHoneycombHeatmap from '../components/FleetHoneycombHeatmap';
 import RecentIncidentsFeed from '../components/RecentIncidentsFeed';
 import HealthMatrix from '../components/HealthMatrix';
@@ -28,8 +28,6 @@ export function loadWidgetOrder() {
  *   searchQuery: string,
  *   setSelectedCluster: (cluster: any) => void,
  *   onOpenIncidents: () => void,
- *   onOpenShowcase?: () => void,
- *   triggerToast?: (message: string, type?: any) => void,
  * }} props
  */
 export default function OverviewPage({
@@ -38,8 +36,6 @@ export default function OverviewPage({
   searchQuery,
   setSelectedCluster,
   onOpenIncidents,
-  onOpenShowcase,
-  triggerToast,
 }) {
   const [widgetOrder, setWidgetOrder] = useState(loadWidgetOrder);
   const [draggedWidget, setDraggedWidget] = useState(null);
@@ -69,50 +65,16 @@ export default function OverviewPage({
     soundFx.playClick();
     setWidgetOrder([...DEFAULT_WIDGET_ORDER]);
     localStorage.setItem(WIDGET_ORDER_KEY, JSON.stringify(DEFAULT_WIDGET_ORDER));
-    if (triggerToast) triggerToast('Dashboard widget layout reset to default!', 'info');
   };
 
   return (
     <div className="zq-stack" style={{ gap: 'var(--space-6)' }}>
-      <div className="zq-showcase-callout">
-        <div className="zq-row" style={{ gap: 'var(--space-3)' }}>
-          <Orbit size={22} color="var(--accent-cyan)" />
-          <div>
-            <div style={{ fontWeight: 700, fontSize: 'var(--text-base)', color: 'var(--text-primary)' }}>
-              3D Fleet Universe &amp; Orbital Starfield
-            </div>
-            <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)' }}>
-              Interactive 3D topology moved to dedicated <code>/showcase</code> route to keep operational triage lightweight.
-            </div>
-          </div>
-        </div>
-
-        <div className="zq-row-wrap">
-          {onOpenShowcase && (
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => {
-                soundFx.playClick();
-                onOpenShowcase();
-              }}
-            >
-              <span>Open 3D Showcase</span>
-              <ArrowRight size={15} />
-            </button>
-          )}
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={resetWidgetOrder}
-            style={{ fontSize: 'var(--text-2xs)', padding: '6px 10px', color: 'var(--text-muted)' }}
-            title="Reset layout order"
-          >
-            <RefreshCw size={12} />
-            <span>Reset Widgets</span>
-          </button>
-        </div>
-      </div>
+      {/* Only once the panels were dragged into another order. */}
+      {widgetOrder.join() !== DEFAULT_WIDGET_ORDER.join() && (
+        <button type="button" className="btn btn-secondary zq-layout-reset" onClick={resetWidgetOrder}>
+          <RefreshCw size={14} aria-hidden="true" /> Reset the layout
+        </button>
+      )}
 
       {widgetOrder.map((widgetKey, idx) => {
         if (widgetKey === 'orbit_feed') {

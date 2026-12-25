@@ -252,7 +252,7 @@ export default function AlertDestinationsCard({ clusters = [], user = null, trig
         <div>
           <h4 id="zq-alertdest-title" className="zq-alertdest-title">
             <Send size={18} aria-hidden="true" />
-            2. Alert destinations
+            Alert destinations
           </h4>
           <p className="zq-alertdest-sub">
             Where this organization's incidents and agent-offline alerts are sent: Slack, Teams, Discord, a signed webhook or email.

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { apiFetch } from '../api/client';
-import { Bell, Volume2, ShieldCheck, Radio, Key, Plus, Trash2, Copy, Check } from 'lucide-react';
+import { Volume2, Key, Plus, Trash2, Copy, Check } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 import AlertDestinationsCard from '../components/AlertDestinationsCard';
 
@@ -78,7 +78,7 @@ export default function AlertsPage({
         setIntgName('');
         setIntgSigningSecret('');
         loadIntegrationConfigs();
-        if (triggerToast) triggerToast(`Created ${data.provider} inbound webhook token!`, 'success');
+        if (triggerToast) triggerToast(`The ${data.provider} webhook token was created.`, 'success');
       } else if (triggerToast) {
         triggerToast(data.detail || 'Failed to create integration token (Admin role required).', 'error');
       }
@@ -117,10 +117,10 @@ export default function AlertsPage({
   };
   const getPersonaLabel = (key) => {
     switch (key) {
-      case 'devops_witty': return 'Subtle Chime';
-      case 'executive': return 'Executive Bell';
-      case 'standard': return 'High-Priority Ping';
-      default: return 'Subtle Chime';
+      case 'devops_witty': return 'Chime';
+      case 'executive': return 'Bell';
+      case 'standard': return 'Ping';
+      default: return 'Chime';
     }
   };
 
@@ -141,31 +141,6 @@ export default function AlertsPage({
 
   return (
     <div className="zq-stack-lg">
-      {/* Header */}
-      <div className="zq-page-card">
-        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-          <div style={{
-            width: '42px',
-            height: '42px',
-            borderRadius: 'var(--radius-sm)',
-            background: 'var(--accent-soft)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center'
-          }}>
-            <Bell size={22} color="var(--color-white)" />
-          </div>
-          <div>
-            <h3 style={{ fontSize: 'var(--text-xl)', fontWeight: 700, color: 'var(--color-white)', margin: 0 }}>
-              Alerting & Notifications
-            </h3>
-            <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', margin: '4px 0 0 0' }}>
-              Configure browser sound cues and where this organization's alerts are sent
-            </p>
-          </div>
-        </div>
-      </div>
-
       {/* Browser sound card */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '20px' }}>
         {/* CARD 1: Audio Notifications */}
@@ -182,15 +157,15 @@ export default function AlertsPage({
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '14px' }}>
               <Volume2 size={18} color="var(--color-violet-400)" />
               <h4 style={{ fontSize: 'var(--text-base)', fontWeight: 700, color: 'var(--color-white)', margin: 0 }}>
-                1. Browser Sound Notifications
+                Sounds in this browser
               </h4>
             </div>
             <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)', marginBottom: '18px', lineHeight: 1.5 }}>
-              Plays a clean, synthesized audio cue directly in your browser whenever an incident is auto-detected or healed.
+              Plays a short sound when an incident starts or a fix is sent. Sounds must be on in the More tools menu.
             </p>
 
             <label htmlFor="alerts-audio-sound-theme" style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', display: 'block', marginBottom: '6px', fontWeight: 600 }}>
-              Audio Sound Theme
+              Sound
             </label>
             <select id="alerts-audio-sound-theme" 
               value={alertPersona}
@@ -206,9 +181,9 @@ export default function AlertsPage({
                 fontSize: 'var(--text-sm)'
               }}
             >
-              <option value="devops_witty">Subtle Chime (Gentle Harmonic for Open Offices)</option>
-              <option value="executive">Executive Bell (Warm Resonant Tone for Status Updates)</option>
-              <option value="standard">High-Priority Ping (Clean Sonar for Urgent Incidents)</option>
+              <option value="devops_witty">Chime</option>
+              <option value="executive">Bell</option>
+              <option value="standard">Ping</option>
             </select>
           </div>
 
@@ -223,7 +198,7 @@ export default function AlertsPage({
               }}
             >
               <Volume2 size={15} />
-              <span>Preview Sound ({getPersonaLabel(alertPersona)})</span>
+              <span>Play the {getPersonaLabel(alertPersona).toLowerCase()}</span>
             </button>
           </div>
         </div>
@@ -248,11 +223,11 @@ export default function AlertsPage({
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
               <Key size={18} color="var(--color-emerald-400)" />
               <h4 style={{ fontSize: 'var(--text-base)', fontWeight: 700, color: 'var(--color-white)', margin: 0 }}>
-                3. Inbound Webhook Integrations (PagerDuty • Alertmanager • Opsgenie • Slack)
+                Alerts from other tools
               </h4>
             </div>
             <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)', margin: '6px 0 0 0', lineHeight: 1.5 }}>
-              Issue scoped <code>X-Zelqora-Integration-Token</code> credentials (<code>zq_int_...</code>) and optional HMAC signing secrets for external alert ingestion and Slack approval callbacks.
+              Lets PagerDuty, Alertmanager and Opsgenie send alerts to ZELQORA, and Slack send back approvals. Each tool gets its own token for the <code>X-Zelqora-Integration-Token</code> header.
             </p>
           </div>
         </div>
@@ -399,49 +374,6 @@ export default function AlertsPage({
         )}
       </div>
 
-      {/* Integration Status Bar */}
-      <div style={{
-        background: 'rgba(var(--rgb-slate-900), 0.6)',
-        border: '1px solid var(--border-color)',
-        borderRadius: 'var(--radius-lg)',
-        padding: '16px 20px',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        flexWrap: 'wrap',
-        gap: '14px'
-      }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--text-sm)', color: 'var(--color-slate-200)', fontWeight: 600 }}>
-          <ShieldCheck size={16} color="var(--color-emerald-500)" />
-          <span>Live Notification Channels:</span>
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', fontSize: 'var(--text-xs)' }}>
-          <span style={{
-            padding: '4px 10px',
-            borderRadius: 'var(--radius-sm)',
-            background: 'rgba(var(--rgb-emerald-500), 0.15)',
-            border: '1px solid rgba(var(--rgb-emerald-500), 0.3)',
-            color: 'var(--color-emerald-400)',
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '5px'
-          }}>
-            <Radio size={12} />
-            Browser Audio: Ready ({getPersonaLabel(alertPersona)})
-          </span>
-
-          <span style={{
-            padding: '4px 10px',
-            borderRadius: 'var(--radius-sm)',
-            background: clusters && clusters.length > 0 ? 'rgba(var(--rgb-cyan-500), 0.15)' : 'rgba(var(--rgb-slate-400), 0.1)',
-            border: `1px solid ${clusters && clusters.length > 0 ? 'rgba(var(--rgb-cyan-500), 0.3)' : 'rgba(var(--rgb-slate-400), 0.2)'}`,
-            color: clusters && clusters.length > 0 ? 'var(--color-cyan-400)' : 'var(--color-slate-400)'
-          }}>
-            {clusters && clusters.length > 0 ? `Fleet Scope: ${clusters.length} Cluster(s)` : 'Fleet Scope: 0 Clusters'}
-          </span>
-        </div>
-      </div>
     </div>
   );
 }

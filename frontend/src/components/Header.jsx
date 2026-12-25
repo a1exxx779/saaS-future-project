@@ -152,8 +152,8 @@ export default function Header({
           className="header-copilot-btn"
           onClick={run(onToggleCopilot)}
           aria-expanded={copilotOpen}
-          aria-label="AI SRE Copilot"
-          title="AI SRE Copilot"
+          aria-label="Copilot"
+          title="Copilot"
         >
           <Bot size={16} aria-hidden="true" />
           <span className="header-action-label">Copilot</span>

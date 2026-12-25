@@ -190,7 +190,7 @@ export default function FaqPage({ onOpenCopilot, onOpenDocs }) {
               <HelpCircle size={20} color="var(--color-white)" />
             </div>
             <h2 style={{ fontSize: 'var(--text-xl)', fontWeight: 700, color: 'var(--color-white)', margin: 0 }}>
-              ZELQORA Knowledge Base & FAQ
+              Questions and answers
             </h2>
           </div>
           <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', margin: 0, maxWidth: '680px', lineHeight: '1.45' }}>
@@ -207,7 +207,7 @@ export default function FaqPage({ onOpenCopilot, onOpenDocs }) {
               style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 14px', fontSize: 'var(--text-xs)' }}
             >
               <ExternalLink size={14} />
-              <span>Setup Manual</span>
+              <span>Setup guide</span>
             </button>
           )}
           {onOpenCopilot && (
@@ -217,7 +217,7 @@ export default function FaqPage({ onOpenCopilot, onOpenDocs }) {
               style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 14px', fontSize: 'var(--text-xs)' }}
             >
               <Bot size={14} />
-              <span>Ask AI Copilot</span>
+              <span>Ask the copilot</span>
             </button>
           )}
         </div>
@@ -399,7 +399,7 @@ export default function FaqPage({ onOpenCopilot, onOpenDocs }) {
             <HelpCircle size={40} color="var(--text-muted)" style={{ margin: '0 auto 12px' }} />
             <h3 style={{ color: 'var(--color-white)', fontSize: 'var(--text-lg)', marginBottom: '6px' }}>No matching questions found</h3>
             <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)', marginBottom: '16px' }}>
-              Try searching with different words, or ask the AI Copilot.
+              Try searching with different words, or ask the copilot.
             </p>
             <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
               <button 
@@ -416,7 +416,7 @@ export default function FaqPage({ onOpenCopilot, onOpenDocs }) {
                   style={{ fontSize: 'var(--text-xs)', display: 'flex', alignItems: 'center', gap: '6px' }}
                 >
                   <Bot size={14} />
-                  <span>Ask AI Copilot</span>
+                  <span>Ask the copilot</span>
                 </button>
               )}
             </div>

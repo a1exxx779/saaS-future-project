@@ -321,7 +321,7 @@ export default function OrgAdminPage({ user, triggerToast, onImported, onDeleted
   if (!user) {
     return (
       <div className="zq-page-card">
-        <h2 style={{ fontSize: 'var(--text-xl)', marginBottom: '8px' }}>Organization Admin Console</h2>
+        <h2 style={{ fontSize: 'var(--text-xl)', marginBottom: '8px' }}>Organization</h2>
         <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-base)' }}>
           Sign in with an organization administrator account to manage members, invites, and Single Sign-On (OIDC and SAML).
         </p>
@@ -334,7 +334,7 @@ export default function OrgAdminPage({ user, triggerToast, onImported, onDeleted
       <div className="zq-page-card">
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '10px' }}>
           <Lock size={20} color="var(--color-amber-500)" />
-          <h2 style={{ fontSize: 'var(--text-xl)', margin: 0 }}>Organization Admin Console</h2>
+          <h2 style={{ fontSize: 'var(--text-xl)', margin: 0 }}>Organization</h2>
         </div>
         <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-base)' }}>
           You are signed in as <strong>{user.email}</strong> ({user.role}) in organization <code>{orgId}</code>.
@@ -363,7 +363,7 @@ export default function OrgAdminPage({ user, triggerToast, onImported, onDeleted
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             <Users size={22} color="var(--color-violet-500)" />
-            <h2 style={{ fontSize: 'var(--text-xl)', fontWeight: 700, margin: 0 }}>Organization Admin Console</h2>
+            <h2 style={{ fontSize: 'var(--text-xl)', fontWeight: 700, margin: 0 }}>Organization</h2>
           </div>
           <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', marginTop: '6px', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
             <span>Organization ID:</span>

@@ -389,12 +389,12 @@ def test_analysis_worker_uses_learned_confidence():
 
         cached = get_cached_diagnosis(c_id, "worker-pod-99", "CrashLoopBackOff", 4)
         assert cached is not None
-        assert "Learned Memory (3x)" in cached["ai_provider"]
+        assert "seen before (3x)" in cached["ai_provider"]
         assert cached["confidence_score"] == 0.75
 
         cluster = db.query(ClusterDB).filter(ClusterDB.id == c_id).first()
         enriched = json.loads(cluster.raw_telemetry_json)["issues"][0]
-        assert "Learned Memory (3x)" in enriched["ai_provider"]
+        assert "seen before (3x)" in enriched["ai_provider"]
         assert enriched["confidence_score"] == 0.75
     finally:
         _AI_CONFIG.clear()

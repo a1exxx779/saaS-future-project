@@ -89,12 +89,10 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
     { name: 'Security', button: 'Security' },
     { name: 'Docs & Setup', button: 'More tools', item: 'Docs & Setup' },
     { name: 'Product tour', button: 'More tools', item: 'Product tour' },
-    { name: 'Reports & FinOps', path: '/reports', button: 'Open Interactive Report Suite' },
-    { name: 'GitOps', path: '/gitops', button: /^(Connect a repository|Repository and sync commands)$/ },
   ];
-  for (const { name, path = '/', button, item } of DIALOGS) {
+  for (const { name, button, item } of DIALOGS) {
     test(`dialog: ${name}`, async ({ page }) => {
-      await page.goto(path);
+      await page.goto('/');
       await page.waitForLoadState('networkidle');
       await page.getByRole('button', { name: button, exact: true }).click();
       if (item) {
@@ -123,14 +121,22 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
     await expectNoViolations(page, '[role="dialog"]');
   });
 
-  test('dialog: fleet health scorecard, opened from the keyboard', async ({ page }) => {
+  test('the report behind the fleet health, opened from the keyboard, with the price settings', async ({ page }) => {
     await page.goto('/');
-    const card = page.getByRole('button', { name: /Fleet Health/ });
-    await card.focus();
+    await page.getByRole('button', { name: /Fleet health/ }).focus();
     await page.keyboard.press('Enter');
-    await expect(page.getByRole('dialog').first()).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Fleet report' })).toBeVisible();
+    await page.getByRole('button', { name: 'Price settings' }).click();
+    await expect(page.getByRole('form', { name: 'Price settings' })).toBeVisible();
+    await expectNoViolations(page);
+  });
+
+  test('the form that connects a repository, on the GitOps page', async ({ page }) => {
+    await page.goto('/gitops');
+    await page.getByRole('button', { name: /^(Connect a|Change) repository$/ }).click();
+    await expect(page.getByRole('form', { name: 'Git repository' })).toBeVisible();
     await page.waitForLoadState('networkidle');
-    await expectNoViolations(page, '[role="dialog"]');
+    await expectNoViolations(page);
   });
 
   test('an incident, opened from the list, and its timeline', async ({ page }) => {

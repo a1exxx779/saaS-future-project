@@ -774,7 +774,7 @@ def _ingest_telemetry_db_sync(
                 image=iss_dict.get("image"),
                 deployment_revision=iss_dict.get("deployment_revision"),
             )
-            diag["ai_provider"] = "Deterministic SRE Engine (Built-in)"
+            diag["ai_provider"] = "Built-in diagnosis"
             diag["confidence_score"] = 0.92
 
         apply_diagnosis_to_issue(iss_dict, diag, payload.deployments or [])

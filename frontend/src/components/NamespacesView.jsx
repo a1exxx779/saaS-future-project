@@ -76,8 +76,8 @@ export default function NamespacesView({ clusterCount }) {
         <div className="zq-row-md">
           <Layers size={26} color="var(--accent-purple)" />
           <div>
-            <h3 style={{ fontSize: 'var(--text-xl)' }}>Multi-Tenant Namespace Isolation & Live Hierarchy</h3>
-            <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>Resource isolation, CPU/RAM quotas, and multi-tenant workload partitions</p>
+            <h3 style={{ fontSize: 'var(--text-xl)' }}>Namespaces</h3>
+            <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>What each namespace runs, requests and uses</p>
           </div>
         </div>
       </div>
@@ -86,7 +86,7 @@ export default function NamespacesView({ clusterCount }) {
       {!list.items ? null : allNamespaces.length === 0 ? (
         <div style={{ textAlign: 'center', padding: '50px 20px', color: 'var(--text-muted)' }}>
           <ShieldCheck size={36} color="var(--color-emerald-500)" style={{ margin: '0 auto 12px', display: 'block' }} />
-          No active cluster namespaces detected. Connect a Kubernetes cluster or start the agent.
+          No namespaces yet. They appear once a connected cluster's agent reports.
         </div>
       ) : (
         <div className="zq-ns-layout">

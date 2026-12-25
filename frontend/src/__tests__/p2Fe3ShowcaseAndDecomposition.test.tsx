@@ -99,28 +99,10 @@ describe('P2-FE3 — /showcase route, decomposed ClusterDetailModal, and TypeScr
     });
   });
 
-  it('renders dedicated ShowcasePage with 3D Fleet Universe topology and tour trigger', () => {
-    const onOpenPresentation = vi.fn();
-    const onBackToOverview = vi.fn();
-
-    render(
-      <ShowcasePage
-        filteredClusters={[SAMPLE_CLUSTER]}
-        searchQuery=""
-        setSelectedCluster={vi.fn()}
-        onOpenPresentation={onOpenPresentation}
-        onBackToOverview={onBackToOverview}
-      />
-    );
-
-    expect(screen.getByText(/3D Fleet Universe & Topology Showcase/i)).toBeInTheDocument();
-    expect(screen.getByText('Fleet Universe')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: /Launch Guided Tour/i }));
-    expect(onOpenPresentation).toHaveBeenCalledTimes(1);
-
-    fireEvent.click(screen.getByRole('button', { name: /Operational Overview/i }));
-    expect(onBackToOverview).toHaveBeenCalledTimes(1);
+  it('shows the clusters on the 3D page, and nothing else', () => {
+    render(<ShowcasePage filteredClusters={[SAMPLE_CLUSTER]} searchQuery="" setSelectedCluster={vi.fn()} />);
+    expect(screen.getByText('Your clusters')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
   });
 
   it('renders decomposed ClusterDetailModal banners, issues tab, and tab switching', async () => {
@@ -133,7 +115,7 @@ describe('P2-FE3 — /showcase route, decomposed ClusterDetailModal, and TypeScr
     );
 
     await waitFor(() => {
-      expect(screen.getByText(/EKS Production — Fleet Telemetry Inspector/i)).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'EKS Production' })).toBeInTheDocument();
     });
 
     // Blast radius banner & decomposed ClusterIssuesTab content
@@ -141,8 +123,8 @@ describe('P2-FE3 — /showcase route, decomposed ClusterDetailModal, and TypeScr
     expect(screen.getByText('checkout-api-6d9f')).toBeInTheDocument();
     expect(screen.getByText(/Container exceeded 512Mi memory limit/i)).toBeInTheDocument();
 
-    // Switch to All Fleet Workloads inside ClusterIssuesTab
-    fireEvent.click(screen.getByRole('button', { name: /All Fleet Workloads/i }));
+    // Switch to all workloads inside ClusterIssuesTab
+    fireEvent.click(screen.getByRole('button', { name: /All workloads/i }));
     expect(screen.getByLabelText('Search workloads')).toBeInTheDocument();
 
     // Switch to Nodes tab
@@ -204,9 +186,9 @@ describe('P2-FE3 — /showcase route, decomposed ClusterDetailModal, and TypeScr
 
     render(<ClusterDetailModal cluster={partialCluster} onClose={vi.fn()} />);
 
-    fireEvent.click(screen.getByRole('button', { name: /AI Scan & Heal/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Diagnose and fix/i }));
     await waitFor(() => {
-      expect(screen.getByText('Autonomous AI Scan Failed')).toBeInTheDocument();
+      expect(screen.getByText('The diagnosis failed')).toBeInTheDocument();
       expect(screen.getByText('Operator role required for AI scan')).toBeInTheDocument();
     });
 
@@ -217,7 +199,7 @@ describe('P2-FE3 — /showcase route, decomposed ClusterDetailModal, and TypeScr
       expect(screen.getByText('Rate limit exceeded on remediation')).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /All Fleet Workloads/i }));
+    fireEvent.click(screen.getByRole('button', { name: /All workloads/i }));
     const search = screen.getByLabelText('Search workloads');
     fireEvent.change(search, { target: { value: 'payments' } });
     expect(screen.getByText('payments')).toBeInTheDocument();
@@ -250,7 +232,7 @@ describe('P2-FE3 — /showcase route, decomposed ClusterDetailModal, and TypeScr
     expect(screen.getByTestId('cache-val')).toHaveTextContent('fast-b');
     unmount();
 
-    // PodsPage preserves true 0 restart count & the Sidebar entry for the 3D Showcase is a link, which the keyboard opens
+    // PodsPage preserves true 0 restart count & the Sidebar entry for the 3D View is a link, which the keyboard opens
     vi.mocked(apiFetch).mockImplementation(() =>
       fleetPage([{ pod_name: 'init-job-1', namespace: 'batch', status: 'ImagePullBackOff', restart_count: 0 }]));
     const { unmount: uPods } = render(<PodsPage clusterCount={1} />);
@@ -259,7 +241,7 @@ describe('P2-FE3 — /showcase route, decomposed ClusterDetailModal, and TypeScr
 
     const setActiveTab = vi.fn();
     render(<Sidebar activeTab="overview" setActiveTab={setActiveTab} />);
-    const showcaseNav = screen.getByRole('link', { name: '3D Showcase' });
+    const showcaseNav = screen.getByRole('link', { name: '3D View' });
     expect(showcaseNav).toHaveAttribute('href', '/showcase');
     fireEvent.click(showcaseNav); // what Enter does on a link
     expect(setActiveTab).toHaveBeenCalledWith('showcase');
@@ -268,7 +250,7 @@ describe('P2-FE3 — /showcase route, decomposed ClusterDetailModal, and TypeScr
     const { rerender: rerenderHoney } = render(
       <FleetHoneycombHeatmap clusters={[]} onSelectCluster={vi.fn()} />
     );
-    expect(screen.getByText(/No clusters connected or matching the active filter/i)).toBeInTheDocument();
+    expect(screen.getByText(/No cluster is connected, or none matches the search/i)).toBeInTheDocument();
 
     rerenderHoney(<FleetHoneycombHeatmap clusters={[SAMPLE_CLUSTER]} onSelectCluster={vi.fn()} />);
     expect(screen.getByRole('button', { name: 'EKS Production (Critical)' })).toBeInTheDocument();

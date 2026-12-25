@@ -108,7 +108,7 @@ describe('Settings: Bring Your Own AI', () => {
   it('does not test a connection with the masked saved key', async () => {
     const posts = server();
     const toast = await renderSettings();
-    fireEvent.click(screen.getByRole('button', { name: /Verify AI Key/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Test the key/i }));
     expect(toast).toHaveBeenCalledWith(expect.stringMatching(/Enter the API key again/), 'warning');
     expect(posts.filter((p) => p.url.endsWith('/verify'))).toEqual([]);
   });
@@ -119,7 +119,7 @@ describe('Settings: Bring Your Own AI', () => {
     fireEvent.change(screen.getByLabelText('AI provider'), { target: { value: 'anthropic' } });
     fireEvent.change(screen.getByLabelText('API Key'), { target: { value: 'sk-ant-new-key' } });
 
-    fireEvent.click(screen.getByRole('button', { name: /Verify AI Key/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Test the key/i }));
     await waitFor(() => expect(posts.some((p) => p.url.endsWith('/verify'))).toBe(true));
     expect(posts.find((p) => p.url.endsWith('/verify')).body).toEqual({
       api_key: 'sk-ant-new-key',
@@ -129,7 +129,7 @@ describe('Settings: Bring Your Own AI', () => {
     });
 
     fireEvent.click(screen.getByRole('button', { name: /Save AI Settings/i }));
-    await waitFor(() => expect(toast).toHaveBeenCalledWith('Enterprise AI settings saved!', 'success'));
+    await waitFor(() => expect(toast).toHaveBeenCalledWith('AI settings saved.', 'success'));
     const saved = posts.find((p) => p.url === '/api/v1/settings/ai-config').body;
     expect(saved).toMatchObject({ provider: 'anthropic', base_url: 'https://api.anthropic.com', api_key: 'sk-ant-new-key' });
     // The key field shows the masked key the server returned, not the key itself.

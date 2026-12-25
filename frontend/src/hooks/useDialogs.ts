@@ -3,20 +3,14 @@ import { useCallback, useMemo, useReducer } from 'react';
 /** The app's dialogs, other than a cluster's own detail (that one follows the selected cluster). */
 export type DialogName =
   | 'addCluster'
-  | 'costRadar'
-  | 'scorecard'
   | 'security'
   | 'terminal'
   | 'docs'
-  | 'presentation'
-  | 'gitops'
-  | 'gitopsRepository'
-  | 'report'
   | 'auth'
   | 'tour';
 
 /** What the product tour can open. Closing one of them goes back to the tour. */
-export type TourDialog = 'docs' | 'presentation';
+export type TourDialog = 'docs';
 
 export interface DialogState {
   open: ReadonlySet<DialogName>;

@@ -113,7 +113,7 @@ export default function ClusterCard({ cluster, onSelect, triggerToast }) {
         {isOffline ? (
           <div className="pod-crash-alert" style={{ background: 'rgba(var(--rgb-slate-500), 0.1)', border: '1px solid rgba(var(--rgb-slate-400), 0.25)', color: 'var(--color-slate-400)' }}>
             <Server size={18} color="var(--color-slate-500)" />
-            <div>Cluster is currently offline • Outbound agent disconnected</div>
+            <div>The agent stopped reporting</div>
           </div>
         ) : hasIssues ? (
           <div className="pod-crash-alert">
@@ -136,7 +136,7 @@ export default function ClusterCard({ cluster, onSelect, triggerToast }) {
         <div className="cluster-card-actions">
           {isOffline ? (
             <span style={{ fontSize: 'var(--text-2xs)', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px', padding: '4px 8px' }}>
-              <span className="pulse-dot offline" aria-hidden="true" /> Dormant
+              <span className="pulse-dot offline" aria-hidden="true" /> Offline
             </span>
           ) : !hasIssues ? null : (
             <button

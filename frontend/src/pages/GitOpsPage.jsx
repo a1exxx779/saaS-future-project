@@ -1,20 +1,21 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { apiFetch } from '../api/client';
-import { GitBranch, GitCommit, RefreshCw, FolderGit2, CheckCircle2, Settings, AlertTriangle, Layers, Plug, Trash2 } from 'lucide-react';
+import { GitCommit, RefreshCw, FolderGit2, CheckCircle2, Settings, Layers, Plug, Trash2 } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 import BranchCombobox from '../components/BranchCombobox';
-import { GITOPS_CONNECTED_EVENT, driftId, driftLabel, driftSummary, manifestSource } from '../utils/gitopsDrift';
+import DriftList from '../components/DriftList';
+import RepositoryForm from '../components/RepositoryForm';
+import { manifestSource } from '../utils/gitopsDrift';
 
 const errorText = (data, fallback) => (typeof data?.detail === 'string' ? data.detail : fallback);
 
 /**
  * @param {{
- *   setShowGitOpsModal: (show: boolean) => void,
- *   onChangeRepository?: () => void,
  *   user?: { role?: string } | null,
+ *   triggerToast?: import('../hooks/useToast').TriggerToast,
  * }} props
  */
-export default function GitOpsPage({ setShowGitOpsModal, onChangeRepository, user = null }) {
+export default function GitOpsPage({ user = null, triggerToast }) {
   // Only an admin can save the repository, its branch and its path. Others can still compare with another branch.
   const isAdmin = (user?.role || '').toLowerCase() === 'admin';
   const [activeBranch, setActiveBranch] = useState('main');
@@ -23,6 +24,7 @@ export default function GitOpsPage({ setShowGitOpsModal, onChangeRepository, use
   const [savingPath, setSavingPath] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [repoError, setRepoError] = useState('');
+  const [showRepoForm, setShowRepoForm] = useState(false);
   const [availableBranches, setAvailableBranches] = useState([]);
   const [liveStatus, setLiveStatus] = useState(null);
   const [driftMeta, setDriftMeta] = useState(null);
@@ -100,14 +102,15 @@ export default function GitOpsPage({ setShowGitOpsModal, onChangeRepository, use
       .catch(() => {});
 
     loadLiveControllers();
-    // A repository connected in the dialog, which opens over this page.
-    const reload = () => {
-      setRepoError('');
-      loadLiveControllers();
-    };
-    window.addEventListener(GITOPS_CONNECTED_EVENT, reload);
-    return () => window.removeEventListener(GITOPS_CONNECTED_EVENT, reload);
   }, [loadLiveControllers]);
+
+  const handleConnected = (branch, message, pathError) => {
+    soundFx.playSuccess();
+    setShowRepoForm(false);
+    setRepoError(pathError || '');
+    triggerToast?.(message, 'success');
+    loadLiveControllers(branch);
+  };
 
   /** Saves part of the repository's settings. Says why on the page when it wasn't saved. */
   const saveRepoSettings = async (settings) => {
@@ -185,11 +188,11 @@ export default function GitOpsPage({ setShowGitOpsModal, onChangeRepository, use
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setCfgFeedback({ ok: false, msg: data.detail || 'Failed to save controller config.' });
+        setCfgFeedback({ ok: false, msg: data.detail || 'The settings couldn’t be saved.' });
       } else {
         if (data.masked_argocd_token) setArgocdToken(data.masked_argocd_token);
         if (data.masked_flux_token) setFluxToken(data.masked_flux_token);
-        setCfgFeedback({ ok: true, msg: 'Argo CD & Flux controller API configuration saved.' });
+        setCfgFeedback({ ok: true, msg: 'Argo CD and Flux settings saved.' });
         loadLiveControllers();
       }
     } catch (err) {
@@ -215,9 +218,9 @@ export default function GitOpsPage({ setShowGitOpsModal, onChangeRepository, use
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.success) {
-        setCfgFeedback({ ok: true, msg: 'Connected successfully to GitOps controller API.' });
+        setCfgFeedback({ ok: true, msg: 'The connection works.' });
       } else {
-        const errText = data.argocd?.error || data.flux?.error || data.detail || 'Controller verification failed.';
+        const errText = data.argocd?.error || data.flux?.error || data.detail || 'The connection doesn’t work.';
         setCfgFeedback({ ok: false, msg: errText });
       }
     } catch (err) {
@@ -225,12 +228,10 @@ export default function GitOpsPage({ setShowGitOpsModal, onChangeRepository, use
     }
   };
 
-  const drifts = driftMeta?.drifts || [];
-  const summary = driftSummary(driftMeta);
   const notConnected = driftMeta?.git_status === 'NOT_CONNECTED';
-  const openDialog = () => {
+  const openRepoForm = () => {
     soundFx.playClick();
-    setShowGitOpsModal(true);
+    setShowRepoForm(true);
   };
 
   const argocdApps = liveStatus?.argocd_live?.applications || [];
@@ -238,36 +239,35 @@ export default function GitOpsPage({ setShowGitOpsModal, onChangeRepository, use
 
   return (
     <div className="zq-page-card">
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '12px' }}>
-        <div className="zq-row-md">
-          <GitBranch size={24} color="var(--accent-cyan)" />
-          <div>
-            <h3 style={{ fontSize: 'var(--text-xl)', fontWeight: 700 }}>GitOps drift</h3>
-            <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
-              Where your running workloads differ from the manifests in Git, and the state of Argo CD and Flux
-            </p>
-          </div>
+      <div className="zq-between zq-section-head">
+        <div>
+          <h3 className="zq-page-title">GitOps drift</h3>
+          <p className="zq-section-note">
+            Where the images and numbers of copies that run differ from the manifests in Git, and the state of Argo CD and Flux
+          </p>
         </div>
-        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+        <div className="zq-row-wrap">
           <button
             type="button"
             className="btn btn-secondary"
             onClick={() => setShowControllerConfig((prev) => !prev)}
           >
-            <Settings size={15} /> Controller APIs
+            <Settings size={15} /> Argo CD and Flux
           </button>
           <button type="button" className="btn btn-secondary" onClick={() => loadLiveControllers(activeBranch)} disabled={loadingLive}>
-            <RefreshCw size={15} /> {loadingLive ? 'Syncing...' : 'Refresh'}
+            <RefreshCw size={15} /> {loadingLive ? 'Comparing…' : 'Refresh'}
           </button>
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={openDialog}
-          >
-            {notConnected ? 'Connect a repository' : 'Repository and sync commands'}
-          </button>
+          {isAdmin && notConnected && !showRepoForm && (
+            <button type="button" className="btn btn-primary" onClick={openRepoForm}>
+              <Plug size={15} /> Connect a repository
+            </button>
+          )}
         </div>
       </div>
+
+      {isAdmin && showRepoForm && (
+        <RepositoryForm repoUrl={repoUrl} manifestPath={manifestPath} onConnected={handleConnected} onCancel={() => setShowRepoForm(false)} />
+      )}
 
       {/* Expandable Argo CD / Flux API Configuration Panel */}
       {showControllerConfig && (
@@ -283,12 +283,12 @@ export default function GitOpsPage({ setShowGitOpsModal, onChangeRepository, use
           className="zq-cols"
         >
           <div style={{ gridColumn: '1 / -1', fontWeight: 700, fontSize: 'var(--text-base)', color: 'var(--color-cyan-400)' }}>
-            Argo CD & Flux v2 Live Controller API Configuration (Tokens encrypted at rest)
+            Connect Argo CD and Flux (tokens are stored encrypted)
           </div>
           <div>
             <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--text-xs)', marginBottom: '6px' }}>
               <input type="checkbox" checked={argocdEnabled} onChange={(e) => setArgocdEnabled(e.target.checked)} />
-              <span>Enable Argo CD REST API</span>
+              <span>Read from Argo CD</span>
             </label>
             <input
               type="url"
@@ -301,7 +301,7 @@ export default function GitOpsPage({ setShowGitOpsModal, onChangeRepository, use
             <input
               type="password"
               className="form-input"
-              placeholder="Argo CD Bearer Token"
+              placeholder="Argo CD token"
               value={argocdToken}
               onChange={(e) => setArgocdToken(e.target.value)}
             />
@@ -309,7 +309,7 @@ export default function GitOpsPage({ setShowGitOpsModal, onChangeRepository, use
           <div>
             <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--text-xs)', marginBottom: '6px' }}>
               <input type="checkbox" checked={fluxEnabled} onChange={(e) => setFluxEnabled(e.target.checked)} />
-              <span>Enable Flux v2 API</span>
+              <span>Read from Flux</span>
             </label>
             <input
               type="url"
@@ -323,7 +323,7 @@ export default function GitOpsPage({ setShowGitOpsModal, onChangeRepository, use
               <input
                 type="password"
                 className="form-input"
-                placeholder="Flux Bearer Token"
+                placeholder="Flux token"
                 value={fluxToken}
                 onChange={(e) => setFluxToken(e.target.value)}
               />
@@ -338,10 +338,10 @@ export default function GitOpsPage({ setShowGitOpsModal, onChangeRepository, use
           </div>
           <div style={{ gridColumn: '1 / -1', display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
             <button type="submit" className="btn btn-primary" disabled={savingCfg}>
-              {savingCfg ? 'Saving...' : 'Save Controller Config'}
+              {savingCfg ? 'Saving…' : 'Save'}
             </button>
             <button type="button" className="btn btn-secondary" onClick={handleTestControllers}>
-              Test Connection
+              Test connection
             </button>
             {cfgFeedback && (
               <span style={{ fontSize: 'var(--text-xs)', color: cfgFeedback.ok ? 'var(--color-emerald-400)' : 'var(--color-red-300)' }}>
@@ -368,10 +368,10 @@ export default function GitOpsPage({ setShowGitOpsModal, onChangeRepository, use
         }}
       >
         <div className="zq-gitops-field">
-          <span className="zq-gitops-label"><FolderGit2 size={16} color="var(--accent-purple)" /> Target Repository:</span>
+          <span className="zq-gitops-label"><FolderGit2 size={16} color="var(--accent-purple)" /> Repository:</span>
           <code className="zq-gitops-repo">{repoUrl}</code>
           {isAdmin && <span className="zq-gitops-actions">
-            <button type="button" className="btn btn-secondary zq-gitops-action" onClick={() => { soundFx.playClick(); onChangeRepository?.(); }}>
+            <button type="button" className="btn btn-secondary zq-gitops-action" onClick={openRepoForm}>
               <Plug size={13} /> Change repository
             </button>
             <button type="button" className="btn btn-secondary zq-gitops-action" onClick={handleRemoveRepository} disabled={removing}>
@@ -381,7 +381,7 @@ export default function GitOpsPage({ setShowGitOpsModal, onChangeRepository, use
         </div>
 
         <form onSubmit={handleSaveManifestPath} className="zq-gitops-field">
-          <span className="zq-gitops-label">Manifest Path:</span>
+          <span className="zq-gitops-label">Folder:</span>
           <input
             type="text"
             className="form-input zq-gitops-path"
@@ -397,12 +397,12 @@ export default function GitOpsPage({ setShowGitOpsModal, onChangeRepository, use
             disabled={savingPath}
             style={{ padding: '5px 10px', fontSize: 'var(--text-2xs)' }}
           >
-            {savingPath ? 'Saving...' : 'Apply Path'}
+            {savingPath ? 'Saving…' : 'Save folder'}
           </button>}
         </form>
 
         <div className="zq-gitops-field zq-gitops-field--end">
-          <span className="zq-gitops-label"><GitCommit size={15} color="var(--color-emerald-400)" /> Target Branch:</span>
+          <span className="zq-gitops-label"><GitCommit size={15} color="var(--color-emerald-400)" /> Branch:</span>
           <BranchCombobox
             activeBranch={activeBranch}
             availableBranches={availableBranches}
@@ -415,25 +415,25 @@ export default function GitOpsPage({ setShowGitOpsModal, onChangeRepository, use
       {/* Summary Metrics */}
       <div className="zq-tiles zq-tiles--wide">
         <div className="zq-tile">
-          <div className="zq-tile-title">Git manifests</div>
-          <div style={{ fontSize: 'var(--text-lg)', fontWeight: 700, color: 'var(--accent-cyan)', fontFamily: 'var(--font-mono)', marginTop: '4px' }}>
+          <div className="zq-tile-title">Manifests in Git</div>
+          <div className="zq-tile-value zq-tile-value--text">
             {loadingLive && !driftMeta ? 'Loading…' : manifestSource(driftMeta)}
           </div>
         </div>
         <div className="zq-tile">
-          <div className="zq-tile-title">Argo CD Live Apps</div>
-          <div style={{ fontSize: 'var(--text-lg)', fontWeight: 700, color: 'var(--color-purple-400)', marginTop: '4px' }}>
+          <div className="zq-tile-title">Argo CD</div>
+          <div className="zq-tile-value zq-tile-value--text">
             {liveStatus?.argocd_live?.connected
-              ? `${argocdApps.length} Apps (${liveStatus.argocd_live.out_of_sync_count} OutOfSync)`
-              : 'Not Connected'}
+              ? `${argocdApps.length} apps, ${liveStatus.argocd_live.out_of_sync_count} out of sync`
+              : 'Not connected'}
           </div>
         </div>
         <div className="zq-tile">
-          <div className="zq-tile-title">Flux v2 Resources</div>
-          <div style={{ fontSize: 'var(--text-lg)', fontWeight: 700, color: 'var(--color-emerald-500)', marginTop: '4px' }}>
+          <div className="zq-tile-title">Flux</div>
+          <div className="zq-tile-value zq-tile-value--text">
             {liveStatus?.flux_live?.connected
-              ? `${fluxResources.length} Active (${liveStatus.flux_live.failed_count} Failed)`
-              : 'Not Connected'}
+              ? `${fluxResources.length} resources, ${liveStatus.flux_live.failed_count} failed`
+              : 'Not connected'}
           </div>
         </div>
       </div>
@@ -507,54 +507,7 @@ export default function GitOpsPage({ setShowGitOpsModal, onChangeRepository, use
         </div>
       )}
 
-      {/* Drift Table */}
-      <table className="data-table zq-stack-table">
-        <thead>
-          <tr>
-            <th>Cluster</th>
-            <th>Namespace</th>
-            <th>Resource</th>
-            <th>Difference</th>
-            <th>Git and running{repoUrl ? ` (${activeBranch})` : ''}</th>
-            <th>Action</th>
-          </tr>
-        </thead>
-        <tbody>
-          {drifts.length === 0 ? (
-            <tr>
-              <td colSpan="6" className="zq-empty-cell">
-                {loadingLive ? 'Comparing with Git…' : <><strong>{summary.title}.</strong> {summary.detail}</>}
-              </td>
-            </tr>
-          ) : (
-            drifts.map((drift) => (
-              <tr key={driftId(drift)}>
-                <td className="zq-cell-name">{drift.cluster_name}</td>
-                <td data-label="Namespace">{drift.namespace}</td>
-                <td data-label="Resource">{drift.resource_name}</td>
-                <td data-label="Difference">
-                  <span className="badge badge-warning">
-                    <AlertTriangle size={12} /> {driftLabel(drift.drift_type)}
-                  </span>
-                </td>
-                <td data-label="Git and running" className="zq-cell-long">
-                  Git: {drift.git_declared}. Running: {drift.live_cluster_state}.
-                </td>
-                <td data-label="Action">
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    onClick={openDialog}
-                    style={{ padding: '4px 12px', fontSize: 'var(--text-xs)' }}
-                  >
-                    Get the command
-                  </button>
-                </td>
-              </tr>
-            ))
-          )}
-        </tbody>
-      </table>
+      <DriftList drift={driftMeta} loading={loadingLive} triggerToast={triggerToast} />
     </div>
   );
 }

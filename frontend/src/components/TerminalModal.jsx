@@ -242,7 +242,7 @@ export default function TerminalModal({ onClose }) {
     <Modal
       onClose={onClose}
       maxWidth="980px"
-      ariaLabel="ZELQORA Fleet Shell"
+      ariaLabel="Terminal"
       showCloseButton={false}
       contentStyle={{
         height: '620px',
@@ -273,7 +273,7 @@ export default function TerminalModal({ onClose }) {
               <div style={{ width: '11px', height: '11px', borderRadius: '50%', background: 'var(--color-emerald-500)' }} />
             </div>
             <span style={{ fontSize: 'var(--text-sm)', fontFamily: 'var(--font-mono)', color: 'var(--color-emerald-200)', fontWeight: 700, marginLeft: '6px' }}>
-              ZELQORA Fleet Shell
+              Terminal
             </span>
           </div>
 
@@ -297,7 +297,7 @@ export default function TerminalModal({ onClose }) {
               animation: wsStatus === 'connecting' ? 'pulse 1s infinite' : 'none'
             }} />
             <span style={{ color: wsStatus === 'connected' ? 'var(--color-emerald-200)' : (wsStatus === 'connecting' ? 'var(--color-amber-200)' : 'var(--color-red-300)'), fontWeight: 600 }}>
-              {wsStatus === 'connected' ? 'Console Connected' : (wsStatus === 'connecting' ? 'Connecting Socket...' : 'Shell Disconnected')}
+              {wsStatus === 'connected' ? 'Connected' : (wsStatus === 'connecting' ? 'Connecting…' : 'Disconnected')}
             </span>
           </div>
 
@@ -307,7 +307,7 @@ export default function TerminalModal({ onClose }) {
               className="btn btn-secondary"
               onClick={copyTerminalOutput}
               style={{ padding: '4px 10px', fontSize: 'var(--text-2xs)', display: 'flex', alignItems: 'center', gap: '5px' }}
-              title="Copy terminal buffer"
+              title="Copy the output"
             >
               {copied ? <Check size={12} color="var(--color-emerald-400)" /> : <Copy size={12} />}
               <span>{copied ? 'Copied' : 'Copy'}</span>
@@ -320,7 +320,7 @@ export default function TerminalModal({ onClose }) {
                 }
               }}
               style={{ padding: '4px 8px', fontSize: 'var(--text-2xs)' }}
-              title="Clear terminal buffer"
+              title="Clear the terminal" aria-label="Clear the terminal"
             >
               <Trash2 size={13} />
             </button>
@@ -328,9 +328,9 @@ export default function TerminalModal({ onClose }) {
           </div>
         </div>
 
-        {/* Quick SRE Command Pills Ribbon */}
+        {/* Commands to start with */}
         <div className="zq-shell-commands">
-          <span>Live commands:</span>
+          <span>Commands:</span>
           {quickPills.map((pill) => (
             <button
               key={pill}
