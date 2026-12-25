@@ -64,7 +64,7 @@ describe('the sign-in dialog', () => {
     serve({ org_id: 'org-acme', enabled: true, provider_name: 'Acme Okta' });
     await openSso();
     const button = await screen.findByRole('button', { name: 'Continue with Acme Okta (SAML)' });
-    expect(screen.getByText('🟢 SSO Ready: Acme Okta (SAML)')).toBeTruthy();
+    expect(screen.getByText('SSO Ready: Acme Okta (SAML)')).toBeTruthy();
     // OIDC is off for this organization, so there is no OIDC button to fail.
     expect(screen.queryByRole('button', { name: /^Continue( with OIDC)?$/ })).toBeNull();
     fireEvent.click(button);
@@ -85,7 +85,7 @@ describe('the sign-in dialog', () => {
       return jsonRes({}, false);
     });
     await openSso();
-    expect(await screen.findByText('🟢 SSO Ready: Acme Entra (OIDC), Acme Okta (SAML)')).toBeTruthy();
+    expect(await screen.findByText('SSO Ready: Acme Entra (OIDC), Acme Okta (SAML)')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Continue with OIDC' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Continue with Acme Okta (SAML)' })).toBeTruthy();
   });
@@ -93,7 +93,7 @@ describe('the sign-in dialog', () => {
   it('offers no SAML button when it is off', async () => {
     serve({ org_id: 'org-acme', enabled: false, provider_name: null });
     await openSso();
-    expect(await screen.findByText("⚪ SSO is not enabled yet for 'org-acme'")).toBeTruthy();
+    expect(await screen.findByText("SSO is not enabled yet for 'org-acme'")).toBeTruthy();
     expect(screen.queryByRole('button', { name: /\(SAML\)/ })).toBeNull();
   });
 });

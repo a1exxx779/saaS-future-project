@@ -308,7 +308,7 @@ export default function ClusterDetailModal({
       ariaLabelledBy="cluster-detail-modal-title"
       headerContent={(
         <div>
-          <h2 id="cluster-detail-modal-title" style={{ fontSize: '1.4rem' }}>
+          <h2 id="cluster-detail-modal-title" style={{ fontSize: 'var(--text-xl)' }}>
             {cluster.name} — Fleet Telemetry Inspector
           </h2>
           <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>
@@ -326,8 +326,8 @@ export default function ClusterDetailModal({
             disabled={aiScanLoading || healingLoading}
             style={{
               padding: '6px 14px',
-              fontSize: '0.8rem',
-              background: 'linear-gradient(135deg, rgba(var(--rgb-violet-500), 0.25), rgba(var(--rgb-cyan-500), 0.25))',
+              fontSize: 'var(--text-xs)',
+              background: 'rgba(var(--rgb-violet-500), 0.25)',
               border: '1px solid rgba(var(--rgb-violet-500), 0.5)',
               color: 'var(--color-purple-200)',
               cursor: aiScanLoading || healingLoading ? 'not-allowed' : 'pointer',
@@ -335,7 +335,7 @@ export default function ClusterDetailModal({
             title="Run connected AI Agent to scan cluster telemetry, diagnose failing pods, and queue verified self-healing"
           >
             {aiScanLoading ? <RefreshCw size={14} className="spin" /> : <Bot size={14} color="var(--color-purple-400)" />}
-            <span>{aiScanLoading ? 'AI Scanning...' : <><span aria-hidden="true">🤖</span> AI Scan & Heal</>}</span>
+            <span>{aiScanLoading ? 'AI Scanning...' : 'AI Scan & Heal'}</span>
           </button>
 
           <button
@@ -348,14 +348,7 @@ export default function ClusterDetailModal({
             disabled={healingLoading || !topRemediation.automatic}
             style={{
               padding: '6px 14px',
-              fontSize: '0.8rem',
-              background:
-                cluster.overall_status === 'Offline'
-                  ? 'linear-gradient(135deg, var(--color-slate-500), var(--color-slate-600))'
-                  : hasIssues
-                    ? topRemediation.badgeColor
-                    : 'linear-gradient(135deg, var(--color-emerald-500), var(--color-emerald-600))',
-              boxShadow: hasIssues && cluster.overall_status !== 'Offline' ? topRemediation.boxShadow : 'none',
+              fontSize: 'var(--text-xs)',
               cursor: healingLoading || !topRemediation.automatic ? 'not-allowed' : 'pointer',
             }}
             title={
@@ -390,7 +383,7 @@ export default function ClusterDetailModal({
                   onClose();
                 }
               }}
-              style={{ padding: '6px 12px', fontSize: '0.8rem', color: 'var(--color-red-400)' }}
+              style={{ padding: '6px 12px', fontSize: 'var(--text-xs)', color: 'var(--color-red-400)' }}
             >
               <Trash2 size={14} />
               <span>Disconnect Cluster</span>

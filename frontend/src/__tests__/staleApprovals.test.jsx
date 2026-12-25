@@ -33,7 +33,7 @@ describe('Expired fixes', () => {
   });
 
   it('are final and labelled as not run', () => {
-    expect(describeRemediationStatus('EXPIRED')).toEqual({ label: '⌛ Expired, not run', tone: 'warn', final: true });
+    expect(describeRemediationStatus('EXPIRED')).toEqual({ label: 'Expired, not run', tone: 'warn', final: true });
   });
 
   it('leave the queue when the server reports a status change', async () => {
@@ -46,7 +46,7 @@ describe('Expired fixes', () => {
     act(() => {
       window.dispatchEvent(new CustomEvent(REMEDIATION_UPDATE_EVENT, { detail: { cluster_id: 'c-1' } }));
     });
-    expect(await screen.findByText('⌛ Expired, not run')).toHaveClass('badge-warning');
+    expect(await screen.findByText('Expired, not run')).toHaveClass('badge-warning');
     expect(screen.queryByRole('button', { name: /approve/i })).not.toBeInTheDocument();
   });
 
@@ -65,7 +65,7 @@ describe('Expired fixes', () => {
     render(<ApprovalsPage clusters={[]} triggerToast={toast} />);
     fireEvent.click(await screen.findByRole('button', { name: /approve/i }));
     await waitFor(() => expect(toast).toHaveBeenCalledWith(why, 'error'));
-    expect(await screen.findByText('⌛ Expired, not run')).toBeInTheDocument();
+    expect(await screen.findByText('Expired, not run')).toBeInTheDocument();
   });
 });
 
@@ -113,7 +113,7 @@ describe('The live stream', () => {
         });
       });
       expect(toast).toHaveBeenCalledWith(
-        '⌛ Expired, not run on prod-eu: shop/web-7d9f8b6c5d-abcde. Not run: the error it was for went away before it ran.',
+        'Expired, not run on prod-eu: shop/web-7d9f8b6c5d-abcde. Not run: the error it was for went away before it ran.',
         'info',
       );
       expect(updates).toEqual([{ cluster_id: 'c-1' }]);

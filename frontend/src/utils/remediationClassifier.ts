@@ -14,49 +14,35 @@ export interface RemediationClassification {
   label: string;
   tag: string;
   description: string;
-  badgeColor: string;
-  boxShadow: string;
   plan: FixPlan | null;
 }
 
-const STYLES: Record<RemediationActionType, { label: string; tag: string; badgeColor: string; boxShadow: string }> = {
+const STYLES: Record<RemediationActionType, { label: string; tag: string }> = {
   scale_memory: {
-    label: '⚡ Raise Memory Limit (+50%)',
+    label: 'Raise Memory Limit (+50%)',
     tag: 'Raise memory',
-    badgeColor: 'linear-gradient(135deg, var(--color-red-500), var(--color-amber-500))',
-    boxShadow: '0 0 14px rgba(var(--rgb-red-500), 0.4)',
   },
   rollback: {
-    label: '⚡ Roll Back to Previous Version',
+    label: 'Roll Back to Previous Version',
     tag: 'Roll back',
-    badgeColor: 'linear-gradient(135deg, var(--color-amber-500), var(--color-amber-600))',
-    boxShadow: '0 0 14px rgba(var(--rgb-amber-500), 0.4)',
   },
   clear_finalizers: {
-    label: '⚡ Clear Finalizers',
+    label: 'Clear Finalizers',
     tag: 'Clear finalizers',
-    badgeColor: 'linear-gradient(135deg, var(--color-violet-500), var(--color-violet-700))',
-    boxShadow: '0 0 14px rgba(var(--rgb-violet-500), 0.4)',
   },
   coredns_reload: {
-    label: '⚡ Restart CoreDNS',
+    label: 'Restart CoreDNS',
     tag: 'Restart DNS',
-    badgeColor: 'linear-gradient(135deg, var(--color-cyan-500), var(--color-sky-600))',
-    boxShadow: '0 0 14px rgba(var(--rgb-cyan-500), 0.4)',
   },
   restart: {
-    label: '⚡ Try a Restart',
+    label: 'Try a Restart',
     tag: 'Restart',
-    badgeColor: 'linear-gradient(135deg, var(--color-red-500), var(--color-amber-500))',
-    boxShadow: '0 0 14px rgba(var(--rgb-red-500), 0.4)',
   },
 };
 
 const MANUAL = {
   label: 'No automatic fix',
   tag: 'Manual',
-  badgeColor: 'linear-gradient(135deg, var(--color-slate-600), var(--color-slate-700))',
-  boxShadow: 'none',
 };
 
 /**

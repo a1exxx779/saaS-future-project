@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { apiFetch } from '../api/client';
-import { FileText, Download, ShieldCheck, DollarSign, Clock, Zap, CheckCircle2, Copy } from 'lucide-react';
+import { FileText, Download, ShieldCheck, DollarSign, Clock, Zap, CheckCircle2, Copy, RefreshCw } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 import Modal from './Modal';
 
@@ -128,24 +128,23 @@ export default function FleetReportModal({ clusters = [], onClose }) {
           <div style={{
             width: '42px',
             height: '42px',
-            borderRadius: '12px',
-            background: 'linear-gradient(135deg, rgba(var(--rgb-cyan-500), 0.3), rgba(var(--rgb-emerald-500), 0.3))',
+            borderRadius: 'var(--radius-lg)',
+            background: 'rgba(var(--rgb-cyan-500), 0.3)',
             border: '1px solid rgba(var(--rgb-cyan-500), 0.5)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            boxShadow: '0 0 15px rgba(var(--rgb-cyan-500), 0.4)'
           }}>
             <FileText size={22} color="var(--accent-cyan)" />
           </div>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <h2 id="fleet-report-modal-title" style={{ fontSize: '1.3rem', fontWeight: 800, color: 'var(--color-white)', margin: 0 }}>Executive Fleet Health & FinOps Report</h2>
-              <span className="badge" style={{ background: 'rgba(var(--rgb-emerald-500), 0.2)', border: '1px solid rgba(var(--rgb-emerald-500), 0.4)', color: 'var(--color-emerald-400)', fontSize: '0.72rem' }}>
+              <h2 id="fleet-report-modal-title" style={{ fontSize: 'var(--text-xl)', fontWeight: 700, color: 'var(--color-white)', margin: 0 }}>Executive Fleet Health & FinOps Report</h2>
+              <span className="badge" style={{ background: 'rgba(var(--rgb-emerald-500), 0.2)', border: '1px solid rgba(var(--rgb-emerald-500), 0.4)', color: 'var(--color-emerald-400)', fontSize: 'var(--text-2xs)' }}>
                 Measured data
               </span>
             </div>
-            <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '4px 0 0 0' }}>
+            <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', margin: '4px 0 0 0' }}>
               Measured pod incidents, MTTR, remediation results and idle-cost estimates
             </p>
           </div>
@@ -159,7 +158,7 @@ export default function FleetReportModal({ clusters = [], onClose }) {
             display: 'flex',
             background: 'rgba(var(--rgb-slate-900), 0.6)',
             padding: '4px',
-            borderRadius: '10px',
+            borderRadius: 'var(--radius-sm)',
             border: '1px solid var(--border-color)',
             gap: '4px'
           }}>
@@ -170,9 +169,9 @@ export default function FleetReportModal({ clusters = [], onClose }) {
                 color: activeView === 'dashboard' ? 'var(--color-slate-900)' : 'var(--text-muted)',
                 border: 'none',
                 padding: '6px 14px',
-                borderRadius: '6px',
+                borderRadius: 'var(--radius-sm)',
                 fontWeight: 700,
-                fontSize: '0.8rem',
+                fontSize: 'var(--text-xs)',
                 cursor: 'pointer',
                 transition: 'all 0.2s ease',
                 display: 'flex',
@@ -191,9 +190,9 @@ export default function FleetReportModal({ clusters = [], onClose }) {
                 color: activeView === 'finops_radar' ? 'var(--color-slate-900)' : 'var(--text-muted)',
                 border: 'none',
                 padding: '6px 14px',
-                borderRadius: '6px',
+                borderRadius: 'var(--radius-sm)',
                 fontWeight: 700,
-                fontSize: '0.8rem',
+                fontSize: 'var(--text-xs)',
                 cursor: 'pointer',
                 transition: 'all 0.2s ease',
                 display: 'flex',
@@ -212,9 +211,9 @@ export default function FleetReportModal({ clusters = [], onClose }) {
                 color: activeView === 'markdown' ? 'var(--color-slate-900)' : 'var(--text-muted)',
                 border: 'none',
                 padding: '6px 14px',
-                borderRadius: '6px',
+                borderRadius: 'var(--radius-sm)',
                 fontWeight: 700,
-                fontSize: '0.8rem',
+                fontSize: 'var(--text-xs)',
                 cursor: 'pointer',
                 transition: 'all 0.2s ease',
                 display: 'flex',
@@ -231,7 +230,7 @@ export default function FleetReportModal({ clusters = [], onClose }) {
             <button
               className="btn btn-secondary"
               onClick={handleCopyMarkdown}
-              style={{ padding: '6px 12px', fontSize: '0.78rem', display: 'flex', alignItems: 'center', gap: '6px' }}
+              style={{ padding: '6px 12px', fontSize: 'var(--text-xs)', display: 'flex', alignItems: 'center', gap: '6px' }}
             >
               {copied ? <CheckCircle2 size={14} color="var(--color-emerald-500)" /> : <Copy size={14} />}
               <span>{copied ? 'Copied' : 'Copy'}</span>
@@ -239,7 +238,7 @@ export default function FleetReportModal({ clusters = [], onClose }) {
             <button
               className="btn btn-primary"
               onClick={handleDownload}
-              style={{ padding: '6px 12px', fontSize: '0.78rem', display: 'flex', alignItems: 'center', gap: '6px' }}
+              style={{ padding: '6px 12px', fontSize: 'var(--text-xs)', display: 'flex', alignItems: 'center', gap: '6px' }}
             >
               <Download size={14} />
               <span>Export .md</span>
@@ -250,7 +249,7 @@ export default function FleetReportModal({ clusters = [], onClose }) {
         {/* Loading State */}
         {loading && (
           <div style={{ textAlign: 'center', padding: '40px 0', color: 'var(--accent-cyan)' }}>
-            <div className="animate-spin" style={{ display: 'inline-block', marginBottom: '10px' }}>⏳</div>
+            <RefreshCw size={22} className="spin" aria-hidden="true" />
             <div>Aggregating multi-cluster telemetry and calculating MTTR / FinOps ROI...</div>
           </div>
         )}
@@ -263,56 +262,56 @@ export default function FleetReportModal({ clusters = [], onClose }) {
             <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
               {/* KPI Cards Grid */}
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px' }}>
-                <div style={{ background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '16px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                <div style={{ background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-lg)', padding: '16px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: 'var(--text-2xs)', color: 'var(--text-muted)', textTransform: 'uppercase' }}>
                     <ShieldCheck size={14} color="var(--accent-green)" />
                     <span>Incident-free time</span>
                   </div>
-                  <div style={{ fontSize: '1.8rem', fontWeight: 800, color: 'var(--accent-green)', margin: '4px 0' }}>
+                  <div style={{ fontSize: 'var(--text-2xl)', fontWeight: 700, color: 'var(--accent-green)', margin: '4px 0' }}>
                     {summary.incident_free_pct != null ? `${summary.incident_free_pct}%` : 'N/A'}
                   </div>
-                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Last 30 days, pod incidents (not an SLA)</div>
+                  <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--text-muted)' }}>Last 30 days, pod incidents (not an SLA)</div>
                 </div>
 
-                <div style={{ background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '16px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                <div style={{ background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-lg)', padding: '16px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: 'var(--text-2xs)', color: 'var(--text-muted)', textTransform: 'uppercase' }}>
                     <DollarSign size={14} color="var(--color-amber-400)" />
                     <span>Idle Cost Detected</span>
                   </div>
-                  <div style={{ fontSize: '1.8rem', fontWeight: 800, color: 'var(--color-amber-400)', margin: '4px 0' }}>
+                  <div style={{ fontSize: 'var(--text-2xl)', fontWeight: 700, color: 'var(--color-amber-400)', margin: '4px 0' }}>
                     {summary.idle_cost_detected_usd != null ? `$${Number(summary.idle_cost_detected_usd).toLocaleString()}` : 'N/A'}
                   </div>
-                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Estimated monthly over-provisioning</div>
+                  <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--text-muted)' }}>Estimated monthly over-provisioning</div>
                 </div>
 
-                <div style={{ background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '16px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                <div style={{ background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-lg)', padding: '16px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: 'var(--text-2xs)', color: 'var(--text-muted)', textTransform: 'uppercase' }}>
                     <Clock size={14} color="var(--accent-cyan)" />
                     <span>Mean Time Remediate</span>
                   </div>
-                  <div style={{ fontSize: '1.8rem', fontWeight: 800, color: 'var(--accent-cyan)', margin: '4px 0' }}>
+                  <div style={{ fontSize: 'var(--text-2xl)', fontWeight: 700, color: 'var(--accent-cyan)', margin: '4px 0' }}>
                     {summary.mean_time_to_remediation_mttr || 'N/A'}
                   </div>
-                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                  <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--text-muted)' }}>
                     MTTD: {summary.mean_time_to_detect_seconds != null ? `${summary.mean_time_to_detect_seconds}s` : 'N/A'}
                   </div>
                 </div>
 
-                <div style={{ background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '16px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                <div style={{ background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-lg)', padding: '16px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: 'var(--text-2xs)', color: 'var(--text-muted)', textTransform: 'uppercase' }}>
                     <Zap size={14} color="var(--accent-purple)" />
                     <span>Remediation Success</span>
                   </div>
-                  <div style={{ fontSize: '1.8rem', fontWeight: 800, color: 'var(--color-purple-400)', margin: '4px 0' }}>
+                  <div style={{ fontSize: 'var(--text-2xl)', fontWeight: 700, color: 'var(--color-purple-400)', margin: '4px 0' }}>
                     {summary.remediation_success_rate_pct != null ? `${summary.remediation_success_rate_pct}%` : 'N/A'}
                   </div>
-                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{summary.remediations_completed != null ? `${summary.remediations_completed} completed, 30 days` : 'Completed vs failed actions'}</div>
+                  <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--text-muted)' }}>{summary.remediations_completed != null ? `${summary.remediations_completed} completed, 30 days` : 'Completed vs failed actions'}</div>
                 </div>
               </div>
 
               {/* Breakdown Table */}
-              <div style={{ background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '16px' }}>
-                <div style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--color-white)', marginBottom: '12px' }}>
+              <div style={{ background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-lg)', padding: '16px' }}>
+                <div style={{ fontSize: 'var(--text-base)', fontWeight: 700, color: 'var(--color-white)', marginBottom: '12px' }}>
                   Multi-Cluster Fleet Performance Breakdown ({breakdown.length})
                 </div>
                 <table className="data-table">
@@ -356,32 +355,32 @@ export default function FleetReportModal({ clusters = [], onClose }) {
             <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
               {/* Total Waste Banner */}
               <div style={{
-                background: 'linear-gradient(135deg, rgba(var(--rgb-amber-500), 0.15), rgba(var(--rgb-red-500), 0.15))',
+                background: 'rgba(var(--rgb-amber-500), 0.15)',
                 border: '1px solid rgba(var(--rgb-amber-500), 0.35)',
-                borderRadius: '12px',
+                borderRadius: 'var(--radius-lg)',
                 padding: '18px 22px',
                 display: 'flex',
                 justifyContent: 'space-between',
                 alignItems: 'center'
               }}>
                 <div>
-                  <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                  <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                     Total Monthly Cloud Waste Detected
                   </span>
-                  <div style={{ fontSize: '2.2rem', fontWeight: 800, color: 'var(--color-amber-500)', fontFamily: 'var(--font-heading)', marginTop: '2px' }}>
+                  <div style={{ fontSize: 'var(--text-3xl)', fontWeight: 700, color: 'var(--color-amber-500)', fontFamily: 'var(--font-heading)', marginTop: '2px' }}>
                     ${costReport.total_monthly_waste_usd} / month
                   </div>
                 </div>
                 <div style={{ textAlign: 'right' }}>
-                  <span className="badge badge-warning" style={{ fontSize: '0.85rem', padding: '4px 10px' }}>
+                  <span className="badge badge-warning" style={{ fontSize: 'var(--text-sm)', padding: '4px 10px' }}>
                     {costReport.total_leaks_found} Resource Leaks Active
                   </span>
                 </div>
               </div>
 
               {/* Resource Leaks Table */}
-              <div style={{ background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '16px' }}>
-                <div style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--color-white)', marginBottom: '12px' }}>
+              <div style={{ background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-lg)', padding: '16px' }}>
+                <div style={{ fontSize: 'var(--text-base)', fontWeight: 700, color: 'var(--color-white)', marginBottom: '12px' }}>
                   Identified Cost Leaks & 1-Click Cleanups
                 </div>
                 <table className="data-table">
@@ -398,15 +397,15 @@ export default function FleetReportModal({ clusters = [], onClose }) {
                       <tr key={leak.id}>
                         <td>
                           <div style={{ fontWeight: 600, color: 'var(--color-slate-50)' }}>{leak.resource_name}</div>
-                          <span style={{ fontSize: '0.74rem', color: 'var(--color-amber-500)' }}>{leak.resource_type}</span>
+                          <span style={{ fontSize: 'var(--text-2xs)', color: 'var(--color-amber-500)' }}>{leak.resource_type}</span>
                         </td>
                         <td>{leak.cluster_name}</td>
                         <td style={{ color: 'var(--color-red-500)', fontWeight: 700 }}>${leak.monthly_waste_usd} / mo</td>
                         <td>
-                          <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '4px' }}>
+                          <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)', marginBottom: '4px' }}>
                             {leak.recommendation}
                           </div>
-                          <code style={{ background: 'rgba(var(--rgb-black), 0.6)', padding: '4px 8px', borderRadius: '4px', fontSize: '0.75rem', color: 'var(--color-emerald-200)', display: 'block' }}>
+                          <code style={{ background: 'rgba(var(--rgb-black), 0.6)', padding: '4px 8px', borderRadius: 'var(--radius-sm)', fontSize: 'var(--text-2xs)', color: 'var(--color-emerald-200)', display: 'block' }}>
                             {leak.kubectl_cleanup_cmd}
                           </code>
                         </td>
@@ -425,10 +424,10 @@ export default function FleetReportModal({ clusters = [], onClose }) {
             <div style={{
               background: 'var(--color-ink-950)',
               border: '1px solid var(--border-color)',
-              borderRadius: '12px',
+              borderRadius: 'var(--radius-lg)',
               padding: '16px',
-              fontFamily: 'monospace',
-              fontSize: '0.8rem',
+              fontFamily: 'var(--font-mono)',
+              fontSize: 'var(--text-xs)',
               color: 'var(--color-slate-200)',
               maxHeight: '400px',
               overflowY: 'auto',

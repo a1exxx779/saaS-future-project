@@ -320,9 +320,9 @@ export default function OrgAdminPage({ user, triggerToast, onImported, onDeleted
 
   if (!user) {
     return (
-      <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '28px' }}>
-        <h2 style={{ fontSize: '1.3rem', marginBottom: '8px' }}>Organization Admin Console</h2>
-        <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>
+      <div className="zq-page-card">
+        <h2 style={{ fontSize: 'var(--text-xl)', marginBottom: '8px' }}>Organization Admin Console</h2>
+        <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-base)' }}>
           Sign in with an organization administrator account to manage members, invites, and Single Sign-On (OIDC and SAML).
         </p>
       </div>
@@ -331,12 +331,12 @@ export default function OrgAdminPage({ user, triggerToast, onImported, onDeleted
 
   if (!isAdmin) {
     return (
-      <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '28px' }}>
+      <div className="zq-page-card">
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '10px' }}>
           <Lock size={20} color="var(--color-amber-500)" />
-          <h2 style={{ fontSize: '1.3rem', margin: 0 }}>Organization Admin Console</h2>
+          <h2 style={{ fontSize: 'var(--text-xl)', margin: 0 }}>Organization Admin Console</h2>
         </div>
-        <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>
+        <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-base)' }}>
           You are signed in as <strong>{user.email}</strong> ({user.role}) in organization <code>{orgId}</code>.
           Only users with the <code>admin</code> role can manage members, invitations, and Single Sign-On settings.
         </p>
@@ -349,9 +349,9 @@ export default function OrgAdminPage({ user, triggerToast, onImported, onDeleted
       {/* Header Banner */}
       <div
         style={{
-          background: 'var(--bg-card)',
+          background: 'var(--frame), var(--bg-card)',
           border: '1px solid var(--border-color)',
-          borderRadius: '16px',
+          borderRadius: 'var(--radius-lg)',
           padding: '22px 24px',
           display: 'flex',
           justifyContent: 'space-between',
@@ -363,15 +363,15 @@ export default function OrgAdminPage({ user, triggerToast, onImported, onDeleted
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             <Users size={22} color="var(--color-violet-500)" />
-            <h2 style={{ fontSize: '1.35rem', fontWeight: 700, margin: 0 }}>Organization Admin Console</h2>
+            <h2 style={{ fontSize: 'var(--text-xl)', fontWeight: 700, margin: 0 }}>Organization Admin Console</h2>
           </div>
-          <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)', marginTop: '6px', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+          <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', marginTop: '6px', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
             <span>Organization ID:</span>
-            <code style={{ background: 'rgba(var(--rgb-violet-500), 0.15)', color: 'var(--color-violet-300)', padding: '2px 8px', borderRadius: '6px' }}>{orgId}</code>
+            <code style={{ background: 'rgba(var(--rgb-violet-500), 0.15)', color: 'var(--color-violet-300)', padding: '2px 8px', borderRadius: 'var(--radius-sm)' }}>{orgId}</code>
             <button
               type="button"
               className="btn btn-secondary"
-              style={{ padding: '3px 8px', fontSize: '0.75rem' }}
+              style={{ padding: '3px 8px', fontSize: 'var(--text-2xs)' }}
               onClick={() => handleCopy('org', orgId)}
             >
               {copiedKey === 'org' ? <Check size={12} /> : <Copy size={12} />} Copy ID
@@ -386,13 +386,13 @@ export default function OrgAdminPage({ user, triggerToast, onImported, onDeleted
       {plan && <PlanCard plan={plan} />}
 
       {/* 1. Members Management */}
-      <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '22px 24px' }}>
+      <div className="zq-page-card">
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '14px' }}>
           <div className="zq-row">
             <Shield size={18} color="var(--color-cyan-500)" />
-            <h3 style={{ fontSize: '1.08rem', margin: 0 }}>Organization Members ({members.length})</h3>
+            <h3 style={{ fontSize: 'var(--text-lg)', margin: 0 }}>Organization Members ({members.length})</h3>
           </div>
-          <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem', cursor: 'pointer' }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--text-xs)', cursor: 'pointer' }}>
             <input
               type="checkbox"
               checked={requireMfa}
@@ -404,7 +404,7 @@ export default function OrgAdminPage({ user, triggerToast, onImported, onDeleted
         </div>
 
         <div style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.86rem' }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--text-sm)' }}>
             <thead>
               <tr style={{ borderBottom: '1px solid var(--border-color)', textAlign: 'left', color: 'var(--text-muted)' }}>
                 <th style={{ padding: '10px 8px' }}>Member</th>
@@ -422,15 +422,15 @@ export default function OrgAdminPage({ user, triggerToast, onImported, onDeleted
                     <td style={{ padding: '10px 8px' }}>
                       <div style={{ fontWeight: 600 }}>
                         {m.full_name || m.email}{' '}
-                        {isSelf && <span style={{ fontSize: '0.72rem', color: 'var(--color-cyan-400)' }}>(You)</span>}
+                        {isSelf && <span style={{ fontSize: 'var(--text-2xs)', color: 'var(--color-cyan-400)' }}>(You)</span>}
                       </div>
-                      <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>{m.email}</div>
+                      <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>{m.email}</div>
                     </td>
                     <td style={{ padding: '10px 8px' }}>
                       <select
                         aria-label={`Role of ${m.full_name || m.email}`}
                         className="form-input"
-                        style={{ width: '130px', padding: '5px 8px', fontSize: '0.82rem' }}
+                        style={{ width: '130px', padding: '5px 8px', fontSize: 'var(--text-xs)' }}
                         value={m.role}
                         onChange={(e) => handleUpdateMember(m.id, { role: e.target.value })}
                       >
@@ -445,7 +445,7 @@ export default function OrgAdminPage({ user, triggerToast, onImported, onDeleted
                         className="btn btn-secondary"
                         style={{
                           padding: '4px 10px',
-                          fontSize: '0.76rem',
+                          fontSize: 'var(--text-2xs)',
                           borderColor: m.is_active ? 'rgba(var(--rgb-emerald-500), 0.4)' : 'rgba(var(--rgb-red-500), 0.4)',
                           color: m.is_active ? 'var(--color-emerald-400)' : 'var(--color-red-300)',
                         }}
@@ -455,14 +455,14 @@ export default function OrgAdminPage({ user, triggerToast, onImported, onDeleted
                       </button>
                     </td>
                     <td style={{ padding: '10px 8px' }}>
-                      <span style={{ fontSize: '0.78rem', color: m.mfa_enabled ? 'var(--color-emerald-400)' : 'var(--text-muted)' }}>
+                      <span style={{ fontSize: 'var(--text-xs)', color: m.mfa_enabled ? 'var(--color-emerald-400)' : 'var(--text-muted)' }}>
                         {m.mfa_enabled ? 'On' : 'Off'}
                       </span>
                       {m.mfa_enabled && !isSelf && (
                         <button
                           type="button"
                           className="btn btn-secondary"
-                          style={{ padding: '3px 8px', fontSize: '0.72rem', marginLeft: '8px' }}
+                          style={{ padding: '3px 8px', fontSize: 'var(--text-2xs)', marginLeft: '8px' }}
                           onClick={() => handleResetMemberMfa(m)}
                         >
                           Reset
@@ -473,7 +473,7 @@ export default function OrgAdminPage({ user, triggerToast, onImported, onDeleted
                       <button
                         type="button"
                         className="btn btn-secondary"
-                        style={{ padding: '5px 10px', fontSize: '0.78rem', color: 'var(--color-red-300)' }}
+                        style={{ padding: '5px 10px', fontSize: 'var(--text-xs)', color: 'var(--color-red-300)' }}
                         disabled={isSelf}
                         title={isSelf ? 'Cannot remove your own account' : 'Remove member'}
                         onClick={() => handleRemoveMember(m)}
@@ -497,10 +497,10 @@ export default function OrgAdminPage({ user, triggerToast, onImported, onDeleted
       </div>
 
       {/* 2. Invitations Manager */}
-      <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '22px 24px' }}>
+      <div className="zq-page-card">
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '14px' }}>
           <UserPlus size={18} color="var(--color-emerald-500)" />
-          <h3 style={{ fontSize: '1.08rem', margin: 0 }}>Invitations ({invites.length})</h3>
+          <h3 style={{ fontSize: 'var(--text-lg)', margin: 0 }}>Invitations ({invites.length})</h3>
         </div>
 
         <form
@@ -546,7 +546,7 @@ export default function OrgAdminPage({ user, triggerToast, onImported, onDeleted
             style={{
               background: 'rgba(var(--rgb-emerald-500), 0.12)',
               border: '1px solid rgba(var(--rgb-emerald-500), 0.35)',
-              borderRadius: '10px',
+              borderRadius: 'var(--radius-sm)',
               padding: '12px 14px',
               marginBottom: '16px',
               display: 'flex',
@@ -556,7 +556,7 @@ export default function OrgAdminPage({ user, triggerToast, onImported, onDeleted
               flexWrap: 'wrap',
             }}
           >
-            <div style={{ fontSize: '0.84rem' }}>
+            <div style={{ fontSize: 'var(--text-sm)' }}>
               <div style={{ fontWeight: 600, color: 'var(--color-emerald-400)', marginBottom: '4px' }}>
                 One-Time Invite Token (shown once):
               </div>
@@ -574,7 +574,7 @@ export default function OrgAdminPage({ user, triggerToast, onImported, onDeleted
         )}
 
         <div style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--text-sm)' }}>
             <thead>
               <tr style={{ borderBottom: '1px solid var(--border-color)', textAlign: 'left', color: 'var(--text-muted)' }}>
                 <th style={{ padding: '8px' }}>Target Email</th>
@@ -602,7 +602,7 @@ export default function OrgAdminPage({ user, triggerToast, onImported, onDeleted
                         <button
                           type="button"
                           className="btn btn-secondary"
-                          style={{ padding: '4px 9px', fontSize: '0.76rem', color: 'var(--color-red-300)' }}
+                          style={{ padding: '4px 9px', fontSize: 'var(--text-2xs)', color: 'var(--color-red-300)' }}
                           onClick={() => handleRevokeInvite(inv.id)}
                         >
                           Revoke
@@ -625,13 +625,13 @@ export default function OrgAdminPage({ user, triggerToast, onImported, onDeleted
       </div>
 
       {/* 3. OIDC Single Sign-On (SSO) Configuration */}
-      <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '22px 24px' }}>
+      <div className="zq-page-card">
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px', flexWrap: 'wrap', gap: '8px' }}>
           <div className="zq-row">
             <KeyRound size={18} color="var(--color-violet-500)" />
-            <h3 style={{ fontSize: '1.08rem', margin: 0 }}>OpenID Connect (OIDC) Single Sign-On</h3>
+            <h3 style={{ fontSize: 'var(--text-lg)', margin: 0 }}>OpenID Connect (OIDC) Single Sign-On</h3>
           </div>
-          <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.86rem', cursor: 'pointer' }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
             <input
               type="checkbox"
               checked={oidcEnabled}
@@ -645,10 +645,10 @@ export default function OrgAdminPage({ user, triggerToast, onImported, onDeleted
           style={{
             background: 'rgba(var(--rgb-violet-500), 0.08)',
             border: '1px solid rgba(var(--rgb-violet-500), 0.25)',
-            borderRadius: '10px',
+            borderRadius: 'var(--radius-sm)',
             padding: '10px 14px',
             marginBottom: '16px',
-            fontSize: '0.82rem',
+            fontSize: 'var(--text-xs)',
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
@@ -663,7 +663,7 @@ export default function OrgAdminPage({ user, triggerToast, onImported, onDeleted
           <button
             type="button"
             className="btn btn-secondary"
-            style={{ padding: '4px 9px', fontSize: '0.75rem' }}
+            style={{ padding: '4px 9px', fontSize: 'var(--text-2xs)' }}
             onClick={() => handleCopy('cb', callbackUrl)}
           >
             {copiedKey === 'cb' ? <Check size={12} /> : <Copy size={12} />} Copy URI
@@ -743,7 +743,7 @@ export default function OrgAdminPage({ user, triggerToast, onImported, onDeleted
             </select>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', paddingTop: '20px' }}>
-            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.86rem', cursor: 'pointer' }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
               <input
                 type="checkbox"
                 checked={oidcAutoProvision}
@@ -773,8 +773,8 @@ export default function OrgAdminPage({ user, triggerToast, onImported, onDeleted
             style={{
               marginTop: '14px',
               padding: '12px 14px',
-              borderRadius: '10px',
-              fontSize: '0.82rem',
+              borderRadius: 'var(--radius-sm)',
+              fontSize: 'var(--text-xs)',
               background: oidcDiscovery.ok ? 'rgba(var(--rgb-emerald-500), 0.12)' : 'rgba(var(--rgb-red-500), 0.12)',
               border: `1px solid ${oidcDiscovery.ok ? 'rgba(var(--rgb-emerald-500), 0.35)' : 'rgba(var(--rgb-red-500), 0.35)'}`,
               color: oidcDiscovery.ok ? 'var(--color-emerald-400)' : 'var(--color-red-300)',

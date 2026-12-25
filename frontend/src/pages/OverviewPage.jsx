@@ -105,7 +105,7 @@ export default function OverviewPage({
             type="button"
             className="btn btn-secondary"
             onClick={resetWidgetOrder}
-            style={{ fontSize: '0.75rem', padding: '6px 10px', color: 'var(--text-muted)' }}
+            style={{ fontSize: 'var(--text-2xs)', padding: '6px 10px', color: 'var(--text-muted)' }}
             title="Reset layout order"
           >
             <RefreshCw size={12} />

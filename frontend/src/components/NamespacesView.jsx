@@ -10,23 +10,23 @@ import { FleetListNotice, FleetListPager } from './FleetListParts';
 function NamespaceDetails({ namespace }) {
   return (
     <div className="zq-ns-details">
-      <h4 style={{ fontSize: '1.2rem', color: 'var(--color-white)', marginBottom: '16px' }}>Namespace: {namespace.name}</h4>
+      <h4 style={{ fontSize: 'var(--text-lg)', color: 'var(--color-white)', marginBottom: '16px' }}>Namespace: {namespace.name}</h4>
       <div className="zq-tiles zq-tiles--wide">
-        <div style={{ background: 'rgba(var(--rgb-white), 0.03)', padding: '16px', borderRadius: '8px' }}>
+        <div style={{ background: 'rgba(var(--rgb-white), 0.03)', padding: '16px', borderRadius: 'var(--radius-sm)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--accent-cyan)', marginBottom: '8px' }}>
             <Cpu size={18} />
-            <span style={{ fontSize: '0.85rem', fontWeight: 600 }}>CPU Usage & Limit</span>
+            <span style={{ fontSize: 'var(--text-sm)', fontWeight: 600 }}>CPU Usage & Limit</span>
           </div>
-          <div style={{ fontSize: '1.4rem', fontWeight: 800 }}>{namespace.cpuUsage}</div>
-          <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Requested: {namespace.cpuRequest}</div>
+          <div style={{ fontSize: 'var(--text-xl)', fontWeight: 700 }}>{namespace.cpuUsage}</div>
+          <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--text-muted)' }}>Requested: {namespace.cpuRequest}</div>
         </div>
-        <div style={{ background: 'rgba(var(--rgb-white), 0.03)', padding: '16px', borderRadius: '8px' }}>
+        <div style={{ background: 'rgba(var(--rgb-white), 0.03)', padding: '16px', borderRadius: 'var(--radius-sm)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--color-amber-400)', marginBottom: '8px' }}>
             <HardDrive size={18} />
-            <span style={{ fontSize: '0.85rem', fontWeight: 600 }}>RAM Usage & Limit</span>
+            <span style={{ fontSize: 'var(--text-sm)', fontWeight: 600 }}>RAM Usage & Limit</span>
           </div>
-          <div style={{ fontSize: '1.4rem', fontWeight: 800 }}>{namespace.memUsage}</div>
-          <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Requested: {namespace.memRequest}</div>
+          <div style={{ fontSize: 'var(--text-xl)', fontWeight: 700 }}>{namespace.memUsage}</div>
+          <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--text-muted)' }}>Requested: {namespace.memRequest}</div>
         </div>
       </div>
     </div>
@@ -76,8 +76,8 @@ export default function NamespacesView({ clusterCount }) {
         <div className="zq-row-md">
           <Layers size={26} color="var(--accent-purple)" />
           <div>
-            <h3 style={{ fontSize: '1.3rem' }}>Multi-Tenant Namespace Isolation & Live Hierarchy</h3>
-            <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>Resource isolation, CPU/RAM quotas, and multi-tenant workload partitions</p>
+            <h3 style={{ fontSize: 'var(--text-xl)' }}>Multi-Tenant Namespace Isolation & Live Hierarchy</h3>
+            <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>Resource isolation, CPU/RAM quotas, and multi-tenant workload partitions</p>
           </div>
         </div>
       </div>
@@ -104,7 +104,7 @@ export default function NamespacesView({ clusterCount }) {
                   }}
                   style={{
                     padding: '14px 16px',
-                    borderRadius: '10px',
+                    borderRadius: 'var(--radius-sm)',
                     background: current.key === ns.key ? 'rgba(var(--rgb-violet-500), 0.15)' : 'rgba(var(--rgb-black), 0.2)',
                     border: `1px solid ${current.key === ns.key ? 'var(--accent-purple)' : 'var(--border-color)'}`,
                     color: current.key === ns.key ? 'var(--color-white)' : 'var(--text-secondary)',
@@ -116,8 +116,8 @@ export default function NamespacesView({ clusterCount }) {
                   }}
                 >
                   <div className="zq-ns-name">
-                    <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>{ns.name}</div>
-                    <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{ns.clusterName}</div>
+                    <div style={{ fontWeight: 700, fontSize: 'var(--text-base)' }}>{ns.name}</div>
+                    <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--text-muted)' }}>{ns.clusterName}</div>
                   </div>
                   <span className="badge badge-healthy zq-ns-pods">{ns.podCount} Pods</span>
                 </button>

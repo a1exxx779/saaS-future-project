@@ -39,10 +39,10 @@ describe('Approvals page history', () => {
         : ok({}),
     );
     render(<ApprovalsPage clusters={[]} triggerToast={vi.fn()} />);
-    const regressed = await screen.findByText('↩️ Fixed, but the error came back');
+    const regressed = await screen.findByText('Fixed, but the error came back');
     expect(regressed).toHaveClass('badge', 'badge-critical');
-    expect(screen.getByText('⚠️ Ran, but not confirmed')).toHaveClass('badge-warning');
-    expect(screen.getByText('✅ Fixed and verified')).toHaveClass('badge-healthy');
+    expect(screen.getByText('Ran, but not confirmed')).toHaveClass('badge-warning');
+    expect(screen.getByText('Fixed and verified')).toHaveClass('badge-healthy');
     expect(screen.queryByText('REGRESSED')).not.toBeInTheDocument();
   });
 });
@@ -92,7 +92,7 @@ describe('Live fix results', () => {
         verification_details: 'Fixed, but the error came back: pod api-7b89f5d69-zzzzz shows CrashLoopBackOff.',
       });
       expect(toast).toHaveBeenCalledWith(
-        expect.stringMatching(/^↩️ Fixed, but the error came back on prod-eu: prod\/api-7b89f5d69-x92kl\./),
+        expect.stringMatching(/^Fixed, but the error came back on prod-eu: prod\/api-7b89f5d69-x92kl\./),
         'error',
       );
       expect(updates).toEqual([{ cluster_id: 'c-1' }]);
@@ -106,7 +106,7 @@ describe('Live fix results', () => {
     renderHook(() => useClusters(null, toast));
     await waitFor(() => expect(streams).toHaveLength(1));
     emit({ event: 'REMEDIATION_VERIFIED', cluster_id: 'c-1', namespace: 'prod', pod_name: 'api-1', status: 'UNVERIFIED' });
-    expect(toast).toHaveBeenCalledWith('⚠️ Ran, but not confirmed on c-1: prod/api-1.', 'info');
+    expect(toast).toHaveBeenCalledWith('Ran, but not confirmed on c-1: prod/api-1.', 'info');
     expect(toast.mock.calls[0][0]).not.toMatch(/Failed/);
   });
 });

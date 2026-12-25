@@ -155,7 +155,7 @@ export function ClusterIssuesTab({
                             display: 'inline-flex',
                             color: 'var(--status-critical)',
                             fontWeight: 700,
-                            fontSize: '1.05rem',
+                            fontSize: 'var(--text-lg)',
                           }}
                         >
                           <AlertTriangle size={18} />
@@ -164,7 +164,7 @@ export function ClusterIssuesTab({
                         <span style={{ marginLeft: '10px', color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>
                           in namespace <em>{issue.namespace}</em> • Restarts: {issue.restart_count}
                         </span>
-                        <div style={{ fontWeight: 600, color: 'var(--text-primary)', marginTop: 'var(--space-1)', fontSize: '1rem', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                        <div style={{ fontWeight: 600, color: 'var(--text-primary)', marginTop: 'var(--space-1)', fontSize: 'var(--text-base)', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                           <span>{issue.pod_name}</span>
                           {issue.deployment_revision && (
                             <span className="badge" style={{ fontSize: 'var(--text-2xs)', background: 'rgba(var(--rgb-cyan-500), 0.14)', border: '1px solid rgba(var(--rgb-cyan-500), 0.35)', color: 'var(--color-cyan-300)' }}>
@@ -188,9 +188,7 @@ export function ClusterIssuesTab({
                         }}
                         disabled={!issueRemediation.automatic}
                         style={{
-                          background: issueRemediation.badgeColor,
-                          boxShadow: issueRemediation.boxShadow,
-                          fontSize: '0.8rem',
+                          fontSize: 'var(--text-xs)',
                         }}
                         title={issueRemediation.description}
                       >
@@ -203,7 +201,7 @@ export function ClusterIssuesTab({
 
                     <div className="zq-ai-box">
                       <div className="zq-between" style={{ marginBottom: 'var(--space-2)' }}>
-                        <div className="zq-row" style={{ fontSize: 'var(--text-sm)', color: 'var(--color-blue-400)', fontWeight: 600 }}>
+                        <div className="zq-row" style={{ fontSize: 'var(--text-sm)', color: 'var(--color-cyan-400)', fontWeight: 600 }}>
                           <Bot size={18} color="var(--accent-cyan)" />
                           <span>AI Root-Cause Diagnosis & SRE Action:</span>
                         </div>
@@ -217,7 +215,7 @@ export function ClusterIssuesTab({
                               color: 'var(--color-indigo-300)',
                             }}
                           >
-                            <span aria-hidden="true">✨</span> {issue.ai_provider}
+                            {issue.ai_provider}
                           </span>
                         )}
                       </div>
@@ -231,7 +229,7 @@ export function ClusterIssuesTab({
                             borderRadius: 'var(--radius-xs)',
                             padding: '6px 10px',
                             marginBottom: 'var(--space-2)',
-                            fontSize: '0.76rem',
+                            fontSize: 'var(--text-2xs)',
                             color: 'var(--status-warning-fg)',
                             fontWeight: 600,
                           }}
@@ -245,11 +243,11 @@ export function ClusterIssuesTab({
                       {issue.root_cause && issue.root_cause !== issue.fix_plan?.problem ? (
                         <div style={{ marginBottom: '10px', fontSize: 'var(--text-sm)', lineHeight: 1.45 }}>
                           <div style={{ color: 'var(--color-slate-200)', marginBottom: 'var(--space-1)' }}>
-                            <strong style={{ color: 'var(--color-blue-300)' }}>Root Cause:</strong> {issue.root_cause}
+                            <strong style={{ color: 'var(--color-cyan-300)' }}>Root Cause:</strong> {issue.root_cause}
                           </div>
                           {issue.blast_radius && issue.blast_radius.length > 0 && (
                             <div style={{ marginTop: 'var(--space-1)', fontSize: 'var(--text-xs)', color: 'var(--color-red-400)' }}>
-                              <span aria-hidden="true">⚠️</span> <strong>Blast Radius:</strong>{' '}
+                              <strong>Blast Radius:</strong>{' '}
                               {Array.isArray(issue.blast_radius) ? issue.blast_radius.join(', ') : issue.blast_radius}
                             </div>
                           )}
@@ -265,7 +263,7 @@ export function ClusterIssuesTab({
                       {issue.log_tail && (
                         <details className="zq-details-log">
                           <summary style={{ color: 'var(--status-warning)' }}>
-                            <span aria-hidden="true">📋</span> Live Container Crash Logs ({issue.container_name || 'container'} stdout/stderr tail)
+                            Live Container Crash Logs ({issue.container_name || 'container'} stdout/stderr tail)
                           </summary>
                           <div className="zq-details-log-body">
                             <pre className="zq-log-pre">{issue.log_tail}</pre>
@@ -276,10 +274,10 @@ export function ClusterIssuesTab({
                       {issue.recent_events && issue.recent_events.length > 0 && (
                         <details className="zq-details-log">
                           <summary style={{ color: 'var(--text-secondary)', fontWeight: 500 }}>
-                            ⏱️ Recent Pod Events ({issue.recent_events.length})
+                            Recent Pod Events ({issue.recent_events.length})
                           </summary>
                           <div className="zq-details-log-body">
-                            <ul style={{ margin: 0, paddingLeft: 'var(--space-4)', fontSize: '0.74rem', color: 'var(--status-offline-fg)', lineHeight: 1.4 }}>
+                            <ul style={{ margin: 0, paddingLeft: 'var(--space-4)', fontSize: 'var(--text-2xs)', color: 'var(--status-offline-fg)', lineHeight: 1.4 }}>
                               {issue.recent_events.map((evt, eIdx) => (
                                 <li key={eIdx}>{evt}</li>
                               ))}
@@ -306,12 +304,12 @@ export function ClusterIssuesTab({
                               </button>
                             </div>
                             {obsState?.error && (
-                              <div style={{ fontSize: '0.76rem', color: 'var(--color-red-300)', background: 'rgba(var(--rgb-red-500), 0.1)', border: '1px solid rgba(var(--rgb-red-500), 0.3)', borderRadius: '6px', padding: '8px 10px' }}>
+                              <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--color-red-300)', background: 'rgba(var(--rgb-red-500), 0.1)', border: '1px solid rgba(var(--rgb-red-500), 0.3)', borderRadius: 'var(--radius-sm)', padding: '8px 10px' }}>
                                 {obsState.error}
                               </div>
                             )}
                             {obsState?.data && (
-                              <div style={{ background: 'rgba(var(--rgb-black), 0.45)', border: '1px solid var(--border-color)', borderRadius: '6px', padding: '8px 10px', fontSize: '0.76rem' }}>
+                              <div style={{ background: 'rgba(var(--rgb-black), 0.45)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm)', padding: '8px 10px', fontSize: 'var(--text-2xs)' }}>
                                 {!obsState.data.enabled ? (
                                   <span className="zq-text-muted">
                                     Prometheus / Loki enrichment is disabled for this organization. Configure endpoints in <strong>Settings → Prometheus &amp; Loki AI Diagnosis Context</strong>.
@@ -319,7 +317,7 @@ export function ClusterIssuesTab({
                                 ) : (
                                   <div className="zq-stack-sm">
                                     {obsState.data.prometheus && (
-                                      <div style={{ color: 'var(--color-blue-300)', fontFamily: 'var(--font-mono)' }}>
+                                      <div style={{ color: 'var(--color-cyan-300)', fontFamily: 'var(--font-mono)' }}>
                                         <strong>Prometheus ({obsState.data.prometheus.window_minutes || 15}m):</strong>{' '}
                                         {obsState.data.prometheus.ok
                                           ? `CPU rate=${obsState.data.prometheus.cpu_cores_rate ?? 'n/a'} cores • WorkingSet=${obsState.data.prometheus.memory_working_set_mb ?? 'n/a'} MB • Restarts Δ=${obsState.data.prometheus.restarts_delta ?? 0}`
@@ -369,7 +367,7 @@ export function ClusterIssuesTab({
             <div className="zq-healthy-empty">
               <CheckCircle2 size={36} color="var(--status-healthy)" style={{ margin: '0 auto 10px' }} />
               <p style={{ fontSize: 'var(--text-lg)', color: 'var(--status-healthy)', fontWeight: 600 }}>
-                <span aria-hidden="true">🎉</span> Zero pod crashes or errors detected!
+                Zero pod crashes or errors detected!
               </p>
               <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', marginTop: 'var(--space-1)' }}>
                 All running pods in this cluster are healthy with green SLO availability.
@@ -380,7 +378,7 @@ export function ClusterIssuesTab({
                 onClick={() => setWorkloadView('all')}
                 style={{
                   marginTop: 'var(--space-4)',
-                  fontSize: '0.82rem',
+                  fontSize: 'var(--text-xs)',
                   borderColor: 'var(--status-healthy)',
                   color: 'var(--text-code)',
                 }}
@@ -419,10 +417,10 @@ export function ClusterIssuesTab({
                         : 'transparent',
                   }}
                 >
-                  <td style={{ fontSize: '0.82rem', color: 'var(--accent-cyan)', fontFamily: 'var(--font-mono)', fontWeight: 600 }}>
+                  <td style={{ fontSize: 'var(--text-xs)', color: 'var(--accent-cyan)', fontFamily: 'var(--font-mono)', fontWeight: 600 }}>
                     {w.namespace}
                   </td>
-                  <td style={{ fontWeight: 600, color: 'var(--text-primary)', fontSize: '0.84rem' }}>
+                  <td style={{ fontWeight: 600, color: 'var(--text-primary)', fontSize: 'var(--text-sm)' }}>
                     {w.pod_name}
                     {w.isWarning && (
                       <div className="zq-row" style={{ fontSize: 'var(--text-2xs)', color: 'var(--status-warning-fg)', marginTop: '2px', gap: '4px' }}>
@@ -431,7 +429,7 @@ export function ClusterIssuesTab({
                       </div>
                     )}
                   </td>
-                  <td style={{ fontSize: '0.82rem', fontFamily: 'var(--font-mono)' }}>
+                  <td style={{ fontSize: 'var(--text-xs)', fontFamily: 'var(--font-mono)' }}>
                     <span style={{ color: w.ready == null ? 'var(--text-muted)' : String(w.ready).startsWith('0') ? 'var(--status-critical)' : 'var(--status-healthy-fg)', fontWeight: 600 }}>
                       {w.ready ?? '—'}
                     </span>
@@ -439,15 +437,15 @@ export function ClusterIssuesTab({
                   <td>
                     {w.isCrash ? (
                       <span className="badge badge-critical" style={{ fontSize: 'var(--text-2xs)' }}>
-                        <span aria-hidden="true">🔴</span> {w.status}
+                        <span className="pulse-dot critical" aria-hidden="true" /> {w.status}
                       </span>
                     ) : w.isWarning ? (
                       <span className="badge badge-warning" style={{ fontSize: 'var(--text-2xs)' }}>
-                        <span aria-hidden="true">🟡</span> Pre-Crash Warning
+                        <span className="pulse-dot warning" aria-hidden="true" /> Pre-Crash Warning
                       </span>
                     ) : (
                       <span className="badge badge-healthy" style={{ fontSize: 'var(--text-2xs)' }}>
-                        <span aria-hidden="true">🟢</span> Running
+                        <span className="pulse-dot healthy" aria-hidden="true" /> Running
                       </span>
                     )}
                   </td>
@@ -470,7 +468,7 @@ export function ClusterIssuesTab({
                       </div>
                       <span
                         style={{
-                          fontSize: '0.75rem',
+                          fontSize: 'var(--text-2xs)',
                           fontFamily: 'var(--font-mono)',
                           color: w.memory_pct > 85 ? 'var(--color-red-400)' : 'var(--text-muted)',
                         }}
@@ -482,7 +480,7 @@ export function ClusterIssuesTab({
                   </td>
                   <td
                     style={{
-                      fontSize: '0.8rem',
+                      fontSize: 'var(--text-xs)',
                       fontFamily: 'var(--font-mono)',
                       color: w.restart_count > 0 ? 'var(--status-warning-fg)' : 'var(--text-muted)',
                     }}
@@ -498,7 +496,6 @@ export function ClusterIssuesTab({
                         style={{
                           padding: '3px 8px',
                           fontSize: 'var(--text-2xs)',
-                          background: 'linear-gradient(135deg, var(--color-red-500), var(--color-emerald-500))',
                         }}
                       >
                         <Zap size={11} />
@@ -526,7 +523,7 @@ export function ClusterIssuesTab({
                         <span>Scale Limit</span>
                       </button>
                     ) : (
-                      <span className="zq-row" style={{ fontSize: '0.75rem', color: 'var(--status-healthy-fg)', gap: '3px' }}>
+                      <span className="zq-row" style={{ fontSize: 'var(--text-2xs)', color: 'var(--status-healthy-fg)', gap: '3px' }}>
                         <Check size={12} />
                         <span>Optimal</span>
                       </span>

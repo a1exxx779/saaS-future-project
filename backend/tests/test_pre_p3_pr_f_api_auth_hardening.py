@@ -100,8 +100,9 @@ def test_nginx_csp_has_no_inline_scripts_or_wildcard_connect_sources():
     }
     assert "'unsafe-inline'" not in directives["script-src"]
     assert directives["connect-src"] == "connect-src 'self' ws://$host wss://$host"
-    assert "https://fonts.googleapis.com" in directives["style-src"]
-    assert "https://fonts.gstatic.com" in directives["font-src"]
+    # The website serves its own fonts, so no other host may send styles or fonts.
+    assert directives["style-src"] == "style-src 'self' 'unsafe-inline'"
+    assert directives["font-src"] == "font-src 'self' data:"
     for required in ("object-src", "base-uri", "frame-ancestors", "form-action"):
         assert required in directives
 

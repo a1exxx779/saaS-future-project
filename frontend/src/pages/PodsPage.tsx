@@ -32,7 +32,7 @@ export default function PodsPage({ clusterCount, searchQuery = '' }: PodsPagePro
                 <td colSpan={6} className="zq-empty-cell">
                   {list.search
                     ? `No failing pod matches “${list.search}”.`
-                    : <><span aria-hidden="true">🟢</span> Zero failing pods across all connected clusters.</>}
+                    : 'Zero failing pods across all connected clusters.'}
                 </td>
               </tr>
             ) : (

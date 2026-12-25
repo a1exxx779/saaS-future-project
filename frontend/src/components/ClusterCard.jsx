@@ -54,7 +54,7 @@ export default function ClusterCard({ cluster, onSelect, triggerToast }) {
       } else if (data?.status === 'PENDING_APPROVAL') {
         setPendingApproval(true);
         if (triggerToast) {
-          triggerToast(`🛡️ Remediation for ${cluster.name} queued for human approval (/approvals).`, 'warning');
+          triggerToast(`Remediation for ${cluster.name} queued for human approval (/approvals).`, 'warning');
         }
       } else {
         soundFx.playHealSweep();
@@ -135,28 +135,20 @@ export default function ClusterCard({ cluster, onSelect, triggerToast }) {
 
         <div className="cluster-card-actions">
           {isOffline ? (
-            <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px', padding: '4px 8px' }}>
-              <span aria-hidden="true">⚪</span> Dormant
+            <span style={{ fontSize: 'var(--text-2xs)', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px', padding: '4px 8px' }}>
+              <span className="pulse-dot offline" aria-hidden="true" /> Dormant
             </span>
           ) : !hasIssues ? null : (
             <button
-              className="btn"
+              className={healed ? 'btn btn-secondary' : 'btn btn-primary'}
               onClick={handleQuickHeal}
               disabled={healing || healed}
               style={{
                 padding: '4px 10px',
-                fontSize: '0.75rem',
+                fontSize: 'var(--text-2xs)',
                 display: 'flex',
                 alignItems: 'center',
                 gap: '5px',
-                background: healed 
-                  ? 'rgba(var(--rgb-emerald-500), 0.2)' 
-                  : hasIssues 
-                    ? 'linear-gradient(135deg, var(--color-red-500), var(--color-amber-500))' 
-                    : 'linear-gradient(135deg, var(--color-emerald-500), var(--color-emerald-600))',
-                color: 'var(--color-white)',
-                border: healed ? '1px solid var(--color-emerald-500)' : 'none',
-                boxShadow: hasIssues ? '0 0 12px rgba(var(--rgb-red-500), 0.4)' : 'none',
                 cursor: healing ? 'not-allowed' : 'pointer'
               }}
               title={targetIssue ? `${targetIssue.pod_name}: ${remediation.description}` : 'No failing pod has a safe automatic fix. Open the cluster to see what to do.'}
@@ -180,7 +172,7 @@ export default function ClusterCard({ cluster, onSelect, triggerToast }) {
             </button>
           )}
 
-          <button className="btn btn-secondary" style={{ padding: '4px 10px', fontSize: '0.75rem' }}>
+          <button className="btn btn-secondary" style={{ padding: '4px 10px', fontSize: 'var(--text-2xs)' }}>
             Inspect →
           </button>
         </div>

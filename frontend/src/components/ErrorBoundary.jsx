@@ -41,7 +41,7 @@ export default class ErrorBoundary extends Component {
           justifyContent: 'center',
           background: this.props.isModal ? 'rgba(var(--rgb-slate-900), 0.95)' : 'var(--color-ink-950)',
           padding: '24px',
-          fontFamily: "'Inter', sans-serif",
+          fontFamily: 'var(--font-body)',
           color: 'var(--color-slate-50)'
         }}>
           <div style={{
@@ -49,15 +49,14 @@ export default class ErrorBoundary extends Component {
             width: '100%',
             background: 'var(--color-ink-850)',
             border: '1px solid rgba(var(--rgb-red-500), 0.4)',
-            borderRadius: '16px',
+            borderRadius: 'var(--radius-lg)',
             padding: '28px',
-            boxShadow: '0 0 40px rgba(var(--rgb-red-500), 0.15)',
             textAlign: 'center'
           }}>
             <div style={{
               width: '54px',
               height: '54px',
-              borderRadius: '14px',
+              borderRadius: 'var(--radius-lg)',
               background: 'rgba(var(--rgb-red-500), 0.15)',
               border: '1px solid rgba(var(--rgb-red-500), 0.4)',
               display: 'flex',
@@ -68,11 +67,11 @@ export default class ErrorBoundary extends Component {
               <AlertTriangle size={28} color="var(--color-red-500)" />
             </div>
 
-            <h3 style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--color-white)', margin: '0 0 8px 0' }}>
+            <h3 style={{ fontSize: 'var(--text-xl)', fontWeight: 700, color: 'var(--color-white)', margin: '0 0 8px 0' }}>
               Fault Isolated by ZELQORA Guard
             </h3>
 
-            <p style={{ fontSize: '0.85rem', color: 'var(--color-slate-400)', margin: '0 0 20px 0', lineHeight: 1.5 }}>
+            <p style={{ fontSize: 'var(--text-sm)', color: 'var(--color-slate-400)', margin: '0 0 20px 0', lineHeight: 1.5 }}>
               A UI component encountered an unexpected state. The application state has been safely contained without crashing the telemetry engine.
             </p>
 
@@ -80,10 +79,10 @@ export default class ErrorBoundary extends Component {
               <div style={{
                 background: 'rgba(var(--rgb-black), 0.4)',
                 border: '1px solid rgba(var(--rgb-white), 0.08)',
-                borderRadius: '8px',
+                borderRadius: 'var(--radius-sm)',
                 padding: '12px',
-                fontSize: '0.75rem',
-                fontFamily: 'monospace',
+                fontSize: 'var(--text-2xs)',
+                fontFamily: 'var(--font-mono)',
                 color: 'var(--color-red-300)',
                 textAlign: 'left',
                 marginBottom: '20px',
@@ -105,9 +104,9 @@ export default class ErrorBoundary extends Component {
                   border: '1px solid rgba(var(--rgb-white), 0.2)',
                   color: 'var(--color-white)',
                   padding: '10px 18px',
-                  borderRadius: '8px',
+                  borderRadius: 'var(--radius-sm)',
                   fontWeight: 600,
-                  fontSize: '0.85rem',
+                  fontSize: 'var(--text-sm)',
                   cursor: 'pointer'
                 }}
               >
@@ -121,13 +120,13 @@ export default class ErrorBoundary extends Component {
                   display: 'flex',
                   alignItems: 'center',
                   gap: '6px',
-                  background: 'linear-gradient(135deg, var(--color-cyan-500), var(--color-blue-500))',
+                  background: 'var(--accent)',
                   border: 'none',
-                  color: 'var(--color-white)',
+                  color: 'var(--on-accent)',
                   padding: '10px 18px',
-                  borderRadius: '8px',
+                  borderRadius: 'var(--radius-sm)',
                   fontWeight: 700,
-                  fontSize: '0.85rem',
+                  fontSize: 'var(--text-sm)',
                   cursor: 'pointer'
                 }}
               >

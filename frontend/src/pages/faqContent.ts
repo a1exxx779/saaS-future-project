@@ -27,13 +27,13 @@ export interface FaqEntry {
 
 /** Each category's badge text and the palette colour (`--rgb-*`, `--color-*`) it is drawn in. */
 export const FAQ_CATEGORIES: Record<FaqCategoryId, { label: string; color: string }> = {
-  'getting-started': { label: '🚀 Getting Started', color: 'blue' },
-  security: { label: '🔒 Security & RBAC', color: 'emerald' },
-  accounts: { label: '👥 Accounts & Plans', color: 'sky' },
-  'self-healing': { label: '⚡ Self-Healing', color: 'amber' },
-  connectivity: { label: '🌐 Connectivity', color: 'violet' },
-  finops: { label: '💰 Costs & Reports', color: 'emerald' },
-  'ai-copilot': { label: '🤖 AI Copilot', color: 'pink' },
+  'getting-started': { label: 'Getting Started', color: 'blue' },
+  security: { label: 'Security & RBAC', color: 'emerald' },
+  accounts: { label: 'Accounts & Plans', color: 'sky' },
+  'self-healing': { label: 'Self-Healing', color: 'amber' },
+  connectivity: { label: 'Connectivity', color: 'violet' },
+  finops: { label: 'Costs & Reports', color: 'emerald' },
+  'ai-copilot': { label: 'AI Copilot', color: 'pink' },
 };
 
 const EXAMPLE_URL = 'https://your-zelqora.example';
@@ -102,10 +102,10 @@ export const FAQ_DATA: FaqEntry[] = [
     tags: ['status', 'colors', 'health', 'warning', 'critical', 'healthy', 'offline', 'green', 'amber', 'red', 'grey'],
     answer: 'The color comes from the number of failing pods in the agent’s latest report, and from how long ago that report came:',
     bulletPoints: [
-      '🟢 **Healthy (green):** no failing pods.',
-      '🟡 **Warning (amber):** 1 to 3 failing pods, or no report for more than 45 seconds.',
-      '🔴 **Critical (red):** 4 or more failing pods.',
-      '⚪ **Offline (grey):** no report for 90 seconds or more.',
+      '**Healthy (green):** no failing pods.',
+      '**Warning (amber):** 1 to 3 failing pods, or no report for more than 45 seconds.',
+      '**Critical (red):** 4 or more failing pods.',
+      '**Offline (grey):** no report for 90 seconds or more.',
     ],
     tip: 'A node that isn’t ready shows in the cluster’s node count and on the Nodes page. By itself it doesn’t change the color, but the Overview’s summary counts the cluster as critical.',
   },
@@ -281,12 +281,12 @@ export const FAQ_DATA: FaqEntry[] = [
     answer:
       'Every failing pod shows what is wrong and what the button will do before you click. Where no automatic fix would help, the button is disabled and ZELQORA says what to do instead:',
     bulletPoints: [
-      '💥 **Out of memory (OOMKilled):** raises the memory limit of the crashing container by 50%, and by at least 256 MB, then replaces the pods. If that already happened twice in 24 hours, it stops and says so: that usually means a memory leak.',
-      '🚫 **Image can’t be downloaded (ImagePullBackOff / ErrImagePull):** rolls back to the previous version. If the registry refuses the login, or there is no earlier version, it tells you to fix the image or pull secret instead.',
-      '🔄 **Crash loop after a new version:** when the new version crashes while older copies still run, rolls back to the previous version.',
-      '🔁 **Other crash loops:** offers a restart, and says plainly that it only helps if the cause was temporary. The last error from the logs is shown.',
-      '🧟 **Stuck deleting (Terminating):** clears the pod’s finalizers, after asking you to confirm. When ZELQORA proposes this one itself, it always waits for approval.',
-      '✋ **No automatic fix:** waiting for a node (Pending), a missing secret or config map, failing health checks, a lost node, and pods that don’t belong to a Deployment, StatefulSet or DaemonSet. A restart can’t fix these, so ZELQORA shows the cause and a command to start from.',
+      '**Out of memory (OOMKilled):** raises the memory limit of the crashing container by 50%, and by at least 256 MB, then replaces the pods. If that already happened twice in 24 hours, it stops and says so: that usually means a memory leak.',
+      '**Image can’t be downloaded (ImagePullBackOff / ErrImagePull):** rolls back to the previous version. If the registry refuses the login, or there is no earlier version, it tells you to fix the image or pull secret instead.',
+      '**Crash loop after a new version:** when the new version crashes while older copies still run, rolls back to the previous version.',
+      '**Other crash loops:** offers a restart, and says plainly that it only helps if the cause was temporary. The last error from the logs is shown.',
+      '**Stuck deleting (Terminating):** clears the pod’s finalizers, after asking you to confirm. When ZELQORA proposes this one itself, it always waits for approval.',
+      '**No automatic fix:** waiting for a node (Pending), a missing secret or config map, failing health checks, a lost node, and pods that don’t belong to a Deployment, StatefulSet or DaemonSet. A restart can’t fix these, so ZELQORA shows the cause and a command to start from.',
     ],
   },
   {

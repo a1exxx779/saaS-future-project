@@ -368,7 +368,7 @@ async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None
                 iss_dict["auto_heal_throttled"] = True
                 base_sug = iss_dict.get("suggested_action") or ""
                 if "Cooldown Active" not in base_sug and "policy limit" not in base_sug:
-                    iss_dict["suggested_action"] = f"{base_sug} [⚠️ {pol_res.get('reason')}]".strip()
+                    iss_dict["suggested_action"] = f"{base_sug} [{pol_res.get('reason')}]".strip()
             else:
                 iss_dict["auto_heal_throttled"] = False
                 if pol_res.get("queued") or pol_res.get("pending_approval"):

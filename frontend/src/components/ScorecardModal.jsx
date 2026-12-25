@@ -34,11 +34,11 @@ export default function ScorecardModal({ clusterId, onClose }) {
       ariaLabelledBy="scorecard-modal-title"
       headerContent={(
         <div>
-          <h2 id="scorecard-modal-title" style={{ fontSize: '1.4rem', display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <h2 id="scorecard-modal-title" style={{ fontSize: 'var(--text-xl)', display: 'flex', alignItems: 'center', gap: '10px' }}>
             <Award color="var(--color-emerald-500)" size={24} />
             Cluster Incident Scorecard
           </h2>
-          <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginTop: '4px' }}>
+          <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', marginTop: '4px' }}>
             Measured pod incidents and recovery times, last 30 days or since the cluster was added. Not an SLA.
           </p>
         </div>
@@ -52,8 +52,8 @@ export default function ScorecardModal({ clusterId, onClose }) {
               const isDegraded = scorecard.incident_status !== 'NO_OPEN_INCIDENTS';
               const heroBorder = isDegraded ? 'rgba(var(--rgb-amber-500), 0.35)' : 'rgba(var(--rgb-emerald-500), 0.3)';
               const heroBg = isDegraded
-                ? 'linear-gradient(135deg, rgba(var(--rgb-amber-500), 0.14), rgba(var(--rgb-red-500), 0.12))'
-                : 'linear-gradient(135deg, rgba(var(--rgb-emerald-500), 0.15), rgba(var(--rgb-cyan-500), 0.15))';
+                ? 'rgba(var(--rgb-amber-500), 0.14)'
+                : 'rgba(var(--rgb-emerald-500), 0.15)';
               const heroColor = isDegraded ? 'var(--color-amber-500)' : 'var(--color-emerald-500)';
               const badgeClass = isDegraded ? 'badge badge-warning' : 'badge badge-healthy';
               const badgeText =
@@ -69,57 +69,57 @@ export default function ScorecardModal({ clusterId, onClose }) {
                   style={{
                     background: heroBg,
                     border: `1px solid ${heroBorder}`,
-                    borderRadius: '16px',
+                    borderRadius: 'var(--radius-lg)',
                     padding: '28px',
                     textAlign: 'center',
                     marginBottom: '24px',
                   }}
                 >
-                  <span className={badgeClass} style={{ fontSize: '0.85rem', marginBottom: '12px' }}>
+                  <span className={badgeClass} style={{ fontSize: 'var(--text-sm)', marginBottom: '12px' }}>
                     <ShieldCheck size={16} /> {badgeText}
                   </span>
-                  <h3 style={{ fontSize: '1.4rem', color: 'var(--color-slate-50)', margin: '8px 0' }}>{scorecard.cluster_name}</h3>
-                  <div style={{ fontSize: '3.2rem', fontWeight: 800, color: heroColor, fontFamily: 'var(--font-heading)' }}>
+                  <h3 style={{ fontSize: 'var(--text-xl)', color: 'var(--color-slate-50)', margin: '8px 0' }}>{scorecard.cluster_name}</h3>
+                  <div style={{ fontSize: 'var(--text-4xl)', fontWeight: 700, color: heroColor, fontFamily: 'var(--font-heading)' }}>
                     {scorecard.incident_free_percentage}
                   </div>
-                  <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Incident-free time (pod incidents, not an SLA)</p>
+                  <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)' }}>Incident-free time (pod incidents, not an SLA)</p>
                 </div>
               );
             })()}
 
             {/* Metrics Breakdown Grid */}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '16px', marginBottom: '24px' }}>
-              <div style={{ background: 'rgba(var(--rgb-black), 0.3)', padding: '16px', borderRadius: '10px', border: '1px solid var(--border-color)' }}>
-                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Incidents Detected</div>
-                <div style={{ fontSize: '1.6rem', fontWeight: 700, color: 'var(--color-slate-50)' }}>{scorecard.incidents_detected}</div>
+              <div style={{ background: 'rgba(var(--rgb-black), 0.3)', padding: '16px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)' }}>
+                <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>Incidents Detected</div>
+                <div style={{ fontSize: 'var(--text-2xl)', fontWeight: 700, color: 'var(--color-slate-50)' }}>{scorecard.incidents_detected}</div>
               </div>
 
-              <div style={{ background: 'rgba(var(--rgb-black), 0.3)', padding: '16px', borderRadius: '10px', border: '1px solid var(--border-color)' }}>
-                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Incidents Resolved</div>
-                <div style={{ fontSize: '1.6rem', fontWeight: 700, color: 'var(--color-emerald-500)' }}>{scorecard.incidents_resolved}</div>
+              <div style={{ background: 'rgba(var(--rgb-black), 0.3)', padding: '16px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)' }}>
+                <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>Incidents Resolved</div>
+                <div style={{ fontSize: 'var(--text-2xl)', fontWeight: 700, color: 'var(--color-emerald-500)' }}>{scorecard.incidents_resolved}</div>
               </div>
 
-              <div style={{ background: 'rgba(var(--rgb-black), 0.3)', padding: '16px', borderRadius: '10px', border: '1px solid var(--border-color)' }}>
-                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Incidents Without a Resolve Time</div>
-                <div style={{ fontSize: '1.6rem', fontWeight: 700, color: 'var(--accent-cyan)' }}>
+              <div style={{ background: 'rgba(var(--rgb-black), 0.3)', padding: '16px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)' }}>
+                <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>Incidents Without a Resolve Time</div>
+                <div style={{ fontSize: 'var(--text-2xl)', fontWeight: 700, color: 'var(--accent-cyan)' }}>
                   {scorecard.incidents_unmeasured ?? 0}
                 </div>
               </div>
 
-              <div style={{ background: 'rgba(var(--rgb-black), 0.3)', padding: '16px', borderRadius: '10px', border: '1px solid var(--border-color)' }}>
-                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Mean Time to Recover (MTTR)</div>
-                <div style={{ fontSize: '1.6rem', fontWeight: 700, color: 'var(--accent-purple-text)' }}>{scorecard.mean_time_to_recover_minutes != null ? `${scorecard.mean_time_to_recover_minutes}m` : 'N/A'}</div>
+              <div style={{ background: 'rgba(var(--rgb-black), 0.3)', padding: '16px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)' }}>
+                <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>Mean Time to Recover (MTTR)</div>
+                <div style={{ fontSize: 'var(--text-2xl)', fontWeight: 700, color: 'var(--accent-purple-text)' }}>{scorecard.mean_time_to_recover_minutes != null ? `${scorecard.mean_time_to_recover_minutes}m` : 'N/A'}</div>
               </div>
             </div>
 
             {/* Shareable Link Box (only rendered when a real public status URL is configured) */}
             {scorecard.shareable_url && (
-              <div style={{ background: 'var(--bg-card-hover)', padding: '16px', borderRadius: '12px', border: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div style={{ background: 'var(--bg-card-hover)', padding: '16px', borderRadius: 'var(--radius-lg)', border: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <div>
-                  <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Shareable Client Status Link:</div>
-                  <code style={{ fontSize: '0.85rem', color: 'var(--accent-blue)' }}>{scorecard.shareable_url}</code>
+                  <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>Shareable Client Status Link:</div>
+                  <code style={{ fontSize: 'var(--text-sm)', color: 'var(--accent-blue)' }}>{scorecard.shareable_url}</code>
                 </div>
-                <button className="btn btn-primary" onClick={handleCopyLink} style={{ padding: '8px 14px', fontSize: '0.82rem' }}>
+                <button className="btn btn-primary" onClick={handleCopyLink} style={{ padding: '8px 14px', fontSize: 'var(--text-xs)' }}>
                   <Copy size={14} />
                   <span>{copied ? 'Copied Link!' : 'Copy Shareable Link'}</span>
                 </button>

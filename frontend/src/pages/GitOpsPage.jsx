@@ -242,8 +242,8 @@ export default function GitOpsPage({ setShowGitOpsModal, onChangeRepository, use
         <div className="zq-row-md">
           <GitBranch size={24} color="var(--accent-cyan)" />
           <div>
-            <h3 style={{ fontSize: '1.25rem', fontWeight: 800 }}>GitOps drift</h3>
-            <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+            <h3 style={{ fontSize: 'var(--text-xl)', fontWeight: 700 }}>GitOps drift</h3>
+            <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
               Where your running workloads differ from the manifests in Git, and the state of Argo CD and Flux
             </p>
           </div>
@@ -276,17 +276,17 @@ export default function GitOpsPage({ setShowGitOpsModal, onChangeRepository, use
           style={{
             background: 'rgba(var(--rgb-slate-900), 0.85)',
             border: '1px solid rgba(var(--rgb-cyan-500), 0.35)',
-            borderRadius: '12px',
+            borderRadius: 'var(--radius-lg)',
             padding: '16px',
             marginBottom: '20px',
           }}
           className="zq-cols"
         >
-          <div style={{ gridColumn: '1 / -1', fontWeight: 700, fontSize: '0.92rem', color: 'var(--color-cyan-400)' }}>
+          <div style={{ gridColumn: '1 / -1', fontWeight: 700, fontSize: 'var(--text-base)', color: 'var(--color-cyan-400)' }}>
             Argo CD & Flux v2 Live Controller API Configuration (Tokens encrypted at rest)
           </div>
           <div>
-            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem', marginBottom: '6px' }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--text-xs)', marginBottom: '6px' }}>
               <input type="checkbox" checked={argocdEnabled} onChange={(e) => setArgocdEnabled(e.target.checked)} />
               <span>Enable Argo CD REST API</span>
             </label>
@@ -307,7 +307,7 @@ export default function GitOpsPage({ setShowGitOpsModal, onChangeRepository, use
             />
           </div>
           <div>
-            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem', marginBottom: '6px' }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--text-xs)', marginBottom: '6px' }}>
               <input type="checkbox" checked={fluxEnabled} onChange={(e) => setFluxEnabled(e.target.checked)} />
               <span>Enable Flux v2 API</span>
             </label>
@@ -344,7 +344,7 @@ export default function GitOpsPage({ setShowGitOpsModal, onChangeRepository, use
               Test Connection
             </button>
             {cfgFeedback && (
-              <span style={{ fontSize: '0.82rem', color: cfgFeedback.ok ? 'var(--color-emerald-400)' : 'var(--color-red-300)' }}>
+              <span style={{ fontSize: 'var(--text-xs)', color: cfgFeedback.ok ? 'var(--color-emerald-400)' : 'var(--color-red-300)' }}>
                 {cfgFeedback.msg}
               </span>
             )}
@@ -362,7 +362,7 @@ export default function GitOpsPage({ setShowGitOpsModal, onChangeRepository, use
           gap: '12px',
           background: 'rgba(var(--rgb-slate-900), 0.8)',
           border: '1px solid rgba(var(--rgb-violet-500), 0.3)',
-          borderRadius: '12px',
+          borderRadius: 'var(--radius-lg)',
           padding: '12px 16px',
           marginBottom: '20px',
         }}
@@ -395,7 +395,7 @@ export default function GitOpsPage({ setShowGitOpsModal, onChangeRepository, use
             type="submit"
             className="btn btn-secondary"
             disabled={savingPath}
-            style={{ padding: '5px 10px', fontSize: '0.76rem' }}
+            style={{ padding: '5px 10px', fontSize: 'var(--text-2xs)' }}
           >
             {savingPath ? 'Saving...' : 'Apply Path'}
           </button>}
@@ -416,13 +416,13 @@ export default function GitOpsPage({ setShowGitOpsModal, onChangeRepository, use
       <div className="zq-tiles zq-tiles--wide">
         <div className="zq-tile">
           <div className="zq-tile-title">Git manifests</div>
-          <div style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--accent-cyan)', fontFamily: 'monospace', marginTop: '4px' }}>
+          <div style={{ fontSize: 'var(--text-lg)', fontWeight: 700, color: 'var(--accent-cyan)', fontFamily: 'var(--font-mono)', marginTop: '4px' }}>
             {loadingLive && !driftMeta ? 'Loading…' : manifestSource(driftMeta)}
           </div>
         </div>
         <div className="zq-tile">
           <div className="zq-tile-title">Argo CD Live Apps</div>
-          <div style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--color-purple-400)', marginTop: '4px' }}>
+          <div style={{ fontSize: 'var(--text-lg)', fontWeight: 700, color: 'var(--color-purple-400)', marginTop: '4px' }}>
             {liveStatus?.argocd_live?.connected
               ? `${argocdApps.length} Apps (${liveStatus.argocd_live.out_of_sync_count} OutOfSync)`
               : 'Not Connected'}
@@ -430,7 +430,7 @@ export default function GitOpsPage({ setShowGitOpsModal, onChangeRepository, use
         </div>
         <div className="zq-tile">
           <div className="zq-tile-title">Flux v2 Resources</div>
-          <div style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--color-emerald-500)', marginTop: '4px' }}>
+          <div style={{ fontSize: 'var(--text-lg)', fontWeight: 700, color: 'var(--color-emerald-500)', marginTop: '4px' }}>
             {liveStatus?.flux_live?.connected
               ? `${fluxResources.length} Active (${liveStatus.flux_live.failed_count} Failed)`
               : 'Not Connected'}
@@ -442,8 +442,8 @@ export default function GitOpsPage({ setShowGitOpsModal, onChangeRepository, use
       {(argocdApps.length > 0 || fluxResources.length > 0) && (
         <div className="zq-tiles zq-tiles--tables">
           {argocdApps.length > 0 && (
-            <div style={{ background: 'rgba(var(--rgb-black), 0.25)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '14px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px', fontWeight: 700, fontSize: '0.9rem' }}>
+            <div style={{ background: 'rgba(var(--rgb-black), 0.25)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-lg)', padding: '14px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px', fontWeight: 700, fontSize: 'var(--text-base)' }}>
                 <Layers size={16} color="var(--color-purple-400)" /> Argo CD Applications
               </div>
               <table className="data-table zq-stack-table">
@@ -474,8 +474,8 @@ export default function GitOpsPage({ setShowGitOpsModal, onChangeRepository, use
           )}
 
           {fluxResources.length > 0 && (
-            <div style={{ background: 'rgba(var(--rgb-black), 0.25)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '14px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px', fontWeight: 700, fontSize: '0.9rem' }}>
+            <div style={{ background: 'rgba(var(--rgb-black), 0.25)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-lg)', padding: '14px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px', fontWeight: 700, fontSize: 'var(--text-base)' }}>
                 <CheckCircle2 size={16} color="var(--color-emerald-400)" /> Flux Kustomizations & HelmReleases
               </div>
               <table className="data-table zq-stack-table">
@@ -545,7 +545,7 @@ export default function GitOpsPage({ setShowGitOpsModal, onChangeRepository, use
                     type="button"
                     className="btn btn-primary"
                     onClick={openDialog}
-                    style={{ padding: '4px 12px', fontSize: '0.8rem' }}
+                    style={{ padding: '4px 12px', fontSize: 'var(--text-xs)' }}
                   >
                     Get the command
                   </button>

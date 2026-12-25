@@ -144,21 +144,20 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null, changeR
           <div style={{
             width: '40px',
             height: '40px',
-            borderRadius: '12px',
-            background: 'linear-gradient(135deg, rgba(var(--rgb-violet-500), 0.3), rgba(var(--rgb-cyan-500), 0.3))',
+            borderRadius: 'var(--radius-lg)',
+            background: 'rgba(var(--rgb-violet-500), 0.3)',
             border: '1px solid rgba(var(--rgb-violet-500), 0.5)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            boxShadow: '0 0 15px rgba(var(--rgb-violet-500), 0.4)'
           }}>
             <GitBranch size={22} color="var(--accent-cyan)" />
           </div>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <h2 id="gitops-drift-modal-title" style={{ fontSize: '1.3rem', fontWeight: 800, color: 'var(--color-white)', margin: 0 }}>GitOps drift</h2>
+              <h2 id="gitops-drift-modal-title" style={{ fontSize: 'var(--text-xl)', fontWeight: 700, color: 'var(--color-white)', margin: 0 }}>GitOps drift</h2>
             </div>
-            <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', margin: 0, marginTop: '2px' }}>
+            <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', margin: 0, marginTop: '2px' }}>
               Compares the images and numbers of copies that run with the manifests in Git
             </p>
           </div>
@@ -169,7 +168,7 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null, changeR
           type="button"
           className="btn btn-secondary"
           onClick={() => { soundFx.playClick(); setCopiedIds(new Set()); fetchDrift(repoUrl ? targetBranch : null); }}
-          style={{ padding: '6px 12px', fontSize: '0.8rem', color: 'var(--text-secondary)' }}
+          style={{ padding: '6px 12px', fontSize: 'var(--text-xs)', color: 'var(--text-secondary)' }}
           title="Compare again"
         >
           <RefreshCw size={14} className={loading ? "spin" : ""} />
@@ -182,15 +181,15 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null, changeR
         <div style={{
           background: 'rgba(var(--rgb-slate-900), 0.9)',
           border: '1px solid rgba(var(--rgb-violet-500), 0.35)',
-          borderRadius: '12px',
+          borderRadius: 'var(--radius-lg)',
           padding: '12px 16px',
           marginBottom: '16px'
         }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
               <FolderGit2 size={16} color="var(--color-violet-400)" />
-              <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Target Repository:</span>
-              <span style={{ fontSize: '0.84rem', fontFamily: 'monospace', color: 'var(--color-slate-50)', fontWeight: 600 }}>
+              <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>Target Repository:</span>
+              <span style={{ fontSize: 'var(--text-sm)', fontFamily: 'var(--font-mono)', color: 'var(--color-slate-50)', fontWeight: 600 }}>
                 {repoUrl || (loading ? 'Loading…' : 'Not connected')}
               </span>
             </div>
@@ -198,7 +197,7 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null, changeR
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
               {repoUrl && <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                 <GitCommit size={15} color="var(--accent-cyan)" />
-                <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Branch:</span>
+                <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>Branch:</span>
                 <BranchCombobox
                   activeBranch={targetBranch}
                   availableBranches={availableBranches}
@@ -211,7 +210,7 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null, changeR
                 onClick={() => { soundFx.playClick(); setShowConnectorForm(!showConnectorForm); }}
                 style={{
                   padding: '4px 10px',
-                  fontSize: '0.76rem',
+                  fontSize: 'var(--text-2xs)',
                   borderColor: 'rgba(var(--rgb-violet-500), 0.5)',
                   color: 'var(--accent-purple-text)',
                   display: 'flex',
@@ -228,14 +227,14 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null, changeR
           {/* Collapsible Plug and Play Custom Repository Setup Form */}
           {showConnectorForm && (
             <form onSubmit={handleConnectRepository} style={{ marginTop: '14px', paddingTop: '14px', borderTop: '1px solid rgba(var(--rgb-violet-500), 0.2)' }}>
-              <div style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--accent-cyan)', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <div style={{ fontSize: 'var(--text-sm)', fontWeight: 700, color: 'var(--accent-cyan)', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <Plug size={15} />
                 <span>Connect a GitHub repository, or link directly to one YAML file</span>
               </div>
               
               <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr 1fr', gap: '14px', marginBottom: '14px', alignItems: 'start' }}>
                 <div>
-                  <label style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: 600 }}>
+                  <label style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: 600 }}>
                     Target Git Repository URL
                   </label>
                   <input
@@ -244,12 +243,12 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null, changeR
                     placeholder="e.g. https://github.com/my-org/k8s-manifests"
                     value={repoUrlInput}
                     onChange={(e) => setRepoUrlInput(e.target.value)}
-                    style={{ fontSize: '0.82rem', padding: '8px 12px', background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', color: 'var(--color-emerald-200)', fontFamily: 'monospace', borderRadius: '8px', width: '100%' }}
+                    style={{ fontSize: 'var(--text-xs)', padding: '8px 12px', background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', color: 'var(--color-emerald-200)', fontFamily: 'var(--font-mono)', borderRadius: 'var(--radius-sm)', width: '100%' }}
                     required
                   />
                 </div>
                 <div>
-                  <label style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: 600 }}>
+                  <label style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: 600 }}>
                     Manifest / Overlay Path
                   </label>
                   <input
@@ -258,11 +257,11 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null, changeR
                     placeholder="k8s/overlays/production"
                     value={manifestPathInput}
                     onChange={(e) => setManifestPathInput(e.target.value)}
-                    style={{ fontSize: '0.82rem', padding: '8px 12px', background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', color: 'var(--color-slate-50)', fontFamily: 'monospace', borderRadius: '8px', width: '100%' }}
+                    style={{ fontSize: 'var(--text-xs)', padding: '8px 12px', background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', color: 'var(--color-slate-50)', fontFamily: 'var(--font-mono)', borderRadius: 'var(--radius-sm)', width: '100%' }}
                   />
                 </div>
                 <div>
-                  <label style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: 600 }}>
+                  <label style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: 600 }}>
                     Personal Access Token (PAT)
                   </label>
                   <input
@@ -271,7 +270,7 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null, changeR
                     placeholder="ghp_******************** (Optional)"
                     value={authTokenInput}
                     onChange={(e) => setAuthTokenInput(e.target.value)}
-                    style={{ fontSize: '0.82rem', padding: '8px 12px', background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', color: 'var(--color-slate-50)', fontFamily: 'monospace', borderRadius: '8px', width: '100%' }}
+                    style={{ fontSize: 'var(--text-xs)', padding: '8px 12px', background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', color: 'var(--color-slate-50)', fontFamily: 'var(--font-mono)', borderRadius: 'var(--radius-sm)', width: '100%' }}
                   />
                 </div>
               </div>
@@ -281,7 +280,7 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null, changeR
                   type="submit"
                   className="btn btn-primary"
                   disabled={isConnectingRepo || !repoUrlInput.trim()}
-                  style={{ padding: '8px 16px', fontSize: '0.82rem', background: 'linear-gradient(135deg, var(--color-cyan-500), var(--color-blue-500))', display: 'flex', alignItems: 'center', gap: '6px' }}
+                  style={{ padding: '8px 16px', fontSize: 'var(--text-xs)', display: 'flex', alignItems: 'center', gap: '6px' }}
                 >
                   {isConnectingRepo ? <RefreshCw size={14} className="spin" /> : <Plug size={14} />}
                   <span>{isConnectingRepo ? 'Reading its branches…' : 'Connect'}</span>
@@ -295,11 +294,11 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null, changeR
             <div style={{
               marginTop: '10px',
               padding: '8px 12px',
-              borderRadius: '6px',
+              borderRadius: 'var(--radius-sm)',
               background: connectMessage.type === 'success' ? 'rgba(var(--rgb-emerald-500), 0.15)' : 'rgba(var(--rgb-red-500), 0.15)',
               border: `1px solid ${connectMessage.type === 'success' ? 'var(--color-emerald-500)' : 'var(--color-red-500)'}`,
               color: connectMessage.type === 'success' ? 'var(--color-emerald-300)' : 'var(--color-red-300)',
-              fontSize: '0.78rem',
+              fontSize: 'var(--text-xs)',
               fontWeight: 600
             }}>
               {connectMessage.text}
@@ -337,7 +336,7 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null, changeR
                 style={{
                   background: 'rgba(var(--rgb-slate-900), 0.8)',
                   border: '1px solid rgba(var(--rgb-amber-500), 0.3)',
-                  borderRadius: '12px',
+                  borderRadius: 'var(--radius-lg)',
                   padding: '16px',
                   transition: 'all 0.2s ease'
                 }}
@@ -345,18 +344,18 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null, changeR
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '12px' }}>
                   <div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
-                      <span className="badge" style={{ background: 'rgba(var(--rgb-blue-500), 0.15)', border: '1px solid rgba(var(--rgb-blue-500), 0.3)', color: 'var(--color-blue-400)', fontSize: '0.72rem' }}>
+                      <span className="badge" style={{ background: 'rgba(var(--rgb-cyan-500), 0.15)', border: '1px solid rgba(var(--rgb-cyan-500), 0.3)', color: 'var(--color-cyan-400)', fontSize: 'var(--text-2xs)' }}>
                         {clusterName}
                       </span>
-                      <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>/</span>
-                      <span style={{ fontSize: '0.78rem', color: 'var(--accent-cyan)', fontWeight: 600 }}>
+                      <span style={{ fontSize: 'var(--text-2xs)', color: 'var(--text-muted)' }}>/</span>
+                      <span style={{ fontSize: 'var(--text-xs)', color: 'var(--accent-cyan)', fontWeight: 600 }}>
                         {drift.namespace}
                       </span>
-                      <span className="badge badge-warning" style={{ fontSize: '0.7rem' }}>
+                      <span className="badge badge-warning" style={{ fontSize: 'var(--text-2xs)' }}>
                         {driftLabel(drift.drift_type)}
                       </span>
                     </div>
-                    <div style={{ fontSize: '0.92rem', fontWeight: 700, color: 'var(--color-white)' }}>
+                    <div style={{ fontSize: 'var(--text-base)', fontWeight: 700, color: 'var(--color-white)' }}>
                       {drift.resource_type || 'Deployment'}: <span style={{ color: 'var(--color-slate-50)' }}>{resourceName}</span>
                     </div>
                   </div>
@@ -365,7 +364,7 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null, changeR
                     <button 
                       className="btn btn-secondary" 
                       onClick={() => setActiveDiffId(isExpanded ? null : id)}
-                      style={{ padding: '6px 12px', fontSize: '0.78rem', color: 'var(--text-secondary)' }}
+                      style={{ padding: '6px 12px', fontSize: 'var(--text-xs)', color: 'var(--text-secondary)' }}
                     >
                       {isExpanded ? 'Hide difference' : 'Show difference'}
                     </button>
@@ -373,7 +372,7 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null, changeR
                       className="btn btn-primary" 
                       onClick={() => copyCommands([drift])}
                       disabled={!drift.gitops_sync_command}
-                      style={{ padding: '6px 14px', fontSize: '0.78rem' }}
+                      style={{ padding: '6px 14px', fontSize: 'var(--text-xs)' }}
                     >
                       {isCopied ? <CheckCircle2 size={13} /> : <Copy size={13} />}
                       <span>{isCopied ? 'Copied' : 'Copy command'}</span>
@@ -387,12 +386,12 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null, changeR
                     marginTop: '14px',
                     padding: '12px',
                     background: 'rgba(var(--rgb-black), 0.5)',
-                    borderRadius: '8px',
+                    borderRadius: 'var(--radius-sm)',
                     border: '1px solid var(--border-color)',
-                    fontFamily: 'monospace',
-                    fontSize: '0.78rem'
+                    fontFamily: 'var(--font-mono)',
+                    fontSize: 'var(--text-xs)'
                   }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px', color: 'var(--text-muted)', fontSize: '0.72rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px', color: 'var(--text-muted)', fontSize: 'var(--text-2xs)' }}>
                       <span>Running workload and Git ({targetBranch})</span>
                       <span>CLI: <code>{drift.gitops_sync_command}</code></span>
                     </div>
@@ -417,14 +416,14 @@ export default function GitOpsDriftModal({ onClose, triggerToast = null, changeR
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
-          fontSize: '0.75rem',
+          fontSize: 'var(--text-2xs)',
           color: 'var(--text-muted)'
         }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
             <ShieldCheck size={14} color="var(--color-emerald-500)" />
             <span>ZELQORA only reads your repository. It never changes it.</span>
           </div>
-          <button className="btn btn-secondary" onClick={onClose} style={{ padding: '6px 14px', fontSize: '0.8rem' }}>
+          <button className="btn btn-secondary" onClick={onClose} style={{ padding: '6px 14px', fontSize: 'var(--text-xs)' }}>
             Close
           </button>
         </div>

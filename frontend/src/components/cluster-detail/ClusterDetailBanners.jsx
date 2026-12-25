@@ -97,7 +97,7 @@ export function ClusterDetailBanners({
 
       {healingLoading && (
         <div className="zq-banner zq-banner--info">
-          <Zap size={18} color="var(--color-blue-400)" className="spin" />
+          <Zap size={18} color="var(--color-cyan-400)" className="spin" />
           <span>
             Dispatching remediation to <strong>{cluster.name}</strong>...
           </span>
@@ -165,7 +165,7 @@ export function ClusterDetailBanners({
                         {sr.queued_action_id ? `• Queued (#${sr.queued_action_id})` : ''}
                       </span>
                     </div>
-                    <div style={{ color: 'var(--color-blue-300)' }}>
+                    <div style={{ color: 'var(--color-cyan-300)' }}>
                       <strong>Root Cause:</strong> {sr.root_cause}
                     </div>
                     <div style={{ color: 'var(--text-code)', fontFamily: 'var(--font-mono)', marginTop: 'var(--space-1)' }}>
@@ -182,7 +182,7 @@ export function ClusterDetailBanners({
       {latestRemediation && (
         <div className="zq-banner--subtle zq-between">
           <div className="zq-row" style={{ fontSize: 'var(--text-xs)' }}>
-            <Activity size={16} color="var(--color-sky-400)" />
+            <Activity size={16} color="var(--color-cyan-400)" />
             <div>
               <strong style={{ color: 'var(--text-primary)' }}>Latest fix:</strong>{' '}
               <span style={{ color: 'var(--status-offline-fg)', fontFamily: 'var(--font-mono)' }}>
@@ -301,8 +301,8 @@ export function ClusterDetailBanners({
                   marginTop: 'var(--space-3)',
                   padding: 'var(--space-2) var(--space-3)',
                   borderRadius: 'var(--radius-xs)',
-                  background: isOk ? 'rgba(var(--rgb-emerald-500), 0.15)' : 'rgba(var(--rgb-blue-500), 0.15)',
-                  color: isOk ? 'var(--color-emerald-300)' : 'var(--color-blue-300)',
+                  background: isOk ? 'rgba(var(--rgb-emerald-500), 0.15)' : 'rgba(var(--rgb-cyan-500), 0.15)',
+                  color: isOk ? 'var(--color-emerald-300)' : 'var(--color-cyan-300)',
                   fontSize: 'var(--text-xs)',
                   fontWeight: 600,
                 }}
@@ -326,7 +326,7 @@ export function ClusterDetailBanners({
                     marginBottom: '6px',
                   }}
                 >
-                  <Terminal size={14} color="var(--color-blue-400)" />
+                  <Terminal size={14} color="var(--color-cyan-400)" />
                   <span>{isManual ? 'Command to run:' : 'Run this instead:'}</span>
                 </div>
                 <div className="zq-code-row">
@@ -391,7 +391,7 @@ export function ClusterDetailBanners({
           </div>
           {/* Only the workload we know is affected: upstream/downstream services are not observed, so none are drawn. */}
           <div className="zq-row-wrap" style={{ fontSize: 'var(--text-sm)', fontWeight: 600 }}>
-            <span className="badge badge-critical">{affectedService} 🔴 (AFFECTED)</span>
+            <span className="badge badge-critical">{affectedService} (AFFECTED)</span>
           </div>
         </div>
       )}

@@ -92,8 +92,7 @@ export default function InteractiveDemoShowcase({ onClose }) {
       contentStyle={{
         background: 'var(--color-ink-950)',
         border: `1px solid ${current.highlightColor}`,
-        boxShadow: `0 0 50px rgba(${current.highlightRgb}, 0.2)`,
-        borderRadius: '24px',
+        borderRadius: 'var(--radius-lg)',
         padding: '0',
         overflow: 'hidden',
         transition: 'all 0.3s ease'
@@ -109,7 +108,7 @@ export default function InteractiveDemoShowcase({ onClose }) {
           <span className="badge" style={{ background: `rgba(${current.highlightRgb}, 0.133)`, color: current.highlightColor, border: `1px solid rgba(${current.highlightRgb}, 0.333)`, fontWeight: 700 }}>
             {current.badge}
           </span>
-          <span style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+          <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
             Interactive Feature Demo • Step {activeSlide + 1} of {slides.length}
           </span>
         </div>
@@ -118,22 +117,22 @@ export default function InteractiveDemoShowcase({ onClose }) {
 
         {/* Slide Body */}
         <div style={{ padding: '32px' }}>
-          <div style={{ fontSize: '0.85rem', fontWeight: 700, color: current.highlightColor, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '6px' }}>
+          <div style={{ fontSize: 'var(--text-sm)', fontWeight: 700, color: current.highlightColor, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '6px' }}>
             {current.tagline}
           </div>
-          <h2 style={{ fontSize: '1.6rem', fontWeight: 800, color: 'var(--color-white)', marginBottom: '14px' }}>
+          <h2 style={{ fontSize: 'var(--text-2xl)', fontWeight: 700, color: 'var(--color-white)', marginBottom: '14px' }}>
             {current.title}
           </h2>
-          <p style={{ fontSize: '0.95rem', color: 'var(--text-secondary)', lineHeight: '1.6', marginBottom: '24px' }}>
+          <p style={{ fontSize: 'var(--text-base)', color: 'var(--text-secondary)', lineHeight: '1.6', marginBottom: '24px' }}>
             {current.description}
           </p>
 
           {/* Interactive Feature Highlights */}
-          <div style={{ background: 'rgba(var(--rgb-white), 0.03)', border: '1px solid var(--border-color)', borderRadius: '14px', padding: '20px', marginBottom: '28px' }}>
-            <h4 style={{ fontSize: '0.9rem', color: 'var(--color-white)', marginBottom: '12px' }}>Key Capabilities:</h4>
+          <div style={{ background: 'rgba(var(--rgb-white), 0.03)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-lg)', padding: '20px', marginBottom: '28px' }}>
+            <h4 style={{ fontSize: 'var(--text-base)', color: 'var(--color-white)', marginBottom: '12px' }}>Key Capabilities:</h4>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
               {current.points.map((pt, i) => (
-                <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.88rem', color: 'var(--color-slate-50)' }}>
+                <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: 'var(--text-sm)', color: 'var(--color-slate-50)' }}>
                   <CheckCircle size={16} color={current.highlightColor} />
                   <span>{pt}</span>
                 </div>
@@ -180,7 +179,7 @@ export default function InteractiveDemoShowcase({ onClose }) {
               <button 
                 className="btn btn-primary" 
                 onClick={nextSlide}
-                style={{ background: `linear-gradient(135deg, ${current.highlightColor}, var(--color-blue-500))`, color: 'var(--color-white)', padding: '10px 18px' }}
+                style={{ padding: '10px 18px' }}
               >
                 <span>{activeSlide === slides.length - 1 ? 'Enter Dashboard' : 'Next Feature'}</span>
                 <ArrowRight size={16} />

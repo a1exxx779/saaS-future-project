@@ -98,8 +98,8 @@ export default function MfaEnrollment({ authToken, onDone, onCancel }: MfaEnroll
             userSelect: 'all',
             lineHeight: 1.6,
             background: 'rgba(var(--rgb-black), 0.3)',
-            borderRadius: '8px',
-            fontFamily: 'var(--font-mono, monospace)',
+            borderRadius: 'var(--radius-sm)',
+            fontFamily: 'var(--font-mono)',
           }}
         >
           {codesText}

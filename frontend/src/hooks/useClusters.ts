@@ -164,7 +164,7 @@ export function useClusters(token: string | null, triggerToast?: TriggerToast | 
             soundFx.playSuccess();
             if (triggerToastRef.current) {
               triggerToastRef.current(
-                `✅ Self-Heal Verified on ${where} (${payload.post_heal_pod_status || 'Healthy'})`,
+                `Self-Heal Verified on ${where} (${payload.post_heal_pod_status || 'Healthy'})`,
                 'success'
               );
             }
