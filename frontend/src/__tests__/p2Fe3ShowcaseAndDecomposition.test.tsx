@@ -100,7 +100,7 @@ describe('P2-FE3 — /showcase route, decomposed ClusterDetailModal, and TypeScr
   });
 
   it('shows the clusters on the 3D page, and nothing else', () => {
-    render(<ShowcasePage filteredClusters={[SAMPLE_CLUSTER]} searchQuery="" setSelectedCluster={vi.fn()} />);
+    render(<ShowcasePage filteredClusters={[SAMPLE_CLUSTER]} clusterCount={1} loaded searchQuery="" setSelectedCluster={vi.fn()} />);
     expect(screen.getByText('Your clusters')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
   });

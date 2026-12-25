@@ -428,8 +428,39 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
   test('Dedicated /showcase route shows the clusters in 3D', async ({ page }) => {
     await page.goto('/showcase');
     await ensureReady(page);
-    await expect(page.getByText('Your clusters')).toBeVisible();
-    await expect(page.getByRole('button', { name: '3D', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Your clusters' })).toBeVisible();
+    const picture = page.locator('.zq-map-stage canvas');
+    const name = (text) => page.locator('.zq-map-label', { hasText: text }).first();
+    await expect(name('Production US-East Primary')).toBeVisible();
+    // Drawn, not only started: the platform's edge has the colour of its health (amber). The names over it are hidden
+    // for the check, as they have that colour too.
+    const names = page.locator('.zq-map-labels');
+    await names.evaluate((el) => { el.style.display = 'none'; });
+    const shot = (await picture.screenshot()).toString('base64');
+    const amber = await page.evaluate(async (png) => {
+      const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
+      const canvas = new OffscreenCanvas(image.width, image.height);
+      const pen = canvas.getContext('2d');
+      pen.drawImage(image, 0, 0);
+      const { data } = pen.getImageData(0, 0, image.width, image.height);
+      let count = 0;
+      for (let k = 0; k < data.length; k += 4) if (data[k] > 180 && data[k + 1] > 100 && data[k + 2] < data[k] * 0.6) count++;
+      return count;
+    }, shot);
+    expect(amber).toBeGreaterThan(400);
+    await names.evaluate((el) => { el.style.display = ''; });
+
+    // A cluster opens from the list; what is in it is there as text, and in 3D.
+    await page.getByRole('button', { name: 'List', exact: true }).click();
+    await expect(picture).toHaveCount(0);
+    await page.getByRole('button', { name: 'Open Production US-East Primary', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Nodes (2)' })).toBeVisible();
+    await expect(page.getByRole('cell', { name: 'payment-processor-7b89f5d69-x92kl' })).toBeVisible();
+    await page.getByRole('button', { name: '3D', exact: true }).click();
+    await expect(name('payment-processor-7b89f5d69-x92kl')).toBeVisible();
+    await page.getByRole('button', { name: 'All clusters' }).click();
+    await expect(page.getByRole('heading', { name: 'Your clusters' })).toBeVisible();
+    await expect(name('Production US-East Primary')).toBeVisible();
   });
 
   test('Dedicated /organization route shows the organization with its authenticated member', async ({ page }) => {

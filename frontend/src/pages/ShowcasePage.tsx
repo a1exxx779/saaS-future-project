@@ -1,12 +1,27 @@
-import FleetUniverseOrbit from '../components/FleetUniverseOrbit';
-import type { ClusterSummary } from '../types/api';
+import { Link } from 'react-router-dom';
+import FleetMap from '../components/FleetMap';
+import type { FleetCluster } from '../hooks/useClusters';
+import '../styles/fleet-map.css';
 
 export interface ShowcasePageProps {
-  filteredClusters: ClusterSummary[];
+  filteredClusters: FleetCluster[];
+  /** All of them, with or without a search. */
+  clusterCount: number;
+  /** The clusters were loaded at least once. */
+  loaded: boolean;
   searchQuery: string;
-  setSelectedCluster: (cluster: ClusterSummary | null) => void;
+  setSelectedCluster: (cluster: FleetCluster) => void;
 }
 
-export default function ShowcasePage({ filteredClusters, searchQuery, setSelectedCluster }: ShowcasePageProps) {
-  return <FleetUniverseOrbit clusters={filteredClusters} searchQuery={searchQuery} onSelectCluster={setSelectedCluster} />;
+/** The 3D view: optional, and loaded only when it is opened. */
+export default function ShowcasePage({ filteredClusters, clusterCount, loaded, searchQuery, setSelectedCluster }: ShowcasePageProps) {
+  if (filteredClusters.length > 0) return <FleetMap clusters={filteredClusters} onSelectCluster={setSelectedCluster} />;
+  return (
+    <section className="zq-page-card" aria-labelledby="fleet-map-title">
+      <h2 id="fleet-map-title" className="zq-page-title">Your clusters</h2>
+      {clusterCount > 0 ? <p className="zq-section-note">No cluster matches “{searchQuery.trim()}”.</p>
+        : loaded ? <p className="zq-section-note">There is no cluster yet. The <Link to="/">Overview</Link> has the first steps.</p>
+          : <p className="zq-section-note" role="status">Loading the clusters…</p>}
+    </section>
+  );
 }
