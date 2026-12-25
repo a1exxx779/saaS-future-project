@@ -266,11 +266,26 @@ describe('App', () => {
       localStorage.removeItem('zelqora_hide_splash');
       serve({ 'POST /api/v1/auth/login': () => json(SESSION) });
       mount();
-      expect(screen.queryByRole('button', { name: /Open the dashboard/i })).toBeNull();
+      expect(screen.queryByRole('dialog', { name: 'Product tour' })).toBeNull();
       signInWithPassword();
       // The tour's code loads on demand, which can take a second when every test file runs at once on a busy computer.
-      expect(await screen.findByRole('button', { name: /Open the dashboard/i }, { timeout: 4000 })).toBeInTheDocument();
+      expect(await screen.findByRole('dialog', { name: 'Product tour' }, { timeout: 4000 })).toBeInTheDocument();
     });
+  });
+
+  it('adds the demo cluster from the overview of a new organization, and keeps the focus on the page', async () => {
+    signIn();
+    let sent;
+    serve({
+      'GET /api/v1/clusters?limit=500': () => json([]),
+      'POST /api/v1/clusters': (_url, init) => { sent = JSON.parse(init.body); return json({ cluster_id: 'demo-1', ...sent, overall_status: 'Healthy' }); },
+    });
+    mount('/');
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a demo cluster' }));
+    expect(await screen.findByText('Demo cluster added.')).toBeInTheDocument();
+    expect(sent).toMatchObject({ is_mock: true, connection_mode: 'mock' });
+    expect(await screen.findByText(/This is a demo: everything in it is made up/)).toBeInTheDocument();
+    expect(screen.getByRole('main')).toHaveFocus();
   });
 
   it('opens an email link in a dialog for someone who is signed in', async () => {

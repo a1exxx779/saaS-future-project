@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { Server, Sparkles, CheckCircle, AlertCircle, RefreshCw, Terminal, Shield, Copy, Check } from 'lucide-react';
+import { Server, Sparkles, FlaskConical, CheckCircle, AlertCircle, RefreshCw, Terminal, Shield, Copy, Check } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 import Modal from './Modal';
 import { apiFetch } from '../api/client';
+import { DEMO_CLUSTER } from '../hooks/useClusters';
 import useSystemStatus from '../hooks/useSystemStatus';
 import {
   agentChartVersion,
@@ -155,7 +156,7 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
     e.preventDefault();
     const isMockMode = activeTab === 'demo';
     const isAgentMode = activeTab === 'agent';
-    const finalName = name.trim() || (isMockMode ? 'Demo Sandbox Cluster' : '');
+    const finalName = name.trim() || (isMockMode ? DEMO_CLUSTER.name : '');
     
     if (!finalName) {
       setSubmitError('Cluster Display Name is required.');
@@ -165,13 +166,12 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
     setSubmitError(null);
     setIsSubmitting(true);
 
-    const connectionMode = isMockMode ? 'mock' : isAgentMode ? 'agent-push' : 'direct';
-    const payload = {
+    const payload = isMockMode ? { ...DEMO_CLUSTER, name: finalName } : {
       name: finalName,
-      provider: isMockMode ? 'Kubernetes Sandbox' : provider,
-      kubeconfig_content: isMockMode ? '' : isAgentMode ? 'agent-push' : kubeconfigContent,
-      is_mock: isMockMode,
-      connection_mode: connectionMode,
+      provider,
+      kubeconfig_content: isAgentMode ? 'agent-push' : kubeconfigContent,
+      is_mock: false,
+      connection_mode: isAgentMode ? 'agent-push' : 'direct',
     };
 
     try {
@@ -401,91 +401,29 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
       ) : (
         <>
 
-        {/* Mode Selector Tabs */}
-        <div style={{
-          display: 'grid',
-          gridTemplateColumns: kubeconfigClusters ? '1fr 1fr 1fr' : '1fr 1fr',
-          gap: '8px',
-          background: 'rgba(var(--rgb-slate-900), 0.6)',
-          padding: '6px',
-          borderRadius: 'var(--radius-sm)',
-          border: '1px solid var(--border-color)',
-          marginBottom: '20px'
-        }}>
-          {kubeconfigClusters && (
-          <button
-            type="button"
-            onClick={() => { setActiveTab('direct'); setValidationResult(null); setSubmitError(null); }}
-            style={{
-              background: activeTab === 'direct' ? 'rgba(var(--rgb-cyan-500), 0.25)' : 'transparent',
-              border: activeTab === 'direct' ? '1px solid var(--accent-cyan)' : '1px solid transparent',
-              color: activeTab === 'direct' ? 'var(--color-white)' : 'var(--text-muted)',
-              padding: '10px 14px',
-              borderRadius: 'var(--radius-sm)',
-              cursor: 'pointer',
-              fontWeight: 600,
-              fontSize: 'var(--text-sm)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '6px'
-            }}
-          >
-            <Shield size={16} color={activeTab === 'direct' ? 'var(--accent-cyan)' : 'var(--text-muted)'} />
-            <span>Direct Kubeconfig</span>
-          </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => { setActiveTab('agent'); setValidationResult(null); setSubmitError(null); }}
-            style={{
-              background: activeTab === 'agent' ? 'rgba(var(--rgb-purple-500), 0.25)' : 'transparent',
-              border: activeTab === 'agent' ? '1px solid var(--accent-purple)' : '1px solid transparent',
-              color: activeTab === 'agent' ? 'var(--color-white)' : 'var(--text-muted)',
-              padding: '10px 14px',
-              borderRadius: 'var(--radius-sm)',
-              cursor: 'pointer',
-              fontWeight: 600,
-              fontSize: 'var(--text-sm)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '6px'
-            }}
-          >
-            <Terminal size={16} color={activeTab === 'agent' ? 'var(--accent-purple)' : 'var(--text-muted)'} />
-            <span>Outbound Agent</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab('demo');
-              setValidationResult(null);
-              setSubmitError(null);
-              if (!name.trim()) {
-                setName('Demo Sandbox Cluster');
-              }
-            }}
-            style={{
-              background: activeTab === 'demo' ? 'rgba(var(--rgb-green-500), 0.25)' : 'transparent',
-              border: activeTab === 'demo' ? '1px solid var(--accent-green)' : '1px solid transparent',
-              color: activeTab === 'demo' ? 'var(--color-white)' : 'var(--text-muted)',
-              padding: '10px 14px',
-              borderRadius: 'var(--radius-sm)',
-              cursor: 'pointer',
-              fontWeight: 600,
-              fontSize: 'var(--text-sm)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '6px'
-            }}
-          >
-            <Sparkles size={16} color={activeTab === 'demo' ? 'var(--accent-green)' : 'var(--text-muted)'} />
-            <span>Demo Sandbox</span>
-          </button>
+        {/* How to connect */}
+        <div className="zq-choices" role="group" aria-label="How to connect">
+          {[
+            ...(kubeconfigClusters ? [{ id: 'direct', label: 'Direct Kubeconfig', icon: Shield }] : []),
+            { id: 'agent', label: 'Outbound Agent', icon: Terminal },
+            { id: 'demo', label: 'Demo Sandbox', icon: FlaskConical },
+          ].map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              type="button"
+              className="zq-choice"
+              aria-pressed={activeTab === id}
+              onClick={() => {
+                setActiveTab(id);
+                setValidationResult(null);
+                setSubmitError(null);
+                if (id === 'demo' && !name.trim()) setName(DEMO_CLUSTER.name);
+              }}
+            >
+              <Icon size={16} aria-hidden="true" />
+              <span>{label}</span>
+            </button>
+          ))}
         </div>
 
         {/* Contexts found on this machine */}
@@ -717,21 +655,9 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
 
           {/* TAB 3: Demo Sandbox */}
           {activeTab === 'demo' && (
-            <div style={{
-              background: 'rgba(var(--rgb-green-500), 0.08)',
-              border: '1px solid rgba(var(--rgb-green-500), 0.3)',
-              borderRadius: 'var(--radius-sm)',
-              padding: '14px',
-              marginBottom: '16px'
-            }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--accent-green)', fontWeight: 700, fontSize: 'var(--text-sm)', marginBottom: '6px' }}>
-                <Sparkles size={18} />
-                <span>A simulated cluster</span>
-              </div>
-              <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-                Adds a made-up cluster with failing pods, so you can try the diagnosis and the fixes. It needs no real cluster.
-              </p>
-            </div>
+            <p className="zq-demo-note">
+              Adds a made-up, healthy cluster, to see how the pages look with data in them. It needs no real cluster.
+            </p>
           )}
 
           {/* Submit Error Banner */}

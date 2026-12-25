@@ -9,7 +9,7 @@ import AppDialogs from './components/AppDialogs';
 import AuthModal from './components/AuthModal';
 import Entrance, { EntrancePanel } from './components/Entrance';
 import { hasOpenModal } from './components/Modal';
-import { useClusters } from './hooks/useClusters';
+import { DEMO_CLUSTER, useClusters } from './hooks/useClusters';
 import type { FleetCluster } from './hooks/useClusters';
 import { useAlerts } from './hooks/useAlerts';
 import { useDialogs } from './hooks/useDialogs';
@@ -158,6 +158,10 @@ export default function App() {
       setSelectedCluster={setSelectedCluster}
       onNavigate={(page) => navigateToTab(page)}
       onConnectCluster={() => dialogs.open('addCluster')}
+      onAddDemo={async () => {
+        const { success } = await handleAddCluster(DEMO_CLUSTER);
+        if (success) mainRef.current?.focus({ preventScroll: true }); // the button that had the focus is gone
+      }}
       onOpenDocs={() => dialogs.open('docs')}
     />
   );

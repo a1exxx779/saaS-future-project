@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Users,
   UserPlus,
@@ -58,6 +58,16 @@ export default function OrgAdminPage({ user, triggerToast, onImported, onDeleted
     },
     [triggerToast]
   );
+
+  // "Invite a colleague" on the overview leads here: to the form, once what is above it has loaded, and only the first time.
+  const inviteEmailRef = useRef(null);
+  const inviteShown = useRef(false);
+  useEffect(() => {
+    if (loading || inviteShown.current || window.location.hash !== '#invite') return;
+    inviteShown.current = true;
+    document.getElementById('invite')?.scrollIntoView?.({ block: 'start' });
+    inviteEmailRef.current?.focus({ preventScroll: true });
+  }, [loading]);
 
   const handleCopy = (key, text) => {
     navigator.clipboard?.writeText(text).catch(() => {});
@@ -497,7 +507,7 @@ export default function OrgAdminPage({ user, triggerToast, onImported, onDeleted
       </div>
 
       {/* 2. Invitations Manager */}
-      <div className="zq-page-card">
+      <div id="invite" className="zq-page-card">
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '14px' }}>
           <UserPlus size={18} color="var(--color-emerald-500)" />
           <h3 style={{ fontSize: 'var(--text-lg)', margin: 0 }}>Invitations ({invites.length})</h3>
@@ -508,8 +518,10 @@ export default function OrgAdminPage({ user, triggerToast, onImported, onDeleted
           style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr auto', gap: '10px', alignItems: 'end', marginBottom: '16px' }}
         >
           <div>
-            <label className="form-label">Target Email (optional)</label>
+            <label htmlFor="orgadmin-invite-email" className="form-label">Target Email (optional)</label>
             <input
+              id="orgadmin-invite-email"
+              ref={inviteEmailRef}
               type="email"
               className="form-input"
               placeholder="teammate@company.com"

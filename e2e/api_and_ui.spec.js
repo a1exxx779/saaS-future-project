@@ -220,17 +220,37 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
   // ---------------------------------------------------------------------------
   // 2. FRONTEND GLOBAL SURFACES & MODALS
   // ---------------------------------------------------------------------------
-  test('Welcome Splash Tour renders with its slogan', async ({ page }) => {
-    // Clear the hide_splash override to test splash
+  test('The product tour points at the real screen, and is remembered as seen', async ({ page }) => {
+    // Clear the flag that skips the tour.
     await page.addInitScript(() => localStorage.removeItem('zelqora_hide_splash'));
     await page.goto('/');
-    await expect(page.getByText('Welcome to ZELQORA')).toBeVisible({ timeout: 5000 });
-    await expect(page.getByText(/From pod crashes to reviewed, automated fixes/i)).toBeVisible();
-    
-    // Dismiss splash tour via its button
-    const enterBtn = page.getByRole('button', { name: /Open the dashboard/i });
-    await enterBtn.click();
+    const tour = page.getByRole('dialog', { name: 'Product tour' });
+    await expect(tour.getByRole('heading', { name: 'Start on the Overview' })).toBeVisible();
+    for (const [title, place] of [
+      ['Incidents', '#app-sidebar a[href="/incidents"]'],
+      ['Approvals', '#app-sidebar a[href="/approvals"]'],
+      ['Search', '.header-search-bar'],
+      ['Copilot', '#copilot-button'],
+      ['More', '.header-more-btn'],
+    ]) {
+      await tour.getByRole('button', { name: 'Next' }).click();
+      await expect(tour.getByRole('heading', { name: title, exact: true })).toBeVisible();
+      // The lit part is around the element it talks about, and the card doesn't cover it.
+      await expect(async () => {
+        const [lit, card, real] = await Promise.all(['.zq-tour-light', '.zq-tour-card', place].map((s) => page.locator(s).boundingBox()));
+        expect(lit.x).toBeLessThanOrEqual(real.x);
+        expect(lit.x + lit.width).toBeGreaterThanOrEqual(real.x + real.width);
+        expect(lit.y).toBeLessThanOrEqual(real.y);
+        expect(lit.y + lit.height).toBeGreaterThanOrEqual(real.y + real.height);
+        const apart = card.x >= real.x + real.width || card.x + card.width <= real.x || card.y >= real.y + real.height || card.y + card.height <= real.y;
+        expect(apart).toBe(true);
+      }).toPass({ timeout: 5000 });
+    }
+    await tour.getByRole('button', { name: 'Done' }).click();
+    await expect(tour).toHaveCount(0);
+    await expect(page.locator('.zq-tour-light')).toHaveCount(0);
     await expect(page.getByText('Fleet health')).toBeVisible();
+    expect(await page.evaluate(() => localStorage.getItem('zelqora_hide_splash'))).toBe('true');
   });
 
   test('Frontend dashboard renders logo and fleet figures', async ({ page }) => {

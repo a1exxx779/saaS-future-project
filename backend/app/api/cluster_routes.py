@@ -381,6 +381,7 @@ def register_cluster(
     overview.agent_token = raw_token
     overview.token_prefix = token_prefix
     overview.connection_mode = conn_mode
+    overview.is_mock = new_cluster.is_mock
 
     # Demo clusters keep this overview; a kubeconfig cluster shows it until the worker's next collection. (Agent
     # clusters wait for their agent's first push.) The agent token is never stored with it.

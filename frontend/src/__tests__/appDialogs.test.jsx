@@ -26,7 +26,7 @@ vi.mock('../components/AddClusterModal', () => ({ default: stub('AddClusterModal
 vi.mock('../components/SecurityAuditModal', () => ({ default: stub('SecurityAuditModal') }));
 vi.mock('../components/TerminalModal', () => ({ default: stub('TerminalModal') }));
 vi.mock('../components/DocsModal', () => ({ default: stub('DocsModal') }));
-vi.mock('../components/SplashScreenModal', () => ({ default: stub('SplashScreenModal') }));
+vi.mock('../components/ProductTour', () => ({ default: stub('ProductTour') }));
 
 import AppDialogs from '../components/AppDialogs';
 import { useDialogs } from '../hooks/useDialogs';
@@ -110,14 +110,16 @@ describe('AppDialogs', () => {
     expect(dialog('AddClusterModal')).not.toBeNull();
   });
 
-  it('goes from the tour to the docs, and back', async () => {
+  it('starts with the tour on a first visit, which can open the docs', async () => {
     localStorage.removeItem('zelqora_hide_splash');
     render(<Harness handlers={handlers()} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'SplashScreenModal.onOpenDocs' }));
-    expect(dialog('SplashScreenModal')).toBeNull();
-    fireEvent.click(await screen.findByRole('button', { name: 'DocsModal.onClose' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'SplashScreenModal.onClose' }));
-    expect(dialog('SplashScreenModal')).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: 'ProductTour.onOpenDocs' }));
+    expect(await screen.findByRole('region', { name: 'DocsModal' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'ProductTour.onClose' }));
+    expect(dialog('ProductTour')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'DocsModal.onClose' }));
+    expect(dialog('DocsModal')).toBeNull();
+    expect(dialog('ProductTour')).toBeNull();
   });
 
   it("shows the selected cluster's live copy, and closes it", async () => {

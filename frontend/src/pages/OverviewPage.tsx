@@ -1,6 +1,6 @@
-import { BookOpen, Plus } from 'lucide-react';
 import AttentionPanel from '../components/AttentionPanel';
 import ClusterStates from '../components/ClusterStates';
+import FirstSteps, { canConnectClusters } from '../components/FirstSteps';
 import FleetSummaryBanner from '../components/FleetSummaryBanner';
 import HealthMatrix from '../components/HealthMatrix';
 import type { FleetCluster } from '../hooks/useClusters';
@@ -20,16 +20,19 @@ export interface OverviewPageProps {
   setSelectedCluster: (cluster: FleetCluster) => void;
   onNavigate: (page: TabId) => void;
   onConnectCluster: () => void;
+  /** Adds the made-up cluster to try the app with. */
+  onAddDemo: () => Promise<void>;
   onOpenDocs: () => void;
 }
 
 /** What needs attention, then the state of the fleet and how fresh it is. A panel shows only when it has something to say. */
 export default function OverviewPage({
-  user, clusters, filteredClusters, searchQuery, loadedAt, loadError, onRetry, setSelectedCluster, onNavigate, onConnectCluster, onOpenDocs,
+  user, clusters, filteredClusters, searchQuery, loadedAt, loadError, onRetry, setSelectedCluster, onNavigate, onConnectCluster, onAddDemo, onOpenDocs,
 }: OverviewPageProps) {
   if (!user) return <div className="zq-page-card"><p className="zq-section-note">Sign in to see your clusters.</p></div>;
 
   const known = loadedAt !== null || clusters.length > 0;
+  const onlyDemo = clusters.length > 0 && clusters.every((c) => c.is_mock);
   return (
     <div className="zq-stack-lg">
       {loadError && (
@@ -42,9 +45,15 @@ export default function OverviewPage({
         </div>
       )}
       {!known ? !loadError && <p className="zq-section-note" role="status">Loading the clusters…</p>
-        : clusters.length === 0 ? <NoClusters user={user} onConnectCluster={onConnectCluster} onOpenDocs={onOpenDocs} />
+        : clusters.length === 0 ? <FirstSteps user={user} onConnectCluster={onConnectCluster} onAddDemo={onAddDemo} onOpenDocs={onOpenDocs} />
           : (
             <>
+              {onlyDemo && (
+                <div className="zq-demo-note zq-demo-bar">
+                  <span>This is a demo: everything in it is made up.</span>
+                  {canConnectClusters(user) && <button type="button" className="btn btn-secondary" onClick={onConnectCluster}>Connect a real cluster</button>}
+                </div>
+              )}
               <AttentionPanel
                 clusters={filteredClusters}
                 clusterCount={clusters.length}
@@ -58,22 +67,5 @@ export default function OverviewPage({
             </>
           )}
     </div>
-  );
-}
-
-function NoClusters({ user, onConnectCluster, onOpenDocs }: Pick<OverviewPageProps, 'onConnectCluster' | 'onOpenDocs'> & { user: UserResponse }) {
-  const canConnect = ['admin', 'operator'].includes(String(user.role || '').toLowerCase());
-  return (
-    <section className="zq-page-card" aria-labelledby="no-clusters-title">
-      <h2 id="no-clusters-title" className="zq-page-title">No cluster is connected yet</h2>
-      <p className="zq-section-note">
-        Once a cluster reports, this page shows what needs attention, the state of the fleet and how fresh the data is.
-        {!canConnect && ' An operator or admin of your organization can connect one.'}
-      </p>
-      <div className="zq-overview-start">
-        {canConnect && <button type="button" className="btn btn-primary" onClick={onConnectCluster}><Plus size={16} aria-hidden="true" /> Connect a cluster</button>}
-        <button type="button" className="btn btn-secondary" onClick={onOpenDocs}><BookOpen size={16} aria-hidden="true" /> Open the setup guide</button>
-      </div>
-    </section>
   );
 }

@@ -1,6 +1,7 @@
 @import './styles/fonts.css';
 @import './styles/tokens.css';
 @import './styles/entrance.css';
+@import './styles/first-steps.css';
 
 * {
   box-sizing: border-box;

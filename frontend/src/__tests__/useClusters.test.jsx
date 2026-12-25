@@ -272,6 +272,31 @@ describe('useClusters', () => {
       expect(result.current.clusters).toHaveLength(3);
     });
 
+    it('lists a new cluster once when the live stream announces it before the answer arrives', async () => {
+      const { result } = await mountWithStream();
+      const added = { cluster_id: 'c-new', name: 'new' };
+      let answer;
+      serve({ 'POST /api/v1/clusters': () => new Promise((resolve) => { answer = resolve; }) });
+      let adding;
+      act(() => { adding = result.current.handleAddCluster({ name: 'new' }); });
+      await act(async () => { latestStream().emit({ event: 'CLUSTER_CREATED', cluster_data: added }); });
+      expect(result.current.clusters).toHaveLength(3);
+      await act(async () => { answer(json(added)); await adding; });
+      expect(result.current.clusters.filter((c) => c.cluster_id === 'c-new')).toHaveLength(1);
+      expect(result.current.clusters).toHaveLength(3);
+    });
+
+    it.each([
+      [{ is_mock: true, connection_mode: 'mock' }, 'Demo cluster added.'],
+      [{ connection_mode: 'agent-push' }, 'Cluster added. It shows data once its agent reports.'],
+      [{ connection_mode: 'direct' }, 'Cluster connected.'],
+    ])('says what was added: %o', async (kind, message) => {
+      const { result, toast } = await mountWithStream();
+      serve({ 'POST /api/v1/clusters': json({ cluster_id: 'c-new', name: 'new' }) });
+      await act(async () => { await result.current.handleAddCluster({ name: 'new', ...kind }); });
+      expect(toast).toHaveBeenLastCalledWith(message, 'success');
+    });
+
     it('reports a registration that could not reach the server', async () => {
       vi.spyOn(console, 'error').mockImplementation(() => {});
       const { result, toast } = await mountWithStream();

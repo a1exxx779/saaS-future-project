@@ -5,7 +5,7 @@ import { soundFx } from '../utils/audioFx';
 import Header from '../components/Header';
 import SecurityAuditModal from '../components/SecurityAuditModal';
 import DocsModal from '../components/DocsModal';
-import SplashScreenModal from '../components/SplashScreenModal';
+import ProductTour from '../components/ProductTour';
 
 vi.mock('../api/client', () => ({
   apiFetch: vi.fn(),
@@ -113,7 +113,7 @@ describe('migrated modals accessible dialog behavior', () => {
   it.each([
     ['SecurityAuditModal', (onClose) => <SecurityAuditModal clusterCount={1} onClose={onClose} />, /100 \/ 100/i],
     ['DocsModal', (onClose) => <DocsModal onClose={onClose} />, /^Setup guide$/],
-    ['SplashScreenModal', (onClose) => <SplashScreenModal onClose={onClose} onOpenDocs={vi.fn()} />, /Welcome to ZELQORA/i],
+    ['ProductTour', (onClose) => <ProductTour onClose={onClose} onOpenDocs={vi.fn()} />, 'Start on the Overview'],
   ])('%s renders role="dialog", aria-modal="true", and dismisses on Escape', async (_name, renderModal, readyText) => {
     const onClose = vi.fn();
     render(renderModal(onClose));
