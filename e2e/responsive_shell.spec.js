@@ -18,6 +18,12 @@ test.beforeAll(async ({ request }) => {
   const data = await login.json();
   token = data.access_token;
   user = JSON.stringify(data.user);
+
+  // The fleet banner shows once there is a cluster. A demo one doesn't count towards the plan's limit.
+  const headers = { Authorization: `Bearer ${token}` };
+  if ((await (await request.get(`${API}/api/v1/clusters`, { headers })).json()).length === 0) {
+    expect((await request.post(`${API}/api/v1/clusters`, { headers, data: { name: 'E2E demo', is_mock: true } })).status()).toBe(200);
+  }
 });
 
 test.beforeEach(async ({ page }) => {
@@ -140,6 +146,7 @@ test.describe('desktop', () => {
 
   test('the fleet banner is one row', async ({ page }) => {
     await page.goto('/');
+    await expect(page.locator('.stats-banner')).toBeVisible();
     const tops = await page.locator('.stats-banner .stat-card').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
     expect(tops).toHaveLength(5);
     expect(new Set(tops).size).toBe(1);

@@ -6,7 +6,6 @@ import Sidebar from './components/Sidebar';
 import Header from './components/Header';
 import AiChatWindow from './components/AiChatWindow';
 import AppDialogs from './components/AppDialogs';
-import FleetSummaryBanner from './components/FleetSummaryBanner';
 import { hasOpenModal } from './components/Modal';
 import { useClusters } from './hooks/useClusters';
 import type { FleetCluster } from './hooks/useClusters';
@@ -80,6 +79,8 @@ export default function App() {
   const navCounts = useNavCounts(user?.id, activeTab);
   const {
     clusters,
+    loadedAt,
+    loadError,
     fetchClusters,
     handleAddCluster,
     handleDeleteCluster,
@@ -130,11 +131,17 @@ export default function App() {
 
   const overviewElement = (
     <OverviewPage
-      filteredClusters={filteredClusters}
+      user={user}
       clusters={clusters}
+      filteredClusters={filteredClusters}
       searchQuery={searchQuery}
+      loadedAt={loadedAt}
+      loadError={loadError}
+      onRetry={fetchClusters}
       setSelectedCluster={setSelectedCluster}
-      onOpenIncidents={() => navigateToTab('incidents')}
+      onNavigate={(page) => navigateToTab(page)}
+      onConnectCluster={() => dialogs.open('addCluster')}
+      onOpenDocs={() => dialogs.open('docs')}
     />
   );
   const pages: Record<TabId, ReactElement> = {
@@ -248,13 +255,6 @@ export default function App() {
             <Activity size={18} color={toast.type === 'error' ? 'var(--color-white)' : 'var(--accent-cyan)'} aria-hidden="true" />
             {toast.msg}
           </div>
-        )}
-
-        {activeTab === 'overview' && (
-          <FleetSummaryBanner
-            clusters={clusters}
-            onNavigate={(page) => navigateToTab(page)}
-          />
         )}
 
         <Suspense fallback={<RouteFallback />}>

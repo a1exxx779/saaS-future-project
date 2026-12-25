@@ -96,6 +96,20 @@ export const FAQ_DATA: FaqEntry[] = [
     ],
   },
   {
+    id: 'overview-attention',
+    category: 'getting-started',
+    question: 'What does “Needs attention” on the Overview show?',
+    tags: ['overview', 'attention', 'urgent', 'dashboard', 'first', 'freshness'],
+    answer:
+      'Everything that needs somebody, the most urgent first. A failing pod, its open incident and the fix proposed for it are one entry.',
+    bulletPoints: [
+      '**First:** fixes that wait for approval, then critical problems, clusters without current data, and warnings.',
+      '**Clusters too:** one that stopped reporting, never reported, or has a node that isn’t ready is listed as well.',
+      '**“Nothing right now”** appears only when every list loaded and every cluster is healthy.',
+      '**How fresh it is:** each cluster below shows when it last reported.',
+    ],
+  },
+  {
     id: 'command-palette',
     category: 'getting-started',
     question: 'What is the fastest way to a page or a cluster?',
@@ -120,6 +134,7 @@ export const FAQ_DATA: FaqEntry[] = [
       '**Warning (amber):** 1 to 3 failing pods, or no report for more than 45 seconds.',
       '**Critical (red):** 4 or more failing pods.',
       '**Offline (grey):** no report for 90 seconds or more.',
+      '**No report yet (grey, on the Overview):** the cluster was added, but its agent has never reported.',
     ],
     tip: 'A node that isn’t ready shows in the cluster’s node count and on the Nodes page. By itself it doesn’t change the color, but the Overview’s summary counts the cluster as critical.',
   },

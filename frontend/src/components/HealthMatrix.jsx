@@ -3,61 +3,39 @@ import { useFleetList } from '../hooks/useFleetList';
 import { FleetListNotice } from './FleetListParts';
 import { isMeasured } from '../utils/usage';
 
-/** @param {{ clusterCount: number }} props */
+/**
+ * The namespaces that use the most CPU. Without a measurement there is no panel, only how to get one.
+ * @param {{ clusterCount: number }} props
+ */
 export default function HealthMatrix({ clusterCount }) {
   // Highest first. Only what metrics-server measured: a namespace it didn't measure has no figure to rank.
   const list = useFleetList('namespaces', { clusterCount, pageSize: 4, sort: 'cpu' });
-  const consumerList = (list.items || [])
-    .filter(ns => isMeasured(ns.cpu_usage_cores))
-    .map(ns => {
-      const used = Number(ns.cpu_usage_cores);
-      const requested = Number(ns.cpu_request_cores) || 0;
-      return {
-        name: `${ns.namespace}-workloads`,
-        cluster: ns.cluster_name,
-        usage: requested > 0 ? Math.min(100, Math.round((used / requested) * 100)) : 0,
-        value: requested > 0 ? `${used} / ${requested} Cores` : `${used} Cores (no request)`,
-        color: 'var(--accent-purple-text)'
-      };
-    });
+  const measured = (list.items || []).filter((ns) => isMeasured(ns.cpu_usage_cores));
 
+  if (list.items && !list.error && measured.length === 0) {
+    return <p className="zq-section-note">CPU use isn’t measured yet. It comes from metrics-server: install it in a cluster to see it here.</p>;
+  }
   return (
-    <div className="analytics-card">
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
-        <h4 style={{ fontSize: 'var(--text-base)', fontWeight: 700, color: 'var(--color-white)' }}>
-          Namespaces using the most CPU
-        </h4>
-      </div>
-
+    <section className="zq-page-card" aria-labelledby="cpu-title">
+      <h2 id="cpu-title" className="zq-page-title">Namespaces using the most CPU</h2>
       <FleetListNotice list={list} name="CPU usage" />
-      {!list.items ? null : consumerList.length === 0 ? (
-        <div style={{ padding: '30px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>
-          No measured CPU usage yet. Usage comes from metrics-server: install it in a cluster to see this.
-        </div>
-      ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-          {consumerList.map((c, i) => (
-            <div key={i}>
+      <ul className="zq-usage-list">
+        {measured.map((ns) => {
+          const used = Number(ns.cpu_usage_cores);
+          const requested = Number(ns.cpu_request_cores) || 0;
+          return (
+            <li key={`${ns.cluster_id}/${ns.namespace}`}>
               <div className="zq-name-value zq-usage-row">
-                <span style={{ fontWeight: 600, color: 'var(--color-slate-50)' }}>{c.name} <span className="zq-text-muted">({c.cluster})</span></span>
-                <span style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>{c.value}</span>
+                <span><strong>{ns.namespace}</strong> <span className="zq-text-muted">on {ns.cluster_name}</span></span>
+                <span className="zq-text-secondary">{requested > 0 ? `${used} of ${requested} requested cores` : `${used} cores, none requested`}</span>
               </div>
-              <div className="progress-bar-bg" style={{ height: '6px', background: 'rgba(var(--rgb-white), 0.06)', borderRadius: '3px', overflow: 'hidden' }}>
-                <div 
-                  className="progress-bar-fill"
-                  style={{
-                    width: `${c.usage}%`,
-                    background: c.color,
-                    height: '100%',
-                    borderRadius: '3px',
-                    transition: 'width 0.8s ease'
-                  }}
-                />
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
+              {requested > 0 && (
+                <svg className="zq-bar" aria-hidden="true"><rect width={`${Math.min(100, Math.round((used / requested) * 100))}%`} height="100%" /></svg>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }
