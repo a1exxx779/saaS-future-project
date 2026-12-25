@@ -121,6 +121,26 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
     await expect(page).toHaveURL(/\/incidents\?incident=/);
   });
 
+  test('the 3D view has a list with the same content, by keyboard and on a 320 px phone', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto('/showcase');
+    await expect(page.locator('.zq-map-stage canvas')).toBeVisible();
+    const tooWide = () => page.evaluate(() => [...document.querySelectorAll('.main-content *')]
+      .filter((el) => !el.closest('.zq-map-labels') && el.getBoundingClientRect().right > window.innerWidth).map((el) => el.className));
+    expect(await tooWide()).toEqual([]);
+    await expectNoViolations(page);
+    await page.getByRole('button', { name: 'List', exact: true }).focus();
+    await page.keyboard.press('Enter');
+    await page.getByRole('button', { name: 'Open Accessibility Check Cluster' }).focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('heading', { name: 'Accessibility Check Cluster' })).toBeFocused();
+    await expect(page.getByRole('heading', { name: 'Failing pods (1)' })).toBeVisible();
+    expect(await tooWide()).toEqual([]);
+    await expectNoViolations(page);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('heading', { name: 'Your clusters' })).toBeVisible();
+  });
+
   test('the Overview fits a 320 px phone', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 });
     await page.goto('/');

@@ -10,7 +10,7 @@ import { resolve } from 'node:path';
 import { clusterHealth } from '../utils/clusterHealth';
 import FleetCompactTable from '../components/FleetCompactTable';
 import FleetHoneycombHeatmap from '../components/FleetHoneycombHeatmap';
-import FleetUniverseOrbit from '../components/FleetUniverseOrbit';
+import FleetMap from '../components/FleetMap';
 
 const cluster = (name, overall_status, problematic_pods_count) => ({
   cluster_id: name, name, provider: 'AWS EKS', overall_status, problematic_pods_count,
@@ -40,7 +40,7 @@ describe('a cluster with 3 failing pods', () => {
   it.each([
     ['table', FleetCompactTable],
     ['heatmap', FleetHoneycombHeatmap],
-    ['orbit', FleetUniverseOrbit],
+    ['3D view', FleetMap],
   ])('counts as a warning, not as critical, in the %s', (_, View) => {
     render(<View clusters={fleet} onSelectCluster={() => {}} />);
     const text = document.body.textContent;

@@ -108,6 +108,9 @@ export interface PodIssue {
   pod_template_hash?: string | null;
   message?: string | null;
   last_reason?: string | null;
+  /** The controller that owns the pod (Deployment, StatefulSet, …; '' for none). Older agents don't report it. */
+  owner_kind?: string | null;
+  owner_name?: string | null;
   node_name?: string | null;
   log_tail?: string | null;
   recent_events?: string[] | null;

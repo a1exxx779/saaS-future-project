@@ -170,6 +170,8 @@ export default function App() {
     showcase: (
       <ShowcasePage
         filteredClusters={filteredClusters}
+        clusterCount={clusters.length}
+        loaded={loadedAt !== null}
         searchQuery={searchQuery}
         setSelectedCluster={setSelectedCluster}
       />
