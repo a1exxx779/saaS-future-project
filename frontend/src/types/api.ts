@@ -431,7 +431,9 @@ export interface PodReport {
   /** Null for a cluster that never reported, such as a demo cluster. */
   reported_at: string | null;
   is_demo: boolean;
-  /** Null when the report doesn't list the pod as failing. */
+  /** Nothing arrives from the cluster now: the pod may have changed since. */
+  out_of_date: boolean;
+  /** Null when the report lists no failing pod of that name. */
   issue: PodIssue | null;
 }
 

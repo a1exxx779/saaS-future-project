@@ -67,7 +67,7 @@ for (const width of [360, 390]) {
       await page.route('**/api/v1/incidents/summary?*', (route) => route.fulfill({ json: summary }));
       await page.route('**/api/v1/incidents/e2e-inc-1', (route) => route.fulfill({ json: {
         ...incident, timeline, postmortem_markdown: '', changes_before: [], fixes: [{ ...PENDING_APPROVAL, cluster_id: 'c-e2e' }],
-        pod_report: { reported_at: new Date().toISOString(), is_demo: false, issue: {
+        pod_report: { reported_at: new Date().toISOString(), is_demo: false, out_of_date: false, issue: {
           pod_name: incident.pod_name, namespace: incident.namespace, status: incident.issue_type, restart_count: 12, container_name: 'payments-api',
           image: `registry.example.com/${'payments/'.repeat(8)}api@sha256:${'ab12'.repeat(16)}`, log_tail: `error: ${'connection-refused-'.repeat(20)}`,
         } },

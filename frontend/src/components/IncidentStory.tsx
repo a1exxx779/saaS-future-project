@@ -56,13 +56,16 @@ function Evidence({ incident }: { incident: IncidentDetail }) {
       <p className="zq-inc-text zq-inc-mono">{message || 'No error message was reported.'}</p>
       {issue && (
         <p className="zq-inc-text">
-          Now: {issue.status}, {restarts(issue.restart_count ?? 0)}.{' '}
+          {report?.out_of_date ? 'Last seen' : 'Now'}: {issue.status}, {restarts(issue.restart_count ?? 0)}.{' '}
           <span className="zq-inc-muted">{report?.is_demo ? 'Demo data.' : age ? `From the cluster’s report ${age}.` : ''}</span>
         </p>
       )}
-      {report && !issue && !report.is_demo && incident.pod_name && (
+      {report?.out_of_date && <p className="zq-inc-text">ZELQORA gets no data from this cluster now, so it can’t tell whether the pod still fails.</p>}
+      {report && !issue && !report.out_of_date && !report.is_demo && incident.pod_name && (
         <p className="zq-inc-text">
-          {age ? `The cluster’s last report, ${age}, doesn’t list this pod as failing. It may have recovered or been replaced.` : 'The cluster hasn’t reported yet.'}
+          {age
+            ? `The cluster’s last report, ${age}, lists no failing pod with this name. It may have recovered or been replaced, or the incident came from an alert about something else.`
+            : 'The cluster hasn’t reported yet.'}
         </p>
       )}
       {details && details.length > 0 && (
@@ -125,7 +128,7 @@ function Result({ incident }: { incident: IncidentDetail }) {
               : `Still open. The last fix: ${status?.label.toLowerCase()}.`}
       </p>
       {resolved && latest && <p className="zq-inc-text">The last fix: {status?.label.toLowerCase()}.</p>}
-      {resolved && !latest && <p className="zq-inc-text">The pod stopped failing without a fix from ZELQORA.</p>}
+      {resolved && !latest && <p className="zq-inc-text">It ended without a fix from ZELQORA.</p>}
       {latest?.verification_details && <p className="zq-inc-text">{latest.verification_details}</p>}
       {latest?.rolled_back && <p className="zq-inc-text">The change was undone automatically.</p>}
     </>
