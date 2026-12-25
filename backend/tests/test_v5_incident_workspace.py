@@ -472,10 +472,61 @@ def test_the_built_in_copilot_proposes_no_second_fix_and_claims_no_failure_it_do
     assert "waiting for approval" in waiting and "```" not in waiting
 
     _report(ws)
-    assert "doesn't list this pod as failing" in _ask(inc, "Why is it failing?").json()["content"]
+    assert "lists no failing pod with this name" in _ask(inc, "Why is it failing?").json()["content"]
     resolved = ws.incident(pod="db-0", resolved=timedelta(minutes=5))
     assert "This incident is resolved" in _ask(resolved, "Why is it failing?").json()["content"]
     assert "No change was recorded" in _ask(resolved, "What changed?").json()["content"]
+
+
+def _cluster(ws, **values) -> None:
+    with SessionLocal() as db:
+        db.query(ClusterDB).filter(ClusterDB.id == ws.cluster).update(values)
+        db.commit()
+
+
+def test_a_cluster_that_sends_nothing_is_never_said_to_have_recovered(ws):
+    inc = ws.incident(pod=POD)
+    _cluster(ws, connection_mode="agent-push")
+    assert _detail(inc)["pod_report"] == {"reported_at": None, "is_demo": False, "out_of_date": False, "issue": None}
+    answer = _ask(inc, "Why is it failing?").json()["content"]
+    assert "hasn't reported yet" in answer and "recovered" not in answer
+
+    # A kubeconfig cluster that can't be reached: the time is that of the attempt.
+    _report(ws)
+    assert _detail(inc)["pod_report"]["out_of_date"] is False
+    _cluster(ws, connection_mode="direct", overall_status="Unreachable")
+    assert _detail(inc)["pod_report"]["out_of_date"] is True
+    answer = _ask(inc, "Why is it failing?").json()["content"]
+    assert "can't tell whether the pod still fails" in answer and "recovered" not in answer
+
+
+def test_a_silent_agents_last_report_is_said_to_be_old(ws, monkeypatch):
+    inc = ws.incident(pod=POD)
+    _report(ws, OOM, deployments=[WEB])
+    assert "gets no data" not in _ask(inc, "Why is it failing?").json()["content"]
+    _cluster(ws, last_telemetry_pushed_at=NOW - timedelta(days=3))
+    report = _detail(inc)["pod_report"]
+    assert report["out_of_date"] is True and report["issue"]["status"] == "OOMKilled"
+    answer = _ask(inc, "Why is it failing?").json()["content"]
+    assert "gets no data from this cluster now" in answer and "What is shown is from" in answer and "What's wrong" in answer
+
+    told = []
+
+    async def model(messages, **_):
+        told.append(messages[-1]["content"])
+        return {"role": "assistant", "content": "Old.", "provider": "Claude (test)", "model": "test"}
+
+    monkeypatch.setattr("app.services.ai_gateway.call_copilot_chat", model)
+    _ask(inc, "Why?")
+    assert "gets no data from this cluster now" in told[0]
+
+
+def test_an_alerts_name_is_not_taken_for_a_pod_that_exists(ws):
+    alert = ws.incident(pod="HighErrorRate", issue_type="HighErrorRate")
+    _report(ws, OOM, deployments=[WEB])
+    assert "an alert about something else" in _ask(alert, "Why is it failing?").json()["content"]
+    commands = _ask(alert, "How do I check it myself?").json()["content"]
+    assert "kubectl get pods -n shop" in commands and "kubectl logs" not in commands
 
 
 def test_the_model_is_told_the_incident_as_masked_data(ws, monkeypatch):

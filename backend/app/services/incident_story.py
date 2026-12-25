@@ -24,6 +24,8 @@ BUILT_IN_ANSWERS = "Built-in answers"
 _MAX_EVENTS = 15
 _MAX_FIXES = 5
 _MAX_DETAIL = 400
+# The states of a cluster that ZELQORA gets no data from at the moment.
+_NO_DATA_NOW = ("Offline", "Unreachable")
 _MARKER = re.compile(r"<\s*/?\s*incident\s*>", re.IGNORECASE)
 # A fix that is still on its way: another one isn't proposed next to it.
 _ON_ITS_WAY = {
@@ -50,7 +52,8 @@ def incident_story(
 
 
 def _pod_report(cluster: ClusterDB, story: dict[str, Any], overview_of: Callable[..., Any]) -> dict[str, Any]:
-    """`issue` is None when the last report doesn't list the pod as failing: it recovered, or was replaced."""
+    """`issue` is None when the last report lists no failing pod of that name: it recovered, was replaced, or the incident
+    came from an alert that names no pod. `out_of_date`: nothing arrives from the cluster now, so neither is certain."""
     overview = overview_of(cluster, SUMMARY_LISTS)
     where = (namespace_of(story["namespace"]), story["pod_name"])
     issue = next((i for i in overview.issues if (namespace_of(i.namespace), i.pod_name) == where), None)
@@ -59,12 +62,25 @@ def _pod_report(cluster: ClusterDB, story: dict[str, Any], overview_of: Callable
     return {
         "reported_at": cluster.last_telemetry_pushed_at,
         "is_demo": bool(cluster.is_mock),
+        "out_of_date": overview.overall_status in _NO_DATA_NOW,
         "issue": issue.model_dump(mode="json") if issue is not None else None,
     }
 
 
 def _issue_of(story: dict[str, Any]) -> dict[str, Any]:
     return (story.get("pod_report") or {}).get("issue") or {}
+
+
+def _report_note(story: dict[str, Any]) -> str:
+    """Why what is known of an open incident's pod may no longer be so; empty when the cluster reports."""
+    report = story.get("pod_report") or {}
+    if report.get("out_of_date"):
+        when = format_utc_display(report["reported_at"])
+        last = f" What is shown is from {when}." if report["issue"] and when else ""
+        return f"ZELQORA gets no data from this cluster now, so it can't tell whether the pod still fails.{last}"
+    if report and not report["is_demo"] and not report["reported_at"]:
+        return "The cluster hasn't reported yet."
+    return ""
 
 
 def _changes_before(story: dict[str, Any]) -> list[dict[str, Any]]:
@@ -97,6 +113,10 @@ def question_about(story: dict[str, Any], question: str) -> str:
         f"Incident: {story['issue_type']}, {story['severity']}, "
         + (f"resolved {format_utc_display(story['resolved_at'])}" if story["status"] == "RESOLVED" else "still open"),
     ]
+    if note := _report_note(story):
+        lines.append(note)
+    elif story["status"] == "ACTIVE" and not issue:
+        lines.append("The cluster's last report lists no failing pod with this name.")
     if plan := issue.get("fix_plan"):
         lines.append(f"ZELQORA's diagnosis: {plan['problem']}\nZELQORA's plan ({'automatic' if plan['automatic'] else 'by hand'}): {plan['fix']} {plan['command']}")
     if impact := issue.get("restart_impact"):
@@ -168,7 +188,15 @@ def _commands(story: dict[str, Any]) -> str:
     if not story["pod_name"]:
         return "**To see which nodes and pods have a problem:**\n```bash\nkubectl get nodes\nkubectl get pods -A\n```"
     pod, ns = shlex.quote(story["pod_name"]), shlex.quote(namespace_of(story["namespace"]))
-    container = _issue_of(story).get("container_name")
+    issue = _issue_of(story)
+    if not issue:
+        # The pod may be gone, or the incident is an alert's and its name isn't a pod's.
+        return (
+            "**To look yourself** (these commands change nothing):\n"
+            f"```bash\nkubectl get pods -n {ns}\nkubectl describe pod {pod} -n {ns}\n```\n"
+            "The first shows whether a pod with this name still exists, the second its events if it does."
+        )
+    container = issue.get("container_name")
     only = f" -c {shlex.quote(container)}" if container else ""
     return (
         "**To look yourself** (these commands change nothing):\n"
@@ -184,12 +212,15 @@ def _diagnosis(story: dict[str, Any]) -> str:
         fix = f" The last fix, {_name(latest['action_type'])}, ended as {latest['status']}." if latest else ""
         return f"**This incident is resolved** ({when}).{fix}\n\nWhat was recorded: {story['message'] or 'no error message.'}"
     plan = _issue_of(story).get("fix_plan")
+    note = _report_note(story)
     if not plan:
-        return (
-            "**The cluster's last report doesn't list this pod as failing.** It may have recovered or been replaced; the "
-            f"incident is still open.\n\nWhat was recorded: {story['message'] or 'no error message.'}"
+        known = f"**{note}**" if note else (
+            "**The cluster's last report lists no failing pod with this name.** It may have recovered or been replaced, or "
+            "the incident came from an alert about something else."
         )
-    answer = f"**What's wrong:** {plan['problem']}\n\n"
+        return f"{known} The incident is still open.\n\nWhat was recorded: {story['message'] or 'no error message.'}"
+    answer = f"{note}\n\n" if note else ""
+    answer += f"**What's wrong:** {plan['problem']}\n\n"
     if latest and latest["status"] in _ON_ITS_WAY:
         return f"{answer}**The fix** ({_name(latest['action_type'])}) {_ON_ITS_WAY[latest['status']]}."
     label = "**Fix:**" if plan["automatic"] else "**No safe automatic fix.** What to do:"

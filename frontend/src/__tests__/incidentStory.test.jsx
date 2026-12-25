@@ -27,7 +27,7 @@ const fix = (over = {}) => ({
 const incident = (over = {}) => ({
   id: 'inc-1', cluster_id: 'c-1', cluster_name: 'prod', issue_type: 'OOMKilled', namespace: 'shop', pod_name: POD, severity: 'CRITICAL',
   message: 'Container was killed [AI Root Cause: Out of memory]', status: 'ACTIVE', assigned_to: 'unassigned', created_at: ago(60), resolved_at: null,
-  timeline: [], changes_before: [], fixes: [], pod_report: { reported_at: ago(2), is_demo: false, issue: issue() }, postmortem_markdown: '', ...over,
+  timeline: [], changes_before: [], fixes: [], pod_report: { reported_at: ago(2), is_demo: false, out_of_date: false, issue: issue() }, postmortem_markdown: '', ...over,
 });
 const resolved = (over = {}) => incident({ status: 'RESOLVED', resolved_at: ago(5), pod_report: null, ...over });
 
@@ -57,14 +57,25 @@ describe('the evidence', () => {
   });
 
   it('says when the pod is no longer listed, and never that it is fine', () => {
-    show(incident({ pod_report: { reported_at: ago(3), is_demo: false, issue: null } }));
-    expect(step('What happened').getByText(/last report, 3 min ago, doesn’t list this pod as failing/)).toBeInTheDocument();
+    show(incident({ pod_report: { reported_at: ago(3), is_demo: false, out_of_date: false, issue: null } }));
+    expect(step('What happened').getByText(/last report, 3 min ago, lists no failing pod with this name/)).toBeInTheDocument();
     expect(step('The result').getByText('Still open. No fix has run.')).toBeInTheDocument();
     expect(step('The fix').getByText(/no fix to propose/)).toBeInTheDocument();
   });
 
+  it('says that nothing arrives from the cluster, instead of that the pod recovered or fails now', () => {
+    const { unmount } = show(incident({ pod_report: { reported_at: ago(1), is_demo: false, out_of_date: true, issue: null } }));
+    expect(step('What happened').getByText(/can’t tell whether the pod still fails/)).toBeInTheDocument();
+    expect(step('What happened').queryByText(/recovered/)).toBeNull();
+    unmount();
+    show(incident({ pod_report: { reported_at: ago(600), is_demo: false, out_of_date: true, issue: issue() } }));
+    expect(step('What happened').getByText(/^Last seen:/)).toBeInTheDocument();
+    expect(step('What happened').getByText(/can’t tell whether the pod still fails/)).toBeInTheDocument();
+    expect(step('What happened').queryByText(/^Now:/)).toBeNull();
+  });
+
   it('calls demo data demo data', () => {
-    show(incident({ pod_report: { reported_at: null, is_demo: true, issue: issue() } }));
+    show(incident({ pod_report: { reported_at: null, is_demo: true, out_of_date: false, issue: issue() } }));
     expect(step('What happened').getByText('Demo data.')).toBeInTheDocument();
   });
 });
@@ -79,7 +90,7 @@ describe('the diagnosis', () => {
   });
 
   it('without an AI model comes from the built-in rules', () => {
-    show(incident({ pod_report: { reported_at: ago(1), is_demo: false, issue: issue({ ai_provider: 'Built-in diagnosis' }) } }));
+    show(incident({ pod_report: { reported_at: ago(1), is_demo: false, out_of_date: false, issue: issue({ ai_provider: 'Built-in diagnosis' }) } }));
     expect(step('Why').getByText(/From ZELQORA’s built-in rules/)).toBeInTheDocument();
   });
 
@@ -118,7 +129,7 @@ describe('the fix', () => {
 
   it('asks first when the plan says a person should confirm it', () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
-    show(incident({ pod_report: { reported_at: ago(1), is_demo: false, issue: issue({ fix_plan: { ...issue().fix_plan, needs_approval: true } }) } }));
+    show(incident({ pod_report: { reported_at: ago(1), is_demo: false, out_of_date: false, issue: issue({ fix_plan: { ...issue().fix_plan, needs_approval: true } }) } }));
     fireEvent.click(screen.getByRole('button', { name: 'Raise Memory Limit (+50%) (asks first)' }));
     expect(confirm).toHaveBeenCalled();
     expect(apiFetch).not.toHaveBeenCalled();
@@ -126,7 +137,7 @@ describe('the fix', () => {
   });
 
   it('that is not safe to automate has no button', () => {
-    show(incident({ pod_report: { reported_at: ago(1), is_demo: false, issue: issue({ fix_plan: { ...issue().fix_plan, automatic: false, action: null, fix: 'Create the missing secret.' } }) } }));
+    show(incident({ pod_report: { reported_at: ago(1), is_demo: false, out_of_date: false, issue: issue({ fix_plan: { ...issue().fix_plan, automatic: false, action: null, fix: 'Create the missing secret.' } }) } }));
     expect(step('The fix').getByText('No safe automatic fix. What to do')).toBeInTheDocument();
     expect(step('The fix').queryByRole('button')).toBeNull();
   });
@@ -182,7 +193,7 @@ describe('the result', () => {
     expect(step('The result').getByText('All pods are ready.')).toBeInTheDocument();
     unmount();
     show(resolved());
-    expect(step('The result').getByText('The pod stopped failing without a fix from ZELQORA.')).toBeInTheDocument();
+    expect(step('The result').getByText('It ended without a fix from ZELQORA.')).toBeInTheDocument();
   });
 });
 
