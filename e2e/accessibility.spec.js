@@ -84,12 +84,23 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
     });
   }
 
-  const HEADER_DIALOGS = ['Docs & Setup', 'Terminal', 'Reports & FinOps', 'GitOps', 'Security', 'Welcome Interactive Product Tour'];
-  for (const name of HEADER_DIALOGS) {
+  const DIALOGS = [
+    { name: 'Terminal', button: 'Terminal' },
+    { name: 'Security', button: 'Security' },
+    { name: 'Docs & Setup', button: 'More tools', item: 'Docs & Setup' },
+    { name: 'Product tour', button: 'More tools', item: 'Product tour' },
+    { name: 'Reports & FinOps', path: '/reports', button: 'Open Interactive Report Suite' },
+    { name: 'GitOps', path: '/gitops', button: /^(Connect a repository|Repository and sync commands)$/ },
+  ];
+  for (const { name, path = '/', button, item } of DIALOGS) {
     test(`dialog: ${name}`, async ({ page }) => {
-      await page.goto('/');
+      await page.goto(path);
       await page.waitForLoadState('networkidle');
-      await page.getByRole('button', { name, exact: true }).click();
+      await page.getByRole('button', { name: button, exact: true }).click();
+      if (item) {
+        await expectNoViolations(page, '.header-more');
+        await page.getByRole('menuitem', { name: item }).click();
+      }
       const dialog = page.getByRole('dialog').first();
       await expect(dialog).toBeVisible();
       await page.waitForLoadState('networkidle');

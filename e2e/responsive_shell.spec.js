@@ -98,7 +98,7 @@ test.describe('tablet (1024 px)', () => {
     const rail = page.locator('#app-sidebar');
     await expect(rail).toBeVisible();
     expect((await rail.boundingBox())?.width).toBeLessThanOrEqual(80);
-    await expect(page.getByRole('button', { name: 'Approvals' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Approvals' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Terminal' })).toBeVisible();
     await expect(page.getByRole('heading', { level: 1, name: 'Clusters' })).toBeVisible();
     await expectShellFits(page);
@@ -115,6 +115,27 @@ test.describe('desktop', () => {
     await expect.poll(width).toBeLessThanOrEqual(80);
     await page.getByRole('button', { name: 'Expand sidebar' }).click();
     await expect.poll(width).toBeGreaterThan(200);
+  });
+
+  test('the header is one row and the whole menu shows without scrolling', async ({ page }) => {
+    for (const width of [1200, 1280, 1440, 1920]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto('/organization');
+      await expect(page.locator('.header-title')).toHaveText('Organization');
+      const height = await page.locator('.app-header-container').evaluate((el) => el.getBoundingClientRect().height);
+      expect(height, `header at ${width} px`).toBeLessThan(50);
+      const [content, shown] = await page.locator('.sidebar-menu').evaluate((el) => [el.scrollHeight, el.clientHeight]);
+      expect(content).toBeLessThanOrEqual(shown);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    }
+  });
+
+  test("on a low window the menu scrolls to the current page's entry", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 500 });
+    await page.goto('/settings');
+    await expect(page.locator('.sidebar-item.active')).toHaveText('Settings');
+    await expect(page.locator('.sidebar-item.active')).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole('button', { name: 'Collapse sidebar' })).toBeInViewport({ ratio: 1 });
   });
 
   test('the fleet banner is one row', async ({ page }) => {

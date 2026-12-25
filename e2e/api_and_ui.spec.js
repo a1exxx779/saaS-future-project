@@ -251,8 +251,8 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
   test('Docs & Setup manual modal opens correctly', async ({ page }) => {
     await page.goto('/');
     await ensureReady(page);
-    const docsBtn = page.getByRole('button', { name: /Docs & Setup/i });
-    await docsBtn.click();
+    await page.getByRole('button', { name: 'More tools' }).click();
+    await page.getByRole('menuitem', { name: 'Docs & Setup' }).click();
     await expect(page.getByText('ZELQORA Setup & Live Cluster Manual')).toBeVisible();
     await expect(page.getByText('Quickstart (Helm / Script)')).toBeVisible();
   });
@@ -266,9 +266,9 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
   });
 
   test('Executive Reports & FinOps modal opens with measured breakdown', async ({ page }) => {
-    await page.goto('/');
+    await page.goto('/reports');
     await ensureReady(page);
-    const reportBtn = page.getByRole('button', { name: /Reports & FinOps/i });
+    const reportBtn = page.getByRole('button', { name: 'Open Interactive Report Suite' });
     await expect(reportBtn).toBeVisible();
     await reportBtn.click();
     await expect(page.getByText('Executive Fleet Health & FinOps Report')).toBeVisible();

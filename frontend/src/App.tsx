@@ -13,6 +13,7 @@ import type { FleetCluster } from './hooks/useClusters';
 import { useAlerts } from './hooks/useAlerts';
 import { useDialogs } from './hooks/useDialogs';
 import { useEmailLink, CONFIRM_EMAIL_PATH, INVITE_PATH, RESET_PASSWORD_PATH } from './hooks/useEmailLink';
+import { useNavCounts } from './hooks/useNavCounts';
 import { useNavLayout } from './hooks/useNavLayout';
 import { useSession, OIDC_CALLBACK_PATH, SAML_CALLBACK_PATH } from './hooks/useSession';
 import { useToast } from './hooks/useToast';
@@ -75,6 +76,7 @@ export default function App() {
     dialogs.open('auth');
   });
   const nav = useNavLayout(activeTab);
+  const navCounts = useNavCounts(user?.id, activeTab);
   const {
     clusters,
     fetchClusters,
@@ -223,6 +225,7 @@ export default function App() {
         open={nav.open}
         onClose={nav.closeNav}
         onToggleCollapsed={nav.toggleCollapsed}
+        counts={navCounts}
       />
       {nav.mode === 'drawer' && nav.open && <div className="nav-backdrop" onClick={nav.closeNav} aria-hidden="true" />}
 
@@ -233,14 +236,10 @@ export default function App() {
           viewport={nav.viewport}
           navOpen={nav.open}
           onOpenNav={nav.openNav}
-          clustersCount={clusters.length}
-          onBackToOverview={() => navigateToTab('overview')}
           onOpenSecurityModal={() => dialogs.open('security')}
           onOpenTerminalModal={() => dialogs.open('terminal')}
           onOpenDocsModal={() => dialogs.open('docs')}
           onOpenSplashTour={() => dialogs.open('tour')}
-          onOpenGitOpsModal={() => dialogs.open('gitops')}
-          onOpenReportModal={() => dialogs.open('report')}
           onOpenAuthModal={() => dialogs.open('auth')}
           copilotOpen={copilotView === 'open'}
           onToggleCopilot={() => setCopilotView((view) => (view === 'open' ? 'closed' : 'open'))}

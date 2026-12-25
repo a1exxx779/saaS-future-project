@@ -59,18 +59,14 @@ describe('audioFx default mute & alias safety', () => {
     expect(localStorage.getItem('zelqora_audio_muted')).toBe('true');
   });
 
-  it('renders Header sound toggle muted by default with aria-pressed and toggles on click', () => {
+  it('has sounds off by default, and turns them on and off in the More menu', () => {
     render(
       <Header
         user={null}
-        clustersCount={0}
-        onBackToOverview={vi.fn()}
         onOpenSecurityModal={vi.fn()}
         onOpenTerminalModal={vi.fn()}
         onOpenDocsModal={vi.fn()}
         onOpenSplashTour={vi.fn()}
-        onOpenGitOpsModal={vi.fn()}
-        onOpenReportModal={vi.fn()}
         onOpenAuthModal={vi.fn()}
         onLogout={vi.fn()}
         searchQuery=""
@@ -78,12 +74,15 @@ describe('audioFx default mute & alias safety', () => {
       />
     );
 
-    const toggleBtn = screen.getByRole('button', { name: /Enable Sci-Fi Audio FX/i });
-    expect(toggleBtn).toHaveAttribute('aria-pressed', 'false');
-
-    fireEvent.click(toggleBtn);
+    const choose = (name) => {
+      fireEvent.click(screen.getByRole('button', { name: 'More tools' }));
+      fireEvent.click(screen.getByRole('menuitem', { name }));
+    };
+    expect(soundFx.soundEnabled).toBe(false);
+    choose('Turn sounds on');
     expect(soundFx.soundEnabled).toBe(true);
-    expect(screen.getByRole('button', { name: /Mute Sci-Fi Audio FX/i })).toHaveAttribute('aria-pressed', 'true');
+    choose('Turn sounds off');
+    expect(soundFx.soundEnabled).toBe(false);
   });
 });
 

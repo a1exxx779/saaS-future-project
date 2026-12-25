@@ -100,6 +100,14 @@ describe('the copilot button', () => {
     expect(button).toHaveFocus();
   });
 
+  it('asks the server nothing until it is opened', () => {
+    apiFetch.mockClear();
+    render(<Shell viewport="desktop" />);
+    expect(apiFetch).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'AI SRE Copilot' }));
+    expect(apiFetch).toHaveBeenCalledWith('/api/v1/settings/ai-config');
+  });
+
   it('brings back a minimized chat', () => {
     render(<Shell viewport="desktop" />);
     const button = screen.getByRole('button', { name: 'AI SRE Copilot' });
