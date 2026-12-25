@@ -258,6 +258,20 @@ export type FleetNode = InCluster & NodeStatus & {
 };
 export type FleetNamespace = InCluster & NamespaceUsage;
 
+/** `GET /api/v1/clusters/{id}/changes`: one difference between two reports of a cluster. */
+export interface WorkloadChange {
+  id: string;
+  /** The workload; a ConfigMap no workload uses stands for itself. */
+  pod_name: string;
+  namespace: string;
+  change_type: string;
+  previous_value: string;
+  new_value: string;
+  /** The change as one line. */
+  diff: string;
+  ts: string;
+}
+
 /** `GET /api/v1/org/plan`. A null limit is no limit; a null plan has none. */
 export interface OrgPlan {
   plan: string | null;

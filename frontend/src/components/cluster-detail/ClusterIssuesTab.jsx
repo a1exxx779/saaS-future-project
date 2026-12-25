@@ -19,17 +19,6 @@ import RestartImpactNote from '../RestartImpactNote';
 import FixPlanNote from '../FixPlanNote';
 import AiChecks from '../AiChecks';
 
-const BASE_HEALTHY_WORKLOADS = [
-  { namespace: 'kube-system', pod_name: 'coredns-7c65d6cfc9-w82la', ready: '2/2', status: 'Running', memory_pct: 24, restart_count: 0, age: '14d' },
-  { namespace: 'kube-system', pod_name: 'kube-proxy-m49k2', ready: '1/1', status: 'Running', memory_pct: 18, restart_count: 0, age: '14d' },
-  { namespace: 'ingress-nginx', pod_name: 'ingress-nginx-controller-6d74', ready: '1/1', status: 'Running', memory_pct: 42, restart_count: 0, age: '6d' },
-  { namespace: 'monitoring', pod_name: 'prometheus-server-5f8b9', ready: '1/1', status: 'Warning', memory_pct: 89, restart_count: 1, isWarning: true, warningMsg: 'High OOM Risk (Memory at 89% of limit)', age: '3d' },
-  { namespace: 'default', pod_name: 'postgres-db-primary-0', ready: '1/1', status: 'Running', memory_pct: 64, restart_count: 0, age: '22d' },
-  { namespace: 'default', pod_name: 'redis-cache-master-0', ready: '1/1', status: 'Running', memory_pct: 32, restart_count: 0, age: '22d' },
-  { namespace: 'default', pod_name: 'frontend-web-7bc9a', ready: '3/3', status: 'Running', memory_pct: 38, restart_count: 0, age: '1d' },
-  { namespace: 'default', pod_name: 'auth-service-v2-8d4e', ready: '2/2', status: 'Running', memory_pct: 45, restart_count: 0, age: '4d' },
-];
-
 /** The command for an issue: the backend plan's, or a describe to start from when there is no plan yet. */
 function fixCommandFor(issue) {
   return issue.kubectl_fix_cmd || issue.fix_plan?.command || `kubectl describe pod ${issue.pod_name} -n ${issue.namespace || 'default'}`;
@@ -82,14 +71,7 @@ export function ClusterIssuesTab({
     issueRef: issue,
   }));
 
-  const healthyWorkloads =
-    cluster.workloads && cluster.workloads.length > 0
-      ? cluster.workloads
-      : cluster.is_mock === true // sample workloads only for demo sandboxes, never for a real cluster
-        ? BASE_HEALTHY_WORKLOADS
-        : [];
-
-  const allWorkloads = [...failingWorkloads, ...healthyWorkloads];
+  const allWorkloads = [...failingWorkloads, ...(cluster.workloads || [])];
   const filteredWorkloads = allWorkloads.filter((w) => {
     if (!workloadSearch.trim()) return true;
     const q = workloadSearch.toLowerCase();
@@ -372,26 +354,26 @@ export function ClusterIssuesTab({
               <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', marginTop: 'var(--space-1)' }}>
                 The agent's last report shows no pod with a problem.
               </p>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => setWorkloadView('all')}
-                style={{
-                  marginTop: 'var(--space-4)',
-                  fontSize: 'var(--text-xs)',
-                  borderColor: 'var(--status-healthy)',
-                  color: 'var(--text-code)',
-                }}
-              >
-                <Layers size={14} />
-                <span>Inspect All Running Workloads ({allWorkloads.length})</span>
-              </button>
+              {allWorkloads.length > 0 && (
+                <button type="button" className="btn btn-secondary zq-healthy-more" onClick={() => setWorkloadView('all')}>
+                  <Layers size={14} />
+                  <span>Show all pods ({allWorkloads.length})</span>
+                </button>
+              )}
             </div>
           )}
         </div>
       )}
 
-      {workloadView === 'all' && (
+      {workloadView === 'all' && filteredWorkloads.length === 0 && (
+        <p className="zq-empty-cell">
+          {allWorkloads.length > 0
+            ? `No pods match “${workloadSearch.trim()}”.`
+            : cluster.is_mock ? 'The demo data has no list of pods.' : 'The last report has no list of pods.'}
+        </p>
+      )}
+
+      {workloadView === 'all' && filteredWorkloads.length > 0 && (
         <div className="zq-table-shell">
           <table className="data-table" style={{ margin: 0 }}>
             <thead>

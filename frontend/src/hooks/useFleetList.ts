@@ -41,6 +41,14 @@ export function usePage(view: string): [number, (page: number) => void] {
   return [at.view === view ? at.page : 0, setPage];
 }
 
+/** A page of rows the browser has all of (null: not loaded yet), for a table. */
+export function useLocalPage<T>(rows: T[] | null, view: string, pageSize: number) {
+  const [wanted, setPage] = usePage(view);
+  const total = rows?.length || 0;
+  const page = Math.min(wanted, Math.max(0, Math.ceil(total / pageSize) - 1)); // the last page may empty meanwhile
+  return { items: rows && rows.slice(page * pageSize, (page + 1) * pageSize), total, page, setPage, pageSize };
+}
+
 /** One page of the fleet's failing pods, nodes or namespaces, kept up to date while it is shown. */
 export function useFleetList<K extends keyof FleetLists>(
   list: K, { clusterCount, pageSize, search = '', state, sort, order }: UseFleetListOptions

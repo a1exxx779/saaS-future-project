@@ -9,6 +9,9 @@ export function formatUsage(value: number | string | null | undefined, unit: str
   return isMeasured(value) ? `${value} ${unit}` : NOT_MEASURED;
 }
 
+/** "1 core", "0.4 cores". */
+export const formatCores = (cores: number): string => `${cores} core${cores === 1 ? '' : 's'}`;
+
 /** A size in MiB as people read it: "62.8 GiB". */
 export function formatMemory(mib: number): string {
   const units = ['MiB', 'GiB', 'TiB'];

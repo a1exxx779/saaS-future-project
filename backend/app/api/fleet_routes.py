@@ -12,9 +12,9 @@ from app.db.models import UserDB
 from app.services.fleet_lists import (
     NODE_STATES,
     POD_STATES,
-    by_cpu_usage,
     count_states,
     filter_failing_pods,
+    filter_namespaces,
     filter_nodes,
     fleet_rows,
     sort_rows,
@@ -33,6 +33,10 @@ POD_SORTS = {
 NODE_SORTS = {
     "state": "state", "node": "name", "cluster": "cluster_name", "role": "role", "version": "kubelet_version",
     "cpu": "cpu_cores", "memory": "memory_mb",
+}
+NAMESPACE_SORTS = {
+    "namespace": "namespace", "cluster": "cluster_name", "pods": "pod_count", "cpu": "cpu_usage_cores",
+    "cpu_requested": "cpu_request_cores", "memory": "memory_usage_mb", "memory_requested": "memory_request_mb",
 }
 
 
@@ -91,12 +95,21 @@ def list_nodes(
 
 @router.get("/namespaces")
 def list_namespaces(
-    sort: Optional[Literal["cpu"]] = Query(None, description="`cpu`: the most CPU used first, unmeasured last."),
+    q: str = Query("", max_length=200, description="Text in the cluster or namespace."),
+    sort: Optional[Literal["namespace", "cluster", "pods", "cpu", "cpu_requested", "memory", "memory_requested"]] = Query(
+        None, description="`cpu` and `memory` are what is used."
+    ),
+    order: Optional[Literal["asc", "desc"]] = Query(
+        None, description="Unless set, names start at A and figures at the largest. Unmeasured ones stay last."
+    ),
     limit: int = Limit,
     offset: int = Offset,
     db: Session = Depends(get_db),
     user: UserDB = Depends(require_role("viewer")),
 ):
-    """The namespaces of every cluster, in the order of the cluster list or by CPU use."""
-    rows = fleet_rows(db, user, "namespaces", stored_overview)
-    return _page(by_cpu_usage(rows) if sort == "cpu" else rows, limit, offset)
+    """The namespaces of every cluster, in the order of the cluster list unless sorted."""
+    rows = filter_namespaces(fleet_rows(db, user, "namespaces", stored_overview), q)
+    if sort:
+        descending = order == "desc" if order else sort not in ("namespace", "cluster")
+        rows = sort_rows(rows, NAMESPACE_SORTS[sort], descending)
+    return _page(rows, limit, offset)

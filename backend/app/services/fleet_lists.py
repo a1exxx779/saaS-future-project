@@ -118,6 +118,12 @@ def filter_nodes(rows: Iterable[dict[str, Any]], q: str = "") -> list[dict[str, 
     return [r for r in rows if not text or any(text in r[k].lower() for k in ("cluster_name", "name", "role", "status", "kubelet_version"))]
 
 
+def filter_namespaces(rows: Iterable[dict[str, Any]], q: str = "") -> list[dict[str, Any]]:
+    """Namespaces whose cluster or name contains `q`."""
+    text = q.strip().lower()
+    return [r for r in rows if not text or text in r["cluster_name"].lower() or text in r["namespace"].lower()]
+
+
 def count_states(rows: Iterable[dict[str, Any]], states: tuple[str, ...]) -> dict[str, int]:
     counts = dict.fromkeys(states, 0)
     for r in rows:
@@ -139,8 +145,3 @@ def sort_rows(rows: list[dict[str, Any]], key: str, descending: bool, states: tu
 
     known = [r for r in rows if r[key] not in (None, "")]
     return sorted(known, key=value, reverse=descending) + [r for r in rows if r[key] in (None, "")]
-
-
-def by_cpu_usage(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Namespaces using the most CPU first; those nothing measured last."""
-    return sorted(rows, key=lambda r: (r["cpu_usage_cores"] is None, -(r["cpu_usage_cores"] or 0.0)))

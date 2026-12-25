@@ -2,8 +2,8 @@
 import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import NamespacesView from '../components/NamespacesView';
 import HealthMatrix from '../components/HealthMatrix';
+import NamespacesPage from '../pages/NamespacesPage';
 import { ClusterNamespacesTab } from '../components/cluster-detail/ClusterDetailTabs';
 import { formatUsage, withoutRequestsNote, NOT_MEASURED } from '../utils/usage';
 import { apiFetch } from '../api/client';
@@ -46,11 +46,9 @@ describe('namespace views', () => {
 
   it('the namespaces page invents no usage or requests', async () => {
     reported({ ...UNMEASURED, cpu_request_cores: 0, memory_request_mb: 0 });
-    render(<NamespacesView clusterCount={1} />);
-    expect(await screen.findAllByText('Not measured')).toHaveLength(2);
-    expect(screen.queryByText(/0\.1 Cores/)).toBeNull();
-    expect(screen.queryByText(/256 MiB/)).toBeNull();
-    expect(screen.getByText(/Requested: 0 Cores/)).toBeInTheDocument();
+    render(<NamespacesPage clusters={[{ cluster_id: 'c1', name: 'c1' }]} searchQuery="" setSearchQuery={vi.fn()} setSelectedCluster={vi.fn()} />);
+    const row = (await screen.findByRole('cell', { name: 'shop' })).closest('tr');
+    expect([...row.cells].slice(2).map((c) => c.textContent)).toEqual(['31 without requests', 'Not measured', 'None', 'Not measured', 'None']);
   });
 
   it('the top consumers list only measured namespaces, highest first', async () => {

@@ -1,4 +1,4 @@
-"""UI item 10: the Nodes and Pods pages sort and filter the whole fleet, not only the page that is shown.
+"""UI item 10: the Nodes, Pods and Namespaces pages sort and filter the whole fleet, not only the page that is shown.
 
 What a cluster that stopped reporting last said may no longer be true: its nodes and pods are "offline", never ready.
 """
@@ -93,6 +93,31 @@ def test_a_late_agent_is_not_a_failing_pod_and_its_pods_still_count(org):  # noq
     assert _get("/fleet/nodes")["counts"] == {"not_ready": 0, "offline": 0, "ready": 2}
 
 
-@pytest.mark.parametrize("path", ["nodes?sort=secret", "nodes?state=broken", "nodes?order=up", "failing-pods?sort=log_tail", "failing-pods?state=ready"])
+@pytest.mark.parametrize("query,names", [
+    ("", ["web-10", "web-9", "batch", "old"]),  # as before: the order of the cluster list
+    ("sort=namespace&order=asc", ["batch", "old", "web-9", "web-10"]),  # 9 before 10
+    ("sort=cluster&order=desc", ["old", "web-10", "web-9", "batch"]),
+    ("sort=pods&order=desc", ["old", "web-9", "batch", "web-10"]),
+    ("sort=cpu", ["web-10", "web-9", "batch", "old"]),  # the largest first unless asked otherwise; not measured: last
+    ("sort=cpu&order=asc", ["web-9", "web-10", "batch", "old"]),
+    ("sort=cpu_requested&order=asc", ["batch", "web-10", "web-9", "old"]),
+    ("sort=memory&order=desc", ["web-9", "web-10", "batch", "old"]),
+    ("sort=memory_requested&order=desc&limit=1", ["old"]),
+    ("sort=namespace&limit=2&offset=2", ["web-9", "web-10"]),
+    ("q=WEB&sort=namespace", ["web-9", "web-10"]),
+    ("q=silent", ["old"]),
+    ("q=nothing-like-it", []),
+])
+def test_namespaces_are_sorted_and_searched(org, query, names):  # noqa: F811
+    def ns(name, pods, cpu, cpu_req, mem, mem_req):
+        return {"namespace": name, "pod_count": pods, "cpu_usage_cores": cpu, "cpu_request_cores": cpu_req, "memory_usage_mb": mem, "memory_request_mb": mem_req}
+
+    org(_telemetry(namespaces=[ns("web-10", 1, 2.5, 1, 100, 200), ns("web-9", 5, 0, 2, 900, 100)]), name="beta")
+    org(_telemetry(namespaces=[ns("batch", 3, None, 0, None, 0)]), name="alpha")
+    org(_telemetry(namespaces=[ns("old", 9, None, 4, None, 512)]), name="silent", age_seconds=600)
+    assert [n["namespace"] for n in _get(f"/fleet/namespaces?{query}")["items"]] == names
+
+
+@pytest.mark.parametrize("path", ["namespaces?sort=secret", "namespaces?order=up", "nodes?sort=secret", "nodes?state=broken", "nodes?order=up", "failing-pods?sort=log_tail", "failing-pods?state=ready"])
 def test_only_known_sortings_and_states_are_taken(org, path):  # noqa: F811
     assert client.get(f"/api/v1/fleet/{path}").status_code == 422

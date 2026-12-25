@@ -5,7 +5,7 @@ import FleetTable from '../components/FleetTable';
 import type { Column, Sort, StateFilter } from '../components/FleetTable';
 import StateBadge from '../components/StateBadge';
 import type { FleetCluster } from '../hooks/useClusters';
-import { usePage } from '../hooks/useFleetList';
+import { useLocalPage } from '../hooks/useFleetList';
 import { useNow } from '../hooks/useNow';
 import type { TriggerToast } from '../hooks/useToast';
 import { soundFx } from '../utils/audioFx';
@@ -50,16 +50,11 @@ export default function ClustersPage({
   const [state, setState] = useState('');
   const [sort, setSort] = useState<Sort>({ key: 'state', desc: false });
   const search = searchQuery.trim();
-  const [wantedPage, setPage] = usePage([search, state, sort.key, sort.desc].join('\n'));
 
   const all = useMemo(() => filteredClusters.map(clusterRow), [filteredClusters]);
   const rows = useMemo(() => sortClusterRows(all.filter((r) => !state || r.health === state), sort.key, sort.desc), [all, state, sort]);
   const counts = Object.fromEntries(STATES.map((s) => [s.value, all.filter((r) => r.health === s.value).length]));
-  const page = Math.min(wantedPage, Math.max(0, Math.ceil(rows.length / PAGE_SIZE) - 1)); // the last page may empty meanwhile
-  const list = {
-    items: loaded || clusters.length > 0 ? rows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE) : null,
-    total: rows.length, page, setPage, pageSize: PAGE_SIZE, error: loadError, reload: onRetry,
-  };
+  const page = useLocalPage(loaded || clusters.length > 0 ? rows : null, [search, state, sort.key, sort.desc].join('\n'), PAGE_SIZE);
 
   const open = (cluster: FleetCluster) => {
     soundFx.playOrbitPing();
@@ -102,7 +97,7 @@ export default function ClustersPage({
 
   return (
     <FleetTable
-      title="Clusters" name="clusters" clusters={clusters} list={list} columns={columns} rowKey={(r) => r.id}
+      title="Clusters" name="clusters" clusters={clusters} list={{ ...page, error: loadError, reload: onRetry }} columns={columns} rowKey={(r) => r.id}
       sort={sort} onSort={setSort} states={STATES} state={state} onState={setState} counts={loaded || clusters.length > 0 ? counts : null}
       search={search} onClearSearch={() => setSearchQuery('')} empty="No cluster is connected yet."
     >

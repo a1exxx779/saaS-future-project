@@ -5,6 +5,8 @@ import { mapCluster } from './fleetMap';
 import type { MapCluster } from './fleetMap';
 import type { FleetCluster } from '../hooks/useClusters';
 import type { TopIssue } from '../types/api';
+import { compareWords, sortRows } from './sortRows';
+import type { SortValue } from './sortRows';
 
 /** A cluster as its row shows it. Null: not known, as it never reported or stopped. */
 export interface ClusterRow extends Pick<MapCluster, 'id' | 'name' | 'health' | 'label'> {
@@ -43,8 +45,10 @@ export function clusterRow(cluster: FleetCluster): ClusterRow {
   };
 }
 
-type Value = string | number | null;
-const SORT_BY: Record<string, (row: ClusterRow) => Value> = {
+/** Whether a figure of the last report still holds: not when the cluster stopped reporting. */
+export const isCurrent = (row: ClusterRow): boolean => row.label !== 'Offline' && row.label !== 'No report yet';
+
+const SORT_BY: Record<string, (row: ClusterRow) => SortValue> = {
   state: (r) => WORST_FIRST.indexOf(r.health),
   cluster: (r) => r.name,
   provider: (r) => r.provider || null,
@@ -55,16 +59,7 @@ const SORT_BY: Record<string, (row: ClusterRow) => Value> = {
   report: (r) => r.lastReport,
 };
 
-const words = new Intl.Collator('en', { numeric: true, sensitivity: 'base' }); // node-2 before node-10
-const compare = (a: Value, b: Value) => (typeof a === 'string' && typeof b === 'string' ? words.compare(a, b) : Number(a) - Number(b));
-
 /** Sorted by one column, what isn't known last either way. Equal ones: the most failing pods first, then by name. */
 export function sortClusterRows(rows: ClusterRow[], key: string, desc: boolean): ClusterRow[] {
-  const value = SORT_BY[key] || SORT_BY.state;
-  return [...rows].sort((a, b) => {
-    const [x, y] = [value(a), value(b)];
-    if ((x === null) !== (y === null)) return x === null ? 1 : -1;
-    const order = x === null ? 0 : compare(x, y);
-    return (desc ? -order : order) || (b.failing || 0) - (a.failing || 0) || words.compare(a.name, b.name);
-  });
+  return sortRows(rows, SORT_BY[key] || SORT_BY.state, desc, (a, b) => (b.failing || 0) - (a.failing || 0) || compareWords(a.name, b.name));
 }

@@ -8,7 +8,6 @@ vi.mock('../api/client', async (importOriginal) => ({ ...(await importOriginal()
 import { apiFetch } from '../api/client';
 import AiChatWindow from '../components/AiChatWindow';
 import ClusterQuickFix from '../components/ClusterQuickFix';
-import NamespacesView from '../components/NamespacesView';
 import OpenCluster from '../components/OpenCluster';
 import PodsPage from '../pages/PodsPage';
 
@@ -111,15 +110,6 @@ describe('the fleet lists', () => {
     total = 2;
     await act(() => vi.advanceTimersByTimeAsync(15_000));
     expect(screen.getByText('api-2')).toBeInTheDocument();
-  });
-
-  it('tells namespaces with the same name in two clusters apart', async () => {
-    const ns = (id, cores) => ({ cluster_id: id, cluster_name: id, namespace: 'default', pod_count: 1, cpu_request_cores: cores, memory_request_mb: 1 });
-    server({ '/api/v1/fleet/namespaces': { total: 2, items: [ns('east', 1), ns('west', 7)] } });
-    render(<NamespacesView clusterCount={2} />);
-    expect(await screen.findByText(/Requested: 1 Cores/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /west/ }));
-    expect(screen.getByText(/Requested: 7 Cores/)).toBeInTheDocument();
   });
 });
 

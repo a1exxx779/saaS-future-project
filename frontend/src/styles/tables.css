@@ -1,4 +1,4 @@
-/* The fleet's tables (components/FleetTable.tsx): Clusters, Nodes and Pods look and work the same. */
+/* The fleet's tables (components/FleetTable.tsx): Clusters, Nodes, Pods, Namespaces and Resources look and work the same. */
 .zq-table-title {
   flex: 1 1 240px;
   min-width: 0;
@@ -23,6 +23,26 @@
 
 .zq-table-sort {
   display: none;
+}
+
+/* What the table is about, chosen beside its title. */
+.zq-table-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.zq-table-pick .form-input {
+  flex: 1 1 140px;
+  width: 200px;
+  min-width: 0;
+  padding: 6px 10px;
+  font-size: var(--text-xs);
+}
+
+.zq-cols--panels {
+  gap: var(--space-5);
 }
 
 .zq-table-remove {
