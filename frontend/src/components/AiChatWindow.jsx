@@ -58,8 +58,9 @@ export default function AiChatWindow({
 
   const messagesEndRef = useRef(null);
 
-  // Fetch configured AI provider
+  // Which AI answers: asked each time the window opens
   useEffect(() => {
+    if (!isOpen) return;
     apiFetch('/api/v1/settings/ai-config')
       .then(res => res.json())
       .then(data => {

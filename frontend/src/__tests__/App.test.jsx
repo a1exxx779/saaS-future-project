@@ -104,7 +104,7 @@ describe('App', () => {
     it('opens a deep link to a page, and the sidebar moves between pages', async () => {
       mount('/alerts');
       expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent(/Alert/i);
-      fireEvent.click(screen.getByRole('button', { name: /^Clusters$/i }));
+      fireEvent.click(screen.getByRole('link', { name: 'Clusters' }));
       await waitFor(() => expect(location()).toBe('/clusters'));
       expect(await screen.findByText('staging-us')).toBeInTheDocument();
     });

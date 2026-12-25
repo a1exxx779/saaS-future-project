@@ -1,30 +1,60 @@
 import {
-  LayoutGrid, Orbit, Server, AlertOctagon, Layers, Cpu, Bell, Settings, Activity, ShieldCheck, GitBranch, FileText,
+  LayoutGrid, Orbit, Server, AlertOctagon, Layers, Box, Cpu, Bell, Settings, Gauge, ShieldCheck, GitBranch, FileText,
   HelpCircle, CheckSquare, Users, BookOpen,
 } from 'lucide-react';
 
-// The app's pages, in sidebar order: `label` is the sidebar entry, `title` the header title on that page.
-export const NAV_ITEMS = [
-  { id: 'overview', label: 'OVERVIEW', title: 'Fleet Overview', icon: LayoutGrid },
-  { id: 'showcase', label: '3D SHOWCASE', title: '3D Showcase', icon: Orbit },
-  { id: 'clusters', label: 'CLUSTERS', title: 'Clusters', icon: Server },
-  { id: 'gitops', label: 'GITOPS DRIFT', title: 'GitOps Drift', icon: GitBranch },
-  { id: 'reports', label: 'REPORTS', title: 'Reports', icon: FileText },
-  { id: 'incidents', label: 'INCIDENTS', title: 'Incidents', icon: AlertOctagon },
-  { id: 'approvals', label: 'APPROVALS', title: 'Approvals', icon: CheckSquare },
-  { id: 'runbooks', label: 'RUNBOOKS', title: 'Runbooks', icon: BookOpen },
-  { id: 'pods', label: 'PODS', title: 'Pods', icon: Layers },
-  { id: 'nodes', label: 'NODES', title: 'Nodes', icon: Cpu },
-  { id: 'namespaces', label: 'NAMESPACES', title: 'Namespaces', icon: Layers },
-  { id: 'resources', label: 'RESOURCES', title: 'Resources', icon: Activity },
-  { id: 'alerts', label: 'ALERTS', title: 'Alerts', icon: Bell },
-  { id: 'faq', label: 'FAQ & SECURITY', title: 'FAQ & Security', icon: HelpCircle },
-  { id: 'audit', label: 'AUDIT LOG', title: 'Audit Log', icon: ShieldCheck },
-  { id: 'organization', label: 'ORGANIZATION', title: 'Organization', icon: Users },
-  { id: 'settings', label: 'SETTINGS', title: 'Settings', icon: Settings },
+/**
+ * The app's pages as the menu shows them: a few groups, the pages used most first. `title` is the menu entry and the
+ * header title; `label` replaces it in the menu.
+ */
+export const NAV_GROUPS = [
+  {
+    name: 'Operate',
+    items: [
+      { id: 'overview', title: 'Fleet Overview', label: 'Overview', icon: LayoutGrid },
+      { id: 'incidents', title: 'Incidents', icon: AlertOctagon },
+      { id: 'approvals', title: 'Approvals', icon: CheckSquare },
+      { id: 'runbooks', title: 'Runbooks', icon: BookOpen },
+      { id: 'alerts', title: 'Alerts', icon: Bell },
+    ],
+  },
+  {
+    name: 'Fleet',
+    items: [
+      { id: 'clusters', title: 'Clusters', icon: Server },
+      { id: 'nodes', title: 'Nodes', icon: Cpu },
+      { id: 'pods', title: 'Pods', icon: Box },
+      { id: 'namespaces', title: 'Namespaces', icon: Layers },
+      { id: 'resources', title: 'Resources', icon: Gauge },
+      { id: 'showcase', title: '3D Showcase', icon: Orbit },
+    ],
+  },
+  {
+    name: 'Changes and cost',
+    items: [
+      { id: 'gitops', title: 'GitOps Drift', icon: GitBranch },
+      { id: 'reports', title: 'Reports', icon: FileText },
+    ],
+  },
+  {
+    name: 'Manage',
+    items: [
+      { id: 'organization', title: 'Organization', icon: Users },
+      { id: 'audit', title: 'Audit Log', icon: ShieldCheck },
+      { id: 'settings', title: 'Settings', icon: Settings },
+      { id: 'faq', title: 'FAQ & Security', icon: HelpCircle },
+    ],
+  },
 ];
+
+export const NAV_ITEMS = NAV_GROUPS.flatMap((group) => group.items);
 
 /** The header title of a page (the overview's for an unknown id). */
 export function pageTitle(tabId) {
   return (NAV_ITEMS.find((item) => item.id === tabId) || NAV_ITEMS[0]).title;
+}
+
+/** The URL path of a page. */
+export function pagePath(tabId) {
+  return tabId === 'overview' ? '/' : `/${tabId}`;
 }

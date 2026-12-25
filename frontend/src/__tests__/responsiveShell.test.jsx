@@ -1,11 +1,12 @@
 // Audit v4 item 11, part A: the app shell adapts to phones and tablets.
 import React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
 import Sidebar from '../components/Sidebar';
 import Header from '../components/Header';
 import { useViewport } from '../hooks/useViewport';
-import { NAV_ITEMS, pageTitle } from '../navigation';
+import { VALID_TABS } from '../hooks/useUrlRouter';
+import { NAV_GROUPS, NAV_ITEMS, pagePath, pageTitle } from '../navigation';
 
 function mockWindowWidth(initial) {
   let width = initial;
@@ -31,13 +32,10 @@ function mockWindowWidth(initial) {
 
 const headerProps = (overrides = {}) => ({
   user: { email: 'oncall@example.com' },
-  onBackToOverview: vi.fn(),
   onOpenSecurityModal: vi.fn(),
   onOpenTerminalModal: vi.fn(),
   onOpenDocsModal: vi.fn(),
   onOpenSplashTour: vi.fn(),
-  onOpenGitOpsModal: vi.fn(),
-  onOpenReportModal: vi.fn(),
   onOpenAuthModal: vi.fn(),
   onLogout: vi.fn(),
   onSearchChange: vi.fn(),
@@ -73,7 +71,13 @@ describe('page titles', () => {
     expect(pageTitle('approvals')).toBe('Approvals');
     expect(pageTitle('incidents')).toBe('Incidents');
     expect(pageTitle('nope')).toBe('Fleet Overview');
-    expect(NAV_ITEMS.every((item) => item.title && item.label)).toBe(true);
+    expect(NAV_ITEMS.every((item) => item.title)).toBe(true);
+  });
+
+  it('has every page in the menu once', () => {
+    expect(NAV_ITEMS.map((item) => item.id).sort()).toEqual([...VALID_TABS].sort());
+    expect(pagePath('overview')).toBe('/');
+    expect(pagePath('audit')).toBe('/audit');
   });
 });
 
@@ -90,12 +94,12 @@ describe('Sidebar', () => {
     const onClose = vi.fn();
     const setActiveTab = vi.fn();
     render(<Sidebar activeTab="incidents" setActiveTab={setActiveTab} mode="drawer" open onClose={onClose} />);
-    expect(document.activeElement).toHaveTextContent('INCIDENTS');
+    expect(document.activeElement).toHaveTextContent('Incidents');
 
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(screen.getByRole('button', { name: /APPROVALS/ }));
+    fireEvent.click(screen.getByRole('link', { name: 'Approvals' }));
     expect(setActiveTab).toHaveBeenCalledWith('approvals');
     expect(onClose).toHaveBeenCalledTimes(2);
 
@@ -106,11 +110,38 @@ describe('Sidebar', () => {
   it('as a rail keeps every entry named for tooltips and screen readers', () => {
     const onToggle = vi.fn();
     render(<Sidebar activeTab="overview" setActiveTab={vi.fn()} mode="rail" onToggleCollapsed={onToggle} />);
-    const approvals = screen.getByRole('button', { name: 'Approvals' });
+    const approvals = screen.getByRole('link', { name: 'Approvals' });
     expect(approvals).toHaveAttribute('title', 'Approvals');
     expect(screen.getByRole('status')).toHaveTextContent(/backend/i);
     fireEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }));
     expect(onToggle).toHaveBeenCalled();
+  });
+
+  it('names its groups, and marks the current page', () => {
+    render(<Sidebar activeTab="nodes" setActiveTab={vi.fn()} />);
+    expect(screen.getAllByRole('group').map((g) => g.getAttribute('aria-labelledby')).map((id) => document.getElementById(id).textContent))
+      .toEqual(NAV_GROUPS.map((group) => group.name));
+    expect(within(screen.getByRole('group', { name: 'Fleet' })).getByRole('link', { name: 'Nodes' })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('shows how much waits on a page, also in the rail', () => {
+    const counts = { incidents: { text: '3', note: '3 open' } };
+    const { rerender } = render(<Sidebar activeTab="overview" setActiveTab={vi.fn()} counts={counts} />);
+    expect(screen.getByRole('link', { name: /^Incidents ?\(3 open\)$/ })).toHaveTextContent('3');
+    expect(screen.getByRole('link', { name: 'Approvals' })).toHaveTextContent(/^Approvals$/);
+    rerender(<Sidebar activeTab="overview" setActiveTab={vi.fn()} mode="rail" counts={counts} />);
+    expect(screen.getByRole('link', { name: /^Incidents ?\(3 open\)$/ })).toHaveAttribute('title', 'Incidents, 3 open');
+  });
+
+  it('leaves a Ctrl+click to the browser, which opens a new tab', () => {
+    const setActiveTab = vi.fn();
+    render(<Sidebar activeTab="overview" setActiveTab={setActiveTab} />);
+    const pods = screen.getByRole('link', { name: 'Pods' });
+    pods.addEventListener('click', (e) => e.preventDefault()); // jsdom can't navigate
+    fireEvent.click(pods, { ctrlKey: true });
+    expect(setActiveTab).not.toHaveBeenCalled();
+    fireEvent.click(pods);
+    expect(setActiveTab).toHaveBeenCalledWith('pods');
   });
 
   it('offers collapsing only when given a handler (desktop)', () => {
@@ -133,8 +164,37 @@ describe('Header', () => {
     expect(container.querySelector('header')).toHaveClass('header-tablet');
     fireEvent.click(screen.getByRole('button', { name: 'Terminal' }));
     expect(props.onOpenTerminalModal).toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Reports & FinOps' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Security' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Open navigation' })).toBeNull();
+  });
+
+  it.each(['desktop', 'tablet', 'phone'])('repeats no page of the menu (%s)', (viewport) => {
+    render(<Header {...headerProps()} viewport={viewport} />);
+    fireEvent.click(screen.getByRole('button', { name: 'More tools' }));
+    const names = [...screen.getAllByRole('button'), ...screen.getAllByRole('menuitem')].map((el) => el.getAttribute('aria-label') || el.textContent);
+    expect(names).toEqual(expect.arrayContaining(['Terminal', 'Security', 'Docs & Setup', 'Product tour']));
+    expect(names.filter((name) => /gitops|reports|overview/i.test(name))).toEqual([]);
+  });
+
+  it('moves through the More menu with the arrow keys, and hands the focus back', () => {
+    const props = headerProps();
+    render(<Header {...props} />);
+    const more = screen.getByRole('button', { name: 'More tools' });
+    fireEvent.click(more);
+    const [docs, tour, sounds] = screen.getAllByRole('menuitem');
+    expect(docs).toHaveFocus();
+    fireEvent.keyDown(docs, { key: 'ArrowDown' });
+    expect(tour).toHaveFocus();
+    fireEvent.keyDown(tour, { key: 'End' });
+    expect(sounds).toHaveFocus();
+    fireEvent.keyDown(sounds, { key: 'ArrowDown' });
+    expect(docs).toHaveFocus();
+    fireEvent.keyDown(docs, { key: 'ArrowUp' });
+    expect(sounds).toHaveFocus();
+    fireEvent.click(docs);
+    expect(props.onOpenDocsModal).toHaveBeenCalled();
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(more).toHaveFocus();
   });
 
   it('on a phone opens the navigation from a menu button', () => {
@@ -158,9 +218,7 @@ describe('Header', () => {
     fireEvent.click(more);
     expect(more).toHaveAttribute('aria-expanded', 'true');
     const items = screen.getAllByRole('menuitem').map((el) => el.textContent);
-    expect(items).toEqual(
-      expect.arrayContaining(['GitOps', 'Reports & FinOps', 'Terminal', 'Security', 'Docs & Setup', 'Product tour'])
-    );
+    expect(items).toEqual(['Terminal', 'Security', 'Docs & Setup', 'Product tour', expect.stringMatching(/^Turn sounds o/)]);
 
     fireEvent.click(screen.getByRole('menuitem', { name: 'Security' }));
     expect(props.onOpenSecurityModal).toHaveBeenCalled();

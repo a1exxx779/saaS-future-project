@@ -250,7 +250,7 @@ describe('P2-FE3 — /showcase route, decomposed ClusterDetailModal, and TypeScr
     expect(screen.getByTestId('cache-val')).toHaveTextContent('fast-b');
     unmount();
 
-    // PodsPage preserves true 0 restart count & Sidebar supports Enter/Space on 3D SHOWCASE
+    // PodsPage preserves true 0 restart count & the Sidebar entry for the 3D Showcase is a link, which the keyboard opens
     vi.mocked(apiFetch).mockImplementation(() =>
       fleetPage([{ pod_name: 'init-job-1', namespace: 'batch', status: 'ImagePullBackOff', restart_count: 0 }]));
     const { unmount: uPods } = render(<PodsPage clusterCount={1} />);
@@ -259,8 +259,9 @@ describe('P2-FE3 — /showcase route, decomposed ClusterDetailModal, and TypeScr
 
     const setActiveTab = vi.fn();
     render(<Sidebar activeTab="overview" setActiveTab={setActiveTab} />);
-    const showcaseNav = screen.getByRole('button', { name: /3D SHOWCASE/i });
-    fireEvent.keyDown(showcaseNav, { key: 'Enter' });
+    const showcaseNav = screen.getByRole('link', { name: '3D Showcase' });
+    expect(showcaseNav).toHaveAttribute('href', '/showcase');
+    fireEvent.click(showcaseNav); // what Enter does on a link
     expect(setActiveTab).toHaveBeenCalledWith('showcase');
 
     // FleetHoneycombHeatmap empty state & accessible tile aria-label
