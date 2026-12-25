@@ -130,8 +130,9 @@ def _user_response(user: UserDB) -> UserResponse:
     )
 
 
-def _issue_session(user: UserDB) -> TokenResponse:
-    claims = session_claims(user)
+def _issue_session(user: UserDB, signed_in_at: int | None = None) -> TokenResponse:
+    """A new session; `signed_in_at` only when it continues one, which then keeps the time of its sign-in."""
+    claims = {**session_claims(user), "signed_in_at": int(time.time()) if signed_in_at is None else signed_in_at}
     return TokenResponse(
         access_token=create_access_token(data=claims),
         refresh_token=create_refresh_token(data=claims),
@@ -550,7 +551,7 @@ def refresh_access_token(body: RefreshTokenRequest, db: Session = Depends(get_db
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=_MFA_REQUIRED)
     if not consume_token_jti_once(payload.get("jti"), payload.get("exp"), db):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Refresh token has been revoked.")
-    return _issue_session(user)
+    return _issue_session(user, signed_in_at=payload.get("signed_in_at") or 0)
 
 
 @router.post("/logout")

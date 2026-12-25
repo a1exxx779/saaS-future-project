@@ -12,6 +12,7 @@ from app.api.fleet_routes import router as fleet_router
 from app.api.gitops_routes import router as gitops_router
 from app.api.integration_routes import router as integration_router
 from app.api.ops_routes import router as ops_router
+from app.api.org_routes import router as org_data_router
 from app.api.pricing_routes import router as pricing_router
 from app.api.report_routes import router as report_router
 from app.api.runbook_routes import router as runbook_router
@@ -26,6 +27,7 @@ router = APIRouter()
 # Public auth & healthcheck endpoints (/auth/*, /health)
 router.include_router(auth_router, prefix="/auth", tags=["auth"])
 router.include_router(org_router, prefix="/org", tags=["auth"], dependencies=[Depends(require_current_user)])
+router.include_router(org_data_router, prefix="/org", tags=["auth"], dependencies=[Depends(require_current_user)])
 router.include_router(cluster_public_router, tags=["health"])
 # Called by identity providers: every route takes a SCIM token, not a user's session
 router.include_router(scim_router, prefix="/scim/v2", tags=["auth"])

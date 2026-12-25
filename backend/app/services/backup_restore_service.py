@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timezone
-from typing import Any, Optional
+from typing import Any, Callable, Optional, TextIO
 
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
@@ -12,16 +12,23 @@ from sqlalchemy.orm import Session
 from app.core.rbac import scoped_query
 from app.core.time_utils import format_utc_iso, parse_utc_datetime, utc_now
 from app.db.models import (
+    AlertDestinationDB,
     AuditLogDB,
     ClusterDB,
     IncidentDB,
+    IncidentEventDB,
     IncidentMemoryDB,
+    OrganizationDB,
+    OrgInviteDB,
     RemediationActionDB,
     RemediationPolicyDB,
+    RunbookDB,
     UserDB,
 )
+from app.services.alerting import destination_view
 from app.services.audit import record_audit_event
 from app.services.plans import require_room_for_clusters
+from app.services.runbooks import runbook_view
 from app.services.secret_masking import mask_text
 from app.services.workload_owner import owner_of
 
@@ -41,36 +48,85 @@ def _safe_json_list(raw: Any, default: list[str]) -> list[str]:
     return list(default)
 
 
-def _memory_scope_query(db: Session, org_id: str, cluster_ids: set[str]):
-    q = db.query(IncidentMemoryDB)
-    if cluster_ids:
-        return q.filter((IncidentMemoryDB.org_id == org_id) | (IncidentMemoryDB.cluster_id.in_(cluster_ids)))
-    return q.filter(IncidentMemoryDB.org_id == org_id)
+# What an export holds of each table. Never here: secrets (password hashes, tokens, keys, webhook addresses), and the
+# settings that contain them. New columns are left out until they are added, so none leaks by itself.
+_CLUSTER_FIELDS = ("id", "name", "provider", "connection_mode", "overall_status", "total_nodes", "total_pods", "last_telemetry_pushed_at", "created_at")
+_INCIDENT_FIELDS = (
+    "id", "cluster_id", "cluster_name", "issue_type", "namespace", "pod_name", "owner_kind", "owner_name", "severity",
+    "message", "status", "created_at", "resolved_at",
+)
+_EVENT_FIELDS = ("id", "incident_id", "cluster_id", "pod_name", "namespace", "event_type", "details", "ts")
+_ACTION_FIELDS = (
+    "id", "cluster_id", "action_type", "pod_name", "owner_kind", "owner_name", "namespace", "status", "proposed_command",
+    "reason", "runbook_name", "approved_by", "approved_at", "rolled_back", "verification_details", "queued_at", "completed_at",
+)
+_MEMORY_FIELDS = (
+    "id", "cluster_id", "error_signature", "pod_name", "namespace", "root_cause", "suggested_action", "kubectl_fix_cmd",
+    "success_count", "fail_count", "confidence_score", "learned_insights", "last_applied_at",
+)
+_AUDIT_FIELDS = (
+    "id", "org_id", "action", "actor_id", "actor_email", "target", "result", "ip_address", "details", "prev_hash",
+    "entry_hash", "created_at",
+)
+_MEMBER_FIELDS = ("id", "email", "full_name", "role", "is_active", "mfa_enabled", "created_at")
+_INVITE_FIELDS = ("id", "email", "role", "created_by", "created_at", "expires_at", "used_at")
+
+_ROWS_AT_A_TIME = 1000
 
 
-def export_tenant_backup_bundle_service(
-    db: Session,
-    *,
-    user: UserDB,
-    client_ip: Optional[str] = None,
-) -> dict[str, Any]:
-    """Exports an org-scoped JSON backup bundle of clusters, policies, incidents, actions, memories, and hash-chained audit logs."""
+def _fields(names: tuple[str, ...]) -> Callable[[Any], dict[str, Any]]:
+    return lambda row: {name: getattr(row, name) for name in names}
+
+
+def _policy(p: Any) -> dict[str, Any]:
+    return {
+        "id": p.id,
+        "cluster_id": p.cluster_id,
+        "mode": p.mode,
+        "allowed_actions": _safe_json_list(p.allowed_actions_json, list(_VALID_POLICY_ACTIONS)),
+        "allowed_namespaces": _safe_json_list(p.allowed_namespaces_json, ["*"]),
+        "max_actions_per_hour": p.max_actions_per_hour,
+        "updated_at": p.updated_at,
+    }
+
+
+# (name in the export, table, order, how a row is written). The first five can be imported again.
+_EXPORT_SECTIONS: tuple[tuple[str, Any, Any, Callable[[Any], dict[str, Any]]], ...] = (
+    ("clusters", ClusterDB, ClusterDB.id, _fields(_CLUSTER_FIELDS)),
+    ("policies", RemediationPolicyDB, RemediationPolicyDB.id, _policy),
+    ("incidents", IncidentDB, IncidentDB.created_at, _fields(_INCIDENT_FIELDS)),
+    ("remediation_actions", RemediationActionDB, RemediationActionDB.queued_at, _fields(_ACTION_FIELDS)),
+    ("learned_memories", IncidentMemoryDB, IncidentMemoryDB.id, _fields(_MEMORY_FIELDS)),
+    ("incident_events", IncidentEventDB, IncidentEventDB.ts, _fields(_EVENT_FIELDS)),
+    ("members", UserDB, UserDB.created_at, _fields(_MEMBER_FIELDS)),
+    ("invites", OrgInviteDB, OrgInviteDB.created_at, _fields(_INVITE_FIELDS)),
+    ("runbooks", RunbookDB, RunbookDB.name, runbook_view),
+    ("alert_destinations", AlertDestinationDB, AlertDestinationDB.created_at, destination_view),
+    ("audit_logs", AuditLogDB, AuditLogDB.created_at.desc(), _fields(_AUDIT_FIELDS)),
+)
+
+
+def _json(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, default=format_utc_iso)
+
+
+def write_organization_export(db: Session, out: TextIO, *, user: UserDB, client_ip: Optional[str] = None) -> None:
+    """Writes the organization's data to `out` as one JSON object: a list per section, then `counts`. Rows are read and
+    written in batches: an audit log can be larger than the memory the server has."""
     org_id = user.org_id
-    clusters = scoped_query(db, ClusterDB, user).all()
-    cluster_ids = {c.id for c in clusters}
-    policies = scoped_query(db, RemediationPolicyDB, user).all()
-    incidents = scoped_query(db, IncidentDB, user).all()
-    actions = scoped_query(db, RemediationActionDB, user).all()
-    memories = [
-        m
-        for m in _memory_scope_query(db, org_id, cluster_ids).all()
-        if m.org_id == org_id or (m.cluster_id in cluster_ids)
-    ]
-    audit_logs = (
-        scoped_query(db, AuditLogDB, user).order_by(AuditLogDB.created_at.desc()).limit(500).all()
-    )
+    org_name = db.query(OrganizationDB.name).filter(OrganizationDB.id == org_id).scalar()
+    out.write(f'{{"org_id": {_json(org_id)}, "org_name": {_json(org_name)}, "exported_at": {_json(utc_now())}')
+    counts: dict[str, int] = {}
+    for name, model, order, write in _EXPORT_SECTIONS:
+        out.write(f',\n"{name}": [')
+        counts[name] = 0
+        columns = [c for c in model.__table__.columns if c.key != "raw_telemetry_json"]  # large, and not exported
+        for row in scoped_query(db, model, user).with_entities(*columns).order_by(order, model.id).yield_per(_ROWS_AT_A_TIME):
+            out.write((",\n" if counts[name] else "\n") + _json(write(row)))
+            counts[name] += 1
+        out.write("]")
+    out.write(f',\n"counts": {_json(counts)}}}\n')
 
-    exported_at = datetime.now(timezone.utc).isoformat()
     record_audit_event(
         db,
         action="SYSTEM_DATA_EXPORT",
@@ -80,116 +136,8 @@ def export_tenant_backup_bundle_service(
         target=f"org:{org_id}",
         result="SUCCESS",
         ip_address=client_ip,
-        details=f"clusters={len(clusters)}, incidents={len(incidents)}, actions={len(actions)}",
+        details=f"clusters={counts['clusters']}, incidents={counts['incidents']}, actions={counts['remediation_actions']}",
     )
-
-    return {
-        "org_id": org_id,
-        "exported_at": exported_at,
-        "counts": {
-            "clusters": len(clusters),
-            "policies": len(policies),
-            "incidents": len(incidents),
-            "remediation_actions": len(actions),
-            "learned_memories": len(memories),
-            "audit_logs": len(audit_logs),
-        },
-        "clusters": [
-            {
-                "id": c.id,
-                "name": c.name,
-                "provider": c.provider,
-                "connection_mode": c.connection_mode,
-                "overall_status": c.overall_status,
-                "total_nodes": c.total_nodes,
-                "total_pods": c.total_pods,
-                "last_telemetry_pushed_at": c.last_telemetry_pushed_at,
-            }
-            for c in clusters
-        ],
-        "policies": [
-            {
-                "id": p.id,
-                "cluster_id": p.cluster_id,
-                "mode": p.mode,
-                "allowed_actions": _safe_json_list(p.allowed_actions_json, list(_VALID_POLICY_ACTIONS)),
-                "allowed_namespaces": _safe_json_list(p.allowed_namespaces_json, ["*"]),
-                "max_actions_per_hour": p.max_actions_per_hour,
-                "updated_at": p.updated_at,
-            }
-            for p in policies
-        ],
-        "incidents": [
-            {
-                "id": i.id,
-                "cluster_id": i.cluster_id,
-                "cluster_name": i.cluster_name,
-                "issue_type": i.issue_type,
-                "namespace": i.namespace,
-                "pod_name": i.pod_name,
-                "owner_kind": i.owner_kind,
-                "owner_name": i.owner_name,
-                "severity": i.severity,
-                "message": i.message,
-                "status": i.status,
-                "created_at": i.created_at,
-                "resolved_at": i.resolved_at,
-            }
-            for i in incidents
-        ],
-        "remediation_actions": [
-            {
-                "id": a.id,
-                "cluster_id": a.cluster_id,
-                "action_type": a.action_type,
-                "pod_name": a.pod_name,
-                "owner_kind": a.owner_kind,
-                "owner_name": a.owner_name,
-                "namespace": a.namespace,
-                "status": a.status,
-                "rolled_back": a.rolled_back,
-                "verification_details": a.verification_details,
-                "queued_at": a.queued_at,
-                "completed_at": a.completed_at,
-            }
-            for a in actions
-        ],
-        "learned_memories": [
-            {
-                "id": m.id,
-                "cluster_id": m.cluster_id,
-                "error_signature": m.error_signature,
-                "pod_name": m.pod_name,
-                "namespace": m.namespace,
-                "root_cause": m.root_cause,
-                "suggested_action": m.suggested_action,
-                "kubectl_fix_cmd": m.kubectl_fix_cmd,
-                "success_count": m.success_count,
-                "fail_count": m.fail_count,
-                "confidence_score": m.confidence_score,
-                "learned_insights": m.learned_insights,
-                "last_applied_at": m.last_applied_at,
-            }
-            for m in memories
-        ],
-        "audit_logs": [
-            {
-                "id": log.id,
-                "org_id": log.org_id or org_id,
-                "action": log.action,
-                "actor_id": log.actor_id,
-                "actor_email": log.actor_email,
-                "target": log.target,
-                "result": log.result,
-                "ip_address": log.ip_address,
-                "details": log.details,
-                "prev_hash": log.prev_hash,
-                "entry_hash": log.entry_hash,
-                "created_at": format_utc_iso(log.created_at),
-            }
-            for log in audit_logs
-        ],
-    }
 
 
 def _assert_not_owned_by_other_org(existing_row: Any, caller_org_id: str, entity_label: str, entity_id: str) -> None:

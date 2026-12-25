@@ -2,13 +2,15 @@
 
 import json
 import logging
+import tempfile
 from datetime import datetime, timedelta, timezone
 from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
+from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
 from app.core.rbac import get_scoped_cluster, require_role, scoped_query
@@ -626,10 +628,23 @@ def export_tenant_backup_bundle(
     db: Session = Depends(get_db),
     user: UserDB = Depends(require_role("admin")),
 ):
-    """Exports an org-scoped JSON backup bundle of clusters, policies, incidents, actions, memories, and audit logs."""
-    from app.services.backup_restore_service import export_tenant_backup_bundle_service
+    """Everything ZELQORA keeps about the organization, as one JSON file, without secrets and the metrics history. It is
+    complete before the first byte is sent, so an error is an error and not half a file."""
+    from app.services.backup_restore_service import write_organization_export
 
-    return export_tenant_backup_bundle_service(db, user=user, client_ip=get_client_ip(request))
+    file = tempfile.SpooledTemporaryFile(max_size=5 * 1024 * 1024, mode="w+", encoding="utf-8", newline="")
+    try:
+        write_organization_export(db, file, user=user, client_ip=get_client_ip(request))
+        file.seek(0)
+    except BaseException:
+        file.close()
+        raise
+    return StreamingResponse(
+        iter(lambda: file.read(256 * 1024), ""),
+        media_type="application/json",
+        headers={"Content-Disposition": f'attachment; filename="zelqora-{user.org_id}.json"'},
+        background=BackgroundTask(file.close),
+    )
 
 
 @router.post("/system/import")

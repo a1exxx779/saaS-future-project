@@ -382,7 +382,10 @@ class AuditLogDB(Base):
     __tablename__ = "audit_logs"
 
     id = Column(String, primary_key=True, index=True, default=lambda: gen_uuid("aud"))
-    org_id = Column(String, ForeignKey("organizations.id", name="fk_audit_logs_org_id"), nullable=False, index=True)
+    # The only one that cascades: the log goes with its organization, and in no other way (app.db.audit_guard).
+    org_id = Column(
+        String, ForeignKey("organizations.id", name="fk_audit_logs_org_id", ondelete="CASCADE"), nullable=False, index=True
+    )
     actor_id = Column(String, nullable=True, index=True)
     actor_email = Column(String, nullable=True)
     action = Column(String, nullable=False, index=True)

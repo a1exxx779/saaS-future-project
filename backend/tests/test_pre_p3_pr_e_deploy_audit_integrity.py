@@ -190,6 +190,7 @@ def test_alembic_head_installs_append_only_triggers(tmp_path, monkeypatch):
             assert audit_append_only_guards_installed(conn)
         db = sessionmaker(bind=engine)()
         try:
+            ensure_orgs(db, "org-mig11")  # as every entry has one: this engine doesn't enforce foreign keys
             row = record_audit_event(db, action="MIGRATED", org_id="org-mig11")
             assert row is not None
             with pytest.raises(Exception, match="append-only"):

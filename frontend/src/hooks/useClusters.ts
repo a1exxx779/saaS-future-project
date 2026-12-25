@@ -50,6 +50,14 @@ export function useClusters(token: string | null, triggerToast?: TriggerToast | 
   const [clusters, setClusters] = useState<FleetCluster[]>([]);
   const [loading, setLoading] = useState(false);
   const triggerToastRef = useRef(triggerToast);
+  const sessionRef = useRef(token);
+
+  // When the session ends (signed out, expired, organization deleted) its clusters leave the screen. A renewed token
+  // is the same session and keeps them.
+  useEffect(() => {
+    if (sessionRef.current && !token) setClusters([]);
+    sessionRef.current = token;
+  }, [token]);
 
   useEffect(() => {
     triggerToastRef.current = triggerToast;
@@ -62,7 +70,9 @@ export function useClusters(token: string | null, triggerToast?: TriggerToast | 
       if (token) {
         headers['Authorization'] = `Bearer ${token}`;
       }
-      setClusters(await fetchAllClusters<FleetCluster>(apiFetch, { headers }));
+      const fetched = await fetchAllClusters<FleetCluster>(apiFetch, { headers });
+      // An answer for a token that was replaced meanwhile is dropped: the new one loads its own list.
+      if (sessionRef.current === token) setClusters(fetched);
     } catch (err) {
       console.warn("Backend API offline:", err);
     } finally {

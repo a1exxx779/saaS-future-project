@@ -1265,6 +1265,68 @@ body {
   resize: vertical;
 }
 
+/* Export, import and deletion of an organization */
+.zq-org-data-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.zq-file-btn {
+  position: relative;
+  overflow: hidden;
+}
+
+.zq-file-btn input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.zq-file-btn:focus-within {
+  outline: 2px solid var(--color-violet-400);
+  outline-offset: 2px;
+}
+
+.zq-org-delete {
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border-color);
+}
+
+.zq-org-delete h4 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.zq-org-delete .zq-row {
+  margin-top: 14px;
+}
+
+.zq-org-consequences {
+  margin: 10px 0 16px;
+  padding-left: 18px;
+  display: grid;
+  gap: 6px;
+  font-size: 0.84rem;
+  color: var(--text-secondary);
+}
+
+.zq-org-consequences code {
+  overflow-wrap: anywhere;
+}
+
+.zq-btn-delete {
+  background: rgba(var(--rgb-red-500), 0.12);
+  border: 1px solid rgba(var(--rgb-red-500), 0.5);
+  color: var(--color-red-300);
+}
+
+.zq-btn-delete:hover:not(:disabled) {
+  background: rgba(var(--rgb-red-500), 0.22);
+}
+
 .zq-scim-tokens {
   list-style: none;
   margin: 14px 0;

@@ -42,6 +42,8 @@ export interface Session {
   renewed: (token: string) => void;
   /** Ends the session on the server, then in this browser. */
   logout: () => Promise<void>;
+  /** Ends the session in this browser: the server deleted the account with its organization. */
+  organizationDeleted: () => void;
 }
 
 /**
@@ -214,6 +216,12 @@ export function useSession(triggerToast: TriggerToast): Session {
     triggerToast('Logged out successfully.', 'info');
   }, [endLocalSession, triggerToast]);
 
+  const organizationDeleted = useCallback(() => {
+    endLocalSession();
+    navigate('/');
+    triggerToast('The organization and all its data were deleted.', 'success');
+  }, [endLocalSession, navigate, triggerToast]);
+
   const signedIn = useCallback(
     (userData: UserResponse, jwtToken: string) => {
       soundFx.playHealSweep();
@@ -224,5 +232,5 @@ export function useSession(triggerToast: TriggerToast): Session {
     [triggerToast]
   );
 
-  return { user, token, signedIn, renewed: setToken, logout };
+  return { user, token, signedIn, renewed: setToken, logout, organizationDeleted };
 }
