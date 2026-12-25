@@ -28,6 +28,10 @@ async function failure(res: Response): Promise<string> {
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
+// Phones type a curly apostrophe, and the page shows several spaces as one: neither makes it another name. The server
+// compares the same way.
+const plain = (name: string) => name.normalize('NFC').replace(/[\u2018\u2019]/g, "'").split(/\s+/).filter(Boolean).join(' ');
+
 function DeleteForm({ terms, onCancel, onDeleted }: { terms: OrgDeletionTerms; onCancel: () => void; onDeleted: () => void }) {
   const ids = useId();
   const [name, setName] = useState('');
@@ -94,7 +98,7 @@ function DeleteForm({ terms, onCancel, onDeleted }: { terms: OrgDeletionTerms; o
       {error && <div className="zq-auth-error" role="alert">{error}</div>}
       <div className="zq-row">
         <button type="button" className="btn btn-secondary" onClick={onCancel} disabled={busy}>Cancel</button>
-        <button type="submit" className="btn zq-btn-delete" disabled={busy || name.trim() !== terms.name.trim()}>
+        <button type="submit" className="btn zq-btn-delete" disabled={busy || plain(name) !== plain(terms.name)}>
           <Trash2 size={15} aria-hidden="true" /> {busy ? 'Deleting…' : 'Delete everything'}
         </button>
       </div>
@@ -155,6 +159,7 @@ export default function OrganizationDataCard({ orgId, notify, onImported, onDele
     setBusy('import');
     try {
       const bundle = JSON.parse(await file.text()) as Record<string, unknown>;
+      if (!IMPORTED.some((key) => Array.isArray(bundle?.[key]))) throw new SyntaxError();
       const res = await apiFetch('/api/v1/org/import', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -172,7 +177,7 @@ export default function OrganizationDataCard({ orgId, notify, onImported, onDele
     }
   };
 
-  // The counts and what is asked for are read again, so the form never shows old ones.
+  // Read again: the counts may have changed, and a sign-in that was recent may not be any more.
   const openForm = async () => setDeleting(await load());
 
   return (
@@ -197,7 +202,7 @@ export default function OrganizationDataCard({ orgId, notify, onImported, onDele
       </div>
 
       <div className="zq-org-delete">
-        {deleting && terms ? (
+        {deleting && terms && !terms.problem && !terms.needs_new_sign_in ? (
           <DeleteForm terms={terms} onCancel={() => setDeleting(false)} onDeleted={onDeleted} />
         ) : (
           <>

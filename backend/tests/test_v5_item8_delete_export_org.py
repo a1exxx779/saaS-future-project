@@ -200,6 +200,16 @@ def test_the_name_and_the_password_must_be_right(api):
         assert [(t.result, t.details, t.actor_email) for t in tries] == [("FAILURE", "wrong password", reg["email"])] * 5
 
 
+def test_the_name_may_be_typed_on_a_phone(api):
+    reg = _register(api)
+    with SessionLocal() as db:
+        db.get(OrganizationDB, reg["user"]["org_id"]).name = "Zoe\u0308  Test's organization"
+        db.commit()
+    assert _delete(api, reg, name="Zoe Test's organization").status_code == 400
+    assert _delete(api, reg, name="").status_code == 400
+    assert _delete(api, reg, name=" Zo\u00eb Test\u2019s organization ").status_code == 200
+
+
 def test_two_step_sign_in_needs_a_code_too(api):
     reg = _register(api)
     secret, _ = _enroll(api, reg["access_token"])
@@ -258,6 +268,15 @@ def test_an_invite_only_server_keeps_its_only_organization_with_accounts(api, mo
             user.org_id = org_id
         db.flush()
         assert "only organization" in org_deletion.why_not_deletable(db, org_id)
+        away = UserDB(id=f"u-{uuid.uuid4().hex[:8]}", email=f"{uuid.uuid4().hex[:8]}@x.io", hashed_password="x", org_id="org-default", is_active=False)
+        db.add(away)
+        db.flush()
+        assert "only organization" in org_deletion.why_not_deletable(db, org_id)  # a deactivated account can't get in
+        away.is_active = True
+        db.flush()
+        assert org_deletion.why_not_deletable(db, org_id) is None
+        db.delete(away)
+        db.flush()
         monkeypatch.setenv("SIGNUP_INVITE_ONLY", "false")
         assert org_deletion.why_not_deletable(db, org_id) is None  # anybody can start over
         db.rollback()
