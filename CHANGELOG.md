@@ -1,5 +1,22 @@
 # Changelog
 
+## [2.5.0](https://github.com/a1exxx779/saaS-future-project/compare/zelqora-v2.4.0...zelqora-v2.5.0) (2026-12-25)
+
+
+### Features
+
+* **auth:** let the operator limit sign-up to invited people ([29397d9](https://github.com/a1exxx779/saaS-future-project/commit/29397d94327d455521317808dc2c1b6683cde200))
+* **org:** download all data of an organization, and delete it ([c51dc2d](https://github.com/a1exxx779/saaS-future-project/commit/c51dc2d2b940677dd53c6d2e56d3c1ab4138952f))
+
+
+### Bug Fixes
+
+* **deploy:** say in the log when the first admin can't be created ([be8f028](https://github.com/a1exxx779/saaS-future-project/commit/be8f028564067fa25041bfd87d81d362dc4c20f2))
+* **gitops:** change, remove and check the connected repository ([0fa903e](https://github.com/a1exxx779/saaS-future-project/commit/0fa903e06b549c5752b05393dd051a41094fd641))
+* **gitops:** ignore answers that arrive after a newer request ([601a8a5](https://github.com/a1exxx779/saaS-future-project/commit/601a8a54d5e62dc0e5455c2e8b15d7d3fa61f3f3))
+* **org:** accept the organization's name as phones type it ([f199601](https://github.com/a1exxx779/saaS-future-project/commit/f199601ceb202da64cdb47b7a5b4df2576225898))
+* small corrections across settings, sign-in, the API and the header ([993525d](https://github.com/a1exxx779/saaS-future-project/commit/993525df19444c7b48b3eb830b2b97784447224c))
+
 ## [2.4.0](https://github.com/a1exxx779/saaS-future-project/compare/zelqora-v2.3.0...zelqora-v2.4.0) (2026-12-24)
 
 
