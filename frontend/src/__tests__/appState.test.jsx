@@ -1,4 +1,4 @@
-// v4 item 16, part D: the state App.tsx was split into (toast, dialogs, navigation, fleet summary, widget order).
+// v4 item 16, part D: the state App.tsx was split into (toast, dialogs, navigation, fleet summary).
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { renderHook, act, render, screen, fireEvent } from '@testing-library/react';
 
@@ -8,7 +8,6 @@ import { useToast } from '../hooks/useToast';
 import { dialogReducer, useDialogs } from '../hooks/useDialogs';
 import { useNavLayout } from '../hooks/useNavLayout';
 import { fleetBucket, summarizeFleet } from '../utils/fleetSummary';
-import { loadWidgetOrder } from '../pages/OverviewPage';
 import FleetSummaryBanner from '../components/FleetSummaryBanner';
 
 describe('useToast', () => {
@@ -264,28 +263,9 @@ describe('FleetSummaryBanner', () => {
     expect(screen.getByText('N/A')).toBeInTheDocument();
     expect(screen.getByText('No cluster connected')).toBeInTheDocument();
   });
-});
 
-describe('loadWidgetOrder', () => {
-  beforeEach(() => localStorage.clear());
-
-  it('uses the default order when nothing is saved or the value is not a list', () => {
-    expect(loadWidgetOrder()).toEqual(['orbit_feed', 'matrix_map']);
-    localStorage.setItem('zelqora_widget_order', '{"a":1}');
-    expect(loadWidgetOrder()).toEqual(['orbit_feed', 'matrix_map']);
-    localStorage.setItem('zelqora_widget_order', 'not json');
-    expect(loadWidgetOrder()).toEqual(['orbit_feed', 'matrix_map']);
-  });
-
-  it('keeps a saved order', () => {
-    localStorage.setItem('zelqora_widget_order', '["matrix_map","orbit_feed"]');
-    expect(loadWidgetOrder()).toEqual(['matrix_map', 'orbit_feed']);
-  });
-
-  it('drops unknown and repeated widgets, and appends missing ones', () => {
-    localStorage.setItem('zelqora_widget_order', '["matrix_map","ghost","matrix_map"]');
-    expect(loadWidgetOrder()).toEqual(['matrix_map', 'orbit_feed']);
-    localStorage.setItem('zelqora_widget_order', '[]');
-    expect(loadWidgetOrder()).toEqual(['orbit_feed', 'matrix_map']);
+  it('names the clusters that are in none of the other cards', () => {
+    render(<FleetSummaryBanner clusters={[{ overall_status: 'Offline' }, { overall_status: 'Healthy', ready_nodes: 0, total_nodes: 0 }]} onNavigate={vi.fn()} />);
+    expect(screen.getByRole('button', { name: 'Clusters 2 2 without current data' })).toBeInTheDocument();
   });
 });

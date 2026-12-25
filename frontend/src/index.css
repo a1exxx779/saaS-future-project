@@ -804,7 +804,6 @@ input[type="radio"] {
   display: grid;
   grid-template-columns: repeat(4, 1fr) 1.5fr;
   gap: 16px;
-  margin-bottom: 24px;
 }
 
 /* Notification toast */
@@ -854,7 +853,6 @@ input[type="radio"] {
   .stats-banner {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
-    margin-bottom: 16px;
   }
 
   .stat-card {
@@ -880,6 +878,17 @@ input[type="radio"] {
   padding: 18px 20px;
   position: relative;
   overflow: hidden;
+  cursor: pointer;
+}
+
+.stat-card:hover {
+  border-color: var(--accent-line);
+}
+
+.stat-card-health {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
 }
 
 .stat-title {
@@ -894,13 +903,287 @@ input[type="radio"] {
   font-family: var(--font-heading);
   line-height: 1.15;
   margin: 4px 0;
+  color: var(--text-secondary);
 }
 
-/* Circular Health Dial */
-.health-dial-container {
+.stat-value-sm {
+  font-size: var(--text-2xl);
+}
+
+.stat-note {
+  font-size: var(--text-2xs);
+  color: var(--text-secondary);
+}
+
+.stat-value.is-total {
+  color: var(--text-primary);
+}
+
+.stat-value.is-healthy,
+.stat-ring.is-healthy {
+  color: var(--status-healthy);
+}
+
+.stat-value.is-warning,
+.stat-ring.is-warning {
+  color: var(--status-warning);
+}
+
+.stat-value.is-critical,
+.stat-ring.is-critical {
+  color: var(--status-critical);
+}
+
+.stat-ring {
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3.5;
+  color: transparent;
+}
+
+.stat-ring-track {
+  stroke: rgba(var(--rgb-white), 0.1);
+}
+
+/* Overview: what needs attention, one row per problem */
+.zq-attn-head {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  margin-bottom: 14px;
+}
+
+.zq-attn-head .zq-page-title {
+  margin: 0;
+}
+
+.zq-attn-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+}
+
+.zq-attn-counts a {
+  display: inline-block;
+  padding: 4px 0;
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.zq-attn-counts a:hover {
+  text-decoration: underline;
+}
+
+.zq-attn-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.zq-attn-list + .zq-section-note,
+.zq-states + .zq-section-note {
+  margin-top: 14px;
+}
+
+.zq-attn-item {
+  position: relative;
+  display: grid;
+  grid-template-columns: 116px minmax(0, 1fr) minmax(0, auto) auto;
+  align-items: center;
+  gap: 4px 16px;
+  padding: 12px 0;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.zq-attn-item:hover {
+  background: var(--surface-subtle);
+}
+
+.zq-attn-level .badge {
+  white-space: nowrap;
+}
+
+/* Something to decide, not a state of health. */
+.badge-decision {
+  border: 1px solid var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* The link covers its row, so all of it opens the problem; the button beside it stays above it. */
+.zq-attn-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.zq-attn-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.zq-attn-item:hover .zq-attn-link {
+  color: var(--accent);
+}
+
+.zq-attn-review {
+  position: relative;
+  text-decoration: none;
+  z-index: 1;
+}
+
+.zq-attn-where,
+.zq-attn-when {
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.zq-attn-when {
+  text-align: right;
+}
+
+.zq-attn-when:last-child {
+  grid-column: 3 / -1;
+}
+
+.zq-attn-calm {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.zq-attn-calm svg {
+  flex-shrink: 0;
+  color: var(--status-healthy);
+}
+
+.zq-attn-calm strong {
+  color: var(--text-primary);
+}
+
+.zq-overview-error {
+  margin: 0;
+}
+
+.zq-overview-start {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+/* Overview: the clusters by name */
+.zq-states {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.zq-state {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  height: 100%;
+  padding: 14px 16px;
+  border: 1px solid var(--border-color);
+  background: rgba(var(--rgb-black), 0.3);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-xs);
+  text-align: left;
+  cursor: pointer;
+}
+
+.zq-state:hover {
+  border-color: var(--accent-line);
+}
+
+.zq-state-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 4px;
+}
+
+.zq-state-head .badge {
+  flex-shrink: 0;
+}
+
+.zq-state-name {
+  min-width: 0;
+  padding-top: 3px;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.zq-state-time {
+  color: var(--text-muted);
+}
+
+/* Overview: CPU use per namespace */
+.zq-usage-list {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.zq-bar {
+  display: block;
+  width: 100%;
+  height: 6px;
+  background: rgba(var(--rgb-white), 0.08);
+}
+
+.zq-bar rect {
+  fill: var(--color-slate-400);
+}
+
+@media (max-width: 767.98px) {
+  .zq-attn-item {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .zq-attn-when,
+  .zq-attn-when:last-child {
+    display: flex;
+    grid-column: auto;
+    flex-wrap: wrap;
+    gap: 0 12px;
+    text-align: left;
+  }
+
+  .zq-attn-review {
+    justify-self: start;
+    margin-top: 6px;
+  }
 }
 
 /* Orbit Visualizer Container */
@@ -912,56 +1195,6 @@ input[type="radio"] {
   height: 420px;
   position: relative;
   overflow: hidden;
-}
-
-/* Recent Incidents Feed */
-.incidents-feed {
-  background: var(--frame), var(--bg-card);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-lg);
-  padding: 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.incident-card {
-  background: rgba(var(--rgb-black), 0.3);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-sm);
-  padding: 12px 14px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  transition: transform 0.2s ease, border-color 0.2s ease;
-}
-
-/* The text shrinks and wraps; the icon and the severity keep their size. */
-.incident-card {
-  gap: 10px;
-}
-
-.incident-card-main {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.incident-card-icon,
-.incident-card-status {
-  flex-shrink: 0;
-}
-
-.incident-card-text {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.incident-card-status {
-  text-align: right;
-}
-
-.incident-card:hover {
-  border-color: var(--accent-line);
 }
 
 /* Restart impact note (RestartImpactNote.jsx) */
@@ -2076,15 +2309,6 @@ select optgroup {
 
 /* ------------------------------------------------------------------ On-call pages (item 11, part B) */
 
-/* Overview: honeycomb and live incidents side by side, stacked on a phone */
-.overview-feed-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-  gap: var(--space-5);
-  cursor: grab;
-  transition: transform 0.2s ease;
-}
-
 /* Clusters page toolbar */
 .clusters-toolbar {
   background: var(--frame), var(--bg-card);
@@ -2517,10 +2741,6 @@ select optgroup {
   .approval-btn {
     flex: 1 1 0;
     min-height: 44px;
-  }
-
-  .overview-feed-grid {
-    grid-template-columns: minmax(0, 1fr);
   }
 
   .clusters-toolbar {

@@ -37,6 +37,10 @@ export interface UseClustersResult {
   clusters: FleetCluster[];
   setClusters: Dispatch<SetStateAction<FleetCluster[]>>;
   loading: boolean;
+  /** When the list was last loaded; null until then. */
+  loadedAt: number | null;
+  /** Why the last try to load it failed; the clusters stay as they were. */
+  loadError: string;
   fetchClusters: () => Promise<void>;
   handleAddCluster: (newClusterData: Record<string, unknown>) => Promise<AddClusterResult>;
   handleDeleteCluster: (clusterId: string) => Promise<void>;
@@ -49,13 +53,18 @@ const errorText = (err: unknown): string | undefined => (err instanceof Error ? 
 export function useClusters(token: string | null, triggerToast?: TriggerToast | null): UseClustersResult {
   const [clusters, setClusters] = useState<FleetCluster[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadedAt, setLoadedAt] = useState<number | null>(null);
+  const [loadError, setLoadError] = useState('');
   const triggerToastRef = useRef(triggerToast);
   const sessionRef = useRef(token);
 
   // When the session ends (signed out, expired, organization deleted) its clusters leave the screen. A renewed token
   // is the same session and keeps them.
   useEffect(() => {
-    if (sessionRef.current && !token) setClusters([]);
+    if (sessionRef.current && !token) {
+      setClusters([]);
+      setLoadedAt(null);
+    }
     sessionRef.current = token;
   }, [token]);
 
@@ -72,9 +81,14 @@ export function useClusters(token: string | null, triggerToast?: TriggerToast | 
       }
       const fetched = await fetchAllClusters<FleetCluster>(apiFetch, { headers });
       // An answer for a token that was replaced meanwhile is dropped: the new one loads its own list.
-      if (sessionRef.current === token) setClusters(fetched);
+      if (sessionRef.current !== token) return;
+      setClusters(fetched);
+      setLoadedAt(Date.now());
+      setLoadError('');
     } catch (err) {
       console.warn("Backend API offline:", err);
+      // A failed fetch() has a technical message; fetchAllClusters' own errors say what the server answered.
+      if (sessionRef.current === token) setLoadError(err instanceof TypeError ? "the server can't be reached." : `${errorText(err) || 'unknown error'}.`);
     } finally {
       setLoading(false);
     }
@@ -309,6 +323,8 @@ export function useClusters(token: string | null, triggerToast?: TriggerToast | 
     clusters,
     setClusters,
     loading,
+    loadedAt,
+    loadError,
     fetchClusters,
     handleAddCluster,
     handleDeleteCluster,

@@ -57,11 +57,11 @@ describe('namespace views', () => {
     const busy = { ...MEASURED, namespace: 'busy', cpu_usage_cores: 1.5 };
     reported(busy, MEASURED, UNMEASURED); // the order the server gives for sort=cpu
     render(<HealthMatrix clusterCount={1} />);
-    const names = (await screen.findAllByText(/-workloads/)).map((el) => el.textContent);
+    const names = (await screen.findAllByRole('listitem')).map((el) => el.textContent);
     expect(apiFetch).toHaveBeenLastCalledWith('/api/v1/fleet/namespaces?sort=cpu&limit=4');
-    expect(names[0]).toMatch(/^busy-workloads/);
-    expect(names[1]).toMatch(/^web-workloads/);
-    expect(screen.queryByText(/shop-workloads/)).toBeNull();
+    expect(names[0]).toMatch(/^busy /);
+    expect(names[1]).toMatch(/^web /);
+    expect(screen.queryByText('shop')).toBeNull();
   });
 
   it('without any measured usage the top consumers say how to get it', async () => {

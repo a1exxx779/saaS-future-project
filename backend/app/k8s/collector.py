@@ -15,6 +15,9 @@ from app.services.secret_masking import mask_text
 
 logger = logging.getLogger("k8s_collector")
 
+# Shown in place of a report time until a cluster's agent has reported once: a time would make it look checked.
+AWAITING_REPORT = "Waiting for the first report"
+
 MAX_KUBECONFIG_BYTES = 512 * 1024
 # A container waiting for one of these reasons is an issue. The same list as the agent's (push_agent.py), so a
 # cluster reports the same issues whether it is read with a kubeconfig or by the agent. ContainerCreating is not one:
@@ -485,7 +488,7 @@ class K8sClusterCollector:
                 nodes=[],
                 issues=[],
                 namespaces=[],
-                last_checked_at=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
+                last_checked_at=AWAITING_REPORT,
             )
 
         if self.connection_error or self.core_v1 is None:

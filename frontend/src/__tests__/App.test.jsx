@@ -91,7 +91,7 @@ describe('App', () => {
       statCard('Critical').focus();
       fireEvent.keyDown(statCard('Critical'), { key: 'Enter' });
       await waitFor(() => expect(location()).toBe('/incidents'));
-      expect(screen.queryByText('1 of 3 clusters healthy')).toBeNull();
+      await waitFor(() => expect(screen.queryByText('1 of 3 clusters healthy')).toBeNull()); // once the page has loaded
     });
 
     it('opens the report behind the fleet health from its card', async () => {

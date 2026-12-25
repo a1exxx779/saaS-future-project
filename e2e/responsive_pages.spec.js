@@ -123,10 +123,11 @@ for (const width of [360, 390]) {
     });
 
     test('the Copilot button is an icon in the header that keeps its name', async ({ page }) => {
-      await page.goto('/');
+      await page.goto('/faq'); // long, whatever clusters there are
       const button = page.locator('header').getByRole('button', { name: 'Copilot' });
       await expect(button).toBeVisible();
       expect((await button.boundingBox())?.width ?? 999).toBeLessThan(64);
+      await expect.poll(() => page.evaluate(() => document.body.scrollHeight / window.innerHeight)).toBeGreaterThan(2);
       await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
       await expect(button).not.toBeInViewport(); // it scrolls away with the header instead of covering the page
     });

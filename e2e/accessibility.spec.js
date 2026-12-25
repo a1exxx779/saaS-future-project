@@ -107,6 +107,30 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
     });
   }
 
+  test('the Overview starts with what needs attention, and opens it from the keyboard', async ({ page }) => {
+    await page.goto('/');
+    const attention = page.getByRole('region', { name: 'Needs attention' });
+    const problem = attention.getByRole('link', { name: 'CrashLoopBackOff' });
+    await expect(problem).toBeVisible();
+    await expect(attention).toContainText('shop/checkout-6d9f7c8b5-q2w4e on Accessibility Check Cluster');
+    const top = async (locator) => (await locator.boundingBox())?.y ?? 0;
+    expect(await top(attention)).toBeLessThan(await top(page.locator('.stats-banner')));
+    expect(await top(page.locator('.stats-banner'))).toBeLessThan(await top(page.getByRole('region', { name: 'Clusters' })));
+    await problem.focus();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\/incidents\?incident=/);
+  });
+
+  test('the Overview fits a 320 px phone', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto('/');
+    await expect(page.getByRole('link', { name: 'CrashLoopBackOff' })).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    expect(await page.evaluate(() => [...document.querySelectorAll('.main-content *')]
+      .filter((el) => el.getBoundingClientRect().right > window.innerWidth).map((el) => el.className))).toEqual([]);
+    await expectNoViolations(page);
+  });
+
   test('the command palette goes to a page and a cluster from the keyboard, and hands the focus back', async ({ page }) => {
     await page.goto('/');
     await page.waitForLoadState('networkidle');

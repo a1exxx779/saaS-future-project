@@ -649,10 +649,6 @@
   background: var(--bg-sidebar);
 }
 
-.zq-layout-reset {
-  align-self: flex-end;
-}
-
 /* Suspense fallback while a code-split route chunk loads */
 .zq-route-fallback {
   display: flex;

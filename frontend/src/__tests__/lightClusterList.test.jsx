@@ -10,7 +10,6 @@ import AiChatWindow from '../components/AiChatWindow';
 import ClusterCard from '../components/ClusterCard';
 import NamespacesView from '../components/NamespacesView';
 import OpenCluster from '../components/OpenCluster';
-import RecentIncidentsFeed from '../components/RecentIncidentsFeed';
 import PodsPage from '../pages/PodsPage';
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status });
@@ -108,12 +107,6 @@ describe('the fleet lists', () => {
     total = 2;
     await act(() => vi.advanceTimersByTimeAsync(15_000));
     expect(screen.getByText('api-2')).toBeInTheDocument();
-  });
-
-  it('the overview says when it shows only the first failing pods', async () => {
-    server({ [FAILING]: pods(120) });
-    render(<RecentIncidentsFeed clusterCount={2} searchQuery="" onOpenIncidents={vi.fn()} />);
-    expect(await screen.findByText('The first 50 of 120 failing pods. The Pods page has them all.')).toBeInTheDocument();
   });
 
   it('tells namespaces with the same name in two clusters apart', async () => {

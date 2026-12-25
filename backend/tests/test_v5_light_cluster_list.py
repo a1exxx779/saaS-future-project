@@ -123,6 +123,18 @@ def test_the_list_has_no_pods_nodes_or_namespaces_and_the_cluster_has_them_all(o
     assert (len(detail["workloads"]), len(detail["issues"]), len(detail["nodes"])) == (3, 2, 2)
 
 
+def test_a_cluster_whose_agent_never_reported_has_no_report_time(org):
+    """It said "now", as if the cluster had just been checked (UI item 6)."""
+    cid = org()
+    assert _get("/clusters")[0]["last_checked_at"].endswith(" UTC")
+    with SessionLocal() as db:
+        db.query(ClusterDB).filter(ClusterDB.id == cid).update({"raw_telemetry_json": None, "last_telemetry_pushed_at": None})
+        db.commit()
+    response_cache.clear()
+    assert _get("/clusters")[0]["last_checked_at"] == "Waiting for the first report"
+    assert _get(f"/clusters/{cid}")["last_checked_at"] == "Waiting for the first report"
+
+
 def test_the_listed_failing_pod_is_the_first_one_a_fix_can_help(org):
     org()
     [listed] = _get("/clusters")
