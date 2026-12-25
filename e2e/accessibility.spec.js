@@ -113,6 +113,7 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
     await page.getByRole('button', { name: 'Copilot' }).focus();
     await page.keyboard.press('Control+k');
     const field = page.getByRole('combobox', { name: 'Page, cluster or action' });
+    const results = page.getByRole('listbox', { name: 'Results' });
     await expect(field).toBeFocused();
     const top = (await field.boundingBox())?.y;
     await field.fill('no such thing');
@@ -126,15 +127,16 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
 
     await page.keyboard.press('Control+k');
     await page.keyboard.type('invite');
-    await expect(page.getByRole('option', { selected: true })).toContainText('Organization');
+    await expect(results.getByRole('option', { selected: true })).toContainText('Organization');
     await expectNoViolations(page, '[role="dialog"]');
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/\/organization$/);
+    await expect(page.getByLabel('Assigned Role')).toBeVisible(); // a dropdown, with a selected option of its own
 
     await page.keyboard.press('Control+k');
     await page.keyboard.press('ArrowUp'); // from the first entry to the last, which has to scroll into view
-    await expect(page.getByRole('option', { selected: true })).toBeInViewport({ ratio: 1 });
-    await page.getByRole('option', { name: /(Critical|Warning|Offline|Healthy)$/ }).first().click();
+    await expect(results.getByRole('option', { selected: true })).toBeInViewport({ ratio: 1 });
+    await results.getByRole('option', { name: /(Critical|Warning|Offline|Healthy)$/ }).first().click();
     await expect(page).toHaveURL(/cluster=/);
     await expect(page.getByRole('dialog')).toBeVisible();
   });
