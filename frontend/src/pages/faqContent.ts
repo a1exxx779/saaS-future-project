@@ -475,7 +475,7 @@ export const FAQ_DATA: FaqEntry[] = [
     bulletPoints: [
       '**Diagnosis:** it names the likely cause of a failure. The fix comes from ZELQORA’s own rules and follows your approval rules.',
       '**Look things up before diagnosing** (off by default, in **Settings**): it may first look at recent changes, other pods, nodes, past incidents, and your logs and metrics when Loki or Prometheus is connected. These lookups are read-only, limited to that cluster, at most 5 per diagnosis, and listed on the issue.',
-      '**Copilot chat:** it answers questions about your clusters. AI answers can be wrong, so check a command before you run it.',
+      '**Copilot:** it answers questions about your clusters, and on an incident’s page about that incident. AI answers can be wrong, so check a command before you run it.',
     ],
   },
   {
@@ -487,8 +487,9 @@ export const FAQ_DATA: FaqEntry[] = [
     bulletPoints: [
       '**For a diagnosis:** the failing pod’s name, namespace, status and error, its latest events, and its last log lines.',
       '**With Prometheus or Loki connected:** the pod’s CPU, memory and restart numbers, and its recent log lines from Loki.',
-      '**In the chat:** what you type, your clusters’ names and status, and the names of failing pods.',
+      '**In the copilot’s window:** what you type, your clusters’ names and status, and the names of failing pods.',
+      '**When you ask the copilot on an incident’s page:** all of that, and what the page shows: the error, the latest events and last log lines, what changed, the timeline and the fixes so far.',
     ],
-    tip: 'ZELQORA masks passwords, tokens and keys in common forms before a diagnosis is sent, whichever agent version you run. You don’t need an AI provider: finding failures, explaining them with the built-in rules and fixing them all work without one.',
+    tip: 'ZELQORA masks passwords, tokens and keys in common forms before a diagnosis or an incident is sent, whichever agent version you run. You don’t need an AI provider: finding failures, explaining them with the built-in rules and fixing them all work without one.',
   },
 ];

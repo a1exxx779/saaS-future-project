@@ -42,7 +42,7 @@ from app.services.remediation_policy import (
     simulate_demo_fix,
     upsert_cluster_policy,
 )
-from app.services.remediation_preview import build_preview, build_rollback_plan, dry_run_view
+from app.services.remediation_preview import fix_view
 from app.services.restart_impact import assess_restart_impact
 from app.services.self_healing import execute_self_healing
 from app.services.stale_fixes import expire_if_stale, stored_revisions, target_revision_for
@@ -333,46 +333,9 @@ def list_remediation_approvals_service(
     rows = q.order_by(RemediationActionDB.queued_at.desc()).limit(50).all()
 
     clusters = {c.id: c for c in scoped_query(db, ClusterDB, user).all()}
-    cluster_names = {cid: c.name for cid, c in clusters.items()}
     now = datetime.now(timezone.utc)
-
-    def _review(a: RemediationActionDB) -> dict[str, Any]:
-        """For a fix waiting for approval: what it would do (preview), the agent's dry run and the rollback plan. A
-        reviewed fix keeps its dry run, if one was made."""
-        cluster = clusters.get(a.cluster_id)
-        if a.status == "PENDING_APPROVAL":
-            preview = build_preview(a, cluster, now)
-            dry_run = dry_run_view(a, cluster, now)
-            return {"preview": preview, "dry_run": dry_run, "rollback_plan": build_rollback_plan(a, preview, dry_run)}
-        return {
-            "preview": None,
-            "dry_run": dry_run_view(a, cluster, now) if a.dry_run_status else None,
-            "rollback_plan": None,
-        }
-
     return {
-        "approvals": [
-            {
-                "action_id": a.id,
-                "cluster_id": a.cluster_id,
-                "cluster_name": cluster_names.get(a.cluster_id, a.cluster_id),
-                "action_type": a.action_type,
-                "pod_name": a.pod_name,
-                "namespace": a.namespace,
-                "status": a.status,
-                "proposed_command": a.proposed_command,
-                "reason": a.reason,
-                "target_memory_limit": a.target_memory_limit,
-                "approved_by": a.approved_by,
-                "approved_at": a.approved_at,
-                "rolled_back": bool(a.rolled_back),
-                "verification_details": a.verification_details,
-                "queued_at": a.queued_at,
-                "completed_at": a.completed_at,
-                **_review(a),
-            }
-            for a in rows
-        ],
+        "approvals": [fix_view(a, clusters.get(a.cluster_id), now) for a in rows],
         "pending_count": sum(1 for a in rows if a.status == "PENDING_APPROVAL"),
     }
 

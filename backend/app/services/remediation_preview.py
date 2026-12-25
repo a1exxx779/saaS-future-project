@@ -241,6 +241,39 @@ _WORKLOAD_REF = re.compile(r"(deployment|statefulset|daemonset)/([a-z0-9]([-a-z0
 _K8S_NAME = re.compile(r"[a-z0-9]([-a-z0-9.]*[a-z0-9])?")
 
 
+def fix_view(act: RemediationActionDB, cluster: Optional[ClusterDB], now: Optional[datetime] = None) -> dict[str, Any]:
+    """A fix as the Approvals page and its incident show it. While it waits for approval it has what it would do
+    (`preview`), the agent's dry run and the rollback plan; a reviewed one keeps its dry run, if one was made."""
+    preview = dry_run = rollback_plan = None
+    if act.status == "PENDING_APPROVAL":
+        preview = build_preview(act, cluster, now)
+        dry_run = dry_run_view(act, cluster, now)
+        rollback_plan = build_rollback_plan(act, preview, dry_run)
+    elif act.dry_run_status:
+        dry_run = dry_run_view(act, cluster, now)
+    return {
+        "action_id": act.id,
+        "cluster_id": act.cluster_id,
+        "cluster_name": cluster.name if cluster is not None else act.cluster_id,
+        "action_type": act.action_type,
+        "pod_name": act.pod_name,
+        "namespace": act.namespace,
+        "status": act.status,
+        "proposed_command": act.proposed_command,
+        "reason": act.reason,
+        "target_memory_limit": act.target_memory_limit,
+        "approved_by": act.approved_by,
+        "approved_at": act.approved_at,
+        "rolled_back": bool(act.rolled_back),
+        "verification_details": act.verification_details,
+        "queued_at": act.queued_at,
+        "completed_at": act.completed_at,
+        "preview": preview,
+        "dry_run": dry_run,
+        "rollback_plan": rollback_plan,
+    }
+
+
 def _workload_ref(preview: dict[str, Any], dry_run: Optional[dict[str, Any]]) -> Optional[str]:
     """kind/name of the workload the fix changes: the dry run's (the agent resolved it), else a reported Deployment."""
     reported = str((dry_run or {}).get("workload") or "")

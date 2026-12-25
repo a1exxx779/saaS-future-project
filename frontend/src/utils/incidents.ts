@@ -75,6 +75,13 @@ const EVENTS: Record<string, { label: string; tone: Tone }> = {
 
 const inWords = (action: string) => action.replace(/_/g, ' ');
 
+const CHANGES: Record<string, string> = {
+  image_update: 'New image: ',
+  deployment_revision: 'New revision: ',
+  configmap_update: 'New contents of ',
+  spec_template_update: 'New pod settings',
+};
+
 /** The server's `key=value` details of an event, in words. Anything it doesn't recognise stays as it is. */
 function wordDetails(type: string, details: string): string {
   let m: RegExpExecArray | null;
@@ -86,6 +93,10 @@ function wordDetails(type: string, details: string): string {
     return m[2] && m[2] !== 'None' ? `${inWords(m[1])}: ${m[2]}` : inWords(m[1]);
   }
   if (type === 'DISPATCHED' && (m = /^action_id=\S+, action_type=(.*)$/.exec(details))) return inWords(m[1]);
+  if (type === 'CHANGE_TRACKED' && (m = /^(\w+): ([\s\S]*)$/.exec(details)) && CHANGES[m[1]]) {
+    // A hash means nothing to a reader; that the contents changed does.
+    return `${CHANGES[m[1]]}${m[2].replace(/ sha256:\S+ -> sha256:\S+|^sha256:\S+ -> sha256:\S+/, '').replace(/ \(rev [^)]*\)$/, '')}`.trim();
+  }
   if ((type === 'FAILED' || type === 'REGRESSED') && (m = /^action(?:_id)?=\S+?, ([\s\S]*)$/.exec(details))) return m[1];
   return details;
 }
@@ -113,10 +124,4 @@ export function completeTimeline(inc: Incident, events: IncidentEvent[]): Incide
   if (!has('DETECTED') && inc.created_at) all.push(added('DETECTED', inc.created_at));
   if (!has('RESOLVED') && inc.status === 'RESOLVED' && inc.resolved_at) all.push(added('RESOLVED', inc.resolved_at));
   return all.sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts));
-}
-
-/** Whether the last thing that happened to a fix is that it started waiting for someone's approval. */
-export function isWaitingForApproval(events: IncidentEvent[]): boolean {
-  const last = events.filter((e) => ['PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'EXPIRED'].includes(e.event_type)).pop();
-  return last?.event_type === 'PENDING_APPROVAL';
 }

@@ -20,12 +20,16 @@ from app.db.models import (
     UserDB,
 )
 from app.services.audit import record_audit_event
+from app.services.change_tracking_service import base_workload_name
 from app.services.incident_list import incident_window, without_repeated_diagnoses
 from app.services.remediation_policy import (
     derive_incident_assignee,
     record_incident_event,
+    same_target,
 )
+from app.services.remediation_preview import fix_view
 from app.services.secret_masking import mask_text
+from app.services.workload_owner import owner_of
 
 
 def parse_incident_dt(ts_str: Optional[object]) -> Optional[datetime]:
@@ -354,8 +358,11 @@ def build_incident_postmortem_markdown(
     return "\n".join(lines)
 
 
+MAX_FIXES_SHOWN = 20
+
+
 def get_incident_detail_service(db: Session, incident_id: str, user: UserDB) -> dict[str, Any]:
-    """Returns full incident details with chronological timeline events and postmortem Markdown."""
+    """Returns full incident details with chronological timeline events, fixes and postmortem Markdown."""
     inc = scoped_query(db, IncidentDB, user).filter(IncidentDB.id == incident_id).first()
     if not inc:
         raise HTTPException(status_code=404, detail=f"Incident '{incident_id}' not found.")
@@ -375,6 +382,17 @@ def get_incident_detail_service(db: Session, incident_id: str, user: UserDB) -> 
     def within(column: Any) -> Any:
         return and_(true(), *([column >= start] if start else []), *([column < end] if end else []))
 
+    # A fix of a Deployment replaces all its pods but is recorded for one of them: it belongs to the others' incidents too.
+    actions = [
+        act
+        for act in db.query(RemediationActionDB)
+        .filter(RemediationActionDB.cluster_id == inc.cluster_id, action_ns, within(RemediationActionDB.queued_at))
+        .order_by(RemediationActionDB.queued_at.desc())
+        if same_target(act.action_type, act.pod_name, inc.pod_name, owner_of(act), owner_of(inc))
+    ]
+    fixed_pods = {act.pod_name for act in actions}
+    # A change (a new image, revision or ConfigMap) is recorded for the workload, not for each of its pods.
+    workloads = {name for name in (inc.owner_name, base_workload_name(inc.pod_name) if inc.pod_name else None) if name}
     timeline = (
         db.query(IncidentEventDB)
         .filter(
@@ -383,7 +401,11 @@ def get_incident_detail_service(db: Session, incident_id: str, user: UserDB) -> 
                 IncidentEventDB.incident_id == inc.id,
                 and_(
                     IncidentEventDB.incident_id.is_(None),
-                    IncidentEventDB.pod_name == inc.pod_name,
+                    or_(
+                        IncidentEventDB.pod_name == inc.pod_name,
+                        IncidentEventDB.pod_name.in_(fixed_pods),
+                        and_(IncidentEventDB.event_type == "CHANGE_TRACKED", IncidentEventDB.pod_name.in_(workloads)),
+                    ),
                     event_ns,
                     within(IncidentEventDB.ts),
                 ),
@@ -393,19 +415,9 @@ def get_incident_detail_service(db: Session, incident_id: str, user: UserDB) -> 
         .all()
     )
     timeline = without_repeated_diagnoses(timeline)
-    actions = (
-        db.query(RemediationActionDB)
-        .filter(
-            RemediationActionDB.cluster_id == inc.cluster_id,
-            RemediationActionDB.pod_name == inc.pod_name,
-            action_ns,
-            within(RemediationActionDB.queued_at),
-        )
-        .order_by(RemediationActionDB.queued_at.desc())
-        .all()
-    )
     assigned_to = derive_incident_assignee(timeline)
     markdown = build_incident_postmortem_markdown(inc, timeline, actions, assigned_to=assigned_to)
+    now = datetime.now(timezone.utc)
 
     return {
         "id": inc.id,
@@ -432,6 +444,8 @@ def get_incident_detail_service(db: Session, incident_id: str, user: UserDB) -> 
             }
             for ev in timeline
         ],
+        # Newest first, as the Approvals page shows them.
+        "fixes": [fix_view(act, inc.cluster, now) for act in actions[:MAX_FIXES_SHOWN]],
         "postmortem_markdown": markdown,
     }
 

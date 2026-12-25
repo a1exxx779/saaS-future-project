@@ -1,22 +1,25 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, FileText, Layers, ShieldAlert } from 'lucide-react';
+import { ArrowLeft, FileText, Layers } from 'lucide-react';
+import type { FleetCluster } from '../hooks/useClusters';
 import type { TriggerToast } from '../hooks/useToast';
 import type { IncidentDetail as Detail, UserResponse } from '../types/api';
 import {
-  callIncidentsApi, completeTimeline, describeEvent, formatTime, incidentDuration, isWaitingForApproval, messageOf, splitMessage,
+  callIncidentsApi, completeTimeline, describeEvent, formatTime, incidentDuration, messageOf,
 } from '../utils/incidents';
 import { REMEDIATION_UPDATE_EVENT } from '../utils/remediationStatus';
+import IncidentCopilot from './IncidentCopilot';
 import IncidentOwner from './IncidentOwner';
+import IncidentStory from './IncidentStory';
 import { SeverityBadge, StatusBadge } from './IncidentBadges';
 
 export interface IncidentDetailProps {
   incidentId: string;
   user: UserResponse | null;
   refreshMs: number;
+  clusters: FleetCluster[];
   /** Opens the incident's cluster; absent when that cluster isn't in the list. */
   clusterOpener: (clusterId: string) => (() => void) | undefined;
-  onOpenApprovals: () => void;
   triggerToast?: TriggerToast;
 }
 
@@ -29,9 +32,9 @@ function savePostmortem(detail: Detail): void {
   URL.revokeObjectURL(url);
 }
 
-/** One incident: what failed, who has it, and everything that happened to it, in order. */
+/** One incident: who has it, its story from the error to the result, the copilot to ask about it, and its timeline. */
 export default function IncidentDetail({
-  incidentId, user, refreshMs, clusterOpener, onOpenApprovals, triggerToast,
+  incidentId, user, refreshMs, clusters, clusterOpener, triggerToast,
 }: IncidentDetailProps) {
   const [detail, setDetail] = useState<Detail | null>(null);
   const [error, setError] = useState('');
@@ -75,11 +78,11 @@ export default function IncidentDetail({
     return <div className="zq-page-card">{back}{problem || <p className="zq-empty-cell" role="status">Loading the incident…</p>}</div>;
   }
 
-  const { message, cause } = splitMessage(detail.message);
   const openCluster = clusterOpener(detail.cluster_id);
   const timeline = completeTimeline(detail, detail.timeline);
   const duration = incidentDuration(detail);
   const open = detail.status === 'ACTIVE';
+  const canAct = Boolean(user && user.role !== 'viewer');
 
   return (
     <article className="zq-page-card" aria-labelledby="incident-title">
@@ -110,34 +113,29 @@ export default function IncidentDetail({
         </div>
       </dl>
 
-      {open && isWaitingForApproval(detail.timeline) && (
-        <div className="zq-inc-waiting">
-          <ShieldAlert size={16} aria-hidden="true" />
-          <span>A fix for this pod is waiting for approval.</span>
-          <button type="button" className="btn btn-primary zq-inc-btn-sm" onClick={onOpenApprovals}>Review it</button>
+      <div className="zq-inc-columns">
+        <IncidentStory incident={detail} canAct={canAct} onChanged={load} triggerToast={triggerToast} />
+        <div className="zq-inc-side">
+          <IncidentCopilot incident={detail} clusters={clusters} canAct={canAct} onChanged={load} triggerToast={triggerToast} />
+          <section aria-labelledby="incident-timeline-title">
+            <h3 id="incident-timeline-title" className="zq-inc-section">Timeline</h3>
+            <ol className="zq-inc-timeline">
+              {timeline.map((event) => {
+                const { label, tone, details } = describeEvent(event);
+                return (
+                  <li key={event.id} className={`is-${tone}`}>
+                    <div className="zq-inc-event">
+                      <strong>{label}</strong>
+                      <time dateTime={event.ts}>{formatTime(event.ts)}</time>
+                    </div>
+                    {details && <p>{details}</p>}
+                  </li>
+                );
+              })}
+            </ol>
+          </section>
         </div>
-      )}
-
-      {cause && <section><h3 className="zq-inc-section">Likely cause</h3><p className="zq-inc-text">{cause}</p></section>}
-      {message && <section><h3 className="zq-inc-section">Error message</h3><p className="zq-inc-text zq-inc-mono">{message}</p></section>}
-
-      <section>
-        <h3 className="zq-inc-section">Timeline</h3>
-        <ol className="zq-inc-timeline">
-          {timeline.map((event) => {
-            const { label, tone, details } = describeEvent(event);
-            return (
-              <li key={event.id} className={`is-${tone}`}>
-                <div className="zq-inc-event">
-                  <strong>{label}</strong>
-                  <time dateTime={event.ts}>{formatTime(event.ts)}</time>
-                </div>
-                {details && <p>{details}</p>}
-              </li>
-            );
-          })}
-        </ol>
-      </section>
+      </div>
 
       <div className="zq-inc-actions">
         {openCluster && (

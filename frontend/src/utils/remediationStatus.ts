@@ -29,6 +29,20 @@ export const REMEDIATION_TONE_BADGE: Record<RemediationStatusView['tone'], strin
   pending: 'badge-warning',
 };
 
+const ACTIONS: Record<string, string> = {
+  restart: 'Restart',
+  scale_memory: 'Raise the memory limit',
+  rollback: 'Roll back to the previous version',
+  delete: 'Delete the pod',
+  clear_finalizers: 'Clear finalizers',
+  coredns_reload: 'Restart CoreDNS',
+  scale_replicas: 'Change the number of pods',
+  runbook: 'Runbook',
+};
+
+/** What a fix does, in a few words. */
+export const describeAction = (action: string): string => ACTIONS[action] || action.replace(/_/g, ' ');
+
 export function describeRemediationStatus(status?: string | null): RemediationStatusView {
   return VIEWS[status || ''] || { label: status || 'Unknown', tone: 'pending', final: false };
 }

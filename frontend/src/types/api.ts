@@ -2,6 +2,8 @@
  * TypeScript API contracts mirroring backend/app/models/schemas.py and operational endpoints.
  */
 
+import type { ApprovalPreview, DryRun, RollbackPlan } from '../components/ApprovalReview';
+
 export type ClusterStatus = 'Healthy' | 'Warning' | 'Critical' | 'Offline' | 'Unreachable';
 export type ConnectionMode = 'mock' | 'agent-push' | 'direct';
 export type UserRole = 'viewer' | 'operator' | 'admin';
@@ -402,8 +404,45 @@ export interface IncidentEvent {
   ts: string;
 }
 
+/** A fix, as the Approvals page and its incident show it. Only one that waits for approval has a preview. */
+export interface Fix {
+  action_id: string;
+  cluster_id: string;
+  cluster_name: string;
+  action_type: string;
+  pod_name: string;
+  namespace: string | null;
+  status: string;
+  proposed_command: string | null;
+  reason: string | null;
+  approved_by: string | null;
+  approved_at: string | null;
+  rolled_back: boolean;
+  verification_details: string | null;
+  queued_at: string | null;
+  completed_at: string | null;
+  preview: ApprovalPreview | null;
+  dry_run: DryRun | null;
+  rollback_plan: RollbackPlan | null;
+}
+
+/** An open incident's pod in its cluster's last report. */
+export interface PodReport {
+  /** Null for a cluster that never reported, such as a demo cluster. */
+  reported_at: string | null;
+  is_demo: boolean;
+  /** Null when the report doesn't list the pod as failing. */
+  issue: PodIssue | null;
+}
+
 export interface IncidentDetail extends Incident {
   timeline: IncidentEvent[];
+  /** What changed in the workload before the incident opened, oldest first. */
+  changes_before: IncidentEvent[];
+  /** Newest first. */
+  fixes: Fix[];
+  /** Null once the incident is resolved. */
+  pod_report: PodReport | null;
   postmortem_markdown: string;
 }
 
