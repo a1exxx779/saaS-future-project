@@ -12,18 +12,18 @@ export default function PodsPage({ clusterCount, searchQuery = '' }: PodsPagePro
 
   return (
     <div className="zq-page-card">
-      <h3 className="zq-page-title">Failing Pod Sentinel</h3>
+      <h3 className="zq-page-title">Failing pods</h3>
       <FleetListNotice list={list} name="failing pods" />
       {list.items && (
         <table className="data-table zq-stack-table">
           <thead>
             <tr>
-              <th>Pod Name</th>
+              <th>Pod</th>
               <th>Cluster</th>
               <th>Namespace</th>
               <th>Status</th>
               <th>Restarts</th>
-              <th>AI Copilot Fix</th>
+              <th>Command to look into it</th>
             </tr>
           </thead>
           <tbody>
@@ -32,7 +32,7 @@ export default function PodsPage({ clusterCount, searchQuery = '' }: PodsPagePro
                 <td colSpan={6} className="zq-empty-cell">
                   {list.search
                     ? `No failing pod matches “${list.search}”.`
-                    : 'Zero failing pods across all connected clusters.'}
+                    : 'No failing pods in any connected cluster.'}
                 </td>
               </tr>
             ) : (
@@ -47,7 +47,7 @@ export default function PodsPage({ clusterCount, searchQuery = '' }: PodsPagePro
                   <td data-label="Restarts" className="zq-pod-restarts">
                     {pod.restart_count ?? 0}
                   </td>
-                  <td data-label="AI Copilot Fix" className="zq-cell-long">
+                  <td data-label="Command to look into it" className="zq-cell-long">
                     <code className="zq-pod-command">
                       kubectl describe pod {pod.pod_name} -n {pod.namespace}
                     </code>

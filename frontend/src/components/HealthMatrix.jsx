@@ -25,7 +25,7 @@ export default function HealthMatrix({ clusterCount }) {
     <div className="analytics-card">
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
         <h4 style={{ fontSize: 'var(--text-base)', fontWeight: 700, color: 'var(--color-white)' }}>
-          Top Resource Consumers (CPU)
+          Namespaces using the most CPU
         </h4>
       </div>
 

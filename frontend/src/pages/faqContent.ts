@@ -86,7 +86,7 @@ export const FAQ_DATA: FaqEntry[] = [
     question: 'How do I use the 3D view of my clusters?',
     tags: ['3d', 'galaxy', 'universe', 'controls', 'orbit', 'navigation', 'search', 'showcase'],
     answer:
-      'Open **3D Showcase** in the sidebar. It starts as a flat orbit; the **3D Starfield** button switches to the 3D view.',
+      'Open **3D View** in the sidebar. It starts flat; the **3D** button switches to three dimensions.',
     bulletPoints: [
       '**Turn the view:** click and drag anywhere in the 3D view.',
       '**Hold a planet still:** point at one and the movement stops, so it is easy to click.',
@@ -303,7 +303,7 @@ export const FAQ_DATA: FaqEntry[] = [
       '**off:** no fixes at all.',
       '**Before you approve:** the page shows what would change, what your users would notice, how it can be undone, and the result of a dry run that Kubernetes checks without changing anything.',
     ],
-    tip: 'ZELQORA proposes fixes by itself only when your organization has its own AI connected and Auto-Heal is on (Settings). The rules also limit which fixes and namespaces are allowed, and how many run in an hour (6 by default). A fix nobody approves within 24 hours expires, and so does one whose error went away or whose workload was updated meanwhile.',
+    tip: 'ZELQORA proposes fixes by itself only when your organization has its own AI connected and Prepare fixes automatically is on (Settings). The rules also limit which fixes and namespaces are allowed, and how many run in an hour (6 by default). A fix nobody approves within 24 hours expires, and so does one whose error went away or whose workload was updated meanwhile.',
   },
   {
     id: 'self-healing-cluster-safety',

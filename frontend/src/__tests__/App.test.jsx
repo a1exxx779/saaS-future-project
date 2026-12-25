@@ -76,29 +76,29 @@ describe('App', () => {
 
     it('summarises the fleet on the overview', async () => {
       mount();
-      await waitFor(() => expect(within(statCard('Total Clusters')).getByText('3')).toBeInTheDocument());
+      await waitFor(() => expect(within(statCard('Clusters')).getByText('3')).toBeInTheDocument());
       expect(within(statCard('Healthy')).getByText('1')).toBeInTheDocument();
       expect(within(statCard('Warning')).getByText('1')).toBeInTheDocument();
       expect(within(statCard('Critical')).getByText('1')).toBeInTheDocument();
-      expect(within(statCard('Fleet Health')).getByText('33%')).toBeInTheDocument();
-      expect(within(statCard('Fleet Health')).getByText('1 of 3 clusters healthy')).toBeInTheDocument();
+      expect(within(statCard('Fleet health')).getByText('33%')).toBeInTheDocument();
+      expect(within(statCard('Fleet health')).getByText('1 of 3 clusters healthy')).toBeInTheDocument();
       expect(called('GET', '/api/v1/auth/me')).toBe(true);
     });
 
     it('opens the page a stat card points to, from the keyboard too', async () => {
       mount();
-      await waitFor(() => expect(within(statCard('Total Clusters')).getByText('3')).toBeInTheDocument());
+      await waitFor(() => expect(within(statCard('Clusters')).getByText('3')).toBeInTheDocument());
       statCard('Critical').focus();
       fireEvent.keyDown(statCard('Critical'), { key: 'Enter' });
       await waitFor(() => expect(location()).toBe('/incidents'));
-      expect(screen.queryByText('Total Clusters')).toBeNull();
+      expect(screen.queryByText('1 of 3 clusters healthy')).toBeNull();
     });
 
-    it('opens the fleet health scorecard from its card', async () => {
+    it('opens the report behind the fleet health from its card', async () => {
       mount();
-      await waitFor(() => expect(within(statCard('Total Clusters')).getByText('3')).toBeInTheDocument());
-      fireEvent.keyDown(statCard('Fleet Health'), { key: ' ' });
-      expect(await screen.findByRole('dialog')).toBeInTheDocument();
+      await waitFor(() => expect(within(statCard('Clusters')).getByText('3')).toBeInTheDocument());
+      fireEvent.keyDown(statCard('Fleet health'), { key: ' ' });
+      await waitFor(() => expect(location()).toBe('/reports'));
     });
 
     it('opens a deep link to a page, and the sidebar moves between pages', async () => {
@@ -171,7 +171,7 @@ describe('App', () => {
       localStorage.removeItem('zelqora_hide_splash');
       mount();
       // The tour's code loads on demand, which can take a second when every test file runs at once on a busy computer.
-      expect(await screen.findByRole('button', { name: /Enter Dashboard/i }, { timeout: 4000 })).toBeInTheDocument();
+      expect(await screen.findByRole('button', { name: /Open the dashboard/i }, { timeout: 4000 })).toBeInTheDocument();
     });
   });
 

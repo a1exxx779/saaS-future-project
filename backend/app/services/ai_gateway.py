@@ -1134,35 +1134,33 @@ async def call_copilot_chat(
                 else "None of these has a safe automatic fix; each pod's details in the cluster view say what to do."
             )
             reply = (
-                f"**ZELQORA Fleet Telemetry Status:**\n\n"
-                f"- **Connected Clusters:** {total_clusters}\n"
-                f"- **Total Monitored Pods:** {total_pods}\n"
-                f"- **Failing Workloads ({len(crashing_pods)}):**\n{failing_list}\n\n"
+                f"**Your clusters:**\n\n"
+                f"- **Clusters:** {total_clusters}\n"
+                f"- **Pods:** {total_pods}\n"
+                f"- **Failing pods ({len(crashing_pods)}):**\n{failing_list}\n\n"
                 f"{next_step}"
             )
         else:
             reply = (
-                f"**Fleet Status: Optimal Harmony!**\n\n"
-                f"- **Active Clusters:** {total_clusters}\n"
-                f"- **Total Pods:** {total_pods}\n"
-                f"- **Active Incidents:** 0 (All pods in Ready/Running status with zero restart spikes)\n\n"
-                f"No pod incidents are open right now."
+                f"**No pod is failing.**\n\n"
+                f"- **Clusters:** {total_clusters}\n"
+                f"- **Pods:** {total_pods}\n\n"
+                f"This comes from the last report of each cluster."
             )
     else:
         reply = (
-            f"**Autonomous SRE Copilot Analysis for:** *\"{last_user_msg}\"*\n\n"
-            f"I have live telemetry visibility across your **{total_clusters} cluster(s)** and **{total_pods} pod(s)**.\n\n"
-            f"**Recommended Kubernetes SRE Command:**\n"
+            f"I have no built-in answer to that. I can see what **{total_clusters} cluster(s)** with **{total_pods} pod(s)** last reported.\n\n"
+            f"To list the pods that aren't running:\n"
             f"```bash\nkubectl get pods -A --field-selector=status.phase!=Running\n```\n\n"
-            f"Feel free to ask me about:\n"
-            f"- Specific pod crash logs (`kubectl logs --previous`)\n"
-            f"- Exit Code 137 (OOMKilled) memory tuning\n"
-            f"- FinOps cloud resource optimization & cluster health scoring"
+            f"You can ask me:\n"
+            f"- which pods are failing\n"
+            f"- why a pod keeps crashing\n"
+            f"- what exit code 137 (OOMKilled) means"
         )
 
     return {
         "role": "assistant",
         "content": reply,
-        "provider": "Built-in SRE Reasoning Engine",
+        "provider": "Built-in answers",
         "model": "zelqora-sre-v1",
     }

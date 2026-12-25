@@ -330,7 +330,7 @@ def test_the_copilot_chat_falls_back_when_claude_fails(claude, monkeypatch):
     monkeypatch.setattr(ai_gateway, "_resolve_ai_config", lambda org_id=None: dict(CLAUDE_CFG))
     claude.replies = [_status_error(anthropic.RateLimitError, 429)]
     reply = asyncio.run(ai_gateway.call_copilot_chat([{"role": "user", "content": "fleet status"}], org_id="org-x"))
-    assert reply["provider"] == "Built-in SRE Reasoning Engine"
+    assert reply["provider"] == "Built-in answers"
 
 
 def test_azure_is_called_with_the_api_key_header(monkeypatch):

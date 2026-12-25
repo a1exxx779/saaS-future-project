@@ -309,7 +309,7 @@ export default function ClusterDetailModal({
       headerContent={(
         <div>
           <h2 id="cluster-detail-modal-title" style={{ fontSize: 'var(--text-xl)' }}>
-            {cluster.name} — Fleet Telemetry Inspector
+            {cluster.name}
           </h2>
           <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>
             Provider: {cluster.provider} • ID: {clusterId} • Status:{' '}
@@ -332,10 +332,10 @@ export default function ClusterDetailModal({
               color: 'var(--color-purple-200)',
               cursor: aiScanLoading || healingLoading ? 'not-allowed' : 'pointer',
             }}
-            title="Run connected AI Agent to scan cluster telemetry, diagnose failing pods, and queue verified self-healing"
+            title="Diagnoses the failing pods and sends or proposes their fixes, as this cluster's policy allows"
           >
             {aiScanLoading ? <RefreshCw size={14} className="spin" /> : <Bot size={14} color="var(--color-purple-400)" />}
-            <span>{aiScanLoading ? 'AI Scanning...' : 'AI Scan & Heal'}</span>
+            <span>{aiScanLoading ? 'Diagnosing…' : 'Diagnose and fix'}</span>
           </button>
 
           <button

@@ -104,8 +104,8 @@ def test_learned_confidence_comes_from_the_clusters_own_organization():
     try:
         alpha = enrich_deterministic_diagnosis_with_memory(db, {}, "CrashLoopBackOff", None, "partb-isolation panic", org_id="org-alpha")
         default = enrich_deterministic_diagnosis_with_memory(db, {}, "CrashLoopBackOff", None, "partb-isolation panic", org_id="org-default")
-        assert default["confidence_score"] == 0.99 and "Learned Memory" in default["ai_provider"]  # org-default's own memory
-        assert alpha["confidence_score"] == 0.92 and "Learned Memory" not in alpha["ai_provider"]  # not visible to org-alpha
+        assert default["confidence_score"] == 0.99 and "seen before" in default["ai_provider"]  # org-default's own memory
+        assert alpha["confidence_score"] == 0.92 and "seen before" not in alpha["ai_provider"]  # not visible to org-alpha
 
         db.add(ClusterDB(id=cid, org_id="org-alpha", name="PartB"))
         db.commit()

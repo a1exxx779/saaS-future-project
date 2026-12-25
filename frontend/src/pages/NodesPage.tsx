@@ -10,26 +10,26 @@ export default function NodesPage({ clusterCount }: NodesPageProps) {
 
   return (
     <div className="zq-page-card">
-      <h3 className="zq-page-title">Nodes Capacity &amp; Kubelet Versions</h3>
+      <h3 className="zq-page-title">Nodes</h3>
       <FleetListNotice list={list} name="nodes" />
       {list.items && (
         <table className="data-table zq-stack-table">
           <thead>
             <tr>
-              <th>Node Name</th>
+              <th>Node</th>
               <th>Status</th>
               <th>Cluster</th>
               <th>Role</th>
-              <th>Kubelet Version</th>
-              <th>CPU Capacity</th>
-              <th>RAM Capacity</th>
+              <th>Kubernetes version</th>
+              <th>CPU</th>
+              <th>Memory</th>
             </tr>
           </thead>
           <tbody>
             {list.items.length === 0 ? (
               <tr>
                 <td colSpan={7} className="zq-empty-cell">
-                  No connected cluster nodes found. Connect a cluster or run agent.py.
+                  No nodes yet. They appear once a connected cluster's agent reports.
                 </td>
               </tr>
             ) : (
@@ -42,10 +42,10 @@ export default function NodesPage({ clusterCount }: NodesPageProps) {
                     </span>
                   </td>
                   <td data-label="Cluster">{node.cluster_name}</td>
-                  <td data-label="Role">{node.role || 'worker'}</td>
-                  <td data-label="Kubelet Version">{node.kubelet_version || 'v1.29.0'}</td>
-                  <td data-label="CPU Capacity">{node.cpu_capacity || '4 cores'}</td>
-                  <td data-label="RAM Capacity">{node.memory_capacity || '16Gi'}</td>
+                  <td data-label="Role">{node.role || 'Not reported'}</td>
+                  <td data-label="Version">{node.kubelet_version || 'Not reported'}</td>
+                  <td data-label="CPU">{node.cpu_capacity || 'Not reported'}</td>
+                  <td data-label="Memory">{node.memory_capacity || 'Not reported'}</td>
                 </tr>
               ))
             )}

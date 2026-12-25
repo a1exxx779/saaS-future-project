@@ -120,7 +120,7 @@ def get_or_learn_diagnosis(
         success_count=1,
         fail_count=0,
         confidence_score=94,
-        learned_insights="First occurrence recorded in fleet memory. Reinforcement active.",
+        learned_insights="First time this problem was seen.",
     )
     db.add(new_memory)
     db.commit()
@@ -130,7 +130,7 @@ def get_or_learn_diagnosis(
         "suggested_action": suggested_action,
         "kubectl_fix_cmd": fix_cmd,
         "blast_radius": ["Core Service", "Session Dependencies"],
-        "learned_insight": "New signature cataloged. Auto-reinforcement model trained on this pattern.",
+        "learned_insight": "First time this problem was seen.",
         "confidence_score": 94,
         "is_learned": False,
     }
@@ -201,10 +201,10 @@ def enrich_deterministic_diagnosis_with_memory(
     if learned:
         raw_conf = float(learned["confidence_score"])
         norm_conf = round(raw_conf / 100.0, 2) if raw_conf > 1.0 else round(raw_conf, 2)
-        diag["ai_provider"] = f"Deterministic SRE Engine + Learned Memory ({learned['success_count']}x)"
+        diag["ai_provider"] = f"Built-in diagnosis, seen before ({learned['success_count']}x)"
         diag["confidence_score"] = norm_conf
     else:
-        diag["ai_provider"] = "Deterministic SRE Engine (Built-in)"
+        diag["ai_provider"] = "Built-in diagnosis"
         diag["confidence_score"] = default_confidence
     return diag
 

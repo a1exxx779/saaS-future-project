@@ -21,7 +21,7 @@ describe('OrgAdminPage', () => {
         triggerToast={vi.fn()}
       />
     );
-    expect(screen.getByText(/Organization Admin Console/i)).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Organization' })).toBeTruthy();
     expect(screen.getByText(/Only users with the/i)).toBeTruthy();
   });
 

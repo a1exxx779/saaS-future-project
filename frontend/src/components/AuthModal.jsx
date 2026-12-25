@@ -568,7 +568,7 @@ export default function AuthModal({ onClose, onAuthSuccess, emailLink = null }) 
               disabled={submitting}
               data-testid="demo-login-button"
             >
-              Quick Demo Admin Sign In (1-Click)
+              Sign in as the demo admin
             </button>
           )}
           <button
@@ -578,7 +578,7 @@ export default function AuthModal({ onClose, onAuthSuccess, emailLink = null }) 
             onClick={() => { setShowSsoForm((prev) => !prev); setErrorMsg(''); }}
             disabled={submitting}
           >
-            <KeyRound size={15} /> Sign In with Enterprise SSO
+            <KeyRound size={15} /> Sign in with SSO
           </button>
           {showSsoForm && (
             <div style={{ background: 'rgba(var(--rgb-violet-500), 0.08)', border: '1px solid rgba(var(--rgb-violet-500), 0.28)', borderRadius: 'var(--radius-sm)', padding: '12px' }}>

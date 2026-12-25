@@ -284,7 +284,7 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
 
               <div>
                 <div className="zq-step-title">
-                  Option A — Zero-Dependency Python CLI (Local / VM / Bastion)
+                  Option A: Python script (your computer, a VM or a bastion host)
                 </div>
                 <div className="zq-code-row">
                   <pre data-testid="agent-cli-command">{cliCmd}</pre>
@@ -387,8 +387,8 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
                   {isConnected ? <CheckCircle size={16} color="var(--color-emerald-500)" /> : <RefreshCw size={15} className="spin" />}
                   <span>
                     {isConnected
-                      ? 'First agent heartbeat received — cluster is streaming live telemetry!'
-                      : 'Waiting for first outbound agent heartbeat (polling every 3s)...'}
+                      ? 'Connected: the first report arrived.'
+                      : 'Waiting for the agent’s first report…'}
                   </span>
                 </div>
                 <button type="button" className="btn btn-primary" onClick={onClose}>
@@ -488,7 +488,7 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
           </button>
         </div>
 
-        {/* 1-Click Auto-Discovery Contexts */}
+        {/* Contexts found on this machine */}
         {activeTab === 'direct' && discoveredClusters.length > 0 && (
           <div style={{
             background: 'rgba(var(--rgb-violet-500), 0.08)',
@@ -669,10 +669,10 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
             }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--accent-purple-text)', fontWeight: 700, fontSize: 'var(--text-sm)', marginBottom: '8px' }}>
                 <Terminal size={18} />
-                <span>Zero-Config Outbound Push Agent</span>
+                <span>Outbound agent</span>
               </div>
               <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)', marginBottom: '12px', lineHeight: 1.5 }}>
-                Ideal for <strong>Killercoda, Private VNets, Bare-Metal, or Behind Firewalls</strong> where your Zelqora server cannot establish direct inbound connections.
+                The agent runs in your cluster and calls ZELQORA. No port has to be opened, so it also works in private networks and behind firewalls.
               </p>
 
               <div style={{
@@ -710,7 +710,7 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
               </div>
 
               <p style={{ fontSize: 'var(--text-2xs)', color: 'var(--text-muted)', marginTop: '8px' }}>
-                As soon as you run the command inside your cluster, Zelqora will auto-stream live node and pod metrics to your dashboard in real-time.
+                The cluster appears here with its nodes and pods once the agent sends its first report.
               </p>
             </div>
           )}
@@ -726,10 +726,10 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
             }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--accent-green)', fontWeight: 700, fontSize: 'var(--text-sm)', marginBottom: '6px' }}>
                 <Sparkles size={18} />
-                <span>Simulated Sandbox Environment</span>
+                <span>A simulated cluster</span>
               </div>
               <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-                Creates an interactive simulated cluster card with live node health metrics, real-time simulated pod crash loops, and AI root-cause diagnostics without requiring any real cloud credentials.
+                Adds a made-up cluster with failing pods, so you can try the diagnosis and the fixes. It needs no real cluster.
               </p>
             </div>
           )}

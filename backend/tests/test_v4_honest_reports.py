@@ -100,6 +100,8 @@ def test_remediations_are_counted_from_actions_not_from_resolved_incidents():
         assert summary["remediation_success_rate_pct"] == 50.0
         rows = {r["cluster_id"]: r for r in report["clusters_breakdown"]}
         assert rows[offline_id]["incident_free_pct"] is None and rows[offline_id]["health_score"] is None
+        assert rows[cid]["mean_time_to_remediation_mttr"] == "60.0m" and rows[cid]["incidents_unmeasured"] == 0
+        assert rows[offline_id]["mean_time_to_remediation_mttr"] == "N/A"  # nothing measured, so no figure
         assert summary["incident_free_pct"] == rows[cid]["incident_free_pct"]  # the offline cluster is not averaged in as 0
 
         card = client.get(f"/api/v1/scorecard/{cid}").json()

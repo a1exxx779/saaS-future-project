@@ -71,10 +71,10 @@ export default function DocsModal({ onClose }) {
           </div>
           <div>
             <h3 id="docs-modal-title" style={{ fontSize: 'var(--text-lg)', color: 'var(--color-white)', fontWeight: 700, fontFamily: 'var(--font-heading)' }}>
-              ZELQORA Setup & Live Cluster Manual
+              Setup guide
             </h3>
             <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
-              Step-by-step connection guides for cloud, local and private clusters
+              How to connect cloud, local and private clusters
             </p>
           </div>
         </div>
@@ -103,7 +103,7 @@ export default function DocsModal({ onClose }) {
             }}
           >
             <Zap size={16} color={activeDocTab === 'quickstart' ? 'var(--color-violet-500)' : 'var(--text-muted)'} />
-            1. Quickstart (Helm / Script)
+            1. Quickstart (Helm or script)
           </button>
 
           <button 
@@ -126,7 +126,7 @@ export default function DocsModal({ onClose }) {
             }}
           >
             <Server size={16} color={activeDocTab === 'local_kubeconfig' ? 'var(--color-violet-500)' : 'var(--text-muted)'} />
-            2. Local & Kubeconfig (KinD)
+            2. Try it locally (KinD)
           </button>
 
           <button 
@@ -149,7 +149,7 @@ export default function DocsModal({ onClose }) {
             }}
           >
             <Shield size={16} color={activeDocTab === 'agent_egress' ? 'var(--color-violet-500)' : 'var(--text-muted)'} />
-            3. Private Networks (Agent Script)
+            3. Private networks
           </button>
         </div>
 
@@ -174,7 +174,7 @@ export default function DocsModal({ onClose }) {
               {/* Step 1: Helm Install */}
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                  <h4 style={{ color: 'var(--color-white)', fontSize: 'var(--text-base)', fontWeight: 700 }}>Option A: Production Helm 3 Installation</h4>
+                  <h4 style={{ color: 'var(--color-white)', fontSize: 'var(--text-base)', fontWeight: 700 }}>Option A: Helm 3</h4>
                   <span style={{ fontSize: 'var(--text-2xs)', color: 'var(--accent-purple-text)', background: 'rgba(var(--rgb-violet-500), 0.15)', padding: '2px 8px', borderRadius: 'var(--radius-sm)', fontWeight: 600 }}>Recommended</span>
                 </div>
                 <div style={{ position: 'relative', background: 'var(--color-ink-950)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm)', padding: '14px', fontFamily: 'var(--font-mono)', fontSize: 'var(--text-xs)', color: 'var(--color-emerald-200)' }}>
@@ -196,9 +196,9 @@ export default function DocsModal({ onClose }) {
                 </p>
               </div>
 
-              {/* Step 2: Zero-Dependency Python Agent Download */}
+              {/* Step 2: the script */}
               <div>
-                <h4 style={{ color: 'var(--color-white)', fontSize: 'var(--text-base)', fontWeight: 700, marginBottom: '8px' }}>Option B: 1-Liner Standalone Agent (No Helm Required)</h4>
+                <h4 style={{ color: 'var(--color-white)', fontSize: 'var(--text-base)', fontWeight: 700, marginBottom: '8px' }}>Option B: Python script, without Helm</h4>
                 <div style={{ position: 'relative', background: 'var(--color-ink-950)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm)', padding: '14px', fontFamily: 'var(--font-mono)', fontSize: 'var(--text-xs)', color: 'var(--color-emerald-200)' }}>
                   {renderLines(DOCS_STANDALONE_CMD)}
                   <button 
@@ -213,7 +213,7 @@ export default function DocsModal({ onClose }) {
 
               {/* Step 3: Verification */}
               <div style={{ background: 'var(--color-slate-900)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm)', padding: '12px' }}>
-                <span style={{ fontWeight: 700, color: 'var(--color-cyan-400)', fontSize: 'var(--text-xs)' }}>Verify Agent Status:</span>
+                <span style={{ fontWeight: 700, color: 'var(--color-cyan-400)', fontSize: 'var(--text-xs)' }}>Check that the agent runs:</span>
                 <div style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--text-xs)', color: 'var(--color-slate-200)', marginTop: '4px' }}>
                   kubectl get pods -n zelqora-system -l app=zelqora-agent
                 </div>
@@ -229,10 +229,10 @@ export default function DocsModal({ onClose }) {
               <div style={{ background: 'rgba(var(--rgb-cyan-500), 0.1)', border: '1px solid rgba(var(--rgb-cyan-500), 0.3)', borderRadius: 'var(--radius-sm)', padding: '14px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--color-cyan-400)', fontWeight: 700, fontSize: 'var(--text-base)', marginBottom: '4px' }}>
                   <Server size={16} />
-                  Local Development & Offline Demo Cluster
+                  A local test cluster
                 </div>
                 <p style={{ fontSize: 'var(--text-xs)', color: 'var(--color-blue-100)', margin: 0 }}>
-                  Test ZELQORA locally with a real CNCF Kubernetes cluster (KinD) featuring simulated live OOMKilled and CrashLoopBackOff incidents.
+                  Try ZELQORA with a Kubernetes cluster on your own computer (KinD) that has pods made to fail.
                 </p>
               </div>
 
@@ -246,7 +246,7 @@ export default function DocsModal({ onClose }) {
 
               {/* Step 2: Start KinD Cluster */}
               <div>
-                <h4 style={{ color: 'var(--color-white)', fontSize: 'var(--text-base)', fontWeight: 700, marginBottom: '8px' }}>Step 2: Start the Live Kubernetes Cluster</h4>
+                <h4 style={{ color: 'var(--color-white)', fontSize: 'var(--text-base)', fontWeight: 700, marginBottom: '8px' }}>Step 2: Start the cluster</h4>
                 <div style={{ position: 'relative', background: 'var(--color-ink-950)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm)', padding: '14px', fontFamily: 'var(--font-mono)', fontSize: 'var(--text-xs)', color: 'var(--color-emerald-200)' }}>
                   npm run k8s:live
                   <button 
@@ -258,13 +258,13 @@ export default function DocsModal({ onClose }) {
                   </button>
                 </div>
                 <p style={{ fontSize: 'var(--text-2xs)', color: 'var(--text-muted)', marginTop: '4px' }}>
-                  Takes ~15 seconds. Creates the cluster <code style={{ color: 'var(--color-cyan-400)' }}>zelqora-dev-fleet</code> and deploys live failing pods (<code style={{ color: 'var(--color-red-500)' }}>auth-api</code> Exit 1 & <code style={{ color: 'var(--color-red-500)' }}>payment-processor</code> OOMKilled).
+                  Takes ~15 seconds. Creates the cluster <code style={{ color: 'var(--color-cyan-400)' }}>zelqora-dev-fleet</code> and deploys pods that fail (<code style={{ color: 'var(--color-red-500)' }}>auth-api</code> Exit 1 & <code style={{ color: 'var(--color-red-500)' }}>payment-processor</code> OOMKilled).
                 </p>
               </div>
 
               {/* Step 3: Stream Live Telemetry */}
               <div>
-                <h4 style={{ color: 'var(--color-white)', fontSize: 'var(--text-base)', fontWeight: 700, marginBottom: '8px' }}>Step 3: Connect the Outbound Agent</h4>
+                <h4 style={{ color: 'var(--color-white)', fontSize: 'var(--text-base)', fontWeight: 700, marginBottom: '8px' }}>Step 3: Connect the agent</h4>
                 <div style={{ position: 'relative', background: 'var(--color-ink-950)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm)', padding: '14px', fontFamily: 'var(--font-mono)', fontSize: 'var(--text-xs)', color: 'var(--color-emerald-200)' }}>
                   npm run agent:live
                   <button 
@@ -282,7 +282,7 @@ export default function DocsModal({ onClose }) {
 
               {/* Step 4: Stop Cluster */}
               <div>
-                <h4 style={{ color: 'var(--color-white)', fontSize: 'var(--text-base)', fontWeight: 700, marginBottom: '8px' }}>Step 4: Stop & Free RAM (When Finished)</h4>
+                <h4 style={{ color: 'var(--color-white)', fontSize: 'var(--text-base)', fontWeight: 700, marginBottom: '8px' }}>Step 4: Stop it when you're done</h4>
                 <div style={{ position: 'relative', background: 'var(--color-ink-950)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm)', padding: '14px', fontFamily: 'var(--font-mono)', fontSize: 'var(--text-xs)', color: 'var(--color-emerald-200)' }}>
                   npm run k8s:stop
                   <button 
@@ -295,11 +295,11 @@ export default function DocsModal({ onClose }) {
                 </div>
               </div>
 
-              {/* Zero-Docker Sandbox Callout */}
+              {/* Without Docker */}
               <div style={{ background: 'rgba(var(--rgb-green-500), 0.08)', border: '1px solid rgba(var(--rgb-green-500), 0.25)', borderRadius: 'var(--radius-sm)', padding: '14px' }}>
-                <span style={{ fontWeight: 700, color: 'var(--color-emerald-400)', fontSize: 'var(--text-sm)' }}>No Docker or Virtualization on your PC?</span>
+                <span style={{ fontWeight: 700, color: 'var(--color-emerald-400)', fontSize: 'var(--text-sm)' }}>No Docker on your computer?</span>
                 <p style={{ fontSize: 'var(--text-xs)', color: 'var(--color-emerald-100)', margin: '4px 0 0 0' }}>
-                  Click <strong>+ Connect Cluster → Demo Sandbox</strong> on the Clusters page to immediately launch an interactive 3-node simulation with 1-click self-healing and AI diagnostics with zero hardware requirements.
+                  Click <strong>+ Connect Cluster → Demo Sandbox</strong> on the Clusters page for a simulated cluster with 3 nodes. It needs nothing installed.
                 </p>
               </div>
             </div>
@@ -313,7 +313,7 @@ export default function DocsModal({ onClose }) {
               <div style={{ background: 'rgba(var(--rgb-violet-500), 0.1)', border: '1px solid rgba(var(--rgb-violet-500), 0.3)', borderRadius: 'var(--radius-sm)', padding: '14px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--color-purple-400)', fontWeight: 700, fontSize: 'var(--text-base)', marginBottom: '4px' }}>
                   <Shield size={16} />
-                  Zero Inbound Ports Security Architecture (Outbound Egress Only)
+                  No open ports: the agent only calls out
                 </div>
                 <p style={{ fontSize: 'var(--text-xs)', color: 'var(--color-violet-100)', margin: 0 }}>
                   For clusters in private networks and on-premises. The agent only makes <strong>outbound HTTPS requests</strong> to your ZELQORA address, so no port has to be opened to the cluster. If your firewall limits outgoing traffic, allow that address. A fully air-gapped cluster, with no route to ZELQORA, can&apos;t be connected.
@@ -322,7 +322,7 @@ export default function DocsModal({ onClose }) {
 
               {/* Step 1: Run Python Daemon */}
               <div>
-                <h4 style={{ color: 'var(--color-white)', fontSize: 'var(--text-base)', fontWeight: 700, marginBottom: '8px' }}>Run Zero-Dependency Python Daemon (`agent.py`):</h4>
+                <h4 style={{ color: 'var(--color-white)', fontSize: 'var(--text-base)', fontWeight: 700, marginBottom: '8px' }}>Run the agent as a Python script (agent.py):</h4>
                 <div style={{ position: 'relative', background: 'var(--color-ink-950)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm)', padding: '14px', fontFamily: 'var(--font-mono)', fontSize: 'var(--text-xs)', color: 'var(--color-emerald-200)' }}>
                   {renderLines(DOCS_DAEMON_CMD)}
                   <button 
@@ -337,20 +337,20 @@ export default function DocsModal({ onClose }) {
 
               {/* Explaining CLI Arguments */}
               <div style={{ background: 'var(--color-slate-900)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm)', padding: '14px' }}>
-                <h5 style={{ color: 'var(--color-white)', fontSize: 'var(--text-xs)', fontWeight: 700, marginBottom: '8px' }}>CLI Parameter Reference:</h5>
+                <h5 style={{ color: 'var(--color-white)', fontSize: 'var(--text-xs)', fontWeight: 700, marginBottom: '8px' }}>Options:</h5>
                 <ul style={{ margin: 0, paddingLeft: '18px', fontSize: 'var(--text-xs)', color: 'var(--text-muted)', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                  <li><code style={{ color: 'var(--color-cyan-400)' }}>--cluster</code>: The display name shown in your 3D Galaxy Orbit HUD.</li>
-                  <li><code style={{ color: 'var(--color-cyan-400)' }}>--url</code>: The Zelqora cloud backend URL (e.g. <code style={{ color: 'var(--color-emerald-200)' }}>https://zelqora.yourcompany.com</code>).</li>
+                  <li><code style={{ color: 'var(--color-cyan-400)' }}>--cluster</code>: The name shown in ZELQORA.</li>
+                  <li><code style={{ color: 'var(--color-cyan-400)' }}>--url</code>: The address of your ZELQORA server (e.g. <code style={{ color: 'var(--color-emerald-200)' }}>https://zelqora.yourcompany.com</code>).</li>
                   <li><code style={{ color: 'var(--color-cyan-400)' }}>CLUSTER_TOKEN</code> (environment variable): the per-cluster token issued by + Connect Cluster. Don&apos;t pass it with <code>--token</code>: command lines are kept in shell history and shown in the process list.</li>
-                  <li><code style={{ color: 'var(--color-cyan-400)' }}>--interval</code>: Telemetry push frequency in seconds (default: 15s).</li>
+                  <li><code style={{ color: 'var(--color-cyan-400)' }}>--interval</code>: Seconds between reports (15 by default).</li>
                 </ul>
               </div>
 
               {/* Two-Way Remediation Loop */}
               <div style={{ background: 'rgba(var(--rgb-cyan-500), 0.08)', border: '1px solid rgba(var(--rgb-cyan-500), 0.25)', borderRadius: 'var(--radius-sm)', padding: '12px' }}>
-                <span style={{ fontWeight: 700, color: 'var(--color-cyan-400)', fontSize: 'var(--text-xs)' }}>Two-Way Remote Self-Healing:</span>
+                <span style={{ fontWeight: 700, color: 'var(--color-cyan-400)', fontSize: 'var(--text-xs)' }}>How fixes reach the cluster:</span>
                 <p style={{ fontSize: 'var(--text-xs)', color: 'var(--color-blue-100)', margin: '4px 0 0 0' }}>
-                  During each push cycle, the agent automatically receives approved <strong>1-Click Self-Healing Tasks</strong> (memory scaling, rolling restarts, deployment rollbacks) and executes them natively using local <code style={{ color: 'var(--color-emerald-200)' }}>kubectl</code>.
+                  With each report, the agent asks for approved fixes (more memory, a rolling restart, a rollback) and applies them with <code style={{ color: 'var(--color-emerald-200)' }}>kubectl</code>.
                 </p>
               </div>
             </div>
@@ -369,7 +369,7 @@ export default function DocsModal({ onClose }) {
         }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
             <Terminal size={14} color="var(--color-cyan-400)" />
-            <span>Interactive OpenAPI 3.0 & Swagger Engine</span>
+            <span>Documentation of the API</span>
           </div>
           <a
             href="/docs"
@@ -389,7 +389,7 @@ export default function DocsModal({ onClose }) {
               gap: '6px',
             }}
           >
-            <span>Open Swagger API Portal (/docs)</span>
+            <span>Open the API docs</span>
             <ArrowRight size={14} />
           </a>
         </div>}

@@ -74,7 +74,7 @@ describe('the fleet lists', () => {
     expect(asked.at(-1)).toBe(`${FAILING}?q=api-117&limit=50`);
     rerender(<PodsPage clusterCount={2} searchQuery="nope" />);
     expect(await screen.findByText('No failing pod matches “nope”.')).toBeInTheDocument();
-    expect(screen.queryByText(/Zero failing pods/)).toBeNull();
+    expect(screen.queryByText(/No failing pods in any/)).toBeNull();
   });
 
   it('never says all is well when the list could not be loaded', async () => {
@@ -82,7 +82,7 @@ describe('the fleet lists', () => {
     server({ [FAILING]: () => (up ? json({ total: 1, items: [pod(1)] }) : json({ detail: 'Database is busy' }, 503)) });
     render(<PodsPage clusterCount={2} />);
     expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t load the failing pods: Database is busy');
-    expect(screen.queryByText(/Zero failing pods/)).toBeNull();
+    expect(screen.queryByText(/No failing pods in any/)).toBeNull();
     up = true;
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('api-1')).toBeInTheDocument();
@@ -92,7 +92,7 @@ describe('the fleet lists', () => {
   it('asks for nothing without clusters, and loads when the first one appears', async () => {
     server({ [FAILING]: pods(1) });
     const { rerender } = render(<PodsPage clusterCount={0} />);
-    expect(await screen.findByText(/Zero failing pods/)).toBeInTheDocument();
+    expect(await screen.findByText(/No failing pods in any/)).toBeInTheDocument();
     expect(asked).toEqual([]);
     rerender(<PodsPage clusterCount={1} />);
     expect(await screen.findByText('api-1')).toBeInTheDocument();
@@ -207,11 +207,11 @@ describe('an open cluster', () => {
 
 describe('a fix the copilot proposes', () => {
   const CLUSTERS = [{ cluster_id: 'c-1', name: 'east', overall_status: 'Critical' }, { cluster_id: 'c-2', name: 'west', overall_status: 'Critical' }];
-  async function propose(failing) {
+  async function propose(failing, sent = { status: 'QUEUED', message: 'sent' }) {
     server({
       '/api/v1/settings/ai-config': {},
       'POST /api/v1/copilot/chat': { content: 'Do this:\n```bash\nkubectl rollout restart deployment/api -n shop\n```' },
-      'POST /api/v1/clusters/': { status: 'QUEUED', message: 'sent' },
+      'POST /api/v1/clusters/': sent,
       [FAILING]: failing,
       '/api/v1/clusters/c-2': { issues: [{ ...pod(1), pod_name: 'api-7c9d8f6b5-abcde', fix_plan: { ...PLAN, action: 'rollback', fix: 'Roll back.' } }] },
     });
@@ -219,7 +219,7 @@ describe('a fix the copilot proposes', () => {
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'fix api' } });
     fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
     fireEvent.submit(screen.getByRole('textbox').closest('form') || screen.getByRole('textbox'));
-    return screen.findByRole('button', { name: /Approve & 1-Click Self-Heal/ });
+    return screen.findByRole('button', { name: /Approve and send the fix/ });
   }
   const sent = () => asked.filter((url) => url.includes('/self-heal'));
 
@@ -229,6 +229,16 @@ describe('a fix the copilot proposes', () => {
     fireEvent.click(approve);
     await waitFor(() => expect(sent()).toEqual(['POST /api/v1/clusters/c-2/self-heal?pod_name=api&namespace=shop&action=restart']));
     expect(asked).toContain(`${FAILING}?workload=api&namespace=shop&limit=200`);
+  });
+
+  it.each([
+    ['QUEUED', {}, 'Approved. The fix was sent.'],
+    ['PENDING_APPROVAL', {}, 'Sent for approval. It waits on the Approvals page.'],
+    ['QUEUED', { verification_state: 'SIMULATED' }, 'Approved. This is a demo cluster, so the fix was simulated.'],
+  ])('says what happened to it: %s %o', async (status, more, message) => {
+    const approve = await propose({ total: 1, items: [pod(1, { cluster_id: 'c-2' })] }, { status, message: 'ok', ...more });
+    fireEvent.click(approve);
+    expect(await screen.findByText(message)).toBeInTheDocument();
   });
 
   it.each([

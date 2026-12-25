@@ -57,7 +57,7 @@ export default function ResourcesPage({ clusters }) {
         <div className="analytics-grid">
           <HealthMatrix clusterCount={clusters.length} />
           <div className="analytics-card">
-            <h4 style={{ fontSize: 'var(--text-base)', color: 'var(--color-white)', marginBottom: '14px' }}>Connected Cluster Allocations</h4>
+            <h4 style={{ fontSize: 'var(--text-base)', color: 'var(--color-white)', marginBottom: '14px' }}>Nodes and pods per cluster</h4>
             {clusters.length === 0 ? (
               <div style={{ padding: '20px 0', textAlign: 'center', color: 'var(--text-muted)', fontSize: 'var(--text-xs)' }}>
                 No clusters connected.
@@ -66,8 +66,8 @@ export default function ResourcesPage({ clusters }) {
               <ul style={{ listStyle: 'none', display: 'flex', flexDirection: 'column', gap: '12px', fontSize: 'var(--text-xs)', color: 'var(--text-secondary)' }}>
                 {clusters.map((c, i) => (
                   <li key={c.cluster_id || c.id || i} className="zq-name-value">
-                    <span>{c.name} ({c.total_nodes} Nodes)</span>
-                    <strong style={{ color: 'var(--color-emerald-500)' }}>{c.total_pods} Active Pods</strong>
+                    <span>{c.name} ({c.total_nodes} nodes)</span>
+                    <strong style={{ color: 'var(--color-emerald-500)' }}>{c.total_pods} pods</strong>
                   </li>
                 ))}
               </ul>

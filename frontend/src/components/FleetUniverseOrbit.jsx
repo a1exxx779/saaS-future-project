@@ -212,15 +212,15 @@ export default function FleetUniverseOrbit({ clusters, searchQuery, onSelectClus
       <div style={{ position: 'absolute', top: '16px', left: '20px', zIndex: 10, display: 'flex', flexDirection: 'column', gap: '8px' }}>
         <div>
           <h3 style={{ fontSize: 'var(--text-lg)', fontWeight: 700, color: 'var(--color-white)', fontFamily: 'var(--font-heading)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span>Fleet Universe</span>
+            <span>Your clusters</span>
             <span style={{ fontSize: 'var(--text-2xs)', background: 'rgba(var(--rgb-violet-500), 0.25)', border: '1px solid rgba(var(--rgb-violet-500), 0.4)', padding: '2px 8px', borderRadius: 'var(--radius-lg)', color: 'var(--color-purple-400)', fontWeight: 700 }}>
-              {displayClusters.length} Nodes
+              {displayClusters.length}
             </span>
           </h3>
           <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
             {hasActiveSearch 
-              ? `Search matching ${displayClusters.length} clusters for "${searchQuery}"`
-              : `Interactive Fibonacci Starfield (${is3DMode ? '3D WebGL Hologram' : `Zoom: ${Math.round(zoomLevel * 100)}%`})`}
+              ? `${displayClusters.length} matching "${searchQuery}"`
+              : (is3DMode ? 'Drag to turn the view, scroll to zoom' : `Zoom ${Math.round(zoomLevel * 100)}%`)}
           </p>
         </div>
 
@@ -352,17 +352,17 @@ export default function FleetUniverseOrbit({ clusters, searchQuery, onSelectClus
           className="btn btn-primary"
           onClick={() => { soundFx.playClick(); setIs3DMode(!is3DMode); }}
           style={{ padding: '6px 12px', fontSize: 'var(--text-xs)' }}
-          title="Toggle 2D Orbit / 3D Starfield"
+          title={is3DMode ? 'Switch to the flat view' : 'Switch to the 3D view'}
         >
           {is3DMode ? <Orbit size={14} /> : <Sparkles size={14} />}
-          <span>{is3DMode ? '2D Orbit' : '3D Starfield'}</span>
+          <span>{is3DMode ? '2D' : '3D'}</span>
         </button>
 
         <button 
           className="btn btn-secondary" 
           onClick={handleResetView} 
           style={{ padding: '6px 10px', fontSize: 'var(--text-2xs)', borderRadius: 'var(--radius-sm)', display: 'flex', alignItems: 'center', gap: '4px' }} 
-          title="Reset Camera, Filter & Zoom"
+          title="Reset the view, filter and zoom"
         >
           <RotateCcw size={14} />
           <span>Reset</span>

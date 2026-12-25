@@ -56,7 +56,7 @@ describe('the sign-in dialog', () => {
 
   const openSso = async () => {
     render(<AuthModal onClose={vi.fn()} onAuthSuccess={vi.fn()} />);
-    fireEvent.click(screen.getByRole('button', { name: /Sign In with Enterprise SSO/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Sign in with SSO/ }));
     fireEvent.change(screen.getByPlaceholderText('org-default'), { target: { value: 'org-acme' } });
   };
 

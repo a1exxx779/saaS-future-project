@@ -84,7 +84,7 @@ test.describe('phone (390 px)', () => {
     await page.goto('/');
     await page.getByRole('button', { name: 'More tools' }).click();
     await page.getByRole('menuitem', { name: 'Docs & Setup' }).click();
-    await expect(page.getByText('ZELQORA Setup & Live Cluster Manual')).toBeVisible();
+    await expect(page.getByText('Setup guide', { exact: true })).toBeVisible();
   });
 
   // Each on-call page's own content: responsive_pages.spec.js.
@@ -141,7 +141,7 @@ test.describe('desktop', () => {
   test('the fleet banner is one row', async ({ page }) => {
     await page.goto('/');
     const tops = await page.locator('.stats-banner .stat-card').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
-    expect(tops).toHaveLength(6);
+    expect(tops).toHaveLength(5);
     expect(new Set(tops).size).toBe(1);
   });
 });

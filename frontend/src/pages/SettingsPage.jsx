@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { apiFetch } from '../api/client';
-import { Settings, Key, Trash2, Shield, Bot, Sparkles, Check, AlertCircle, Eye, EyeOff, Zap, Plug, GitBranch, RefreshCw } from 'lucide-react';
+import { Key, Trash2, Shield, Bot, Sparkles, Check, AlertCircle, Eye, EyeOff, Zap, GitBranch, RefreshCw } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 import { AI_PROVIDERS, getAiProvider } from '../utils/aiProviders';
 import AiInvestigationToggle from '../components/AiInvestigationToggle';
@@ -15,6 +15,7 @@ import useSystemStatus from '../hooks/useSystemStatus';
  *   setRetentionDays: (...args: any[]) => any,
  *   handlePurgeMetrics: (...args: any[]) => any,
  *   onSessionRenewed?: (token: string) => void,
+ *   onOpenGitOps?: () => void,
  *   triggerToast?: (...args: any[]) => any,
  * }} props
  */
@@ -24,6 +25,7 @@ export default function SettingsPage({
   setRetentionDays,
   handlePurgeMetrics,
   onSessionRenewed,
+  onOpenGitOps,
   triggerToast
 }) {
   const systemStatus = useSystemStatus();
@@ -44,13 +46,6 @@ export default function SettingsPage({
   // The saved key comes back masked ("sk-proj...abcd"): it can be kept on save, but not used to test a connection.
   const savedKeyShown = aiApiKey.includes('...');
   const needsKey = !providerPreset.keyless && (!aiApiKey || savedKeyShown);
-
-  const [gitopsRepoUrl, setGitopsRepoUrl] = useState('');
-  const [gitopsTargetBranch, setGitopsTargetBranch] = useState('main');
-  const [gitopsManifestPath, setGitopsManifestPath] = useState('k8s/overlays/production');
-  const [gitopsAvailableBranches, setGitopsAvailableBranches] = useState([]);
-  const [gitopsAuthToken, setGitopsAuthToken] = useState('');
-  const [savingGitops, setSavingGitops] = useState(false);
 
   const [promEnabled, setPromEnabled] = useState(false);
   const [promUrl, setPromUrl] = useState('');
@@ -78,17 +73,6 @@ export default function SettingsPage({
             setAiApiKey(data.masked_api_key);
           }
         }
-      })
-      .catch(() => {});
-
-    apiFetch('/api/v1/gitops/config')
-      .then((res) => (res.ok ? res.json() : null))
-      .then(data => {
-        if (!data) return;
-        if (data.repo_url) setGitopsRepoUrl(data.repo_url);
-        if (data.target_branch) setGitopsTargetBranch(data.target_branch);
-        if (data.manifest_path) setGitopsManifestPath(data.manifest_path);
-        if (data.available_branches) setGitopsAvailableBranches(data.available_branches);
       })
       .catch(() => {});
 
@@ -218,7 +202,7 @@ export default function SettingsPage({
           if (saved.masked_api_key) setAiApiKey(saved.masked_api_key);
           else if (!saved.api_key_configured) setAiApiKey('');
         }
-        if (triggerToast) triggerToast("Enterprise AI settings saved!", "success");
+        if (triggerToast) triggerToast("AI settings saved.", "success");
       } else {
         const err = await res.json().catch(() => null);
         if (triggerToast) triggerToast(`AI settings not saved: ${err?.detail || `HTTP ${res.status}`}`, "error");
@@ -250,7 +234,7 @@ export default function SettingsPage({
       if (res.ok) {
         if (data.masked_prometheus_token) setPromToken(data.masked_prometheus_token);
         if (data.masked_loki_token) setLokiToken(data.masked_loki_token);
-        if (triggerToast) triggerToast('Prometheus & Loki observability context saved!', 'success');
+        if (triggerToast) triggerToast('Prometheus and Loki settings saved.', 'success');
       } else {
         if (triggerToast) triggerToast(data.detail || 'Failed to save observability context.', 'error');
       }
@@ -277,7 +261,7 @@ export default function SettingsPage({
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.success) {
-        if (triggerToast) triggerToast('Prometheus / Loki endpoints verified!', 'success');
+        if (triggerToast) triggerToast('The connection works.', 'success');
       } else {
         const msg = data.detail || data.prometheus?.message || data.loki?.message || 'Verification failed.';
         if (triggerToast) triggerToast(msg, 'warning');
@@ -289,85 +273,14 @@ export default function SettingsPage({
     }
   };
 
-  const handleSaveGitOps = async () => {
-    soundFx.playClick();
-    setSavingGitops(true);
-    try {
-      const res = await apiFetch('/api/v1/gitops/repository/connect', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          repo_url: gitopsRepoUrl,
-          auth_token: gitopsAuthToken || undefined
-        })
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok && data.ok) {
-        const discovered = data.branches || gitopsAvailableBranches;
-        setGitopsAvailableBranches(discovered);
-        const chosenBranch = discovered.includes(gitopsTargetBranch)
-          ? gitopsTargetBranch
-          : (data.default_branch || discovered[0] || 'main');
-        setGitopsTargetBranch(chosenBranch);
-        await apiFetch('/api/v1/gitops/config', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            repo_url: gitopsRepoUrl,
-            target_branch: chosenBranch,
-            manifest_path: gitopsManifestPath.trim() || 'k8s/overlays/production',
-          }),
-        }).catch(() => {});
-        if (triggerToast) {
-          triggerToast(
-            `Connected to ${gitopsRepoUrl} (branch '${chosenBranch}', path '${gitopsManifestPath.trim() || 'k8s/overlays/production'}')`,
-            "success"
-          );
-        }
-      } else {
-        if (triggerToast) triggerToast(data.detail || "Failed to connect to Git repository.", "error");
-      }
-    } catch {
-      if (triggerToast) triggerToast("Network error connecting to Git repository.", "error");
-    } finally {
-      setSavingGitops(false);
-    }
-  };
-
   return (
     <div className="zq-stack-lg">
-      {/* Header */}
-      <div className="zq-page-card">
-        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-          <div style={{
-            flexShrink: 0,
-            width: '42px',
-            height: '42px',
-            borderRadius: 'var(--radius-sm)',
-            background: 'var(--accent-soft)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center'
-          }}>
-            <Settings size={22} color="var(--color-white)" />
-          </div>
-          <div>
-            <h3 style={{ fontSize: 'var(--text-xl)', fontWeight: 700, color: 'var(--color-white)', margin: 0 }}>
-              Organization & Telemetry Settings
-            </h3>
-            <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', margin: '4px 0 0 0' }}>
-              Connect Custom Enterprise AI Keys, Agent Authentication, and Database Retention Policies
-            </p>
-          </div>
-        </div>
-      </div>
-
       {user && <PasswordCard onSessionRenewed={onSessionRenewed} triggerToast={triggerToast} />}
       {user && <MfaSettingsCard triggerToast={triggerToast} />}
 
       {/* Main Grid */}
       <div className="zq-settings-grid">
-        {/* CARD 1: Custom Enterprise AI Key & Model */}
+        {/* The organization's own AI */}
         <div style={{
           background: 'var(--frame), var(--bg-card)',
           border: '1px solid rgba(var(--rgb-violet-500), 0.35)',
@@ -382,7 +295,7 @@ export default function SettingsPage({
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                 <Bot size={20} color="var(--color-purple-400)" />
                 <h4 style={{ fontSize: 'var(--text-lg)', fontWeight: 700, color: 'var(--color-white)', margin: 0 }}>
-                  Bring Your Own AI (Enterprise Key)
+                  Bring Your Own AI
                 </h4>
               </div>
               <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: 'var(--text-xs)', color: 'var(--color-violet-400)' }}>
@@ -392,7 +305,7 @@ export default function SettingsPage({
                   onChange={(e) => setAiEnabled(e.target.checked)} 
                   style={{ accentColor: 'var(--color-violet-500)' }}
                 />
-                <span>Enable Custom AI</span>
+                <span>Use your own AI</span>
               </label>
             </div>
 
@@ -400,7 +313,7 @@ export default function SettingsPage({
               Use your organization's own key with Claude, OpenAI, Azure OpenAI, Groq, a local Ollama or any OpenAI-compatible service for diagnoses and the copilot. Without one, the built-in diagnosis answers.
             </p>
 
-            {/* Autonomous Closed-Loop Self-Heal Toggle */}
+            {/* Automatic fixes */}
             <div style={{
               background: autoHealActive ? 'rgba(var(--rgb-emerald-500), 0.1)' : 'rgba(var(--rgb-white), 0.04)',
               border: `1px solid ${autoHealActive ? 'rgba(var(--rgb-emerald-500), 0.35)' : 'rgba(var(--rgb-white), 0.1)'}`,
@@ -415,18 +328,18 @@ export default function SettingsPage({
               <div>
                 <div style={{ fontSize: 'var(--text-xs)', fontWeight: 700, color: autoHealActive ? 'var(--color-emerald-400)' : 'var(--color-slate-200)', display: 'flex', alignItems: 'center', gap: '6px' }}>
                   <Zap size={14} color={autoHealActive ? 'var(--color-emerald-500)' : 'var(--color-slate-400)'} />
-                  <span>Autonomous Closed-Loop Auto-Heal</span>
+                  <span>Prepare fixes automatically</span>
                 </div>
                 <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--text-muted)', marginTop: '2px' }}>
                   When a pod fails, ZELQORA prepares the fix by itself. It waits for your approval on the Approvals page, unless the cluster's fix policy is set to automatic.
                 </div>
                 {!aiEnabled && (
-                  <div className="zq-autoheal-off">Does nothing yet: it starts once your own AI is connected and “Enable Custom AI” is on.</div>
+                  <div className="zq-autoheal-off">Does nothing yet: it starts once your own AI is connected and “Use your own AI” is on.</div>
                 )}
               </div>
               <input
                 type="checkbox"
-                aria-label="Autonomous closed-loop auto-heal"
+                aria-label="Prepare fixes automatically"
                 checked={aiAutoHeal}
                 onChange={(e) => setAiAutoHeal(e.target.checked)}
                 style={{ accentColor: 'var(--color-emerald-500)', width: '16px', height: '16px', cursor: 'pointer' }}
@@ -474,10 +387,10 @@ export default function SettingsPage({
                       opacity: (loadingModels || needsKey) ? 0.5 : 1,
                       padding: 0
                     }}
-                    title="Auto-discover live active models for this AI endpoint"
+                    title="Look up the models this service offers"
                   >
                     <RefreshCw size={11} className={loadingModels ? 'spin' : ''} />
-                    <span>{loadingModels ? 'Scanning...' : 'Auto-Detect'}</span>
+                    <span>{loadingModels ? 'Looking up…' : 'Look up'}</span>
                   </button>
                 </div>
 
@@ -607,7 +520,7 @@ export default function SettingsPage({
               style={{ flex: 1, justifyContent: 'center', borderColor: 'rgba(var(--rgb-violet-500), 0.4)', color: 'var(--color-purple-400)', fontSize: 'var(--text-xs)' }}
             >
               <Zap size={14} />
-              <span>{verifying ? "Testing..." : "Verify AI Key"}</span>
+              <span>{verifying ? 'Testing…' : 'Test the key'}</span>
             </button>
 
             <button
@@ -616,135 +529,26 @@ export default function SettingsPage({
               style={{ fontSize: 'var(--text-xs)' }}
             >
               <Sparkles size={14} />
-              <span>Save AI Settings</span>
+              <span>Save AI settings</span>
             </button>
           </div>
         </div>
 
-        {/* CARD GITOPS: Plug & Play GitOps Sentinel Settings */}
-        <div style={{
-          background: 'var(--frame), var(--bg-card)',
-          border: '1px solid rgba(var(--rgb-cyan-500), 0.35)',
-          borderRadius: 'var(--radius-lg)',
-          padding: '24px',
-          display: 'flex',
-          flexDirection: 'column',
-          justifyContent: 'space-between'
-        }}>
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '14px' }}>
-              <div style={{
-                flexShrink: 0,
-                width: '36px',
-                height: '36px',
-                borderRadius: 'var(--radius-sm)',
-                background: 'rgba(var(--rgb-cyan-500), 0.25)',
-                border: '1px solid rgba(var(--rgb-cyan-500), 0.4)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center'
-              }}>
-                <GitBranch size={20} color="var(--accent-cyan)" />
-              </div>
-              <div>
-                <h4 style={{ fontSize: 'var(--text-lg)', fontWeight: 700, color: 'var(--color-white)', margin: 0 }}>
-                  Plug & Play GitOps Sentinel Target
-                </h4>
-                <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', margin: '2px 0 0 0' }}>
-                  Connect your company's custom Git repository and target branches
-                </p>
-              </div>
-            </div>
-
-            <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)', marginBottom: '16px', lineHeight: 1.5 }}>
-              Specify the default Git target repository and authorization token for continuous multi-cluster configuration drift auditing.
-            </p>
-
-            {/* Target Git Repository URL */}
-            <div style={{ marginBottom: '12px' }}>
-              <label style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: 600 }}>
-                Target Git Repository URL
-              </label>
-              <input 
-                type="text" 
-                placeholder="e.g. https://github.com/my-org/k8s-manifests"
-                value={gitopsRepoUrl}
-                onChange={(e) => setGitopsRepoUrl(e.target.value)}
-                style={{ width: '100%', padding: '9px 12px', background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', color: 'var(--color-emerald-200)', borderRadius: 'var(--radius-sm)', fontSize: 'var(--text-xs)', fontFamily: 'var(--font-mono)' }}
-              />
-            </div>
-
-            {/* Target Branch, Manifest Path & Personal Access Token */}
-            <div style={{ marginBottom: '12px' }}>
-              <label htmlFor="settings-manifest-kustomize-helm-subdirectory-pat" style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: 600 }}>
-                Manifest / Kustomize / Helm Subdirectory Path
-              </label>
-              <input id="settings-manifest-kustomize-helm-subdirectory-pat"
-                type="text"
-                placeholder="k8s/overlays/production"
-                value={gitopsManifestPath}
-                onChange={(e) => setGitopsManifestPath(e.target.value)}
-                style={{ width: '100%', padding: '9px 12px', background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', color: 'var(--color-slate-50)', borderRadius: 'var(--radius-sm)', fontSize: 'var(--text-xs)', fontFamily: 'var(--font-mono)' }}
-              />
-            </div>
-
-            <div className="zq-cols zq-cols--field">
-              <div>
-                <label htmlFor="settings-target-branch" style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: 600 }}>
-                  Target Branch
-                </label>
-                <select id="settings-target-branch"
-                  value={gitopsTargetBranch}
-                  onChange={(e) => setGitopsTargetBranch(e.target.value)}
-                  style={{ width: '100%', padding: '9px 12px', background: 'var(--color-slate-900)', border: '1px solid var(--border-color)', color: 'var(--color-white)', borderRadius: 'var(--radius-sm)', fontSize: 'var(--text-xs)' }}
-                >
-                  {(gitopsAvailableBranches.length ? gitopsAvailableBranches : [gitopsTargetBranch]).map(b => (
-                    <option key={b} value={b}>{b}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label htmlFor="settings-personal-access-token-pat" style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: 600 }}>
-                  Personal Access Token (PAT)
-                </label>
-                <input id="settings-personal-access-token-pat" 
-                  type="password"
-                  placeholder="ghp_******************** (Optional)"
-                  value={gitopsAuthToken}
-                  onChange={(e) => setGitopsAuthToken(e.target.value)}
-                  style={{ width: '100%', padding: '9px 12px', background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', color: 'var(--color-slate-50)', borderRadius: 'var(--radius-sm)', fontSize: 'var(--text-xs)', fontFamily: 'var(--font-mono)' }}
-                />
-              </div>
-            </div>
-          </div>
-
-          <button
-            className="btn btn-primary"
-            onClick={handleSaveGitOps}
-            disabled={savingGitops || !gitopsRepoUrl.trim()}
-            style={{ width: '100%', justifyContent: 'center', fontSize: 'var(--text-xs)', padding: '10px' }}
-          >
-            {savingGitops ? <RefreshCw size={14} className="spin" /> : <Plug size={14} />}
-            <span>{savingGitops ? "Connecting to Git Remote..." : 'Connect & Discover Remote Branches'}</span>
-          </button>
-        </div>
-
-        {/* CARD 2: Security & Retention Settings */}
+        {/* Everything else */}
         <div className="zq-stack-lg">
           {/* Prometheus & Loki Observability Context Enrichment */}
           <div style={{ background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-lg)', padding: '20px' }}>
             <div style={{ fontSize: 'var(--text-base)', fontWeight: 700, color: 'var(--color-white)', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '8px' }}>
               <Zap size={16} color="var(--accent-cyan)" />
-              Prometheus & Loki AI Diagnosis Context
+              Prometheus and Loki
             </div>
             <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: '12px', lineHeight: 1.5 }}>
-              Enrich AI root-cause diagnosis with live PromQL metrics (CPU rate, working-set RAM, restarts) and LogQL historical container logs.
+              Diagnoses can then use a failing pod's CPU, memory and restarts from Prometheus, and its earlier logs from Loki.
             </p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '12px' }}>
               <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--text-xs)', color: 'var(--color-slate-200)' }}>
                 <input type="checkbox" checked={promEnabled} onChange={(e) => setPromEnabled(e.target.checked)} />
-                <span>Enable Prometheus Context (`PromQL`)</span>
+                <span>Use Prometheus</span>
               </label>
               <div className="zq-cols zq-cols--wide-first">
                 <input
@@ -765,7 +569,7 @@ export default function SettingsPage({
 
               <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--text-xs)', color: 'var(--color-slate-200)', marginTop: '4px' }}>
                 <input type="checkbox" checked={lokiEnabled} onChange={(e) => setLokiEnabled(e.target.checked)} />
-                <span>Enable Grafana Loki Context (`LogQL`)</span>
+                <span>Use Grafana Loki</span>
               </label>
               <div className="zq-cols zq-cols--wide-first">
                 <input
@@ -785,7 +589,7 @@ export default function SettingsPage({
               </div>
 
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginTop: '4px', flexWrap: 'wrap' }}>
-                <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>Window (min):</span>
+                <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>Minutes to look back:</span>
                 <input
                   type="number"
                   aria-label="Window (minutes)"
@@ -795,7 +599,7 @@ export default function SettingsPage({
                   onChange={(e) => setObsWindowMin(Number(e.target.value))}
                   style={{ width: '74px', padding: '6px 10px', background: 'var(--color-slate-900)', border: '1px solid var(--border-color)', color: 'var(--color-white)', borderRadius: 'var(--radius-sm)', fontSize: 'var(--text-xs)' }}
                 />
-                <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>Max Logs:</span>
+                <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>Log lines at most:</span>
                 <input
                   type="number"
                   aria-label="Max log lines"
@@ -812,7 +616,7 @@ export default function SettingsPage({
                   disabled={verifyingObs}
                   style={{ fontSize: 'var(--text-xs)', padding: '7px 12px' }}
                 >
-                  {verifyingObs ? 'Verifying...' : 'Verify Endpoints'}
+                  {verifyingObs ? 'Testing…' : 'Test connection'}
                 </button>
                 <button
                   type="button"
@@ -821,23 +625,30 @@ export default function SettingsPage({
                   disabled={savingObs}
                   style={{ fontSize: 'var(--text-xs)', padding: '7px 12px' }}
                 >
-                  {savingObs ? 'Saving...' : 'Save Context Config'}
+                  {savingObs ? 'Saving…' : 'Save'}
                 </button>
               </div>
             </div>
           </div>
 
-          {/* Agent Secret Token Policy */}
+          {/* The repository itself is set on its page */}
+          <div className="zq-settings-note">
+            <h4><GitBranch size={16} aria-hidden="true" /> Git repository</h4>
+            <p>The repository your clusters are compared with is connected on the GitOps Drift page.</p>
+            <button type="button" className="btn btn-secondary" onClick={onOpenGitOps}>Open GitOps Drift</button>
+          </div>
+
+          {/* Agent tokens */}
           <div style={{ background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-lg)', padding: '20px' }}>
             <div style={{ fontSize: 'var(--text-base)', fontWeight: 700, color: 'var(--color-white)', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '8px' }}>
               <Key size={16} color="var(--accent-purple)" />
-              Per-Cluster Dynamic Agent Tokens (`X-Zelqora-Agent-Token`)
+              Agent tokens
             </div>
             <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: '10px', lineHeight: 1.5 }}>
-              Global master tokens are disabled for zero-trust security. Every cluster receives a unique SHA-256 hashed dynamic agent token upon registration.
+              Every cluster has its own token, made when it is connected. ZELQORA keeps only a hash of it.
             </p>
             <div style={{ padding: '10px 12px', background: 'rgba(var(--rgb-violet-500), 0.08)', border: '1px solid rgba(var(--rgb-violet-500), 0.25)', borderRadius: 'var(--radius-sm)', fontSize: 'var(--text-2xs)', color: 'var(--color-violet-200)' }}>
-              To view or rotate a cluster&apos;s agent token, open <strong>Clusters → Inspect → Agent Token</strong>.
+              To replace a cluster&apos;s token, open <strong>Clusters → Inspect → Agent Token</strong>.
             </div>
           </div>
 
@@ -845,10 +656,10 @@ export default function SettingsPage({
           <div style={{ background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-lg)', padding: '20px' }}>
             <div style={{ fontSize: 'var(--text-base)', fontWeight: 700, color: 'var(--color-white)', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '8px' }}>
               <Trash2 size={16} color="var(--color-red-500)" />
-              Metrics Retention & Database Cleanup
+              How long metrics are kept
             </div>
             <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: '12px' }}>
-              Prune raw metric timeseries entries older than retention limit.
+              Deletes the metrics that are older than the period you choose.
             </p>
             <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
               <select 
@@ -857,12 +668,12 @@ export default function SettingsPage({
                 onChange={(e) => setRetentionDays(Number(e.target.value))}
                 style={{ padding: '8px 12px', background: 'var(--color-slate-900)', border: '1px solid var(--border-color)', color: 'var(--color-white)', borderRadius: 'var(--radius-sm)', fontSize: 'var(--text-sm)' }}
               >
-                <option value={7}>Retain 7 Days</option>
-                <option value={14}>Retain 14 Days</option>
-                <option value={30}>Retain 30 Days</option>
+                <option value={7}>Keep 7 days</option>
+                <option value={14}>Keep 14 days</option>
+                <option value={30}>Keep 30 days</option>
               </select>
               <button className="btn btn-secondary" onClick={handlePurgeMetrics} style={{ borderColor: 'rgba(var(--rgb-red-500), 0.4)', color: 'var(--color-red-300)' }}>
-                Purge Stale Metrics
+                Delete older metrics
               </button>
             </div>
           </div>
@@ -871,12 +682,12 @@ export default function SettingsPage({
           <div style={{ background: 'rgba(var(--rgb-black), 0.3)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-lg)', padding: '20px' }}>
             <div style={{ fontSize: 'var(--text-base)', fontWeight: 700, color: 'var(--color-white)', marginBottom: '14px', display: 'flex', alignItems: 'center', gap: '8px' }}>
               <Shield size={16} color="var(--accent-cyan)" />
-              Organization Security & Owner
+              Your account
             </div>
             <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)', display: 'flex', flexDirection: 'column', gap: '10px' }}>
               <div><strong>Organization ID:</strong> {user?.org_id || 'org-default'}</div>
-              <div><strong>Account Owner:</strong> {user?.full_name || user?.email || 'Authenticated Operator'} {user?.role ? `(${user.role})` : ''}</div>
-              <div><strong>Backend Version:</strong> {systemStatus.version ? `v${systemStatus.version}` : 'Unknown'}</div>
+              <div><strong>Signed in as:</strong> {user?.full_name || user?.email || 'Nobody'} {user?.role ? `(${user.role})` : ''}</div>
+              <div><strong>ZELQORA version:</strong> {systemStatus.version ? `v${systemStatus.version}` : 'Unknown'}</div>
             </div>
           </div>
         </div>

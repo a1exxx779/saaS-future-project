@@ -492,6 +492,8 @@ def generate_executive_fleet_summary_report(
             "health_score": health_score,
             "incidents_active": c_stats["active_count"],
             "incidents_resolved": c_stats["resolved_count"],
+            "incidents_unmeasured": c_stats["unmeasured_count"],
+            "mean_time_to_remediation_mttr": c_stats["mttr_str"],
             "remediations_completed": sum(1 for a in c_actions if a.status == "COMPLETED"),
             "remediations_failed": sum(1 for a in c_actions if a.status in ("FAILED", "REGRESSED")),
             "idle_cost_detected_usd": idle_cost,
@@ -579,7 +581,7 @@ def generate_executive_fleet_summary_report(
             if n_unmeasured
             else ""
         )
-        md_text = f"""# ZELQORA Executive Fleet Report
+        md_text = f"""# ZELQORA Fleet Report
 **Report ID**: `{report_data["report_id"]}`
 **Generated At**: `{report_data["generated_at"]}`
 **Period**: last {REPORT_WINDOW_DAYS} days

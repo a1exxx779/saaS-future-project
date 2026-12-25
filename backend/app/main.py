@@ -286,31 +286,31 @@ async def lifespan(app: FastAPI):
 tags_metadata = [
     {
         "name": "terminal",
-        "description": "Dual-engine SRE terminal: Mode 1 snapshot-backed REST CLI and Mode 2 WebSocket terminal stream.",
+        "description": "The read-only terminal: answers from the agents' last reports, over REST or a WebSocket.",
     },
     {
         "name": "clusters",
-        "description": "Multi-cluster discovery, telemetry inspection, and 1-click autonomous rolling remediation.",
+        "description": "Clusters, what they last reported, and fixes for their failing pods.",
     },
     {
         "name": "telemetry",
-        "description": "Zero-inbound outbound push agent ingestion, Redis pub/sub broadcasting, and SSE event streaming.",
+        "description": "What the agents report, and the live event stream.",
     },
     {
         "name": "operations",
-        "description": "GitOps Drift Sentinel, pod security checks (Pod Security Standards), and FinOps Cloud Cost Optimization.",
+        "description": "Drift from Git, pod security checks (Pod Security Standards) and idle costs.",
     },
     {
         "name": "reports",
-        "description": "Executive incident, remediation and idle-cost reporting from measured data.",
+        "description": "Incidents, fixes and idle costs, from measured data.",
     },
     {
         "name": "auth",
-        "description": "Enterprise JWT authentication, RBAC access control, and dynamic agent token rotation.",
+        "description": "Sign-in, roles and agent tokens.",
     },
     {
         "name": "system",
-        "description": "Kubernetes cloud probes (/healthz, /readyz) and native Prometheus telemetry gauges.",
+        "description": "Health probes (/healthz, /readyz) and Prometheus metrics.",
     },
 ]
 
@@ -327,10 +327,9 @@ def _api_docs_enabled() -> bool:
 API_DOCS_ENABLED = _api_docs_enabled()
 
 app = FastAPI(
-    title="ZELQORA — Kubernetes Fleet Intelligence Engine",
+    title="ZELQORA API",
     description=(
-        "Enterprise Multi-Tenant Kubernetes Fleet Observability, Autonomous AI SRE Copilot & "
-        "Policy-Gated Automated Remediation Platform API."
+        "Watches Kubernetes clusters, diagnoses failing pods, and applies the fixes an organization's policy allows."
     ),
     version=APP_VERSION,
     openapi_tags=tags_metadata,

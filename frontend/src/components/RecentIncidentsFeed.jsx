@@ -19,13 +19,13 @@ export default function RecentIncidentsFeed({ onOpenIncidents, searchQuery, clus
     type: issue.status || 'Warning',
     target: issue.pod_name,
     severity: (issue.status === 'CrashLoopBackOff' || issue.status === 'OOMKilled') ? 'CRITICAL' : 'WARNING',
-    time: issue.last_reason || 'Active'
+    time: issue.last_reason || ''
   }));
 
   return (
     <div className="incidents-feed" style={{ height: '440px' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-        <h3 style={{ fontSize: 'var(--text-lg)', fontWeight: 700, color: 'var(--color-white)' }}>Recent Live Incidents</h3>
+        <h3 style={{ fontSize: 'var(--text-lg)', fontWeight: 700, color: 'var(--color-white)' }}>Failing pods</h3>
         <button 
           onClick={onOpenIncidents}
           style={{ background: 'transparent', border: 'none', color: 'var(--accent-blue)', fontSize: 'var(--text-xs)', fontWeight: 600, cursor: 'pointer' }}
@@ -47,7 +47,7 @@ export default function RecentIncidentsFeed({ onOpenIncidents, searchQuery, clus
             <CheckCircle2 size={32} color="var(--color-emerald-500)" style={{ margin: '0 auto 10px', display: 'block' }} />
             {list.search
               ? `No failing pod matches “${list.search}”.`
-              : 'Zero active cluster incidents. All connected workloads healthy.'}
+              : 'No failing pods in any connected cluster.'}
           </div>
         ) : (
           incidents.map((inc) => (

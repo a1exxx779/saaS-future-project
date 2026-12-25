@@ -127,8 +127,6 @@ export default function App() {
       searchQuery={searchQuery}
       setSelectedCluster={setSelectedCluster}
       onOpenIncidents={() => navigateToTab('incidents')}
-      onOpenShowcase={() => navigateToTab('showcase')}
-      triggerToast={triggerToast}
     />
   );
   const pages: Record<TabId, ReactElement> = {
@@ -138,8 +136,6 @@ export default function App() {
         filteredClusters={filteredClusters}
         searchQuery={searchQuery}
         setSelectedCluster={setSelectedCluster}
-        onOpenPresentation={() => dialogs.open('presentation')}
-        onBackToOverview={() => navigateToTab('overview')}
       />
     ),
     clusters: (
@@ -148,25 +144,14 @@ export default function App() {
         searchQuery={searchQuery}
         setSearchQuery={setSearchQuery}
         setSelectedCluster={setSelectedCluster}
+        clusterCount={clusters.length}
         setShowAddModal={() => dialogs.open('addCluster')}
         handleDeleteCluster={handleDeleteCluster}
         handleDeleteAllClusters={handleDeleteAllClusters}
       />
     ),
-    gitops: (
-      <GitOpsPage
-        setShowGitOpsModal={() => dialogs.open('gitops')}
-        onChangeRepository={() => dialogs.open('gitopsRepository')}
-        user={user}
-      />
-    ),
-    reports: (
-      <ReportsPage
-        clusters={clusters}
-        setShowReportModal={() => dialogs.open('report')}
-        setShowCostRadarModal={() => dialogs.open('costRadar')}
-      />
-    ),
+    gitops: <GitOpsPage user={user} triggerToast={triggerToast} />,
+    reports: <ReportsPage clusterCount={clusters.length} user={user} triggerToast={triggerToast} />,
     incidents: (
       <IncidentsPage
         user={user}
@@ -211,6 +196,7 @@ export default function App() {
         setRetentionDays={setRetentionDays}
         handlePurgeMetrics={handlePurgeMetrics}
         onSessionRenewed={session.renewed}
+        onOpenGitOps={() => navigateToTab('gitops')}
         triggerToast={triggerToast}
       />
     ),
@@ -260,7 +246,6 @@ export default function App() {
           <FleetSummaryBanner
             clusters={clusters}
             onNavigate={(page) => navigateToTab(page)}
-            onOpenScorecard={() => dialogs.open('scorecard')}
           />
         )}
 
@@ -281,7 +266,7 @@ export default function App() {
         </Suspense>
       </main>
 
-      {/* Conversational AI SRE Copilot Chat Window */}
+      {/* The copilot's window */}
       <AiChatWindow clusters={clusters} triggerToast={triggerToast} view={copilotView} onViewChange={setCopilotView} />
 
       <AppDialogs
@@ -295,7 +280,6 @@ export default function App() {
         emailLink={emailLink}
         onEmailLinkDone={clearEmailLink}
         onOpenApprovals={() => navigateToTab('approvals')}
-        triggerToast={triggerToast}
       />
     </div>
   );

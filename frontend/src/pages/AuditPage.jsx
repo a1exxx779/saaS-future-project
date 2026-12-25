@@ -61,10 +61,10 @@ export default function AuditPage({ triggerToast }) {
       <div className="zq-audit-head">
         <div>
           <h2 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
-            <ShieldCheck size={20} /> Immutable Audit Log
+            <ShieldCheck size={20} /> Audit log
           </h2>
           <p style={{ margin: '4px 0 0', opacity: 0.7, fontSize: 'var(--text-sm)' }}>
-            Append-only SHA-256 hash-chained security &amp; operational trail {orgId ? `(${orgId})` : ''}
+            Who did what, and when. Entries are linked with SHA-256 hashes, so a changed or missing entry shows {orgId ? `(${orgId})` : ''}
           </p>
         </div>
 

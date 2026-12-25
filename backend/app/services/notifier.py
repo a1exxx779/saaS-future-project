@@ -32,9 +32,9 @@ async def send_slack_alert(
     ai_diag = diagnose_pod_issue(pod_name=pod_name or "failing-pod-x", namespace=namespace or "default", status=issue_type, message="\n".join(details))
 
     if persona == "devops_witty":
-        headline = f"*ZELQORA SENTINEL*: Houston, we have an issue in `{cluster_name}`! Pod `{pod_name or 'service'}` went `{issue_type}`."
+        headline = f"*ZELQORA*: pod `{pod_name or 'service'}` in `{cluster_name}` has a problem: `{issue_type}`."
     elif persona == "executive":
-        headline = f"*ZELQORA EXECUTIVE SUMMARY*: Cluster `{cluster_name}` requires attention. Severity: *{severity}*."
+        headline = f"*ZELQORA*: cluster `{cluster_name}` needs attention. Severity: *{severity}*."
     else:
         headline = f"*ZELQORA ALERT*: `{cluster_name}` — {issue_type}"
 
@@ -47,10 +47,10 @@ async def send_slack_alert(
                 "fields": [
                     {"title": "Cluster", "value": cluster_name, "short": True},
                     {"title": "Issue Type", "value": issue_type, "short": True},
-                    {"title": "AI Diagnosis", "value": ai_diag["root_cause"], "short": False},
-                    {"title": "1-Liner kubectl Fix", "value": f"`{ai_diag['kubectl_fix_cmd']}`", "short": False},
+                    {"title": "Diagnosis", "value": ai_diag["root_cause"], "short": False},
+                    {"title": "Suggested command", "value": f"`{ai_diag['kubectl_fix_cmd']}`", "short": False},
                 ],
-                "footer": "ZELQORA — Kubernetes Fleet Intelligence Engine",
+                "footer": "ZELQORA",
                 "ts": int(datetime.now(timezone.utc).timestamp()),
             }
         ],
@@ -94,7 +94,7 @@ async def send_msteams_alert(
         "summary": f"ZELQORA Alert: {cluster_name}",
         "sections": [
             {
-                "activityTitle": f"ZELQORA Fleet Sentinel: {cluster_name} ({issue_type})",
+                "activityTitle": f"ZELQORA: {cluster_name} ({issue_type})",
                 "activitySubtitle": summary,
                 "facts": facts,
                 "markdown": True,
@@ -123,14 +123,14 @@ async def send_discord_alert(
         return False
     color_int = 15674180 if severity == "CRITICAL" else (1095985 if severity == "INFO" else 16097547)
     discord_payload = {
-        "content": f"**ZELQORA Sentinel Alert**: `{cluster_name}`",
+        "content": f"**ZELQORA alert**: `{cluster_name}`",
         "embeds": [
             {
-                "title": f"[{severity}] {issue_type} Detected",
+                "title": f"[{severity}] {issue_type}",
                 "description": summary,
                 "color": color_int,
                 "fields": [{"name": "Cluster", "value": cluster_name, "inline": True}, {"name": "Issue", "value": issue_type, "inline": True}],
-                "footer": {"text": "ZELQORA Kubernetes Fleet Intelligence"},
+                "footer": {"text": "ZELQORA"},
             }
         ],
     }

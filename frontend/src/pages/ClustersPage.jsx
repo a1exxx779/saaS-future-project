@@ -7,6 +7,7 @@ import FleetCompactTable from '../components/FleetCompactTable';
 
 export default function ClustersPage({
   filteredClusters,
+  clusterCount,
   searchQuery,
   setSearchQuery,
   setSelectedCluster,
@@ -29,17 +30,16 @@ export default function ClustersPage({
       {/* Top Toolbar with Density Switcher (wraps onto two rows on a phone) */}
       <div className="clusters-toolbar">
         <div className="clusters-toolbar-title">
-          <h3>Fleet Clusters ({filteredClusters.length})</h3>
-          <span>Enterprise Density Engine</span>
+          <h3>Clusters ({filteredClusters.length === clusterCount ? clusterCount : `${filteredClusters.length} of ${clusterCount}`})</h3>
         </div>
 
         <div className="clusters-toolbar-actions">
           {/* Density Mode Switcher (Cards | Table | Honeycomb) */}
           <div className="view-switch" role="group" aria-label="Cluster view">
             {[
-              { mode: 'cards', label: 'Cards', icon: LayoutGrid, tip: 'Rich 3D Card Grid View' },
-              { mode: 'table', label: 'Table', icon: Table, tip: 'High-Density Spreadsheet View (1,000+ Clusters)' },
-              { mode: 'honeycomb', label: 'Honeycomb', icon: Grid, tip: 'Compact Honeycomb Status Matrix' },
+              { mode: 'cards', label: 'Cards', icon: LayoutGrid, tip: 'A card for each cluster' },
+              { mode: 'table', label: 'Table', icon: Table, tip: 'A row for each cluster, for large fleets' },
+              { mode: 'honeycomb', label: 'Honeycomb', icon: Grid, tip: 'A tile for each cluster, colored by its health' },
             ].map(({ mode, label, icon: Icon, tip }) => (
               <button
                 key={mode}
@@ -55,20 +55,21 @@ export default function ClustersPage({
             ))}
           </div>
 
-          {filteredClusters.length > 0 && handleDeleteAllClusters && (
+          {/* Removes every cluster, also the ones a search hides: the button counts them all. */}
+          {clusterCount > 0 && handleDeleteAllClusters && (
             <button
               type="button"
               className="btn btn-secondary clusters-remove-all-btn"
               onClick={() => {
                 soundFx.playClick();
-                if (window.confirm(`WARNING: Disconnect and remove ALL ${filteredClusters.length} cluster(s) from your ZELQORA fleet?`)) {
+                if (window.confirm(`Disconnect and remove all ${clusterCount} clusters from ZELQORA?${filteredClusters.length < clusterCount ? '\n\nThis includes the clusters your search hides.' : ''}`)) {
                   handleDeleteAllClusters();
                 }
               }}
-              title="Bulk Disconnect & Remove All Clusters"
+              title="Disconnect and remove all clusters"
             >
               <Trash2 size={13} />
-              <span>Remove All ({filteredClusters.length})</span>
+              <span>Remove All ({clusterCount})</span>
             </button>
           )}
 
@@ -78,19 +79,17 @@ export default function ClustersPage({
         </div>
       </div>
 
-      {/* VIEW MODE 1: RICH CARD GRID */}
+      {/* Cards */}
       {viewMode === 'cards' && (
         <div>
           {filteredClusters.length === 0 ? (
             <div style={{ textAlign: 'center', padding: '48px', color: 'var(--text-muted)', background: 'var(--bg-card)', borderRadius: 'var(--radius-lg)' }}>
-              No clusters matching "{searchQuery}"
-              <button 
-                className="btn btn-secondary" 
-                onClick={() => setSearchQuery('')} 
-                style={{ marginLeft: '14px', fontSize: 'var(--text-2xs)', padding: '4px 10px' }}
-              >
-                Clear Search
-              </button>
+              {clusterCount === 0 ? 'No cluster is connected yet.' : (
+                <>
+                  No cluster matches “{searchQuery}”.{' '}
+                  <button type="button" className="btn btn-secondary zq-btn-copy" onClick={() => setSearchQuery('')}>Clear the search</button>
+                </>
+              )}
             </div>
           ) : (
             <div className="clusters-grid">
@@ -106,7 +105,7 @@ export default function ClustersPage({
         </div>
       )}
 
-      {/* VIEW MODE 2: HIGH-DENSITY COMPACT TABLE */}
+      {/* Table */}
       {viewMode === 'table' && (
         <FleetCompactTable 
           clusters={filteredClusters}
@@ -115,7 +114,7 @@ export default function ClustersPage({
         />
       )}
 
-      {/* VIEW MODE 3: INTERACTIVE HONEYCOMB HEATMAP */}
+      {/* Honeycomb */}
       {viewMode === 'honeycomb' && (
         <FleetHoneycombHeatmap 
           clusters={filteredClusters}

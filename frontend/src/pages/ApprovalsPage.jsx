@@ -215,10 +215,10 @@ export default function ApprovalsPage({ clusters = [], user = null, triggerToast
           </div>
           <div>
             <h3 style={{ fontSize: 'var(--text-xl)', fontWeight: 700, color: 'var(--color-white)', margin: 0 }}>
-              Remediation Approvals &amp; Policy Engine
+              Approvals and fix policy
             </h3>
             <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', margin: '4px 0 0 0' }}>
-              Review human-in-the-loop remediation requests and configure per-cluster autonomy guardrails
+              Approve or reject proposed fixes, and choose what ZELQORA may do on each cluster
             </p>
           </div>
         </div>
@@ -234,7 +234,7 @@ export default function ApprovalsPage({ clusters = [], user = null, triggerToast
       {/* Pending Approvals Inbox */}
       <div className="zq-page-card">
         <h4 style={{ fontSize: 'var(--text-base)', fontWeight: 700, color: 'var(--color-white)', margin: '0 0 14px 0' }}>
-          Pending Approvals ({pendingItems.length})
+          Waiting for approval ({pendingItems.length})
         </h4>
         {loadError && (
           <div className="zq-approvals-error" role="alert">
@@ -248,7 +248,7 @@ export default function ApprovalsPage({ clusters = [], user = null, triggerToast
           <div style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>Loading approvals...</div>
         ) : loadError && approvals.length === 0 ? null : pendingItems.length === 0 ? (
           <div style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)', padding: '12px 0' }}>
-            No pending remediation approvals. Clusters in <code>approve</code> mode will queue actions here before execution.
+            Nothing waits for approval. When a cluster&apos;s policy asks for approval, its fixes appear here first.
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>

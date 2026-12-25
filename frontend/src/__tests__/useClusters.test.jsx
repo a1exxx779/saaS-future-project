@@ -315,7 +315,7 @@ describe('useClusters', () => {
       serve({ 'DELETE /api/v1/clusters': json({ deleted: 2 }) });
       await act(() => result.current.handleDeleteAllClusters());
       expect(result.current.clusters).toEqual([]);
-      expect(toast).toHaveBeenLastCalledWith('All clusters disconnected and removed from fleet.', 'success');
+      expect(toast).toHaveBeenLastCalledWith('All clusters were removed.', 'success');
     });
   });
 });

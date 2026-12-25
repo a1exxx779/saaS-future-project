@@ -1,7 +1,7 @@
 // v4 item 16, part D: AppDialogs shows each dialog from the dialog state and wires its callbacks back to it.
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { useState } from 'react';
-import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 
 // Each dialog is a stub: a region named after it, a button per callback prop, and its data props as JSON.
 const { stub } = vi.hoisted(() => ({
@@ -23,15 +23,10 @@ const { stub } = vi.hoisted(() => ({
 vi.mock('../components/AuthModal', () => ({ default: stub('AuthModal') }));
 vi.mock('../components/ClusterDetailModal', () => ({ default: stub('ClusterDetailModal') }));
 vi.mock('../components/AddClusterModal', () => ({ default: stub('AddClusterModal') }));
-vi.mock('../components/CostRadarModal', () => ({ default: stub('CostRadarModal') }));
-vi.mock('../components/ScorecardModal', () => ({ default: stub('ScorecardModal') }));
 vi.mock('../components/SecurityAuditModal', () => ({ default: stub('SecurityAuditModal') }));
 vi.mock('../components/TerminalModal', () => ({ default: stub('TerminalModal') }));
 vi.mock('../components/DocsModal', () => ({ default: stub('DocsModal') }));
 vi.mock('../components/SplashScreenModal', () => ({ default: stub('SplashScreenModal') }));
-vi.mock('../components/InteractiveDemoShowcase', () => ({ default: stub('InteractiveDemoShowcase') }));
-vi.mock('../components/GitOpsDriftModal', () => ({ default: stub('GitOpsDriftModal') }));
-vi.mock('../components/FleetReportModal', () => ({ default: stub('FleetReportModal') }));
 
 import AppDialogs from '../components/AppDialogs';
 import { useDialogs } from '../hooks/useDialogs';
@@ -62,7 +57,6 @@ const handlers = () => ({
   onDeleteCluster: vi.fn(),
   onSignedIn: vi.fn(),
   onOpenApprovals: vi.fn(),
-  triggerToast: vi.fn(),
 });
 
 const dialog = (name) => screen.queryByRole('region', { name });
@@ -76,15 +70,9 @@ describe('AppDialogs', () => {
 
   it.each([
     ['addCluster', 'AddClusterModal'],
-    ['costRadar', 'CostRadarModal'],
-    ['scorecard', 'ScorecardModal'],
     ['security', 'SecurityAuditModal'],
     ['terminal', 'TerminalModal'],
     ['docs', 'DocsModal'],
-    ['presentation', 'InteractiveDemoShowcase'],
-    ['gitops', 'GitOpsDriftModal'],
-    ['gitopsRepository', 'GitOpsDriftModal'],
-    ['report', 'FleetReportModal'],
     ['auth', 'AuthModal'],
   ])('opens %s as %s and closes it', async (name, component) => {
     render(<Harness handlers={handlers()} />);
@@ -100,16 +88,12 @@ describe('AppDialogs', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it('passes the fleet and the toast to the dialogs that need them', async () => {
+  it('passes the dialogs what they need', async () => {
     const h = handlers();
     render(<Harness handlers={h} />);
-    act(() => api.dialogs.open('report'));
-    expect((await propsOf('FleetReportModal')).clusters).toHaveLength(2);
-    act(() => api.dialogs.open('gitops'));
-    expect((await propsOf('GitOpsDriftModal')).changeRepository).toBeUndefined();
-    act(() => api.dialogs.close('gitops'));
-    act(() => api.dialogs.open('gitopsRepository'));
-    expect((await propsOf('GitOpsDriftModal')).changeRepository).toBe(true);
+    act(() => api.dialogs.open('security'));
+    // The security checks have nothing to say without a cluster.
+    expect((await propsOf('SecurityAuditModal')).clusterCount).toBe(2);
     act(() => api.dialogs.open('addCluster'));
     fireEvent.click(await screen.findByRole('button', { name: 'AddClusterModal.onSubmit' }));
     expect(h.onAddCluster).toHaveBeenCalled();
@@ -126,24 +110,12 @@ describe('AppDialogs', () => {
     expect(dialog('AddClusterModal')).not.toBeNull();
   });
 
-  it('scores the selected cluster, or the first one when none is selected', async () => {
-    render(<Harness handlers={handlers()} />);
-    act(() => api.dialogs.open('scorecard'));
-    expect((await propsOf('ScorecardModal')).clusterId).toBe('c-1');
-    act(() => api.setSelected(CLUSTERS[1]));
-    // Selecting a cluster mounts the cluster view, a lazy chunk in the same Suspense boundary: until it loads, React
-    // keeps the open dialogs hidden with their previous props. Wait for the update instead of reading the old copy.
-    await waitFor(() => expect(JSON.parse(screen.getByTestId('ScorecardModal-props').textContent).clusterId).toBe('c-2'));
-  });
-
-  it('goes from the tour to the docs or the presentation, and back', async () => {
+  it('goes from the tour to the docs, and back', async () => {
     localStorage.removeItem('zelqora_hide_splash');
     render(<Harness handlers={handlers()} />);
     fireEvent.click(await screen.findByRole('button', { name: 'SplashScreenModal.onOpenDocs' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'DocsModal.onClose' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'SplashScreenModal.onOpenPresentation' }));
     expect(dialog('SplashScreenModal')).toBeNull();
-    fireEvent.click(await screen.findByRole('button', { name: 'InteractiveDemoShowcase.onClose' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'DocsModal.onClose' }));
     fireEvent.click(await screen.findByRole('button', { name: 'SplashScreenModal.onClose' }));
     expect(dialog('SplashScreenModal')).toBeNull();
   });

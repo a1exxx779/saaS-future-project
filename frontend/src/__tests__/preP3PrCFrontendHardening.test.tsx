@@ -9,7 +9,7 @@ import { ClusterDetailBanners } from '../components/cluster-detail/ClusterDetail
 import { ClusterIssuesTab } from '../components/cluster-detail/ClusterIssuesTab';
 import ClusterCard from '../components/ClusterCard';
 import AlertsPage from '../pages/AlertsPage';
-import CostRadarModal from '../components/CostRadarModal';
+import IdleCosts from '../components/IdleCosts';
 
 vi.mock('../api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api/client')>();
@@ -110,7 +110,7 @@ describe('Pre-P3 PR C Frontend Hardening & P2 UI Wiring', () => {
     );
     fireEvent.click(screen.getByRole('radio', { name: /Fix issues in any namespace/ }));
     expect(screen.getByTestId('agent-helm-command').textContent).toMatch(/--set rbac\.profile=remediation$/);
-    expect(await screen.findByText(/First agent heartbeat received/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Connected: the first report arrived/i)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -240,7 +240,7 @@ describe('Pre-P3 PR C Frontend Hardening & P2 UI Wiring', () => {
     expect(Number(backdrops[1].style.zIndex)).toBeGreaterThan(Number(backdrops[0].style.zIndex));
   });
 
-  it('H-5, H-7 & H-8: AlertsPage issues inbound webhook tokens, ClusterIssuesTab queries pod observability context, and CostRadarModal renders OpenCost + orphaned PVCs', async () => {
+  it('H-5, H-7 & H-8: AlertsPage issues inbound webhook tokens, ClusterIssuesTab queries pod observability context, and IdleCosts renders OpenCost + orphaned PVCs', async () => {
     mockedApiFetch.mockImplementation((input, init) => {
       const url = String(input);
       if (url === '/api/v1/integrations/configs' && (!init || !init.method || init.method === 'GET')) {
@@ -348,13 +348,13 @@ describe('Pre-P3 PR C Frontend Hardening & P2 UI Wiring', () => {
     );
     expect(screen.getByText('rev #7')).toBeInTheDocument();
     expect(screen.getByText('cm: worker-cfg')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Live Prometheus & Loki Context/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Metrics and logs from Prometheus and Loki/i }));
     expect(await screen.findByText(/WorkingSet=512 MB/i)).toBeInTheDocument();
     expect(screen.getByText(/ERROR OutOfMemory in worker/i)).toBeInTheDocument();
     uIssues();
 
-    // 3. CostRadarModal OpenCost + orphaned PVCs + last_refreshed_at
-    render(<CostRadarModal onClose={vi.fn()} />);
+    // 3. IdleCosts OpenCost + orphaned PVCs + last_refreshed_at
+    render(<IdleCosts clusterCount={1} />);
     expect(await screen.findByText('OpenCost / Custom FinOps')).toBeInTheDocument();
     expect(screen.getByText(/2026-12-08T18:00:00Z/)).toBeInTheDocument();
     expect(screen.getByText(/stale-pvc-0/)).toBeInTheDocument();

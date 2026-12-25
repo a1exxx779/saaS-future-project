@@ -272,7 +272,7 @@ def test_the_terminal_diagnosis_says_usage_was_not_measured(cluster):
     with SessionLocal() as db:
         out, _, code = execute_sre_command(f"diagnose-cluster {cluster['id']}", db, org_id=cluster["org"])
     assert code == 0
-    test2 = next(line for line in out.splitlines() if line.startswith("[TEST 2/6]"))
+    test2 = next(line for line in out.splitlines() if line.startswith("[2/5]"))
     assert "[N/A]" in test2 and "usage not measured" in test2
 
 

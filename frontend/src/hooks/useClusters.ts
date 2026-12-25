@@ -245,7 +245,7 @@ export function useClusters(token: string | null, triggerToast?: TriggerToast | 
       const data = (await res.json().catch(() => ({}))) as ClusterOverview & { detail?: string };
       if (res.ok) {
         setClusters((prev) => [...prev, data]);
-        if (triggerToast) triggerToast("Cluster connected & saved to ZELQORA database!", "success");
+        if (triggerToast) triggerToast("Cluster connected.", "success");
         return { success: true, cluster: data };
       } else {
         const errorMsg = data.detail || `Registration failed with status ${res.status}`;
@@ -295,7 +295,7 @@ export function useClusters(token: string | null, triggerToast?: TriggerToast | 
       });
       if (res.ok) {
         setClusters([]);
-        if (triggerToast) triggerToast("All clusters disconnected and removed from fleet.", "success");
+        if (triggerToast) triggerToast("All clusters were removed.", "success");
         soundFx.playSuccess();
       } else if (triggerToast) {
         triggerToast(`Couldn't remove the clusters: ${await deleteFailure(res)}.`, "error");

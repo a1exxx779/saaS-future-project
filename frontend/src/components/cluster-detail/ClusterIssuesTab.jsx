@@ -110,7 +110,7 @@ export function ClusterIssuesTab({
             className={`zq-segmented-btn ${workloadView === 'failing' ? 'zq-segmented-btn--danger-active' : ''}`}
           >
             <AlertTriangle size={13} />
-            <span>Failing Pods ({failingWorkloads.length})</span>
+            <span>Failing pods ({failingWorkloads.length})</span>
           </button>
 
           <button
@@ -119,7 +119,7 @@ export function ClusterIssuesTab({
             className={`zq-segmented-btn ${workloadView === 'all' ? 'zq-segmented-btn--healthy-active' : ''}`}
           >
             <Layers size={13} />
-            <span>All Fleet Workloads ({allWorkloads.length})</span>
+            <span>All workloads ({allWorkloads.length})</span>
           </button>
         </div>
 
@@ -203,7 +203,7 @@ export function ClusterIssuesTab({
                       <div className="zq-between" style={{ marginBottom: 'var(--space-2)' }}>
                         <div className="zq-row" style={{ fontSize: 'var(--text-sm)', color: 'var(--color-cyan-400)', fontWeight: 600 }}>
                           <Bot size={18} color="var(--accent-cyan)" />
-                          <span>AI Root-Cause Diagnosis & SRE Action:</span>
+                          <span>Diagnosis</span>
                         </div>
                         {issue.ai_provider && (
                           <span
@@ -235,7 +235,7 @@ export function ClusterIssuesTab({
                           }}
                         >
                           <AlertTriangle size={13} color="var(--status-warning)" />
-                          <span>Auto-Heal Cooldown Active: Pod escalated to SRE after repeated crashes within 10m</span>
+                          <span>Automatic fixes are paused for this pod: it kept crashing within 10 minutes. Somebody should look at it.</span>
                         </div>
                       )}
 
@@ -263,7 +263,7 @@ export function ClusterIssuesTab({
                       {issue.log_tail && (
                         <details className="zq-details-log">
                           <summary style={{ color: 'var(--status-warning)' }}>
-                            Live Container Crash Logs ({issue.container_name || 'container'} stdout/stderr tail)
+                            Last log lines ({issue.container_name || 'container'})
                           </summary>
                           <div className="zq-details-log-body">
                             <pre className="zq-log-pre">{issue.log_tail}</pre>
@@ -300,7 +300,7 @@ export function ClusterIssuesTab({
                                 style={{ padding: '4px 10px', fontSize: 'var(--text-2xs)' }}
                               >
                                 {obsState?.loading ? <RefreshCw size={12} className="spin" /> : <Activity size={12} color="var(--accent-cyan)" />}
-                                <span>{obsState?.loading ? 'Querying Prometheus & Loki...' : 'Live Prometheus & Loki Context'}</span>
+                                <span>{obsState?.loading ? 'Loading…' : 'Metrics and logs from Prometheus and Loki'}</span>
                               </button>
                             </div>
                             {obsState?.error && (
@@ -367,10 +367,10 @@ export function ClusterIssuesTab({
             <div className="zq-healthy-empty">
               <CheckCircle2 size={36} color="var(--status-healthy)" style={{ margin: '0 auto 10px' }} />
               <p style={{ fontSize: 'var(--text-lg)', color: 'var(--status-healthy)', fontWeight: 600 }}>
-                Zero pod crashes or errors detected!
+                No failing pods
               </p>
               <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', marginTop: 'var(--space-1)' }}>
-                All running pods in this cluster are healthy with green SLO availability.
+                The agent's last report shows no pod with a problem.
               </p>
               <button
                 type="button"

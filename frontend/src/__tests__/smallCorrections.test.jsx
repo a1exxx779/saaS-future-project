@@ -1,4 +1,4 @@
-// v5 item 7: what Settings, the Setup Manual, the Resources page, the Audit Log and the copilot button say and do.
+// v5 item 7: what Settings, the setup guide, the Resources page, the Audit Log and the copilot button say and do.
 import React, { useState } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -32,7 +32,7 @@ describe('Settings: auto-heal', () => {
     await open({ enabled: false });
     expect(screen.getByText(NOTHING)).toBeTruthy();
     expect(screen.getByText(/It waits for your approval on the Approvals page, unless/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Enable Custom AI' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Use your own AI' }));
     expect(screen.queryByText(NOTHING)).toBeNull();
   });
 
@@ -42,17 +42,17 @@ describe('Settings: auto-heal', () => {
   });
 });
 
-describe('the Setup Manual', () => {
+describe('the setup guide', () => {
   it("links to this server's API documentation, only when it has one", async () => {
     serve({ '/api/v1/system/status': { ready: true, api_docs: true } });
     const { unmount } = render(<DocsModal onClose={vi.fn()} />);
-    expect(await screen.findByRole('link', { name: /Swagger/ })).toHaveAttribute('href', '/docs');
+    expect(await screen.findByRole('link', { name: /Open the API docs/ })).toHaveAttribute('href', '/docs');
     unmount();
 
     serve({ '/api/v1/system/status': { ready: true, api_docs: false } });
     render(<DocsModal onClose={vi.fn()} />);
     await waitFor(() => expect(apiFetch).toHaveBeenCalledTimes(2));
-    expect(screen.queryByRole('link', { name: /Swagger/ })).toBeNull();
+    expect(screen.queryByRole('link', { name: /Open the API docs/ })).toBeNull();
   });
 });
 
@@ -85,18 +85,18 @@ describe('the copilot button', () => {
 
   it.each(['desktop', 'tablet', 'phone'])('is in the header, not over the page (%s)', (viewport) => {
     render(<Shell viewport={viewport} />);
-    expect(screen.getByRole('banner')).toContainElement(screen.getByRole('button', { name: 'AI SRE Copilot' }));
+    expect(screen.getByRole('banner')).toContainElement(screen.getByRole('button', { name: 'Copilot' }));
   });
 
   it('opens and closes the chat, and takes the keyboard along', () => {
     render(<Shell viewport="desktop" />);
-    const button = screen.getByRole('button', { name: 'AI SRE Copilot' });
+    const button = screen.getByRole('button', { name: 'Copilot' });
     expect(button).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(button);
-    expect(screen.getByRole('region', { name: 'SRE Copilot' })).toHaveFocus();
+    expect(screen.getByRole('region', { name: 'Copilot' })).toHaveFocus();
     expect(button).toHaveAttribute('aria-expanded', 'true');
     fireEvent.click(screen.getByTitle('Close chat'));
-    expect(screen.queryByRole('region', { name: 'SRE Copilot' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Copilot' })).toBeNull();
     expect(button).toHaveFocus();
   });
 
@@ -104,13 +104,13 @@ describe('the copilot button', () => {
     apiFetch.mockClear();
     render(<Shell viewport="desktop" />);
     expect(apiFetch).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'AI SRE Copilot' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Copilot' }));
     expect(apiFetch).toHaveBeenCalledWith('/api/v1/settings/ai-config');
   });
 
   it('brings back a minimized chat', () => {
     render(<Shell viewport="desktop" />);
-    const button = screen.getByRole('button', { name: 'AI SRE Copilot' });
+    const button = screen.getByRole('button', { name: 'Copilot' });
     fireEvent.click(button);
     fireEvent.click(screen.getByTitle('Minimize'));
     expect(screen.queryByRole('textbox', { name: /copilot/i })).toBeNull();
@@ -118,6 +118,6 @@ describe('the copilot button', () => {
     fireEvent.click(button);
     expect(screen.getByTitle('Minimize')).toBeTruthy();
     fireEvent.click(button);
-    expect(screen.queryByRole('region', { name: 'SRE Copilot' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Copilot' })).toBeNull();
   });
 });

@@ -50,7 +50,7 @@ export default function FleetHoneycombHeatmap({ clusters, onSelectCluster }) {
         <div className="zq-row">
           <Activity size={18} color="var(--accent-cyan)" />
           <span style={{ fontWeight: 700, fontSize: 'var(--text-base)', color: 'var(--color-white)' }}>
-            Fleet Honeycomb Status Matrix ({clusters.length} Clusters)
+            Clusters by health ({clusters.length})
           </span>
         </div>
 
@@ -61,16 +61,16 @@ export default function FleetHoneycombHeatmap({ clusters, onSelectCluster }) {
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
             <span style={{ width: '10px', height: '10px', borderRadius: '2px', background: 'var(--color-amber-500)' }}></span>
-            <span>Warning / Drifted ({warningCount})</span>
+            <span>Warning ({warningCount})</span>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
             <span style={{ width: '10px', height: '10px', borderRadius: '2px', background: 'var(--color-red-500)', animation: 'pulse 1.5s infinite' }}></span>
-            <span>Critical / Degraded ({criticalCount})</span>
+            <span>Critical ({criticalCount})</span>
           </div>
           {offlineCount > 0 && (
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
               <span style={{ width: '10px', height: '10px', borderRadius: '2px', background: 'var(--color-slate-500)' }}></span>
-              <span>Offline / Dormant ({offlineCount})</span>
+              <span>Offline ({offlineCount})</span>
             </div>
           )}
         </div>
@@ -87,7 +87,7 @@ export default function FleetHoneycombHeatmap({ clusters, onSelectCluster }) {
           borderRadius: 'var(--radius-lg)',
           border: '1px solid rgba(var(--rgb-white), 0.05)'
         }}>
-          No clusters connected or matching the active filter.
+          No cluster is connected, or none matches the search.
         </div>
       ) : (
       <div style={{
@@ -195,7 +195,6 @@ export default function FleetHoneycombHeatmap({ clusters, onSelectCluster }) {
             <div>Nodes: <span style={{ color: hoveredCluster.overall_status === 'Offline' ? 'var(--text-muted)' : 'var(--color-cyan-400)', fontWeight: 700 }}>{hoveredCluster.ready_nodes}/{hoveredCluster.total_nodes}</span></div>
             <div>Pods: <span style={{ color: hoveredCluster.overall_status === 'Offline' ? 'var(--text-muted)' : 'var(--color-emerald-200)', fontWeight: 700 }}>{hoveredCluster.total_pods}</span></div>
             <div>Failing: <span style={{ color: hoveredCluster.overall_status === 'Offline' ? 'var(--text-muted)' : (hoveredCluster.problematic_pods_count > 0 ? 'var(--color-red-500)' : 'var(--color-emerald-500)'), fontWeight: 700 }}>{hoveredCluster.overall_status === 'Offline' ? '—' : (hoveredCluster.problematic_pods_count || 0)}</span></div>
-            <div>Action: <span style={{ color: 'var(--color-purple-400)', fontWeight: 600 }}>Click to Inspect</span></div>
           </div>
         </div>
       )}
