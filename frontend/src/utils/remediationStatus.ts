@@ -40,6 +40,13 @@ const ACTIONS: Record<string, string> = {
   runbook: 'Runbook',
 };
 
+/** The badge of a fix's status. Red and amber are for what went wrong: a decision to make or made isn't. */
+export function fixBadge(status?: string | null): string {
+  const { tone } = describeRemediationStatus(status);
+  if (tone === 'pending' || status === 'PENDING_APPROVAL') return 'badge-decision';
+  return status === 'REJECTED' ? 'badge-offline' : REMEDIATION_TONE_BADGE[tone];
+}
+
 /** What a fix does, in a few words. */
 export const describeAction = (action: string): string => ACTIONS[action] || action.replace(/_/g, ' ');
 

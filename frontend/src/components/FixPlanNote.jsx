@@ -7,7 +7,7 @@ export function proposalText(proposal) {
   const name = `"${proposal.name}" (version ${proposal.version})`;
   if (proposal.action_id) return `Your runbook ${name} is proposed instead and waits for approval on the Approvals page.`;
   if (proposal.status === 'SKIPPED') return `Your runbook ${name} is linked to this error; it is proposed when AI auto-heal is on.`;
-  if (proposal.status === 'BLOCKED_BY_POLICY') return `Your runbook ${name} is linked to this error, but the cluster's policy refused it: ${proposal.reason}`;
+  if (proposal.status === 'BLOCKED_BY_POLICY') return `Your runbook ${name} is linked to this error, but the cluster's rules refused it: ${proposal.reason}`;
   return `Your runbook ${name} is linked to this error${proposal.reason ? `: ${proposal.reason}` : '.'}`;
 }
 

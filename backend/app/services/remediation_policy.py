@@ -470,7 +470,7 @@ def evaluate_and_queue_remediation(
     if initiated_by == "human" and not policy.get("configured", True):
         mode = "auto"
     if mode == "off":
-        return {"queued": False, "status": "BLOCKED_BY_POLICY", "reason": "Cluster remediation policy mode is 'off'"}
+        return {"queued": False, "status": "BLOCKED_BY_POLICY", "reason": "This cluster's rules allow no fixes. An admin can change them on the Approvals page."}
 
     canonical_action = RUNBOOK_ACTION if runbook is not None else canonicalize_action(action_type)
     if canonical_action is None:
@@ -485,11 +485,11 @@ def evaluate_and_queue_remediation(
     allowed_ns = policy["allowed_namespaces"]
     for target_ns in target_namespaces:
         if not namespace_allowed(target_ns, allowed_ns):
-            protected = " (protected system namespace: list it explicitly to allow)" if target_ns in PROTECTED_NAMESPACES else ""
+            protected = " (protected system namespace: name it in the rules to allow it)" if target_ns in PROTECTED_NAMESPACES else ""
             return {
                 "queued": False,
                 "status": "BLOCKED_BY_POLICY",
-                "reason": f"Namespace '{target_ns}' is not in policy allowed_namespaces{protected}",
+                "reason": f"This cluster's rules don't allow fixes in the namespace '{target_ns}'{protected}.",
             }
 
     permissions = agent_permissions if agent_permissions is not None else reported_agent_permissions(db, cluster_id)
@@ -520,13 +520,13 @@ def evaluate_and_queue_remediation(
             return {
                 "queued": False,
                 "status": "BLOCKED_BY_POLICY",
-                "reason": f"The runbook needs action(s) the cluster's policy doesn't allow: {', '.join(missing)}",
+                "reason": f"The runbook needs fixes this cluster's rules don't allow: {', '.join(missing)}.",
             }
     elif "*" not in policy["allowed_actions"] and canonical_action not in allowed_acts:
         return {
             "queued": False,
             "status": "BLOCKED_BY_POLICY",
-            "reason": f"Action '{canonical_action}' is not in policy allowed_actions",
+            "reason": f"This cluster's rules don't allow this kind of fix: {canonical_action}.",
         }
 
     # One open fix per workload, not per pod, for fixes that replace every pod of the workload: two at once could

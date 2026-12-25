@@ -47,7 +47,7 @@ describe('Approvals page under failure', () => {
     render(<ApprovalsPage clusters={[]} triggerToast={vi.fn()} />);
 
     expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load the approvals: Internal Server Error.");
-    expect(screen.queryByText(/No pending remediation approvals/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Nothing waits for approval/)).not.toBeInTheDocument();
   });
 
   it('keeps the list it showed when a reload fails, and loads it again on Try again (QA-022)', async () => {
@@ -102,8 +102,9 @@ describe('Approvals page under failure', () => {
     });
     render(<ApprovalsPage clusters={CLUSTERS} user={{ role: 'admin' }} triggerToast={vi.fn()} />);
 
-    expect(await screen.findByText(/Couldn't load this cluster's policy: Database unavailable/)).toBeInTheDocument();
-    const save = screen.getByRole('button', { name: 'Save Policy' });
+    expect(await screen.findByText(/Couldn't load this cluster's rules: Database unavailable/)).toBeInTheDocument();
+    expect(screen.queryByRole('radio')).toBeNull(); // the defaults would read as this cluster's rules
+    const save = screen.getByRole('button', { name: 'Save the rules' });
     expect(save).toBeDisabled();
     fireEvent.submit(save.closest('form'));
     expect(callsTo('PUT', '/api/v1/clusters/c1/policy')).toHaveLength(0);
@@ -119,15 +120,15 @@ describe('Approvals page under failure', () => {
       return reply(200, {});
     });
     render(<ApprovalsPage clusters={CLUSTERS} user={{ role: 'admin' }} triggerToast={vi.fn()} />);
-    const save = await screen.findByRole('button', { name: 'Save Policy' });
+    const save = await screen.findByRole('button', { name: 'Save the rules' });
     expect(save).toBeDisabled(); // c1's policy hasn't come back yet
 
     fireEvent.change(screen.getByLabelText('Cluster'), { target: { value: 'c2' } });
-    await waitFor(() => expect(screen.getByLabelText('Autonomy Mode')).toHaveValue('off'));
+    expect(await screen.findByRole('radio', { name: 'No fixes' })).toBeChecked();
     await act(async () => {
       c1Policy.resolve({ ok: true, status: 200, json: () => Promise.resolve(policyOf('auto')) });
     });
-    expect(screen.getByLabelText('Autonomy Mode')).toHaveValue('off');
+    expect(screen.getByRole('radio', { name: 'No fixes' })).toBeChecked();
 
     await waitFor(() => expect(save).not.toBeDisabled());
     fireEvent.click(save);

@@ -401,7 +401,7 @@ def test_a_run_goes_through_the_policy_and_keeps_a_copy_of_its_steps():
     _policy(cluster)
     rb = _runbook(steps=[{"type": "scale_replicas", "replicas": 4}, {"type": "restart"}])
     blocked = _run(rb, cluster)
-    assert blocked.status_code == 409 and "doesn't allow: scale_replicas" in blocked.json()["detail"]
+    assert blocked.status_code == 409 and "rules don't allow: scale_replicas" in blocked.json()["detail"]
     assert _audits("RUNBOOK_RUN", f"{cluster['id']}/{NS}/{POD}")[-1].result == "BLOCKED"
 
     _policy(cluster, actions=("restart", "scale_replicas"))

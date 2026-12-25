@@ -223,7 +223,7 @@ describe('A runbook proposed for an issue (v4 item 20, part B)', () => {
   it('says why it was not proposed', () => {
     expect(proposalText({ ...proposal, action_id: null, status: 'SKIPPED' })).toContain('when AI auto-heal is on');
     expect(proposalText({ ...proposal, action_id: null, status: 'BLOCKED_BY_POLICY', reason: "doesn't allow: scale_replicas" }))
-      .toContain("the cluster's policy refused it: doesn't allow: scale_replicas");
+      .toContain("the cluster's rules refused it: doesn't allow: scale_replicas");
     expect(proposalText({ ...proposal, action_id: null, status: 'DEDUPLICATED', reason: 'A fix is already open' }))
       .toContain('linked to this error: A fix is already open');
     expect(proposalText(null)).toBeNull();

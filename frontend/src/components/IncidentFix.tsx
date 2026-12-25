@@ -1,13 +1,13 @@
 import { useState } from 'react';
-import { CheckCircle2, XCircle, Zap } from 'lucide-react';
+import { Zap } from 'lucide-react';
 import { useFixDecisions } from '../hooks/useFixDecisions';
 import type { TriggerToast } from '../hooks/useToast';
 import type { Fix, IncidentDetail, PodIssue } from '../types/api';
 import { formatTime, messageOf } from '../utils/incidents';
 import { classifyRemediationAction, confirmPlannedFix } from '../utils/remediationClassifier';
-import { describeAction, describeRemediationStatus, REMEDIATION_TONE_BADGE } from '../utils/remediationStatus';
+import { describeAction, describeRemediationStatus, fixBadge } from '../utils/remediationStatus';
 import { describeSentFix, sendFix } from '../utils/selfHeal';
-import ApprovalReview from './ApprovalReview';
+import FixApproval from './FixApproval';
 import { proposalText } from './FixPlanNote';
 import RestartImpactNote from './RestartImpactNote';
 
@@ -34,14 +34,14 @@ function FixTitle({ fix }: { fix: Fix }) {
   return (
     <div className="zq-inc-fix-title">
       <strong>{describeAction(fix.action_type)}</strong>
-      <span className={`badge ${status.tone === 'pending' ? 'badge-decision' : REMEDIATION_TONE_BADGE[status.tone]}`}>{status.label}</span>
+      <span className={`badge ${fixBadge(fix.status)}`}>{status.label}</span>
     </div>
   );
 }
 
 /** The fixes of an incident: the latest one with its approval, what ZELQORA would do next, and the earlier ones. */
 export default function IncidentFix({ incident, canAct, onChanged, triggerToast }: IncidentFixProps) {
-  const { decide, requestDryRun, deciding, dryRunning } = useFixDecisions(onChanged, triggerToast);
+  const decisions = useFixDecisions(onChanged, triggerToast);
   const [sending, setSending] = useState(false);
   const [refusal, setRefusal] = useState('');
   const [latest, ...earlier] = incident.fixes;
@@ -74,27 +74,7 @@ export default function IncidentFix({ incident, canAct, onChanged, triggerToast 
               {latest.status === 'REJECTED' ? 'Rejected' : 'Approved'} by {latest.approved_by}{latest.approved_at ? `, ${formatTime(latest.approved_at)}` : ''}.
             </p>
           )}
-          {latest.status === 'PENDING_APPROVAL' && (
-            <>
-              <ApprovalReview
-                preview={latest.preview}
-                dryRun={latest.dry_run}
-                rollbackPlan={latest.rollback_plan}
-                running={dryRunning.has(latest.action_id)}
-                onRunDryRun={canAct ? () => requestDryRun(latest.action_id) : undefined}
-              />
-              {canAct ? (
-                <div className="zq-inc-actions">
-                  <button type="button" className="btn btn-primary" onClick={() => decide(latest.action_id, 'approve')} disabled={deciding.has(latest.action_id)}>
-                    <CheckCircle2 size={15} aria-hidden="true" /> Approve
-                  </button>
-                  <button type="button" className="btn btn-secondary" onClick={() => decide(latest.action_id, 'reject')} disabled={deciding.has(latest.action_id)}>
-                    <XCircle size={15} aria-hidden="true" /> Reject
-                  </button>
-                </div>
-              ) : <p className="zq-section-note">An operator or an admin can approve or reject it.</p>}
-            </>
-          )}
+          {latest.status === 'PENDING_APPROVAL' && <FixApproval fix={latest} canAct={canAct} decisions={decisions} />}
         </div>
       )}
 

@@ -8,12 +8,14 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Optional
 
 from fastapi import HTTPException
+from sqlalchemy import case
 from sqlalchemy.orm import Session
 
 from app.core.rbac import scoped_query
 from app.core.security import validate_k8s_name
 from app.db.models import (
     ClusterDB,
+    IncidentDB,
     RemediationActionDB,
     UserDB,
     utc_now_str,
@@ -27,6 +29,7 @@ from app.services.ai_gateway import (
 from app.services.ai_learning import enrich_deterministic_diagnosis_with_memory
 from app.services.analysis_worker import apply_diagnosis_to_issue
 from app.services.audit import record_audit_event
+from app.services.incidents import namespace_of
 from app.services.investigation_evidence import InvestigationBudget
 from app.services.observability_context_service import (
     fetch_pod_observability_context,
@@ -39,6 +42,7 @@ from app.services.remediation_policy import (
     evaluate_and_queue_remediation,
     record_incident_event,
     runs_no_agent_demo,
+    same_target,
     simulate_demo_fix,
     upsert_cluster_policy,
 )
@@ -46,7 +50,7 @@ from app.services.remediation_preview import fix_view
 from app.services.restart_impact import assess_restart_impact
 from app.services.self_healing import execute_self_healing
 from app.services.stale_fixes import expire_if_stale, stored_revisions, target_revision_for
-from app.services.workload_owner import reported_owner
+from app.services.workload_owner import owner_of, reported_owner
 
 logger = logging.getLogger(__name__)
 
@@ -160,7 +164,7 @@ def trigger_self_healing_service(
             pod_name=resolved_pod,
             namespace=namespace,
             action_type=resolved_action,
-            reason=f"Manual SRE remediation for {resolved_pod}",
+            reason="Started by a person, not proposed by ZELQORA.",
             respect_ai_toggle=False,
             initiated_by="human",
             target_revision=target_revision_for(
@@ -327,17 +331,43 @@ def list_remediation_approvals_service(
     else:
         q = q.filter(
             RemediationActionDB.status.in_(
-                ["PENDING_APPROVAL", "PENDING", "DISPATCHED", "COMPLETED", "FAILED", "REJECTED", "UNVERIFIED", "REGRESSED", "EXPIRED"]
+                [
+                    "PENDING_APPROVAL", "PENDING", "DISPATCHED", "COMPLETED", "FAILED", "REJECTED", "UNVERIFIED", "REGRESSED",
+                    "EXPIRED", "SIMULATED",
+                ]
             )
         )
-    rows = q.order_by(RemediationActionDB.queued_at.desc()).limit(50).all()
+    # What waits comes first: many newer fixes must not push one that needs a decision off the list.
+    waits_first = case((RemediationActionDB.status == "PENDING_APPROVAL", 0), else_=1)
+    rows = q.order_by(waits_first, RemediationActionDB.queued_at.desc()).limit(50).all()
 
     clusters = {c.id: c for c in scoped_query(db, ClusterDB, user).all()}
     now = datetime.now(timezone.utc)
+    incidents = _open_incidents_of(db, user, [a for a in rows if a.status == "PENDING_APPROVAL"])
     return {
-        "approvals": [fix_view(a, clusters.get(a.cluster_id), now) for a in rows],
+        "approvals": [{**fix_view(a, clusters.get(a.cluster_id), now), "incident_id": incidents.get(a.id)} for a in rows],
         "pending_count": sum(1 for a in rows if a.status == "PENDING_APPROVAL"),
     }
+
+
+def _open_incidents_of(db: Session, user: UserDB, waiting: list[RemediationActionDB]) -> dict[str, str]:
+    """The open incident each waiting fix would solve, by fix: its own pod's, else another pod's of the same workload."""
+    if not waiting:
+        return {}
+    is_open = (IncidentDB.status == "ACTIVE", IncidentDB.cluster_id.in_({a.cluster_id for a in waiting}))
+    by_place: dict[tuple[str, str], list[IncidentDB]] = {}
+    for inc in scoped_query(db, IncidentDB, user).filter(*is_open).order_by(IncidentDB.created_at.desc()):
+        by_place.setdefault((inc.cluster_id, namespace_of(inc.namespace)), []).append(inc)
+    found = {}
+    for act in waiting:
+        same = [
+            inc
+            for inc in by_place.get((act.cluster_id, namespace_of(act.namespace)), [])
+            if same_target(act.action_type, act.pod_name, inc.pod_name, owner_of(act), owner_of(inc))
+        ]
+        if same:
+            found[act.id] = next((inc for inc in same if inc.pod_name == act.pod_name), same[0]).id
+    return found
 
 
 def _decide_waiting_fix(db: Session, act: RemediationActionDB, values: dict[str, Any]) -> None:

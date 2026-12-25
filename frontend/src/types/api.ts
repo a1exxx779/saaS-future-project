@@ -424,6 +424,8 @@ export interface Fix {
   preview: ApprovalPreview | null;
   dry_run: DryRun | null;
   rollback_plan: RollbackPlan | null;
+  /** The open incident a waiting fix would solve; only in the approvals list. */
+  incident_id?: string | null;
 }
 
 /** An open incident's pod in its cluster's last report. */
