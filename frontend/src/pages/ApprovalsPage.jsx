@@ -3,6 +3,7 @@ import { apiFetch } from '../api/client';
 import { describeRemediationStatus, REMEDIATION_TONE_BADGE, REMEDIATION_UPDATE_EVENT } from '../utils/remediationStatus';
 import { CheckCircle, XCircle, ShieldAlert, Sliders, RefreshCw, RotateCcw } from 'lucide-react';
 import ApprovalReview from '../components/ApprovalReview';
+import { useFixDecisions } from '../hooks/useFixDecisions';
 
 // scale_replicas is only made by a runbook step (v4 item 20).
 const ALL_ACTIONS = ['restart', 'scale_memory', 'rollback', 'delete', 'clear_finalizers', 'coredns_reload', 'scale_replicas'];
@@ -29,10 +30,6 @@ export default function ApprovalsPage({ clusters = [], user = null, triggerToast
   });
   const [nsInput, setNsInput] = useState('*');
   const [savingPolicy, setSavingPolicy] = useState(false);
-  const [dryRunning, setDryRunning] = useState(() => new Set());
-  // Fixes whose approve or reject is on its way: their buttons are off, so a double click sends one decision.
-  const [deciding, setDeciding] = useState(() => new Set());
-  const decidingNow = useRef(new Set()); // the same, read without waiting for a render
   // Why the list couldn't be loaded. The last list shown stays: an empty one would read as "nothing to approve".
   const [loadError, setLoadError] = useState('');
   // The cluster whose policy the form shows, once loaded: until then (or when loading failed) it can't be saved,
@@ -102,62 +99,7 @@ export default function ApprovalsPage({ clusters = [], user = null, triggerToast
     }
   }, [selectedClusterId, loadPolicy]);
 
-  const handleDecision = async (actionId, decision) => {
-    if (decidingNow.current.has(actionId)) return;
-    decidingNow.current.add(actionId);
-    setDeciding((prev) => new Set(prev).add(actionId));
-    try {
-      const res = await apiFetch(`/api/v1/remediations/${actionId}/${decision}`, { method: 'POST' });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok) {
-        if (triggerToast) {
-          triggerToast(
-            decision === 'approve'
-              ? `Approved remediation ${actionId} — queued for agent execution.`
-              : `Rejected remediation ${actionId}.`,
-            decision === 'approve' ? 'success' : 'info'
-          );
-        }
-        loadApprovals();
-      } else {
-        if (triggerToast) triggerToast(data.detail || `Failed to ${decision} action.`, 'error');
-        // 409: the fix expired instead (its error went away, the workload changed, or it waited too long).
-        if (res.status === 409) loadApprovals();
-      }
-    } catch {
-      if (triggerToast) triggerToast(`Failed to ${decision} action.`, 'error');
-    } finally {
-      decidingNow.current.delete(actionId);
-      setDeciding((prev) => {
-        const next = new Set(prev);
-        next.delete(actionId);
-        return next;
-      });
-    }
-  };
-
-  // Asks the cluster's agent to check the fix again with a server-side dry run; its answer arrives as a live event.
-  const requestDryRun = async (actionId) => {
-    setDryRunning((prev) => new Set(prev).add(actionId));
-    try {
-      const res = await apiFetch(`/api/v1/remediations/${actionId}/dry-run`, { method: 'POST' });
-      if (res.ok) {
-        if (triggerToast) triggerToast('Dry run requested: the agent checks the fix with its next report.', 'info');
-      } else {
-        const data = await res.json().catch(() => ({}));
-        if (triggerToast) triggerToast(data.detail || 'Could not request a dry run.', 'error');
-      }
-      loadApprovals();
-    } catch {
-      if (triggerToast) triggerToast('Could not request a dry run.', 'error');
-    } finally {
-      setDryRunning((prev) => {
-        const next = new Set(prev);
-        next.delete(actionId);
-        return next;
-      });
-    }
-  };
+  const { decide, requestDryRun, deciding, dryRunning } = useFixDecisions(loadApprovals, triggerToast);
 
   const toggleAction = (act) => {
     setPolicy((prev) => {
@@ -278,7 +220,7 @@ export default function ApprovalsPage({ clusters = [], user = null, triggerToast
                   <button
                     type="button"
                     className="approval-btn approval-btn-approve"
-                    onClick={() => handleDecision(item.action_id, 'approve')}
+                    onClick={() => decide(item.action_id, 'approve')}
                     disabled={deciding.has(item.action_id)}
                   >
                     <CheckCircle size={15} /> Approve
@@ -286,7 +228,7 @@ export default function ApprovalsPage({ clusters = [], user = null, triggerToast
                   <button
                     type="button"
                     className="approval-btn approval-btn-reject"
-                    onClick={() => handleDecision(item.action_id, 'reject')}
+                    onClick={() => decide(item.action_id, 'reject')}
                     disabled={deciding.has(item.action_id)}
                   >
                     <XCircle size={15} /> Reject

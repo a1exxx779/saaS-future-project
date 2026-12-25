@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
+from app.api.cluster_routes import stored_overview
 from app.core.rbac import get_scoped_cluster, require_role, scoped_query
 from app.db.database import get_db
 from app.db.models import (
@@ -25,6 +26,7 @@ from app.db.models import (
 from app.services.audit import get_client_ip, org_audit_rows_query, record_audit_event
 from app.services.cost_radar import calculate_idle_cost_leaks
 from app.services.fix_planner import plan_fix
+from app.services.incident_story import BUILT_IN_ANSWERS, built_in_answer, incident_story, question_about
 from app.services.metrics_trend import purge_expired_metrics
 from app.services.scorecard_service import compute_incident_mttr_and_uptime, incidents_in_window, parse_incident_dt
 
@@ -275,6 +277,8 @@ class ChatMessageItem(BaseModel):
 class CopilotChatRequestBody(BaseModel):
     messages: list[ChatMessageItem] = Field(..., min_length=1, max_length=100)
     fleet_context: Optional[dict] = None
+    # The incident the questions are about: the copilot is told what is recorded about it.
+    incident_id: Optional[str] = Field(None, max_length=200)
 
 
 def _build_fleet_context_sync(db: Session, user: UserDB) -> dict:
@@ -316,11 +320,19 @@ async def copilot_conversational_chat(
     """Processes multi-turn conversational SRE inquiries using the customer's connected LLM or the built-in fleet copilot."""
     from app.services.ai_gateway import call_copilot_chat
 
+    story = await run_in_threadpool(incident_story, db, body.incident_id, user, stored_overview) if body.incident_id else None
     live_ctx = await run_in_threadpool(_build_fleet_context_sync, db, user)
     fleet_ctx = live_ctx if (live_ctx.get("total_clusters", 0) > 0 or not body.fleet_context) else body.fleet_context
 
     msgs = [{"role": m.role, "content": m.content} for m in body.messages[-20:]]
-    return await call_copilot_chat(messages=msgs, fleet_context=fleet_ctx, db=db, org_id=user.org_id)
+    if story is None:
+        return await call_copilot_chat(messages=msgs, fleet_context=fleet_ctx, db=db, org_id=user.org_id)
+
+    question = msgs[-1]["content"]
+    msgs[-1] = {"role": "user", "content": question_about(story, question)}
+    answer = await call_copilot_chat(messages=msgs, fleet_context=fleet_ctx, db=db, org_id=user.org_id)
+    # Without a model the general built-in answer goes by keywords and the whole fleet: this one knows the incident.
+    return built_in_answer(story, question) if answer.get("provider") == BUILT_IN_ANSWERS else answer
 
 
 @router.get("/copilot/learning-stats")

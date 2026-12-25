@@ -41,7 +41,6 @@ export interface IncidentsPageProps {
   searchQuery: string;
   setSearchQuery: (query: string) => void;
   setSelectedCluster: (cluster: FleetCluster) => void;
-  onOpenApprovals: () => void;
   triggerToast?: TriggerToast;
 }
 
@@ -67,7 +66,7 @@ const asOptions = (all: string, values: string[]) => [{ value: '', label: all },
 
 /** Current and past incidents: a filtered list, and one incident when the link names it (`?incident=`). */
 export default function IncidentsPage(props: IncidentsPageProps) {
-  const { user, clusters, setSelectedCluster, onOpenApprovals, triggerToast } = props;
+  const { user, clusters, setSelectedCluster, triggerToast } = props;
   const [params] = useSearchParams();
   const incidentId = params.get('incident');
 
@@ -86,8 +85,8 @@ export default function IncidentsPage(props: IncidentsPageProps) {
           incidentId={incidentId}
           user={user}
           refreshMs={REFRESH_MS}
+          clusters={clusters}
           clusterOpener={clusterOpener}
-          onOpenApprovals={onOpenApprovals}
           triggerToast={triggerToast}
         />
       )}

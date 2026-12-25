@@ -8,7 +8,7 @@ vi.mock('../api/client', () => ({ apiFetch: vi.fn() }));
 import { apiFetch } from '../api/client';
 import IncidentsPage from '../pages/IncidentsPage';
 import { REMEDIATION_UPDATE_EVENT } from '../utils/remediationStatus';
-import { completeTimeline, describeEvent, formatDuration, incidentDuration, isWaitingForApproval, splitMessage } from '../utils/incidents';
+import { completeTimeline, describeEvent, formatDuration, incidentDuration, splitMessage } from '../utils/incidents';
 
 const OPERATOR = { id: 'u1', email: 'ana@example.com', role: 'operator', org_id: 'o1' };
 const ago = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
@@ -20,6 +20,7 @@ const incident = (over = {}) => ({
 const summary = (over = {}) => ({
   open: 1, resolved: 0, namespaces: ['default', 'shop'], clusters: [{ id: 'c-1', name: 'prod-eu' }], owners: ['bo@example.com'], ...over,
 });
+const detail = (over = {}) => ({ ...incident(), timeline: [], changes_before: [], fixes: [], pod_report: null, postmortem_markdown: '# Postmortem', ...over });
 const answer = (body, status = 200) => ({ ok: status < 400, status, json: () => Promise.resolve(body) });
 
 let server;
@@ -34,7 +35,7 @@ let props;
 function mount(over = {}, entry = '/incidents') {
   props = {
     user: OPERATOR, clusters: [{ cluster_id: 'c-1', name: 'prod-eu' }], searchQuery: '', setSearchQuery: vi.fn(),
-    setSelectedCluster: vi.fn(), onOpenApprovals: vi.fn(), triggerToast: vi.fn(), ...over,
+    setSelectedCluster: vi.fn(), triggerToast: vi.fn(), ...over,
   };
   const tree = (p) => <MemoryRouter initialEntries={[entry]}><IncidentsPage {...p} /><Url /></MemoryRouter>;
   const view = render(tree(props));
@@ -46,11 +47,12 @@ beforeEach(() => {
   server = {
     list: () => answer([incident()]),
     summary: () => answer(summary()),
-    detail: () => answer({ ...incident(), timeline: [], postmortem_markdown: '# Postmortem' }),
+    detail: () => answer(detail()),
     assign: () => answer({ status: 'ACTIVE' }),
   };
   apiFetch.mockReset();
   apiFetch.mockImplementation(async (url, init) => {
+    if (!url.startsWith('/api/v1/incidents')) return answer({}); // the copilot asks which AI answers
     const path = url.replace('/api/v1/incidents', '');
     if (init?.method === 'PATCH') return server.assign(path, init);
     if (path.startsWith('/summary')) return server.summary(path);
@@ -227,7 +229,7 @@ describe('one incident', () => {
     { id: 'e3', event_type: 'ASSIGNED', details: 'assigned_to=bo@example.com (by bo@example.com)', ts: ago(120) },
     { id: 'e4', event_type: 'PENDING_APPROVAL', details: 'restart', ts: ago(119) },
   ];
-  const withTimeline = (events, over = {}) => { server.detail = () => answer({ ...incident(over), timeline: events, postmortem_markdown: '# P' }); };
+  const withTimeline = (events, over = {}) => { server.detail = () => answer(detail({ timeline: events, ...over })); };
 
   it('opens from its row, and the list comes back as it was', async () => {
     withTimeline(timeline);
@@ -248,7 +250,7 @@ describe('one incident', () => {
     withTimeline(timeline);
     mount({}, '/?tab=incidents&incident=inc-1'); // the link the API gives
     const page = within(await screen.findByRole('article'));
-    expect(page.getAllByRole('listitem').map((li) => li.querySelector('strong').textContent)).toEqual([
+    expect(within(page.getByRole('region', { name: 'Timeline' })).getAllByRole('listitem').map((li) => li.querySelector('strong').textContent)).toEqual([
       'Workload changed', 'Detected', 'Claimed by bo@example.com', 'Fix waiting for approval',
     ]);
     expect(page.getByText('image cart:1 -> cart:2')).toBeInTheDocument();
@@ -257,20 +259,12 @@ describe('one incident', () => {
     expect(requests().filter((r) => r.startsWith('GET ?'))).toEqual([]); // the list waits until it is shown
   });
 
-  it('leads to the approval a fix waits for, and to the cluster', async () => {
+  it('leads to the cluster, unless it is gone', async () => {
     withTimeline(timeline);
-    mount({}, '/incidents?incident=inc-1');
-    fireEvent.click(await screen.findByRole('button', { name: 'Review it' }));
-    expect(props.onOpenApprovals).toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Open the cluster' }));
+    const view = mount({}, '/incidents?incident=inc-1');
+    fireEvent.click(await screen.findByRole('button', { name: 'Open the cluster' }));
     expect(props.setSelectedCluster).toHaveBeenCalledWith(props.clusters[0]);
-  });
-
-  it('offers no approval once decided, and no cluster that is gone', async () => {
-    withTimeline([...timeline, { id: 'e5', event_type: 'REJECTED', details: 'no', ts: ago(100) }]);
-    mount({ clusters: [] }, '/incidents?incident=inc-1');
-    await screen.findByText('Fix rejected');
-    expect(screen.queryByRole('button', { name: 'Review it' })).toBeNull();
+    view.update({ clusters: [] });
     expect(screen.queryByRole('button', { name: 'Open the cluster' })).toBeNull();
   });
 
@@ -335,6 +329,10 @@ describe('the wording', () => {
     expect(words('DISPATCHED', 'action_id=act-1, action_type=clear_finalizers')).toBe('clear finalizers');
     expect(words('FAILED', 'action_id=act-1, no answer from the agent')).toBe('no answer from the agent');
     expect(words('REGRESSED', 'action=restart, it failed again')).toBe('it failed again');
+    expect(words('CHANGE_TRACKED', 'image_update: web:1 -> web:2')).toBe('New image: web:1 -> web:2');
+    expect(words('CHANGE_TRACKED', 'deployment_revision: rev 3 -> rev 4 (rev 4)')).toBe('New revision: rev 3 -> rev 4');
+    expect(words('CHANGE_TRACKED', 'configmap_update: configmap/web sha256:ab -> sha256:cd')).toBe('New contents of configmap/web');
+    expect(words('CHANGE_TRACKED', 'spec_template_update: sha256:ab -> sha256:cd')).toBe('New pod settings');
     expect(words('DETECTED', 'Alertmanager firing: high latency')).toBe('Alertmanager firing: high latency');
   });
 
@@ -342,6 +340,5 @@ describe('the wording', () => {
     const inc = incident({ status: 'RESOLVED', resolved_at: ago(5) });
     expect(completeTimeline(inc, []).map((e) => e.event_type)).toEqual(['DETECTED', 'RESOLVED']);
     expect(completeTimeline(incident(), [])).toHaveLength(1);
-    expect(isWaitingForApproval([])).toBe(false);
   });
 });

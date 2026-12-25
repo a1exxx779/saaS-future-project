@@ -2460,7 +2460,8 @@ select optgroup {
   color: var(--text-secondary);
 }
 
-/* AI Copilot window; its button is in the header (.header-copilot-btn) */
+/* The copilot: its window (the button is in the header, .header-copilot-btn), and the conversation both it and an
+   incident's page show */
 .copilot-window {
   position: fixed;
   bottom: 24px;
@@ -2470,19 +2471,215 @@ select optgroup {
   max-height: calc(100vh - 48px);
   max-width: calc(100vw - 40px);
   z-index: 600;
-  background: var(--color-slate-900);
-  border: 1px solid rgba(var(--rgb-violet-500), 0.35);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-modal);
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .copilot-window.is-minimized {
   width: 340px;
   height: 58px;
+}
+
+.copilot-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px 10px 16px;
+  border-bottom: 1px solid var(--border-color);
+  color: var(--accent);
+}
+
+.copilot-title {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  font-size: var(--text-sm);
+  color: var(--text-primary);
+}
+
+.copilot-title span {
+  font-size: var(--text-2xs);
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.copilot-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.copilot-icon-btn:hover {
+  background: var(--surface-subtle);
+  color: var(--text-primary);
+}
+
+.zq-chat {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.zq-chat-messages {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  padding: 14px;
+  overflow-y: auto;
+}
+
+.zq-chat-message {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+
+.zq-chat-message.is-user {
+  align-items: flex-end;
+}
+
+.zq-chat-bubble {
+  max-width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+  font-size: var(--text-sm);
+  line-height: 1.55;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.is-user > .zq-chat-bubble {
+  max-width: 90%;
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+
+.zq-chat-bubble > p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.zq-chat-bubble > * + * {
+  margin-top: 10px;
+}
+
+.zq-chat-bubble p code {
+  padding: 1px 4px;
+  border-radius: var(--radius-xs);
+  background: var(--surface-inset);
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}
+
+.zq-chat-meta,
+.zq-chat-thinking {
+  margin: 0;
+  font-size: var(--text-2xs);
+  color: var(--text-muted);
+}
+
+.zq-chat-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 14px 12px;
+}
+
+.zq-chat-form {
+  display: flex;
+  gap: 8px;
+  padding: 12px 14px;
+  border-top: 1px solid var(--border-color);
+}
+
+.zq-chat-form .form-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.zq-chat-command {
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.zq-chat-command-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 6px 6px 10px;
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+.zq-chat-command pre {
+  margin: 0;
+  padding: 10px;
+  background: var(--surface-code);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  color: var(--text-code);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.zq-chat-decision {
+  padding: 10px;
+  font-size: var(--text-xs);
+}
+
+.zq-chat-decision > p {
+  margin: 0;
+}
+
+.zq-chat-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.zq-chat-outcome {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--text-secondary);
+}
+
+.zq-chat-outcome svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.zq-chat-outcome.is-sent {
+  color: var(--status-healthy-fg);
+}
+
+.zq-chat-outcome.is-refused {
+  color: var(--status-critical-fg);
 }
 
 /* Approvals: a pending fix */
@@ -2785,8 +2982,7 @@ select optgroup {
 .zq-inc-owner,
 .zq-inc-active,
 .zq-inc-actions,
-.zq-inc-pager,
-.zq-inc-waiting {
+.zq-inc-pager {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -2933,7 +3129,7 @@ select optgroup {
 
 .zq-inc-facts {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
   gap: 14px;
   margin: 18px 0;
 }
@@ -2950,12 +3146,214 @@ select optgroup {
   overflow-wrap: anywhere;
 }
 
-.zq-inc-waiting {
-  padding: 10px 12px;
-  border: 1px solid rgba(var(--rgb-amber-500), 0.4);
-  border-radius: var(--radius-sm);
+/* One incident as a story: numbered steps joined by a line, next to the copilot and the timeline */
+.zq-inc-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+}
+
+@media (min-width: 1200px) {
+  .zq-inc-columns {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    align-items: start;
+  }
+}
+
+.zq-inc-step {
+  position: relative;
+  padding: 0 0 22px 40px;
+}
+
+.zq-inc-step:last-child {
+  padding-bottom: 0;
+}
+
+.zq-inc-step:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  top: 28px;
+  bottom: 0;
+  left: 13px;
+  width: 2px;
+  background: var(--border-strong);
+}
+
+.zq-inc-step.is-reached:not(:last-child)::before {
+  background: var(--accent-line);
+}
+
+.zq-inc-step > h3 {
+  margin: 0 0 8px;
+  font-size: var(--text-lg);
+  line-height: 28px;
+  color: var(--text-secondary);
+}
+
+.zq-inc-step.is-reached > h3 {
+  color: var(--text-primary);
+}
+
+.zq-inc-step-number {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
   font-size: var(--text-sm);
-  color: var(--color-amber-300);
+  line-height: 26px;
+  text-align: center;
+  color: var(--text-secondary);
+}
+
+.is-reached .zq-inc-step-number {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.zq-inc-step-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.zq-inc-text.zq-inc-cause {
+  font-size: var(--text-base);
+  color: var(--text-primary);
+}
+
+.zq-inc-details {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  gap: 8px 16px;
+  margin: 0;
+  font-size: var(--text-xs);
+}
+
+.zq-inc-details dt {
+  color: var(--text-muted);
+}
+
+.zq-inc-details dd {
+  margin: 0;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.zq-inc-changes {
+  padding: 10px 12px;
+  border-left: 3px solid var(--accent);
+  background: var(--accent-soft);
+  font-size: var(--text-xs);
+  color: var(--text-primary);
+}
+
+.zq-inc-changes ul,
+.zq-inc-events {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.zq-inc-more {
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+.zq-inc-more summary {
+  padding: 4px 0;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.zq-inc-log {
+  max-height: 220px;
+  margin: 4px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--surface-code);
+  font-family: var(--font-mono);
+  line-height: 1.5;
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+.zq-inc-fix {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+  font-size: var(--text-sm);
+}
+
+.zq-inc-fix .approval-review-code,
+.zq-inc-fix .approval-review {
+  margin: 0;
+}
+
+.zq-inc-fix .zq-inc-actions {
+  margin-top: 4px;
+}
+
+.zq-inc-fix-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.zq-inc-refusal {
+  margin: 0;
+  color: var(--status-critical-fg);
+}
+
+.zq-inc-earlier {
+  display: grid;
+  gap: 12px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.zq-inc-side {
+  min-width: 0;
+}
+
+.zq-inc-copilot {
+  display: flex;
+  flex-direction: column;
+  max-height: 560px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+}
+
+.zq-inc-copilot > h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 12px 14px 0;
+  font-size: var(--text-base);
+}
+
+.zq-inc-copilot > h3 svg {
+  color: var(--accent);
+}
+
+.zq-inc-copilot > .zq-section-note {
+  padding: 2px 14px 0;
 }
 
 .zq-inc-section {

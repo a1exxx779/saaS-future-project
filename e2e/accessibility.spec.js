@@ -198,13 +198,20 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
     await expectNoViolations(page);
   });
 
-  test('an incident, opened from the list, and its timeline', async ({ page }) => {
+  test('an incident, opened from the list: its story, the copilot and its timeline', async ({ page }) => {
     await page.goto('/incidents');
     await page.getByRole('link', { name: 'CrashLoopBackOff' }).first().click();
     const incident = page.getByRole('article', { name: 'CrashLoopBackOff' });
     await expect(incident.getByText('checkout-6d9f7c8b5-q2w4e')).toBeVisible();
-    await expect(incident.getByRole('listitem').first()).toContainText('Detected');
+    await expect(incident.getByRole('region', { name: 'Timeline' }).getByRole('listitem').first()).toContainText('Detected');
+    for (const step of ['What happened', 'Why', 'The fix', 'The result']) await expect(incident.getByRole('region', { name: step })).toBeVisible();
     expect(new URL(page.url()).searchParams.get('incident')).toBeTruthy();
+    await expectNoViolations(page);
+
+    // The copilot answers about this incident, on its page.
+    const copilot = incident.getByRole('region', { name: 'Ask the copilot' });
+    await copilot.getByRole('button', { name: 'How do I check it myself?' }).click();
+    await expect(copilot.getByText(/kubectl describe pod checkout-6d9f7c8b5-q2w4e -n shop/)).toBeVisible();
     await expectNoViolations(page);
     await incident.getByRole('link', { name: 'All incidents' }).click();
     await expect(page.getByRole('table')).toBeVisible();

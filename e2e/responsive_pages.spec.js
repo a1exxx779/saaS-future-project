@@ -65,7 +65,13 @@ for (const width of [360, 390]) {
       const timeline = [{ id: 'ev-1', event_type: 'QUEUED', details: `action=scale_memory, mode=auto, cmd=${PENDING_APPROVAL.proposed_command}`, ts: '2026-12-01T08:01:00Z' }];
       await page.route('**/api/v1/incidents?*', (route) => route.fulfill({ json: [incident] }));
       await page.route('**/api/v1/incidents/summary?*', (route) => route.fulfill({ json: summary }));
-      await page.route('**/api/v1/incidents/e2e-inc-1', (route) => route.fulfill({ json: { ...incident, timeline, postmortem_markdown: '' } }));
+      await page.route('**/api/v1/incidents/e2e-inc-1', (route) => route.fulfill({ json: {
+        ...incident, timeline, postmortem_markdown: '', changes_before: [], fixes: [{ ...PENDING_APPROVAL, cluster_id: 'c-e2e' }],
+        pod_report: { reported_at: new Date().toISOString(), is_demo: false, issue: {
+          pod_name: incident.pod_name, namespace: incident.namespace, status: incident.issue_type, restart_count: 12, container_name: 'payments-api',
+          image: `registry.example.com/${'payments/'.repeat(8)}api@sha256:${'ab12'.repeat(16)}`, log_tail: `error: ${'connection-refused-'.repeat(20)}`,
+        } },
+      } }));
 
       await page.goto('/incidents');
       const link = page.getByRole('link', { name: incident.issue_type });
@@ -73,6 +79,8 @@ for (const width of [360, 390]) {
       expect(await pageWidth(page)).toBeLessThanOrEqual(width);
       await link.click();
       await expect(page.getByRole('article').getByText('Fix queued')).toBeVisible();
+      await expect(page.getByRole('region', { name: 'The fix' }).getByRole('button', { name: 'Approve' })).toBeVisible();
+      await expect(page.getByRole('region', { name: 'Ask the copilot' })).toBeVisible();
       expect(await pageWidth(page)).toBeLessThanOrEqual(width);
     });
 

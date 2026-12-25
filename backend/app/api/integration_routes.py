@@ -11,11 +11,13 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.api.auth import security_bearer
+from app.api.cluster_routes import stored_overview
 from app.core.rbac import get_scoped_cluster, require_role
 from app.db.database import get_db
 from app.db.models import UserDB
 from app.services.audit import get_client_ip
 from app.services.gitops_service import get_argocd_and_flux_controller_status_service
+from app.services.incident_story import incident_story
 from app.services.remediation_policy import derive_incident_assignee as _derive_incident_assignee
 from app.services.scorecard_service import (
     assign_incident_owner_service,
@@ -160,8 +162,8 @@ def get_incident_detail_with_timeline(
     db: Session = Depends(get_db),
     user: UserDB = Depends(require_role("viewer")),
 ):
-    """Returns full incident details with chronological timeline events and shareable URL."""
-    return get_incident_detail_service(db, incident_id, user)
+    """Returns an incident with its timeline, its fixes and, while it is open, its pod in the cluster's last report."""
+    return incident_story(db, incident_id, user, stored_overview)
 
 
 @router.patch("/incidents/{incident_id}/assign")

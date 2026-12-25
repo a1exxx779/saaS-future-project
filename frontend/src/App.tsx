@@ -174,7 +174,6 @@ export default function App() {
         searchQuery={searchQuery}
         setSearchQuery={setSearchQuery}
         setSelectedCluster={setSelectedCluster}
-        onOpenApprovals={() => navigateToTab('approvals')}
         triggerToast={triggerToast}
       />
     ),
@@ -291,7 +290,7 @@ export default function App() {
       )}
 
       {/* The copilot's window */}
-      <AiChatWindow clusters={clusters} triggerToast={triggerToast} view={copilotView} onViewChange={setCopilotView} />
+      <AiChatWindow clusters={clusters} user={user} triggerToast={triggerToast} view={copilotView} onViewChange={setCopilotView} />
 
       <AppDialogs
         dialogs={dialogs}
