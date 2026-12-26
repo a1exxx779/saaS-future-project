@@ -224,7 +224,7 @@ export default function App() {
         onOpenDocs={() => dialogs.open('docs')}
       />
     ),
-    audit: <AuditPage triggerToast={triggerToast} />,
+    audit: <AuditPage user={user} triggerToast={triggerToast} />,
     organization: (
       <OrgAdminPage user={user} triggerToast={triggerToast} onImported={fetchClusters} onDeleted={session.organizationDeleted} />
     ),

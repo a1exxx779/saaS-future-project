@@ -90,7 +90,7 @@ export default function ClustersPage({
     { key: 'report', title: 'Last report', sort: 'asc', cell: (r) => (r.cluster.is_mock ? 'Demo data' : r.lastReport === null ? 'Never' : now - r.lastReport < 60_000 ? 'Just now' : timeAgo(r.lastReport, now)) },
     {
       key: 'remove', title: 'Remove', cell: (r) => (
-        <button type="button" className="btn btn-secondary zq-inc-btn-sm" aria-label={`Remove ${r.name}`} onClick={() => remove(r)}><Trash2 size={12} aria-hidden="true" /></button>
+        <button type="button" className="btn btn-secondary zq-btn-sm" aria-label={`Remove ${r.name}`} onClick={() => remove(r)}><Trash2 size={12} aria-hidden="true" /></button>
       ),
     },
   ];

@@ -58,22 +58,23 @@ describe('Alert destinations card (v4 item 5, part B)', () => {
   it('lists destinations without their targets and shows a failed last delivery', async () => {
     mockApi();
     render(<AlertDestinationsCard clusters={CLUSTERS} user={{ role: 'viewer' }} triggerToast={vi.fn()} />);
-    const row = await screen.findByTestId('alert-destination-dest-1');
+    const row = (await screen.findByText('On-call Slack')).closest('tr');
     expect(within(row).getByText('On-call Slack')).toBeInTheDocument();
     expect(within(row).getByText('hooks.slack.com/…/abcd')).toBeInTheDocument();
     expect(within(row).getByText('prod-eu')).toBeInTheDocument();
-    expect(within(row).getByText('HIGH and above')).toBeInTheDocument();
-    expect(within(row).getByText(/Failed .*HTTP 404/)).toBeInTheDocument();
+    expect(within(row).getByText('High and above')).toBeInTheDocument();
+    expect(within(row).getByText('Failed')).toBeInTheDocument();
+    expect(within(row).getByText('HTTP 404')).toBeInTheDocument();
   });
 
   it('hides edit, delete and test from a viewer', async () => {
     mockApi();
     render(<AlertDestinationsCard clusters={CLUSTERS} user={{ role: 'viewer' }} triggerToast={vi.fn()} />);
-    await screen.findByTestId('alert-destination-dest-1');
+    await screen.findByText('On-call Slack');
     expect(screen.queryByRole('button', { name: /Add destination/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^Edit$/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^Delete$/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^Test$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Edit / })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Delete / })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Test / })).not.toBeInTheDocument();
     expect(screen.getByText(/Only an organization admin/i)).toBeInTheDocument();
   });
 
@@ -83,9 +84,9 @@ describe('Alert destinations card (v4 item 5, part B)', () => {
       handlers: { 'POST /api/v1/alerts/destinations/dest-1/test': () => json({ delivered: false, error: 'HTTP 404' }) },
     });
     render(<AlertDestinationsCard clusters={CLUSTERS} user={{ role: 'operator' }} triggerToast={toast} />);
-    await screen.findByTestId('alert-destination-dest-1');
-    expect(screen.queryByRole('button', { name: /^Edit$/i })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /^Test$/i }));
+    await screen.findByText('On-call Slack');
+    expect(screen.queryByRole('button', { name: /^Edit / })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Test / }));
     await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.stringContaining('failed: HTTP 404'), 'error'));
     expect(calls('POST', '/api/v1/alerts/destinations/dest-1/test')).toHaveLength(1);
   });
@@ -165,7 +166,7 @@ describe('Alert destinations card (v4 item 5, part B)', () => {
       },
     });
     render(<AlertDestinationsCard clusters={CLUSTERS} user={{ role: 'admin' }} triggerToast={vi.fn()} />);
-    fireEvent.click(await screen.findByRole('button', { name: /^Edit$/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Edit / }));
     expect(screen.getByLabelText('Webhook URL')).toHaveValue('');
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Renamed' } });
     fireEvent.click(screen.getByRole('button', { name: /Save changes/i }));
@@ -178,7 +179,7 @@ describe('Alert destinations card (v4 item 5, part B)', () => {
   it('asks for a new target when an edit changes the channel', async () => {
     mockApi();
     render(<AlertDestinationsCard clusters={CLUSTERS} user={{ role: 'admin' }} triggerToast={vi.fn()} />);
-    fireEvent.click(await screen.findByRole('button', { name: /^Edit$/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Edit / }));
     fireEvent.change(screen.getByLabelText('Channel'), { target: { value: 'discord' } });
     fireEvent.click(screen.getByRole('button', { name: /Save changes/i }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/needs a new target/i);
@@ -188,7 +189,7 @@ describe('Alert destinations card (v4 item 5, part B)', () => {
   it('deletes only after confirmation', async () => {
     mockApi({ handlers: { 'DELETE /api/v1/alerts/destinations/dest-1': () => json({ status: 'deleted' }) } });
     render(<AlertDestinationsCard clusters={CLUSTERS} user={{ role: 'admin' }} triggerToast={vi.fn()} />);
-    fireEvent.click(await screen.findByRole('button', { name: /^Delete$/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Delete / }));
     expect(calls('DELETE', '/api/v1/alerts/destinations/dest-1')).toHaveLength(0);
     fireEvent.click(screen.getByRole('button', { name: /Confirm delete/i }));
     await waitFor(() => expect(calls('DELETE', '/api/v1/alerts/destinations/dest-1')).toHaveLength(1));
@@ -242,7 +243,7 @@ describe('Browser-only Slack URL is retired', () => {
         user={{ role: 'admin' }}
       />
     );
-    await screen.findByTestId('alert-destination-dest-1');
+    await screen.findByText('On-call Slack');
     expect(screen.queryByText(/Connected/)).not.toBeInTheDocument();
     expect(screen.queryByPlaceholderText(/hooks\.slack\.com/)).not.toBeInTheDocument();
     expect(localStorage.getItem('zelqora_slack_url')).toBeNull();

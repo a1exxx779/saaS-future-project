@@ -119,7 +119,7 @@ export default function ScimSettingsCard({ notify }: { notify: Notify }) {
                     <span className="zq-scim-warning">Its creator is no longer an admin here. Replace this token in case they kept it.</span>
                   )}
                 </div>
-                <button type="button" className="btn btn-secondary zq-saml-copy" disabled={busy} onClick={() => revoke(token)}
+                <button type="button" className="btn btn-secondary zq-btn-sm" disabled={busy} onClick={() => revoke(token)}
                   aria-label={`Revoke the token ending in ${token.hint}`}>
                   Revoke
                 </button>

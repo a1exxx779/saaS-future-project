@@ -312,10 +312,12 @@ describe('Pre-P3 PR C Frontend Hardening & P2 UI Wiring', () => {
         clusters={[]}
         handleSoundTest={vi.fn()}
         triggerToast={vi.fn()}
+        user={{ role: 'admin' }}
       />
     );
-    fireEvent.change(screen.getByPlaceholderText(/Prod PagerDuty Sync/i), { target: { value: 'Prod PD' } });
-    fireEvent.click(screen.getByRole('button', { name: /Issue Webhook Token/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add a tool' }));
+    fireEvent.change(screen.getByPlaceholderText('e.g. Prod PagerDuty'), { target: { value: 'Prod PD' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create token' }));
     expect(await screen.findByTestId('issued-integration-token')).toHaveTextContent('zq_int_test_token_12345');
     uAlerts();
 

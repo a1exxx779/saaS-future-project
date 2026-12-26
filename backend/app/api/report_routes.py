@@ -348,18 +348,23 @@ def get_ai_learning_statistics(db: Session = Depends(get_db), user: UserDB = Dep
 def list_audit_logs(
     action: Optional[str] = None,
     limit: int = 100,
+    offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
     user: UserDB = Depends(require_role("admin")),
 ):
-    """Returns organization-scoped immutable audit log records for administrators."""
+    """One page of the organization's audit log, the newest entry first. `total` is how many entries match, `actions` every
+    action the log has, whatever the filter."""
     target_org = user.org_id
     query = org_audit_rows_query(db, target_org)
     if action:
         query = query.filter(AuditLogDB.action == action)
-    rows = query.order_by(AuditLogDB.created_at.desc()).limit(min(max(limit, 1), 500)).all()
+    rows = query.order_by(AuditLogDB.created_at.desc(), AuditLogDB.id.desc()).offset(offset).limit(min(max(limit, 1), 500)).all()
+    actions = org_audit_rows_query(db, target_org).with_entities(AuditLogDB.action).distinct().order_by(AuditLogDB.action).all()
     return {
         "org_id": target_org,
         "count": len(rows),
+        "total": query.count(),
+        "actions": [name for (name,) in actions],
         "logs": [
             {
                 "id": r.id,

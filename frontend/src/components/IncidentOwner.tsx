@@ -41,7 +41,7 @@ export default function IncidentOwner({ incident, user, onChanged, triggerToast 
       {canAct && (
         <button
           type="button"
-          className="btn btn-secondary zq-inc-btn-sm"
+          className="btn btn-secondary zq-btn-sm"
           onClick={change}
           disabled={saving}
           aria-label={`${label} the incident on ${incident.pod_name || 'the cluster'}`}

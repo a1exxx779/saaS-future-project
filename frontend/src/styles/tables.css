@@ -144,6 +144,15 @@
   min-width: 200px;
 }
 
+/* Names and times that shouldn't break inside a word. */
+.zq-table-mid {
+  min-width: 150px;
+}
+
+.zq-table-short {
+  min-width: 100px;
+}
+
 /* A figure's bar, below it. */
 .zq-table .zq-bar {
   min-width: 70px;
@@ -190,6 +199,14 @@
 
   .zq-table-wide {
     min-width: 170px;
+  }
+
+  .zq-table-mid {
+    min-width: 125px;
+  }
+
+  .zq-table-short {
+    min-width: 90px;
   }
 }
 

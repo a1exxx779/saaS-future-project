@@ -85,7 +85,7 @@ export default function CopilotConversation({
       {messages.length <= 1 && (
         <div className="zq-chat-suggestions">
           {suggestions.map((question) => (
-            <button key={question} type="button" className="btn btn-secondary zq-inc-btn-sm" onClick={() => send(question)} disabled={loading}>
+            <button key={question} type="button" className="btn btn-secondary zq-btn-sm" onClick={() => send(question)} disabled={loading}>
               {question}
             </button>
           ))}

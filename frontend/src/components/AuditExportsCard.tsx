@@ -1,16 +1,21 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Check, Copy, Pencil, Plus, Send, Trash2 } from 'lucide-react';
-import { apiFetch } from '../api/client';
-import { formatApiError } from './MfaEnrollment';
+import { Pencil, Plus, Send } from 'lucide-react';
+import { getJson } from '../api/fleetLists';
+import { request } from '../api/request';
+import type { FleetCluster } from '../hooks/useClusters';
+import { useLocalTable } from '../hooks/useLocalTable';
+import type { TriggerToast } from '../hooks/useToast';
 import type { AuditExport } from '../types/api';
+import { formatTime, messageOf } from '../utils/incidents';
+import type { SortValue } from '../utils/sortRows';
+import ConfirmButton from './ConfirmButton';
+import FleetTable from './FleetTable';
+import type { Column } from './FleetTable';
+import OneTimeSecret from './OneTimeSecret';
+import StateBadge from './StateBadge';
 
-type ToastType = 'info' | 'success' | 'warning' | 'error';
 type Kind = AuditExport['kind'];
-
-export interface AuditExportsCardProps {
-  triggerToast?: (msg: string, type?: ToastType) => void;
-}
 
 interface FormValues {
   name: string;
@@ -27,112 +32,147 @@ const REFRESH_MS = 15_000; // how often the worker sends
 const KIND_LABELS: Record<Kind, string> = { splunk: 'Splunk', webhook: 'Signed webhook' };
 const EMPTY_FORM: FormValues = { name: '', kind: 'splunk', url: '', splunk_token: '', splunk_index: '', start: 'now', enabled: true };
 
-const formatTime = (iso: string | null) => (iso ? new Date(iso).toLocaleString() : '');
-
-/** Calls the exports API. Resolves with the answer's body, or throws an Error whose message can be shown. */
-async function call<T>(path: string, fallback: string, init?: RequestInit): Promise<T> {
-  let res: Response;
-  try {
-    res = await apiFetch(BASE + path, init);
-  } catch {
-    throw new Error(fallback);
-  }
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(formatApiError(data.detail) || fallback);
-  return data as T;
-}
-
-const messageOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
+const NONE: FleetCluster[] = [];
+const SORT_BY: Record<string, (item: AuditExport) => SortValue> = { name: (i) => i.name, sent: (i) => i.last_success_at };
 
 function Status({ item }: { item: AuditExport }) {
   const waiting = item.pending > 0 ? `${item.pending.toLocaleString()} ${item.pending === 1 ? 'event' : 'events'} waiting` : '';
+  if (!item.enabled) return <StateBadge health="offline">Paused{waiting && `, ${waiting}`}</StateBadge>;
+  if (!item.last_error) return <StateBadge health="healthy">{waiting ? `Sending: ${waiting}` : 'Up to date'}</StateBadge>;
   return (
-    <>
-      {!item.enabled && <span className="zq-alertdest-muted">Paused{waiting && `, ${waiting}`}</span>}
-      {item.enabled && item.last_error && (
-        <p className="zq-alertdest-bad">
-          {item.last_error} {waiting && `${waiting}. `}
-          {item.next_attempt_at && `Next try ${formatTime(item.next_attempt_at)}.`}
-        </p>
-      )}
-      {item.enabled && !item.last_error && <span className="zq-alertdest-ok">{waiting ? `Sending: ${waiting}` : 'Up to date'}</span>}
-      <div className="zq-alertdest-muted">{item.last_success_at ? `Last sent ${formatTime(item.last_success_at)}` : 'Nothing sent yet'}</div>
-    </>
+    <div>
+      <StateBadge health="critical">Not arriving</StateBadge>
+      <p className="zq-section-note">
+        {item.last_error} {waiting && `${waiting}. `}
+        {item.next_attempt_at && `Next try ${formatTime(item.next_attempt_at)}.`}
+      </p>
+    </div>
+  );
+}
+
+/** Adds a receiver of the audit events, or changes one. */
+function ExportForm({ editing, onSaved, onCancel }: { editing: AuditExport | null; onSaved: (secret?: string) => void; onCancel: () => void }) {
+  const [form, setForm] = useState<FormValues>(() => (editing
+    ? { ...EMPTY_FORM, name: editing.name, kind: editing.kind, splunk_index: editing.splunk_index ?? '', enabled: editing.enabled }
+    : EMPTY_FORM));
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const first = useRef<HTMLInputElement>(null);
+  useEffect(() => first.current?.focus(), []);
+  const set = (changes: Partial<FormValues>) => setForm((f) => ({ ...f, ...changes }));
+  const splunk = form.kind === 'splunk';
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    const { kind, start, url, splunk_token, splunk_index, ...common } = form;
+    setSaving(true);
+    setError('');
+    try {
+      const saved = await request<{ signing_secret?: string }>(editing ? `${BASE}/${editing.id}` : BASE, 'Could not save the audit export.', editing ? 'PUT' : 'POST', {
+        ...common,
+        ...(url.trim() && { url }),
+        ...(splunk && { splunk_index, ...(splunk_token.trim() && { splunk_token }) }),
+        ...(!editing && { kind, start }),
+      });
+      onSaved(saved.signing_secret);
+    } catch (err) {
+      setError(messageOf(err));
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form className="zq-inline-form" onSubmit={save} aria-label={editing ? `Edit ${editing.name}` : 'New audit export'}>
+      <div className="zq-tiles zq-tiles--fields">
+        <label className="zq-field">
+          <span>Name</span>
+          <input ref={first} className="form-input" required maxLength={80} placeholder="e.g. Security team Splunk" value={form.name} onChange={(e) => set({ name: e.target.value })} />
+        </label>
+        <label className="zq-field">
+          <span>Send to</span>
+          <select className="form-input" disabled={editing !== null} value={form.kind} onChange={(e) => set({ kind: e.target.value as Kind })}>
+            {Object.entries(KIND_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </select>
+        </label>
+        <label className="zq-field">
+          <span>{splunk ? 'HTTP Event Collector address' : 'Webhook URL'}</span>
+          <input
+            className="form-input" type="url" autoComplete="off" required={!editing} maxLength={2048}
+            placeholder={editing ? `Leave empty to keep ${editing.url_hint}` : splunk ? 'https://splunk.example.com:8088' : 'https://siem.example.com/zelqora'}
+            value={form.url} onChange={(e) => set({ url: e.target.value })}
+          />
+        </label>
+        {splunk && (
+          <>
+            <label className="zq-field">
+              <span>Token</span>
+              <input
+                className="form-input" type="password" autoComplete="off" required={!editing} maxLength={200} placeholder={editing ? 'Leave empty to keep the current one' : ''}
+                value={form.splunk_token} onChange={(e) => set({ splunk_token: e.target.value })}
+              />
+            </label>
+            <label className="zq-field">
+              <span>Index (optional)</span>
+              <input className="form-input" maxLength={80} placeholder="The token's default index" value={form.splunk_index} onChange={(e) => set({ splunk_index: e.target.value })} />
+            </label>
+          </>
+        )}
+        {!editing && (
+          <label className="zq-field">
+            <span>Start with</span>
+            <select className="form-input" value={form.start} onChange={(e) => set({ start: e.target.value as FormValues['start'] })}>
+              <option value="now">New events only</option>
+              <option value="beginning">The whole audit log</option>
+            </select>
+          </label>
+        )}
+      </div>
+      <p className="zq-section-note">The address needs https, a public name and a trusted certificate.</p>
+      <label className="zq-check">
+        <input type="checkbox" checked={form.enabled} onChange={(e) => set({ enabled: e.target.checked })} />
+        <span>Enabled. While it is off, events wait and are sent when you turn it back on.</span>
+      </label>
+      {error && <p className="zq-form-error" role="alert">{error}</p>}
+      <div className="zq-row-wrap">
+        <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? 'Saving…' : editing ? 'Save changes' : 'Add export'}</button>
+        <button type="button" className="btn btn-secondary" onClick={onCancel} disabled={saving}>Cancel</button>
+      </div>
+    </form>
   );
 }
 
 /** Where the organization's audit events are sent: Splunk or a signed webhook. Admins only, like the page it is on. */
-export default function AuditExportsCard({ triggerToast }: AuditExportsCardProps) {
+export default function AuditExportsCard({ triggerToast }: { triggerToast?: TriggerToast }) {
   const [items, setItems] = useState<AuditExport[] | null>(null);
-  const [loadError, setLoadError] = useState('');
-  const [editing, setEditing] = useState<AuditExport | null>(null); // the export being changed; null while adding one
-  const [form, setForm] = useState<FormValues | null>(null);
-  const [formError, setFormError] = useState('');
+  const [error, setError] = useState('');
+  const [open, setOpen] = useState<AuditExport | 'new' | null>(null);
   const [busy, setBusy] = useState('');
-  const [confirmDelete, setConfirmDelete] = useState('');
-  const [issuedSecret, setIssuedSecret] = useState('');
-  const [copied, setCopied] = useState(false);
+  const [secret, setSecret] = useState('');
 
   const load = useCallback(async () => {
     try {
-      const data = await call<{ exports?: AuditExport[] }>('', 'Could not load the audit exports.');
-      setItems(data.exports ?? []);
-      setLoadError('');
+      setItems((await getJson<{ exports?: AuditExport[] }>(BASE)).exports ?? []);
+      setError('');
     } catch (err) {
-      setLoadError(messageOf(err));
+      setError(messageOf(err));
     }
   }, []);
-
   useEffect(() => {
     load();
     const timer = setInterval(load, REFRESH_MS);
     return () => clearInterval(timer);
   }, [load]);
 
-  const set = (changes: Partial<FormValues>) => setForm((f) => f && { ...f, ...changes });
-
-  const open = (item: AuditExport | null) => {
-    setEditing(item);
-    setForm(item ? { ...EMPTY_FORM, name: item.name, kind: item.kind, splunk_index: item.splunk_index ?? '', enabled: item.enabled } : EMPTY_FORM);
-    setFormError('');
-    setIssuedSecret('');
+  const { sort, onSort, page } = useLocalTable(items, SORT_BY, { key: 'name', desc: false }, 20);
+  const show = (item: AuditExport | 'new') => {
+    setSecret('');
+    setOpen(item);
   };
 
-  const save = async (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    if (!form) return;
-    const { kind, start, url, splunk_token, splunk_index, ...common } = form;
-    const body = {
-      ...common,
-      ...(url.trim() && { url }),
-      ...(kind === 'splunk' && { splunk_index, ...(splunk_token.trim() && { splunk_token }) }),
-      ...(!editing && { kind, start }),
-    };
-    setBusy('save');
-    setFormError('');
-    try {
-      const saved = await call<AuditExport & { signing_secret?: string }>(editing ? `/${editing.id}` : '', 'Could not save the audit export.', {
-        method: editing ? 'PUT' : 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-      setIssuedSecret(saved.signing_secret ?? '');
-      setCopied(false);
-      setForm(null);
-      load();
-    } catch (err) {
-      setFormError(messageOf(err));
-    } finally {
-      setBusy('');
-    }
-  };
-
-  const test = async (item: AuditExport) => {
+  const run = async (item: AuditExport, action: () => Promise<void>) => {
     setBusy(item.id);
     try {
-      const result = await call<{ delivered: boolean; error: string | null }>(`/${item.id}/test`, 'Could not send the test event.', { method: 'POST' });
-      if (result.delivered) triggerToast?.(`"${item.name}" accepted the test event.`, 'success');
-      else triggerToast?.(`The test event to "${item.name}" failed: ${result.error}`, 'error');
+      await action();
       load();
     } catch (err) {
       triggerToast?.(messageOf(err), 'error');
@@ -140,190 +180,56 @@ export default function AuditExportsCard({ triggerToast }: AuditExportsCardProps
       setBusy('');
     }
   };
+  const test = (item: AuditExport) => run(item, async () => {
+    const result = await request<{ delivered: boolean; error: string | null }>(`${BASE}/${item.id}/test`, 'Could not send the test event.', 'POST');
+    if (result.delivered) triggerToast?.(`"${item.name}" accepted the test event.`, 'success');
+    else triggerToast?.(`The test event to "${item.name}" failed: ${result.error}`, 'error');
+  });
+  const remove = (item: AuditExport) => run(item, async () => {
+    await request(`${BASE}/${item.id}`, 'Could not delete the audit export.', 'DELETE');
+    triggerToast?.(`Audit export "${item.name}" deleted.`, 'info');
+    setOpen((o) => (o !== 'new' && o?.id === item.id ? null : o));
+  });
 
-  const remove = async (item: AuditExport) => {
-    setBusy(item.id);
-    try {
-      await call(`/${item.id}`, 'Could not delete the audit export.', { method: 'DELETE' });
-      triggerToast?.(`Audit export "${item.name}" deleted.`, 'info');
-      load();
-    } catch (err) {
-      triggerToast?.(messageOf(err), 'error');
-    } finally {
-      setBusy('');
-      setConfirmDelete('');
-    }
-  };
-
-  const copySecret = () => {
-    navigator.clipboard?.writeText(issuedSecret).then(() => setCopied(true)).catch(() => setCopied(false));
-  };
-
-  const splunk = form?.kind === 'splunk';
+  const columns: Column<AuditExport>[] = [
+    { key: 'name', title: 'Name', sort: 'asc', cell: (i) => i.name },
+    { key: 'to', title: 'Sends to', cell: (i) => <div>{KIND_LABELS[i.kind]}<div className="zq-inc-muted">{i.url_hint}{i.splunk_index && `, index ${i.splunk_index}`}</div></div> },
+    { key: 'status', title: 'Status', cell: (i) => <Status item={i} /> },
+    { key: 'sent', title: 'Last sent', sort: 'desc', className: 'zq-table-short', cell: (i) => (i.last_success_at ? formatTime(i.last_success_at) : 'Nothing sent yet') },
+    {
+      key: 'actions', title: 'Actions', cell: (i) => (
+        <div className="zq-row-actions">
+          <button type="button" className="btn btn-secondary zq-btn-sm" onClick={() => test(i)} disabled={busy === i.id} aria-label={`Send test event to ${i.name}`}><Send size={12} aria-hidden="true" /> Send test event</button>
+          <button type="button" className="btn btn-secondary zq-btn-sm" onClick={() => show(i)} aria-label={`Edit ${i.name}`}><Pencil size={12} aria-hidden="true" /> Edit</button>
+          <ConfirmButton action="Delete" name={i.name} onConfirm={() => remove(i)} disabled={busy === i.id} />
+        </div>
+      ),
+    },
+  ];
 
   return (
-    <section className="zq-alertdest zq-auditexport" aria-labelledby="zq-auditexport-title">
-      <div className="zq-alertdest-head">
-        <div>
-          <h3 id="zq-auditexport-title" className="zq-alertdest-title">
-            <Send size={18} aria-hidden="true" />
-            Send to your security tools
-          </h3>
-          <p className="zq-alertdest-sub">
-            Sends every audit event to Splunk or a signed webhook, in order, within about 15 seconds. If the receiver is down, events wait and
-            are sent when it is back.
-          </p>
-        </div>
-        {!form && (
-          <button type="button" className="btn btn-secondary" onClick={() => open(null)}>
-            <Plus size={15} aria-hidden="true" />
-            <span>Add export</span>
-          </button>
-        )}
-      </div>
-
-      {issuedSecret && (
-        <div className="zq-alertdest-secret" role="status">
-          <div className="zq-alertdest-secret-title">Signing secret. Copy it now: it won&apos;t be shown again.</div>
-          <div className="zq-code-row">
-            <code data-testid="audit-export-secret">{issuedSecret}</code>
-            <button type="button" className="btn btn-secondary zq-alertdest-btn-sm" onClick={copySecret}>
-              {copied ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
-              <span>{copied ? 'Copied' : 'Copy'}</span>
-            </button>
-          </div>
-          <p className="zq-alertdest-muted">
-            Check <code>X-Zelqora-Signature: sha256=…</code> on each request: an HMAC-SHA256 of <code>&lt;X-Zelqora-Timestamp&gt;.&lt;body&gt;</code> with
-            this secret.
-          </p>
-          <button type="button" className="btn btn-secondary zq-alertdest-btn-sm" onClick={() => setIssuedSecret('')}>
-            Done
-          </button>
-        </div>
+    <FleetTable
+      title="Send to your security tools" name="audit exports" clusters={NONE} list={{ ...page, error, reload: load }} columns={columns} rowKey={(i) => i.id} sort={sort} onSort={onSort}
+      note="Sends every audit entry to Splunk or a signed webhook, in order, within about 15 seconds. If the receiver is down, entries wait and are sent when it is back."
+      empty="The audit log isn’t sent anywhere yet."
+      above={(
+        <>
+          {secret && (
+            <OneTimeSecret title="Signing secret" value={secret} testId="audit-export-secret" onDone={() => setSecret('')}>
+              Check <code>X-Zelqora-Signature: sha256=…</code> on each request: an HMAC-SHA256 of <code>&lt;X-Zelqora-Timestamp&gt;.&lt;body&gt;</code> with
+              this secret.
+            </OneTimeSecret>
+          )}
+          {open && (
+            <ExportForm
+              key={open === 'new' ? 'new' : open.id} editing={open === 'new' ? null : open}
+              onSaved={(value) => { setSecret(value || ''); setOpen(null); load(); }} onCancel={() => setOpen(null)}
+            />
+          )}
+        </>
       )}
-
-      {form && (
-        <form className="zq-alertdest-form" onSubmit={save} aria-label={editing ? `Edit ${editing.name}` : 'New audit export'}>
-          <div className="zq-alertdest-grid">
-            <div>
-              <label className="form-label" htmlFor="auditexport-name">Name</label>
-              <input
-                id="auditexport-name" className="form-input" required maxLength={80} placeholder="e.g. Security team Splunk"
-                value={form.name} onChange={(e) => set({ name: e.target.value })}
-              />
-            </div>
-            <div>
-              <label className="form-label" htmlFor="auditexport-kind">Send to</label>
-              <select
-                id="auditexport-kind" className="form-input" disabled={editing !== null}
-                value={form.kind} onChange={(e) => set({ kind: e.target.value as Kind })}
-              >
-                {Object.entries(KIND_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-              </select>
-            </div>
-            <div className="zq-alertdest-wide">
-              <label className="form-label" htmlFor="auditexport-url">{splunk ? 'HTTP Event Collector address' : 'Webhook URL'}</label>
-              <input
-                id="auditexport-url" className="form-input" type="url" autoComplete="off" required={!editing} maxLength={2048}
-                placeholder={editing ? `Leave empty to keep ${editing.url_hint}` : splunk ? 'https://splunk.example.com:8088' : 'https://siem.example.com/zelqora'}
-                value={form.url} onChange={(e) => set({ url: e.target.value })}
-              />
-              <p className="zq-alertdest-muted">Needs https, a public address and a trusted certificate.</p>
-            </div>
-            {splunk && (
-              <>
-                <div>
-                  <label className="form-label" htmlFor="auditexport-token">Token</label>
-                  <input
-                    id="auditexport-token" className="form-input" type="password" autoComplete="off" required={!editing} maxLength={200}
-                    placeholder={editing ? 'Leave empty to keep the current one' : ''}
-                    value={form.splunk_token} onChange={(e) => set({ splunk_token: e.target.value })}
-                  />
-                </div>
-                <div>
-                  <label className="form-label" htmlFor="auditexport-index">Index (optional)</label>
-                  <input
-                    id="auditexport-index" className="form-input" maxLength={80} placeholder="The token's default index"
-                    value={form.splunk_index} onChange={(e) => set({ splunk_index: e.target.value })}
-                  />
-                </div>
-              </>
-            )}
-            {!editing && (
-              <div>
-                <label className="form-label" htmlFor="auditexport-start">Start with</label>
-                <select
-                  id="auditexport-start" className="form-input"
-                  value={form.start} onChange={(e) => set({ start: e.target.value as FormValues['start'] })}
-                >
-                  <option value="now">New events only</option>
-                  <option value="beginning">The whole audit log</option>
-                </select>
-              </div>
-            )}
-          </div>
-          <label className="zq-alertdest-check">
-            <input type="checkbox" checked={form.enabled} onChange={(e) => set({ enabled: e.target.checked })} />
-            Enabled. While it is off, events wait and are sent when you turn it back on.
-          </label>
-          {formError && <p className="zq-alertdest-bad" role="alert">{formError}</p>}
-          <div className="zq-alertdest-actions">
-            <button type="submit" className="btn btn-primary" disabled={busy === 'save'}>
-              {busy === 'save' ? 'Saving…' : editing ? 'Save changes' : 'Add export'}
-            </button>
-            <button type="button" className="btn btn-secondary" onClick={() => setForm(null)} disabled={busy === 'save'}>Cancel</button>
-          </div>
-        </form>
-      )}
-
-      {loadError && <p className="zq-alertdest-bad" role="alert">{loadError}</p>}
-
-      {items !== null && items.length > 0 && (
-        <div className="zq-table-shell">
-          <table className="data-table zq-alertdest-table">
-            <thead>
-              <tr><th>Name</th><th>Sends to</th><th>Status</th><th>Actions</th></tr>
-            </thead>
-            <tbody>
-              {items.map((item) => (
-                <tr key={item.id} data-testid={`audit-export-${item.id}`}>
-                  <td><strong>{item.name}</strong></td>
-                  <td>
-                    {KIND_LABELS[item.kind]}
-                    <div className="zq-alertdest-muted">{item.url_hint}{item.splunk_index && `, index ${item.splunk_index}`}</div>
-                  </td>
-                  <td><Status item={item} /></td>
-                  <td>
-                    <div className="zq-alertdest-actions">
-                      <button type="button" className="btn btn-secondary zq-alertdest-btn-sm" onClick={() => test(item)} disabled={busy === item.id}>
-                        <Send size={12} aria-hidden="true" />
-                        <span>Send test event</span>
-                      </button>
-                      <button type="button" className="btn btn-secondary zq-alertdest-btn-sm" onClick={() => open(item)}>
-                        <Pencil size={12} aria-hidden="true" />
-                        <span>Edit</span>
-                      </button>
-                      {confirmDelete === item.id ? (
-                        <>
-                          <button type="button" className="btn btn-secondary zq-alertdest-btn-sm zq-alertdest-danger" onClick={() => remove(item)} disabled={busy === item.id}>
-                            Confirm delete
-                          </button>
-                          <button type="button" className="btn btn-secondary zq-alertdest-btn-sm" onClick={() => setConfirmDelete('')}>Keep</button>
-                        </>
-                      ) : (
-                        <button type="button" className="btn btn-secondary zq-alertdest-btn-sm zq-alertdest-danger" onClick={() => setConfirmDelete(item.id)}>
-                          <Trash2 size={12} aria-hidden="true" />
-                          <span>Delete</span>
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </section>
+    >
+      {!open && <button type="button" className="btn btn-secondary" onClick={() => show('new')}><Plus size={15} aria-hidden="true" /> Add export</button>}
+    </FleetTable>
   );
 }

@@ -28,7 +28,7 @@ export default function CopyValue({ label, value }: { label: string; value: stri
         <div className="zq-saml-sp-label">{label}</div>
         <code className="zq-saml-sp-value">{value}</code>
       </div>
-      <CopyButton label={label} value={value} className="zq-saml-copy" />
+      <CopyButton label={label} value={value} className="zq-btn-sm" />
     </div>
   );
 }

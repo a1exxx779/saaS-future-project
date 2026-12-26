@@ -83,7 +83,7 @@ export default function CopilotFixCard({ code, decision, onDecide, clusters, kno
     <div className="zq-chat-command">
       <div className="zq-chat-command-head">
         <span>Command</span>
-        <button type="button" className="btn btn-secondary zq-inc-btn-sm" onClick={copy}>
+        <button type="button" className="btn btn-secondary zq-btn-sm" onClick={copy}>
           {copied ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />} {copied ? 'Copied' : 'Copy'}
         </button>
       </div>

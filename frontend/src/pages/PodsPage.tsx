@@ -47,7 +47,7 @@ export default function PodsPage({ clusters, searchQuery, setSearchQuery, setSel
     { key: 'restarts', title: 'Restarts', sort: 'desc', cell: ofPod((p) => p.restart_count ?? 0) },
     {
       key: 'command', title: 'Look into it', cell: ofPod((p) => (
-        <CopyButton label={`the command for ${p.pod_name}`} value={`kubectl describe pod ${p.pod_name} -n ${p.namespace}`} text="kubectl describe" className="zq-inc-btn-sm zq-table-fix" />
+        <CopyButton label={`the command for ${p.pod_name}`} value={`kubectl describe pod ${p.pod_name} -n ${p.namespace}`} text="kubectl describe" className="zq-btn-sm zq-table-fix" />
       )),
     },
   ];
