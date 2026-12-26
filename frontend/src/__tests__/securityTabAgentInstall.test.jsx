@@ -44,7 +44,7 @@ function server({ rotateStatus = 200 } = {}) {
 
 async function openSecurityTab() {
   render(<ClusterDetailModal cluster={KUBECONFIG_CLUSTER} onClose={vi.fn()} />);
-  fireEvent.click(screen.getByRole('button', { name: /Security & Agent Token/i }));
+  fireEvent.click(screen.getByRole('button', { name: 'Agent and token' }));
   return screen.findByTestId('security-agent-install');
 }
 
@@ -76,14 +76,14 @@ describe('Security tab: installing the agent for an existing cluster', () => {
   it('says why a rotation failed instead of doing nothing', async () => {
     server({ rotateStatus: 403 });
     await openSecurityTab();
-    fireEvent.click(screen.getByRole('button', { name: /Rotate Token/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Replace the token' }));
     expect(await screen.findByTestId('rotate-token-error')).toHaveTextContent(/Only an admin can rotate the agent token/);
   });
 
   it('shows the new token once an admin rotates it', async () => {
     server();
     await openSecurityTab();
-    fireEvent.click(screen.getByRole('button', { name: /Rotate Token/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Replace the token' }));
     expect(await screen.findByText('zq_live_new_secret')).toBeInTheDocument();
     expect(screen.queryByTestId('rotate-token-error')).not.toBeInTheDocument();
   });

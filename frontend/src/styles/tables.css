@@ -115,6 +115,7 @@
   text-align: left;
   overflow-wrap: anywhere;
   cursor: pointer;
+  min-height: 24px;
 }
 
 .zq-table-open:hover {

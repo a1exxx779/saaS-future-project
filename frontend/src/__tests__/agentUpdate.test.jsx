@@ -36,8 +36,7 @@ describe('out-of-date agent notice', () => {
   );
 
   it('shows the version state next to the agent version, and Unknown instead of a made-up version', () => {
-    const props = { tokenInfo: null, rotatingToken: false, handleRotateToken: () => {}, freshToken: null,
-      copiedToken: false, setCopiedToken: () => {}, copiedCmd: false, handleCopyCmd: () => {} };
+    const props = { tokenInfo: null, rotatingToken: false, handleRotateToken: () => {}, freshToken: null };
     const { rerender } = render(
       <ClusterSecurityTab {...props} cluster={{ name: 'c', agent_version: '1.2.0', agent_update: update() }} />,
     );

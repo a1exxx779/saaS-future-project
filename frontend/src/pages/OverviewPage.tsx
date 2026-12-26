@@ -44,28 +44,29 @@ export default function OverviewPage({
           <button type="button" className="btn btn-secondary" onClick={onRetry}>Try again</button>
         </div>
       )}
-      {!known ? !loadError && <p className="zq-section-note" role="status">Loading the clusters…</p>
-        : clusters.length === 0 ? <FirstSteps user={user} onConnectCluster={onConnectCluster} onAddDemo={onAddDemo} onOpenDocs={onOpenDocs} />
-          : (
-            <>
-              {onlyDemo && (
-                <div className="zq-demo-note zq-demo-bar">
-                  <span>This is a demo: everything in it is made up.</span>
-                  {canConnectClusters(user) && <button type="button" className="btn btn-secondary" onClick={onConnectCluster}>Connect a real cluster</button>}
-                </div>
-              )}
-              <AttentionPanel
-                clusters={filteredClusters}
-                clusterCount={clusters.length}
-                searchQuery={searchQuery}
-                userEmail={user.email}
-                onOpenCluster={setSelectedCluster}
-              />
+      {known && clusters.length === 0
+        ? <FirstSteps user={user} onConnectCluster={onConnectCluster} onAddDemo={onAddDemo} onOpenDocs={onOpenDocs} />
+        : (known || !loadError) && (
+          <>
+            {onlyDemo && (
+              <div className="zq-demo-note zq-demo-bar">
+                <span>This is a demo: everything in it is made up.</span>
+                {canConnectClusters(user) && <button type="button" className="btn btn-secondary" onClick={onConnectCluster}>Connect a real cluster</button>}
+              </div>
+            )}
+            <AttentionPanel
+              clusters={filteredClusters}
+              clusterCount={known ? clusters.length : null}
+              searchQuery={searchQuery}
+              userEmail={user.email}
+              onOpenCluster={setSelectedCluster}
+            >
               <FleetSummaryBanner clusters={clusters} onNavigate={onNavigate} />
               <ClusterStates clusters={filteredClusters} searchQuery={searchQuery} onOpenCluster={setSelectedCluster} />
               <HealthMatrix clusterCount={clusters.length} />
-            </>
-          )}
+            </AttentionPanel>
+          </>
+        )}
     </div>
   );
 }

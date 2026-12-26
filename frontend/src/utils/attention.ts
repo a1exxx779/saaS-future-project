@@ -45,7 +45,7 @@ export interface AttentionSources {
 export const isSilentAgent = (pod: Pick<FleetFailingPod, 'namespace' | 'pod_name'>) =>
   pod.namespace === 'zelqora-agent' && pod.pod_name === 'outbound-daemon';
 
-const CRITICAL_PODS = ['CrashLoopBackOff', 'OOMKilled']; // as the server decides an incident's severity
+export const CRITICAL_PODS = ['CrashLoopBackOff', 'OOMKilled']; // as the server decides an incident's severity
 
 type InPod = { cluster_id: string; namespace?: string | null; pod_name?: string | null };
 const podKey = (x: InPod) => `${x.cluster_id}|${x.namespace || 'default'}|${x.pod_name || ''}`;

@@ -48,8 +48,6 @@ const tabProps = {
   setWorkloadView: vi.fn(),
   workloadSearch: '',
   setWorkloadSearch: vi.fn(),
-  copiedCmd: null,
-  handleCopyCmd: vi.fn(),
 };
 
 afterEach(() => {
@@ -124,10 +122,6 @@ describe('results say what really happened', () => {
     setAiScanResult: vi.fn(),
     fetchRemediationStatus: vi.fn(),
     setHealingResult: vi.fn(),
-    copiedFix: false,
-    handleCopyFix: vi.fn(),
-    showRawStderr: false,
-    setShowRawStderr: vi.fn(),
   };
 
   it('shows an unconfirmed fix as unconfirmed, with the reason', () => {

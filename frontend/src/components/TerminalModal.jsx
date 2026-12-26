@@ -1,16 +1,25 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { apiFetch } from '../api/client';
-import { X, Copy, Check, Trash2, ArrowUpRight } from 'lucide-react';
+import { X, Copy, Check, Trash2 } from 'lucide-react';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 import { soundFx } from '../utils/audioFx';
+import { copyText } from '../utils/clipboard';
 import { paletteColor, paletteRgba } from '../utils/palette';
 import Modal from './Modal';
+import StateBadge from './StateBadge';
+import '../styles/dialogs.css';
+
+const CONNECTION = {
+  connected: ['healthy', 'Connected'],
+  connecting: ['offline', 'Connecting…'],
+  disconnected: ['critical', 'Disconnected'],
+};
 
 export default function TerminalModal({ onClose }) {
   const [wsStatus, setWsStatus] = useState('connecting'); // 'connected', 'connecting', 'disconnected'
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState('');
 
   const wsRef = useRef(null);
   const xtermContainerRef = useRef(null);
@@ -216,16 +225,15 @@ export default function TerminalModal({ onClose }) {
     }
   };
 
-  const copyTerminalOutput = () => {
+  const copyTerminalOutput = async () => {
     soundFx.playClick();
-    if (xtermInstanceRef.current) {
-      xtermInstanceRef.current.selectAll();
-      const selected = xtermInstanceRef.current.getSelection();
-      navigator.clipboard.writeText(selected || 'ZELQORA Terminal Buffer');
-      xtermInstanceRef.current.clearSelection();
-    }
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    const term = xtermInstanceRef.current;
+    if (!term) return;
+    term.selectAll();
+    const output = term.getSelection();
+    term.clearSelection();
+    setCopied((await copyText(output)) ? 'Copied' : 'Couldn’t copy');
+    setTimeout(() => setCopied(''), 2000);
   };
 
   const quickPills = [
@@ -238,149 +246,54 @@ export default function TerminalModal({ onClose }) {
     'help'
   ];
 
+  const [health, connection] = CONNECTION[wsStatus];
+
   return (
     <Modal
       onClose={onClose}
       maxWidth="980px"
       ariaLabel="Terminal"
       showCloseButton={false}
-      contentStyle={{
-        height: '620px',
-        display: 'flex',
-        flexDirection: 'column',
-        background: 'var(--color-ink-950)',
-        border: '1px solid rgba(var(--rgb-violet-500), 0.5)',
-        padding: '0',
-        overflow: 'hidden'
-      }}
+      contentClassName="modal-content zq-terminal"
     >
-        {/* Top Header Bar */}
-        <div style={{
-          background: 'var(--color-ink-750)',
-          padding: '12px 18px',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          borderBottom: '1px solid var(--border-color)',
-          flexWrap: 'wrap',
-          gap: '10px'
-        }}>
-          {/* Left: Window Controls & Title */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <div style={{ display: 'flex', gap: '6px' }}>
-              <div style={{ width: '11px', height: '11px', borderRadius: '50%', background: 'var(--color-red-500)' }} />
-              <div style={{ width: '11px', height: '11px', borderRadius: '50%', background: 'var(--color-amber-500)' }} />
-              <div style={{ width: '11px', height: '11px', borderRadius: '50%', background: 'var(--color-emerald-500)' }} />
-            </div>
-            <span style={{ fontSize: 'var(--text-sm)', fontFamily: 'var(--font-mono)', color: 'var(--color-emerald-200)', fontWeight: 700, marginLeft: '6px' }}>
-              Terminal
-            </span>
-          </div>
-
-          {/* Center: console WebSocket status */}
-          <div style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            background: 'rgba(var(--rgb-black), 0.4)',
-            padding: '4px 12px',
-            borderRadius: 'var(--radius-lg)',
-            border: '1px solid rgba(var(--rgb-white), 0.08)',
-            fontSize: 'var(--text-2xs)'
-          }}>
-            <div style={{
-              width: '8px',
-              height: '8px',
-              borderRadius: '50%',
-              background: wsStatus === 'connected' ? 'var(--color-emerald-500)' : (wsStatus === 'connecting' ? 'var(--color-amber-500)' : 'var(--color-red-500)'),
-              boxShadow: wsStatus === 'connected' ? '0 0 8px var(--color-emerald-500)' : 'none',
-              animation: wsStatus === 'connecting' ? 'pulse 1s infinite' : 'none'
-            }} />
-            <span style={{ color: wsStatus === 'connected' ? 'var(--color-emerald-200)' : (wsStatus === 'connecting' ? 'var(--color-amber-200)' : 'var(--color-red-300)'), fontWeight: 600 }}>
-              {wsStatus === 'connected' ? 'Connected' : (wsStatus === 'connecting' ? 'Connecting…' : 'Disconnected')}
-            </span>
-          </div>
-
-          {/* Right: Actions */}
-          <div className="zq-row">
-            <button
-              className="btn btn-secondary"
-              onClick={copyTerminalOutput}
-              style={{ padding: '4px 10px', fontSize: 'var(--text-2xs)', display: 'flex', alignItems: 'center', gap: '5px' }}
-              title="Copy the output"
-            >
-              {copied ? <Check size={12} color="var(--color-emerald-400)" /> : <Copy size={12} />}
-              <span>{copied ? 'Copied' : 'Copy'}</span>
-            </button>
-            <button
-              className="btn btn-secondary"
-              onClick={() => {
-                if (xtermInstanceRef.current) {
-                  xtermInstanceRef.current.clear();
-                }
-              }}
-              style={{ padding: '4px 8px', fontSize: 'var(--text-2xs)' }}
-              title="Clear the terminal" aria-label="Clear the terminal"
-            >
-              <Trash2 size={13} />
-            </button>
-            <button type="button" className="close-btn" onClick={onClose} aria-label="Close terminal"><X size={16} /></button>
-          </div>
-        </div>
-
-        {/* Commands to start with */}
-        <div className="zq-shell-commands">
-          <span>Commands:</span>
-          {quickPills.map((pill) => (
-            <button
-              key={pill}
-              onClick={() => handleQuickCommand(pill)}
-              disabled={wsStatus !== 'connected'}
-              style={{
-                background: 'rgba(var(--rgb-violet-500), 0.12)',
-                border: '1px solid rgba(var(--rgb-violet-500), 0.3)',
-                color: 'var(--color-purple-400)',
-                padding: '3px 10px',
-                borderRadius: 'var(--radius-sm)',
-                fontSize: 'var(--text-2xs)',
-                fontFamily: 'var(--font-mono)',
-                cursor: wsStatus === 'connected' ? 'pointer' : 'not-allowed',
-                whiteSpace: 'nowrap',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '5px',
-                opacity: wsStatus === 'connected' ? 1 : 0.8,
-                transition: 'all 0.15s ease'
-              }}
-            >
-              <span>{pill}</span>
-              <ArrowUpRight size={11} />
-            </button>
-          ))}
-        </div>
-
-        {/* xterm.js console canvas container */}
-        <div 
-          style={{
-            flex: 1,
-            padding: '12px 16px',
-            background: 'var(--color-ink-950)',
-            overflow: 'hidden',
-            display: 'flex',
-            flexDirection: 'column'
-          }}
-          onClick={() => xtermInstanceRef.current && xtermInstanceRef.current.focus()}
+      <div className="zq-terminal-head">
+        <h2>Terminal</h2>
+        <span role="status"><StateBadge health={health}>{connection}</StateBadge></span>
+        <button type="button" className="btn btn-secondary zq-btn-sm" onClick={copyTerminalOutput} title="Copy the output">
+          {copied === 'Copied' ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+          <span>{copied || 'Copy'}</span>
+        </button>
+        <button
+          type="button"
+          className="btn btn-secondary zq-btn-sm"
+          onClick={() => xtermInstanceRef.current?.clear()}
+          title="Clear the terminal"
+          aria-label="Clear the terminal"
         >
-          <div 
-            ref={xtermContainerRef} 
-            style={{ 
-              flex: 1, 
-              width: '100%', 
-              height: '100%',
-              overflow: 'hidden'
-            }} 
-          />
-        </div>
+          <Trash2 size={14} aria-hidden="true" />
+        </button>
+        <button type="button" className="close-btn" onClick={onClose} aria-label="Close terminal"><X size={20} /></button>
+      </div>
+
+      {/* Commands to start with */}
+      <div className="zq-shell-commands">
+        <span>Commands:</span>
+        {quickPills.map((pill) => (
+          <button
+            key={pill}
+            type="button"
+            className="btn btn-secondary zq-btn-sm"
+            onClick={() => handleQuickCommand(pill)}
+            disabled={wsStatus !== 'connected'}
+          >
+            {pill}
+          </button>
+        ))}
+      </div>
+
+      <div className="zq-terminal-screen" onClick={() => xtermInstanceRef.current && xtermInstanceRef.current.focus()}>
+        <div ref={xtermContainerRef} />
+      </div>
     </Modal>
   );
 }

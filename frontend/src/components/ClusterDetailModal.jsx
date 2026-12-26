@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { apiFetch } from '../api/client';
 import {
-  AlertOctagon,
   Bot,
+  Box,
   Clock,
   Key,
   Layers,
@@ -12,9 +12,12 @@ import {
   Zap,
 } from 'lucide-react';
 import Modal from './Modal';
+import StateBadge from './StateBadge';
+import { useNow } from '../hooks/useNow';
 import { classifyRemediationAction, confirmPlannedFix, firstFixableIssue } from '../utils/remediationClassifier';
 import { isRemediationInFlight, REMEDIATION_UPDATE_EVENT } from '../utils/remediationStatus';
-import { clusterHealth } from '../utils/clusterHealth';
+import { clusterRow } from '../utils/clusterRows';
+import { timeAgo } from '../utils/clusterState';
 import { ClusterDetailBanners } from './cluster-detail/ClusterDetailBanners';
 import { ClusterIssuesTab } from './cluster-detail/ClusterIssuesTab';
 import {
@@ -23,30 +26,23 @@ import {
   ClusterNodesTab,
   ClusterSecurityTab,
 } from './cluster-detail/ClusterDetailTabs';
+import '../styles/dialogs.css';
 
 // 3 s apart: 5 minutes, longer than the agent needs to verify a fix and report back.
 const TRACK_FIX_MAX_POLLS = 100;
 
-function safeCopyToClipboard(text) {
-  if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-    navigator.clipboard.writeText(text).catch(() => {});
-    return;
-  }
-  if (typeof document !== 'undefined') {
-    try {
-      const textarea = document.createElement('textarea');
-      textarea.value = text;
-      textarea.setAttribute('readonly', '');
-      textarea.style.position = 'fixed';
-      textarea.style.opacity = '0';
-      document.body.appendChild(textarea);
-      textarea.select();
-      document.execCommand('copy');
-      textarea.remove();
-    } catch {
-      // Ignore fallback copy failures in restricted environments
-    }
-  }
+const TABS = [
+  { id: 'issues', label: 'Pods', Icon: Box },
+  { id: 'events', label: 'History', Icon: Clock },
+  { id: 'nodes', label: 'Nodes', Icon: Server },
+  { id: 'namespaces', label: 'Namespaces', Icon: Layers },
+  { id: 'security', label: 'Agent and token', Icon: Key },
+];
+
+/** When what is shown was reported. */
+function reportAge(cluster, lastReport, now) {
+  if (cluster.is_mock) return 'Demo data';
+  return lastReport === null ? 'No report yet' : `Last report ${timeAgo(lastReport, now)}`;
 }
 
 /**
@@ -68,21 +64,19 @@ export default function ClusterDetailModal({
   const [activeTab, setActiveTab] = useState('issues');
   const [workloadView, setWorkloadView] = useState('failing');
   const [workloadSearch, setWorkloadSearch] = useState('');
-  const [copiedCmd, setCopiedCmd] = useState(null);
   const [healingResult, setHealingResult] = useState(null);
   const [healingLoading, setHealingLoading] = useState(false);
   const [aiScanLoading, setAiScanLoading] = useState(false);
   const [aiScanResult, setAiScanResult] = useState(null);
   const [remediationHistory, setRemediationHistory] = useState([]);
-  const [showRawStderr, setShowRawStderr] = useState(false);
-  const [copiedFix, setCopiedFix] = useState(false);
-  const [events, setEvents] = useState([]);
+  const [events, setEvents] = useState(null);
+  const [eventsFailed, setEventsFailed] = useState(false);
   const [tokenInfo, setTokenInfo] = useState(null);
   const [rotatingToken, setRotatingToken] = useState(false);
   const [freshToken, setFreshToken] = useState(null);
   // Why the last rotation failed (only admins may rotate), shown instead of nothing happening.
   const [rotateError, setRotateError] = useState(null);
-  const [copiedToken, setCopiedToken] = useState(false);
+  const now = useNow();
 
   const [trackedActionId, setTrackedActionId] = useState(null);
 
@@ -137,20 +131,19 @@ export default function ClusterDetailModal({
     setRemediationHistory([]);
     setAiScanResult(null);
     setHealingResult(null);
-    setShowRawStderr(false);
     setWorkloadSearch('');
+    setEvents(null);
+    setEventsFailed(false);
 
     apiFetch(`/api/v1/clusters/${encodeURIComponent(clusterId)}/events`)
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (!cancelled) {
-          setEvents(Array.isArray(data) ? data : []);
-        }
+        if (cancelled) return;
+        if (Array.isArray(data)) setEvents(data);
+        else setEventsFailed(true);
       })
       .catch(() => {
-        if (!cancelled) {
-          setEvents([]);
-        }
+        if (!cancelled) setEventsFailed(true);
       });
     fetchTokenInfo(isCancelled);
     fetchRemediationStatus(isCancelled);
@@ -221,7 +214,7 @@ export default function ClusterDetailModal({
   };
 
   const handleRotateToken = async () => {
-    if (!window.confirm(`Rotate agent authentication token for '${cluster.name}'? Active push agents will need the new token.`)) {
+    if (!window.confirm(`Replace the agent token of '${cluster.name}'? Its agent stops reporting until it has the new one.`)) {
       return;
     }
     setRotatingToken(true);
@@ -244,18 +237,6 @@ export default function ClusterDetailModal({
     } finally {
       setRotatingToken(false);
     }
-  };
-
-  const handleCopyCmd = (cmd, idx) => {
-    safeCopyToClipboard(cmd);
-    setCopiedCmd(idx);
-    setTimeout(() => setCopiedCmd(null), 3000);
-  };
-
-  const handleCopyFix = (cmd) => {
-    safeCopyToClipboard(cmd);
-    setCopiedFix(true);
-    setTimeout(() => setCopiedFix(false), 3000);
   };
 
   const handleSelfHeal = async (podName, namespace, action) => {
@@ -294,12 +275,9 @@ export default function ClusterDetailModal({
     }
   };
 
-  const statusColor = {
-    healthy: 'var(--status-healthy)',
-    warning: 'var(--status-warning)',
-    critical: 'var(--status-critical)',
-    offline: 'var(--text-secondary)',
-  }[clusterHealth(cluster)];
+  const { health, label, lastReport } = clusterRow(cluster);
+  const busy = aiScanLoading || healingLoading;
+  const tabCount = { nodes: cluster.total_nodes, namespaces: detailLoaded ? (cluster.namespaces || []).length : null };
 
   return (
     <Modal
@@ -308,33 +286,25 @@ export default function ClusterDetailModal({
       ariaLabelledBy="cluster-detail-modal-title"
       headerContent={(
         <div>
-          <h2 id="cluster-detail-modal-title" style={{ fontSize: 'var(--text-xl)' }}>
-            {cluster.name}
-          </h2>
-          <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>
-            Provider: {cluster.provider} • ID: {clusterId} • Status:{' '}
-            <span style={{ color: statusColor, fontWeight: 600 }}>{cluster.overall_status}</span>
-          </p>
+          <h2 id="cluster-detail-modal-title">{cluster.name}</h2>
+          <div className="zq-dialog-facts">
+            <StateBadge health={health}>{label}</StateBadge>
+            <span>{reportAge(cluster, lastReport, now)}</span>
+            <span>{cluster.provider}</span>
+            <code>{clusterId}</code>
+          </div>
         </div>
       )}
       headerActions={(
         <>
           <button
             type="button"
-            className="btn btn-secondary"
+            className="btn btn-secondary zq-btn-ai"
             onClick={handleAiScanAndHeal}
-            disabled={aiScanLoading || healingLoading}
-            style={{
-              padding: '6px 14px',
-              fontSize: 'var(--text-xs)',
-              background: 'rgba(var(--rgb-violet-500), 0.25)',
-              border: '1px solid rgba(var(--rgb-violet-500), 0.5)',
-              color: 'var(--color-purple-200)',
-              cursor: aiScanLoading || healingLoading ? 'not-allowed' : 'pointer',
-            }}
+            disabled={busy}
             title="Diagnoses the failing pods and sends or proposes their fixes, as this cluster's rules allow"
           >
-            {aiScanLoading ? <RefreshCw size={14} className="spin" /> : <Bot size={14} color="var(--color-purple-400)" />}
+            {aiScanLoading ? <RefreshCw size={14} className="spin" aria-hidden="true" /> : <Bot size={14} aria-hidden="true" />}
             <span>{aiScanLoading ? 'Diagnosing…' : 'Diagnose and fix'}</span>
           </button>
 
@@ -346,11 +316,6 @@ export default function ClusterDetailModal({
               handleSelfHeal(topIssue.pod_name, topIssue.namespace || 'default', topRemediation.action);
             }}
             disabled={healingLoading || !topRemediation.automatic}
-            style={{
-              padding: '6px 14px',
-              fontSize: 'var(--text-xs)',
-              cursor: healingLoading || !topRemediation.automatic ? 'not-allowed' : 'pointer',
-            }}
             title={
               !detailLoaded
                 ? 'The failing pods are not loaded yet.'
@@ -361,32 +326,31 @@ export default function ClusterDetailModal({
                     : 'None of the failing pods has a safe automatic fix. Each issue below says what to do.'
             }
           >
-            {healingLoading ? <RefreshCw size={14} className="spin" /> : <Zap size={14} />}
+            {healingLoading ? <RefreshCw size={14} className="spin" aria-hidden="true" /> : <Zap size={14} aria-hidden="true" />}
             <span>
               {healingLoading
-                ? 'Sending fix...'
+                ? 'Sending the fix…'
                 : !detailLoaded
                   ? 'Failing pods not loaded'
                   : !hasIssues
-                  ? 'No failing pods'
-                  : topRemediation.label}
+                    ? 'No failing pods'
+                    : topRemediation.label}
             </span>
           </button>
 
           {onDeleteCluster && (
             <button
               type="button"
-              className="btn btn-secondary"
+              className="btn btn-secondary zq-btn-danger"
               onClick={() => {
                 if (window.confirm(`Disconnect and remove cluster '${cluster.name}' from your ZELQORA fleet?`)) {
                   onDeleteCluster(clusterId);
                   onClose();
                 }
               }}
-              style={{ padding: '6px 12px', fontSize: 'var(--text-xs)', color: 'var(--color-red-400)' }}
             >
-              <Trash2 size={14} />
-              <span>Disconnect Cluster</span>
+              <Trash2 size={14} aria-hidden="true" />
+              <span>Disconnect</span>
             </button>
           )}
         </>
@@ -401,10 +365,6 @@ export default function ClusterDetailModal({
         fetchRemediationStatus={fetchRemediationStatus}
         healingResult={healingResult}
         setHealingResult={setHealingResult}
-        copiedFix={copiedFix}
-        handleCopyFix={handleCopyFix}
-        showRawStderr={showRawStderr}
-        setShowRawStderr={setShowRawStderr}
         onNavigateApprovals={onNavigateApprovals}
       />
 
@@ -418,50 +378,21 @@ export default function ClusterDetailModal({
         </div>
       )}
 
-      <div className="zq-tab-bar">
-        <button
-          type="button"
-          className={`btn zq-tab-btn ${activeTab === 'issues' ? 'btn-primary' : 'btn-secondary'}`}
-          onClick={() => setActiveTab('issues')}
-        >
-          <AlertOctagon size={16} />
-          <span>Pod Issues & AI Fixes ({cluster.problematic_pods_count})</span>
-        </button>
-        <button
-          type="button"
-          className={`btn zq-tab-btn ${activeTab === 'events' ? 'btn-primary' : 'btn-secondary'}`}
-          onClick={() => setActiveTab('events')}
-        >
-          <Clock size={16} />
-          <span>K8s Warning Events Timeline</span>
-        </button>
-        <button
-          type="button"
-          className={`btn zq-tab-btn ${activeTab === 'nodes' ? 'btn-primary' : 'btn-secondary'}`}
-          onClick={() => setActiveTab('nodes')}
-        >
-          <Server size={16} />
-          <span>Nodes ({cluster.total_nodes})</span>
-        </button>
-        <button
-          type="button"
-          className={`btn zq-tab-btn ${activeTab === 'namespaces' ? 'btn-primary' : 'btn-secondary'}`}
-          onClick={() => setActiveTab('namespaces')}
-        >
-          <Layers size={16} />
-          <span>Namespaces{detailLoaded && ` (${cluster.namespaces ? cluster.namespaces.length : 0})`}</span>
-        </button>
-        <button
-          type="button"
-          className={`btn zq-tab-btn ${activeTab === 'security' ? 'btn-primary' : 'btn-secondary'}`}
-          onClick={() => {
-            setActiveTab('security');
-            fetchTokenInfo();
-          }}
-        >
-          <Key size={16} />
-          <span>Security & Agent Token</span>
-        </button>
+      <div className="zq-dialog-tabs" role="group" aria-label="About this cluster">
+        {TABS.map(({ id, label: name, Icon }) => (
+          <button
+            key={id}
+            type="button"
+            aria-pressed={activeTab === id}
+            onClick={() => {
+              setActiveTab(id);
+              if (id === 'security') fetchTokenInfo();
+            }}
+          >
+            <Icon size={16} aria-hidden="true" />
+            <span>{name}{tabCount[id] != null && ` (${tabCount[id]})`}</span>
+          </button>
+        ))}
       </div>
 
       {!detailLoaded && !detailError && ['issues', 'nodes', 'namespaces'].includes(activeTab) && (
@@ -474,12 +405,11 @@ export default function ClusterDetailModal({
           setWorkloadView={setWorkloadView}
           workloadSearch={workloadSearch}
           setWorkloadSearch={setWorkloadSearch}
-          copiedCmd={copiedCmd}
-          handleCopyCmd={handleCopyCmd}
           handleSelfHeal={handleSelfHeal}
+          healing={healingLoading}
         />
       )}
-      {activeTab === 'events' && <ClusterEventsTab events={events} />}
+      {activeTab === 'events' && <ClusterEventsTab events={events} failed={eventsFailed} />}
       {detailLoaded && activeTab === 'nodes' && <ClusterNodesTab nodes={cluster.nodes || []} />}
       {detailLoaded && activeTab === 'namespaces' && <ClusterNamespacesTab namespaces={cluster.namespaces || []} />}
       {activeTab === 'security' && (
@@ -489,10 +419,6 @@ export default function ClusterDetailModal({
           rotatingToken={rotatingToken}
           handleRotateToken={handleRotateToken}
           freshToken={freshToken}
-          copiedToken={copiedToken}
-          setCopiedToken={setCopiedToken}
-          copiedCmd={copiedCmd}
-          handleCopyCmd={handleCopyCmd}
           rotateError={rotateError}
         />
       )}

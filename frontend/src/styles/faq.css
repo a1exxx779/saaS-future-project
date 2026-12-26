@@ -154,7 +154,9 @@
   padding: 12px 14px;
   overflow-x: auto;
   color: var(--text-code);
-  font: var(--text-xs) / 1.5 var(--font-mono);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: 1.5;
 }
 
 .zq-faq-tip {

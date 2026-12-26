@@ -140,6 +140,40 @@ describe('OverviewPage', () => {
     expect(attention().getByRole('link', { name: 'Review the fix' })).toHaveAttribute('href', '/approvals');
   });
 
+  it('asks for the lists while the clusters are still loading, and only once', async () => {
+    const page = (props) => (
+      <MemoryRouter>
+        <OverviewPage user={{ email: 'me@example.com', role: 'viewer' }} filteredClusters={props.clusters} searchQuery="" loadError="" {...props} />
+      </MemoryRouter>
+    );
+    const asked = () => vi.mocked(apiFetch).mock.calls.filter(([url]) => url.startsWith('/api/v1/fleet/failing-pods')).length;
+    vi.mocked(apiFetch).mockClear();
+    const { rerender } = render(page({ clusters: [], loadedAt: null }));
+    await act(() => vi.advanceTimersByTimeAsync(10));
+    expect(screen.getByRole('status')).toHaveTextContent('Loading the clusters');
+    expect(asked()).toBe(1);
+    rerender(page({ clusters: [cluster('prod')], loadedAt: NOW }));
+    expect(attention().getByText('Nothing right now.')).toBeInTheDocument(); // at once
+    expect(asked()).toBe(1);
+    rerender(page({ clusters: [cluster('prod'), cluster('new')], loadedAt: NOW }));
+    expect(asked()).toBe(2);
+    await act(() => vi.advanceTimersByTimeAsync(10));
+  });
+
+  it('shows what is below together with the list, but waits a second at most', async () => {
+    let answer;
+    const others = vi.mocked(apiFetch).getMockImplementation();
+    vi.mocked(apiFetch).mockImplementation((url) => (url.startsWith('/api/v1/remediations') ? new Promise((resolve) => { answer = resolve; }) : others(url)));
+    await show();
+    expect(attention().getByRole('status')).toBeInTheDocument();
+    expect(screen.queryByText('Fleet health')).toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(screen.getByText('Fleet health')).toBeInTheDocument();
+    expect(attention().getByRole('status')).toBeInTheDocument();
+    await act(async () => { answer(json({ approvals: [] })); });
+    expect(attention().getByText('Nothing right now.')).toBeInTheDocument();
+  });
+
   it('says that nothing is wrong only when everything loaded and every cluster is healthy', async () => {
     await show();
     expect(attention().getByText('Nothing right now.')).toBeInTheDocument();

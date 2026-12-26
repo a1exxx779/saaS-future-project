@@ -1,19 +1,26 @@
 import React, { useState, useEffect } from 'react';
-import { Server, Sparkles, FlaskConical, CheckCircle, AlertCircle, RefreshCw, Terminal, Shield, Copy, Check } from 'lucide-react';
+import { FlaskConical, RefreshCw, Server, Shield, Terminal } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
+import CommandBlock from './CommandBlock';
 import Modal from './Modal';
+import StateBadge from './StateBadge';
 import { apiFetch } from '../api/client';
 import { DEMO_CLUSTER } from '../hooks/useClusters';
 import useSystemStatus from '../hooks/useSystemStatus';
 import {
   agentChartVersion,
-  agentDownloadCommand,
-  agentRunCommand,
   helmInstallCommand,
   parseNamespaces,
   standaloneAgentCommand,
   tokenSecretCommand,
 } from '../utils/agentInstall';
+import '../styles/dialogs.css';
+
+const AGENT_PROFILES = [
+  ['readonly', 'Read-only (recommended)', 'Monitors and diagnoses every namespace. Changes nothing; fixes are shown as commands to run yourself.'],
+  ['remediation-namespaced', 'Fix issues in chosen namespaces', 'Reads every namespace; may restart, roll back or resize workloads only in the namespaces you list.'],
+  ['remediation', 'Fix issues in any namespace', 'May restart, roll back or resize workloads and delete failing pods cluster-wide.'],
+];
 
 export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
   // The agent is the way to connect a real cluster; 'direct' (a kubeconfig) only where the server allows it.
@@ -28,7 +35,6 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
   const [validationResult, setValidationResult] = useState(null); // { ok, code, message, error, suggestion, server_version }
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState(null);
-  const [copiedKey, setCopiedKey] = useState(null);
   const [registeredAgentCluster, setRegisteredAgentCluster] = useState(null);
   const [heartbeatState, setHeartbeatState] = useState(null);
   // What the in-cluster agent may change: read-only unless the user chooses otherwise.
@@ -110,8 +116,8 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
       setValidationResult({
         ok: false,
         code: 'EMPTY_KUBECONFIG',
-        error: 'Please paste your Kubeconfig YAML before testing.',
-        suggestion: 'Ensure your Kubeconfig contains valid cluster and context definitions.'
+        error: 'Paste the kubeconfig before testing it.',
+        suggestion: 'It needs a cluster and a context.'
       });
       return;
     }
@@ -143,8 +149,8 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
       setValidationResult({
         ok: false,
         code: 'NETWORK_ERROR',
-        error: 'Failed to reach validation API.',
-        suggestion: 'Verify that the Zelqora backend is running and reachable.'
+        error: 'The server can’t be reached.',
+        suggestion: 'Try again in a moment.'
       });
       soundFx.playCriticalAlert();
     } finally {
@@ -159,7 +165,7 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
     const finalName = name.trim() || (isMockMode ? DEMO_CLUSTER.name : '');
     
     if (!finalName) {
-      setSubmitError('Cluster Display Name is required.');
+      setSubmitError('Give the cluster a name.');
       return;
     }
 
@@ -177,7 +183,7 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
     try {
       const res = await onSubmit(payload);
       if (res && res.success === false) {
-        setSubmitError(res.error || 'Failed to register cluster.');
+        setSubmitError(res.error || 'The cluster wasn’t connected.');
         soundFx.playCriticalAlert();
       } else {
         soundFx.playSuccess();
@@ -188,221 +194,41 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
         }
       }
     } catch (err) {
-      setSubmitError(err.message || 'An unexpected error occurred.');
+      setSubmitError(err.message || 'The cluster wasn’t connected.');
     } finally {
       setIsSubmitting(false);
     }
   };
 
   const baseOrigin = typeof window !== 'undefined' && window.location?.origin ? window.location.origin : 'http://127.0.0.1:8000';
-  const copyText = (value, key) => {
-    if (navigator?.clipboard?.writeText) {
-      navigator.clipboard.writeText(value).catch(() => {});
-    }
-    setCopiedKey(key);
-    soundFx.playClick();
-    setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 2000);
-  };
-
-  const agentPreviewCommand = `${agentDownloadCommand(baseOrigin)} && ${agentRunCommand({ saasUrl: baseOrigin, clusterName: name || 'My-K8s-Cluster', interval: 15 })}`;
-
   return (
     <Modal
       onClose={onClose}
       maxWidth="680px"
       ariaLabelledBy="add-cluster-modal-title"
       headerContent={(
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <Server size={22} color="var(--accent-cyan)" />
-          <h2 id="add-cluster-modal-title">
-            {registeredAgentCluster ? 'Deploy Outbound Agent & Verify Heartbeat' : 'Connect & Register Kubernetes Cluster'}
-          </h2>
-        </div>
+        <h2 id="add-cluster-modal-title">{registeredAgentCluster ? 'Install the agent' : 'Connect a cluster'}</h2>
       )}
     >
       {registeredAgentCluster ? (
-        (() => {
-          const cid = registeredAgentCluster.cluster_id || registeredAgentCluster.id;
-          const tok = registeredAgentCluster.agent_token;
-          const cname = registeredAgentCluster.name || name || 'Cluster';
-          // The token is typed at a hidden prompt, never put in a command line (shell history, process list).
-          const cliCmd = standaloneAgentCommand({ saasUrl: baseOrigin, clusterName: cname, clusterId: cid, actionSigningPublicKey });
-          const secretCmd = tokenSecretCommand();
-          const { namespaces: fixNamespaces, invalid: badNamespaces } = parseNamespaces(fixNamespacesText);
-          const namespacesNeeded = agentProfile === 'remediation-namespaced' && (fixNamespaces.length === 0 || badNamespaces.length > 0);
-          const helmCmd = helmInstallCommand({
-            saasUrl: baseOrigin,
-            clusterId: cid,
-            clusterName: cname,
-            profile: agentProfile,
-            namespaces: fixNamespaces,
-            version: agentChartVersion(serverVersion),
-            actionSigningPublicKey,
-          });
-          const profileChoices = [
-            ['readonly', 'Read-only (recommended)', 'Monitors and diagnoses every namespace. Changes nothing; fixes are shown as commands to run yourself.'],
-            ['remediation-namespaced', 'Fix issues in chosen namespaces', 'Reads every namespace; may restart, roll back or resize workloads only in the namespaces you list.'],
-            ['remediation', 'Fix issues in any namespace', 'May restart, roll back or resize workloads and delete failing pods cluster-wide.'],
-          ];
-          const isConnected = Boolean(heartbeatState?.heartbeat_received);
-
-          return (
-            <div className="zq-stack">
-              <div style={{
-                background: 'rgba(var(--rgb-amber-500), 0.12)',
-                border: '1px solid rgba(var(--rgb-amber-500), 0.4)',
-                borderRadius: 'var(--radius-sm)',
-                padding: '12px 14px',
-                fontSize: 'var(--text-xs)',
-                color: 'var(--color-amber-200)'
-              }}>
-                <strong>Save Your One-Time Agent Token (`{cid}`):</strong> This plaintext token is shown only once and stored as an irreversible SHA-256 hash.
-                <div style={{
-                  marginTop: '8px',
-                  background: 'rgba(var(--rgb-black), 0.55)',
-                  border: '1px solid var(--border-color)',
-                  borderRadius: 'var(--radius-sm)',
-                  padding: '8px 10px',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  gap: '8px',
-                  fontFamily: 'var(--font-mono)'
-                }}>
-                  <code style={{ color: 'var(--color-emerald-200)', wordBreak: 'break-all' }} data-testid="issued-agent-token">{tok}</code>
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    style={{ padding: '4px 10px', fontSize: 'var(--text-2xs)', flexShrink: 0 }}
-                    onClick={() => copyText(tok, 'token')}
-                  >
-                    {copiedKey === 'token' ? <Check size={12} color="var(--color-emerald-400)" /> : <Copy size={12} />}
-                    <span>{copiedKey === 'token' ? 'Copied' : 'Copy Token'}</span>
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <div className="zq-step-title">
-                  Option A: Python script (your computer, a VM or a bastion host)
-                </div>
-                <div className="zq-code-row">
-                  <pre data-testid="agent-cli-command">{cliCmd}</pre>
-                  <button
-                    type="button"
-                    className="btn btn-secondary zq-btn-copy"
-                    onClick={() => copyText(cliCmd, 'cli')}
-                  >
-                    {copiedKey === 'cli' ? <Check size={12} color="var(--color-emerald-400)" /> : <Copy size={12} />}
-                    <span>{copiedKey === 'cli' ? 'Copied' : 'Copy CLI'}</span>
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <div className="zq-step-title">
-                  Option B — Production Helm Chart (In-Cluster Deployment)
-                </div>
-                <fieldset className="zq-choice-list">
-                  <legend className="zq-step-title">What may the agent change?</legend>
-                  {profileChoices.map(([value, label, desc]) => (
-                    <label key={value} className="zq-choice">
-                      <input
-                        type="radio"
-                        name="agent-profile"
-                        value={value}
-                        checked={agentProfile === value}
-                        onChange={() => setAgentProfile(value)}
-                      />
-                      <span>
-                        {label}
-                        <span className="zq-choice-desc">{desc}</span>
-                      </span>
-                    </label>
-                  ))}
-                </fieldset>
-                {agentProfile === 'remediation-namespaced' && (
-                  <div className="form-group">
-                    <label className="form-label" htmlFor="agent-fix-namespaces">Namespaces the agent may fix in</label>
-                    <input
-                      id="agent-fix-namespaces"
-                      className="form-input"
-                      placeholder="payments, web"
-                      value={fixNamespacesText}
-                      onChange={(e) => setFixNamespacesText(e.target.value)}
-                    />
-                    {badNamespaces.length > 0 ? (
-                      <div className="zq-field-error" role="alert">
-                        Not a valid namespace name: {badNamespaces.join(', ')}
-                      </div>
-                    ) : (
-                      <div className="zq-field-hint">Comma separated. The namespaces must already exist.</div>
-                    )}
-                  </div>
-                )}
-                <div className="zq-step-title">1. Store the token in a Secret (you'll be asked to paste it; it isn't shown)</div>
-                <div className="zq-code-row">
-                  <pre data-testid="agent-secret-command">{secretCmd}</pre>
-                  <button
-                    type="button"
-                    className="btn btn-secondary zq-btn-copy"
-                    onClick={() => copyText(secretCmd, 'secret')}
-                  >
-                    {copiedKey === 'secret' ? <Check size={12} color="var(--color-emerald-400)" /> : <Copy size={12} />}
-                    <span>{copiedKey === 'secret' ? 'Copied' : 'Copy'}</span>
-                  </button>
-                </div>
-                <div className="zq-step-title">2. Install the agent</div>
-                {namespacesNeeded ? (
-                  <div className="zq-field-hint" data-testid="agent-helm-needs-namespaces">
-                    List the namespaces the agent may fix in to get the install command.
-                  </div>
-                ) : (
-                  <div className="zq-code-row">
-                    <pre data-testid="agent-helm-command">{helmCmd}</pre>
-                    <button
-                      type="button"
-                      className="btn btn-secondary zq-btn-copy"
-                      onClick={() => copyText(helmCmd, 'helm')}
-                    >
-                      {copiedKey === 'helm' ? <Check size={12} color="var(--color-emerald-400)" /> : <Copy size={12} />}
-                      <span>{copiedKey === 'helm' ? 'Copied' : 'Copy Helm'}</span>
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              <div style={{
-                background: isConnected ? 'rgba(var(--rgb-emerald-500), 0.14)' : 'rgba(var(--rgb-cyan-500), 0.12)',
-                border: `1px solid ${isConnected ? 'var(--color-emerald-500)' : 'rgba(var(--rgb-cyan-500), 0.35)'}`,
-                borderRadius: 'var(--radius-sm)',
-                padding: '12px 14px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: '12px',
-                fontSize: 'var(--text-xs)'
-              }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: isConnected ? 'var(--color-emerald-300)' : 'var(--color-cyan-300)', fontWeight: 600 }}>
-                  {isConnected ? <CheckCircle size={16} color="var(--color-emerald-500)" /> : <RefreshCw size={15} className="spin" />}
-                  <span>
-                    {isConnected
-                      ? 'Connected: the first report arrived.'
-                      : 'Waiting for the agent’s first report…'}
-                  </span>
-                </div>
-                <button type="button" className="btn btn-primary" onClick={onClose}>
-                  Done
-                </button>
-              </div>
-            </div>
-          );
-        })()
+        <InstallAgent
+          cluster={registeredAgentCluster}
+          clusterName={registeredAgentCluster.name || name || 'Cluster'}
+          saasUrl={baseOrigin}
+          serverVersion={serverVersion}
+          actionSigningPublicKey={actionSigningPublicKey}
+          profile={agentProfile}
+          setProfile={setAgentProfile}
+          namespacesText={fixNamespacesText}
+          setNamespacesText={setFixNamespacesText}
+          connected={Boolean(heartbeatState?.heartbeat_received)}
+          onDone={onClose}
+        />
       ) : (
         <>
 
         {/* How to connect */}
-        <div className="zq-choices" role="group" aria-label="How to connect">
+        <div className="zq-modes" role="group" aria-label="How to connect">
           {[
             ...(kubeconfigClusters ? [{ id: 'direct', label: 'Direct Kubeconfig', icon: Shield }] : []),
             { id: 'agent', label: 'Outbound Agent', icon: Terminal },
@@ -411,7 +237,7 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
             <button
               key={id}
               type="button"
-              className="zq-choice"
+              className="zq-mode"
               aria-pressed={activeTab === id}
               onClick={() => {
                 setActiveTab(id);
@@ -428,47 +254,23 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
 
         {/* Contexts found on this machine */}
         {activeTab === 'direct' && discoveredClusters.length > 0 && (
-          <div style={{
-            background: 'rgba(var(--rgb-violet-500), 0.08)',
-            border: '1px solid rgba(var(--rgb-violet-500), 0.3)',
-            borderRadius: 'var(--radius-lg)',
-            padding: '12px',
-            marginBottom: '16px'
-          }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--text-xs)', fontWeight: 700, color: 'var(--accent-purple-text)' }}>
-                <Sparkles size={15} />
-                <span>Discovered Local Kube Contexts ({discoveredClusters.length})</span>
-              </div>
-              <button 
-                type="button" 
-                onClick={fetchDiscoveredContexts}
-                style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}
-                title="Refresh"
-              >
-                <RefreshCw size={13} />
+          <div className="zq-dialog-box">
+            <div className="zq-between">
+              <h3>Found on this computer ({discoveredClusters.length})</h3>
+              <button type="button" className="zq-icon-dismiss" onClick={fetchDiscoveredContexts} aria-label="Look again" title="Look again">
+                <RefreshCw size={14} aria-hidden="true" />
               </button>
             </div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+            <div className="zq-row-actions">
               {discoveredClusters.map((ctx) => (
                 <button
                   key={ctx.context_name}
                   type="button"
+                  className="btn btn-secondary zq-btn-sm zq-pick"
+                  aria-pressed={name === ctx.context_name}
                   onClick={() => selectDiscoveredContext(ctx)}
-                  style={{
-                    background: name === ctx.context_name ? 'rgba(var(--rgb-violet-500), 0.3)' : 'rgba(var(--rgb-slate-900), 0.8)',
-                    border: `1px solid ${name === ctx.context_name ? 'var(--accent-purple)' : 'var(--border-color)'}`,
-                    color: 'var(--color-white)',
-                    padding: '5px 10px',
-                    borderRadius: 'var(--radius-sm)',
-                    fontSize: 'var(--text-2xs)',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '5px'
-                  }}
                 >
-                  <Server size={11} color="var(--accent-cyan)" />
+                  <Server size={12} aria-hidden="true" />
                   <span>{ctx.context_name}</span>
                 </button>
               ))}
@@ -478,7 +280,7 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
 
         <form onSubmit={handleSubmit}>
           <div className="form-group">
-            <label htmlFor="addcluster-cluster-display-name" className="form-label">Cluster Display Name</label>
+            <label htmlFor="addcluster-cluster-display-name" className="form-label">Cluster name</label>
             <input id="addcluster-cluster-display-name" 
               type="text" 
               className="form-input" 
@@ -490,7 +292,7 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
           </div>
 
           <div className="form-group">
-            <label htmlFor="addcluster-cloud-provider-distribution" className="form-label">Cloud Provider / Distribution</label>
+            <label htmlFor="addcluster-cloud-provider-distribution" className="form-label">Where it runs</label>
             <select id="addcluster-cloud-provider-distribution" 
               className="form-input" 
               value={provider} 
@@ -510,47 +312,21 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
             )}
           </div>
 
-          {/* TAB 1: Direct Kubeconfig */}
           {activeTab === 'direct' && (
             <div className="form-group">
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                <label className="form-label" style={{ marginBottom: 0 }}>ServiceAccount Kubeconfig (Read-Only RBAC)</label>
-                <button
-                  type="button"
-                  onClick={handleTestConnection}
-                  disabled={isValidating || !kubeconfigContent.trim()}
-                  style={{
-                    background: 'rgba(var(--rgb-cyan-500), 0.15)',
-                    border: '1px solid var(--accent-cyan)',
-                    color: 'var(--accent-cyan)',
-                    padding: '4px 10px',
-                    borderRadius: 'var(--radius-sm)',
-                    fontSize: 'var(--text-2xs)',
-                    fontWeight: 600,
-                    cursor: kubeconfigContent.trim() ? 'pointer' : 'not-allowed',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '5px'
-                  }}
-                >
-                  {isValidating ? (
-                    <>
-                      <RefreshCw size={12} className="spin" />
-                      <span>Probing API Server...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Shield size={12} />
-                      <span>Test Pre-Flight Connection</span>
-                    </>
-                  )}
+              <div className="zq-between">
+                <label className="form-label" htmlFor="addcluster-kubeconfig">Kubeconfig of a read-only service account</label>
+                <button type="button" className="btn btn-secondary zq-btn-sm" onClick={handleTestConnection} disabled={isValidating || !kubeconfigContent.trim()}>
+                  {isValidating ? <RefreshCw size={12} className="spin" aria-hidden="true" /> : <Shield size={12} aria-hidden="true" />}
+                  <span>{isValidating ? 'Testing…' : 'Test the connection'}</span>
                 </button>
               </div>
 
-              <textarea 
-                className="form-textarea" 
+              <textarea
+                id="addcluster-kubeconfig"
+                className="form-textarea"
                 rows={4} 
-                placeholder="Paste your Kubernetes / OpenShift Kubeconfig YAML content here..." 
+                placeholder="Paste the Kubeconfig YAML here"
                 value={kubeconfigContent} 
                 onChange={(e) => {
                   setKubeconfigContent(e.target.value);
@@ -560,152 +336,142 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
                 required={activeTab === 'direct'}
               />
 
-              {/* Pre-Flight Probe Feedback Banner */}
               {validationResult && (
-                <div style={{
-                  marginTop: '10px',
-                  padding: '12px',
-                  borderRadius: 'var(--radius-sm)',
-                  background: validationResult.ok ? 'rgba(var(--rgb-green-500), 0.1)' : 'rgba(var(--rgb-red-500), 0.1)',
-                  border: `1px solid ${validationResult.ok ? 'rgba(var(--rgb-green-500), 0.4)' : 'rgba(var(--rgb-red-500), 0.4)'}`,
-                  fontSize: 'var(--text-xs)'
-                }}>
-                  {validationResult.ok ? (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--color-green-400)' }}>
-                      <CheckCircle size={16} />
-                      <div>
-                        <strong>Connection Verified:</strong> {validationResult.message}
-                      </div>
-                    </div>
-                  ) : (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', color: 'var(--color-red-400)' }}>
-                      <div className="zq-row">
-                        <AlertCircle size={16} />
-                        <strong>Pre-Flight Probe Failed [{validationResult.code}]:</strong>
-                      </div>
-                      <div style={{ marginLeft: '24px', color: 'var(--text-secondary)' }}>{validationResult.error}</div>
-                      {validationResult.suggestion && (
-                        <div style={{ marginLeft: '24px', color: 'var(--color-yellow-300)', fontSize: 'var(--text-xs)', marginTop: '2px' }}>
-                          <em>{validationResult.suggestion}</em>
-                        </div>
-                      )}
-                    </div>
-                  )}
+                <div className="zq-dialog-box" role="status">
+                  {validationResult.ok
+                    ? <p className="zq-form-ok"><strong>It works.</strong> {validationResult.message}</p>
+                    : (
+                      <>
+                        <p className="zq-form-error"><strong>The connection failed.</strong> {validationResult.error}</p>
+                        {validationResult.suggestion && <p>{validationResult.suggestion}</p>}
+                        {validationResult.code && <p className="zq-section-note">Code: {validationResult.code}</p>}
+                      </>
+                    )}
                 </div>
               )}
             </div>
           )}
 
-          {/* TAB 2: Outbound Push Agent */}
           {activeTab === 'agent' && (
-            <div style={{
-              background: 'rgba(var(--rgb-slate-900), 0.8)',
-              border: '1px solid rgba(var(--rgb-purple-500), 0.3)',
-              borderRadius: 'var(--radius-sm)',
-              padding: '14px',
-              marginBottom: '16px'
-            }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--accent-purple-text)', fontWeight: 700, fontSize: 'var(--text-sm)', marginBottom: '8px' }}>
-                <Terminal size={18} />
-                <span>Outbound agent</span>
-              </div>
-              <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)', marginBottom: '12px', lineHeight: 1.5 }}>
-                The agent runs in your cluster and calls ZELQORA. No port has to be opened, so it also works in private networks and behind firewalls.
+            <div className="zq-dialog-box">
+              <h3>How the agent works</h3>
+              <p>
+                It runs in your cluster and calls ZELQORA. No port has to be opened, so it also works in private networks and behind firewalls.
               </p>
-
-              <div style={{
-                background: 'rgba(var(--rgb-black), 0.6)',
-                border: '1px solid var(--border-color)',
-                borderRadius: 'var(--radius-sm)',
-                padding: '10px 12px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                fontFamily: 'var(--font-mono)',
-                fontSize: 'var(--text-xs)',
-                color: 'var(--color-cyan-400)'
-              }}>
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{agentPreviewCommand}</span>
-                <button
-                  type="button"
-                  onClick={() => copyText(agentPreviewCommand, 'preview')}
-                  style={{
-                    background: copiedKey === 'preview' ? 'rgba(var(--rgb-green-500), 0.2)' : 'rgba(var(--rgb-white), 0.1)',
-                    border: `1px solid ${copiedKey === 'preview' ? 'var(--accent-green)' : 'var(--border-color)'}`,
-                    color: copiedKey === 'preview' ? 'var(--accent-green)' : 'var(--color-white)',
-                    padding: '4px 8px',
-                    borderRadius: 'var(--radius-sm)',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                    fontSize: 'var(--text-2xs)'
-                  }}
-                >
-                  {copiedKey === 'preview' ? <Check size={12} /> : <Copy size={12} />}
-                  <span>{copiedKey === 'preview' ? 'Copied' : 'Copy'}</span>
-                </button>
-              </div>
-
-              <p style={{ fontSize: 'var(--text-2xs)', color: 'var(--text-muted)', marginTop: '8px' }}>
-                The cluster appears here with its nodes and pods once the agent sends its first report.
+              <p>
+                When you register the cluster, you get its token and the commands that install the agent. The cluster shows its nodes and pods
+                once the agent sends its first report.
               </p>
             </div>
           )}
 
-          {/* TAB 3: Demo Sandbox */}
           {activeTab === 'demo' && (
             <p className="zq-demo-note">
               Adds a made-up, healthy cluster, to see how the pages look with data in them. It needs no real cluster.
             </p>
           )}
 
-          {/* Submit Error Banner */}
-          {submitError && (
-            <div style={{
-              marginBottom: '16px',
-              padding: '10px 12px',
-              borderRadius: 'var(--radius-sm)',
-              background: 'rgba(var(--rgb-red-500), 0.15)',
-              border: '1px solid var(--accent-red)',
-              color: 'var(--color-red-400)',
-              fontSize: 'var(--text-xs)',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px'
-            }}>
-              <AlertCircle size={16} />
-              <span>{submitError}</span>
-            </div>
-          )}
+          {submitError && <p className="zq-form-error" role="alert">{submitError}</p>}
 
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '20px' }}>
-            {onOpenDocs ? (
-              <button 
-                type="button" 
-                onClick={() => { onClose(); onOpenDocs(); }}
-                style={{ background: 'transparent', border: 'none', color: 'var(--color-purple-400)', fontSize: 'var(--text-xs)', cursor: 'pointer', textDecoration: 'underline' }}
-              >
-                View Agent & RBAC Docs
-              </button>
-            ) : <div />}
-
-            <div style={{ display: 'flex', gap: '12px' }}>
-              <button type="button" className="btn btn-secondary" onClick={onClose} disabled={isSubmitting}>
-                Cancel
-              </button>
-              <button 
-                type="submit" 
-                className="btn btn-primary"
-                disabled={isSubmitting || isValidating}
-              >
-                {isSubmitting ? 'Registering...' : (activeTab === 'demo' ? 'Launch Demo Cluster' : activeTab === 'agent' ? 'Register & Issue Agent Token' : 'Connect Cluster')}
-              </button>
-            </div>
+          <div className="zq-dialog-foot">
+            {onOpenDocs && (
+              <button type="button" className="btn btn-secondary" onClick={() => { onClose(); onOpenDocs(); }}>Setup guide</button>
+            )}
+            <button type="button" className="btn btn-secondary zq-foot-end" onClick={onClose} disabled={isSubmitting}>Cancel</button>
+            <button type="submit" className="btn btn-primary" disabled={isSubmitting || isValidating}>
+              {isSubmitting ? 'Connecting…' : { demo: 'Launch Demo Cluster', agent: 'Register & Issue Agent Token', direct: 'Connect Cluster' }[activeTab]}
+            </button>
           </div>
         </form>
         </>
       )}
     </Modal>
+  );
+}
+
+/** After registering: the token, shown once, the commands that install the agent, and whether it reported yet. */
+function InstallAgent({
+  cluster, clusterName, saasUrl, serverVersion, actionSigningPublicKey, profile, setProfile, namespacesText, setNamespacesText, connected, onDone,
+}) {
+  const clusterId = cluster.cluster_id || cluster.id;
+  const { namespaces, invalid } = parseNamespaces(namespacesText);
+  const namespacesNeeded = profile === 'remediation-namespaced' && (namespaces.length === 0 || invalid.length > 0);
+  // The token is typed at a hidden prompt, never put in a command line (shell history, process list).
+  const helmCommand = helmInstallCommand({
+    saasUrl, clusterId, clusterName, profile, namespaces, version: agentChartVersion(serverVersion), actionSigningPublicKey,
+  });
+
+  return (
+    <div className="zq-stack-lg">
+      <div className="zq-dialog-secret">
+        <strong>The agent token of {clusterName}. Copy it now: it won’t be shown again.</strong>
+        <CommandBlock label="the token" command={cluster.agent_token} testId="issued-agent-token" />
+      </div>
+
+      <section className="zq-stack">
+        <h3>Option A: Helm, in the cluster</h3>
+        <fieldset className="zq-choice-list">
+          <legend className="zq-step-title">What may the agent change?</legend>
+          {AGENT_PROFILES.map(([value, label, desc]) => (
+            <label key={value} className="zq-choice">
+              <input type="radio" name="agent-profile" value={value} checked={profile === value} onChange={() => setProfile(value)} />
+              <span>
+                {label}
+                <span className="zq-choice-desc">{desc}</span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+        {profile === 'remediation-namespaced' && (
+          <div>
+            <label className="form-label" htmlFor="agent-fix-namespaces">Namespaces the agent may fix in</label>
+            <input
+              id="agent-fix-namespaces"
+              className="form-input"
+              placeholder="payments, web"
+              value={namespacesText}
+              onChange={(e) => setNamespacesText(e.target.value)}
+            />
+            {invalid.length > 0 ? (
+              <div className="zq-field-error" role="alert">
+                Not a valid namespace name: {invalid.join(', ')}
+              </div>
+            ) : (
+              <div className="zq-field-hint">Comma separated. The namespaces must already exist.</div>
+            )}
+          </div>
+        )}
+        <div>
+          <h4 className="zq-step-title">1. Store the token in the cluster (it asks for it, and doesn’t show it)</h4>
+          <CommandBlock label="the command that stores the token" command={tokenSecretCommand()} testId="agent-secret-command" />
+        </div>
+        <div>
+          <h4 className="zq-step-title">2. Install the agent</h4>
+          {namespacesNeeded ? (
+            <p className="zq-section-note" data-testid="agent-helm-needs-namespaces">
+              List the namespaces the agent may fix in to get the install command.
+            </p>
+          ) : <CommandBlock label="the Helm command" command={helmCommand} testId="agent-helm-command" />}
+        </div>
+      </section>
+
+      <section className="zq-stack">
+        <h3>Option B: a Python script, on your computer, a VM or a bastion host</h3>
+        <CommandBlock
+          label="the script's commands"
+          command={standaloneAgentCommand({ saasUrl, clusterName, clusterId, actionSigningPublicKey })}
+          testId="agent-cli-command"
+        />
+      </section>
+
+      <div className="zq-dialog-foot">
+        <span role="status">
+          {connected
+            ? <StateBadge health="healthy">Connected: the first report arrived.</StateBadge>
+            : <StateBadge health="offline">Waiting for the agent’s first report…</StateBadge>}
+        </span>
+        <button type="button" className="btn btn-primary zq-foot-end" onClick={onDone}>Done</button>
+      </div>
+    </div>
   );
 }

@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
 import { CheckCircle2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { FIXES_LIMIT, useAttention } from '../hooks/useAttention';
@@ -9,21 +11,33 @@ import { describeFreshness, timeAgo } from '../utils/clusterState';
 import { formatDuration, isOwned } from '../utils/incidents';
 
 const SHOWN = 8;
+/** How long what is below waits for the first answers. */
+const WAIT_MS = 1000;
 const LEVELS = { critical: 'Critical', warning: 'Warning', offline: 'No data' };
 
 export interface AttentionPanelProps {
   /** The clusters that match the search. */
   clusters: FleetCluster[];
-  clusterCount: number;
+  /** Null until the clusters are loaded. */
+  clusterCount: number | null;
   searchQuery: string;
   userEmail: string;
   onOpenCluster: (cluster: FleetCluster) => void;
+  /** What is below. It appears together with the list, so the list doesn't push it down, but doesn't wait long for it. */
+  children?: ReactNode;
 }
 
 /** The first thing on the overview: what needs somebody, the most urgent first. */
-export default function AttentionPanel({ clusters, clusterCount, searchQuery, userEmail, onOpenCluster }: AttentionPanelProps) {
+export default function AttentionPanel({ clusters, clusterCount, searchQuery, userEmail, onOpenCluster, children }: AttentionPanelProps) {
   const { incidents, fixes: allFixes, pods, search } = useAttention(clusterCount, searchQuery);
   const now = useNow();
+  const [waited, setWaited] = useState(false);
+  const known = clusterCount !== null;
+  useEffect(() => {
+    if (!known) return undefined;
+    const timer = setTimeout(() => setWaited(true), WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [known]);
 
   const text = search.toLowerCase();
   const fixes = (allFixes.data || []).filter((fix) =>
@@ -49,52 +63,56 @@ export default function AttentionPanel({ clusters, clusterCount, searchQuery, us
     { page: '/pods', count: failingPods, one: 'failing pod', many: 'failing pods' },
   ].filter(({ count }) => count > 0);
 
+  if (!known) return <p className="zq-section-note" role="status">Loading the clusters…</p>;
   return (
-    <section className="zq-page-card" aria-labelledby="attention-title">
-      <div className="zq-attn-head">
-        <h2 id="attention-title" className="zq-page-title">Needs attention</h2>
-        {!loading && counts.length > 0 && (
-          <ul className="zq-attn-counts">
-            {counts.map(({ page, count, one, many, more }) => (
-              <li key={page}><Link to={page}><strong>{count}{more && '+'}</strong> {count === 1 ? one : many}</Link></li>
-            ))}
-          </ul>
-        )}
-      </div>
-
-      {failed.length > 0 && (
-        <div className="zq-approvals-error" role="alert">
-          <span>
-            Couldn’t load the {failed.map((source) => source.name).join(', ')}: {failed[0].error} Something may be missing here.
-          </span>
-          <button type="button" className="btn btn-secondary" onClick={() => failed.forEach((source) => source.reload())}>Try again</button>
-        </div>
-      )}
-
-      {loading ? <p className="zq-section-note" role="status">Looking for failing pods, incidents and waiting fixes…</p>
-        : rows.length > 0 ? (
-          <>
-            <ul className="zq-attn-list">
-              {rows.slice(0, SHOWN).map((row) => (
-                <AttentionItem key={row.id} row={row} now={now} userEmail={userEmail} onOpenCluster={onOpenCluster} />
+    <>
+      <section className="zq-page-card" aria-labelledby="attention-title">
+        <div className="zq-attn-head">
+          <h2 id="attention-title" className="zq-page-title">Needs attention</h2>
+          {!loading && counts.length > 0 && (
+            <ul className="zq-attn-counts">
+              {counts.map(({ page, count, one, many, more }) => (
+                <li key={page}><Link to={page}><strong>{count}{more && '+'}</strong> {count === 1 ? one : many}</Link></li>
               ))}
             </ul>
-            {rows.length > SHOWN && (
-              <p className="zq-section-note">The {SHOWN} most urgent of {rows.length}{(incidents.data?.open || 0) > (incidents.data?.rows.length || 0) && ' or more'}. The links above open the complete lists.</p>
-            )}
-          </>
-        )
-          : search ? <p className="zq-section-note">Nothing that needs attention matches “{search}”.</p>
-            : failed.length === 0 && (
-              <p className="zq-attn-calm">
-                <CheckCircle2 size={20} aria-hidden="true" />
-                <span>
-                  <strong>Nothing right now.</strong> No failing pod, no open incident and no fix waiting for approval.{' '}
-                  {describeFreshness(clusters, now)}
-                </span>
-              </p>
-            )}
-    </section>
+          )}
+        </div>
+
+        {failed.length > 0 && (
+          <div className="zq-approvals-error" role="alert">
+            <span>
+              Couldn’t load the {failed.map((source) => source.name).join(', ')}: {failed[0].error} Something may be missing here.
+            </span>
+            <button type="button" className="btn btn-secondary" onClick={() => failed.forEach((source) => source.reload())}>Try again</button>
+          </div>
+        )}
+
+        {loading ? <p className="zq-section-note" role="status">Looking for failing pods, incidents and waiting fixes…</p>
+          : rows.length > 0 ? (
+            <>
+              <ul className="zq-attn-list">
+                {rows.slice(0, SHOWN).map((row) => (
+                  <AttentionItem key={row.id} row={row} now={now} userEmail={userEmail} onOpenCluster={onOpenCluster} />
+                ))}
+              </ul>
+              {rows.length > SHOWN && (
+                <p className="zq-section-note">The {SHOWN} most urgent of {rows.length}{(incidents.data?.open || 0) > (incidents.data?.rows.length || 0) && ' or more'}. The links above open the complete lists.</p>
+              )}
+            </>
+          )
+            : search ? <p className="zq-section-note">Nothing that needs attention matches “{search}”.</p>
+              : failed.length === 0 && (
+                <p className="zq-attn-calm">
+                  <CheckCircle2 size={20} aria-hidden="true" />
+                  <span>
+                    <strong>Nothing right now.</strong> No failing pod, no open incident and no fix waiting for approval.{' '}
+                    {describeFreshness(clusters, now)}
+                  </span>
+                </p>
+              )}
+      </section>
+      {(!loading || waited) && children}
+    </>
   );
 }
 
