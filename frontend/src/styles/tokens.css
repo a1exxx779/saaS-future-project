@@ -273,9 +273,8 @@
   color: var(--text-muted);
 }
 
-/* What the comparison with Git found (GitOps dialog) */
+/* What the comparison with Git found */
 .zq-gitops-summary {
-  gap: var(--space-4);
   margin-bottom: var(--space-5);
   padding: var(--space-4);
   border: 1px solid var(--border-color);

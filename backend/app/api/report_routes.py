@@ -3,6 +3,7 @@
 import json
 import logging
 import tempfile
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from typing import Any, Literal, Optional
 
@@ -425,8 +426,31 @@ REPORT_METHODOLOGY = (
 )
 
 
+# The states of a cluster whose last report still holds.
+_REPORTING = ("Healthy", "Warning", "Critical")
+
+
+def _incidents_per_day(incidents: list[IncidentDB], first_cluster: Optional[datetime], now: datetime) -> list[dict[str, Any]]:
+    """How many incidents were detected and how many ended on each of the last 30 days (UTC), the oldest day first.
+
+    Null before the first cluster was added: nothing was watched then, which isn't the same as no incidents."""
+    detected = Counter(dt.date() for i in incidents if (dt := parse_incident_dt(i.created_at)))
+    resolved = Counter(dt.date() for i in incidents if i.status == "RESOLVED" and (dt := parse_incident_dt(i.resolved_at)))
+    days = [now.date() - timedelta(days=n) for n in range(REPORT_WINDOW_DAYS - 1, -1, -1)]
+    watched_from = first_cluster.date() if first_cluster else None
+    return [
+        {"date": day.isoformat(), "detected": detected[day] if watched else None, "resolved": resolved[day] if watched else None}
+        for day in days
+        for watched in [watched_from is not None and (day >= watched_from or detected[day] > 0)]
+    ]
+
+
 def _mean(values: list[float], ndigits: int) -> Optional[float]:
     return round(sum(values) / len(values), ndigits) if values else None
+
+
+def _idle_cost(row: dict[str, Any]) -> str:
+    return f"${row['idle_cost_detected_usd']:,.2f}/mo" if row["idle_cost_measured"] else "Not measured"
 
 
 def _fmt(value: Optional[float], suffix: str = "") -> str:
@@ -473,8 +497,8 @@ def generate_executive_fleet_summary_report(
         all_window_incidents.extend(c_incs)
         c_stats = compute_incident_mttr_and_uptime(c_incs, window_days=REPORT_WINDOW_DAYS, observed_since=c.created_at, now=now)
 
-        if c.overall_status == "Offline":
-            # No current telemetry: neither figure can be measured, so report them as unknown rather than 0 or 100.
+        if c.overall_status not in _REPORTING or not (c.raw_telemetry_json or c.is_mock):
+            # No current telemetry (it stopped reporting, can't be reached or never reported): neither figure can be measured, so report them as unknown rather than 0 or 100.
             incident_free = None
             health_score = None
         else:
@@ -506,10 +530,13 @@ def generate_executive_fleet_summary_report(
             "incidents_resolved": c_stats["resolved_count"],
             "incidents_unmeasured": c_stats["unmeasured_count"],
             "mean_time_to_remediation_mttr": c_stats["mttr_str"],
+            "mean_time_to_recover_seconds": c_stats["avg_mttr_sec"],
             "remediations_completed": sum(1 for a in c_actions if a.status == "COMPLETED"),
             "remediations_failed": sum(1 for a in c_actions if a.status in ("FAILED", "REGRESSED")),
             "idle_cost_detected_usd": idle_cost,
             "idle_cost_unmeasured_namespaces": c_unmeasured,
+            # Without a measured namespace, no idle cost found means that nothing was checked.
+            "idle_cost_measured": idle_cost > 0 or radar.get("measured_namespaces", 0) > 0,
             "is_mock": c.is_mock,
         })
 
@@ -558,10 +585,16 @@ def generate_executive_fleet_summary_report(
             "remediation_success_rate_pct": round(completed / (completed + failed) * 100.0, 1) if (completed + failed) else None,
             "mean_time_to_detect_seconds": None,
             "mean_time_to_remediation_mttr": fleet_stats["mttr_str"],
+            "mean_time_to_recover_seconds": fleet_stats["avg_mttr_sec"],
             "idle_cost_detected_usd": round(total_idle_cost, 2),
             "idle_cost_unmeasured_namespaces": unmeasured_namespaces,
             "security_compliance_score_pct": sec_score,
         },
+        "incidents_per_day": _incidents_per_day(
+            [inc for incs in incidents_by_cluster.values() for inc in incs],
+            min((created for c in clusters if (created := parse_incident_dt(c.created_at))), default=None),
+            now,
+        ),
         "clusters_breakdown": clusters_breakdown,
         "top_cost_saving_recommendations": recommendations,
     }
@@ -572,7 +605,7 @@ def generate_executive_fleet_summary_report(
             table_rows = [
                 f"| `{item['cluster_name']}` | {item['provider']} | {_fmt(item['incident_free_pct'], '%')} | "
                 f"{_fmt(item['health_score'], '/100')} | {item['incidents_resolved']} | {item['remediations_completed']} | "
-                f"${item['idle_cost_detected_usd']:,.2f}/mo |"
+                f"{_idle_cost(item)} |"
                 for item in clusters_breakdown
             ]
         else:
@@ -593,6 +626,8 @@ def generate_executive_fleet_summary_report(
             if n_unmeasured
             else ""
         )
+        measured_any = any(item["idle_cost_measured"] for item in clusters_breakdown)
+        total_idle = f"${summary['idle_cost_detected_usd']:,.2f} USD/month" if measured_any else "Not measured"
         md_text = f"""# ZELQORA Fleet Report
 **Report ID**: `{report_data["report_id"]}`
 **Generated At**: `{report_data["generated_at"]}`
@@ -620,7 +655,7 @@ def generate_executive_fleet_summary_report(
 ---
 
 ## Cost & Security
-* **Idle cloud cost detected (estimate)**: **${summary["idle_cost_detected_usd"]:,.2f} USD/month**{unmeasured_note}
+* **Idle cloud cost detected (estimate)**: **{total_idle}**{unmeasured_note}
 * **Built-in pod security checks score**: **{_fmt(summary["security_compliance_score_pct"], "%")}**
 
 ### Top Recommendations

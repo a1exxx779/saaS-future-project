@@ -1,10 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Copy, Download, RefreshCw } from 'lucide-react';
 import { apiFetch } from '../api/client';
+import Bar from '../components/Bar';
+import FleetTable, { InCluster } from '../components/FleetTable';
+import type { Column } from '../components/FleetTable';
 import IdleCosts from '../components/IdleCosts';
-import { soundFx } from '../utils/audioFx';
-import { usd } from '../utils/money';
+import IncidentChart from '../components/IncidentChart';
+import type { IncidentDay } from '../components/IncidentChart';
+import StateBadge from '../components/StateBadge';
+import type { FleetCluster } from '../hooks/useClusters';
+import { useLocalTable } from '../hooks/useLocalTable';
 import type { TriggerToast } from '../hooks/useToast';
+import { soundFx } from '../utils/audioFx';
+import type { ClusterHealth } from '../utils/clusterHealth';
+import { formatDuration } from '../utils/incidents';
+import { usd } from '../utils/money';
+import type { SortValue } from '../utils/sortRows';
+import { count } from '../utils/words';
+import '../styles/reports.css';
 import type { UserResponse } from '../types/api';
 
 interface ReportSummary {
@@ -15,7 +28,8 @@ interface ReportSummary {
   remediations_completed: number;
   remediations_failed: number;
   remediation_success_rate_pct: number | null;
-  mean_time_to_remediation_mttr: string;
+  /** Null when no incident with usable times ended. */
+  mean_time_to_recover_seconds: number | null;
 }
 
 interface ReportCluster {
@@ -28,9 +42,13 @@ interface ReportCluster {
   incidents_active: number;
   incidents_resolved: number;
   incidents_unmeasured?: number;
-  mean_time_to_remediation_mttr?: string;
+  mean_time_to_recover_seconds: number | null;
   remediations_completed: number;
-  idle_cost_detected_usd: number | null;
+  remediations_failed: number;
+  idle_cost_detected_usd: number;
+  /** False when nothing was checked: then no idle cost found means nothing. */
+  idle_cost_measured: boolean;
+  idle_cost_unmeasured_namespaces: number;
 }
 
 interface FleetReport {
@@ -38,30 +56,86 @@ interface FleetReport {
   window_days?: number;
   methodology?: string;
   executive_summary: ReportSummary;
+  incidents_per_day?: IncidentDay[];
   clusters_breakdown: ReportCluster[];
 }
 
 export interface ReportsPageProps {
-  clusterCount: number;
+  clusters: FleetCluster[];
+  setSelectedCluster: (cluster: FleetCluster) => void;
   user?: Pick<UserResponse, 'role'> | null;
   triggerToast?: TriggerToast;
 }
 
 const REPORT_URL = '/api/v1/reports/fleet-summary';
 const NONE = 'Not measured';
+const NO_ROWS: ReportCluster[] = [];
 
 const percent = (value: number | null | undefined) => (value == null ? NONE : `${value}%`);
-const duration = (value: string | null | undefined) => (!value || value === 'N/A' ? NONE : value);
+const duration = (seconds: number | null | undefined) => (seconds == null ? NONE : formatDuration(seconds * 1000));
+const Muted = ({ children }: { children: string }) => <span className="zq-inc-muted">{children}</span>;
 
-function healthBadge(cluster: ReportCluster): [string, string] {
-  if (cluster.overall_status === 'Offline') return ['badge-offline', 'Offline'];
-  if (cluster.health_score == null) return ['badge-offline', NONE];
-  const tone = cluster.health_score >= 90 ? 'healthy' : cluster.health_score >= 70 ? 'warning' : 'critical';
-  return [`badge-${tone}`, `${cluster.health_score} of 100`];
+/** The cluster's state now, from its ready nodes and failing pods: no score without a current report. */
+function healthNow({ overall_status: status, health_score: score }: ReportCluster): [ClusterHealth, string] {
+  if (status === 'Offline') return ['offline', 'Offline'];
+  if (score == null) return ['offline', 'No data'];
+  return [score >= 90 ? 'healthy' : score >= 70 ? 'warning' : 'critical', `${score} of 100`];
+}
+
+const idleCost = (row: ReportCluster) => (row.idle_cost_measured ? row.idle_cost_detected_usd : null);
+
+const SORT_BY: Record<string, (row: ReportCluster) => SortValue> = {
+  cluster: (r) => r.cluster_name,
+  health: (r) => (r.overall_status === 'Offline' ? null : r.health_score),
+  free: (r) => r.incident_free_pct,
+  incidents: (r) => r.incidents_active + r.incidents_resolved,
+  recover: (r) => r.mean_time_to_recover_seconds,
+  fixes: (r) => r.remediations_completed + r.remediations_failed,
+  cost: idleCost,
+};
+
+/** The clusters beside each other, by the figures of the report. */
+function ClusterComparison({ rows, clusters, onOpen }: { rows: ReportCluster[]; clusters: FleetCluster[]; onOpen: (cluster: FleetCluster) => void }) {
+  const { sort, onSort, page } = useLocalTable(rows, SORT_BY, { key: 'free', desc: false });
+  const highest = Math.max(0, ...rows.map((r) => idleCost(r) || 0));
+  const columns: Column<ReportCluster>[] = [
+    { key: 'cluster', title: 'Cluster', sort: 'asc', cell: (r) => <InCluster id={r.cluster_id} name={r.cluster_name} clusters={clusters} onOpen={onOpen} /> },
+    { key: 'health', title: 'Health now', sort: 'asc', cell: (r) => { const [health, words] = healthNow(r); return <StateBadge health={health}>{words}</StateBadge>; } },
+    {
+      key: 'free', title: 'Incident-free time', sort: 'asc',
+      cell: (r) => (r.incident_free_pct == null ? <Muted>{NONE}</Muted> : <div>{percent(r.incident_free_pct)}<Bar value={r.incident_free_pct} max={100} /></div>),
+    },
+    {
+      key: 'incidents', title: 'Incidents', sort: 'desc', cell: (r) => (
+        <div>
+          {r.incidents_active} open, {r.incidents_resolved}&nbsp;resolved
+          {Boolean(r.incidents_unmeasured) && <div className="zq-inc-muted">{r.incidents_unmeasured} without usable times</div>}
+        </div>
+      ),
+    },
+    { key: 'recover', title: 'Average time to recover', sort: 'desc', cell: (r) => (r.mean_time_to_recover_seconds == null ? <Muted>{NONE}</Muted> : duration(r.mean_time_to_recover_seconds)) },
+    { key: 'fixes', title: 'Fixes', sort: 'desc', cell: (r) => (r.remediations_completed + r.remediations_failed ? `${r.remediations_completed} worked, ${r.remediations_failed} failed` : 'None') },
+    {
+      key: 'cost', title: 'Idle cost, estimated', sort: 'desc', cell: (r) => (
+        <div>
+          {r.idle_cost_measured ? <>{usd(r.idle_cost_detected_usd)} a&nbsp;month<Bar value={r.idle_cost_detected_usd} max={highest} /></> : <Muted>{NONE}</Muted>}
+          {r.idle_cost_measured && r.idle_cost_unmeasured_namespaces > 0 && (
+            <div className="zq-inc-muted">{count(r.idle_cost_unmeasured_namespaces, 'namespace', 'namespaces')} not measured</div>
+          )}
+        </div>
+      ),
+    },
+  ];
+  return (
+    <FleetTable
+      title="Clusters compared" name="clusters" clusters={clusters} list={{ ...page, error: '', reload: () => {} }} columns={columns} rowKey={(r) => r.cluster_id}
+      sort={sort} onSort={onSort} empty="No cluster is connected, so there is nothing to report yet."
+    />
+  );
 }
 
 /** The fleet's measured incidents, recovery times and fixes, per cluster, and what idle capacity costs. */
-export default function ReportsPage({ clusterCount, user = null, triggerToast }: ReportsPageProps) {
+export default function ReportsPage({ clusters, setSelectedCluster, user = null, triggerToast }: ReportsPageProps) {
   const [report, setReport] = useState<FleetReport | null>(null);
   const [markdown, setMarkdown] = useState('');
   const [failed, setFailed] = useState(false);
@@ -94,7 +168,7 @@ export default function ReportsPage({ clusterCount, user = null, triggerToast }:
   useEffect(() => {
     load();
     return () => { newest.current += 1; };
-  }, [load, clusterCount]);
+  }, [load, clusters.length]);
 
   const copy = async () => {
     soundFx.playClick();
@@ -121,14 +195,14 @@ export default function ReportsPage({ clusterCount, user = null, triggerToast }:
   };
 
   const summary = report?.executive_summary;
-  const rows = report?.clusters_breakdown || [];
+  const rows = report?.clusters_breakdown || NO_ROWS;
 
   return (
     <div className="zq-stack-lg">
       <section className="zq-page-card" aria-labelledby="fleet-report-title">
         <div className="zq-between zq-section-head">
           <div>
-            <h3 id="fleet-report-title" className="zq-page-title">Fleet report</h3>
+            <h2 id="fleet-report-title" className="zq-page-title">Fleet report</h2>
             <p className="zq-section-note">
               Pod incidents, recovery times and fixes of the last {report?.window_days ?? 30} days
               {report?.generated_at && `, as of ${report.generated_at}`}
@@ -173,7 +247,7 @@ export default function ReportsPage({ clusterCount, user = null, triggerToast }:
               </div>
               <div className="zq-tile">
                 <div className="zq-tile-title">Average time to recover</div>
-                <div className="zq-tile-value">{duration(summary.mean_time_to_remediation_mttr)}</div>
+                <div className="zq-tile-value">{duration(summary.mean_time_to_recover_seconds)}</div>
                 <div className="zq-tile-note">From detecting an incident to its end</div>
               </div>
               <div className="zq-tile">
@@ -183,45 +257,7 @@ export default function ReportsPage({ clusterCount, user = null, triggerToast }:
               </div>
             </div>
 
-            <table className="data-table zq-stack-table">
-              <thead>
-                <tr>
-                  <th>Cluster</th>
-                  <th>Health</th>
-                  <th>Incident-free time</th>
-                  <th>Incidents</th>
-                  <th>Average time to recover</th>
-                  <th>Fixes completed</th>
-                  <th>Idle cost (estimate)</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.length === 0 && (
-                  <tr><td colSpan={7} className="zq-empty-cell">No cluster is connected, so there is nothing to report yet.</td></tr>
-                )}
-                {rows.map((row) => {
-                  const [tone, health] = healthBadge(row);
-                  return (
-                    <tr key={row.cluster_id}>
-                      <td className="zq-cell-name">{row.cluster_name}<div className="zq-tile-note">{row.provider}</div></td>
-                      <td data-label="Health"><span className={`badge ${tone}`}>{health}</span></td>
-                      <td data-label="Incident-free time">{percent(row.incident_free_pct)}</td>
-                      <td data-label="Incidents">
-                        <span>
-                          {row.incidents_active} open, {row.incidents_resolved} resolved
-                          {Boolean(row.incidents_unmeasured) && `, ${row.incidents_unmeasured} without usable times`}
-                        </span>
-                      </td>
-                      <td data-label="Time to recover">{duration(row.mean_time_to_remediation_mttr)}</td>
-                      <td data-label="Fixes completed">{row.remediations_completed}</td>
-                      <td data-label="Idle cost">
-                        {row.idle_cost_detected_usd == null ? NONE : `${usd(row.idle_cost_detected_usd)} a month`}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+            {report.incidents_per_day && <IncidentChart days={report.incidents_per_day} />}
 
             {report.methodology && (
               <details className="zq-method">
@@ -233,7 +269,9 @@ export default function ReportsPage({ clusterCount, user = null, triggerToast }:
         )}
       </section>
 
-      <IdleCosts clusterCount={clusterCount} user={user} />
+      {report && <ClusterComparison rows={rows} clusters={clusters} onOpen={setSelectedCluster} />}
+
+      <IdleCosts clusters={clusters} setSelectedCluster={setSelectedCluster} user={user} />
     </div>
   );
 }

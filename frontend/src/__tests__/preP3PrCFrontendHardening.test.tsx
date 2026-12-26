@@ -287,10 +287,10 @@ describe('Pre-P3 PR C Frontend Hardening & P2 UI Wiring', () => {
               rate_catalog: {
                 opencost: { label: 'OpenCost / Custom FinOps', cpu_core_usd: 11.5, mem_gb_usd: 1.4, source: 'LIVE_API' },
               },
-              orphaned_pvcs: [
-                { cluster_name: 'aks-1', namespace: 'data', name: 'stale-pvc-0', capacity_gb: 50, monthly_waste_usd: 5.0 },
-              ],
-              leaks: [],
+              leaks: [{
+                id: 'leak-pvc-01-01', kind: 'storage', cluster_id: 'aks-1', cluster_name: 'aks-1', namespace: 'data', resource_name: 'stale-pvc-0',
+                requested: 50, used: null, monthly_waste_usd: 5.0, recommendation: 'No pod uses it.', kubectl_cleanup_cmd: 'kubectl delete pvc -n data -- stale-pvc-0',
+              }],
             }),
         } as Response);
       }
@@ -353,9 +353,9 @@ describe('Pre-P3 PR C Frontend Hardening & P2 UI Wiring', () => {
     uIssues();
 
     // 3. IdleCosts OpenCost + orphaned PVCs + last_refreshed_at
-    render(<IdleCosts clusterCount={1} />);
+    render(<IdleCosts clusters={[]} setSelectedCluster={vi.fn()} />);
     expect(await screen.findByText('OpenCost / Custom FinOps')).toBeInTheDocument();
     expect(screen.getByText(/2026-12-08T18:00:00Z/)).toBeInTheDocument();
-    expect(screen.getByText(/stale-pvc-0/)).toBeInTheDocument();
+    expect(screen.getByText('data/stale-pvc-0')).toBeInTheDocument();
   });
 });

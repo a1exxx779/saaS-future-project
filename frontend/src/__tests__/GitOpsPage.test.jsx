@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import GitOpsPage from '../pages/GitOpsPage';
 
 vi.mock('../api/client', () => ({
@@ -57,7 +57,7 @@ describe('GitOpsPage', () => {
       return Promise.resolve({ ok: false, json: () => Promise.resolve({}) });
     });
 
-    render(<GitOpsPage />);
+    render(<GitOpsPage clusters={[]} setSelectedCluster={() => {}} />);
 
     await waitFor(() => {
       expect(screen.getByText('Kustomize')).toBeTruthy();
@@ -65,6 +65,11 @@ describe('GitOpsPage', () => {
       expect(screen.getByText('checkout-prod')).toBeTruthy();
       expect(screen.getByText('infra-core')).toBeTruthy();
     });
+    const row = screen.getByText('checkout-prod').closest('tr');
+    expect(within(row).getByText('Differs from Git')).toBeTruthy();
+    expect(within(row).getByText('Degraded')).toBeTruthy();
+    expect(screen.getByText('1 application, 1 not matching Git')).toBeTruthy();
+    expect(screen.getByText('1 resource, 0 not ready')).toBeTruthy();
   });
 
   it('claims nothing about Git until a repository is connected, and reloads when one is', async () => {
@@ -73,7 +78,7 @@ describe('GitOpsPage', () => {
       const body = url.startsWith('/api/v1/gitops/drift') ? drift : url === '/api/v1/gitops/config' ? { repo_url: '', available_branches: [] } : url.endsWith('/connect') ? { ok: true, default_branch: 'prod' } : {};
       return Promise.resolve({ ok: true, json: () => Promise.resolve(body) });
     });
-    const { container } = render(<GitOpsPage user={{ role: 'Admin' }} />);
+    const { container } = render(<GitOpsPage clusters={[]} setSelectedCluster={() => {}} user={{ role: 'Admin' }} />);
 
     expect(await screen.findByText('No Git repository is connected')).toBeTruthy();
     expect(container.textContent).not.toMatch(/sync(ed|hronized)|github\.com|develop|staging|100%/i);
@@ -85,17 +90,75 @@ describe('GitOpsPage', () => {
       git_status: 'READ', git_manifest_source: 'LIVE_GIT_FETCH', git_repo_url: 'https://github.com/acme/fleet', target_branch: 'prod',
       available_branches: ['prod'], manifest_path: 'k8s', declared_workloads_count: 1, total_workloads_audited: 1, drifted_workloads_count: 1,
       drifts: [{
-        cluster_name: 'eks', namespace: 'shop', resource_name: 'web', resource_type: 'Deployment', drift_type: 'GIT_IMAGE_MISMATCH (prod)',
-        git_declared: 'image: web:2', live_cluster_state: 'image: web:1', gitops_sync_command: 'kubectl set image deployment/web web=web:2 -n shop',
+        cluster_id: 'c-1', cluster_name: 'eks', namespace: 'shop', resource_name: 'web', resource_type: 'Deployment', drift_type: 'GIT_IMAGE_MISMATCH (prod)',
+        git_value: 'acme/web:2', live_value: 'acme/web:1', gitops_sync_command: 'kubectl set image deployment/web web=web:2 -n shop',
       }],
     };
     fireEvent.change(screen.getByLabelText('Repository address'), { target: { value: 'https://github.com/acme/fleet' } });
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
     expect(await screen.findByText('Different image')).toBeTruthy();
     expect(screen.getByText('https://github.com/acme/fleet')).toBeTruthy();
-    expect(screen.getByText('image: web:2')).toBeTruthy();
-    expect(screen.getByText('image: web:1')).toBeTruthy();
+    const [, , , inGit, running] = screen.getByText('Different image').closest('tr').querySelectorAll('td');
+    expect(inGit).toHaveTextContent('acme/web:2');
+    expect(running).toHaveTextContent('acme/web:1');
+    expect(running.querySelector('mark')).toHaveTextContent(/^1$/);
     expect(screen.queryByRole('form', { name: 'Git repository' })).toBeNull();
+  });
+
+  describe('Argo CD and Flux', () => {
+    const CONFIG = '/api/v1/gitops/controllers/config';
+    const show = async (answers, role = 'Admin') => {
+      apiFetch.mockImplementation((url, options = {}) => {
+        const body = answers[`${options.method || 'GET'} ${url.split('?')[0]}`];
+        return Promise.resolve({ ok: body !== undefined, json: () => Promise.resolve(typeof body === 'function' ? body(JSON.parse(options.body)) : body || {}) });
+      });
+      render(<GitOpsPage clusters={[]} setSelectedCluster={() => {}} user={{ role }} />);
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled());
+    };
+    const tile = (title) => screen.getByText(title, { selector: '.zq-tile-title' }).closest('.zq-tile');
+
+    it('tells apart one that was never set up, one that does not answer, and an answer that never came', async () => {
+      await show({ 'GET /api/v1/gitops/controllers/live': { argocd_live: { enabled: true, connected: false, error: 'Connection refused' }, flux_live: { enabled: false, connected: false } } });
+      expect(tile('Argo CD')).toHaveTextContent("Doesn't answerConnection refused");
+      expect(tile('Flux')).toHaveTextContent('Not connected');
+      apiFetch.mockImplementation(() => Promise.reject(new Error('offline')));
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+      await waitFor(() => expect(tile('Flux')).toHaveTextContent("Couldn't be loaded"));
+      expect(tile('Argo CD')).toHaveTextContent("Couldn't be loaded");
+    });
+
+    it('saves the settings, keeps a masked token and tests the connection', async () => {
+      const sent = [];
+      await show({
+        [`GET ${CONFIG}`]: { argocd_enabled: true, argocd_url: 'https://argo.acme.dev', masked_argocd_token: 'abc...xyz' },
+        [`PUT ${CONFIG}`]: (body) => { sent.push(body); return { masked_flux_token: 'new...tok' }; },
+        'POST /api/v1/gitops/controllers/verify': () => ({ success: false, flux: { error: 'Flux refused the token.' } }),
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Argo CD and Flux' }));
+      expect(await screen.findByLabelText('Argo CD address')).toHaveValue('https://argo.acme.dev');
+      fireEvent.click(screen.getByLabelText('Read from Flux'));
+      fireEvent.change(screen.getByLabelText('Flux token'), { target: { value: 'secret' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      expect(await screen.findByText('Argo CD and Flux settings saved.')).toBeTruthy();
+      expect(sent).toEqual([{
+        argocd_enabled: true, argocd_url: 'https://argo.acme.dev', argocd_token: null, flux_enabled: true, flux_url: '', flux_token: 'secret', flux_namespace: 'flux-system',
+      }]);
+      expect(screen.getByLabelText('Flux token')).toHaveValue('new...tok');
+      fireEvent.click(screen.getByRole('button', { name: 'Test connection' }));
+      expect(await screen.findByText('Flux refused the token.')).toBeTruthy();
+    });
+
+    it('has no form to save when the saved settings could not be loaded, and none for others', async () => {
+      await show({});
+      fireEvent.click(screen.getByRole('button', { name: 'Argo CD and Flux' }));
+      expect(await screen.findByText(/Couldn’t load the Argo CD and Flux settings/)).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+    });
+
+    it('offers the settings to admins only: the server refuses everybody else', async () => {
+      await show({}, 'Operator');
+      expect(screen.queryByRole('button', { name: 'Argo CD and Flux' })).toBeNull();
+    });
   });
 
   describe('with a repository connected', () => {
@@ -131,7 +194,7 @@ describe('GitOpsPage', () => {
     afterEach(() => vi.restoreAllMocks());
 
     const show = async (role = 'Admin') => {
-      render(<GitOpsPage user={{ role }} />);
+      render(<GitOpsPage clusters={[]} setSelectedCluster={() => {}} user={{ role }} />);
       await screen.findByText(REPO);
       await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled());
     };

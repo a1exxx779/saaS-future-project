@@ -207,13 +207,16 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
     await expect(page.getByRole('heading', { name: 'Fleet report' })).toBeVisible();
     await page.getByRole('button', { name: 'Price settings' }).click();
     await expect(page.getByRole('form', { name: 'Price settings' })).toBeVisible();
+    await page.getByText('The prices behind the estimate').click();
     await expectNoViolations(page);
   });
 
-  test('the form that connects a repository, on the GitOps page', async ({ page }) => {
+  test('the forms that connect a repository, Argo CD and Flux, on the GitOps page', async ({ page }) => {
     await page.goto('/gitops');
     await page.getByRole('button', { name: /^(Connect a|Change) repository$/ }).click();
     await expect(page.getByRole('form', { name: 'Git repository' })).toBeVisible();
+    await page.getByRole('button', { name: 'Argo CD and Flux' }).click();
+    await expect(page.getByRole('form', { name: 'Argo CD and Flux settings' })).toBeVisible();
     await page.waitForLoadState('networkidle');
     await expectNoViolations(page);
   });

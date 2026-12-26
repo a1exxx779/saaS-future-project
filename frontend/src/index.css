@@ -3220,8 +3220,8 @@ select optgroup {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
 }
 
-.zq-tiles--tables {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr));
+.zq-tiles--last {
+  margin-bottom: 0;
 }
 
 .zq-tile {
@@ -3260,12 +3260,6 @@ select optgroup {
   .zq-tile-value {
     font-size: var(--text-lg);
   }
-}
-
-.zq-tile-rate {
-  margin: 4px 0;
-  font-size: var(--text-sm);
-  color: var(--text-primary);
 }
 
 .zq-tiles--fields {
@@ -3451,6 +3445,19 @@ svg.lucide {
 .zq-usage-row {
   margin-bottom: 6px;
   font-size: var(--text-xs);
+}
+
+.zq-gitops-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 20px;
+  padding: 12px 16px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  background: rgba(var(--rgb-black), 0.3);
 }
 
 .zq-gitops-field {

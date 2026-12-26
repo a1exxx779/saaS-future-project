@@ -2,6 +2,7 @@ import React from 'react';
 import { useFleetList } from '../hooks/useFleetList';
 import { FleetListNotice } from './FleetListParts';
 import { isMeasured } from '../utils/usage';
+import Bar from './Bar';
 
 /**
  * The namespaces that use the most CPU. Without a measurement there is no panel, only how to get one.
@@ -29,9 +30,7 @@ export default function HealthMatrix({ clusterCount }) {
                 <span><strong>{ns.namespace}</strong> <span className="zq-text-muted">on {ns.cluster_name}</span></span>
                 <span className="zq-text-secondary">{requested > 0 ? `${used} of ${requested} requested cores` : `${used} cores, none requested`}</span>
               </div>
-              {requested > 0 && (
-                <svg className="zq-bar" aria-hidden="true"><rect width={`${Math.min(100, Math.round((used / requested) * 100))}%`} height="100%" /></svg>
-              )}
+              <Bar value={used} max={requested} />
             </li>
           );
         })}
