@@ -26,7 +26,7 @@ import urllib.request
 from collections import Counter
 from datetime import datetime, timezone
 
-AGENT_VERSION = "1.16.0"
+AGENT_VERSION = "1.17.0"
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("zelqora-agent")
@@ -697,6 +697,30 @@ def _seconds_since(ts: str | None) -> float:
         return 0.0
 
 
+# A crashing container runs for a while each time Kubernetes starts it again, and looks healthy to a scan made right
+# then. Its pod is reported as failing until the container has run this long.
+STEADY_AFTER_SECONDS = 300
+# The failing pods of the last scan: (namespace, pod) -> (pod uid, the issue reported for it).
+_failing_pods: dict[tuple[str, str], tuple[str, dict]] = {}
+
+
+def still_unsteady(pod: dict, reported: tuple[str, dict] | None) -> dict | None:
+    """The issue to keep reporting for a pod that failed in the last scan and shows no error in this one; None when its
+    error is over: the container didn't crash, has run for STEADY_AFTER_SECONDS since, or the pod is another one."""
+    meta = pod.get("metadata") or {}
+    if not reported or reported[0] != meta.get("uid") or meta.get("deletionTimestamp"):
+        return None
+    status = pod.get("status") or {}
+    for cs in (status.get("containerStatuses") or []) + (status.get("initContainerStatuses") or []):
+        if cs.get("name") != reported[1].get("container_name"):
+            continue
+        crashed = ((cs.get("lastState") or {}).get("terminated") or {}).get("exitCode") not in (0, None)
+        started = ((cs.get("state") or {}).get("running") or {}).get("startedAt")
+        if crashed and started and _seconds_since(started) < STEADY_AFTER_SECONDS:
+            return {**reported[1], "running_again": True}
+    return None
+
+
 _RBAC_PROFILES = ("readonly", "remediation", "remediation-namespaced")
 
 
@@ -807,7 +831,8 @@ def collect_cluster_telemetry(cluster_name: str):
     pending_event_fetches = 0
     workloads = []
     security_findings = []
-    seen_pods = set()
+    seen_pods: set[tuple[str, str]] = set()
+    failing: dict[tuple[str, str], tuple[str, dict]] = {}
     ns_counts = {}
     ns_cpu_req = {}
     ns_mem_req = {}
@@ -897,7 +922,7 @@ def collect_cluster_telemetry(cluster_name: str):
             _seconds_since(unsched.get("lastTransitionTime") or metadata.get("creationTimestamp")) if unsched else 0.0
         )
         if stuck_for > STUCK_TERMINATING_SECONDS and metadata.get("finalizers"):
-            seen_pods.add(pod_name)
+            seen_pods.add((ns, pod_name))
             issues.append({
                 "pod_name": pod_name,
                 "namespace": ns,
@@ -912,7 +937,7 @@ def collect_cluster_telemetry(cluster_name: str):
                 **owner,
             })
         elif phase == "Pending" and unsched and waiting_for >= PENDING_GRACE_SECONDS:
-            seen_pods.add(pod_name)
+            seen_pods.add((ns, pod_name))
             events = None
             if pending_event_fetches < MAX_PENDING_EVENT_FETCHES:
                 pending_event_fetches += 1
@@ -929,7 +954,7 @@ def collect_cluster_telemetry(cluster_name: str):
             })
 
         for cs in all_containers:
-            if pod_name in seen_pods:
+            if (ns, pod_name) in seen_pods:
                 continue
             c_name = cs.get("name", "app")
             restarts = cs.get("restartCount", 0)
@@ -939,7 +964,7 @@ def collect_cluster_telemetry(cluster_name: str):
             if waiting:
                 reason = waiting.get("reason", "Waiting")
                 if reason in ["CrashLoopBackOff", "ImagePullBackOff", "ErrImagePull", "OOMKilled", "CreateContainerConfigError", "InvalidImageName"]:
-                    seen_pods.add(pod_name)
+                    seen_pods.add((ns, pod_name))
                     log_tail = fetch_pod_logs(pod_name, ns, c_name, lines=35)
                     events = fetch_pod_events(pod_name, ns, limit=3)
                     issues.append({
@@ -961,10 +986,10 @@ def collect_cluster_telemetry(cluster_name: str):
                     })
 
             terminated = state.get("terminated")
-            if terminated and terminated.get("exitCode", 0) != 0 and pod_name not in seen_pods:
+            if terminated and terminated.get("exitCode", 0) != 0 and (ns, pod_name) not in seen_pods:
                 exit_code = terminated.get("exitCode")
                 reason = "OOMKilled" if exit_code == 137 else (terminated.get("reason") or "TerminatedError")
-                seen_pods.add(pod_name)
+                seen_pods.add((ns, pod_name))
                 log_tail = fetch_pod_logs(pod_name, ns, c_name, lines=35)
                 events = fetch_pod_events(pod_name, ns, limit=3)
                 issues.append({
@@ -985,7 +1010,15 @@ def collect_cluster_telemetry(cluster_name: str):
                     "recent_events": events or None,
                 })
 
-        if pod_name not in seen_pods and len(workloads) < 50:
+        if (ns, pod_name) not in seen_pods:
+            unsteady = still_unsteady(p, _failing_pods.get((ns, pod_name)))
+            if unsteady:
+                seen_pods.add((ns, pod_name))
+                issues.append(unsteady)
+        if (ns, pod_name) in seen_pods:
+            failing[(ns, pod_name)] = (metadata.get("uid"), issues[-1])
+
+        if (ns, pod_name) not in seen_pods and len(workloads) < 50:
             total_c = max(len(status.get("containerStatuses", [])) or len(containers), 1)
             ready_c = sum(1 for cs in status.get("containerStatuses", []) if cs.get("ready", True))
             if not status.get("containerStatuses"):
@@ -1022,6 +1055,8 @@ def collect_cluster_telemetry(cluster_name: str):
             "pods_without_requests": ns_without_requests.get(ns, 0),
         })
 
+    _failing_pods.clear()
+    _failing_pods.update(failing)
     for issue in issues[:1000]:  # those sent; events and log lines are masked when they are read
         _mask_fields(issue, ("message", "last_reason"))
     add_kept_versions(deployments, issues)

@@ -374,6 +374,15 @@ def check_new_version_crashes(api: Api, expect) -> None:
     expect(command == "" and ready == "2", f"api runs the version that worked, 2 copies ready (command '{command}', ready {ready})")
 
 
+def check_one_incident_per_crash_loop(api: Api, expect) -> None:
+    """A crashing pod runs for a moment between two crashes. That isn't the end of its incident: `slowfail` runs for 30 s
+    each time, so the agent has seen it running many times by now."""
+    rows = api.call("GET", "/incidents", cluster_id=api.cluster_id, namespace=NS, limit="200")
+    for app in ("slowfail-", "crasher-"):
+        pods = [i["pod_name"] for i in rows if (i.get("pod_name") or "").startswith(app)]
+        expect(bool(pods) and len(pods) == len(set(pods)), f"each crashing {app} pod has one incident (has {sorted(pods)})")
+
+
 RUNBOOK_STEPS = [{"type": "scale_replicas", "replicas": 2}, {"type": "restart"}, {"type": "check_healthy"}]
 
 
@@ -506,6 +515,7 @@ def main() -> int:
     restarted = kubectl("get", "pod", "lonely", "-n", NS, "-o", "jsonpath={.metadata.name}", check=False)
     expect(restarted == "lonely", "the pod with no controller was left alone")
 
+    check_one_incident_per_crash_loop(api, expect)
     check_new_version_crashes(api, expect)
     check_dry_run(api, expect)
     check_runbook(api, expect)

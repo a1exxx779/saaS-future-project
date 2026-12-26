@@ -428,7 +428,7 @@ export const FAQ_DATA: FaqEntry[] = [
     question: 'Where do I see current and past incidents?',
     tags: ['incidents', 'history', 'timeline', 'owner', 'on-call', 'postmortem', 'filter'],
     answer:
-      'On the **Incidents** page. It starts with the open ones. Filter by time, cluster, namespace, severity or owner, or type in the search box at the top. Select an incident for its likely cause and everything that happened to it, in order. Resolved incidents are deleted after 30 days.',
+      'On the **Incidents** page. It starts with the open ones. Filter by time, cluster, namespace, severity or owner, or type in the search box at the top. An incident of a crashing pod closes once the pod has run for 5 minutes without a crash, or at once when a fix was verified or the pod is gone. Select an incident for its likely cause and everything that happened to it, in order. Resolved incidents are deleted after 30 days.',
     tip: 'Operators and admins can claim an incident, so others see who has it. Its page has its own link to share with your team, and a postmortem to download.',
   },
 
