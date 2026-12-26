@@ -602,6 +602,7 @@ async def run_autonomous_ai_cluster_scan_service(
                 reason=diag.get("root_cause") or f"Autonomous AI scan remediation for {p_name}",
                 current_memory_mb=iss.get("memory_limit_mb"),
                 respect_ai_toggle=False,
+                rollback_to=iss["fix_plan"]["rollback_to"],
             )
             policy_status = pol_res.get("status")
             if pol_res.get("action_id"):

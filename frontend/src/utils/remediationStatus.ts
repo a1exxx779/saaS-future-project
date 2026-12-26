@@ -32,7 +32,7 @@ export const REMEDIATION_TONE_BADGE: Record<RemediationStatusView['tone'], strin
 const ACTIONS: Record<string, string> = {
   restart: 'Restart',
   scale_memory: 'Raise the memory limit',
-  rollback: 'Roll back to the previous version',
+  rollback: 'Roll back to an earlier version',
   delete: 'Delete the pod',
   clear_finalizers: 'Clear finalizers',
   coredns_reload: 'Restart CoreDNS',
@@ -53,6 +53,9 @@ export const describeAction = (action: string): string => ACTIONS[action] || act
 export function describeRemediationStatus(status?: string | null): RemediationStatusView {
   return VIEWS[status || ''] || { label: status || 'Unknown', tone: 'pending', final: false };
 }
+
+/** What the agent reported about a fix, without the note of statuses the server puts before it: a badge shows the result. */
+export const fixDetails = (details?: string | null): string => (details || '').replace(/^\[Before -> After: [^\]]*\]\s*/, '');
 
 /** Statuses that can still change on their own (approval waits for a person, so it is not polled). */
 export function isRemediationInFlight(status?: string | null): boolean {

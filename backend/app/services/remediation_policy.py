@@ -8,11 +8,14 @@ from typing import Any, Iterable, Optional
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import set_committed_value
 
+from app.core.time_utils import parse_utc_datetime
 from app.db.locks import advisory_xact_lock
 from app.db.models import ClusterDB, IncidentDB, IncidentEventDB, RemediationActionDB, RemediationPolicyDB
 from app.services.ai_gateway import _resolve_ai_config
 from app.services.organizations import require_org_id
+from app.services.restart_impact import find_deployment
 from app.services.self_healing import compute_scaled_memory_limit, execute_self_healing
+from app.services.version_history import rollback_target
 from app.services.workload_owner import Owner, owner_of, remember_owner, reported_owner, same_workload
 
 # Every action the server and agent know how to execute. Anything else (e.g. free text from an LLM) is rejected,
@@ -428,6 +431,59 @@ def agent_permission_block_reason(permissions: Optional[dict], target_namespaces
     return None
 
 
+def _reported_rollback_target(
+    db: Session, cluster_id: str, namespace: str, pod_name: str, owner: Optional[Owner]
+) -> Optional[str]:
+    """The revision to go back to by the cluster's last report, or None (older agents; the app isn't failing)."""
+    cluster = db.query(ClusterDB).filter(ClusterDB.id == cluster_id).first()
+    try:
+        deployments = json.loads((cluster.raw_telemetry_json if cluster else None) or "{}").get("deployments")
+    except (ValueError, AttributeError):
+        return None
+    dep = find_deployment(deployments if isinstance(deployments, list) else [], namespace, pod_name, owner)
+    target = rollback_target(dep)
+    return target["revision"] if target else None
+
+
+# Every recorded agent report on a fix starts with this; the UNVERIFIED written when no report came doesn't.
+REPORT_PREFIX = "[Before -> After:"
+# A restart that didn't help isn't suggested again for this long.
+RESTART_FAILED_MEMORY = timedelta(hours=1)
+
+
+def restarts_that_failed(db: Session, cluster_id: str) -> list[RemediationActionDB]:
+    """The cluster's restarts of the last hour after which the app still failed, by the agent's own check. Not those
+    that never ran (a refused permission) or whose result never came."""
+    recent = (
+        db.query(RemediationActionDB)
+        .filter(
+            RemediationActionDB.cluster_id == cluster_id,
+            RemediationActionDB.status.in_(["FAILED", "UNVERIFIED", "REGRESSED"]),
+            RemediationActionDB.completed_at >= datetime.now(timezone.utc) - RESTART_FAILED_MEMORY,
+        )
+        .all()
+    )
+    return [
+        a for a in recent
+        if normalize_action_name(a.action_type or "") == "restart"
+        and (a.rolled_back or a.status == "REGRESSED" or (a.status == "UNVERIFIED" and (a.verification_details or "").startswith(REPORT_PREFIX)))
+    ]
+
+
+def restart_failed_at(restarts: list[RemediationActionDB], issue: dict, deployments: Any) -> Optional[str]:
+    """When a restart of this issue's workload last didn't help, or None. One from before the app's current version
+    says nothing about that version."""
+    namespace, pod, owner = issue.get("namespace") or "default", issue.get("pod_name"), owner_of(issue)
+    dep = find_deployment(deployments if isinstance(deployments, list) else [], namespace, pod or "", owner)
+    since = parse_utc_datetime(((dep or {}).get("version_log") or {}).get("since"))
+    failed = [
+        done for a in restarts
+        if (a.namespace or "default") == namespace and same_workload(a.pod_name, pod, owner_of(a), owner)
+        and (done := parse_utc_datetime(a.completed_at)) is not None and (since is None or done >= since)
+    ]
+    return max(failed).isoformat() if failed else None
+
+
 def evaluate_and_queue_remediation(
     db: Session,
     cluster_id: str,
@@ -443,6 +499,7 @@ def evaluate_and_queue_remediation(
     target_revision: Optional[str] = None,
     runbook: Optional[dict[str, Any]] = None,
     owner: Optional[Owner] = None,
+    rollback_to: Optional[str] = None,
 ) -> dict[str, Any]:
     """Evaluates per-cluster policy and queues either PENDING (auto) or PENDING_APPROVAL (approve).
 
@@ -455,6 +512,8 @@ def evaluate_and_queue_remediation(
 
     `target_revision` is the version of the failing pod's workload (app.services.stale_fixes.target_revision_for):
     the fix is not run once the workload moved on.
+
+    `rollback_to` is the revision a rollback goes back to (the fix plan's); without it, the one the last report gives.
 
     `owner` is the pod's controller in the telemetry being processed; without it, the one the agent last reported.
 
@@ -586,6 +645,12 @@ def evaluate_and_queue_remediation(
             current_memory_mb=current_memory_mb,
         )
         proposed_cmd = preview.get("proposed_command") or preview.get("executed_command")
+        if canonical_action != "rollback":
+            rollback_to = None
+        else:
+            rollback_to = rollback_to or _reported_rollback_target(db, cluster_id, namespace, pod_name, owner)
+            if rollback_to and proposed_cmd:
+                proposed_cmd = f"{proposed_cmd} --to-revision={rollback_to}"
 
     now_iso = datetime.now(timezone.utc).isoformat()
     act_status = "PENDING_APPROVAL" if mode == "approve" else "PENDING"
@@ -603,6 +668,7 @@ def evaluate_and_queue_remediation(
         reason=reason or f"Autonomous remediation for {pod_name}",
         target_memory_limit=target_limit,
         target_revision=target_revision,
+        rollback_to=rollback_to if runbook is None else None,
         queued_at=now_iso,
     )
     remember_owner(new_act, owner)

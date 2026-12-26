@@ -4,7 +4,7 @@ import type { TriggerToast } from '../hooks/useToast';
 import type { IncidentDetail } from '../types/api';
 import { timeAgo } from '../utils/clusterState';
 import { describeEvent, formatTime, incidentDuration, splitMessage } from '../utils/incidents';
-import { describeRemediationStatus } from '../utils/remediationStatus';
+import { describeRemediationStatus, fixDetails } from '../utils/remediationStatus';
 import AiChecks from './AiChecks';
 import IncidentFix, { plannedFor } from './IncidentFix';
 
@@ -129,7 +129,7 @@ function Result({ incident }: { incident: IncidentDetail }) {
       </p>
       {resolved && latest && <p className="zq-inc-text">The last fix: {status?.label.toLowerCase()}.</p>}
       {resolved && !latest && <p className="zq-inc-text">It ended without a fix from ZELQORA.</p>}
-      {latest?.verification_details && <p className="zq-inc-text">{latest.verification_details}</p>}
+      {fixDetails(latest?.verification_details) && <p className="zq-inc-text">{fixDetails(latest?.verification_details)}</p>}
       {latest?.rolled_back && <p className="zq-inc-text">The change was undone automatically.</p>}
     </>
   );

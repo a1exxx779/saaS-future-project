@@ -19,6 +19,8 @@ MIN_SIGNED_FIXES_VERSION = "1.6.0"
 MIN_DRY_RUN_VERSION = "1.10.0"
 # Agents from this version run runbooks (v4 item 20): signed under their own prefix, which older agents refuse.
 MIN_RUNBOOK_VERSION = "1.11.0"
+# Runs a rollback to a revision the server chose (before: always one revision back).
+MIN_ROLLBACK_TO_VERSION = "1.16.0"
 
 # What each version added that a user would miss, oldest first: (version, what an older agent doesn't do).
 _ADDED = [
@@ -42,6 +44,7 @@ _ADDED = [
         "before they leave the cluster; and a waiting fix is cancelled when its StatefulSet or DaemonSet moves to another version.",
     ),
     ("1.15.0", "Its log says why ZELQORA refused a report, for example because the token was replaced, and what to do."),
+    ("1.16.0", "A rollback goes back to the last version that worked, also when the app was restarted since."),
 ]
 
 

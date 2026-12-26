@@ -34,7 +34,7 @@ from app.db.models import (
     UserDB,
     utc_now_str,
 )
-from app.services.agent_versions import MIN_RUNBOOK_VERSION, version_at_least
+from app.services.agent_versions import MIN_ROLLBACK_TO_VERSION, MIN_RUNBOOK_VERSION, version_at_least
 from app.services.ai_copilot import diagnose_pod_issue
 from app.services.ai_learning import generate_error_signature, record_healing_feedback
 from app.services.alerting import alert_for_incident, schedule_alerts
@@ -54,12 +54,15 @@ from app.services.incidents import namespace_of, pod_key, same_pod
 from app.services.metrics_trend import snapshot_due
 from app.services.plans import require_room_for_clusters
 from app.services.remediation_policy import (
+    REPORT_PREFIX,
     claim_fix_status,
     evaluate_and_queue_remediation,
     is_action_throttled,
     lock_cluster,
     normalize_action_name,
     record_incident_event,
+    restart_failed_at,
+    restarts_that_failed,
     same_target,
 )
 from app.services.remediation_preview import dry_run_tasks, record_dry_run_result
@@ -69,6 +72,7 @@ from app.services.sessions import session_version
 from app.services.stale_fixes import expire_stale_fixes, expired_event, reported_revisions, target_revision_for
 from app.services.trivy_operator import TrivyOperatorSummary
 from app.services.usage import drop_estimated_usage, usage_percent
+from app.services.version_history import remember_versions
 from app.services.workload_owner import owner_of, remember_owner, same_workload
 
 router = APIRouter()
@@ -117,6 +121,8 @@ class TelemetryPushPayload(BaseModel):
     workload_revisions: Optional[List[Any]] = Field(default=None, max_length=1000)
     # Where the cluster's nodes run (agent 1.14.0+): app.services.cloud_provider.
     cloud_provider: Optional[str] = None
+    # Set by the server, never taken from the agent: app.services.version_history.
+    versions_before: Optional[List[Any]] = None
     configmaps: Optional[List[Any]] = Field(default=None, max_length=500)
     security_findings: Optional[List[Any]] = Field(default=None, max_length=2000)
     pvcs: Optional[List[Any]] = Field(default=None, max_length=1000)
@@ -493,8 +499,7 @@ def _expire_unreported_actions(db: Session, c_id: str, active_issue_pods: Option
         )
 
 
-# Every recorded agent report starts with this; the UNVERIFIED written when no report came doesn't.
-_REPORT_PREFIX = "[Before -> After:"
+_REPORT_PREFIX = REPORT_PREFIX
 _REPORTED_STATUSES = ("COMPLETED", "UNVERIFIED", "REGRESSED", "FAILED")
 
 
@@ -718,6 +723,7 @@ def _ingest_telemetry_db_sync(
             mem_used_pct = round(sum(mem_vals) / len(mem_vals), 1)
 
     pushed_issues = payload.issues or []
+    payload.versions_before = remember_versions(cluster.raw_telemetry_json, payload.deployments, pushed_issues, parse_utc_datetime(now_iso))
     revisions = reported_revisions(payload.deployments, payload.workload_revisions)
     enriched_issues = []
     active_issue_pods = set()
@@ -737,12 +743,14 @@ def _ingest_telemetry_db_sync(
     if pushed_issues:
         # Each issue's active incident is read, then opened if missing: one request at a time per cluster (PostgreSQL).
         lock_cluster(db, c_id)
+    failed_restarts = restarts_that_failed(db, c_id) if pushed_issues else []
     decided_before = _decided_before(cluster) if pushed_issues and not run_inline_policy else {}
     for iss in pushed_issues:
         iss_dict = iss if isinstance(iss, dict) else (iss.model_dump() if hasattr(iss, "model_dump") else dict(iss))
         for key in _SERVER_DECIDED:
             iss_dict.pop(key, None)
         mask_issue(iss_dict)  # before anything stores, shows or sends it
+        iss_dict["restart_failed_at"] = restart_failed_at(failed_restarts, iss_dict, payload.deployments)
         p_name = iss_dict.get("pod_name")
         p_ns = namespace_of(iss_dict.get("namespace"))
         p_status = iss_dict.get("status", "CrashLoopBackOff")
@@ -848,6 +856,7 @@ def _ingest_telemetry_db_sync(
                         owner_kind=iss_dict.get("owner_kind"), owner_name=iss_dict.get("owner_name"),
                     ),
                     owner=owner_of(iss_dict),
+                    rollback_to=iss_dict["fix_plan"]["rollback_to"],
                 )
         if pol_res is not None:
             if pol_res.get("throttled"):
@@ -968,8 +977,9 @@ def _dispatch_pending_actions_sync(
     Each fix is claimed (PENDING to DISPATCHED) before it is sent: of two pushes from the cluster that overlap, or a
     push and an expiry, only one moves a fix, so the agent is never handed the same fix twice nor one just expired.
 
-    A runbook goes only to an agent that runs runbooks (MIN_RUNBOOK_VERSION): an older one would refuse its signature,
-    so the run fails here with how to fix it instead of waiting for an answer that never comes."""
+    A runbook goes only to an agent that runs runbooks (MIN_RUNBOOK_VERSION), and a rollback to a chosen revision only to
+    one that knows it (MIN_ROLLBACK_TO_VERSION): an older one would refuse the signature, so the fix fails here with how
+    to fix it instead of waiting for an answer that never comes."""
     pending_actions_db = (
         db.query(RemediationActionDB)
         .filter(
@@ -981,11 +991,13 @@ def _dispatch_pending_actions_sync(
     pending_actions = []
     runs_runbooks = version_at_least(agent_version, MIN_RUNBOOK_VERSION)
     for act in pending_actions_db:
+        too_old = None
         if act.action_type == "runbook" and not runs_runbooks:
-            note = (
-                f"The cluster's agent ({agent_version or 'unknown version'}) can't run runbooks: update it to "
-                f"{MIN_RUNBOOK_VERSION} or later, then start the run again. Nothing was changed."
-            )
+            too_old = f"can't run runbooks: update it to {MIN_RUNBOOK_VERSION} or later, then start the run again"
+        elif act.rollback_to and not version_at_least(agent_version, MIN_ROLLBACK_TO_VERSION):
+            too_old = f"can't go back to a chosen revision: update it to {MIN_ROLLBACK_TO_VERSION} or later"
+        if too_old:
+            note = f"The cluster's agent ({agent_version or 'unknown version'}) {too_old}. Nothing was changed."
             failed = {"status": "FAILED", "completed_at": datetime.now(timezone.utc).isoformat(), "verification_details": note}
             if not claim_fix_status(db, act, ("PENDING",), failed):
                 continue
@@ -1012,6 +1024,8 @@ def _dispatch_pending_actions_sync(
             "target_memory_limit": act.target_memory_limit,
             "queued_at": act.queued_at,
         }
+        if act.rollback_to:
+            action_item["rollback_to"] = act.rollback_to
         if act.action_type == "runbook":
             # The copy taken when the run started; the signature covers every step.
             action_item["runbook_steps"] = parse_steps(act.runbook_steps)

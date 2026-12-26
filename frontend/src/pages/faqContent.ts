@@ -150,7 +150,7 @@ export const FAQ_DATA: FaqEntry[] = [
     bulletPoints: [
       '**Restart** a workload, the way `kubectl rollout restart` does.',
       '**Raise the memory limit** of a container that ran out of memory.',
-      '**Roll back** a workload to its previous version.',
+      '**Roll back** a workload to an earlier version.',
       '**Delete a pod**, only when a Deployment, StatefulSet or DaemonSet will replace it.',
       '**Clear the finalizers** of a pod that is stuck deleting.',
       '**Restart the cluster’s DNS (CoreDNS)**, or **change the number of copies** in a runbook. Both are off until an admin allows them for the cluster.',
@@ -311,9 +311,9 @@ export const FAQ_DATA: FaqEntry[] = [
       'Every failing pod shows what is wrong and what the button will do before you click. Where no automatic fix would help, the button is disabled and ZELQORA says what to do instead:',
     bulletPoints: [
       '**Out of memory (OOMKilled):** raises the memory limit of the crashing container by 50%, and by at least 256 MB, then replaces the pods. If that already happened twice in 24 hours, it stops and says so: that usually means a memory leak.',
-      '**Image can’t be downloaded (ImagePullBackOff / ErrImagePull):** rolls back to the previous version. If the registry refuses the login, or there is no earlier version, it tells you to fix the image or pull secret instead.',
-      '**Crash loop after a new version:** when the new version crashes while older copies still run, rolls back to the previous version.',
-      '**Other crash loops:** offers a restart, and says plainly that it only helps if the cause was temporary. The last error from the logs is shown.',
+      '**Image can’t be downloaded (ImagePullBackOff / ErrImagePull):** rolls back to the last version that worked. If the registry refuses the login, or there is no earlier version, it tells you to fix the image or pull secret instead.',
+      '**Crash loop after a new version:** when a new version crashes and never ran without errors, rolls back to the last version that worked, skipping others that crashed.',
+      '**Other crash loops:** offers a restart, and says plainly that it only helps if the cause was temporary. The last error from the logs is shown. After a restart that didn’t help, it isn’t offered again for an hour.',
       '**Stuck deleting (Terminating):** clears the pod’s finalizers, after asking you to confirm. When ZELQORA proposes this one itself, it always waits for approval.',
       '**No automatic fix:** waiting for a node (Pending), a missing secret or config map, failing health checks, a lost node, and pods that don’t belong to a Deployment, StatefulSet or DaemonSet. A restart can’t fix these, so ZELQORA shows the cause and a command to start from.',
     ],

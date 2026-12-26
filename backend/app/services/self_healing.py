@@ -79,9 +79,9 @@ def execute_self_healing(
         else:
             proposed_command = (
                 f"kubectl set resources deployment/{deployment_name} -n {namespace} "
-                "--limits=memory=<current limit x 1.5>"
+                "--limits=memory=<new limit>"
             )
-            blast_radius = "Memory limit raised by 50% of its current value; pods are replaced one at a time (rolling update)."
+            blast_radius = "Memory limit raised by 50%, and by at least 256Mi; pods are replaced one at a time (rolling update)."
     elif action in ["rollback", "undo", "image_pull_fix"]:
         action_type_upper = "ROLLBACK_STABLE_IMAGE"
         proposed_command = f"kubectl rollout undo deployment/{deployment_name} -n {namespace}"

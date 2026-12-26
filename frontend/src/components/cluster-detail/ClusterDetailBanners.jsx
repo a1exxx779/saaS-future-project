@@ -9,7 +9,7 @@ import {
   Zap,
 } from 'lucide-react';
 import CommandBlock from '../CommandBlock';
-import { describeAction, describeRemediationStatus, fixBadge } from '../../utils/remediationStatus';
+import { describeAction, describeRemediationStatus, fixBadge, fixDetails } from '../../utils/remediationStatus';
 
 const UPGRADE_HINT =
   "To update, run the Helm install command again with this release's chart (Setup guide, option A), " +
@@ -187,7 +187,7 @@ export function ClusterDetailBanners({
         <div className="zq-latest-fix">
           <div>
             <strong>Latest fix:</strong> {describeAction(latest.action_type || 'unknown')}, <span className="zq-mono">{latest.namespace}/{latest.pod_name}</span>
-            {latestView.final && latest.verification_details && <p className="zq-section-note">{latest.verification_details}</p>}
+            {latestView.final && latest.verification_details && <p className="zq-section-note">{fixDetails(latest.verification_details)}</p>}
           </div>
           <span className={`badge ${fixBadge(latest.status)}`} aria-live="polite">{latestView.label}</span>
           <button

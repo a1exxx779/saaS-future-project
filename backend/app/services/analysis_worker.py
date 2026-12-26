@@ -154,6 +154,9 @@ def apply_diagnosis_to_issue(
     An LLM diagnosis explains the cause in more depth, but its output is untrusted (its prompt includes workload logs)
     and it can name a fix that doesn't match the error, so the action, fix text and command are the planner's.
     """
+    if isinstance(diag.get("root_cause"), str):
+        # Some models escape quotes twice, which shows as \"name\".
+        diag["root_cause"] = diag["root_cause"].replace('\\"', '"')
     plan = plan_fix(iss_dict, deployments or [])
     iss_dict["fix_plan"] = plan
     iss_dict["root_cause"] = diag.get("root_cause") or plan["problem"]
@@ -284,8 +287,8 @@ async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None
                 )
                 enrich_deterministic_diagnosis_with_memory(db, diag, p_status, p_reason, p_msg, org_id=org_id)
 
-            set_cached_diagnosis(cluster_id, p_name, p_status, p_restarts, diag, p_ns)
             apply_diagnosis_to_issue(iss_dict, diag, deployments)
+            set_cached_diagnosis(cluster_id, p_name, p_status, p_restarts, diag, p_ns)
             diagnosed_count += 1
 
             # Ensure incident exists and has root cause. Read, then opened if missing: one request at a time per cluster
@@ -363,6 +366,7 @@ async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None
                         owner_kind=iss_dict.get("owner_kind"), owner_name=iss_dict.get("owner_name"),
                     ),
                     owner=owner_of(iss_dict),
+                    rollback_to=iss_dict["fix_plan"]["rollback_to"],
                 ) if iss_dict["action_type"] else {"queued": False, "status": "NO_AUTOMATIC_FIX"}
             if pol_res.get("throttled"):
                 iss_dict["auto_heal_throttled"] = True

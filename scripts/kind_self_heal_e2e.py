@@ -332,6 +332,45 @@ def check_moved_on(api: Api, expect, workload: str, action_id: str) -> None:
            f"the fix waiting on {workload} expires once it has a new version (is {act.get('status')}: {act.get('verification_details')})")
 
 
+def crash_with(message: str) -> str:
+    """A patch that makes the `api` Deployment's container print `message` and exit."""
+    command = ["sh", "-c", f"echo '{message}'; exit 1"]
+    return json.dumps({"spec": {"template": {"spec": {"containers": [{"name": "nginx", "command": command}]}}}})
+
+
+def check_new_version_crashes(api: Api, expect) -> None:
+    """A version without a readiness probe that crashes: Kubernetes calls its rollout finished, so no old copy is left.
+
+    The fix is still to go back, past the revision a useless restart adds and past a second version that crashes too."""
+    kubectl("create", "deployment", "api", "--image=nginx:alpine", "--replicas=2", "-n", NS)
+    kubectl("rollout", "status", "deployment/api", "-n", NS, "--timeout=120s")
+    good = kubectl("get", "deployment/api", "-n", NS, "-o", "jsonpath={.metadata.annotations.deployment\\.kubernetes\\.io/revision}")
+    kubectl("patch", "deployment/api", "-n", NS, "-p", crash_with("Error: cannot reach the database"))
+    issue = wait_for_plans(api, {"api-": "crash_after_rollout"}, timeout=120)["api-"]
+    plan = issue["fix_plan"]
+    updated = kubectl("get", "deployment/api", "-n", NS, "-o", "jsonpath={.status.updatedReplicas}")
+    expect(plan["action"] == "rollback" and plan["rollback_to"] == good,
+           f"a new version that crashes -> back to revision {good}, with {updated} of 2 copies updated (is {plan['action']} to {plan['rollback_to']})")
+
+    restart = api.call("POST", f"/clusters/{api.cluster_id}/self-heal", pod_name=issue["pod_name"], namespace=NS, action="restart")
+    act = wait_for_outcomes(api, {"api-": restart["action_id"]})["api-"]
+    expect(act["status"] in ("FAILED", "UNVERIFIED"), f"a restart doesn't fix it (is {act['status']})")
+    kubectl("patch", "deployment/api", "-n", NS, "-p", crash_with("Error: the hotfix is broken too"))
+    kubectl("rollout", "status", "deployment/api", "-n", NS, "--timeout=120s", check=False)
+    time.sleep(10)  # several reports of the agent (it reports every 2 s here)
+    issue = wait_for_plans(api, {"api-": "crash_after_rollout"}, timeout=180)["api-"]
+    expect(issue["fix_plan"]["rollback_to"] == good,
+           f"after a restart and a second broken version the target is still revision {good} (is {issue['fix_plan']['rollback_to']})")
+
+    act = wait_for_outcomes(api, {"api-": heal(api, issue)})["api-"]
+    print(f"api-: {act['status']} :: {act['proposed_command']} :: {act['verification_details']}", flush=True)
+    command = kubectl("get", "deployment/api", "-n", NS, "-o", "jsonpath={.spec.template.spec.containers[0].command}")
+    ready = kubectl("get", "deployment/api", "-n", NS, "-o", "jsonpath={.status.readyReplicas}")
+    expect(act["status"] == "COMPLETED", f"the rollback is verified (is {act['status']})")
+    expect(f"--to-revision={good}" in (act["proposed_command"] or ""), f"the approved command names the revision (is {act['proposed_command']})")
+    expect(command == "" and ready == "2", f"api runs the version that worked, 2 copies ready (command '{command}', ready {ready})")
+
+
 RUNBOOK_STEPS = [{"type": "scale_replicas", "replicas": 2}, {"type": "restart"}, {"type": "check_healthy"}]
 
 
@@ -447,6 +486,14 @@ def main() -> int:
     expect(sts["status"] == "COMPLETED", f"an OnDelete StatefulSet's memory fix is verified (is {sts['status']})")
     expect(sts_limit == "304Mi" and pod_limit == "304Mi", f"its template and its replaced pod both have 304Mi (are {sts_limit}, {pod_limit})")
 
+    after = None
+    for _ in range(12):  # the pod isn't reported in the moment it runs between two crashes
+        after = next((i["fix_plan"] for i in api.issues() if i.get("namespace") == NS and i.get("pod_name", "").startswith("crasher-")), after)
+        if after and after["action"] is None:
+            break
+        time.sleep(5)
+    expect(after is not None and after["action"] is None, f"a restart that just failed isn't suggested again (plan: {after})")
+
     # The restart looks fine while the agent checks it; the crash 30s later must turn it into REGRESSED.
     slow = outcomes["slowfail-"]
     expect(slow["status"] in ("COMPLETED", "REGRESSED"), f"a restart of a delayed crash first looks fixed (is {slow['status']})")
@@ -456,6 +503,7 @@ def main() -> int:
     restarted = kubectl("get", "pod", "lonely", "-n", NS, "-o", "jsonpath={.metadata.name}", check=False)
     expect(restarted == "lonely", "the pod with no controller was left alone")
 
+    check_new_version_crashes(api, expect)
     check_dry_run(api, expect)
     check_runbook(api, expect)
 

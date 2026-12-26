@@ -313,7 +313,7 @@ def test_the_preview_says_what_changes_and_who_notices():
 
 def test_the_preview_of_each_action():
     rollback = rp.build_preview(_act("rollback"), _cluster_obj(DEPLOYMENTS))
-    assert "from revision 7 to its previous revision" in rollback["change"]
+    assert "from revision 7 to an earlier version" in rollback["change"]
     delete = rp.build_preview(_act("delete"), _cluster_obj(DEPLOYMENTS))
     assert delete["pods_replaced"] == 1 and f"Deletes pod {POD}" in delete["change"]
     fin = rp.build_preview(_act("clear_finalizers"), _cluster_obj(DEPLOYMENTS))

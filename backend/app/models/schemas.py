@@ -225,6 +225,8 @@ class PodIssue(BaseModel):
     blast_radius: Optional[list[str]] = None
     confidence_score: Optional[float] = None
     auto_heal_throttled: Optional[bool] = False
+    # When a restart of this workload last failed to help, if that was within the hour: it isn't suggested again.
+    restart_failed_at: Optional[str] = None
     # Expected effect of restarting this workload on its users, from the agent's deployment report.
     restart_impact: Optional[dict] = None
     # What self-heal does for this issue (see app.services.fix_planner): the problem, the fix, and whether it's automatic.
@@ -300,7 +302,13 @@ class ClusterSummary(BaseModel):
     @computed_field
     @property
     def agent_update(self) -> Optional[dict]:
-        """Whether the cluster's agent is recent enough (services/agent_versions.py); None without an agent."""
+        """Whether the cluster's agent is recent enough (services/agent_versions.py); None without an agent.
+
+        Without the sentences on what updating adds (`missing`): they would repeat for every cluster of the list."""
+        info = self._agent_update()
+        return info and {**info, "missing": []}
+
+    def _agent_update(self) -> Optional[dict]:
         from app.services.agent_versions import agent_update_info
 
         return agent_update_info(self.agent_version, self.connection_mode, self.is_mock)
@@ -319,6 +327,12 @@ class ClusterOverview(ClusterSummary):
     pvcs: list[dict] = []
     # Only in the answer to the request that registered the cluster.
     agent_token: Optional[str] = None
+
+    @computed_field
+    @property
+    def agent_update(self) -> Optional[dict]:
+        """As in the list, with what updating the agent would add (`missing`)."""
+        return self._agent_update()
 
 
 class ClusterTokenResponse(BaseModel):

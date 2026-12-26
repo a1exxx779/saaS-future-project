@@ -153,6 +153,8 @@ export interface FixPlan {
   command: string;
   needs_approval: boolean;
   may_not_help: boolean;
+  /** The revision a rollback goes back to, chosen by the server (agent 1.16.0+). */
+  rollback_to?: string | null;
 }
 
 /** Expected effect of restarting a workload on its users (backend/app/services/restart_impact.py). */
@@ -354,6 +356,7 @@ export interface AgentUpdate {
   severity: 'critical' | 'warning' | null;
   current: string | null;
   latest: string;
+  /** What updating would add; always empty in the cluster list, filled for one cluster. */
   missing: string[];
 }
 

@@ -3,7 +3,7 @@ import type { Dispatch, SetStateAction } from 'react';
 import { soundFx } from '../utils/audioFx';
 import { apiFetch } from '../api/client';
 import { fetchAllClusters } from '../api/clusterPages';
-import { describeRemediationStatus, REMEDIATION_UPDATE_EVENT } from '../utils/remediationStatus';
+import { describeRemediationStatus, fixDetails, REMEDIATION_UPDATE_EVENT } from '../utils/remediationStatus';
 import type { ClusterOverview, ClusterSummary } from '../types/api';
 import type { TriggerToast } from './useToast';
 
@@ -195,8 +195,8 @@ export function useClusters(token: string | null, triggerToast?: TriggerToast | 
             }
           } else if (triggerToastRef.current) {
             const view = describeRemediationStatus(payload.status);
-            const details = payload.verification_details ? ` ${payload.verification_details}` : '';
-            triggerToastRef.current(`${view.label} on ${where}.${details}`, view.tone === 'bad' ? 'error' : 'info');
+            const details = fixDetails(payload.verification_details);
+            triggerToastRef.current(`${view.label} on ${where}.${details && ` ${details}`}`, view.tone === 'bad' ? 'error' : 'info');
           }
         }
       } catch {
