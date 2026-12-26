@@ -329,6 +329,9 @@ describe('the wording', () => {
     expect(words('DISPATCHED', 'action_id=act-1, action_type=clear_finalizers')).toBe('clear finalizers');
     expect(words('FAILED', 'action_id=act-1, no answer from the agent')).toBe('no answer from the agent');
     expect(words('REGRESSED', 'action=restart, it failed again')).toBe('it failed again');
+    expect(words('VERIFIED', '[Before -> After: Error -> COMPLETED] Went back to revision 1.')).toBe('Went back to revision 1.');
+    expect(words('FAILED', 'action_id=act-1, [Before -> After: Error -> FAILED] Not allowed.')).toBe('Not allowed.');
+    expect(words('RESOLVED', 'Resolved by healthy telemetry push')).toBe('The last report no longer shows this error.');
     expect(words('CHANGE_TRACKED', 'image_update: web:1 -> web:2')).toBe('New image: web:1 -> web:2');
     expect(words('CHANGE_TRACKED', 'deployment_revision: rev 3 -> rev 4 (rev 4)')).toBe('New revision: rev 3 -> rev 4');
     expect(words('CHANGE_TRACKED', 'configmap_update: configmap/web sha256:ab -> sha256:cd')).toBe('New contents of configmap/web');

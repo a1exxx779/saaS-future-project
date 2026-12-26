@@ -1,6 +1,7 @@
 import { apiFetch } from '../api/client';
 import { formatApiError } from '../components/MfaEnrollment';
 import type { Incident, IncidentEvent } from '../types/api';
+import { fixDetails } from './remediationStatus';
 
 /** Calls an incidents endpoint. Resolves with the answer's body, or throws an Error whose message can be shown. */
 export async function callIncidentsApi<T>(path: string, init?: RequestInit): Promise<T> {
@@ -97,8 +98,10 @@ function wordDetails(type: string, details: string): string {
     // A hash means nothing to a reader; that the contents changed does.
     return `${CHANGES[m[1]]}${m[2].replace(/ sha256:\S+ -> sha256:\S+|^sha256:\S+ -> sha256:\S+/, '').replace(/ \(rev [^)]*\)$/, '')}`.trim();
   }
-  if ((type === 'FAILED' || type === 'REGRESSED') && (m = /^action(?:_id)?=\S+?, ([\s\S]*)$/.exec(details))) return m[1];
-  return details;
+  if ((type === 'FAILED' || type === 'REGRESSED') && (m = /^action(?:_id)?=\S+?, ([\s\S]*)$/.exec(details))) return fixDetails(m[1]);
+  // What older servers wrote.
+  if (type === 'RESOLVED' && details === 'Resolved by healthy telemetry push') return 'The last report no longer shows this error.';
+  return fixDetails(details);
 }
 
 const ASSIGNMENT = /^assigned_to=(.*?) \(by (.*)\)$/;

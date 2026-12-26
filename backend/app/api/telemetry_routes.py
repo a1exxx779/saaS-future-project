@@ -917,7 +917,7 @@ def _ingest_telemetry_db_sync(
                     pod_name=inc.pod_name,
                     namespace=inc.namespace or "default",
                     event_type="RESOLVED",
-                    details="Resolved by healthy telemetry push",
+                    details="The last report no longer shows this error.",
                     ts=now_iso,
                 )
 

@@ -212,6 +212,8 @@ class PodIssue(BaseModel):
     node_name: Optional[str] = None
     log_tail: Optional[str] = None
     recent_events: Optional[list[str]] = None
+    # The container crashed and runs again, but not for long enough yet to call the error over (agent 1.17.0+).
+    running_again: Optional[bool] = None
     # Controller that owns the pod (Deployment, StatefulSet, DaemonSet, Job; "" for none). None from older agents.
     owner_kind: Optional[str] = None
     owner_name: Optional[str] = None

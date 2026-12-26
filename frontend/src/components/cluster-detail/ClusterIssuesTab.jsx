@@ -151,6 +151,9 @@ function IssueCard({ clusterId, issue, onFix, healing }) {
           <StateBadge health={silent ? 'offline' : healthOf(issue)}>{issue.status}</StateBadge>
           <h3>{silent ? 'ZELQORA gets no data from this cluster' : issue.pod_name}</h3>
           {facts.length > 0 && <p className="zq-section-note">{facts.join(', ')}</p>}
+          {issue.running_again && (
+            <p className="zq-section-note">It is running again for now. ZELQORA calls it healthy once it has run for 5 minutes without a crash.</p>
+          )}
         </div>
         {!silent && <FixButton issue={issue} onFix={onFix} disabled={healing} />}
       </div>

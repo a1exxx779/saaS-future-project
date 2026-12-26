@@ -114,6 +114,8 @@ export interface PodIssue {
   node_name?: string | null;
   log_tail?: string | null;
   recent_events?: string[] | null;
+  /** The container crashed and runs again, but not for 5 minutes yet (agent 1.17.0+). */
+  running_again?: boolean | null;
   ai_provider?: string | null;
   /** What the AI looked up before this diagnosis; null when it didn't (v4 item 21). */
   ai_checks?: string[] | null;
