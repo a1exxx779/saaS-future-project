@@ -5,11 +5,18 @@ import os
 from datetime import datetime, timedelta
 from typing import Any, Dict, Optional
 
+from sqlalchemy import func, select
+
 from app.core.time_utils import format_utc_iso, parse_utc_datetime, utc_now
 from app.db.models import ClusterDB, IncidentDB, IncidentEventDB, RemediationActionDB, TelemetrySnapshotDB
 from app.db.snapshot_partitions import drop_expired_partitions
 
 logger = logging.getLogger("metrics_trend")
+
+# How long history is kept. The reports, the AI's lookups and the Incidents page's longest filter cover 30 days: with
+# less, their older days would look calmer than they were.
+METRICS_RETENTION_DAYS = 7
+INCIDENT_RETENTION_DAYS = 30
 
 # A cluster's history gets at most one snapshot this often (v4 item 17, part A). Agents push every 15 s; the cluster
 # row keeps every push, the history needs far fewer rows. 0 records every push.
@@ -115,134 +122,53 @@ def generate_24h_metrics_trend(cluster_id: str, db=None) -> Dict[str, Any]:
     return {"period": "24h", "cluster_id": cluster_id, "source": "telemetry_snapshots", "points": points, "data": points}
 
 
-def purge_expired_metrics(db, retention_days: int = 7, org_id: Optional[str] = None) -> int:
-    """Purges expired telemetry snapshots, incident events, resolved incidents, and completed actions.
+def purge_expired_metrics(
+    db, retention_days: int = METRICS_RETENTION_DAYS, org_id: Optional[str] = None, incident_days: int = INCIDENT_RETENTION_DAYS
+) -> int:
+    """Deletes CPU and memory history older than `retention_days`, and resolved incidents, timeline entries and
+    finished fixes older than `incident_days`. Returns how many rows went.
 
-    When org_id is supplied (tenant-triggered manual purge), deletions are strictly scoped to
-    that organization's records and owned clusters.
+    With an org_id (an admin's manual purge), only that organization's records and those of its clusters.
     """
-    safe_days = max(1, min(int(retention_days), 3650))
-    cutoff = utc_now() - timedelta(days=safe_days)
-    logger.info(f"Purging telemetry snapshots, incident events, and logs older than {cutoff.isoformat()} (org_id={org_id or 'ALL'})")
+    now = utc_now()
+    metrics_cutoff = now - timedelta(days=max(1, min(int(retention_days), 3650)))
+    incident_cutoff = now - timedelta(days=max(1, min(int(incident_days), 3650)))
+    logger.info(
+        "Purging telemetry snapshots older than %s, and incidents and fixes older than %s (org_id=%s)",
+        metrics_cutoff.isoformat(), incident_cutoff.isoformat(), org_id or "ALL",
+    )
 
-    purged_total = 0
+    owned = select(ClusterDB.id).where(ClusterDB.org_id == org_id)
+
+    def delete(model, *conditions) -> int:
+        if org_id is not None:
+            conditions += ((model.org_id == org_id) | model.cluster_id.in_(owned),)
+        return db.query(model).filter(*conditions).delete(synchronize_session=False) or 0
+
+    expired = (IncidentDB.status == "RESOLVED", IncidentDB.resolved_at < incident_cutoff)
     try:
-        if org_id:
-            org_cluster_ids = [r[0] for r in db.query(ClusterDB.id).filter(ClusterDB.org_id == org_id).all()]
-            snap_filter = (
-                (TelemetrySnapshotDB.org_id == org_id) | (TelemetrySnapshotDB.cluster_id.in_(org_cluster_ids))
-                if org_cluster_ids
-                else (TelemetrySnapshotDB.org_id == org_id)
-            )
-            purged_snapshots = (
-                db.query(TelemetrySnapshotDB)
-                .filter(TelemetrySnapshotDB.ts < cutoff, snap_filter)
-                .delete(synchronize_session=False)
-            )
-
-            org_inc_filter = (
-                (IncidentDB.org_id == org_id) | (IncidentDB.cluster_id.in_(org_cluster_ids))
-                if org_cluster_ids
-                else (IncidentDB.org_id == org_id)
-            )
-            org_incident_ids = [r[0] for r in db.query(IncidentDB.id).filter(org_inc_filter).all()]
-            expired_resolved_inc_ids = [
-                r[0]
-                for r in db.query(IncidentDB.id)
-                .filter(IncidentDB.status == "RESOLVED", IncidentDB.resolved_at < cutoff, org_inc_filter)
-                .all()
-            ]
-            ev_filter = (
-                (IncidentEventDB.org_id == org_id) | (IncidentEventDB.incident_id.in_(org_incident_ids))
-                if org_incident_ids
-                else (IncidentEventDB.org_id == org_id)
-            )
-            purged_events = (
-                db.query(IncidentEventDB)
-                .filter(IncidentEventDB.ts < cutoff, ev_filter)
-                .delete(synchronize_session=False)
-            )
-            if expired_resolved_inc_ids:
-                purged_events += (
-                    db.query(IncidentEventDB)
-                    .filter(IncidentEventDB.incident_id.in_(expired_resolved_inc_ids))
-                    .delete(synchronize_session=False)
-                )
-            purged_incidents = (
-                db.query(IncidentDB)
-                .filter(
-                    IncidentDB.status == "RESOLVED",
-                    IncidentDB.resolved_at < cutoff,
-                    org_inc_filter,
-                )
-                .delete(synchronize_session=False)
-            )
-            act_filter = (
-                (RemediationActionDB.org_id == org_id) | (RemediationActionDB.cluster_id.in_(org_cluster_ids))
-                if org_cluster_ids
-                else (RemediationActionDB.org_id == org_id)
-            )
-            purged_actions = (
-                db.query(RemediationActionDB)
-                .filter(
-                    RemediationActionDB.status.in_(["COMPLETED", "FAILED", "REJECTED", "UNVERIFIED", "REGRESSED"]),
-                    (RemediationActionDB.completed_at < cutoff) | (RemediationActionDB.queued_at < cutoff),
-                    act_filter,
-                )
-                .delete(synchronize_session=False)
-            )
-        else:
+        purged = 0
+        if org_id is None:
             # PostgreSQL: whole days are dropped, then committed at once so the table's lock isn't held while the
             # rest is purged. What is left older than the cutoff (part of a day, the default partition) is deleted.
-            purged_partition_rows = drop_expired_partitions(db.connection(), cutoff)
+            purged = drop_expired_partitions(db.connection(), metrics_cutoff)
             db.commit()
-            purged_snapshots = purged_partition_rows + (
-                db.query(TelemetrySnapshotDB)
-                .filter(TelemetrySnapshotDB.ts < cutoff)
-                .delete(synchronize_session=False)
-            )
-            expired_resolved_inc_ids = [
-                r[0]
-                for r in db.query(IncidentDB.id)
-                .filter(IncidentDB.status == "RESOLVED", IncidentDB.resolved_at < cutoff)
-                .all()
-            ]
-            purged_events = (
-                db.query(IncidentEventDB)
-                .filter(IncidentEventDB.ts < cutoff)
-                .delete(synchronize_session=False)
-            )
-            if expired_resolved_inc_ids:
-                purged_events += (
-                    db.query(IncidentEventDB)
-                    .filter(IncidentEventDB.incident_id.in_(expired_resolved_inc_ids))
-                    .delete(synchronize_session=False)
-                )
-            purged_incidents = (
-                db.query(IncidentDB)
-                .filter(
-                    IncidentDB.status == "RESOLVED",
-                    IncidentDB.resolved_at < cutoff,
-                )
-                .delete(synchronize_session=False)
-            )
-            purged_actions = (
-                db.query(RemediationActionDB)
-                .filter(
-                    RemediationActionDB.status.in_(["COMPLETED", "FAILED", "REJECTED", "UNVERIFIED", "REGRESSED"]),
-                    (RemediationActionDB.completed_at < cutoff) | (RemediationActionDB.queued_at < cutoff),
-                )
-                .delete(synchronize_session=False)
-            )
-        db.commit()
-        purged_total = (
-            (purged_snapshots or 0)
-            + (purged_events or 0)
-            + (purged_incidents or 0)
-            + (purged_actions or 0)
+        purged += delete(TelemetrySnapshotDB, TelemetrySnapshotDB.ts < metrics_cutoff)
+        # An expired incident's entries go with it, also newer ones: they refer to it.
+        purged += delete(
+            IncidentEventDB,
+            (IncidentEventDB.ts < incident_cutoff) | IncidentEventDB.incident_id.in_(select(IncidentDB.id).where(*expired)),
         )
+        purged += delete(IncidentDB, *expired)
+        # By when it finished, as the reports count it: a fix may wait for approval long after it was queued.
+        purged += delete(
+            RemediationActionDB,
+            RemediationActionDB.status.in_(["COMPLETED", "FAILED", "REJECTED", "UNVERIFIED", "REGRESSED"]),
+            func.coalesce(RemediationActionDB.completed_at, RemediationActionDB.queued_at) < incident_cutoff,
+        )
+        db.commit()
+        return purged
     except Exception as e:
         logger.error(f"Error purging expired metrics from DB: {e}")
         db.rollback()
-
-    return purged_total
+        return 0

@@ -28,7 +28,7 @@ from app.services.audit import get_client_ip, org_audit_rows_query, record_audit
 from app.services.cost_radar import calculate_idle_cost_leaks
 from app.services.fix_planner import plan_fix
 from app.services.incident_story import BUILT_IN_ANSWERS, built_in_answer, incident_story, question_about
-from app.services.metrics_trend import purge_expired_metrics
+from app.services.metrics_trend import INCIDENT_RETENTION_DAYS, METRICS_RETENTION_DAYS, purge_expired_metrics
 from app.services.scorecard_service import compute_incident_mttr_and_uptime, incidents_in_window, parse_incident_dt
 
 router = APIRouter()
@@ -57,12 +57,15 @@ class AIVerifyBody(BaseModel):
 @router.post("/system/purge-metrics")
 def purge_system_metrics(
     request: Request,
-    days: int = 7,
+    days: int = METRICS_RETENTION_DAYS,
     db: Session = Depends(get_db),
     user: UserDB = Depends(require_role("admin")),
 ):
+    """Deletes the organization's CPU and memory history older than `days`. Resolved incidents, timeline entries and
+    finished fixes stay for at least the 30 days that the reports cover, whatever `days` says."""
     safe_days = max(1, min(int(days), 3650))
-    purged = purge_expired_metrics(db, retention_days=safe_days, org_id=user.org_id)
+    incident_days = max(safe_days, INCIDENT_RETENTION_DAYS)
+    purged = purge_expired_metrics(db, retention_days=safe_days, org_id=user.org_id, incident_days=incident_days)
     record_audit_event(
         db,
         action="SYSTEM_PURGE_METRICS",
@@ -72,9 +75,9 @@ def purge_system_metrics(
         target="metrics",
         result="SUCCESS",
         ip_address=get_client_ip(request),
-        details=f"days={safe_days}, purged={purged}",
+        details=f"days={safe_days}, incident_days={incident_days}, purged={purged}",
     )
-    return {"status": "SUCCESS", "purged_records": purged, "retention_days": safe_days}
+    return {"status": "SUCCESS", "purged_records": purged, "retention_days": safe_days, "incident_retention_days": incident_days}
 
 
 @router.get("/settings/ai-config")

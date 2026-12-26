@@ -40,7 +40,7 @@ def test_utc_datetime_column_roundtrip_and_metrics_trend():
         db.commit()
 
         now = utc_now()
-        old = now - timedelta(days=10)
+        old = now - timedelta(days=31)
         cluster = ClusterDB(
             id=cid,
             org_id="org-default",

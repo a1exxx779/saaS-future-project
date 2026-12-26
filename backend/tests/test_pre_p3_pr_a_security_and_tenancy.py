@@ -600,7 +600,7 @@ def test_m1_m3_m9_alembic_010_purge_fk_yaml_bomb_and_atomic_jti(tmp_path, monkey
     s_db = SessionTmp()
     try:
         s_db.execute(text("PRAGMA foreign_keys=ON"))
-        old_resolved = datetime.now(timezone.utc) - timedelta(days=10)
+        old_resolved = datetime.now(timezone.utc) - timedelta(days=31)
         recent_event = datetime.now(timezone.utc) - timedelta(days=1)
         s_db.add(OrganizationDB(id="org-fk", name="FK"))
         s_db.flush()

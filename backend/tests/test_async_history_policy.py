@@ -247,7 +247,7 @@ def test_step14_snapshots_trends_mttr_purge_and_per_cluster_cache():
 
         # Purge expired snapshots & events
         db = SessionLocal()
-        old_ts = (datetime.now(timezone.utc) - timedelta(days=10)).isoformat()
+        old_ts = (datetime.now(timezone.utc) - timedelta(days=31)).isoformat()
         db.add(TelemetrySnapshotDB(cluster_id=cid, org_id="org-default", ts=old_ts, nodes=1, pods_total=1, issues_count=0, cpu_used=10.0, mem_used=20.0))
         db.add(IncidentEventDB(cluster_id=cid, org_id="org-default", pod_name="old-pod", event_type="DETECTED", ts=old_ts))
         db.commit()

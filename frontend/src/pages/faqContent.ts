@@ -204,7 +204,7 @@ export const FAQ_DATA: FaqEntry[] = [
       '**Separate organizations:** every cluster, incident and setting belongs to one organization. Another organization’s users are told it doesn’t exist.',
       '**Encrypted in the database:** the keys and tokens you save, such as AI keys, webhook addresses, single sign-on secrets and two-factor secrets.',
       '**Never stored readable:** your password and your agents’ tokens. Only hashes of them are kept.',
-      '**Kept for a week:** CPU and memory history, resolved incidents, entries in incident timelines and finished fixes are deleted after 7 days. Open incidents, your settings and the audit log stay.',
+      '**Deleted by itself:** CPU and memory history after 7 days; resolved incidents, entries in incident timelines and finished fixes after 30 days. Open incidents, your settings and the audit log stay.',
       '**Yours to take or delete:** on the **Organization** page an admin can download all data as one file, and delete the organization with everything in it.',
     ],
   },
@@ -428,7 +428,7 @@ export const FAQ_DATA: FaqEntry[] = [
     question: 'Where do I see current and past incidents?',
     tags: ['incidents', 'history', 'timeline', 'owner', 'on-call', 'postmortem', 'filter'],
     answer:
-      'On the **Incidents** page. It starts with the open ones. Filter by time, cluster, namespace, severity or owner, or type in the search box at the top. Select an incident for its likely cause and everything that happened to it, in order. Resolved incidents are deleted after 7 days.',
+      'On the **Incidents** page. It starts with the open ones. Filter by time, cluster, namespace, severity or owner, or type in the search box at the top. Select an incident for its likely cause and everything that happened to it, in order. Resolved incidents are deleted after 30 days.',
     tip: 'Operators and admins can claim an incident, so others see who has it. Its page has its own link to share with your team, and a postmortem to download.',
   },
 
@@ -453,7 +453,7 @@ export const FAQ_DATA: FaqEntry[] = [
     question: 'How is the incident-free time in reports computed?',
     tags: ['sla', 'uptime', 'incident-free', 'executive', 'report', 'mttr'],
     answer:
-      'Incident-free time is the share of the last 30 days (or the time since a cluster was added, if shorter) during which the cluster had no open pod incident. Overlapping incidents are counted once, and incidents without a recorded resolve time are reported separately instead of guessed. Resolved incidents are deleted after 7 days, so older days can look calmer than they were. It measures pod incidents only and is not an SLA. MTTR averages only incidents with both a start and a resolve time; with none, reports show N/A.',
+      'Incident-free time is the share of the last 30 days (or the time since a cluster was added, if shorter) during which the cluster had no open pod incident. Overlapping incidents are counted once, and incidents without a recorded resolve time are reported separately instead of guessed. It measures pod incidents only and is not an SLA. MTTR averages only incidents with both a start and a resolve time; with none, reports show N/A.',
   },
 
   // AI
