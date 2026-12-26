@@ -226,14 +226,14 @@ export default function ClusterDetailModal({
         setTokenInfo(data);
         setFreshToken(data.agent_token);
       } else if (res.status === 403) {
-        setRotateError('Only an admin can rotate the agent token. Ask an admin of your organization to rotate it.');
+        setRotateError('Only an admin can replace the agent token. Ask an admin of your organization to replace it.');
       } else {
         const data = await res.json().catch(() => ({}));
-        setRotateError(`The token was not rotated: ${data.detail || `HTTP ${res.status}`}`);
+        setRotateError(`The token was not replaced: ${data.detail || `HTTP ${res.status}`}`);
       }
     } catch (e) {
       console.error('Failed to rotate token', e);
-      setRotateError('The token was not rotated: ZELQORA could not be reached.');
+      setRotateError('The token was not replaced: ZELQORA could not be reached.');
     } finally {
       setRotatingToken(false);
     }

@@ -4,7 +4,7 @@
   StatefulSet's or DaemonSet's pod (db-0) no longer borrows the revision of an unrelated Deployment (db), whose next
   rollout would have expired the fix.
 - The onboarding heartbeat API's install command reads the token at a hidden prompt, never on the command line.
-- A kubeconfig cluster's switch instructions name what the Security tab offers (an admin rotates the token).
+- A kubeconfig cluster's switch instructions name what the Agent and token tab offers (an admin replaces the token).
 """
 
 import shlex
@@ -85,6 +85,7 @@ def test_the_onboarding_command_never_puts_the_token_on_the_command_line():
     cmd = build_cluster_heartbeat_status(ClusterDB(id="c-1", name="prod", is_mock=False))["install_command"]
     assert "--token" not in cmd and "<CLUSTER_TOKEN>" not in cmd
     assert "stty -echo; read -r CLUSTER_TOKEN; stty echo" in cmd and "export CLUSTER_TOKEN" in cmd
+    assert 'case "$CLUSTER_TOKEN" in zq_live_*)' in cmd  # anything else doesn't start the agent
     args = shlex.split(cmd)
     assert args[args.index("--cluster") + 1] == "prod" and args[args.index("--cluster-id") + 1] == "c-1"
 
@@ -95,5 +96,5 @@ def test_the_onboarding_command_never_puts_the_token_on_the_command_line():
 def test_the_switch_instructions_name_what_the_security_tab_offers():
     plan = plan_fix({"pod_name": "zelqora-agent", "namespace": "zelqora-system", "status": "AgentRequired", "restart_count": 0})
     for text in (plan["fix"], dc.AGENT_REQUIRED_MESSAGE):
-        assert "Security tab" in text and "admin rotates the agent token" in text and "install commands" in text
+        assert "Agent and token tab" in text and "admin replaces the agent token" in text and "install commands" in text
         assert "issue an agent token" not in text

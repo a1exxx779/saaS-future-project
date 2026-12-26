@@ -1,7 +1,4 @@
-"""Text the server sends (Copilot answers, terminal, suggestions, chat alerts) has no emoji.
-
-The agent is left out: its log lines only change with a new agent version.
-"""
+"""Text the server and the agent write (Copilot answers, terminal, suggestions, chat alerts, the agent's log) has no emoji."""
 import re
 from pathlib import Path
 
@@ -10,7 +7,7 @@ EMOJI = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF]")
 
 
 def test_server_text_has_no_emoji():
-    files = [p for p in APP.rglob("*.py") if "agent" not in p.relative_to(APP).parts]
+    files = list(APP.rglob("*.py"))
     assert len(files) > 50
     found = [
         f"{p.relative_to(APP)}:{number} {line.strip()}"

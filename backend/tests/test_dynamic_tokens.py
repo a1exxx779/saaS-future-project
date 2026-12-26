@@ -126,6 +126,7 @@ def test_get_and_rotate_cluster_token():
     new_token = rotate_res.json()["agent_token"]
     assert new_token != old_token
     assert new_token.startswith("zq_live_")
+    assert len(new_token) == 40  # the install commands check it: AGENT_TOKEN_LENGTH in frontend/src/utils/agentInstall.ts
 
     # 4. Verify old token is rejected
     push_old = client.post(

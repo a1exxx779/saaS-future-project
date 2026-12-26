@@ -41,6 +41,7 @@ _ADDED = [
         "Reports where the cluster runs, so cost estimates use the right prices; masks secrets in error messages and events "
         "before they leave the cluster; and a waiting fix is cancelled when its StatefulSet or DaemonSet moves to another version.",
     ),
+    ("1.15.0", "Its log says why ZELQORA refused a report, for example because the token was replaced, and what to do."),
 ]
 
 

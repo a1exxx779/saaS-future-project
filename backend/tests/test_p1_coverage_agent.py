@@ -313,6 +313,5 @@ def test_agent_trivy_scan_and_main_loop(monkeypatch):
         patch.object(agent_mod, "start_remediation_task") as mock_exec,
         patch("time.sleep", side_effect=KeyboardInterrupt()),
     ):
-        with pytest.raises(KeyboardInterrupt):
-            agent_mod.main()
+        agent_mod.main()  # Ctrl+C while it waits stops it without a traceback
         assert mock_exec.called

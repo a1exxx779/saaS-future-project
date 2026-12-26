@@ -217,7 +217,7 @@ def test_existing_kubeconfig_clusters_are_not_called_and_show_how_to_switch(user
         detail = client.get(f"/api/v1/clusters/{cid}", headers=headers).json()
         plan = detail["issues"][0]["fix_plan"]
         assert plan["kind"] == "agent_required" and plan["action"] is None
-        assert "Security tab" in plan["fix"]
+        assert "Agent and token tab" in plan["fix"]
     finally:
         _drop(cid)
 
