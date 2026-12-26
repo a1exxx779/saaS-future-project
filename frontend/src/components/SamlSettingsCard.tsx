@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useId, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Download, KeyRound, ShieldCheck } from 'lucide-react';
+import { Download } from 'lucide-react';
 import { apiFetch } from '../api/client';
 import type { OrgSamlConfig } from '../types/api';
+import { ROLE_NAMES } from '../utils/roles';
 import CopyValue from './CopyValue';
+import PagePanel, { LoadProblem } from './PagePanel';
 
 type Notify = (message: string, kind: 'success' | 'error' | 'info' | 'warning') => void;
 
@@ -108,65 +110,54 @@ export default function SamlSettingsCard({ orgId, notify }: { orgId: string; not
   };
 
   return (
-    <section className="zq-saml" aria-labelledby={`${ids}-title`}>
-      <div className="zq-saml-head">
-        <div className="zq-row">
-          <ShieldCheck size={18} color="var(--color-violet-500)" aria-hidden="true" />
-          <h3 id={`${ids}-title`}>SAML Single Sign-On</h3>
-        </div>
-        {form && (
-          <label className="zq-saml-check">
-            <input type="checkbox" checked={form.enabled} onChange={(e) => set('enabled', e.target.checked)} />
-            <span>Enable SAML SSO for {orgId}</span>
-          </label>
-        )}
-      </div>
-      <p className="zq-saml-intro">
-        For Okta, Microsoft Entra ID, Google Workspace or any SAML 2.0 identity provider. Create an app there with the
-        values below, then paste the identity provider&apos;s details into the form. Answers must be signed with SHA-256
-        or stronger; encrypted assertions aren&apos;t supported yet.
-      </p>
-
-      {loadError && <p className="zq-saml-problem" role="alert">Couldn&apos;t load the SAML settings: {loadError}</p>}
+    <PagePanel
+      title="Single sign-on with SAML"
+      note="For Okta, Microsoft Entra ID, Google Workspace or any SAML 2.0 identity provider. Create an app there with the values below, then paste the identity provider’s details into the form. Answers must be signed with SHA-256 or stronger; encrypted assertions aren’t supported yet."
+    >
+      {loadError ? <LoadProblem what="the SAML settings" error={loadError} onRetry={load} /> : !form && <p className="zq-section-note">Loading…</p>}
 
       {config && (
-        <div className="zq-saml-sp">
+        <div className="zq-give">
           {config.entity_id && config.acs_url ? (
             <>
               <CopyValue label="Entity ID (Audience URI)" value={config.entity_id} />
               <CopyValue label="Assertion consumer service (ACS / Reply URL)" value={config.acs_url} />
-              <div className="zq-saml-sp-foot">
-                <span>NameID: email address or persistent. Send the user&apos;s email in an &quot;email&quot; attribute if the NameID isn&apos;t one.</span>
+              <div className="zq-between">
+                <span className="zq-section-note">NameID: email address or persistent. Send the user&apos;s email in an &quot;email&quot; attribute if the NameID isn&apos;t one.</span>
                 <button type="button" className="btn btn-secondary zq-btn-sm" onClick={downloadMetadata}>
                   <Download size={12} aria-hidden="true" /> Download metadata
                 </button>
               </div>
             </>
           ) : (
-            <p className="zq-saml-problem">{config.sp_problem}</p>
+            <p className="zq-form-warning">{config.sp_problem}</p>
           )}
         </div>
       )}
 
       {form && (
-        <form onSubmit={save} className="zq-saml-form">
+        <form onSubmit={save} className="zq-saml-form" aria-label="SAML settings">
+          <label className="zq-check zq-saml-wide">
+            <input type="checkbox" checked={form.enabled} onChange={(e) => set('enabled', e.target.checked)} />
+            <span>Enable SAML SSO for {orgId}</span>
+          </label>
           <div>
-            <label htmlFor={`${ids}-name`} className="form-label">Provider Display Name</label>
+            <label htmlFor={`${ids}-name`} className="form-label">Name shown at sign-in</label>
             <input id={`${ids}-name`} type="text" className="form-input" placeholder="Okta / Microsoft Entra ID"
               value={form.providerName} onChange={(e) => set('providerName', e.target.value)} />
           </div>
           <div>
-            <label htmlFor={`${ids}-entity`} className="form-label">Identity Provider Entity ID (Issuer)</label>
+            <label htmlFor={`${ids}-entity`} className="form-label">Identity provider’s entity ID (issuer)</label>
             <input id={`${ids}-entity`} type="text" className="form-input" placeholder="http://www.okta.com/exk..."
               value={form.idpEntityId} onChange={(e) => set('idpEntityId', e.target.value)} />
           </div>
           <div className="zq-saml-wide">
-            <label htmlFor={`${ids}-sso`} className="form-label">Identity Provider Sign-In URL (SSO URL, HTTP-Redirect)</label>
+            <label htmlFor={`${ids}-sso`} className="form-label">Identity provider’s sign-in address (SSO URL, HTTP-Redirect)</label>
             <input id={`${ids}-sso`} type="url" className="form-input" placeholder="https://acme.okta.com/app/.../sso/saml"
               value={form.idpSsoUrl} onChange={(e) => set('idpSsoUrl', e.target.value)} />
           </div>
           <div className="zq-saml-wide">
-            <label htmlFor={`${ids}-cert`} className="form-label">Signing Certificate (PEM; add a second one while rotating)</label>
+            <label htmlFor={`${ids}-cert`} className="form-label">Signing certificate (PEM; add a second one while you replace it)</label>
             <textarea id={`${ids}-cert`} className="form-input zq-saml-cert" spellCheck={false}
               placeholder={'-----BEGIN CERTIFICATE-----\n...\n-----END CERTIFICATE-----'}
               value={form.certificates} onChange={(e) => set('certificates', e.target.value)} />
@@ -185,30 +176,28 @@ export default function SamlSettingsCard({ orgId, notify }: { orgId: string; not
             )}
           </div>
           <div>
-            <label htmlFor={`${ids}-domains`} className="form-label">Allowed Email Domains (comma-separated)</label>
+            <label htmlFor={`${ids}-domains`} className="form-label">Allowed domains (use commas)</label>
             <input id={`${ids}-domains`} type="text" className="form-input" placeholder="acme.com"
               value={form.domains} onChange={(e) => set('domains', e.target.value)} />
           </div>
           <div>
-            <label htmlFor={`${ids}-role`} className="form-label">Default Role for New SSO Users</label>
+            <label htmlFor={`${ids}-role`} className="form-label">Role of new members</label>
             <select id={`${ids}-role`} className="form-input" value={form.defaultRole}
               onChange={(e) => set('defaultRole', e.target.value as Form['defaultRole'])}>
-              <option value="viewer">viewer</option>
-              <option value="operator">operator</option>
-              <option value="admin">admin</option>
+              {Object.entries(ROLE_NAMES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </div>
-          <label className="zq-saml-check zq-saml-wide">
+          <label className="zq-check zq-saml-wide">
             <input type="checkbox" checked={form.autoProvision} onChange={(e) => set('autoProvision', e.target.checked)} />
-            <span>Auto-provision (JIT) new members on first SSO login</span>
+            <span>Create an account at somebody’s first sign-in</span>
           </label>
           <div className="zq-saml-wide">
             <button type="submit" className="btn btn-primary" disabled={saving}>
-              <KeyRound size={15} aria-hidden="true" /> {saving ? 'Saving...' : 'Save SAML Configuration'}
+              {saving ? 'Saving…' : 'Save SAML settings'}
             </button>
           </div>
         </form>
       )}
-    </section>
+    </PagePanel>
   );
 }

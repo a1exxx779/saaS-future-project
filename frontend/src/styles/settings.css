@@ -1,0 +1,283 @@
+/* Settings and Organization: the forms, and the cards for the plan, SAML, SCIM and the organization's data. */
+.zq-settings-form {
+  display: grid;
+  gap: 16px;
+}
+
+.zq-settings-form .zq-tiles {
+  margin: 0;
+}
+
+.zq-settings-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+  gap: 20px;
+}
+
+/* A field with its button beside it. */
+.zq-with-button {
+  display: flex;
+  gap: 8px;
+}
+
+.zq-with-button input {
+  flex: 1;
+  min-width: 0;
+}
+
+.zq-model {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.zq-model[aria-pressed="true"] {
+  border-color: var(--color-violet-500);
+  background: rgba(var(--rgb-violet-500), 0.18);
+}
+
+/* Names with their values. */
+.zq-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 14px 24px;
+  margin: 0;
+}
+
+.zq-facts dt {
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+.zq-facts dd {
+  margin: 2px 0 0;
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+/* What to give the identity provider. */
+.zq-give {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-color);
+  background: rgba(var(--rgb-black), 0.3);
+}
+
+/* A rule for everybody, with the button that changes it. */
+.zq-rule {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 20px;
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-color);
+  background: rgba(var(--rgb-black), 0.3);
+  font-size: var(--text-sm);
+}
+
+.zq-rule > div:first-child {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.zq-role {
+  width: auto;
+  min-width: 110px;
+}
+
+/* Org Admin: the plan and how much of it is used (v4 item 22, part B) */
+.zq-plan-rows {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  gap: 16px 28px;
+}
+
+.zq-plan-count {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: var(--text-sm);
+}
+
+.zq-plan-full {
+  color: var(--color-amber-400);
+}
+
+.zq-plan-meter {
+  display: block;
+  width: 100%;
+  height: 8px;
+  margin-top: 6px;
+  appearance: none;
+  border: 0;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: rgba(var(--rgb-white), 0.12);
+}
+
+.zq-plan-meter::-webkit-meter-inner-element,
+.zq-plan-meter::-webkit-meter-bar {
+  height: 100%;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+}
+
+.zq-plan-meter::-webkit-meter-optimum-value {
+  background: var(--color-cyan-500);
+}
+
+.zq-plan-meter::-moz-meter-bar {
+  background: var(--color-cyan-500);
+}
+
+.zq-plan-note,
+.zq-plan-hint {
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  margin: 4px 0 0;
+}
+
+.zq-plan-hint {
+  margin-top: 12px;
+}
+
+/* Org Admin: SAML single sign-on (v4 item 22, part C) */
+
+.zq-saml-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+  gap: 14px;
+}
+
+.zq-saml-wide {
+  grid-column: 1 / -1;
+}
+
+.zq-saml-cert {
+  min-height: 110px;
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-xs);
+  resize: vertical;
+}
+
+/* Export, import and deletion of an organization */
+.zq-file-btn {
+  position: relative;
+  overflow: hidden;
+}
+
+.zq-file-btn input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.zq-file-btn:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.zq-org-delete {
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border-color);
+}
+
+.zq-org-delete > .btn {
+  margin-top: 12px;
+}
+
+.zq-saml-form .form-label {
+  font-weight: 400;
+}
+
+.zq-org-delete h3 {
+  margin: 0;
+  font-size: var(--text-base);
+}
+
+.zq-org-consequences {
+  margin: 10px 0 16px;
+  padding-left: 18px;
+  display: grid;
+  gap: 6px;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.zq-org-consequences code {
+  overflow-wrap: anywhere;
+}
+
+.zq-btn-delete {
+  background: rgba(var(--rgb-red-500), 0.12);
+  border: 1px solid rgba(var(--rgb-red-500), 0.5);
+  color: var(--color-red-300);
+}
+
+.zq-btn-delete:hover:not(:disabled) {
+  background: rgba(var(--rgb-red-500), 0.22);
+}
+
+.zq-scim-tokens {
+  list-style: none;
+  margin: 14px 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+  font-size: var(--text-sm);
+}
+
+.zq-scim-tokens li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.zq-scim-tokens li > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.zq-scim-tokens li span {
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.zq-scim-tokens li .zq-scim-warning {
+  color: var(--color-amber-400);
+}
+
+.zq-saml-certs {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  font-size: var(--text-xs);
+}
+
+.zq-saml-certs li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.zq-saml-certs strong {
+  color: var(--text-primary);
+}
+
+.zq-saml-certs .zq-saml-cert-expired span:last-child {
+  color: var(--color-red-300);
+}

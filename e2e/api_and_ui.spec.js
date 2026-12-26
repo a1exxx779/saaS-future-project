@@ -465,7 +465,7 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
   test('Dedicated /organization route shows the organization with its authenticated member', async ({ page }) => {
     await page.goto('/organization');
     await ensureReady(page);
-    await expect(page.getByRole('heading', { level: 2, name: 'Organization' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: 'Organization', exact: true })).toBeVisible();
     await expect(page.getByText('e2e-operator@zelqora.io')).toBeVisible();
     await expect(page.getByText(/Invitations/i).first()).toBeVisible();
   });
@@ -504,7 +504,7 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
 
     // Switch to Settings tab
     await page.locator('.sidebar-item').filter({ hasText: 'SETTINGS' }).click();
-    await expect(page.getByRole('heading', { name: 'Bring Your Own AI' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Your own AI' })).toBeVisible();
   });
 
   test('FAQ & Security page opens, filters categories, and expands accordions', async ({ page }) => {

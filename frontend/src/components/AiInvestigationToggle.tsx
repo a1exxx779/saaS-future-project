@@ -1,6 +1,3 @@
-import React from 'react';
-import { Search } from 'lucide-react';
-
 interface AiInvestigationToggleProps {
   checked: boolean;
   onChange: (checked: boolean) => void;
@@ -12,7 +9,6 @@ export default function AiInvestigationToggle({ checked, onChange }: AiInvestiga
     <label className={`zq-option${checked ? ' zq-option--on' : ''}`}>
       <span>
         <span className="zq-option-title">
-          <Search size={14} aria-hidden="true" />
           Look things up before diagnosing
         </span>
         <span className="zq-option-note" id="ai-investigation-note">

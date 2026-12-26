@@ -106,10 +106,9 @@ describe('PR F: MFA sign-in, enrollment and org controls', () => {
       <OrgAdminPage user={{ id: 'u-admin', email: 'admin@acme.io', role: 'admin', org_id: 'org-acme' }} triggerToast={vi.fn()} />
     );
 
-    await waitFor(() => {
-      expect(screen.getByLabelText('Require two-factor authentication for all members').checked).toBe(true);
-    });
+    expect(await screen.findByText('Two-factor authentication is required for everybody')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Make it optional' })).toBeTruthy();
     // Reset is offered for other members, not for yourself.
-    expect(screen.getAllByRole('button', { name: 'Reset' })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: /^Reset / })).toHaveLength(1);
   });
 });

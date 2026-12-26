@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
-import type { CSSProperties, FormEvent } from 'react';
-import { ShieldCheck, ShieldOff, RefreshCw } from 'lucide-react';
+import { useCallback, useState } from 'react';
+import type { FormEvent } from 'react';
+import { ShieldCheck, RefreshCw } from 'lucide-react';
 import { apiFetch } from '../api/client';
 import MfaEnrollment, { formatApiError } from './MfaEnrollment';
+import PagePanel, { LoadProblem } from './PagePanel';
+import { useAnswer } from '../hooks/useAnswer';
 import type { MfaStatus } from '../types/api';
 
 type ToastType = 'info' | 'success' | 'warning' | 'error';
@@ -12,16 +14,9 @@ export interface MfaSettingsCardProps {
   triggerToast?: (msg: string, type?: ToastType) => void;
 }
 
-const cardStyle: CSSProperties = {
-  background: 'var(--frame), var(--bg-card)',
-  border: '1px solid var(--border-color)',
-  borderRadius: 'var(--radius-lg)',
-  padding: '24px',
-};
-
 /** Two-factor authentication settings for the signed-in user: enroll, regenerate recovery codes, turn off. */
 export default function MfaSettingsCard({ triggerToast }: MfaSettingsCardProps) {
-  const [status, setStatus] = useState<MfaStatus | null>(null);
+  const { data: status, error: loadError, reload: loadStatus } = useAnswer<MfaStatus>('/api/v1/auth/mfa/status');
   const [mode, setMode] = useState<Mode>('idle');
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
@@ -30,19 +25,6 @@ export default function MfaSettingsCard({ triggerToast }: MfaSettingsCardProps) 
   const [busy, setBusy] = useState(false);
 
   const notify = useCallback((msg: string, type: ToastType) => triggerToast?.(msg, type), [triggerToast]);
-
-  const loadStatus = useCallback(async () => {
-    try {
-      const res = await apiFetch('/api/v1/auth/mfa/status');
-      if (res.ok) setStatus((await res.json()) as MfaStatus);
-    } catch {
-      setStatus(null);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadStatus();
-  }, [loadStatus]);
 
   const reset = () => {
     setMode('idle');
@@ -78,35 +60,32 @@ export default function MfaSettingsCard({ triggerToast }: MfaSettingsCardProps) 
     }
   };
 
-  if (!status) return null;
+  if (!status) {
+    return (
+      <PagePanel title="Two-factor authentication">
+        {loadError ? <LoadProblem what="whether it is on" error={loadError} onRetry={loadStatus} /> : <p className="zq-section-note">Loading…</p>}
+      </PagePanel>
+    );
+  }
+
+  const note = status.enabled
+    ? `Sign-in asks for a code from your authenticator app. Recovery codes left: ${status.recovery_codes_remaining}.`
+    : 'Add a second step to sign-in with an authenticator app (TOTP).';
+  const viaSso = status.sso_account && !status.enabled;
 
   return (
-    <div style={cardStyle} data-testid="mfa-settings-card">
-      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '10px' }}>
-        {status.enabled ? <ShieldCheck size={20} color="var(--status-healthy)" /> : <ShieldOff size={20} color="var(--text-muted)" />}
-        <h4 style={{ fontSize: 'var(--text-lg)', fontWeight: 700, margin: 0 }}>Two-factor authentication</h4>
-        <span style={{ marginLeft: 'auto', fontSize: 'var(--text-2xs)', color: status.enabled ? 'var(--status-healthy)' : 'var(--text-muted)' }}>
-          {status.enabled ? 'On' : 'Off'}
-        </span>
-      </div>
-
-      {status.sso_account && !status.enabled ? (
-        <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>
-          You sign in with SSO. Two-factor authentication is handled by your identity provider.
-        </p>
-      ) : (
+    <PagePanel
+      title="Two-factor authentication" testId="mfa-settings-card"
+      note={viaSso ? 'You sign in with SSO. Two-factor authentication is handled by your identity provider.' : `${note}${status.org_requires_mfa ? ' Your organization requires it.' : ''}`}
+      actions={<span className="zq-inc-muted">{status.enabled ? 'On' : 'Off'}</span>}
+    >
+      {viaSso ? null : (
         <>
-          <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', marginBottom: '12px' }}>
-            {status.enabled
-              ? `Sign-in asks for a code from your authenticator app. Recovery codes left: ${status.recovery_codes_remaining}.`
-              : 'Add a second step to sign-in with an authenticator app (TOTP).'}
-            {status.org_requires_mfa && ' Your organization requires it.'}
-          </p>
 
           {newCodes && (
-            <div style={{ marginBottom: '12px' }}>
-              <p style={{ fontSize: 'var(--text-sm)' }}>New recovery codes (your old ones no longer work):</p>
-              <pre style={{ padding: '12px', background: 'rgba(var(--rgb-black), 0.3)', borderRadius: 'var(--radius-sm)', userSelect: 'all' }}>
+            <div className="form-group">
+              <p>New recovery codes (your old ones no longer work):</p>
+              <pre className="zq-codes">
                 {newCodes.join('\n')}
               </pre>
               <button type="button" className="btn btn-secondary" onClick={() => setNewCodes(null)}>
@@ -154,18 +133,18 @@ export default function MfaSettingsCard({ triggerToast }: MfaSettingsCardProps) 
                   required
                 />
               </div>
-              {error && <p role="alert" style={{ color: 'var(--status-critical)', fontSize: 'var(--text-sm)' }}>{error}</p>}
-              <div style={{ display: 'flex', gap: '8px' }}>
+              {error && <p role="alert" className="form-group zq-form-error">{error}</p>}
+              <div className="zq-row-wrap">
                 <button type="button" className="btn btn-secondary" onClick={reset}>Cancel</button>
                 <button type="submit" className="btn btn-primary" disabled={busy}>
-                  {mode === 'disable' ? 'Turn off MFA' : 'Generate new codes'}
+                  {mode === 'disable' ? 'Turn it off' : 'Generate new codes'}
                 </button>
               </div>
             </form>
           )}
 
           {mode === 'idle' && (
-            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+            <div className="zq-row-wrap">
               {!status.enabled && (
                 <button type="button" className="btn btn-primary" onClick={() => setMode('enroll')}>
                   <ShieldCheck size={16} />
@@ -187,6 +166,6 @@ export default function MfaSettingsCard({ triggerToast }: MfaSettingsCardProps) 
           )}
         </>
       )}
-    </div>
+    </PagePanel>
   );
 }

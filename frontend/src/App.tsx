@@ -106,10 +106,7 @@ export default function App() {
     sirenActive,
     alertPersona,
     setAlertPersona,
-    retentionDays,
-    setRetentionDays,
     handleSoundTest,
-    handlePurgeMetrics,
   } = useAlerts(clusters, triggerToast);
   const { navigateToTab } = useUrlRouter({ activeTab, setActiveTab, selectedCluster, setSelectedCluster, clusters });
 
@@ -233,9 +230,6 @@ export default function App() {
     settings: (
       <SettingsPage
         user={user}
-        retentionDays={retentionDays}
-        setRetentionDays={setRetentionDays}
-        handlePurgeMetrics={handlePurgeMetrics}
         onSessionRenewed={session.renewed}
         onOpenGitOps={() => navigateToTab('gitops')}
         triggerToast={triggerToast}

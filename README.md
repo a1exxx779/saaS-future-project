@@ -118,7 +118,7 @@ The API can send OpenTelemetry traces of its requests and database queries to an
 
 #### Sign-in security
 - Passwords need at least 12 characters (72 bytes at most, bcrypt's limit). Common, repetitive and email-based passwords are rejected.
-- **Two-factor authentication (TOTP):** users turn it on under **Settings**. Admins can require it for the whole organization and reset a member's MFA under **Org Admin**. With the requirement on, members without MFA must enroll at their next sign-in, and older sessions can't be refreshed. SSO (OIDC) sign-ins rely on the identity provider's MFA.
+- **Two-factor authentication (TOTP):** users turn it on under **Settings**. Admins can require it for the whole organization and reset a member's MFA on the **Organization** page. With the requirement on, members without MFA must enroll at their next sign-in, and older sessions can't be refreshed. SSO (OIDC) sign-ins rely on the identity provider's MFA.
 - Request bodies are capped at `MAX_REQUEST_BODY_BYTES` (default 6 MiB) inside the backend, chunked uploads included, not only by nginx.
 - Each signed Slack webhook is accepted once. Set `REDIS_URL` so this holds across all workers.
 
@@ -170,7 +170,7 @@ The API can send OpenTelemetry traces of its requests and database queries to an
 - The same alert (org, cluster, pod, issue) is sent at most once every 5 minutes.
 
 #### AI investigation (off by default)
-With an organization's own AI model connected (**Settings > Bring Your Own AI**), the AI explains a failure from the failing pod's own report. Turn on **Look things up before diagnosing** to let it look for the cause elsewhere first, for example the crashed database behind a refused connection.
+With an organization's own AI model connected (**Settings > Your own AI**), the AI explains a failure from the failing pod's own report. Turn on **Look things up before diagnosing** to let it look for the cause elsewhere first, for example the crashed database behind a refused connection.
 
 - It can look at recent changes, other failing pods, the state of a workload, past incidents and fixes, and nodes, plus logs and memory/CPU trends when Loki or Prometheus is connected. Everything is read-only and limited to the failing pod's cluster. No agent update is needed.
 - Each diagnosis makes at most 5 lookups, and each batch of failing pods gets at most 3 investigations (one per workload); the rest are diagnosed the usual way.

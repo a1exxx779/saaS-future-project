@@ -185,12 +185,12 @@ describe('the SAML settings card', () => {
     expect(screen.getByText(CONFIG.acs_url)).toBeTruthy();
 
     fireEvent.click(screen.getByLabelText('Enable SAML SSO for org-acme'));
-    fireEvent.change(screen.getByLabelText('Provider Display Name'), { target: { value: 'Acme Okta' } });
-    fireEvent.change(screen.getByLabelText('Identity Provider Entity ID (Issuer)'), { target: { value: 'http://www.okta.com/exk1' } });
-    fireEvent.change(screen.getByLabelText(/Identity Provider Sign-In URL/), { target: { value: 'https://acme.okta.com/sso' } });
-    fireEvent.change(screen.getByLabelText(/Signing Certificate/), { target: { value: saved.idp_certificates } });
-    fireEvent.change(screen.getByLabelText('Allowed Email Domains (comma-separated)'), { target: { value: 'acme.test, ' } });
-    fireEvent.click(screen.getByRole('button', { name: /Save SAML Configuration/ }));
+    fireEvent.change(screen.getByLabelText('Name shown at sign-in'), { target: { value: 'Acme Okta' } });
+    fireEvent.change(screen.getByLabelText('Identity provider’s entity ID (issuer)'), { target: { value: 'http://www.okta.com/exk1' } });
+    fireEvent.change(screen.getByLabelText(/Identity provider’s sign-in address/), { target: { value: 'https://acme.okta.com/sso' } });
+    fireEvent.change(screen.getByLabelText(/Signing certificate/), { target: { value: saved.idp_certificates } });
+    fireEvent.change(screen.getByLabelText('Allowed domains (use commas)'), { target: { value: 'acme.test, ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save SAML settings' }));
 
     await waitFor(() => expect(notify).toHaveBeenCalledWith('SAML settings saved.', 'success'));
     const [, opts] = apiFetch.mock.calls.find(([, o]) => o?.method === 'PUT');
@@ -213,7 +213,7 @@ describe('the SAML settings card', () => {
     );
     const notify = vi.fn();
     render(<SamlSettingsCard orgId="org-acme" notify={notify} />);
-    fireEvent.click(await screen.findByRole('button', { name: /Save SAML Configuration/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Save SAML settings' }));
     await waitFor(() => expect(notify).toHaveBeenCalledWith('A certificate could not be read.', 'error'));
   });
 

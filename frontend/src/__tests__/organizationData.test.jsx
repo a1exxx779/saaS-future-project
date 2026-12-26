@@ -107,7 +107,7 @@ describe('deleting', () => {
     unmount();
     apiFetch.mockResolvedValue(json({ detail: 'nope' }, 500));
     render(<OrganizationDataCard orgId="org-1" notify={notify} onDeleted={onDeleted} />);
-    expect(await screen.findByText(/Couldn't check whether it can be deleted: nope/)).toBeTruthy();
+    expect(await screen.findByText(/Couldn't load whether it can be deleted: nope/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Delete organization…' })).toBeNull();
   });
 });

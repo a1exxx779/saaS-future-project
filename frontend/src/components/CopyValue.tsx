@@ -23,10 +23,10 @@ export function CopyButton({ label, value, text = 'Copy', className }: { label: 
 /** A labelled value to paste into another system, with a Copy button. */
 export default function CopyValue({ label, value }: { label: string; value: string }) {
   return (
-    <div className="zq-saml-sp-row">
+    <div className="zq-copy-row">
       <div>
-        <div className="zq-saml-sp-label">{label}</div>
-        <code className="zq-saml-sp-value">{value}</code>
+        <div className="zq-copy-label">{label}</div>
+        <code className="zq-copy-value">{value}</code>
       </div>
       <CopyButton label={label} value={value} className="zq-btn-sm" />
     </div>

@@ -1,5 +1,5 @@
-import { Gauge } from 'lucide-react';
 import type { OrgPlan } from '../types/api';
+import PagePanel from './PagePanel';
 
 function UsageRow({ label, used, limit, note }: { label: string; used: number; limit: number | null; note?: string }) {
   const full = limit !== null && used >= limit;
@@ -24,11 +24,7 @@ export default function PlanCard({ plan }: { plan: OrgPlan }) {
     limits.users !== null && usage.users + usage.open_invites >= limits.users && 'users',
   ].filter(Boolean);
   return (
-    <section className="zq-plan" aria-labelledby="plan-title">
-      <div className="zq-row">
-        <Gauge size={18} color="var(--color-cyan-500)" aria-hidden="true" />
-        <h3 id="plan-title">Plan: {plan.name || 'no limits'}</h3>
-      </div>
+    <PagePanel title={`Plan: ${plan.name || 'no limits'}`}>
       <div className="zq-plan-rows">
         <UsageRow label="Clusters" used={usage.clusters} limit={limits.clusters} note="Demo clusters don't count." />
         <UsageRow
@@ -57,6 +53,6 @@ export default function PlanCard({ plan }: { plan: OrgPlan }) {
           No places left for {full.join(' or ')}. Everything already connected keeps working. To add more, free a place or ask for a bigger plan.
         </p>
       )}
-    </section>
+    </PagePanel>
   );
 }

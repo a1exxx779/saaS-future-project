@@ -74,14 +74,16 @@ describe('FaqPage', () => {
   it('opens and closes a question from the keyboard, saying whether it is expanded', () => {
     render(<FaqPage />);
     const header = question('connect my first Kubernetes cluster');
-    expect(header).toHaveAttribute('aria-expanded', 'false');
-    fireEvent.keyDown(header, { key: 'Enter' });
-    expect(header).toHaveAttribute('aria-expanded', 'true');
+    expect(header.tagName).toBe('BUTTON'); // which the browser presses for Enter and Space
+    expect(header.closest('h3')).not.toBeNull();
+    expect(header).toHaveAttribute('aria-expanded', 'true'); // the first question starts open
     const answer = document.getElementById(header.getAttribute('aria-controls'));
     expect(answer).toBeInTheDocument();
-    fireEvent.keyDown(header, { key: ' ' });
+    fireEvent.click(header);
     expect(header).toHaveAttribute('aria-expanded', 'false');
     expect(document.getElementById(header.getAttribute('aria-controls'))).toBeNull();
+    fireEvent.click(header);
+    expect(header).toHaveAttribute('aria-expanded', 'true');
   });
 
   it('suggests matching questions in a listbox and jumps to one with the arrow keys and Enter', () => {
@@ -106,7 +108,8 @@ describe('FaqPage', () => {
     expect(search).toHaveValue('');
     const expanded = screen.getAllByRole('button', { expanded: true });
     expect(expanded).toHaveLength(1);
-    expect(picked).toContain(expanded[0].querySelector('h3').textContent.slice(0, 30));
+    expect(picked).toContain(expanded[0].querySelector('.zq-faq-question span:last-child').textContent);
+    expect(expanded[0]).toHaveFocus();
   });
 
   it('closes the suggestions with Escape', () => {

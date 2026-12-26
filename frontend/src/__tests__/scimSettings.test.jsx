@@ -35,12 +35,11 @@ describe('the SCIM card', () => {
   it('gives the address, shows a new token once and revokes it', async () => {
     serve();
     const notify = vi.fn();
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     render(<ScimSettingsCard notify={notify} />);
     expect(await screen.findByText(SETTINGS.base_url)).toBeTruthy();
     expect(screen.getByText('No SCIM tokens yet.')).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Create SCIM Token' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create a SCIM token' }));
     expect(await screen.findByText('zq_scim_secret-wxyz')).toBeTruthy();
     expect(await screen.findByText('Token ending in wxyz')).toBeTruthy();
 
@@ -48,8 +47,7 @@ describe('the SCIM card', () => {
     await waitFor(() => expect(revoke.disabled).toBe(false));
     fireEvent.click(revoke);
     expect(apiFetch.mock.calls.some(([, o]) => o?.method === 'DELETE')).toBe(false);
-    confirm.mockReturnValue(true);
-    fireEvent.click(revoke);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm revoke the token ending in wxyz' }));
     await waitFor(() => expect(screen.getByText('No SCIM tokens yet.')).toBeTruthy());
     expect(screen.queryByText('zq_scim_secret-wxyz')).toBeNull();
     expect(notify).toHaveBeenLastCalledWith('SCIM token revoked.', 'success');
@@ -59,13 +57,13 @@ describe('the SCIM card', () => {
     serve({ sso_enabled: false, tokens: [TOKEN, { ...TOKEN, id: 'scim-2', hint: 'abcd' }] });
     render(<ScimSettingsCard notify={vi.fn()} />);
     expect(await screen.findByText(/provisioned users have no password/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Create SCIM Token' }).disabled).toBe(true);
+    expect(screen.getByRole('button', { name: 'Create a SCIM token' }).disabled).toBe(true);
   });
 
   it('warns about sign-up at first sign-in and about a token whose creator left', async () => {
     serve({ jit_enabled: true, tokens: [TOKEN, { ...TOKEN, id: 'scim-2', hint: 'abcd', creator_is_admin: false }] });
     render(<ScimSettingsCard notify={vi.fn()} />);
-    expect(await screen.findByText(/turn off Auto-provision/)).toBeTruthy();
+    expect(await screen.findByText(/turn off “Create an account at somebody’s first sign-in”/)).toBeTruthy();
     const warned = screen.getAllByText(/Its creator is no longer an admin here/);
     expect(warned).toHaveLength(1);
     expect(warned[0].closest('li').textContent).toContain('Token ending in abcd');

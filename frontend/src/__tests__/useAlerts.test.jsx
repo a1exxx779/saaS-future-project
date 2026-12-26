@@ -1,4 +1,4 @@
-// v4 item 16, part C: the alert toasts, sound tests and the metrics purge.
+// v4 item 16, part C: the alert toasts and sound tests.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 
@@ -11,8 +11,6 @@ vi.mock('../utils/audioFx', () => ({
 import { soundFx } from '../utils/audioFx';
 import { useAlerts } from '../hooks/useAlerts';
 
-const json = (body, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
 describe('useAlerts', () => {
   beforeEach(() => {
@@ -74,34 +72,5 @@ describe('useAlerts', () => {
     rerender({ clusters: [{ name: 'prod', top_issue: null }, { name: 'dev' }] });
     await act(() => result.current.handleSoundTest('click'));
     expect(toast).toHaveBeenLastCalledWith('Sound test played. All 2 connected cluster(s) are healthy.', 'success');
-  });
-
-  it('reports how many records the purge removed, for the days chosen', async () => {
-    const fetchImpl = vi.fn().mockResolvedValue(json({ status: 'SUCCESS', purged_records: 42, retention_days: 30 }));
-    vi.stubGlobal('fetch', fetchImpl);
-    const toast = vi.fn();
-    const { result } = renderHook(() => useAlerts([], toast));
-    act(() => result.current.setRetentionDays(30));
-    await act(() => result.current.handlePurgeMetrics());
-    expect(fetchImpl.mock.calls[0][0]).toBe('/api/v1/system/purge-metrics?days=30');
-    expect(fetchImpl.mock.calls[0][1].method).toBe('POST');
-    expect(toast).toHaveBeenCalledWith('42 telemetry records older than 30 days purged.', 'success');
-  });
-
-  it('says the purge did not happen when the server refuses it or cannot be reached', async () => {
-    const toast = vi.fn();
-    const { result } = renderHook(() => useAlerts([], toast));
-
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ detail: 'Requires admin role' }, 403)));
-    await act(() => result.current.handlePurgeMetrics());
-    expect(toast).toHaveBeenLastCalledWith("Metrics weren't purged: Requires admin role.", 'error');
-
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status: 502 })));
-    await act(() => result.current.handlePurgeMetrics());
-    expect(toast).toHaveBeenLastCalledWith("Metrics weren't purged: the server answered 502.", 'error');
-
-    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
-    await act(() => result.current.handlePurgeMetrics());
-    expect(toast).toHaveBeenLastCalledWith("Metrics weren't purged: Failed to fetch.", 'error');
   });
 });

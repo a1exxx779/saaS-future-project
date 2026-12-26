@@ -28,8 +28,8 @@ describe('Settings: look things up before diagnosing', () => {
       if (init.method === 'POST') saves.push(JSON.parse(init.body));
       return json(config);
     });
-    render(<SettingsPage triggerToast={vi.fn()} retentionDays={7} setRetentionDays={vi.fn()} handlePurgeMetrics={vi.fn()} />);
-    await waitFor(() => expect(screen.getByLabelText('AI provider')).toHaveValue('groq'));
+    render(<SettingsPage triggerToast={vi.fn()} user={{ email: 'admin@acme.test', role: 'admin', org_id: 'org-acme' }} />);
+    expect(await screen.findByLabelText('AI provider')).toHaveValue('groq');
     return saves;
   };
 
