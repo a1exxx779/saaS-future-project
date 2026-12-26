@@ -9,7 +9,7 @@ import { render, screen, fireEvent, within } from '@testing-library/react';
 vi.mock('../utils/audioFx', () => ({ soundFx: new Proxy({}, { get: () => () => {} }) }));
 
 import FaqPage from '../pages/FaqPage';
-import { HISTORY_DAYS } from '../components/OldDataCard';
+import { INCIDENT_DAYS, METRICS_DAYS } from '../components/OldDataCard';
 import { FAQ_CATEGORIES, FAQ_DATA } from '../pages/faqContent';
 import { NAV_ITEMS } from '../navigation';
 
@@ -74,10 +74,12 @@ describe('FAQ answers match the code', () => {
     expect(text('self-healing-tailored-scenarios')).toContain('twice in 24 hours');
     expect(text('runbooks')).toContain(`up to ${number(repoFile('backend/app/services/runbooks.py'), /^MAX_STEPS = (\d+)/m)} steps`);
     expect(text('signed-fixes')).toContain(`after ${number(repoFile('backend/app/core/action_signing.py'), /^DEFAULT_TTL_SECONDS = (\d+)/m) / 60} minutes`);
-    expect(text('data-protection')).toContain(`after ${number(repoFile('backend/app/services/metrics_trend.py'), /retention_days: int = (\d+)/)} days`);
-    expect(text('incident-history')).toContain(`deleted after ${HISTORY_DAYS} days`);
-    expect(text('executive-sla-reporting')).toContain(`deleted after ${HISTORY_DAYS} days`);
-    expect(number(repoFile('backend/app/services/metrics_trend.py'), /retention_days: int = (\d+)/)).toBe(HISTORY_DAYS);
+    const retention = repoFile('backend/app/services/metrics_trend.py');
+    expect(METRICS_DAYS).toBe(number(retention, /^METRICS_RETENTION_DAYS = (\d+)/m));
+    expect(INCIDENT_DAYS).toBe(number(retention, /^INCIDENT_RETENTION_DAYS = (\d+)/m));
+    expect(text('data-protection')).toContain(`CPU and memory history after ${METRICS_DAYS} days`);
+    expect(text('data-protection')).toContain(`finished fixes after ${INCIDENT_DAYS} days`);
+    expect(text('incident-history')).toContain(`deleted after ${INCIDENT_DAYS} days`);
     expect(text('password-help')).toContain(`at least ${number(repoFile('backend/app/core/password_policy.py'), /^MIN_PASSWORD_LENGTH = (\d+)/m)} characters`);
     expect(text('ai-role')).toContain(`at most ${number(repoFile('backend/app/services/ai_investigation.py'), /^MAX_LOOKUPS = (\d+)/m)} per diagnosis`);
   });

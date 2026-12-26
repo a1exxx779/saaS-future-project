@@ -56,7 +56,7 @@ describe('Old data', () => {
     const toast = vi.fn();
     apiFetch.mockImplementation(answer);
     const { unmount } = render(<OldDataCard canDelete triggerToast={toast} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Delete now what is older than 7 days' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete now what is old enough' }));
     expect(apiFetch).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: /^Yes, delete/ }));
     await waitFor(() => expect(toast).toHaveBeenCalled());
@@ -69,14 +69,14 @@ describe('Old data', () => {
 
   it('deletes only after asking, and says how many records went or why none did', async () => {
     expect(await run(() => json({ purged_records: 42 }))).toEqual(['42 old records deleted.', 'success']);
-    expect(await run(() => json({ purged_records: 0 }))).toEqual(['Nothing was older than 7 days.', 'success']);
+    expect(await run(() => json({ purged_records: 0 }))).toEqual(['Nothing was old enough to delete.', 'success']);
     expect(await run(() => json({ detail: 'Requires admin role' }, 403))).toEqual(['Nothing was deleted: Requires admin role', 'error']);
     expect((await run(() => Promise.reject(new TypeError('Failed to fetch'))))[1]).toBe('error');
   });
 
   it('names everything that is deleted, to everybody', () => {
     render(<OldDataCard canDelete={false} />);
-    expect(screen.getByText(/older than 7 days: CPU and memory history, resolved incidents, entries in incident timelines, and finished fixes/)).toBeInTheDocument();
+    expect(screen.getByText(/CPU and memory history older than 7 days, and resolved incidents, entries in incident timelines and finished fixes older than 30 days/)).toBeInTheDocument();
     expect(screen.queryByRole('button')).toBeNull();
   });
 });
