@@ -146,7 +146,7 @@ def plan_fix(issue: dict, deployments: Iterable[Any] = ()) -> dict[str, Any]:
             AGENT_REQUIRED,
             "This cluster is connected with a kubeconfig, and kubeconfig connections are turned off on this service, "
             "so ZELQORA no longer reads it.",
-            "Install the ZELQORA agent in the cluster: on the Security tab, an admin rotates the agent token, then "
+            "Install the ZELQORA agent in the cluster: on the Agent and token tab, an admin replaces the agent token, then "
             "runs the install commands shown there with it. The cluster switches to the agent when it first reports.",
             "kubectl get pods -n zelqora-system",
         )

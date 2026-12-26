@@ -10,14 +10,13 @@ import '../styles/dialogs.css';
 // The token is typed at a hidden prompt into a Secret: never put in a command line (shell history, process list).
 const DOCS_HELM_CMD = [
   '# Store the token in a Secret (pasted at a hidden prompt), then install the signed chart',
-  tokenSecretCommand(),
-  helmInstallCommand({
+  tokenSecretCommand([helmInstallCommand({
     saasUrl: 'https://your-zelqora-host.example.com',
     clusterId: '<YOUR_CLUSTER_ID>',
     clusterName: 'Production-EKS-Cluster',
     profile: 'readonly',
     multiline: true,
-  }),
+  })]),
 ].join('\n');
 
 const DOCS_STANDALONE_CMD = standaloneAgentCommand({ saasUrl: 'http://127.0.0.1:8000', clusterName: 'Production-Cluster' });

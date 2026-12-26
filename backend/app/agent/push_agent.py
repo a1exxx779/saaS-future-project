@@ -10,6 +10,7 @@ import base64
 import binascii
 import hashlib
 import hmac
+import http.client
 import json
 import logging
 import os
@@ -25,7 +26,7 @@ import urllib.request
 from collections import Counter
 from datetime import datetime, timezone
 
-AGENT_VERSION = "1.14.0"
+AGENT_VERSION = "1.15.0"
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("zelqora-agent")
@@ -37,6 +38,16 @@ KUBECTL_LIST_TIMEOUT = 60
 KUBECTL_CHANGE_TIMEOUT = 15
 # The exit status a change that kubectl didn't finish in time is reported with (as coreutils `timeout` does).
 KUBECTL_TIMED_OUT = 124
+
+
+# What an agent token starts with, and where to find one.
+TOKEN_PREFIX = "zq_live_"
+TOKEN_HELP = (
+    " Get the cluster's current token in ZELQORA (open the cluster, then Agent and token: an admin replaces it, and the"
+    " one before stops working) and start the agent with it."
+)
+# The most that is read of the reason the server gives for refusing a request.
+_MAX_REASON_BYTES = 4096
 
 
 class ClusterUnreadable(RuntimeError):
@@ -127,6 +138,24 @@ def redact_sensitive_strings(text: str) -> str:
         return ""
     for pattern, replacement in _SECRET_PATTERNS:
         text = pattern.sub(replacement, text)
+    return text
+
+
+def describe_push_error(exc: Exception) -> str:
+    """Why the server didn't take a request, for the agent's log: its own reason, which `HTTP Error 403: Forbidden` hides."""
+    if not isinstance(exc, urllib.error.HTTPError):
+        return redact_sensitive_strings(str(exc))
+    try:
+        body = json.loads(exc.read(_MAX_REASON_BYTES).decode("utf-8", "replace"))
+    except (OSError, ValueError, http.client.HTTPException):
+        body = None  # a proxy's page, or nothing: the status has to do
+    detail = body.get("detail") if isinstance(body, dict) else None
+    if isinstance(detail, list) and detail and isinstance(detail[0], dict):  # a field the server doesn't accept
+        detail = detail[0].get("msg")
+    reason = " ".join(redact_sensitive_strings(detail).split())[:300] if isinstance(detail, str) else ""
+    text = f"HTTP {exc.code}" + (f": {reason}" if reason else f" {exc.reason or ''}".rstrip())
+    if exc.code in (401, 403) and "token" in reason.lower():
+        text += TOKEN_HELP
     return text
 
 
@@ -1910,7 +1939,7 @@ def _post_agent_report(target_push_url: str | None, endpoint: str, payload: dict
             with urllib.request.urlopen(req, timeout=6):
                 return True
         except urllib.error.HTTPError as exc:
-            error = f"HTTP {exc.code}"
+            error = describe_push_error(exc)
             # The server refused this report (bad token, wrong cluster, invalid name): sending it again won't help.
             if 400 <= exc.code < 500 and exc.code not in (408, 429):
                 break
@@ -2122,7 +2151,7 @@ def execute_and_verify_remediation(
         "stderr": "\n".join(err) or (None if exec_ok else details),
     }
     _post_remediation_ack(target_push_url, ack_payload, token)
-    logger.info(f"      🛡️ Remediation {status} (verified={ack_payload['verified']}): {details or ''}")
+    logger.info(f"      Remediation {status} (verified={ack_payload['verified']}): {details or ''}")
     return ack_payload
 
 
@@ -2228,7 +2257,7 @@ def execute_runbook(
             }
         )
         _post_remediation_ack(target_push_url, ack_payload, token)
-        logger.info(f"      📘 Runbook {status} (verified={ack_payload['verified']}): {' '.join(notes)}")
+        logger.info(f"      Runbook {status} (verified={ack_payload['verified']}): {' '.join(notes)}")
         return ack_payload
 
     refusal = verify_action_ed25519(task, token, load_action_public_keys(), prefix=ED25519_RUNBOOK_PREFIX)
@@ -2595,9 +2624,13 @@ def main():
             "Set the CLUSTER_TOKEN environment variable instead; --token will be removed in a later version."
         )
 
+    args.token = args.token.strip()
     if args.url and not args.token:
         logger.error("CLUSTER_TOKEN / --token is required when pushing telemetry to a ZELQORA server.")
         sys.exit(1)
+
+    if args.url and not args.token.startswith(TOKEN_PREFIX):
+        logger.warning("CLUSTER_TOKEN doesn't look like an agent token: those start with %s.%s", TOKEN_PREFIX, TOKEN_HELP)
 
     try:
         action_keys = load_action_public_keys()
@@ -2613,7 +2646,7 @@ def main():
         )
 
     logger.info("=" * 65)
-    logger.info("🌌 ZELQORA Zero-Dependency Kubernetes Outbound Agent Started")
+    logger.info("ZELQORA Zero-Dependency Kubernetes Outbound Agent Started")
     logger.info(f"Target Cluster: {args.cluster} | Interval: {args.interval}s")
     logger.info("=" * 65)
 
@@ -2622,13 +2655,13 @@ def main():
             telemetry = collect_cluster_telemetry(args.cluster)
             if args.cluster_id:
                 telemetry["cluster_id"] = args.cluster_id
-            logger.info(f"📡 Scanned {telemetry['total_nodes']} Nodes ({telemetry['ready_nodes']} Ready), {telemetry['total_pods']} Pods, {telemetry['problematic_pods_count']} Incidents.")
+            logger.info(f"Scanned {telemetry['total_nodes']} Nodes ({telemetry['ready_nodes']} Ready), {telemetry['total_pods']} Pods, {telemetry['problematic_pods_count']} Incidents.")
 
             if telemetry["issues"]:
                 for iss in telemetry["issues"]:
-                    logger.warning(f"  🚨 Incident Detected: [{iss['namespace']}] {iss['pod_name']} -> {iss['status']} ({iss['message']})")
+                    logger.warning(f"  Incident Detected: [{iss['namespace']}] {iss['pod_name']} -> {iss['status']} ({iss['message']})")
             else:
-                logger.info("  🟢 Fleet status: All pods healthy & operational.")
+                logger.info("  Fleet status: All pods healthy & operational.")
 
             if args.url:
                 target_url = args.url.strip()
@@ -2651,27 +2684,27 @@ def main():
                 )
                 try:
                     with urllib.request.urlopen(req, timeout=10) as resp:
-                        logger.info(f"  ✅ Outbound telemetry pushed to {target_url} (HTTP {resp.status})")
+                        logger.info(f"  Outbound telemetry pushed to {target_url} (HTTP {resp.status})")
                         resp_body = resp.read().decode("utf-8")
                         try:
                             resp_data = json.loads(resp_body)
                             effective_cluster_id = args.cluster_id or str(resp_data.get("cluster_id") or "")
                             pending = resp_data.get("pending_actions", [])
                             if pending:
-                                logger.info(f"  ⚡ Received {len(pending)} Remote Self-Healing Task(s) from ZELQORA Cloud:")
+                                logger.info(f"  Received {len(pending)} Remote Self-Healing Task(s) from ZELQORA Cloud:")
                                 for task in pending:
                                     start_remediation_task(task, args.cluster, target_url, args.token, effective_cluster_id)
                             dry_runs = resp_data.get("dry_run_actions") or []
                             if dry_runs:
-                                logger.info(f"  🔎 Checking {len(dry_runs)} fix(es) waiting for approval with a server-side dry run.")
+                                logger.info(f"  Checking {len(dry_runs)} fix(es) waiting for approval with a server-side dry run.")
                                 for task in dry_runs:
                                     start_dry_run_task(task, args.cluster, target_url, args.token, effective_cluster_id)
                         except Exception as exc:
                             logger.warning("Failed to execute or acknowledge remediation action: %s", exc)
                 except Exception as ex:
-                    logger.warning(f"  ⚠️ Telemetry push failed: {ex}")
+                    logger.warning(f"  Telemetry push failed: {describe_push_error(ex)}")
             else:
-                logger.info("  ℹ️ Local Agent Terminal Mode (Running standalone scan without push URL).")
+                logger.info("  Local Agent Terminal Mode (Running standalone scan without push URL).")
 
         except KeyboardInterrupt:
             logger.info("Agent stopped by user.")
@@ -2683,7 +2716,11 @@ def main():
         except Exception as e:
             logger.error(f"Error collecting telemetry: {e}")
 
-        time.sleep(args.interval)
+        try:
+            time.sleep(args.interval)
+        except KeyboardInterrupt:
+            logger.info("Agent stopped by user.")
+            break
 
 
 if __name__ == "__main__":

@@ -42,9 +42,10 @@ describe('agent install command (v4 item 8)', () => {
     expect(secret).toContain(
       `printf '%s' "$ZQ_TOKEN" | kubectl -n zelqora-system create secret generic zelqora-agent-token --from-file=cluster-token=/dev/stdin`,
     );
-    expect(secret.split('\n').pop()).toBe('unset ZQ_TOKEN');
+    expect(secret).toContain('\nunset ZQ_TOKEN\n');
     const cli = standaloneAgentCommand({ saasUrl: 'https://z.example.com', clusterName: 'prod', clusterId: 'c-1' });
-    expect(cli).toContain('read -r CLUSTER_TOKEN; stty echo; echo; export CLUSTER_TOKEN');
+    expect(cli).toContain('read -r CLUSTER_TOKEN; stty echo; echo\n');
+    expect(cli).toContain('\nexport CLUSTER_TOKEN\n');
     expect(cli).toContain('python3 agent.py --url https://z.example.com --cluster prod --cluster-id c-1 --interval 15');
     expect(cli).not.toContain('--token');
   });

@@ -70,14 +70,15 @@ describe('Security tab: installing the agent for an existing cluster', () => {
     expect(cli).toContain('--cluster-id cluster-kc01');
     expect(cli).toContain('read -r CLUSTER_TOKEN');
     expect(secret).toContain('stty -echo');
-    for (const cmd of [helm, cli, secret]) expect(cmd).not.toMatch(/--token|zq_live_/);
+    // They name what a token starts with (to check the answer), never one or a part of one.
+    for (const cmd of [helm, cli, secret]) expect(cmd).not.toMatch(/--token|zq_live_[\w-]/);
   });
 
   it('says why a rotation failed instead of doing nothing', async () => {
     server({ rotateStatus: 403 });
     await openSecurityTab();
     fireEvent.click(screen.getByRole('button', { name: 'Replace the token' }));
-    expect(await screen.findByTestId('rotate-token-error')).toHaveTextContent(/Only an admin can rotate the agent token/);
+    expect(await screen.findByTestId('rotate-token-error')).toHaveTextContent(/Only an admin can replace the agent token/);
   });
 
   it('shows the new token once an admin rotates it', async () => {

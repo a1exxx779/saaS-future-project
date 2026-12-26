@@ -293,9 +293,11 @@ def build_cluster_heartbeat_status(cluster: ClusterDB) -> dict[str, Any]:
         # The token is typed at a hidden prompt into CLUSTER_TOKEN, never put on the command line (shell history,
         # process list), as in the dashboard's commands (item 28).
         "install_command": (
-            "printf 'Agent token: '; stty -echo; read -r CLUSTER_TOKEN; stty echo; echo; export CLUSTER_TOKEN; "
+            "printf 'Agent token: '; stty -echo; read -r CLUSTER_TOKEN; stty echo; echo; "
+            'case "$CLUSTER_TOKEN" in zq_live_*) export CLUSTER_TOKEN; '
             f'python3 agent.py --url "$SAAS_URL" '
-            f"--cluster {shlex.quote(cluster.name or '')} --cluster-id {shlex.quote(cluster.id)} --interval 15"
+            f"--cluster {shlex.quote(cluster.name or '')} --cluster-id {shlex.quote(cluster.id)} --interval 15 ;; "
+            "*) echo 'Not an agent token (they start with zq_live_): the agent was not started.' ;; esac"
         ),
     }
 

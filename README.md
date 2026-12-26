@@ -227,10 +227,20 @@ Each release also publishes the agent's chart to GHCR as a signed OCI chart, `oc
 ```bash
 # 1. Store the agent token in a Secret. It is pasted at a hidden prompt, so it never appears in a command line
 #    (shell history, the process list) or in Helm's release record.
+#    The braces keep the lines together, so a terminal can't give the next line as the answer.
+{
 kubectl get namespace zelqora-system >/dev/null 2>&1 || kubectl create namespace zelqora-system
 printf 'Agent token: '; stty -echo; read -r ZQ_TOKEN; stty echo; echo
+case "${#ZQ_TOKEN} $ZQ_TOKEN" in
+"40 zq_live_"*)
+kubectl -n zelqora-system delete secret zelqora-agent-token --ignore-not-found
 printf '%s' "$ZQ_TOKEN" | kubectl -n zelqora-system create secret generic zelqora-agent-token --from-file=cluster-token=/dev/stdin
 unset ZQ_TOKEN
+kubectl -n zelqora-system get deployment zelqora-agent >/dev/null 2>&1 && kubectl -n zelqora-system rollout restart deployment/zelqora-agent
+;;
+*) echo 'That is not an agent token (zq_live_ and 32 more characters): nothing was stored. Copy it again and paste these lines again.' ;;
+esac
+}
 
 # 2. Install the agent, read-only.
 helm upgrade --install zelqora-agent oci://ghcr.io/a1exxx779/saas-future-project/charts/zelqora-agent \
@@ -247,7 +257,7 @@ helm upgrade --install zelqora-agent oci://ghcr.io/a1exxx779/saas-future-project
 | `remediation-namespaced` | only in `rbac.remediationNamespaces`, e.g. `--set 'rbac.remediationNamespaces={payments,web}'` (a Role and RoleBinding in each; the namespaces must exist) | allowed in those namespaces, refused elsewhere |
 | `remediation` | every namespace | allowed (subject to the cluster's remediation policy) |
 
-The agent (1.4.0+) reports its profile with its telemetry, and ZELQORA refuses a fix the profile doesn't allow before queuing it, with what to change. If Kubernetes still refuses a fix (an older agent, or `agent.py` run with a limited kubeconfig), the fix's result says so. To change the profile later, run `helm upgrade` with `--reuse-values --set rbac.profile=...`. To replace the token, delete the Secret, create it again as in step 1, and restart the agent with `kubectl -n zelqora-system rollout restart deployment/zelqora-agent`.
+The agent (1.4.0+) reports its profile with its telemetry, and ZELQORA refuses a fix the profile doesn't allow before queuing it, with what to change. If Kubernetes still refuses a fix (an older agent, or `agent.py` run with a limited kubeconfig), the fix's result says so. To change the profile later, run `helm upgrade` with `--reuse-values --set rbac.profile=...`. To replace the token, replace it in ZELQORA (the cluster's **Agent and token** tab) and run step 1 again: it stores the new token and restarts the agent.
 
 **A fix waiting for approval shows what it would do.** The Approvals page shows, for each fix, what changes (the workload, how many pods are replaced, how many copies are ready, the image and revision) and what users would notice. The agent (1.10.0+) also checks the fix with a Kubernetes server-side dry run as soon as it is proposed: the API server checks the agent's permissions, validation, quotas and admission webhooks, and nothing changes. The page shows whether it passed, the commands and why it failed, and can run it again. The dry run uses the same permissions as the fix, so a read-only agent's dry run fails with what to change. Older agents get no dry run; the page says to update. Each fix also shows its rollback plan: what the agent does by itself if the fix fails (it undoes a restart or memory raise whose new pods never get ready), how the fix is watched afterwards, and whether and how it can be undone by hand, with the command to run. A deleted pod or cleared finalizers can't be undone, and the page says so before you approve.
 
@@ -261,7 +271,7 @@ The agent (1.4.0+) reports its profile with its telemetry, and ZELQORA refuses a
 
 **The security score** (0 to 100) counts each distinct failing check once, however many resources fail it: the check costs its severity's weight (critical 10, high 5, medium 2, low 0.5), more the more resources it affects (x1 for one, x2 for ten, x3 for a hundred), and the total penalty P gives 100 × e^(−P/100). Grades: A from 90, B from 80, C from 70, D from 60, F below. The audit lists the checks that cost the most.
 
-Running `agent.py` outside the cluster, set the token in the `CLUSTER_TOKEN` environment variable; `--token` still works but logs a warning, as it puts the token in shell history and the process list.
+Running `agent.py` outside the cluster, set the token in the `CLUSTER_TOKEN` environment variable; `--token` still works but logs a warning, as it puts the token in shell history and the process list. When the server refuses a report, the agent (1.15.0+) logs the reason, for example that the token was replaced.
 
 Verify the chart before installing it:
 

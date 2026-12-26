@@ -59,22 +59,50 @@ function helmSetString(key: string, value: string): string {
   return `--set-string ${shellQuote(`${key}=${helmSetValue(value)}`)}`;
 }
 
-/** Reads a value into a shell variable without echoing it, so it stays out of the screen, history and process list. */
-function hiddenPrompt(variable: string): string {
-  return `printf 'Agent token: '; stty -echo; read -r ${variable}; stty echo; echo`;
+// zq_live_ and 32 characters, as the server makes them (backend/app/api/cluster_routes.py).
+const AGENT_TOKEN_LENGTH = 40;
+
+/**
+ * Asks for the agent token without showing it, so it stays out of the screen, history and process list, and runs
+ * `onToken` only with something that is one.
+ *
+ * All of it is in braces: the shell then reads every line before it runs the first. Without them, a terminal that
+ * passes on a paste line by line gives the line after the question as the answer.
+ */
+function withAgentToken(variable: string, { before, onToken, otherwise }: { before: string; onToken: string[]; otherwise: string }): string {
+  return [
+    '{',
+    before,
+    `printf 'Agent token: '; stty -echo; read -r ${variable}; stty echo; echo`,
+    `case "\${#${variable}} $${variable}" in`,
+    `"${AGENT_TOKEN_LENGTH} zq_live_"*)`,
+    ...onToken,
+    ';;',
+    `*) echo 'That is not an agent token (zq_live_ and 32 more characters): ${otherwise}. Copy it again and paste these lines again.' ;;`,
+    'esac',
+    '}',
+  ].join('\n');
 }
 
 /**
  * Creates the agent's namespace and its token Secret, the token typed at a hidden prompt (POSIX shells).
  * The token never appears in a command line, so it isn't kept in shell history, the process list or Helm's release.
+ * An earlier token is replaced, and an agent that is already installed restarts with the new one.
+ * `next` is what to run once the token is stored.
  */
-export function tokenSecretCommand(): string {
-  return [
-    `kubectl get namespace ${AGENT_NAMESPACE} >/dev/null 2>&1 || kubectl create namespace ${AGENT_NAMESPACE}`,
-    hiddenPrompt('ZQ_TOKEN'),
-    `printf '%s' "$ZQ_TOKEN" | kubectl -n ${AGENT_NAMESPACE} create secret generic ${AGENT_TOKEN_SECRET} --from-file=cluster-token=/dev/stdin`,
-    'unset ZQ_TOKEN',
-  ].join('\n');
+export function tokenSecretCommand(next: string[] = []): string {
+  const kubectl = `kubectl -n ${AGENT_NAMESPACE}`;
+  return withAgentToken('ZQ_TOKEN', {
+    before: `kubectl get namespace ${AGENT_NAMESPACE} >/dev/null 2>&1 || kubectl create namespace ${AGENT_NAMESPACE}`,
+    onToken: [
+      `${kubectl} delete secret ${AGENT_TOKEN_SECRET} --ignore-not-found`,
+      `printf '%s' "$ZQ_TOKEN" | ${kubectl} create secret generic ${AGENT_TOKEN_SECRET} --from-file=cluster-token=/dev/stdin`,
+      'unset ZQ_TOKEN',
+      `${kubectl} get deployment ${AGENT_RELEASE_NAME} >/dev/null 2>&1 && ${kubectl} rollout restart deployment/${AGENT_RELEASE_NAME}`,
+      ...next,
+    ],
+    otherwise: 'nothing was stored',
+  });
 }
 
 export interface HelmInstallOptions {
@@ -150,11 +178,13 @@ export function standaloneAgentCommand({
   interval = 15,
   actionSigningPublicKey = null,
 }: StandaloneAgentOptions): string {
-  const run = agentRunCommand({ saasUrl, clusterName, clusterId, interval });
-  return [
-    agentDownloadCommand(saasUrl),
-    `${hiddenPrompt('CLUSTER_TOKEN')}; export CLUSTER_TOKEN`,
-    ...(actionSigningPublicKey ? [`export ACTION_SIGNING_PUBLIC_KEYS=${shellQuote(actionSigningPublicKey)}`] : []),
-    run,
-  ].join('\n');
+  return withAgentToken('CLUSTER_TOKEN', {
+    before: agentDownloadCommand(saasUrl),
+    onToken: [
+      'export CLUSTER_TOKEN',
+      ...(actionSigningPublicKey ? [`export ACTION_SIGNING_PUBLIC_KEYS=${shellQuote(actionSigningPublicKey)}`] : []),
+      agentRunCommand({ saasUrl, clusterName, clusterId, interval }),
+    ],
+    otherwise: 'the agent was not started',
+  });
 }

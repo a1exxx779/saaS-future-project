@@ -12,7 +12,7 @@ import CommandBlock from '../CommandBlock';
 import { describeAction, describeRemediationStatus, fixBadge } from '../../utils/remediationStatus';
 
 const UPGRADE_HINT =
-  "To update, run the Helm install command again with this release's chart (Docs > Quickstart, option A), " +
+  "To update, run the Helm install command again with this release's chart (Setup guide, option A), " +
   'or apply the current manifest again if you installed it with kubectl.';
 
 /** Tells the user when the cluster's agent is older than this server expects (agent_update from the API). */

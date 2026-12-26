@@ -50,7 +50,7 @@ export const FAQ_DATA: FaqEntry[] = [
     steps: [
       {
         title: 'Read-only (the default): watches and diagnoses, changes nothing',
-        code: `${tokenSecretCommand()}\n${helmInstallCommand({ saasUrl: EXAMPLE_URL, clusterName: 'My-Cluster', profile: 'readonly', multiline: true })}`,
+        code: tokenSecretCommand([helmInstallCommand({ saasUrl: EXAMPLE_URL, clusterName: 'My-Cluster', profile: 'readonly', multiline: true })]),
       },
       {
         title: 'With fixes, only in the namespaces you list (create the Secret as above first)',
