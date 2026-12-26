@@ -121,6 +121,43 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
     await expect(page).toHaveURL(/\/incidents\?incident=/);
   });
 
+  test('the forms of Runbooks, Alerts and Audit Log fit a 320 px phone with long names', async ({ page }) => {
+    const long = 'production-eu-central-1-'.repeat(4);
+    await page.route('**/api/v1/integrations/configs', (route) => (route.request().method() === 'POST'
+      ? route.fulfill({ json: { id: 'intg-e2e', provider: 'slack', name: long, webhook_token: 'not-a-real-token-'.repeat(5), has_signing_secret: true, is_active: true } })
+      : route.fulfill({ json: { configs: [{ id: 'intg-e2e', provider: 'slack', name: long, has_signing_secret: true, is_active: true, last_used_at: null }] } })));
+    await page.setViewportSize({ width: 320, height: 640 });
+    const check = async () => {
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+      await expectNoViolations(page);
+    };
+
+    await page.goto('/runbooks');
+    await page.getByRole('button', { name: 'New runbook' }).click();
+    await expect(page.getByLabel('Name', { exact: true })).toBeFocused();
+    await check();
+
+    await page.goto('/alerts');
+    await page.getByRole('button', { name: 'Add destination' }).click();
+    await page.getByRole('button', { name: `Revoke ${long}` }).click();
+    await expect(page.getByRole('button', { name: `Confirm revoke ${long}` })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Keep' })).toBeFocused();
+    await page.getByRole('button', { name: 'Add a tool' }).click();
+    const form = page.getByRole('form', { name: 'New token for a tool' });
+    await form.getByLabel('Tool').selectOption('slack');
+    await form.getByLabel('Name').fill(long);
+    await form.getByLabel('Signing secret').fill('not-a-real-secret');
+    await check();
+    await form.getByRole('button', { name: 'Create token' }).click();
+    await expect(page.getByTestId('issued-integration-token')).toBeVisible();
+    await check();
+
+    await page.goto('/audit');
+    await expect(page.getByText('Nothing was changed or removed')).toBeVisible();
+    await page.getByRole('button', { name: 'Add export' }).click();
+    await check();
+  });
+
   test('the 3D view has a list with the same content, by keyboard and on a 320 px phone', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 });
     await page.goto('/showcase');

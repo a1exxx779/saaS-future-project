@@ -474,10 +474,12 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
     await page.goto('/audit');
     await ensureReady(page);
     await expect(page.getByRole('heading', { level: 2, name: 'Audit log' })).toBeVisible();
-    const verifyBtn = page.getByRole('button', { name: /Verify Chain/i });
+    const verifyBtn = page.getByRole('button', { name: 'Check again' });
     await expect(verifyBtn).toBeVisible();
     await verifyBtn.click();
-    await expect(page.getByText(/unbroken SHA-256 hash chain|Hash Chain Verified/i).first()).toBeVisible();
+    await expect(page.getByText('Nothing was changed or removed')).toBeVisible();
+    await expect(page.getByText(/^Verified \d+/)).toBeVisible();
+    await expect(page.getByRole('cell', { name: /^Sign-in/ }).first()).toBeVisible();
   });
 
   test('Sidebar navigation tab switching works across all modules', async ({ page }) => {

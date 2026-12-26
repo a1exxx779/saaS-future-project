@@ -137,7 +137,7 @@ export default function SamlSettingsCard({ orgId, notify }: { orgId: string; not
               <CopyValue label="Assertion consumer service (ACS / Reply URL)" value={config.acs_url} />
               <div className="zq-saml-sp-foot">
                 <span>NameID: email address or persistent. Send the user&apos;s email in an &quot;email&quot; attribute if the NameID isn&apos;t one.</span>
-                <button type="button" className="btn btn-secondary zq-saml-copy" onClick={downloadMetadata}>
+                <button type="button" className="btn btn-secondary zq-btn-sm" onClick={downloadMetadata}>
                   <Download size={12} aria-hidden="true" /> Download metadata
                 </button>
               </div>

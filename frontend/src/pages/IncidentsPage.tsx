@@ -210,7 +210,7 @@ function IncidentList({
       {filtered && (
         <p className="zq-inc-active">
           {search && <span>Matching “{search}”.</span>}
-          <button type="button" className="btn btn-secondary zq-inc-btn-sm" onClick={clearFilters}>
+          <button type="button" className="btn btn-secondary zq-btn-sm" onClick={clearFilters}>
             <X size={12} aria-hidden="true" /> Clear filters
           </button>
         </p>

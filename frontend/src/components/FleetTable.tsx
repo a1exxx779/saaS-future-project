@@ -54,6 +54,8 @@ export interface FleetTableProps<T> {
   empty: ReactNode;
   /** Buttons beside the title. */
   children?: ReactNode;
+  /** Between the title and the rows: a form that adds to them, for example. */
+  above?: ReactNode;
 }
 
 const pressed = <T,>(column: Column<T>, sort: Sort): Sort =>
@@ -62,7 +64,7 @@ const pressed = <T,>(column: Column<T>, sort: Sort): Sort =>
 /** A page with one table: its title, the states to choose from, columns that sort, and the pages. All fleet lists use it. */
 export default function FleetTable<T>({
   title, name, clusters, note, list, columns, rowKey, sort, onSort, states = [], state = '', onState, counts = null, search = '', onClearSearch, empty,
-  children,
+  children, above,
 }: FleetTableProps<T>) {
   const now = useNow();
   const titleId = useId();
@@ -81,6 +83,7 @@ export default function FleetTable<T>({
         </div>
         {children}
       </div>
+      {above}
       <div className="zq-table-tools">
         {states.length > 0 ? (
           <div className="zq-inc-states" role="group" aria-label="State">
@@ -95,7 +98,7 @@ export default function FleetTable<T>({
           <p className="zq-section-note">{list.total > 0 && `${list.total} in total`}</p>
         )}
         {/* Where the rows are blocks there are no column titles to press. */}
-        <div className="zq-table-sort">
+        {sortable.length > 0 && <div className="zq-table-sort">
           <label>
             Sort by{' '}
             <select className="form-input" value={sort.key} onChange={(e) => onSort({ key: e.target.value, desc: columns.find((c) => c.key === e.target.value)?.sort === 'desc' })}>
@@ -103,12 +106,12 @@ export default function FleetTable<T>({
             </select>
           </label>
           <button type="button" className="btn btn-secondary" aria-label="Turn the order around" onClick={() => onSort({ ...sort, desc: !sort.desc })}><Arrow size={14} aria-hidden="true" /></button>
-        </div>
+        </div>}
       </div>
       {search && (
         <p className="zq-inc-active zq-table-search">
           <span>Matching “{search}”.</span>
-          <button type="button" className="btn btn-secondary zq-inc-btn-sm" onClick={onClearSearch}><X size={12} aria-hidden="true" />Clear the search</button>
+          <button type="button" className="btn btn-secondary zq-btn-sm" onClick={onClearSearch}><X size={12} aria-hidden="true" />Clear the search</button>
         </p>
       )}
       <FleetListNotice list={list} name={name} />

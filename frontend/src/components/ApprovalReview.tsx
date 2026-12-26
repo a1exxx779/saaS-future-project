@@ -176,7 +176,7 @@ export default function ApprovalReview({ preview, dryRun, rollbackPlan, onRunDry
             <code key={command} className="approval-review-code">{command}</code>
           ))}
           {onRunDryRun && RERUNNABLE.has(dryRun.state) && (
-            <button type="button" className="btn btn-secondary zq-inc-btn-sm" onClick={onRunDryRun} disabled={running}>
+            <button type="button" className="btn btn-secondary zq-btn-sm" onClick={onRunDryRun} disabled={running}>
               {running ? 'Asking the agent…' : dryRun.state === 'NOT_RUN' ? 'Run a dry run' : 'Run the dry run again'}
             </button>
           )}

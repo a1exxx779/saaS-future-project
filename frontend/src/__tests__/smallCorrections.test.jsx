@@ -4,7 +4,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import SettingsPage from '../pages/SettingsPage';
 import DocsModal from '../components/DocsModal';
-import AuditPage from '../pages/AuditPage';
 import ResourcesPage from '../pages/ResourcesPage';
 import Header from '../components/Header';
 import AiChatWindow from '../components/AiChatWindow';
@@ -60,14 +59,6 @@ it('the Resources page promises no network, memory or storage figures', () => {
   const { container } = render(<ResourcesPage clusters={[]} loaded loadError="" onRetry={vi.fn()} setSelectedCluster={vi.fn()} />);
   expect(screen.getByRole('heading', { name: 'Nodes and pods per cluster' })).toBeTruthy();
   expect(container.textContent).not.toMatch(/Network|Storage|RAM|Quota/);
-});
-
-it("the Audit Log's table can be reached and scrolled with the keyboard", async () => {
-  serve({ '/api/v1/audit-logs': { logs: [] } });
-  render(<AuditPage />);
-  const region = screen.getByRole('region', { name: 'Audit events' });
-  expect(region).toHaveAttribute('tabindex', '0');
-  expect(region.querySelector('table')).not.toBeNull();
 });
 
 describe('the copilot button', () => {

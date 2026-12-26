@@ -66,7 +66,7 @@ export default function ClusterQuickFix({ cluster, issue, triggerToast }: Cluste
   return (
     <button
       type="button"
-      className="btn btn-secondary zq-inc-btn-sm zq-table-fix"
+      className="btn btn-secondary zq-btn-sm zq-table-fix"
       onClick={send}
       disabled={step === 'sending' || step === 'sent'}
       title={`${issue.pod_name}: ${fix.description}`}

@@ -1,7 +1,8 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
-import RunbooksPage, { buildSteps } from '../pages/RunbooksPage';
+import RunbooksPage from '../pages/RunbooksPage';
+import { buildSteps } from '../utils/runbooks';
 import FixPlanNote, { proposalText } from '../components/FixPlanNote';
 import { NAV_ITEMS } from '../navigation';
 import { VALID_TABS } from '../hooks/useUrlRouter';
@@ -67,9 +68,9 @@ describe('Runbooks page (v4 item 20, part B)', () => {
   it('lists runbooks with their steps and the errors they are proposed for', async () => {
     mockApi();
     render(<RunbooksPage clusters={CLUSTERS} user={{ role: 'viewer' }} triggerToast={vi.fn()} />);
-    const row = await screen.findByTestId('runbook-rb-1');
+    const row = (await screen.findByText('Restart and check')).closest('tr');
     expect(within(row).getByText('Restart and check')).toBeInTheDocument();
-    expect(within(row).getByText('v2')).toBeInTheDocument();
+    expect(within(row).getByText('Version 2')).toBeInTheDocument();
     expect(within(row).getByText('Wait 30 s')).toBeInTheDocument();
     expect(within(row).getByText('Out of memory (OOMKilled)')).toBeInTheDocument();
     expect(screen.getByText(/need agent 1\.11\.0 or later/)).toBeInTheDocument();
@@ -78,7 +79,7 @@ describe('Runbooks page (v4 item 20, part B)', () => {
   it('shows a viewer the runbooks without run, edit or delete', async () => {
     mockApi();
     render(<RunbooksPage clusters={CLUSTERS} user={{ role: 'viewer' }} triggerToast={vi.fn()} />);
-    const row = await screen.findByTestId('runbook-rb-1');
+    const row = (await screen.findByText('Restart and check')).closest('tr');
     expect(within(row).queryByRole('button')).toBeNull();
     expect(screen.queryByRole('button', { name: /New runbook/ })).toBeNull();
     expect(screen.getByText(/Only an organization admin/)).toBeInTheDocument();
@@ -88,7 +89,7 @@ describe('Runbooks page (v4 item 20, part B)', () => {
     const toast = vi.fn();
     mockApi({ 'POST /api/v1/runbooks/rb-1/run': () => json({ status: 'PENDING_APPROVAL', action_id: 'a1' }) });
     render(<RunbooksPage clusters={CLUSTERS} user={{ role: 'operator' }} triggerToast={toast} />);
-    const row = await screen.findByTestId('runbook-rb-1');
+    const row = (await screen.findByText('Restart and check')).closest('tr');
     expect(within(row).queryByRole('button', { name: /Edit/ })).toBeNull();
     fireEvent.click(within(row).getByRole('button', { name: /Run/ }));
     const form = screen.getByRole('form', { name: 'Run Restart and check' });
@@ -102,11 +103,23 @@ describe('Runbooks page (v4 item 20, part B)', () => {
     expect(screen.queryByRole('form', { name: 'Run Restart and check' })).toBeNull();
   });
 
+  it('runs on the cluster shown when the clusters came after the form', async () => {
+    mockApi({ 'POST /api/v1/runbooks/rb-1/run': () => json({ status: 'PENDING_APPROVAL' }) });
+    const { rerender } = render(<RunbooksPage clusters={[]} user={{ role: 'operator' }} triggerToast={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Run Restart and check' }));
+    rerender(<RunbooksPage clusters={CLUSTERS} user={{ role: 'operator' }} triggerToast={vi.fn()} />);
+    const form = screen.getByRole('form', { name: 'Run Restart and check' });
+    fireEvent.change(within(form).getByLabelText('Pod'), { target: { value: 'web-1' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Run' }));
+    await waitFor(() => expect(calls('POST', '/api/v1/runbooks/rb-1/run')).toHaveLength(1));
+    expect(sent('POST', '/api/v1/runbooks/rb-1/run')).toMatchObject({ cluster_id: 'c1', pod_name: 'web-1' });
+  });
+
   it('shows why a run was refused', async () => {
     const toast = vi.fn();
     mockApi({ 'POST /api/v1/runbooks/rb-1/run': () => json({ detail: "The cluster's policy doesn't allow: restart" }, 409) });
     render(<RunbooksPage clusters={CLUSTERS} user={{ role: 'operator' }} triggerToast={toast} />);
-    fireEvent.click(within(await screen.findByTestId('runbook-rb-1')).getByRole('button', { name: /Run/ }));
+    fireEvent.click(within((await screen.findByText('Restart and check')).closest('tr')).getByRole('button', { name: /Run/ }));
     const form = screen.getByRole('form', { name: 'Run Restart and check' });
     fireEvent.change(within(form).getByLabelText('Pod'), { target: { value: 'web-1' } });
     fireEvent.click(within(form).getByRole('button', { name: /^Run$/ }));
@@ -121,7 +134,7 @@ describe('Runbooks page (v4 item 20, part B)', () => {
     const toast = vi.fn();
     mockApi({ 'POST /api/v1/runbooks': () => json({ ...RESTART_CHECK, id: 'rb-2', version: 1 }) });
     render(<RunbooksPage clusters={CLUSTERS} user={{ role: 'admin' }} triggerToast={toast} />);
-    await screen.findByTestId('runbook-rb-1');
+    await screen.findByText('Restart and check');
     fireEvent.click(screen.getByRole('button', { name: /New runbook/ }));
     const form = screen.getByRole('form', { name: 'New runbook' });
     fireEvent.change(within(form).getByLabelText('Name'), { target: { value: ' Scale out ' } });
@@ -152,7 +165,7 @@ describe('Runbooks page (v4 item 20, part B)', () => {
   it('says what is wrong before saving, and shows the server refusing', async () => {
     mockApi({ 'PUT /api/v1/runbooks/rb-1': () => json({ detail: "'Crash loop' is already linked to 'Other'." }, 409) });
     render(<RunbooksPage clusters={CLUSTERS} user={{ role: 'admin' }} triggerToast={vi.fn()} />);
-    fireEvent.click(within(await screen.findByTestId('runbook-rb-1')).getByRole('button', { name: /Edit/ }));
+    fireEvent.click(within((await screen.findByText('Restart and check')).closest('tr')).getByRole('button', { name: /Edit/ }));
     const form = screen.getByRole('form', { name: 'Edit runbook' });
     expect(within(form).getByLabelText('Step 2: seconds')).toHaveValue(30);
     fireEvent.change(within(form).getByLabelText('Step 2: seconds'), { target: { value: '2' } });
@@ -169,12 +182,12 @@ describe('Runbooks page (v4 item 20, part B)', () => {
     const toast = vi.fn();
     mockApi({ 'DELETE /api/v1/runbooks/rb-1': () => json({ status: 'DELETED', id: 'rb-1' }) });
     render(<RunbooksPage clusters={CLUSTERS} user={{ role: 'admin' }} triggerToast={toast} />);
-    const row = await screen.findByTestId('runbook-rb-1');
+    const row = (await screen.findByText('Restart and check')).closest('tr');
     fireEvent.click(within(row).getByRole('button', { name: 'Delete Restart and check' }));
     fireEvent.click(within(row).getByRole('button', { name: 'Keep' }));
     expect(calls('DELETE', '/api/v1/runbooks/rb-1')).toHaveLength(0);
     fireEvent.click(within(row).getByRole('button', { name: 'Delete Restart and check' }));
-    fireEvent.click(within(row).getByRole('button', { name: 'Delete Restart and check?' }));
+    fireEvent.click(within(row).getByRole('button', { name: 'Confirm delete Restart and check' }));
     await waitFor(() => expect(toast).toHaveBeenCalledWith('Runbook "Restart and check" deleted.', 'success'));
   });
 

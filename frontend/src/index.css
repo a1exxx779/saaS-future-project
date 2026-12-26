@@ -1287,151 +1287,6 @@ input[type="radio"] {
   line-height: 1.4;
 }
 
-/* Alert destinations (AlertsPage card 2) */
-.zq-alertdest {
-  background: var(--frame), var(--bg-card);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-lg);
-  padding: 24px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.zq-alertdest-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-
-.zq-alertdest-title {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: var(--text-base);
-  font-weight: 700;
-  color: var(--text-primary);
-  margin: 0;
-}
-
-.zq-alertdest-sub {
-  font-size: var(--text-xs);
-  color: var(--text-secondary);
-  margin: 6px 0 0 0;
-  line-height: 1.5;
-  max-width: 72ch;
-}
-
-.zq-alertdest-muted {
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-  margin: 0;
-}
-
-.zq-alertdest-ok {
-  font-size: var(--text-xs);
-  color: var(--color-emerald-400);
-}
-
-.zq-alertdest-bad {
-  font-size: var(--text-xs);
-  color: var(--color-red-300);
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
-.zq-alertdest-form {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding: 16px;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-lg);
-}
-
-.zq-alertdest-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 12px;
-}
-
-.zq-alertdest-wide {
-  grid-column: 1 / -1;
-}
-
-.zq-alertdest-fieldset {
-  border: 0;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 18px;
-}
-
-.zq-alertdest-fieldset legend {
-  width: 100%;
-}
-
-.zq-alertdest-check {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--text-xs);
-  color: var(--text-secondary);
-}
-
-.zq-alertdest-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.zq-alertdest-btn-sm {
-  padding: 4px 10px;
-  font-size: var(--text-2xs);
-}
-
-.zq-alertdest-danger {
-  color: var(--color-red-300);
-}
-
-.zq-alertdest-badge {
-  margin-left: 8px;
-  font-size: var(--text-2xs);
-}
-
-.zq-alertdest-table {
-  margin: 0;
-}
-
-.zq-alertdest-table td {
-  vertical-align: top;
-}
-
-.zq-alertdest-secret {
-  background: rgba(var(--rgb-emerald-500), 0.1);
-  border: 1px solid rgba(var(--rgb-emerald-500), 0.35);
-  border-radius: var(--radius-sm);
-  padding: 12px 14px;
-  font-size: var(--text-xs);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  align-items: flex-start;
-}
-
-.zq-alertdest-secret-title {
-  font-weight: 700;
-  color: var(--color-emerald-300);
-}
-
-/* Audit exports: the alert destinations' card, above the audit log (v4 item 22) */
-.zq-auditexport {
-  margin-bottom: 16px;
-}
-
 /* Org Admin: the plan and how much of it is used (v4 item 22, part B) */
 .zq-plan {
   background: var(--frame), var(--bg-card);
@@ -1568,11 +1423,6 @@ input[type="radio"] {
 
 .zq-saml-sp-value {
   overflow-wrap: anywhere;
-}
-
-.zq-saml-copy {
-  padding: 4px 9px;
-  font-size: var(--text-2xs);
 }
 
 .zq-saml-problem {
@@ -1759,122 +1609,6 @@ input[type="radio"] {
   font-size: var(--text-sm);
   margin-bottom: 16px;
   padding: 10px 14px;
-}
-
-/* Audit Log page: the title and the filter bar wrap on a narrow screen, and a long action name can't widen the page */
-.zq-audit-head,
-.zq-audit-tools,
-.zq-audit-filter {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.zq-audit-head {
-  flex-wrap: wrap;
-  gap: 12px;
-  justify-content: space-between;
-  margin-bottom: 16px;
-}
-
-.zq-audit-head > :first-child {
-  flex: 1 1 280px;
-}
-
-.zq-audit-tools {
-  flex-wrap: wrap;
-  min-width: 0;
-}
-
-.zq-audit-filter {
-  max-width: 100%;
-}
-
-.zq-audit-filter select {
-  min-width: 0;
-  padding: 6px 10px;
-}
-
-.panel.zq-audit-chain {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px 12px;
-  font-size: var(--text-xs);
-  margin-bottom: 14px;
-  padding: 10px 14px;
-}
-
-.zq-audit-chain svg {
-  vertical-align: text-bottom;
-}
-
-/* Runbooks page: the step builder and the list (v4 item 20) */
-.zq-runbook-fieldset {
-  border: 0;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.zq-runbook-steps {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.zq-runbook-step {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 10px;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-sm);
-}
-
-.zq-runbook-step-num {
-  min-width: 22px;
-  font-weight: 700;
-  color: var(--text-secondary);
-}
-
-.zq-runbook-step-type {
-  flex: 1 1 220px;
-  max-width: 320px;
-}
-
-.zq-runbook-param {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--text-xs);
-  color: var(--text-secondary);
-}
-
-.zq-runbook-param .form-input {
-  width: 140px;
-}
-
-.zq-runbook-step-actions {
-  display: flex;
-  gap: 4px;
-  margin-left: auto;
-}
-
-.zq-runbook-summary,
-.zq-runbook-triggers {
-  margin: 0;
-  padding-left: 18px;
-  font-size: var(--text-xs);
-  line-height: 1.45;
-  color: var(--text-secondary);
 }
 
 /* Modals */
@@ -2832,7 +2566,8 @@ select optgroup {
   display: none;
 }
 
-.zq-inc-btn-sm {
+.zq-btn-sm {
+  white-space: nowrap;
   padding: 4px 10px;
   font-size: var(--text-2xs);
 }
