@@ -26,7 +26,7 @@ import urllib.request
 from collections import Counter
 from datetime import datetime, timezone
 
-AGENT_VERSION = "1.15.0"
+AGENT_VERSION = "1.16.0"
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("zelqora-agent")
@@ -399,6 +399,71 @@ def _compute_pod_template_hash(spec: dict | None, containers: list | None) -> st
 
 MAX_WORKLOAD_REVISIONS = 1000
 
+# `kubectl rollout restart` has no --dry-run flag. It restarts a workload by setting this annotation on the pod
+# template, so a dry run of a restart sends that same patch (it needs the same `patch` permission).
+RESTARTED_AT_ANNOTATION = "kubectl.kubernetes.io/restartedAt"
+REVISION_ANNOTATION = "deployment.kubernetes.io/revision"
+# Failing Deployments whose kept versions are read in one scan (two kubectl calls each, only after a change).
+MAX_VERSION_LOOKUPS = 10
+_versions_read: dict[tuple[str, str], tuple[str, list[dict]]] = {}
+
+
+def workload_version(template: dict | None) -> str:
+    """Identifies what a pod template runs. A plain restart gives a Deployment a new revision with the same version."""
+    template = template or {}
+    meta = template.get("metadata") or {}
+    body = {
+        "labels": {k: v for k, v in (meta.get("labels") or {}).items() if k != "pod-template-hash"},
+        "annotations": {k: v for k, v in (meta.get("annotations") or {}).items() if k != RESTARTED_AT_ANNOTATION},
+        "spec": template.get("spec") or {},
+    }
+    return hashlib.sha256(json.dumps(body, sort_keys=True).encode("utf-8")).hexdigest()[:12]
+
+
+def deployment_versions(workload: dict | None, ns: str) -> list[dict]:
+    """The versions of a Deployment that Kubernetes keeps (its ReplicaSets), newest revision first: the revision to go
+    back to, the version, and the hash in the names of its pods. Empty when they can't be read."""
+    selector = _selector(workload)
+    name = str(((workload or {}).get("metadata") or {}).get("name") or "")
+    listing = _kubectl_get(["replicasets", "-n", ns, "-l", selector]) if selector and name else None
+    versions = []
+    for rs in (listing or {}).get("items") or []:
+        meta = rs.get("metadata") or {}
+        revision = str((meta.get("annotations") or {}).get(REVISION_ANNOTATION) or "")
+        template = (rs.get("spec") or {}).get("template")
+        if _controller_of(rs) != ("Deployment", name) or not revision.isdigit() or not template:
+            continue
+        versions.append({
+            "revision": revision,
+            "version": workload_version(template),
+            "pod_hash": str((meta.get("labels") or {}).get("pod-template-hash") or ""),
+        })
+    return sorted(versions, key=lambda v: int(v["revision"]), reverse=True)
+
+
+def add_kept_versions(deployments: list[dict], issues: list[dict]) -> None:
+    """Adds `versions` (see deployment_versions) to each Deployment with a failing pod, so the server can name the
+    version to go back to. Read again only when the Deployment changed."""
+    failing = {(i.get("namespace"), i.get("owner_name")) for i in issues if i.get("owner_kind") == "Deployment"}
+    for key in [k for k in _versions_read if k not in failing]:
+        del _versions_read[key]
+    lookups = 0
+    for dep in deployments:
+        key = (dep["namespace"], dep["name"])
+        if key not in failing:
+            continue
+        state = f"{dep['generation']}/{dep['revision']}"
+        known = _versions_read.get(key)
+        if known is None or known[0] != state:
+            if lookups >= MAX_VERSION_LOOKUPS:
+                continue
+            lookups += 1
+            versions = deployment_versions(_kubectl_get(["deployment", dep["name"], "-n", dep["namespace"]]), dep["namespace"])
+            if not versions or versions[0]["revision"] != dep["revision"]:
+                continue  # not readable, or read while it was changing: the next scan tries again
+            known = _versions_read[key] = (state, versions)
+        dep["versions"] = known[1]
+
 
 def collect_deployment_revisions() -> list[dict]:
     """Collects Deployment rollout revisions and referenced ConfigMaps across all namespaces."""
@@ -445,6 +510,7 @@ def collect_deployment_revisions() -> list[dict]:
                 "image": dep_primary_img,
                 "configmap_refs": _extract_pod_configmap_refs(tmpl_spec),
                 "pod_template_hash": _compute_pod_template_hash(tmpl_spec, ctrs),
+                "version": workload_version(spec.get("template")),
             })
     except Exception as exc:
         logger.debug("Deployment revision collection skipped: %s", exc)
@@ -958,6 +1024,7 @@ def collect_cluster_telemetry(cluster_name: str):
 
     for issue in issues[:1000]:  # those sent; events and log lines are masked when they are read
         _mask_fields(issue, ("message", "last_reason"))
+    add_kept_versions(deployments, issues)
     pvcs = collect_pvc_claims(pods_list)
     configmaps = collect_configmap_hashes(referenced_cms)
     trivy_findings = scan_images_with_trivy(workloads)
@@ -1531,7 +1598,7 @@ def largest_node_memory_mb() -> float | None:
 def plan_memory_increase(
     workload: dict | None, container: str | None, target_hint: str | None = None, ceiling_mb: float | None = None
 ) -> tuple[str | None, str | None, str]:
-    """(new limit, container, note) raising the container's live memory limit by 50% (at least 256Mi).
+    """(new limit, container, note) raising the container's live memory limit by 50%, and by at least 256Mi.
 
     Returns (None, None, reason) when there's no safe increase: the container isn't found, it has no limit to
     raise, or it is already at `ceiling_mb` (the largest node's memory: a pod asking for more can't be scheduled).
@@ -1667,7 +1734,7 @@ def verify_workload(
         except Exception as exc:
             return False, False, f"Couldn't check the rollout: {exc}"
         if res.returncode != 0:
-            return False, False, f"The new pods didn't become ready within {timeout}s: {(res.stderr or res.stdout).strip()}"
+            return False, False, f"The new pods didn't become ready within {timeout}s: {(res.stderr or res.stdout).strip().rstrip('.')}."
     settle = int(os.getenv("VERIFY_SETTLE_SECONDS", "15"))
     if settle > 0:
         time.sleep(settle)
@@ -1816,6 +1883,8 @@ def ed25519_action_message(task: dict, token_hash: str, prefix: bytes = ED25519_
         "target_memory_limit": str(task.get("target_memory_limit") or ""),
         "token_hash": token_hash,
     }
+    if task.get("rollback_to"):  # 1.16.0
+        body["rollback_to"] = str(task["rollback_to"])
     if prefix in (ED25519_RUNBOOK_PREFIX, ED25519_RUNBOOK_DRY_RUN_PREFIX):
         body["steps"] = list(task.get("runbook_steps") or [])
     return prefix + json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
@@ -1954,6 +2023,34 @@ def _post_agent_report(target_push_url: str | None, endpoint: str, payload: dict
     return False
 
 
+def rollback_revision(task: dict) -> str:
+    """The Deployment revision the server chose for a rollback; "" when it chose none. ValueError when it isn't one."""
+    revision = str(task.get("rollback_to") or "")
+    if revision and not re.fullmatch(r"[1-9][0-9]{0,8}", revision):
+        raise ValueError(f"'{revision[:20]}' is not a revision number")
+    return revision
+
+
+def rollback_args(kind: str, name: str, ns: str, workload: dict | None, rollback_to: str = "") -> tuple[list[str] | None, str]:
+    """(kubectl arguments, note) for a rollback; no arguments when there is no other version to go back to.
+
+    `kubectl rollout undo` alone goes one revision back. After a restart that is the same version again, so a
+    Deployment goes back to the newest kept revision that runs another version, unless the server chose one.
+    """
+    undo = ["rollout", "undo", f"{kind}/{name}", "-n", ns]
+    if kind != "deployment":
+        return undo, ""
+    if not rollback_to:
+        versions = deployment_versions(workload, ns)
+        if not versions:
+            return undo, ""
+        current = workload_version(((workload or {}).get("spec") or {}).get("template"))
+        rollback_to = next((v["revision"] for v in versions if v["version"] != current), "")
+        if not rollback_to:
+            return None, f"Kubernetes keeps no other version of {kind}/{name} to go back to. Nothing was changed."
+    return [*undo, f"--to-revision={rollback_to}"], f"Went back to revision {rollback_to}."
+
+
 def apply_workload_change(
     action: str,
     kind: str,
@@ -1965,12 +2062,14 @@ def apply_workload_change(
     run,
     add,
     rollout_timeout: int,
+    rollback_to: str = "",
 ) -> tuple[bool, bool, bool, bool]:
     """Makes one change to kind/name and verifies it: (exec_ok, rolled_out, verified, rolled_back).
 
     `action` is restart, rollback, scale_memory or delete (pod `pod`). The caller holds the workload's lock; `run`
     runs and records one kubectl command, `add` adds a note to the report. A fix runs one change, a runbook one per
     step: both verify it the same way, and undo a restart or memory raise whose new pods never get ready.
+    `rollback_to` is the Deployment revision a rollback goes to (see rollback_args).
     """
     exec_ok = verified = rolled_back = False
     rolled_out = True
@@ -1991,7 +2090,10 @@ def apply_workload_change(
     elif action == "restart":
         exec_ok = run(["rollout", "restart", f"{kind}/{name}", "-n", ns])
     else:
-        exec_ok = run(["rollout", "undo", f"{kind}/{name}", "-n", ns])
+        args, note = rollback_args(kind, name, ns, workload, rollback_to)
+        exec_ok = bool(args) and run(args)
+        if note and (exec_ok or not args):
+            add(note)
 
     replaced = None
     if exec_ok and on_delete:
@@ -2053,6 +2155,7 @@ def execute_and_verify_remediation(
     try:
         pod = validate_k8s_name(pod, "pod_name")
         ns = validate_k8s_name(ns, "namespace")
+        rollback_to = rollback_revision(task)
     except ValueError as ve:
         logger.error(f"[SECURITY] Remediation target blocked by RFC 1123 validator: {ve}")
         ack_payload = {
@@ -2115,7 +2218,8 @@ def execute_and_verify_remediation(
                 # fix's change, and a second memory raise must start from the first one's result.
                 with _workload_lock(f"{ns}/{kind}/{name}"):
                     exec_ok, rolled_out, verified, rolled_back = apply_workload_change(
-                        action, kind, name, ns, pod, pod_obj, task.get("target_memory_limit"), run, add, rollout_timeout
+                        action, kind, name, ns, pod, pod_obj, task.get("target_memory_limit"), run, add, rollout_timeout,
+                        rollback_to,
                     )
         elif action == "clear_finalizers":
             exec_ok = run(["patch", "pod", pod, "-n", ns, "--type=merge", "-p", '{"metadata":{"finalizers":null}}'])
@@ -2364,9 +2468,6 @@ def execute_runbook(
 # The commands a fix runs that change the cluster. A dry run sends each one with --dry-run=server: Kubernetes checks
 # it as it would the real change (the agent's permissions, validation, quotas, admission webhooks) and keeps nothing.
 _MUTATING_VERBS = frozenset({"rollout", "set", "delete", "patch"})
-# `kubectl rollout restart` has no --dry-run flag. It restarts a workload by setting this annotation on the pod
-# template, so a dry run of a restart sends that same patch (it needs the same `patch` permission).
-RESTARTED_AT_ANNOTATION = "kubectl.kubernetes.io/restartedAt"
 
 
 def restart_patch_args(target: str, namespace: str) -> list[str]:
@@ -2393,7 +2494,7 @@ def verify_dry_run_ed25519(
     return _signature_refusal(task, token, public_keys, prefix, now)
 
 
-def _dry_run_workload_change(action: str, kind: str, name: str, ns: str, pod: str, pod_obj, memory_hint, run, notes, report) -> bool:
+def _dry_run_workload_change(action: str, kind: str, name: str, ns: str, pod: str, pod_obj, memory_hint, run, notes, report, rollback_to="") -> bool:
     """Sends one change to kind/name (restart, rollback, scale_memory, delete) with --dry-run=server through `run`."""
     workload = _kubectl_get([kind, name, "-n", ns])
     on_delete = action != "delete" and is_on_delete(workload)
@@ -2412,7 +2513,10 @@ def _dry_run_workload_change(action: str, kind: str, name: str, ns: str, pod: st
     elif action == "restart":
         ok = run(restart_patch_args(f"{kind}/{name}", ns), ns)
     else:
-        ok = run(["rollout", "undo", f"{kind}/{name}", "-n", ns], ns)
+        args, note = rollback_args(kind, name, ns, workload, rollback_to)
+        ok = bool(args) and run(args, ns)
+        if not args:
+            notes.append(note)
     if ok and on_delete:
         notes.append(f"{kind}/{name} uses the OnDelete update strategy, so the fix also replaces pod {pod}.")
         ok = run(["delete", "pod", pod, "-n", ns, "--wait=false"], ns)
@@ -2530,7 +2634,7 @@ def dry_run_remediation(
                 if action == "runbook":
                     ok = _dry_run_runbook_steps(task.get("runbook_steps"), kind, name, ns, pod, pod_obj, run, notes, report)
                 else:
-                    ok = _dry_run_workload_change(action, kind, name, ns, pod, pod_obj, task.get("target_memory_limit"), run, notes, report)
+                    ok = _dry_run_workload_change(action, kind, name, ns, pod, pod_obj, task.get("target_memory_limit"), run, notes, report, rollback_revision(task))
         elif action == "clear_finalizers":
             ok = run(["patch", "pod", pod, "-n", ns, "--type=merge", "-p", '{"metadata":{"finalizers":null}}'], ns)
         elif action == "coredns_reload":
@@ -2587,7 +2691,7 @@ def start_remediation_task(task: dict, cluster_name: str, target_url: str, token
             return False
         _RUNNING_ACTIONS.add(act_id)
     logger.info(
-        f"    ▶ Running remote action [{act_id}]: {task.get('action_type', 'restart')} on "
+        f"    Running remote action [{act_id}]: {task.get('action_type', 'restart')} on "
         f"{task.get('namespace', 'default')}/{task.get('pod_name', '')}"
     )
 

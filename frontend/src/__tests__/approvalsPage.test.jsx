@@ -140,7 +140,7 @@ describe('a cluster’s rules', () => {
       expect(form().getByRole('alert')).toHaveTextContent('between 1 and 100');
     }
     fireEvent.click(form().getByRole('checkbox', { name: 'Restart' }));
-    fireEvent.click(form().getByRole('checkbox', { name: 'Roll back to the previous version' }));
+    fireEvent.click(form().getByRole('checkbox', { name: 'Roll back to an earlier version' }));
     fireEvent.click(save);
     expect(form().getByRole('alert')).toHaveTextContent('Choose at least one kind of fix');
     expect(puts()).toHaveLength(0);

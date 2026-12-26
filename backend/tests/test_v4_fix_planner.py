@@ -157,7 +157,7 @@ def test_memory_is_never_lowered_to_a_guessed_value():
     assert compute_scaled_memory_limit(2048) == ("3072Mi", "1536Mi")
     preview = execute_self_healing("c", POD, "prod", "scale_memory", dry_run=True)
     assert "512Mi" not in preview["proposed_command"]
-    assert "current limit x 1.5" in preview["proposed_command"]
+    assert "<new limit>" in preview["proposed_command"]
 
 
 @pytest.mark.parametrize(

@@ -20,6 +20,7 @@ import re
 from typing import Any, Iterable, Optional
 
 from app.services.restart_impact import assess_restart_impact, find_deployment
+from app.services.version_history import has_worked, kept_versions, new_and_never_worked, pod_version, rollback_target
 from app.services.workload_owner import owner_of
 
 OOM_KILLED = "oom_killed"
@@ -98,8 +99,19 @@ def _has_previous_revision(dep: Optional[dict], issue: dict) -> Optional[bool]:
     return None if rev is None else rev > 1
 
 
+def _back_to(target: Optional[dict]) -> str:
+    """The version a rollback goes to, in words; None: the agent (before 1.16.0) reported no versions."""
+    if target is None:
+        return "its previous version"
+    return f"revision {target['revision']}, " + ("the last version that worked" if target["worked"] else "the version before it")
+
+
+def _undo_command(target: str, back_to: Optional[dict]) -> str:
+    return f"kubectl rollout undo {target}" + (f" --to-revision={back_to['revision']}" if back_to else "")
+
+
 def _plan(kind: str, problem: str, fix: str, command: str, action: Optional[str] = None, *,
-          needs_approval: bool = False, may_not_help: bool = False) -> dict[str, Any]:
+          needs_approval: bool = False, may_not_help: bool = False, rollback_to: Optional[dict] = None) -> dict[str, Any]:
     return {
         "kind": kind,
         "problem": problem,
@@ -109,6 +121,8 @@ def _plan(kind: str, problem: str, fix: str, command: str, action: Optional[str]
         "command": command,
         "needs_approval": needs_approval,
         "may_not_help": may_not_help,
+        # The Deployment revision a rollback goes to; None when the agent goes one back by itself.
+        "rollback_to": rollback_to["revision"] if rollback_to else None,
     }
 
 
@@ -138,6 +152,8 @@ def plan_fix(issue: dict, deployments: Iterable[Any] = ()) -> dict[str, Any]:
     else:
         no_workload = owner_kind not in _WORKLOAD_KINDS
     describe = f"kubectl describe pod {pod} -n {ns}"
+    versions_known = kept_versions(dep) is not None
+    back_to = rollback_target(dep) if versions_known else None
     c_label = f"container '{container}'" if container else "the container"
 
     # Not pod errors: the cluster or the agent itself.
@@ -195,8 +211,8 @@ def plan_fix(issue: dict, deployments: Iterable[Any] = ()) -> dict[str, Any]:
         return _plan(
             OOM_KILLED,
             f"{c_label.capitalize()} used more memory than its limit and was killed (OOMKilled, exit code 137).",
-            f"Raise the memory limit of {c_label} by 50% of its current value, then replace the pods one at a time.",
-            f"kubectl set resources {target}{f' -c {container}' if container else ''} --limits=memory=<current limit x 1.5>",
+            f"Raise the memory limit of {c_label} by 50%, and by at least 256Mi, then replace the pods one at a time.",
+            f"kubectl set resources {target}{f' -c {container}' if container else ''} --limits=memory=<new limit>",
             "scale_memory",
         )
 
@@ -208,13 +224,13 @@ def plan_fix(issue: dict, deployments: Iterable[Any] = ()) -> dict[str, Any]:
                 "Add or fix the image pull secret for this registry. Rolling back doesn't help if the old image is in the same registry.",
                 f"kubectl get pod {pod} -n {ns} -o jsonpath='{{.spec.imagePullSecrets}}'",
             )
-        previous = _has_previous_revision(dep, issue)
+        previous = back_to is not None if versions_known else _has_previous_revision(dep, issue)
         image = issue.get("image") or (dep or {}).get("image")
         image_txt = f" ({image})" if image else ""
         if previous is False:
             return _plan(
                 IMAGE_NOT_FOUND,
-                f"Kubernetes can't download the image{image_txt} for {c_label}, and there is no earlier version to go back to.",
+                f"Kubernetes can't download the image{image_txt} for {c_label}, and there is no earlier version to go back to{' that worked' if versions_known else ''}.",
                 "Check that the image name and tag exist in the registry.",
                 describe,
             )
@@ -225,26 +241,32 @@ def plan_fix(issue: dict, deployments: Iterable[Any] = ()) -> dict[str, Any]:
             kind,
             f"Kubernetes can't download the image{image_txt} for {c_label}"
             + (": the tag doesn't exist." if kind == IMAGE_NOT_FOUND else "."),
-            "Roll the deployment back to its previous version, which used an image that could be downloaded.",
-            f"kubectl rollout undo {target}",
+            f"Roll the deployment back to {_back_to(back_to)}, which used an image that could be downloaded.",
+            _undo_command(target, back_to),
             "rollback",
             may_not_help=kind != IMAGE_NOT_FOUND,
+            rollback_to=back_to,
         )
 
     if status in _CONFIG_STATUSES:
         missing_secret = _quoted_name(message, "secret")
         missing_cm = _quoted_name(message, "configmap")
-        if missing_secret:
-            problem, cmd = f"{c_label.capitalize()} can't start: secret '{missing_secret}' doesn't exist in namespace {ns}.", f"kubectl get secret {missing_secret} -n {ns}"
-        elif missing_cm:
-            problem, cmd = f"{c_label.capitalize()} can't start: config map '{missing_cm}' doesn't exist in namespace {ns}.", f"kubectl get configmap {missing_cm} -n {ns}"
-        else:
-            problem, cmd = f"{c_label.capitalize()} can't start because of its configuration: {message or status_raw}.", describe
+        missing = missing_secret or missing_cm
+        if missing:
+            what, create = ("secret", "secret generic") if missing_secret else ("config map", "configmap")
+            return _plan(
+                CONFIG_MISSING,
+                f"{c_label.capitalize()} can't start: {what} '{missing}' doesn't exist in namespace {ns}.",
+                f"Create the {what} '{missing}' with the values the app expects, or fix its name in the app's settings. The "
+                "pod then starts by itself; a restart doesn't help before that.",
+                # The name comes from the pod's error message: only a real one goes into a command.
+                f"kubectl create {create} {missing} -n {ns} --from-literal=<key>=<value>" if _K8S_NAME.fullmatch(missing) else describe,
+            )
         return _plan(
             CONFIG_MISSING,
-            problem,
+            f"{c_label.capitalize()} can't start because of its configuration: {message or status_raw}.",
             "Create the missing secret or config map, or fix the reference to it. A restart doesn't help until it exists.",
-            cmd,
+            describe,
         )
 
     if status in _PENDING_STATUSES or "failedscheduling" in all_text or "insufficient" in all_text:
@@ -272,7 +294,23 @@ def plan_fix(issue: dict, deployments: Iterable[Any] = ()) -> dict[str, Any]:
         why = f" The last error in its log: `{log_err}`" if log_err else ""
         if no_workload:
             return _not_a_deployment(pod, ns, describe, "keeps crashing")
-        if _rollout_stalled(dep):
+        if versions_known:
+            # A pod of an older version failing during a rollout is no reason to undo the new one.
+            new_version_fails = pod_version(dep, pod) == dep.get("version") and (
+                new_and_never_worked(dep) or (_rollout_stalled(dep) and not has_worked(dep))
+            )
+            if new_version_fails and back_to:
+                still = f"; {_as_int(dep.get('ready_replicas')) or 0} copies are ready" if _rollout_stalled(dep) else ""
+                return _plan(
+                    CRASH_AFTER_ROLLOUT,
+                    f"The new version of {dep_name} (revision {dep.get('revision')}) keeps crashing since it was rolled out{still}.{why}",
+                    f"Roll back to {_back_to(back_to)}.",
+                    _undo_command(target, back_to),
+                    "rollback",
+                    may_not_help=not back_to["worked"],
+                    rollback_to=back_to,
+                )
+        elif _rollout_stalled(dep):
             return _plan(
                 CRASH_AFTER_ROLLOUT,
                 f"The new version of {dep_name} (revision {dep.get('revision')}) keeps crashing while it rolls out; "
@@ -280,6 +318,14 @@ def plan_fix(issue: dict, deployments: Iterable[Any] = ()) -> dict[str, Any]:
                 "Roll back to the previous version, which was running.",
                 f"kubectl rollout undo {target}",
                 "rollback",
+            )
+        if issue.get("restart_failed_at"):
+            return _plan(
+                CRASH_LOOP,
+                f"{c_label.capitalize()} keeps crashing on start, also after a restart.{why}",
+                "A restart was just tried and didn't help, so ZELQORA doesn't suggest it again. Look for the cause in the "
+                "logs: often a setting, a missing file, or a service the app can't reach.",
+                f"kubectl logs {pod} -n {ns}{f' -c {container}' if container else ''} --previous",
             )
         return _plan(
             CRASH_LOOP,
@@ -310,6 +356,7 @@ def _not_a_deployment(pod: str, ns: str, describe: str, what: str) -> dict[str, 
     )
 
 
+_K8S_NAME = re.compile(r"[a-z0-9]([-a-z0-9.]*[a-z0-9])?")
 _FAILURE_FAMILIES = {
     "ImagePullBackOff": "image",
     "ErrImagePull": "image",

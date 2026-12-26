@@ -137,6 +137,9 @@ def action_message(action: dict[str, Any], token_hash: str, prefix: bytes = MESS
         "target_memory_limit": str(action.get("target_memory_limit") or ""),
         "token_hash": token_hash,
     }
+    # Only when set, so agents before 1.16.0 still accept every other fix.
+    if action.get("rollback_to"):
+        body["rollback_to"] = str(action["rollback_to"])
     if prefix in _RUNBOOK_PREFIXES:
         body["steps"] = list(action.get("runbook_steps") or [])
     return prefix + json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")

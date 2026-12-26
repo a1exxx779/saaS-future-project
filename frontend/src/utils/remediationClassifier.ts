@@ -19,11 +19,11 @@ export interface RemediationClassification {
 
 const STYLES: Record<RemediationActionType, { label: string; tag: string }> = {
   scale_memory: {
-    label: 'Raise Memory Limit (+50%)',
+    label: 'Raise Memory Limit',
     tag: 'Raise memory',
   },
   rollback: {
-    label: 'Roll Back to Previous Version',
+    label: 'Roll Back to an Earlier Version',
     tag: 'Roll back',
   },
   clear_finalizers: {

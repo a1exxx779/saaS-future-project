@@ -131,7 +131,7 @@ def step_text(step: dict[str, Any]) -> str:
     if kind == "restart":
         return "Restart the workload's pods"
     if kind == "rollback":
-        return "Roll the workload back to its previous revision"
+        return "Roll the workload back to its previous version"
     if kind == "scale_memory":
         floor = f" (to at least {step['memory_limit']})" if step.get("memory_limit") else ""
         return f"Raise the crashing container's memory limit{floor}"

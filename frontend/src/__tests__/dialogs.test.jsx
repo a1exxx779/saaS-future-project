@@ -35,7 +35,7 @@ describe('the pods of a cluster', () => {
       { pod_name: 'db-0', namespace: 'shop', status: 'OOMKilled', restart_count: 4, fix_plan: plan() },
       { pod_name: 'job-1', namespace: 'shop', status: 'Pending', restart_count: 0, fix_plan: plan({ action: null, automatic: false }) },
     ] });
-    fireEvent.click(within(rowOf('db-0')).getByRole('button', { name: 'Raise Memory Limit (+50%)' }));
+    fireEvent.click(within(rowOf('db-0')).getByRole('button', { name: 'Raise Memory Limit' }));
     expect(onFix).toHaveBeenCalledExactlyOnceWith('db-0', 'shop', 'scale_memory');
     expect(within(rowOf('job-1')).getByRole('button')).toHaveAccessibleName('kubectl describe: copy the command for job-1');
   });

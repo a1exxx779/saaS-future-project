@@ -11,7 +11,7 @@ import { useNow } from '../hooks/useNow';
 import type { TriggerToast } from '../hooks/useToast';
 import type { Fix, UserResponse } from '../types/api';
 import { formatDuration, formatTime } from '../utils/incidents';
-import { describeAction, describeRemediationStatus, fixBadge, REMEDIATION_UPDATE_EVENT } from '../utils/remediationStatus';
+import { describeAction, describeRemediationStatus, fixBadge, fixDetails, REMEDIATION_UPDATE_EVENT } from '../utils/remediationStatus';
 
 const REFRESH_MS = 30_000;
 /** The most fixes the server lists; it puts those that wait first. */
@@ -71,7 +71,7 @@ function RecentFixes({ fixes }: { fixes: Fix[] }) {
                   <div>
                     <span className={`badge ${fixBadge(fix.status)}`}>{describeRemediationStatus(fix.status).label}</span>
                     {fix.rolled_back && <p>The change was undone automatically.</p>}
-                    {fix.verification_details && <p>{fix.verification_details}</p>}
+                    {fixDetails(fix.verification_details) && <p>{fixDetails(fix.verification_details)}</p>}
                   </div>
                 </td>
                 <td data-label="Decided by">{fix.approved_by || (fix.status === 'EXPIRED' ? 'Nobody' : 'No approval needed')}</td>

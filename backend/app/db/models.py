@@ -160,6 +160,8 @@ class RemediationActionDB(Base):
     owner_name = Column(String, nullable=True)
     # The workload's version when the fix was proposed: a fix isn't run once the workload moved on.
     target_revision = Column(String, nullable=True)
+    # The Deployment revision a rollback goes back to (agent 1.16.0+, app.services.version_history). Migration 032.
+    rollback_to = Column(String, nullable=True)
     # Server-side dry run of a fix waiting for approval (v4 item 19): REQUESTED, SENT (to the agent), PASSED or FAILED;
     # the agent's report is kept as JSON. Migration 021.
     dry_run_status = Column(String, nullable=True)

@@ -9,7 +9,7 @@ import type { Runbook, RunbookLimits, StepDraft } from '../utils/runbooks';
 /** How the editor names each step type. The server sends the types; one it doesn't know shows as it is. */
 const STEPS: Record<string, string> = {
   restart: 'Restart the workload',
-  rollback: 'Roll back to the previous revision',
+  rollback: 'Roll back to the previous version',
   scale_memory: 'Raise the memory limit',
   scale_replicas: 'Scale to a number of copies',
   delete_pod: 'Delete the pod',

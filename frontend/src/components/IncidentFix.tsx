@@ -5,7 +5,7 @@ import type { TriggerToast } from '../hooks/useToast';
 import type { Fix, IncidentDetail, PodIssue } from '../types/api';
 import { formatTime, messageOf } from '../utils/incidents';
 import { classifyRemediationAction, confirmPlannedFix } from '../utils/remediationClassifier';
-import { describeAction, describeRemediationStatus, fixBadge } from '../utils/remediationStatus';
+import { describeAction, describeRemediationStatus, fixBadge, fixDetails } from '../utils/remediationStatus';
 import { describeSentFix, sendFix } from '../utils/selfHeal';
 import FixApproval from './FixApproval';
 import { proposalText } from './FixPlanNote';
@@ -109,7 +109,7 @@ export default function IncidentFix({ incident, canAct, onChanged, triggerToast 
             {earlier.map((fix) => (
               <li key={fix.action_id}>
                 <FixTitle fix={fix} />
-                <p className="zq-section-note">{[formatTime(fix.queued_at), fix.verification_details || fix.reason].filter(Boolean).join('. ')}</p>
+                <p className="zq-section-note">{[formatTime(fix.queued_at), fixDetails(fix.verification_details) || fix.reason].filter(Boolean).join('. ')}</p>
               </li>
             ))}
           </ul>

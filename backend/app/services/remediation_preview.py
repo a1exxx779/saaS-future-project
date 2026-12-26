@@ -30,7 +30,7 @@ from sqlalchemy.orm import Session
 from app.core.action_signing import ed25519_signature_fields
 from app.core.time_utils import parse_utc_datetime
 from app.db.models import ClusterDB, RemediationActionDB, UserDB
-from app.services.agent_versions import MIN_DRY_RUN_VERSION, MIN_RUNBOOK_VERSION, version_at_least
+from app.services.agent_versions import MIN_DRY_RUN_VERSION, MIN_ROLLBACK_TO_VERSION, MIN_RUNBOOK_VERSION, version_at_least
 from app.services.audit import record_audit_event
 from app.services.direct_collection import is_direct_cluster
 from app.services.remediation_policy import normalize_action_name
@@ -125,14 +125,15 @@ def _change_text(action: str, workload: str, namespace: str, pod: str, act: Reme
         return f"Restarts every pod of {workload} in {namespace}: each is replaced by a new copy of the same version."
     if action == "scale_memory":
         target = act.target_memory_limit
-        raised = f"to {target}" if target else "by 50% of its current value (at least 256Mi)"
+        raised = f"to {target}" if target else "by 50%, and by at least 256Mi"
         return (
             f"Raises the memory limit of {workload}'s crashing container {raised}, never above the largest node's "
             "memory, then replaces its pods one at a time."
         )
     if action == "rollback":
         current = f" from revision {revision}" if revision else ""
-        return f"Rolls {workload} back{current} to its previous revision, replacing its pods one at a time."
+        to = f"revision {act.rollback_to}" if act.rollback_to else "an earlier version"
+        return f"Rolls {workload} back{current} to {to}, replacing its pods one at a time."
     if action == "delete":
         return f"Deletes pod {pod}; its controller starts a replacement."
     if action == "clear_finalizers":
@@ -542,6 +543,8 @@ def dry_run_tasks(db: Session, cluster_id: str, token_hash: str, agent_version: 
         if act.action_type == "runbook" and not runs_runbooks:
             # Signed under the runbook dry-run prefix, which this agent doesn't know: it would only refuse it.
             continue
+        if act.rollback_to and not version_at_least(agent_version, MIN_ROLLBACK_TO_VERSION):
+            continue
         task = {
             "action_id": act.id,
             "cluster_id": cluster_id,
@@ -551,6 +554,8 @@ def dry_run_tasks(db: Session, cluster_id: str, token_hash: str, agent_version: 
             "target_memory_limit": act.target_memory_limit,
             "requested_at": _iso(act.dry_run_requested_at),
         }
+        if act.rollback_to:
+            task["rollback_to"] = act.rollback_to
         if act.action_type == "runbook":
             from app.services.runbooks import parse_steps
 

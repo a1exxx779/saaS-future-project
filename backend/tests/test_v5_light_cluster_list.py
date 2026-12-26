@@ -117,8 +117,9 @@ def test_the_list_has_no_pods_nodes_or_namespaces_and_the_cluster_has_them_all(o
     [listed] = _get("/clusters")
     assert not HEAVY & set(listed) and "agent_token" not in listed
     assert (listed["cluster_id"], listed["total_pods"], listed["problematic_pods_count"], listed["agent_version"]) == (cid, 3, 2, "1.11.0")
-    assert listed["agent_update"] is not None
     detail = _get(f"/clusters/{cid}")
+    assert detail["agent_update"]["state"] == "outdated" and detail["agent_update"]["missing"]
+    assert listed["agent_update"] == {**detail["agent_update"], "missing": []}  # the sentences come with the cluster
     assert HEAVY <= set(detail)
     assert (len(detail["workloads"]), len(detail["issues"]), len(detail["nodes"])) == (3, 2, 2)
 
