@@ -13,6 +13,7 @@ import copy
 import json
 import uuid
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -430,7 +431,9 @@ def test_migration_032_adds_and_removes_the_column(tmp_path, monkeypatch):
 
     url = f"sqlite:///{(tmp_path / 'm032.db').as_posix()}"
     monkeypatch.setenv("DATABASE_URL", url)
-    cfg = Config("alembic.ini")
+    backend = Path(__file__).resolve().parents[1]
+    cfg = Config(str(backend / "alembic.ini"))
+    cfg.set_main_option("script_location", str(backend / "alembic"))
 
     def columns():
         engine = create_engine(url)

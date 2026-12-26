@@ -184,16 +184,17 @@ def wait_for_plans(api: Api, expected: dict[str, str], timeout: int = 480) -> di
     raise SystemExit(f"Not every workload got the expected plan: wanted {expected}, got { {p: i['fix_plan'].get('kind') for p, i in found.items()} }")
 
 
-def heal(api: Api, issue: dict) -> str:
-    plan = issue["fix_plan"]
+def heal(api: Api, issue: dict, action: str | None = None) -> str:
+    """Asks for the issue's proposed fix, or for `action`."""
+    action = action or issue["fix_plan"]["action"]
     res = api.call(
         "POST",
         f"/clusters/{api.cluster_id}/self-heal",
         pod_name=issue["pod_name"],
         namespace=NS,
-        action=plan["action"],
+        action=action,
     )
-    print(f"self-heal {issue['pod_name']} ({plan['action']}): {res.get('verification_state')} {res.get('action_id')}", flush=True)
+    print(f"self-heal {issue['pod_name']} ({action}): {res.get('verification_state')} {res.get('action_id')}", flush=True)
     if res.get("verification_state") != "QUEUED_FOR_AGENT" or not res.get("action_id"):
         raise SystemExit(f"Self-heal for {issue['pod_name']} was not queued: {res}")
     return res["action_id"]
@@ -342,6 +343,9 @@ def check_new_version_crashes(api: Api, expect) -> None:
     """A version without a readiness probe that crashes: Kubernetes calls its rollout finished, so no old copy is left.
 
     The fix is still to go back, past the revision a useless restart adds and past a second version that crashes too."""
+    # The checks before this one used the hour's 6 fixes. Until now the cluster had no policy, which runs a person's
+    # fix at once, as "auto" does; check_dry_run covers approvals.
+    api.call("PUT", f"/clusters/{api.cluster_id}/policy", body={"mode": "auto", "max_actions_per_hour": 100})
     kubectl("create", "deployment", "api", "--image=nginx:alpine", "--replicas=2", "-n", NS)
     kubectl("rollout", "status", "deployment/api", "-n", NS, "--timeout=120s")
     good = kubectl("get", "deployment/api", "-n", NS, "-o", "jsonpath={.metadata.annotations.deployment\\.kubernetes\\.io/revision}")
@@ -352,8 +356,7 @@ def check_new_version_crashes(api: Api, expect) -> None:
     expect(plan["action"] == "rollback" and plan["rollback_to"] == good,
            f"a new version that crashes -> back to revision {good}, with {updated} of 2 copies updated (is {plan['action']} to {plan['rollback_to']})")
 
-    restart = api.call("POST", f"/clusters/{api.cluster_id}/self-heal", pod_name=issue["pod_name"], namespace=NS, action="restart")
-    act = wait_for_outcomes(api, {"api-": restart["action_id"]})["api-"]
+    act = wait_for_outcomes(api, {"api-": heal(api, issue, "restart")})["api-"]
     expect(act["status"] in ("FAILED", "UNVERIFIED"), f"a restart doesn't fix it (is {act['status']})")
     kubectl("patch", "deployment/api", "-n", NS, "-p", crash_with("Error: the hotfix is broken too"))
     kubectl("rollout", "status", "deployment/api", "-n", NS, "--timeout=120s", check=False)
