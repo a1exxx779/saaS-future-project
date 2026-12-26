@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
-import { KeyRound } from 'lucide-react';
 import { apiClient, ApiError } from '../api/client';
 import { formatApiError } from './MfaEnrollment';
+import PagePanel from './PagePanel';
 
 export interface PasswordCardProps {
   onSessionRenewed?: (token: string) => void;
@@ -63,12 +63,7 @@ export default function PasswordCard({ onSessionRenewed, triggerToast }: Passwor
   );
 
   return (
-    <section className="zq-saml" aria-labelledby="password-title">
-      <div className="zq-row">
-        <KeyRound size={18} color="var(--color-cyan-500)" aria-hidden="true" />
-        <h3 id="password-title">Password</h3>
-      </div>
-      <p className="zq-saml-intro">At least 12 characters. Changing it signs you out on every other device.</p>
+    <PagePanel title="Password" note="At least 12 characters. Changing it signs you out on every other device.">
       {open ? (
         <form onSubmit={submit}>
           <div className="zq-saml-form">
@@ -76,8 +71,8 @@ export default function PasswordCard({ onSessionRenewed, triggerToast }: Passwor
             {field('next', 'New password', 'new-password', 12)}
             {field('again', 'New password again', 'new-password', 12)}
           </div>
-          {error && <div className="zq-auth-error" role="alert">{error}</div>}
-          <div className="zq-row">
+          {error && <p className="zq-form-error" role="alert">{error}</p>}
+          <div className="zq-row-wrap">
             <button type="button" className="btn btn-secondary" onClick={close} disabled={busy}>Cancel</button>
             <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Changing…' : 'Change password'}</button>
           </div>
@@ -85,6 +80,6 @@ export default function PasswordCard({ onSessionRenewed, triggerToast }: Passwor
       ) : (
         <button type="button" className="btn btn-secondary" onClick={() => setOpen(true)}>Change password</button>
       )}
-    </section>
+    </PagePanel>
   );
 }

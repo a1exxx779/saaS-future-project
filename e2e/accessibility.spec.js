@@ -158,6 +158,58 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
     await check();
   });
 
+  test('the cards of Organization, Settings and FAQ fit a 320 px phone with long names', async ({ page }) => {
+    const long = 'production-eu-central-1-'.repeat(4);
+    const email = `${'firstname-lastname-'.repeat(3)}@platform.example-company.com`;
+    const issuer = `https://login.example.com/${long}/v2.0`;
+    const ANSWERS = {
+      '**/api/v1/org/members': { members: [{ id: 'm-e2e', email, full_name: long, role: 'operator', is_active: true, mfa_enabled: true }] },
+      '**/api/v1/org/sso/oidc': { enabled: true, provider_name: long, issuer_url: issuer, client_id: long, masked_client_secret: 'abcd...wxyz', allowed_domains: ['example-company.com'], default_role: 'viewer', auto_provision: true },
+      '**/api/v1/org/sso/oidc/verify': { valid: true, issuer, jwks_uri: `${issuer}/keys` },
+      '**/api/v1/settings/ai-config': { enabled: false, auto_heal: true, provider: 'openai_compatible', base_url: issuer, masked_api_key: 'sk-a...wxyz', model_name: long },
+      '**/api/v1/settings/observability-context': { prometheus_enabled: true, prometheus_url: issuer, masked_prometheus_token: 'abcd...wxyz', loki_enabled: true, loki_url: issuer, query_window_minutes: 15, max_log_lines: 30 },
+      '**/api/v1/settings/observability-context/verify': { prometheus: { reachable: true, message: 'ok' }, loki: { reachable: false, message: `No answer from ${issuer}` } },
+    };
+    for (const [url, json] of Object.entries(ANSWERS)) await page.route(url, (route) => route.fulfill({ json }));
+    await page.route('**/api/v1/org/invites', (route) => route.fulfill({
+      json: route.request().method() === 'POST' ? { invite_token: 'zq_inv_not-a-real-token-'.repeat(3), email, emailed: false, email_problem: null }
+        : { invites: [{ id: 'i-e2e', email, role: 'viewer', created_by: email, expires_at: '2026-12-01T00:00:00Z' }] },
+    }));
+    await page.setViewportSize({ width: 320, height: 640 });
+    const check = async () => {
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+      expect(await page.evaluate(() => [...document.querySelectorAll('.main-content *')]
+        .filter((el) => !el.closest('svg, option, pre') && el.getBoundingClientRect().right > window.innerWidth + 1).map((el) => el.className))).toEqual([]);
+      await expectNoViolations(page);
+    };
+
+    await page.goto('/organization');
+    await page.getByRole('button', { name: `Remove ${long}` }).click();
+    await expect(page.getByRole('button', { name: 'Keep' })).toBeFocused();
+    await page.getByRole('button', { name: 'Create invite' }).click();
+    await expect(page.getByTestId('invite-token')).toBeVisible();
+    await expect(page.getByText('Expired')).toBeVisible();
+    await page.getByRole('button', { name: 'Test the provider' }).click();
+    await expect(page.getByText(/^The provider answers/)).toBeVisible();
+    await check();
+
+    await page.goto('/settings');
+    await page.getByRole('button', { name: 'Change password' }).click();
+    await page.getByRole('button', { name: 'Test the connection' }).click();
+    await expect(page.getByText('Prometheus answers.')).toBeVisible();
+    await expect(page.getByText(/^Loki doesn/)).toBeVisible();
+    await check();
+
+    await page.goto('/faq');
+    const search = page.getByRole('combobox', { name: 'Search the FAQ' });
+    await search.fill('secret');
+    await check();
+    await search.press('ArrowDown');
+    await search.press('Enter');
+    await expect(page.locator('.zq-faq-card button:focus')).toBeInViewport();
+    await check();
+  });
+
   test('the 3D view has a list with the same content, by keyboard and on a 320 px phone', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 });
     await page.goto('/showcase');
@@ -212,7 +264,7 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
     await expectNoViolations(page, '[role="dialog"]');
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/\/organization$/);
-    await expect(page.getByLabel('Assigned Role')).toBeVisible(); // a dropdown, with a selected option of its own
+    await expect(page.getByRole('combobox', { name: 'Role', exact: true })).toBeVisible(); // a dropdown, with a selected option of its own
 
     await page.keyboard.press('Control+k');
     await page.keyboard.press('ArrowUp'); // from the first entry to the last, which has to scroll into view
@@ -340,8 +392,8 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
     await expectNoViolations(page);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
     await page.getByRole('link', { name: 'Invite a colleague' }).click();
-    await expect(page.getByLabel('Target Email (optional)')).toBeFocused();
-    await expect(page.getByLabel('Target Email (optional)')).toBeInViewport();
+    await expect(page.getByLabel('Email address (optional)')).toBeFocused();
+    await expect(page.getByLabel('Email address (optional)')).toBeInViewport();
     await page.goBack();
 
     await page.getByRole('button', { name: 'Add a demo cluster' }).click();

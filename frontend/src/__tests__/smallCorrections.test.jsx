@@ -23,7 +23,7 @@ describe('Settings: auto-heal', () => {
   const NOTHING = /Does nothing yet: it starts once your own AI is connected/;
   const open = (config) => {
     serve({ '/api/v1/settings/ai-config': { provider: 'groq', auto_heal: true, ...config } });
-    render(<SettingsPage triggerToast={vi.fn()} retentionDays={7} setRetentionDays={vi.fn()} handlePurgeMetrics={vi.fn()} />);
+    render(<SettingsPage triggerToast={vi.fn()} user={{ email: 'admin@acme.test', role: 'admin', org_id: 'org-acme' }} />);
     return waitFor(() => expect(screen.getByLabelText('AI provider')).toHaveValue('groq'));
   };
 

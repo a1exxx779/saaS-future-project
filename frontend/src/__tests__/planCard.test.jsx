@@ -82,20 +82,21 @@ describe('the plan on the Org Admin page', () => {
     await screen.findByText('2 of 3');
     expect(screen.queryByText(/No places left/)).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: /Create Invite/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create invite' }));
     await screen.findByText(/No places left for users/);
-    fireEvent.click(await screen.findByRole('button', { name: /Create Invite/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Create invite' }));
     await waitFor(() => expect(triggerToast).toHaveBeenCalledWith('The Free plan includes 3 users.', 'error'));
   });
 
-  it('works without the card when the plan cannot be read', async () => {
+  it('says so when the plan cannot be read, and works without it', async () => {
     apiFetch.mockImplementation((url) => {
       if (url === '/api/v1/org/plan') return Promise.reject(new Error('down'));
       if (url === '/api/v1/org/members') return jsonRes({ members: [{ ...admin, full_name: 'Alice', is_active: true }] });
       return jsonRes({});
     });
     render(<OrgAdminPage user={admin} triggerToast={vi.fn()} />);
-    expect(await screen.findByText('Alice')).toBeTruthy();
+    expect(await screen.findByText('Alice (you)')).toBeTruthy();
     expect(screen.queryByText(/^Plan:/)).toBeNull();
+    expect(screen.getByText(/Couldn.t load the plan: the server can.t be reached/)).toBeTruthy();
   });
 });

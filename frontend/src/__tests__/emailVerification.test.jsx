@@ -241,7 +241,7 @@ describe('Inviting somebody on the Organization page', () => {
       init?.method === 'POST' ? jsonRes({ invite_token: 'zq_inv_shown', email: 'ana@acme.test', ...delivery }) : jsonRes({}, 404)
     );
     render(<OrgAdminPage user={{ id: 'u', role: 'admin', org_id: 'org-a', email: 'boss@acme.test' }} triggerToast={vi.fn()} />);
-    fireEvent.click(await screen.findByRole('button', { name: /Create Invite/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Create invite' }));
     expect(await screen.findByText(text)).toBeInTheDocument();
     expect(screen.getByText('zq_inv_shown')).toBeInTheDocument();
   });

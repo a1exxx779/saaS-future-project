@@ -1,8 +1,12 @@
-import { useCallback, useEffect, useId, useState } from 'react';
-import { KeyRound, Users } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { Plus } from 'lucide-react';
 import { apiFetch } from '../api/client';
 import type { NewScimToken, OrgScimSettings, ScimToken } from '../types/api';
+import { ROLE_NAMES } from '../utils/roles';
+import ConfirmButton from './ConfirmButton';
 import CopyValue from './CopyValue';
+import OneTimeSecret from './OneTimeSecret';
+import PagePanel, { LoadProblem } from './PagePanel';
 
 type Notify = (message: string, kind: 'success' | 'error' | 'info' | 'warning') => void;
 
@@ -17,7 +21,6 @@ async function request<T>(url: string, options?: { method: string }): Promise<T>
 
 /** SCIM user provisioning (admins only): the address and tokens the organization's identity provider needs. */
 export default function ScimSettingsCard({ notify }: { notify: Notify }) {
-  const ids = useId();
   const [settings, setSettings] = useState<OrgScimSettings | null>(null);
   const [created, setCreated] = useState<NewScimToken | null>(null);
   const [busy, setBusy] = useState(false);
@@ -52,7 +55,6 @@ export default function ScimSettingsCard({ notify }: { notify: Notify }) {
   };
 
   const revoke = async (token: ScimToken) => {
-    if (!window.confirm(`Revoke the SCIM token ending in ${token.hint}? The identity provider using it can no longer add or deactivate users.`)) return;
     setBusy(true);
     try {
       await request(`/api/v1/org/scim/tokens/${encodeURIComponent(token.id)}`, { method: 'DELETE' });
@@ -67,40 +69,37 @@ export default function ScimSettingsCard({ notify }: { notify: Notify }) {
   };
 
   return (
-    <section className="zq-saml" aria-labelledby={`${ids}-title`}>
-      <div className="zq-row">
-        <Users size={18} color="var(--color-violet-500)" aria-hidden="true" />
-        <h3 id={`${ids}-title`}>User Provisioning (SCIM)</h3>
-      </div>
-      <p className="zq-saml-intro">
-        Let Okta, Microsoft Entra ID or another identity provider add your users here and deactivate them when they leave.
-        Give it the address below and a token. The username it sends must be the email address people sign in with. Groups
-        and roles aren&apos;t provisioned: turn group provisioning off there.
-      </p>
-
-      {loadError && <p className="zq-saml-problem" role="alert">Couldn&apos;t load the provisioning settings: {loadError}</p>}
+    <PagePanel
+      title="Automatic accounts (SCIM)"
+      note="Okta, Microsoft Entra ID or another identity provider can add your users here and suspend them when they leave. Give it the address below and a token. The username it sends must be the email address people sign in with. It doesn’t set groups or roles: turn group provisioning off there."
+    >
+      {loadError ? <LoadProblem what="the SCIM settings" error={loadError} onRetry={load} /> : !settings && <p className="zq-section-note">Loading…</p>}
 
       {settings && (
         <>
-          <div className="zq-saml-sp">
+          <div className="zq-give">
             {settings.base_url ? (
               <CopyValue label="SCIM base URL (Tenant URL)" value={settings.base_url} />
             ) : (
-              <p className="zq-saml-problem">{settings.problem}</p>
+              <p className="zq-form-warning">{settings.problem}</p>
             )}
-            {created && <CopyValue label="New SCIM token (Secret Token), shown only once" value={created.token} />}
           </div>
+          {created && (
+            <OneTimeSecret title="New SCIM token" value={created.token} testId="scim-token" onDone={() => setCreated(null)}>
+              Your identity provider calls it the secret token or API token.
+            </OneTimeSecret>
+          )}
 
           {settings.sso_enabled ? (
-            <p className="zq-saml-intro">New users get the role <strong>{settings.default_role}</strong>, from your single sign-on settings.</p>
+            <p className="zq-section-note">New users get the role <strong>{ROLE_NAMES[settings.default_role]}</strong>, from your single sign-on settings.</p>
           ) : (
-            <p className="zq-saml-problem">Turn on SAML or OIDC above too: provisioned users have no password, so they can sign in only through single sign-on.</p>
+            <p className="zq-form-warning">Turn on SAML or OIDC above too: provisioned users have no password, so they can sign in only through single sign-on.</p>
           )}
 
           {settings.jit_enabled && settings.tokens.length > 0 && (
-            <p className="zq-saml-problem">
-              Once your identity provider adds your users, turn off Auto-provision (JIT) in the single sign-on settings
-              above. Otherwise someone whose sign-in email differs from the username sent here gets a second account, which
+            <p className="zq-form-warning">
+              Once your identity provider adds your users, turn off “Create an account at somebody’s first sign-in” in the
+              single sign-on settings above. Otherwise someone whose sign-in email differs from the username sent here gets a second account, which
               your identity provider can&apos;t deactivate.
             </p>
           )}
@@ -119,23 +118,23 @@ export default function ScimSettingsCard({ notify }: { notify: Notify }) {
                     <span className="zq-scim-warning">Its creator is no longer an admin here. Replace this token in case they kept it.</span>
                   )}
                 </div>
-                <button type="button" className="btn btn-secondary zq-btn-sm" disabled={busy} onClick={() => revoke(token)}
-                  aria-label={`Revoke the token ending in ${token.hint}`}>
-                  Revoke
-                </button>
+                <div className="zq-row-actions">
+                  <ConfirmButton action="Revoke" name={`the token ending in ${token.hint}`} onConfirm={() => revoke(token)} disabled={busy} />
+                </div>
               </li>
             ))}
             {settings.tokens.length === 0 && <li>No SCIM tokens yet.</li>}
           </ul>
 
           <button type="button" className="btn btn-primary" onClick={create} disabled={busy || settings.tokens.length >= settings.max_tokens}>
-            <KeyRound size={15} aria-hidden="true" /> Create SCIM Token
+            <Plus size={15} aria-hidden="true" /> Create a SCIM token
           </button>
           {settings.tokens.length >= settings.max_tokens && (
-            <p className="zq-saml-intro">At most {settings.max_tokens} tokens: revoke one to create another.</p>
+            <p className="zq-section-note">At most {settings.max_tokens} tokens: revoke one to create another.</p>
           )}
+          {settings.tokens.length > 0 && <p className="zq-section-note">An identity provider whose token is revoked can no longer add or suspend users.</p>}
         </>
       )}
-    </section>
+    </PagePanel>
   );
 }

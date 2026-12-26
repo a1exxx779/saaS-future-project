@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
-import { ShieldCheck, Copy, Check } from 'lucide-react';
+import { ShieldCheck } from 'lucide-react';
 import { apiFetch } from '../api/client';
+import { CopyButton } from './CopyValue';
 import type { ApiErrorDetail, MfaEnableResponse, MfaSetupResponse } from '../types/api';
 
 const errorMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -32,7 +33,6 @@ export default function MfaEnrollment({ authToken, onDone, onCancel }: MfaEnroll
   const [result, setResult] = useState<MfaEnableResponse | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [copied, setCopied] = useState('');
 
   const authHeaders: Record<string, string> = authToken ? { Authorization: `Bearer ${authToken}` } : {};
 
@@ -53,16 +53,6 @@ export default function MfaEnrollment({ authToken, onDone, onCancel }: MfaEnroll
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authToken]);
-
-  const copy = async (text: string, key: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(key);
-      setTimeout(() => setCopied(''), 1500);
-    } catch {
-      setCopied('');
-    }
-  };
 
   const confirm = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -88,27 +78,13 @@ export default function MfaEnrollment({ authToken, onDone, onCancel }: MfaEnroll
     const codesText = (result.recovery_codes || []).join('\n');
     return (
       <div data-testid="mfa-recovery-codes">
-        <p style={{ fontSize: 'var(--text-sm)', marginBottom: '10px' }}>
-          <strong>MFA is on.</strong> Save these recovery codes somewhere safe. Each works once if you lose your
+        <p className="zq-auth-text">
+          <strong>Two-factor authentication is on.</strong> Save these recovery codes somewhere safe. Each works once if you lose your
           authenticator. They will not be shown again.
         </p>
-        <pre
-          style={{
-            padding: '12px',
-            userSelect: 'all',
-            lineHeight: 1.6,
-            background: 'rgba(var(--rgb-black), 0.3)',
-            borderRadius: 'var(--radius-sm)',
-            fontFamily: 'var(--font-mono)',
-          }}
-        >
-          {codesText}
-        </pre>
-        <div style={{ display: 'flex', gap: '8px', marginTop: '12px' }}>
-          <button type="button" className="btn btn-secondary" onClick={() => copy(codesText, 'codes')}>
-            {copied === 'codes' ? <Check size={14} /> : <Copy size={14} />}
-            <span>{copied === 'codes' ? 'Copied' : 'Copy codes'}</span>
-          </button>
+        <pre className="zq-codes">{codesText}</pre>
+        <div className="zq-row-wrap">
+          <CopyButton label="the recovery codes" value={codesText} text="Copy codes" className="" />
           <button type="button" className="btn btn-primary" onClick={() => onDone && onDone(result)}>
             I saved my recovery codes
           </button>
@@ -119,27 +95,22 @@ export default function MfaEnrollment({ authToken, onDone, onCancel }: MfaEnroll
 
   return (
     <form onSubmit={confirm} data-testid="mfa-enrollment">
-      <p style={{ fontSize: 'var(--text-sm)', marginBottom: '10px' }}>
+      <p className="zq-auth-text">
         Add ZELQORA to an authenticator app (Google Authenticator, 1Password, Authy…) with this setup key, or
         paste the setup link into an app that accepts it. Then enter the 6-digit code it shows.
       </p>
       {setup ? (
         <>
-          <label className="form-label">Setup key</label>
-          <div className="zq-code-row" style={{ marginBottom: '8px' }}>
-            <code style={{ wordBreak: 'break-all' }}>{setup.secret}</code>
-            <button type="button" className="btn btn-secondary" onClick={() => copy(setup.secret, 'secret')}>
-              {copied === 'secret' ? <Check size={14} /> : <Copy size={14} />}
-            </button>
+          <div className="form-group">
+            <p className="form-label">Setup key</p>
+            <div className="zq-code-row">
+              <code>{setup.secret}</code>
+              <CopyButton label="the setup key" value={setup.secret} className="zq-btn-sm" />
+            </div>
           </div>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            style={{ fontSize: 'var(--text-2xs)', marginBottom: '12px' }}
-            onClick={() => copy(setup.otpauth_uri, 'uri')}
-          >
-            {copied === 'uri' ? 'Setup link copied' : 'Copy otpauth:// setup link'}
-          </button>
+          <div className="form-group">
+            <CopyButton label="it into your authenticator app" value={setup.otpauth_uri} text="Copy the setup link" className="zq-btn-sm" />
+          </div>
         </>
       ) : (
         !error && <p className="zq-text-muted">Preparing setup…</p>
@@ -160,11 +131,11 @@ export default function MfaEnrollment({ authToken, onDone, onCancel }: MfaEnroll
         />
       </div>
       {error && (
-        <p role="alert" style={{ color: 'var(--status-critical)', fontSize: 'var(--text-sm)' }}>
+        <p role="alert" className="form-group zq-form-error">
           {error}
         </p>
       )}
-      <div style={{ display: 'flex', gap: '8px' }}>
+      <div className="zq-row-wrap">
         {onCancel && (
           <button type="button" className="btn btn-secondary" onClick={onCancel}>
             Cancel
@@ -172,7 +143,7 @@ export default function MfaEnrollment({ authToken, onDone, onCancel }: MfaEnroll
         )}
         <button type="submit" className="btn btn-primary" disabled={busy || !setup}>
           <ShieldCheck size={16} />
-          <span>{busy ? 'Verifying…' : 'Turn on MFA'}</span>
+          <span>{busy ? 'Verifying…' : 'Turn it on'}</span>
         </button>
       </div>
     </form>

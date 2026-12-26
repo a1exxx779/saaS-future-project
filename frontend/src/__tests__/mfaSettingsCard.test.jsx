@@ -37,11 +37,16 @@ describe('MfaSettingsCard', () => {
   beforeEach(() => localStorage.clear());
   afterEach(() => vi.unstubAllGlobals());
 
-  it('renders nothing until the status is known, or when it cannot be loaded', async () => {
+  it('says neither on nor off until the status is known, and why when it cannot be loaded', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
-    const { container } = render(<MfaSettingsCard />);
-    await waitFor(() => expect(fetch).toHaveBeenCalled());
-    expect(container).toBeEmptyDOMElement();
+    render(<MfaSettingsCard />);
+    expect(screen.getByText('Loading…')).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Couldn't load whether it is on: /);
+    expect(screen.queryByText(/^(On|Off)$/)).toBeNull();
+    statuses = [ENABLED];
+    serve();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('On')).toBeInTheDocument();
   });
 
   it('offers set-up when off, and reports it on after enrolling', async () => {
@@ -94,7 +99,7 @@ describe('MfaSettingsCard', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Turn off' }));
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'hunter2-long-password' } });
     fireEvent.change(screen.getByLabelText('Current authenticator code'), { target: { value: ' 123456 ' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Turn off MFA' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Turn it off' }));
 
     await waitFor(() => expect(toast).toHaveBeenCalledWith('Two-factor authentication is off.', 'warning'));
     expect(bodyOf('/api/v1/auth/mfa/disable')).toEqual({ password: 'hunter2-long-password', code: '123456' });
@@ -110,7 +115,7 @@ describe('MfaSettingsCard', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Turn off' }));
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'pw' } });
     fireEvent.change(screen.getByLabelText('Current authenticator code'), { target: { value: '000000' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Turn off MFA' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Turn it off' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Invalid authentication code.');
     expect(screen.getByLabelText('Password')).toHaveValue('pw');

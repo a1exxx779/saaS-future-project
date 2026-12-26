@@ -1,0 +1,87 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { RefreshCw } from 'lucide-react';
+import CopyValue from '../components/CopyValue';
+import InvitationsCard from '../components/InvitationsCard';
+import type { Invite } from '../components/InvitationsCard';
+import MembersCard from '../components/MembersCard';
+import type { Member } from '../components/MembersCard';
+import OidcSettingsCard from '../components/OidcSettingsCard';
+import OrganizationDataCard from '../components/OrganizationDataCard';
+import PagePanel, { LoadProblem } from '../components/PagePanel';
+import PlanCard from '../components/PlanCard';
+import SamlSettingsCard from '../components/SamlSettingsCard';
+import ScimSettingsCard from '../components/ScimSettingsCard';
+import { useAnswer } from '../hooks/useAnswer';
+import type { TriggerToast } from '../hooks/useToast';
+import type { OrgPlan } from '../types/api';
+import { hasRole } from '../utils/roles';
+import '../styles/forms.css';
+import '../styles/settings.css';
+
+export interface OrgAdminPageProps {
+  user?: { id?: string; email?: string; role?: string; org_id?: string } | null;
+  triggerToast?: TriggerToast;
+  /** After an import, so the cluster list shows what came back. */
+  onImported?: () => void;
+  /** After the deletion: this browser forgets the session. */
+  onDeleted?: () => void;
+}
+
+/** Members, invitations, the plan, single sign-on and the organization's data. Admins only: the server refuses everybody else. */
+export default function OrgAdminPage({ user = null, triggerToast, onImported, onDeleted }: OrgAdminPageProps) {
+  const isAdmin = hasRole(user, 'admin');
+  const orgId = user?.org_id || 'org-default';
+  const ask = (url: string) => (isAdmin ? url : null);
+  const plan = useAnswer<OrgPlan>(ask('/api/v1/org/plan'));
+  const members = useAnswer<{ members?: Member[] }>(ask('/api/v1/org/members'));
+  const invites = useAnswer<{ invites?: Invite[] }>(ask('/api/v1/org/invites'));
+  const security = useAnswer<{ require_mfa?: boolean }>(ask('/api/v1/org/security'));
+  const notify = useCallback<TriggerToast>((message, kind) => triggerToast?.(message, kind), [triggerToast]);
+
+  // Not the forms further down: what is typed there and not saved yet would be lost.
+  const [refreshing, setRefreshing] = useState(false);
+  const refresh = async () => {
+    setRefreshing(true);
+    await Promise.all([plan, members, invites, security].map((answer) => answer.reload()));
+    setRefreshing(false);
+  };
+
+  // "Invite a colleague" on the overview leads here: to the form, once what is above it has loaded, and only the first time.
+  const inviteEmail = useRef<HTMLInputElement>(null);
+  const inviteShown = useRef(false);
+  const settled = isAdmin && [plan, members, invites, security].every((answer) => answer.data || answer.error);
+  useEffect(() => {
+    if (!settled || inviteShown.current || window.location.hash !== '#invite') return;
+    inviteShown.current = true;
+    document.getElementById('invite')?.scrollIntoView?.({ block: 'start' });
+    inviteEmail.current?.focus({ preventScroll: true });
+  }, [settled]);
+
+  if (!isAdmin) {
+    return (
+      <PagePanel title="Organization">
+        <p>You are signed in as <strong>{user?.email || 'nobody'}</strong> in the organization <code>{orgId}</code>.</p>
+        <p className="zq-section-note">Only an organization admin can manage members, invitations, single sign-on and the organization’s data.</p>
+      </PagePanel>
+    );
+  }
+
+  return (
+    <div className="zq-stack-lg">
+      <PagePanel
+        title="Organization" note="Who belongs to it, how they sign in, and its data."
+        actions={<button type="button" className="btn btn-secondary" onClick={refresh} disabled={refreshing}><RefreshCw size={14} aria-hidden="true" /> {refreshing ? 'Loading…' : 'Refresh'}</button>}
+      >
+        <CopyValue label="Organization ID, asked for when signing in with SSO" value={orgId} />
+      </PagePanel>
+      {plan.data ? <PlanCard plan={plan.data} />
+        : plan.error && <PagePanel title="Your plan"><LoadProblem what="the plan" error={plan.error} onRetry={plan.reload} /></PagePanel>}
+      <MembersCard userId={user?.id} members={members} onPlaces={plan.reload} security={security} triggerToast={triggerToast} />
+      <div id="invite"><InvitationsCard invites={invites} onPlaces={plan.reload} emailRef={inviteEmail} triggerToast={triggerToast} /></div>
+      <OidcSettingsCard orgId={orgId} triggerToast={triggerToast} />
+      <SamlSettingsCard orgId={orgId} notify={notify} />
+      <ScimSettingsCard notify={notify} />
+      <OrganizationDataCard orgId={orgId} notify={notify} onImported={onImported} onDeleted={() => onDeleted?.()} />
+    </div>
+  );
+}

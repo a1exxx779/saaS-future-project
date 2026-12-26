@@ -119,7 +119,7 @@ const PAGES = [
   { route: '/namespaces', shows: NAMESPACE },
   { route: '/reports', shows: 'Storage no pod uses' },
   { route: '/resources', shows: 'New rollout' },
-  { route: '/settings', shows: 'Signed in as:' },
+  { route: '/settings', shows: 'Signed in as' },
 ];
 
 for (const width of [320, 375, 768]) {

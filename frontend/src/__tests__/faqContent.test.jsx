@@ -9,6 +9,7 @@ import { render, screen, fireEvent, within } from '@testing-library/react';
 vi.mock('../utils/audioFx', () => ({ soundFx: new Proxy({}, { get: () => () => {} }) }));
 
 import FaqPage from '../pages/FaqPage';
+import { HISTORY_DAYS } from '../components/OldDataCard';
 import { FAQ_CATEGORIES, FAQ_DATA } from '../pages/faqContent';
 import { NAV_ITEMS } from '../navigation';
 
@@ -74,6 +75,9 @@ describe('FAQ answers match the code', () => {
     expect(text('runbooks')).toContain(`up to ${number(repoFile('backend/app/services/runbooks.py'), /^MAX_STEPS = (\d+)/m)} steps`);
     expect(text('signed-fixes')).toContain(`after ${number(repoFile('backend/app/core/action_signing.py'), /^DEFAULT_TTL_SECONDS = (\d+)/m) / 60} minutes`);
     expect(text('data-protection')).toContain(`after ${number(repoFile('backend/app/services/metrics_trend.py'), /retention_days: int = (\d+)/)} days`);
+    expect(text('incident-history')).toContain(`deleted after ${HISTORY_DAYS} days`);
+    expect(text('executive-sla-reporting')).toContain(`deleted after ${HISTORY_DAYS} days`);
+    expect(number(repoFile('backend/app/services/metrics_trend.py'), /retention_days: int = (\d+)/)).toBe(HISTORY_DAYS);
     expect(text('password-help')).toContain(`at least ${number(repoFile('backend/app/core/password_policy.py'), /^MIN_PASSWORD_LENGTH = (\d+)/m)} characters`);
     expect(text('ai-role')).toContain(`at most ${number(repoFile('backend/app/services/ai_investigation.py'), /^MAX_LOOKUPS = (\d+)/m)} per diagnosis`);
   });
@@ -96,11 +100,15 @@ describe('FAQ answers match the code', () => {
 describe('FaqPage', () => {
   it('has a filter with the right count for every category', () => {
     render(<FaqPage />);
-    for (const [id, { label }] of Object.entries(FAQ_CATEGORIES)) {
+    for (const [id, label] of Object.entries(FAQ_CATEGORIES)) {
       const count = FAQ_DATA.filter((faq) => faq.category === id).length;
       expect(count).toBeGreaterThan(0);
-      const filters = screen.getAllByRole('button').filter((b) => b.textContent === `${label}${count}`);
-      expect(filters).toHaveLength(1);
+      const filter = screen.getByRole('button', { name: `${label} ${count}` });
+      expect(filter).toHaveAttribute('aria-pressed', 'false');
+      fireEvent.click(filter);
+      expect(filter).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByRole('status')).toHaveTextContent(`${count} question`);
+      expect(document.querySelectorAll('.zq-faq-card')).toHaveLength(count);
     }
     expect(new Set(FAQ_DATA.map((faq) => faq.id)).size).toBe(FAQ_DATA.length);
   });

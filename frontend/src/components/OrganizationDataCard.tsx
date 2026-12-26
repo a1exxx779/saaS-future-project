@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useId, useState } from 'react';
 import type { ChangeEvent, FormEvent } from 'react';
-import { Database, Download, Trash2, Upload } from 'lucide-react';
+import { Download, Trash2, Upload } from 'lucide-react';
 import { apiFetch } from '../api/client';
 import type { OrgDeletionTerms } from '../types/api';
 import { AGENT_NAMESPACE, AGENT_RELEASE_NAME } from '../utils/agentInstall';
+import PagePanel, { LoadProblem } from './PagePanel';
 
 type Notify = (message: string, kind: 'success' | 'error' | 'info' | 'warning') => void;
 
@@ -60,7 +61,7 @@ function DeleteForm({ terms, onCancel, onDeleted }: { terms: OrgDeletionTerms; o
 
   return (
     <form onSubmit={submit} aria-labelledby={`${ids}-title`}>
-      <h4 id={`${ids}-title`}>Delete {terms.name}?</h4>
+      <h3 id={`${ids}-title`}>Delete {terms.name}?</h3>
       <ul className="zq-org-consequences">
         <li>
           {count(terms.clusters, 'cluster', 'clusters')} with all incidents, fixes and history, every setting and the audit log are
@@ -96,7 +97,7 @@ function DeleteForm({ terms, onCancel, onDeleted }: { terms: OrgDeletionTerms; o
         )}
       </div>
       {error && <div className="zq-auth-error" role="alert">{error}</div>}
-      <div className="zq-row">
+      <div className="zq-row-wrap">
         <button type="button" className="btn btn-secondary" onClick={onCancel} disabled={busy}>Cancel</button>
         <button type="submit" className="btn zq-btn-delete" disabled={busy || plain(name) !== plain(terms.name)}>
           <Trash2 size={15} aria-hidden="true" /> {busy ? 'Deleting…' : 'Delete everything'}
@@ -108,7 +109,6 @@ function DeleteForm({ terms, onCancel, onDeleted }: { terms: OrgDeletionTerms; o
 
 /** Taking the organization's data out, putting it back, and deleting the organization (admins only). */
 export default function OrganizationDataCard({ orgId, notify, onImported, onDeleted }: OrganizationDataCardProps) {
-  const ids = useId();
   const [terms, setTerms] = useState<OrgDeletionTerms | null>(null);
   const [termsError, setTermsError] = useState('');
   const [deleting, setDeleting] = useState(false);
@@ -181,17 +181,11 @@ export default function OrganizationDataCard({ orgId, notify, onImported, onDele
   const openForm = async () => setDeleting(await load());
 
   return (
-    <section className="zq-saml" aria-labelledby={`${ids}-title`}>
-      <div className="zq-row">
-        <Database size={18} color="var(--color-cyan-500)" aria-hidden="true" />
-        <h3 id={`${ids}-title`}>Your Organization&apos;s Data</h3>
-      </div>
-      <p className="zq-saml-intro">
-        The download is one JSON file with your clusters, incidents and their timelines, fixes, runbooks, alert destinations,
-        members and the whole audit log. Passwords, tokens, keys, single sign-on settings and the CPU and memory history
-        aren&apos;t in it. Importing a file brings back clusters, fix policies, incidents, fixes and what ZELQORA learned from them.
-      </p>
-      <div className="zq-org-data-actions">
+    <PagePanel
+      title="Your organization’s data"
+      note="The download is one JSON file with your clusters, incidents and their timelines, fixes, runbooks, alert destinations, members and the whole audit log. Passwords, tokens, keys, single sign-on settings and the CPU and memory history aren’t in it. Importing a file brings back clusters, fix policies, incidents, fixes and what ZELQORA learned from them."
+    >
+      <div className="zq-row-wrap">
         <button type="button" className="btn btn-secondary" onClick={download} disabled={busy !== ''}>
           <Download size={15} aria-hidden="true" /> {busy === 'export' ? 'Preparing…' : 'Download all data'}
         </button>
@@ -206,18 +200,18 @@ export default function OrganizationDataCard({ orgId, notify, onImported, onDele
           <DeleteForm terms={terms} onCancel={() => setDeleting(false)} onDeleted={onDeleted} />
         ) : (
           <>
-            <h4>Delete this organization</h4>
-            {termsError && <p className="zq-saml-problem" role="alert">Couldn&apos;t check whether it can be deleted: {termsError}</p>}
-            {terms?.problem && <p className="zq-saml-intro">{terms.problem}</p>}
+            <h3>Delete this organization</h3>
+            {termsError && <LoadProblem what="whether it can be deleted" error={termsError} onRetry={load} />}
+            {terms?.problem && <p className="zq-section-note">{terms.problem}</p>}
             {terms && !terms.problem && terms.needs_new_sign_in && (
-              <p className="zq-saml-intro">
+              <p className="zq-section-note">
                 To confirm that it&apos;s you, sign out, sign in again through single sign-on, and come back here within{' '}
                 {terms.sign_in_minutes} minutes.
               </p>
             )}
             {terms && !terms.problem && !terms.needs_new_sign_in && (
               <>
-                <p className="zq-saml-intro">Deletes {terms.name} with all its data and accounts, at once and for good.</p>
+                <p className="zq-section-note">Deletes {terms.name} with all its data and accounts, at once and for good.</p>
                 <button type="button" className="btn zq-btn-delete" onClick={openForm}>
                   <Trash2 size={15} aria-hidden="true" /> Delete organization…
                 </button>
@@ -226,6 +220,6 @@ export default function OrganizationDataCard({ orgId, notify, onImported, onDele
           </>
         )}
       </div>
-    </section>
+    </PagePanel>
   );
 }

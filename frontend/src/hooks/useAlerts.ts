@@ -2,7 +2,6 @@ import { useState, useEffect } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import { soundFx } from '../utils/audioFx';
 import type { AlertPersona } from '../utils/audioFx';
-import { apiFetch } from '../api/client';
 import type { Toast, ToastType, TriggerToast } from './useToast';
 
 export type SoundTest = 'siren' | 'heal' | 'orbit' | 'click' | 'success';
@@ -19,17 +18,13 @@ export interface UseAlertsResult {
   setSirenActive: Dispatch<SetStateAction<boolean>>;
   alertPersona: AlertPersona;
   setAlertPersona: Dispatch<SetStateAction<AlertPersona>>;
-  retentionDays: number;
-  setRetentionDays: Dispatch<SetStateAction<number>>;
   handleSoundTest: (soundType: SoundTest | string) => Promise<void>;
-  handlePurgeMetrics: () => Promise<void>;
 }
 
 export function useAlerts(clusters: ClusterIssues[] | null = [], externalTriggerToast: TriggerToast | null = null): UseAlertsResult {
   const [alertToast, setAlertToast] = useState<Toast | null>(null);
   const [sirenActive, setSirenActive] = useState(false);
   const [alertPersona, setAlertPersona] = useState<AlertPersona>(() => localStorage.getItem('zelqora_alert_persona') || 'devops_witty');
-  const [retentionDays, setRetentionDays] = useState(7);
 
   // Alert destinations are stored per organization on the server now. Clear the browser-only
   // Slack URL that older versions kept here: nothing reads it, and it may hold a webhook secret.
@@ -81,23 +76,6 @@ export function useAlerts(clusters: ClusterIssues[] | null = [], externalTrigger
     }
   };
 
-  // Says what the server did: how many records it removed, or why it removed none (purging needs the admin role).
-  const handlePurgeMetrics = async (): Promise<void> => {
-    soundFx.playClick();
-    try {
-      const res = await apiFetch(`/api/v1/system/purge-metrics?days=${retentionDays}`, { method: 'POST' });
-      const data = (await res.json().catch(() => ({}))) as { purged_records?: number; retention_days?: number; detail?: string } | null;
-      if (res.ok) {
-        const purged = typeof data?.purged_records === 'number' ? `${data.purged_records} telemetry records` : 'Telemetry records';
-        triggerToast(`${purged} older than ${data?.retention_days ?? retentionDays} days purged.`, "success");
-      } else {
-        triggerToast(`Metrics weren't purged: ${data?.detail || `the server answered ${res.status}`}.`, "error");
-      }
-    } catch (err) {
-      triggerToast(`Metrics weren't purged: ${(err instanceof Error && err.message) || 'the server could not be reached'}.`, "error");
-    }
-  };
-
   return {
     alertToast,
     triggerToast,
@@ -105,9 +83,6 @@ export function useAlerts(clusters: ClusterIssues[] | null = [], externalTrigger
     setSirenActive,
     alertPersona,
     setAlertPersona,
-    retentionDays,
-    setRetentionDays,
     handleSoundTest,
-    handlePurgeMetrics,
   };
 }
