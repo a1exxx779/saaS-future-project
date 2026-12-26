@@ -1,10 +1,21 @@
 import { spawnSync } from 'node:child_process';
+import process from 'node:process';
 import { describe, it, expect } from 'vitest';
 import { helmInstallCommand, standaloneAgentCommand, tokenSecretCommand } from '../utils/agentInstall';
 
-// The commands run in a real shell that gets them line by line, as a terminal without bracketed paste does: what
-// `read` takes is the next line of the paste. kubectl, helm, curl and python3 are functions that print their arguments.
-describe.skipIf(spawnSync('sh', ['-c', 'exit 0']).status !== 0)('the pasted commands in a shell', () => {
+// Two ways to run the commands. Pasted: bash takes them from its input a line at a time, as from a terminal without
+// bracketed paste, so what `read` takes is the next line. Typed: the system's sh (dash on Debian and Ubuntu) has them
+// already and only the answer is its input; dash reads ahead in a pipe, unlike in a terminal, so it can't be pasted to.
+// On Windows both are Git's sh, which is bash: `bash` there can be another system's (WSL).
+const PASTE_SHELL = process.platform === 'win32' ? 'sh' : 'bash';
+const WAYS = [
+  ['pasted', (script, answer) => [PASTE_SHELL, [], `${script}\n${answer}\n`]],
+  ['typed', (script, answer) => ['sh', ['-c', script], `${answer}\n`]],
+];
+const hasShells = [PASTE_SHELL, 'sh'].every((shell) => spawnSync(shell, ['-c', 'exit 0']).status === 0);
+
+// kubectl, helm, curl and python3 are functions that print their arguments.
+describe.skipIf(!hasShells).each(WAYS)('the install commands in a shell, %s', (_way, shellCall) => {
   const TOKEN = `zq_live_${'aB3_-xyz'.repeat(4)}`;
   const FAKES = [
     'stty() { :; }',
@@ -14,8 +25,9 @@ describe.skipIf(spawnSync('sh', ['-c', 'exit 0']).status !== 0)('the pasted comm
     'kubectl() { case "$*" in *"create secret"*) echo "RAN kubectl $* from $(cat)";; *) echo "RAN kubectl $*";; esac; }',
   ].join('\n');
   const paste = (command, answer) => {
-    const { stdout, stderr, status } = spawnSync('sh', [], { input: `${FAKES}\n${command}\n${answer}\n`, encoding: 'utf8' });
-    return { ran: stdout.split('\n').filter((l) => l.startsWith('RAN ')), stdout, stderr, status };
+    const [shell, args, input] = shellCall(`${FAKES}\n${command}`, answer);
+    const { stdout, stderr } = spawnSync(shell, args, { input, encoding: 'utf8' });
+    return { ran: stdout.split('\n').filter((l) => l.startsWith('RAN ')), stdout, stderr };
   };
   const agent = standaloneAgentCommand({ saasUrl: 'https://z.example.com', clusterName: "it's prod", clusterId: 'c-1', actionSigningPublicKey: 'key=' });
 
