@@ -35,8 +35,8 @@ const drift = {
   git_status: 'READ', git_manifest_source: 'KUSTOMIZE_RENDERED', git_repo_url: REPO, target_branch: BRANCH, available_branches: ['main', BRANCH],
   manifest_path: 'clusters/production/eu-central-1/overlays/payments', declared_workloads_count: 1, total_workloads_audited: 1, drifted_workloads_count: 1,
   drifts: [{
-    cluster_name: CLUSTER, namespace: NAMESPACE, resource_type: 'Deployment', resource_name: 'payment-processor-api-gateway',
-    drift_type: 'GIT_IMAGE_MISMATCH', git_declared: `${IMAGE}:2.14.0`, live_cluster_state: `${IMAGE}:2.13.9`,
+    ...inCluster, namespace: NAMESPACE, resource_type: 'Deployment', resource_name: 'payment-processor-api-gateway',
+    drift_type: 'GIT_IMAGE_MISMATCH', git_value: `${IMAGE}:2.14.0`, live_value: `${IMAGE}:2.13.9`,
     gitops_sync_command: `kubectl set image deployment/payment-processor-api-gateway app=${IMAGE}:2.14.0 -n ${NAMESPACE}`,
   }],
 };
@@ -66,13 +66,16 @@ const ANSWERS = {
   }]),
   '**/api/v1/reports/fleet-summary*': {
     generated_at: '2026-12-25 10:00 UTC', window_days: 30, methodology: 'From stored incidents.',
-    executive_summary: { incident_free_pct: 98.75, active_incidents: 12, incidents_resolved: 345, incidents_unmeasured: 6, remediations_completed: 78, remediations_failed: 9, remediation_success_rate_pct: 89.7, mean_time_to_remediation_mttr: '1h 12m' },
-    clusters_breakdown: [{ ...inCluster, provider: 'Outbound Agent', overall_status: 'Critical', incident_free_pct: 98.75, health_score: 64, incidents_active: 12, incidents_resolved: 345, incidents_unmeasured: 6, mean_time_to_remediation_mttr: '1h 12m', remediations_completed: 78, idle_cost_detected_usd: 12345.67 }],
+    executive_summary: { incident_free_pct: 98.75, active_incidents: 12, incidents_resolved: 345, incidents_unmeasured: 6, remediations_completed: 78, remediations_failed: 9, remediation_success_rate_pct: 89.7, mean_time_to_recover_seconds: 4320 },
+    incidents_per_day: Array.from({ length: 30 }, (_, n) => ({ date: `2026-11-${String(n + 1).padStart(2, '0')}`, detected: n < 3 ? null : n * 7, resolved: n < 3 ? null : n * 6 })),
+    clusters_breakdown: [{ ...inCluster, provider: 'Outbound Agent', overall_status: 'Critical', incident_free_pct: 98.75, health_score: 64, incidents_active: 12, incidents_resolved: 345, incidents_unmeasured: 6, mean_time_to_recover_seconds: 4320, remediations_completed: 78, remediations_failed: 9, idle_cost_detected_usd: 12345.67, idle_cost_measured: true, idle_cost_unmeasured_namespaces: 14 }],
   },
   '**/api/v1/cost-radar': {
-    total_monthly_waste_usd: 12345.67, total_leaks_found: 1, pricing_source: 'CLOUD_LIST_RATES', rate_catalog: { aws: { label: 'AWS EKS', cpu_core_usd: 26.28, mem_gb_usd: 2.19, source: 'LIST' } },
-    orphaned_pvcs: [{ cluster_name: inCluster.cluster_name, namespace: NAMESPACE, name: `${POD}-data-volume`, capacity_gb: 500, monthly_waste_usd: 40 }],
-    leaks: [{ id: 'l-1', resource_name: POD, resource_type: 'Over-Provisioned CPU Allocation', cluster_name: inCluster.cluster_name, monthly_waste_usd: 12305.67, recommendation: 'Lower the CPU request.', kubectl_cleanup_cmd: `kubectl set resources deployment/${POD} -n ${NAMESPACE} --requests=cpu=1200m,memory=2Gi` }],
+    total_monthly_waste_usd: 12345.67, total_leaks_found: 2, measured_namespaces: 8, pricing_source: 'CLOUD_LIST_RATES', rate_catalog: { aws: { label: 'AWS EKS', cpu_core_usd: 26.28, mem_gb_usd: 2.19, source: 'LIST' } },
+    leaks: [
+      { ...inCluster, id: 'l-1', kind: 'cpu', namespace: NAMESPACE, resource_name: NAMESPACE, requested: 128.25, used: 14.5, monthly_waste_usd: 12305.67, recommendation: 'Lower the CPU requests.', kubectl_cleanup_cmd: `kubectl top pods -n ${NAMESPACE} --sort-by=cpu` },
+      { ...inCluster, id: 'l-2', kind: 'storage', namespace: NAMESPACE, resource_name: `${POD}-data-volume`, requested: 500, used: null, monthly_waste_usd: 40, recommendation: 'Check that nobody needs it first.', kubectl_cleanup_cmd: `kubectl delete pvc -n ${NAMESPACE} -- ${POD}-data-volume` },
+    ],
   },
   '**/api/v1/gitops/drift*': drift,
   '**/api/v1/gitops/controllers/live': controllers,
@@ -114,7 +117,7 @@ const PAGES = [
   { route: '/pods', shows: POD },
   { route: '/nodes', shows: NODE },
   { route: '/namespaces', shows: NAMESPACE },
-  { route: '/reports', shows: 'Over-Provisioned CPU Allocation' },
+  { route: '/reports', shows: 'Storage no pod uses' },
   { route: '/resources', shows: 'New rollout' },
   { route: '/settings', shows: 'Signed in as:' },
 ];
@@ -137,7 +140,7 @@ for (const width of [320, 375, 768]) {
     test('GitOps still fits with its forms and the branch list open', async ({ page }) => {
       await page.goto('/gitops');
       await page.getByRole('button', { name: 'Argo CD and Flux' }).click();
-      await expect(page.getByPlaceholder('Flux token')).toBeVisible();
+      await expect(page.getByLabel('Flux token')).toBeVisible();
       await page.getByRole('button', { name: 'Change repository' }).click();
       await expect(page.getByLabel('Repository address')).toBeVisible();
       await page.getByRole('button', { name: BRANCH }).click();

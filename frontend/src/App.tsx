@@ -192,8 +192,8 @@ export default function App() {
         triggerToast={triggerToast}
       />
     ),
-    gitops: <GitOpsPage user={user} triggerToast={triggerToast} />,
-    reports: <ReportsPage clusterCount={clusters.length} user={user} triggerToast={triggerToast} />,
+    gitops: <GitOpsPage clusters={clusters} setSelectedCluster={setSelectedCluster} user={user} triggerToast={triggerToast} />,
+    reports: <ReportsPage clusters={clusters} setSelectedCluster={setSelectedCluster} user={user} triggerToast={triggerToast} />,
     incidents: (
       <IncidentsPage
         user={user}

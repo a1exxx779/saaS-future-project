@@ -1,107 +1,88 @@
 import { useState } from 'react';
-import { AlertTriangle, Check, Copy } from 'lucide-react';
-import { soundFx } from '../utils/audioFx';
-import { driftId, driftLabel, driftSummary } from '../utils/gitopsDrift';
-import type { DriftItem, GitDrift } from '../utils/gitopsDrift';
+import { Check, Copy } from 'lucide-react';
+import type { FleetCluster } from '../hooks/useClusters';
+import { useLocalTable } from '../hooks/useLocalTable';
 import type { TriggerToast } from '../hooks/useToast';
+import { soundFx } from '../utils/audioFx';
+import { differingPart, driftId, driftLabel } from '../utils/gitopsDrift';
+import type { DriftItem } from '../utils/gitopsDrift';
+import type { SortValue } from '../utils/sortRows';
+import FleetTable, { InCluster } from './FleetTable';
+import type { Column } from './FleetTable';
 
 export interface DriftListProps {
-  drift: GitDrift | null;
-  loading: boolean;
+  drifts: DriftItem[];
+  clusters: FleetCluster[];
+  setSelectedCluster: (cluster: FleetCluster) => void;
   triggerToast?: TriggerToast;
 }
 
-/** What the comparison with Git found: each difference with the command that brings the workload back to Git. */
-export default function DriftList({ drift, loading, triggerToast }: DriftListProps) {
+const SORT_BY: Record<string, (drift: DriftItem) => SortValue> = {
+  workload: (d) => d.resource_name, cluster: (d) => d.cluster_name, difference: (d) => driftLabel(d.drift_type),
+};
+
+/** One side of a difference: what both sides have in common is muted, the rest stands out. */
+function Side({ value, other }: { value: string; other: string }) {
+  const [same, different] = differingPart(value, other);
+  return <span className="zq-diff">{same && <span>{same}</span>}<mark>{different}</mark></span>;
+}
+
+/** Where running workloads differ from Git: both sides, and the command that brings the workload back to Git. */
+export default function DriftList({ drifts, clusters, setSelectedCluster, triggerToast }: DriftListProps) {
   const [copied, setCopied] = useState<ReadonlySet<string>>(new Set());
-  const drifts = drift?.drifts || [];
-  const summary = driftSummary(drift);
+  const { sort, onSort, page } = useLocalTable(drifts, SORT_BY, { key: 'workload', desc: false });
 
   // ZELQORA doesn't apply Git manifests: copying a command changes nothing in the cluster, so a copied difference is
   // still listed as one.
   const copyCommands = async (chosen: DriftItem[]) => {
-    const withCommand = chosen.filter((d) => d.gitops_sync_command);
     soundFx.playClick();
     try {
-      await navigator.clipboard.writeText(withCommand.map((d) => d.gitops_sync_command).join('\n'));
+      await navigator.clipboard.writeText(chosen.map((d) => d.gitops_sync_command).join('\n'));
     } catch {
       triggerToast?.("The browser didn't allow copying. Select the command in the table instead.", 'error');
       return;
     }
-    setCopied((prev) => new Set([...prev, ...withCommand.map(driftId)]));
+    setCopied((prev) => new Set([...prev, ...chosen.map(driftId)]));
     triggerToast?.(
-      withCommand.length === 1
-        ? `Copied the command that brings ${withCommand[0].resource_name} back to Git. Run it against the cluster.`
-        : `Copied ${withCommand.length} commands. Run them against the clusters to match Git.`,
+      chosen.length === 1
+        ? `Copied the command that brings ${chosen[0].resource_name} back to Git. Run it against the cluster.`
+        : `Copied ${chosen.length} commands. Run them against the clusters to match Git.`,
       'info'
     );
   };
 
-  return (
-    <>
-      <div className="zq-between zq-gitops-summary" role="status">
-        <div>
-          <div className={`zq-gitops-title zq-gitops-title--${loading ? 'unknown' : summary.tone}`}>
-            {loading ? 'Comparing with Git…' : summary.title}
+  const columns: Column<DriftItem>[] = [
+    { key: 'workload', title: 'Workload', sort: 'asc', cell: (d) => <div>{d.resource_name}<div className="zq-inc-muted">{d.resource_type} in {d.namespace}</div></div> },
+    { key: 'cluster', title: 'Cluster', sort: 'asc', cell: (d) => <div><InCluster id={d.cluster_id} name={d.cluster_name} clusters={clusters} onOpen={setSelectedCluster} /></div> },
+    { key: 'difference', title: 'Difference', sort: 'asc', cell: (d) => driftLabel(d.drift_type) },
+    { key: 'git', title: 'In Git', cell: (d) => <Side value={d.git_value} other={d.live_value} /> },
+    { key: 'running', title: 'Running', cell: (d) => <Side value={d.live_value} other={d.git_value} /> },
+    {
+      key: 'command', title: 'Command to match Git', className: 'zq-table-wide', cell: (d) => {
+        const isCopied = copied.has(driftId(d));
+        return (
+          <div>
+            <code className="zq-command">{d.gitops_sync_command}</code>
+            <button
+              type="button" className="btn btn-secondary zq-btn-copy" onClick={() => copyCommands([d])}
+              aria-label={`Copy the command for ${d.resource_name}: ${driftLabel(d.drift_type).toLowerCase()}`}
+            >
+              {isCopied ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />} {isCopied ? 'Copied' : 'Copy'}
+            </button>
           </div>
-          {!loading && <p className="zq-gitops-detail">{summary.detail}</p>}
-        </div>
-        {!loading && drifts.length > 1 && (
-          <button type="button" className="btn btn-primary" onClick={() => copyCommands(drifts)}>
-            <Copy size={14} aria-hidden="true" /> Copy all commands
-          </button>
-        )}
-      </div>
+        );
+      },
+    },
+  ];
 
-      {drifts.length > 0 && (
-        <table className="data-table zq-stack-table">
-          <thead>
-            <tr>
-              <th>Workload</th>
-              <th>Cluster</th>
-              <th>Difference</th>
-              <th>In Git</th>
-              <th>Running</th>
-              <th>Command to match Git</th>
-            </tr>
-          </thead>
-          <tbody>
-            {drifts.map((item) => {
-              const id = driftId(item);
-              const isCopied = copied.has(id);
-              return (
-                <tr key={id}>
-                  <td className="zq-cell-name">
-                    {item.resource_name}
-                    <div className="zq-tile-note">{item.resource_type || 'Deployment'} in {item.namespace}</div>
-                  </td>
-                  <td data-label="Cluster">{item.cluster_name}</td>
-                  <td data-label="Difference">
-                    <span className="badge badge-warning"><AlertTriangle size={12} aria-hidden="true" /> {driftLabel(item.drift_type)}</span>
-                  </td>
-                  <td data-label="In Git" className="zq-cell-long">{item.git_declared}</td>
-                  <td data-label="Running" className="zq-cell-long">{item.live_cluster_state}</td>
-                  <td data-label="Command" className="zq-cell-long">
-                    {item.gitops_sync_command ? (
-                      <div>
-                        <code className="zq-command">{item.gitops_sync_command}</code>
-                        <button
-                          type="button"
-                          className="btn btn-secondary zq-btn-copy"
-                          aria-label={`Copy the command for ${item.resource_name}: ${driftLabel(item.drift_type).toLowerCase()}`}
-                          onClick={() => copyCommands([item])}
-                        >
-                          {isCopied ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />} {isCopied ? 'Copied' : 'Copy'}
-                        </button>
-                      </div>
-                    ) : 'None'}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+  return (
+    <FleetTable
+      title="Differences from Git" name="differences" clusters={clusters} list={{ ...page, error: '', reload: () => {} }} columns={columns} rowKey={driftId}
+      sort={sort} onSort={onSort} empty=""
+    >
+      {drifts.length > 1 && (
+        <button type="button" className="btn btn-secondary" onClick={() => copyCommands(drifts)}><Copy size={14} aria-hidden="true" /> Copy all commands</button>
       )}
-    </>
+    </FleetTable>
   );
 }

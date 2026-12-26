@@ -569,6 +569,7 @@ def _workload_drifts(
         "resource_name": name,
         "resource_type": kind,
         "namespace": ns,
+        "cluster_id": cluster.id,
         "cluster_name": cluster.name,
         "cluster": cluster.name,
         "render_engine": str(declared.get("render_engine") or "raw_yaml"),

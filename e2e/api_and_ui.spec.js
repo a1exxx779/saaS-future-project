@@ -367,7 +367,7 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
     // Switch to GitOps tab
     await page.locator('.sidebar-item').filter({ hasText: 'GITOPS DRIFT' }).click();
     // The page's title (level 1) has the same words.
-    await expect(page.getByRole('heading', { level: 3, name: 'GitOps drift' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: 'GitOps drift' })).toBeVisible();
 
     // Open Searchable Branch Combobox
     const branchBtn = page.locator('button').filter({ hasText: /main|develop|master/i }).first();

@@ -1,8 +1,16 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshCw, Settings } from 'lucide-react';
 import { apiFetch } from '../api/client';
-import { usd } from '../utils/money';
+import type { FleetCluster } from '../hooks/useClusters';
+import { useLocalTable } from '../hooks/useLocalTable';
 import type { UserResponse } from '../types/api';
+import { usd } from '../utils/money';
+import type { SortValue } from '../utils/sortRows';
+import { formatCores, formatMemory } from '../utils/usage';
+import { count } from '../utils/words';
+import Bar from './Bar';
+import FleetTable, { InCluster } from './FleetTable';
+import type { Column } from './FleetTable';
 
 const PricingSettings = lazy(() => import('./PricingSettings'));
 
@@ -13,22 +21,22 @@ interface ProviderRate {
   source: string;
 }
 
+type Kind = 'cpu' | 'memory' | 'storage';
+
 interface CostLeak {
   id: string;
-  resource_name: string;
-  resource_type: string;
+  kind: Kind;
+  cluster_id: string;
   cluster_name: string;
+  namespace: string;
+  /** For storage the name of its claim. */
+  resource_name: string;
+  /** In cores, MiB or GiB, by the kind. Null: how much is used isn't measured. */
+  requested: number;
+  used: number | null;
   monthly_waste_usd: number;
   recommendation: string;
   kubectl_cleanup_cmd: string;
-}
-
-interface OrphanedPvc {
-  cluster_name: string;
-  namespace: string;
-  name: string;
-  capacity_gb: number;
-  monthly_waste_usd: number;
 }
 
 interface CostReport {
@@ -37,13 +45,14 @@ interface CostReport {
   pricing_source?: string;
   last_refreshed_at?: string | null;
   rate_catalog?: Record<string, ProviderRate>;
-  orphaned_pvcs?: OrphanedPvc[];
+  measured_namespaces?: number;
   unmeasured_namespaces?: unknown[];
   leaks?: CostLeak[];
 }
 
 export interface IdleCostsProps {
-  clusterCount: number;
+  clusters: FleetCluster[];
+  setSelectedCluster: (cluster: FleetCluster) => void;
   user?: Pick<UserResponse, 'role'> | null;
 }
 
@@ -51,10 +60,24 @@ const PRICE_SOURCES: Record<string, string> = {
   LIVE_CLOUD_PRICING_API: 'current prices from your cloud providers',
   CLOUD_LIST_RATES: 'typical list prices',
 };
-const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+const round = (value: number) => Number(value.toFixed(2));
+const KINDS: { kind: Kind; title: string; finding: string; amount: (value: number) => string }[] = [
+  { kind: 'cpu', title: 'CPU', finding: 'Unused CPU', amount: (cores) => formatCores(round(cores)) },
+  { kind: 'memory', title: 'Memory', finding: 'Unused memory', amount: formatMemory },
+  { kind: 'storage', title: 'Storage', finding: 'Storage no pod uses', amount: (gib) => formatMemory(gib * 1024) },
+];
+const kindOf = (leak: CostLeak) => KINDS.find((k) => k.kind === leak.kind) || KINDS[0];
+const sum = (leaks: CostLeak[]) => leaks.reduce((total, leak) => total + leak.monthly_waste_usd, 0);
+const NO_LEAKS: CostLeak[] = [];
+
+const SORT_BY: Record<string, (leak: CostLeak) => SortValue> = {
+  finding: (l) => `${kindOf(l).finding} ${l.namespace}`,
+  cluster: (l) => l.cluster_name,
+  cost: (l) => l.monthly_waste_usd,
+};
 
 /** What unused CPU, memory and storage costs, estimated from what the agents report, and what to do about it. */
-export default function IdleCosts({ clusterCount, user = null }: IdleCostsProps) {
+export default function IdleCosts({ clusters, setSelectedCluster, user = null }: IdleCostsProps) {
   const role = (user?.role || '').toLowerCase();
   const isAdmin = role === 'admin';
   const [report, setReport] = useState<CostReport | null>(null);
@@ -84,117 +107,123 @@ export default function IdleCosts({ clusterCount, user = null }: IdleCostsProps)
   useEffect(() => {
     load();
     return () => { newest.current += 1; };
-  }, [load, clusterCount]);
+  }, [load, clusters.length]);
 
-  const leaks = report?.leaks || [];
-  const pvcs = report?.orphaned_pvcs || [];
+  const leaks = report?.leaks || NO_LEAKS;
+  const { sort, onSort, page } = useLocalTable(leaks, SORT_BY, { key: 'cost', desc: true });
+  const measured = leaks.length > 0 || Boolean(report?.measured_namespaces);
+  const demo = new Set(clusters.filter((c) => c.is_mock).map((c) => c.cluster_id || c.id));
+  const demoCost = sum(leaks.filter((l) => demo.has(l.cluster_id)));
+  const highest = Math.max(0, ...leaks.map((l) => l.monthly_waste_usd));
   const unmeasured = report?.unmeasured_namespaces?.length || 0;
   const rates = ['opencost', 'aws', 'aks', 'gke']
     .map((key) => report?.rate_catalog?.[key])
     .filter((rate): rate is ProviderRate => Boolean(rate?.label));
 
+  const columns: Column<CostLeak>[] = [
+    {
+      key: 'finding', title: 'Finding', sort: 'asc', cell: (l) => (
+        <div>{kindOf(l).finding}<div className="zq-inc-muted">{l.namespace}{l.kind === 'storage' && `/${l.resource_name}`}</div></div>
+      ),
+    },
+    { key: 'cluster', title: 'Cluster', sort: 'asc', cell: (l) => <div><InCluster id={l.cluster_id} name={l.cluster_name} clusters={clusters} onOpen={setSelectedCluster} /></div> },
+    {
+      key: 'used', title: 'Used of requested', cell: (l) => (l.used === null
+        ? kindOf(l).amount(l.requested)
+        : <div>{l.kind === 'cpu' ? round(l.used) : kindOf(l).amount(l.used)} of {kindOf(l).amount(l.requested)}<Bar value={l.used} max={l.requested} /></div>),
+    },
+    { key: 'cost', title: 'Cost, estimated', sort: 'desc', cell: (l) => <div>{usd(l.monthly_waste_usd)} a&nbsp;month<Bar value={l.monthly_waste_usd} max={highest} /></div> },
+    { key: 'todo', title: 'What to do', className: 'zq-table-wide', cell: (l) => <div>{l.recommendation}<code className="zq-command">{l.kubectl_cleanup_cmd}</code></div> },
+  ];
+
   return (
-    <section className="zq-page-card" aria-labelledby="idle-costs-title">
-      <div className="zq-between zq-section-head">
-        <div>
-          <h3 id="idle-costs-title" className="zq-page-title">Idle costs</h3>
-          <p className="zq-section-note">An estimate of what CPU, memory and storage that nothing uses costs each month</p>
-        </div>
-        <div className="zq-row-wrap">
-          {isAdmin && (
-            <button type="button" className="btn btn-secondary" aria-expanded={showSettings} onClick={() => setShowSettings(!showSettings)}>
-              <Settings size={15} aria-hidden="true" /> Price settings
-            </button>
-          )}
-          {(isAdmin || role === 'operator') && (
-            <button type="button" className="btn btn-secondary" onClick={() => load(true)} disabled={loading}>
-              <RefreshCw size={15} className={loading ? 'spin' : ''} aria-hidden="true" /> Refresh prices
-            </button>
-          )}
-        </div>
-      </div>
-
-      {showSettings && <Suspense fallback={null}><PricingSettings onSaved={() => load()} /></Suspense>}
-
-      {error && (
-        <div className="zq-approvals-error" role="alert">
-          <span>{error}{report && ' What is shown may be out of date.'}</span>
-          <button type="button" className="btn btn-secondary" onClick={() => load()} disabled={loading}>Try again</button>
-        </div>
-      )}
-      {!report && loading && <p className="zq-empty-cell" role="status">Loading the idle costs…</p>}
-
-      {report && (
-        <>
-          <div className="zq-tiles">
-            <div className="zq-tile">
-              <div className="zq-tile-title">Estimated idle cost</div>
-              <div className="zq-tile-value">{usd(report.total_monthly_waste_usd)} a month</div>
-              <div className="zq-tile-note">
-                {count(report.total_leaks_found, 'finding', 'findings')}, using {PRICE_SOURCES[report.pricing_source || ''] || 'list prices'}
-                {report.last_refreshed_at && ` of ${report.last_refreshed_at}`}
-              </div>
-            </div>
-            {rates.map((rate) => (
-              <div key={rate.label} className="zq-tile">
-                <div className="zq-tile-title">{rate.label}</div>
-                <div className="zq-tile-rate">{usd(rate.cpu_core_usd)} per CPU core, {usd(rate.mem_gb_usd)} per GiB</div>
-                <div className="zq-tile-note">{rate.source === 'LIVE_API' ? 'Current price' : 'List price'}, per month</div>
-              </div>
-            ))}
+    <>
+      <section className="zq-page-card" aria-labelledby="idle-costs-title">
+        <div className="zq-between zq-section-head">
+          <div>
+            <h2 id="idle-costs-title" className="zq-page-title">Idle costs</h2>
+            <p className="zq-section-note">An estimate of what CPU, memory and storage that nothing uses costs each month</p>
           </div>
+          <div className="zq-row-wrap">
+            {isAdmin && (
+              <button type="button" className="btn btn-secondary" aria-expanded={showSettings} onClick={() => setShowSettings(!showSettings)}>
+                <Settings size={15} aria-hidden="true" /> Price settings
+              </button>
+            )}
+            {(isAdmin || role === 'operator') && (
+              <button type="button" className="btn btn-secondary" onClick={() => load(true)} disabled={loading}>
+                <RefreshCw size={15} className={loading ? 'spin' : ''} aria-hidden="true" /> Refresh prices
+              </button>
+            )}
+          </div>
+        </div>
 
-          {unmeasured > 0 && (
-            <div className="zq-banner zq-banner--info" data-testid="cost-unmeasured">
-              {count(unmeasured, 'namespace', 'namespaces')} not checked for unused CPU and memory: their usage isn&apos;t
-              measured. Install metrics-server in the cluster to include them.
+        {showSettings && <Suspense fallback={null}><PricingSettings onSaved={() => load()} /></Suspense>}
+
+        {error && (
+          <div className="zq-approvals-error" role="alert">
+            <span>{error}{report && ' What is shown may be out of date.'}</span>
+            <button type="button" className="btn btn-secondary" onClick={() => load()} disabled={loading}>Try again</button>
+          </div>
+        )}
+        {!report && loading && <p className="zq-empty-cell" role="status">Loading the idle costs…</p>}
+
+        {report && (
+          <>
+            <div className="zq-tiles">
+              <div className="zq-tile">
+                <div className="zq-tile-title">Estimated idle cost</div>
+                <div className="zq-tile-value">{measured ? `${usd(report.total_monthly_waste_usd)} a\u00a0month` : 'Not measured'}</div>
+                <div className="zq-tile-note">
+                  {count(report.total_leaks_found, 'finding', 'findings')}{demoCost > 0 && `, ${usd(demoCost)} of it from demo data`}
+                </div>
+              </div>
+              {measured && KINDS.map(({ kind, title }) => {
+                const cost = sum(leaks.filter((l) => l.kind === kind));
+                return (
+                  <div key={kind} className="zq-tile">
+                    <div className="zq-tile-title">{title}</div>
+                    <div className="zq-tile-value">{usd(cost)}</div>
+                    <Bar value={cost} max={report.total_monthly_waste_usd} />
+                  </div>
+                );
+              })}
             </div>
-          )}
 
-          {pvcs.length > 0 && (
-            <div className="zq-banner zq-banner--warning">
-              <strong>Storage no pod uses ({pvcs.length})</strong>
-              <ul className="zq-banner__list">
-                {pvcs.map((pvc) => (
-                  <li key={`${pvc.cluster_name}/${pvc.namespace}/${pvc.name}`}>
-                    {pvc.cluster_name}: {pvc.namespace}/{pvc.name}, {pvc.capacity_gb} GiB, {usd(pvc.monthly_waste_usd)} a month
+            {unmeasured > 0 && (
+              <div className="zq-banner zq-banner--info" data-testid="cost-unmeasured">
+                {count(unmeasured, 'namespace', 'namespaces')} not checked for unused CPU and memory: their usage isn&apos;t
+                measured. Install metrics-server in the cluster to include them.
+              </div>
+            )}
+
+            <details className="zq-method">
+              <summary>The prices behind the estimate</summary>
+              <p>
+                These are {PRICE_SOURCES[report.pricing_source || ''] || 'list prices'}
+                {report.last_refreshed_at && `, read ${report.last_refreshed_at}`}. Your own bill can differ. The cost is what is requested and
+                not used, at these prices for a month.
+              </p>
+              <ul className="zq-price-list">
+                {rates.map((rate) => (
+                  <li key={rate.label}>
+                    <strong>{rate.label}</strong>: {usd(rate.cpu_core_usd)} per CPU core, {usd(rate.mem_gb_usd)} per GiB of memory
+                    {' '}({rate.source === 'LIVE_API' ? 'current price' : 'list price'})
                   </li>
                 ))}
               </ul>
-            </div>
-          )}
+            </details>
+          </>
+        )}
+      </section>
 
-          <table className="data-table zq-stack-table">
-            <thead>
-              <tr>
-                <th>Finding</th>
-                <th>Cluster</th>
-                <th>Estimated cost</th>
-                <th>What to do</th>
-              </tr>
-            </thead>
-            <tbody>
-              {leaks.length === 0 && (
-                <tr>
-                  <td colSpan={4} className="zq-empty-cell">
-                    {unmeasured > 0 ? 'Nothing idle was found in what could be measured.' : 'Nothing idle was found.'}
-                  </td>
-                </tr>
-              )}
-              {leaks.map((leak) => (
-                <tr key={leak.id}>
-                  <td className="zq-cell-name">{leak.resource_name}<div className="zq-tile-note">{leak.resource_type}</div></td>
-                  <td data-label="Cluster">{leak.cluster_name}</td>
-                  <td data-label="Estimated cost">{usd(leak.monthly_waste_usd)} a month</td>
-                  <td data-label="What to do" className="zq-cell-long">
-                    <div>{leak.recommendation}<code className="zq-command">{leak.kubectl_cleanup_cmd}</code></div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </>
+      {report && (
+        <FleetTable
+          title="Idle cost findings" name="findings" clusters={clusters} list={{ ...page, error: '', reload: () => {} }} columns={columns} rowKey={(l) => l.id}
+          sort={sort} onSort={onSort}
+          empty={!measured ? 'Nothing could be measured, so nothing was checked.' : unmeasured > 0 ? 'Nothing idle was found in what could be measured.' : 'Nothing idle was found.'}
+        />
       )}
-    </section>
+    </>
   );
 }

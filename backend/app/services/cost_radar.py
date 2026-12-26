@@ -92,6 +92,7 @@ def calculate_idle_cost_leaks(
             "currency": "USD",
             "pricing_source": pricing_source,
             "orphaned_pvcs": [],
+            "measured_namespaces": 0,
             "unmeasured_namespaces": [],
             "leaks": [],
         }
@@ -99,8 +100,10 @@ def calculate_idle_cost_leaks(
     cost_leaks = []
     orphaned_pvcs = []
     unmeasured = []
+    measured = 0
     for idx, c in enumerate(clusters):
         c_name = getattr(c, "name", "Cluster")
+        c_id = getattr(c, "id", None)
         raw_telemetry = _load_raw_telemetry(c)
         provider_pricing = _resolve_provider_pricing(
             _infer_provider_from_telemetry(c, raw_telemetry),
@@ -118,6 +121,7 @@ def calculate_idle_cost_leaks(
             if raw_cpu_use is None and raw_mem_use is None:
                 unmeasured.append({"cluster_name": c_name, "namespace": ns_name})
                 continue
+            measured += 1
             req_cores = float(_ns_field(ns, "cpu_request_cores", 0.0) or 0.0)
             use_cores = float(raw_cpu_use or 0.0)
             req_mem_mb = float(_ns_field(ns, "memory_request_mb", 0.0) or 0.0)
@@ -128,6 +132,10 @@ def calculate_idle_cost_leaks(
                 waste_cpu = round((req_cores - use_cores) * provider_pricing["cpu_core_usd"], 2)
                 cost_leaks.append({
                     "id": f"leak-{idx + 1:02d}-{n_idx + 1:02d}",
+                    "cluster_id": c_id,
+                    "kind": "cpu",  # `requested` and `used` are in cores
+                    "requested": req_cores,
+                    "used": use_cores,
                     "cluster_name": c_name,
                     "provider": provider_pricing["label"],
                     "resource_type": "Over-Provisioned CPU Allocation",
@@ -150,6 +158,10 @@ def calculate_idle_cost_leaks(
                 if waste_mem > 0:
                     cost_leaks.append({
                         "id": f"leak-mem-{idx + 1:02d}-{n_idx + 1:02d}",
+                        "cluster_id": c_id,
+                        "kind": "memory",  # `requested` and `used` are in MiB
+                        "requested": req_mem_mb,
+                        "used": use_mem_mb,
                         "cluster_name": c_name,
                         "provider": provider_pricing["label"],
                         "resource_type": "Over-Provisioned Memory Allocation",
@@ -185,6 +197,10 @@ def calculate_idle_cost_leaks(
                 })
                 cost_leaks.append({
                     "id": f"leak-pvc-{idx + 1:02d}-{p_idx + 1:02d}",
+                    "cluster_id": c_id,
+                    "kind": "storage",  # `requested` is in GiB; how much of it holds data isn't measured
+                    "requested": cap_gb,
+                    "used": None,
                     "cluster_name": c_name,
                     "provider": provider_pricing["label"],
                     "resource_type": "Orphaned PersistentVolumeClaim",
@@ -192,8 +208,8 @@ def calculate_idle_cost_leaks(
                     "namespace": pvc_ns,
                     "monthly_waste_usd": waste_pvc,
                     "recommendation": (
-                        f"Delete orphaned PVC '{pvc_name}' ({cap_gb}Gi, {phase or 'Unmounted'}) "
-                        f"in namespace '{pvc_ns}' to reclaim ${waste_pvc}/mo storage spend."
+                        f"No pod uses the storage claim '{pvc_name}' ({cap_gb}Gi, {phase or 'Unmounted'}) in namespace '{pvc_ns}'. "
+                        "Deleting it usually deletes its data too: check that nobody needs it first."
                     ),
                     "kubectl_cleanup_cmd": f"kubectl delete pvc -n {pvc_ns} -- {pvc_name}",
                 })
@@ -206,6 +222,7 @@ def calculate_idle_cost_leaks(
         "currency": "USD",
         "pricing_source": pricing_source,
         "orphaned_pvcs": orphaned_pvcs,
+        "measured_namespaces": measured,
         "unmeasured_namespaces": unmeasured,
         "leaks": cost_leaks,
     }

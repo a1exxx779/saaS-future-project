@@ -6,6 +6,7 @@ import { activatableProps } from '../utils/a11y';
 /** Someone pasting a repository's address here wants another repository, not a branch. */
 const REPO_ADDRESS = /^(?:[a-z][a-z0-9+.-]*:\/\/|git@|(?:www\.)?(?:github|gitlab|bitbucket)\.(?:com|org)\/)/i;
 
+/** @param {{ activeBranch: string, availableBranches?: string[], onSelectBranch: (branch: string) => void }} props */
 export default function BranchCombobox({
   activeBranch,
   availableBranches = [],

@@ -1,3 +1,5 @@
+import { count } from './words';
+
 /** What GET /api/v1/gitops/drift answers, and how the GitOps page puts it into words. */
 export interface GitDrift {
   git_status?: 'NOT_CONNECTED' | 'NOT_READ' | 'READ';
@@ -13,14 +15,57 @@ export interface GitDrift {
 }
 
 export interface DriftItem {
-  cluster_name?: string;
-  namespace?: string;
-  resource_name?: string;
-  resource_type?: string;
-  drift_type?: string;
-  git_declared?: string;
-  live_cluster_state?: string;
-  gitops_sync_command?: string;
+  cluster_id: string;
+  cluster_name: string;
+  namespace: string;
+  resource_name: string;
+  resource_type: string;
+  drift_type: string;
+  /** An image, or a number of copies. */
+  git_value: string;
+  live_value: string;
+  gitops_sync_command: string;
+}
+
+export interface ArgoApplication {
+  name: string;
+  sync_status: string;
+  health_status: string;
+  target_revision?: string;
+}
+
+export interface FluxResource {
+  kind: string;
+  name: string;
+  ready: boolean;
+  revision?: string;
+}
+
+/** What GET /api/v1/gitops/controllers/live answers about one of the two. `connected`: it answered now. */
+interface Controller {
+  enabled?: boolean;
+  connected?: boolean;
+  error?: string | null;
+}
+
+export interface Controllers {
+  argocd_live?: Controller & { applications?: ArgoApplication[]; out_of_sync_count?: number };
+  flux_live?: Controller & { resources?: FluxResource[]; failed_count?: number };
+}
+
+/** "Not connected" only when it was never set up: one that doesn't answer, or couldn't be asked, isn't. */
+export function controllerState(live: Controllers | null, controller: Controller | undefined, found: string): string {
+  if (!live) return "Couldn't be loaded";
+  if (controller?.connected) return found;
+  return controller?.enabled ? "Doesn't answer" : 'Not connected';
+}
+
+/** `value` in two: what it begins with like `other`, up to a whole part of an image's name, and the rest. */
+export function differingPart(value: string, other: string): [string, string] {
+  let same = 0;
+  while (same < value.length && value[same] === other[same]) same += 1;
+  const cut = Math.max(...['/', ':', '@'].map((c) => value.slice(0, same).lastIndexOf(c))) + 1;
+  return [value.slice(0, cut), value.slice(cut)];
 }
 
 const SOURCES: Record<string, string> = {
@@ -28,8 +73,6 @@ const SOURCES: Record<string, string> = {
   HELM_RENDERED: 'Helm chart',
   LIVE_GIT_FETCH: 'YAML files',
 };
-
-const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 export function driftLabel(driftType = ''): string {
   if (driftType.startsWith('GIT_IMAGE_MISMATCH')) return 'Different image';

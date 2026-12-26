@@ -150,7 +150,7 @@ export default function FleetTable<T>({
   );
 }
 
-/** The cluster an entry belongs to: its name opens it. One that stopped reporting says when it last did. */
+/** The cluster an entry belongs to: its name opens it. A demo says that it is one; one that stopped reporting, when it last did. */
 export function InCluster({ id, name, clusters, onOpen }: { id: string; name: string; clusters: FleetCluster[]; onOpen: (cluster: FleetCluster) => void }) {
   const now = useNow();
   const cluster = clusters.find((c) => (c.cluster_id || c.id) === id);
@@ -159,6 +159,7 @@ export function InCluster({ id, name, clusters, onOpen }: { id: string; name: st
   return (
     <>
       <button type="button" className="zq-table-open" aria-label={`Open ${name}`} onClick={() => onOpen(cluster)}>{name}</button>
+      {cluster.is_mock && <div className="zq-inc-muted">Demo data</div>}
       {last !== null && <div className="zq-inc-muted">Last report {timeAgo(last, now)}</div>}
     </>
   );
