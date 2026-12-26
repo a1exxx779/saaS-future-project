@@ -151,7 +151,7 @@ def test_v3_9_request_id_sanitization_version_and_terminal_banner(admin_stream_t
 
         with client.websocket_connect(f"/api/v1/terminal/ws?token={admin_stream_token}") as ws:
             first = ws.receive_json()
-            assert "Snapshot-Backed Fleet Console" in first["data"]
+            assert "Read-only. Answers come from each" in first["data"] and "last report" in first["data"]
             assert "Live Character-by-Character PTY Keystroke Streaming Active" not in first["data"]
 
 

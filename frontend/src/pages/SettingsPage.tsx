@@ -53,7 +53,7 @@ export default function SettingsPage({ user = null, onSessionRenewed, onOpenGitO
           <button type="button" className="btn btn-secondary" onClick={onOpenGitOps}>Open GitOps Drift</button>
         </PagePanel>
         <OldDataCard canDelete={isAdmin} triggerToast={triggerToast} />
-        <PagePanel title="Agent tokens" note="Every cluster has its own token, made when it is connected. ZELQORA keeps only a hash of it. To replace one, open the cluster on the Clusters page and choose Security & Agent Token." />
+        <PagePanel title="Agent tokens" note="Every cluster has its own token, made when it is connected. ZELQORA keeps only a hash of it. To replace one, open the cluster on the Clusters page and choose Agent and token." />
       </div>
     </div>
   );

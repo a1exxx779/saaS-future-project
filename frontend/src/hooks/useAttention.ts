@@ -10,6 +10,8 @@ const REFRESH_MS = 30_000;
 const SEARCH_DELAY_MS = 300;
 const INCIDENTS = 100;
 const FAILING_PODS = 50;
+/** Stands for the clusters there were at first, however many. */
+const FIRST_FLEET = -1;
 /** The most fixes the server lists; at this number there may be more. */
 export const FIXES_LIMIT = 50;
 
@@ -48,8 +50,16 @@ function useRefreshed<T>(load: () => Promise<T>) {
 const loadFixes = async () =>
   (await getJson<{ approvals?: WaitingFix[] }>('/api/v1/remediations/approvals?status=PENDING_APPROVAL')).approvals || [];
 
-/** The open incidents, the fixes waiting for approval and the failing pods, narrowed to the header's search. */
-export function useAttention(clusterCount: number, search: string) {
+/**
+ * The open incidents, the fixes waiting for approval and the failing pods, narrowed to the header's search.
+ * They load at once, also while the clusters are still loading (`clusterCount` is null).
+ */
+export function useAttention(clusterCount: number | null, search: string) {
+  // Learning the count is no change of the fleet: the failing pods load again only when it differs later.
+  const [firstCount, setFirstCount] = useState(clusterCount);
+  if (firstCount === null && clusterCount !== null) setFirstCount(clusterCount);
+  const fleet = clusterCount === null || clusterCount === (firstCount ?? clusterCount) ? FIRST_FLEET : clusterCount;
+
   const wanted = search.trim().slice(0, 200);
   const [q, setQ] = useState(wanted);
   useEffect(() => {
@@ -69,6 +79,6 @@ export function useAttention(clusterCount: number, search: string) {
 
   const incidents = useRefreshed(loadIncidents);
   const fixes = useRefreshed(loadFixes);
-  const pods = useFleetList('failing-pods', { clusterCount, pageSize: FAILING_PODS, search });
+  const pods = useFleetList('failing-pods', { clusterCount: fleet, pageSize: FAILING_PODS, search });
   return { incidents, fixes, pods, search: q };
 }

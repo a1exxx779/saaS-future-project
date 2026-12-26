@@ -1,14 +1,4 @@
-/* Runbooks, Alerts and Audit Log: buttons in a row of a table, a secret shown once, and the forms above the tables. */
-.zq-btn-danger {
-  color: var(--color-red-300);
-}
-
-.zq-row-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
+/* Runbooks, Alerts and Audit Log: a secret shown once, and the forms above the tables. */
 .zq-secret {
   display: grid;
   gap: 10px;

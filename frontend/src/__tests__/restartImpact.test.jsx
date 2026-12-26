@@ -59,8 +59,6 @@ describe('ClusterIssuesTab', () => {
     setWorkloadView: vi.fn(),
     workloadSearch: '',
     setWorkloadSearch: vi.fn(),
-    copiedCmd: null,
-    handleCopyCmd: vi.fn(),
     handleSelfHeal: vi.fn(),
   };
   const issue = {
@@ -84,7 +82,7 @@ describe('ClusterIssuesTab', () => {
   it('shows no made-up pods for a demo cluster', () => {
     const { container } = render(<ClusterIssuesTab {...baseProps} workloadView="all" cluster={{ cluster_id: 'demo', is_mock: true, total_pods: 34, issues: [], workloads: [] }} />);
     expect(screen.getByText('The demo data has no list of pods.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'All workloads (0)' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'All pods (0)' })).toBeInTheDocument();
     expect(container.querySelector('table')).toBeNull();
   });
 

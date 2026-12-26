@@ -289,6 +289,25 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
     await expectNoViolations(page, '[role="dialog"]');
   });
 
+  for (const width of [1280, 320]) {
+    test(`every tab of a cluster at ${width} px: no violations, and nothing cut off`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto('/clusters');
+      await page.getByRole('button', { name: 'Open Accessibility Check Cluster' }).click();
+      const dialog = page.getByRole('dialog').first();
+      for (const tab of ['All pods', 'History', 'Nodes', 'Namespaces', 'Agent and token', 'Pods']) {
+        await dialog.getByRole('button', { name: new RegExp(`^${tab}`) }).click();
+        await page.waitForLoadState('networkidle');
+        await expectNoViolations(page, '[role="dialog"]');
+        const cutOff = await dialog.evaluate((el) => {
+          const edge = el.getBoundingClientRect().right;
+          return [...el.querySelectorAll('button, input, h2, h3, p, dd, td, pre, .badge')].filter((x) => x.getBoundingClientRect().right > edge).map((x) => x.textContent);
+        });
+        expect(cutOff, tab).toEqual([]);
+      }
+    });
+  }
+
   test('the report behind the fleet health, opened from the keyboard, with the price settings', async ({ page }) => {
     await page.goto('/');
     await page.getByRole('button', { name: /Fleet health/ }).focus();

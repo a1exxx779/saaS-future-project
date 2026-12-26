@@ -15,7 +15,7 @@ describe('BranchCombobox', () => {
     const trigger = screen.getByRole('button', { name: /main/ });
     fireEvent.click(trigger);
     expect(trigger).toHaveAttribute('aria-expanded', 'true');
-    return { onSelectBranch, input: screen.getByRole('textbox', { name: 'Search branches' }) };
+    return { onSelectBranch, input: screen.getByRole('searchbox', { name: 'Search branches' }) };
   };
 
   it('picks the first matching branch with Enter', () => {
@@ -37,7 +37,7 @@ describe('BranchCombobox', () => {
       const { input, onSelectBranch } = open();
       fireEvent.change(input, { target: { value: address } });
       expect(screen.getByText(/This is a repository address, not a branch/)).toBeTruthy();
-      expect(screen.queryByText(/Target custom branch/)).toBeNull();
+      expect(screen.queryByText(/^Compare with ./)).toBeNull();
       fireEvent.keyDown(input, { key: 'Enter' });
       expect(onSelectBranch).not.toHaveBeenCalled();
     });
@@ -60,7 +60,7 @@ describe('BranchCombobox', () => {
   it('closes with Escape', () => {
     const { input } = open();
     fireEvent.keyDown(input, { key: 'Escape' });
-    expect(screen.queryByRole('textbox', { name: 'Search branches' })).toBeNull();
+    expect(screen.queryByRole('searchbox', { name: 'Search branches' })).toBeNull();
   });
 });
 

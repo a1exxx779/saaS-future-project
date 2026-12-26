@@ -60,7 +60,7 @@ describe('Issue card: what the AI checked', () => {
     render(
       <ClusterIssuesTab
         cluster={{ cluster_id: 'c1', issues: [issue] }} workloadView="failing" setWorkloadView={vi.fn()} workloadSearch=""
-        setWorkloadSearch={vi.fn()} copiedCmd={null} handleCopyCmd={vi.fn()} handleSelfHeal={vi.fn()}
+        setWorkloadSearch={vi.fn()} handleSelfHeal={vi.fn()}
       />
     );
   };

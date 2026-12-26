@@ -3,25 +3,213 @@ import {
   Activity,
   AlertTriangle,
   Bot,
-  Check,
   CheckCircle2,
-  Copy,
   Layers,
-  PlusCircle,
   RefreshCw,
-  Search,
   Zap,
 } from 'lucide-react';
 import { apiFetch } from '../../api/client';
+import { CRITICAL_PODS, isSilentAgent } from '../../utils/attention';
 import { classifyRemediationAction, confirmPlannedFix } from '../../utils/remediationClassifier';
-import { inferDeploymentName } from '../../utils/deploymentName';
+import { isMeasured } from '../../utils/usage';
+import { count } from '../../utils/words';
 import RestartImpactNote from '../RestartImpactNote';
 import FixPlanNote from '../FixPlanNote';
 import AiChecks from '../AiChecks';
+import CommandBlock from '../CommandBlock';
+import { CopyButton } from '../CopyValue';
+import StateBadge from '../StateBadge';
+
+const BUILT_IN = 'Built-in diagnosis';
+
+const describePod = (pod) => `kubectl describe pod ${pod.pod_name} -n ${pod.namespace || 'default'}`;
 
 /** The command for an issue: the backend plan's, or a describe to start from when there is no plan yet. */
-function fixCommandFor(issue) {
-  return issue.kubectl_fix_cmd || issue.fix_plan?.command || `kubectl describe pod ${issue.pod_name} -n ${issue.namespace || 'default'}`;
+const fixCommandFor = (issue) => issue.kubectl_fix_cmd || issue.fix_plan?.command || describePod(issue);
+
+const healthOf = (issue) => (CRITICAL_PODS.includes(issue.status) ? 'critical' : 'warning');
+
+/** The server's own entry for a cluster it hears nothing from, or can't reach. It isn't a pod. */
+const notAPod = (issue) => isSilentAgent(issue) || issue.status === 'Unreachable';
+
+/** Runs the fix planned for a pod. Disabled when no automatic fix would help. */
+function FixButton({ issue, onFix, disabled = false, small = false }) {
+  const fix = classifyRemediationAction(issue);
+  return (
+    <button
+      type="button"
+      className={`btn ${small ? 'btn-secondary zq-btn-sm' : 'btn-primary'}`}
+      onClick={() => {
+        if (confirmPlannedFix(fix.plan)) onFix(issue.pod_name, issue.namespace, fix.action);
+      }}
+      disabled={disabled || !fix.automatic}
+      title={fix.description}
+    >
+      <Zap size={14} aria-hidden="true" />
+      <span>{fix.label}</span>
+    </button>
+  );
+}
+
+const measured = (value, unit) => (isMeasured(value) ? `${value}${unit}` : 'not measured');
+
+function PodMetrics({ data }) {
+  if (!data.enabled) {
+    return <p>Prometheus and Loki are off for this organization. An admin can turn them on in <strong>Settings</strong>.</p>;
+  }
+  const { prometheus, loki } = data;
+  return (
+    <>
+      {prometheus && (
+        <p>
+          <strong>Prometheus, last {prometheus.window_minutes || 15} minutes:</strong>{' '}
+          {prometheus.ok
+            ? `CPU ${measured(prometheus.cpu_cores_rate, ' cores')}, memory ${measured(prometheus.memory_working_set_mb, ' MB')}, restarts ${measured(prometheus.restarts_delta, '')}`
+            : (prometheus.error || 'It has no data for this pod.')}
+        </p>
+      )}
+      {loki && (
+        <div>
+          <strong>Loki, {count(loki.line_count || 0, 'line', 'lines')}</strong>
+          {Array.isArray(loki.lines) && loki.lines.length > 0
+            ? <pre className="zq-log-pre" role="region" aria-label="Log lines from Loki" tabIndex={0}>{loki.lines.join('\n')}</pre>
+            : <p>{loki.error || 'It has no log lines for this pod.'}</p>}
+        </div>
+      )}
+    </>
+  );
+}
+
+/** What Prometheus and Loki know about a pod, asked for with a button. */
+function PodObservability({ clusterId, issue }) {
+  const [state, setState] = useState(null); // { loading, data, error }
+  const load = async () => {
+    if (!clusterId) return;
+    setState({ loading: true });
+    try {
+      const query = `pod_name=${encodeURIComponent(issue.pod_name || 'workload')}&namespace=${encodeURIComponent(issue.namespace || 'default')}`;
+      const res = await apiFetch(`/api/v1/clusters/${encodeURIComponent(clusterId)}/observability-context?${query}`);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      setState({ data });
+    } catch (err) {
+      setState({ error: err.message || 'The metrics and logs could not be loaded.' });
+    }
+  };
+  return (
+    <div className="zq-pod-metrics">
+      <button type="button" className="btn btn-secondary zq-btn-sm" onClick={load} disabled={state?.loading}>
+        {state?.loading ? <RefreshCw size={12} className="spin" aria-hidden="true" /> : <Activity size={12} aria-hidden="true" />}
+        <span>{state?.loading ? 'Loading…' : 'Metrics and logs from Prometheus and Loki'}</span>
+      </button>
+      {state?.error && <p className="zq-form-error" role="alert">{state.error}</p>}
+      {state?.data && <PodMetrics data={state.data} />}
+    </div>
+  );
+}
+
+function Diagnosis({ issue }) {
+  const provider = issue.ai_provider || '';
+  const byAi = Boolean(provider) && !provider.startsWith(BUILT_IN);
+  // An LLM diagnosis adds detail; the built-in one is the plan's problem, already shown above.
+  const cause = issue.root_cause && issue.root_cause !== issue.fix_plan?.problem ? issue.root_cause : '';
+  const affects = Array.isArray(issue.blast_radius) ? issue.blast_radius.join(', ') : issue.blast_radius;
+  return (
+    <>
+      <div className="zq-between">
+        <h4 className="zq-diagnosis-title"><Bot size={16} aria-hidden="true" /> Diagnosis</h4>
+        {provider && <span className={`badge ${byAi ? 'zq-badge-ai' : 'badge-offline'}`}>{provider}</span>}
+      </div>
+      {issue.auto_heal_throttled && (
+        <p className="zq-form-warning">
+          <AlertTriangle size={14} aria-hidden="true" /> Automatic fixes are paused for this pod: it kept crashing within 10 minutes. Somebody should look at it.
+        </p>
+      )}
+      {cause
+        ? <p><strong>Cause:</strong> {cause}</p>
+        : <p>{issue.message || 'No error message was reported for this pod.'}</p>}
+      {cause && affects && <p><strong>It affects:</strong> {affects}</p>}
+      <AiChecks checks={issue.ai_checks} />
+    </>
+  );
+}
+
+function IssueCard({ clusterId, issue, onFix, healing }) {
+  const silent = notAPod(issue);
+  const fix = classifyRemediationAction(issue);
+  const byAi = Boolean(issue.ai_provider) && !issue.ai_provider.startsWith(BUILT_IN);
+  const facts = silent ? [] : [
+    issue.namespace && `in ${issue.namespace}`,
+    count(issue.restart_count ?? 0, 'restart', 'restarts'),
+    issue.deployment_revision && `revision ${issue.deployment_revision}`,
+    issue.configmap_refs?.length > 0 && `uses ${issue.configmap_refs.join(', ')}`,
+  ].filter(Boolean);
+  return (
+    <li className="zq-issue-card">
+      <div className="zq-issue-head">
+        <div>
+          <StateBadge health={silent ? 'offline' : healthOf(issue)}>{issue.status}</StateBadge>
+          <h3>{silent ? 'ZELQORA gets no data from this cluster' : issue.pod_name}</h3>
+          {facts.length > 0 && <p className="zq-section-note">{facts.join(', ')}</p>}
+        </div>
+        {!silent && <FixButton issue={issue} onFix={onFix} disabled={healing} />}
+      </div>
+      <FixPlanNote plan={issue.fix_plan} proposal={issue.runbook_proposal} />
+      <RestartImpactNote impact={fix.automatic ? issue.restart_impact : null} />
+
+      {silent ? <CommandBlock label="the command" command={fixCommandFor(issue)} /> : (
+      <div className={`zq-diagnosis ${byAi ? 'zq-diagnosis--ai' : ''}`}>
+        <Diagnosis issue={issue} />
+        {issue.log_tail && (
+          <details className="zq-details-log">
+            <summary>Last log lines{issue.container_name ? ` of ${issue.container_name}` : ''}</summary>
+            <div className="zq-details-log-body">
+              {/* Reachable with the keyboard, because it scrolls. */}
+              <pre className="zq-log-pre" role="region" aria-label="Last log lines" tabIndex={0}>{issue.log_tail}</pre>
+            </div>
+          </details>
+        )}
+        {issue.recent_events?.length > 0 && (
+          <details className="zq-details-log">
+            <summary>Kubernetes events ({issue.recent_events.length})</summary>
+            <div className="zq-details-log-body">
+              <ul className="zq-ai-checks">{issue.recent_events.map((event, i) => <li key={i}>{event}</li>)}</ul>
+            </div>
+          </details>
+        )}
+        <PodObservability clusterId={clusterId} issue={issue} />
+        <CommandBlock label="the command" command={fixCommandFor(issue)} />
+      </div>
+      )}
+    </li>
+  );
+}
+
+/** The state of a pod the agent reports without a problem. */
+function podState(pod) {
+  if (pod.isWarning) return ['warning', 'Memory nearly full'];
+  const status = pod.status || 'Not known';
+  if (status !== 'Running') return ['offline', status === 'Succeeded' ? 'Finished' : status];
+  return String(pod.ready ?? '').startsWith('0/') ? ['warning', 'Running, not ready'] : ['healthy', 'Running'];
+}
+
+function PodRow({ pod, issue, onFix, healing }) {
+  const [health, label] = issue ? [healthOf(issue), issue.status] : podState(pod);
+  return (
+    <tr>
+      <td><strong>{pod.pod_name}</strong></td>
+      <td data-label="Namespace">{pod.namespace}</td>
+      <td data-label="State"><StateBadge health={health}>{label}</StateBadge></td>
+      <td data-label="Ready">{pod.ready ?? <span className="zq-inc-muted">Not reported</span>}</td>
+      <td data-label="Memory">{pod.memory_pct == null ? <span className="zq-inc-muted">Not measured</span> : `${pod.memory_pct}% of what it asks for`}</td>
+      <td data-label="Restarts">{pod.restart_count ?? 0}</td>
+      <td data-label="Look into it">
+        {issue && classifyRemediationAction(issue).automatic
+          ? <FixButton issue={issue} onFix={onFix} disabled={healing} small />
+          : <CopyButton label={`the command for ${pod.pod_name}`} value={describePod(pod)} text="kubectl describe" className="zq-btn-sm" />}
+      </td>
+    </tr>
+  );
 }
 
 export function ClusterIssuesTab({
@@ -30,492 +218,94 @@ export function ClusterIssuesTab({
   setWorkloadView,
   workloadSearch,
   setWorkloadSearch,
-  copiedCmd,
-  handleCopyCmd,
   handleSelfHeal,
+  healing = false,
 }) {
-  const [obsContextByPod, setObsContextByPod] = useState({});
   const clusterId = cluster.cluster_id || cluster.id;
-
-  const handleLoadPodObservabilityContext = async (issue) => {
-    if (!clusterId) return;
-    const ns = issue.namespace || 'default';
-    const pod = issue.pod_name || 'workload';
-    const key = `${ns}/${pod}`;
-    setObsContextByPod((prev) => ({ ...prev, [key]: { loading: true, data: null, error: null } }));
-    try {
-      const res = await apiFetch(
-        `/api/v1/clusters/${encodeURIComponent(clusterId)}/observability-context?pod_name=${encodeURIComponent(pod)}&namespace=${encodeURIComponent(ns)}`
-      );
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data.detail || `HTTP ${res.status}`);
-      }
-      setObsContextByPod((prev) => ({ ...prev, [key]: { loading: false, data, error: null } }));
-    } catch (err) {
-      setObsContextByPod((prev) => ({
-        ...prev,
-        [key]: { loading: false, data: null, error: err.message || 'Unable to query observability context.' },
-      }));
-    }
-  };
-  const failingWorkloads = (cluster.issues || []).map((issue) => ({
-    namespace: issue.namespace || 'default',
-    pod_name: issue.pod_name || 'workload',
-    ready: null, // not reported per pod for failing workloads; shown as "—" rather than guessed
-    status: issue.status || 'CrashLoopBackOff',
-    memory_pct: null,
-    restart_count: issue.restart_count ?? 0,
-    isCrash: true,
-    age: null,
-    issueRef: issue,
-  }));
-
-  const allWorkloads = [...failingWorkloads, ...(cluster.workloads || [])];
-  const filteredWorkloads = allWorkloads.filter((w) => {
-    if (!workloadSearch.trim()) return true;
-    const q = workloadSearch.toLowerCase();
-    return (
-      String(w.pod_name || '').toLowerCase().includes(q) ||
-      String(w.namespace || '').toLowerCase().includes(q) ||
-      String(w.status || '').toLowerCase().includes(q)
-    );
-  });
+  const issues = cluster.issues || [];
+  const failing = issues.filter((issue) => !notAPod(issue));
+  const all = [
+    ...failing.map((issue) => ({ issue, pod: { ...issue, namespace: issue.namespace || 'default', ready: null, memory_pct: null } })),
+    ...(cluster.workloads || []).map((pod) => ({ issue: null, pod })),
+  ];
+  const search = workloadSearch.trim();
+  const words = search.toLowerCase();
+  const shown = words
+    ? all.filter(({ pod }) => [pod.pod_name, pod.namespace, pod.status].some((text) => String(text || '').toLowerCase().includes(words)))
+    : all;
+  const missing = cluster.is_mock ? 0 : (cluster.total_pods || 0) - all.length;
 
   return (
     <div>
-      <div className="zq-toolbar">
-        <div className="zq-segmented">
-          <button
-            type="button"
-            onClick={() => setWorkloadView('failing')}
-            className={`zq-segmented-btn ${workloadView === 'failing' ? 'zq-segmented-btn--danger-active' : ''}`}
-          >
-            <AlertTriangle size={13} />
-            <span>Failing pods ({failingWorkloads.length})</span>
+      <div className="zq-dialog-bar">
+        <div className="zq-segmented" role="group" aria-label="Pods to show">
+          <button type="button" aria-pressed={workloadView === 'failing'} onClick={() => setWorkloadView('failing')}>
+            <AlertTriangle size={14} aria-hidden="true" />
+            <span>Failing pods ({failing.length})</span>
           </button>
-
-          <button
-            type="button"
-            onClick={() => setWorkloadView('all')}
-            className={`zq-segmented-btn ${workloadView === 'all' ? 'zq-segmented-btn--healthy-active' : ''}`}
-          >
-            <Layers size={13} />
-            <span>All workloads ({allWorkloads.length})</span>
+          <button type="button" aria-pressed={workloadView === 'all'} onClick={() => setWorkloadView('all')}>
+            <Layers size={14} aria-hidden="true" />
+            <span>All pods ({all.length})</span>
           </button>
         </div>
-
-        {workloadView === 'all' && (
-          <div className="zq-search-inline">
-            <Search size={14} color="var(--text-muted)" />
-            <input
-              type="text"
-              value={workloadSearch}
-              onChange={(e) => setWorkloadSearch(e.target.value)}
-              placeholder="Search pod or namespace..."
-              aria-label="Search workloads"
-            />
-          </div>
+        {workloadView === 'all' && all.length > 0 && (
+          <input
+            type="search"
+            className="form-input"
+            value={workloadSearch}
+            onChange={(e) => setWorkloadSearch(e.target.value)}
+            placeholder="Pod or namespace"
+            aria-label="Search the pods"
+          />
         )}
       </div>
 
-      {workloadView === 'failing' && (
-        <div>
-          {cluster.issues && cluster.issues.length > 0 ? (
-            <div className="zq-stack">
-              {cluster.issues.map((issue, idx) => {
-                const issueRemediation = classifyRemediationAction(issue);
-                const fixCmd = fixCommandFor(issue);
+      {workloadView === 'failing' && issues.length > 0 && (
+        <ul className="zq-issue-list">
+          {issues.map((issue, idx) => (
+            <IssueCard key={idx} clusterId={clusterId} issue={issue} onFix={handleSelfHeal} healing={healing} />
+          ))}
+        </ul>
+      )}
 
-                return (
-                  <div key={idx} className="zq-issue-card">
-                    <div className="zq-between-start" style={{ marginBottom: 'var(--space-3)' }}>
-                      <div>
-                        <span
-                          className="zq-row"
-                          style={{
-                            display: 'inline-flex',
-                            color: 'var(--status-critical)',
-                            fontWeight: 700,
-                            fontSize: 'var(--text-lg)',
-                          }}
-                        >
-                          <AlertTriangle size={18} />
-                          <span>{issue.status}</span>
-                        </span>
-                        <span style={{ marginLeft: '10px', color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>
-                          in namespace <em>{issue.namespace}</em> • Restarts: {issue.restart_count}
-                        </span>
-                        <div style={{ fontWeight: 600, color: 'var(--text-primary)', marginTop: 'var(--space-1)', fontSize: 'var(--text-base)', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                          <span>{issue.pod_name}</span>
-                          {issue.deployment_revision && (
-                            <span className="badge" style={{ fontSize: 'var(--text-2xs)', background: 'rgba(var(--rgb-cyan-500), 0.14)', border: '1px solid rgba(var(--rgb-cyan-500), 0.35)', color: 'var(--color-cyan-300)' }}>
-                              rev #{issue.deployment_revision}
-                            </span>
-                          )}
-                          {Array.isArray(issue.configmap_refs) && issue.configmap_refs.length > 0 && (
-                            <span className="badge" style={{ fontSize: 'var(--text-2xs)', background: 'rgba(var(--rgb-violet-500), 0.14)', border: '1px solid rgba(var(--rgb-violet-500), 0.35)', color: 'var(--color-violet-200)' }}>
-                              cm: {issue.configmap_refs.join(', ')}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        onClick={() => {
-                          if (confirmPlannedFix(issueRemediation.plan)) {
-                            handleSelfHeal(issue.pod_name, issue.namespace, issueRemediation.action);
-                          }
-                        }}
-                        disabled={!issueRemediation.automatic}
-                        style={{
-                          fontSize: 'var(--text-xs)',
-                        }}
-                        title={issueRemediation.description}
-                      >
-                        <Zap size={14} />
-                        <span>{issueRemediation.label}</span>
-                      </button>
-                    </div>
-                    <FixPlanNote plan={issue.fix_plan} proposal={issue.runbook_proposal} />
-                    <RestartImpactNote impact={issueRemediation.automatic ? issue.restart_impact : null} />
-
-                    <div className="zq-ai-box">
-                      <div className="zq-between" style={{ marginBottom: 'var(--space-2)' }}>
-                        <div className="zq-row" style={{ fontSize: 'var(--text-sm)', color: 'var(--color-cyan-400)', fontWeight: 600 }}>
-                          <Bot size={18} color="var(--accent-cyan)" />
-                          <span>Diagnosis</span>
-                        </div>
-                        {issue.ai_provider && (
-                          <span
-                            className="badge"
-                            style={{
-                              fontSize: 'var(--text-2xs)',
-                              background: 'rgba(var(--rgb-indigo-500), 0.2)',
-                              border: '1px solid rgba(var(--rgb-indigo-500), 0.4)',
-                              color: 'var(--color-indigo-300)',
-                            }}
-                          >
-                            {issue.ai_provider}
-                          </span>
-                        )}
-                      </div>
-
-                      {issue.auto_heal_throttled && (
-                        <div
-                          className="zq-row"
-                          style={{
-                            background: 'var(--status-warning-bg)',
-                            border: '1px solid var(--status-warning-border)',
-                            borderRadius: 'var(--radius-xs)',
-                            padding: '6px 10px',
-                            marginBottom: 'var(--space-2)',
-                            fontSize: 'var(--text-2xs)',
-                            color: 'var(--status-warning-fg)',
-                            fontWeight: 600,
-                          }}
-                        >
-                          <AlertTriangle size={13} color="var(--status-warning)" />
-                          <span>Automatic fixes are paused for this pod: it kept crashing within 10 minutes. Somebody should look at it.</span>
-                        </div>
-                      )}
-
-                      {/* An LLM diagnosis adds detail; the built-in one is the plan's problem, already shown above. */}
-                      {issue.root_cause && issue.root_cause !== issue.fix_plan?.problem ? (
-                        <div style={{ marginBottom: '10px', fontSize: 'var(--text-sm)', lineHeight: 1.45 }}>
-                          <div style={{ color: 'var(--color-slate-200)', marginBottom: 'var(--space-1)' }}>
-                            <strong style={{ color: 'var(--color-cyan-300)' }}>Root Cause:</strong> {issue.root_cause}
-                          </div>
-                          {issue.blast_radius && issue.blast_radius.length > 0 && (
-                            <div style={{ marginTop: 'var(--space-1)', fontSize: 'var(--text-xs)', color: 'var(--color-red-400)' }}>
-                              <strong>Blast Radius:</strong>{' '}
-                              {Array.isArray(issue.blast_radius) ? issue.blast_radius.join(', ') : issue.blast_radius}
-                            </div>
-                          )}
-                        </div>
-                      ) : (
-                        <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-primary)', marginBottom: '10px' }}>
-                          {issue.message || 'No error message was reported for this pod.'}
-                        </p>
-                      )}
-
-                      <AiChecks checks={issue.ai_checks} />
-
-                      {issue.log_tail && (
-                        <details className="zq-details-log">
-                          <summary style={{ color: 'var(--status-warning)' }}>
-                            Last log lines ({issue.container_name || 'container'})
-                          </summary>
-                          <div className="zq-details-log-body">
-                            <pre className="zq-log-pre">{issue.log_tail}</pre>
-                          </div>
-                        </details>
-                      )}
-
-                      {issue.recent_events && issue.recent_events.length > 0 && (
-                        <details className="zq-details-log">
-                          <summary style={{ color: 'var(--text-secondary)', fontWeight: 500 }}>
-                            Recent Pod Events ({issue.recent_events.length})
-                          </summary>
-                          <div className="zq-details-log-body">
-                            <ul style={{ margin: 0, paddingLeft: 'var(--space-4)', fontSize: 'var(--text-2xs)', color: 'var(--status-offline-fg)', lineHeight: 1.4 }}>
-                              {issue.recent_events.map((evt, eIdx) => (
-                                <li key={eIdx}>{evt}</li>
-                              ))}
-                            </ul>
-                          </div>
-                        </details>
-                      )}
-
-                      {(() => {
-                        const podKey = `${issue.namespace || 'default'}/${issue.pod_name || 'workload'}`;
-                        const obsState = obsContextByPod[podKey];
-                        return (
-                          <div style={{ marginBottom: '10px' }}>
-                            <div className="zq-between" style={{ marginBottom: obsState ? '8px' : 0 }}>
-                              <button
-                                type="button"
-                                className="btn btn-secondary"
-                                onClick={() => handleLoadPodObservabilityContext(issue)}
-                                disabled={obsState?.loading}
-                                style={{ padding: '4px 10px', fontSize: 'var(--text-2xs)' }}
-                              >
-                                {obsState?.loading ? <RefreshCw size={12} className="spin" /> : <Activity size={12} color="var(--accent-cyan)" />}
-                                <span>{obsState?.loading ? 'Loading…' : 'Metrics and logs from Prometheus and Loki'}</span>
-                              </button>
-                            </div>
-                            {obsState?.error && (
-                              <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--color-red-300)', background: 'rgba(var(--rgb-red-500), 0.1)', border: '1px solid rgba(var(--rgb-red-500), 0.3)', borderRadius: 'var(--radius-sm)', padding: '8px 10px' }}>
-                                {obsState.error}
-                              </div>
-                            )}
-                            {obsState?.data && (
-                              <div style={{ background: 'rgba(var(--rgb-black), 0.45)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm)', padding: '8px 10px', fontSize: 'var(--text-2xs)' }}>
-                                {!obsState.data.enabled ? (
-                                  <span className="zq-text-muted">
-                                    Prometheus / Loki enrichment is disabled for this organization. Configure endpoints in <strong>Settings → Prometheus &amp; Loki AI Diagnosis Context</strong>.
-                                  </span>
-                                ) : (
-                                  <div className="zq-stack-sm">
-                                    {obsState.data.prometheus && (
-                                      <div style={{ color: 'var(--color-cyan-300)', fontFamily: 'var(--font-mono)' }}>
-                                        <strong>Prometheus ({obsState.data.prometheus.window_minutes || 15}m):</strong>{' '}
-                                        {obsState.data.prometheus.ok
-                                          ? `CPU rate=${obsState.data.prometheus.cpu_cores_rate ?? 'n/a'} cores • WorkingSet=${obsState.data.prometheus.memory_working_set_mb ?? 'n/a'} MB • Restarts Δ=${obsState.data.prometheus.restarts_delta ?? 0}`
-                                          : (obsState.data.prometheus.error || 'No metric series returned')}
-                                      </div>
-                                    )}
-                                    {obsState.data.loki && (
-                                      <div>
-                                        <div style={{ color: 'var(--color-violet-300)', fontWeight: 600, marginBottom: '4px' }}>
-                                          Loki Historical Logs ({obsState.data.loki.line_count || 0} lines):
-                                        </div>
-                                        {Array.isArray(obsState.data.loki.lines) && obsState.data.loki.lines.length > 0 ? (
-                                          <pre className="zq-log-pre" style={{ color: 'var(--color-slate-200)' }}>
-                                            {obsState.data.loki.lines.join('\n')}
-                                          </pre>
-                                        ) : (
-                                          <span className="zq-text-muted">{obsState.data.loki.error || 'No matching LogQL streams.'}</span>
-                                        )}
-                                      </div>
-                                    )}
-                                  </div>
-                                )}
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })()}
-
-                      <div className="zq-code-row">
-                        <code>{fixCmd}</code>
-                        <button
-                          type="button"
-                          className="btn btn-secondary"
-                          onClick={() => handleCopyCmd(fixCmd, idx)}
-                          style={{ padding: '4px 10px', fontSize: 'var(--text-2xs)', flexShrink: 0 }}
-                        >
-                          {copiedCmd === idx ? <Check size={14} color="var(--status-healthy)" /> : <Copy size={14} />}
-                          <span>{copiedCmd === idx ? 'Copied!' : 'Copy command'}</span>
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="zq-healthy-empty">
-              <CheckCircle2 size={36} color="var(--status-healthy)" style={{ margin: '0 auto 10px' }} />
-              <p style={{ fontSize: 'var(--text-lg)', color: 'var(--status-healthy)', fontWeight: 600 }}>
-                No failing pods
-              </p>
-              <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', marginTop: 'var(--space-1)' }}>
-                The agent's last report shows no pod with a problem.
-              </p>
-              {allWorkloads.length > 0 && (
-                <button type="button" className="btn btn-secondary zq-healthy-more" onClick={() => setWorkloadView('all')}>
-                  <Layers size={14} />
-                  <span>Show all pods ({allWorkloads.length})</span>
-                </button>
-              )}
-            </div>
+      {workloadView === 'failing' && issues.length === 0 && (
+        <div className="zq-healthy-empty">
+          <CheckCircle2 size={32} aria-hidden="true" />
+          <strong>No failing pods</strong>
+          <p>The last report shows no pod with a problem.</p>
+          {all.length > 0 && (
+            <button type="button" className="btn btn-secondary" onClick={() => setWorkloadView('all')}>
+              <Layers size={14} aria-hidden="true" />
+              <span>Show all pods ({all.length})</span>
+            </button>
           )}
         </div>
       )}
 
-      {workloadView === 'all' && filteredWorkloads.length === 0 && (
+      {workloadView === 'all' && shown.length === 0 && (
         <p className="zq-empty-cell">
-          {allWorkloads.length > 0
-            ? `No pods match “${workloadSearch.trim()}”.`
+          {all.length > 0
+            ? `No pods match “${search}”.`
             : cluster.is_mock ? 'The demo data has no list of pods.' : 'The last report has no list of pods.'}
         </p>
       )}
 
-      {workloadView === 'all' && filteredWorkloads.length > 0 && (
-        <div className="zq-table-shell">
-          <table className="data-table" style={{ margin: 0 }}>
+      {workloadView === 'all' && shown.length > 0 && (
+        <>
+          {missing > 0 && (
+            <p className="zq-section-note">
+              The cluster has {count(cluster.total_pods, 'pod', 'pods')}. The agent lists every failing one and the first 50 of the others.
+            </p>
+          )}
+          <table className="data-table zq-stack-table zq-dialog-table" aria-label="Pods">
             <thead>
-              <tr>
-                <th>Namespace</th>
-                <th>Workload / Deployment</th>
-                <th>Ready</th>
-                <th>Status</th>
-                <th>Memory Usage</th>
-                <th>Restarts</th>
-                <th>Actions</th>
-              </tr>
+              <tr>{['Pod', 'Namespace', 'State', 'Ready', 'Memory', 'Restarts', 'Look into it'].map((title) => <th key={title}>{title}</th>)}</tr>
             </thead>
             <tbody>
-              {filteredWorkloads.map((w, idx) => (
-                <tr
-                  key={idx}
-                  style={{
-                    background: w.isCrash
-                      ? 'rgba(var(--rgb-red-500), 0.08)'
-                      : w.isWarning
-                        ? 'rgba(var(--rgb-amber-500), 0.08)'
-                        : 'transparent',
-                  }}
-                >
-                  <td style={{ fontSize: 'var(--text-xs)', color: 'var(--accent-cyan)', fontFamily: 'var(--font-mono)', fontWeight: 600 }}>
-                    {w.namespace}
-                  </td>
-                  <td style={{ fontWeight: 600, color: 'var(--text-primary)', fontSize: 'var(--text-sm)' }}>
-                    {w.pod_name}
-                    {w.isWarning && (
-                      <div className="zq-row" style={{ fontSize: 'var(--text-2xs)', color: 'var(--status-warning-fg)', marginTop: '2px', gap: '4px' }}>
-                        <AlertTriangle size={11} />
-                        <span>{w.warningMsg}</span>
-                      </div>
-                    )}
-                  </td>
-                  <td style={{ fontSize: 'var(--text-xs)', fontFamily: 'var(--font-mono)' }}>
-                    <span style={{ color: w.ready == null ? 'var(--text-muted)' : String(w.ready).startsWith('0') ? 'var(--status-critical)' : 'var(--status-healthy-fg)', fontWeight: 600 }}>
-                      {w.ready ?? '—'}
-                    </span>
-                  </td>
-                  <td>
-                    {w.isCrash ? (
-                      <span className="badge badge-critical" style={{ fontSize: 'var(--text-2xs)' }}>
-                        <span className="pulse-dot critical" aria-hidden="true" /> {w.status}
-                      </span>
-                    ) : w.isWarning ? (
-                      <span className="badge badge-warning" style={{ fontSize: 'var(--text-2xs)' }}>
-                        <span className="pulse-dot warning" aria-hidden="true" /> Pre-Crash Warning
-                      </span>
-                    ) : (
-                      <span className="badge badge-healthy" style={{ fontSize: 'var(--text-2xs)' }}>
-                        <span className="pulse-dot healthy" aria-hidden="true" /> Running
-                      </span>
-                    )}
-                  </td>
-                  <td>
-                    {w.memory_pct == null ? <span className="zq-text-muted">—</span> : (
-                    <div className="zq-row">
-                      <div style={{ width: '60px', height: '6px', background: 'rgba(var(--rgb-white), 0.1)', borderRadius: '3px', overflow: 'hidden' }}>
-                        <div
-                          style={{
-                            width: `${w.memory_pct}%`,
-                            height: '100%',
-                            background:
-                              w.memory_pct > 85
-                                ? 'var(--status-critical)'
-                                : w.memory_pct > 70
-                                  ? 'var(--status-warning)'
-                                  : 'var(--status-healthy)',
-                          }}
-                        />
-                      </div>
-                      <span
-                        style={{
-                          fontSize: 'var(--text-2xs)',
-                          fontFamily: 'var(--font-mono)',
-                          color: w.memory_pct > 85 ? 'var(--color-red-400)' : 'var(--text-muted)',
-                        }}
-                      >
-                        {w.memory_pct}%
-                      </span>
-                    </div>
-                    )}
-                  </td>
-                  <td
-                    style={{
-                      fontSize: 'var(--text-xs)',
-                      fontFamily: 'var(--font-mono)',
-                      color: w.restart_count > 0 ? 'var(--status-warning-fg)' : 'var(--text-muted)',
-                    }}
-                  >
-                    {w.restart_count}
-                  </td>
-                  <td>
-                    {w.isCrash ? (
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        onClick={() => handleSelfHeal(w.pod_name, w.namespace, 'restart')}
-                        style={{
-                          padding: '3px 8px',
-                          fontSize: 'var(--text-2xs)',
-                        }}
-                      >
-                        <Zap size={11} />
-                        <span>Heal</span>
-                      </button>
-                    ) : w.isWarning ? (
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        onClick={() =>
-                          handleCopyCmd(
-                            `kubectl set resources deployment/${inferDeploymentName(w.pod_name || 'workload')} -n ${w.namespace || 'default'} --limits=memory=2Gi`,
-                            idx
-                          )
-                        }
-                        style={{
-                          padding: '3px 8px',
-                          fontSize: 'var(--text-2xs)',
-                          borderColor: 'var(--status-warning)',
-                          color: 'var(--status-warning-fg)',
-                        }}
-                        title="Scale memory limit"
-                      >
-                        <PlusCircle size={11} />
-                        <span>Scale Limit</span>
-                      </button>
-                    ) : (
-                      <span className="zq-row" style={{ fontSize: 'var(--text-2xs)', color: 'var(--status-healthy-fg)', gap: '3px' }}>
-                        <Check size={12} />
-                        <span>Optimal</span>
-                      </span>
-                    )}
-                  </td>
-                </tr>
-              ))}
+              {shown.map(({ pod, issue }, idx) => <PodRow key={idx} pod={pod} issue={issue} onFix={handleSelfHeal} healing={healing} />)}
             </tbody>
           </table>
-        </div>
+        </>
       )}
     </div>
   );

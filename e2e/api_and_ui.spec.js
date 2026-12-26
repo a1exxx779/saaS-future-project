@@ -348,7 +348,7 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
     await modalHealBtn.click();
 
     // The result banner says the fix was sent (or is waiting for approval), not that it worked
-    await expect(page.getByText(/Fix sent to the agent|Fix waiting for approval|Latest fix/i).first()).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: /^(Fix sent to the agent|Fix waiting for approval)/ })).toBeVisible();
   });
 
   // ---------------------------------------------------------------------------

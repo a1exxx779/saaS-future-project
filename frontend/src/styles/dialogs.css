@@ -1,0 +1,563 @@
+/* The dialogs: a cluster, connecting one, the setup guide, the security checks and the terminal. */
+.zq-dialog-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  margin-top: 8px;
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+.zq-dialog-facts code {
+  overflow-wrap: anywhere;
+}
+
+/* What the dialog shows: the chosen one is violet, as everywhere. */
+.zq-dialog-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.zq-dialog-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 8px 14px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--text-secondary);
+  font: 600 var(--text-sm) var(--font-body);
+  cursor: pointer;
+}
+
+.zq-dialog-tabs button:hover {
+  color: var(--text-primary);
+}
+
+.zq-dialog-tabs button[aria-pressed="true"] {
+  border-bottom-color: var(--accent-purple);
+  background: var(--selected-soft);
+  color: var(--text-primary);
+}
+
+.zq-dialog-head {
+  margin-bottom: 14px;
+}
+
+.zq-dialog-head h3,
+.zq-stack > h3 {
+  font-size: var(--text-lg);
+}
+
+.zq-dialog-head h3 {
+  margin-bottom: 4px;
+}
+
+.zq-dialog-head > div {
+  flex: 1 1 320px;
+}
+
+.zq-dialog-box {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 16px;
+  padding: 14px;
+  border: 1px solid var(--border-color);
+  background: var(--surface-inset);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.zq-dialog-box h3 {
+  font-size: var(--text-base);
+  color: var(--text-primary);
+}
+
+.zq-dialog-secret {
+  display: grid;
+  gap: 10px;
+  margin-top: 16px;
+  padding: 14px;
+  border: 1px solid var(--accent);
+  font-size: var(--text-sm);
+}
+
+.zq-stack-lg > .zq-dialog-secret {
+  margin-top: 0;
+}
+
+.zq-dialog-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-color);
+}
+
+.zq-foot-end {
+  margin-left: auto;
+}
+
+.zq-pick[aria-pressed="true"] {
+  border-color: var(--accent-purple);
+  background: var(--selected-soft);
+}
+
+/* A command with its button: all of it can be read, on a phone too. */
+.zq-command {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-color);
+  background: var(--surface-code);
+}
+
+.zq-command pre {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 3px 0;
+  color: var(--text-code);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.zq-command .btn {
+  flex-shrink: 0;
+}
+
+.zq-dialog-table {
+  margin-top: 0;
+}
+
+.zq-dialog-table td {
+  overflow-wrap: anywhere;
+}
+
+.zq-dialog-table .badge {
+  padding: 2px 8px;
+  overflow-wrap: normal;
+  white-space: nowrap;
+}
+
+/* What came back from a fix or a diagnosis */
+.zq-banner svg {
+  flex-shrink: 0;
+}
+
+.zq-banner summary {
+  width: fit-content;
+  padding: 4px 0;
+  cursor: pointer;
+}
+
+.zq-banner > * + * {
+  margin-top: 10px;
+}
+
+.zq-banner--offline > * + *,
+.zq-banner--info > * + * {
+  margin-top: 0;
+}
+
+.zq-result-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.zq-result-head > div {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.zq-result-head h3 {
+  margin-bottom: 4px;
+  font-size: var(--text-base);
+}
+
+.zq-scan-results {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.zq-scan-results li {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-color);
+  background: var(--surface-inset);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+
+.zq-latest-fix {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 20px;
+  padding: 12px 16px;
+  border: 1px solid var(--border-color);
+  background: var(--surface-inset);
+  font-size: var(--text-xs);
+}
+
+.zq-latest-fix > div {
+  flex: 1 1 260px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.zq-latest-fix .zq-mono {
+  font-family: var(--font-mono);
+}
+
+/* The pods of a cluster */
+.zq-dialog-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.zq-dialog-bar .form-input {
+  flex: 0 1 240px;
+  padding: 7px 10px;
+}
+
+.zq-segmented {
+  display: flex;
+  flex-wrap: wrap;
+  border: 1px solid var(--border-strong);
+}
+
+.zq-segmented button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 6px 12px;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  font: 600 var(--text-xs) var(--font-body);
+  cursor: pointer;
+}
+
+.zq-segmented button[aria-pressed="true"] {
+  background: rgba(var(--rgb-violet-500), 0.24);
+  color: var(--text-primary);
+}
+
+.zq-issue-list {
+  display: grid;
+  gap: 14px;
+  padding: 0;
+  list-style: none;
+}
+
+.zq-issue-card {
+  min-width: 0;
+  padding: 18px;
+  border: 1px solid var(--border-color);
+  background: rgba(var(--rgb-ink-500), 0.6);
+}
+
+.zq-issue-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px 16px;
+  margin-bottom: 12px;
+}
+
+.zq-issue-head > div {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.zq-issue-head h3 {
+  margin: 8px 0 2px;
+  font-size: var(--text-lg);
+  overflow-wrap: anywhere;
+}
+
+.zq-diagnosis {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  margin-top: 12px;
+  padding: 14px;
+  border: 1px solid var(--border-color);
+  background: var(--surface-inset);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+/* Violet is for what an AI wrote. */
+.zq-diagnosis--ai {
+  border-color: var(--selected-line);
+  background: var(--selected-soft);
+}
+
+.zq-diagnosis > * {
+  min-width: 0;
+}
+
+.zq-diagnosis .zq-details-log {
+  margin: 0;
+}
+
+.zq-diagnosis-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-sm);
+}
+
+/* The AI's button is violet, like everything else it does. */
+.zq-btn-ai {
+  border-color: var(--selected-line);
+  background: var(--selected-soft);
+}
+
+.zq-badge-ai {
+  border: 1px solid var(--selected-line);
+  background: var(--selected-soft);
+  color: var(--color-violet-300);
+}
+
+.zq-pod-metrics {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  font-size: var(--text-xs);
+}
+
+.zq-pod-metrics > * {
+  max-width: 100%;
+}
+
+.zq-healthy-empty {
+  display: grid;
+  gap: 8px;
+  justify-items: center;
+  padding: 36px 20px;
+  border: 1px dashed var(--border-strong);
+  text-align: center;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.zq-healthy-empty strong {
+  font-size: var(--text-lg);
+  color: var(--text-primary);
+}
+
+.zq-healthy-empty > svg {
+  color: var(--status-healthy);
+}
+
+/* Setup guide */
+.zq-guide {
+  display: grid;
+  gap: 22px;
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
+.zq-guide section {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.zq-guide h3 {
+  font-size: var(--text-base);
+  color: var(--text-primary);
+}
+
+.zq-guide strong {
+  color: var(--text-primary);
+}
+
+.zq-guide code {
+  color: var(--text-code);
+  overflow-wrap: anywhere;
+}
+
+.zq-guide ul {
+  display: grid;
+  gap: 6px;
+  padding-left: 18px;
+}
+
+/* Security checks */
+.zq-score {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px 32px;
+  margin-bottom: 20px;
+  padding: 18px;
+  border: 1px solid var(--border-color);
+  background: var(--surface-inset);
+}
+
+.zq-score > p {
+  flex-basis: 100%;
+}
+
+.zq-score-value {
+  font: 600 var(--text-3xl)/1.2 var(--font-heading);
+  font-variant-numeric: tabular-nums;
+}
+
+.zq-score-value span {
+  margin-left: 10px;
+  font-size: var(--text-lg);
+  color: var(--text-secondary);
+}
+
+.zq-score dl {
+  display: flex;
+  gap: 28px;
+}
+
+.zq-score dt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+.zq-score dd {
+  font: 600 var(--text-xl) var(--font-heading);
+  font-variant-numeric: tabular-nums;
+}
+
+.zq-finding p {
+  margin-top: 4px;
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+.zq-finding code {
+  color: var(--text-code);
+}
+
+/* Terminal */
+.zq-terminal {
+  display: flex;
+  flex-direction: column;
+  height: min(620px, 90vh);
+  padding: 0;
+  overflow: hidden;
+  background: var(--color-ink-950); /* as the terminal paints itself */
+}
+
+.zq-terminal-head {
+  display: flex;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.zq-terminal-head h2 {
+  font-size: var(--text-lg);
+}
+
+.zq-terminal-head > [role="status"] {
+  margin-right: auto;
+}
+
+.zq-shell-commands .btn {
+  font-family: var(--font-mono);
+  font-weight: 500;
+}
+
+.zq-terminal-screen {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  padding: 12px 16px;
+  overflow: hidden;
+}
+
+.zq-terminal-screen > div {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+
+@media (max-width: 1023.98px) {
+  .zq-dialog-table td {
+    padding: 4px 0;
+  }
+}
+
+@media (max-width: 767.98px) {
+  .zq-command {
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .zq-dialog-tabs button {
+    padding: 8px 10px;
+  }
+
+  .zq-issue-card {
+    padding: 14px;
+  }
+
+  .zq-diagnosis {
+    padding: 12px;
+  }
+
+  .zq-dialog-bar .form-input {
+    flex-basis: 100%;
+  }
+
+  /* The state gets a row of its own, so the buttons stay beside the title. */
+  .zq-terminal-head {
+    flex-wrap: wrap;
+  }
+
+  .zq-terminal-head h2 {
+    margin-right: auto;
+  }
+
+  .zq-terminal-head > [role="status"] {
+    order: 1;
+    flex-basis: 100%;
+  }
+}
+
+.zq-fixplan + .zq-command {
+  margin-top: 12px;
+}

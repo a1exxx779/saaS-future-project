@@ -34,6 +34,7 @@ code,
 kbd,
 pre {
   font-family: var(--font-mono);
+  font-variant-ligatures: none; /* a command shows the characters to type */
 }
 
 /* Browsers give form controls a font of their own. */
@@ -363,6 +364,8 @@ input[type="radio"] {
 }
 
 .header-search-input {
+  margin: -4px 0; /* taller to tap, not taller to see */
+  padding: 4px 0;
   background: transparent;
   border: none;
   color: var(--text-primary);
@@ -772,9 +775,11 @@ input[type="radio"] {
   color: var(--text-muted);
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  min-height: 28px;
+  margin: -4px -8px -4px 0;
   cursor: pointer;
-  padding: 2px;
-  margin-left: 2px;
 }
 
 .header-logout-btn:hover {
@@ -1280,13 +1285,6 @@ input[type="radio"] {
   color: var(--text-secondary);
 }
 
-.zq-status-detail {
-  margin-top: 6px;
-  font-size: var(--text-xs);
-  color: var(--text-secondary);
-  line-height: 1.4;
-}
-
 /* Sign-in: the single sign-on choices */
 .zq-sso-actions {
   display: flex;
@@ -1354,17 +1352,85 @@ input[type="radio"] {
 
 .modal-header {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
+  gap: 12px;
   margin-bottom: 20px;
+}
+
+.modal-header > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.modal-header h2 {
+  font-size: var(--text-xl);
+  overflow-wrap: anywhere;
+}
+
+.modal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* A button that removes something. */
+.zq-btn-danger {
+  color: var(--color-red-300);
+}
+
+/* Buttons side by side, in a row of a table or under a form. */
+.zq-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* Names with their values. */
+.zq-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 14px 24px;
+  margin: 0;
+}
+
+.zq-facts dt {
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+.zq-facts dd {
+  margin: 2px 0 0;
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+/* The buttons get a row of their own under the title. */
+@media (max-width: 1023.98px) {
+  .modal-header {
+    flex-wrap: wrap;
+  }
+
+  .modal-actions {
+    order: 1;
+    flex-basis: 100%;
+  }
+}
+
+@media (max-width: 767.98px) {
+  .modal-content {
+    max-height: 100%;
+    padding: 18px;
+  }
 }
 
 .close-btn {
   background: transparent;
   border: none;
-  color: var(--text-muted);
+  color: var(--text-secondary);
   cursor: pointer;
-  padding: 4px;
+  display: inline-flex;
+  padding: 6px;
 }
 
 .close-btn:hover {
@@ -2276,9 +2342,18 @@ select optgroup {
 }
 
 .zq-btn-sm {
+  min-height: 26px;
   white-space: nowrap;
   padding: 4px 10px;
   font-size: var(--text-2xs);
+}
+
+/* A long name wraps in its button on a phone. */
+@media (max-width: 767.98px) {
+  .zq-btn-sm {
+    white-space: normal;
+    text-align: left;
+  }
 }
 
 .zq-inc-badges .badge {
@@ -2465,7 +2540,7 @@ select optgroup {
 }
 
 .zq-inc-more summary {
-  padding: 4px 0;
+  padding: 6px 0;
   color: var(--text-primary);
   cursor: pointer;
 }
@@ -2734,6 +2809,7 @@ select optgroup {
 }
 
 .zq-method summary {
+  padding: 4px 0;
   cursor: pointer;
   color: var(--text-primary);
 }
@@ -2844,7 +2920,9 @@ select optgroup {
   margin: 0 0 12px;
   padding: 12px;
   background: var(--surface-code);
-  font: var(--text-xs) / 1.6 var(--font-mono);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: 1.6;
   user-select: all;
 }
 
@@ -2908,9 +2986,68 @@ svg.lucide {
   margin-left: auto;
 }
 
-.zq-gitops-field--end .zq-branch-menu {
-  right: 0;
-  left: auto;
+.zq-gitops-field--end .zq-branch-trigger[aria-expanded="true"] {
+  border-color: var(--accent);
+}
+
+.zq-branch-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  width: 280px;
+  max-height: 340px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  box-shadow: 0 10px 30px rgba(var(--rgb-black), 0.7);
+  font-size: var(--text-xs);
+}
+
+.zq-branch-search {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border-color);
+  color: var(--text-secondary);
+}
+
+.zq-branch-search strong {
+  color: var(--text-primary);
+}
+
+.zq-branch-list {
+  overflow-y: auto;
+}
+
+.zq-branch-list > p {
+  padding: 14px 12px;
+  color: var(--text-secondary);
+}
+
+.zq-branch-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  cursor: pointer;
+}
+
+.zq-branch-option .zq-branch-name {
+  flex: 1;
+}
+
+.zq-branch-option svg {
+  flex-shrink: 0;
+}
+
+.zq-branch-option:hover {
+  background: var(--accent-soft);
+}
+
+.zq-branch-option[aria-current="true"] {
+  background: var(--selected-soft);
 }
 
 .zq-gitops-label {
@@ -3073,4 +3210,48 @@ svg.lucide {
   .zq-stack-table .zq-empty-cell {
     padding: var(--space-5) 0;
   }
+}
+
+/* Shown in place of what crashed. */
+.zq-crash {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  padding: 24px;
+  background: var(--bg-main);
+}
+
+.zq-crash-panel {
+  display: grid;
+  gap: 14px;
+  width: min(100%, 520px);
+  padding: 24px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-card);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.zq-crash-panel svg {
+  color: currentColor;
+}
+
+.zq-crash-panel h1 {
+  font-size: var(--text-xl);
+  color: var(--text-primary);
+}
+
+.zq-crash-panel pre {
+  max-height: 120px;
+  margin: 0;
+  padding: 10px 12px;
+  overflow-y: auto;
+  border: 1px solid var(--border-color);
+  background: var(--surface-code);
+  color: var(--text-code);
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }

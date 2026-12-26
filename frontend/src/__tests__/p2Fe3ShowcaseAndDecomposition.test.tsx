@@ -119,14 +119,13 @@ describe('P2-FE3 — /showcase route, decomposed ClusterDetailModal, and TypeScr
       expect(screen.getByRole('heading', { name: 'EKS Production' })).toBeInTheDocument();
     });
 
-    // Blast radius banner & decomposed ClusterIssuesTab content
-    expect(screen.getByText(/checkout-api-6d9f \(AFFECTED\)/i)).toBeInTheDocument();
-    expect(screen.getByText('checkout-api-6d9f')).toBeInTheDocument();
+    // The failing pod, named once
+    expect(screen.getByRole('heading', { name: 'checkout-api-6d9f' })).toBeInTheDocument();
     expect(screen.getByText(/Container exceeded 512Mi memory limit/i)).toBeInTheDocument();
 
     // Switch to all workloads inside ClusterIssuesTab
-    fireEvent.click(screen.getByRole('button', { name: /All workloads/i }));
-    expect(screen.getByLabelText('Search workloads')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /All pods/ }));
+    expect(screen.getByLabelText('Search the pods')).toBeInTheDocument();
 
     // Switch to Nodes tab
     fireEvent.click(screen.getByRole('button', { name: /Nodes \(2\)/i }));
@@ -200,8 +199,8 @@ describe('P2-FE3 — /showcase route, decomposed ClusterDetailModal, and TypeScr
       expect(screen.getByText('Rate limit exceeded on remediation')).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /All workloads/i }));
-    const search = screen.getByLabelText('Search workloads');
+    fireEvent.click(screen.getByRole('button', { name: /All pods/ }));
+    const search = screen.getByLabelText('Search the pods');
     fireEvent.change(search, { target: { value: 'payments' } });
     expect(screen.getByText('payments')).toBeInTheDocument();
   });

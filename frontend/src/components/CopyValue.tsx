@@ -1,16 +1,12 @@
 import { useState } from 'react';
 import { Check, Copy } from 'lucide-react';
+import { copyText } from '../utils/clipboard';
 
 /** Copies `value`. `label` says what it is to a screen reader; `text` is on the button until it is pressed. */
 export function CopyButton({ label, value, text = 'Copy', className }: { label: string; value: string; text?: string; className: string }) {
   const [result, setResult] = useState('');
   const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setResult('Copied');
-    } catch {
-      setResult('Couldn’t copy'); // refused by the browser
-    }
+    setResult((await copyText(value)) ? 'Copied' : 'Couldn’t copy');
     setTimeout(() => setResult(''), 1500);
   };
   return (

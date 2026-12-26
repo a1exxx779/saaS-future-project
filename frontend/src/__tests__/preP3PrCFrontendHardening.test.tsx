@@ -169,17 +169,13 @@ describe('Pre-P3 PR C Frontend Hardening & P2 UI Wiring', () => {
         fetchRemediationStatus={vi.fn()}
         healingResult={{ status: 'PENDING_APPROVAL', message: 'Action requires admin approval.' }}
         setHealingResult={vi.fn()}
-        copiedFix={false}
-        handleCopyFix={vi.fn()}
-        showRawStderr={false}
-        setShowRawStderr={vi.fn()}
         onNavigateApprovals={onNavigateApprovals}
       />
     );
 
     expect(screen.getByText('Fix waiting for approval')).toBeInTheDocument();
     expect(screen.queryByText(/Fix not sent/i)).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /Open Approvals Inbox/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open Approvals' }));
     expect(onNavigateApprovals).toHaveBeenCalledTimes(1);
 
     // ClusterQuickFix does not fake success on network failure or PENDING_APPROVAL
@@ -342,15 +338,12 @@ describe('Pre-P3 PR C Frontend Hardening & P2 UI Wiring', () => {
         setWorkloadView={vi.fn()}
         workloadSearch=""
         setWorkloadSearch={vi.fn()}
-        copiedCmd={null}
-        handleCopyCmd={vi.fn()}
         handleSelfHeal={vi.fn()}
       />
     );
-    expect(screen.getByText('rev #7')).toBeInTheDocument();
-    expect(screen.getByText('cm: worker-cfg')).toBeInTheDocument();
+    expect(screen.getByText('in prod, 3 restarts, revision 7, uses worker-cfg')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Metrics and logs from Prometheus and Loki/i }));
-    expect(await screen.findByText(/WorkingSet=512 MB/i)).toBeInTheDocument();
+    expect(await screen.findByText(/memory 512 MB/)).toBeInTheDocument();
     expect(screen.getByText(/ERROR OutOfMemory in worker/i)).toBeInTheDocument();
     uIssues();
 

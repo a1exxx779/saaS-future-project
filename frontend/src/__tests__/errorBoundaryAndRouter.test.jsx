@@ -27,12 +27,12 @@ describe('ErrorBoundary', () => {
     const onReset = vi.fn();
     render(<ErrorBoundary onReset={onReset}><Flaky /></ErrorBoundary>);
 
-    expect(screen.getByText('Fault Isolated by ZELQORA Guard')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'This page stopped working' })).toBeInTheDocument();
     expect(screen.getByText('Error: render exploded')).toBeInTheDocument();
     expect(console.error).toHaveBeenCalledWith('ZELQORA Caught Unhandled Component Error:', expect.any(Error), expect.anything());
 
     shouldThrow = false;
-    fireEvent.click(screen.getByRole('button', { name: /Recover Component/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(screen.getByText('Recovered content')).toBeInTheDocument();
     expect(onReset).toHaveBeenCalledTimes(1);
   });
@@ -50,7 +50,7 @@ describe('ErrorBoundary', () => {
     vi.spyOn(window, 'location', 'get').mockReturnValue({ ...window.location, reload });
     shouldThrow = true;
     render(<ErrorBoundary><Flaky /></ErrorBoundary>);
-    fireEvent.click(screen.getByRole('button', { name: /Reload Dashboard/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reload the page' }));
     expect(reload).toHaveBeenCalled();
   });
 

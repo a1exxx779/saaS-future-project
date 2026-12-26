@@ -22,8 +22,8 @@ describe('Add cluster: cloud provider', () => {
     fireEvent.click(choice('Demo Sandbox'));
     expect(choice('Demo Sandbox')).toHaveAttribute('aria-pressed', 'true');
     expect(choice('Outbound Agent')).toHaveAttribute('aria-pressed', 'false');
-    expect(screen.getByLabelText('Cluster Display Name')).toHaveValue(DEMO_CLUSTER.name);
-    fireEvent.change(screen.getByLabelText('Cluster Display Name'), { target: { value: 'My demo' } });
+    expect(screen.getByLabelText('Cluster name')).toHaveValue(DEMO_CLUSTER.name);
+    fireEvent.change(screen.getByLabelText('Cluster name'), { target: { value: 'My demo' } });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Launch Demo Cluster' })); });
     expect(onSubmit).toHaveBeenCalledWith({ ...DEMO_CLUSTER, name: 'My demo' });
   });

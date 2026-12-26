@@ -52,9 +52,6 @@ export interface ModalProps {
   maxWidth?: string | number;
   overlayClassName?: string;
   contentClassName?: string;
-  overlayStyle?: CSSProperties;
-  contentStyle?: CSSProperties;
-  headerStyle?: CSSProperties;
   closeOnBackdrop?: boolean;
   closeOnEscape?: boolean;
   showCloseButton?: boolean;
@@ -79,9 +76,6 @@ export default function Modal({
   maxWidth,
   overlayClassName = 'modal-overlay',
   contentClassName = 'modal-content',
-  overlayStyle,
-  contentStyle,
-  headerStyle,
   closeOnBackdrop = true,
   closeOnEscape = true,
   showCloseButton = true,
@@ -189,11 +183,9 @@ export default function Modal({
 
   if (!isOpen) return null;
 
-  const resolvedZIndex = Math.max(stackZIndex, Number(overlayStyle?.zIndex) || 0);
-  const mergedOverlayStyle: CSSProperties = { ...overlayStyle, zIndex: resolvedZIndex };
-  const mergedContentStyle = maxWidth
-    ? { maxWidth, ...contentStyle }
-    : contentStyle;
+  // Computed: the newest dialog on top, and the width asked for.
+  const overlayStyle: CSSProperties = { zIndex: stackZIndex };
+  const contentStyle: CSSProperties | undefined = maxWidth ? { maxWidth } : undefined;
 
   const closeButtonElement = showCloseButton && typeof onClose === 'function' ? (
     <button
@@ -228,7 +220,7 @@ export default function Modal({
   const modalTree = (
     <div
       className={overlayClassName}
-      style={mergedOverlayStyle}
+      style={overlayStyle}
       onMouseDown={handleBackdropMouseDown}
       onClick={handleBackdropClick}
       data-testid="modal-backdrop"
@@ -241,20 +233,14 @@ export default function Modal({
         aria-label={!resolvedTitleId ? ariaLabel : undefined}
         tabIndex={-1}
         className={contentClassName}
-        style={mergedContentStyle}
+        style={contentStyle}
         onClick={(e) => e.stopPropagation()}
       >
         {shouldRenderHeader && (
-          <div className="modal-header" style={headerStyle}>
+          <div className="modal-header">
             {headerContent || (title ? <h2 id={resolvedTitleId}>{title}</h2> : <span />)}
-            {headerActions ? (
-              <div className="zq-row">
-                {headerActions}
-                {closeButtonElement}
-              </div>
-            ) : (
-              closeButtonElement
-            )}
+            {headerActions && <div className="modal-actions">{headerActions}</div>}
+            {closeButtonElement}
           </div>
         )}
         {children}

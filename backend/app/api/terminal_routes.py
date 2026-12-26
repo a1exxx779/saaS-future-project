@@ -524,12 +524,14 @@ async def terminal_websocket_endpoint(
 
     await websocket.accept()
 
+    # Short lines and no box: a phone's terminal is about 35 characters wide.
     welcome_banner = (
-        "\r\n\x1b[38;2;139;92;246m╔══════════════════════════════════════════════════════════════════════════╗\x1b[0m\r\n"
-        "\x1b[38;2;139;92;246m║\x1b[0m  \x1b[1;38;2;6;182;212mZELQORA Fleet Console [xterm.js, simulated shell, no PTY] \x1b[0m              \x1b[38;2;139;92;246m║\x1b[0m\r\n"
-        "\x1b[38;2;139;92;246m║\x1b[0m  \x1b[38;2;167;243;208m• Snapshot-Backed Fleet Console (Read-Only Telemetry Stream)\x1b[0m            \x1b[38;2;139;92;246m║\x1b[0m\r\n"
-        "\x1b[38;2;139;92;246m║\x1b[0m  \x1b[38;2;148;163;184m• Press TAB for Autocomplete | Type 'help' for Fleet Commands\x1b[0m           \x1b[38;2;139;92;246m║\x1b[0m\r\n"
-        "\x1b[38;2;139;92;246m╚══════════════════════════════════════════════════════════════════════════╝\x1b[0m\r\n"
+        "\r\n\x1b[1;38;2;6;182;212mZELQORA Fleet Console\x1b[0m\r\n"
+        "\x1b[38;2;148;163;184mRead-only. Answers come from each\r\n"
+        "cluster's last report, not from a\r\n"
+        "shell in the cluster.\r\n"
+        "Tab completes a command, and help\r\n"
+        "lists them all.\x1b[0m\r\n"
     )
     prompt_str = "\r\n\x1b[38;2;192;132;252mzelqora@fleet-sre\x1b[0m:\x1b[38;2;6;182;212m/k8s\x1b[0m$ "
 
