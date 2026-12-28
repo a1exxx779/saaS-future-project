@@ -37,6 +37,7 @@ def _running(seconds):
 
 CRASHED = {"terminated": {"reason": "Error", "exitCode": 1}}
 BACK_OFF = {"waiting": {"reason": "CrashLoopBackOff", "message": "back-off 40s"}}
+DELETED = "2026-12-26T12:00:00Z"
 
 
 @pytest.fixture
@@ -101,12 +102,35 @@ def test_a_crash_loop_is_one_incident_until_the_pod_is_steady(scan, cluster):
     (_pod(name="web-1-c", uid="u3", state=_running(9000), restarts=0, crashed=False),),  # removed; another app runs
     (_pod(name="api-2-b", uid="u2", state=_running(5), restarts=0, crashed=False),),  # replaced by a fix or a new version
     (_pod(uid="u2", state=_running(5), restarts=0, crashed=False),),  # a StatefulSet's new pod has the old name
-    (_pod(state=_running(5), deletionTimestamp="2026-12-26T12:00:00Z"),),  # on its way out
+    (_pod(state=_running(5), deletionTimestamp=DELETED),),  # on its way out
+    (_pod(state=CRASHED, deletionTimestamp=DELETED),),
+    (_pod(state=BACK_OFF, deletionTimestamp=DELETED),),
 ])
 def test_a_pod_that_is_gone_or_replaced_resolves_at_once(scan, cluster, after):
     cluster.push(scan(_pod(state=CRASHED)))
     cluster.push(scan(*after))
     assert cluster.incidents() == [("api-1-a", "RESOLVED")]
+
+
+def test_a_restarted_app_has_no_second_incident_when_its_old_pod_ends(scan, cluster):
+    """Found by the real-cluster test: the old pod runs on for some seconds after the restart, then exits with an error."""
+    new = _pod(name="api-2-b", uid="u2", state=_running(5), restarts=0, crashed=False)
+    cluster.push(scan(_pod(state=CRASHED)))
+    for state in (_running(5), CRASHED):
+        cluster.push(scan(_pod(state=state, deletionTimestamp=DELETED), new))
+        assert cluster.incidents() == [("api-1-a", "RESOLVED")]
+
+
+@pytest.mark.parametrize("exit_code", [1, 137, 143])
+def test_a_healthy_pod_that_is_stopped_opens_nothing(scan, cluster, exit_code):
+    """An update stops the old pods. An app that doesn't stop in time is killed (137), which isn't out of memory."""
+    ended = {"terminated": {"reason": "Error", "exitCode": exit_code}}
+    report = scan(_pod(state=ended, restarts=0, crashed=False, deletionTimestamp=DELETED))
+    assert not report["issues"]
+    cluster.push(report)
+    assert cluster.incidents() == []
+    [issue] = scan(_pod(state=ended, restarts=0, crashed=False))["issues"]  # nobody deleted this one
+    assert issue["pod_name"] == "api-1-a"
 
 
 def test_an_error_that_was_no_crash_resolves_at_once(scan, cluster):

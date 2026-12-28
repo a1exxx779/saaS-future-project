@@ -263,9 +263,9 @@ users:
 """
 
 
-def _waiting_pod(name: str, reason: str) -> SimpleNamespace:
+def _waiting_pod(name: str, reason: str, deleted=None) -> SimpleNamespace:
     return SimpleNamespace(
-        metadata=SimpleNamespace(name=name, namespace=NS),
+        metadata=SimpleNamespace(name=name, namespace=NS, deletion_timestamp=deleted),
         spec=SimpleNamespace(node_name="node-1", containers=[]),
         status=SimpleNamespace(
             container_statuses=[
@@ -286,6 +286,7 @@ def test_a_pod_starting_up_is_not_an_issue_but_a_bad_image_name_is(tmp_path):
         _waiting_pod("api-6c8d7f9b4-start", "ContainerCreating"),
         _waiting_pod("api-6c8d7f9b4-badimg", "InvalidImageName"),
         _waiting_pod("api-6c8d7f9b4-config", "CreateContainerConfigError"),
+        _waiting_pod("api-6c8d7f9b4-going", "CrashLoopBackOff", deleted="2026-12-28T00:52:10Z"),
     ]
     with patch("kubernetes.config.load_kube_config"), patch("kubernetes.client.CoreV1Api") as core_cls, patch(
         "kubernetes.client.AppsV1Api"

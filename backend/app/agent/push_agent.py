@@ -26,7 +26,7 @@ import urllib.request
 from collections import Counter
 from datetime import datetime, timezone
 
-AGENT_VERSION = "1.18.0"
+AGENT_VERSION = "1.18.1"
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("zelqora-agent")
@@ -1095,7 +1095,9 @@ def collect_cluster_telemetry(cluster_name: str):
                 **owner,
             })
 
-        for cs in all_containers:
+        # A pod being deleted is stopped on purpose: its containers may exit with an error, or be killed (137, which would
+        # read as out of memory) when they don't stop in time. That is no failure, and no new one of a pod that crashed.
+        for cs in [] if metadata.get("deletionTimestamp") else all_containers:
             if (ns, pod_name) in seen_pods:
                 continue
             c_name = cs.get("name", "app")
