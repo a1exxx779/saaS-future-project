@@ -11,9 +11,11 @@ import {
 import CommandBlock from '../CommandBlock';
 import { describeAction, describeRemediationStatus, fixBadge, fixDetails } from '../../utils/remediationStatus';
 
-const UPGRADE_HINT =
-  "To update, run the Helm install command again with this release's chart (Setup guide, option A), " +
-  'or apply the current manifest again if you installed it with kubectl.';
+const HOW_TO_UPDATE = [
+  ['With Helm:', "run the Helm install command again with this release's chart. Keep the rbac.profile you use now: the command shown sets it to read-only."],
+  ['As a script (agent.py):', 'stop it with Ctrl+C and run its command again. It downloads the new version and asks for the agent token.'],
+  ['With kubectl:', 'apply the current manifest again.'],
+];
 
 /** Tells the user when the cluster's agent is older than this server expects (agent_update from the API). */
 export function AgentUpdateBanner({ update }) {
@@ -26,7 +28,10 @@ export function AgentUpdateBanner({ update }) {
           ? `This cluster's agent (v${update.current}) is out of date: it can't run fixes.`
           : `This cluster's agent (v${update.current}) is older than the current v${update.latest}.`}
       </strong>
-      <p>{UPGRADE_HINT}</p>
+      <p>To update it, use the way you installed it. The first two commands are in the Agent and token tab.</p>
+      <ul className="zq-banner__list">
+        {HOW_TO_UPDATE.map(([way, what]) => <li key={way}><strong>{way}</strong> {what}</li>)}
+      </ul>
       {update.missing?.length > 0 && (
         <details>
           <summary>What it can&apos;t do yet ({update.missing.length})</summary>

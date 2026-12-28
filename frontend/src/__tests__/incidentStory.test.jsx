@@ -142,6 +142,18 @@ describe('the fix', () => {
     expect(step('The fix').queryByRole('button')).toBeNull();
   });
 
+  it('that is still being measured is not called impossible', () => {
+    show(incident({ pod_report: { reported_at: ago(1), is_demo: false, out_of_date: false, issue: issue({ fix_plan: { ...issue().fix_plan, automatic: false, action: null, measuring: true } }) } }));
+    expect(step('The fix').getByText('No fix yet. ZELQORA is still measuring')).toBeInTheDocument();
+    expect(step('The fix').queryByText(/No safe automatic fix/)).toBeNull();
+    expect(step('The fix').queryByRole('button')).toBeNull();
+  });
+
+  it('a container the agent did not name is left out', () => {
+    show(incident({ pod_report: { reported_at: ago(1), is_demo: false, out_of_date: false, issue: issue({ container_name: null }) } }));
+    expect(screen.queryByText('Container')).toBeNull();
+  });
+
   it.each([['Approve', 'approve'], ['Reject', 'reject']])('that waits is decided here with "%s", once', async (button, path) => {
     show(incident({ fixes: [fix({ preview: { action: 'scale_memory', change: 'Raises the limit of web.', pods_replaced: 1 } })] }));
     expect(step('The fix').getByText('Raises the limit of web.')).toBeInTheDocument();

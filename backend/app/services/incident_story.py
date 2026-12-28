@@ -234,5 +234,5 @@ def _diagnosis(story: dict[str, Any]) -> str:
     answer += f"**What's wrong:** {plan['problem']}\n\n"
     if latest and latest["status"] in _ON_ITS_WAY:
         return f"{answer}**The fix** ({_name(latest['action_type'])}) {_ON_ITS_WAY[latest['status']]}."
-    label = "**Fix:**" if plan["automatic"] else "**No safe automatic fix.** What to do:"
+    label = "**Fix:**" if plan["automatic"] else "**No fix yet.**" if plan.get("measuring") else "**No safe automatic fix.** What to do:"
     return f"{answer}{label} {plan['fix']}\n\n```bash\n{plan['command']}\n```"

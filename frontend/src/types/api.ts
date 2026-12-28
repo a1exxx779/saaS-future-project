@@ -165,6 +165,8 @@ export interface FixPlan {
   rollback_to?: string | null;
   /** The size a volume is made bigger to ("15Gi"), or what a container asks for from now on ("web:cpu=100m"). */
   target_size?: string | null;
+  /** No fix yet, but there may be one in a few minutes: the agent is still measuring what the app uses. */
+  measuring?: boolean;
 }
 
 /** Expected effect of restarting a workload on its users (backend/app/services/restart_impact.py). */

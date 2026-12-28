@@ -21,6 +21,15 @@ describe('out-of-date agent notice', () => {
     expect(screen.getByText(/run the Helm install command again/)).toBeInTheDocument();
   });
 
+  it('says how to update each kind of install, and that the Helm command shown is read-only', () => {
+    render(<AgentUpdateBanner update={update()} />);
+    const ways = screen.getAllByRole('listitem').map((li) => li.textContent);
+    expect(ways).toHaveLength(3);
+    expect(ways[0]).toMatch(/^With Helm: .*Keep the rbac\.profile you use now/);
+    expect(ways[1]).toMatch(/^As a script \(agent\.py\): stop it with Ctrl\+C and run its command again/);
+    expect(ways[2]).toMatch(/^With kubectl: apply/);
+  });
+
   it('is a warning for an agent that verifies fixes but is not the latest', () => {
     render(<AgentUpdateBanner update={update({ missing: ['Memory is never raised above the largest node.'] })} />);
     expect(screen.getByRole('status')).toHaveClass('zq-banner--warning');

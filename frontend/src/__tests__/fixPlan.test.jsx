@@ -120,6 +120,13 @@ describe('self-heal button follows the backend plan', () => {
     expect(describeAction('lower_requests')).toBe('Lower a CPU or memory request');
   });
 
+  it('says that it is still measuring, with a button that does nothing yet', () => {
+    const measuring = plan({ kind: 'unschedulable', automatic: false, action: null, measuring: true, fix: 'ZELQORA is measuring.' });
+    render(<ClusterIssuesTab {...tabProps} handleSelfHeal={vi.fn()} cluster={{ cluster_id: 'c1', issues: [issue(measuring, { pod_name: 'big-1' })] }} />);
+    expect(screen.getByRole('button', { name: 'Still measuring' })).toBeDisabled();
+    expect(screen.getByRole('note', { name: 'Self-heal plan' })).toHaveTextContent('No fix yet: ZELQORA is measuring.');
+  });
+
   it('picks the first issue that has an automatic fix and never guesses without a plan', () => {
     const fixable = issue(plan());
     expect(firstFixableIssue([issue(PENDING_PLAN), fixable])).toBe(fixable);

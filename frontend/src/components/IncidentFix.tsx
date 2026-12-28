@@ -47,6 +47,7 @@ export default function IncidentFix({ incident, canAct, onChanged, triggerToast 
   const [latest, ...earlier] = incident.fixes;
   const planned = plannedFor(incident);
   const { automatic, action, label } = classifyRemediationAction(planned);
+  const manualTitle = planned?.fix_plan?.measuring ? 'No fix yet. ZELQORA is still measuring' : 'No safe automatic fix. What to do';
 
   const send = async (issue: PodIssue) => {
     if (!action || !confirmPlannedFix(issue.fix_plan)) return;
@@ -80,7 +81,7 @@ export default function IncidentFix({ incident, canAct, onChanged, triggerToast 
 
       {planned?.fix_plan && (
         <div className="zq-inc-fix">
-          <strong>{automatic ? (latest ? 'What ZELQORA would do next' : 'What ZELQORA would do') : 'No safe automatic fix. What to do'}</strong>
+          <strong>{automatic ? (latest ? 'What ZELQORA would do next' : 'What ZELQORA would do') : manualTitle}</strong>
           <p className="zq-inc-text">{planned.fix_plan.fix}</p>
           {planned.runbook_proposal && <p className="zq-inc-text">{proposalText(planned.runbook_proposal)}</p>}
           <code className="approval-review-code">{planned.fix_plan.command}</code>

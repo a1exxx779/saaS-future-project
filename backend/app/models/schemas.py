@@ -209,7 +209,8 @@ class PodIssue(BaseModel):
     namespace: str
     status: str  # "CrashLoopBackOff", "OOMKilled", "ImagePullBackOff", "Pending", "Error"
     restart_count: int = 0
-    container_name: Optional[str] = "main"
+    # None when the agent names none, as for a pod that no node can run.
+    container_name: Optional[str] = None
     image: Optional[str] = None
     deployment_revision: Optional[str] = None
     configmap_refs: Optional[list[str]] = None

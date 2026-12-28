@@ -73,6 +73,7 @@ export function classifyRemediationAction(
   if (!plan || !action || !STYLES[action]) {
     return {
       ...MANUAL,
+      ...(plan?.measuring && { label: 'Still measuring' }),
       action: null,
       automatic: false,
       description: plan?.fix || (issue ? 'No diagnosis for this issue yet.' : 'Nothing is failing.'),
