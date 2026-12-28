@@ -84,7 +84,7 @@ describe('sorting', () => {
   });
 
   it.each([
-    ['Cluster', 'big', 'small'], ['State', 'big', 'shop'], ['Problem', 'shop', 'node-10'], ['Failing pods', 'shop', 'new'],
+    ['Cluster', 'big', 'small'], ['State', 'big', 'shop'], ['Problem', 'shop', 'node-10'], ['Failing', 'shop', 'new'],
     ['Nodes ready', 'big', 'new'], ['Provider', 'big', 'node-10'], ['Last report', 'gone', 'node-2'],
   ])('sorts by %s', (title, first, last) => {
     show({ clusters: [...FLEET, cluster('big', { total_nodes: 9, ready_nodes: 9, provider: 'AKS' })] });

@@ -39,6 +39,7 @@ SUMMARY_LISTS = ("issues", "deployments")
 SILENT_AGENT_POD = ("zelqora-agent", "outbound-daemon")
 # Error text can be pages long, and the list repeats it for every cluster. The cluster's window shows it whole.
 _TEXT_MAX = 400
+_NOT_CHECKED_MAX = 10
 
 
 def overview_from_telemetry(
@@ -50,6 +51,9 @@ def overview_from_telemetry(
         for name, model in _REPORT_LISTS.items()
         if lists is None or name in lists
     }
+    if lists is None:
+        reasons = telemetry.get("not_checked")
+        read["not_checked"] = [_short(r) for r in reasons if isinstance(r, str)][:_NOT_CHECKED_MAX] if isinstance(reasons, list) else []
     return ClusterOverview(
         cluster_id=c.id,
         name=c.name,

@@ -12,6 +12,17 @@ from sqlalchemy import and_, or_
 
 from app.db.models import IncidentDB
 
+# The issues that aren't a failing pod's (agent 1.19.0+), and what kubectl calls the thing their `pod_name` names.
+NOT_PODS = {"JobFailed": "job", "CronJobFailed": "cronjob", "VolumeAlmostFull": "pvc"}
+
+
+_WORDS = {"JobFailed": "Job", "CronJobFailed": "Scheduled job", "VolumeAlmostFull": "Volume"}
+
+
+def what_fails(issue_type: Optional[str]) -> str:
+    """What an issue is about, as the start of a sentence: "Pod", or "Job", "Scheduled job" or "Volume"."""
+    return _WORDS.get(issue_type or "", "Pod")
+
 
 def namespace_of(namespace: Optional[str]) -> str:
     """The namespace an issue, incident or fix is in: "default" when none was recorded."""

@@ -159,7 +159,9 @@ def apply_diagnosis_to_issue(
         diag["root_cause"] = diag["root_cause"].replace('\\"', '"')
     plan = plan_fix(iss_dict, deployments or [])
     iss_dict["fix_plan"] = plan
-    iss_dict["root_cause"] = diag.get("root_cause") or plan["problem"]
+    # The built-in diagnosis is the plan's own problem, perhaps of an earlier report: how full a volume was, for example.
+    built_in = str(diag.get("ai_provider") or "").startswith("Built-in")
+    iss_dict["root_cause"] = plan["problem"] if built_in else diag.get("root_cause") or plan["problem"]
     iss_dict["action_type"] = plan["action"]
     iss_dict["suggested_action"] = plan["fix"]
     iss_dict["kubectl_fix_cmd"] = plan["command"]

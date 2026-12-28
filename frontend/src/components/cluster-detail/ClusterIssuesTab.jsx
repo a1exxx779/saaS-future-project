@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '../../api/client';
 import { CRITICAL_PODS, isSilentAgent } from '../../utils/attention';
+import { describeCommand, otherKind } from '../../utils/problemKind';
 import { classifyRemediationAction, confirmPlannedFix } from '../../utils/remediationClassifier';
 import { isMeasured } from '../../utils/usage';
 import { count } from '../../utils/words';
@@ -22,10 +23,8 @@ import StateBadge from '../StateBadge';
 
 const BUILT_IN = 'Built-in diagnosis';
 
-const describePod = (pod) => `kubectl describe pod ${pod.pod_name} -n ${pod.namespace || 'default'}`;
-
 /** The command for an issue: the backend plan's, or a describe to start from when there is no plan yet. */
-const fixCommandFor = (issue) => issue.kubectl_fix_cmd || issue.fix_plan?.command || describePod(issue);
+const fixCommandFor = (issue) => issue.kubectl_fix_cmd || issue.fix_plan?.command || describeCommand(issue);
 
 const healthOf = (issue) => (CRITICAL_PODS.includes(issue.status) ? 'critical' : 'warning');
 
@@ -127,7 +126,7 @@ function Diagnosis({ issue }) {
       )}
       {cause
         ? <p><strong>Cause:</strong> {cause}</p>
-        : <p>{issue.message || 'No error message was reported for this pod.'}</p>}
+        : <p>{issue.message || 'No error message was reported.'}</p>}
       {cause && affects && <p><strong>It affects:</strong> {affects}</p>}
       <AiChecks checks={issue.ai_checks} />
     </>
@@ -138,9 +137,11 @@ function IssueCard({ clusterId, issue, onFix, healing }) {
   const silent = notAPod(issue);
   const fix = classifyRemediationAction(issue);
   const byAi = Boolean(issue.ai_provider) && !issue.ai_provider.startsWith(BUILT_IN);
+  const kind = otherKind(issue.status);
   const facts = silent ? [] : [
+    kind,
     issue.namespace && `in ${issue.namespace}`,
-    count(issue.restart_count ?? 0, 'restart', 'restarts'),
+    !kind && count(issue.restart_count ?? 0, 'restart', 'restarts'),
     issue.deployment_revision && `revision ${issue.deployment_revision}`,
     issue.configmap_refs?.length > 0 && `uses ${issue.configmap_refs.join(', ')}`,
   ].filter(Boolean);
@@ -180,7 +181,7 @@ function IssueCard({ clusterId, issue, onFix, healing }) {
             </div>
           </details>
         )}
-        <PodObservability clusterId={clusterId} issue={issue} />
+        {!kind && <PodObservability clusterId={clusterId} issue={issue} />}
         <CommandBlock label="the command" command={fixCommandFor(issue)} />
       </div>
       )}
@@ -209,7 +210,7 @@ function PodRow({ pod, issue, onFix, healing }) {
       <td data-label="Look into it">
         {issue && classifyRemediationAction(issue).automatic
           ? <FixButton issue={issue} onFix={onFix} disabled={healing} small />
-          : <CopyButton label={`the command for ${pod.pod_name}`} value={describePod(pod)} text="kubectl describe" className="zq-btn-sm" />}
+          : <CopyButton label={`the command for ${pod.pod_name}`} value={describeCommand(pod)} text="kubectl describe" className="zq-btn-sm" />}
       </td>
     </tr>
   );
@@ -228,7 +229,7 @@ export function ClusterIssuesTab({
   const issues = cluster.issues || [];
   const failing = issues.filter((issue) => !notAPod(issue));
   const all = [
-    ...failing.map((issue) => ({ issue, pod: { ...issue, namespace: issue.namespace || 'default', ready: null, memory_pct: null } })),
+    ...failing.filter((issue) => !otherKind(issue.status)).map((issue) => ({ issue, pod: { ...issue, namespace: issue.namespace || 'default', ready: null, memory_pct: null } })),
     ...(cluster.workloads || []).map((pod) => ({ issue: null, pod })),
   ];
   const search = workloadSearch.trim();
@@ -236,6 +237,8 @@ export function ClusterIssuesTab({
   const shown = words
     ? all.filter(({ pod }) => [pod.pod_name, pod.namespace, pod.status].some((text) => String(text || '').toLowerCase().includes(words)))
     : all;
+  // A cluster that is silent or can't be reached says so itself: nothing in it is checked now.
+  const notChecked = failing.length === issues.length ? cluster.not_checked || [] : [];
   const missing = cluster.is_mock ? 0 : (cluster.total_pods || 0) - all.length;
 
   return (
@@ -244,7 +247,7 @@ export function ClusterIssuesTab({
         <div className="zq-segmented" role="group" aria-label="Pods to show">
           <button type="button" aria-pressed={workloadView === 'failing'} onClick={() => setWorkloadView('failing')}>
             <AlertTriangle size={14} aria-hidden="true" />
-            <span>Failing pods ({failing.length})</span>
+            <span>Failing ({failing.length})</span>
           </button>
           <button type="button" aria-pressed={workloadView === 'all'} onClick={() => setWorkloadView('all')}>
             <Layers size={14} aria-hidden="true" />
@@ -274,14 +277,21 @@ export function ClusterIssuesTab({
       {workloadView === 'failing' && issues.length === 0 && (
         <div className="zq-healthy-empty">
           <CheckCircle2 size={32} aria-hidden="true" />
-          <strong>No failing pods</strong>
-          <p>The last report shows no pod with a problem.</p>
+          <strong>Nothing is failing</strong>
+          <p>The last report shows no failing pod, no failed job and no volume that is almost full.</p>
           {all.length > 0 && (
             <button type="button" className="btn btn-secondary" onClick={() => setWorkloadView('all')}>
               <Layers size={14} aria-hidden="true" />
               <span>Show all pods ({all.length})</span>
             </button>
           )}
+        </div>
+      )}
+
+      {workloadView === 'failing' && notChecked.length > 0 && (
+        <div className="zq-not-checked">
+          <strong>Not checked in this cluster</strong>
+          <ul>{notChecked.map((reason) => <li key={reason}>{reason}</li>)}</ul>
         </div>
       )}
 

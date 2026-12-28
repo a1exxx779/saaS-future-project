@@ -497,6 +497,21 @@ def test_the_built_in_copilot_answers_about_the_incident_it_is_asked_about(ws, q
     assert "api-6d9f7c8b5" not in answer["content"]
 
 
+@pytest.mark.parametrize("name, status, more, commands", [
+    ("backup", "CronJobFailed", {"job": {"name": "backup-29"}}, ["kubectl describe cronjob backup -n shop", "kubectl logs job/backup-29 -n shop"]),
+    ("migrate", "JobFailed", {}, ["kubectl describe job migrate -n shop", "kubectl logs job/migrate -n shop"]),
+    ("data-db-0", "VolumeAlmostFull", {}, ["kubectl describe pvc data-db-0 -n shop"]),
+])
+def test_the_built_in_copilot_knows_what_isnt_a_pod(ws, name, status, more, commands):
+    inc = ws.incident(pod=name, issue_type=status)
+    _report(ws, {"pod_name": name, "namespace": "shop", "status": status, "message": "It failed.", "restart_count": 0, **more})
+    answer = _ask(inc, "How do I check it myself?").json()["content"]
+    assert [line for line in answer.splitlines() if line.startswith("kubectl")] == commands
+    assert "pod" not in answer
+    _report(ws)
+    assert "no longer lists this problem" in _ask(inc, "Why is it failing?").json()["content"]
+
+
 def test_the_built_in_copilot_proposes_no_second_fix_and_claims_no_failure_it_does_not_see(ws):
     inc = ws.incident(pod=POD)
     _report(ws, OOM, deployments=[WEB])

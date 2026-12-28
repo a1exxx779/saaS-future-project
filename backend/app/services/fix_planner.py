@@ -16,6 +16,8 @@ and the Deployment's revision and copy counts. When those don't settle it, the p
 
 from __future__ import annotations
 
+import json
+import math
 import re
 from typing import Any, Callable, Iterable, Optional
 
@@ -35,6 +37,8 @@ CANNOT_START = "cannot_start"
 STUCK_STARTING = "stuck_starting"
 UNSCHEDULABLE = "unschedulable"
 STUCK_TERMINATING = "stuck_terminating"
+JOB_FAILED = "job_failed"
+VOLUME_FULL = "volume_full"
 NODE_LOST = "node_lost"
 CLUSTER_UNREACHABLE = "cluster_unreachable"
 AGENT_REQUIRED = "agent_required"
@@ -220,6 +224,12 @@ def plan_fix(issue: dict, deployments: Iterable[Any] = ()) -> dict[str, Any]:
             "Check that the agent pod is running and can reach ZELQORA.",
             "kubectl get pods -n zelqora-system",
         )
+
+    # Not pods, but reported like them (agent 1.19.0+): `pod_name` is the job, the CronJob or the storage claim.
+    if status in ("jobfailed", "cronjobfailed"):
+        return _job_plan(issue, pod, ns, scheduled=status == "cronjobfailed")
+    if status == "volumealmostfull":
+        return _volume_plan(issue, pod, ns)
 
     # Stuck deleting. Clearing finalizers skips the cleanup they guard (often storage), so it needs a person's OK.
     if status == "terminating" or "finalizer" in all_text:
@@ -452,6 +462,80 @@ def _bad_config_plan(message: str, c_label: str, describe: str, undo: Optional[C
     )
 
 
+def _facts(issue: dict, name: str) -> dict:
+    """What the agent says about the job or the volume. The report isn't checked beyond its form, so neither is this."""
+    facts = issue.get(name)
+    return facts if isinstance(facts, dict) else {}
+
+
+def _safe_names(*names: Any) -> bool:
+    """Whether these can go into a command somebody will copy: only real Kubernetes names."""
+    return all(isinstance(n, str) and _K8S_NAME.fullmatch(n) for n in names)
+
+
+def _job_plan(issue: dict, name: str, ns: str, *, scheduled: bool) -> dict[str, Any]:
+    facts = _facts(issue, "job")
+    run = facts.get("name") or (None if scheduled else name)
+    cause = "Look in its log for the cause."
+    if "oomkilled" in _text(issue.get("last_reason")):
+        cause = "It ran out of memory: raise the memory limit in its definition."
+    if facts.get("still_trying"):
+        fix = f"{cause} Kubernetes tries it again by itself until it reaches the job's limit."
+    elif scheduled:
+        fix = f"{cause} It runs again at its next scheduled time, and this closes when a run succeeds."
+    elif facts.get("helm_hook"):
+        fix = f"{cause} It belongs to a Helm release: once the cause is fixed, run the helm upgrade again."
+    else:
+        fix = (
+            f"{cause} Kubernetes doesn't run a failed job again: once the cause is fixed, delete the job and create it again, "
+            "if it is safe to run twice."
+        )
+    command = f"kubectl get {'cronjobs' if scheduled else 'jobs'}"
+    if _safe_names(ns):
+        command = f"{command} -n {ns}"
+        if _safe_names(run):
+            command = f"kubectl logs job/{run} -n {ns}" if issue.get("log_tail") else f"kubectl describe job {run} -n {ns}"
+    message = str(issue.get("message") or "").strip()
+    return _plan(JOB_FAILED, f"{'Scheduled job' if scheduled else 'Job'} {name} failed. {message}".strip(), fix, command)
+
+
+def bigger_volume(size: Any) -> Optional[str]:
+    """The size to suggest for a volume of `size` ("10Gi"): half as much again, at least 1 GiB more, in whole GiB."""
+    from app.agent.push_agent import parse_k8s_memory_mb
+
+    gib = parse_k8s_memory_mb(size) / 1024 if isinstance(size, str) else 0
+    return f"{math.ceil(max(gib * 1.5, gib + 1))}Gi" if 0 < gib < 1024 * 1024 else None
+
+
+def _volume_plan(issue: dict, name: str, ns: str) -> dict[str, Any]:
+    facts = _facts(issue, "volume")
+    storage_class = facts.get("storage_class")
+    of_class = f"storage class '{storage_class}'" if _safe_names(storage_class) else "its storage class"
+    size, bigger = facts.get("size"), bigger_volume(facts.get("size"))
+    command = f"kubectl describe pvc {name} -n {ns}" if _safe_names(name, ns) else "kubectl get pvc -A"
+    if facts.get("shared") is True:
+        fix = (
+            "Free space on the disk behind it, or move the data to a volume of its own. Making the claim bigger doesn't add space, "
+            "because the disk is shared."
+        )
+    elif facts.get("expandable") is True and bigger:
+        fix = (
+            f"Make it bigger, for example from {size} to {bigger} ({of_class} allows it), or free space in it. A volume can't be made "
+            "smaller again. If a Helm chart or a Git repository sets its size, change it there too."
+        )
+        if _safe_names(name, ns):
+            patch = json.dumps({"spec": {"resources": {"requests": {"storage": bigger}}}}, separators=(",", ":"))
+            command = f"kubectl patch pvc {name} -n {ns} -p '{patch}'"
+    elif facts.get("expandable") is False:
+        fix = f"Free space in it, or move the data to a bigger volume: {of_class} doesn't allow making volumes bigger."
+    else:
+        fix = "Free space in it, or make it bigger if its storage class allows that. A volume can't be made smaller again."
+    message = str(issue.get("message") or "").strip()
+    return _plan(
+        VOLUME_FULL, f"Volume {name} is almost full. {message} When it is full, apps that write to it fail.".replace("  ", " "), fix, command,
+    )
+
+
 def _not_a_deployment(pod: str, ns: str, describe: str, what: str) -> dict[str, Any]:
     return _plan(
         NOT_A_DEPLOYMENT,
@@ -477,12 +561,15 @@ _FAILURE_FAMILIES = {
     "NotReady": "not_ready",
     "Pending": "pending",
     "Terminating": "terminating",
+    "JobFailed": "job",
+    "CronJobFailed": "job",
+    "VolumeAlmostFull": "disk",
 }
 
 
 def failure_family(status: Optional[str]) -> str:
-    """The kind of failure an issue status is: image, config, starting, not_ready, pending, terminating, or
-    crash (anything else)."""
+    """The kind of failure an issue status is: image, config, starting, not_ready, pending, terminating, job, disk,
+    or crash (anything else)."""
     return _FAILURE_FAMILIES.get(status or "", "crash")
 
 

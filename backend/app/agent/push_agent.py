@@ -16,6 +16,7 @@ import logging
 import os
 import re
 import shutil
+import ssl
 import subprocess
 import sys
 import threading
@@ -24,9 +25,10 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
-AGENT_VERSION = "1.18.1"
+AGENT_VERSION = "1.19.0"
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("zelqora-agent")
@@ -280,8 +282,21 @@ def fetch_pod_metrics() -> dict[tuple[str, str], tuple[float, float]]:
     return metrics
 
 
-def collect_pvc_claims(pods_list: list | None = None) -> list[dict]:
-    """Collects PersistentVolumeClaims and flags Pending, Lost, or unmounted/orphaned PVCs."""
+def list_claims() -> list[dict] | None:
+    """The cluster's storage claims as Kubernetes describes them; None when they can't be listed."""
+    try:
+        res = subprocess.run(
+            ["kubectl", "get", "pvc", "-A", "-o", "json"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=10,
+        )
+        items = json.loads(res.stdout).get("items") if res.returncode == 0 and res.stdout.strip() else None
+        return [i for i in items if isinstance(i, dict) and (i.get("metadata") or {}).get("name")] if isinstance(items, list) else None
+    except Exception as exc:
+        logger.debug("PVC collection skipped: %s", exc)
+        return None
+
+
+def collect_pvc_claims(pods_list: list | None = None, claims: list[dict] | None = None) -> list[dict]:
+    """Collects PersistentVolumeClaims and flags Pending, Lost, or unmounted/orphaned PVCs. Lists them unless given."""
     mounted_claims: set[tuple[str, str]] = set()
     for p in pods_list or []:
         if not isinstance(p, dict):
@@ -294,17 +309,7 @@ def collect_pvc_claims(pods_list: list | None = None) -> list[dict]:
 
     pvcs_out: list[dict] = []
     try:
-        res = subprocess.run(
-            ["kubectl", "get", "pvc", "-A", "-o", "json"],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            timeout=3.5,
-        )
-        if res.returncode != 0 or not res.stdout.strip():
-            return []
-        data = json.loads(res.stdout)
-        for item in data.get("items", []) or []:
+        for item in (list_claims() if claims is None else claims) or []:
             meta = item.get("metadata") or {}
             spec = item.get("spec") or {}
             status = item.get("status") or {}
@@ -859,6 +864,454 @@ def still_unsteady(pod: dict, reported: tuple[str, dict] | None) -> dict | None:
     return None
 
 
+# --- Failed jobs (agent 1.19.0) ---------------------------------------------------------------------------------------
+# Kubernetes tries a failing job again by itself (7 attempts, about 10 minutes, unless the job says otherwise). One failed
+# attempt is no failure of the job; several are reported while it still tries, so nobody waits for it to give up.
+JOB_ATTEMPTS_REPORTED = 3
+# A failed job stays in the cluster until somebody deletes it: after this long it is history, not a problem. A CronJob's
+# failed run is reported until a later run succeeds, however long that takes.
+FAILED_JOB_SECONDS = 7 * 24 * 3600
+MAX_JOB_ISSUES = 100
+# Jobs whose log and events are read in one scan: two kubectl calls each. Those of a job that gave up are read once.
+MAX_JOB_DETAILS = 10
+# What the last scan that could list them saw: a list that fails once must not look like every job works again.
+_LAST_JOBS: dict[str, object] = {"jobs": None, "cron": {}}
+_JOB_DETAILS: dict[str, dict] = {}
+
+
+def _slim_job(item: dict) -> dict:
+    """What the agent uses of a Job; the rest is dropped, since a cluster can keep thousands."""
+    meta, spec, status = item.get("metadata") or {}, item.get("spec") or {}, item.get("status") or {}
+    ended = {c.get("type"): c for c in status.get("conditions") or [] if c.get("status") == "True"}
+    failed, complete = ended.get("Failed"), ended.get("Complete")
+    template = ((spec.get("template") or {}).get("spec") or {}).get("containers") or []
+    return {
+        "name": str(meta.get("name") or ""),
+        "namespace": str(meta.get("namespace") or "default"),
+        "uid": str(meta.get("uid") or ""),
+        "created": str(meta.get("creationTimestamp") or ""),
+        "cron": next((str(ref.get("name")) for ref in meta.get("ownerReferences") or [] if ref.get("kind") == "CronJob"), ""),
+        "helm_hook": "helm.sh/hook" in (meta.get("annotations") or {}),
+        "deleted": bool(meta.get("deletionTimestamp")),
+        "result": "failed" if failed else "complete" if complete else "",
+        "ended": str((failed or {}).get("lastTransitionTime") or status.get("completionTime") or ""),
+        "reason": str((failed or {}).get("reason") or ""),
+        "message": str((failed or {}).get("message") or ""),
+        "attempts": int(status.get("failed") or 0),
+        "image": str((template[0] or {}).get("image") or "") if template else "",
+    }
+
+
+def read_jobs() -> tuple[list[dict] | None, dict[tuple[str, str], str], str]:
+    """The cluster's jobs, when each CronJob last succeeded, and why jobs can't be checked ("" when they can).
+
+    When kubectl fails, those of the last scan; None when the agent may not list them (a Helm release from before 1.19)."""
+    try:
+        jobs = [_slim_job(item) for item in run_kubectl_json(["get", "jobs", "-A"])["items"]]
+        cron = {
+            (str((c.get("metadata") or {}).get("namespace") or "default"), str((c.get("metadata") or {}).get("name") or "")):
+                str((c.get("status") or {}).get("lastSuccessfulTime") or "")
+            for c in run_kubectl_json(["get", "cronjobs", "-A"])["items"]
+        }
+    except ClusterUnreadable as exc:
+        if "forbidden" in str(exc).lower():
+            _LAST_JOBS.update(jobs=None, cron={})
+            return None, {}, (
+                "Failed jobs: the agent isn't allowed to read jobs. Upgrade its Helm release to this version's chart, or let its "
+                "service account list jobs and cronjobs."
+            )
+        logger.warning("%s. Jobs are reported as the last scan saw them.", exc)
+    else:
+        _LAST_JOBS.update(jobs=jobs, cron=cron)
+    return _LAST_JOBS["jobs"], _LAST_JOBS["cron"], ""  # type: ignore[return-value]
+
+
+def _still_trying(job: dict) -> bool:
+    return not job["result"] and not job["deleted"] and job["attempts"] >= JOB_ATTEMPTS_REPORTED
+
+
+def failing_jobs(jobs: list[dict], cron: dict[tuple[str, str], str]) -> list[tuple[dict, int]]:
+    """The jobs to report, each with how many runs in a row failed: a CronJob's last run, if it failed, and other jobs that
+    failed in the last FAILED_JOB_SECONDS or keep failing."""
+    found: list[tuple[dict, int]] = []
+    runs: dict[tuple[str, str], list[dict]] = {}
+    for job in jobs:
+        if job["cron"]:
+            runs.setdefault((job["namespace"], job["cron"]), []).append(job)
+        elif _still_trying(job) or (
+            job["result"] == "failed" and not job["deleted"] and _seconds_since(job["ended"]) < FAILED_JOB_SECONDS
+        ):
+            found.append((job, 1))
+    for key, own in runs.items():
+        ended = sorted((j for j in own if j["result"]), key=lambda j: j["created"], reverse=True)
+        failed = next((n for n, j in enumerate(ended) if j["result"] != "failed"), len(ended))
+        trying = next((j for j in sorted(own, key=lambda j: j["created"], reverse=True) if _still_trying(j)), None)
+        # A CronJob can be told to keep no successful runs: only its own status then says that a later one worked.
+        if failed and not cron.get(key, "") > ended[0]["ended"]:
+            found.append((ended[0], failed))
+        elif trying:
+            found.append((trying, 1))
+    return found
+
+
+def _attempt_of(job: dict, pods: list[dict]) -> tuple[str, str, dict]:
+    """(pod, container, how it ended) of the job's last failed attempt; empty when Kubernetes has deleted its pods."""
+    for pod in sorted(pods, key=lambda p: str((p.get("metadata") or {}).get("creationTimestamp") or ""), reverse=True):
+        status = pod.get("status") or {}
+        for cs in (status.get("initContainerStatuses") or []) + (status.get("containerStatuses") or []):
+            for state in (cs.get("state") or {}, cs.get("lastState") or {}):
+                term = state.get("terminated") or {}
+                if term.get("exitCode") not in (0, None):
+                    return str((pod.get("metadata") or {}).get("name") or ""), str(cs.get("name") or ""), term
+    return "", "", {}
+
+
+def _job_message(job: dict, runs: int, term: dict) -> str:
+    tried = "once" if job["attempts"] == 1 else f"{job['attempts']} times"
+    if not job["result"]:
+        what = f"It has failed {tried} so far, and Kubernetes is still trying again."
+    elif job["reason"] == "BackoffLimitExceeded":
+        what = f"Kubernetes tried it {tried} and gave up." if job["attempts"] else "Kubernetes tried it as often as the job allows and gave up."
+    elif job["reason"] == "DeadlineExceeded":
+        what = "It ran longer than its time limit, so Kubernetes stopped it."
+    else:
+        what = job["message"] or "Kubernetes gave up on it."
+    if job["cron"]:
+        what = (f"Its last {runs} runs failed, the last one is {job['name']}. " if runs > 1 else f"The run is {job['name']}. ") + what
+    if not term:
+        return what
+    # A program that isn't in the image, for example: only Kubernetes' own message says so.
+    said = f": {term['message']}" if term.get("reason") in _START_ERRORS and term.get("message") else ""
+    return f"{what} The last attempt ended with {_exit_label(term)}{said}."
+
+
+def collect_job_issues(jobs: list[dict], cron: dict[tuple[str, str], str], pods: list[dict]) -> list[dict]:
+    """One issue for each failing job. A CronJob's is named after the CronJob: each of its runs is a new job."""
+    found = sorted(failing_jobs(jobs, cron), key=lambda f: f[0]["created"], reverse=True)[:MAX_JOB_ISSUES]
+    wanted = {(job["namespace"], job["name"]): [] for job, _runs in found}
+    for pod in pods:
+        meta = pod.get("metadata") or {}
+        owner = _pod_owner(meta)
+        if owner["owner_kind"] == "Job":
+            wanted.get((meta.get("namespace", "default"), owner["owner_name"]), []).append(pod)
+    issues = []
+    reads = 0
+    for job, runs in found:
+        name, ns, uid = job["name"], job["namespace"], job["uid"]
+        details = _JOB_DETAILS.get(uid)
+        if details is None:
+            pod_name, container, term = _attempt_of(job, wanted[(ns, name)])
+            details = {"container": container, "term": term, "log": "", "events": []}
+            if reads < MAX_JOB_DETAILS:
+                reads += 1
+                details["events"] = fetch_pod_events(name, ns, limit=4)
+                if pod_name:
+                    details["log"] = fetch_pod_logs(pod_name, ns, container or None, lines=35, previous=False)
+                if job["result"]:  # it has ended: neither changes any more
+                    _JOB_DETAILS[uid] = details
+        term = details["term"]
+        issues.append({
+            "pod_name": job["cron"] or name,
+            "namespace": ns,
+            "status": "CronJobFailed" if job["cron"] else "JobFailed",
+            "restart_count": 0,
+            "container_name": details["container"] or None,
+            "image": job["image"] or None,
+            "message": _job_message(job, runs, term),
+            "last_reason": _exit_label(term) if term else job["reason"] or None,
+            "log_tail": details["log"] or None,
+            "recent_events": details["events"] or None,
+            "owner_kind": "CronJob" if job["cron"] else "Job",
+            "owner_name": job["cron"] or name,
+            "job": {"name": name, "still_trying": not job["result"], "helm_hook": job["helm_hook"]},
+        })
+    reported = {job["uid"] for job, _runs in found}
+    for uid in [u for u in _JOB_DETAILS if u not in reported]:
+        del _JOB_DETAILS[uid]
+    return issues
+
+
+# --- Volumes that are almost full (agent 1.19.0) ----------------------------------------------------------------------
+# Only the kubelet of the node that mounts a volume knows how full it is. In the cluster the agent asks it directly, with
+# the permission `nodes/stats`, which reads usage figures and nothing else. The other way, through the API server, needs
+# `nodes/proxy`: that also lets its holder run commands in every container of the node, so the chart doesn't ask for it.
+VOLUME_FULL_PERCENT = 90
+# A volume reported as almost full stays so until it is this much below the limit, or it would come and go.
+_VOLUME_CLEAR_MARGIN = 5
+# A kubelet measures its volumes once a minute.
+DISK_USAGE_INTERVAL = 60
+_KUBELET_PORT = 10250
+_KUBELET_TIMEOUT = 5
+_KUBELET_MAX_BYTES = 20 * 1024 * 1024
+_KUBELETS_AT_ONCE = 4
+# Nodes are asked in turns: a scan starts no new request after this long, and the next scan goes on. A node that doesn't
+# answer (a firewall, for example) is left alone for a while. Otherwise a large cluster would report too late.
+_KUBELETS_SECONDS = 5
+_KUBELET_RETRY_SECONDS = 900
+# A volume mounted just now has no figures yet.
+_VOLUME_SETTLE_SECONDS = 300
+_SERVICE_ACCOUNT = "/var/run/secrets/kubernetes.io/serviceaccount"
+# usage: the last figures by (namespace, claim). One that can't be measured again keeps them, so a node that doesn't answer
+# once doesn't close an incident. nodes: name -> (when it was asked, what went wrong).
+_VOLUMES: dict = {"usage": {}, "full": set(), "classes": {}, "nodes": {}}
+
+
+class KubeletUnreadable(RuntimeError):
+    """A node's kubelet didn't give its figures. The text is one of: certificate, forbidden, unreachable."""
+
+
+def _whole_number_from_env(name: str, default: int, low: int, high: int) -> int:
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return default
+    try:
+        return min(high, max(low, int(raw)))
+    except ValueError:
+        logger.warning("Ignoring %s=%r: not a whole number.", name, raw)
+        return default
+
+
+def read_kubelet_stats(host: str, port: int = _KUBELET_PORT, account: str = _SERVICE_ACCOUNT) -> dict:
+    """GET /stats/summary from a node's kubelet, with the agent's own service account.
+
+    The token is only sent to a node whose certificate the cluster's CA signed. No proxy and no redirect is followed."""
+    connection = None
+    try:
+        context = ssl.create_default_context(cafile=os.path.join(account, "ca.crt"))
+        with open(os.path.join(account, "token"), encoding="utf-8") as f:
+            token = f.read().strip()
+        connection = http.client.HTTPSConnection(host, port, timeout=_KUBELET_TIMEOUT, context=context)
+        connection.request("GET", "/stats/summary", headers={"Authorization": f"Bearer {token}", "Accept": "application/json"})
+        answer = connection.getresponse()
+        if answer.status in (401, 403):
+            raise KubeletUnreadable("forbidden")
+        body = answer.read(_KUBELET_MAX_BYTES + 1)
+        if answer.status != 200 or len(body) > _KUBELET_MAX_BYTES:
+            raise KubeletUnreadable("unreachable")
+        data = json.loads(body)
+    except ssl.SSLCertVerificationError as exc:
+        logger.debug("The kubelet at %s has a certificate the cluster's CA didn't sign: %s", host, exc)
+        raise KubeletUnreadable("certificate") from exc
+    except (OSError, ValueError, http.client.HTTPException) as exc:
+        logger.debug("The kubelet at %s didn't answer: %s", host, exc)
+        raise KubeletUnreadable("unreachable") from exc
+    finally:
+        if connection is not None:
+            connection.close()
+    if not isinstance(data, dict):
+        raise KubeletUnreadable("unreachable")
+    return data
+
+
+def _node_stats(node: dict) -> dict:
+    """A node's figures: from its kubelet in the cluster; through the API server when the agent runs outside it, with the
+    permissions of the kubeconfig of whoever started it."""
+    name = str((node.get("metadata") or {}).get("name") or "")
+    status = node.get("status") or {}
+    if os.path.exists(os.path.join(_SERVICE_ACCOUNT, "token")):
+        host = next((a.get("address") for a in status.get("addresses") or [] if a.get("type") == "InternalIP"), None)
+        if not host:
+            raise KubeletUnreadable("unreachable")
+        port = ((status.get("daemonEndpoints") or {}).get("kubeletEndpoint") or {}).get("Port") or _KUBELET_PORT
+        return read_kubelet_stats(str(host), int(port))
+    data, why = _kubectl_raw_json(f"/api/v1/nodes/{urllib.parse.quote(name, safe='')}/proxy/stats/summary", timeout=_KUBELET_TIMEOUT)
+    if data is None:
+        raise KubeletUnreadable("forbidden" if why == "forbidden" else "unreachable")
+    return data
+
+
+def _used_percent(used, free) -> int | None:
+    """As `df` counts: of what the app can use, without the blocks a filesystem keeps for root. Rounded down."""
+    if isinstance(used, (int, float)) and isinstance(free, (int, float)) and used >= 0 and free >= 0 and used + free > 0:
+        return int(used * 100 // (used + free))
+    return None
+
+
+def volume_figures(summary: dict) -> dict[tuple[str, str], dict]:
+    """(namespace, claim) -> how full it is, for each storage claim in a kubelet's figures that has any."""
+    out: dict[tuple[str, str], dict] = {}
+    for pod in summary.get("pods") or []:
+        for volume in (pod or {}).get("volume") or []:
+            claim = volume.get("pvcRef") or {}
+            space = _used_percent(volume.get("usedBytes"), volume.get("availableBytes"))
+            if not claim.get("name") or space is None:
+                continue
+            files = _used_percent(volume.get("inodesUsed"), volume.get("inodesFree"))
+            out[(str(claim.get("namespace") or "default"), str(claim["name"]))] = {
+                "space": space, "files": files, "free": volume["availableBytes"],
+                "size": volume.get("capacityBytes") or volume["usedBytes"] + volume["availableBytes"],
+            }
+    return out
+
+
+def claims_in_use(pods: list[dict]) -> dict[tuple[str, str], list[dict]]:
+    """(namespace, claim) -> the pods on a node that mount it."""
+    out: dict[tuple[str, str], list[dict]] = {}
+    for pod in pods:
+        meta, spec = pod.get("metadata") or {}, pod.get("spec") or {}
+        if not spec.get("nodeName") or (pod.get("status") or {}).get("phase") in ("Succeeded", "Failed"):
+            continue
+        for volume in spec.get("volumes") or []:
+            claim = (volume.get("persistentVolumeClaim") or {}).get("claimName")
+            if volume.get("ephemeral"):  # Kubernetes makes a claim for it, named after the pod
+                claim = f"{meta.get('name')}-{volume.get('name')}"
+            if claim:
+                out.setdefault((str(meta.get("namespace") or "default"), str(claim)), []).append(pod)
+    return out
+
+
+def _node_name(obj: dict) -> str:
+    return str((obj.get("spec") or {}).get("nodeName") or "")
+
+
+def measure_volumes(nodes: list[dict], in_use: dict[tuple[str, str], list[dict]], now: float) -> None:
+    """Asks the nodes that mount a volume and whose turn it is how full their volumes are."""
+    interval = _whole_number_from_env("DISK_USAGE_INTERVAL", DISK_USAGE_INTERVAL, 5, 3600)
+    asked: dict[str, tuple[float, str]] = _VOLUMES["nodes"]
+    mounting = {_node_name(pod) for pods in in_use.values() for pod in pods}
+    for gone in [name for name in asked if name not in mounting]:
+        del asked[gone]
+    known = {str((n.get("metadata") or {}).get("name")): n for n in nodes}
+    due = []
+    for name in mounting:
+        at, problem = asked.get(name, (None, ""))
+        if at is not None and now - at < (_KUBELET_RETRY_SECONDS if problem == "unreachable" else interval):
+            continue
+        node = known.get(name)
+        if node is None or _condition(node, "Ready").get("status") != "True":
+            asked[name] = (now - _KUBELET_RETRY_SECONDS, "unreachable")  # asked as soon as it is back
+        else:
+            due.append(name)
+    due.sort(key=lambda name: asked.get(name, (0.0, ""))[0])
+    stop_at = time.monotonic() + _KUBELETS_SECONDS
+
+    def _ask(name: str) -> tuple[str, str, dict] | None:
+        if time.monotonic() > stop_at:
+            return None
+        try:
+            return name, "", volume_figures(_node_stats(known[name]))
+        except KubeletUnreadable as exc:
+            return name, str(exc), {}
+        except (TypeError, ValueError, AttributeError, KeyError) as exc:
+            logger.debug("The figures of node %s have another form than expected: %s", name, exc)
+            return name, "unreachable", {}
+
+    if due:
+        with ThreadPoolExecutor(max_workers=_KUBELETS_AT_ONCE) as pool:
+            for answer in pool.map(_ask, due):
+                if answer:
+                    name, problem, figures = answer
+                    asked[name] = (now, problem)
+                    _VOLUMES["usage"].update(figures)
+
+
+def volumes_not_checked(in_use: dict[tuple[str, str], list[dict]]) -> list[str]:
+    """Why ZELQORA can't tell how full some volumes are, for the person who looks at the cluster."""
+    asked: dict[str, tuple[float, str]] = _VOLUMES["nodes"]
+    problems = Counter(problem for _at, problem in asked.values() if problem)
+    of = f"of {len(asked)} {'node' if len(asked) == 1 else 'nodes'}"
+    out = []
+    if problems["certificate"]:
+        out.append(
+            f"How full volumes are, on {problems['certificate']} {of}: the certificate of the node's kubelet can't be checked with the "
+            "cluster's CA, so the agent doesn't send it its token. On a kubeadm cluster, turn on serverTLSBootstrap for the kubelets."
+        )
+    if problems["forbidden"]:
+        out.append(
+            f"How full volumes are, on {problems['forbidden']} {of}: the agent isn't allowed to read it. Upgrade its Helm release to this "
+            "version's chart, or let its service account get nodes/stats."
+        )
+    if problems["unreachable"]:
+        out.append(f"How full volumes are, on {problems['unreachable']} {of}: the node didn't answer the agent (port {_KUBELET_PORT}).")
+    unknown = sorted(
+        claim for claim, pods in in_use.items()
+        if claim not in _VOLUMES["usage"]
+        and all(asked.get(_node_name(p), (0, "not asked"))[1] == "" for p in pods)
+        and any(_seconds_since((p.get("status") or {}).get("startTime")) > _VOLUME_SETTLE_SECONDS for p in pods)
+    )
+    if unknown:
+        named = ", ".join(f"{ns}/{name}" for ns, name in unknown[:3]) + (", …" if len(unknown) > 3 else "")
+        out.append(
+            f"How full {len(unknown)} of {len(in_use)} {'volume is' if len(in_use) == 1 else 'volumes are'} ({named}): the storage doesn't "
+            "report it. That is normal for hostPath, the default storage of kind and minikube."
+        )
+    return out
+
+
+def _size(size: float) -> str:
+    gib = size / 1024 ** 3
+    return f"{gib:.1f}".removesuffix(".0") + " GiB" if gib >= 1 else f"{size / 1024 ** 2:.0f} MiB"
+
+
+def _growable_classes() -> dict[str, bool]:
+    """Storage class -> whether its volumes can be made bigger. The last answer when the classes can't be listed."""
+    try:
+        _VOLUMES["classes"] = {
+            str((c.get("metadata") or {}).get("name")): c.get("allowVolumeExpansion") is True
+            for c in run_kubectl_json(["get", "storageclasses"])["items"]
+        }
+    except ClusterUnreadable as exc:
+        logger.warning("%s", exc)
+    return _VOLUMES["classes"]
+
+
+def collect_volume_issues(claims: list[dict] | None, nodes: list[dict], pods: list[dict], now: float | None = None) -> tuple[list[dict], list[str]]:
+    """The storage claims whose volume is almost full, and what couldn't be checked. `claims` is None when they couldn't be listed."""
+    in_use = claims_in_use(pods)
+    measure_volumes(nodes, in_use, time.monotonic() if now is None else now)
+    usage: dict[tuple[str, str], dict] = _VOLUMES["usage"]
+    listed = {(str(c["metadata"].get("namespace") or "default"), str(c["metadata"].get("name"))): c for c in claims or []}
+    for key in list(usage):
+        # Deleted, or another claim of the same name. `uid` is only there for one that was almost full.
+        if claims is not None and (key not in listed or usage[key].get("uid") not in (None, listed[key]["metadata"].get("uid"))):
+            del usage[key]
+    limit = _whole_number_from_env("VOLUME_FULL_PERCENT", VOLUME_FULL_PERCENT, 50, 99)
+    full = {
+        key for key, figures in usage.items()
+        if max(figures["space"], figures["files"] or 0) >= limit - (_VOLUME_CLEAR_MARGIN if key in _VOLUMES["full"] else 0)
+    }
+    _VOLUMES["full"] = full
+    classes = _growable_classes() if full else {}
+    issues = []
+    for key in sorted(full, key=lambda k: -max(usage[k]["space"], usage[k]["files"] or 0)):
+        figures, claim = usage[key], listed.get(key) or {}
+        spec = claim.get("spec") or {}
+        if claim:
+            figures["uid"] = claim["metadata"].get("uid")
+        claimed = ((claim.get("status") or {}).get("capacity") or {}).get("storage") or ""
+        claimed_mb = parse_k8s_memory_mb(claimed)
+        # Many claims can share one disk (a local directory, NFS): the figures are then the disk's.
+        shared = bool(claimed_mb) and figures["size"] / 1024 ** 2 > 1.5 * claimed_mb
+        by_files = (figures["files"] or 0) > figures["space"]
+        percent = figures["files"] if by_files else figures["space"]
+        message = (
+            f"It has used {percent}% of the number of files it can hold, and {figures['space']}% of its space." if by_files
+            else f"It is {percent}% full: {_size(figures['free'])} of {_size(figures['size'])} left."
+        )
+        if shared:
+            message += f" That is the disk behind it, which is larger than the claim ({claimed}) and may hold other data too."
+        users = sorted({str((p.get("metadata") or {}).get("name")) for p in in_use.get(key, [])})
+        if users:
+            message += f" Used by {', '.join(users[:3])}{f' and {len(users) - 3} more' if len(users) > 3 else ''}."
+        storage_class = str(spec.get("storageClassName") or "")
+        issues.append({
+            "pod_name": key[1],
+            "namespace": key[0],
+            "status": "VolumeAlmostFull",
+            "restart_count": 0,
+            "container_name": None,
+            "message": message,
+            "last_reason": f"{percent}% {'of its files' if by_files else 'full'}",
+            "owner_kind": "PersistentVolumeClaim",
+            "owner_name": key[1],
+            "volume": {
+                "percent": percent, "size": claimed or None, "storage_class": storage_class or None,
+                "expandable": classes.get(storage_class), "shared": shared,
+            },
+        })
+    return issues, volumes_not_checked(in_use)
+
+
 _RBAC_PROFILES = ("readonly", "remediation", "remediation-namespaced")
 
 
@@ -992,6 +1445,8 @@ def collect_cluster_telemetry(cluster_name: str):
         for d in deployments
         for cm in (d.get("configmap_refs") or [])
     }
+    jobs, cron_successes, jobs_not_checked = read_jobs()
+    known_jobs = {(j["namespace"], j["name"]) for j in jobs or []}
 
     for p in pods_list:
         metadata = p.get("metadata", {})
@@ -1029,6 +1484,10 @@ def collect_cluster_telemetry(cluster_name: str):
 
         # Skip successfully completed batch jobs or pods
         if phase in ["Succeeded", "Completed"]:
+            continue
+        # A failed attempt of a job: what counts is whether the job fails (collect_job_issues). Its other attempts may
+        # work, and the pods of those that didn't stay in the cluster also when the job then succeeds.
+        if phase == "Failed" and owner["owner_kind"] == "Job" and (ns, owner["owner_name"]) in known_jobs:
             continue
 
         # Every pod is checked; the cap below keeps the most severe findings.
@@ -1249,10 +1708,15 @@ def collect_cluster_telemetry(cluster_name: str):
 
     _failing_pods.clear()
     _failing_pods.update(failing)
+    claims = list_claims()
+    volume_issues, volumes_unknown = collect_volume_issues(claims, nodes_list, pods_list)
+    not_pods = collect_job_issues(jobs or [], cron_successes, pods_list) + volume_issues
+    # Issues are told apart by namespace and name: a pod with the same name comes first.
+    issues += [i for i in not_pods if (i["namespace"], i["pod_name"]) not in seen_pods]
     for issue in issues[:1000]:  # those sent; events and log lines are masked when they are read
         _mask_fields(issue, ("message", "last_reason"))
     add_kept_versions(deployments, issues)
-    pvcs = collect_pvc_claims(pods_list)
+    pvcs = collect_pvc_claims(pods_list, claims or [])
     configmaps = collect_configmap_hashes(referenced_cms)
     trivy_findings = scan_images_with_trivy(workloads)
     if trivy_findings:
@@ -1278,6 +1742,8 @@ def collect_cluster_telemetry(cluster_name: str):
         "pvcs": pvcs[:1000],
         "security_findings": most_severe_findings(security_findings),
         "trivy_operator": trivy_operator,
+        # What this agent looks for but can't see in this cluster, in words: silence would read as "no problem".
+        "not_checked": ([jobs_not_checked] if jobs_not_checked else []) + volumes_unknown,
         "permissions": agent_permissions(),
         "pushed_at": datetime.now(timezone.utc).isoformat()
     }

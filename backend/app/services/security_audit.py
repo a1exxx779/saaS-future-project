@@ -2,6 +2,7 @@ import json
 import logging
 import math
 
+from app.services.incidents import NOT_PODS
 from app.services.trivy_operator import (
     compliance_entries,
     parse_trivy_operator,
@@ -179,6 +180,8 @@ def run_cluster_security_audit(clusters: list) -> dict:
             p_name = _issue_field(issue, "pod_name", "pod")
             ns = _issue_field(issue, "namespace", "default")
             issue_status = _issue_field(issue, "status", "Warning")
+            if issue_status in NOT_PODS:
+                continue  # a failed job or a full disk says nothing about security
             findings.append({
                 "id": f"sec-{idx + 1:02d}-{i_idx + 1:02d}",
                 "severity": "HIGH" if issue_status in ["CrashLoopBackOff", "OOMKilled"] else "MEDIUM",

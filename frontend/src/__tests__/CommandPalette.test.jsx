@@ -88,7 +88,7 @@ describe('CommandPalette', () => {
     const { onSearchPage } = show();
     type('checkout-6d9f');
     expect(screen.getByRole('status')).toHaveTextContent('No page, cluster or action has this name.');
-    expect(options()).toEqual(['incidents', 'failing pods', 'clusters'].map((what) => `Search the ${what} for “checkout-6d9f”`));
+    expect(options()).toEqual(['incidents', 'failures', 'clusters'].map((what) => `Search the ${what} for “checkout-6d9f”`));
     press('ArrowDown');
     press('Enter');
     expect(onSearchPage).toHaveBeenCalledWith('pods', 'checkout-6d9f');

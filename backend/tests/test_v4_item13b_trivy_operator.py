@@ -345,11 +345,11 @@ def test_the_agents_summary_passes_the_servers_validation():
 def test_the_agent_sends_the_summary_with_each_push():
     nodes = {"items": [{"metadata": {"name": "n1"}, "status": {"conditions": [{"type": "Ready", "status": "True"}]}}]}
     with (
-        patch("app.agent.push_agent.run_kubectl_json", side_effect=[nodes, {"items": []}]),
+        patch("app.agent.push_agent.run_kubectl_json", side_effect=[nodes, {"items": []}, {"items": []}, {"items": []}]),
         patch("app.agent.push_agent.fetch_pod_metrics", return_value={}),
     ):
         telemetry = push_agent.collect_cluster_telemetry("c1")
-    assert telemetry["agent_version"] == "1.18.1"
+    assert telemetry["agent_version"] == "1.19.0"
     assert telemetry["trivy_operator"]["vulnerabilities"]["status"] == "not_installed"
 
 

@@ -16,7 +16,7 @@ from app.db.models import ClusterDB, UserDB
 from app.services.ai_diagnosis import build_user_prompt
 from app.services.cluster_overview import SUMMARY_LISTS
 from app.services.fix_planner import attach_fix_plan
-from app.services.incidents import namespace_of
+from app.services.incidents import NOT_PODS, namespace_of
 from app.services.scorecard_service import get_incident_detail_service
 
 BUILT_IN_ANSWERS = "Built-in answers"
@@ -116,7 +116,7 @@ def question_about(story: dict[str, Any], question: str) -> str:
     if note := _report_note(story):
         lines.append(note)
     elif story["status"] == "ACTIVE" and not issue:
-        lines.append("The cluster's last report lists no failing pod with this name.")
+        lines.append(f"The cluster's last report {_no_longer(story)}.")
     if plan := issue.get("fix_plan"):
         lines.append(f"ZELQORA's diagnosis: {plan['problem']}\nZELQORA's plan ({'automatic' if plan['automatic'] else 'by hand'}): {plan['fix']} {plan['command']}")
     if impact := issue.get("restart_impact"):
@@ -181,7 +181,11 @@ def _what_users_notice(story: dict[str, Any]) -> str:
     impact = _issue_of(story).get("restart_impact")
     if impact:
         return f"**What users would notice of the planned fix:** {impact['summary']}"
-    return "ZELQORA has no planned fix for this pod whose effect on users it could work out."
+    return "ZELQORA has no planned fix here whose effect on users it could work out."
+
+
+def _no_longer(story: dict[str, Any]) -> str:
+    return "no longer lists this problem" if story["issue_type"] in NOT_PODS else "lists no failing pod with this name"
 
 
 def _commands(story: dict[str, Any]) -> str:
@@ -189,6 +193,13 @@ def _commands(story: dict[str, Any]) -> str:
         return "**To see which nodes and pods have a problem:**\n```bash\nkubectl get nodes\nkubectl get pods -A\n```"
     pod, ns = shlex.quote(story["pod_name"]), shlex.quote(namespace_of(story["namespace"]))
     issue = _issue_of(story)
+    if kind := NOT_PODS.get(story["issue_type"]):
+        log = f"kubectl logs job/{shlex.quote((issue.get('job') or {}).get('name') or story['pod_name'])} -n {ns}\n" if kind != "pvc" else ""
+        return (
+            "**To look yourself** (these commands change nothing):\n"
+            f"```bash\nkubectl describe {kind} {pod} -n {ns}\n{log}```\n"
+            + ("The first shows what Kubernetes did, the second what the job wrote." if log else "It shows the volume's size, storage class and events.")
+        )
     if not issue:
         # The pod may be gone, or the incident is an alert's and its name isn't a pod's.
         return (
@@ -215,7 +226,7 @@ def _diagnosis(story: dict[str, Any]) -> str:
     note = _report_note(story)
     if not plan:
         known = f"**{note}**" if note else (
-            "**The cluster's last report lists no failing pod with this name.** It may have recovered or been replaced, or "
+            f"**The cluster's last report {_no_longer(story)}.** It may have recovered or been replaced, or "
             "the incident came from an alert about something else."
         )
         return f"{known} The incident is still open.\n\nWhat was recorded: {story['message'] or 'no error message.'}"

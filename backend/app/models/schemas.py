@@ -224,6 +224,10 @@ class PodIssue(BaseModel):
     # Controller that owns the pod (Deployment, StatefulSet, DaemonSet, Job; "" for none). None from older agents.
     owner_kind: Optional[str] = None
     owner_name: Optional[str] = None
+    # Not every issue is a pod (agent 1.19.0+): for the status JobFailed, CronJobFailed or VolumeAlmostFull, `pod_name` is
+    # the job, the CronJob or the storage claim, and one of these says more about it.
+    job: Optional[dict] = None
+    volume: Optional[dict] = None
     ai_provider: Optional[str] = None
     # What the AI looked up before this diagnosis (app.services.ai_investigation); None when it didn't.
     ai_checks: Optional[list[str]] = None
@@ -334,6 +338,8 @@ class ClusterOverview(ClusterSummary):
     configmaps: list[dict] = []
     security_findings: list[dict] = []
     pvcs: list[dict] = []
+    # What the agent looks for but can't see in this cluster, each with the reason (agent 1.19.0+).
+    not_checked: list[str] = []
     # Only in the answer to the request that registered the cluster.
     agent_token: Optional[str] = None
 

@@ -153,7 +153,7 @@ def test_without_metrics_server_the_agent_reports_usage_as_unknown(monkeypatch):
     assert (shop["cpu_usage_cores"], shop["memory_usage_mb"]) == (None, None)
     assert (shop["cpu_request_cores"], shop["memory_request_mb"]) == (0.5, 512.0)
     assert all(w["memory_pct"] is None and not w["isWarning"] for w in tel["workloads"])
-    assert tel["agent_version"] == "1.18.1"
+    assert tel["agent_version"] == "1.19.0"
 
 
 # --- Pushes from older agents ------------------------------------------------------------------------------------

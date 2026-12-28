@@ -287,6 +287,39 @@ jobs:
 
           helm upgrade zelqora-agent charts/zelqora-agent -n zelqora-system --reuse-values --set rbac.profile=readonly
           expect yes list pods --all-namespaces
+          expect yes list jobs.batch --all-namespaces
+          expect yes list cronjobs.batch --all-namespaces
+          expect yes list storageclasses.storage.k8s.io
+          expect yes get nodes --subresource=stats
+          # nodes/proxy would also let it run commands in every container of a node.
+          expect no get nodes --subresource=proxy
+          expect no create nodes --subresource=proxy
+          expect no create jobs.batch --all-namespaces
+          expect no patch persistentvolumeclaims --all-namespaces
+
+          # The agent reads a node's figures from its kubelet itself. kind's kubelet signs its own certificate, so against
+          # the cluster's CA it must be refused; checked against its own certificate the figures must come.
+          NODE=$(kubectl get nodes -o jsonpath='{.items[0].metadata.name}')
+          echo "$(kubectl get node "$NODE" -o jsonpath='{.status.addresses[?(@.type=="InternalIP")].address}') $NODE" | sudo tee -a /etc/hosts > /dev/null
+          mkdir -p "$RUNNER_TEMP/cluster-ca" "$RUNNER_TEMP/kubelet-ca"
+          docker exec "$NODE" cat /etc/kubernetes/pki/ca.crt > "$RUNNER_TEMP/cluster-ca/ca.crt"
+          docker exec "$NODE" cat /var/lib/kubelet/pki/kubelet.crt > "$RUNNER_TEMP/kubelet-ca/ca.crt"
+          kubectl create token zelqora-agent -n zelqora-system | tee "$RUNNER_TEMP/cluster-ca/token" > "$RUNNER_TEMP/kubelet-ca/token"
+          PYTHONPATH=backend python - "$NODE" "$RUNNER_TEMP" <<'PY'
+          import sys
+          from app.agent.push_agent import KubeletUnreadable, read_kubelet_stats
+          node, temp = sys.argv[1:]
+          answer = read_kubelet_stats(node, account=f"{temp}/kubelet-ca")
+          assert answer["node"]["nodeName"] == node, answer["node"]
+          print(f"ok: {node}'s kubelet gave the figures of {len(answer['pods'])} pods to the agent's service account")
+          try:
+              read_kubelet_stats(node, account=f"{temp}/cluster-ca")
+          except KubeletUnreadable as exc:
+              assert str(exc) == "certificate", exc
+              print("ok: refused, as the cluster's CA didn't sign the kubelet's certificate")
+          else:
+              raise SystemExit("::error::the token was sent to a kubelet whose certificate the cluster's CA didn't sign")
+          PY
           expect no patch deployments -n team-a
           expect no delete pods -n team-a
           if kubectl get role zelqora-agent-remediation -n team-a > /dev/null 2>&1; then
@@ -386,7 +419,7 @@ jobs:
 
           # 3. Start ZELQORA Outbound Agent with dynamic per-cluster token
           # Rollouts that never get ready (the crash-loop scenario) are undone after a minute instead of two.
-          UNREADY_AFTER_SECONDS=45 ROLLOUT_VERIFY_TIMEOUT=60 ACTION_SIGNING_PUBLIC_KEYS="$AGENT_PUBLIC_KEY" CLUSTER_TOKEN="$AGENT_TOKEN" python -u agent.py --cluster="Live KinD Fleet" --cluster-id="$CLUSTER_ID" --url=http://127.0.0.1:8000/api/v1/telemetry/push --interval=2 > agent.log 2>&1 &
+          UNREADY_AFTER_SECONDS=45 DISK_USAGE_INTERVAL=5 ROLLOUT_VERIFY_TIMEOUT=60 ACTION_SIGNING_PUBLIC_KEYS="$AGENT_PUBLIC_KEY" CLUSTER_TOKEN="$AGENT_TOKEN" python -u agent.py --cluster="Live KinD Fleet" --cluster-id="$CLUSTER_ID" --url=http://127.0.0.1:8000/api/v1/telemetry/push --interval=2 > agent.log 2>&1 &
           AGENT_PID=$!
           
           # Wait for the agent's first report (the cluster then has nodes) instead of a fixed sleep.

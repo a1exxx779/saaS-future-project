@@ -80,6 +80,6 @@ describe('what is inside a cluster', () => {
   });
 
   it('reads an answer without lists', () => {
-    expect(clusterContents({ cluster_id: 'x', name: 'x' } as ClusterOverview)).toEqual({ health: 'offline', nodes: [], namespaces: [], failing: [] });
+    expect(clusterContents({ cluster_id: 'x', name: 'x' } as ClusterOverview)).toEqual({ health: 'offline', nodes: [], namespaces: [], failing: [], others: [] });
   });
 });

@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 import httpx
 
 from app.core.egress import safe_async_http_client
+from app.services.incidents import what_fails
 
 logger = logging.getLogger("multi_channel_notifier")
 
@@ -32,7 +33,7 @@ async def send_slack_alert(
     ai_diag = diagnose_pod_issue(pod_name=pod_name or "failing-pod-x", namespace=namespace or "default", status=issue_type, message="\n".join(details))
 
     if persona == "devops_witty":
-        headline = f"*ZELQORA*: pod `{pod_name or 'service'}` in `{cluster_name}` has a problem: `{issue_type}`."
+        headline = f"*ZELQORA*: {what_fails(issue_type).lower()} `{pod_name or 'service'}` in `{cluster_name}` has a problem: `{issue_type}`."
     elif persona == "executive":
         headline = f"*ZELQORA*: cluster `{cluster_name}` needs attention. Severity: *{severity}*."
     else:
@@ -83,7 +84,7 @@ async def send_msteams_alert(
         {"name": "Issue", "value": issue_type},
     ]
     if pod_name:
-        facts.append({"name": "Workload Pod", "value": pod_name})
+        facts.append({"name": "Workload Pod" if what_fails(issue_type) == "Pod" else what_fails(issue_type), "value": pod_name})
     if namespace:
         facts.append({"name": "Namespace", "value": namespace})
 

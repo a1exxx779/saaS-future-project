@@ -60,10 +60,10 @@ describe('the pods of a cluster', () => {
 
   it("doesn't count a silent agent as a failing pod", () => {
     show({ issues: [{ pod_name: 'outbound-daemon', namespace: 'zelqora-agent', status: 'Offline', message: 'No report for an hour.' }] }, 'failing');
-    expect(screen.getByRole('button', { name: 'Failing pods (0)' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Failing (0)' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'ZELQORA gets no data from this cluster' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /automatic fix/ })).toBeNull();
-    expect(screen.queryByText('No failing pods')).toBeNull();
+    expect(screen.queryByText('Nothing is failing')).toBeNull();
   });
 
   it('marks in violet only what an AI wrote', () => {

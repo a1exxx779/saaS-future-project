@@ -7,6 +7,7 @@ import type { IncidentDetail as Detail, UserResponse } from '../types/api';
 import {
   callIncidentsApi, completeTimeline, describeEvent, formatTime, incidentDuration, messageOf,
 } from '../utils/incidents';
+import { otherKind } from '../utils/problemKind';
 import { REMEDIATION_UPDATE_EVENT } from '../utils/remediationStatus';
 import IncidentCopilot from './IncidentCopilot';
 import IncidentOwner from './IncidentOwner';
@@ -91,7 +92,7 @@ export default function IncidentDetail({
       <header className="zq-inc-head">
         <div>
           <h2 id="incident-title" className="zq-inc-title">{detail.issue_type}</h2>
-          <p className="zq-inc-pod">{detail.pod_name || detail.cluster_name}</p>
+          <p className="zq-inc-pod">{otherKind(detail.issue_type) && `${otherKind(detail.issue_type)} `}{detail.pod_name || detail.cluster_name}</p>
         </div>
         <div className="zq-inc-badges">
           <StatusBadge status={detail.status} />

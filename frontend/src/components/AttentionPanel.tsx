@@ -45,7 +45,7 @@ export default function AttentionPanel({ clusters, clusterCount, searchQuery, us
   const sources = [
     { name: 'open incidents', ...incidents },
     { name: 'fixes waiting for approval', ...allFixes },
-    { name: 'failing pods', data: pods.items, error: pods.error, reload: pods.reload },
+    { name: 'failures', data: pods.items, error: pods.error, reload: pods.reload },
   ];
   const failed = sources.filter((source) => source.error);
   const loading = sources.some((source) => source.data === null && !source.error);
@@ -60,7 +60,7 @@ export default function AttentionPanel({ clusters, clusterCount, searchQuery, us
   const counts = [
     { page: '/approvals', count: fixes.length, one: 'fix to approve', many: 'fixes to approve', more: (allFixes.data?.length || 0) >= FIXES_LIMIT },
     { page: '/incidents', count: incidents.data?.open || 0, one: 'open incident', many: 'open incidents' },
-    { page: '/pods', count: failingPods, one: 'failing pod', many: 'failing pods' },
+    { page: '/pods', count: failingPods, one: 'failure', many: 'failures' },
   ].filter(({ count }) => count > 0);
 
   if (!known) return <p className="zq-section-note" role="status">Loading the clusters…</p>;
@@ -87,7 +87,7 @@ export default function AttentionPanel({ clusters, clusterCount, searchQuery, us
           </div>
         )}
 
-        {loading ? <p className="zq-section-note" role="status">Looking for failing pods, incidents and waiting fixes…</p>
+        {loading ? <p className="zq-section-note" role="status">Looking for failures, incidents and waiting fixes…</p>
           : rows.length > 0 ? (
             <>
               <ul className="zq-attn-list">
@@ -105,7 +105,7 @@ export default function AttentionPanel({ clusters, clusterCount, searchQuery, us
                 <p className="zq-attn-calm">
                   <CheckCircle2 size={20} aria-hidden="true" />
                   <span>
-                    <strong>Nothing right now.</strong> No failing pod, no open incident and no fix waiting for approval.{' '}
+                    <strong>Nothing right now.</strong> Nothing is failing, no incident is open and no fix waits for approval.{' '}
                     {describeFreshness(clusters, now)}
                   </span>
                 </p>

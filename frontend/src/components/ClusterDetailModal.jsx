@@ -302,7 +302,7 @@ export default function ClusterDetailModal({
             className="btn btn-secondary zq-btn-ai"
             onClick={handleAiScanAndHeal}
             disabled={busy}
-            title="Diagnoses the failing pods and sends or proposes their fixes, as this cluster's rules allow"
+            title="Diagnoses what is failing and sends or proposes their fixes, as this cluster's rules allow"
           >
             {aiScanLoading ? <RefreshCw size={14} className="spin" aria-hidden="true" /> : <Bot size={14} aria-hidden="true" />}
             <span>{aiScanLoading ? 'Diagnosing…' : 'Diagnose and fix'}</span>
@@ -318,12 +318,12 @@ export default function ClusterDetailModal({
             disabled={healingLoading || !topRemediation.automatic}
             title={
               !detailLoaded
-                ? 'The failing pods are not loaded yet.'
+                ? 'What is failing is not loaded yet.'
                 : !hasIssues
-                  ? 'No failing pods to fix.'
+                  ? 'Nothing to fix.'
                   : topIssue
                     ? `${topIssue.pod_name}: ${topRemediation.description}`
-                    : 'None of the failing pods has a safe automatic fix. Each issue below says what to do.'
+                    : 'None of the problems has a safe automatic fix. Each one below says what to do.'
             }
           >
             {healingLoading ? <RefreshCw size={14} className="spin" aria-hidden="true" /> : <Zap size={14} aria-hidden="true" />}
@@ -331,9 +331,9 @@ export default function ClusterDetailModal({
               {healingLoading
                 ? 'Sending the fix…'
                 : !detailLoaded
-                  ? 'Failing pods not loaded'
+                  ? 'Problems not loaded'
                   : !hasIssues
-                    ? 'No failing pods'
+                    ? 'Nothing is failing'
                     : topRemediation.label}
             </span>
           </button>

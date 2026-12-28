@@ -133,7 +133,7 @@ describe('the list', () => {
 
   it.each([
     [{ open: 0, resolved: 4 }, 'No open incidents. Earlier ones are under Resolved.'],
-    [{ open: 0, resolved: 0 }, 'No incidents. One opens when a connected cluster reports a failing pod.'],
+    [{ open: 0, resolved: 0 }, 'No incidents. One opens when a connected cluster reports a problem.'],
   ])('says why it is empty: %o', async (counts, text) => {
     server.list = () => answer([]);
     server.summary = () => answer(summary(counts));
@@ -323,6 +323,7 @@ describe('the wording', () => {
   it('puts what the server recorded in words', () => {
     const words = (event_type, details) => describeEvent({ event_type, details }).details;
     expect(words('DETECTED', 'status=OOMKilled, restarts=1')).toBe('OOMKilled, 1 restart');
+    expect(words('DETECTED', 'status=JobFailed, restarts=0')).toBe('JobFailed');
     expect(words('DIAGNOSED', 'provider=Claude, action=scale_memory, root_cause=Out of memory, looked up: logs')).toBe('Out of memory, looked up: logs (Claude)');
     expect(words('PENDING_APPROVAL', 'action=scale_memory, mode=approve, cmd=kubectl set resources x')).toBe('scale memory: kubectl set resources x');
     expect(words('QUEUED', 'action=restart, mode=auto, cmd=None')).toBe('restart');

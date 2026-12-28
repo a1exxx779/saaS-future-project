@@ -113,6 +113,10 @@ export interface PodIssue {
   /** The controller that owns the pod (Deployment, StatefulSet, …; '' for none). Older agents don't report it. */
   owner_kind?: string | null;
   owner_name?: string | null;
+  /** About the status JobFailed or CronJobFailed (agent 1.19.0+): `pod_name` is then the job's name. */
+  job?: { name?: string; still_trying?: boolean; helm_hook?: boolean } | null;
+  /** About the status VolumeAlmostFull: `pod_name` is then the storage claim's name. */
+  volume?: { percent?: number; size?: string | null; storage_class?: string | null; expandable?: boolean | null; shared?: boolean } | null;
   node_name?: string | null;
   log_tail?: string | null;
   recent_events?: string[] | null;
@@ -234,6 +238,8 @@ export interface ClusterOverview extends ClusterSummary {
   configmaps?: Record<string, unknown>[];
   security_findings?: Record<string, unknown>[];
   pvcs?: Record<string, unknown>[];
+  /** What the agent looks for but can't see in this cluster, each with the reason. */
+  not_checked?: string[];
   /** Only in the answer to the request that registered the cluster. */
   agent_token?: string | null;
 }

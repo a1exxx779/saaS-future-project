@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import Any, Iterable, Optional
 
 from app.agent.push_agent import infer_deployment_name
+from app.services.incidents import NOT_PODS
 from app.services.workload_owner import Owner, owner_of
 
 NO_INTERRUPTION_EXPECTED = "no_interruption_expected"
@@ -109,7 +110,7 @@ def attach_restart_impact(overview: Any) -> Any:
     """Sets `restart_impact` on every issue of a ClusterOverview, from the same overview's deployment report."""
     deployments = getattr(overview, "deployments", None) or []
     for issue in getattr(overview, "issues", None) or []:
-        if getattr(issue, "restart_impact", None) is None and issue.namespace != "zelqora-agent":
+        if getattr(issue, "restart_impact", None) is None and issue.namespace != "zelqora-agent" and issue.status not in NOT_PODS:
             issue.restart_impact = assess_restart_impact(
                 deployments, issue.namespace, issue.pod_name, "restart", owner=owner_of(issue)
             )

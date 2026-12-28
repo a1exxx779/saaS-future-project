@@ -55,7 +55,7 @@ describe('the fleet lists', () => {
   it('shows failing pods one page at a time', async () => {
     server({ [FAILING]: pods(120) });
     render(podsPage(2));
-    const pager = await screen.findByRole('navigation', { name: 'Pages of failing pods' });
+    const pager = await screen.findByRole('navigation', { name: 'Pages of failures' });
     expect(within(pager).getByText('1 to 50 of 120')).toBeInTheDocument();
     expect(within(pager).getByRole('button', { name: 'Previous' })).toBeDisabled();
     fireEvent.click(within(pager).getByRole('button', { name: 'Next' }));
@@ -75,16 +75,16 @@ describe('the fleet lists', () => {
     expect(await screen.findByText('api-117')).toBeInTheDocument();
     expect(asked.at(-1)).toBe(`${FAILING}?q=api-117&sort=state&order=asc&limit=50`);
     rerender(podsPage(2, 'nope'));
-    expect(await screen.findByText('No failing pods match “nope”.')).toBeInTheDocument();
-    expect(screen.queryByText(/No failing pods in any/)).toBeNull();
+    expect(await screen.findByText('No failures match “nope”.')).toBeInTheDocument();
+    expect(screen.queryByText(/Nothing is failing in any/)).toBeNull();
   });
 
   it('never says all is well when the list could not be loaded', async () => {
     let up = false;
     server({ [FAILING]: () => (up ? json({ total: 1, items: [pod(1)] }) : json({ detail: 'Database is busy' }, 503)) });
     render(podsPage(2));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t load the failing pods: Database is busy');
-    expect(screen.queryByText(/No failing pods in any/)).toBeNull();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t load the failures: Database is busy');
+    expect(screen.queryByText(/Nothing is failing in any/)).toBeNull();
     up = true;
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('api-1')).toBeInTheDocument();
@@ -137,8 +137,8 @@ describe('an open cluster', () => {
     render(show());
     expect(screen.getByRole('heading', { name: /prod-eu/ })).toBeInTheDocument();
     expect(screen.getByText('Loading this cluster\'s pods…')).toBeInTheDocument();
-    expect(screen.queryByText('No failing pods')).toBeNull(); // not known yet
-    expect(screen.getByRole('button', { name: 'Failing pods not loaded' })).toBeDisabled();
+    expect(screen.queryByText('Nothing is failing')).toBeNull(); // not known yet
+    expect(screen.getByRole('button', { name: 'Problems not loaded' })).toBeDisabled();
     await act(async () => answer());
     expect(await screen.findByText('api-1')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Namespaces \(1\)/ })).toBeInTheDocument();
@@ -178,7 +178,7 @@ describe('an open cluster', () => {
     server({ '/api/v1/clusters/c-1/': [], '/api/v1/clusters/c-1': () => (up ? json(detail()) : json({ detail: 'Busy' }, 503)) });
     const { rerender } = render(show());
     expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load this cluster's pods, nodes and namespaces: Busy");
-    expect(screen.queryByText('No failing pods')).toBeNull();
+    expect(screen.queryByText('Nothing is failing')).toBeNull();
     up = true;
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await screen.findByText('api-1');

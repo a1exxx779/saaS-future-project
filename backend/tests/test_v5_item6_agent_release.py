@@ -173,7 +173,7 @@ def _pod(name="web-1", state=None, status=None, owner=None):
 def _collect(monkeypatch, pods, nodes=(), run=None):
     lists = {"nodes": {"items": list(nodes)}, "pods": {"items": pods}}
     monkeypatch.setenv("ZELQORA_TRIVY_SCAN", "false")
-    monkeypatch.setattr(agent, "run_kubectl_json", lambda args: lists[args[1]])
+    monkeypatch.setattr(agent, "run_kubectl_json", lambda args: lists.get(args[1], {"items": []}))
     monkeypatch.setattr(agent, "fetch_pod_metrics", dict)
     monkeypatch.setattr(agent, "collect_trivy_operator_reports", lambda: None)
     monkeypatch.setattr(agent.subprocess, "run", run or (lambda *a, **k: proc(1)))

@@ -83,7 +83,7 @@ export default function ClustersPage({
         </div>
       ),
     },
-    { key: 'failing', title: 'Failing pods', sort: 'desc', cell: (r) => figure(r, r.failing) },
+    { key: 'failing', title: 'Failing', sort: 'desc', cell: (r) => figure(r, r.failing) },
     { key: 'pods', title: 'Pods', sort: 'desc', cell: (r) => figure(r, r.pods) },
     { key: 'nodes', title: 'Nodes ready', sort: 'desc', cell: (r) => figure(r, r.ready === null ? null : `${r.ready} of ${r.nodes}`) },
     { key: 'provider', title: 'Provider', sort: 'asc', cell: (r) => r.provider },

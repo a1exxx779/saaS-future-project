@@ -646,7 +646,7 @@ def generate_executive_fleet_summary_report(
 
 ## Reliability Summary
 * **Incident-free time**: **{_fmt(summary["incident_free_pct"], "%")}**
-* **Fleet Health Score** (current ready nodes and failing pods): **{_fmt(summary["fleet_health_score_pct"], "%")}**
+* **Fleet Health Score** (current ready nodes and failures): **{_fmt(summary["fleet_health_score_pct"], "%")}**
 * **Clusters Monitored**: **{total_clusters}**
 * **Active Pod Incidents**: **{summary["active_incidents"]}**
 * **Incidents Resolved**: **{summary["incidents_resolved"]}** ({summary["incidents_unmeasured"]} without usable timestamps)

@@ -18,6 +18,7 @@ from app.db.database import SessionLocal, get_db
 from app.db.models import ClusterDB, IncidentDB, UserDB
 from app.services.ai_copilot import diagnose_pod_issue
 from app.services.audit import get_client_ip, record_audit_event
+from app.services.incidents import NOT_PODS
 from app.services.organizations import require_org_id
 from app.services.sessions import is_current_session, session_version
 
@@ -64,6 +65,11 @@ def is_command_safe(command: str) -> tuple[bool, str]:
             return False, f"Security Guard: Command matching '{pattern}' is blocked to protect cluster host infrastructure."
 
     return True, ""
+
+
+def _failing_pods(telemetry: dict) -> list[dict]:
+    """The reported issues that are pods: a failed job or a full volume isn't in kubectl's list of pods."""
+    return [i for i in telemetry.get("issues") or [] if i.get("status") not in NOT_PODS]
 
 
 def _org_cluster_query(db: Session, org_id: Optional[str]):
@@ -139,7 +145,7 @@ def execute_sre_command(
         status_color = (
             "OFFLINE"
             if is_offline
-            else ("HEALTHY" if issue_count == 0 and ready_n == total_n else f"DEGRADED ({issue_count} failing pods)")
+            else ("HEALTHY" if issue_count == 0 and ready_n == total_n else f"DEGRADED ({issue_count} failing)")
         )
 
         # Compute real CPU & Memory utilization from telemetry namespaces and node capacities
@@ -195,8 +201,8 @@ def execute_sre_command(
             issue_summary = f"{issue_count} unhealthy workload(s) flagged"
             ai_rec = f"• Detected {issue_count} unhealthy pod(s) on {target_name}. Run `self-heal {target_c.id if target_c else target_name}` to reconcile."
         else:
-            issue_summary = f"0 failing pods of {total_pods}"
-            ai_rec = f"• No pod is failing. {ready_n} of {total_n} nodes are ready."
+            issue_summary = f"nothing, {total_pods} pods"
+            ai_rec = f"• Nothing is failing. {ready_n} of {total_n} nodes are ready."
 
         diag_output = (
             f"================================================================================\n"
@@ -207,7 +213,7 @@ def execute_sre_command(
             f"================================================================================\n"
             f"[1/5] Nodes ready ........... [{t1_pass}] ({ready_n}/{total_n} Ready nodes)\n"
             f"[2/5] CPU and memory ........ [{t2_pass}] ({usage_line})\n"
-            f"[3/5] Failing pods .......... [{t3_pass}] ({issue_summary})\n"
+            f"[3/5] What is failing ....... [{t3_pass}] ({issue_summary})\n"
             f"[4/5] Incidents ............. [{t4_pass}] ({active_db_incs} open, {resolved_db_incs} resolved)\n"
             f"[5/5] Room for restarts ..... [{t5_pass}] ({ready_n} ready nodes for replacement pods)\n"
             f"--------------------------------------------------------------------------------\n"
@@ -286,7 +292,7 @@ def _generate_kubectl_from_db(
             if c.raw_telemetry_json:
                 try:
                     t = json.loads(c.raw_telemetry_json)
-                    for issue in t.get("issues") or []:
+                    for issue in _failing_pods(t):
                         ns = f"{issue.get('namespace', 'default'):<13}"
                         p_name = f"pod/{issue.get('pod_name', 'workload'):<35}"
                         status = f"{issue.get('status', 'CrashLoopBackOff'):<18}"
@@ -318,7 +324,7 @@ def _generate_kubectl_from_db(
             if c.raw_telemetry_json:
                 try:
                     t = json.loads(c.raw_telemetry_json)
-                    for issue in t.get("issues") or []:
+                    for issue in _failing_pods(t):
                         ns = f"{issue.get('namespace', 'default'):<13}"
                         p_name = f"{issue.get('pod_name', 'workload'):<39}"
                         status = f"{issue.get('status', 'CrashLoopBackOff'):<18}"
@@ -359,7 +365,7 @@ def _generate_kubectl_from_db(
             if c.raw_telemetry_json:
                 try:
                     t = json.loads(c.raw_telemetry_json)
-                    for issue in t.get("issues") or []:
+                    for issue in _failing_pods(t):
                         ns = f"{issue.get('namespace', 'default'):<13}"
                         p_name = f"{issue.get('pod_name', 'workload'):<39}"
                         lines.append(f"{ns} {p_name} {'45m':<12} {'180Mi'}")

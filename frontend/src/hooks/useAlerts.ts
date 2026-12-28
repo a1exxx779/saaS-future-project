@@ -3,6 +3,7 @@ import type { Dispatch, SetStateAction } from 'react';
 import { soundFx } from '../utils/audioFx';
 import type { AlertPersona } from '../utils/audioFx';
 import type { Toast, ToastType, TriggerToast } from './useToast';
+import { otherKind } from '../utils/problemKind';
 
 export type SoundTest = 'siren' | 'heal' | 'orbit' | 'click' | 'success';
 
@@ -69,7 +70,7 @@ export function useAlerts(clusters: ClusterIssues[] | null = [], externalTrigger
     const failing = activeClusters.find((c) => c.top_issue);
     if (failing?.top_issue) {
       const topIssue = failing.top_issue;
-      triggerToast(`Sound test played. Top live issue: pod ${topIssue.pod_name} is ${topIssue.status} in ${topIssue.namespace} (${failing.name}).`, "warning");
+      triggerToast(`Sound test played. Top live issue: ${(otherKind(topIssue.status) || 'pod').toLowerCase()} ${topIssue.pod_name} is ${topIssue.status} in ${topIssue.namespace} (${failing.name}).`, "warning");
     } else {
       soundFx.playOrbitPing();
       triggerToast(`Sound test played. All ${activeClusters.length} connected cluster(s) are healthy.`, "success");

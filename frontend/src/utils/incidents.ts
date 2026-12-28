@@ -1,6 +1,7 @@
 import { apiFetch } from '../api/client';
 import { formatApiError } from '../components/MfaEnrollment';
 import type { Incident, IncidentEvent } from '../types/api';
+import { otherKind } from './problemKind';
 import { fixDetails } from './remediationStatus';
 
 /** Calls an incidents endpoint. Resolves with the answer's body, or throws an Error whose message can be shown. */
@@ -87,7 +88,7 @@ const CHANGES: Record<string, string> = {
 function wordDetails(type: string, details: string): string {
   let m: RegExpExecArray | null;
   if (type === 'DETECTED' && (m = /^status=(.*), restarts=(\d+)$/.exec(details))) {
-    return `${m[1]}, ${m[2]} ${m[2] === '1' ? 'restart' : 'restarts'}`;
+    return otherKind(m[1]) ? m[1] : `${m[1]}, ${m[2]} ${m[2] === '1' ? 'restart' : 'restarts'}`;
   }
   if (type === 'DIAGNOSED' && (m = /^provider=(.*?), action=(.*?), root_cause=([\s\S]*)$/.exec(details))) return `${m[3]} (${m[1]})`;
   if ((type === 'QUEUED' || type === 'PENDING_APPROVAL') && (m = /^action=(.*?), mode=.*?, cmd=([\s\S]*)$/.exec(details))) {

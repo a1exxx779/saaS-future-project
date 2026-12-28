@@ -43,7 +43,7 @@ export interface CommandPaletteProps {
 const HEALTH_LABEL: Record<ClusterHealth, string> = { critical: 'Critical', offline: 'Offline', warning: 'Warning', healthy: 'Healthy' };
 const URGENCY: ClusterHealth[] = ['critical', 'offline', 'warning', 'healthy'];
 /** The pages the header's search box filters. */
-const SEARCHABLE_PAGES: [TabId, string][] = [['incidents', 'incidents'], ['pods', 'failing pods'], ['clusters', 'clusters']];
+const SEARCHABLE_PAGES: [TabId, string][] = [['incidents', 'incidents'], ['pods', 'failures'], ['clusters', 'clusters']];
 const MAX_ATTENTION = 5;
 const MAX_CLUSTERS = 8;
 

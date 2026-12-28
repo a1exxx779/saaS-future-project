@@ -76,7 +76,7 @@ export default function FleetMapCard({ thing, contents, lastReport, children }: 
           ['State', <span key="state" className="zq-map-state"><span className={`pulse-dot ${cluster.health}`} aria-hidden="true" />{cluster.label}</span>],
           ['Nodes ready', `${cluster.ready} of ${cluster.nodes}`],
           ['Pods', cluster.pods],
-          ['Failing pods', cluster.failing],
+          ['Failing', cluster.failing],
           ['Last report', lastReport(cluster.id)],
         ]}
       />

@@ -24,7 +24,7 @@ const menuEntry = (page: string) => [`#app-sidebar a[href="${pagePath(page)}"]`,
 const STEPS: Step[] = [
   {
     title: 'Start on the Overview',
-    text: 'It begins with what needs somebody: fixes to approve, open incidents and failing pods, the most urgent first.',
+    text: 'It begins with what needs somebody: fixes to approve, open incidents and what is failing, the most urgent first.',
     places: ['[aria-labelledby="attention-title"]', FIRST_STEPS, ...menuEntry('overview')],
   },
   {

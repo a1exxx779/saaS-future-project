@@ -6,6 +6,7 @@ import StateBadge from '../components/StateBadge';
 import { useFleetList } from '../hooks/useFleetList';
 import type { FleetFailingPod } from '../types/api';
 import { isSilentAgent } from '../utils/attention';
+import { describeCommand, otherKind } from '../utils/problemKind';
 import type { FleetListPageProps } from './NodesPage';
 
 const STATES: StateFilter[] = [
@@ -30,9 +31,10 @@ export default function PodsPage({ clusters, searchQuery, setSearchQuery, setSel
     clusterCount: clusters.length, pageSize: 50, search: searchQuery, state, sort: sort.key, order: sort.desc ? 'desc' : 'asc',
   });
 
-  const ofPod = (cell: Column<FleetFailingPod>['cell']) => (p: FleetFailingPod) => (notAPod(p) ? null : cell(p));
+  const known = (cell: Column<FleetFailingPod>['cell']) => (p: FleetFailingPod) => (notAPod(p) ? null : cell(p));
+  const ofPod = (cell: Column<FleetFailingPod>['cell']) => known((p) => (otherKind(p.status) ? null : cell(p)));
   const columns: Column<FleetFailingPod>[] = [
-    { key: 'pod', title: 'Pod', sort: 'asc', cell: (p) => notAPod(p) || p.pod_name },
+    { key: 'pod', title: 'Name', sort: 'asc', cell: (p) => notAPod(p) || <div>{p.pod_name}{otherKind(p.status) && <div className="zq-inc-muted">{otherKind(p.status)}</div>}</div> },
     {
       key: 'state', title: 'State', sort: 'asc', cell: (p) => (notAPod(p) ? <StateBadge health="offline">No data</StateBadge> : (
         <div>
@@ -42,23 +44,23 @@ export default function PodsPage({ clusters, searchQuery, setSearchQuery, setSel
       )),
     },
     { key: 'cluster', title: 'Cluster', sort: 'asc', cell: (p) => <div><InCluster id={p.cluster_id} name={p.cluster_name} clusters={clusters} onOpen={setSelectedCluster} /></div> },
-    { key: 'namespace', title: 'Namespace', sort: 'asc', cell: ofPod((p) => p.namespace) },
+    { key: 'namespace', title: 'Namespace', sort: 'asc', cell: known((p) => p.namespace) },
     { key: 'node', title: 'Node', sort: 'asc', cell: ofPod((p) => p.node_name || 'Not known') },
     { key: 'restarts', title: 'Restarts', sort: 'desc', cell: ofPod((p) => p.restart_count ?? 0) },
     {
-      key: 'command', title: 'Look into it', cell: ofPod((p) => (
-        <CopyButton label={`the command for ${p.pod_name}`} value={`kubectl describe pod ${p.pod_name} -n ${p.namespace}`} text="kubectl describe" className="zq-btn-sm zq-table-fix" />
+      key: 'command', title: 'Look into it', cell: known((p) => (
+        <CopyButton label={`the command for ${p.pod_name}`} value={describeCommand(p)} text="kubectl describe" className="zq-btn-sm zq-table-fix" />
       )),
     },
   ];
 
   return (
     <FleetTable
-      title="Failing pods" name="failing pods" clusters={clusters} list={list} columns={columns}
+      title="What is failing" name="failures" clusters={clusters} list={list} columns={columns}
       rowKey={(p, i) => `${p.cluster_id}/${p.namespace}/${p.pod_name}/${i}`}
       sort={sort} onSort={setSort} states={STATES} state={state} onState={setState} counts={list.counts}
       search={list.search} onClearSearch={() => setSearchQuery('')}
-      empty={clusters.length === 0 ? 'No cluster is connected yet.' : 'No failing pods in any connected cluster.'}
+      empty={clusters.length === 0 ? 'No cluster is connected yet.' : 'Nothing is failing in any connected cluster.'}
     />
   );
 }
