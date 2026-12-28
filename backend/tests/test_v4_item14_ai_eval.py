@@ -216,10 +216,15 @@ def test_the_evaluation_set_is_well_formed():
     assert sum(1 for c in CASES if c["expect"].get("root_cause_must_not_mention")) >= 2
 
 
+# The planner's kinds that changed since the set was written. A change to the set itself starts a paid evaluation of the
+# AI model, which these don't concern: move them there with its next change.
+PLANNER_NOW = {"executable-not-found": "cannot_start"}  # v5 item 25: was "crash_loop"
+
+
 @pytest.mark.parametrize("case", CASES, ids=[c["id"] for c in CASES])
 def test_the_built_in_planner_classifies_each_incident_as_expected(case):
     plan = diagnose_pod_issue(**case["incident"])["fix_plan"]
-    assert plan["kind"] == case["expect"]["planner_kind"]
+    assert plan["kind"] == PLANNER_NOW.get(case["id"], case["expect"]["planner_kind"])
 
 
 # --- Scoring -------------------------------------------------------------------------------------------------------

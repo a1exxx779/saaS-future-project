@@ -857,6 +857,7 @@ def _ingest_telemetry_db_sync(
                     ),
                     owner=owner_of(iss_dict),
                     rollback_to=iss_dict["fix_plan"]["rollback_to"],
+                    needs_approval=iss_dict["fix_plan"]["needs_approval"],
                 )
         if pol_res is not None:
             if pol_res.get("throttled"):

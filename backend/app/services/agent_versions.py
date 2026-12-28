@@ -46,6 +46,11 @@ _ADDED = [
     ("1.15.0", "Its log says why ZELQORA refused a report, for example because the token was replaced, and what to do."),
     ("1.16.0", "A rollback goes back to the last version that worked, also when the app was restarted since."),
     ("1.17.0", "A crashing app stays reported until it has run for 5 minutes, instead of looking fixed between two crashes."),
+    (
+        "1.18.0",
+        "Apps that run but never become ready, pods stuck while starting (for example a missing volume), and containers "
+        "that can't be started are reported as failing.",
+    ),
 ]
 
 

@@ -26,7 +26,7 @@ import urllib.request
 from collections import Counter
 from datetime import datetime, timezone
 
-AGENT_VERSION = "1.17.0"
+AGENT_VERSION = "1.18.0"
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("zelqora-agent")
@@ -167,19 +167,20 @@ def _mask_fields(entry: dict, fields: tuple[str, ...]) -> dict:
     return entry
 
 
-def fetch_pod_logs(pod_name: str, namespace: str, container_name: str | None = None, lines: int = 35) -> str:
-    """Fetches recent container crash logs using kubectl logs with fallback to --previous."""
+def fetch_pod_logs(pod_name: str, namespace: str, container_name: str | None = None, lines: int = 35, previous: bool = True) -> str:
+    """The last log lines of a container: of its previous run when it crashed (`previous`), else of the current one."""
     base_cmd = ["kubectl", "logs", pod_name, "-n", namespace, f"--tail={lines}"]
     if container_name:
         base_cmd += ["-c", container_name]
 
     # Try --previous first for crashed containers
-    try:
-        res = subprocess.run(base_cmd + ["--previous"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=3.5)
-        if res.returncode == 0 and res.stdout.strip():
-            return redact_sensitive_strings(res.stdout.strip())
-    except Exception as exc:
-        logger.debug("Agent helper command failed: %s", exc)
+    if previous:
+        try:
+            res = subprocess.run(base_cmd + ["--previous"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=3.5)
+            if res.returncode == 0 and res.stdout.strip():
+                return redact_sensitive_strings(res.stdout.strip())
+        except Exception as exc:
+            logger.debug("Agent helper command failed: %s", exc)
 
     # Fallback to live container stdout/stderr
     try:
@@ -506,6 +507,8 @@ def collect_deployment_revisions() -> list[dict]:
                 "replicas": int(spec.get("replicas") or 0),
                 "updated_replicas": int(status.get("updatedReplicas") or 0),
                 "ready_replicas": int(status.get("readyReplicas") or 0),
+                # Copies of earlier versions that still run: until they are gone, the ready ones may be theirs.
+                "old_replicas": max(0, int(status.get("replicas") or 0) - int(status.get("updatedReplicas") or 0)),
                 "strategy": str((spec.get("strategy") or {}).get("type") or "RollingUpdate"),
                 "image": dep_primary_img,
                 "configmap_refs": _extract_pod_configmap_refs(tmpl_spec),
@@ -662,6 +665,139 @@ PENDING_GRACE_SECONDS = 120
 # hundreds of pods pending at once).
 MAX_PENDING_EVENT_FETCHES = 20
 
+# A pod with a node starts its containers within seconds, unless something it needs is missing. Kubernetes then says so
+# in an event and keeps trying: reported after STUCK_STARTING_SECONDS. Without such an event it is usually still
+# downloading a large image: reported only after SLOW_STARTING_SECONDS.
+STUCK_STARTING_SECONDS = 120
+SLOW_STARTING_SECONDS = 900
+_STARTING_WAIT_REASONS = ("ContainerCreating", "PodInitializing")
+_STARTING_FAILURES = ("FailedMount", "FailedAttachVolume", "FailedCreatePodSandBox")
+# Events of these come after the volumes and the network are there: what failed before them is over.
+_STARTING_PROGRESS = ("Pulling", "Pulled", "Created", "Started")
+# A container that runs but fails its readiness check gets no traffic. An app needs time to start, so a new one is
+# reported after UNREADY_AFTER_SECONDS (or more, if its own startup or readiness check allows more), and one that was
+# ready before after LOST_READY_SECONDS.
+UNREADY_AFTER_SECONDS = 300
+_MIN_UNREADY_AFTER_SECONDS = 30
+LOST_READY_SECONDS = 120
+# The container's process could not be started (for example a command that isn't in the image): the reason Kubernetes
+# gives says what, "back-off restarting failed container" doesn't.
+_START_ERRORS = ("StartError", "ContainerCannotRun")
+# Pods whose log and events are read in one scan, beyond those that crash: two kubectl calls each.
+MAX_UNREADY_DETAILS = 10
+
+_EVENT_LINE = re.compile(r"\b(?:Normal|Warning)\s+(\S+)\s+\S+\s+(.*)$")
+
+
+def unready_after_seconds() -> int:
+    """UNREADY_AFTER_SECONDS from the environment (raise it where apps start slowly), else the 5 minute default."""
+    raw = os.getenv("UNREADY_AFTER_SECONDS")
+    if raw:
+        try:
+            return max(_MIN_UNREADY_AFTER_SECONDS, int(raw))
+        except ValueError:
+            logger.warning("Ignoring UNREADY_AFTER_SECONDS=%r: not a whole number of seconds.", raw)
+    return UNREADY_AFTER_SECONDS
+
+
+def _condition(pod: dict, kind: str) -> dict:
+    conditions = (pod.get("status") or {}).get("conditions") or []
+    return next((c for c in conditions if c.get("type") == kind), {})
+
+
+def _age(ts: str | None) -> float | None:
+    """Seconds since a Kubernetes time; None when there is none or it can't be read (_seconds_since says 0)."""
+    try:
+        return (datetime.now(timezone.utc) - datetime.fromisoformat(str(ts).replace("Z", "+00:00"))).total_seconds()
+    except (TypeError, ValueError):
+        return None
+
+
+def start_error(cs: dict) -> str | None:
+    """Why a container's process could not be started, in Kubernetes' words; None when that isn't its error."""
+    for state in (cs.get("state") or {}, cs.get("lastState") or {}):
+        term = state.get("terminated") or {}
+        if term.get("reason") in _START_ERRORS and term.get("message"):
+            return str(term["message"])
+    return None
+
+
+def starting_for(pod: dict) -> tuple[str, float] | None:
+    """(container, seconds) for a pod that has a node but whose containers haven't been created yet; None for others.
+
+    An init container that runs is doing its work, however long that takes; the time counts from when the last one ended."""
+    status = pod.get("status") or {}
+    scheduled = _condition(pod, "PodScheduled")
+    if status.get("phase") != "Pending" or scheduled.get("status") != "True":
+        return None
+    # One with restartPolicy Always is a sidecar: it keeps running next to the app.
+    sidecars = {c.get("name") for c in (pod.get("spec") or {}).get("initContainers") or [] if c.get("restartPolicy") == "Always"}
+    inits = [cs.get("state") or {} for cs in status.get("initContainerStatuses") or [] if cs.get("name") not in sidecars]
+    if any(state.get("running") for state in inits):
+        return None
+    waiting = next(
+        (cs for cs in (status.get("initContainerStatuses") or []) + (status.get("containerStatuses") or [])
+         if ((cs.get("state") or {}).get("waiting") or {}).get("reason") in _STARTING_WAIT_REASONS),
+        None,
+    )
+    ages = [_age(scheduled.get("lastTransitionTime"))]
+    ages += [_age((state.get("terminated") or {}).get("finishedAt")) for state in inits if state.get("terminated")]
+    known = [age for age in ages if age is not None]
+    return (str(waiting.get("name") or "app"), min(known)) if waiting and known else None
+
+
+def starting_failure(events: list[str]) -> tuple[str, str] | None:
+    """(reason, message) of what keeps a pod from starting, from its events, oldest first; None when nothing does."""
+    failures: list[tuple[str, str]] = []
+    for line in events:
+        m = _EVENT_LINE.search(line)
+        if not m:
+            continue
+        if m[1] in _STARTING_PROGRESS:
+            failures = []
+        elif m[1] in _STARTING_FAILURES:
+            failures.append((m[1], m[2].strip()))
+    if not failures:
+        return None
+    # "Unable to attach or mount volumes: ... timed out" only repeats that another one failed.
+    named = [f for f in failures if re.search(r"not found|non-?existent", f[1])]
+    own = [f for f in failures if not f[1].startswith("Unable to attach or mount")]
+    return (named or own or failures)[-1]
+
+
+def _probe_budget(probe: dict | None) -> int:
+    """Seconds a check gives an app before it counts as failed."""
+    probe = probe or {}
+    return int(probe.get("initialDelaySeconds") or 0) + int(probe.get("failureThreshold") or 3) * int(probe.get("periodSeconds") or 10)
+
+
+def unready_container(pod: dict) -> str | None:
+    """The container that runs but has not been ready for too long, so its pod gets no traffic; None when there is none."""
+    status = pod.get("status") or {}
+    ready = _condition(pod, "Ready")
+    if status.get("phase") != "Running" or ready.get("status") != "False":
+        return None
+    specs = {c.get("name"): c for c in (pod.get("spec") or {}).get("containers") or [] if isinstance(c, dict)}
+    not_ready_for = _age(ready.get("lastTransitionTime"))
+    for cs in status.get("containerStatuses") or []:
+        running_for = _age(((cs.get("state") or {}).get("running") or {}).get("startedAt"))
+        if cs.get("ready") is not False or running_for is None:
+            continue
+        spec = specs.get(cs.get("name")) or {}
+        # Ready until some time after it started: it isn't slow, it stopped working.
+        if not_ready_for is not None and not_ready_for < running_for - 1:
+            if not_ready_for >= LOST_READY_SECONDS:
+                return str(cs.get("name"))
+            continue
+        allowed = unready_after_seconds()
+        if spec.get("startupProbe"):
+            allowed = max(allowed, _probe_budget(spec["startupProbe"]) + _probe_budget(spec.get("readinessProbe")))
+        elif spec.get("readinessProbe"):
+            allowed = max(allowed, _probe_budget(spec["readinessProbe"]))
+        if running_for >= allowed:
+            return str(cs.get("name"))
+    return None
+
 
 def _pod_owner(metadata: dict) -> dict:
     """Kind and name of the controller that owns a pod (a Deployment's pods are reported as the Deployment's).
@@ -714,7 +850,9 @@ def still_unsteady(pod: dict, reported: tuple[str, dict] | None) -> dict | None:
     for cs in (status.get("containerStatuses") or []) + (status.get("initContainerStatuses") or []):
         if cs.get("name") != reported[1].get("container_name"):
             continue
-        crashed = ((cs.get("lastState") or {}).get("terminated") or {}).get("exitCode") not in (0, None)
+        code = ((cs.get("lastState") or {}).get("terminated") or {}).get("exitCode")
+        # An app stopped by its health check may end without an error; Kubernetes then calls it a crash loop too.
+        crashed = code is not None and (code != 0 or reported[1].get("status") == "CrashLoopBackOff")
         started = ((cs.get("state") or {}).get("running") or {}).get("startedAt")
         if crashed and started and _seconds_since(started) < STEADY_AFTER_SECONDS:
             return {**reported[1], "running_again": True}
@@ -803,14 +941,17 @@ def collect_cluster_telemetry(cluster_name: str):
 
     nodes = []
     ready_nodes = 0
+    lost_nodes = set()  # their pods all stop being ready: that is the node's problem, not each app's
     for n in nodes_list:
         status_obj = n.get("status", {})
         conds = {c.get("type"): c.get("status") for c in status_obj.get("conditions", [])}
         is_ready = conds.get("Ready") == "True"
+        metadata = n.get("metadata", {})
         if is_ready:
             ready_nodes += 1
+        else:
+            lost_nodes.add(metadata.get("name"))
 
-        metadata = n.get("metadata", {})
         labels = metadata.get("labels", {})
         role = "control-plane" if ("node-role.kubernetes.io/control-plane" in labels or "node-role.kubernetes.io/master" in labels) else "worker"
         node_info = status_obj.get("nodeInfo", {})
@@ -829,6 +970,7 @@ def collect_cluster_telemetry(cluster_name: str):
 
     issues = []
     pending_event_fetches = 0
+    unready_details = 0
     workloads = []
     security_findings = []
     seen_pods: set[tuple[str, str]] = set()
@@ -963,7 +1105,7 @@ def collect_cluster_telemetry(cluster_name: str):
             waiting = state.get("waiting")
             if waiting:
                 reason = waiting.get("reason", "Waiting")
-                if reason in ["CrashLoopBackOff", "ImagePullBackOff", "ErrImagePull", "OOMKilled", "CreateContainerConfigError", "InvalidImageName"]:
+                if reason in ["CrashLoopBackOff", "ImagePullBackOff", "ErrImagePull", "OOMKilled", "CreateContainerConfigError", "InvalidImageName", "CreateContainerError", "RunContainerError", "ErrImageNeverPull"]:
                     seen_pods.add((ns, pod_name))
                     log_tail = fetch_pod_logs(pod_name, ns, c_name, lines=35)
                     events = fetch_pod_events(pod_name, ns, limit=3)
@@ -977,7 +1119,7 @@ def collect_cluster_telemetry(cluster_name: str):
                         "deployment_revision": pod_dep_rev,
                         "configmap_refs": pod_cm_refs,
                         "pod_template_hash": pod_tmpl_hash,
-                        "message": waiting.get("message") or f"Container {c_name} in {reason}",
+                        "message": start_error(cs) or waiting.get("message") or f"Container {c_name} in {reason}",
                         "last_reason": _last_termination(cs) or reason,
                         **owner,
                         "node_name": p.get("spec", {}).get("nodeName", "node"),
@@ -1002,8 +1144,8 @@ def collect_cluster_telemetry(cluster_name: str):
                     "deployment_revision": pod_dep_rev,
                     "configmap_refs": pod_cm_refs,
                     "pod_template_hash": pod_tmpl_hash,
-                    "message": f"Exit code {exit_code}: {terminated.get('reason', 'Failed')}",
-                    "last_reason": f"Exit code {exit_code}",
+                    "message": start_error(cs) or f"Exit code {exit_code}: {terminated.get('reason', 'Failed')}",
+                    "last_reason": _exit_label(terminated) if start_error(cs) else f"Exit code {exit_code}",
                     **owner,
                     "node_name": p.get("spec", {}).get("nodeName", "node"),
                     "log_tail": log_tail or None,
@@ -1015,6 +1157,54 @@ def collect_cluster_telemetry(cluster_name: str):
             if unsteady:
                 seen_pods.add((ns, pod_name))
                 issues.append(unsteady)
+
+        starting = unready = None
+        if (ns, pod_name) not in seen_pods and not metadata.get("deletionTimestamp") and spec.get("nodeName") not in lost_nodes:
+            starting = starting_for(p)
+            unready = unready_container(p)
+        found = None
+        if starting and starting[1] >= STUCK_STARTING_SECONDS:
+            events = []
+            if unready_details < MAX_UNREADY_DETAILS:
+                unready_details += 1
+                events = fetch_pod_events(pod_name, ns, limit=8)
+            failure = starting_failure(events)
+            if failure or starting[1] >= SLOW_STARTING_SECONDS:
+                found = {
+                    "status": failure[0] if failure else "ContainerCreating",
+                    "container_name": starting[0],
+                    "message": failure[1] if failure else f"Not started after {SLOW_STARTING_SECONDS // 60} minutes.",
+                    "last_reason": failure[0] if failure else "ContainerCreating",
+                    "recent_events": events or None,
+                }
+        elif unready:
+            events, log_tail = [], ""
+            if unready_details < MAX_UNREADY_DETAILS:
+                unready_details += 1
+                events = fetch_pod_events(pod_name, ns, limit=5)
+                log_tail = fetch_pod_logs(pod_name, ns, unready, lines=35, previous=False)
+            found = {
+                "status": "NotReady",
+                "container_name": unready,
+                "message": f"Container {unready} runs, but doesn't become ready.",
+                "last_reason": "NotReady",
+                "log_tail": log_tail or None,
+                "recent_events": events or None,
+            }
+        if found:
+            seen_pods.add((ns, pod_name))
+            issues.append({
+                "pod_name": pod_name,
+                "namespace": ns,
+                "restart_count": sum(int(cs.get("restartCount") or 0) for cs in all_containers),
+                "image": container_images.get(found["container_name"], primary_image),
+                "deployment_revision": pod_dep_rev,
+                "configmap_refs": pod_cm_refs,
+                "pod_template_hash": pod_tmpl_hash,
+                "node_name": spec.get("nodeName"),
+                **owner,
+                **found,
+            })
         if (ns, pod_name) in seen_pods:
             failing[(ns, pod_name)] = (metadata.get("uid"), issues[-1])
 

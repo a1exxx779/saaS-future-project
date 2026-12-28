@@ -306,16 +306,17 @@ export const FAQ_DATA: FaqEntry[] = [
     id: 'self-healing-tailored-scenarios',
     category: 'self-healing',
     question: 'Which errors does Self-Heal fix, and what does it do for each?',
-    tags: ['scenarios', 'oom', 'exit 137', 'imagepullbackoff', 'finalizers', 'terminating', 'pending', 'crashloop', 'self-healing'],
+    tags: ['scenarios', 'oom', 'exit 137', 'imagepullbackoff', 'finalizers', 'terminating', 'pending', 'crashloop', 'not ready', 'readiness', 'failedmount', 'self-healing'],
     answer:
       'Every failing pod shows what is wrong and what the button will do before you click. Where no automatic fix would help, the button is disabled and ZELQORA says what to do instead:',
     bulletPoints: [
       '**Out of memory (OOMKilled):** raises the memory limit of the crashing container by 50%, and by at least 256 MB, then replaces the pods. If that already happened twice in 24 hours, it stops and says so: that usually means a memory leak.',
       '**Image can’t be downloaded (ImagePullBackOff / ErrImagePull):** rolls back to the last version that worked. If the registry refuses the login, or there is no earlier version, it tells you to fix the image or pull secret instead.',
       '**Crash loop after a new version:** when a new version crashes and never ran without errors, rolls back to the last version that worked, skipping others that crashed.',
+      '**A new version that never starts working:** the app runs but never becomes ready, a secret, config map or storage claim it needs is missing, or its start command is wrong. If the version never ran without errors, rolls back to the last version that worked. For an app that isn’t ready it always asks first, because the app may only be slow.',
       '**Other crash loops:** offers a restart, and says plainly that it only helps if the cause was temporary. The last error from the logs is shown. After a restart that didn’t help, it isn’t offered again for an hour.',
       '**Stuck deleting (Terminating):** clears the pod’s finalizers, after asking you to confirm. When ZELQORA proposes this one itself, it always waits for approval.',
-      '**No automatic fix:** waiting for a node (Pending), a missing secret or config map, failing health checks, a lost node, and pods that don’t belong to a Deployment, StatefulSet or DaemonSet. A restart can’t fix these, so ZELQORA shows the cause and a command to start from.',
+      '**No automatic fix:** waiting for a node (Pending), a volume that can’t be attached, a lost node, a missing secret or failing health check that no new version caused, and pods that don’t belong to a Deployment, StatefulSet or DaemonSet. A restart can’t fix these, so ZELQORA shows the cause and a command to start from.',
     ],
   },
   {

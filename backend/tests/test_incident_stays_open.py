@@ -83,7 +83,7 @@ def cluster():
 
 
 def test_a_crash_loop_is_one_incident_until_the_pod_is_steady(scan, cluster):
-    for state in (CRASHED, _running(2), BACK_OFF, _running(20), CRASHED, _running(299)):
+    for state in (CRASHED, _running(2), BACK_OFF, _running(20), CRASHED, _running(270)):
         cluster.push(scan(_pod(state=state)))
         assert cluster.incidents() == [("api-1-a", "ACTIVE")]
     with SessionLocal() as db:

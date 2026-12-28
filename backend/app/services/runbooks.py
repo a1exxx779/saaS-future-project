@@ -69,6 +69,8 @@ TRIGGER_KINDS: dict[str, str] = {
     "image_access_denied": "Image access denied",
     "image_pull": "Image pull failing",
     "config_missing": "Missing config or secret",
+    "cannot_start": "Container can't be started",
+    "stuck_starting": "Pod stuck while starting",
     "unschedulable": "Pod can't be scheduled",
 }
 

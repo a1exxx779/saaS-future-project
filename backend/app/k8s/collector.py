@@ -23,7 +23,10 @@ MAX_KUBECONFIG_BYTES = 512 * 1024
 # cluster reports the same issues whether it is read with a kubeconfig or by the agent. ContainerCreating is not one:
 # every pod passes through it during a normal rollout.
 ISSUE_WAITING_REASONS = frozenset(
-    {"CrashLoopBackOff", "ImagePullBackOff", "ErrImagePull", "OOMKilled", "CreateContainerConfigError", "InvalidImageName"}
+    {
+        "CrashLoopBackOff", "ImagePullBackOff", "ErrImagePull", "OOMKilled", "CreateContainerConfigError", "InvalidImageName",
+        "CreateContainerError", "RunContainerError", "ErrImageNeverPull",
+    }
 )
 # The Kubernetes client leaves urllib3 at its default of 3 retries, so every API call could block for 4x its
 # timeout against an unreachable server (a 4 s onboarding probe took 16 s). Callers already retry at their own

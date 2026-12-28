@@ -17,7 +17,7 @@ and the Deployment's revision and copy counts. When those don't settle it, the p
 from __future__ import annotations
 
 import re
-from typing import Any, Iterable, Optional
+from typing import Any, Callable, Iterable, Optional
 
 from app.services.restart_impact import assess_restart_impact, find_deployment
 from app.services.version_history import has_worked, kept_versions, new_and_never_worked, pod_version, rollback_target
@@ -31,6 +31,8 @@ IMAGE_NOT_FOUND = "image_not_found"
 IMAGE_ACCESS_DENIED = "image_access_denied"
 IMAGE_PULL = "image_pull"
 CONFIG_MISSING = "config_missing"
+CANNOT_START = "cannot_start"
+STUCK_STARTING = "stuck_starting"
 UNSCHEDULABLE = "unschedulable"
 STUCK_TERMINATING = "stuck_terminating"
 NODE_LOST = "node_lost"
@@ -42,8 +44,12 @@ UNRECOGNIZED = "unrecognized"
 
 _IMAGE_STATUSES = {"imagepullbackoff", "errimagepull", "invalidimagename", "errimageneverpull"}
 _CONFIG_STATUSES = {"createcontainerconfigerror", "createcontainererror"}
-_PENDING_STATUSES = {"pending", "unschedulable", "containercreating", "podinitializing"}
+_PENDING_STATUSES = {"pending", "unschedulable"}
+# The pod has a node, but its containers aren't created: agents from 1.18 name the event that says why.
+_STARTING_STATUSES = {"containercreating", "podinitializing", "failedmount", "failedattachvolume", "failedcreatepodsandbox"}
 _CRASH_STATUSES = {"crashloopbackoff", "error", "terminatederror", "terminatedwitherror", "highrestarts", "runcontainererror"}
+# As in the agent: the container's process could not be started.
+_START_ERRORS = ("starterror", "containercannotrun")
 _DEPLOYMENT_ACTIONS = {"restart", "rollback", "scale_memory"}
 # Controllers whose pods the agent can restart, roll back and resize (kubectl kind for each).
 _WORKLOAD_KINDS = {"Deployment": "deployment", "StatefulSet": "statefulset", "DaemonSet": "daemonset"}
@@ -75,6 +81,22 @@ def _first_log_error(log_tail: Optional[str]) -> Optional[str]:
 def _quoted_name(message: str, kind: str) -> Optional[str]:
     m = re.search(rf'{kind}\s+"([^"]+)"\s+not found', message, re.IGNORECASE)
     return m.group(1) if m else None
+
+
+_PROBE_FAILURE = re.compile(r"(?:liveness|readiness|startup) probe failed.*", re.IGNORECASE | re.DOTALL)
+# Kubernetes' words for a process it couldn't start: a long chain of who failed, with what matters near its end.
+_START_FAILURE = re.compile(r"(exec: .*|stat .*|chdir .*|no command specified.*)", re.DOTALL)
+
+
+def _probe_failure(events: list[str]) -> str:
+    """What the last failed health check said, without the columns `kubectl get events` puts before it."""
+    found = next((m for e in reversed(events) if (m := _PROBE_FAILURE.search(e))), None)
+    return found.group(0).strip().rstrip(".")[:300] if found else ""
+
+
+def _start_failure(message: str) -> str:
+    found = _START_FAILURE.search(message)
+    return (found.group(1) if found else message).strip().removesuffix(": unknown").rstrip(".")[:300]
 
 
 def _as_int(value: Any) -> Optional[int]:
@@ -155,6 +177,24 @@ def plan_fix(issue: dict, deployments: Iterable[Any] = ()) -> dict[str, Any]:
     versions_known = kept_versions(dep) is not None
     back_to = rollback_target(dep) if versions_known else None
     c_label = f"container '{container}'" if container else "the container"
+    # Whether this pod runs a new version that never worked, and there is another one to go back to. A pod of an older
+    # version failing during a rollout is no reason to undo the new one.
+    undo_new = bool(
+        versions_known and back_to and pod_version(dep, pod) == dep.get("version")
+        and (new_and_never_worked(dep) or (_rollout_stalled(dep) and not has_worked(dep)))
+    )
+
+    def _undo(kind: str, what: str, otherwise: str = "", *, needs_approval: bool = False) -> dict[str, Any]:
+        return _plan(
+            kind,
+            f"The new version of {dep_name} (revision {dep.get('revision')}) {what}",
+            f"Roll back to {_back_to(back_to)}.{otherwise}",
+            _undo_command(target, back_to),
+            "rollback",
+            needs_approval=needs_approval,
+            may_not_help=not back_to["worked"],
+            rollback_to=back_to,
+        )
 
     # Not pod errors: the cluster or the agent itself.
     if status == "agentrequired":
@@ -191,6 +231,34 @@ def plan_fix(issue: dict, deployments: Iterable[Any] = ()) -> dict[str, Any]:
             f"kubectl patch pod {pod} -n {ns} -p '{{\"metadata\":{{\"finalizers\":null}}}}'",
             "clear_finalizers",
             needs_approval=True,
+        )
+
+    if status == "notready":  # runs, but gets no traffic; what its check says can contain any of the words below
+        said = _probe_failure(events)
+        why = f": {said}." if said else "."
+        if undo_new:
+            # It may only be slow (a long first start): a person decides, also where fixes run by themselves.
+            return _undo(PROBE_FAILING, f"runs, but isn't ready, so it gets no traffic{why}", " If it only needs more time to start, wait instead.", needs_approval=True)
+        return _plan(
+            PROBE_FAILING,
+            f"{c_label.capitalize()} runs, but isn't ready{why} Kubernetes sends it no traffic until its check passes.",
+            "Look in the app's log for what it waits for, often a database or another service. If the app works, the check "
+            "itself is wrong: compare its path and port with the app's. A restart rarely helps.",
+            describe,
+        )
+
+    if status in _STARTING_STATUSES:
+        named = _missing_config(message)
+        if named:
+            return _config_plan(named, pod, ns, c_label, describe, _undo if undo_new else None)
+        if "non-existent" in message:  # the secret or config map exists, but not the key a file is made from
+            return _bad_config_plan(message, c_label, describe, _undo if undo_new else None)
+        return _plan(
+            STUCK_STARTING,
+            f"Pod {pod} has a node, but can't start there" + (f": {message.rstrip('.')}." if message else "."),
+            "Kubernetes keeps trying, so the pod starts by itself once this is solved. Check its volumes (do they exist, "
+            "and is one still in use on another node?) and the node's network. A restart doesn't help.",
+            describe,
         )
 
     if status == "unknown" or "nodelost" in all_text or "node is not ready" in all_text:
@@ -248,28 +316,37 @@ def plan_fix(issue: dict, deployments: Iterable[Any] = ()) -> dict[str, Any]:
             rollback_to=back_to,
         )
 
-    if status in _CONFIG_STATUSES:
-        missing_secret = _quoted_name(message, "secret")
-        missing_cm = _quoted_name(message, "configmap")
-        missing = missing_secret or missing_cm
-        if missing:
-            what, create = ("secret", "secret generic") if missing_secret else ("config map", "configmap")
-            return _plan(
-                CONFIG_MISSING,
-                f"{c_label.capitalize()} can't start: {what} '{missing}' doesn't exist in namespace {ns}.",
-                f"Create the {what} '{missing}' with the values the app expects, or fix its name in the app's settings. The "
-                "pod then starts by itself; a restart doesn't help before that.",
-                # The name comes from the pod's error message: only a real one goes into a command.
-                f"kubectl create {create} {missing} -n {ns} --from-literal=<key>=<value>" if _K8S_NAME.fullmatch(missing) else describe,
-            )
+    named = _missing_config(message) if status in _CONFIG_STATUSES else None
+    if named:
+        return _config_plan(named, pod, ns, c_label, describe, _undo if undo_new else None)
+    if status in ("createcontainererror", "runcontainererror") or any(e in _text(reason) for e in _START_ERRORS):
+        said = _start_failure(message)
+        why = f": {said}." if said else "."
+        if undo_new:
+            return _undo(CANNOT_START, f"can't be started{why}")
         return _plan(
-            CONFIG_MISSING,
-            f"{c_label.capitalize()} can't start because of its configuration: {message or status_raw}.",
-            "Create the missing secret or config map, or fix the reference to it. A restart doesn't help until it exists.",
+            CANNOT_START,
+            f"{c_label.capitalize()} can't be started{why}",
+            "Check the app's start command and arguments, and that the program is in the image. A restart runs the same "
+            "command again, so it doesn't help.",
             describe,
         )
+    if status in _CONFIG_STATUSES:
+        return _bad_config_plan(message or status_raw, c_label, describe, _undo if undo_new else None)
 
     if status in _PENDING_STATUSES or "failedscheduling" in all_text or "insufficient" in all_text:
+        claim = _quoted_name(message, "persistentvolumeclaim")
+        if claim:
+            what = f"can't start: storage claim '{claim}' doesn't exist in namespace {ns}."
+            if undo_new:
+                return _undo(CONFIG_MISSING, what, f" Or create the storage claim '{claim}': the new version then starts by itself.")
+            return _plan(
+                CONFIG_MISSING,
+                f"Pod {pod} {what}",
+                f"Create the storage claim (PersistentVolumeClaim) '{claim}', or fix its name in the app's settings. The pod "
+                "then starts by itself; a restart doesn't help before that.",
+                f"kubectl get pvc -n {ns}",
+            )
         why = next((e for e in events if "insufficient" in e.lower() or "nodes are available" in e.lower()), None) or message
         return _plan(
             UNSCHEDULABLE,
@@ -279,11 +356,17 @@ def plan_fix(issue: dict, deployments: Iterable[Any] = ()) -> dict[str, Any]:
             describe,
         )
 
-    if "liveness probe failed" in all_text or "readiness probe failed" in all_text or "startup probe failed" in all_text:
-        probe_event = next((e for e in events if "probe failed" in e.lower()), "")
+    # A failed readiness check never stops a container: next to a crash it only says that the app is down.
+    stopped_by_check = "liveness probe failed" in all_text or "startup probe failed" in all_text
+    if stopped_by_check or ("readiness probe failed" in all_text and status not in _CRASH_STATUSES):
+        said = _probe_failure(events)
+        why = f": {said}." if said else "."
+        if undo_new:
+            return _undo(PROBE_FAILING, f"fails its health check, so Kubernetes keeps restarting it{why}",
+                         " If it only needs more time to start, change the check instead.", needs_approval=True)
         return _plan(
             PROBE_FAILING,
-            f"{c_label.capitalize()} fails its health check" + (f": {probe_event}" if probe_event else "."),
+            f"{c_label.capitalize()} fails its health check{why}",
             "Kubernetes already restarts it after each failed check. Fix the health check settings or the app's "
             "/health endpoint; restarting again doesn't help.",
             describe,
@@ -294,23 +377,10 @@ def plan_fix(issue: dict, deployments: Iterable[Any] = ()) -> dict[str, Any]:
         why = f" The last error in its log: `{log_err}`" if log_err else ""
         if no_workload:
             return _not_a_deployment(pod, ns, describe, "keeps crashing")
-        if versions_known:
-            # A pod of an older version failing during a rollout is no reason to undo the new one.
-            new_version_fails = pod_version(dep, pod) == dep.get("version") and (
-                new_and_never_worked(dep) or (_rollout_stalled(dep) and not has_worked(dep))
-            )
-            if new_version_fails and back_to:
-                still = f"; {_as_int(dep.get('ready_replicas')) or 0} copies are ready" if _rollout_stalled(dep) else ""
-                return _plan(
-                    CRASH_AFTER_ROLLOUT,
-                    f"The new version of {dep_name} (revision {dep.get('revision')}) keeps crashing since it was rolled out{still}.{why}",
-                    f"Roll back to {_back_to(back_to)}.",
-                    _undo_command(target, back_to),
-                    "rollback",
-                    may_not_help=not back_to["worked"],
-                    rollback_to=back_to,
-                )
-        elif _rollout_stalled(dep):
+        if undo_new:
+            still = f"; {_as_int(dep.get('ready_replicas')) or 0} copies are ready" if _rollout_stalled(dep) else ""
+            return _undo(CRASH_AFTER_ROLLOUT, f"keeps crashing since it was rolled out{still}.{why}")
+        if not versions_known and _rollout_stalled(dep):
             return _plan(
                 CRASH_AFTER_ROLLOUT,
                 f"The new version of {dep_name} (revision {dep.get('revision')}) keeps crashing while it rolls out; "
@@ -345,6 +415,43 @@ def plan_fix(issue: dict, deployments: Iterable[Any] = ()) -> dict[str, Any]:
     )
 
 
+def _missing_config(message: str) -> Optional[tuple[str, str]]:
+    """("secret" or "configmap", name) of what a pod needs and its namespace doesn't have."""
+    for kind in ("secret", "configmap"):
+        name = _quoted_name(message, kind)
+        if name:
+            return kind, name
+    return None
+
+
+def _config_plan(named: tuple[str, str], pod: str, ns: str, c_label: str, describe: str, undo: Optional[Callable]) -> dict[str, Any]:
+    kind, name = named
+    what, create = ("secret", "secret generic") if kind == "secret" else ("config map", "configmap")
+    if undo:
+        return undo(CONFIG_MISSING, f"can't start: {what} '{name}' doesn't exist in namespace {ns}.",
+                    f" Or create the {what} '{name}': the new version then starts by itself.")
+    return _plan(
+        CONFIG_MISSING,
+        f"{c_label.capitalize()} can't start: {what} '{name}' doesn't exist in namespace {ns}.",
+        f"Create the {what} '{name}' with the values the app expects, or fix its name in the app's settings. The "
+        "pod then starts by itself; a restart doesn't help before that.",
+        # The name comes from the pod's error message: only a real one goes into a command.
+        f"kubectl create {create} {name} -n {ns} --from-literal=<key>=<value>" if _K8S_NAME.fullmatch(name) else describe,
+    )
+
+
+def _bad_config_plan(message: str, c_label: str, describe: str, undo: Optional[Callable]) -> dict[str, Any]:
+    what = f"can't start because of its configuration: {message.rstrip('.')}."
+    if undo:
+        return undo(CONFIG_MISSING, what)
+    return _plan(
+        CONFIG_MISSING,
+        f"{c_label.capitalize()} {what}",
+        "Create the missing secret or config map, or fix the reference to it. A restart doesn't help until it exists.",
+        describe,
+    )
+
+
 def _not_a_deployment(pod: str, ns: str, describe: str, what: str) -> dict[str, Any]:
     return _plan(
         NOT_A_DEPLOYMENT,
@@ -361,14 +468,21 @@ _FAILURE_FAMILIES = {
     "ImagePullBackOff": "image",
     "ErrImagePull": "image",
     "InvalidImageName": "image",
+    "ErrImageNeverPull": "image",
     "CreateContainerConfigError": "config",
+    "FailedMount": "config",
+    "ContainerCreating": "starting",
+    "FailedAttachVolume": "starting",
+    "FailedCreatePodSandBox": "starting",
+    "NotReady": "not_ready",
     "Pending": "pending",
     "Terminating": "terminating",
 }
 
 
 def failure_family(status: Optional[str]) -> str:
-    """The kind of failure an issue status is: image, config, pending, terminating, or crash (anything else)."""
+    """The kind of failure an issue status is: image, config, starting, not_ready, pending, terminating, or
+    crash (anything else)."""
     return _FAILURE_FAMILIES.get(status or "", "crash")
 
 
