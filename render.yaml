@@ -29,6 +29,9 @@ services:
         sync: false
       - key: FIRST_ADMIN_PASSWORD
         generateValue: true
+      # Who runs this server: may invite a new customer, who gets an organization of their own.
+      - key: OPERATOR_EMAILS
+        sync: false
       - key: ENVIRONMENT
         value: production
       - key: ZELQORA_ROLE

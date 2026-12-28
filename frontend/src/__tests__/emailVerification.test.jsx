@@ -215,10 +215,17 @@ describe('useEmailLink', () => {
 
   it('takes the token out of the address bar', () => {
     const { onOpened, seen } = open('/auth/invite#token=t%2B1&email=ana%2Bx%40acme.test');
-    expect(seen()).toEqual({ emailLink: { kind: 'invite', token: 't+1', email: 'ana+x@acme.test' }, address: '/' });
+    expect(seen()).toEqual({ emailLink: { kind: 'invite', token: 't+1', email: 'ana+x@acme.test', newOrg: false }, address: '/' });
     expect(onOpened).toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'done' }));
     expect(seen().emailLink).toBeNull();
+  });
+
+  it('knows an invite to start an organization of their own', () => {
+    expect(readEmailLink('/auth/invite', '#token=t&email=ana%40acme.test&new_org=1')).toEqual({ kind: 'invite', token: 't', email: 'ana@acme.test', newOrg: true });
+    openModal({ emailLink: { kind: 'invite', token: 't', email: 'ana@acme.test', newOrg: true } });
+    expect(screen.getByText(/You were invited to start your own organization on ZELQORA/)).toBeInTheDocument();
+    expect(screen.queryByText(/to join it/)).toBeNull();
   });
 
   it('opens nothing without a token or on another page', () => {

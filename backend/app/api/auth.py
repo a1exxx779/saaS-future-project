@@ -96,6 +96,7 @@ from app.services.saml_service import (
     start_saml_login,
     validate_return_origin,
 )
+from app.services.server_operator import is_server_operator
 from app.services.sessions import is_current_session, session_claims, session_version
 from app.services.signup import (
     INVITE_EMAILED,
@@ -127,6 +128,7 @@ def _user_response(user: UserDB) -> UserResponse:
         role=user.role or "viewer",
         created_at=user.created_at or "",
         mfa_enabled=bool(getattr(user, "mfa_enabled", False)),
+        can_invite_organizations=is_server_operator(user),
     )
 
 
@@ -861,7 +863,7 @@ def create_org_invite(
     db.add(inv)
     db.commit()
     db.refresh(inv)
-    emailed, email_problem = email_invite(db, inv, user.email)
+    emailed, email_problem = email_invite(db, inv, user)
     record_audit_event(
         db,
         action="ORG_INVITE_CREATE",

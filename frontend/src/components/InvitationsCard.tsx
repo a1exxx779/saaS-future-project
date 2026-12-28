@@ -8,6 +8,8 @@ import { useLocalTable } from '../hooks/useLocalTable';
 import { useNow } from '../hooks/useNow';
 import type { TriggerToast } from '../hooks/useToast';
 import { formatTime, messageOf } from '../utils/incidents';
+import { INVITE_STATES, inviteDelivery, inviteState } from '../utils/invites';
+import type { InviteDelivery } from '../utils/invites';
 import { ROLE_NAMES } from '../utils/roles';
 import type { Role } from '../utils/roles';
 import type { SortValue } from '../utils/sortRows';
@@ -27,11 +29,8 @@ export interface Invite {
 }
 
 /** POST /api/v1/org/invites */
-interface NewInvite {
+interface NewInvite extends InviteDelivery {
   invite_token?: string;
-  email?: string | null;
-  emailed?: boolean;
-  email_problem?: string | null;
 }
 
 export interface InvitationsCardProps {
@@ -46,18 +45,6 @@ const INVITES = '/api/v1/org/invites';
 const NONE: FleetCluster[] = [];
 const ANYBODY = 'Whoever has the token';
 
-type InviteState = 'Open' | 'Used' | 'Expired';
-const stateOf = (invite: Invite, now: number): InviteState => {
-  if (invite.used_at) return 'Used';
-  return invite.expires_at && Date.parse(invite.expires_at) <= now ? 'Expired' : 'Open';
-};
-const ORDER: InviteState[] = ['Open', 'Expired', 'Used'];
-
-const delivery = ({ emailed, email_problem: problem, email }: NewInvite) => {
-  if (emailed) return `Invite emailed to ${email}. You don't need to send them this token.`;
-  return problem ? `${problem} Send ${email} this token yourself.` : 'Send this token to the person you are inviting. They enter it when they register.';
-};
-
 /** Inviting people, and the invitations made so far. */
 export default function InvitationsCard({ invites, onPlaces, emailRef, triggerToast }: InvitationsCardProps) {
   const now = useNow();
@@ -68,7 +55,7 @@ export default function InvitationsCard({ invites, onPlaces, emailRef, triggerTo
   const [created, setCreated] = useState<NewInvite | null>(null);
 
   const sortBy: Record<string, (i: Invite) => SortValue> = {
-    email: (i) => i.email || ANYBODY, state: (i) => ORDER.indexOf(stateOf(i, now)), until: (i) => i.expires_at || null,
+    email: (i) => i.email || ANYBODY, state: (i) => INVITE_STATES.indexOf(inviteState(i, now)), until: (i) => i.expires_at || null,
   };
   const { sort, onSort, page } = useLocalTable(invites.data ? invites.data.invites || [] : null, sortBy, { key: 'state', desc: false }, 20);
 
@@ -107,7 +94,7 @@ export default function InvitationsCard({ invites, onPlaces, emailRef, triggerTo
     { key: 'role', title: 'Role', cell: (i) => ROLE_NAMES[i.role] || i.role },
     {
       key: 'state', title: 'State', sort: 'asc', cell: (i) => {
-        const state = stateOf(i, now);
+        const state = inviteState(i, now);
         return <StateBadge health={state === 'Open' ? 'healthy' : 'offline'}>{state}</StateBadge>;
       },
     },
@@ -122,7 +109,7 @@ export default function InvitationsCard({ invites, onPlaces, emailRef, triggerTo
   return (
     <FleetTable
       title="Invitations" name="invitations" clusters={NONE} list={{ ...page, error: invites.error, reload: invites.reload }} columns={columns} rowKey={(i) => i.id} sort={sort} onSort={onSort}
-      note="An invite works once. With an address, only that address can use it."
+      note="For people who should join this organization and see its clusters. An invite works once. With an address, only that address can use it."
       empty="No invitations yet."
       above={(
         <>
@@ -149,7 +136,7 @@ export default function InvitationsCard({ invites, onPlaces, emailRef, triggerTo
           </form>
           {created?.invite_token && (
             <OneTimeSecret title={`Token for ${created.email || 'your invite'}`} value={created.invite_token} testId="invite-token" onDone={() => setCreated(null)}>
-              {delivery(created)}
+              {inviteDelivery(created)}
             </OneTimeSecret>
           )}
         </>

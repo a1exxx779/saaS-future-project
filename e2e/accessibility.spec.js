@@ -175,6 +175,15 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
       json: route.request().method() === 'POST' ? { invite_token: 'zq_inv_not-a-real-token-'.repeat(3), email, emailed: false, email_problem: null }
         : { invites: [{ id: 'i-e2e', email, role: 'viewer', created_by: email, expires_at: '2026-12-01T00:00:00Z' }] },
     }));
+    // Somebody who runs the server also invites new customers.
+    await page.route('**/api/v1/auth/me', async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...(await response.json()), can_invite_organizations: true } });
+    });
+    const customer = { id: 'n-e2e', email, org_name: long.slice(0, 100), created_by: email, expires_at: '2999-01-01T00:00:00Z', used_at: null };
+    await page.route('**/api/v1/operator/organization-invites', (route) => route.fulfill({
+      json: route.request().method() === 'POST' ? { ...customer, invite_token: 'zq_inv_not-a-real-token-'.repeat(3), emailed: true, email_problem: null } : { invites: [customer] },
+    }));
     await page.setViewportSize({ width: 320, height: 640 });
     const check = async () => {
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
@@ -188,6 +197,10 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
     await expect(page.getByRole('button', { name: 'Keep' })).toBeFocused();
     await page.getByRole('button', { name: 'Create invite' }).click();
     await expect(page.getByTestId('invite-token')).toBeVisible();
+    await page.getByLabel('Their email address').fill('ana@customer.example');
+    await page.getByLabel('Name of their organization').fill('Customer Ltd');
+    await page.getByRole('button', { name: 'Invite customer' }).click();
+    await expect(page.getByTestId('customer-invite-token')).toBeVisible();
     await expect(page.getByText('Expired')).toBeVisible();
     await page.getByRole('button', { name: 'Test the provider' }).click();
     await expect(page.getByText(/^The provider answers/)).toBeVisible();

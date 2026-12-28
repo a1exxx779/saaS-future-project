@@ -24,6 +24,7 @@ from app.db.database import Base
 from app.db.models import AuditLogDB, ClusterDB, OrganizationDB, OrgInviteDB, PendingSignupDB, UserDB
 from app.services.audit import record_audit_event
 from app.services.organizations import DEFAULT_ORG_ID
+from app.services.server_operator import is_server_operator
 from app.services.signup import invite_only
 
 logger = logging.getLogger("zelqora.org_deletion")
@@ -36,6 +37,8 @@ def why_not_deletable(db: Session, org_id: str) -> str | None:
     invite-only one needs somebody who can sign in and invite."""
     if org_id in KEPT_ORG_IDS or org_id == os.getenv("OIDC_DEFAULT_ORG_ID", "").strip():
         return "This is the server's own organization, which ZELQORA needs to run. It can't be deleted."
+    if any(is_server_operator(user) for user in db.query(UserDB).filter(UserDB.org_id == org_id)):
+        return "The people who run this ZELQORA server (OPERATOR_EMAILS) are in this organization. It can't be deleted."
     others = db.query(UserDB.id).filter(UserDB.org_id != org_id, UserDB.is_active.isnot(False))
     if invite_only() and others.first() is None:
         return (

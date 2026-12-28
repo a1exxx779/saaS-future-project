@@ -293,6 +293,7 @@ def test_the_blueprint_costs_nothing_and_holds_no_secret(blueprint):
     for key in ("JWT_SECRET_KEY", "ZELQORA_ENC_KEY", "ACTION_SIGNING_PRIVATE_KEY", "FIRST_ADMIN_PASSWORD"):
         assert env[key] == {"key": key, "generateValue": True}
     assert env["FIRST_ADMIN_EMAIL"] == {"key": "FIRST_ADMIN_EMAIL", "sync": False}
+    assert env["OPERATOR_EMAILS"] == {"key": "OPERATOR_EMAILS", "sync": False}
     assert env["ENVIRONMENT"]["value"] == "production"
     assert env["SIGNUP_INVITE_ONLY"]["value"] == "true"
     assert env["KUBECONFIG_CLUSTERS_ENABLED"]["value"] == "false"

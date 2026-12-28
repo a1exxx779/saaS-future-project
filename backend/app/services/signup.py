@@ -27,7 +27,7 @@ import os
 import secrets
 import uuid
 from datetime import timedelta
-from typing import Optional
+from typing import Optional, Union
 from urllib.parse import urlencode
 
 from fastapi import HTTPException, status
@@ -38,7 +38,7 @@ from sqlalchemy.orm import Session
 from app.core.secret_policy import is_dev_environment
 from app.core.security import get_password_hash, verify_password
 from app.core.time_utils import parse_utc_datetime, utc_now
-from app.db.models import AuditLogDB, OrgInviteDB, PendingSignupDB, UserDB, gen_uuid
+from app.db.models import AuditLogDB, NewOrgInviteDB, OrgInviteDB, PendingSignupDB, UserDB, gen_uuid
 from app.models.schemas import UserRegister
 from app.services.mailer import is_email_address, send_email, smtp_settings
 from app.services.organizations import create_organization
@@ -55,6 +55,9 @@ MAX_SIGNUP_EMAILS_PER_HOUR = 5
 MAX_INVITE_EMAILS_PER_DAY = 50
 MAX_INVITE_EMAILS_PER_ADDRESS = 5
 INVITE_EMAILED = "emailed=true"  # in the audit entry of an emailed invite, which the two limits count
+INVITE_ACTIONS = ("ORG_INVITE_CREATE", "NEW_ORG_INVITE_CREATE")
+# Into the sender's organization, or to start a new one (app.services.new_organizations).
+Invite = Union[OrgInviteDB, NewOrgInviteDB]
 # The one-click demo admin (AuthModal.jsx): its address has no mailbox, and only development offers it.
 DEMO_ADMIN_EMAIL = "admin@zelqora.io"
 
@@ -88,7 +91,7 @@ def _link(path: str, **params: str) -> str:
 # --- invites ---------------------------------------------------------------------------------------------------
 
 
-def _require_open(invite: Optional[OrgInviteDB], email: str) -> OrgInviteDB:
+def _require_open(invite: Optional[Invite], email: str) -> Invite:
     if invite is None:
         raise _refuse("Invalid organization invite token.")
     if invite.used_at:
@@ -101,16 +104,14 @@ def _require_open(invite: Optional[OrgInviteDB], email: str) -> OrgInviteDB:
     return invite
 
 
-def _find_invite(db: Session, raw_token: Optional[str], email: str) -> tuple[Optional[OrgInviteDB], bool]:
+def _find_invite(db: Session, raw_token: Optional[str], email: str) -> tuple[Optional[Invite], bool]:
     """The open invite for the token, and whether the token is the one ZELQORA emailed to `email`."""
     if not raw_token or not raw_token.strip():
         return None, False
     token_hash = _hash(raw_token)
-    invite = (
-        db.query(OrgInviteDB)
-        .filter(or_(OrgInviteDB.token_hash == token_hash, OrgInviteDB.email_token_hash == token_hash))
-        .first()
-    )
+    invite = None
+    for model in (OrgInviteDB, NewOrgInviteDB):
+        invite = invite or db.query(model).filter(or_(model.token_hash == token_hash, model.email_token_hash == token_hash)).first()
     invite = _require_open(invite, email)
     return invite, bool(invite.email) and invite.email_token_hash == token_hash
 
@@ -120,7 +121,7 @@ def _invite_email_refusal(db: Session, org_id: str, email: str) -> Optional[str]
     the audit log is counted because revoking an invite deletes its row."""
     sent = db.query(AuditLogDB).filter(
         AuditLogDB.org_id == org_id,
-        AuditLogDB.action == "ORG_INVITE_CREATE",
+        AuditLogDB.action.in_(INVITE_ACTIONS),
         AuditLogDB.created_at > utc_now() - timedelta(days=1),
         AuditLogDB.details.contains(INVITE_EMAILED),
     )
@@ -131,27 +132,34 @@ def _invite_email_refusal(db: Session, org_id: str, email: str) -> Optional[str]
     return None
 
 
-def email_invite(db: Session, invite: OrgInviteDB, invited_by: str) -> tuple[bool, Optional[str]]:
+def email_invite(db: Session, invite: Invite, sender: UserDB) -> tuple[bool, Optional[str]]:
     """Emails a committed invite to its address. Returns whether it was sent and, if it should have been, why not."""
     if not invite.email or smtp_settings() is None:
         return False, None
-    problem = _invite_email_refusal(db, invite.org_id, invite.email)
+    starts_org, invited_by = isinstance(invite, NewOrgInviteDB), sender.email
+    problem = _invite_email_refusal(db, sender.org_id, invite.email)
     if problem:
         return False, problem
     raw_token = f"zq_inv_{secrets.token_urlsafe(32)}"
     try:
-        link = _link("/auth/invite", token=raw_token, email=invite.email)
+        link = _link("/auth/invite", token=raw_token, email=invite.email, **({"new_org": "1"} if starts_org else {}))
     except HTTPException as exc:  # the operator hasn't set the public address
         return False, str(exc.detail)
     invite.email_token_hash = _hash(raw_token)
-    email, role, expires_at = invite.email, invite.role, parse_utc_datetime(invite.expires_at)
+    email, expires_at = invite.email, parse_utc_datetime(invite.expires_at)
+    role = "admin" if starts_org else invite.role
     db.commit()
     # Only the inviter's own address: names are free text, and would let anyone word an email that ZELQORA sends.
     inviter = invited_by if is_email_address(invited_by) else "An organization admin"
+    what = (
+        "to use ZELQORA. You get an organization of your own, with only your clusters and the people you invite, and are its admin."
+        if starts_org
+        else f"to join their organization on ZELQORA, as {role}."
+    )
     sent, _error = send_email(
         email,
         "You're invited to ZELQORA",
-        f"{inviter} invited you to join their organization on ZELQORA, as {role}.\n\n"
+        f"{inviter} invited you {what}\n\n"
         f"Open this link to create your account:\n\n{link}\n\n"
         f"It works once, until {expires_at:%d %B %Y %H:%M} UTC. If you don't know the sender, ignore this email.\n",
     )
@@ -161,10 +169,11 @@ def email_invite(db: Session, invite: OrgInviteDB, invited_by: str) -> tuple[boo
 # --- accounts --------------------------------------------------------------------------------------------------
 
 
-def _claim_invite(db: Session, invite: OrgInviteDB) -> None:
+def _claim_invite(db: Session, invite: Invite) -> None:
+    model = type(invite)
     claimed = (
-        db.query(OrgInviteDB)
-        .filter(OrgInviteDB.id == invite.id, OrgInviteDB.used_at.is_(None))
+        db.query(model)
+        .filter(model.id == invite.id, model.used_at.is_(None))
         .update({"used_at": utc_now()}, synchronize_session=False)
     )
     if claimed != 1:
@@ -178,14 +187,18 @@ def create_account(
     email: str,
     hashed_password: str,
     full_name: Optional[str],
-    invite: Optional[OrgInviteDB] = None,
+    invite: Optional[Invite] = None,
     org_id: Optional[str] = None,
     role: str = "viewer",
 ) -> UserDB:
     """Creates the account and commits: in the invite's organization, in `org_id` with `role` (the operator's command), or
-    as the admin of a new one. All of it happens in this transaction: if anything fails, neither the user nor the
-    organization is kept."""
-    if invite is not None:
+    as the admin of a new one, which the server operator's invite names. All of it happens in this transaction: if
+    anything fails, neither the user nor the organization is kept."""
+    new_org_name = None
+    if isinstance(invite, NewOrgInviteDB):
+        new_org_name = invite.org_name
+        _claim_invite(db, invite)
+    elif invite is not None:
         org_id, role = invite.org_id, invite.role if invite.role in ROLES else "viewer"
     if org_id is not None:
         require_room_for_user(db, org_id)  # before the invite is used up, so it still works once there is room
@@ -193,8 +206,10 @@ def create_account(
             _claim_invite(db, invite)
     else:
         display_name = (full_name or "").strip() or email.split("@")[0]
-        org_id = create_organization(db, f"{display_name}'s organization").id
+        org_id = create_organization(db, new_org_name or f"{display_name}'s organization").id
         role = "admin"
+        if new_org_name is not None:
+            db.query(NewOrgInviteDB).filter(NewOrgInviteDB.id == invite.id).update({"org_id": org_id}, synchronize_session=False)
     user = UserDB(
         id=f"usr-{uuid.uuid4().hex[:8]}",
         email=email,
@@ -304,7 +319,7 @@ def confirm_signup(db: Session, pending: PendingSignupDB) -> UserDB:
     invite = None
     if invite_id:
         try:
-            invite = _require_open(db.get(OrgInviteDB, invite_id), email)
+            invite = _require_open(db.get(OrgInviteDB, invite_id) or db.get(NewOrgInviteDB, invite_id), email)
         except HTTPException as exc:
             raise _refuse(
                 "Your address is right, but the invite you signed up with was used, revoked or has expired. "

@@ -43,6 +43,8 @@ const ACTIONS: Record<string, string> = {
   AUTH_MFA_RECOVERY_CODES_REGENERATED: 'New recovery codes',
   ORG_INVITE_CREATE: 'Invitation',
   ORG_INVITE_REVOKE: 'Invitation withdrawn',
+  NEW_ORG_INVITE_CREATE: 'Customer invited',
+  NEW_ORG_INVITE_REVOKE: 'Customer invitation withdrawn',
   ORG_MEMBER_UPDATE: 'Member changed',
   ORG_MEMBER_REMOVE: 'Member removed',
   ORG_MEMBER_MFA_RESET: 'Member’s two-step sign-in reset',

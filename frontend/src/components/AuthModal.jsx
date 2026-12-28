@@ -549,7 +549,11 @@ export default function AuthModal({ onClose = () => {}, onAuthSuccess, onRefused
       )}
 
       {invited && !isLogin && (
-        <p className="zq-auth-text">You were invited to an organization. Choose your name and password to join it.</p>
+        <p className="zq-auth-text">
+          {emailLink.newOrg
+            ? 'You were invited to start your own organization on ZELQORA. Choose your name and password: you will be its admin.'
+            : 'You were invited to an organization. Choose your name and password to join it.'}
+        </p>
       )}
 
       {inviteOnly && !invited && !isLogin && (

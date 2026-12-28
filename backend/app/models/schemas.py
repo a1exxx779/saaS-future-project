@@ -60,6 +60,12 @@ class OrgInviteCreate(BaseModel):
     expires_hours: int = 72
 
 
+class NewOrgInviteCreate(BaseModel):
+    email: str = Field(max_length=300)
+    org_name: str = Field(max_length=300)
+    expires_hours: int = Field(default=168, ge=1, le=720)
+
+
 class OrgMemberUpdate(BaseModel):
     role: Optional[str] = None
     is_active: Optional[bool] = None
@@ -129,6 +135,7 @@ class UserResponse(BaseModel):
     role: str = "admin"
     created_at: Optional[str] = None
     mfa_enabled: bool = False
+    can_invite_organizations: bool = False  # runs this server (OPERATOR_EMAILS), so may invite new customers
 
     @field_validator("created_at", mode="before")
     @classmethod

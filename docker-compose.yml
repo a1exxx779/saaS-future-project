@@ -28,6 +28,8 @@ x-backend-env: &backend-env
   # The plan of an organization created by signing up: free, pro or enterprise (no limits).
   SIGNUP_PLAN: ${SIGNUP_PLAN:-free}
   SIGNUP_INVITE_ONLY: ${SIGNUP_INVITE_ONLY:-false}
+  # Who runs this server (addresses, separated by commas): they may invite somebody to start an organization.
+  OPERATOR_EMAILS: ${OPERATOR_EMAILS:-}
   # How often the worker reads clusters connected with a kubeconfig (seconds, minimum 10).
   DIRECT_COLLECT_INTERVAL_SECONDS: ${DIRECT_COLLECT_INTERVAL_SECONDS:-30}
   # A cluster's history keeps at most one snapshot this often (seconds; 0 keeps every push).

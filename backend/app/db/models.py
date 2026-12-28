@@ -327,6 +327,28 @@ class OrgInviteDB(Base):
     created_at = Column(UTCDateTime, default=utc_now)
 
 
+class NewOrgInviteDB(Base):
+    """An invite from the server's operator to start a new organization (app.services.new_organizations).
+
+    Not a kind of `org_invites`: those put somebody in the organization they belong to, and code that didn't know the
+    difference would let a customer into the operator's. `org_id` is the organization the invite started: empty until it
+    is used, and the invite is deleted with that organization."""
+
+    __tablename__ = "new_org_invites"
+
+    id = Column(String, primary_key=True, default=lambda: gen_uuid("orginv"))
+    org_id = Column(String, ForeignKey("organizations.id", name="fk_new_org_invites_org_id"), nullable=True, index=True)
+    org_name = Column(String, nullable=False)
+    email = Column(String, nullable=False, index=True)
+    token_hash = Column(String, nullable=False, unique=True, index=True)
+    # The token in the link ZELQORA emailed, as in `org_invites`.
+    email_token_hash = Column(String, nullable=True, unique=True, index=True)
+    created_by = Column(String, nullable=False)
+    created_at = Column(UTCDateTime, default=utc_now, nullable=False)
+    expires_at = Column(UTCDateTime, nullable=False)
+    used_at = Column(UTCDateTime, nullable=True)
+
+
 class PendingSignupDB(Base):
     """A sign-up whose email address isn't confirmed yet (app.services.signup). It has no organization: the account and
     its organization are created when the link is used. Several can wait for one address; the first to confirm gets it."""
@@ -337,7 +359,8 @@ class PendingSignupDB(Base):
     email = Column(String, nullable=False, index=True)
     hashed_password = Column(String, nullable=False)
     full_name = Column(String, nullable=True)
-    invite_id = Column(String, nullable=True)  # no foreign key: revoking an invite deletes it, and is checked on use
+    # Of either kind of invite. No foreign key: withdrawing an invite deletes it, which is checked on use.
+    invite_id = Column(String, nullable=True)
     token_hash = Column(String, nullable=False, unique=True, index=True)
     created_at = Column(UTCDateTime, default=utc_now, nullable=False)
     expires_at = Column(UTCDateTime, nullable=False, index=True)
