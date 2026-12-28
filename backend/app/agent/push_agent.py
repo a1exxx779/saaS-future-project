@@ -13,6 +13,7 @@ import hmac
 import http.client
 import json
 import logging
+import math
 import os
 import re
 import shutil
@@ -28,7 +29,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
-AGENT_VERSION = "1.20.2"
+AGENT_VERSION = "1.21.0"
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("zelqora-agent")
@@ -260,12 +261,12 @@ def parse_k8s_memory_mb(val) -> float:
         return 0.0
 
 
-def fetch_pod_metrics() -> dict[tuple[str, str], tuple[float, float]]:
-    """Queries `kubectl top pods -A --no-headers` for live CPU (cores) and Memory (MiB) usage."""
-    metrics: dict[tuple[str, str], tuple[float, float]] = {}
+def fetch_pod_metrics() -> dict[tuple[str, str], dict[str, tuple[float, float]]]:
+    """(namespace, pod) -> container -> the CPU (cores) and memory (MiB) it uses now, as metrics-server measured it."""
+    metrics: dict[tuple[str, str], dict[str, tuple[float, float]]] = {}
     try:
         res = subprocess.run(
-            ["kubectl", "top", "pods", "-A", "--no-headers"],
+            ["kubectl", "top", "pods", "-A", "--containers", "--no-headers"],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
@@ -274,9 +275,9 @@ def fetch_pod_metrics() -> dict[tuple[str, str], tuple[float, float]]:
         if res.returncode == 0 and res.stdout.strip():
             for line in res.stdout.strip().splitlines():
                 parts = line.split()
-                if len(parts) >= 4:
-                    ns, pod_name, cpu_str, mem_str = parts[0], parts[1], parts[2], parts[3]
-                    metrics[(ns, pod_name)] = (parse_k8s_cpu_cores(cpu_str), parse_k8s_memory_mb(mem_str))
+                if len(parts) >= 5:
+                    ns, pod_name, container, cpu_str, mem_str = parts[:5]
+                    metrics.setdefault((ns, pod_name), {})[container] = (parse_k8s_cpu_cores(cpu_str), parse_k8s_memory_mb(mem_str))
     except Exception as exc:
         logger.debug("Agent helper command failed: %s", exc)
     return metrics
@@ -1418,6 +1419,232 @@ def collect_volume_issues(claims: list[dict] | None, nodes: list[dict], pods: li
     return issues, volumes_not_checked(in_use)
 
 
+# --- Requests that no node can satisfy (agent 1.21.0) -----------------------------------------------------------------
+# A pod that asks for more CPU or memory than any node has waits forever. How much is enough, only the app's own use tells:
+# the agent keeps the most that each container of a working copy used, as metrics-server measured it. In two windows, so
+# that the last 12 to 24 hours count, and one busy day not forever.
+USAGE_WINDOW_SECONDS = 12 * 3600
+# The figures of a few seconds would say little.
+USAGE_MEASURED_SECONDS = 300
+# The fix asks for half as much again as the container ever used, and never for less than its working copies do. When those
+# don't say (no request, or the same one that is too high now), at least this: millicores and MiB.
+_USAGE_MARGIN = 1.5
+_LEAST_REQUEST = (100, 128)
+_REQUEST_STEP = (10, 16)
+_RESOURCES = ("cpu", "memory")
+_LOWERED_KINDS = {"deployment", "statefulset"}
+# (namespace, kind, workload, container) -> since when it is measured and the last time, the most it used in this window and
+# in the one before, and what it asks for; all in millicores and MiB.
+_USED: dict[tuple[str, str, str, str], dict] = {}
+
+
+def _asks_for(container: dict) -> tuple[float, float]:
+    """The CPU (millicores) and memory (MiB) one container asks for. Without a request Kubernetes takes its limit."""
+    res = container.get("resources") or {}
+    requests, limits = res.get("requests") or {}, res.get("limits") or {}
+    return (
+        parse_k8s_cpu_cores(requests.get("cpu") or limits.get("cpu")) * 1000,
+        parse_k8s_memory_mb(requests.get("memory") or limits.get("memory")),
+    )
+
+
+def pod_asks_for(spec: dict, container: str = "", instead: dict[int, float] | None = None) -> tuple[float, float]:
+    """What a node must have free for a pod: its containers together, or its largest init container if that is more.
+    With `instead`, as if `container` asked for that much (0: CPU, 1: memory)."""
+    whole = (spec.get("resources") or {}).get("requests") or {}
+    extra = spec.get("overhead") or {}
+    out = []
+    for r, (read, unit) in enumerate(((parse_k8s_cpu_cores, 1000), (parse_k8s_memory_mb, 1))):
+        beside = most = 0.0  # sidecars started so far; the most any init container needs next to them
+        for c in spec.get("initContainers") or []:
+            if c.get("restartPolicy") == "Always":
+                beside += _asks_for(c)[r]
+            else:
+                most = max(most, beside + _asks_for(c)[r])
+        together = beside + sum(
+            instead[r] if instead and r in instead and c.get("name") == container else _asks_for(c)[r]
+            for c in spec.get("containers") or []
+        )
+        asked = read(whole[_RESOURCES[r]]) * unit if whole.get(_RESOURCES[r]) else max(together, most)
+        out.append(asked + read(extra.get(_RESOURCES[r])) * unit)
+    return out[0], out[1]
+
+
+def _node_gives(node: dict) -> tuple[float, float]:
+    gives = (node.get("status") or {}).get("allocatable") or {}
+    return parse_k8s_cpu_cores(gives.get("cpu")) * 1000, parse_k8s_memory_mb(gives.get("memory"))
+
+
+def _may_run_on(node: dict, spec: dict) -> bool:
+    """Whether a node's labels and taints let the pod run there. Taints that are only set for a while (not ready, being
+    drained, just added by the cloud) don't count against it. Affinity rules aren't looked at: the node then counts as a possible one."""
+    labels = (node.get("metadata") or {}).get("labels") or {}
+    if any(labels.get(k) != v for k, v in (spec.get("nodeSelector") or {}).items()):
+        return False
+
+    def _tolerated(taint: dict) -> bool:
+        return any(
+            t.get("effect") in (None, "", taint.get("effect"))
+            and (t.get("key") == taint.get("key") if t.get("key") else t.get("operator") == "Exists")
+            and (t.get("operator") == "Exists" or (t.get("value") or "") == (taint.get("value") or ""))
+            for t in spec.get("tolerations") or []
+        )
+
+    return all(
+        _tolerated(t) for t in (node.get("spec") or {}).get("taints") or []
+        if t.get("effect") in ("NoSchedule", "NoExecute") and not str(t.get("key")).startswith(("node.kubernetes.io/", "node.cloudprovider.kubernetes.io/"))
+    )
+
+
+def _largest(nodes: list[dict], spec: dict) -> list[float]:
+    """The most CPU, and the most memory, that a node this pod may run on can give."""
+    possible = [_node_gives(n) for n in nodes if _may_run_on(n, spec)]
+    return [max((g[r] for g in possible), default=0.0) for r in (0, 1)]
+
+
+def _has_room(nodes: list[dict], pods: list[dict], spec: dict, wants: tuple[float, float]) -> bool:
+    """Whether a node this pod may run on has that much free now."""
+    free = {
+        str((n.get("metadata") or {}).get("name")): list(_node_gives(n)) for n in nodes
+        if _may_run_on(n, spec) and not (n.get("spec") or {}).get("unschedulable") and _condition(n, "Ready").get("status") == "True"
+    }
+    for pod in pods:
+        left = free.get(_node_name(pod))
+        if left and (pod.get("status") or {}).get("phase") not in ("Succeeded", "Failed"):
+            for r, asked in enumerate(pod_asks_for(pod.get("spec") or {})):
+                left[r] -= asked
+    return any(left[0] >= wants[0] and left[1] >= wants[1] for left in free.values())
+
+
+def remember_usage(pods: list[dict], usage: dict[tuple[str, str], dict[str, tuple[float, float]]], now: float) -> None:
+    """Keeps the most that each container of the ready pods used. A copy that isn't ready says nothing about what it needs."""
+    for pod in pods:
+        meta = pod.get("metadata") or {}
+        ns = str(meta.get("namespace") or "default")
+        measured = usage.get((ns, str(meta.get("name"))))
+        owner = _pod_owner(meta)
+        kind = _WORKLOAD_KINDS.get(owner["owner_kind"])
+        if not measured or kind not in _LOWERED_KINDS or not _pod_ready(pod):
+            continue
+        for container in (pod.get("spec") or {}).get("containers") or []:
+            name = str(container.get("name"))
+            if name not in measured:
+                continue
+            key = (ns, kind, owner["owner_name"], name)
+            seen = _USED.get(key)
+            if seen is None:
+                seen = _USED[key] = {"since": now, "window": now, "most": (0.0, 0.0), "before": (0.0, 0.0)}
+            elif now - seen["window"] >= USAGE_WINDOW_SECONDS:
+                seen.update(since=seen["window"], window=now, before=seen["most"], most=(0.0, 0.0))
+            cores, mib = measured[name]
+            seen.update(last=now, asks=_asks_for(container), most=(max(seen["most"][0], cores * 1000), max(seen["most"][1], mib)))
+    for key in [k for k, seen in _USED.items() if now - seen["last"] > USAGE_WINDOW_SECONDS]:
+        del _USED[key]
+
+
+def most_used(seen: dict) -> tuple[float, float]:
+    return max(seen["most"][0], seen["before"][0]), max(seen["most"][1], seen["before"][1])
+
+
+def enough_for(seen: dict, r: int, asked: float) -> int:
+    """The request to propose for a container that asks for `asked`, in millicores or MiB."""
+    needs, working = most_used(seen)[r] * _USAGE_MARGIN, seen["asks"][r]
+    if 0 < working < asked and needs <= working:
+        return math.ceil(round(working, 6))  # what its working copies ask for has been enough
+    by_use = math.ceil(round(needs / _REQUEST_STEP[r], 6)) * _REQUEST_STEP[r]
+    return by_use if 0 < working < asked else max(by_use, _LEAST_REQUEST[r])
+
+
+def too_high_request(pod: dict, nodes: list[dict], pods: list[dict], events: list[str] | None, measured: bool, now: float) -> dict | None:
+    """Why a waiting pod can never run, when it asks for more CPU or memory than any node it may run on has; else None.
+
+    `why` says whether a lower request can be proposed: "ok" (then `lower_to` has it), or what is in the way. `measured` is
+    whether metrics-server gives any figures. CPU is in cores, memory in MiB."""
+    spec, meta = pod.get("spec") or {}, pod.get("metadata") or {}
+    asked, largest = pod_asks_for(spec), _largest(nodes, spec)
+    over = [r for r in (0, 1) if 0 < largest[r] < asked[r]]
+    if not over:
+        return None
+
+    def facts(why: str, **more) -> dict:
+        def shown(values) -> dict:
+            return {_RESOURCES[r]: round(values[r] / 1000, 3) if r == 0 else round(values[r]) for r in over}
+
+        return {"why": why, "asked": shown(asked), "largest_node": shown(largest), **{k: shown(v) if k in ("used", "copies_ask", "lower_to") else v for k, v in more.items()}}
+
+    owner = _pod_owner(meta)
+    kind = _WORKLOAD_KINDS.get(owner["owner_kind"])
+    if kind not in _LOWERED_KINDS:
+        return facts("kind")
+    if any("TriggeredScaleUp" in e or "Nominated" in e for e in events or []):
+        return facts("scaling_up")  # the autoscaler is adding a node that is large enough
+    if "vpaUpdates" in (meta.get("annotations") or {}):
+        return facts("autoscaler")
+    asks = {str(c.get("name")): _asks_for(c) for c in spec.get("containers") or []}
+    most = {max(asks, key=lambda name: asks[name][r]) for r in over}
+    container = next(iter(most), "")
+    if len(most) != 1 or any(pod_asks_for(spec, container, dict.fromkeys(over, 0.0))[r] >= largest[r] for r in over):
+        return facts("several")
+    seen = _USED.get((str(meta.get("namespace") or "default"), kind, owner["owner_name"], container))
+    if seen is None:
+        return facts("unmeasured" if measured else "no_metrics", container=container)
+    seconds = seen["last"] - seen["since"]
+    if seconds < _whole_number_from_env("USAGE_MEASURED_SECONDS", USAGE_MEASURED_SECONDS, 10, 86400):
+        return facts("measuring" if now - seen["last"] < 120 else "unmeasured", container=container)
+    enough = {r: enough_for(seen, r, asks[container][r]) for r in over}
+    more = {"container": container, "used": most_used(seen), "copies_ask": seen["asks"], "measured_seconds": int(seconds), "lower_to": enough}
+    wants = pod_asks_for(spec, container, enough)
+    if any(enough[r] >= asks[container][r] or wants[r] > largest[r] for r in over):
+        return facts("needed", **more)
+    return facts("ok" if _has_room(nodes, pods, spec, wants) else "no_room", **more)
+
+
+_LOWER_TO = re.compile(r"([a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?):(?:cpu=([1-9][0-9]{0,6})m)?,?(?:memory=([1-9][0-9]{0,7})Mi)?")
+
+
+def _quantity(r: int, value: float) -> str:
+    return f"{round(value)}m" if r == 0 else f"{round(value)}Mi"
+
+
+def lower_requests_args(kind: str, name: str, ns: str, workload: dict | None, pod_obj: dict | None, wanted: str) -> tuple[list[str] | None, str]:
+    """(kubectl arguments, what changes) to lower a container's requests to what was approved ("web:cpu=100m,memory=256Mi"),
+    or (None, why not). Checked against the workload, its use and the nodes as they are now."""
+    found = _LOWER_TO.fullmatch(wanted)
+    enough = {r: int(v) for r, v in enumerate(found.groups()[1:]) if v} if found else {}
+    if not enough:
+        return None, "The fix names no request to lower. Nothing was changed."
+    container = found.group(1)
+    spec = (((workload or {}).get("spec") or {}).get("template") or {}).get("spec") or {}
+    target = next((c for c in spec.get("containers") or [] if c.get("name") == container), None)
+    if target is None:
+        return None, f"Container '{container}' isn't in {kind}/{name} any more. Nothing was changed."
+    # A namespace's defaults are only in the pod.
+    in_pod = next((c for c in ((pod_obj or {}).get("spec") or {}).get("containers") or [] if c.get("name") == container), {})
+    asked = [a or b for a, b in zip(_asks_for(target), _asks_for(in_pod))]
+    seen = _USED.get((ns, kind, name, container))
+    for r, value in enough.items():
+        if asked[r] <= value:
+            return None, f"Container '{container}' asks for {_quantity(r, asked[r])} of {_RESOURCES[r]} now, which isn't more than {_quantity(r, value)}. Nothing was changed."
+        if seen and most_used(seen)[r] > value:
+            return None, f"Container '{container}' used {_quantity(r, most_used(seen)[r])} of {_RESOURCES[r]} meanwhile, more than {_quantity(r, value)}. Nothing was changed."
+    largest = _largest((_kubectl_get(["nodes"]) or {}).get("items") or [], spec)
+    wants = pod_asks_for(spec, container, enough)
+    if any(0 < largest[r] < wants[r] for r in enough):
+        return None, "The pod would still ask for more than any node has. Nothing was changed."
+    listed = ",".join(f"{_RESOURCES[r]}={_quantity(r, v)}" for r, v in enough.items())
+    changes = " and ".join(f"{_RESOURCES[r]} from {_quantity(r, asked[r])} to {_quantity(r, v)}" for r, v in enough.items())
+    return (
+        ["set", "resources", f"{kind}/{name}", "-n", ns, "-c", container, f"--requests={listed}"],
+        f"Requests of container '{container}' lowered: {changes}.",
+    )
+
+
+def must_replace_waiting_pod(action: str, kind: str, pod_obj: dict | None) -> bool:
+    """Whether the fix has to delete the waiting pod: a StatefulSet doesn't replace one that never got ready, also not
+    after its template changed. Nothing is lost, as this pod never ran."""
+    return action == "lower_requests" and kind == "statefulset" and ((pod_obj or {}).get("status") or {}).get("phase") == "Pending"
+
+
 _RBAC_PROFILES = ("readonly", "remediation", "remediation-namespaced")
 
 
@@ -1497,6 +1724,8 @@ def collect_cluster_telemetry(cluster_name: str):
 
     nodes_list = nodes_data.get("items", [])
     pods_list = pods_data.get("items", [])
+    scanned_at = time.monotonic()
+    remember_usage(pods_list, pod_metrics, scanned_at)
 
     nodes = []
     ready_nodes = 0
@@ -1579,7 +1808,8 @@ def collect_cluster_telemetry(cluster_name: str):
         phase = status.get("phase", "Running")
 
         # None: not measured (a pod metrics-server hasn't listed yet, or no metrics-server).
-        pod_cpu_use, pod_mem_use = pod_metrics.get((ns, pod_name), (None, None))
+        used = pod_metrics.get((ns, pod_name))
+        pod_cpu_use, pod_mem_use = map(sum, zip(*used.values())) if used else (None, None)
 
         ns_cpu_req[ns] = ns_cpu_req.get(ns, 0.0) + pod_cpu_req
         ns_mem_req[ns] = ns_mem_req.get(ns, 0.0) + pod_mem_req
@@ -1649,7 +1879,8 @@ def collect_cluster_telemetry(cluster_name: str):
             events = None
             if pending_event_fetches < MAX_PENDING_EVENT_FETCHES:
                 pending_event_fetches += 1
-                events = fetch_pod_events(pod_name, ns, limit=3) or None
+                events = fetch_pod_events(pod_name, ns, limit=20) or None
+            too_high = too_high_request(p, nodes_list, pods_list, events, usage_measured or bool(_USED), scanned_at)
             issues.append({
                 "pod_name": pod_name,
                 "namespace": ns,
@@ -1657,8 +1888,9 @@ def collect_cluster_telemetry(cluster_name: str):
                 "restart_count": 0,
                 "message": unsched.get("message") or "No node can run this pod.",
                 "last_reason": unsched.get("reason") or "Unschedulable",
-                "recent_events": events,
+                "recent_events": events[-3:] if events else None,
                 **owner,
+                **({"requests": too_high} if too_high else {}),
             })
 
         # A pod being deleted is stopped on purpose: its containers may exit with an error, or be killed (137, which would
@@ -2305,7 +2537,7 @@ _FAILING_WAIT_REASONS = {
     "CrashLoopBackOff", "ImagePullBackOff", "ErrImagePull", "InvalidImageName",
     "CreateContainerConfigError", "CreateContainerError", "RunContainerError",
 }
-_WORKLOAD_ACTIONS = {"restart", "rollback", "scale_memory"}
+_WORKLOAD_ACTIONS = {"restart", "rollback", "scale_memory", "lower_requests"}
 _ACTION_ALIASES = {
     "oom_remediate": "scale_memory", "scale_and_restart": "scale_memory", "undo": "rollback",
     "image_pull_fix": "rollback", "stuck_terminating_fix": "clear_finalizers", "purge_finalizers": "clear_finalizers",
@@ -3046,13 +3278,15 @@ def apply_workload_change(
     add,
     rollout_timeout: int,
     rollback_to: str = "",
+    lower_to: str = "",
 ) -> tuple[bool, bool, bool, bool]:
     """Makes one change to kind/name and verifies it: (exec_ok, rolled_out, verified, rolled_back).
 
-    `action` is restart, rollback, scale_memory or delete (pod `pod`). The caller holds the workload's lock; `run`
-    runs and records one kubectl command, `add` adds a note to the report. A fix runs one change, a runbook one per
-    step: both verify it the same way, and undo a restart or memory raise whose new pods never get ready.
-    `rollback_to` is the Deployment revision a rollback goes to (see rollback_args).
+    `action` is restart, rollback, scale_memory, lower_requests or delete (pod `pod`). The caller holds the workload's
+    lock; `run` runs and records one kubectl command, `add` adds a note to the report. A fix runs one change, a runbook
+    one per step: both verify it the same way, and undo a change of the settings or a restart whose new pods never get
+    ready. `rollback_to` is the Deployment revision a rollback goes to (see rollback_args), `lower_to` the requests that
+    were approved (see lower_requests_args).
     """
     exec_ok = verified = rolled_back = False
     rolled_out = True
@@ -3070,6 +3304,11 @@ def apply_workload_change(
         if limit and container:
             # Changing the pod template starts a rolling update by itself.
             exec_ok = run(["set", "resources", f"{kind}/{name}", "-n", ns, "-c", container, f"--limits=memory={limit}"])
+    elif action == "lower_requests":
+        args, note = lower_requests_args(kind, name, ns, workload, pod_obj, lower_to)
+        exec_ok = bool(args) and run(args)
+        if exec_ok or not args:
+            add(note)
     elif action == "restart":
         exec_ok = run(["rollout", "restart", f"{kind}/{name}", "-n", ns])
     else:
@@ -3079,19 +3318,22 @@ def apply_workload_change(
             add(note)
 
     replaced = None
-    if exec_ok and on_delete:
-        replaced = pod_obj or {"metadata": {"name": pod}}
+    by_hand = on_delete or must_replace_waiting_pod(action, kind, pod_obj)
+    old_pod = pod_obj or {"metadata": {"name": pod}}
+    if exec_ok and by_hand:
         exec_ok = run(["delete", "pod", pod, "-n", ns, "--wait=false"])
-        add(f"{kind}/{name} uses the OnDelete update strategy, so pod {pod} was replaced to apply the change.")
+        if on_delete:
+            replaced = old_pod
+            add(f"{kind}/{name} uses the OnDelete update strategy, so pod {pod} was replaced to apply the change.")
     if exec_ok:
         rolled_out, verified, check = verify_workload(kind, name, ns, rollout_timeout, replaced)
         add(check)
-        if not rolled_out and action in ("restart", "scale_memory"):
+        if not rolled_out and action in ("restart", "scale_memory", "lower_requests"):
             rolled_back = run(["rollout", "undo", f"{kind}/{name}", "-n", ns])
-            if rolled_back and on_delete:
+            if rolled_back and by_hand:
                 # The replacement runs the changed template: replace it again to get the old one back.
                 listing = _kubectl_get(["pods", "-n", ns, "-l", _selector(workload)]) or {}
-                again = _replacement(listing.get("items") or [], replaced)
+                again = _replacement(listing.get("items") or [], old_pod)
                 rolled_back = bool(again) and run(
                     ["delete", "pod", again["metadata"]["name"], "-n", ns, "--wait=false"]
                 )
@@ -3202,7 +3444,7 @@ def execute_and_verify_remediation(
                 with _workload_lock(f"{ns}/{kind}/{name}"):
                     exec_ok, rolled_out, verified, rolled_back = apply_workload_change(
                         action, kind, name, ns, pod, pod_obj, task.get("target_memory_limit"), run, add, rollout_timeout,
-                        rollback_to,
+                        rollback_to, str(task.get("target_size") or ""),
                     )
         elif action == "clear_finalizers":
             exec_ok = run(["patch", "pod", pod, "-n", ns, "--type=merge", "-p", '{"metadata":{"finalizers":null}}'])
@@ -3487,8 +3729,8 @@ def verify_dry_run_ed25519(
     return _signature_refusal(task, token, public_keys, prefix, now)
 
 
-def _dry_run_workload_change(action: str, kind: str, name: str, ns: str, pod: str, pod_obj, memory_hint, run, notes, report, rollback_to="") -> bool:
-    """Sends one change to kind/name (restart, rollback, scale_memory, delete) with --dry-run=server through `run`."""
+def _dry_run_workload_change(action: str, kind: str, name: str, ns: str, pod: str, pod_obj, memory_hint, run, notes, report, rollback_to="", lower_to="") -> bool:
+    """Sends one change to kind/name (restart, rollback, scale_memory, lower_requests, delete) with --dry-run=server through `run`."""
     workload = _kubectl_get([kind, name, "-n", ns])
     on_delete = action != "delete" and is_on_delete(workload)
     if action == "delete":
@@ -3503,6 +3745,11 @@ def _dry_run_workload_change(action: str, kind: str, name: str, ns: str, pod: st
         else:
             notes.append(note)
             ok = False
+    elif action == "lower_requests":
+        args, note = lower_requests_args(kind, name, ns, workload, pod_obj, lower_to)
+        ok = bool(args) and run(args, ns)
+        if not args:
+            notes.append(note)
     elif action == "restart":
         ok = run(restart_patch_args(f"{kind}/{name}", ns), ns)
     else:
@@ -3512,6 +3759,8 @@ def _dry_run_workload_change(action: str, kind: str, name: str, ns: str, pod: st
             notes.append(note)
     if ok and on_delete:
         notes.append(f"{kind}/{name} uses the OnDelete update strategy, so the fix also replaces pod {pod}.")
+        ok = run(["delete", "pod", pod, "-n", ns, "--wait=false"], ns)
+    elif ok and must_replace_waiting_pod(action, kind, pod_obj):
         ok = run(["delete", "pod", pod, "-n", ns, "--wait=false"], ns)
     return ok
 
@@ -3627,7 +3876,7 @@ def dry_run_remediation(
                 if action == "runbook":
                     ok = _dry_run_runbook_steps(task.get("runbook_steps"), kind, name, ns, pod, pod_obj, run, notes, report)
                 else:
-                    ok = _dry_run_workload_change(action, kind, name, ns, pod, pod_obj, task.get("target_memory_limit"), run, notes, report, rollback_revision(task))
+                    ok = _dry_run_workload_change(action, kind, name, ns, pod, pod_obj, task.get("target_memory_limit"), run, notes, report, rollback_revision(task), str(task.get("target_size") or ""))
         elif action == "clear_finalizers":
             ok = run(["patch", "pod", pod, "-n", ns, "--type=merge", "-p", '{"metadata":{"finalizers":null}}'], ns)
         elif action == "coredns_reload":

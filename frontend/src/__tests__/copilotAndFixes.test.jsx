@@ -24,6 +24,8 @@ beforeEach(() => {
 describe('a command in an answer', () => {
   it.each([
     ['kubectl set resources deployment/web -n shop --limits=memory=1Gi', { namespace: 'shop', target: 'web', action: 'scale_memory' }],
+    ['kubectl set resources deployment/web -n shop --limits=cpu=1,memory=1Gi', { namespace: 'shop', target: 'web', action: 'scale_memory' }],
+    ['kubectl set resources deployment/web -n shop -c app --requests=cpu=100m,memory=256Mi', { namespace: 'shop', target: 'web', action: null }],
     ['kubectl rollout undo deployment/web', { namespace: 'default', target: 'web', action: 'rollback' }],
     ['kubectl patch pod/job-1 -n ci -p \'{"metadata":{"finalizers":null}}\'', { namespace: 'ci', target: 'job-1', action: 'clear_finalizers' }],
     ['kubectl delete pod web-0 -n shop', { namespace: 'shop', target: 'web-0', action: 'delete' }],

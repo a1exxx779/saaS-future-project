@@ -149,7 +149,7 @@ export const FAQ_DATA: FaqEntry[] = [
       '**No.** There is no way to send the agent a command, a script or a `kubectl exec`. It knows a fixed list of changes and refuses everything else. With the default read-only install it can’t make even these:',
     bulletPoints: [
       '**Restart** a workload, the way `kubectl rollout restart` does.',
-      '**Raise the memory limit** of a container that ran out of memory.',
+      '**Raise the memory limit** of a container that ran out of memory, or **lower a CPU or memory request** that no node can satisfy.',
       '**Roll back** a workload to an earlier version.',
       '**Delete a pod**, only when a Deployment, StatefulSet or DaemonSet will replace it.',
       '**Clear the finalizers** of a pod that is stuck deleting.',
@@ -307,7 +307,7 @@ export const FAQ_DATA: FaqEntry[] = [
     id: 'self-healing-tailored-scenarios',
     category: 'self-healing',
     question: 'Which errors does Self-Heal fix, and what does it do for each?',
-    tags: ['scenarios', 'oom', 'exit 137', 'imagepullbackoff', 'finalizers', 'terminating', 'pending', 'crashloop', 'not ready', 'readiness', 'failedmount', 'job', 'cronjob', 'volume', 'disk full', 'self-healing'],
+    tags: ['scenarios', 'oom', 'exit 137', 'imagepullbackoff', 'finalizers', 'terminating', 'pending', 'unschedulable', 'insufficient cpu', 'requests', 'crashloop', 'not ready', 'readiness', 'failedmount', 'job', 'cronjob', 'volume', 'disk full', 'self-healing'],
     answer:
       'Every failure shows what is wrong and what the button will do before you click. Where no automatic fix would help, the button is disabled and ZELQORA says what to do instead:',
     bulletPoints: [
@@ -317,7 +317,8 @@ export const FAQ_DATA: FaqEntry[] = [
       '**A new version that never starts working:** the app runs but never becomes ready, a secret, config map or storage claim it needs is missing, or its start command is wrong. If the version never ran without errors, rolls back to the last version that worked. For an app that isn’t ready it always asks first, because the app may only be slow.',
       '**Other crash loops:** offers a restart, and says plainly that it only helps if the cause was temporary. The last error from the logs is shown. After a restart that didn’t help, it isn’t offered again for an hour.',
       '**Stuck deleting (Terminating):** clears the pod’s finalizers, after asking you to confirm. When ZELQORA proposes this one itself, it always waits for approval.',
-      '**No automatic fix:** waiting for a node (Pending), a volume that can’t be attached, a lost node, a missing secret or failing health check that no new version caused, and pods that don’t belong to a Deployment, StatefulSet or DaemonSet. A restart can’t fix these, so ZELQORA shows the cause and a command to start from.',
+      '**Asks for more than any node has:** the app waits forever (Pending). If its working copies were measured, ZELQORA proposes the request that is enough for what they really used, and always asks first. Without a measurement (it needs metrics-server) it explains the problem and proposes no number.',
+      '**No automatic fix:** waiting for a node for another reason (Pending), a volume that can’t be attached, a lost node, a missing secret or failing health check that no new version caused, and pods that don’t belong to a Deployment, StatefulSet or DaemonSet. A restart can’t fix these, so ZELQORA shows the cause and a command to start from.',
       '**Failed jobs and full volumes:** ZELQORA reports a job that Kubernetes gave up on or that failed three times, a CronJob whose last run failed, and a volume from 90% full. It shows the cause, the log and what to do. It can run the job again, as a new job, or make the volume bigger by half when its storage allows that. Both always wait for approval, also when you start them: some jobs must not run twice, and a volume can’t be made smaller again. After somebody rejects one, or when it didn’t help, ZELQORA doesn’t propose it again for the same incident. Where it can’t tell how full a volume is, the cluster’s window says why.',
     ],
   },
@@ -331,7 +332,7 @@ export const FAQ_DATA: FaqEntry[] = [
     bulletPoints: [
       '**No rules saved yet:** a fix an operator clicks runs directly, except running a job again and making a volume bigger. A fix ZELQORA proposes waits for approval.',
       '**Ask first:** every fix waits for approval, clicked ones too.',
-      '**Run without asking:** fixes run at once. Running a job again and making a volume bigger always wait, and so do clearing finalizers and runbooks that ZELQORA proposes.',
+      '**Run without asking:** fixes run at once. Running a job again and making a volume bigger always wait, and so do clearing finalizers, lower requests and runbooks that ZELQORA proposes.',
       '**No fixes:** ZELQORA changes nothing.',
       '**Before you approve:** the page links to the incident and shows what would change, what your users would notice, how it can be undone, and the result of a dry run that Kubernetes checks without changing anything.',
     ],
@@ -347,7 +348,7 @@ export const FAQ_DATA: FaqEntry[] = [
       '**Two or more ready copies:** with the usual rolling update, the others keep serving while each pod is replaced.',
       '**A single copy:** requests in progress can fail during the swap, and if the new copy doesn’t start, the app is down until the change is undone.',
       '**The `Recreate` strategy:** Kubernetes stops every copy before starting new ones, so there is always a short outage.',
-      '**If it goes wrong:** when the new pods of a restart or a memory raise don’t become ready in time, the agent undoes the change. It doesn’t undo a rollback, a deleted pod or cleared finalizers. A job that ran again and a bigger volume can’t be undone.',
+      '**If it goes wrong:** when the new pods of a restart, a memory raise or a lower request don’t become ready in time, the agent undoes the change. It doesn’t undo a rollback, a deleted pod or cleared finalizers. A job that ran again and a bigger volume can’t be undone.',
       '**One at a time:** only one fix can be open per workload, so clicking twice doesn’t run it twice.',
       '**Off limits:** `kube-system` and the other system namespaces, unless an admin lists them. The Helm chart gives the agent no permission to delete namespaces, workloads or storage.',
     ],

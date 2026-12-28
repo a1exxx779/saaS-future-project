@@ -31,6 +31,7 @@ SUPPORTED_ACTIONS = frozenset(
         "coredns_reload",
         "rerun_job",
         "grow_volume",
+        "lower_requests",
     }
 )
 
@@ -38,6 +39,10 @@ SUPPORTED_ACTIONS = frozenset(
 # wait for a person's approval, whoever starts them and whatever the cluster's mode, and only run for a problem the agent
 # reports as one they solve.
 ALWAYS_APPROVED_ACTIONS = frozenset({"rerun_job", "grow_volume"})
+
+# Fixes that need what the cluster's last report says (a size, a number): never started on a guess.
+REPORTED_ONLY_ACTIONS = ALWAYS_APPROVED_ACTIONS | {"lower_requests"}
+_SIZED_ACTIONS = frozenset({"grow_volume", "lower_requests"})
 
 # Actions only a runbook step makes (v4 item 20, app.services.runbooks): a policy may allow them, but no single fix
 # proposes them. Not allowed by default.
@@ -54,6 +59,7 @@ DEFAULT_ALLOWED_ACTIONS = [
     "clear_finalizers",
     "rerun_job",
     "grow_volume",
+    "lower_requests",
 ]
 
 DEFAULT_POLICY_MODE = "approve"
@@ -379,12 +385,16 @@ MAX_VOLUME_GROWTHS_PER_DAY = 2
 
 # How a fix that isn't proposed again for the same incident ended. A run that wasn't confirmed failed after the agent stopped
 # waiting for it, or the incident would be over; a volume that wasn't confirmed can have grown and need more.
-_NOT_PROPOSED_AGAIN = {"rerun_job": ("REJECTED", "FAILED", "UNVERIFIED"), "grow_volume": ("REJECTED", "FAILED")}
+_NOT_PROPOSED_AGAIN = {
+    "rerun_job": ("REJECTED", "FAILED", "UNVERIFIED"), "grow_volume": ("REJECTED", "FAILED"), "lower_requests": ("REJECTED", "FAILED", "UNVERIFIED"),
+}
 
 
-def _decided_already(db: Session, cluster_id: str, namespace: str, name: str, action: str) -> Optional[str]:
-    """How this fix ended, if somebody rejected it or it didn't help since the job's or volume's open incident began. A
-    failed job stays reported for days: without this, the fix would be back in the queue with the next report."""
+def _decided_already(db: Session, cluster_id: str, namespace: str, name: str, action: str, owner: Optional[Owner]) -> Optional[str]:
+    """How this fix ended, if somebody rejected it or it didn't help since the open incident began. A failed job stays
+    reported for days: without this, the fix would be back in the queue with the next report.
+
+    Undoing a fix gives an app's pods new names, and each its own incident: for those the last 24 hours count as well."""
     incident = (
         db.query(IncidentDB)
         .filter(IncidentDB.cluster_id == cluster_id, same_pod(namespace, name), IncidentDB.status == "ACTIVE")
@@ -392,16 +402,18 @@ def _decided_already(db: Session, cluster_id: str, namespace: str, name: str, ac
         .first()
     )
     since = parse_utc_datetime(incident.created_at) if incident else None
+    if action not in ALWAYS_APPROVED_ACTIONS:
+        since = min(since or datetime.now(timezone.utc), datetime.now(timezone.utc) - timedelta(hours=24))
     if since is None:
         return None
-    return db.query(RemediationActionDB.status).filter(
+    ended = db.query(RemediationActionDB).filter(
         RemediationActionDB.cluster_id == cluster_id,
         RemediationActionDB.namespace == namespace,
-        RemediationActionDB.pod_name == name,
         RemediationActionDB.action_type == action,
         RemediationActionDB.status.in_(_NOT_PROPOSED_AGAIN[action]),
         RemediationActionDB.queued_at >= since.replace(microsecond=0),
-    ).order_by(RemediationActionDB.queued_at.desc()).limit(1).scalar()
+    ).order_by(RemediationActionDB.queued_at.desc())
+    return next((a.status for a in ended if same_target(action, a.pod_name, name, owner_of(a), owner)), None)
 
 
 def _repeat_block_reason(
@@ -429,8 +441,8 @@ def _repeat_block_reason(
         return (
             f"This volume was already made bigger {len(history)} times in 24 hours. Find out what fills it, or it will be full again."
         )
-    if initiated_by == "ai" and action in ALWAYS_APPROVED_ACTIONS:
-        ended = _decided_already(db, cluster_id, namespace, pod_name, action)
+    if initiated_by == "ai" and action in _NOT_PROPOSED_AGAIN:
+        ended = _decided_already(db, cluster_id, namespace, pod_name, action, owner)
         if ended:
             why = "Somebody rejected this fix for this incident" if ended == "REJECTED" else "This fix was already tried for this incident and didn't solve it"
             return f"{why}, so it isn't proposed again. An operator can still start it."
@@ -569,8 +581,8 @@ def evaluate_and_queue_remediation(
     `needs_approval` (the fix plan's) keeps a fix ZELQORA proposes waiting for a person, also in "auto" mode. Those in
     ALWAYS_APPROVED_ACTIONS wait also when a person started them.
 
-    `target_size` and `planned_command` (the fix plan's) are the size a volume is made, and what running a job again or
-    making a volume bigger does, for the approver.
+    `target_size` and `planned_command` (the fix plan's) are the size a volume is made or what a container asks for from now
+    on, and what such a fix or running a job again does, for the approver.
 
     `owner` is the pod's controller in the telemetry being processed; without it, the one the agent last reported.
 
@@ -625,8 +637,9 @@ def evaluate_and_queue_remediation(
         mode = "approve"
     if canonical_action in ALWAYS_APPROVED_ACTIONS and mode == "auto":
         mode = "approve"
-    if canonical_action == "grow_volume" and not target_size:
-        return {"queued": False, "status": "BLOCKED_BY_POLICY", "reason": "The cluster's last report doesn't say how big this volume should be."}
+    if canonical_action in _SIZED_ACTIONS and not target_size:
+        what = "how big this volume should be" if canonical_action == "grow_volume" else "how much this app needs"
+        return {"queued": False, "status": "BLOCKED_BY_POLICY", "reason": f"The cluster's last report doesn't say {what}."}
     # A runbook proposed for an error (v4 item 20, part B) is an organization's own fix chosen by an error type:
     # a person approves each run.
     if runbook is not None and initiated_by == "ai" and mode == "auto":
@@ -733,7 +746,7 @@ def evaluate_and_queue_remediation(
         target_memory_limit=target_limit,
         target_revision=target_revision,
         rollback_to=rollback_to if runbook is None else None,
-        target_size=target_size if canonical_action == "grow_volume" else None,
+        target_size=target_size if canonical_action in _SIZED_ACTIONS else None,
         queued_at=now_iso,
     )
     remember_owner(new_act, owner)

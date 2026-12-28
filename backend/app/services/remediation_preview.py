@@ -149,6 +149,12 @@ def _change_text(action: str, workload: str, namespace: str, pod: str, act: Reme
         return f"Starts a copy of job {pod} in {namespace}, which does everything the job does, from the start. The failed job stays with its log."
     if action == "grow_volume":
         return f"Makes volume {pod} in {namespace} bigger{was}, to {act.target_size}. Its data stays."
+    if action == "lower_requests":
+        container, _, numbers = str(act.target_size or "").partition(":")
+        return (
+            f"Lowers what container '{container}' of {workload} in {namespace} asks for, to {numbers.replace(',', ' and ')}, then "
+            "replaces its pods one at a time. Its limits stay as they are."
+        )
     if action == "runbook":
         from app.services.runbooks import parse_steps, steps_summary
 
@@ -338,7 +344,7 @@ def build_rollback_plan(
     )
     stays_open = "the fix is reported as failed or not confirmed and the incident stays open"
 
-    if action in ("restart", "scale_memory"):
+    if action in ("restart", "scale_memory", "lower_requests"):
         again = f" and, as {target} uses OnDelete, replaces pod {pod} again" if on_delete else ""
         on_failure = (
             f"If the new pods aren't ready in time, the agent runs kubectl rollout undo on {target} by itself{again}, "
@@ -384,13 +390,18 @@ def build_rollback_plan(
     if action in ("restart", "coredns_reload"):
         reversible = "nothing_to_undo"
         undo = "Nothing to undo: the new pods run the same version and settings as the ones they replace."
-    elif action in ("scale_memory", "rollback"):
+    elif action in ("scale_memory", "lower_requests", "rollback"):
         reversible = "yes"
         if action == "scale_memory":
             limit = (dry_run or {}).get("memory_limit")
             raised = f" (raised to {limit})" if limit else ""
             undo = f"Put the old memory limit back{raised} by rolling {target} back to the revision before the fix."
             caveats.append("With the old limit, the out-of-memory kills come back.")
+        elif action == "lower_requests":
+            undo = f"Put the old request back by rolling {target} back to the revision before the fix."
+            caveats.append("With the old request, no node can run it.")
+            caveats.append("If the app needs more than it ever used while it was measured, it can run slower or be moved off a full node.")
+            caveats.append("If a Helm chart or a Git repository sets the request, lower it there too.")
         else:
             now_running = f" (revision {revision})" if revision else ""
             undo = f"Go back to the version running now{now_running} by rolling {target} back to it."

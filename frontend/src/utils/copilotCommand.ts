@@ -11,7 +11,7 @@ export function parseProposedCommand(code: string): ProposedCommand {
   const target = /deployment\/([a-zA-Z0-9_-]+)/.exec(code) || /pod\/([a-zA-Z0-9_-]+)/.exec(code) || /pod\s+([a-zA-Z0-9_-]+)/.exec(code);
   let action: string | null = null;
   if (!code.includes('kubectl')) action = null;
-  else if (code.includes('set resources') || code.includes('limits=memory')) action = 'scale_memory';
+  else if (/--limits[= ]\S*memory=/.test(code)) action = 'scale_memory';
   else if (code.includes('rollout undo')) action = 'rollback';
   else if (code.includes('finalizers')) action = 'clear_finalizers';
   else if (code.includes('delete pod')) action = 'delete';

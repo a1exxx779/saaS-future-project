@@ -150,7 +150,7 @@ def _plan(kind: str, problem: str, fix: str, command: str, action: Optional[str]
         "may_not_help": may_not_help,
         # The Deployment revision a rollback goes to; None when the agent goes one back by itself.
         "rollback_to": rollback_to["revision"] if rollback_to else None,
-        # The size a volume is made bigger to ("15Gi").
+        # The size a volume is made bigger to ("15Gi"), or what a container asks for from now on ("web:cpu=100m,memory=256Mi").
         "target_size": target_size,
     }
 
@@ -348,6 +348,9 @@ def plan_fix(issue: dict, deployments: Iterable[Any] = ()) -> dict[str, Any]:
         return _bad_config_plan(message or status_raw, c_label, describe, _undo if undo_new else None)
 
     if status in _PENDING_STATUSES or "failedscheduling" in all_text or "insufficient" in all_text:
+        too_high = _requests_plan(issue, dep_name, target, ns, describe, _undo_command(target, back_to) if undo_new else "")
+        if too_high:
+            return too_high
         claim = _quoted_name(message, "persistentvolumeclaim")
         if claim:
             what = f"can't start: storage claim '{claim}' doesn't exist in namespace {ns}."
@@ -582,6 +585,83 @@ def _volume_plan(issue: dict, name: str, ns: str) -> dict[str, Any]:
         VOLUME_FULL, f"Volume {name} is almost full. {message} When it is full, apps that write to it fail.".replace("  ", " "), fix, command,
         action, needs_approval=action is not None, target_size=bigger if action else None,
     )
+
+
+def _amounts(facts: dict, group: str) -> dict[str, float]:
+    """The figures of one group in the agent's report on a request that is too high: CPU in cores, memory in MiB."""
+    given = facts.get(group) if isinstance(facts.get(group), dict) else {}
+    return {r: float(given[r]) for r in ("cpu", "memory") if isinstance(given.get(r), (int, float)) and not isinstance(given[r], bool) and 0 <= given[r] < 1e9}
+
+
+def _amounts_text(amounts: dict[str, float]) -> str:
+    out = []
+    if "cpu" in amounts:
+        cpu = amounts["cpu"]
+        out.append(f"{round(cpu, 2):g} {'CPU' if cpu == 1 else 'CPUs'}" if cpu >= 1 else f"{round(cpu * 1000)}m CPU")
+    if "memory" in amounts:
+        mib = amounts["memory"]
+        out.append(f"{round(mib / 1024, 1):g} GiB of memory" if mib >= 1024 else f"{round(mib)} MiB of memory")
+    return " and ".join(out)
+
+
+def _time_text(seconds: Any) -> str:
+    minutes = max(1, int(seconds // 60)) if isinstance(seconds, (int, float)) and not isinstance(seconds, bool) else 1
+    count, unit = (minutes, "minute") if minutes < 120 else (minutes // 60, "hour")
+    return f"{count} {unit}s" if count > 1 else unit
+
+
+# Why ZELQORA proposes no lower request (the agent's `why`), for a person who then lowers it by hand.
+_NO_NUMBER = {
+    "unmeasured": "ZELQORA proposes no number, because it hasn't measured a working copy of this app yet.",
+    "no_metrics": "ZELQORA proposes no number, because nothing in this cluster measures what apps use. With metrics-server installed, it can.",
+    "measuring": "ZELQORA is measuring what its working copies use, and proposes a number in a few minutes.",
+    "several": "Several containers of the pod ask for that together, or one that only runs at the start does, so ZELQORA can't tell which one to lower.",
+    "kind": "ZELQORA proposes lower requests only for Deployments and StatefulSets.",
+    "scaling_up": "But the cluster's autoscaler is adding a node for this pod: wait for that node first.",
+    "autoscaler": "The Vertical Pod Autoscaler sets the requests of this app, so give it a highest value (maxAllowed).",
+}
+
+
+def _requests_plan(issue: dict, app: str, target: str, ns: str, describe: str, undo: str) -> Optional[dict[str, Any]]:
+    """The plan for a pod that asks for more than any node has (agent 1.21.0+), or None when that isn't what it waits for."""
+    facts = _facts(issue, "requests")
+    asked, largest = _amounts(facts, "asked"), _amounts(facts, "largest_node")
+    if not asked or asked.keys() != largest.keys():
+        return None
+    why, container = facts.get("why"), facts.get("container")
+    lower, used = _amounts(facts, "lower_to"), _amounts(facts, "used")
+    nodes = "nodes it may run on have" if len(asked) > 1 else "node it may run on has"
+    problem = f"Pod {issue.get('pod_name')} asks for {_amounts_text(asked)}, but the largest {nodes} {_amounts_text(largest)}. It can never start like this."
+    safe = _safe_names(container, app, ns) and issue.get("owner_kind") in _WORKLOAD_KINDS
+    known = safe and lower.keys() == asked.keys() and used.keys() == asked.keys() and all(lower[r] > 0 for r in lower)
+    numbers = ",".join(f"{r}={round(v * 1000)}m" if r == "cpu" else f"{r}={round(v)}Mi" for r, v in lower.items())
+    set_to = f"kubectl set resources {target} -c {container} --requests="
+    measured = f"in the last {_time_text(facts.get('measured_seconds'))} it used at most {_amounts_text(used)}"
+    as_copies = ", as its working copies do" if _amounts(facts, "copies_ask") == lower else ""
+    in_source = "If a Helm chart or a Git repository sets the request, lower it there too."
+    if known and why == "ok":
+        return _plan(
+            UNSCHEDULABLE,
+            problem,
+            f"Lower what container '{container}' of {app} asks for to {_amounts_text(lower)}{as_copies}: {measured}. Its limits stay as they are. {in_source}",
+            set_to + numbers,
+            "lower_requests",
+            needs_approval=True,
+            target_size=f"{container}:{numbers}",
+        )
+    if known and why == "needed":
+        fix = f"Add a larger node: {measured}, so a request low enough for these nodes would be too low for the app."
+        command = describe
+    elif known and why == "no_room":
+        fix = f"Add a node or free some room, and lower the request to {_amounts_text(lower)}: {measured}. That would be enough, but no node has that much free now. {in_source}"
+        command = set_to + numbers
+    else:
+        fix = f"Lower the request to what the app needs, or add a larger node. {_NO_NUMBER.get(str(why), 'ZELQORA proposes no number.')}"
+        example = ",".join("cpu=<number>m" if r == "cpu" else "memory=<number>Mi" for r in asked)
+        command = set_to + example if safe and why not in ("scaling_up", "autoscaler") else describe
+    if undo:
+        fix += f" Or go back to the version before this one: {undo}"
+    return _plan(UNSCHEDULABLE, problem, fix, command)
 
 
 def _not_a_deployment(pod: str, ns: str, describe: str, what: str) -> dict[str, Any]:

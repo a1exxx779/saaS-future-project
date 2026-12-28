@@ -64,10 +64,10 @@ def test_agent_kubectl_helpers_and_metrics():
         assert evs == ["1m   Warning   BackOff"]
 
     # fetch_pod_metrics
-    top_ok = MagicMock(returncode=0, stdout="default p1 100m 256Mi\n", stderr="")
+    top_ok = MagicMock(returncode=0, stdout="default p1 app 100m 256Mi\n", stderr="")
     with patch("subprocess.run", return_value=top_ok):
         m = agent_mod.fetch_pod_metrics()
-        assert m[("default", "p1")] == pytest.approx((0.1, 256.0))
+        assert m[("default", "p1")]["app"] == pytest.approx((0.1, 256.0))
 
 
 def test_agent_pvc_trivy_and_collect_cluster_telemetry(monkeypatch):
@@ -172,7 +172,7 @@ def test_agent_pvc_trivy_and_collect_cluster_telemetry(monkeypatch):
     monkeypatch.setenv("ZELQORA_TRIVY_SCAN", "false")
     with (
         patch.object(agent_mod, "run_kubectl_json", side_effect=_fake_kubectl),
-        patch.object(agent_mod, "fetch_pod_metrics", return_value={("default", "oom-pod"): (0.2, 200.0)}),
+        patch.object(agent_mod, "fetch_pod_metrics", return_value={("default", "oom-pod"): {"app": (0.2, 200.0)}}),
         patch.object(agent_mod, "fetch_pod_logs", return_value="crash log"),
         patch.object(agent_mod, "fetch_pod_events", return_value=["BackOff"]),
     ):

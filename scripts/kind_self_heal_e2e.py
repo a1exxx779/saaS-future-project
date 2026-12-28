@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Self-heal against real broken workloads in a KinD cluster (roadmap items 23, 24, 19 and 20, v5 item 27).
+"""Self-heal against real broken workloads in a KinD cluster (roadmap items 23, 24, 19 and 20, v5 items 26 and 27).
 
 For each workload this checks the whole path a user sees: the agent reports the error, the server proposes the fix
 that matches it, the agent applies that fix to the right object, and the reported outcome is what really happened.
@@ -229,6 +229,30 @@ NEVER_STARTS = {
 }
 
 
+# Two apps that work until somebody makes them ask for more than any node has, and one that asked for that from the start.
+BIG_DB = f"""
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {{name: big-db, namespace: {NS}}}
+spec:
+  replicas: 2
+  serviceName: big-db
+  selector: {{matchLabels: {{app: big-db}}}}
+  template:
+    metadata: {{labels: {{app: big-db}}}}
+    spec:
+      containers:
+        - name: db
+          image: nginx:alpine
+          resources: {{requests: {{memory: 64Mi}}}}
+"""
+# name -> (workload, container, the request that is far too high, the one its working copies ask for)
+TOO_HIGH = {
+    "big-web-": ("deployment/big-web", "nginx", "cpu=500", "cpu=100m"),
+    "big-db-": ("statefulset/big-db", "db", "memory=9000Gi", "memory=64Mi"),
+}
+
+
 def kubectl(*args: str, stdin: str | None = None, check: bool = True) -> str:
     res = subprocess.run(["kubectl", *args], input=stdin, capture_output=True, text=True, timeout=180, check=False)
     if check and res.returncode != 0:
@@ -275,8 +299,12 @@ def deploy() -> None:
     node = kubectl("get", "nodes", "-o", "jsonpath={.items[0].metadata.name}")
     subprocess.run(["docker", "exec", node, "sh", "-c", f"mkdir -p {SMALL_DISK} && mount -t tmpfs -o size=64m tmpfs {SMALL_DISK}"],
                    check=True, timeout=60)
-    for manifest in (OOM_APP, CRASHER, SLOWFAIL, OOM_STS, LONELY, *JOBS, full_volume(node)):
+    for manifest in (OOM_APP, CRASHER, SLOWFAIL, OOM_STS, LONELY, BIG_DB, *JOBS, full_volume(node)):
         kubectl("apply", "-f", "-", stdin=manifest)
+    for name, cpu in (("big-web", "100m"), ("big-new", "500")):  # without copies until it asks for that: big-new must never run
+        kubectl("create", "deployment", name, "--image=nginx:alpine", "--replicas=0", "-n", NS)
+        kubectl("set", "resources", f"deployment/{name}", f"--requests=cpu={cpu}", "-n", NS)
+        kubectl("scale", f"deployment/{name}", "--replicas=1", "-n", NS)
     kubectl("create", "job", "yearly-by-hand", "--from=cronjob/yearly-cron", "-n", NS)
 
 
@@ -502,6 +530,9 @@ def release_versions_that_never_start(api: Api) -> dict[str, str]:
     for name, (_kind, _words, pod_spec) in NEVER_STARTS.items():
         kubectl("patch", f"deployment/{name}", "-n", NS, "-p", json.dumps({"spec": {"template": {"spec": pod_spec}}}))
     kubectl("apply", "-f", "-", stdin=SLOW_START)
+    for workload, container, too_high, _enough in TOO_HIGH.values():
+        kubectl("rollout", "status", workload, "-n", NS, "--timeout=120s")
+        kubectl("set", "resources", workload, "-n", NS, "-c", container, f"--requests={too_high}")
     return good
 
 
@@ -524,6 +555,66 @@ def check_versions_that_never_start(api: Api, expect, good: dict[str, str]) -> N
     rows = api.call("GET", "/incidents", cluster_id=api.cluster_id, namespace=NS, limit="200")
     reported = [i["issue_type"] for i in rows if (i.get("pod_name") or "").startswith("slow-start-")]
     expect(ready == "1" and not reported, f"an app that only starts slowly is never reported (ready {ready}, incidents {reported})")
+
+
+def wait_for_dry_runs(api: Api, action_ids, timeout: int = 120) -> dict[str, dict]:
+    """The waiting fixes whose dry run was answered, by the name of their pod, job or volume."""
+    checked: dict[str, dict] = {}
+    deadline = time.time() + timeout
+    while len(checked) < len(action_ids) and time.time() < deadline:
+        time.sleep(3)
+        for item in api.call("GET", "/remediations/approvals", status="PENDING_APPROVAL").get("approvals") or []:
+            if item["action_id"] in action_ids and (item.get("dry_run") or {}).get("state") in ("PASSED", "FAILED", "NO_ANSWER", "UNAVAILABLE"):
+                checked[item["pod_name"]] = item
+    return checked
+
+
+def check_requests_no_node_has(api: Api, expect) -> None:
+    """v5 item 26: an app that asks for more than any node has gets the request its working copies need, measured by a real
+    metrics-server, once somebody approved it. One that never ran is explained, and gets no number."""
+    api.call("PUT", f"/clusters/{api.cluster_id}/policy",
+             body={"mode": "approve", "max_actions_per_hour": 100, "allowed_actions": ["restart", "rollback", "lower_requests"]})
+    issues: dict[str, dict] = {}
+    deadline = time.time() + 300  # a pod is reported once it waited for 2 minutes
+    while time.time() < deadline:
+        issues = {p: i for i in api.issues() for p in (*TOO_HIGH, "big-new-") if i.get("namespace") == NS and i.get("pod_name", "").startswith(p)}
+        print(f"requests so far: { {p: (i.get('requests') or {}).get('why') for p, i in issues.items()} }", flush=True)
+        if "big-new-" in issues and all((issues.get(p) or {}).get("fix_plan", {}).get("action") for p in TOO_HIGH):
+            break
+        time.sleep(5)
+
+    new = issues.get("big-new-") or {}
+    plan = new.get("fix_plan") or {}
+    expect("asks for 500 CPUs" in plan.get("problem", "") and plan.get("action") is None and "hasn't measured" in plan.get("fix", ""),
+           f"an app that never ran is explained and gets no number (is {plan})")
+    asked: dict[str, tuple[str, str]] = {}
+    for prefix, (workload, container, _too_high, enough) in TOO_HIGH.items():
+        issue = issues.get(prefix) or {}
+        plan = issue.get("fix_plan") or {}
+        print(f"{prefix[:-1]}: {plan.get('problem')} :: {plan.get('fix')} :: {plan.get('command')}", flush=True)
+        ok = plan.get("action") == "lower_requests" and plan.get("target_size") == f"{container}:{enough}"
+        expect(ok, f"{workload}: the request goes back to {enough} (is {plan.get('action')} {plan.get('target_size')}, {issue.get('requests')})")
+        if ok:
+            res = api.call("POST", f"/clusters/{api.cluster_id}/self-heal", pod_name=issue["pod_name"], namespace=NS, action="lower_requests")
+            expect(res.get("status") == "PENDING_APPROVAL" and bool(res.get("action_id")), f"{workload}: it waits for approval (is {res.get('status')}: {res.get('message')})")
+            asked[prefix] = (res.get("action_id") or "", issue["pod_name"])
+
+    checked = wait_for_dry_runs(api, {action_id for action_id, _pod in asked.values()})
+    for prefix, (action_id, pod) in asked.items():
+        workload, container, too_high, enough = TOO_HIGH[prefix]
+        resource = enough.split("=")[0]
+        request = f"jsonpath={{.spec.template.spec.containers[?(@.name=='{container}')].resources.requests.{resource}}}"
+        dry = (checked.get(pod) or {}).get("dry_run") or {}
+        expect(dry.get("state") == "PASSED", f"{workload}: Kubernetes would accept the change (is {dry.get('state')}: {dry.get('details')} {dry.get('stderr')})")
+        now = kubectl("get", workload, "-n", NS, "-o", request)
+        expect(f"{resource}={now}" == too_high, f"{workload}: nothing changed before the approval (asks for {now})")
+        api.call("POST", f"/remediations/{action_id}/approve")
+        act = wait_for_status(api, action_id, "COMPLETED", timeout=240)
+        print(f"{prefix[:-1]}: {act.get('status')} :: {act.get('verification_details')}", flush=True)
+        now = kubectl("get", workload, "-n", NS, "-o", request)
+        ready = kubectl("get", workload, "-n", NS, "-o", "jsonpath={.status.readyReplicas}/{.spec.replicas} {.status.updatedReplicas}")
+        expect(act.get("status") == "COMPLETED" and f"{resource}={now}" == enough, f"{workload}: asks for {enough} once approved (is {act.get('status')}, {now})")
+        expect(ready in ("1/1 1", "2/2 2"), f"{workload}: every copy runs the new version (ready {ready})")
 
 
 def check_failed_jobs_and_full_volume(api: Api, expect) -> None:
@@ -604,13 +695,7 @@ def run_again_and_grow(api: Api, expect, issues: dict[str, dict]) -> None:
             return
         asked[name] = res["action_id"]
 
-    checked: dict[str, dict] = {}
-    deadline = time.time() + 120
-    while len(checked) < len(asked) and time.time() < deadline:
-        time.sleep(3)
-        for item in api.call("GET", "/remediations/approvals", status="PENDING_APPROVAL").get("approvals") or []:
-            if item["action_id"] in asked.values() and (item.get("dry_run") or {}).get("state") in ("PASSED", "FAILED", "NO_ANSWER", "UNAVAILABLE"):
-                checked[item["pod_name"]] = item
+    checked = wait_for_dry_runs(api, set(asked.values()))
     for name in asked:
         dry = (checked.get(name) or {}).get("dry_run") or {}
         expect(dry.get("state") == "PASSED", f"{name}: Kubernetes would accept the change (is {dry.get('state')}: {dry.get('details')} {dry.get('stderr')})")
@@ -784,6 +869,7 @@ def main() -> int:
     check_one_incident_per_crash_loop(api, expect)
     check_new_version_crashes(api, expect)
     check_versions_that_never_start(api, expect, good_revisions)
+    check_requests_no_node_has(api, expect)
     check_failed_jobs_and_full_volume(api, expect)
     check_dry_run(api, expect)
     check_runbook(api, expect)

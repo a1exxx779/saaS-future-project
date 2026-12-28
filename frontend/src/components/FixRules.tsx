@@ -34,7 +34,7 @@ interface Draft {
 
 const MODES = [
   { value: 'approve', label: 'Ask first', note: 'Every fix waits until somebody approves it, also one a person started.' },
-  { value: 'auto', label: 'Run without asking', note: 'Fixes run at once. Running a job again and making a volume bigger always wait, and so do clearing finalizers and runbooks that ZELQORA proposes.' },
+  { value: 'auto', label: 'Run without asking', note: 'Fixes run at once. Running a job again and making a volume bigger always wait, and so do clearing finalizers, lower requests and runbooks that ZELQORA proposes.' },
   { value: 'off', label: 'No fixes', note: 'ZELQORA changes nothing on this cluster.' },
 ];
 
@@ -46,6 +46,7 @@ const ACTIONS = [
   { value: 'clear_finalizers', note: 'For a pod that hangs while it is being deleted.' },
   { value: 'rerun_job', note: 'For a job that failed. Always waits for approval: some jobs must not run twice.' },
   { value: 'grow_volume', note: 'For a volume that is almost full. Always waits for approval: it can’t be made smaller again.' },
+  { value: 'lower_requests', note: 'For an app that asks for more than any node has. Waits for approval when ZELQORA proposes it.' },
   { value: 'coredns_reload', note: 'Affects name lookups in the whole cluster. Off by default.' },
   { value: 'scale_replicas', note: 'Only as a step of a runbook. Off by default.' },
 ];

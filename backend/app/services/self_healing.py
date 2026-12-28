@@ -107,6 +107,10 @@ def execute_self_healing(
         action_type_upper = "GROW_VOLUME"
         proposed_command = planned_command or f"kubectl describe pvc {pod_name} -n {namespace}"
         blast_radius = "One volume is made bigger. It can't be made smaller again."
+    elif action == "lower_requests":
+        action_type_upper = "LOWER_REQUESTS"
+        proposed_command = planned_command or f"kubectl describe pod {pod_name} -n {namespace}"
+        blast_radius = "The app asks for less CPU or memory; its pods are replaced one at a time (rolling update)."
     else:
         action_type_upper = "ROLLING_RESTART"
         proposed_command = f"kubectl rollout restart deployment/{deployment_name} -n {namespace}"

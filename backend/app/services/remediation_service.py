@@ -39,6 +39,7 @@ from app.services.observability_context_service import (
 )
 from app.services.remediation_policy import (
     ALWAYS_APPROVED_ACTIONS,
+    REPORTED_ONLY_ACTIONS,
     canonicalize_action,
     claim_fix_status,
     evaluate_and_queue_remediation,
@@ -67,15 +68,17 @@ def fire_and_forget_broadcast(payload: dict[str, Any]) -> None:
         logger.warning("Non-blocking SSE broadcast failed (%s)", type(exc).__name__)
 
 
-def _reported_plan(cluster: Optional[ClusterDB], namespace: str, name: str) -> Optional[dict[str, Any]]:
-    """The fix plan for the failed job or almost full volume `name` in the cluster's last report; None when it has none."""
+def _reported_plan(cluster: Optional[ClusterDB], namespace: str, name: str, a_pod: bool) -> Optional[dict[str, Any]]:
+    """The fix plan for the failing pod `name` in the cluster's last report, or for the failed job or almost full volume of
+    that name; None when it has none."""
     try:
-        issues = json.loads((cluster.raw_telemetry_json if cluster else None) or "{}").get("issues")
+        report = json.loads((cluster.raw_telemetry_json if cluster else None) or "{}")
+        issues, deployments = report.get("issues"), report.get("deployments")
     except (ValueError, AttributeError):
         return None
     for issue in issues if isinstance(issues, list) else []:
-        if isinstance(issue, dict) and issue.get("status") in NOT_PODS and issue.get("pod_name") == name and namespace_of(issue.get("namespace")) == namespace:
-            return plan_fix(issue)
+        if isinstance(issue, dict) and (issue.get("status") in NOT_PODS) != a_pod and issue.get("pod_name") == name and namespace_of(issue.get("namespace")) == namespace:
+            return plan_fix(issue, deployments if isinstance(deployments, list) else ())
     return None
 
 
@@ -126,9 +129,10 @@ def trigger_self_healing_service(
     )
     target_org_id = cluster_obj.org_id if cluster_obj else caller_org
 
-    plan = _reported_plan(cluster_obj, namespace, resolved_pod) if resolved_action in ALWAYS_APPROVED_ACTIONS else None
-    if resolved_action in ALWAYS_APPROVED_ACTIONS and (plan is None or plan["action"] != resolved_action):
-        # Never on a guess: only for a job or volume the agent reports, and only when it says that this can be done.
+    only_reported = resolved_action in REPORTED_ONLY_ACTIONS
+    plan = _reported_plan(cluster_obj, namespace, resolved_pod, resolved_action not in ALWAYS_APPROVED_ACTIONS) if only_reported else None
+    if only_reported and (plan is None or plan["action"] != resolved_action):
+        # Never on a guess: only for a problem the agent reports, and only when it says that this can be done.
         raise HTTPException(
             status_code=409,
             detail=plan["fix"] if plan else f"The cluster's last report shows no problem of '{resolved_pod}' in namespace '{namespace}' that this would solve.",

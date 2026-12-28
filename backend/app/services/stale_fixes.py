@@ -36,7 +36,7 @@ logger = logging.getLogger(__name__)
 
 APPROVAL_EXPIRY_HOURS = 24
 # Fixes that act on a workload's current version: they must not run on a later one.
-REVISION_BOUND_ACTIONS = frozenset({"restart", "rollback", "scale_memory"})
+REVISION_BOUND_ACTIONS = frozenset({"restart", "rollback", "scale_memory", "lower_requests"})
 WAITING_STATUSES = ("PENDING_APPROVAL", "PENDING")
 KUBECONFIG_REASON = (
     "Not run: this cluster is connected with a kubeconfig, so ZELQORA can't run fixes on it. Run the command "

@@ -163,7 +163,7 @@ export interface FixPlan {
   may_not_help: boolean;
   /** The revision a rollback goes back to, chosen by the server (agent 1.16.0+). */
   rollback_to?: string | null;
-  /** The size a volume is made bigger to, for example "15Gi" (agent 1.20.0+). */
+  /** The size a volume is made bigger to ("15Gi"), or what a container asks for from now on ("web:cpu=100m"). */
   target_size?: string | null;
 }
 

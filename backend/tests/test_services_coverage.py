@@ -167,7 +167,7 @@ def test_k8s_resource_quantity_parsers_and_real_pod_metrics():
         patch("app.agent.push_agent.fetch_pod_metrics") as mock_top,
     ):
         mock_kubectl.side_effect = [mock_nodes, mock_pods, {"items": []}, {"items": []}]
-        mock_top.return_value = {("production", "api-pod-1"): (0.32, 190.5)}
+        mock_top.return_value = {("production", "api-pod-1"): {"app": (0.3, 160.5), "proxy": (0.02, 30.0)}}
         telemetry = collect_cluster_telemetry("Prod-Real-Metrics")
         ns_entry = telemetry["namespaces"][0]
         assert ns_entry["namespace"] == "production"
