@@ -786,6 +786,7 @@ def _ingest_telemetry_db_sync(
                 restart_count=p_restarts,
                 image=iss_dict.get("image"),
                 deployment_revision=iss_dict.get("deployment_revision"),
+                reported=iss_dict,
             )
             diag["ai_provider"] = "Built-in diagnosis"
             diag["confidence_score"] = 0.92

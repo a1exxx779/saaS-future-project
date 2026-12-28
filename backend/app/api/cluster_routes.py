@@ -276,6 +276,7 @@ def get_cluster_detail(cluster_id: str, db: Session = Depends(get_db), user: Use
                 container_name=issue.container_name,
                 log_tail=issue.log_tail,
                 recent_events=issue.recent_events,
+                reported=issue.model_dump(),
             )
             enrich_deterministic_diagnosis_with_memory(
                 db,
