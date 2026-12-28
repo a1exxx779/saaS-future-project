@@ -28,7 +28,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
-AGENT_VERSION = "1.20.0"
+AGENT_VERSION = "1.20.1"
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("zelqora-agent")
@@ -869,7 +869,8 @@ def still_unsteady(pod: dict, reported: tuple[str, dict] | None) -> dict | None:
 # attempt is no failure of the job; several are reported while it still tries, so nobody waits for it to give up.
 JOB_ATTEMPTS_REPORTED = 3
 # A failed job stays in the cluster until somebody deletes it: after this long it is history, not a problem. A CronJob's
-# failed run is reported until a later run succeeds, however long that takes.
+# failed run is reported until a later run succeeds, however long that takes, unless somebody suspended the CronJob: then no
+# later run comes.
 FAILED_JOB_SECONDS = 7 * 24 * 3600
 MAX_JOB_ISSUES = 100
 # A pod counts as running for a moment after its container ended with an error. One that still does after this long has
@@ -879,7 +880,7 @@ _CRASHED_WAITING = {"CrashLoopBackOff", "RunContainerError", "OOMKilled"}
 # Jobs whose log and events are read in one scan: two kubectl calls each. Those of a job that gave up are read once.
 MAX_JOB_DETAILS = 10
 # What the last scan that could list them saw: a list that fails once must not look like every job works again.
-_LAST_JOBS: dict = {"jobs": None, "cron": {}, "often": set()}
+_LAST_JOBS: dict = {"jobs": None, "cron": {}, "often": set(), "suspended": set()}
 _JOB_DETAILS: dict[str, dict] = {}
 # On a job the agent started because somebody approved running a failed one again (1.20.0): the first one's name.
 RERUN_OF_ANNOTATION = "zelqora.dev/rerun-of"
@@ -955,22 +956,24 @@ def read_jobs() -> tuple[list[dict] | None, dict[tuple[str, str], str], str]:
     When kubectl fails, those of the last scan; None when the agent may not list them (a Helm release from before 1.19)."""
     try:
         jobs = [_slim_job(item) for item in run_kubectl_json(["get", "jobs", "-A"])["items"]]
-        cron, often = {}, set()
+        cron, often, suspended = {}, set(), set()
         for c in run_kubectl_json(["get", "cronjobs", "-A"])["items"]:
             key = (str((c.get("metadata") or {}).get("namespace") or "default"), str((c.get("metadata") or {}).get("name") or ""))
             cron[key] = str((c.get("status") or {}).get("lastSuccessfulTime") or "")
             if runs_every_hour(c.get("spec") or {}):
                 often.add(key)
+            if (c.get("spec") or {}).get("suspend"):
+                suspended.add(key)
     except ClusterUnreadable as exc:
         if "forbidden" in str(exc).lower():
-            _LAST_JOBS.update(jobs=None, cron={}, often=set())
+            _LAST_JOBS.update(jobs=None, cron={}, often=set(), suspended=set())
             return None, {}, (
                 "Failed jobs: the agent isn't allowed to read jobs. Upgrade its Helm release to this version's chart, or let its "
                 "service account list jobs and cronjobs."
             )
         logger.warning("%s. Jobs are reported as the last scan saw them.", exc)
     else:
-        _LAST_JOBS.update(jobs=jobs, cron=cron, often=often)
+        _LAST_JOBS.update(jobs=jobs, cron=cron, often=often, suspended=suspended)
     return _LAST_JOBS["jobs"], _LAST_JOBS["cron"], ""
 
 
@@ -991,13 +994,13 @@ def job_title(job: dict) -> str:
     return job["cron"] or job["rerun_of"] or job["name"]
 
 
-def rerun_state(job: dict, runs: list[dict], often: bool = False, same_name: bool = False) -> str:
+def rerun_state(job: dict, runs: list[dict], often: bool = False, same_name: bool = False, suspended: bool = False) -> str:
     """"ok" when the failed `job` can be run again, else why not. `runs` are all runs of the same job or CronJob."""
     if any(not j["result"] and not j["deleted"] and j["uid"] != job["uid"] for j in runs):
         return "running"
     for why, applies in (
         ("still_trying", not job["result"]), ("helm_hook", job["helm_hook"]), ("argo_hook", job["argo_hook"]),
-        ("controlled", job["controlled"]), ("special", job["special"]), ("same_name", same_name), ("often", often),
+        ("controlled", job["controlled"]), ("special", job["special"]), ("same_name", same_name), ("suspended", suspended), ("often", often),
     ):
         if applies:
             return why
@@ -1028,7 +1031,8 @@ def failing_jobs(jobs: list[dict], cron: dict[tuple[str, str], str]) -> list[tup
         trying = next((j for j in sorted(own, key=lambda j: j["created"], reverse=True) if _still_trying(j)), None)
         # A CronJob can be told to keep no successful runs: only its own status then says that a later one worked.
         if failed and not cron.get(key, "") > ended[0]["ended"]:
-            found.append((ended[0], failed))
+            if key not in _LAST_JOBS["suspended"] or _seconds_since(ended[0]["ended"]) < FAILED_JOB_SECONDS:
+                found.append((ended[0], failed))
         elif trying:
             found.append((trying, 1))
     return found
@@ -1099,6 +1103,7 @@ def collect_job_issues(jobs: list[dict], cron: dict[tuple[str, str], str], pods:
         rerun = rerun_state(
             job, same[(ns, title, scheduled)], often=scheduled and (ns, title) in _LAST_JOBS["often"],
             same_name=(ns, title, True) in same if not scheduled else (ns, title, False) in same,
+            suspended=scheduled and (ns, title) in _LAST_JOBS["suspended"],
         )
         issues.append({
             "pod_name": title,
@@ -2579,6 +2584,7 @@ _NOT_RUN_AGAIN = {
     "controlled": "Another program in the cluster manages it.",
     "special": "It chooses its pods itself or isn't run by Kubernetes, so a copy could disturb it.",
     "same_name": "A job and a CronJob both have this name.",
+    "suspended": "Its CronJob is suspended: somebody switched it off.",
 }
 
 
@@ -2612,7 +2618,8 @@ def prepare_rerun(title: str, ns: str, action_id: str) -> tuple[dict | None, str
     if listing is None:
         return None, f"The agent couldn't read the jobs in namespace {ns}."
     items = listing.get("items") or []
-    scheduled = any(i.get("kind") == "CronJob" and (i.get("metadata") or {}).get("name") == title for i in items)
+    cron = next((i for i in items if i.get("kind") == "CronJob" and (i.get("metadata") or {}).get("name") == title), None)
+    scheduled, suspended = cron is not None, bool(((cron or {}).get("spec") or {}).get("suspend"))
     found = [(_slim_job(i), i) for i in items if i.get("kind") == "Job" and not (i.get("metadata") or {}).get("deletionTimestamp")]
     alone = [(j, i) for j, i in found if not j["cron"] and job_title(j) == title]
     runs = [(j, i) for j, i in found if j["cron"] == title] if scheduled else alone
@@ -2623,9 +2630,11 @@ def prepare_rerun(title: str, ns: str, action_id: str) -> tuple[dict | None, str
         return None, "Its last run worked, so there is nothing to run again."
     last = ended[0][0] if ended else runs[0][0] if runs else None
     if last:
-        why = rerun_state(last, [j for j, _item in runs], same_name=scheduled and bool(alone))
+        why = rerun_state(last, [j for j, _item in runs], same_name=scheduled and bool(alone), suspended=suspended)
         if why != "ok":
             return None, _NOT_RUN_AGAIN[why]
+    elif suspended:
+        return None, _NOT_RUN_AGAIN["suspended"]
     new = rerun_name(title, action_id)
     if scheduled:
         args, stdin = ["create", "job", new, f"--from=cronjob/{title}", "-n", ns], None

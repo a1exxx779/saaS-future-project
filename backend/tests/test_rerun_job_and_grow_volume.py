@@ -186,7 +186,7 @@ def kube(monkeypatch):
     monkeypatch.setattr(agent, "_node_stats", fake.stats)
     monkeypatch.setattr(agent, "time", SimpleNamespace(sleep=sleep, monotonic=lambda: clock["now"], time=lambda: datetime.now(timezone.utc).timestamp()))
     for name, empty in (("_VOLUMES", {"usage": {}, "full": set(), "classes": {}, "nodes": {}}), ("_JOB_DETAILS", {}), ("_failing_pods", {}),
-                        ("_LAST_JOBS", {"jobs": None, "cron": {}, "often": set()})):
+                        ("_LAST_JOBS", {"jobs": None, "cron": {}, "often": set(), "suspended": set()})):
         monkeypatch.setattr(agent, name, empty)
     monkeypatch.setenv("VERIFY_SETTLE_SECONDS", "0")
     fake.wait = sleep
@@ -319,8 +319,10 @@ def test_a_run_that_fails_again_is_the_same_problem(world):
     assert "Its last 2 runs failed, the last one is migrate-rerun-" in issues["migrate"]["message"]
     assert issues["migrate"]["job"]["name"].startswith("migrate-rerun-")
 
-    # And that one runs again under a name of the same length.
-    again = world.fixes(status="PENDING_APPROVAL")[0]["action_id"]
+    # Not proposed again: somebody has to look at the cause first. A person can start it, under a name of the same length.
+    world.scan()
+    assert world.fixes(status="PENDING_APPROVAL") == []
+    again = world.ask("migrate", "rerun_job").json()["action_id"]
     world.kube.outcome = "Complete"
     assert world.run(world.approve(again))["verified"]
     assert {len(j["metadata"]["name"]) for j in world.kube.created} == {len("migrate-rerun-") + 8}
@@ -420,7 +422,7 @@ def test_storage_that_doesnt_grow_is_no_success(world, storage, status, says):
     assert report["status"] == status and not report["verified"]
     assert says in f"{report['verification_details']} {report['stderr']}"
     world.scan()
-    assert world.open_incidents() == {"data-db-0"}
+    assert world.open_incidents() == {"data-db-0"} and world.fixes(status="PENDING_APPROVAL") == []
     if storage != "refuses":
         plan = world.issues()["data-db-0"]["fix_plan"]
         assert plan["action"] is None and "being made bigger already, from 10Gi to 15Gi" in plan["fix"]
@@ -456,6 +458,53 @@ def test_a_job_that_worked_meanwhile_takes_its_fix_along(world):
     world.scan()
     assert world.fixes()[0]["status"] == "EXPIRED"
     assert client.post(f"/api/v1/remediations/{waiting['action_id']}/approve").status_code == 400
+
+
+def test_the_next_incident_gets_its_own_proposal(world):
+    world.kube.add_cron()
+    world.kube.add(raw_job("backup-1", cron="backup"))
+    world.scan()
+    client.post(f"/api/v1/remediations/{world.fixes()[0]['action_id']}/reject")
+    world.kube.add(raw_job("backup-2", "Complete", age=30, cron="backup"))
+    world.scan()
+    assert world.open_incidents() == set()
+    with SessionLocal() as db:  # it was a while ago
+        for act in db.query(RemediationActionDB).filter(RemediationActionDB.cluster_id == world.id):
+            act.queued_at = datetime.now(timezone.utc) - timedelta(hours=2)
+        db.commit()
+    world.kube.add(raw_job("backup-3", age=10, cron="backup"))
+    world.scan()
+    assert [f["status"] for f in world.fixes()] == ["PENDING_APPROVAL", "REJECTED"]
+
+
+def test_a_run_that_fails_after_the_agent_stopped_waiting_isnt_proposed_again(world):
+    world.kube.add(raw_job("migrate"))
+    world.kube.outcome = None
+    world.scan()
+    world.run(world.approve(world.fixes(status="PENDING_APPROVAL")[0]["action_id"]))
+    (started,) = [world.kube.jobs[j["metadata"]["name"]] for j in world.kube.created]
+    started["status"] = raw_job("x", "Failed", age=0)["status"]
+    world.scan()
+    assert world.issues()["migrate"]["fix_plan"]["action"] == "rerun_job"
+    assert [f["status"] for f in world.fixes()] == ["UNVERIFIED"]
+
+
+@pytest.mark.parametrize("days, reported", [(2, True), (8, False)])
+def test_a_suspended_cronjob_is_left_alone(world, days, reported):
+    world.kube.add_cron(suspend=True)
+    world.kube.add(raw_job("backup-1", age=days * 86400, cron="backup"))
+    world.scan()
+    assert world.fixes() == []
+    if not reported:
+        assert world.issues() == {}, "no later run will ever close it"
+        return
+    issue = world.issues()["backup"]
+    assert issue["job"]["rerun"] == "suspended" and issue["fix_plan"]["action"] is None
+    assert "until somebody resumes it" in issue["fix_plan"]["fix"]
+    assert world.ask("backup", "rerun_job").status_code == 409
+    assert "switched it off" in agent.prepare_rerun("backup", NS, "a")[1]
+    world.kube.jobs.clear()
+    assert "switched it off" in agent.prepare_rerun("backup", NS, "a")[1], "also without a kept run"
 
 
 def test_rules_that_dont_name_them_dont_allow_them(world):
@@ -543,7 +592,7 @@ def test_a_cronjob_that_runs_every_hour_needs_nobody(kube, schedule, spec, often
     kube.add(raw_job("backup-1", cron="backup"))
     (issue,) = agent.collect_cluster_telemetry("c")["issues"]
     assert (issue["job"]["rerun"] == "often") is often
-    assert (plan_fix(issue)["action"] is None) is often
+    assert (plan_fix(issue)["action"] is None) is (often or bool(spec))  # a suspended one was switched off
 
 
 def _cluster(kube, *jobs, cron=False):
