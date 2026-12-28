@@ -205,6 +205,23 @@ def test_an_attempt_that_just_ended_is_no_failing_pod(scan):
     assert [(i["pod_name"], i["status"]) for i in scan(ending, jobs=[job("migrate")])] == [("migrate-1", "Error")]
 
 
+def test_the_pod_of_a_job_deleted_meanwhile_is_no_failing_pod(scan):
+    """A CronJob keeps only its last runs. The jobs are read after the pods, so a pod can belong to a run that was deleted in
+    between. The real-cluster test found this: a second incident, closed again by the next report."""
+    old = attempt("backup-1")
+    [issue] = scan(old, attempt("backup-2"), jobs=[job("backup-2", "Failed", cron="backup")], cron=[cronjob("backup")])
+    assert (issue["pod_name"], issue["status"]) == ("backup", "CronJobFailed")
+    assert scan.report["workloads"] == []
+    still_ending = attempt("backup-1", phase="Running")
+    still_ending["status"]["containerStatuses"][0]["state"]["terminated"]["finishedAt"] = _ago(2)
+    assert scan(still_ending, jobs=[]) == []
+
+    # Without the permission to read jobs, and for another program's kind of job, the pod is all there is to report.
+    assert [i["pod_name"] for i in scan(old, jobs="kubectl get jobs: Forbidden")] == [old["metadata"]["name"]]
+    old["metadata"]["ownerReferences"][0]["apiVersion"] = "batch.volcano.sh/v1alpha1"
+    assert [i["pod_name"] for i in scan(old, jobs=[])] == [old["metadata"]["name"]]
+
+
 def restarting(restarts, state=None, sidecar=False):
     """A job's pod whose container Kubernetes restarts in place (restartPolicy: OnFailure)."""
     pod = attempt("sync", phase="Running")
