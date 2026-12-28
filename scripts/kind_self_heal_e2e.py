@@ -136,9 +136,9 @@ spec:
           readinessProbe: {{exec: {{command: ["cat", "/tmp/ready"]}}, periodSeconds: 2}}
 """
 
-def job(name: str, script: str, retries: int, schedule: str = "", volume: str = "") -> str:
+def job(name: str, script: str, retries: int, schedule: str = "", volume: str = "", restart: str = "Never") -> str:
     """A Job, or with a `schedule` a CronJob, that runs `script`. `volume` is a directory of the node, mounted at /data."""
-    pod = {"restartPolicy": "Never", "containers": [{"name": "work", "image": "busybox:1.36", "command": ["sh", "-c", script]}]}
+    pod = {"restartPolicy": restart, "containers": [{"name": "work", "image": "busybox:1.36", "command": ["sh", "-c", script]}]}
     if volume:
         pod["volumes"] = [{"name": "data", "hostPath": {"path": volume, "type": "DirectoryOrCreate"}}]
         pod["containers"][0]["volumeMounts"] = [{"name": "data", "mountPath": "/data"}]
@@ -153,6 +153,8 @@ JOBS = (
     job("broken-job", "echo 'migration failed: no such table: orders'; exit 3", retries=1),
     # Fails once, then works: Kubernetes' own second attempt is the fix, so nobody should hear of it.
     job("retried-job", "[ -e /data/tried ] && exit 0; touch /data/tried; exit 1", retries=3, volume="/tmp/zq-retried-job"),
+    # The same, but Kubernetes starts it again in the same pod.
+    job("restarted-job", "[ -e /data/tried ] && exit 0; touch /data/tried; exit 1", retries=3, volume="/tmp/zq-restarted-job", restart="OnFailure"),
     job("broken-cron", "echo 'backup target is not reachable'; exit 1", retries=0, schedule="* * * * *"),
 )
 
@@ -540,6 +542,8 @@ def check_failed_jobs_and_full_volume(api: Api, expect) -> None:
 
     worked = kubectl("get", "job/retried-job", "-n", NS, "-o", "jsonpath={.status.failed} {.status.succeeded}")
     expect(worked == "1 1" and not incidents("retried-job"), f"a job that works on its second attempt is never reported (attempts {worked})")
+    worked = kubectl("get", "job/restarted-job", "-n", NS, "-o", "jsonpath={.status.succeeded}")
+    expect(worked == "1" and not incidents("restarted-job"), f"nor is one whose pod Kubernetes restarted (succeeded {worked})")
     runs = kubectl("get", "events", "-n", NS, "--field-selector", "involvedObject.name=broken-cron,reason=SuccessfulCreate", "-o", "name").split()
     expect(len(runs) >= 2 and len(incidents("broken-cron")) == 1, f"a CronJob has one incident for all its {len(runs)} failed runs (has {len(incidents('broken-cron'))})")
 

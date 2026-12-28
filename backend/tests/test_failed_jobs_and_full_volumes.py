@@ -194,6 +194,56 @@ def test_the_message_says_what_happened(scan, make, pod, says):
     assert says in issue["message"]
 
 
+def test_an_attempt_that_just_ended_is_no_failing_pod(scan):
+    """Its pod counts as running for a moment longer. The real-cluster test found this: one incident for each attempt."""
+    ending = attempt("migrate", phase="Running")
+    ended = ending["status"]["containerStatuses"][0]["state"]["terminated"]
+    ended["finishedAt"] = _ago(2)
+    assert scan(ending, jobs=[job("migrate")]) == []
+    # Another container keeps the pod running, so the job never ends by itself.
+    ended["finishedAt"] = _ago(300)
+    assert [(i["pod_name"], i["status"]) for i in scan(ending, jobs=[job("migrate")])] == [("migrate-1", "Error")]
+
+
+def restarting(restarts, state=None, sidecar=False):
+    """A job's pod whose container Kubernetes restarts in place (restartPolicy: OnFailure)."""
+    pod = attempt("sync", phase="Running")
+    crashed = {"terminated": {"exitCode": 4, "reason": "Error", "finishedAt": _ago(5)}}
+    status = {"name": "run", "restartCount": restarts, "state": state or {"waiting": {"reason": "CrashLoopBackOff"}}, "lastState": crashed}
+    if sidecar:
+        pod["spec"]["initContainers"] = [{"name": "run", "restartPolicy": "Always"}]
+    pod["status"] = {"phase": "Running", "initContainerStatuses" if sidecar else "containerStatuses": [status]}
+    return pod
+
+
+def test_restarts_in_one_pod_are_attempts_of_the_job(scan):
+    def sync(result=""):
+        made = job("sync", result, attempts=1 if result else 0)
+        made["spec"]["template"]["spec"]["restartPolicy"] = "OnFailure"
+        return made
+
+    assert scan(restarting(1), jobs=[sync()]) == []  # two attempts
+    [issue] = scan(restarting(2), jobs=[sync()])
+    assert (issue["pod_name"], issue["status"]) == ("sync", "JobFailed") and issue["log_tail"] == "log of sync-1"
+    assert issue["message"] == ("It has failed 3 times so far, and Kubernetes is still trying again. The last attempt ended with Error (exit code 4).")
+    running = {"running": {"startedAt": _ago(1)}}
+    assert "failed 3 times" in scan(restarting(3, running), jobs=[sync()])[0]["message"]  # the fourth attempt runs
+    # When it gives up, Kubernetes deletes the pod and counts one failure: the cause and the log stay.
+    [issue] = scan(jobs=[sync("Failed")])
+    assert issue["log_tail"] == "log of sync-1" and issue["last_reason"] == "Error (exit code 4)"
+    assert "as often as the job allows" in issue["message"]
+
+
+def test_the_log_of_a_job_that_still_tries_is_the_last_attempts(scan):
+    trying = [job("j", attempts=3)]
+    assert scan(attempt("j", 3), jobs=trying)[0]["log_tail"] == "log of j-3"
+    assert scan(attempt("j", 3), attempt("j", 4, created=10), jobs=trying)[0]["log_tail"] == "log of j-4"
+
+
+def test_a_sidecar_that_crashes_is_no_attempt_of_the_job(scan):
+    assert [(i["pod_name"], i["status"]) for i in scan(restarting(9, sidecar=True), jobs=[job("sync")])] == [("sync-1", "CrashLoopBackOff")]
+
+
 def test_a_job_whose_pod_cant_start_is_still_reported_as_that_pod(scan):
     """It never fails by itself: Kubernetes waits for the image without end."""
     waiting = attempt("migrate", phase="Pending")

@@ -872,6 +872,10 @@ JOB_ATTEMPTS_REPORTED = 3
 # failed run is reported until a later run succeeds, however long that takes.
 FAILED_JOB_SECONDS = 7 * 24 * 3600
 MAX_JOB_ISSUES = 100
+# A pod counts as running for a moment after its container ended with an error. One that still does after this long has
+# another container that goes on, so its job neither fails nor ends.
+ATTEMPT_ENDED_SECONDS = 60
+_CRASHED_WAITING = {"CrashLoopBackOff", "RunContainerError", "OOMKilled"}
 # Jobs whose log and events are read in one scan: two kubectl calls each. Those of a job that gave up are read once.
 MAX_JOB_DETAILS = 10
 # What the last scan that could list them saw: a list that fails once must not look like every job works again.
@@ -899,7 +903,41 @@ def _slim_job(item: dict) -> dict:
         "message": str((failed or {}).get("message") or ""),
         "attempts": int(status.get("failed") or 0),
         "image": str((template[0] or {}).get("image") or "") if template else "",
+        # Its attempts are restarts in one pod, which Kubernetes doesn't count in the job and deletes with it at the end.
+        "same_pod": ((spec.get("template") or {}).get("spec") or {}).get("restartPolicy") == "OnFailure",
     }
+
+
+def _sidecars(pod: dict) -> set[str]:
+    """Init containers with restartPolicy Always: they run next to the app, and a restart of one is no attempt of a job."""
+    return {str(c.get("name")) for c in (pod.get("spec") or {}).get("initContainers") or [] if c.get("restartPolicy") == "Always"}
+
+
+def is_failed_attempt(container: dict) -> bool:
+    """Whether a container of a job's pod failed in a way Kubernetes answers with another attempt or by failing the job."""
+    state = container.get("state") or {}
+    term = state.get("terminated") or {}
+    if (state.get("waiting") or {}).get("reason") in _CRASHED_WAITING:
+        return True
+    ended = _age(term.get("finishedAt"))
+    return term.get("exitCode") not in (0, None) and ended is not None and ended < ATTEMPT_ENDED_SECONDS
+
+
+def with_restarts(jobs: list[dict], pods: list[dict]) -> list[dict]:
+    """The jobs with the failed attempts that were restarts in the same pod."""
+    failed: Counter = Counter()
+    for pod in pods:
+        meta, status = pod.get("metadata") or {}, pod.get("status") or {}
+        owner = _pod_owner(meta)
+        if owner["owner_kind"] != "Job" or status.get("phase") == "Failed":
+            continue
+        sidecars = _sidecars(pod)
+        failed[(meta.get("namespace", "default"), owner["owner_name"])] += sum(
+            int(cs.get("restartCount") or 0) + is_failed_attempt(cs)
+            for cs in (status.get("initContainerStatuses") or []) + (status.get("containerStatuses") or [])
+            if cs.get("name") not in sidecars
+        )
+    return [{**j, "attempts": j["attempts"] + failed[(j["namespace"], j["name"])]} if j["same_pod"] else j for j in jobs]
 
 
 def read_jobs() -> tuple[list[dict] | None, dict[tuple[str, str], str], str]:
@@ -971,7 +1009,7 @@ def _job_message(job: dict, runs: int, term: dict) -> str:
     if not job["result"]:
         what = f"It has failed {tried} so far, and Kubernetes is still trying again."
     elif job["reason"] == "BackoffLimitExceeded":
-        what = f"Kubernetes tried it {tried} and gave up." if job["attempts"] else "Kubernetes tried it as often as the job allows and gave up."
+        what = f"Kubernetes tried it {tried} and gave up." if job["attempts"] and not job["same_pod"] else "Kubernetes tried it as often as the job allows and gave up."
     elif job["reason"] == "DeadlineExceeded":
         what = "It ran longer than its time limit, so Kubernetes stopped it."
     else:
@@ -987,7 +1025,7 @@ def _job_message(job: dict, runs: int, term: dict) -> str:
 
 def collect_job_issues(jobs: list[dict], cron: dict[tuple[str, str], str], pods: list[dict]) -> list[dict]:
     """One issue for each failing job. A CronJob's is named after the CronJob: each of its runs is a new job."""
-    found = sorted(failing_jobs(jobs, cron), key=lambda f: f[0]["created"], reverse=True)[:MAX_JOB_ISSUES]
+    found = sorted(failing_jobs(with_restarts(jobs, pods), cron), key=lambda f: f[0]["created"], reverse=True)[:MAX_JOB_ISSUES]
     wanted = {(job["namespace"], job["name"]): [] for job, _runs in found}
     for pod in pods:
         meta = pod.get("metadata") or {}
@@ -998,17 +1036,20 @@ def collect_job_issues(jobs: list[dict], cron: dict[tuple[str, str], str], pods:
     reads = 0
     for job, runs in found:
         name, ns, uid = job["name"], job["namespace"], job["uid"]
-        details = _JOB_DETAILS.get(uid)
-        if details is None:
+        details = known = _JOB_DETAILS.get(uid)
+        if known is None or not known["final"]:
             pod_name, container, term = _attempt_of(job, wanted[(ns, name)])
-            details = {"container": container, "term": term, "log": "", "events": []}
+            details = {"container": container, "term": term, "log": "", "events": [], "final": bool(job["result"])}
             if reads < MAX_JOB_DETAILS:
                 reads += 1
                 details["events"] = fetch_pod_events(name, ns, limit=4)
                 if pod_name:
-                    details["log"] = fetch_pod_logs(pod_name, ns, container or None, lines=35, previous=False)
-                if job["result"]:  # it has ended: neither changes any more
-                    _JOB_DETAILS[uid] = details
+                    details["log"] = fetch_pod_logs(pod_name, ns, container or None, lines=35, previous=job["same_pod"])
+                elif known:  # Kubernetes deleted its pod when it gave up: what the last scan saw of it
+                    details.update({key: known[key] for key in ("container", "term", "log")})
+                _JOB_DETAILS[uid] = details  # once the job has ended, none of it changes any more
+            elif known:
+                details = known
         term = details["term"]
         issues.append({
             "pod_name": job["cron"] or name,
@@ -1487,7 +1528,8 @@ def collect_cluster_telemetry(cluster_name: str):
             continue
         # A failed attempt of a job: what counts is whether the job fails (collect_job_issues). Its other attempts may
         # work, and the pods of those that didn't stay in the cluster also when the job then succeeds.
-        if phase == "Failed" and owner["owner_kind"] == "Job" and (ns, owner["owner_name"]) in known_jobs:
+        of_known_job = owner["owner_kind"] == "Job" and (ns, owner["owner_name"]) in known_jobs
+        if phase == "Failed" and of_known_job:
             continue
 
         # Every pod is checked; the cap below keeps the most severe findings.
@@ -1562,6 +1604,8 @@ def collect_cluster_telemetry(cluster_name: str):
             c_name = cs.get("name", "app")
             restarts = cs.get("restartCount", 0)
             state = cs.get("state", {})
+            if of_known_job and c_name not in _sidecars(p) and is_failed_attempt(cs):
+                continue  # counted as an attempt of the job
 
             waiting = state.get("waiting")
             if waiting:
