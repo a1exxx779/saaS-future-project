@@ -138,7 +138,7 @@ def _undo_command(target: str, back_to: Optional[dict]) -> str:
 
 def _plan(kind: str, problem: str, fix: str, command: str, action: Optional[str] = None, *,
           needs_approval: bool = False, may_not_help: bool = False, rollback_to: Optional[dict] = None,
-          target_size: Optional[str] = None) -> dict[str, Any]:
+          target_size: Optional[str] = None, measuring: bool = False) -> dict[str, Any]:
     return {
         "kind": kind,
         "problem": problem,
@@ -152,6 +152,8 @@ def _plan(kind: str, problem: str, fix: str, command: str, action: Optional[str]
         "rollback_to": rollback_to["revision"] if rollback_to else None,
         # The size a volume is made bigger to ("15Gi"), or what a container asks for from now on ("web:cpu=100m,memory=256Mi").
         "target_size": target_size,
+        # No fix yet, but there may be one in a few minutes: the agent is still measuring what the app uses.
+        "measuring": measuring,
     }
 
 
@@ -614,7 +616,6 @@ def _time_text(seconds: Any) -> str:
 _NO_NUMBER = {
     "unmeasured": "ZELQORA proposes no number, because it hasn't measured a working copy of this app yet.",
     "no_metrics": "ZELQORA proposes no number, because nothing in this cluster measures what apps use. With metrics-server installed, it can.",
-    "measuring": "ZELQORA is measuring what its working copies use, and proposes a number in a few minutes.",
     "several": "Several containers of the pod ask for that together, or one that only runs at the start does, so ZELQORA can't tell which one to lower.",
     "kind": "ZELQORA proposes lower requests only for Deployments and StatefulSets.",
     "scaling_up": "But the cluster's autoscaler is adding a node for this pod: wait for that node first.",
@@ -649,19 +650,21 @@ def _requests_plan(issue: dict, app: str, target: str, ns: str, describe: str, u
             needs_approval=True,
             target_size=f"{container}:{numbers}",
         )
+    example = ",".join("cpu=<number>m" if r == "cpu" else "memory=<number>Mi" for r in asked)
+    command = set_to + example if safe and why not in ("scaling_up", "autoscaler") else describe
     if known and why == "needed":
         fix = f"Add a larger node: {measured}, so a request low enough for these nodes would be too low for the app."
         command = describe
     elif known and why == "no_room":
         fix = f"Add a node or free some room, and lower the request to {_amounts_text(lower)}: {measured}. That would be enough, but no node has that much free now. {in_source}"
         command = set_to + numbers
+    elif why == "measuring":
+        fix = "ZELQORA is measuring what the app's working copies use, and says in a few minutes how low the request can be. To act now, lower it yourself or add a larger node."
     else:
         fix = f"Lower the request to what the app needs, or add a larger node. {_NO_NUMBER.get(str(why), 'ZELQORA proposes no number.')}"
-        example = ",".join("cpu=<number>m" if r == "cpu" else "memory=<number>Mi" for r in asked)
-        command = set_to + example if safe and why not in ("scaling_up", "autoscaler") else describe
     if undo:
         fix += f" Or go back to the version before this one: {undo}"
-    return _plan(UNSCHEDULABLE, problem, fix, command)
+    return _plan(UNSCHEDULABLE, problem, fix, command, measuring=why == "measuring")
 
 
 def _not_a_deployment(pod: str, ns: str, describe: str, what: str) -> dict[str, Any]:

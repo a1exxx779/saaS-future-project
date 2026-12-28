@@ -489,6 +489,25 @@ def test_without_a_measurement_there_is_no_number(kube, why, words, prepare):
     assert plan["action"] is None and plan["target_size"] is None and words in plan["fix"]
 
 
+def test_while_it_measures_it_says_so_and_names_no_container_it_was_not_told(world):
+    world.kube.deploy("big", container(cpu="100m"))
+    world.push()
+    world.kube.deploy("big", container(cpu="64"))
+    world.push()
+    issue = world.waiting()
+    assert issue["fix_plan"]["measuring"] is True and issue["fix_plan"]["action"] is None
+    assert "says in a few minutes how low the request can be" in issue["fix_plan"]["fix"]
+    assert issue["container_name"] is None, "the agent names no container for a pod that waits for a node"
+
+    (incident,) = [i for i in client.get("/api/v1/incidents", params={"cluster_id": world.id}).json() if i["pod_name"] == issue["pod_name"]]
+    for question, says in (("Why is it failing?", "**No fix yet.** ZELQORA is measuring"), ("How do I check it myself?", f"kubectl logs {issue['pod_name']} -n shop --previous")):
+        asked = {"messages": [{"role": "user", "content": question}], "incident_id": incident["id"]}
+        assert says in client.post("/api/v1/copilot/chat", json=asked).json()["content"]
+
+    world.push(300)
+    assert world.waiting()["fix_plan"]["measuring"] is False and world.waiting()["fix_plan"]["action"] == "lower_requests"
+
+
 def test_a_few_seconds_of_figures_are_not_enough(kube):
     kube.deploy("big", container(cpu="100m"))
     kube.scan()
