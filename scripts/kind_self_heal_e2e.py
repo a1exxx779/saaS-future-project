@@ -590,13 +590,16 @@ def grow_small_disk(size: str) -> None:
 
 def run_again_and_grow(api: Api, expect, issues: dict[str, dict]) -> None:
     """The two fixes that can't be undone: nothing happens before somebody approves, then exactly one thing does."""
+    # The rules saved by an earlier check don't name these two, so an admin has to allow them. Every other fix runs at once.
+    api.call("PUT", f"/clusters/{api.cluster_id}/policy",
+             body={"mode": "auto", "max_actions_per_hour": 100, "allowed_actions": ["restart", "rollback", "rerun_job", "grow_volume"]})
     asked: dict[str, str] = {}
     size = "jsonpath={.spec.resources.requests.storage}"
     for name in ("broken-job", "yearly-cron", "full-data"):
         action = issues[name]["fix_plan"]["action"]
         res = api.call("POST", f"/clusters/{api.cluster_id}/self-heal", pod_name=name, namespace=NS, action=action)
         ok = res.get("status") == "PENDING_APPROVAL" and bool(res.get("action_id"))
-        expect(ok, f"{name}: {action} waits for approval, also outside approval mode (is {res.get('status')}: {res.get('message')})")
+        expect(ok, f"{name}: {action} waits for approval, also when other fixes run without asking (is {res.get('status')}: {res.get('message')})")
         if not ok:
             return
         asked[name] = res["action_id"]

@@ -385,6 +385,18 @@ def test_a_volume_is_made_bigger_once_somebody_approved_it(world):
     assert world.issues() == {} and world.open_incidents() == set()
 
 
+def test_the_clusters_events_dont_call_a_job_or_volume_a_pod(world):
+    world.kube.add_claim()
+    world.kube.add(raw_job("migrate"))
+    world.kube.add_cron()
+    world.kube.add(raw_job("backup-1", cron="backup"))
+    world.scan()
+    assert len(world.fixes(status="PENDING_APPROVAL")) == 3
+    events = client.get(f"/api/v1/clusters/{world.id}/events").json()
+    proposed = {e["object"] for e in events if e["reason"] == "PENDING_APPROVAL"}
+    assert proposed == {"job/migrate", "cronjob/backup", "pvc/data-db-0"} == {e["object"] for e in events}
+
+
 def test_two_volumes_of_one_app_are_two_problems(world):
     world.kube.add_claim("data-db-0")
     world.kube.add_claim("data-db-1")
