@@ -14,6 +14,8 @@ pollInterval: "30"
 # Seconds a new app may take to become ready before it is reported as failing (300 when empty). An app whose startup or
 # readiness check allows more gets that time anyway.
 unreadyAfterSeconds: ""
+# How full a volume may get, in percent, before it is reported (90 when empty; 50 to 99).
+volumeFullPercent: ""
 # The ZELQORA server's public key for signed fixes, from Add cluster or the server's /api/v1/system/status.
 # The agent runs a fix only with a valid Ed25519 signature from this key, so a copy of the server's database is
 # not enough to make it change your cluster. Required with the remediation profiles; separate several with commas
@@ -23,7 +25,8 @@ actionSigningPublicKey: ""
 # image.digest is set.
 
 rbac:
-  # What the agent may change. It reads pods, workloads, events and metrics in every namespace in all profiles.
+  # What the agent may change. It reads pods, workloads, jobs, events, metrics and how full volumes are,
+  # in every namespace, in all profiles.
   #   "readonly" (default, safest): changes nothing; self-heal requests for this cluster are refused.
   #   "remediation": may fix in every namespace (pod delete/patch, workload patch/update for restart,
   #                  resource changes and rollout undo).

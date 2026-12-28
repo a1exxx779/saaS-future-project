@@ -3,6 +3,7 @@ import type { ClusterHealth } from './clusterHealth';
 import { clusterState, type ReportingCluster } from './clusterState';
 import { inferDeploymentName } from './deploymentName';
 import type { ClusterOverview, PodIssue, TopIssue } from '../types/api';
+import { otherKind } from './problemKind';
 
 /** One cluster as the 3D view and its list show it. */
 export interface MapCluster {
@@ -62,6 +63,8 @@ export interface ClusterContents {
   nodes: MapNode[];
   namespaces: MapNamespace[];
   failing: MapPod[];
+  /** What fails and isn't a pod, so it isn't drawn: a job, a volume. */
+  others: { name: string; namespace: string; status: string; kind: string }[];
 }
 
 type MappedCluster = ReportingCluster & {
@@ -125,9 +128,15 @@ export function clusterContents(cluster: ClusterOverview): ClusterContents {
   }
 
   const failing: MapPod[] = [];
+  const others: ClusterContents['others'] = [];
   for (const issue of cluster.issues || []) {
     if (isPlaceholder(issue)) continue;
     const namespace = issue.namespace || 'default';
+    const kind = otherKind(issue.status);
+    if (kind) {
+      others.push({ name: issue.pod_name, namespace, status: issue.status, kind });
+      continue;
+    }
     const node = issue.node_name && known.has(issue.node_name) ? issue.node_name : null;
     const pod: MapPod = { name: issue.pod_name, namespace, status: issue.status, restarts: issue.restart_count || 0, node };
     failing.push(pod);
@@ -149,7 +158,7 @@ export function clusterContents(cluster: ClusterOverview): ClusterContents {
       workloads: all.filter((w) => w.pods > 0 || w.name),
     };
   });
-  return { health: clusterState(cluster).health, nodes, namespaces, failing };
+  return { health: clusterState(cluster).health, nodes, namespaces, failing, others };
 }
 
 /** Whether there is anything to draw or list: not for a cluster that never reported. */

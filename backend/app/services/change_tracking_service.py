@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.core.redis_breaker import redis_failed, redis_usable
 from app.db.models import ClusterDB, IncidentEventDB
+from app.services.incidents import NOT_PODS
 from app.services.remediation_policy import record_incident_event
 
 logger = logging.getLogger("zelqora.change_tracking")
@@ -44,7 +45,8 @@ def _collect_image_map(
         pod = obj.get("pod_name")
         ns = str(obj.get("namespace") or "default")
         img = str(obj.get("image") or "").strip()
-        if pod and img:
+        # A failed job named like an app has its own image: that is no new version of the app.
+        if pod and img and obj.get("status") not in NOT_PODS:
             images[(ns, base_workload_name(str(pod)))] = img
     # Authoritative Deployment spec image overrides transient multi-ReplicaSet pod ordering during rollouts
     for raw in deployments or []:

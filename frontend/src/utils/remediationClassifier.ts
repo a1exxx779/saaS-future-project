@@ -60,7 +60,7 @@ export function classifyRemediationAction(
       ...MANUAL,
       action: null,
       automatic: false,
-      description: plan?.fix || (issue ? 'No diagnosis for this issue yet.' : 'No failing pods.'),
+      description: plan?.fix || (issue ? 'No diagnosis for this issue yet.' : 'Nothing is failing.'),
       plan,
     };
   }

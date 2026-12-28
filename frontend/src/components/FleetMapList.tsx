@@ -16,7 +16,7 @@ export function ClusterList({ clusters, lastReport, onOpen }: ClusterListProps) 
   return (
     <table className="data-table zq-stack-table">
       <thead>
-        <tr><th>Cluster</th><th>State</th><th>Nodes ready</th><th>Pods</th><th>Failing pods</th><th>Last report</th><th><span className="zq-visually-hidden">Open</span></th></tr>
+        <tr><th>Cluster</th><th>State</th><th>Nodes ready</th><th>Pods</th><th>Failing</th><th>Last report</th><th><span className="zq-visually-hidden">Open</span></th></tr>
       </thead>
       <tbody>
         {clusters.map((c) => (
@@ -25,7 +25,7 @@ export function ClusterList({ clusters, lastReport, onOpen }: ClusterListProps) 
             <td data-label="State"><span className={`badge badge-${c.health}`}><span className={`pulse-dot ${c.health}`} aria-hidden="true" />{c.label}</span></td>
             <td data-label="Nodes ready">{c.ready} of {c.nodes}</td>
             <td data-label="Pods">{c.pods}</td>
-            <td data-label="Failing pods">{c.failing}</td>
+            <td data-label="Failing">{c.failing}</td>
             <td data-label="Last report">{lastReport(c.id)}</td>
             <td><button type="button" className="btn btn-secondary" aria-label={`Open ${c.name}`} onClick={() => onOpen(c.id)}>Open</button></td>
           </tr>
@@ -65,6 +65,18 @@ export function ContentsList({ contents }: { contents: ClusterContents }) {
           </tr>
         ))}
       </Part>
+      {contents.others.length > 0 && (
+        <Part title="Failed jobs and full volumes" columns={['Name', 'Kind', 'State', 'Namespace']} none="">
+          {contents.others.map((o) => (
+            <tr key={`${o.namespace}/${o.kind}/${o.name}`}>
+              <td className="zq-cell-name zq-cell-long">{o.name}</td>
+              <td data-label="Kind">{o.kind}</td>
+              <td data-label="State"><span className="badge badge-warning"><span className="pulse-dot warning" aria-hidden="true" />{o.status}</span></td>
+              <td data-label="Namespace">{o.namespace}</td>
+            </tr>
+          ))}
+        </Part>
+      )}
       <Part title="Nodes" columns={['Node', 'State', 'Role', 'CPU', 'Memory']} none="No nodes were reported.">
         {contents.nodes.map((n) => (
           <tr key={n.name}>

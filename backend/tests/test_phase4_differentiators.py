@@ -75,6 +75,8 @@ def test_agent_extracts_pss_and_best_practice_findings():
         mock_k8s.side_effect = [
             {"items": [{"metadata": {"name": "node-1"}, "status": {"conditions": [{"type": "Ready", "status": "True"}]}}]},
             {"items": [pod]},
+            {"items": []},  # jobs
+            {"items": []},  # cronjobs
         ]
         telemetry = collect_cluster_telemetry("prod-eks")
 

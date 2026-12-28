@@ -33,6 +33,7 @@ from app.core.egress import safe_async_http_client, validate_outbound_url
 from app.core.time_utils import utc_now
 from app.db.database import SessionLocal
 from app.db.models import AlertDestinationDB
+from app.services.incidents import NOT_PODS, what_fails
 from app.services.mailer import is_email_address, send_email, smtp_settings
 from app.services.notifier import send_discord_alert, send_msteams_alert, send_slack_alert
 
@@ -70,7 +71,7 @@ class Alert:
 def alert_for_incident(inc: Any, restart_count: Optional[int] = None) -> Alert:
     """The alert for a newly opened incident (an IncidentDB row)."""
     details = [f"Namespace: {inc.namespace or 'default'}", f"Message: {inc.message or ''}"]
-    if restart_count is not None:
+    if restart_count is not None and inc.issue_type not in NOT_PODS:
         details.append(f"Restarts: {restart_count}")
     return Alert(
         org_id=inc.org_id,
@@ -79,7 +80,7 @@ def alert_for_incident(inc: Any, restart_count: Optional[int] = None) -> Alert:
         event="incident",
         severity=(inc.severity or "WARNING").upper(),
         issue_type=inc.issue_type,
-        summary=f"Pod {inc.pod_name} in {inc.namespace or 'default'} is in state {inc.issue_type}",
+        summary=f"{what_fails(inc.issue_type)} {inc.pod_name} in {inc.namespace or 'default'} is in state {inc.issue_type}",
         details=details,
         pod_name=inc.pod_name,
         namespace=inc.namespace,
@@ -347,7 +348,7 @@ def _send_email(recipients: str, alert: Alert, is_test: bool) -> tuple[bool, Opt
         f"Issue:    {alert.issue_type}",
     ]
     if alert.pod_name:
-        lines.append(f"Pod:      {alert.namespace or 'default'}/{alert.pod_name}")
+        lines.append(f"{what_fails(alert.issue_type) + ':':<9} {alert.namespace or 'default'}/{alert.pod_name}")
     lines += ["", alert.summary, *alert.details]
     subject = _one_line(f"{prefix} {alert.cluster_name}: {alert.summary}", 200)
     return send_email(recipients, subject, "\n".join(lines))

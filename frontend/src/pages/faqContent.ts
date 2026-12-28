@@ -101,7 +101,7 @@ export const FAQ_DATA: FaqEntry[] = [
     question: 'What does “Needs attention” on the Overview show?',
     tags: ['overview', 'attention', 'urgent', 'dashboard', 'first', 'freshness'],
     answer:
-      'Everything that needs somebody, the most urgent first. A failing pod, its open incident and the fix proposed for it are one entry.',
+      'Everything that needs somebody, the most urgent first. A failure, its open incident and the fix proposed for it are one entry.',
     bulletPoints: [
       '**First:** fixes that wait for approval, then critical problems, clusters without current data, and warnings.',
       '**Clusters too:** one that stopped reporting, never reported, or has a node that isn’t ready is listed as well.',
@@ -120,7 +120,7 @@ export const FAQ_DATA: FaqEntry[] = [
       '**Without typing:** it lists the clusters that need attention, what you can do, and every page.',
       '**Only what you may do:** connecting a cluster needs an operator or admin, the terminal an admin.',
       '**It changes nothing by itself:** it opens the cluster. A fix is still started there, and asks for approval when the policy says so.',
-      '**Other text:** the last entries search the incidents, the failing pods or the clusters for what you typed.',
+      '**Other text:** the last entries search the incidents, what is failing or the clusters for what you typed.',
     ],
   },
   {
@@ -128,11 +128,11 @@ export const FAQ_DATA: FaqEntry[] = [
     category: 'getting-started',
     question: 'What do the cluster colors mean?',
     tags: ['status', 'colors', 'health', 'warning', 'critical', 'healthy', 'offline', 'green', 'amber', 'red', 'grey'],
-    answer: 'The color comes from the number of failing pods in the agent’s latest report, and from how long ago that report came:',
+    answer: 'The color comes from the number of failures in the agent’s latest report, and from how long ago that report came. A failure is a failing pod, a failed job or a volume that is almost full:',
     bulletPoints: [
-      '**Healthy (green):** no failing pods.',
-      '**Warning (amber):** 1 to 3 failing pods, or no report for more than 45 seconds.',
-      '**Critical (red):** 4 or more failing pods.',
+      '**Healthy (green):** nothing is failing.',
+      '**Warning (amber):** 1 to 3 failures, or no report for more than 45 seconds.',
+      '**Critical (red):** 4 or more failures.',
       '**Offline (grey):** no report for 90 seconds or more.',
       '**No report yet (grey, on the Overview):** the cluster was added, but its agent has never reported.',
     ],
@@ -180,8 +180,8 @@ export const FAQ_DATA: FaqEntry[] = [
     answer:
       '**The Helm chart gives the agent no permission to read Kubernetes Secrets.** It can’t open volumes or databases either. This is what it works with:',
     bulletPoints: [
-      '**Sent:** the names, status, images and resource numbers of nodes, pods, workloads, namespaces and storage claims, plus the results of the security checks.',
-      '**Sent for failing pods only:** their latest events and up to 35 lines of the failing container’s log. Passwords, tokens and keys in common forms are masked in the log, the error messages and the events before they leave the cluster: `password=…`, JSON fields, database addresses, cloud keys and private keys. The server masks them again before it stores them.',
+      '**Sent:** the names, status, images and resource numbers of nodes, pods, workloads, jobs, namespaces and storage claims, how full volumes are, plus the results of the security checks.',
+      '**Sent only for failing pods and failed jobs:** their latest events and up to 35 lines of the failing container’s log. Passwords, tokens and keys in common forms are masked in the log, the error messages and the events before they leave the cluster: `password=…`, JSON fields, database addresses, cloud keys and private keys. The server masks them again before it stores them.',
       '**Never sent:** the contents of ConfigMaps. The agent makes a SHA-256 fingerprint of them in the cluster and sends only that, to notice changes.',
     ],
     tip: 'Masking recognizes common patterns, not every secret: a password in the middle of a sentence, for example, can get through. The safest rule is still not to write secrets to logs. Agents before 1.14.0 mask only the log before it leaves the cluster, so keep the agent up to date.',
@@ -306,9 +306,9 @@ export const FAQ_DATA: FaqEntry[] = [
     id: 'self-healing-tailored-scenarios',
     category: 'self-healing',
     question: 'Which errors does Self-Heal fix, and what does it do for each?',
-    tags: ['scenarios', 'oom', 'exit 137', 'imagepullbackoff', 'finalizers', 'terminating', 'pending', 'crashloop', 'not ready', 'readiness', 'failedmount', 'self-healing'],
+    tags: ['scenarios', 'oom', 'exit 137', 'imagepullbackoff', 'finalizers', 'terminating', 'pending', 'crashloop', 'not ready', 'readiness', 'failedmount', 'job', 'cronjob', 'volume', 'disk full', 'self-healing'],
     answer:
-      'Every failing pod shows what is wrong and what the button will do before you click. Where no automatic fix would help, the button is disabled and ZELQORA says what to do instead:',
+      'Every failure shows what is wrong and what the button will do before you click. Where no automatic fix would help, the button is disabled and ZELQORA says what to do instead:',
     bulletPoints: [
       '**Out of memory (OOMKilled):** raises the memory limit of the crashing container by 50%, and by at least 256 MB, then replaces the pods. If that already happened twice in 24 hours, it stops and says so: that usually means a memory leak.',
       '**Image can’t be downloaded (ImagePullBackOff / ErrImagePull):** rolls back to the last version that worked. If the registry refuses the login, or there is no earlier version, it tells you to fix the image or pull secret instead.',
@@ -317,6 +317,7 @@ export const FAQ_DATA: FaqEntry[] = [
       '**Other crash loops:** offers a restart, and says plainly that it only helps if the cause was temporary. The last error from the logs is shown. After a restart that didn’t help, it isn’t offered again for an hour.',
       '**Stuck deleting (Terminating):** clears the pod’s finalizers, after asking you to confirm. When ZELQORA proposes this one itself, it always waits for approval.',
       '**No automatic fix:** waiting for a node (Pending), a volume that can’t be attached, a lost node, a missing secret or failing health check that no new version caused, and pods that don’t belong to a Deployment, StatefulSet or DaemonSet. A restart can’t fix these, so ZELQORA shows the cause and a command to start from.',
+      '**Failed jobs and full volumes:** ZELQORA reports a job that Kubernetes gave up on or that failed three times, a CronJob whose last run failed, and a volume from 90% full. It shows the cause, the log and what to do, but changes nothing by itself. Where it can’t tell how full a volume is, the cluster’s window says why.',
     ],
   },
   {

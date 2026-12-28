@@ -62,6 +62,7 @@ from app.services.direct_collection import (
     store_overview,
 )
 from app.services.fix_planner import attach_fix_plans
+from app.services.incidents import NOT_PODS
 from app.services.metrics_trend import generate_24h_metrics_trend
 from app.services.plans import require_room_for_clusters
 
@@ -637,13 +638,19 @@ def get_cluster_events(cluster_id: str, db: Session = Depends(get_db), user: Use
         .limit(50)
         .all()
     )
+    incident_types = dict(
+        scoped_query(db, IncidentDB, user).with_entities(IncidentDB.id, IncidentDB.issue_type)
+        .filter(IncidentDB.id.in_({ev.incident_id for ev in persisted_events if ev.incident_id}))
+        .all()
+    )
     for ev in persisted_events:
+        kind = NOT_PODS.get(incident_types.get(ev.incident_id), "pod")
         events.append({
             "id": ev.id,
             "timestamp": ev.ts,
             "type": "Warning" if ev.event_type in ("DETECTED", "FAILED", "ROLLED_BACK") else "Normal",
             "reason": ev.event_type,
-            "object": f"pod/{ev.pod_name}" if ev.pod_name else f"cluster/{cluster_id}",
+            "object": f"{kind}/{ev.pod_name}" if ev.pod_name else f"cluster/{cluster_id}",
             "namespace": ev.namespace,
             "message": ev.details or ev.event_type,
         })
@@ -656,7 +663,7 @@ def get_cluster_events(cluster_id: str, db: Session = Depends(get_db), user: Use
                     "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
                     "type": "Warning",
                     "reason": issue.get("status", "Warning"),
-                    "object": f"pod/{issue.get('pod_name', 'pod')}",
+                    "object": f"{NOT_PODS.get(issue.get('status'), 'pod')}/{issue.get('pod_name', 'pod')}",
                     "message": issue.get("message", f"Pod {issue.get('pod_name')} in {issue.get('status')}"),
                 })
         except Exception as exc:

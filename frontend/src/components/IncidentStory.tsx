@@ -3,6 +3,7 @@ import { useNow } from '../hooks/useNow';
 import type { TriggerToast } from '../hooks/useToast';
 import type { IncidentDetail } from '../types/api';
 import { timeAgo } from '../utils/clusterState';
+import { otherKind } from '../utils/problemKind';
 import { describeEvent, formatTime, incidentDuration, splitMessage } from '../utils/incidents';
 import { describeRemediationStatus, fixDetails } from '../utils/remediationStatus';
 import AiChecks from './AiChecks';
@@ -47,6 +48,7 @@ function Evidence({ incident }: { incident: IncidentDetail }) {
   const age = Number.isNaN(reported) ? '' : timeAgo(reported, now);
   const message = splitMessage(incident.message).message || issue?.message || '';
   const changes = incident.changes_before;
+  const kind = otherKind(incident.issue_type);
   const details = issue && [
     ['Container', issue.container_name], ['Image', issue.image], ['Revision', issue.deployment_revision], ['Node', issue.node_name],
   ].filter((row): row is [string, string] => Boolean(row[1]));
@@ -56,15 +58,15 @@ function Evidence({ incident }: { incident: IncidentDetail }) {
       <p className="zq-inc-text zq-inc-mono">{message || 'No error message was reported.'}</p>
       {issue && (
         <p className="zq-inc-text">
-          {report?.out_of_date ? 'Last seen' : 'Now'}: {issue.status}, {restarts(issue.restart_count ?? 0)}.{' '}
+          {report?.out_of_date ? 'Last seen' : 'Now'}: {issue.status}{otherKind(issue.status) ? issue.last_reason && `, ${issue.last_reason}` : `, ${restarts(issue.restart_count ?? 0)}`}.{' '}
           <span className="zq-inc-muted">{report?.is_demo ? 'Demo data.' : age ? `From the cluster’s report ${age}.` : ''}</span>
         </p>
       )}
-      {report?.out_of_date && <p className="zq-inc-text">ZELQORA gets no data from this cluster now, so it can’t tell whether the pod still fails.</p>}
+      {report?.out_of_date && <p className="zq-inc-text">ZELQORA gets no data from this cluster now, so it can’t tell whether {kind ? 'this is still so' : 'the pod still fails'}.</p>}
       {report && !issue && !report.out_of_date && !report.is_demo && incident.pod_name && (
         <p className="zq-inc-text">
           {age
-            ? `The cluster’s last report, ${age}, lists no failing pod with this name. It may have recovered or been replaced, or the incident came from an alert about something else.`
+            ? kind ? `The cluster’s last report, ${age}, no longer lists this problem.` : `The cluster’s last report, ${age}, lists no failing pod with this name. It may have recovered or been replaced, or the incident came from an alert about something else.`
             : 'The cluster hasn’t reported yet.'}
         </p>
       )}

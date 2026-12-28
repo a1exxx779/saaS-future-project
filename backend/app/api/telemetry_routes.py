@@ -128,6 +128,8 @@ class TelemetryPushPayload(BaseModel):
     pvcs: Optional[List[Any]] = Field(default=None, max_length=1000)
     # What Trivy Operator found in the cluster, read by the agent (1.9.0+); absent from older agents.
     trivy_operator: Optional[TrivyOperatorSummary] = None
+    # What the agent can't see in this cluster, and why (agent 1.19.0+).
+    not_checked: Optional[List[Any]] = Field(default=None, max_length=20)
     # What the agent may change, from its Helm chart's RBAC profile (agent 1.4.0+); absent when unknown.
     permissions: Optional[AgentPermissions] = None
 

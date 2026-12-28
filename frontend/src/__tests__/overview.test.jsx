@@ -66,7 +66,7 @@ describe('listAttention', () => {
     expect(titles({ clusters: [cluster('ok')] })).toEqual([]);
     expect(titles({ clusters: [cluster('n', 'Healthy', { ready_nodes: 2 })] })).toEqual(['1 of 3 nodes not ready']);
     expect(titles({ clusters: [cluster('u', 'Unreachable')] })).toEqual(['Unreachable']);
-    expect(titles({ clusters: [cluster('f', 'Healthy', { problematic_pods_count: 2 })] })).toEqual(['2 failing pods']);
+    expect(titles({ clusters: [cluster('f', 'Healthy', { problematic_pods_count: 2 })] })).toEqual(['2 failures']);
     expect(titles({ clusters: [waitingCluster('new')] })).toEqual(['Hasn’t reported yet']);
     // Its failing pod says why already.
     expect(titles({ clusters: [cluster('prod', 'Critical', { problematic_pods_count: 1 })], failingPods: [pod('a')] })).toEqual(['ImagePullBackOff']);
@@ -133,7 +133,7 @@ describe('OverviewPage', () => {
     expect(page.indexOf('Fleet health')).toBeLessThan(page.indexOf('Reported less than a minute ago'));
 
     expect(attention().getAllByRole('listitem').map((li) => li.textContent)).toEqual([
-      '1 fix to approve', '1 open incident', '1 failing pod',
+      '1 fix to approve', '1 open incident', '1 failure',
       'CriticalCrashLoopBackOffshop/pod-1 on prodOpen for 2 hYoursReview the fix',
     ]);
     expect(attention().getByRole('link', { name: 'CrashLoopBackOff' })).toHaveAttribute('href', '/incidents?incident=1');

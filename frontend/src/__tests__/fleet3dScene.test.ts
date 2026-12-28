@@ -8,7 +8,7 @@ import type { ClusterContents, MapCluster } from '../utils/fleetMap';
 const TONES = { healthy: [0, 1, 0], warning: [1, 1, 0], critical: [1, 0, 0], offline: [0.2, 0.2, 0.2], line: [0, 0, 1] } as SceneOptions['tones'];
 const cluster = (id: string, over: Partial<MapCluster> = {}): MapCluster => ({ id, name: id, health: 'healthy', label: 'Healthy', note: 'Healthy', nodes: 3, ready: 3, pods: 20, failing: 0, ...over });
 const contents = (ready = true): ClusterContents => ({
-  health: ready ? 'healthy' : 'critical', failing: [],
+  health: ready ? 'healthy' : 'critical', failing: [], others: [],
   nodes: [{ name: 'n1', role: 'worker', status: ready ? 'Ready' : 'NotReady', ready, cpu: '4', memory: '16Gi' }],
   namespaces: [{ name: 'shop', pods: 2, failing: 0, workloads: [{ name: 'web', pods: 2, waiting: 0, ready: 2, wanted: 2, failing: [] }] }],
 });

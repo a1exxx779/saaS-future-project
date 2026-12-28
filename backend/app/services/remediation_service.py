@@ -657,7 +657,7 @@ async def run_autonomous_ai_cluster_scan_service(
         "message": (
             f"Scanned {len(diagnoses)} failing workload(s) and queued {len(actions_queued)} verified self-healing action(s)."
             if diagnoses
-            else "All workloads healthy. Zero failing pods detected."
+            else "Nothing is failing in this cluster's last report."
         ),
         "issues_scanned": len(diagnoses),
         "diagnoses": diagnoses,

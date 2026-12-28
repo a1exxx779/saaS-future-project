@@ -379,6 +379,28 @@
   color: var(--status-healthy);
 }
 
+/* What the agent can't see in a cluster: said, so that silence doesn't read as "no problem". */
+.zq-not-checked {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.zq-not-checked strong {
+  color: var(--text-primary);
+}
+
+.zq-not-checked ul {
+  display: grid;
+  gap: 6px;
+  margin: 6px 0 0;
+  padding-left: 18px;
+  overflow-wrap: anywhere;
+}
+
 /* Setup guide */
 .zq-guide {
   display: grid;

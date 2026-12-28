@@ -7,7 +7,7 @@ const TONES: Tones = { healthy: [0, 1, 0], warning: [1, 1, 0], critical: [1, 0, 
 const cluster = (id: string, over: Partial<MapCluster> = {}): MapCluster => ({ id, name: id, health: 'healthy', label: 'Healthy', note: 'Healthy', nodes: 3, ready: 3, pods: 20, failing: 0, ...over });
 const pod = (name: string, node: string | null): MapPod => ({ name, namespace: 'shop', status: 'OOMKilled', restarts: 1, node });
 const workload = (name: string, pods: number, over: Partial<MapWorkload> = {}): MapWorkload => ({ name, pods, waiting: 0, ready: pods, wanted: pods, failing: [], ...over });
-const contents = (over: Partial<ClusterContents> = {}): ClusterContents => ({ health: 'healthy', nodes: [], namespaces: [], failing: [], ...over });
+const contents = (over: Partial<ClusterContents> = {}): ClusterContents => ({ health: 'healthy', nodes: [], namespaces: [], failing: [], others: [], ...over });
 const shop = (workloads: MapWorkload[]) => ({ name: 'shop', pods: workloads.reduce((s, w) => s + w.pods, 0), failing: workloads.reduce((s, w) => s + w.failing.length, 0), workloads });
 const node = (name: string, ready = true) => ({ name, role: 'worker', status: ready ? 'Ready' : 'NotReady', ready, cpu: '4', memory: '16Gi' });
 /** The blocks whose edges have this colour. */

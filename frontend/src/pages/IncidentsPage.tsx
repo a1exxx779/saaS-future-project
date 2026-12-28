@@ -229,7 +229,7 @@ function IncidentList({
           {filtered ? 'No incidents match these filters.'
             : status === 'ACTIVE' && counts.RESOLVED ? 'No open incidents. Earlier ones are under Resolved.'
               : status === 'RESOLVED' && counts.ACTIVE ? 'No incident has been resolved yet.'
-                : 'No incidents. One opens when a connected cluster reports a failing pod.'}
+                : 'No incidents. One opens when a connected cluster reports a problem.'}
         </p>
       )}
 

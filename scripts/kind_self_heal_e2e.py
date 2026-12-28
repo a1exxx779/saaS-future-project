@@ -136,6 +136,78 @@ spec:
           readinessProbe: {{exec: {{command: ["cat", "/tmp/ready"]}}, periodSeconds: 2}}
 """
 
+def job(name: str, script: str, retries: int, schedule: str = "", volume: str = "") -> str:
+    """A Job, or with a `schedule` a CronJob, that runs `script`. `volume` is a directory of the node, mounted at /data."""
+    pod = {"restartPolicy": "Never", "containers": [{"name": "work", "image": "busybox:1.36", "command": ["sh", "-c", script]}]}
+    if volume:
+        pod["volumes"] = [{"name": "data", "hostPath": {"path": volume, "type": "DirectoryOrCreate"}}]
+        pod["containers"][0]["volumeMounts"] = [{"name": "data", "mountPath": "/data"}]
+    spec = {"backoffLimit": retries, "template": {"spec": pod}}
+    meta = {"name": name, "namespace": NS}
+    if schedule:
+        return json.dumps({"apiVersion": "batch/v1", "kind": "CronJob", "metadata": meta, "spec": {"schedule": schedule, "jobTemplate": {"spec": spec}}})
+    return json.dumps({"apiVersion": "batch/v1", "kind": "Job", "metadata": meta, "spec": spec})
+
+
+JOBS = (
+    job("broken-job", "echo 'migration failed: no such table: orders'; exit 3", retries=1),
+    # Fails once, then works: Kubernetes' own second attempt is the fix, so nobody should hear of it.
+    job("retried-job", "[ -e /data/tried ] && exit 0; touch /data/tried; exit 1", retries=3, volume="/tmp/zq-retried-job"),
+    job("broken-cron", "echo 'backup target is not reachable'; exit 1", retries=0, schedule="* * * * *"),
+)
+
+# A real volume of 64 MiB: a disk of its own on the node (deploy() makes it), as kind's default storage doesn't report how
+# full it is. The app fills 60 MiB of it.
+SMALL_DISK = "/mnt/zq-small-disk"
+
+
+def full_volume(node: str) -> str:
+    return f"""
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata: {{name: zq-small-disk}}
+provisioner: kubernetes.io/no-provisioner
+volumeBindingMode: WaitForFirstConsumer
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata: {{name: zq-small-disk}}
+spec:
+  capacity: {{storage: 64Mi}}
+  accessModes: [ReadWriteOnce]
+  storageClassName: zq-small-disk
+  local: {{path: {SMALL_DISK}}}
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions: [{{key: kubernetes.io/hostname, operator: In, values: ["{node}"]}}]
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {{name: full-data, namespace: {NS}}}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: zq-small-disk
+  resources: {{requests: {{storage: 64Mi}}}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {{name: disk-app, namespace: {NS}}}
+spec:
+  replicas: 1
+  selector: {{matchLabels: {{app: disk-app}}}}
+  template:
+    metadata: {{labels: {{app: disk-app}}}}
+    spec:
+      containers:
+        - name: app
+          image: busybox:1.36
+          command: ["sh", "-c", "dd if=/dev/zero of=/data/fill bs=1M count=60; sleep 1000000"]
+          volumeMounts: [{{name: data, mountPath: /data}}]
+      volumes: [{{name: data, persistentVolumeClaim: {{claimName: full-data}}}}]
+"""
+
+
 # New versions of apps that worked, none of which crashes: (what the server must call it, words its cause must have, patch).
 NEVER_STARTS = {
     "unready": ("probe_failing", "Readiness probe failed", {"containers": [
@@ -189,7 +261,11 @@ def deploy() -> None:
     kubectl("create", "deployment", "rb-app", "--image=nginx:alpine", "-n", NS)
     for name in NEVER_STARTS:
         kubectl("create", "deployment", name, "--image=nginx:alpine", "-n", NS)
-    for manifest in (OOM_APP, CRASHER, SLOWFAIL, OOM_STS, LONELY):
+    # A kind node is a container of the same name.
+    node = kubectl("get", "nodes", "-o", "jsonpath={.items[0].metadata.name}")
+    subprocess.run(["docker", "exec", node, "sh", "-c", f"mkdir -p {SMALL_DISK} && mount -t tmpfs -o size=64m tmpfs {SMALL_DISK}"],
+                   check=True, timeout=60)
+    for manifest in (OOM_APP, CRASHER, SLOWFAIL, OOM_STS, LONELY, *JOBS, full_volume(node)):
         kubectl("apply", "-f", "-", stdin=manifest)
 
 
@@ -439,6 +515,46 @@ def check_versions_that_never_start(api: Api, expect, good: dict[str, str]) -> N
     expect(ready == "1" and not reported, f"an app that only starts slowly is never reported (ready {ready}, incidents {reported})")
 
 
+def check_failed_jobs_and_full_volume(api: Api, expect) -> None:
+    """v5 item 27: a job Kubernetes gave up on, a CronJob whose runs fail and a volume that is almost full are reported with
+    their cause, once each; a job whose second attempt works never is. Each incident closes when the problem is over."""
+    def incidents(name: str) -> list[dict]:
+        rows = api.call("GET", "/incidents", cluster_id=api.cluster_id, namespace=NS, limit="200")
+        return [i for i in rows if (i.get("pod_name") or "").startswith(name)]
+
+    issues = wait_for_plans(api, {"broken-job": "job_failed", "broken-cron": "job_failed", "full-data": "volume_full"}, timeout=180)
+    for name, status, words in (
+        ("broken-job", "JobFailed", "exit code 3"), ("broken-cron", "CronJobFailed", "exit code 1"), ("full-data", "VolumeAlmostFull", "% full"),
+    ):
+        issue = issues[name]
+        plan = issue["fix_plan"]
+        print(f"{name}: {issue['status']} :: {plan['problem']} :: {plan['fix']} :: {plan['command']}", flush=True)
+        expect(issue["pod_name"] == name and issue["status"] == status, f"{name} is reported by its own name (is {issue['pod_name']}, {issue['status']})")
+        expect(words in issue["message"], f"{name}: the cause is named (is {issue['message']})")
+        expect(plan["action"] is None, f"{name}: nothing is done by itself (is {plan['action']})")
+    expect("no such table: orders" in (issues["broken-job"].get("log_tail") or ""), "the failed job's log is shown")
+    expect("disk-app-" in issues["full-data"]["message"], "the pod that uses the full volume is named")
+    percent = (issues["full-data"].get("volume") or {}).get("percent") or 0
+    used = kubectl("exec", "-n", NS, "deployment/disk-app", "--", "df", "-P", "/data").split("%")[0].split()[-1]
+    expect(abs(percent - int(used)) <= 1, f"the volume is as full as df says ({percent}% and {used}%)")
+
+    worked = kubectl("get", "job/retried-job", "-n", NS, "-o", "jsonpath={.status.failed} {.status.succeeded}")
+    expect(worked == "1 1" and not incidents("retried-job"), f"a job that works on its second attempt is never reported (attempts {worked})")
+    runs = kubectl("get", "events", "-n", NS, "--field-selector", "involvedObject.name=broken-cron,reason=SuccessfulCreate", "-o", "name").split()
+    expect(len(runs) >= 2 and len(incidents("broken-cron")) == 1, f"a CronJob has one incident for all its {len(runs)} failed runs (has {len(incidents('broken-cron'))})")
+
+    kubectl("delete", "job", "broken-job", "-n", NS)
+    kubectl("exec", "-n", NS, "deployment/disk-app", "--", "rm", "/data/fill")
+    deadline = time.time() + 240  # the kubelet measures its volumes about once a minute
+    states: dict[str, list] = {}
+    while time.time() < deadline:
+        states = {name: [i["status"] for i in incidents(name)] for name in ("broken-job", "full-data")}
+        if all(found == ["RESOLVED"] for found in states.values()):
+            break
+        time.sleep(5)
+    expect(all(found == ["RESOLVED"] for found in states.values()), f"the incidents close when the job is deleted and the volume has room again (are {states})")
+
+
 def check_one_incident_per_crash_loop(api: Api, expect) -> None:
     """A crashing pod runs for a moment between two crashes. That isn't the end of its incident: `slowfail` runs for 30 s
     each time, so the agent has seen it running many times by now."""
@@ -584,6 +700,7 @@ def main() -> int:
     check_one_incident_per_crash_loop(api, expect)
     check_new_version_crashes(api, expect)
     check_versions_that_never_start(api, expect, good_revisions)
+    check_failed_jobs_and_full_volume(api, expect)
     check_dry_run(api, expect)
     check_runbook(api, expect)
 

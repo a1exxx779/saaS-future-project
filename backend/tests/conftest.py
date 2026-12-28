@@ -89,6 +89,16 @@ def fresh_agent_replay_memory():
 
 
 @pytest.fixture(autouse=True)
+def fresh_agent_scans():
+    """Each test starts with an agent that has scanned nothing yet: it keeps the jobs and volumes of its last scan."""
+    from app.agent import push_agent
+
+    push_agent._LAST_JOBS.update(jobs=None, cron={})
+    push_agent._JOB_DETAILS.clear()
+    push_agent._VOLUMES.update(usage={}, full=set(), classes={}, nodes={})
+
+
+@pytest.fixture(autouse=True)
 def fresh_redis_breaker():
     """Each test starts with Redis not skipped: a test that makes Redis fail must not change what the next one sees."""
     from app.core import redis_breaker

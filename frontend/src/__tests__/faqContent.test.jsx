@@ -45,10 +45,10 @@ describe('FAQ answers match the code', () => {
     expect(text('health-colors')).toContain(`for ${offline} seconds`);
   });
 
-  it('how many failing pods make a cluster critical', () => {
+  it('how many failures make a cluster critical', () => {
     const limit = number(repoFile('backend/app/agent/push_agent.py'), /"Critical" if len\(issues\) > (\d+)/);
-    expect(text('health-colors')).toContain(`1 to ${limit} failing pods`);
-    expect(text('health-colors')).toContain(`${limit + 1} or more failing pods`);
+    expect(text('health-colors')).toContain(`1 to ${limit} failures`);
+    expect(text('health-colors')).toContain(`${limit + 1} or more failures`);
   });
 
   it('how often the agent reports, and how much of a log it sends', () => {

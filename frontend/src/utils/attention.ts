@@ -70,7 +70,7 @@ function clusterRow(cluster: FleetCluster, explained: boolean): AttentionRow | n
   const failing = cluster.problematic_pods_count || 0;
   return row(
     cluster.overall_status !== 'Healthy' && cluster.overall_status !== label ? cluster.overall_status // "Unreachable"
-      : failing ? `${failing} failing ${failing === 1 ? 'pod' : 'pods'}` : `Reports ${label.toLowerCase()}`,
+      : failing ? `${failing} ${failing === 1 ? 'failure' : 'failures'}` : `Reports ${label.toLowerCase()}`,
     health,
   );
 }
