@@ -279,8 +279,16 @@ jobs:
           expect yes get deployments -n team-b
           expect yes patch deployments -n team-a
           expect yes delete pods -n team-a
+          expect yes create jobs.batch -n team-a
+          expect yes patch persistentvolumeclaims -n team-a
           expect no patch deployments -n team-b
           expect no delete pods -n team-b
+          expect no create jobs.batch -n team-b
+          expect no patch persistentvolumeclaims -n team-b
+          # Not more than the two fixes need: nothing deletes a job or a volume.
+          expect no delete jobs.batch -n team-a
+          expect no delete persistentvolumeclaims -n team-a
+          expect no create cronjobs.batch -n team-a
           expect no patch deployments -n kube-system
           NS=$(kubectl get deployment zelqora-agent -n zelqora-system -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="REMEDIATION_NAMESPACES")].value}')
           [ "$NS" = "team-a" ] || { echo "::error::REMEDIATION_NAMESPACES is '$NS', want 'team-a'"; exit 1; }

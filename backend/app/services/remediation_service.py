@@ -29,7 +29,8 @@ from app.services.ai_gateway import (
 from app.services.ai_learning import enrich_deterministic_diagnosis_with_memory
 from app.services.analysis_worker import apply_diagnosis_to_issue
 from app.services.audit import record_audit_event
-from app.services.incidents import namespace_of
+from app.services.fix_planner import plan_fix
+from app.services.incidents import NOT_PODS, namespace_of
 from app.services.investigation_evidence import InvestigationBudget
 from app.services.observability_context_service import (
     fetch_pod_observability_context,
@@ -37,6 +38,7 @@ from app.services.observability_context_service import (
     with_observability,
 )
 from app.services.remediation_policy import (
+    ALWAYS_APPROVED_ACTIONS,
     canonicalize_action,
     claim_fix_status,
     evaluate_and_queue_remediation,
@@ -63,6 +65,18 @@ def fire_and_forget_broadcast(payload: dict[str, Any]) -> None:
         broadcaster.publish_nowait(payload)
     except Exception as exc:
         logger.warning("Non-blocking SSE broadcast failed (%s)", type(exc).__name__)
+
+
+def _reported_plan(cluster: Optional[ClusterDB], namespace: str, name: str) -> Optional[dict[str, Any]]:
+    """The fix plan for the failed job or almost full volume `name` in the cluster's last report; None when it has none."""
+    try:
+        issues = json.loads((cluster.raw_telemetry_json if cluster else None) or "{}").get("issues")
+    except (ValueError, AttributeError):
+        return None
+    for issue in issues if isinstance(issues, list) else []:
+        if isinstance(issue, dict) and issue.get("status") in NOT_PODS and issue.get("pod_name") == name and namespace_of(issue.get("namespace")) == namespace:
+            return plan_fix(issue)
+    return None
 
 
 def trigger_self_healing_service(
@@ -112,6 +126,14 @@ def trigger_self_healing_service(
     )
     target_org_id = cluster_obj.org_id if cluster_obj else caller_org
 
+    plan = _reported_plan(cluster_obj, namespace, resolved_pod) if resolved_action in ALWAYS_APPROVED_ACTIONS else None
+    if resolved_action in ALWAYS_APPROVED_ACTIONS and (plan is None or plan["action"] != resolved_action):
+        # Never on a guess: only for a job or volume the agent reports, and only when it says that this can be done.
+        raise HTTPException(
+            status_code=409,
+            detail=plan["fix"] if plan else f"The cluster's last report shows no problem of '{resolved_pod}' in namespace '{namespace}' that this would solve.",
+        )
+
     res = execute_self_healing(
         cluster_id=cluster_id,
         pod_name=resolved_pod,
@@ -119,6 +141,7 @@ def trigger_self_healing_service(
         action=resolved_action,
         dry_run=dry_run,
         simulate_error=simulate_error,
+        planned_command=plan["command"] if plan else None,
     )
 
     deployments: list[Any] = []
@@ -172,6 +195,8 @@ def trigger_self_healing_service(
                 owner_kind=owner[0] if owner else None, owner_name=owner[1] if owner else None,
             ),
             owner=owner,
+            target_size=plan["target_size"] if plan else None,
+            planned_command=plan["command"] if plan else None,
         )
         pol_status = pol_res.get("status")
         if pol_status in ("BLOCKED_BY_POLICY", "THROTTLED"):
@@ -604,6 +629,8 @@ async def run_autonomous_ai_cluster_scan_service(
                 respect_ai_toggle=False,
                 rollback_to=iss["fix_plan"]["rollback_to"],
                 needs_approval=iss["fix_plan"]["needs_approval"],
+                target_size=iss["fix_plan"]["target_size"],
+                planned_command=iss["fix_plan"]["command"],
             )
             policy_status = pol_res.get("status")
             if pol_res.get("action_id"):

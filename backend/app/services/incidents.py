@@ -24,6 +24,14 @@ def what_fails(issue_type: Optional[str]) -> str:
     return _WORDS.get(issue_type or "", "Pod")
 
 
+_OWNER_WORDS = {"Job": "job", "CronJob": "scheduled job", "PersistentVolumeClaim": "volume"}
+
+
+def what_is_fixed(owner_kind: Optional[str]) -> str:
+    """What a fix acts on, in a sentence: "pod", or "job", "scheduled job" or "volume"."""
+    return _OWNER_WORDS.get(owner_kind or "", "pod")
+
+
 def namespace_of(namespace: Optional[str]) -> str:
     """The namespace an issue, incident or fix is in: "default" when none was recorded."""
     return namespace or "default"

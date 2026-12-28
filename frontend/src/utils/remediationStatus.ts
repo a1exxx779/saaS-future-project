@@ -36,6 +36,8 @@ const ACTIONS: Record<string, string> = {
   delete: 'Delete the pod',
   clear_finalizers: 'Clear finalizers',
   coredns_reload: 'Restart CoreDNS',
+  rerun_job: 'Run a job again',
+  grow_volume: 'Make a volume bigger',
   scale_replicas: 'Change the number of pods',
   runbook: 'Runbook',
 };

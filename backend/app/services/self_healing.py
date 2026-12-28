@@ -53,6 +53,7 @@ def execute_self_healing(
     dry_run: bool = False,
     simulate_error: Optional[str] = None,
     current_memory_mb: Optional[float] = None,
+    planned_command: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Executes or dry-runs an automated Kubernetes remediation action with structured error trapping."""
 
@@ -98,6 +99,14 @@ def execute_self_healing(
         action_type_upper = "PURGE_CORRUPTED_POD"
         proposed_command = f"kubectl delete pod -n {namespace} -- {pod_name} --grace-period=30"
         blast_radius = "One pod deleted; its controller starts a replacement."
+    elif action == "rerun_job":
+        action_type_upper = "RERUN_JOB"
+        proposed_command = planned_command or f"kubectl get jobs -n {namespace}"
+        blast_radius = "The job runs once more, from the start. No running pod is changed."
+    elif action == "grow_volume":
+        action_type_upper = "GROW_VOLUME"
+        proposed_command = planned_command or f"kubectl describe pvc {pod_name} -n {namespace}"
+        blast_radius = "One volume is made bigger. It can't be made smaller again."
     else:
         action_type_upper = "ROLLING_RESTART"
         proposed_command = f"kubectl rollout restart deployment/{deployment_name} -n {namespace}"

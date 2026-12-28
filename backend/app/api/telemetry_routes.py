@@ -50,7 +50,7 @@ from app.services.change_tracking_service import (
 from app.services.cloud_provider import provider_label
 from app.services.cluster_overview import SUMMARY_LISTS, live_cluster_data, overview_from_telemetry
 from app.services.fix_planner import classify_agent_result, failure_family
-from app.services.incidents import namespace_of, pod_key, same_pod
+from app.services.incidents import namespace_of, pod_key, same_pod, what_fails, what_is_fixed
 from app.services.metrics_trend import snapshot_due
 from app.services.plans import require_room_for_clusters
 from app.services.remediation_policy import (
@@ -479,10 +479,13 @@ def _expire_unreported_actions(db: Session, c_id: str, active_issue_pods: Option
             continue
         if (now - dispatched).total_seconds() < UNREPORTED_ACTION_TIMEOUT_SECONDS:
             continue
+        what = what_is_fixed(act.owner_kind)
         if active_issue_pods is None:
-            seen = "The pod's current state is unknown."
+            seen = f"The {what}'s current state is unknown."
         elif pod_key(act.namespace, act.pod_name) in active_issue_pods:
-            seen = "The pod still shows the error."
+            seen = f"The {what} still shows the error."
+        elif what != "pod":
+            seen = f"The {what} no longer shows the error."
         else:
             seen = "The pod no longer shows the error, but a replaced pod can fail under a new name."
         # Only while still DISPATCHED: a result the agent sent in the meantime is kept, not overwritten.
@@ -583,7 +586,7 @@ def _watch_for_regressions(db: Session, c_id: str, org_id: str, issues: list[dic
             continue
         status = hit.get("status") or "an error"
         minutes = max(1, int((now - parse_utc_datetime(act.completed_at)).total_seconds() // 60))
-        note = f"Fixed, but the error came back: pod {hit.get('pod_name')} shows {status} {minutes} min after the fix."
+        note = f"Fixed, but the error came back: {what_fails(status).lower()} {hit.get('pod_name')} shows {status} {minutes} min after the fix."
         regressed_values = {
             "status": "REGRESSED",
             "verification_details": f"{act.verification_details or ''} {note}".strip(),
@@ -860,6 +863,8 @@ def _ingest_telemetry_db_sync(
                     owner=owner_of(iss_dict),
                     rollback_to=iss_dict["fix_plan"]["rollback_to"],
                     needs_approval=iss_dict["fix_plan"]["needs_approval"],
+                    target_size=iss_dict["fix_plan"]["target_size"],
+                    planned_command=iss_dict["fix_plan"]["command"],
                 )
         if pol_res is not None:
             if pol_res.get("throttled"):
@@ -1029,6 +1034,8 @@ def _dispatch_pending_actions_sync(
         }
         if act.rollback_to:
             action_item["rollback_to"] = act.rollback_to
+        if act.target_size:
+            action_item["target_size"] = act.target_size
         if act.action_type == "runbook":
             # The copy taken when the run started; the signature covers every step.
             action_item["runbook_steps"] = parse_steps(act.runbook_steps)

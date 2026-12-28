@@ -28,7 +28,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
-AGENT_VERSION = "1.19.0"
+AGENT_VERSION = "1.20.0"
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("zelqora-agent")
@@ -879,13 +879,17 @@ _CRASHED_WAITING = {"CrashLoopBackOff", "RunContainerError", "OOMKilled"}
 # Jobs whose log and events are read in one scan: two kubectl calls each. Those of a job that gave up are read once.
 MAX_JOB_DETAILS = 10
 # What the last scan that could list them saw: a list that fails once must not look like every job works again.
-_LAST_JOBS: dict[str, object] = {"jobs": None, "cron": {}}
+_LAST_JOBS: dict = {"jobs": None, "cron": {}, "often": set()}
 _JOB_DETAILS: dict[str, dict] = {}
+# On a job the agent started because somebody approved running a failed one again (1.20.0): the first one's name.
+RERUN_OF_ANNOTATION = "zelqora.dev/rerun-of"
 
 
 def _slim_job(item: dict) -> dict:
     """What the agent uses of a Job; the rest is dropped, since a cluster can keep thousands."""
     meta, spec, status = item.get("metadata") or {}, item.get("spec") or {}, item.get("status") or {}
+    notes, controller = meta.get("annotations") or {}, _controller_of(item)
+    rerun_of = str(notes.get(RERUN_OF_ANNOTATION) or "")
     ended = {c.get("type"): c for c in status.get("conditions") or [] if c.get("status") == "True"}
     failed, complete = ended.get("Failed"), ended.get("Complete")
     template = ((spec.get("template") or {}).get("spec") or {}).get("containers") or []
@@ -895,7 +899,12 @@ def _slim_job(item: dict) -> dict:
         "uid": str(meta.get("uid") or ""),
         "created": str(meta.get("creationTimestamp") or ""),
         "cron": next((str(ref.get("name")) for ref in meta.get("ownerReferences") or [] if ref.get("kind") == "CronJob"), ""),
-        "helm_hook": "helm.sh/hook" in (meta.get("annotations") or {}),
+        "rerun_of": rerun_of if re.fullmatch(r"[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?", rerun_of) else "",
+        "helm_hook": "helm.sh/hook" in notes,
+        "argo_hook": "argocd.argoproj.io/hook" in notes,
+        "controlled": bool(controller) and controller[0] != "CronJob",
+        # It finds its pods by labels somebody chose, or another program than Kubernetes runs it: a copy could disturb it.
+        "special": bool(spec.get("manualSelector")) or spec.get("managedBy") not in (None, "", "kubernetes.io/job-controller"),
         "deleted": bool(meta.get("deletionTimestamp")),
         "result": "failed" if failed else "complete" if complete else "",
         "ended": str((failed or {}).get("lastTransitionTime") or status.get("completionTime") or ""),
@@ -946,40 +955,73 @@ def read_jobs() -> tuple[list[dict] | None, dict[tuple[str, str], str], str]:
     When kubectl fails, those of the last scan; None when the agent may not list them (a Helm release from before 1.19)."""
     try:
         jobs = [_slim_job(item) for item in run_kubectl_json(["get", "jobs", "-A"])["items"]]
-        cron = {
-            (str((c.get("metadata") or {}).get("namespace") or "default"), str((c.get("metadata") or {}).get("name") or "")):
-                str((c.get("status") or {}).get("lastSuccessfulTime") or "")
-            for c in run_kubectl_json(["get", "cronjobs", "-A"])["items"]
-        }
+        cron, often = {}, set()
+        for c in run_kubectl_json(["get", "cronjobs", "-A"])["items"]:
+            key = (str((c.get("metadata") or {}).get("namespace") or "default"), str((c.get("metadata") or {}).get("name") or ""))
+            cron[key] = str((c.get("status") or {}).get("lastSuccessfulTime") or "")
+            if runs_every_hour(c.get("spec") or {}):
+                often.add(key)
     except ClusterUnreadable as exc:
         if "forbidden" in str(exc).lower():
-            _LAST_JOBS.update(jobs=None, cron={})
+            _LAST_JOBS.update(jobs=None, cron={}, often=set())
             return None, {}, (
                 "Failed jobs: the agent isn't allowed to read jobs. Upgrade its Helm release to this version's chart, or let its "
                 "service account list jobs and cronjobs."
             )
         logger.warning("%s. Jobs are reported as the last scan saw them.", exc)
     else:
-        _LAST_JOBS.update(jobs=jobs, cron=cron)
-    return _LAST_JOBS["jobs"], _LAST_JOBS["cron"], ""  # type: ignore[return-value]
+        _LAST_JOBS.update(jobs=jobs, cron=cron, often=often)
+    return _LAST_JOBS["jobs"], _LAST_JOBS["cron"], ""
+
+
+def runs_every_hour(spec: dict) -> bool:
+    """Whether a CronJob's schedule starts it at least once an hour, every day: it then needs nobody to run it again."""
+    fields = str(spec.get("schedule") or "").split()
+    return not spec.get("suspend") and (
+        fields[-1:] == ["@hourly"] or (len(fields) >= 5 and fields[-4] in ("*", "*/1") and fields[-3:] == ["*", "*", "*"])
+    )
 
 
 def _still_trying(job: dict) -> bool:
     return not job["result"] and not job["deleted"] and job["attempts"] >= JOB_ATTEMPTS_REPORTED
 
 
+def job_title(job: dict) -> str:
+    """The name a job's problem is reported under: its CronJob's, or that of the job it runs again."""
+    return job["cron"] or job["rerun_of"] or job["name"]
+
+
+def rerun_state(job: dict, runs: list[dict], often: bool = False, same_name: bool = False) -> str:
+    """"ok" when the failed `job` can be run again, else why not. `runs` are all runs of the same job or CronJob."""
+    if any(not j["result"] and not j["deleted"] and j["uid"] != job["uid"] for j in runs):
+        return "running"
+    for why, applies in (
+        ("still_trying", not job["result"]), ("helm_hook", job["helm_hook"]), ("argo_hook", job["argo_hook"]),
+        ("controlled", job["controlled"]), ("special", job["special"]), ("same_name", same_name), ("often", often),
+    ):
+        if applies:
+            return why
+    return "ok"
+
+
 def failing_jobs(jobs: list[dict], cron: dict[tuple[str, str], str]) -> list[tuple[dict, int]]:
-    """The jobs to report, each with how many runs in a row failed: a CronJob's last run, if it failed, and other jobs that
-    failed in the last FAILED_JOB_SECONDS or keep failing."""
+    """The jobs to report, each with how many runs in a row failed: the last run of a CronJob or of a job that was run
+    again, if it failed, and other jobs that failed in the last FAILED_JOB_SECONDS or keep failing."""
     found: list[tuple[dict, int]] = []
     runs: dict[tuple[str, str], list[dict]] = {}
+    alone: dict[tuple[str, str], list[dict]] = {}
     for job in jobs:
         if job["cron"]:
             runs.setdefault((job["namespace"], job["cron"]), []).append(job)
-        elif _still_trying(job) or (
-            job["result"] == "failed" and not job["deleted"] and _seconds_since(job["ended"]) < FAILED_JOB_SECONDS
-        ):
-            found.append((job, 1))
+        elif not job["deleted"]:
+            alone.setdefault((job["namespace"], job_title(job)), []).append(job)
+    for own in alone.values():
+        ended = sorted((j for j in own if j["result"]), key=lambda j: j["created"], reverse=True)
+        failed = next((n for n, j in enumerate(ended) if j["result"] != "failed"), len(ended))
+        if failed and _seconds_since(ended[0]["ended"]) < FAILED_JOB_SECONDS:
+            found.append((ended[0], failed))
+        elif not ended:
+            found += [(j, 1) for j in own if _still_trying(j)][:1]
     for key, own in runs.items():
         ended = sorted((j for j in own if j["result"]), key=lambda j: j["created"], reverse=True)
         failed = next((n for n, j in enumerate(ended) if j["result"] != "failed"), len(ended))
@@ -1014,7 +1056,7 @@ def _job_message(job: dict, runs: int, term: dict) -> str:
         what = "It ran longer than its time limit, so Kubernetes stopped it."
     else:
         what = job["message"] or "Kubernetes gave up on it."
-    if job["cron"]:
+    if job["cron"] or job["rerun_of"]:
         what = (f"Its last {runs} runs failed, the last one is {job['name']}. " if runs > 1 else f"The run is {job['name']}. ") + what
     if not term:
         return what
@@ -1032,6 +1074,9 @@ def collect_job_issues(jobs: list[dict], cron: dict[tuple[str, str], str], pods:
         owner = _pod_owner(meta)
         if owner["owner_kind"] == "Job":
             wanted.get((meta.get("namespace", "default"), owner["owner_name"]), []).append(pod)
+    same: dict[tuple[str, str, bool], list[dict]] = {}
+    for job in jobs:
+        same.setdefault((job["namespace"], job_title(job), bool(job["cron"])), []).append(job)
     issues = []
     reads = 0
     for job, runs in found:
@@ -1050,9 +1095,13 @@ def collect_job_issues(jobs: list[dict], cron: dict[tuple[str, str], str], pods:
                 _JOB_DETAILS[uid] = details  # once the job has ended, none of it changes any more
             elif known:
                 details = known
-        term = details["term"]
+        term, title, scheduled = details["term"], job_title(job), bool(job["cron"])
+        rerun = rerun_state(
+            job, same[(ns, title, scheduled)], often=scheduled and (ns, title) in _LAST_JOBS["often"],
+            same_name=(ns, title, True) in same if not scheduled else (ns, title, False) in same,
+        )
         issues.append({
-            "pod_name": job["cron"] or name,
+            "pod_name": title,
             "namespace": ns,
             "status": "CronJobFailed" if job["cron"] else "JobFailed",
             "restart_count": 0,
@@ -1063,8 +1112,8 @@ def collect_job_issues(jobs: list[dict], cron: dict[tuple[str, str], str], pods:
             "log_tail": details["log"] or None,
             "recent_events": details["events"] or None,
             "owner_kind": "CronJob" if job["cron"] else "Job",
-            "owner_name": job["cron"] or name,
-            "job": {"name": name, "still_trying": not job["result"], "helm_hook": job["helm_hook"]},
+            "owner_name": title,
+            "job": {"name": name, "still_trying": not job["result"], "helm_hook": job["helm_hook"], "rerun": rerun},
         })
     reported = {job["uid"] for job, _runs in found}
     for uid in [u for u in _JOB_DETAILS if u not in reported]:
@@ -1335,6 +1384,7 @@ def collect_volume_issues(claims: list[dict] | None, nodes: list[dict], pods: li
         if users:
             message += f" Used by {', '.join(users[:3])}{f' and {len(users) - 3} more' if len(users) > 3 else ''}."
         storage_class = str(spec.get("storageClassName") or "")
+        wanted = str(((spec.get("resources") or {}).get("requests") or {}).get("storage") or "")
         issues.append({
             "pod_name": key[1],
             "namespace": key[0],
@@ -1347,7 +1397,9 @@ def collect_volume_issues(claims: list[dict] | None, nodes: list[dict], pods: li
             "owner_name": key[1],
             "volume": {
                 "percent": percent, "size": claimed or None, "storage_class": storage_class or None,
-                "expandable": classes.get(storage_class), "shared": shared,
+                "expandable": classes.get(storage_class), "shared": shared, "can_grow": True,
+                # Somebody already asked for more, and the storage hasn't given it yet.
+                "growing_to": wanted if claimed_mb and parse_k8s_memory_mb(wanted) > claimed_mb else None,
             },
         })
     return issues, volumes_not_checked(in_use)
@@ -2248,16 +2300,17 @@ _ACTION_ALIASES = {
 }
 
 
-def _kubectl(args: list[str], timeout: float = 15) -> subprocess.CompletedProcess:
-    return subprocess.run(["kubectl", *args], capture_output=True, text=True, timeout=timeout)
+def _kubectl(args: list[str], timeout: float = 15, stdin: str | None = None) -> subprocess.CompletedProcess:
+    given = {} if stdin is None else {"input": stdin}
+    return subprocess.run(["kubectl", *args], capture_output=True, text=True, timeout=timeout, **given)
 
 
-def _kubectl_change(args: list[str]) -> subprocess.CompletedProcess:
+def _kubectl_change(args: list[str], stdin: str | None = None) -> subprocess.CompletedProcess:
     """Runs a kubectl command that changes the cluster. Not finishing in time is a failed command, not an exception
     (QA-026): the fix or runbook goes on as after any failure (a rollback still runs) and its report still goes out,
     saying the change may have been made."""
     try:
-        return _kubectl(args, KUBECTL_CHANGE_TIMEOUT)
+        return _kubectl(args, KUBECTL_CHANGE_TIMEOUT) if stdin is None else _kubectl(args, KUBECTL_CHANGE_TIMEOUT, stdin)
     except subprocess.TimeoutExpired:
         return subprocess.CompletedProcess(
             ["kubectl", *args], KUBECTL_TIMED_OUT, "",
@@ -2507,6 +2560,180 @@ def _wait_pod_gone(pod: str, ns: str, timeout: int = 30) -> tuple[bool, str]:
         time.sleep(2)
 
 
+# --- Running a failed job again, making a volume bigger (agent 1.20.0) -------------------------------------------------
+# Neither can be taken back, so the server only sends them once somebody approved them, and everything is checked again
+# here, against the cluster as it is now. `pod_name` is the name the problem was reported under.
+_NAMED_ACTIONS = frozenset({"rerun_job", "grow_volume"})
+# How long a fix waits for its result. The server calls a fix unconfirmed 10 minutes after it sent it.
+JOB_VERIFY_TIMEOUT = 300
+VOLUME_VERIFY_TIMEOUT = 300
+# Kubernetes sets these on each job and its pods; a copy with them would belong to the first job.
+_JOB_LABELS = {"controller-uid", "job-name", "batch.kubernetes.io/controller-uid", "batch.kubernetes.io/job-name"}
+# What Helm, Argo CD and Flux find their own objects by. They'd delete a copy that has them, as it isn't in their source.
+_TOOL_LABELS = re.compile(r"app\.kubernetes\.io/(managed-by|instance)|helm\.sh/.*|([a-z0-9-]+\.)*(argoproj\.io|fluxcd\.io)/.*")
+_NOT_RUN_AGAIN = {
+    "running": "It is running again already.",
+    "still_trying": "Kubernetes still tries it again by itself.",
+    "helm_hook": "It belongs to a Helm release, which runs it at an install or upgrade.",
+    "argo_hook": "It belongs to an Argo CD sync, which runs it.",
+    "controlled": "Another program in the cluster manages it.",
+    "special": "It chooses its pods itself or isn't run by Kubernetes, so a copy could disturb it.",
+    "same_name": "A job and a CronJob both have this name.",
+}
+
+
+def rerun_name(title: str, action_id: str) -> str:
+    """The name of the job this fix starts. Always the same one for the same fix, so Kubernetes refuses to start it twice.
+    Short enough for the names of its pods."""
+    base = re.sub(r"-rerun-[0-9a-f]{8}$", "", title)[:40].rstrip("-.")
+    return f"{base}-rerun-{hashlib.sha256(action_id.encode('utf-8')).hexdigest()[:8]}"
+
+
+def job_copy(item: dict, name: str, title: str) -> dict:
+    """A new job that does what the failed one did: its spec without what Kubernetes filled in for that run."""
+    spec = json.loads(json.dumps(item.get("spec") or {}))
+    for filled_in in ("selector", "manualSelector"):
+        spec.pop(filled_in, None)
+    pod_meta = (spec.get("template") or {}).get("metadata") or {}
+    if pod_meta.get("labels"):
+        pod_meta["labels"] = {k: v for k, v in pod_meta["labels"].items() if k not in _JOB_LABELS}
+    meta = item.get("metadata") or {}
+    labels = {k: v for k, v in (meta.get("labels") or {}).items() if k not in _JOB_LABELS and not _TOOL_LABELS.fullmatch(k)}
+    return {
+        "apiVersion": "batch/v1", "kind": "Job",
+        "metadata": {"name": name, "namespace": meta.get("namespace"), "labels": labels, "annotations": {RERUN_OF_ANNOTATION: title}},
+        "spec": spec,
+    }
+
+
+def prepare_rerun(title: str, ns: str, action_id: str) -> tuple[dict | None, str]:
+    """(the change, "") to run the failed job or CronJob `title` again, or (None, why it isn't run)."""
+    listing = _kubectl_get(["jobs,cronjobs", "-n", ns], timeout=KUBECTL_LIST_TIMEOUT)
+    if listing is None:
+        return None, f"The agent couldn't read the jobs in namespace {ns}."
+    items = listing.get("items") or []
+    scheduled = any(i.get("kind") == "CronJob" and (i.get("metadata") or {}).get("name") == title for i in items)
+    found = [(_slim_job(i), i) for i in items if i.get("kind") == "Job" and not (i.get("metadata") or {}).get("deletionTimestamp")]
+    alone = [(j, i) for j, i in found if not j["cron"] and job_title(j) == title]
+    runs = [(j, i) for j, i in found if j["cron"] == title] if scheduled else alone
+    if not scheduled and not runs:
+        return None, f"There is no job or CronJob {title} in namespace {ns} any more."
+    ended = sorted((r for r in runs if r[0]["result"]), key=lambda r: r[0]["created"], reverse=True)
+    if ended and ended[0][0]["result"] != "failed":
+        return None, "Its last run worked, so there is nothing to run again."
+    last = ended[0][0] if ended else runs[0][0] if runs else None
+    if last:
+        why = rerun_state(last, [j for j, _item in runs], same_name=scheduled and bool(alone))
+        if why != "ok":
+            return None, _NOT_RUN_AGAIN[why]
+    new = rerun_name(title, action_id)
+    if scheduled:
+        args, stdin = ["create", "job", new, f"--from=cronjob/{title}", "-n", ns], None
+        shown = " ".join(args)
+    else:
+        args, stdin = ["create", "-f", "-", "-n", ns], json.dumps(job_copy(ended[0][1], new, title))
+        shown = f"create -n {ns} -f <a copy of job {last['name']} with the name {new}>"
+    return {
+        "target": f"{'cronjob' if scheduled else 'job'}/{title}", "args": args, "stdin": stdin, "shown": shown,
+        "verify": lambda: verify_rerun(new, ns, title if scheduled else ""),
+    }, ""
+
+
+def verify_rerun(name: str, ns: str, cron: str = "") -> tuple[bool, bool, str]:
+    """(didn't fail, worked, what happened) once the job `name` ended, or JOB_VERIFY_TIMEOUT passed."""
+    timeout = _whole_number_from_env("JOB_VERIFY_TIMEOUT", JOB_VERIFY_TIMEOUT, 10, 480)
+    deadline = time.monotonic() + timeout
+    unread, created = 0, ""
+    while True:
+        item = _kubectl_get(["job", name, "-n", ns])
+        unread = 0 if item else unread + 1
+        job = _slim_job(item) if item else None
+        created = job["created"] if job else created
+        if job and job["result"] == "complete":
+            # A report that the agent put together before this still shows the job as failed.
+            time.sleep(int(os.getenv("VERIFY_SETTLE_SECONDS", "15")))
+            return True, True, f"The new run, job {name}, worked."
+        if job and job["result"] == "failed":
+            pods = (_kubectl_get(["pods", "-n", ns, "-l", f"job-name={name}"]) or {}).get("items") or []
+            return False, False, f"The new run failed too. {_job_message({**job, 'cron': '', 'rerun_of': ''}, 1, _attempt_of(job, pods)[2])} Its log says why: kubectl logs job/{name} -n {ns}"
+        if unread >= 3:  # deleted as soon as it ended, when the job or its CronJob is set up like that
+            last_success = ((_kubectl_get(["cronjob", cron, "-n", ns]) or {}).get("status") or {}).get("lastSuccessfulTime") if cron else None
+            if created and str(last_success or "") > created:
+                return True, True, f"The new run, job {name}, worked."
+            return True, False, f"The new run, job {name}, was deleted before the agent saw how it ended."
+        if time.monotonic() >= deadline:
+            return True, False, f"The new run, job {name}, still runs after {timeout // 60} minutes. The incident closes by itself when it works."
+        time.sleep(5)
+
+
+def _claim_sizes(claim: dict | None) -> tuple[str, str]:
+    """(the size a storage claim has, the size it asks for)."""
+    asked = ((((claim or {}).get("spec") or {}).get("resources") or {}).get("requests") or {}).get("storage")
+    return str((((claim or {}).get("status") or {}).get("capacity") or {}).get("storage") or ""), str(asked or "")
+
+
+def prepare_growth(name: str, ns: str, size: str) -> tuple[dict | None, str]:
+    """(the change, "") to make the volume of the storage claim `name` as big as was approved, or (None, why not)."""
+    if not re.fullmatch(r"[1-9][0-9]{0,6}Gi", size):
+        return None, "The fix names no size for the volume."
+    claim = _kubectl_get(["persistentvolumeclaim", name, "-n", ns])
+    if claim is None:
+        return None, f"The agent couldn't read the storage claim {name} in namespace {ns}. It may have been deleted."
+    has, asked = _claim_sizes(claim)
+    has_mb, asked_mb, new_mb = (parse_k8s_memory_mb(s) for s in (has, asked, size))
+    if has_mb <= 0 or (claim.get("metadata") or {}).get("deletionTimestamp"):
+        return None, f"The storage claim {name} has no volume that could be made bigger."
+    if new_mb <= has_mb:
+        return None, f"The volume already has {has}."
+    if asked_mb > has_mb:
+        return None, f"The volume is being made bigger already, from {has} to {asked}."
+    # The server suggests half as much again, at least 1 GiB more. A bigger step costs money and can't be taken back.
+    if new_mb > max(2 * has_mb, has_mb + 2048):
+        return None, f"From {has} to {size} is more than this agent makes a volume bigger in one step."
+    patch = json.dumps({"spec": {"resources": {"requests": {"storage": size}}}}, separators=(",", ":"))
+    args = ["patch", "persistentvolumeclaim", name, "-n", ns, "--type=merge", "-p", patch]
+    # A file system is a little smaller than its volume, so one larger than the volume was has grown.
+    before = (_VOLUMES["usage"].get((ns, name)) or {}).get("size") or has_mb * 1024 ** 2
+    return {
+        "target": f"persistentvolumeclaim/{name}", "args": args, "stdin": None, "shown": " ".join(args),
+        "verify": lambda: verify_growth(name, ns, new_mb, before),
+    }, ""
+
+
+def verify_growth(name: str, ns: str, new_mb: float, before: float) -> tuple[bool, bool, str]:
+    """(True, whether it helped, what happened): the volume has the new size, and the node measured that it has room again.
+
+    The scans keep measuring meanwhile: only new figures count, as the old ones would still say it is full."""
+    timeout = _whole_number_from_env("VOLUME_VERIFY_TIMEOUT", VOLUME_VERIFY_TIMEOUT, 10, 480)
+    limit = _whole_number_from_env("VOLUME_FULL_PERCENT", VOLUME_FULL_PERCENT, 50, 99)
+    deadline = time.monotonic() + timeout
+    while True:
+        claim = _kubectl_get(["persistentvolumeclaim", name, "-n", ns])
+        has, _asked = _claim_sizes(claim)
+        grown = parse_k8s_memory_mb(has) >= new_mb
+        now = _VOLUMES["usage"].get((ns, name)) or {}
+        if grown and now.get("size", 0) > before:
+            percent = max(now["space"], now["files"] or 0)
+            return True, percent < limit - _VOLUME_CLEAR_MARGIN, f"The volume has {has} now and is {percent}% full."
+        if time.monotonic() >= deadline:
+            break
+        time.sleep(5)
+    if grown:
+        return True, False, f"The volume has {has} now, but its node hasn't measured it yet. The incident closes by itself when it has room again."
+    waiting = [c for c in ((claim or {}).get("status") or {}).get("conditions") or [] if c.get("type") == "FileSystemResizePending"]
+    if waiting:
+        return True, False, "The disk is bigger, but this storage makes the file system bigger only when the pod that uses it starts again. Restart that pod."
+    events = [e for e in fetch_pod_events(name, ns, limit=4) if "Warning" in e]
+    said = f" Kubernetes says: {events[-1]}" if events else ""
+    return True, False, f"The storage hasn't made the volume bigger after {timeout // 60} minutes.{said} kubectl describe pvc {name} -n {ns} shows what it waits for."
+
+
+def prepare_named_change(action: str, task: dict, name: str, ns: str) -> tuple[dict | None, str]:
+    if action == "rerun_job":
+        return prepare_rerun(name, ns, str(task.get("action_id") or ""))
+    return prepare_growth(name, ns, str(task.get("target_size") or ""))
+
+
 # --- Ed25519 signature check (RFC 8032), standard library only ---------------------------------------------------
 # The agent has no third-party packages, so it checks the server's Ed25519 signatures itself. It only verifies
 # public signatures and holds no secret, so constant-time arithmetic isn't needed. Same check as OpenSSL: the
@@ -2622,6 +2849,8 @@ def ed25519_action_message(task: dict, token_hash: str, prefix: bytes = ED25519_
     }
     if task.get("rollback_to"):  # 1.16.0
         body["rollback_to"] = str(task["rollback_to"])
+    if task.get("target_size"):  # 1.20.0
+        body["target_size"] = str(task["target_size"])
     if prefix in (ED25519_RUNBOOK_PREFIX, ED25519_RUNBOOK_DRY_RUN_PREFIX):
         body["steps"] = list(task.get("runbook_steps") or [])
     return prefix + json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
@@ -2920,9 +3149,9 @@ def execute_and_verify_remediation(
     rolled_out = True  # stays True for actions that don't roll pods out
     details: str | None = None
 
-    def run(args: list[str]) -> bool:
-        commands.append("kubectl " + " ".join(args))
-        res = _kubectl_change(args)
+    def run(args: list[str], stdin: str | None = None, shown: str = "") -> bool:
+        commands.append("kubectl " + (shown or " ".join(args)))
+        res = _kubectl_change(args) if stdin is None else _kubectl_change(args, stdin)
         if res.stdout.strip():
             out.append(res.stdout.strip())
         if res.stderr.strip():
@@ -2968,6 +3197,16 @@ def execute_and_verify_remediation(
             if exec_ok:
                 rolled_out, verified, check = verify_workload("deployment", "coredns", "kube-system", rollout_timeout)
                 add(check)
+        elif action in _NAMED_ACTIONS:
+            with _workload_lock(f"{ns}/{action}/{pod}"):
+                change, refusal = prepare_named_change(action, task, pod, ns)
+                if change is None:
+                    add(f"{refusal} Nothing was changed.")
+                else:
+                    exec_ok = run(change["args"], change["stdin"], change["shown"])
+                    if exec_ok:
+                        rolled_out, verified, check = change["verify"]()
+                        add(check)
         else:
             add(f"Unknown action '{act_type}'. Nothing was changed.")
     except Exception as ex:
@@ -3204,7 +3443,7 @@ def execute_runbook(
 
 # The commands a fix runs that change the cluster. A dry run sends each one with --dry-run=server: Kubernetes checks
 # it as it would the real change (the agent's permissions, validation, quotas, admission webhooks) and keeps nothing.
-_MUTATING_VERBS = frozenset({"rollout", "set", "delete", "patch"})
+_MUTATING_VERBS = frozenset({"rollout", "set", "delete", "patch", "create"})
 
 
 def restart_patch_args(target: str, namespace: str) -> list[str]:
@@ -3344,12 +3583,12 @@ def dry_run_remediation(
         notes.append(f"Security Guard: {ve}")
         return finish(False)
 
-    def run(args: list[str], namespace: str) -> bool:
+    def run(args: list[str], namespace: str, stdin: str | None = None, shown: str = "") -> bool:
         if args[0] not in _MUTATING_VERBS:  # pragma: no cover - a programming error, never a server's choice
             raise ValueError(f"not a change: {args[0]}")
         full = [*args, "--dry-run=server"]
-        report["commands"].append("kubectl " + " ".join(full))
-        res = _kubectl(full)
+        report["commands"].append(f"kubectl {shown or ' '.join(args)} --dry-run=server")
+        res = _kubectl(full) if stdin is None else _kubectl(full, stdin=stdin)
         if res.returncode == 0:
             return True
         message = (res.stderr or res.stdout or "").strip()
@@ -3377,6 +3616,13 @@ def dry_run_remediation(
         elif action == "coredns_reload":
             report["workload"] = "deployment/coredns"
             ok = run(restart_patch_args("deployment/coredns", "kube-system"), "kube-system")
+        elif action in _NAMED_ACTIONS:
+            change, refusal = prepare_named_change(action, task, pod, ns)
+            if change is None:
+                notes.append(f"{refusal} The fix would change nothing.")
+            else:
+                report["workload"] = change["target"]
+                ok = run(change["args"], ns, change["stdin"], change["shown"])
         else:
             notes.append(f"Unknown action '{act_type}'.")
     except Exception as ex:

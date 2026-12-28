@@ -153,6 +153,7 @@ export const FAQ_DATA: FaqEntry[] = [
       '**Roll back** a workload to an earlier version.',
       '**Delete a pod**, only when a Deployment, StatefulSet or DaemonSet will replace it.',
       '**Clear the finalizers** of a pod that is stuck deleting.',
+      '**Run a failed job again**, or make a volume bigger that is almost full. These two always wait for approval.',
       '**Restart the cluster’s DNS (CoreDNS)**, or **change the number of copies** in a runbook. Both are off until an admin allows them for the cluster.',
     ],
     tip: 'The Terminal in the header is a simulated console: it answers from the agent’s latest report and runs nothing in your cluster.',
@@ -317,7 +318,7 @@ export const FAQ_DATA: FaqEntry[] = [
       '**Other crash loops:** offers a restart, and says plainly that it only helps if the cause was temporary. The last error from the logs is shown. After a restart that didn’t help, it isn’t offered again for an hour.',
       '**Stuck deleting (Terminating):** clears the pod’s finalizers, after asking you to confirm. When ZELQORA proposes this one itself, it always waits for approval.',
       '**No automatic fix:** waiting for a node (Pending), a volume that can’t be attached, a lost node, a missing secret or failing health check that no new version caused, and pods that don’t belong to a Deployment, StatefulSet or DaemonSet. A restart can’t fix these, so ZELQORA shows the cause and a command to start from.',
-      '**Failed jobs and full volumes:** ZELQORA reports a job that Kubernetes gave up on or that failed three times, a CronJob whose last run failed, and a volume from 90% full. It shows the cause, the log and what to do, but changes nothing by itself. Where it can’t tell how full a volume is, the cluster’s window says why.',
+      '**Failed jobs and full volumes:** ZELQORA reports a job that Kubernetes gave up on or that failed three times, a CronJob whose last run failed, and a volume from 90% full. It shows the cause, the log and what to do. It can run the job again, as a new job, or make the volume bigger by half when its storage allows that. Both always wait for approval, also when you start them: some jobs must not run twice, and a volume can’t be made smaller again. Where it can’t tell how full a volume is, the cluster’s window says why.',
     ],
   },
   {
@@ -328,9 +329,9 @@ export const FAQ_DATA: FaqEntry[] = [
     answer:
       '**Not unless you set it up that way.** A new agent is read-only. Once you give it permission to fix things, an admin chooses the rules for each cluster on the **Approvals** page:',
     bulletPoints: [
-      '**No rules saved yet:** a fix an operator clicks runs directly. A fix ZELQORA proposes waits for approval.',
+      '**No rules saved yet:** a fix an operator clicks runs directly, except running a job again and making a volume bigger. A fix ZELQORA proposes waits for approval.',
       '**Ask first:** every fix waits for approval, clicked ones too.',
-      '**Run without asking:** fixes run at once. Clearing finalizers and runbooks that ZELQORA proposes still wait.',
+      '**Run without asking:** fixes run at once. Running a job again and making a volume bigger always wait, and so do clearing finalizers and runbooks that ZELQORA proposes.',
       '**No fixes:** ZELQORA changes nothing.',
       '**Before you approve:** the page links to the incident and shows what would change, what your users would notice, how it can be undone, and the result of a dry run that Kubernetes checks without changing anything.',
     ],
@@ -346,7 +347,7 @@ export const FAQ_DATA: FaqEntry[] = [
       '**Two or more ready copies:** with the usual rolling update, the others keep serving while each pod is replaced.',
       '**A single copy:** requests in progress can fail during the swap, and if the new copy doesn’t start, the app is down until the change is undone.',
       '**The `Recreate` strategy:** Kubernetes stops every copy before starting new ones, so there is always a short outage.',
-      '**If it goes wrong:** when the new pods of a restart or a memory raise don’t become ready in time, the agent undoes the change. It doesn’t undo a rollback, a deleted pod or cleared finalizers.',
+      '**If it goes wrong:** when the new pods of a restart or a memory raise don’t become ready in time, the agent undoes the change. It doesn’t undo a rollback, a deleted pod or cleared finalizers. A job that ran again and a bigger volume can’t be undone.',
       '**One at a time:** only one fix can be open per workload, so clicking twice doesn’t run it twice.',
       '**Off limits:** `kube-system` and the other system namespaces, unless an admin lists them. The Helm chart gives the agent no permission to delete namespaces, workloads or storage.',
     ],

@@ -29,7 +29,8 @@ rbac:
   # in every namespace, in all profiles.
   #   "readonly" (default, safest): changes nothing; self-heal requests for this cluster are refused.
   #   "remediation": may fix in every namespace (pod delete/patch, workload patch/update for restart,
-  #                  resource changes and rollout undo).
+  #                  resource changes and rollout undo, new jobs to run a failed one again, and storage
+  #                  claim patch to make an almost full volume bigger).
   #   "remediation-namespaced": the same fixes, only in the namespaces listed below (a Role and RoleBinding
   #                  in each; the namespaces must exist).
   profile: "readonly"

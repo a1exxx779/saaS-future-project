@@ -12,6 +12,7 @@ from app.core.time_utils import parse_utc_datetime
 from app.db.locks import advisory_xact_lock
 from app.db.models import ClusterDB, IncidentDB, IncidentEventDB, RemediationActionDB, RemediationPolicyDB
 from app.services.ai_gateway import _resolve_ai_config
+from app.services.incidents import same_pod
 from app.services.organizations import require_org_id
 from app.services.restart_impact import find_deployment
 from app.services.self_healing import compute_scaled_memory_limit, execute_self_healing
@@ -28,8 +29,15 @@ SUPPORTED_ACTIONS = frozenset(
         "delete",
         "clear_finalizers",
         "coredns_reload",
+        "rerun_job",
+        "grow_volume",
     }
 )
+
+# Fixes that can't be taken back: some jobs must not run twice, and a volume can't be made smaller (v5 item 27). They always
+# wait for a person's approval, whoever starts them and whatever the cluster's mode, and only run for a problem the agent
+# reports as one they solve.
+ALWAYS_APPROVED_ACTIONS = frozenset({"rerun_job", "grow_volume"})
 
 # Actions only a runbook step makes (v4 item 20, app.services.runbooks): a policy may allow them, but no single fix
 # proposes them. Not allowed by default.
@@ -44,12 +52,14 @@ DEFAULT_ALLOWED_ACTIONS = [
     "rollback",
     "delete",
     "clear_finalizers",
+    "rerun_job",
+    "grow_volume",
 ]
 
 DEFAULT_POLICY_MODE = "approve"
 
-# Actions on a single pod; every other action changes the whole workload.
-_POD_LEVEL_ACTIONS = frozenset({"clear_finalizers", "delete"})
+# Actions on a single pod, job or volume; every other action changes the whole workload.
+_POD_LEVEL_ACTIONS = frozenset({"clear_finalizers", "delete"}) | ALWAYS_APPROVED_ACTIONS
 
 # System namespaces a "*" namespace allowlist does not cover; they must be listed explicitly to be remediated.
 PROTECTED_NAMESPACES = frozenset({"kube-system", "kube-public", "kube-node-lease"})
@@ -363,6 +373,28 @@ def simulate_demo_fix(db: Session, cluster_id: str, pod_name: str, act: Optional
 
 # Raising memory again and again usually means a leak: the limit only buys time, and each raise takes more of the node.
 MAX_MEMORY_RAISES_PER_DAY = 2
+# Each time costs more, for good.
+MAX_VOLUME_GROWTHS_PER_DAY = 2
+
+
+def _was_rejected(db: Session, cluster_id: str, namespace: str, name: str, action: str) -> bool:
+    """Whether somebody rejected this fix since the job's or volume's open incident began. A failed job stays reported for
+    days: without this, the fix would be back in the queue with the next report."""
+    incident = (
+        db.query(IncidentDB)
+        .filter(IncidentDB.cluster_id == cluster_id, same_pod(namespace, name), IncidentDB.status == "ACTIVE")
+        .order_by(IncidentDB.created_at.desc())
+        .first()
+    )
+    since = parse_utc_datetime(incident.created_at) if incident else None
+    return since is not None and db.query(RemediationActionDB.id).filter(
+        RemediationActionDB.cluster_id == cluster_id,
+        RemediationActionDB.namespace == namespace,
+        RemediationActionDB.pod_name == name,
+        RemediationActionDB.action_type == action,
+        RemediationActionDB.status == "REJECTED",
+        RemediationActionDB.queued_at >= since.replace(microsecond=0),
+    ).first() is not None
 
 
 def _repeat_block_reason(
@@ -386,6 +418,12 @@ def _repeat_block_reason(
             f"Memory of this workload was already raised {len(history)} times in 24 hours: that usually means a "
             "memory leak, which a higher limit only postpones. Find the leak or set the limit in the manifest."
         )
+    if action == "grow_volume" and len(history) >= MAX_VOLUME_GROWTHS_PER_DAY:
+        return (
+            f"This volume was already made bigger {len(history)} times in 24 hours. Find out what fills it, or it will be full again."
+        )
+    if initiated_by == "ai" and action in ALWAYS_APPROVED_ACTIONS and _was_rejected(db, cluster_id, namespace, pod_name, action):
+        return "Somebody rejected this fix for this incident, so it isn't proposed again. An operator can still start it."
     if initiated_by == "ai" and any(a.status == "REGRESSED" for a in history):
         return f"'{action}' already ran on this workload and the error came back, so it isn't repeated automatically."
     return None
@@ -501,6 +539,8 @@ def evaluate_and_queue_remediation(
     owner: Optional[Owner] = None,
     rollback_to: Optional[str] = None,
     needs_approval: bool = False,
+    target_size: Optional[str] = None,
+    planned_command: Optional[str] = None,
 ) -> dict[str, Any]:
     """Evaluates per-cluster policy and queues either PENDING (auto) or PENDING_APPROVAL (approve).
 
@@ -516,7 +556,11 @@ def evaluate_and_queue_remediation(
 
     `rollback_to` is the revision a rollback goes back to (the fix plan's); without it, the one the last report gives.
 
-    `needs_approval` (the fix plan's) keeps a fix ZELQORA proposes waiting for a person, also in "auto" mode.
+    `needs_approval` (the fix plan's) keeps a fix ZELQORA proposes waiting for a person, also in "auto" mode. Those in
+    ALWAYS_APPROVED_ACTIONS wait also when a person started them.
+
+    `target_size` and `planned_command` (the fix plan's) are the size a volume is made, and what running a job again or
+    making a volume bigger does, for the approver.
 
     `owner` is the pod's controller in the telemetry being processed; without it, the one the agent last reported.
 
@@ -569,6 +613,10 @@ def evaluate_and_queue_remediation(
         mode = "approve"
     if needs_approval and initiated_by == "ai" and mode == "auto":
         mode = "approve"
+    if canonical_action in ALWAYS_APPROVED_ACTIONS and mode == "auto":
+        mode = "approve"
+    if canonical_action == "grow_volume" and not target_size:
+        return {"queued": False, "status": "BLOCKED_BY_POLICY", "reason": "The cluster's last report doesn't say how big this volume should be."}
     # A runbook proposed for an error (v4 item 20, part B) is an organization's own fix chosen by an error type:
     # a person approves each run.
     if runbook is not None and initiated_by == "ai" and mode == "auto":
@@ -648,6 +696,7 @@ def evaluate_and_queue_remediation(
             action=action_type,
             dry_run=True,
             current_memory_mb=current_memory_mb,
+            planned_command=planned_command,
         )
         proposed_cmd = preview.get("proposed_command") or preview.get("executed_command")
         if canonical_action != "rollback":
@@ -674,6 +723,7 @@ def evaluate_and_queue_remediation(
         target_memory_limit=target_limit,
         target_revision=target_revision,
         rollback_to=rollback_to if runbook is None else None,
+        target_size=target_size if canonical_action == "grow_volume" else None,
         queued_at=now_iso,
     )
     remember_owner(new_act, owner)

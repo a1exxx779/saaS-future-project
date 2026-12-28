@@ -53,6 +53,10 @@ _ADDED = [
     ),
     ("1.18.1", "A pod that ends with an error while it is being deleted, for example during an update, isn't reported as failing."),
     ("1.19.0", "Failed jobs and volumes that are almost full are reported. The Helm chart of this version adds the read permissions for it."),
+    (
+        "1.20.0",
+        "Can run a failed job again and make a volume bigger, once somebody approved it. The Helm chart of this version adds the permissions for it.",
+    ),
 ]
 
 

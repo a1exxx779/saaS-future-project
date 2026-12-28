@@ -312,7 +312,7 @@ def test_an_almost_full_volume_is_reported_with_who_uses_it(scan):
     [issue] = scan(database(), claims=[claim()], stats=figures(93), classes=[GROWS])
     assert (issue["pod_name"], issue["status"], issue["last_reason"]) == ("data-db-0", "VolumeAlmostFull", "93% full")
     assert issue["message"] == "It is 93% full: 717 MiB of 10 GiB left. Used by db-0."
-    assert issue["volume"] == {"percent": 93, "size": "10Gi", "storage_class": "gp3", "expandable": True, "shared": False}
+    assert issue["volume"] == {"percent": 93, "size": "10Gi", "storage_class": "gp3", "expandable": True, "shared": False, "can_grow": True, "growing_to": None}
     assert scan.report["problematic_pods_count"] == 1 and scan.report["not_checked"] == []
 
 

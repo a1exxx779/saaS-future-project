@@ -10,7 +10,7 @@ import { ClusterIssuesTab } from '../components/cluster-detail/ClusterIssuesTab'
 import { ClusterDetailBanners } from '../components/cluster-detail/ClusterDetailBanners';
 import ClusterQuickFix from '../components/ClusterQuickFix';
 import { classifyRemediationAction, firstFixableIssue } from '../utils/remediationClassifier';
-import { describeRemediationStatus, isRemediationInFlight } from '../utils/remediationStatus';
+import { describeAction, describeRemediationStatus, isRemediationInFlight } from '../utils/remediationStatus';
 
 const plan = (over) => ({
   kind: 'oom_killed',
@@ -93,6 +93,20 @@ describe('self-heal button follows the backend plan', () => {
     fireEvent.click(screen.getByRole('button', { name: /Clear Finalizers \(asks first\)/i }));
     expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Pod is stuck deleting.'));
     expect(handleSelfHeal).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['rerun_job', 'Run the Job Again', 'Run a job again'],
+    ['grow_volume', 'Make the Volume Bigger', 'Make a volume bigger'],
+  ])('sends %s without a question of its own: the server holds it for approval', (action, label, past) => {
+    const handleSelfHeal = vi.fn();
+    const confirm = vi.spyOn(window, 'confirm');
+    const held = plan({ kind: 'job_failed', action, needs_approval: true });
+    render(<ClusterIssuesTab {...tabProps} handleSelfHeal={handleSelfHeal} cluster={{ cluster_id: 'c1', issues: [issue(held, { pod_name: 'migrate' })] }} />);
+    fireEvent.click(screen.getByRole('button', { name: `${label} (needs approval)` }));
+    expect(confirm).not.toHaveBeenCalled();
+    expect(handleSelfHeal).toHaveBeenCalledWith('migrate', 'prod', action);
+    expect(describeAction(action)).toBe(past);
   });
 
   it('picks the first issue that has an automatic fix and never guesses without a plan', () => {

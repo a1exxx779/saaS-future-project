@@ -137,7 +137,8 @@ def _undo_command(target: str, back_to: Optional[dict]) -> str:
 
 
 def _plan(kind: str, problem: str, fix: str, command: str, action: Optional[str] = None, *,
-          needs_approval: bool = False, may_not_help: bool = False, rollback_to: Optional[dict] = None) -> dict[str, Any]:
+          needs_approval: bool = False, may_not_help: bool = False, rollback_to: Optional[dict] = None,
+          target_size: Optional[str] = None) -> dict[str, Any]:
     return {
         "kind": kind,
         "problem": problem,
@@ -149,6 +150,8 @@ def _plan(kind: str, problem: str, fix: str, command: str, action: Optional[str]
         "may_not_help": may_not_help,
         # The Deployment revision a rollback goes to; None when the agent goes one back by itself.
         "rollback_to": rollback_to["revision"] if rollback_to else None,
+        # The size a volume is made bigger to ("15Gi").
+        "target_size": target_size,
     }
 
 
@@ -477,9 +480,24 @@ def _job_plan(issue: dict, name: str, ns: str, *, scheduled: bool) -> dict[str, 
     facts = _facts(issue, "job")
     run = facts.get("name") or (None if scheduled else name)
     cause = "Look in its log for the cause."
-    if "oomkilled" in _text(issue.get("last_reason")):
+    last_reason = _text(issue.get("last_reason"))
+    out_of_memory = "oomkilled" in last_reason
+    if out_of_memory:
         cause = "It ran out of memory: raise the memory limit in its definition."
-    if facts.get("still_trying"):
+    message = str(issue.get("message") or "").strip()
+    problem = f"{'Scheduled job' if scheduled else 'Job'} {name} failed. {message}".strip()
+    # Whether it can be run again, as agents from 1.20.0 say. A copy of a job has the same memory limit and start command,
+    # so it would fail the same way; a CronJob's new run uses its definition as it is now.
+    rerun = facts.get("rerun")
+    if rerun == "ok" and _safe_names(name, ns) and (scheduled or not (out_of_memory or any(e in last_reason for e in _START_ERRORS))):
+        return _rerun_plan(problem, name, ns, scheduled=scheduled, out_of_memory=out_of_memory)
+    if rerun == "running":
+        fix = "It is running again now. This closes by itself when that run works."
+    elif rerun == "argo_hook":
+        fix = f"{cause} It belongs to an Argo CD sync: once the cause is fixed, sync the app again."
+    elif rerun == "controlled":
+        fix = f"{cause} Another program in the cluster (an operator or a workflow) manages it: once the cause is fixed, run it again there."
+    elif facts.get("still_trying"):
         fix = f"{cause} Kubernetes tries it again by itself until it reaches the job's limit."
     elif scheduled:
         fix = f"{cause} It runs again at its next scheduled time, and this closes when a run succeeds."
@@ -495,8 +513,22 @@ def _job_plan(issue: dict, name: str, ns: str, *, scheduled: bool) -> dict[str, 
         command = f"{command} -n {ns}"
         if _safe_names(run):
             command = f"kubectl logs job/{run} -n {ns}" if issue.get("log_tail") else f"kubectl describe job {run} -n {ns}"
-    message = str(issue.get("message") or "").strip()
-    return _plan(JOB_FAILED, f"{'Scheduled job' if scheduled else 'Job'} {name} failed. {message}".strip(), fix, command)
+    return _plan(JOB_FAILED, problem, fix, command)
+
+
+def _rerun_plan(problem: str, name: str, ns: str, *, scheduled: bool, out_of_memory: bool) -> dict[str, Any]:
+    if scheduled:
+        first = "Raise the memory limit in its definition first: it ran out of memory." if out_of_memory else "Fix the cause first: its log shows it."
+        fix = f"Run it once now, without waiting for its next scheduled time. {first} All of it runs from the start, so it must be safe to run twice."
+        command = f"kubectl create job <new name> --from=cronjob/{name} -n {ns}"
+    else:
+        fix = (
+            "Run it again, as a copy that starts from the beginning. That helps when the cause was outside the job, such as a service "
+            "that was down: its log shows it. If the job itself is wrong, change its definition and create it again instead. It must "
+            "be safe to run twice."
+        )
+        command = f"kubectl create -n {ns} -f <a copy of job {name} with a new name>"
+    return _plan(JOB_FAILED, problem, fix, command, "rerun_job", needs_approval=True, may_not_help=True)
 
 
 def bigger_volume(size: Any) -> Optional[str]:
@@ -507,25 +539,38 @@ def bigger_volume(size: Any) -> Optional[str]:
     return f"{math.ceil(max(gib * 1.5, gib + 1))}Gi" if 0 < gib < 1024 * 1024 else None
 
 
+def grow_command(name: str, ns: str, size: str) -> str:
+    patch = json.dumps({"spec": {"resources": {"requests": {"storage": size}}}}, separators=(",", ":"))
+    return f"kubectl patch pvc {name} -n {ns} -p '{patch}'"
+
+
 def _volume_plan(issue: dict, name: str, ns: str) -> dict[str, Any]:
     facts = _facts(issue, "volume")
     storage_class = facts.get("storage_class")
     of_class = f"storage class '{storage_class}'" if _safe_names(storage_class) else "its storage class"
     size, bigger = facts.get("size"), bigger_volume(facts.get("size"))
+    action = None
     command = f"kubectl describe pvc {name} -n {ns}" if _safe_names(name, ns) else "kubectl get pvc -A"
     if facts.get("shared") is True:
         fix = (
             "Free space on the disk behind it, or move the data to a volume of its own. Making the claim bigger doesn't add space, "
             "because the disk is shared."
         )
-    elif facts.get("expandable") is True and bigger:
+    elif facts.get("growing_to"):
         fix = (
-            f"Make it bigger, for example from {size} to {bigger} ({of_class} allows it), or free space in it. A volume can't be made "
-            "smaller again. If a Helm chart or a Git repository sets its size, change it there too."
+            f"It is being made bigger already, from {size} to {facts['growing_to']}. Some storage finishes that only when the pod that "
+            "uses it starts again; the command shows what it waits for."
+        )
+    elif facts.get("expandable") is True and bigger:
+        # Agents from 1.20.0 can do it.
+        action = "grow_volume" if facts.get("can_grow") is True and _safe_names(name, ns) else None
+        by = f"from {size} to {bigger}" if action else f"for example from {size} to {bigger}"
+        fix = (
+            f"Make it bigger, {by} ({of_class} allows it), or free space in it. A volume can't be made smaller again, and a bigger one "
+            "usually costs more. If a Helm chart or a Git repository sets its size, change it there too."
         )
         if _safe_names(name, ns):
-            patch = json.dumps({"spec": {"resources": {"requests": {"storage": bigger}}}}, separators=(",", ":"))
-            command = f"kubectl patch pvc {name} -n {ns} -p '{patch}'"
+            command = grow_command(name, ns, bigger)
     elif facts.get("expandable") is False:
         fix = f"Free space in it, or move the data to a bigger volume: {of_class} doesn't allow making volumes bigger."
     else:
@@ -533,6 +578,7 @@ def _volume_plan(issue: dict, name: str, ns: str) -> dict[str, Any]:
     message = str(issue.get("message") or "").strip()
     return _plan(
         VOLUME_FULL, f"Volume {name} is almost full. {message} When it is full, apps that write to it fail.".replace("  ", " "), fix, command,
+        action, needs_approval=action is not None, target_size=bigger if action else None,
     )
 
 
@@ -601,6 +647,8 @@ def classify_agent_result(
         )
     if status == "COMPLETED" and verified:
         return "COMPLETED", None
+    if action_type in ("rerun_job", "grow_volume"):
+        return "UNVERIFIED", "The fix ran, but the agent couldn't confirm that it worked."
     return "UNVERIFIED", "The fix ran, but the agent couldn't confirm the workload recovered."
 
 
