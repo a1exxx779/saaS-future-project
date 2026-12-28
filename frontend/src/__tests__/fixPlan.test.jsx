@@ -109,6 +109,17 @@ describe('self-heal button follows the backend plan', () => {
     expect(describeAction(action)).toBe(past);
   });
 
+  it('asks before it lowers a request, with what it is lowered to', () => {
+    const handleSelfHeal = vi.fn();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const lower = plan({ kind: 'unschedulable', action: 'lower_requests', needs_approval: true, fix: "Lower what container 'app' of big asks for to 100m CPU." });
+    render(<ClusterIssuesTab {...tabProps} handleSelfHeal={handleSelfHeal} cluster={{ cluster_id: 'c1', issues: [issue(lower, { pod_name: 'big-1' })] }} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Lower the Request (asks first)' }));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('to 100m CPU'));
+    expect(handleSelfHeal).toHaveBeenCalledWith('big-1', 'prod', 'lower_requests');
+    expect(describeAction('lower_requests')).toBe('Lower a CPU or memory request');
+  });
+
   it('picks the first issue that has an automatic fix and never guesses without a plan', () => {
     const fixable = issue(plan());
     expect(firstFixableIssue([issue(PENDING_PLAN), fixable])).toBe(fixable);

@@ -228,6 +228,9 @@ class PodIssue(BaseModel):
     # the job, the CronJob or the storage claim, and one of these says more about it.
     job: Optional[dict] = None
     volume: Optional[dict] = None
+    # For a waiting pod that asks for more CPU or memory than any node has (agent 1.21.0+): how much, how much the largest
+    # node gives, and what its container used and needs.
+    requests: Optional[dict] = None
     ai_provider: Optional[str] = None
     # What the AI looked up before this diagnosis (app.services.ai_investigation); None when it didn't.
     ai_checks: Optional[list[str]] = None

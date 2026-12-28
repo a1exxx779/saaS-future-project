@@ -32,7 +32,7 @@ from app.services.runbooks import runbook_view
 from app.services.secret_masking import mask_text
 from app.services.workload_owner import owner_of
 
-_VALID_POLICY_ACTIONS = ("restart", "scale_memory", "rollback", "delete", "clear_finalizers", "coredns_reload", "rerun_job", "grow_volume")
+_VALID_POLICY_ACTIONS = ("restart", "scale_memory", "rollback", "delete", "clear_finalizers", "coredns_reload", "rerun_job", "grow_volume", "lower_requests")
 
 
 def _safe_json_list(raw: Any, default: list[str]) -> list[str]:

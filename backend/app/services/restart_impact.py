@@ -21,7 +21,7 @@ ALREADY_DOWN = "already_down"
 UNKNOWN = "unknown"
 
 # Actions that replace the pods of a Deployment ("delete" replaces one pod); clear_finalizers replaces nothing.
-_ROLLING_ACTIONS = frozenset({"restart", "scale_memory", "rollback", "coredns_reload"})
+_ROLLING_ACTIONS = frozenset({"restart", "scale_memory", "lower_requests", "rollback", "coredns_reload"})
 _POD_REPLACING_ACTIONS = _ROLLING_ACTIONS | {"delete"}
 
 

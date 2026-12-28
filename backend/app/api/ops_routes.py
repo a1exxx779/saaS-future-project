@@ -36,7 +36,7 @@ from app.services.gitops_service import (
     validate_gitops_repo_url as _validate_gitops_repo_url,
 )
 from app.services.incident_list import IncidentFilters, incident_filters, list_org_incidents, summarize_org_incidents
-from app.services.remediation_policy import get_cluster_policy
+from app.services.remediation_policy import DEFAULT_ALLOWED_ACTIONS, get_cluster_policy
 from app.services.remediation_preview import request_dry_run_service
 from app.services.remediation_service import (
     approve_remediation_action_service,
@@ -90,7 +90,7 @@ class K8sEventWebhookPayload(BaseModel):
 
 class RemediationPolicyUpdate(BaseModel):
     mode: str = "auto"  # auto | approve | off
-    allowed_actions: list[str] = ["restart", "scale_memory", "rollback", "delete", "clear_finalizers", "coredns_reload"]
+    allowed_actions: list[str] = list(DEFAULT_ALLOWED_ACTIONS)
     allowed_namespaces: list[str] = ["*"]
     max_actions_per_hour: int = 6
 

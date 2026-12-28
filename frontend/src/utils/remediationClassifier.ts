@@ -7,7 +7,8 @@ export type RemediationActionType =
   | 'clear_finalizers'
   | 'coredns_reload'
   | 'rerun_job'
-  | 'grow_volume';
+  | 'grow_volume'
+  | 'lower_requests';
 
 export interface RemediationClassification {
   /** Action sent to /self-heal, or null when no automatic fix would help (the button is disabled). */
@@ -43,6 +44,10 @@ const STYLES: Record<RemediationActionType, { label: string; tag: string }> = {
   grow_volume: {
     label: 'Make the Volume Bigger',
     tag: 'Make bigger',
+  },
+  lower_requests: {
+    label: 'Lower the Request',
+    tag: 'Lower request',
   },
   restart: {
     label: 'Try a Restart',

@@ -59,6 +59,7 @@ _ADDED = [
     ),
     ("1.20.1", "Leaves a suspended CronJob alone: it isn't run again, and its last failure is reported for 7 days, not forever."),
     ("1.20.2", "Doesn't report a pod left over from a job that was just deleted as a failure of its own."),
+    ("1.21.0", "Can lower the CPU or memory request of an app that asks for more than any node has, to what the app really uses."),
 ]
 
 

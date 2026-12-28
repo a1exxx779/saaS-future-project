@@ -38,6 +38,7 @@ const ACTIONS: Record<string, string> = {
   coredns_reload: 'Restart CoreDNS',
   rerun_job: 'Run a job again',
   grow_volume: 'Make a volume bigger',
+  lower_requests: 'Lower a CPU or memory request',
   scale_replicas: 'Change the number of pods',
   runbook: 'Runbook',
 };

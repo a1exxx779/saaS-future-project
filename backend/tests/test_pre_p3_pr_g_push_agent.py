@@ -288,8 +288,8 @@ def test_parse_memory(raw, mib):
 
 
 def test_fetch_pod_metrics(kubectl):
-    kubectl.rules[:0] = [("top pods", _proc(0, "prod api-1 250m 128Mi\nbad-line\n"))]
-    assert pa.fetch_pod_metrics() == {("prod", "api-1"): (0.25, 128.0)}
+    kubectl.rules[:0] = [("top pods", _proc(0, "prod api-1 app 250m 128Mi\nprod api-1 proxy 10m 32Mi\nbad-line\n"))]
+    assert pa.fetch_pod_metrics() == {("prod", "api-1"): {"app": (0.25, 128.0), "proxy": (0.01, 32.0)}}
     kubectl.rules[:] = [("top pods", OSError("metrics-server missing"))]
     assert pa.fetch_pod_metrics() == {}
 

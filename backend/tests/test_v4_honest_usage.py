@@ -138,7 +138,7 @@ def _agent_telemetry(monkeypatch, pod_metrics):
 
 
 def test_the_agent_reports_measured_usage(monkeypatch):
-    tel = _agent_telemetry(monkeypatch, {("shop", "api-1"): (0.12, 256.0), ("shop", "job-1"): (0.03, 100.0)})
+    tel = _agent_telemetry(monkeypatch, {("shop", "api-1"): {"app": (0.12, 256.0)}, ("shop", "job-1"): {"app": (0.03, 100.0)}})
     shop = next(ns for ns in tel["namespaces"] if ns["namespace"] == "shop")
     assert (shop["cpu_request_cores"], shop["memory_request_mb"], shop["pods_without_requests"]) == (0.5, 512.0, 1)
     assert (shop["cpu_usage_cores"], shop["memory_usage_mb"]) == (0.15, 356.0)
@@ -153,7 +153,7 @@ def test_without_metrics_server_the_agent_reports_usage_as_unknown(monkeypatch):
     assert (shop["cpu_usage_cores"], shop["memory_usage_mb"]) == (None, None)
     assert (shop["cpu_request_cores"], shop["memory_request_mb"]) == (0.5, 512.0)
     assert all(w["memory_pct"] is None and not w["isWarning"] for w in tel["workloads"])
-    assert tel["agent_version"] == "1.20.2"
+    assert tel["agent_version"] == "1.21.0"
 
 
 # --- Pushes from older agents ------------------------------------------------------------------------------------
