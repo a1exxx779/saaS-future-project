@@ -28,7 +28,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
-AGENT_VERSION = "1.20.1"
+AGENT_VERSION = "1.20.2"
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("zelqora-agent")
@@ -823,6 +823,14 @@ def _pod_owner(metadata: dict) -> dict:
     return {"owner_kind": "", "owner_name": ""}
 
 
+def _of_a_job(metadata: dict) -> bool:
+    """Whether a pod belongs to a Kubernetes Job. Other programs have a kind of that name too (Volcano, for example)."""
+    return any(
+        ref.get("controller") and ref.get("kind") == "Job" and str(ref.get("apiVersion") or "batch/v1").startswith("batch/")
+        for ref in metadata.get("ownerReferences") or []
+    )
+
+
 def _last_termination(cs: dict) -> str | None:
     """Why a container last stopped, e.g. 'OOMKilled (exit code 137)': a CrashLoopBackOff hides it otherwise."""
     term = (cs.get("lastState") or {}).get("terminated") or {}
@@ -1544,7 +1552,6 @@ def collect_cluster_telemetry(cluster_name: str):
         for cm in (d.get("configmap_refs") or [])
     }
     jobs, cron_successes, jobs_not_checked = read_jobs()
-    known_jobs = {(j["namespace"], j["name"]) for j in jobs or []}
 
     for p in pods_list:
         metadata = p.get("metadata", {})
@@ -1584,9 +1591,10 @@ def collect_cluster_telemetry(cluster_name: str):
         if phase in ["Succeeded", "Completed"]:
             continue
         # A failed attempt of a job: what counts is whether the job fails (collect_job_issues). Its other attempts may
-        # work, and the pods of those that didn't stay in the cluster also when the job then succeeds.
-        of_known_job = owner["owner_kind"] == "Job" and (ns, owner["owner_name"]) in known_jobs
-        if phase == "Failed" and of_known_job:
+        # work, and the pods of those that didn't stay in the cluster also when the job then succeeds. The jobs are read after
+        # the pods: one that isn't among them was just deleted (a CronJob keeps only its last runs), and its pods go with it.
+        of_checked_job = jobs is not None and _of_a_job(metadata)
+        if phase == "Failed" and of_checked_job:
             continue
 
         # Every pod is checked; the cap below keeps the most severe findings.
@@ -1661,7 +1669,7 @@ def collect_cluster_telemetry(cluster_name: str):
             c_name = cs.get("name", "app")
             restarts = cs.get("restartCount", 0)
             state = cs.get("state", {})
-            if of_known_job and c_name not in _sidecars(p) and is_failed_attempt(cs):
+            if of_checked_job and c_name not in _sidecars(p) and is_failed_attempt(cs):
                 continue  # counted as an attempt of the job
 
             waiting = state.get("waiting")

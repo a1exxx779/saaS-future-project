@@ -58,6 +58,7 @@ _ADDED = [
         "Can run a failed job again and make a volume bigger, once somebody approved it. The Helm chart of this version adds the permissions for it.",
     ),
     ("1.20.1", "Leaves a suspended CronJob alone: it isn't run again, and its last failure is reported for 7 days, not forever."),
+    ("1.20.2", "Doesn't report a pod left over from a job that was just deleted as a failure of its own."),
 ]
 
 
