@@ -16,6 +16,7 @@ from app.services.audit import record_audit_event
 from app.services.org_admin_service import follow_changed_email
 from app.services.organizations import ensure_organization
 from app.services.plans import require_room_for_user
+from app.services.server_operator import is_operator_address
 
 
 def sign_in_sso_identity(
@@ -60,6 +61,9 @@ def sign_in_sso_identity(
     if user is None:
         user = db.query(UserDB).filter(UserDB.email == email).first()
 
+    if is_operator_address(email) or (user is not None and is_operator_address(user.email)):
+        # An organization's identity provider says who its people are. It must not decide who runs the server.
+        raise HTTPException(status_code=403, detail="This address can't use single sign-on here. Sign in with its password.")
     if user is not None:
         if user.org_id != org_id:
             raise HTTPException(

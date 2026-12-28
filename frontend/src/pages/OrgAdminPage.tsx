@@ -5,6 +5,8 @@ import InvitationsCard from '../components/InvitationsCard';
 import type { Invite } from '../components/InvitationsCard';
 import MembersCard from '../components/MembersCard';
 import type { Member } from '../components/MembersCard';
+import NewCustomersCard, { NEW_CUSTOMERS } from '../components/NewCustomersCard';
+import type { OrganizationInvite } from '../components/NewCustomersCard';
 import OidcSettingsCard from '../components/OidcSettingsCard';
 import OrganizationDataCard from '../components/OrganizationDataCard';
 import PagePanel, { LoadProblem } from '../components/PagePanel';
@@ -19,7 +21,7 @@ import '../styles/forms.css';
 import '../styles/settings.css';
 
 export interface OrgAdminPageProps {
-  user?: { id?: string; email?: string; role?: string; org_id?: string } | null;
+  user?: { id?: string; email?: string; role?: string; org_id?: string; can_invite_organizations?: boolean } | null;
   triggerToast?: TriggerToast;
   /** After an import, so the cluster list shows what came back. */
   onImported?: () => void;
@@ -36,13 +38,15 @@ export default function OrgAdminPage({ user = null, triggerToast, onImported, on
   const members = useAnswer<{ members?: Member[] }>(ask('/api/v1/org/members'));
   const invites = useAnswer<{ invites?: Invite[] }>(ask('/api/v1/org/invites'));
   const security = useAnswer<{ require_mfa?: boolean }>(ask('/api/v1/org/security'));
+  const runsServer = isAdmin && user?.can_invite_organizations === true;
+  const customers = useAnswer<{ invites?: OrganizationInvite[] }>(runsServer ? NEW_CUSTOMERS : null);
   const notify = useCallback<TriggerToast>((message, kind) => triggerToast?.(message, kind), [triggerToast]);
 
   // Not the forms further down: what is typed there and not saved yet would be lost.
   const [refreshing, setRefreshing] = useState(false);
   const refresh = async () => {
     setRefreshing(true);
-    await Promise.all([plan, members, invites, security].map((answer) => answer.reload()));
+    await Promise.all([plan, members, invites, security, ...(runsServer ? [customers] : [])].map((answer) => answer.reload()));
     setRefreshing(false);
   };
 
@@ -78,6 +82,7 @@ export default function OrgAdminPage({ user = null, triggerToast, onImported, on
         : plan.error && <PagePanel title="Your plan"><LoadProblem what="the plan" error={plan.error} onRetry={plan.reload} /></PagePanel>}
       <MembersCard userId={user?.id} members={members} onPlaces={plan.reload} security={security} triggerToast={triggerToast} />
       <div id="invite"><InvitationsCard invites={invites} onPlaces={plan.reload} emailRef={inviteEmail} triggerToast={triggerToast} /></div>
+      {runsServer && <NewCustomersCard invites={customers} triggerToast={triggerToast} />}
       <OidcSettingsCard orgId={orgId} triggerToast={triggerToast} />
       <SamlSettingsCard orgId={orgId} notify={notify} />
       <ScimSettingsCard notify={notify} />

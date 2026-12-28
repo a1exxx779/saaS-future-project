@@ -34,6 +34,8 @@ export interface UserResponse {
   org_id: string;
   role: UserRole;
   created_at?: string | null;
+  /** Runs this server, so may invite new customers. */
+  can_invite_organizations?: boolean;
 }
 
 export interface TokenResponse {

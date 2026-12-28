@@ -40,6 +40,7 @@ from app.services.org_admin_service import (
 )
 from app.services.plans import require_room_for_account, require_room_for_user
 from app.services.saml_service import get_org_saml_config_raw, saml_ready, sp_base_url
+from app.services.server_operator import is_operator_address
 
 USER_SCHEMA = "urn:ietf:params:scim:schemas:core:2.0:User"
 LIST_SCHEMA = "urn:ietf:params:scim:api:messages:2.0:ListResponse"
@@ -376,6 +377,8 @@ def _require_allowed_domain(configs: list[dict[str, Any]], email: str) -> None:
 
 
 def _require_free_email(db: Session, org_id: str, email: str) -> None:
+    if is_operator_address(email):  # an identity provider must not make somebody the server's operator
+        raise ScimError(409, "This userName can't be used here.", "uniqueness")
     owner = db.query(UserDB.org_id).filter(func.lower(UserDB.email) == email).first()
     if owner is not None:
         where = "in this organization" if owner[0] == org_id else "in a different organization"

@@ -45,6 +45,14 @@ Choose a mail provider that accepts port 2525, and add these on the service's **
 
 Only people you invite: `render.yaml` sets `SIGNUP_INVITE_ONLY` to `true`, because anybody can find the address. Set up [email](#email) first, then create an invite on the **Organization** page with the person's address. They open the link they get and choose a password. Your organization is on the Free plan, which has room for 3 users.
 
+That adds the person to **your** organization, where they see your clusters. For a new customer, who should get an organization of their own:
+
+1. Add `OPERATOR_EMAILS` on the service's **Environment** page, with the address you sign in with, and save. Render deploys again.
+2. Open the **Organization** page. **New customers** is now there: enter the person's address and a name for their organization.
+3. They open the link they get and choose a password. They are the admin of a new, empty organization on the Free plan. Neither of you sees the other's clusters or members.
+
+Somebody who already has an account in your organization has to be removed from it first: an account belongs to one organization.
+
 To let anybody sign up, each with an organization of their own, set it to `"false"` in `render.yaml`.
 
 ## Visitors' addresses

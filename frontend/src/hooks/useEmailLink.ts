@@ -9,7 +9,8 @@ const EMAIL_LINK_PATHS = [CONFIRM_EMAIL_PATH, INVITE_PATH, RESET_PASSWORD_PATH];
 
 export type EmailLink =
   | { kind: 'confirm'; token: string }
-  | { kind: 'invite'; token: string; email: string }
+  /** `newOrg`: the invite starts an organization of their own, instead of adding them to the sender's. */
+  | { kind: 'invite'; token: string; email: string; newOrg: boolean }
   | { kind: 'reset'; token: string };
 
 export function readEmailLink(pathname: string, hash: string): EmailLink | null {
@@ -18,7 +19,7 @@ export function readEmailLink(pathname: string, hash: string): EmailLink | null 
   if (!token) return null;
   if (pathname === CONFIRM_EMAIL_PATH) return { kind: 'confirm', token };
   if (pathname === RESET_PASSWORD_PATH) return { kind: 'reset', token };
-  if (pathname === INVITE_PATH) return { kind: 'invite', token, email: params.get('email') || '' };
+  if (pathname === INVITE_PATH) return { kind: 'invite', token, email: params.get('email') || '', newOrg: params.get('new_org') === '1' };
   return null;
 }
 

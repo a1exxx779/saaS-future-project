@@ -10,7 +10,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.time_utils import format_utc_iso
-from app.db.models import ClusterDB, OrgInviteDB, ScimTokenDB, UserDB
+from app.db.models import ClusterDB, NewOrgInviteDB, OrgInviteDB, ScimTokenDB, UserDB
 from app.services.audit import record_audit_event
 from app.services.plans import require_room_for_user
 
@@ -72,6 +72,11 @@ def revoke_open_invites_of(db: Session, member: UserDB) -> str:
         )
         .delete(synchronize_session=False)
     )
+    revoked += (
+        db.query(NewOrgInviteDB)
+        .filter(NewOrgInviteDB.used_at.is_(None), func.lower(NewOrgInviteDB.created_by) == member.email.lower())
+        .delete(synchronize_session=False)
+    )
     return f", open_invites_revoked={revoked}" if revoked else ""
 
 
@@ -81,6 +86,9 @@ def follow_changed_email(db: Session, org_id: str, old: str, new: str) -> None:
         db.query(model).filter(model.org_id == org_id, func.lower(model.created_by) == old.lower()).update(
             {"created_by": new}, synchronize_session=False
         )
+    db.query(NewOrgInviteDB).filter(func.lower(NewOrgInviteDB.created_by) == old.lower()).update(
+        {"created_by": new}, synchronize_session=False
+    )
 
 
 def delete_member(db: Session, member: UserDB) -> str:
