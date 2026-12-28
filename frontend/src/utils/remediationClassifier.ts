@@ -5,7 +5,9 @@ export type RemediationActionType =
   | 'scale_memory'
   | 'rollback'
   | 'clear_finalizers'
-  | 'coredns_reload';
+  | 'coredns_reload'
+  | 'rerun_job'
+  | 'grow_volume';
 
 export interface RemediationClassification {
   /** Action sent to /self-heal, or null when no automatic fix would help (the button is disabled). */
@@ -33,6 +35,14 @@ const STYLES: Record<RemediationActionType, { label: string; tag: string }> = {
   coredns_reload: {
     label: 'Restart CoreDNS',
     tag: 'Restart DNS',
+  },
+  rerun_job: {
+    label: 'Run the Job Again',
+    tag: 'Run again',
+  },
+  grow_volume: {
+    label: 'Make the Volume Bigger',
+    tag: 'Make bigger',
   },
   restart: {
     label: 'Try a Restart',
@@ -65,9 +75,10 @@ export function classifyRemediationAction(
     };
   }
   const style = STYLES[action];
+  const asks = HELD_FOR_APPROVAL.has(action) ? 'needs approval' : 'asks first';
   return {
     ...style,
-    label: plan.needs_approval ? `${style.label} (asks first)` : style.label,
+    label: plan.needs_approval ? `${style.label} (${asks})` : style.label,
     action,
     automatic: true,
     description: plan.fix,
@@ -80,8 +91,11 @@ export function firstFixableIssue<T extends Partial<PodIssue>>(issues?: T[] | nu
   return (issues || []).find((i) => i?.fix_plan?.automatic) || null;
 }
 
+/** Fixes the server always holds for approval, whoever starts them: the question is asked there, with what they'd do. */
+const HELD_FOR_APPROVAL = new Set(['rerun_job', 'grow_volume']);
+
 /** Asks the user before actions whose plan says a person should confirm them. Returns false to cancel. */
 export function confirmPlannedFix(plan?: FixPlan | null): boolean {
-  if (!plan?.needs_approval || typeof window === 'undefined' || typeof window.confirm !== 'function') return true;
+  if (!plan?.needs_approval || HELD_FOR_APPROVAL.has(plan.action || '') || typeof window === 'undefined' || typeof window.confirm !== 'function') return true;
   return window.confirm(`${plan.problem}\n\n${plan.fix}\n\nRun this fix now?`);
 }

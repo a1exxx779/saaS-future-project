@@ -163,6 +163,8 @@ export interface FixPlan {
   may_not_help: boolean;
   /** The revision a rollback goes back to, chosen by the server (agent 1.16.0+). */
   rollback_to?: string | null;
+  /** The size a volume is made bigger to, for example "15Gi" (agent 1.20.0+). */
+  target_size?: string | null;
 }
 
 /** Expected effect of restarting a workload on its users (backend/app/services/restart_impact.py). */

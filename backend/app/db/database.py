@@ -182,6 +182,9 @@ def init_db():
         if "rollback_to" not in {c["name"] for c in inspector.get_columns("remediation_actions")}:  # migration 032
             with engine.begin() as conn:
                 conn.execute(text("ALTER TABLE remediation_actions ADD COLUMN rollback_to VARCHAR"))
+        if "target_size" not in {c["name"] for c in inspector.get_columns("remediation_actions")}:  # migration 034
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE remediation_actions ADD COLUMN target_size VARCHAR"))
     if inspector.has_table("incident_memories"):
         mem_cols = {c["name"] for c in inspector.get_columns("incident_memories")}
         if "org_id" not in mem_cols:

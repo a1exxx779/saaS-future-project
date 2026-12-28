@@ -162,6 +162,8 @@ class RemediationActionDB(Base):
     target_revision = Column(String, nullable=True)
     # The Deployment revision a rollback goes back to (agent 1.16.0+, app.services.version_history). Migration 032.
     rollback_to = Column(String, nullable=True)
+    # The size a volume is made ("15Gi"; agent 1.20.0+): what the approver saw, and signed. Migration 034.
+    target_size = Column(String, nullable=True)
     # Server-side dry run of a fix waiting for approval (v4 item 19): REQUESTED, SENT (to the agent), PASSED or FAILED;
     # the agent's report is kept as JSON. Migration 021.
     dry_run_status = Column(String, nullable=True)

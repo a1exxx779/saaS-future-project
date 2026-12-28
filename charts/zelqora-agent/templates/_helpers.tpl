@@ -66,4 +66,12 @@ The write verbs remediation needs. Every kubectl verb the agent's remediation ex
 - apiGroups: ["apps"]
   resources: ["replicasets"]
   verbs: ["patch", "update"]
+# Remediation: run a failed job again, as a new job. Like changing a workload above, this decides what runs in the namespace
+- apiGroups: ["batch"]
+  resources: ["jobs"]
+  verbs: ["create"]
+# Remediation: make an almost full volume bigger
+- apiGroups: [""]
+  resources: ["persistentvolumeclaims"]
+  verbs: ["patch"]
 {{- end }}

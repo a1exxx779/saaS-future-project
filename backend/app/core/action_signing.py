@@ -140,6 +140,8 @@ def action_message(action: dict[str, Any], token_hash: str, prefix: bytes = MESS
     # Only when set, so agents before 1.16.0 still accept every other fix.
     if action.get("rollback_to"):
         body["rollback_to"] = str(action["rollback_to"])
+    if action.get("target_size"):  # agents from 1.20.0
+        body["target_size"] = str(action["target_size"])
     if prefix in _RUNBOOK_PREFIXES:
         body["steps"] = list(action.get("runbook_steps") or [])
     return prefix + json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")

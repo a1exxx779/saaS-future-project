@@ -34,7 +34,7 @@ interface Draft {
 
 const MODES = [
   { value: 'approve', label: 'Ask first', note: 'Every fix waits until somebody approves it, also one a person started.' },
-  { value: 'auto', label: 'Run without asking', note: 'Fixes run at once. Clearing finalizers and runbooks that ZELQORA proposes still wait.' },
+  { value: 'auto', label: 'Run without asking', note: 'Fixes run at once. Running a job again and making a volume bigger always wait, and so do clearing finalizers and runbooks that ZELQORA proposes.' },
   { value: 'off', label: 'No fixes', note: 'ZELQORA changes nothing on this cluster.' },
 ];
 
@@ -44,6 +44,8 @@ const ACTIONS = [
   { value: 'rollback', note: 'When a new version made the workload fail.' },
   { value: 'delete', note: 'Its workload starts a new one.' },
   { value: 'clear_finalizers', note: 'For a pod that hangs while it is being deleted.' },
+  { value: 'rerun_job', note: 'For a job that failed. Always waits for approval: some jobs must not run twice.' },
+  { value: 'grow_volume', note: 'For a volume that is almost full. Always waits for approval: it can’t be made smaller again.' },
   { value: 'coredns_reload', note: 'Affects name lookups in the whole cluster. Off by default.' },
   { value: 'scale_replicas', note: 'Only as a step of a runbook. Off by default.' },
 ];
@@ -178,7 +180,7 @@ export default function FixRules({ clusters, user, triggerToast }: FixRulesProps
             <>
               <p className="zq-section-note">
                 {policy.configured === false
-                  ? 'No rules were saved for this cluster yet. Until then, a fix a person starts runs directly and one ZELQORA proposes waits for approval. Below is what ZELQORA suggests.'
+                  ? 'No rules were saved for this cluster yet. Until then, a fix a person starts runs directly, except running a job again and making a volume bigger, and one ZELQORA proposes waits for approval. Below is what ZELQORA suggests.'
                   : policy.updated_at ? `Last changed ${formatTime(policy.updated_at)}.` : ''}
               </p>
 

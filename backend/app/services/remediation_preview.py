@@ -33,7 +33,7 @@ from app.db.models import ClusterDB, RemediationActionDB, UserDB
 from app.services.agent_versions import MIN_DRY_RUN_VERSION, MIN_ROLLBACK_TO_VERSION, MIN_RUNBOOK_VERSION, version_at_least
 from app.services.audit import record_audit_event
 from app.services.direct_collection import is_direct_cluster
-from app.services.remediation_policy import normalize_action_name
+from app.services.remediation_policy import ALWAYS_APPROVED_ACTIONS, normalize_action_name
 from app.services.restart_impact import assess_restart_impact, find_deployment
 from app.services.workload_owner import owner_of, workload_of
 
@@ -120,7 +120,7 @@ def dry_run_view(act: RemediationActionDB, cluster: Optional[ClusterDB], now: Op
     return view
 
 
-def _change_text(action: str, workload: str, namespace: str, pod: str, act: RemediationActionDB, revision: Optional[str]) -> str:
+def _change_text(action: str, workload: str, namespace: str, pod: str, act: RemediationActionDB, revision: Optional[str], was: str = "") -> str:
     if action == "restart":
         return f"Restarts every pod of {workload} in {namespace}: each is replaced by a new copy of the same version."
     if action == "scale_memory":
@@ -143,6 +143,12 @@ def _change_text(action: str, workload: str, namespace: str, pod: str, act: Reme
         )
     if action == "coredns_reload":
         return "Restarts CoreDNS, the cluster's DNS: lookups from every namespace can slow down while it restarts."
+    if action == "rerun_job":
+        if act.owner_kind == "CronJob":
+            return f"Runs scheduled job {pod} in {namespace} once now, from the start, as it is defined now. Its schedule stays as it is."
+        return f"Starts a copy of job {pod} in {namespace}, which does everything the job does, from the start. The failed job stays with its log."
+    if action == "grow_volume":
+        return f"Makes volume {pod} in {namespace} bigger{was}, to {act.target_size}. Its data stays."
     if action == "runbook":
         from app.services.runbooks import parse_steps, steps_summary
 
@@ -177,6 +183,16 @@ def _runbook_view(act: RemediationActionDB) -> dict[str, Any]:
     }
 
 
+def _volume_now(cluster: Optional[ClusterDB], namespace: str, name: str) -> str:
+    """", from 10Gi (95% full)" for a volume in the cluster's last report, else ""."""
+    issues = _telemetry(cluster).get("issues")
+    for issue in issues if isinstance(issues, list) else []:
+        if isinstance(issue, dict) and issue.get("status") == "VolumeAlmostFull" and (issue.get("namespace") or "default", issue.get("pod_name")) == (namespace, name):
+            facts = issue.get("volume") if isinstance(issue.get("volume"), dict) else {}
+            return f", from {facts['size']} ({facts.get('percent')}% full)" if facts.get("size") else ""
+    return ""
+
+
 def build_preview(act: RemediationActionDB, cluster: Optional[ClusterDB], now: Optional[datetime] = None) -> dict[str, Any]:
     """What `act` would change and who would notice, from the cluster's last report (nothing asked of the agent)."""
     now = now or datetime.now(timezone.utc)
@@ -206,7 +222,7 @@ def build_preview(act: RemediationActionDB, cluster: Optional[ClusterDB], now: O
             pods_replaced = 1 if "delete_pod" in step_types else 0
     elif action == "delete":
         pods_replaced = 1
-    elif action == "clear_finalizers":
+    elif action == "clear_finalizers" or action in ALWAYS_APPROVED_ACTIONS:
         pods_replaced = 0
     else:
         pods_replaced = replicas if isinstance(replicas, int) else None
@@ -219,7 +235,7 @@ def build_preview(act: RemediationActionDB, cluster: Optional[ClusterDB], now: O
         "action": action,
         "workload": workload,
         "namespace": target_ns,
-        "change": _change_text(action, workload, target_ns, pod, act, revision),
+        "change": _change_text(action, workload, target_ns, pod, act, revision, _volume_now(cluster, namespace, pod) if action == "grow_volume" else ""),
         "pods_replaced": pods_replaced,
         "replicas": replicas,
         "ready_replicas": (dep or {}).get("ready_replicas"),
@@ -350,6 +366,18 @@ def build_rollback_plan(
             "Not undone automatically: if the new CoreDNS pods aren't ready in time, the fix is reported as failed. "
             "Check deployment/coredns in kube-system."
         )
+    elif action == "rerun_job":
+        watch = (
+            "The agent waits up to 5 minutes for the new run to end. If it takes longer, the fix shows as not confirmed, and the "
+            "incident closes by itself when the run works."
+        )
+        on_failure = "If the new run fails too, the fix is reported as failed with how it ended, and the incident stays open. It isn't run again by itself."
+    elif action == "grow_volume":
+        watch = (
+            "The agent waits up to 5 minutes until the volume has its new size and its node measured that it has room again. If that "
+            "takes longer, the fix shows as not confirmed, and the incident closes by itself when it has."
+        )
+        on_failure = "If the storage refuses the new size, the volume stays as it is, the fix is reported as failed and the incident stays open."
     else:
         on_failure = "Unknown action: the agent changes nothing and reports the fix as failed."
 
@@ -388,6 +416,18 @@ def build_rollback_plan(
             f"Can't be undone: pod {pod} is deleted without the cleanup its finalizers waited for. Check by hand what "
             "they guarded, for example a volume still attached to a node or a resource outside the cluster."
         )
+    elif action == "rerun_job":
+        reversible = "no"
+        undo = "Can't be undone: what the job does twice, such as sending e-mails or changing data, stays done. A run that is still going on can be stopped by deleting its job."
+        if act.owner_kind == "CronJob":
+            caveats.append("If its schedule starts it while this run goes on, both run at the same time.")
+        else:
+            caveats.append("The copy has the same settings as the failed job. If those are wrong, it fails the same way.")
+    elif action == "grow_volume":
+        reversible = "no"
+        undo = "Can't be undone: a volume can't be made smaller again. A bigger one usually costs more from now on."
+        caveats.append("If a Helm chart or a Git repository sets its size, change it there too.")
+        caveats.append("Some storage finishes only after the pod that uses the volume starts again.")
     else:
         reversible = "no"
         undo = "Nothing is known about undoing this action."
@@ -556,6 +596,8 @@ def dry_run_tasks(db: Session, cluster_id: str, token_hash: str, agent_version: 
         }
         if act.rollback_to:
             task["rollback_to"] = act.rollback_to
+        if act.target_size:
+            task["target_size"] = act.target_size
         if act.action_type == "runbook":
             from app.services.runbooks import parse_steps
 

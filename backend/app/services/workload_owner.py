@@ -19,6 +19,8 @@ from app.db.models import ClusterDB
 Owner = tuple[str, str]
 # The workloads a fix can change.
 FIXABLE_KINDS = frozenset({"Deployment", "StatefulSet", "DaemonSet"})
+# Reported under their own name, not as a pod of theirs: failed jobs and almost full volumes (agent 1.19.0+).
+_THINGS = frozenset({"Job", "CronJob", "PersistentVolumeClaim"})
 _MAX_LENGTH = 253  # the longest name Kubernetes accepts
 
 
@@ -63,12 +65,20 @@ def reported_owner(cluster: Optional[ClusterDB], namespace: Optional[str], pod_n
     return None
 
 
+def _is_the_thing(name: str, owner: Optional[Owner]) -> bool:
+    """Whether `name` is the job or volume itself, not a pod of it."""
+    return owner is not None and owner[0] in _THINGS and owner[1] == name
+
+
 def same_workload(
     pod_a: Optional[str], pod_b: Optional[str], owner_a: Optional[Owner] = None, owner_b: Optional[Owner] = None
 ) -> bool:
     """True for the same pod, or two pods of the same workload in one namespace (a fix replaces every pod of it)."""
     if not pod_a or not pod_b:
         return False
+    if _is_the_thing(pod_a, owner_a) or _is_the_thing(pod_b, owner_b):
+        # By the whole name: the volumes data-db-0 and data-db-1 are two.
+        return pod_a == pod_b and (owner_a is None or owner_b is None or owner_a == owner_b)
     if pod_a == pod_b:
         return True
     if owner_a is not None and owner_b is not None:

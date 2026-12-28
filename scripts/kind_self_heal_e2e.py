@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Self-heal against real broken workloads in a KinD cluster (roadmap items 23, 24, 19 and 20).
+"""Self-heal against real broken workloads in a KinD cluster (roadmap items 23, 24, 19 and 20, v5 item 27).
 
 For each workload this checks the whole path a user sees: the agent reports the error, the server proposes the fix
 that matches it, the agent applies that fix to the right object, and the reported outcome is what really happened.
@@ -136,12 +136,15 @@ spec:
           readinessProbe: {{exec: {{command: ["cat", "/tmp/ready"]}}, periodSeconds: 2}}
 """
 
-def job(name: str, script: str, retries: int, schedule: str = "", volume: str = "", restart: str = "Never") -> str:
-    """A Job, or with a `schedule` a CronJob, that runs `script`. `volume` is a directory of the node, mounted at /data."""
+def job(name: str, script: str, retries: int, schedule: str = "", volume: str = "", restart: str = "Never", settings: str = "") -> str:
+    """A Job, or with a `schedule` a CronJob, that runs `script`. `volume` is a directory of the node, mounted at /data;
+    `settings` a ConfigMap that may be missing, as environment variables."""
     pod = {"restartPolicy": restart, "containers": [{"name": "work", "image": "busybox:1.36", "command": ["sh", "-c", script]}]}
     if volume:
         pod["volumes"] = [{"name": "data", "hostPath": {"path": volume, "type": "DirectoryOrCreate"}}]
         pod["containers"][0]["volumeMounts"] = [{"name": "data", "mountPath": "/data"}]
+    if settings:
+        pod["containers"][0]["envFrom"] = [{"configMapRef": {"name": settings, "optional": True}}]
     spec = {"backoffLimit": retries, "template": {"spec": pod}}
     meta = {"name": name, "namespace": NS}
     if schedule:
@@ -150,16 +153,20 @@ def job(name: str, script: str, retries: int, schedule: str = "", volume: str = 
 
 
 JOBS = (
-    job("broken-job", "echo 'migration failed: no such table: orders'; exit 3", retries=1),
+    # Fails until somebody creates the table, here a ConfigMap; run again after that, it works.
+    job("broken-job", '[ -n "$TABLE" ] && echo migrated && exit 0; echo "migration failed: no such table: orders"; exit 3', retries=1, settings="orders-table"),
     # Fails once, then works: Kubernetes' own second attempt is the fix, so nobody should hear of it.
     job("retried-job", "[ -e /data/tried ] && exit 0; touch /data/tried; exit 1", retries=3, volume="/tmp/zq-retried-job"),
     # The same, but Kubernetes starts it again in the same pod.
     job("restarted-job", "[ -e /data/tried ] && exit 0; touch /data/tried; exit 1", retries=3, volume="/tmp/zq-restarted-job", restart="OnFailure"),
     job("broken-cron", "echo 'backup target is not reachable'; exit 1", retries=0, schedule="* * * * *"),
+    # Its next run by itself is a year away. deploy() runs it once by hand.
+    job("yearly-cron", "echo 'report server is not reachable'; exit 1", retries=0, schedule="0 0 1 1 *"),
 )
 
 # A real volume of 64 MiB: a disk of its own on the node (deploy() makes it), as kind's default storage doesn't report how
-# full it is. The app fills 60 MiB of it.
+# full it is. The app fills 60 MiB of it. The storage class allows bigger volumes, but nothing in kind makes them bigger:
+# grow_small_disk() does what a cloud's storage driver would.
 SMALL_DISK = "/mnt/zq-small-disk"
 
 
@@ -170,6 +177,7 @@ kind: StorageClass
 metadata: {{name: zq-small-disk}}
 provisioner: kubernetes.io/no-provisioner
 volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: true
 ---
 apiVersion: v1
 kind: PersistentVolume
@@ -269,6 +277,7 @@ def deploy() -> None:
                    check=True, timeout=60)
     for manifest in (OOM_APP, CRASHER, SLOWFAIL, OOM_STS, LONELY, *JOBS, full_volume(node)):
         kubectl("apply", "-f", "-", stdin=manifest)
+    kubectl("create", "job", "yearly-by-hand", "--from=cronjob/yearly-cron", "-n", NS)
 
 
 def wait_for_plans(api: Api, expected: dict[str, str], timeout: int = 480) -> dict[str, dict]:
@@ -519,21 +528,25 @@ def check_versions_that_never_start(api: Api, expect, good: dict[str, str]) -> N
 
 def check_failed_jobs_and_full_volume(api: Api, expect) -> None:
     """v5 item 27: a job Kubernetes gave up on, a CronJob whose runs fail and a volume that is almost full are reported with
-    their cause, once each; a job whose second attempt works never is. Each incident closes when the problem is over."""
+    their cause, once each; a job whose second attempt works never is. Running it again and a bigger volume wait for approval
+    and then really happen. Each incident closes when the problem is over."""
     def incidents(name: str) -> list[dict]:
         rows = api.call("GET", "/incidents", cluster_id=api.cluster_id, namespace=NS, limit="200")
         return [i for i in rows if (i.get("pod_name") or "").startswith(name)]
 
-    issues = wait_for_plans(api, {"broken-job": "job_failed", "broken-cron": "job_failed", "full-data": "volume_full"}, timeout=180)
-    for name, status, words in (
-        ("broken-job", "JobFailed", "exit code 3"), ("broken-cron", "CronJobFailed", "exit code 1"), ("full-data", "VolumeAlmostFull", "% full"),
+    issues = wait_for_plans(api, {"broken-job": "job_failed", "broken-cron": "job_failed", "yearly-cron": "job_failed", "full-data": "volume_full"}, timeout=180)
+    for name, status, words, action in (
+        ("broken-job", "JobFailed", "exit code 3", "rerun_job"), ("yearly-cron", "CronJobFailed", "exit code 1", "rerun_job"),
+        ("broken-cron", "CronJobFailed", "exit code 1", None),  # it runs every minute anyway
+        ("full-data", "VolumeAlmostFull", "% full", "grow_volume"),
     ):
         issue = issues[name]
         plan = issue["fix_plan"]
         print(f"{name}: {issue['status']} :: {plan['problem']} :: {plan['fix']} :: {plan['command']}", flush=True)
         expect(issue["pod_name"] == name and issue["status"] == status, f"{name} is reported by its own name (is {issue['pod_name']}, {issue['status']})")
         expect(words in issue["message"], f"{name}: the cause is named (is {issue['message']})")
-        expect(plan["action"] is None, f"{name}: nothing is done by itself (is {plan['action']})")
+        expect(plan["action"] == action, f"{name}: the fix offered is {action} (is {plan['action']})")
+        expect(action is None or plan.get("needs_approval") is True, f"{name}: the plan says that it waits for approval")
     expect("no such table: orders" in (issues["broken-job"].get("log_tail") or ""), "the failed job's log is shown")
     expect("disk-app-" in issues["full-data"]["message"], "the pod that uses the full volume is named")
     percent = (issues["full-data"].get("volume") or {}).get("percent") or 0
@@ -547,16 +560,80 @@ def check_failed_jobs_and_full_volume(api: Api, expect) -> None:
     runs = kubectl("get", "events", "-n", NS, "--field-selector", "involvedObject.name=broken-cron,reason=SuccessfulCreate", "-o", "name").split()
     expect(len(runs) >= 2 and len(incidents("broken-cron")) == 1, f"a CronJob has one incident for all its {len(runs)} failed runs (has {len(incidents('broken-cron'))})")
 
-    kubectl("delete", "job", "broken-job", "-n", NS)
-    kubectl("exec", "-n", NS, "deployment/disk-app", "--", "rm", "/data/fill")
-    deadline = time.time() + 240  # the kubelet measures its volumes about once a minute
+    run_again_and_grow(api, expect, issues)
+    kubectl("delete", "cronjob", "broken-cron", "-n", NS)
+    deadline = time.time() + 120
     states: dict[str, list] = {}
+    closed = ("broken-job", "full-data", "broken-cron")
     while time.time() < deadline:
-        states = {name: [i["status"] for i in incidents(name)] for name in ("broken-job", "full-data")}
-        if all(found == ["RESOLVED"] for found in states.values()):
+        states = {name: [i["status"] for i in incidents(name)] for name in (*closed, "yearly-cron")}
+        if all(states[name] == ["RESOLVED"] for name in closed):
             break
         time.sleep(5)
-    expect(all(found == ["RESOLVED"] for found in states.values()), f"the incidents close when the job is deleted and the volume has room again (are {states})")
+    expect(all(states[name] == ["RESOLVED"] for name in closed),
+           f"the incidents close when the job worked, the volume has room again and the CronJob is deleted (are {states})")
+    expect(states["yearly-cron"] == ["ACTIVE"], f"a run that failed again is still the same open incident (is {states['yearly-cron']})")
+
+
+def jobs_now() -> set[str]:
+    return set(kubectl("get", "jobs", "-n", NS, "-o", "jsonpath={.items[*].metadata.name}").split())
+
+
+def grow_small_disk(size: str) -> None:
+    """What a cloud's storage driver does when a claim asks for more: a bigger disk, and its new size on the volume and the claim."""
+    node = kubectl("get", "nodes", "-o", "jsonpath={.items[0].metadata.name}")
+    subprocess.run(["docker", "exec", node, "mount", "-o", f"remount,size={size[:-1].lower()}", SMALL_DISK], check=True, timeout=60)
+    kubectl("patch", "pv", "zq-small-disk", "--type=merge", "-p", json.dumps({"spec": {"capacity": {"storage": size}}}))
+    kubectl("patch", "pvc", "full-data", "-n", NS, "--subresource=status", "--type=merge",
+            "-p", json.dumps({"status": {"capacity": {"storage": size}}}))
+
+
+def run_again_and_grow(api: Api, expect, issues: dict[str, dict]) -> None:
+    """The two fixes that can't be undone: nothing happens before somebody approves, then exactly one thing does."""
+    asked: dict[str, str] = {}
+    size = "jsonpath={.spec.resources.requests.storage}"
+    for name in ("broken-job", "yearly-cron", "full-data"):
+        action = issues[name]["fix_plan"]["action"]
+        res = api.call("POST", f"/clusters/{api.cluster_id}/self-heal", pod_name=name, namespace=NS, action=action)
+        ok = res.get("status") == "PENDING_APPROVAL" and bool(res.get("action_id"))
+        expect(ok, f"{name}: {action} waits for approval, also outside approval mode (is {res.get('status')}: {res.get('message')})")
+        if not ok:
+            return
+        asked[name] = res["action_id"]
+
+    checked: dict[str, dict] = {}
+    deadline = time.time() + 120
+    while len(checked) < len(asked) and time.time() < deadline:
+        time.sleep(3)
+        for item in api.call("GET", "/remediations/approvals", status="PENDING_APPROVAL").get("approvals") or []:
+            if item["action_id"] in asked.values() and (item.get("dry_run") or {}).get("state") in ("PASSED", "FAILED", "NO_ANSWER", "UNAVAILABLE"):
+                checked[item["pod_name"]] = item
+    for name in asked:
+        dry = (checked.get(name) or {}).get("dry_run") or {}
+        expect(dry.get("state") == "PASSED", f"{name}: Kubernetes would accept the change (is {dry.get('state')}: {dry.get('details')} {dry.get('stderr')})")
+    reruns = {name for name in jobs_now() if "-rerun-" in name}
+    asks_for = kubectl("get", "pvc", "full-data", "-n", NS, "-o", size)
+    expect(not reruns and asks_for == "64Mi", f"nothing changed before the approval (jobs {reruns}, the volume asks for {asks_for})")
+
+    kubectl("create", "configmap", "orders-table", "--from-literal=TABLE=orders", "-n", NS)  # the cause of broken-job is gone
+    for action_id in asked.values():
+        api.call("POST", f"/remediations/{action_id}/approve")
+    deadline = time.time() + 60
+    while asks_for == "64Mi" and time.time() < deadline:
+        time.sleep(2)
+        asks_for = kubectl("get", "pvc", "full-data", "-n", NS, "-o", size)
+    expect(asks_for == "2Gi", f"once approved the volume asks for 2Gi (asks for {asks_for})")
+    grow_small_disk("2Gi")
+
+    for name, status, words in (("broken-job", "COMPLETED", "worked"), ("yearly-cron", "FAILED", "exit code 1"), ("full-data", "COMPLETED", "has 2Gi now")):
+        act = wait_for_status(api, asked[name], status, timeout=240)
+        print(f"{name}: {act.get('status')} :: {act.get('verification_details')}", flush=True)
+        expect(act.get("status") == status and words in (act.get("verification_details") or ""),
+               f"{name}: the result is what really happened (is {act.get('status')}: {act.get('verification_details')})")
+    reruns = {name for name in jobs_now() if "-rerun-" in name}
+    expect(sorted(name.rsplit("-", 1)[0] for name in reruns) == ["broken-job-rerun", "yearly-cron-rerun"], f"each was run again once (are {reruns})")
+    log = kubectl("logs", "-n", NS, "job/" + next((n for n in reruns if n.startswith("broken-job")), "none"), check=False)
+    expect("migrated" in log, f"the copy of the job did its work (said {log!r})")
 
 
 def check_one_incident_per_crash_loop(api: Api, expect) -> None:

@@ -32,7 +32,7 @@ from app.services.runbooks import runbook_view
 from app.services.secret_masking import mask_text
 from app.services.workload_owner import owner_of
 
-_VALID_POLICY_ACTIONS = ("restart", "scale_memory", "rollback", "delete", "clear_finalizers", "coredns_reload")
+_VALID_POLICY_ACTIONS = ("restart", "scale_memory", "rollback", "delete", "clear_finalizers", "coredns_reload", "rerun_job", "grow_volume")
 
 
 def _safe_json_list(raw: Any, default: list[str]) -> list[str]:
@@ -58,7 +58,7 @@ _INCIDENT_FIELDS = (
 _EVENT_FIELDS = ("id", "incident_id", "cluster_id", "pod_name", "namespace", "event_type", "details", "ts")
 _ACTION_FIELDS = (
     "id", "cluster_id", "action_type", "pod_name", "owner_kind", "owner_name", "namespace", "status", "proposed_command",
-    "reason", "runbook_name", "approved_by", "approved_at", "rolled_back", "verification_details", "queued_at", "completed_at",
+    "reason", "target_size", "runbook_name", "approved_by", "approved_at", "rolled_back", "verification_details", "queued_at", "completed_at",
 )
 _MEMORY_FIELDS = (
     "id", "cluster_id", "error_signature", "pod_name", "namespace", "root_cause", "suggested_action", "kubectl_fix_cmd",
