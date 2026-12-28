@@ -62,7 +62,7 @@ from app.services.direct_collection import (
     store_overview,
 )
 from app.services.fix_planner import attach_fix_plans
-from app.services.incidents import NOT_PODS
+from app.services.incidents import NOT_PODS, namespace_of
 from app.services.metrics_trend import generate_24h_metrics_trend
 from app.services.plans import require_room_for_clusters
 
@@ -643,8 +643,19 @@ def get_cluster_events(cluster_id: str, db: Session = Depends(get_db), user: Use
         .filter(IncidentDB.id.in_({ev.incident_id for ev in persisted_events if ev.incident_id}))
         .all()
     )
+    # What a fix does is recorded without its incident: a job or volume is then known by its name.
+    jobs_and_volumes = {
+        (namespace_of(ns), name): NOT_PODS[issue_type]
+        for ns, name, issue_type in scoped_query(db, IncidentDB, user)
+        .with_entities(IncidentDB.namespace, IncidentDB.pod_name, IncidentDB.issue_type)
+        .filter(IncidentDB.cluster_id == cluster_id, IncidentDB.issue_type.in_(list(NOT_PODS)))
+        .distinct()
+    }
     for ev in persisted_events:
-        kind = NOT_PODS.get(incident_types.get(ev.incident_id), "pod")
+        if ev.incident_id:
+            kind = NOT_PODS.get(incident_types.get(ev.incident_id), "pod")
+        else:
+            kind = jobs_and_volumes.get((namespace_of(ev.namespace), ev.pod_name), "pod")
         events.append({
             "id": ev.id,
             "timestamp": ev.ts,
