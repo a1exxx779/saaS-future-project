@@ -725,7 +725,9 @@ class K8sClusterCollector:
                 ns_mem_use[ns] = ns_mem_use.get(ns, 0.0) + used[1]
 
             # Check container statuses for crash loops / OOMKilled / errors
-            container_statuses = pod.status.container_statuses or []
+            # A pod being deleted is stopped on purpose: how its containers end is no failure (as in the agent).
+            deleted = getattr(pod.metadata, "deletion_timestamp", None)
+            container_statuses = [] if deleted else pod.status.container_statuses or []
             for cs in container_statuses:
                 is_issue = False
                 issue_status = "Unknown"

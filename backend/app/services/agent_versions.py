@@ -51,6 +51,7 @@ _ADDED = [
         "Apps that run but never become ready, pods stuck while starting (for example a missing volume), and containers "
         "that can't be started are reported as failing.",
     ),
+    ("1.18.1", "A pod that ends with an error while it is being deleted, for example during an update, isn't reported as failing."),
 ]
 
 
