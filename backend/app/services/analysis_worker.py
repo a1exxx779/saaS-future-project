@@ -286,6 +286,7 @@ async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None
                     restart_count=p_restarts,
                     image=iss_dict.get("image"),
                     deployment_revision=iss_dict.get("deployment_revision"),
+                    reported=iss_dict,
                 )
                 enrich_deterministic_diagnosis_with_memory(db, diag, p_status, p_reason, p_msg, org_id=org_id)
 

@@ -611,6 +611,7 @@ async def run_autonomous_ai_cluster_scan_service(
                 restart_count=p_restarts or 0,
                 image=iss.get("image"),
                 deployment_revision=iss.get("deployment_revision"),
+                reported=iss,
             )
             enrich_deterministic_diagnosis_with_memory(db, diag, p_status, p_reason, p_msg, org_id=cluster.org_id)
 

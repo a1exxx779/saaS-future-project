@@ -191,6 +191,7 @@ def execute_sre_command(
                 container_name=first_iss.get("container_name"),
                 log_tail=first_iss.get("log_tail"),
                 recent_events=first_iss.get("recent_events"),
+                reported=first_iss,
             )
             issue_summary = ", ".join(f"{i.get('pod_name')}[{i.get('status')}]" for i in telemetry_issues[:3])
             ai_rec = (

@@ -21,6 +21,7 @@ from app.db.database import SessionLocal
 from app.db.models import ClusterDB
 from app.main import app
 from app.services import remediation_policy
+from app.services.ai_copilot import diagnose_pod_issue
 from app.services.fix_planner import UNSCHEDULABLE, plan_fix
 from app.services.remediation_policy import DEFAULT_ALLOWED_ACTIONS, upsert_cluster_policy
 from tests.agent_fakes import proc
@@ -506,6 +507,30 @@ def test_while_it_measures_it_says_so_and_names_no_container_it_was_not_told(wor
 
     world.push(300)
     assert world.waiting()["fix_plan"]["measuring"] is False and world.waiting()["fix_plan"]["action"] == "lower_requests"
+
+
+def test_a_closed_incident_still_says_how_much_was_asked_for(world):
+    world.kube.events = ["2m15s  Warning  FailedScheduling  pod/big  0/1 nodes are available: 1 Insufficient cpu."]
+    measured(world)
+    world.push()
+    pod = world.waiting()["pod_name"]
+    world.run(world.approve(world.fixes(status="PENDING_APPROVAL")[0]["action_id"]))
+    world.push()
+    (incident,) = [i for i in client.get("/api/v1/incidents", params={"cluster_id": world.id}).json() if i["pod_name"] == pod]
+    kept = client.get(f"/api/v1/incidents/{incident['id']}").json()
+    assert kept["status"] == "RESOLVED"
+    assert f"Pod {pod} asks for 64 CPUs, but the largest node it may run on has 4 CPUs." in kept["message"] and "FailedScheduling" not in kept["message"]
+
+
+@pytest.mark.parametrize("facts", [
+    {"status": "Pending", "owner_kind": "Deployment", "owner_name": "big", "requests": {"why": "measuring", "asked": {"cpu": 64}, "largest_node": {"cpu": 4}, "container": "app"}},
+    {"status": "JobFailed", "owner_kind": "Job", "owner_name": "big-1", "job": {"name": "big-1", "still_trying": True, "rerun": "ok"}},
+    {"status": "VolumeAlmostFull", "volume": {"percent": 93, "size": "10Gi", "expandable": True, "can_grow": True}},
+])
+def test_the_stored_diagnosis_knows_all_that_was_reported(facts):
+    issue = {"pod_name": "big-1", "namespace": NS, "message": "It has a problem.", "restart_count": 0, **facts}
+    named = {k: issue[k] for k in ("pod_name", "namespace", "status", "message", "restart_count")}
+    assert diagnose_pod_issue(**named, reported=issue)["fix_plan"] == plan_fix(issue) != diagnose_pod_issue(**named)["fix_plan"]
 
 
 def test_a_few_seconds_of_figures_are_not_enough(kube):
