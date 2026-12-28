@@ -54,6 +54,10 @@ spec:
               value: {{ .Values.clusterName | quote }}
             - name: POLL_INTERVAL
               value: {{ .Values.pollInterval | quote }}
+            {{- if .Values.unreadyAfterSeconds }}
+            - name: UNREADY_AFTER_SECONDS
+              value: {{ .Values.unreadyAfterSeconds | quote }}
+            {{- end }}
             {{- if and (ne (include "zelqora-agent.profile" .) "readonly") (not .Values.actionSigningPublicKey) }}
             {{- fail "actionSigningPublicKey is required with a remediation profile: the agent runs only fixes signed with the ZELQORA server's key (Add cluster shows it, as does /api/v1/system/status)" }}
             {{- end }}

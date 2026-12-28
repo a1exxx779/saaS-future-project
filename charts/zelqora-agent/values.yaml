@@ -11,6 +11,9 @@ clusterTokenSecretKey: "cluster-token"
 clusterId: ""     # Optional registered cluster ID
 clusterName: "My-Cluster"
 pollInterval: "30"
+# Seconds a new app may take to become ready before it is reported as failing (300 when empty). An app whose startup or
+# readiness check allows more gets that time anyway.
+unreadyAfterSeconds: ""
 # The ZELQORA server's public key for signed fixes, from Add cluster or the server's /api/v1/system/status.
 # The agent runs a fix only with a valid Ed25519 signature from this key, so a copy of the server's database is
 # not enough to make it change your cluster. Required with the remediation profiles; separate several with commas

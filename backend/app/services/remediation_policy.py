@@ -500,6 +500,7 @@ def evaluate_and_queue_remediation(
     runbook: Optional[dict[str, Any]] = None,
     owner: Optional[Owner] = None,
     rollback_to: Optional[str] = None,
+    needs_approval: bool = False,
 ) -> dict[str, Any]:
     """Evaluates per-cluster policy and queues either PENDING (auto) or PENDING_APPROVAL (approve).
 
@@ -514,6 +515,8 @@ def evaluate_and_queue_remediation(
     the fix is not run once the workload moved on.
 
     `rollback_to` is the revision a rollback goes back to (the fix plan's); without it, the one the last report gives.
+
+    `needs_approval` (the fix plan's) keeps a fix ZELQORA proposes waiting for a person, also in "auto" mode.
 
     `owner` is the pod's controller in the telemetry being processed; without it, the one the agent last reported.
 
@@ -563,6 +566,8 @@ def evaluate_and_queue_remediation(
 
     # Removing finalizers skips the cleanup they guard (often a storage detach): never without a person's OK.
     if canonical_action == "clear_finalizers" and initiated_by == "ai" and mode == "auto":
+        mode = "approve"
+    if needs_approval and initiated_by == "ai" and mode == "auto":
         mode = "approve"
     # A runbook proposed for an error (v4 item 20, part B) is an organization's own fix chosen by an error type:
     # a person approves each run.

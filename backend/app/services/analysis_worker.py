@@ -367,6 +367,7 @@ async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None
                     ),
                     owner=owner_of(iss_dict),
                     rollback_to=iss_dict["fix_plan"]["rollback_to"],
+                    needs_approval=iss_dict["fix_plan"]["needs_approval"],
                 ) if iss_dict["action_type"] else {"queued": False, "status": "NO_AUTOMATIC_FIX"}
             if pol_res.get("throttled"):
                 iss_dict["auto_heal_throttled"] = True

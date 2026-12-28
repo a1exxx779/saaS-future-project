@@ -6,7 +6,7 @@ ever worked, and calls a rollout finished as soon as its pods started: without a
 crash. The server sees every report, so it keeps that per Deployment, in the stored report (`version_log`):
 
 - `since`: when this version replaced another one while ZELQORA was watching; None when it ran already.
-- `ok_since`: since when all copies are ready and none fails.
+- `ok_since`: since when all copies are ready, none is of an older version (agent 1.18.0+), and none fails.
 - `worked`: versions that ran like that for WORKED_AFTER_SECONDS. They stay in it when they fail later.
 - `failed`: versions whose pods failed before they ever got that far.
 """
@@ -23,8 +23,10 @@ WORKED_AFTER_SECONDS = 300
 _MAX_VERSIONS = 20
 # The agent reports this many Deployments at most: with a full list, one that wasn't in it before may not be new.
 _FULL_LIST = 200
-# Not a sign that the version is broken: no node has room, or the pod is being deleted.
-_NOT_THE_VERSION = {"pending", "unschedulable", "terminating", "unknown"}
+# Not a sign that the version is broken: no node has room, the pod is being deleted, or its storage or network isn't there.
+_NOT_THE_VERSION = {
+    "pending", "unschedulable", "terminating", "unknown", "containercreating", "failedattachvolume", "failedcreatepodsandbox",
+}
 
 
 def _by_name(deployments: Any) -> dict[tuple[str, str], dict]:
@@ -97,6 +99,8 @@ def remember_versions(previous_report: Optional[str], deployments: Any, issues: 
 
         replicas = dep.get("replicas") or 0
         ready = replicas > 0 and (dep.get("ready_replicas") or 0) >= replicas and (dep.get("updated_replicas") or 0) >= replicas
+        # Kubernetes keeps the old copies until the new ones are ready: with one copy, "1 ready" is then the old one.
+        ready = ready and not dep.get("old_replicas")
         ok_since = None
         if ready and key not in failing:
             ok_since = (log.get("ok_since") if same else None) or now.isoformat()

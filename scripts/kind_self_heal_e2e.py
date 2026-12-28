@@ -118,6 +118,35 @@ spec:
 """
 
 
+# Becomes ready after 30 s: slow, but not broken (the agent in CI reports an app that isn't ready after 45 s).
+SLOW_START = f"""
+apiVersion: apps/v1
+kind: Deployment
+metadata: {{name: slow-start, namespace: {NS}}}
+spec:
+  replicas: 1
+  selector: {{matchLabels: {{app: slow-start}}}}
+  template:
+    metadata: {{labels: {{app: slow-start}}}}
+    spec:
+      containers:
+        - name: app
+          image: busybox:1.36
+          command: ["sh", "-c", "sleep 30; touch /tmp/ready; sleep 1000000"]
+          readinessProbe: {{exec: {{command: ["cat", "/tmp/ready"]}}, periodSeconds: 2}}
+"""
+
+# New versions of apps that worked, none of which crashes: (what the server must call it, words its cause must have, patch).
+NEVER_STARTS = {
+    "unready": ("probe_failing", "Readiness probe failed", {"containers": [
+        {"name": "nginx", "readinessProbe": {"httpGet": {"path": "/no-such-page", "port": 80}, "periodSeconds": 5}}]}),
+    "nomount": ("config_missing", "secret 'not-created' doesn't exist", {
+        "volumes": [{"name": "certs", "secret": {"secretName": "not-created"}}],
+        "containers": [{"name": "nginx", "volumeMounts": [{"name": "certs", "mountPath": "/certs"}]}]}),
+    "badcommand": ("cannot_start", "/no/such/program", {"containers": [{"name": "nginx", "command": ["/no/such/program"]}]}),
+}
+
+
 def kubectl(*args: str, stdin: str | None = None, check: bool = True) -> str:
     res = subprocess.run(["kubectl", *args], input=stdin, capture_output=True, text=True, timeout=180, check=False)
     if check and res.returncode != 0:
@@ -158,6 +187,8 @@ def deploy() -> None:
     kubectl("set", "image", "deployment/web", "nginx=nginx:zq-does-not-exist", "-n", NS)
     # A healthy workload for the runbook check (item 20): no other fix touches it, so no loop guard is in the way.
     kubectl("create", "deployment", "rb-app", "--image=nginx:alpine", "-n", NS)
+    for name in NEVER_STARTS:
+        kubectl("create", "deployment", name, "--image=nginx:alpine", "-n", NS)
     for manifest in (OOM_APP, CRASHER, SLOWFAIL, OOM_STS, LONELY):
         kubectl("apply", "-f", "-", stdin=manifest)
 
@@ -374,6 +405,40 @@ def check_new_version_crashes(api: Api, expect) -> None:
     expect(command == "" and ready == "2", f"api runs the version that worked, 2 copies ready (command '{command}', ready {ready})")
 
 
+def release_versions_that_never_start(api: Api) -> dict[str, str]:
+    """Releases them, and a slow app, early: their errors develop while other checks run. Returns the revisions to go back to."""
+    good = {}
+    for name, (_kind, _words, pod_spec) in NEVER_STARTS.items():
+        kubectl("rollout", "status", f"deployment/{name}", "-n", NS, "--timeout=120s")
+        good[name] = kubectl("get", f"deployment/{name}", "-n", NS, "-o", "jsonpath={.metadata.annotations.deployment\\.kubernetes\\.io/revision}")
+    time.sleep(10)  # several reports of the agent (it reports every 2 s here): ZELQORA has seen the good versions
+    for name, (_kind, _words, pod_spec) in NEVER_STARTS.items():
+        kubectl("patch", f"deployment/{name}", "-n", NS, "-p", json.dumps({"spec": {"template": {"spec": pod_spec}}}))
+    kubectl("apply", "-f", "-", stdin=SLOW_START)
+    return good
+
+
+def check_versions_that_never_start(api: Api, expect, good: dict[str, str]) -> None:
+    """v5 item 25: an app that never becomes ready, a pod stuck while starting and a container that can't be started are
+    reported with their cause and rolled back to the version before; an app that only starts slowly is not reported."""
+    issues = wait_for_plans(api, {f"{name}-": kind for name, (kind, _words, _spec) in NEVER_STARTS.items()}, timeout=240)
+    for name, (_kind, words, _spec) in NEVER_STARTS.items():
+        issue = issues[f"{name}-"]
+        plan = issue["fix_plan"]
+        print(f"{name}: {issue['status']} :: {plan['problem']} :: {plan['fix']}", flush=True)
+        expect(words in plan["problem"], f"{name}: the cause is named (is {plan['problem']})")
+        expect(plan["action"] == "rollback" and plan["rollback_to"] == good[name],
+               f"{name}: the new version caused it -> back to revision {good[name]} (is {plan['action']} to {plan['rollback_to']})")
+    outcomes = wait_for_outcomes(api, {prefix: heal(api, issue) for prefix, issue in issues.items()})
+    for prefix, act in outcomes.items():
+        expect(act["status"] == "COMPLETED", f"{prefix[:-1]}: the rollback is verified (is {act['status']}: {act['verification_details']})")
+
+    ready = kubectl("get", "deployment/slow-start", "-n", NS, "-o", "jsonpath={.status.readyReplicas}")
+    rows = api.call("GET", "/incidents", cluster_id=api.cluster_id, namespace=NS, limit="200")
+    reported = [i["issue_type"] for i in rows if (i.get("pod_name") or "").startswith("slow-start-")]
+    expect(ready == "1" and not reported, f"an app that only starts slowly is never reported (ready {ready}, incidents {reported})")
+
+
 def check_one_incident_per_crash_loop(api: Api, expect) -> None:
     """A crashing pod runs for a moment between two crashes. That isn't the end of its incident: `slowfail` runs for 30 s
     each time, so the agent has seen it running many times by now."""
@@ -472,6 +537,7 @@ def main() -> int:
     expect(issues["web-"]["fix_plan"]["action"] == "rollback", "missing image after a rollout -> roll back")
     expect(issues["crasher-"]["fix_plan"]["may_not_help"] is True, "a crash loop says a restart may not help")
 
+    good_revisions = release_versions_that_never_start(api)
     action_ids = {name: heal(api, issues[name]) for name in ("oom-app-", "web-", "crasher-", "slowfail-", "oom-sts-")}
     outcomes = wait_for_outcomes(api, action_ids)
     for name, act in outcomes.items():
@@ -517,6 +583,7 @@ def main() -> int:
 
     check_one_incident_per_crash_loop(api, expect)
     check_new_version_crashes(api, expect)
+    check_versions_that_never_start(api, expect, good_revisions)
     check_dry_run(api, expect)
     check_runbook(api, expect)
 
