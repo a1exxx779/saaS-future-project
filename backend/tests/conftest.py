@@ -93,7 +93,7 @@ def fresh_agent_scans():
     """Each test starts with an agent that has scanned nothing yet: it keeps the jobs and volumes of its last scan."""
     from app.agent import push_agent
 
-    push_agent._LAST_JOBS.update(jobs=None, cron={})
+    push_agent._LAST_JOBS.update(jobs=None, cron={}, often=set(), suspended=set())
     push_agent._JOB_DETAILS.clear()
     push_agent._VOLUMES.update(usage={}, full=set(), classes={}, nodes={})
 

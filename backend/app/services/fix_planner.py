@@ -497,6 +497,8 @@ def _job_plan(issue: dict, name: str, ns: str, *, scheduled: bool) -> dict[str, 
         fix = f"{cause} It belongs to an Argo CD sync: once the cause is fixed, sync the app again."
     elif rerun == "controlled":
         fix = f"{cause} Another program in the cluster (an operator or a workflow) manages it: once the cause is fixed, run it again there."
+    elif rerun == "suspended":
+        fix = f"{cause} Its CronJob is suspended, so it doesn't run again until somebody resumes it. This closes 7 days after the failure, or when the failed job is deleted."
     elif facts.get("still_trying"):
         fix = f"{cause} Kubernetes tries it again by itself until it reaches the job's limit."
     elif scheduled:

@@ -377,9 +377,14 @@ MAX_MEMORY_RAISES_PER_DAY = 2
 MAX_VOLUME_GROWTHS_PER_DAY = 2
 
 
-def _was_rejected(db: Session, cluster_id: str, namespace: str, name: str, action: str) -> bool:
-    """Whether somebody rejected this fix since the job's or volume's open incident began. A failed job stays reported for
-    days: without this, the fix would be back in the queue with the next report."""
+# How a fix that isn't proposed again for the same incident ended. A run that wasn't confirmed failed after the agent stopped
+# waiting for it, or the incident would be over; a volume that wasn't confirmed can have grown and need more.
+_NOT_PROPOSED_AGAIN = {"rerun_job": ("REJECTED", "FAILED", "UNVERIFIED"), "grow_volume": ("REJECTED", "FAILED")}
+
+
+def _decided_already(db: Session, cluster_id: str, namespace: str, name: str, action: str) -> Optional[str]:
+    """How this fix ended, if somebody rejected it or it didn't help since the job's or volume's open incident began. A
+    failed job stays reported for days: without this, the fix would be back in the queue with the next report."""
     incident = (
         db.query(IncidentDB)
         .filter(IncidentDB.cluster_id == cluster_id, same_pod(namespace, name), IncidentDB.status == "ACTIVE")
@@ -387,14 +392,16 @@ def _was_rejected(db: Session, cluster_id: str, namespace: str, name: str, actio
         .first()
     )
     since = parse_utc_datetime(incident.created_at) if incident else None
-    return since is not None and db.query(RemediationActionDB.id).filter(
+    if since is None:
+        return None
+    return db.query(RemediationActionDB.status).filter(
         RemediationActionDB.cluster_id == cluster_id,
         RemediationActionDB.namespace == namespace,
         RemediationActionDB.pod_name == name,
         RemediationActionDB.action_type == action,
-        RemediationActionDB.status == "REJECTED",
+        RemediationActionDB.status.in_(_NOT_PROPOSED_AGAIN[action]),
         RemediationActionDB.queued_at >= since.replace(microsecond=0),
-    ).first() is not None
+    ).order_by(RemediationActionDB.queued_at.desc()).limit(1).scalar()
 
 
 def _repeat_block_reason(
@@ -422,8 +429,11 @@ def _repeat_block_reason(
         return (
             f"This volume was already made bigger {len(history)} times in 24 hours. Find out what fills it, or it will be full again."
         )
-    if initiated_by == "ai" and action in ALWAYS_APPROVED_ACTIONS and _was_rejected(db, cluster_id, namespace, pod_name, action):
-        return "Somebody rejected this fix for this incident, so it isn't proposed again. An operator can still start it."
+    if initiated_by == "ai" and action in ALWAYS_APPROVED_ACTIONS:
+        ended = _decided_already(db, cluster_id, namespace, pod_name, action)
+        if ended:
+            why = "Somebody rejected this fix for this incident" if ended == "REJECTED" else "This fix was already tried for this incident and didn't solve it"
+            return f"{why}, so it isn't proposed again. An operator can still start it."
     if initiated_by == "ai" and any(a.status == "REGRESSED" for a in history):
         return f"'{action}' already ran on this workload and the error came back, so it isn't repeated automatically."
     return None
