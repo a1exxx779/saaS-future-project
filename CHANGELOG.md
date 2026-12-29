@@ -1,5 +1,50 @@
 # Changelog
 
+## [2.6.0](https://github.com/a1exxx779/saaS-future-project/compare/zelqora-v2.5.0...zelqora-v2.6.0) (2026-12-29)
+
+
+### Features
+
+* **accounts:** invite somebody to start an organization of their own ([96f9545](https://github.com/a1exxx779/saaS-future-project/commit/96f9545c6430ec9aedc2c6d307b1f558df2a1d47))
+* **agent:** report apps that never become ready and pods that can't start ([d220f9d](https://github.com/a1exxx779/saaS-future-project/commit/d220f9d63837d69985a6dc5723d5c93159e60a1d))
+* **agent:** report failed jobs and volumes that are almost full ([13fea62](https://github.com/a1exxx779/saaS-future-project/commit/13fea62f7db4a98f3796d3ea973fbd768f4a728d))
+* **frontend:** grouped menu and a one-row header ([197e3ac](https://github.com/a1exxx779/saaS-future-project/commit/197e3ac948fbb56ca1efdfa17d3c071469935404))
+* **frontend:** new shared look, own fonts and no emoji ([15ad733](https://github.com/a1exxx779/saaS-future-project/commit/15ad73387a647bfc0c333eea5f516b90bd03fdd2))
+* **remediation:** lower a request that no node can satisfy ([e01e4e9](https://github.com/a1exxx779/saaS-future-project/commit/e01e4e932ddd5f48846a737737cb1c34f6e9fb5e))
+* **remediation:** run a failed job again and make a full volume bigger ([8251d88](https://github.com/a1exxx779/saaS-future-project/commit/8251d886cee4111d00e0d4dd3b5681d2d9ee3ab1))
+* **ui:** go to any page or cluster with Ctrl+K ([1b58748](https://github.com/a1exxx779/saaS-future-project/commit/1b58748b338570c6ac684cacbdea7a098d4d1084))
+* **ui:** one kind of table for clusters, nodes and failing pods ([e742f51](https://github.com/a1exxx779/saaS-future-project/commit/e742f51594a2d1021ef3e5452e7707985b254477))
+* **ui:** one version of each view, in plain words ([b24b721](https://github.com/a1exxx779/saaS-future-project/commit/b24b721ba99c7f13d229f91d856a6700874348ae))
+* **ui:** Organization, Settings and FAQ in the new look ([1fe08f1](https://github.com/a1exxx779/saaS-future-project/commit/1fe08f123d624be64003eb8b17192dc3b5912860))
+* **ui:** put Namespaces and Resources on the fleet's table ([228c2bc](https://github.com/a1exxx779/saaS-future-project/commit/228c2bc6b98a8c50ccb1c50c03770076ea3d6317))
+* **ui:** Reports, costs and GitOps drift in the new look, estimates marked ([7298370](https://github.com/a1exxx779/saaS-future-project/commit/72983707736ff11a0ee319ad48f023463749e47f))
+* **ui:** restyle the last dialogs, and finish the redesign's final check ([c05f414](https://github.com/a1exxx779/saaS-future-project/commit/c05f41409c2b3ca91da338ac2b0ec9e24068c2b2))
+* **ui:** Runbooks, Alerts and Audit Log in the new look ([fc28408](https://github.com/a1exxx779/saaS-future-project/commit/fc28408d03b3fcda8ee6be62ae9fd72790483029))
+* **ui:** say what waits, what it did and what is allowed on Approvals ([a2141b2](https://github.com/a1exxx779/saaS-future-project/commit/a2141b211dedaa1c11991f0a67c5f2d87bc2e0d8))
+* **ui:** show a new organization its first steps, and tour the real screen ([2845b7e](https://github.com/a1exxx779/saaS-future-project/commit/2845b7ebf80635f0e2dab1bf6d35f0eb880163a5))
+* **ui:** show the clusters as a place in 3D, with the same as a list ([c8f08ab](https://github.com/a1exxx779/saaS-future-project/commit/c8f08ab92a4b2cdf7c481eab9ed9e2b99f7faa33))
+* **ui:** sign in through doors that open onto the app ([57cd749](https://github.com/a1exxx779/saaS-future-project/commit/57cd7491caf957cbac6b69bd1bb7e9a2ba620479))
+* **ui:** start the Overview with what needs attention ([14d4e1e](https://github.com/a1exxx779/saaS-future-project/commit/14d4e1e9d95e237a36a7712a53fbd571f9c83545))
+* **ui:** tell an incident as one story, with the copilot next to it ([6a07467](https://github.com/a1exxx779/saaS-future-project/commit/6a07467209033d5f5e9c1057bb319f1af21398d0))
+
+
+### Bug Fixes
+
+* **agent:** don't report a job's single failed attempt as a failing pod ([91dbe56](https://github.com/a1exxx779/saaS-future-project/commit/91dbe56151674820cb331fd209ba75200c5ef888))
+* **agent:** don't report a pod that is being deleted as failing ([eafb1f6](https://github.com/a1exxx779/saaS-future-project/commit/eafb1f6091c6c8874c06cfcf98d82bb4cfe0f49f))
+* **agent:** don't report the pods of a job that was just deleted ([a0c0023](https://github.com/a1exxx779/saaS-future-project/commit/a0c002384ae9c6494b7e7a101056da3ae0f33abd))
+* **agent:** say why a report was refused, and check the token on install ([0e3b32d](https://github.com/a1exxx779/saaS-future-project/commit/0e3b32da4e010295dec6526b898e99477171ea50))
+* **deploy:** let Render deploy every merge that passed CI ([c5fea37](https://github.com/a1exxx779/saaS-future-project/commit/c5fea37c7d4c6aaffc8d499455acd1c69fb55fb4))
+* **events:** don't call a job or volume a pod once a fix is proposed ([0fa2b18](https://github.com/a1exxx779/saaS-future-project/commit/0fa2b18298ca1886ade70210251060129baccdda))
+* **incidents:** keep a crashing pod's incident open until it is really steady ([455572f](https://github.com/a1exxx779/saaS-future-project/commit/455572f0e170ebaa8aa6e991f6d76fa25a3bea47))
+* **incidents:** keep the full explanation in the stored diagnosis ([45bcde2](https://github.com/a1exxx779/saaS-future-project/commit/45bcde2730fad57e36eaf2ea97c48eb955ab0c0d))
+* name no container that wasn't reported, and say when a fix is still being measured ([a271b49](https://github.com/a1exxx779/saaS-future-project/commit/a271b495e1a27aed6acc22497c862ccbe9563bea))
+* **remediation:** don't propose a rejected fix again with the next report ([071303d](https://github.com/a1exxx779/saaS-future-project/commit/071303dc02bf7e8423760bd4fb61a0cca1d906ea))
+* **remediation:** leave suspended CronJobs alone, propose a failed fix once ([a5de51a](https://github.com/a1exxx779/saaS-future-project/commit/a5de51abcc87bb72528fadf900c16d0735e7f4f0))
+* **remediation:** roll a crashing new version back to the last one that worked ([66e830b](https://github.com/a1exxx779/saaS-future-project/commit/66e830b94e7179bd756f1907baf6c77b64b17ed8))
+* **reports:** keep incidents and fixes for the 30 days reports cover ([69576df](https://github.com/a1exxx779/saaS-future-project/commit/69576dfb14b588fd602583f615744b1e1c7d780c))
+* **ui:** never call a pod recovered when its cluster sends no data ([93cb767](https://github.com/a1exxx779/saaS-future-project/commit/93cb767e2e0305af979b760d88dc449d727447bf))
+
 ## [2.5.0](https://github.com/a1exxx779/saaS-future-project/compare/zelqora-v2.4.0...zelqora-v2.5.0) (2026-12-25)
 
 
