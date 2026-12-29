@@ -404,7 +404,8 @@ export interface RemediationAction {
     | 'SIMULATED'
     | 'FAILED'
     | 'REJECTED'
-    | 'EXPIRED';
+    | 'EXPIRED'
+    | 'PULL_REQUEST';
   proposed_command?: string | null;
   reason?: string | null;
   target_memory_limit?: string | null;
@@ -473,6 +474,39 @@ export interface Fix {
   rollback_plan: RollbackPlan | null;
   /** The open incident a waiting fix would solve; only in the approvals list. */
   incident_id?: string | null;
+  /** The pull request with this fix in the connected repository. */
+  pull_request?: PullRequestLink | null;
+  can_open_pull_request?: boolean;
+}
+
+export interface PullRequestLink {
+  url: string;
+  /** False when only its branch is in the repository, and `url` is where somebody opens it. */
+  opened: boolean;
+  /** While the fix waits for Git: since when the cluster runs something else than before. */
+  arrived_at?: string | null;
+}
+
+export interface PullRequestDiffLine {
+  kind: 'same' | 'added' | 'removed' | 'place';
+  text: string;
+}
+
+/** What a pull request with a fix would change and say; nothing is written yet. */
+export interface PullRequestPreview {
+  action_id: string;
+  repository: string;
+  base: string;
+  branch: string;
+  title: string;
+  body: string;
+  files: { path: string; created: boolean; lines: PullRequestDiffLine[] }[];
+  /** This Git host has a page where a person opens it. */
+  opened_by_hand: boolean;
+  /** The fix's cluster, when the organization has several and the repository may describe another one. */
+  check_cluster: string | null;
+  /** Sent back to open exactly what was shown. */
+  digest: string;
 }
 
 /** An open incident's pod in its cluster's last report. */

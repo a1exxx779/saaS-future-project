@@ -348,6 +348,7 @@ async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None
                 pod_name=p_name,
                 namespace=p_ns,
                 plan_kind=(iss_dict.get("fix_plan") or {}).get("kind"),
+                instead_of=iss_dict["action_type"],
                 reason=diag.get("root_cause") or p_msg,
                 owner=owner_of(iss_dict),
                 target_revision=target_revision_for(

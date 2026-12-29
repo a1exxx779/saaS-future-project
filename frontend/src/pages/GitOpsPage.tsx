@@ -6,6 +6,7 @@ import BranchCombobox from '../components/BranchCombobox';
 import ControllerForm from '../components/ControllerForm';
 import { ArgoTable, FluxTable } from '../components/ControllerTables';
 import DriftList from '../components/DriftList';
+import PullRequestSwitch from '../components/PullRequestSwitch';
 import RepositoryForm from '../components/RepositoryForm';
 import type { FleetCluster } from '../hooks/useClusters';
 import type { TriggerToast } from '../hooks/useToast';
@@ -35,6 +36,7 @@ export default function GitOpsPage({ clusters, setSelectedCluster, user = null, 
   const [repoError, setRepoError] = useState('');
   const [showRepoForm, setShowRepoForm] = useState(false);
   const [availableBranches, setAvailableBranches] = useState<string[]>([]);
+  const [pullRequests, setPullRequests] = useState(false);
   const [liveStatus, setLiveStatus] = useState<Controllers | null>(null);
   const [driftMeta, setDriftMeta] = useState<GitDrift | null>(null);
   const [loadingLive, setLoadingLive] = useState(true);
@@ -76,26 +78,31 @@ export default function GitOpsPage({ clusters, setSelectedCluster, user = null, 
     }
   }, []);
 
-  useEffect(() => {
+  const loadConfig = useCallback(() => {
     apiFetch('/api/v1/gitops/config')
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (!data) return;
+        setPullRequests(Boolean(data.pull_requests));
         if (data.target_branch) setActiveBranch(data.target_branch);
         if (data.repo_url) setRepoUrl(data.repo_url);
         if (typeof data.manifest_path === 'string') setManifestPath(data.manifest_path); // empty: the top folder
         if (data.available_branches) setAvailableBranches(data.available_branches);
       })
       .catch(() => {}); // the comparison below has the same settings, or says that it couldn't be loaded
+  }, []);
 
+  useEffect(() => {
+    loadConfig();
     loadLiveControllers();
-  }, [loadLiveControllers]);
+  }, [loadConfig, loadLiveControllers]);
 
   const handleConnected = (branch: string, message: string, pathError?: string) => {
     soundFx.playSuccess();
     setShowRepoForm(false);
     setRepoError(pathError || '');
     triggerToast?.(message, 'success');
+    loadConfig(); // another repository starts without pull requests
     loadLiveControllers(branch);
   };
 
@@ -252,6 +259,11 @@ export default function GitOpsPage({ clusters, setSelectedCluster, user = null, 
             </div>
             {repoError && <p role="alert" className="zq-gitops-error">{repoError}</p>}
           </div>
+        )}
+
+        {repoUrl && isAdmin && <PullRequestSwitch key={repoUrl} on={pullRequests} onChanged={setPullRequests} />}
+        {repoUrl && !isAdmin && pullRequests && (
+          <p className="zq-section-note zq-git-switch">Operators can send fixes to this repository as pull requests, from the Approvals page.</p>
         )}
 
         <div className="zq-gitops-summary" role="status">

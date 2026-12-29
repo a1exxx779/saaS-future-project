@@ -50,6 +50,7 @@ from app.services.change_tracking_service import (
 from app.services.cloud_provider import provider_label
 from app.services.cluster_overview import SUMMARY_LISTS, live_cluster_data, overview_from_telemetry
 from app.services.fix_planner import classify_agent_result, failure_family
+from app.services.fix_pull_requests import ended_event, follow_pull_requests
 from app.services.incidents import namespace_of, pod_key, same_pod, what_fails, what_is_fixed
 from app.services.metrics_trend import snapshot_due
 from app.services.plans import require_room_for_clusters
@@ -839,6 +840,7 @@ def _ingest_telemetry_db_sync(
                 pod_name=p_name,
                 namespace=p_ns,
                 plan_kind=(iss_dict.get("fix_plan") or {}).get("kind"),
+                instead_of=iss_dict["action_type"],
                 reason=diag.get("root_cause") or p_msg,
                 agent_permissions=permissions,
                 owner=owner_of(iss_dict),
@@ -938,6 +940,7 @@ def _ingest_telemetry_db_sync(
     _expire_unreported_actions(db, c_id, active_issue_pods if issues_known else None, now_iso)
     # After incidents resolved above and before pending fixes are handed to the agent (in the caller).
     expired_fixes = expire_stale_fixes(db, c_id, revisions, now_iso)
+    ended_in_git = follow_pull_requests(db, c_id, revisions, payload.pvcs, now_iso, issues_known)
 
     db.commit()
     if kubeconfig_deleted:
@@ -971,6 +974,7 @@ def _ingest_telemetry_db_sync(
         for reg in regressions
     ]
     fix_events = regression_events + [expired_event(act, cluster.name) for act in expired_fixes]
+    fix_events += [ended_event(act, cluster.name) for act in ended_in_git]
     response_cache.invalidate_cluster(c_id, org_id)
 
     token_prefix = token_rec.token_prefix if not token_rec.is_revoked else None

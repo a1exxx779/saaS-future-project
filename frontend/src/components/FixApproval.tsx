@@ -2,9 +2,10 @@ import { CheckCircle2, XCircle } from 'lucide-react';
 import type { FixDecisions } from '../hooks/useFixDecisions';
 import type { Fix } from '../types/api';
 import ApprovalReview from './ApprovalReview';
+import SendToGit from './SendToGit';
 
 export interface FixApprovalProps {
-  fix: Pick<Fix, 'action_id' | 'preview' | 'dry_run' | 'rollback_plan'>;
+  fix: Pick<Fix, 'action_id' | 'status' | 'preview' | 'dry_run' | 'rollback_plan' | 'can_open_pull_request'>;
   /** Operators and admins decide; viewers only read. */
   canAct: boolean;
   decisions: FixDecisions;
@@ -33,6 +34,7 @@ export default function FixApproval({ fix, canAct, decisions, describedBy }: Fix
           <button type="button" className="btn btn-secondary" aria-describedby={describedBy} onClick={() => decide(id, 'reject')} disabled={deciding.has(id)}>
             <XCircle size={15} aria-hidden="true" /> Reject
           </button>
+          <SendToGit fix={fix} decisions={decisions} describedBy={describedBy} />
         </div>
       ) : <p className="zq-section-note">An operator or an admin can approve or reject it.</p>}
     </>

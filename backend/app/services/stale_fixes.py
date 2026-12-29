@@ -120,7 +120,8 @@ def stale_reason(
     since = parse_utc_datetime(act.approved_at) if act.status == "PENDING" and act.approved_at else None
     since = since or parse_utc_datetime(act.queued_at)
     hours = approval_expiry_hours()
-    if since is not None and (now - since).total_seconds() > hours * 3600:
+    # One in a pull request waits for the people who review it, as long as they need.
+    if act.status != "PULL_REQUEST" and since is not None and (now - since).total_seconds() > hours * 3600:
         waited = "since it was approved" if act.status == "PENDING" and act.approved_at else "for approval"
         return f"Not run: it waited more than {hours:g} hours {waited}. If the error is still there, a new fix is proposed."
 
@@ -137,11 +138,18 @@ def stale_reason(
                 f"was proposed{undo}. If the error is still there, a new fix is proposed for the current version."
             )
 
-    # The error went away: its incident resolved after the fix was proposed and nothing on the target fails now. A fix
-    # someone asked for on a workload without an incident is never expired this way.
+    if error_is_gone(db, act):
+        return "Not run: the error it was for went away before it ran."
+    return None
+
+
+def error_is_gone(db: Session, act: RemediationActionDB) -> bool:
+    """Whether the error went away: its incident resolved after the fix was proposed and nothing on the target fails now.
+    False for a fix someone asked for on a workload without an incident."""
     queued = parse_utc_datetime(act.queued_at)
     if queued is None:
-        return None
+        return False
+    namespace, action = act.namespace or "default", normalize_action_name(act.action_type or "")
     incidents = [
         inc
         for inc in db.query(IncidentDB).filter(
@@ -151,9 +159,7 @@ def stale_reason(
         )
         if same_target(action, inc.pod_name, act.pod_name, owner_of(inc), owner_of(act))
     ]
-    if incidents and all(inc.status == "RESOLVED" for inc in incidents):
-        return "Not run: the error it was for went away before it ran."
-    return None
+    return bool(incidents) and all(inc.status == "RESOLVED" for inc in incidents)
 
 
 def expire(db: Session, act: RemediationActionDB, reason: str, now_iso: str) -> bool:

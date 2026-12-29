@@ -104,6 +104,7 @@ class GitOpsConfigUpdate(BaseModel):
     manifest_path: Optional[str] = None
     auto_sync_interval_sec: Optional[int] = None
     auth_token: Optional[str] = None
+    pull_requests: Optional[bool] = None
 
 
 def _discover_remote_branches(repo_url: str, auth_token: Optional[str] = None) -> list[str]:
@@ -341,6 +342,7 @@ def update_gitops_configuration(
         manifest_path=body.manifest_path,
         auto_sync_interval_sec=body.auto_sync_interval_sec,
         auth_token=body.auth_token,
+        pull_requests=body.pull_requests,
         validator_fn=validate_outbound_url,
     )
 

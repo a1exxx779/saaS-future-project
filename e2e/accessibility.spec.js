@@ -389,6 +389,54 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
     await expectNoViolations(page);
   });
 
+  test('the approvals page: a fix goes to Git from the keyboard, on a small phone', async ({ page }) => {
+    const pull = 'https://github.com/acme/fleet/pull/7';
+    const fix = {
+      action_id: 'e2e-git', cluster_id: 'c-e2e', cluster_name: 'prod-eu', namespace: 'shop', pod_name: 'web-7d9f8b6c5d-abcde', action_type: 'scale_memory',
+      queued_at: new Date().toISOString(), reason: 'OOMKilled', proposed_command: 'kubectl set resources deployment/web -n shop --limits=memory=512Mi',
+    };
+    let sent = null;
+    await page.route('**/api/v1/remediations/approvals', (route) => route.fulfill({ json: { approvals: [
+      sent ? { ...fix, status: 'PULL_REQUEST', approved_at: new Date().toISOString(), approved_by: 'ana@example.com', pull_request: { url: pull, opened: true, arrived_at: null } }
+        : { ...fix, status: 'PENDING_APPROVAL', can_open_pull_request: true },
+    ] } }));
+    await page.route('**/api/v1/remediations/e2e-git/pull-request', (route) => {
+      if (route.request().method() === 'POST') {
+        sent = route.request().postDataJSON();
+        return route.fulfill({ json: { status: 'PULL_REQUEST', pull_request: { url: pull, opened: true } } });
+      }
+      return route.fulfill({ json: {
+        repository: 'https://github.com/acme/a-repository-with-a-very-long-name-that-has-to-wrap', base: 'main', branch: 'zelqora/web-e2e', title: 'Raise the memory limit of web to 512Mi',
+        body: '**Why:** Container `app` used more memory than its limit.', opened_by_hand: false, check_cluster: 'prod-eu', digest: 'shown',
+        files: [{ path: 'clusters/production/shop/overlays/europe/web-deployment.yaml', created: false, lines: [
+          { kind: 'place', text: 'Line 12' }, { kind: 'same', text: '            limits:' }, { kind: 'removed', text: '              memory: 256Mi' },
+          { kind: 'added', text: `              memory: 512Mi # ${'x'.repeat(80)}` }] }],
+      } });
+    });
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.goto('/approvals');
+    const send = page.getByRole('button', { name: 'Send to Git instead' });
+    await send.focus();
+    await page.keyboard.press('Enter');
+    const dialog = page.getByRole('dialog', { name: 'Send this fix to Git' });
+    await expect(dialog.getByRole('region', { name: /^The change in/ })).toContainText('Removed: memory: 256Mi');
+    await expectNoViolations(page, '[role="dialog"]');
+    expect(await dialog.evaluate((el) => [...el.querySelectorAll('*')].filter((n) => n.getBoundingClientRect().right > window.innerWidth).length)).toBe(0);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(send).toBeFocused();
+    expect(sent).toBeNull();
+
+    await page.keyboard.press('Enter');
+    const open = dialog.getByRole('button', { name: 'Open the pull request' });
+    await open.focus();
+    await page.keyboard.press('Enter');
+    const waiting = page.getByRole('region', { name: /^Waiting in Git/ });
+    await expect(waiting.getByRole('link', { name: 'See the pull request on github.com' })).toHaveAttribute('href', pull);
+    expect(sent).toEqual({ digest: 'shown' });
+    await expectNoViolations(page);
+  });
+
   test('a new organization: the tour and the first steps on a small phone, then the demo cluster', async ({ page, request }) => {
     const mine = { email: `e2e-first-steps-${Date.now()}@zelqora.io`, password: credentials.password };
     await request.post(`${API}/api/v1/auth/register`, { data: { ...mine, full_name: 'E2E First Steps' } });

@@ -382,16 +382,18 @@ export const FAQ_DATA: FaqEntry[] = [
     id: 'gitops-argocd-drift',
     category: 'self-healing',
     question: 'Does ZELQORA work with GitOps tools like Argo CD or Flux?',
-    tags: ['gitops', 'argocd', 'flux', 'drift', 'sync', 'git'],
-    answer: 'It shows where your clusters differ from Git. It doesn’t change your repository or apply it for you.',
+    tags: ['gitops', 'argocd', 'flux', 'drift', 'sync', 'git', 'pull request', 'merge request'],
+    answer: 'It shows where your clusters differ from Git, and can send some fixes to your repository as a pull request. It never merges one or applies your repository for you.',
     bulletPoints: [
       '**Drift:** the **GitOps Drift** page compares the images and the number of copies that are running with the manifests in the Git repository you connect. Until one is connected and readable, it shows no result. An admin can change or remove the repository on the same page.',
       '**What it reads:** repositories on GitHub, GitLab, Bitbucket, Azure DevOps and other Git servers on the internet, over https. It follows Kustomize overlays and their bases in the same repository, simple Helm templates and plain YAML files. The page names the parts it couldn’t read.',
       '**Private repositories:** enter an access token that can only read the code: “Contents: read” on GitHub, `read_repository` on GitLab, `read:repository:bitbucket` on Bitbucket, “Code: Read” on Azure DevOps. It is stored encrypted and sent only to the repository’s own server.',
       '**Getting back to Git:** each difference comes with a command to copy and run yourself.',
+      '**Fixes as pull requests:** off until an admin switches it on for the repository, on the **GitOps Drift** page. A fix that raises a memory limit, lowers a CPU or memory request or makes a volume bigger then has the button **Send to Git instead**, or **Send to Git too** once it ran. You see the exact lines first. ZELQORA pushes them as a new branch, and your team reviews and merges it as usual. The fix ends once the change runs in the cluster and the error is gone.',
+      '**What pull requests need:** plain YAML files or a Kustomize overlay (not yet a Helm chart), and a token that may write: “Contents” and “Pull requests” (read and write) on GitHub, `write_repository` on GitLab, `write:repository:bitbucket` on Bitbucket, “Code: Read & write” on Azure DevOps. On the last two, you open the pull request yourself with one click.',
       '**Argo CD and Flux:** connect them on the same page to see the sync status of your applications.',
     ],
-    tip: 'A fix from ZELQORA changes the running cluster, not Git. Put the same change in your repository, or Argo CD or Flux may set it back.',
+    tip: 'A fix that you approve changes the running cluster, not Git. Send it to Git too, or put the same change in your repository yourself: otherwise Argo CD or Flux may set it back.',
   },
 
   // CONNECTIVITY

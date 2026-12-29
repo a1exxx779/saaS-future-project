@@ -16,6 +16,7 @@ const VIEWS: Record<string, RemediationStatusView> = {
   PENDING_APPROVAL: { label: 'Waiting for approval', tone: 'warn', final: false },
   DISPATCHED: { label: 'Agent is running the fix', tone: 'pending', final: false },
   PENDING: { label: 'Waiting for the agent', tone: 'pending', final: false },
+  PULL_REQUEST: { label: 'Waiting in Git', tone: 'pending', final: false },
 };
 
 /** Window event sent when the live stream reports a fix's new status; `detail.cluster_id` names the cluster. */

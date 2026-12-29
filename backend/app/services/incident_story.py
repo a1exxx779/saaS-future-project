@@ -32,6 +32,7 @@ _ON_ITS_WAY = {
     "PENDING_APPROVAL": "is waiting for approval. Approve or reject it on this page",
     "PENDING": "waits for the agent",
     "DISPATCHED": "is with the agent, which hasn't reported a result yet",
+    "PULL_REQUEST": "is in Git and waits for its pull request to be merged",
 }
 
 

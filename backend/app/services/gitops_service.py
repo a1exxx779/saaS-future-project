@@ -31,6 +31,9 @@ from app.db.models import (
 from app.services.audit import record_audit_event
 from app.services.git_manifests import is_manifest_file_url, read_manifests
 from app.services.git_repository import (
+    PushRefused,
+    RepositoryUnreadable,
+    check_can_push,
     discover_remote_branches,
     is_branch_name,
     is_other_hosts_token,
@@ -55,6 +58,8 @@ _DEFAULT_GITOPS_CONFIG = {
     "manifest_path": "k8s/overlays/production",
     "auto_sync_interval_sec": 30,
     "auth_token_configured": False,
+    # Whether operators may send fixes to the repository as pull requests (app.services.fix_pull_requests).
+    "pull_requests": False,
 }
 # Until 2.3.0 an organization that had connected nothing got this repository and one of these branch lists, and saving any
 # GitOps setting stored them. Nobody chose them, so they are read as "not connected" and "branches unknown".
@@ -213,6 +218,8 @@ def connect_gitops_repository_service(
     elif old_repo and old_repo != repo.rstrip("/"):
         cfg["auth_token_enc"] = ""
         cfg["auth_token_configured"] = False
+    if old_repo != repo.rstrip("/"):
+        cfg["pull_requests"] = False  # that was allowed for the other repository
     save_org_gitops_config(org_id, cfg)
     replaced = f", replaces={mask_text(old_repo)}" if old_repo and old_repo != repo.rstrip("/") else ""
     record_audit_event(
@@ -274,7 +281,26 @@ def get_gitops_configuration_service(
         "manifest_path": cfg["manifest_path"],
         "auto_sync_interval_sec": cfg["auto_sync_interval_sec"],
         "auth_token_configured": cfg.get("auth_token_configured", False),
+        "pull_requests": bool(cfg.get("pull_requests")),
     }
+
+
+def _allow_pull_requests(cfg: dict[str, Any], validator_fn: Callable[..., str]) -> None:
+    """Switches pull requests on in `cfg`, once the Git server says that the saved token may push. 400 with why not."""
+    repo = str(cfg.get("repo_url") or "").strip()
+    token = decrypt_secret(str(cfg.get("auth_token_enc") or "")) or ""
+    if not repo or is_manifest_file_url(repo):
+        raise HTTPException(status_code=400, detail="Connect a Git repository first. A link to one file can't get pull requests.")
+    if not token or is_other_hosts_token(repo, token):
+        raise HTTPException(
+            status_code=400,
+            detail="ZELQORA has no access token for this repository. Use Change repository to enter one that is allowed to write to it.",
+        )
+    try:
+        check_can_push(repo, token, validator_fn=validator_fn)
+    except (PushRefused, RepositoryUnreadable) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    cfg["pull_requests"] = True
 
 
 def update_gitops_configuration_service(
@@ -287,6 +313,7 @@ def update_gitops_configuration_service(
     manifest_path: Optional[str] = None,
     auto_sync_interval_sec: Optional[int] = None,
     auth_token: Optional[str] = None,
+    pull_requests: Optional[bool] = None,
     validator_fn: Callable[..., str] = validate_outbound_url,
 ) -> dict[str, Any]:
     """Updates an organization's GitOps configuration and records an audit event."""
@@ -323,6 +350,11 @@ def update_gitops_configuration_service(
     elif repo_changed:
         cfg["auth_token_enc"] = ""
         cfg["auth_token_configured"] = False
+    if repo_changed or pull_requests is False:
+        cfg["pull_requests"] = False
+    if pull_requests:
+        db.rollback()  # the Git server can take seconds to answer
+        _allow_pull_requests(cfg, validator_fn)
     save_org_gitops_config(user.org_id, cfg)
     record_audit_event(
         db,
@@ -333,7 +365,7 @@ def update_gitops_configuration_service(
         target=mask_text(cfg["repo_url"]),
         result="SUCCESS",
         ip_address=client_ip,
-        details=f"branch={cfg['target_branch']}",
+        details=f"branch={cfg['target_branch']}, pull_requests={bool(cfg.get('pull_requests'))}",
     )
     return get_gitops_configuration_service(user.org_id, validator_fn=validator_fn)
 

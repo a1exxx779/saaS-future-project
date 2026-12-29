@@ -66,6 +66,7 @@ const EVENTS: Record<string, { label: string; tone: Tone }> = {
   REJECTED: { label: 'Fix rejected', tone: 'warn' },
   EXPIRED: { label: 'Fix expired, not run', tone: 'warn' },
   DISPATCHED: { label: 'Fix sent to the agent', tone: 'info' },
+  PULL_REQUEST: { label: 'Fix sent to Git', tone: 'info' },
   VERIFIED: { label: 'Fixed and verified', tone: 'ok' },
   UNVERIFIED: { label: 'Fix ran, but not confirmed', tone: 'warn' },
   FAILED: { label: 'Fix failed', tone: 'bad' },

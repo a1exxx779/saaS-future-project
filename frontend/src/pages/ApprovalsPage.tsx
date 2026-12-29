@@ -3,7 +3,9 @@ import { Link } from 'react-router-dom';
 import { RefreshCw } from 'lucide-react';
 import { apiFetch } from '../api/client';
 import FixApproval from '../components/FixApproval';
+import FixInGit, { PullRequestLink } from '../components/FixInGit';
 import FixRules from '../components/FixRules';
+import SendToGit from '../components/SendToGit';
 import type { FleetCluster } from '../hooks/useClusters';
 import { useFixDecisions } from '../hooks/useFixDecisions';
 import type { FixDecisions } from '../hooks/useFixDecisions';
@@ -28,7 +30,8 @@ const placeOf = (fix: Fix) => `${fix.namespace || 'default'}/${fix.pod_name}`;
 
 function WaitingFix({ fix, canAct, decisions, now }: { fix: Fix; canAct: boolean; decisions: FixDecisions; now: number }) {
   const title = `fix-${fix.action_id}`;
-  const asked = Date.parse(fix.queued_at || '');
+  const inGit = fix.status === 'PULL_REQUEST';
+  const asked = Date.parse((inGit ? fix.approved_at : fix.queued_at) || '');
   return (
     <li>
       <article className="zq-inc-fix" aria-labelledby={title}>
@@ -37,7 +40,7 @@ function WaitingFix({ fix, canAct, decisions, now }: { fix: Fix; canAct: boolean
             {describeAction(fix.action_type)}{' '}
             <span>{placeOf(fix)}{fix.cluster_name && ` on ${fix.cluster_name}`}</span>
           </h3>
-          {!Number.isNaN(asked) && <span className="zq-inc-muted">Waiting for {formatDuration(now - asked)}</span>}
+          {!Number.isNaN(asked) && <span className="zq-inc-muted">{inGit ? 'In Git' : 'Waiting'} for {formatDuration(now - asked)}</span>}
         </div>
         {fix.reason && <p className="zq-inc-text">{fix.reason}</p>}
         {fix.incident_id && (
@@ -46,13 +49,14 @@ function WaitingFix({ fix, canAct, decisions, now }: { fix: Fix; canAct: boolean
           </Link>
         )}
         {fix.proposed_command && <code className="approval-review-code">{fix.proposed_command}</code>}
-        <FixApproval fix={fix} canAct={canAct} decisions={decisions} describedBy={title} />
+        {inGit ? <FixInGit fix={fix} canAct={canAct} decisions={decisions} describedBy={title} />
+          : <FixApproval fix={fix} canAct={canAct} decisions={decisions} describedBy={title} />}
       </article>
     </li>
   );
 }
 
-function RecentFixes({ fixes }: { fixes: Fix[] }) {
+function RecentFixes({ fixes, canAct, decisions }: { fixes: Fix[]; canAct: boolean; decisions: FixDecisions }) {
   const [all, setAll] = useState(false);
   return (
     <section className="zq-page-card" aria-labelledby="recent-fixes-title">
@@ -64,7 +68,7 @@ function RecentFixes({ fixes }: { fixes: Fix[] }) {
             return (
               <tr key={fix.action_id}>
                 <td>
-                  <strong>{describeAction(fix.action_type)}</strong>
+                  <strong id={`recent-${fix.action_id}`}>{describeAction(fix.action_type)}</strong>
                   <div>{placeOf(fix)}{fix.cluster_name && ` on ${fix.cluster_name}`}</div>
                 </td>
                 <td data-label="Result">
@@ -72,6 +76,10 @@ function RecentFixes({ fixes }: { fixes: Fix[] }) {
                     <span className={`badge ${fixBadge(fix.status)}`}>{describeRemediationStatus(fix.status).label}</span>
                     {fix.rolled_back && <p>The change was undone automatically.</p>}
                     {fixDetails(fix.verification_details) && <p>{fixDetails(fix.verification_details)}</p>}
+                    <PullRequestLink fix={fix} describedBy={`recent-${fix.action_id}`} />
+                    {canAct && fix.can_open_pull_request && (
+                      <div className="zq-row-actions zq-git-recent"><SendToGit fix={fix} decisions={decisions} describedBy={`recent-${fix.action_id}`} /></div>
+                    )}
                   </div>
                 </td>
                 <td data-label="Decided by">{fix.approved_by || (fix.status === 'EXPIRED' ? 'Nobody' : 'No approval needed')}</td>
@@ -133,7 +141,8 @@ export default function ApprovalsPage({ clusters = [], user = null, triggerToast
   const decisions = useFixDecisions(load, triggerToast);
   const canAct = user?.role !== 'viewer';
   const waiting = (fixes || []).filter((fix) => fix.status === 'PENDING_APPROVAL');
-  const recent = (fixes || []).filter((fix) => fix.status !== 'PENDING_APPROVAL');
+  const inGit = (fixes || []).filter((fix) => fix.status === 'PULL_REQUEST');
+  const recent = (fixes || []).filter((fix) => fix.status !== 'PENDING_APPROVAL' && fix.status !== 'PULL_REQUEST');
 
   return (
     <div className="zq-stack-lg">
@@ -167,7 +176,16 @@ export default function ApprovalsPage({ clusters = [], user = null, triggerToast
         )}
       </section>
 
-      {recent.length > 0 && <RecentFixes fixes={recent} />}
+      {inGit.length > 0 && (
+        <section className="zq-page-card" aria-labelledby="fixes-in-git-title">
+          <h2 id="fixes-in-git-title" className="zq-page-title">Waiting in Git<span className="zq-inc-count">{inGit.length}</span></h2>
+          <ul className="zq-appr-list">
+            {inGit.map((fix) => <WaitingFix key={fix.action_id} fix={fix} canAct={canAct} decisions={decisions} now={now} />)}
+          </ul>
+        </section>
+      )}
+
+      {recent.length > 0 && <RecentFixes fixes={recent} canAct={canAct} decisions={decisions} />}
       <FixRules clusters={clusters} user={user} triggerToast={triggerToast} />
     </div>
   );

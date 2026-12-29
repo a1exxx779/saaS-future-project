@@ -24,6 +24,8 @@ interface StreamEvent {
   status?: string;
   post_heal_pod_status?: string;
   verification_details?: string;
+  /** How the fix reached the cluster, when the agent didn't run it. */
+  via?: string;
 }
 
 export interface AddClusterResult {
@@ -185,7 +187,7 @@ export function useClusters(token: string | null, triggerToast?: TriggerToast | 
           fetchClusters();
           window.dispatchEvent(new CustomEvent(REMEDIATION_UPDATE_EVENT, { detail: { cluster_id: payload.cluster_id } }));
           const where = `${payload.cluster_name || payload.cluster_id}: ${payload.namespace}/${payload.pod_name}`;
-          if (payload.status === 'COMPLETED') {
+          if (payload.status === 'COMPLETED' && payload.via !== 'pull_request') {
             soundFx.playSuccess();
             if (triggerToastRef.current) {
               triggerToastRef.current(

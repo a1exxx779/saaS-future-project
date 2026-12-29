@@ -58,7 +58,7 @@ _INCIDENT_FIELDS = (
 _EVENT_FIELDS = ("id", "incident_id", "cluster_id", "pod_name", "namespace", "event_type", "details", "ts")
 _ACTION_FIELDS = (
     "id", "cluster_id", "action_type", "pod_name", "owner_kind", "owner_name", "namespace", "status", "proposed_command",
-    "reason", "target_size", "runbook_name", "approved_by", "approved_at", "rolled_back", "verification_details", "queued_at", "completed_at",
+    "reason", "target_size", "pull_request_url", "runbook_name", "approved_by", "approved_at", "rolled_back", "verification_details", "queued_at", "completed_at",
 )
 _MEMORY_FIELDS = (
     "id", "cluster_id", "error_signature", "pod_name", "namespace", "root_cause", "suggested_action", "kubectl_fix_cmd",

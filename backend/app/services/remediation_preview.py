@@ -264,9 +264,14 @@ _WORKLOAD_REF = re.compile(r"(deployment|statefulset|daemonset)/([a-z0-9]([-a-z0
 _K8S_NAME = re.compile(r"[a-z0-9]([-a-z0-9.]*[a-z0-9])?")
 
 
-def fix_view(act: RemediationActionDB, cluster: Optional[ClusterDB], now: Optional[datetime] = None) -> dict[str, Any]:
+def fix_view(
+    act: RemediationActionDB, cluster: Optional[ClusterDB], now: Optional[datetime] = None, to_git: bool = False
+) -> dict[str, Any]:
     """A fix as the Approvals page and its incident show it. While it waits for approval it has what it would do
-    (`preview`), the agent's dry run and the rollback plan; a reviewed one keeps its dry run, if one was made."""
+    (`preview`), the agent's dry run and the rollback plan; a reviewed one keeps its dry run, if one was made. `to_git`:
+    whether fixes can go to the organization's repository (app.services.fix_pull_requests)."""
+    from app.services.fix_pull_requests import pull_request_view
+
     preview = dry_run = rollback_plan = None
     if act.status == "PENDING_APPROVAL":
         preview = build_preview(act, cluster, now)
@@ -294,6 +299,7 @@ def fix_view(act: RemediationActionDB, cluster: Optional[ClusterDB], now: Option
         "preview": preview,
         "dry_run": dry_run,
         "rollback_plan": rollback_plan,
+        **pull_request_view(act, cluster, to_git),
     }
 
 

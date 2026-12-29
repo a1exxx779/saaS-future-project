@@ -185,6 +185,10 @@ def init_db():
         if "target_size" not in {c["name"] for c in inspector.get_columns("remediation_actions")}:  # migration 034
             with engine.begin() as conn:
                 conn.execute(text("ALTER TABLE remediation_actions ADD COLUMN target_size VARCHAR"))
+        for col, kind in (("pull_request_url", "VARCHAR"), ("pull_request_opened", "BOOLEAN")):  # migration 035
+            if col not in {c["name"] for c in inspector.get_columns("remediation_actions")}:
+                with engine.begin() as conn:
+                    conn.execute(text(f"ALTER TABLE remediation_actions ADD COLUMN {col} {kind}"))
     if inspector.has_table("incident_memories"):
         mem_cols = {c["name"] for c in inspector.get_columns("incident_memories")}
         if "org_id" not in mem_cols:
