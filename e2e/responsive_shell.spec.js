@@ -1,6 +1,6 @@
 // @ts-check
 // Audit v4 item 11, part A: the app shell (navigation, header, fleet banner) on phones, tablets and desktops.
-const { test, expect } = require('@playwright/test');
+const { test, expect } = require('./visitor');
 
 const API = 'http://127.0.0.1:8000';
 const PHONE = { width: 390, height: 844 };

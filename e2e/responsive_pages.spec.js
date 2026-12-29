@@ -1,6 +1,6 @@
 // @ts-check
 // Audit v4 item 11, part B: the on-call pages (Overview, Clusters, Incidents, Approvals) fit a phone.
-const { test, expect } = require('@playwright/test');
+const { test, expect } = require('./visitor');
 
 const API = 'http://127.0.0.1:8000';
 

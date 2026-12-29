@@ -1,5 +1,5 @@
 // @ts-check
-const { test, expect } = require('@playwright/test');
+const { test, expect } = require('./visitor');
 
 /** Helper to ensure any rogue splash tour overlay is dismissed */
 async function ensureReady(page) {
