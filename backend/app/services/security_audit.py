@@ -169,7 +169,8 @@ def run_cluster_security_audit(clusters: list) -> dict:
             })
 
         summary = parse_trivy_operator(_parse_raw_telemetry(c).get("trivy_operator"))
-        trivy_operator.append(trivy_operator_status(c_name, summary))
+        if summary is not None or not getattr(c, "is_mock", False):  # a demo cluster has no agent that could read them
+            trivy_operator.append(trivy_operator_status(c_name, summary))
         if summary is not None:
             for t_idx, tf in enumerate(trivy_operator_findings(summary)):
                 findings.append({"id": f"trivy-{idx + 1:02d}-{t_idx + 1:03d}", "cluster_name": c_name, **tf})

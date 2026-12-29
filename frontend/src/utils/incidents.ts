@@ -2,7 +2,7 @@ import { apiFetch } from '../api/client';
 import { formatApiError } from '../components/MfaEnrollment';
 import type { Incident, IncidentEvent } from '../types/api';
 import { otherKind } from './problemKind';
-import { fixDetails } from './remediationStatus';
+import { describeAction, fixDetails } from './remediationStatus';
 
 /** Calls an incidents endpoint. Resolves with the answer's body, or throws an Error whose message can be shown. */
 export async function callIncidentsApi<T>(path: string, init?: RequestInit): Promise<T> {
@@ -76,8 +76,6 @@ const EVENTS: Record<string, { label: string; tone: Tone }> = {
   RESOLVED: { label: 'Resolved', tone: 'ok' },
 };
 
-const inWords = (action: string) => action.replace(/_/g, ' ');
-
 const CHANGES: Record<string, string> = {
   image_update: 'New image: ',
   deployment_revision: 'New revision: ',
@@ -93,15 +91,16 @@ function wordDetails(type: string, details: string): string {
   }
   if (type === 'DIAGNOSED' && (m = /^provider=(.*?), action=(.*?), root_cause=([\s\S]*)$/.exec(details))) return `${m[3]} (${m[1]})`;
   if ((type === 'QUEUED' || type === 'PENDING_APPROVAL') && (m = /^action=(.*?), mode=.*?, cmd=([\s\S]*)$/.exec(details))) {
-    return m[2] && m[2] !== 'None' ? `${inWords(m[1])}: ${m[2]}` : inWords(m[1]);
+    return m[2] && m[2] !== 'None' ? `${describeAction(m[1])}: ${m[2]}` : describeAction(m[1]);
   }
-  if (type === 'DISPATCHED' && (m = /^action_id=\S+, action_type=(.*)$/.exec(details))) return inWords(m[1]);
+  if (type === 'DISPATCHED' && (m = /^action_id=\S+, action_type=(.*)$/.exec(details))) return describeAction(m[1]);
   if (type === 'CHANGE_TRACKED' && (m = /^(\w+): ([\s\S]*)$/.exec(details)) && CHANGES[m[1]]) {
     // A hash means nothing to a reader; that the contents changed does.
     return `${CHANGES[m[1]]}${m[2].replace(/ sha256:\S+ -> sha256:\S+|^sha256:\S+ -> sha256:\S+/, '').replace(/ \(rev [^)]*\)$/, '')}`.trim();
   }
   if ((type === 'FAILED' || type === 'REGRESSED') && (m = /^action(?:_id)?=\S+?, ([\s\S]*)$/.exec(details))) return fixDetails(m[1]);
   // What older servers wrote.
+  if ((type === 'APPROVED' || type === 'REJECTED') && (m = /^(.* \()([a-z_]+)\)$/.exec(details))) return `${m[1]}${describeAction(m[2])})`;
   if (type === 'RESOLVED' && details === 'Resolved by healthy telemetry push') return 'The last report no longer shows this error.';
   return fixDetails(details);
 }

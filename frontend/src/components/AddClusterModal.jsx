@@ -234,9 +234,9 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
         {/* How to connect */}
         <div className="zq-modes" role="group" aria-label="How to connect">
           {[
-            ...(kubeconfigClusters ? [{ id: 'direct', label: 'Direct Kubeconfig', icon: Shield }] : []),
-            { id: 'agent', label: 'Outbound Agent', icon: Terminal },
-            { id: 'demo', label: 'Demo Sandbox', icon: FlaskConical },
+            ...(kubeconfigClusters ? [{ id: 'direct', label: 'Kubeconfig', icon: Shield }] : []),
+            { id: 'agent', label: 'Agent', icon: Terminal },
+            { id: 'demo', label: 'Demo cluster', icon: FlaskConical },
           ].map(({ id, label, icon: Icon }) => (
             <button
               key={id}
@@ -383,7 +383,7 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
             )}
             <button type="button" className="btn btn-secondary zq-foot-end" onClick={onClose} disabled={isSubmitting}>Cancel</button>
             <button type="submit" className="btn btn-primary" disabled={isSubmitting || isValidating}>
-              {isSubmitting ? 'Connecting…' : { demo: 'Launch Demo Cluster', agent: 'Register & Issue Agent Token', direct: 'Connect Cluster' }[activeTab]}
+              {isSubmitting ? 'Connecting…' : { demo: 'Add the demo cluster', agent: 'Register and get the token', direct: 'Connect' }[activeTab]}
             </button>
           </div>
         </form>

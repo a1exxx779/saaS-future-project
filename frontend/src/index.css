@@ -402,6 +402,40 @@ input[type="radio"] {
   white-space: nowrap;
 }
 
+/* On a page without a list to search, the whole box is the button. */
+.header-goto-btn {
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.header-goto-btn:hover {
+  border-color: var(--accent-line);
+  color: var(--text-primary);
+}
+
+.header-goto-btn svg {
+  flex-shrink: 0;
+}
+
+.header-goto-btn span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.header-goto-btn kbd {
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  white-space: nowrap;
+}
+
+.header-tablet .header-goto-btn kbd,
+.header-phone .header-goto-btn kbd,
 .header-desktop .header-palette-btn svg,
 .header-tablet .header-palette-btn kbd,
 .header-phone .header-palette-btn kbd {
@@ -1660,6 +1694,7 @@ input[type="radio"] {
 .header-logout-btn:focus-visible,
 .sidebar-item:focus-visible,
 .header-copilot-btn:focus-visible,
+.header-goto-btn:focus-visible,
 .header-more-item:focus-visible,
 a:focus-visible,
 button:focus-visible,

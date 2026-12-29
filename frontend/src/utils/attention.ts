@@ -1,4 +1,5 @@
 import { clusterState, lastReportAt } from './clusterState';
+import { describeAction } from './remediationStatus';
 import type { FleetCluster } from '../hooks/useClusters';
 import type { FleetFailingPod, Incident } from '../types/api';
 
@@ -106,7 +107,7 @@ export function listAttention({ incidents, openIncidents, fixes, failingPods, cl
   for (const [key, fix] of waiting) {
     known.add(key);
     rows.push({
-      id: fix.action_id, level: null, title: `Proposed fix: ${fix.action_type.replace(/_/g, ' ')}`, where: whereOf(fix),
+      id: fix.action_id, level: null, title: `Proposed fix: ${describeAction(fix.action_type)}`, where: whereOf(fix),
       fixWaiting: true, since: fix.queued_at, to: '/approvals',
     });
   }

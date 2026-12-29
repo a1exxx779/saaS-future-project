@@ -185,7 +185,7 @@ describe('the SAML settings card', () => {
     expect(await screen.findByText(CONFIG.entity_id)).toBeTruthy();
     expect(screen.getByText(CONFIG.acs_url)).toBeTruthy();
 
-    fireEvent.click(screen.getByLabelText('Enable SAML SSO for org-acme'));
+    fireEvent.click(screen.getByLabelText('Let members sign in with SAML'));
     fireEvent.change(screen.getByLabelText('Name shown at sign-in'), { target: { value: 'Acme Okta' } });
     fireEvent.change(screen.getByLabelText('Identity provider’s entity ID (issuer)'), { target: { value: 'http://www.okta.com/exk1' } });
     fireEvent.change(screen.getByLabelText(/Identity provider’s sign-in address/), { target: { value: 'https://acme.okta.com/sso' } });

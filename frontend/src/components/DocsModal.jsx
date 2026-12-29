@@ -84,11 +84,11 @@ function Quickstart() {
         <h3>Option A: Helm 3 (recommended)</h3>
         <CommandBlock label="the Helm commands" command={DOCS_HELM_CMD} />
         <p>
-          Each cluster has its own token (<code>zq_live_...</code>), from <strong>Clusters → + Connect Cluster → Outbound Agent</strong>. It also shows
+          Each cluster has its own token (<code>zq_live_...</code>), from <strong>Clusters → Connect a cluster → Agent</strong>. It also shows
           these commands filled in for your cluster. The agent installs read-only: to let it apply fixes, set{' '}
           <code>rbac.profile=remediation-namespaced</code> with <code>{'rbac.remediationNamespaces={payments,web}'}</code>, or{' '}
-          <code>rbac.profile=remediation</code> for every namespace. Both also need <code>actionSigningPublicKey</code>, which the commands in{' '}
-          <strong>+ Connect Cluster</strong> include.
+          <code>rbac.profile=remediation</code> for every namespace. Both also need <code>actionSigningPublicKey</code>, which the commands shown there{' '}
+          include.
         </p>
       </section>
       <section>
@@ -134,7 +134,7 @@ function LocalCluster() {
       <section>
         <h3>No Docker on your computer?</h3>
         <p>
-          Click <strong>+ Connect Cluster → Demo Sandbox</strong> on the Clusters page for a simulated cluster with 3 nodes. It needs nothing installed.
+          Click <strong>Connect a cluster → Demo cluster</strong> on the Clusters page for a simulated cluster with 3 nodes. It needs nothing installed.
         </p>
       </section>
     </>
@@ -162,7 +162,7 @@ function PrivateNetworks() {
           <li><code>--cluster</code>: the name shown in ZELQORA.</li>
           <li><code>--url</code>: the address of your ZELQORA server, for example <code>https://zelqora.yourcompany.com</code>.</li>
           <li>
-            <code>CLUSTER_TOKEN</code> (environment variable): the cluster&apos;s own token, from + Connect Cluster. Don&apos;t pass it with <code>--token</code>:
+            <code>CLUSTER_TOKEN</code> (environment variable): the cluster&apos;s own token, shown when you connect it. Don&apos;t pass it with <code>--token</code>:
             command lines are kept in shell history and shown in the process list.
           </li>
           <li><code>--interval</code>: seconds between reports (15 by default).</li>

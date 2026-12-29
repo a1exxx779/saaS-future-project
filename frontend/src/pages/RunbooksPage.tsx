@@ -103,7 +103,7 @@ export default function RunbooksPage({ clusters = NONE, user = null, triggerToas
       <FleetTable
         title="Runbooks" name="runbooks" clusters={NONE} list={{ ...page, error, reload: load }} columns={columns} rowKey={(rb) => rb.id} sort={sort} onSort={onSort}
         note={[
-          'Your own fixes, made of steps from a fixed set. A run goes through the cluster’s policy, approval and signing like any fix, and the agent checks each change before the next step.',
+          'Your own fixes, made of steps from a fixed set. A run follows the cluster’s rules, and is approved and signed like any fix, and the agent checks each change before the next step.',
           data?.min_agent_version && `Runbooks need agent ${data.min_agent_version} or later.`,
           !canEdit && 'Only an organization admin can add, change or delete them.',
         ].filter(Boolean).join(' ')}

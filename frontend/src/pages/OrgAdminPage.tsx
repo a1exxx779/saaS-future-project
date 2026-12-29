@@ -87,8 +87,8 @@ export default function OrgAdminPage({ user = null, triggerToast, onImported, on
       <div id="invite"><InvitationsCard invites={invites} onPlaces={plan.reload} emailRef={inviteEmail} triggerToast={triggerToast} /></div>
       {runsServer && <NewCustomersCard invites={customers} triggerToast={triggerToast} />}
       {runsServer && <EncryptionKeyCard status={encryptionKey} />}
-      <OidcSettingsCard orgId={orgId} triggerToast={triggerToast} />
-      <SamlSettingsCard orgId={orgId} notify={notify} />
+      <OidcSettingsCard triggerToast={triggerToast} />
+      <SamlSettingsCard notify={notify} />
       <ScimSettingsCard notify={notify} />
       <OrganizationDataCard orgId={orgId} notify={notify} onImported={onImported} onDeleted={() => onDeleted?.()} />
     </div>

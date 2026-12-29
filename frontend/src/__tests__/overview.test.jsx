@@ -48,7 +48,7 @@ describe('listAttention', () => {
       openIncidents: 2,
       fixes: [fix('x')],
       clusters: [cluster('gone', 'Offline')],
-    })).toEqual(['Proposed fix: scale memory', 'CrashLoopBackOff', 'Stopped reporting', 'Pending']);
+    })).toEqual(['Proposed fix: Raise the memory limit', 'CrashLoopBackOff', 'Stopped reporting', 'Pending']);
   });
 
   it('lists a failing pod without an incident, but not while some incidents are not at hand', () => {

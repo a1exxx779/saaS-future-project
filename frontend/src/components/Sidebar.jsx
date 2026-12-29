@@ -99,7 +99,7 @@ export default function Sidebar({ activeTab, setActiveTab, mode = 'full', open =
                     onClick={(e) => navigate(e, item.id)}
                   >
                     <Icon size={17} aria-hidden="true" />
-                    <span className="sidebar-label">{item.label || item.title}</span>
+                    <span className="sidebar-label">{item.title}</span>
                     {count && (
                       <>
                         <span className="sidebar-count" aria-hidden="true">{count.text}</span>

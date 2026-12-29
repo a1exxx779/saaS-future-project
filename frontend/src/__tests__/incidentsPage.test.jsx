@@ -325,9 +325,11 @@ describe('the wording', () => {
     expect(words('DETECTED', 'status=OOMKilled, restarts=1')).toBe('OOMKilled, 1 restart');
     expect(words('DETECTED', 'status=JobFailed, restarts=0')).toBe('JobFailed');
     expect(words('DIAGNOSED', 'provider=Claude, action=scale_memory, root_cause=Out of memory, looked up: logs')).toBe('Out of memory, looked up: logs (Claude)');
-    expect(words('PENDING_APPROVAL', 'action=scale_memory, mode=approve, cmd=kubectl set resources x')).toBe('scale memory: kubectl set resources x');
-    expect(words('QUEUED', 'action=restart, mode=auto, cmd=None')).toBe('restart');
-    expect(words('DISPATCHED', 'action_id=act-1, action_type=clear_finalizers')).toBe('clear finalizers');
+    expect(words('PENDING_APPROVAL', 'action=scale_memory, mode=approve, cmd=kubectl set resources x')).toBe('Raise the memory limit: kubectl set resources x');
+    expect(words('QUEUED', 'action=restart, mode=auto, cmd=None')).toBe('Restart');
+    expect(words('DISPATCHED', 'action_id=act-1, action_type=clear_finalizers')).toBe('Clear finalizers');
+    expect(words('APPROVED', 'Approved by bo@example.com (scale_memory)')).toBe('Approved by bo@example.com (Raise the memory limit)');
+    expect(words('REJECTED', 'Rejected by bo@example.com (Restart)')).toBe('Rejected by bo@example.com (Restart)');
     expect(words('FAILED', 'action_id=act-1, no answer from the agent')).toBe('no answer from the agent');
     expect(words('REGRESSED', 'action=restart, it failed again')).toBe('it failed again');
     expect(words('VERIFIED', '[Before -> After: Error -> COMPLETED] Went back to revision 1.')).toBe('Went back to revision 1.');

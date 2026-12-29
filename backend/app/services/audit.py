@@ -110,6 +110,11 @@ def compute_audit_entry_hash_v2(
     return AUDIT_HASH_V2_PREFIX + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
+def entries_match(total: int) -> str:
+    """What a check that found nothing says."""
+    return "The only entry matches its hash." if total == 1 else f"All {total} entries match their hashes."
+
+
 def expected_hash_for_row(row: Any, org_fallback: str = "org-default") -> str:
     """Recomputes the expected entry hash for a stored row using the scheme its entry_hash declares (v1 or v2)."""
     common = dict(
@@ -305,7 +310,7 @@ def verify_org_audit_chain(db: Session, org_id: str) -> dict[str, Any]:
                 "chain_head_hash": GENESIS_HASH,
                 "broken_at_id": None,
                 "reason": None,
-                "message": "Audit log chain is empty (GENESIS).",
+                "message": "The audit log is empty.",
             }
 
         # 1. Verify each row's own entry_hash matches its canonical content + prev_hash
@@ -320,7 +325,7 @@ def verify_org_audit_chain(db: Session, org_id: str) -> dict[str, Any]:
                     "chain_head_hash": None,
                     "broken_at_id": r.id,
                     "reason": "ENTRY_HASH_MISMATCH",
-                    "message": f"Tampering detected on audit record '{r.id}': content does not match entry_hash.",
+                    "message": f"Entry '{r.id}' was changed: its contents don't match its hash.",
                 }
 
         # 2. Verify topological chain continuity from GENESIS through all records (no forks, gaps, or deletions)
@@ -336,7 +341,7 @@ def verify_org_audit_chain(db: Session, org_id: str) -> dict[str, Any]:
                     "chain_head_hash": None,
                     "broken_at_id": r.id,
                     "reason": "CHAIN_FORK_DETECTED",
-                    "message": f"Audit chain fork detected at record '{r.id}' (duplicate prev_hash).",
+                    "message": f"Entry '{r.id}' was added or changed later: another entry already follows the one before it.",
                 }
             by_prev[ph] = r
 
@@ -349,7 +354,7 @@ def verify_org_audit_chain(db: Session, org_id: str) -> dict[str, Any]:
                 "chain_head_hash": None,
                 "broken_at_id": rows[0].id,
                 "reason": "MISSING_GENESIS_RECORD",
-                "message": "Audit chain is missing its GENESIS root record (initial record was deleted or altered).",
+                "message": "The first entry was removed or changed.",
             }
 
         visited = 0
@@ -376,7 +381,7 @@ def verify_org_audit_chain(db: Session, org_id: str) -> dict[str, Any]:
                 "chain_head_hash": None,
                 "broken_at_id": broken_id,
                 "reason": "CHAIN_LINK_BROKEN",
-                "message": f"Audit chain discontinuity detected before record '{broken_id}' (intermediate record deleted).",
+                "message": f"An entry before '{broken_id}' was removed.",
             }
 
         return {
@@ -387,7 +392,7 @@ def verify_org_audit_chain(db: Session, org_id: str) -> dict[str, Any]:
             "chain_head_hash": last_hash,
             "broken_at_id": None,
             "reason": None,
-            "message": f"Verified {visited} immutable audit log record(s) in unbroken SHA-256 hash chain.",
+            "message": entries_match(visited),
         }
 
 

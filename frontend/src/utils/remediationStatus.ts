@@ -30,6 +30,7 @@ export const REMEDIATION_TONE_BADGE: Record<RemediationStatusView['tone'], strin
   pending: 'badge-warning',
 };
 
+/** The server uses the same names (backend/app/services/fix_names.py). */
 const ACTIONS: Record<string, string> = {
   restart: 'Restart',
   scale_memory: 'Raise the memory limit',

@@ -1,6 +1,8 @@
 import logging
 from typing import Any, Dict, Optional
 
+from app.services.fix_names import fix_name
+
 logger = logging.getLogger("self_healing")
 
 ERROR_CLASSIFICATIONS = {
@@ -174,7 +176,7 @@ def execute_self_healing(
         "dry_run": False,
         "executed_command": proposed_command,
         "blast_radius": blast_radius,
-        "message": f"Queued {action} remediation for {pod_name}.",
+        "message": f"{fix_name(action)}, for {pod_name}.",
     }
 
 

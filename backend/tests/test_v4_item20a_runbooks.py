@@ -19,7 +19,7 @@ from app.core.action_signing import (
     ed25519_signature_fields,
 )
 from app.db.database import SessionLocal
-from app.db.models import AuditLogDB, RemediationActionDB, RunbookDB, UserDB
+from app.db.models import AuditLogDB, IncidentEventDB, RemediationActionDB, RunbookDB, UserDB
 from app.main import app
 from app.services import runbooks as rbs
 from app.services.remediation_policy import upsert_cluster_policy
@@ -401,7 +401,7 @@ def test_a_run_goes_through_the_policy_and_keeps_a_copy_of_its_steps():
     _policy(cluster)
     rb = _runbook(steps=[{"type": "scale_replicas", "replicas": 4}, {"type": "restart"}])
     blocked = _run(rb, cluster)
-    assert blocked.status_code == 409 and "rules don't allow: scale_replicas" in blocked.json()["detail"]
+    assert blocked.status_code == 409 and "rules don't allow: Change the number of pods." in blocked.json()["detail"]
     assert _audits("RUNBOOK_RUN", f"{cluster['id']}/{NS}/{POD}")[-1].result == "BLOCKED"
 
     _policy(cluster, actions=("restart", "scale_replicas"))
@@ -486,6 +486,17 @@ def test_the_policy_accepts_scale_replicas_but_no_unknown_action():
         with pytest.raises(ValueError) as exc:
             upsert_cluster_policy(db, cluster["id"], cluster["org"], "approve", ["exec"], ["*"], 6)
     assert "scale_replicas" in str(exc.value)
+
+
+@pytest.mark.parametrize("decision, says", [("approve", "Approved by "), ("reject", "Rejected by ")])
+def test_the_timeline_says_which_fix_somebody_decided_on(decision, says):
+    cluster = _register_cluster(agent_version="1.11.0")
+    _policy(cluster, actions=("restart", "scale_replicas"))
+    act_id = _run(_runbook(steps=[{"type": "scale_replicas", "replicas": 2}]), cluster).json()["action_id"]
+    assert client.post(f"/api/v1/remediations/{act_id}/{decision}").status_code == 200
+    with SessionLocal() as db:
+        event = db.query(IncidentEventDB).filter(IncidentEventDB.cluster_id == cluster["id"], IncidentEventDB.event_type == says.split()[0].upper()).one()
+        assert event.details.startswith(says) and event.details.endswith(" (Runbook)")
 
 
 def test_the_agent_and_server_together(k8s, monkeypatch):

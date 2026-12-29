@@ -5,14 +5,15 @@ import {
 
 /**
  * The app's pages as the menu shows them: a few groups, the pages used most first. `title` is the menu entry and the
- * header title; `label` replaces it in the menu. `keywords` are other words the command palette finds the page by.
+ * header title. `keywords` are other words the command palette finds the page by. `searchable`: the header's search
+ * narrows down what the page shows.
  */
 export const NAV_GROUPS = [
   {
     name: 'Operate',
     items: [
-      { id: 'overview', title: 'Fleet Overview', label: 'Overview', icon: LayoutGrid },
-      { id: 'incidents', title: 'Incidents', keywords: 'outage crash failing history', icon: AlertOctagon },
+      { id: 'overview', title: 'Overview', keywords: 'fleet home start attention', searchable: true, icon: LayoutGrid },
+      { id: 'incidents', title: 'Incidents', keywords: 'outage crash failing history', searchable: true, icon: AlertOctagon },
       { id: 'approvals', title: 'Approvals', keywords: 'approve reject fixes policy automatic', icon: CheckSquare },
       { id: 'runbooks', title: 'Runbooks', keywords: 'fix steps restart scale', icon: BookOpen },
       { id: 'alerts', title: 'Alerts', keywords: 'slack teams discord email webhook pagerduty notifications sound', icon: Bell },
@@ -21,12 +22,12 @@ export const NAV_GROUPS = [
   {
     name: 'Fleet',
     items: [
-      { id: 'clusters', title: 'Clusters', keywords: 'connect remove kubernetes', icon: Server },
-      { id: 'nodes', title: 'Nodes', keywords: 'machines cpu memory', icon: Cpu },
-      { id: 'pods', title: 'Pods', keywords: 'failing crash restart', icon: Box },
-      { id: 'namespaces', title: 'Namespaces', keywords: 'teams usage', icon: Layers },
+      { id: 'clusters', title: 'Clusters', keywords: 'connect remove kubernetes', searchable: true, icon: Server },
+      { id: 'nodes', title: 'Nodes', keywords: 'machines cpu memory', searchable: true, icon: Cpu },
+      { id: 'pods', title: 'Pods', keywords: 'failing crash restart', searchable: true, icon: Box },
+      { id: 'namespaces', title: 'Namespaces', keywords: 'teams usage', searchable: true, icon: Layers },
       { id: 'resources', title: 'Resources', keywords: 'cpu memory capacity deployments', icon: Gauge },
-      { id: 'showcase', title: '3D View', keywords: 'three dimensions map', icon: Orbit },
+      { id: 'showcase', title: '3D View', keywords: 'three dimensions map', searchable: true, icon: Orbit },
     ],
   },
   {
@@ -49,10 +50,14 @@ export const NAV_GROUPS = [
 
 export const NAV_ITEMS = NAV_GROUPS.flatMap((group) => group.items);
 
-/** The header title of a page (the overview's for an unknown id). */
-export function pageTitle(tabId) {
-  return (NAV_ITEMS.find((item) => item.id === tabId) || NAV_ITEMS[0]).title;
-}
+/** A page (the overview for an unknown id). */
+const pageOf = (tabId) => NAV_ITEMS.find((item) => item.id === tabId) || NAV_ITEMS[0];
+
+/** The header title of a page. */
+export const pageTitle = (tabId) => pageOf(tabId).title;
+
+/** Whether the header's search narrows down what a page shows. */
+export const isSearchable = (tabId) => Boolean(pageOf(tabId).searchable);
 
 /** The URL path of a page. */
 export function pagePath(tabId) {

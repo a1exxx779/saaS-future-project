@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Trash2 } from 'lucide-react';
+import { Plus, Trash2 } from 'lucide-react';
 import ClusterQuickFix from '../components/ClusterQuickFix';
 import FleetTable from '../components/FleetTable';
 import type { Column, Sort, StateFilter } from '../components/FleetTable';
@@ -105,7 +105,7 @@ export default function ClustersPage({
       {clusters.length > 0 && (
         <button type="button" className="btn btn-secondary zq-table-remove" onClick={removeAll}><Trash2 size={13} aria-hidden="true" />Remove all ({clusters.length})</button>
       )}
-      <button type="button" className="btn btn-primary" onClick={() => { soundFx.playClick(); setShowAddModal(); }}>+ Connect Cluster</button>
+      <button type="button" className="btn btn-primary" onClick={() => { soundFx.playClick(); setShowAddModal(); }}><Plus size={16} aria-hidden="true" />Connect a cluster</button>
     </FleetTable>
   );
 }

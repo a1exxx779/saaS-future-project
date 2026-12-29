@@ -51,7 +51,7 @@ export default function RunbookRunForm({ runbook, clusters, onClose, triggerToas
   return (
     <form className="zq-inline-form" onSubmit={run} aria-label={`Run ${runbook.name}`}>
       <p className="zq-section-note">
-        Run <strong>{runbook.name}</strong> (version {runbook.version}) on a pod’s workload. The cluster’s policy decides whether it starts at once or waits for approval.
+        Run <strong>{runbook.name}</strong> (version {runbook.version}) on a pod’s workload. The cluster’s rules decide whether it starts at once or waits for approval.
       </p>
       {clusters.length === 0 ? <p className="zq-section-note">No clusters are connected yet.</p> : (
         <div className="zq-tiles zq-tiles--fields">

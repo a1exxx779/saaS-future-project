@@ -208,7 +208,7 @@ def test_a_proposal_the_policy_refuses_is_reported_and_no_built_in_fix_replaces_
     assert _actions(cluster) == []
     proposal = _stored_issue(cluster)["runbook_proposal"]
     assert proposal["id"] == rb["id"] and proposal["status"] == "BLOCKED_BY_POLICY"
-    assert "scale_replicas" in proposal["reason"] and proposal["action_id"] is None
+    assert "Change the number of pods" in proposal["reason"] and proposal["action_id"] is None
 
 
 def test_nothing_is_proposed_when_ai_auto_heal_is_off(monkeypatch):

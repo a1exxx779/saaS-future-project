@@ -63,11 +63,11 @@ describe('Pre-P3 PR C Frontend Hardening & P2 UI Wiring', () => {
 
     render(<AddClusterModal onClose={onClose} onSubmit={onSubmit} onOpenDocs={vi.fn()} />);
 
-    fireEvent.click(screen.getByText('Outbound Agent'));
+    fireEvent.click(screen.getByText('Agent'));
     fireEvent.change(screen.getByPlaceholderText(/Production EKS US-East/i), {
       target: { value: 'Private VNet AKS' },
     });
-    fireEvent.click(screen.getByRole('button', { name: /Register & Issue Agent Token/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Register and get the token/i }));
 
     await waitFor(() => {
       expect(onSubmit).toHaveBeenCalledWith(
@@ -233,9 +233,9 @@ describe('Pre-P3 PR C Frontend Hardening & P2 UI Wiring', () => {
       />
     );
 
-    fireEvent.click(screen.getByRole('button', { name: /Try a Restart/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Try a restart/i }));
     await waitFor(() => {
-      expect(screen.getByText('Awaiting Approval')).toBeInTheDocument();
+      expect(screen.getByText('Waiting for approval')).toBeInTheDocument();
     });
     expect(screen.queryByText('Fix sent')).toBeNull();
 

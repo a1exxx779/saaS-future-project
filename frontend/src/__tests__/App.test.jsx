@@ -1,7 +1,7 @@
 // v4 item 16, part C: what App does as a whole (session, navigation, fleet summary, search, SSO callback), pinned
 // before part D splits its state up.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
+import { createEvent, render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 
 vi.mock('../utils/audioFx', () => ({
@@ -159,6 +159,22 @@ describe('App', () => {
       await screen.findByRole('dialog');
       press();
       expect(palette()).toBeNull();
+    });
+
+    it.each(['admin', 'operator'])('opens the terminal with Ctrl+B only for an admin (%s)', async (role) => {
+      localStorage.setItem('zelqora_user', JSON.stringify({ ...USER, role }));
+      serve({ 'GET /api/v1/auth/me': () => json({ ...USER, role }) });
+      mount();
+      await screen.findByRole('button', { name: 'Sign Out' });
+      const event = createEvent.keyDown(window, { key: 'b', ctrlKey: true });
+      fireEvent(window, event);
+      expect(event.defaultPrevented).toBe(role === 'admin'); // left to the browser for everybody else
+    });
+
+    it.each([['/pods', true], ['/settings', false], ['/', true], ['/reports', false]])('has a search on %s: %s', async (path, searchable) => {
+      mount(path);
+      await screen.findByRole('button', { name: 'Sign Out' });
+      expect(screen.queryAllByRole('textbox', { name: /Search clusters/i })).toHaveLength(searchable ? 1 : 0);
     });
 
     it('signs out: ends the session on the server, clears the browser, and says so', async () => {

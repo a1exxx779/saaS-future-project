@@ -4,10 +4,11 @@ import { BookOpen, Bot, HelpCircle, LogIn, LogOut, Plus, Search, Server, Shield,
 import type { LucideIcon } from 'lucide-react';
 import Modal from './Modal';
 import { NAV_GROUPS } from '../navigation';
-import { clusterHealth } from '../utils/clusterHealth';
+import { clusterState } from '../utils/clusterState';
 import type { ClusterHealth } from '../utils/clusterHealth';
 import { findMatches } from '../utils/commandSearch';
 import { soundFx } from '../utils/audioFx';
+import { hasRole } from '../utils/roles';
 import type { DialogName } from '../hooks/useDialogs';
 import type { FleetCluster } from '../hooks/useClusters';
 import type { TabId, UserResponse } from '../types/api';
@@ -17,7 +18,7 @@ interface Command {
   label: string;
   keywords?: string;
   detail?: string;
-  health?: ClusterHealth;
+  state?: { health: ClusterHealth; label: string };
   icon: LucideIcon;
   run: () => void;
 }
@@ -40,7 +41,6 @@ export interface CommandPaletteProps {
   onSignOut: () => void;
 }
 
-const HEALTH_LABEL: Record<ClusterHealth, string> = { critical: 'Critical', offline: 'Offline', warning: 'Warning', healthy: 'Healthy' };
 const URGENCY: ClusterHealth[] = ['critical', 'offline', 'warning', 'healthy'];
 /** The pages the header's search box filters. */
 const SEARCHABLE_PAGES: [TabId, string][] = [['incidents', 'incidents'], ['pods', 'failures'], ['clusters', 'clusters']];
@@ -66,33 +66,31 @@ export default function CommandPalette({
   useEffect(() => inputRef.current?.focus(), []);
 
   const groups = useMemo((): CommandGroup[] => {
-    const role = (user?.role || '').toLowerCase();
-    const isAdmin = role === 'admin';
     const pages: Command[] = NAV_GROUPS.flatMap((group) => group.items.map((item) => ({
       id: `page-${item.id}`,
-      label: item.label || item.title,
-      keywords: `${item.title} ${item.keywords || ''}`,
+      label: item.title,
+      keywords: item.keywords,
       detail: group.name,
       icon: item.icon,
       run: () => onOpenPage(item.id as TabId),
     })));
     const fleet: Command[] = clusters.map((cluster) => {
-      const health = clusterHealth(cluster);
+      const state = clusterState(cluster);
       return {
         id: `cluster-${cluster.cluster_id || cluster.id}`,
         label: cluster.name,
-        keywords: `${cluster.provider || ''} ${HEALTH_LABEL[health]} ${cluster.cluster_id || cluster.id || ''}`,
+        keywords: `${cluster.provider || ''} ${state.label} ${cluster.cluster_id || cluster.id || ''}`,
         detail: cluster.provider || undefined,
-        health,
+        state,
         icon: Server,
         run: () => onOpenCluster(cluster),
       };
     });
     const actions: Command[] = [
-      ...(isAdmin || role === 'operator'
+      ...(hasRole(user, 'operator')
         ? [{ id: 'connect', label: 'Connect a cluster', keywords: 'add new agent install', icon: Plus, run: () => onOpenDialog('addCluster') }] : []),
       ...(user ? [{ id: 'copilot', label: 'Ask the copilot', keywords: 'ai chat question', icon: Bot, run: onOpenCopilot }] : []),
-      ...(isAdmin ? [{ id: 'terminal', label: 'Open the terminal', keywords: 'kubectl console shell command', icon: Terminal, run: () => onOpenDialog('terminal') }] : []),
+      ...(hasRole(user, 'admin') ? [{ id: 'terminal', label: 'Open the terminal', keywords: 'kubectl console shell command', icon: Terminal, run: () => onOpenDialog('terminal') }] : []),
       ...(user ? [{ id: 'security', label: 'Show the security checks', keywords: 'trivy vulnerabilities score audit', icon: Shield, run: () => onOpenDialog('security') }] : []),
       { id: 'docs', label: 'Open the setup guide', keywords: 'docs help helm install manual', icon: BookOpen, run: () => onOpenDialog('docs') },
       { id: 'tour', label: 'Show the product tour', keywords: 'welcome introduction help', icon: HelpCircle, run: () => onOpenDialog('tour') },
@@ -102,8 +100,8 @@ export default function CommandPalette({
     ];
 
     if (!text) {
-      const attention = clusters
-        .map((cluster, i) => ({ command: fleet[i], health: clusterHealth(cluster) }))
+      const attention = fleet
+        .map((command) => ({ command, health: command.state!.health }))
         .filter(({ health }) => health !== 'healthy')
         .sort((a, b) => URGENCY.indexOf(a.health) - URGENCY.indexOf(b.health))
         .map(({ command }) => command);
@@ -217,7 +215,7 @@ export default function CommandPalette({
                   <Icon size={16} aria-hidden="true" />
                   <span className="zq-palette-label">{command.label}</span>
                   {command.detail && <span className="zq-palette-detail">{command.detail}</span>}
-                  {command.health && <span className={`badge badge-${command.health}`}>{HEALTH_LABEL[command.health]}</span>}
+                  {command.state && <span className={`badge badge-${command.state.health}`}>{command.state.label}</span>}
                 </div>
               );
             })}

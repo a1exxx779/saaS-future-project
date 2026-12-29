@@ -3,6 +3,7 @@ import {
   Search, Shield, User, LogOut, Volume2, VolumeX, Terminal, BookOpen, HelpCircle, Menu, MoreHorizontal, Bot, Compass,
 } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
+import { hasRole } from '../utils/roles';
 import { NAV_TOGGLE_ID } from './Sidebar';
 import { COPILOT_BUTTON_ID } from './AiChatWindow';
 
@@ -10,13 +11,14 @@ const PALETTE_KEYS = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl
 
 /**
  * The header: the page title, search with the command palette's button, the copilot, and the tools that have no page in the menu. Setup guide, tour and
- * sounds are in the "More" menu. On a tablet the tool buttons show icons only; on a phone they are in "More" too, a
+ * sounds are in the "More" menu. On a page without a list the search box is one button that opens the palette. On a tablet the tool buttons show icons only; on a phone they are in "More" too, a
  * menu button opens the navigation drawer, and search takes its own row. The copilot's button is always here:
  * floating over the page, it covered whatever was under it.
  */
 export default function Header({
   user,
-  title = 'Fleet Overview',
+  title = 'Overview',
+  searchable = true,
   viewport = 'desktop',
   navOpen = false,
   onOpenNav,
@@ -48,14 +50,14 @@ export default function Header({
     action && action();
   };
 
-  // Beside the search, or on a phone in the "More" menu.
+  // Beside the search, or on a phone in the "More" menu. The server lets only admins use the terminal.
   const tools = [
-    { key: 'terminal', label: 'Terminal', tip: 'Open the fleet terminal (Ctrl+B)', icon: Terminal, onClick: run(onOpenTerminalModal) },
+    hasRole(user, 'admin') && { key: 'terminal', label: 'Terminal', tip: 'Open the fleet terminal (Ctrl+B)', icon: Terminal, onClick: run(onOpenTerminalModal) },
     { key: 'security', label: 'Security', tip: 'Pod security checks (Pod Security Standards) and image scans', icon: Shield, onClick: run(onOpenSecurityModal) },
-  ];
+  ].filter(Boolean);
   const moreTools = [
     ...(isPhone ? tools : []),
-    { key: 'docs', label: 'Docs & Setup', icon: BookOpen, onClick: run(onOpenDocsModal) },
+    { key: 'docs', label: 'Setup guide', icon: BookOpen, onClick: run(onOpenDocsModal) },
     { key: 'tour', label: 'Product tour', icon: HelpCircle, onClick: run(onOpenSplashTour) },
     { key: 'sound', label: soundEnabled ? 'Turn sounds off' : 'Turn sounds on', icon: soundEnabled ? Volume2 : VolumeX, onClick: toggleAudio },
   ];
@@ -133,7 +135,7 @@ export default function Header({
 
       {/* 2. Global search and the copilot (their own row on a phone) */}
       <div className="header-search-group">
-        <div className="header-search-bar">
+        {searchable ? (<div className="header-search-bar">
           <Search size={15} color="var(--text-muted)" />
           <input
             type="text"
@@ -154,7 +156,13 @@ export default function Header({
             <span className="zq-visually-hidden">Go to a page or cluster</span>{' '}
             <kbd>{PALETTE_KEYS}</kbd>
           </button>
-        </div>
+        </div>) : (
+          <button type="button" className="header-search-bar header-goto-btn" onClick={run(onOpenPalette)} aria-haspopup="dialog">
+            <Compass size={16} aria-hidden="true" />
+            <span>Go to a page or cluster</span>{' '}
+            <kbd>{PALETTE_KEYS}</kbd>
+          </button>
+        )}
         <button
           id={COPILOT_BUTTON_ID}
           type="button"

@@ -254,7 +254,7 @@ def test_a_fix_that_regressed_is_not_repeated_automatically():
     try:
         _past_action(db, cid, "restart", "REGRESSED", hours_ago=1)
         ai = _queue(db, cid, "restart", "ai")
-        assert ai["status"] == "BLOCKED_BY_POLICY" and "error came back" in ai["reason"]
+        assert ai["status"] == "BLOCKED_BY_POLICY" and "This fix (Restart) already ran on this workload and the error came back" in ai["reason"]
         # A person can still choose to run it, and the AI can still try a different fix.
         assert _queue(db, cid, "restart", "human")["queued"] is True
     finally:

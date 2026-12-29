@@ -268,11 +268,11 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
     await expect(page.getByRole('button', { name: /Upgrade Enterprise/i })).toHaveCount(0);
   });
 
-  test('Docs & Setup manual modal opens correctly', async ({ page }) => {
+  test('The setup guide opens', async ({ page }) => {
     await page.goto('/');
     await ensureReady(page);
     await page.getByRole('button', { name: 'More tools' }).click();
-    await page.getByRole('menuitem', { name: 'Docs & Setup' }).click();
+    await page.getByRole('menuitem', { name: 'Setup guide' }).click();
     await expect(page.getByText('Setup guide', { exact: true })).toBeVisible();
     await expect(page.getByText('Quickstart (Helm or script)')).toBeVisible();
   });
@@ -299,11 +299,10 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
   test('Add Cluster modal opens and presents 3 connection modes', async ({ page }) => {
     await page.goto('/clusters');
     await ensureReady(page);
-    const addBtn = page.getByRole('button', { name: /Connect Cluster/i }).first();
+    const addBtn = page.getByRole('button', { name: 'Connect a cluster' }).first();
     await expect(addBtn).toBeVisible();
     await addBtn.click();
-    // Scope to the mode buttons: the table of clusters also shows "Outbound Agent" as a provider
-    for (const mode of ['Direct Kubeconfig', 'Outbound Agent', 'Demo Sandbox']) {
+    for (const mode of ['Kubeconfig', 'Agent', 'Demo cluster']) {
       await expect(page.getByRole('button', { name: mode, exact: true })).toBeVisible();
     }
   });
@@ -320,15 +319,15 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
     await expect(page.getByRole('heading', { level: 2, name: 'Clusters' })).toBeVisible();
 
     // The seeded crash loop's plan is a restart; the button says so
-    const selfHealBtn = page.getByRole('button', { name: /Try a Restart/i }).first();
+    const selfHealBtn = page.getByRole('button', { name: 'Try a restart' }).first();
     await expect(selfHealBtn).toBeVisible();
     await selfHealBtn.click();
 
     // Sending a fix doesn't make the cluster healthy: the button reports what happened, nothing more
-    await expect(page.getByText(/Fix sent|Awaiting Approval/i).first()).toBeVisible();
+    await expect(page.getByText(/Fix sent|Waiting for approval/i).first()).toBeVisible();
   });
 
-  test('Cluster Detail Modal shows the plan and the header heal action', async ({ page }) => {
+  test('An open cluster shows the plan of each failing pod, with its fix beside it', async ({ page }) => {
     await page.goto('/');
     await ensureReady(page);
 
@@ -342,8 +341,7 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
     // Each failing pod says what is wrong and what the button does
     await expect(page.getByRole('note', { name: 'Self-heal plan' }).first()).toContainText("What's wrong:");
 
-    // Modal header heals the first pod that has an automatic fix
-    const modalHealBtn = page.locator('.modal-header button').filter({ hasText: /Try a Restart/i }).first();
+    const modalHealBtn = page.getByRole('dialog').getByRole('button', { name: 'Try a restart' }).first();
     await expect(modalHealBtn).toBeVisible();
     await modalHealBtn.click();
 
@@ -479,7 +477,7 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
     await expect(verifyBtn).toBeVisible();
     await verifyBtn.click();
     await expect(page.getByText('Nothing was changed or removed')).toBeVisible();
-    await expect(page.getByText(/^Verified \d+/)).toBeVisible();
+    await expect(page.getByText(/^(All \d+ entries match their hashes|The only entry matches its hash)\./)).toBeVisible();
     await expect(page.getByRole('cell', { name: /^Sign-in/ }).first()).toBeVisible();
   });
 

@@ -32,10 +32,10 @@ describe('Add Cluster onboarding: agent first, kubeconfig only where the server 
     render(<AddClusterModal onClose={vi.fn()} onSubmit={vi.fn()} onOpenDocs={vi.fn()} />);
     await waitFor(() => expect(calledUrls()).toContain('/api/v1/clusters/connection-options'));
     // The agent tab is open from the start.
-    expect(screen.getByRole('button', { name: /Register & Issue Agent Token/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Outbound Agent' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Demo Sandbox' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Direct Kubeconfig' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Register and get the token/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Agent' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Demo cluster' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Kubeconfig' })).not.toBeInTheDocument();
     expect(screen.queryByPlaceholderText(/Kubeconfig YAML/i)).not.toBeInTheDocument();
     // Nothing asks the server to read its own kubeconfig.
     expect(calledUrls()).not.toContain('/api/v1/clusters/discover');
@@ -44,8 +44,8 @@ describe('Add Cluster onboarding: agent first, kubeconfig only where the server 
   it('also offers the kubeconfig option where the server allows it, still opening on the agent', async () => {
     serverWith(true);
     render(<AddClusterModal onClose={vi.fn()} onSubmit={vi.fn()} onOpenDocs={vi.fn()} />);
-    expect(await screen.findByRole('button', { name: 'Direct Kubeconfig' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Register & Issue Agent Token/i })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Kubeconfig' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Register and get the token/i })).toBeInTheDocument();
     await waitFor(() => expect(calledUrls()).toContain('/api/v1/clusters/discover'));
   });
 
@@ -53,6 +53,6 @@ describe('Add Cluster onboarding: agent first, kubeconfig only where the server 
     apiFetch.mockImplementation(() => Promise.reject(new Error('offline')));
     render(<AddClusterModal onClose={vi.fn()} onSubmit={vi.fn()} onOpenDocs={vi.fn()} />);
     await waitFor(() => expect(calledUrls()).toContain('/api/v1/clusters/connection-options'));
-    expect(screen.queryByRole('button', { name: 'Direct Kubeconfig' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Kubeconfig' })).not.toBeInTheDocument();
   });
 });

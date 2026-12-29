@@ -117,7 +117,7 @@ describe('the fix in the table of clusters', () => {
   it('acts on the failing pod the server picked', async () => {
     server({});
     render(<ClusterQuickFix cluster={{ cluster_id: 'c-1', name: 'prod-eu' }} issue={{ ...pod(7), fix_plan: PLAN }} triggerToast={vi.fn()} />);
-    fireEvent.click(screen.getByRole('button', { name: /Try a Restart/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Try a restart/ }));
     await waitFor(() => expect(asked).toEqual([expect.stringContaining('POST /api/v1/clusters/c-1/self-heal?pod_name=api-7&namespace=shop&action=restart')]));
   });
 });
@@ -138,9 +138,9 @@ describe('an open cluster', () => {
     expect(screen.getByRole('heading', { name: /prod-eu/ })).toBeInTheDocument();
     expect(screen.getByText('Loading this cluster\'s pods…')).toBeInTheDocument();
     expect(screen.queryByText('Nothing is failing')).toBeNull(); // not known yet
-    expect(screen.getByRole('button', { name: 'Problems not loaded' })).toBeDisabled();
     await act(async () => answer());
     expect(await screen.findByText('api-1')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /Try a restart/ })).toHaveLength(1); // beside its pod, not in the header as well
     expect(screen.getByRole('button', { name: /Namespaces \(1\)/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Nodes \(1\)/ }));
     expect(screen.getByText('node-a')).toBeInTheDocument();

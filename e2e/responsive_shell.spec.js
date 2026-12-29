@@ -51,7 +51,7 @@ test.describe('phone (390 px)', () => {
 
   test('the Overview fits the screen, with the fleet banner and no sidebar in the way', async ({ page }) => {
     await page.goto('/');
-    await expect(page.getByRole('heading', { level: 1, name: 'Fleet Overview' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Overview' })).toBeVisible();
     await expect(page.locator('.stats-banner')).toBeVisible();
     await expect(page.locator('#app-sidebar')).toBeHidden();
     await expectShellFits(page);
@@ -89,7 +89,7 @@ test.describe('phone (390 px)', () => {
   test('the header tools are in the More menu', async ({ page }) => {
     await page.goto('/');
     await page.getByRole('button', { name: 'More tools' }).click();
-    await page.getByRole('menuitem', { name: 'Docs & Setup' }).click();
+    await page.getByRole('menuitem', { name: 'Setup guide' }).click();
     await expect(page.getByText('Setup guide', { exact: true })).toBeVisible();
   });
 

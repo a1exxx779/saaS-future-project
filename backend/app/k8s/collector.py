@@ -114,7 +114,7 @@ def _validate_k8s_server_url(server_url: str) -> str:
         raise KubeconfigSecurityError(
             "SSRF_BLOCKED",
             f"Security Guard: Kubernetes server host '{host}' is blocked (internal/loopback/metadata endpoint).",
-            "For private or in-cluster networks, deploy the Outbound Push Agent instead of Direct Kubeconfig.",
+            "For a cluster in a private network, choose Agent instead of Kubeconfig.",
         )
     try:
         ip_obj = ipaddress.ip_address(host)
@@ -275,7 +275,7 @@ def sanitize_and_validate_kubeconfig(kubeconfig_str: str) -> tuple[dict, str]:
                 raise KubeconfigSecurityError(
                     "FORBIDDEN_KUBECONFIG_DIRECTIVE",
                     f"Security Guard: Kubeconfig user directive(s) [{bad}] are prohibited on the server.",
-                    "Use inline ServiceAccount 'token' or base64 'client-certificate-data'/'client-key-data' (or deploy the Outbound Agent).",
+                    "Use inline ServiceAccount 'token' or base64 'client-certificate-data'/'client-key-data', or choose Agent.",
                 )
             filtered_u = {k: v for k, v in u_dict.items() if k in _ALLOWED_USER_KEYS}
             clean_users.append(
@@ -329,7 +329,7 @@ def validate_kubeconfig_connection(kubeconfig_str: str, timeout_seconds: int = 4
             "ok": False,
             "code": "EMPTY_KUBECONFIG",
             "error": "Kubeconfig content is empty.",
-            "suggestion": "Please paste a valid Kubeconfig YAML file or use Outbound Agent mode.",
+            "suggestion": "Paste the kubeconfig's YAML, or choose Agent.",
         }
 
     try:
@@ -403,7 +403,7 @@ def validate_kubeconfig_connection(kubeconfig_str: str, timeout_seconds: int = 4
                 "ok": False,
                 "code": "UNREACHABLE",
                 "error": f"Unable to reach API server at {server_url}: {err_str}",
-                "suggestion": "If this cluster is on a private network or firewall-protected environment (e.g. Killercoda, private VPC), use the Outbound Push Agent mode instead of Direct Kubeconfig.",
+                "suggestion": "If the cluster is in a private network or behind a firewall, choose Agent instead of Kubeconfig.",
             }
     finally:
         if temp_path and os.path.exists(temp_path):
@@ -526,7 +526,7 @@ class K8sClusterCollector:
                     status="Unreachable",
                     restart_count=0,
                     container_name="kube-apiserver",
-                    message=f"Direct connection dropped: {error_detail}. If cluster is on a private network (e.g. 172.x / 10.x), deploy the Outbound Agent inside the cluster.",
+                    message=f"Direct connection dropped: {error_detail}. If the cluster is in a private network (172.x or 10.x), connect it with the agent instead.",
                     last_reason="Network / Direct Route Unreachable",
                     node_name="N/A",
                 )

@@ -755,7 +755,7 @@ def classify_agent_result(
     # itself, to apply it to an OnDelete StatefulSet/DaemonSet ("kubectl set resources ... && kubectl delete pod ...").
     if action_type in _DEPLOYMENT_ACTIONS and cmd.startswith("kubectl delete pod") and "&&" not in cmd:
         return "UNVERIFIED", (
-            f"The {action_type} could not run, so the agent deleted the pod instead. "
+            "The fix could not run, so the agent deleted the pod instead. "
             "That doesn't fix the cause; check the workload."
         )
     if status == "COMPLETED" and verified:

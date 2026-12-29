@@ -19,7 +19,8 @@ import { useNavLayout } from './hooks/useNavLayout';
 import { useSession, OIDC_CALLBACK_PATH, SAML_CALLBACK_PATH } from './hooks/useSession';
 import { useToast } from './hooks/useToast';
 import { useUrlRouter } from './hooks/useUrlRouter';
-import { pageTitle } from './navigation';
+import { isSearchable, pageTitle } from './navigation';
+import { hasRole } from './utils/roles';
 import { soundFx } from './utils/audioFx';
 import type { TabId } from './types/api';
 
@@ -75,6 +76,7 @@ export default function App() {
   const { toast, triggerToast } = useToast();
   const session = useSession(triggerToast);
   const { user } = session;
+  const admin = hasRole(user, 'admin');
   const signedIn = Boolean(session.token);
   const [doorsShown, setDoorsShown] = useState(!signedIn);
   if (!signedIn && !doorsShown) {
@@ -115,7 +117,7 @@ export default function App() {
     loadCommandPalette().catch(() => {}); // offline for a moment: opening it tries again
   }, []);
 
-  // Keyboard shortcuts: Ctrl/⌘+K opens or closes the command palette, Ctrl/⌘+B the terminal. Neither acts over
+  // Keyboard shortcuts: Ctrl/⌘+K opens or closes the command palette, Ctrl/⌘+B an admin's terminal. Neither acts over
   // another open dialog (its focus trap keeps the keys).
   useEffect(() => {
     if (!inside) return undefined;
@@ -128,7 +130,7 @@ export default function App() {
         e.preventDefault();
         if (paletteOpen) dialogs.close('palette');
         else dialogs.open('palette');
-      } else if (key === 'b') {
+      } else if (key === 'b' && admin) {
         const terminalOpen = dialogs.isOpen('terminal');
         if (!terminalOpen && hasOpenModal()) return;
         e.preventDefault();
@@ -138,7 +140,7 @@ export default function App() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [dialogs, inside]);
+  }, [admin, dialogs, inside]);
 
   const query = searchQuery.toLowerCase();
   const filteredClusters = clusters.filter((c) => matchesSearch(c, query));
@@ -254,6 +256,7 @@ export default function App() {
         <Header
           user={user}
           title={pageTitle(activeTab)}
+          searchable={isSearchable(activeTab)}
           viewport={nav.viewport}
           navOpen={nav.open}
           onOpenNav={nav.openNav}

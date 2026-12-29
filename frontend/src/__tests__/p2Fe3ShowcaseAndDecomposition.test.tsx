@@ -193,7 +193,7 @@ describe('P2-FE3 — /showcase route, decomposed ClusterDetailModal, and TypeScr
     });
 
     // Non-2xx self-heal must force status='FAILED' even if error payload contained a misleading status field
-    fireEvent.click(screen.getAllByRole('button', { name: /Try a Restart/i })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: /Try a restart/i })[0]);
     await waitFor(() => {
       expect(screen.getByText(/Fix not sent: HTTP 429/i)).toBeInTheDocument();
       expect(screen.getByText('Rate limit exceeded on remediation')).toBeInTheDocument();
