@@ -1,0 +1,238 @@
+// v5 item 11: a fix goes to the connected repository as a pull request, once its exact change was shown.
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+
+vi.mock('../api/client', () => ({ apiFetch: vi.fn() }));
+
+import { apiFetch } from '../api/client';
+import IncidentStory from '../components/IncidentStory';
+import PullRequestSwitch from '../components/PullRequestSwitch';
+import ApprovalsPage from '../pages/ApprovalsPage';
+import GitOpsPage from '../pages/GitOpsPage';
+
+const answer = (body, status = 200) => ({ ok: status < 400, status, json: () => Promise.resolve(body) });
+const ago = (min) => new Date(Date.now() - min * 60_000).toISOString();
+const REPO = 'https://github.com/acme/fleet';
+const PULL = { url: `${REPO}/pull/7`, opened: true, arrived_at: null };
+const fix = (over = {}) => ({
+  action_id: 'act-1', cluster_id: 'c1', cluster_name: 'prod-eu', namespace: 'shop', pod_name: 'web-0', action_type: 'scale_memory', status: 'PENDING_APPROVAL',
+  reason: 'OOMKilled 4 times', proposed_command: 'kubectl set resources deployment/web', queued_at: ago(90), approved_at: null, approved_by: null,
+  pull_request: null, can_open_pull_request: true, ...over,
+});
+const inGit = (over = {}) => fix({ status: 'PULL_REQUEST', approved_at: ago(12), approved_by: 'op@acme.test', pull_request: PULL, can_open_pull_request: false, ...over });
+const PREVIEW = {
+  action_id: 'act-1', repository: REPO, base: 'main', branch: 'zelqora/web-1a2b', title: 'Raise the memory limit of web to 512Mi', body: '**Why:** it was killed',
+  files: [
+    { path: 'k8s/web.yaml', created: false, lines: [
+      { kind: 'place', text: 'Line 12' }, { kind: 'same', text: '  limits:' }, { kind: 'removed', text: '    memory: 256Mi' }, { kind: 'added', text: '    memory: 512Mi' }] },
+    { path: 'k8s/patch.yaml', created: true, lines: [{ kind: 'added', text: 'kind: Deployment' }] },
+  ],
+  opened_by_hand: false, check_cluster: null, digest: 'd1',
+};
+
+let fixes;
+let preview;
+let opened;
+const toast = vi.fn();
+const sent = () => apiFetch.mock.calls.filter(([, init]) => init?.method === 'POST').map(([url, init]) => [url, init.body && JSON.parse(init.body)]);
+const show = (role = 'operator') => render(<MemoryRouter><ApprovalsPage clusters={[]} user={{ role }} triggerToast={toast} /></MemoryRouter>);
+const dialog = () => within(screen.getByRole('dialog', { name: 'Send this fix to Git' }));
+const openDialog = async (name = 'Send to Git instead') => {
+  fireEvent.click(await screen.findByRole('button', { name }));
+  return dialog();
+};
+
+beforeEach(() => {
+  fixes = [fix()];
+  preview = answer(PREVIEW);
+  opened = () => answer({ status: 'PULL_REQUEST', pull_request: PULL });
+  toast.mockReset();
+  apiFetch.mockReset();
+  apiFetch.mockImplementation(async (url, init) => {
+    if (url.endsWith('/remediations/approvals')) return answer({ approvals: fixes });
+    if (url.endsWith('/pull-request')) return init?.method === 'POST' ? opened(init) : preview;
+    return answer({});
+  });
+});
+
+describe('sending a fix to Git', () => {
+  it('shows the exact change first, in words for a screen reader too, and sends nothing', async () => {
+    show();
+    const box = await openDialog();
+    expect(await box.findByRole('heading', { name: PREVIEW.title })).toBeInTheDocument();
+    const change = box.getByRole('region', { name: 'The change in k8s/web.yaml' });
+    expect(change).toHaveTextContent('Line 12 limits: −Removed: memory: 256Mi +Added: memory: 512Mi');
+    expect(change).toHaveAttribute('tabindex', '0');
+    expect(within(box.getByRole('region', { name: 'k8s/patch.yaml' })).getByText('New file')).toBeInTheDocument();
+    expect(box.getByText('**Why:** it was killed')).toBeInTheDocument();
+    expect(box.queryByText(/several clusters/)).toBeNull();
+    fireEvent.click(box.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(sent()).toEqual([]);
+  });
+
+  it('opens what was shown, once, and the fix then waits in Git', async () => {
+    let finish;
+    opened = () => new Promise((resolve) => { finish = () => resolve(answer({ pull_request: PULL })); });
+    show();
+    const box = await openDialog();
+    const button = await box.findByRole('button', { name: 'Open the pull request' });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(await box.findByRole('button', { name: 'Sending…' })).toBeDisabled();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.getByRole('dialog')).toBeInTheDocument(); // it is on its way: closing would hide the answer
+    fixes = [inGit()];
+    await act(async () => finish());
+    expect(sent()).toEqual([['/api/v1/remediations/act-1/pull-request', { digest: 'd1' }]]);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(toast).toHaveBeenCalledWith('The pull request is open. Somebody reviews and merges it in Git.', 'success');
+    expect(await screen.findByRole('region', { name: /^Waiting in Git/ })).toBeInTheDocument();
+  });
+
+  it('gives the page to open it on where only the branch could be pushed', async () => {
+    preview = answer({ ...PREVIEW, opened_by_hand: true });
+    opened = () => answer({ pull_request: { url: 'https://bitbucket.org/acme/fleet/pull-requests/new?source=x', opened: false } });
+    show();
+    const box = await openDialog();
+    fireEvent.click(await box.findByRole('button', { name: 'Push the branch' }));
+    const link = await box.findByRole('link', { name: 'Open it on bitbucket.org' });
+    expect(link).toHaveAttribute('href', 'https://bitbucket.org/acme/fleet/pull-requests/new?source=x');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(toast).not.toHaveBeenCalled();
+    const loads = apiFetch.mock.calls.length;
+    fireEvent.click(box.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(apiFetch.mock.calls.length).toBeGreaterThan(loads)); // the list shows the fix's new state
+  });
+
+  it('says why it can’t, before and after', async () => {
+    preview = answer({ detail: 'The folder "k8s" doesn’t declare Deployment web.' }, 409);
+    show();
+    let box = await openDialog();
+    expect(await box.findByRole('alert')).toHaveTextContent('doesn’t declare Deployment web');
+    expect(box.queryByRole('button', { name: 'Open the pull request' })).toBeNull();
+    fireEvent.click(box.getByRole('button', { name: 'Cancel' }));
+
+    preview = answer(PREVIEW);
+    opened = () => answer({ detail: 'The repository or the fix changed since this was shown.' }, 409);
+    box = await openDialog();
+    fireEvent.click(await box.findByRole('button', { name: 'Open the pull request' }));
+    expect(await box.findByRole('alert')).toHaveTextContent('changed since this was shown');
+    opened = () => { throw new Error('offline'); };
+    fireEvent.click(box.getByRole('button', { name: 'Open the pull request' }));
+    await waitFor(() => expect(box.getByRole('alert')).toHaveTextContent('can’t be reached'));
+  });
+
+  it('asks which cluster the repository is for where there are several', async () => {
+    preview = answer({ ...PREVIEW, check_cluster: 'prod-eu' });
+    show();
+    expect(await (await openDialog()).findByText(/Check that this repository is the one for/)).toHaveTextContent('prod-eu');
+  });
+
+  it('is offered only where it is possible, and to those who may approve', async () => {
+    fixes = [fix({ can_open_pull_request: false })];
+    const { unmount } = show();
+    await screen.findByRole('button', { name: 'Approve' });
+    expect(screen.queryByRole('button', { name: /Send to Git/ })).toBeNull();
+    unmount();
+    fixes = [fix(), fix({ action_id: 'act-2', status: 'COMPLETED' })];
+    show('viewer');
+    await screen.findByText('An operator or an admin can approve or reject it.');
+    expect(screen.queryByRole('button', { name: /Send to Git/ })).toBeNull();
+  });
+
+  it('is also for a fix that ran, so that it stays', async () => {
+    fixes = [fix({ status: 'COMPLETED' }), fix({ action_id: 'act-2', status: 'COMPLETED', can_open_pull_request: false, pull_request: PULL })];
+    show();
+    const table = within(await screen.findByRole('table'));
+    expect(table.getByRole('button', { name: 'Send to Git too' })).toHaveAccessibleDescription('Raise the memory limit Keeps Argo CD or Flux from undoing the fix.');
+    expect(table.getByRole('link', { name: 'See the pull request on github.com' })).toHaveAttribute('href', PULL.url);
+  });
+});
+
+describe('a fix that waits in Git', () => {
+  it('has its own section with its link, and isn’t counted as waiting for approval', async () => {
+    fixes = [inGit()];
+    show();
+    const part = within(await screen.findByRole('region', { name: /^Waiting in Git/ }));
+    expect(part.getByText('In Git for 12 min')).toBeInTheDocument();
+    expect(part.getByText(/Nothing ran in the cluster yet/)).toBeInTheDocument();
+    expect(part.getByRole('link', { name: 'See the pull request on github.com' })).toHaveAttribute('href', PULL.url);
+    expect(screen.getByRole('region', { name: /^Waiting for approval/ })).toHaveTextContent('Waiting for approval0');
+    expect(screen.queryByRole('heading', { name: 'Recent fixes' })).toBeNull();
+  });
+
+  it('can be run in the cluster as well, or given up', async () => {
+    fixes = [inGit()];
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Run it now too' }));
+    await waitFor(() => expect(sent().at(-1)).toEqual(['/api/v1/remediations/act-1/approve', undefined]));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Stop waiting' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Stop waiting' }));
+    await waitFor(() => expect(toast).toHaveBeenLastCalledWith(expect.stringContaining('The pull request itself stays open in Git.'), 'info'));
+    expect(sent().at(-1)[0]).toBe('/api/v1/remediations/act-1/reject');
+  });
+
+  it('says when its change arrived, or that somebody still has to open the request', async () => {
+    fixes = [inGit({ pull_request: { ...PULL, arrived_at: ago(1) } }), inGit({ action_id: 'act-2', pull_request: { ...PULL, opened: false } })];
+    show('viewer');
+    expect(await screen.findByText(/^The app changed in the cluster/)).toHaveTextContent('now checks whether the error is gone');
+    expect(screen.getByRole('link', { name: 'Open the pull request on github.com' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Run it now too' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Stop waiting' })).toBeNull();
+  });
+
+  it('is told in its incident, which plans nothing else meanwhile', () => {
+    const issue = { pod_name: 'web-0', namespace: 'shop', status: 'OOMKilled', fix_plan: { kind: 'oom_killed', problem: 'p', action: 'scale_memory', automatic: true, fix: 'f', command: 'c' } };
+    render(
+      <IncidentStory
+        canAct onChanged={() => {}}
+        incident={{
+          id: 'i', cluster_id: 'c1', cluster_name: 'prod-eu', issue_type: 'OOMKilled', namespace: 'shop', pod_name: 'web-0', severity: 'CRITICAL', message: 'm', status: 'ACTIVE',
+          created_at: ago(60), resolved_at: null, timeline: [], changes_before: [], fixes: [inGit()], pod_report: { reported_at: ago(1), is_demo: false, out_of_date: false, issue },
+        }}
+      />,
+    );
+    const step = within(screen.getByRole('region', { name: 'The fix' }));
+    expect(step.getByText('Waiting in Git')).toHaveClass('badge-decision');
+    expect(step.getByText(/^Sent to Git by op@acme.test/)).toBeInTheDocument();
+    expect(step.queryByText(/What ZELQORA would do/)).toBeNull();
+    expect(screen.getByText('Still open. The fix waits in Git until somebody merges its pull request.')).toBeInTheDocument();
+  });
+});
+
+describe('the switch on the GitOps page', () => {
+  it('saves at once and shows what the server says', async () => {
+    const changed = vi.fn();
+    apiFetch.mockResolvedValueOnce(answer({ detail: 'The access token must be allowed to write to this repository.' }, 400));
+    render(<PullRequestSwitch on={false} onChanged={changed} />);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Fixes as pull requests' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('must be allowed to write');
+    expect(changed).not.toHaveBeenCalled();
+    apiFetch.mockResolvedValueOnce(answer({ pull_requests: true }));
+    fireEvent.click(screen.getByRole('checkbox'));
+    await waitFor(() => expect(changed).toHaveBeenCalledWith(true));
+    expect(sent()).toEqual([['/api/v1/gitops/config', { pull_requests: true }], ['/api/v1/gitops/config', { pull_requests: true }]]);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  const page = (role, config) => {
+    const drift = { git_status: 'SYNCED', git_repo_url: config.repo_url, target_branch: 'main', manifest_path: '', available_branches: ['main'], drifts: [] };
+    apiFetch.mockImplementation(async (url) => answer(url.startsWith('/api/v1/gitops/drift') ? drift : url === '/api/v1/gitops/config' ? config : {}));
+    return render(<MemoryRouter><GitOpsPage clusters={[]} setSelectedCluster={() => {}} user={{ role }} /></MemoryRouter>);
+  };
+
+  it('is for admins, and only with a repository', async () => {
+    const admin = page('admin', { repo_url: REPO, pull_requests: true });
+    await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Fixes as pull requests' })).toBeChecked());
+    admin.unmount();
+    const operator = page('operator', { repo_url: REPO, pull_requests: true });
+    expect(await screen.findByText(/^Operators can send fixes to this repository/)).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    operator.unmount();
+    page('admin', { repo_url: '', pull_requests: false });
+    await screen.findByRole('button', { name: 'Refresh' });
+    expect(screen.queryByRole('checkbox')).toBeNull();
+  });
+});

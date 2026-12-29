@@ -127,6 +127,7 @@ function Result({ incident }: { incident: IncidentDetail }) {
         {resolved ? `Resolved${duration ? ` after ${duration}` : ''}.`
           : !latest ? 'Still open. No fix has run.'
             : latest.status === 'PENDING_APPROVAL' ? 'Still open. The fix runs only once somebody approves it.'
+              : latest.status === 'PULL_REQUEST' ? 'Still open. The fix waits in Git until somebody merges its pull request.'
               : `Still open. The last fix: ${status?.label.toLowerCase()}.`}
       </p>
       {resolved && latest && <p className="zq-inc-text">The last fix: {status?.label.toLowerCase()}.</p>}
@@ -141,7 +142,7 @@ function Result({ incident }: { incident: IncidentDetail }) {
 export default function IncidentStory({ incident, canAct, onChanged, triggerToast }: IncidentStoryProps) {
   const issue = incident.pod_report?.issue;
   const diagnosed = Boolean(issue?.root_cause || issue?.fix_plan || splitMessage(incident.message).cause);
-  const ran = incident.fixes.some((f) => !['PENDING_APPROVAL', 'REJECTED', 'EXPIRED'].includes(f.status));
+  const ran = incident.fixes.some((f) => !['PENDING_APPROVAL', 'PULL_REQUEST', 'REJECTED', 'EXPIRED'].includes(f.status));
   return (
     <div className="zq-inc-story">
       <Step number={1} title="What happened" reached><Evidence incident={incident} /></Step>

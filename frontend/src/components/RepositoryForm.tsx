@@ -55,8 +55,8 @@ export default function RepositoryForm({ repoUrl, manifestPath, onConnected, onC
     <form onSubmit={connect} className="zq-inline-form" aria-label="Git repository">
       <p className="zq-section-note">
         A repository on GitHub, GitLab, Bitbucket, Azure DevOps or another Git server on the internet, or a link to one YAML file. The folder
-        can hold a Kustomize overlay, a Helm chart or plain YAML files; leave it empty for the top folder. ZELQORA only reads the repository and
-        never changes it.
+        can hold a Kustomize overlay, a Helm chart or plain YAML files; leave it empty for the top folder. ZELQORA only reads the
+        repository, unless you also allow fixes as pull requests.
       </p>
       <div className="zq-tiles zq-tiles--fields">
         <label className="zq-field">
@@ -75,7 +75,7 @@ export default function RepositoryForm({ repoUrl, manifestPath, onConnected, onC
           <input type="text" className="form-input" placeholder="k8s/overlays/production" value={path} onChange={(e) => setPath(e.target.value)} />
         </label>
         <label className="zq-field">
-          <span>Access token (only for a private repository)</span>
+          <span>Access token (for a private repository, or for pull requests)</span>
           <input type="password" className="form-input" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} />
         </label>
       </div>

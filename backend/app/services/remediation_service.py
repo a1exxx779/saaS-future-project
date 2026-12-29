@@ -30,6 +30,7 @@ from app.services.ai_learning import enrich_deterministic_diagnosis_with_memory
 from app.services.analysis_worker import apply_diagnosis_to_issue
 from app.services.audit import record_audit_event
 from app.services.fix_planner import plan_fix
+from app.services.fix_pull_requests import PULL_REQUEST, pull_requests_on
 from app.services.incidents import NOT_PODS, namespace_of
 from app.services.investigation_evidence import InvestigationBudget
 from app.services.observability_context_service import (
@@ -52,7 +53,7 @@ from app.services.remediation_policy import (
 from app.services.remediation_preview import fix_view
 from app.services.restart_impact import assess_restart_impact
 from app.services.self_healing import execute_self_healing
-from app.services.stale_fixes import expire_if_stale, stored_revisions, target_revision_for
+from app.services.stale_fixes import expire_if_stale, stale_reason, stored_revisions, target_revision_for
 from app.services.workload_owner import owner_of, reported_owner
 
 logger = logging.getLogger(__name__)
@@ -362,19 +363,20 @@ def list_remediation_approvals_service(
             RemediationActionDB.status.in_(
                 [
                     "PENDING_APPROVAL", "PENDING", "DISPATCHED", "COMPLETED", "FAILED", "REJECTED", "UNVERIFIED", "REGRESSED",
-                    "EXPIRED", "SIMULATED",
+                    "EXPIRED", "SIMULATED", PULL_REQUEST,
                 ]
             )
         )
     # What waits comes first: many newer fixes must not push one that needs a decision off the list.
-    waits_first = case((RemediationActionDB.status == "PENDING_APPROVAL", 0), else_=1)
+    waits_first = case((RemediationActionDB.status == "PENDING_APPROVAL", 0), (RemediationActionDB.status == PULL_REQUEST, 1), else_=2)
     rows = q.order_by(waits_first, RemediationActionDB.queued_at.desc()).limit(50).all()
 
     clusters = {c.id: c for c in scoped_query(db, ClusterDB, user).all()}
     now = datetime.now(timezone.utc)
-    incidents = _open_incidents_of(db, user, [a for a in rows if a.status == "PENDING_APPROVAL"])
+    incidents = _open_incidents_of(db, user, [a for a in rows if a.status in ("PENDING_APPROVAL", PULL_REQUEST)])
+    to_git = pull_requests_on(user.org_id)
     return {
-        "approvals": [{**fix_view(a, clusters.get(a.cluster_id), now), "incident_id": incidents.get(a.id)} for a in rows],
+        "approvals": [{**fix_view(a, clusters.get(a.cluster_id), now, to_git), "incident_id": incidents.get(a.id)} for a in rows],
         "pending_count": sum(1 for a in rows if a.status == "PENDING_APPROVAL"),
     }
 
@@ -400,15 +402,19 @@ def _open_incidents_of(db: Session, user: UserDB, waiting: list[RemediationActio
 
 
 def _decide_waiting_fix(db: Session, act: RemediationActionDB, values: dict[str, Any]) -> None:
-    """Records a decision on a fix only if it still waits for approval when the decision is written.
+    """Records a decision on a fix only if it still waits for one when the decision is written.
 
     Two decisions can read the same waiting fix at once. The status is re-checked by the UPDATE itself, so only the first
     to commit takes effect; the other gets 409 and records nothing. Without it, a reject that read the fix before an
     approval committed would mark an approved (possibly already dispatched) fix REJECTED while the agent runs it.
     """
-    if not claim_fix_status(db, act, ("PENDING_APPROVAL",), values):
+    if not claim_fix_status(db, act, _CAN_BE_DECIDED, values):
         db.rollback()
         raise HTTPException(status_code=409, detail=f"Action '{act.id}' was decided by someone else in the meantime.")
+
+
+# A fix in a pull request can still be run in the cluster as well, or given up.
+_CAN_BE_DECIDED = ("PENDING_APPROVAL", PULL_REQUEST)
 
 
 def approve_remediation_action_service(
@@ -418,16 +424,21 @@ def approve_remediation_action_service(
     user: UserDB,
     client_ip: Optional[str] = None,
 ) -> dict[str, Any]:
-    """Approves a PENDING_APPROVAL remediation action so the outbound agent can execute it."""
+    """Approves a remediation action that waits for a decision, so the outbound agent can execute it."""
     caller_org = user.org_id
     act = db.query(RemediationActionDB).filter(RemediationActionDB.id == action_id).first()
     if not act or act.org_id != caller_org:
         raise HTTPException(status_code=404, detail=f"Remediation action '{action_id}' not found.")
-    if act.status != "PENDING_APPROVAL":
+    if act.status not in _CAN_BE_DECIDED:
         raise HTTPException(
             status_code=400,
             detail=f"Action '{action_id}' is in status '{act.status}', expected PENDING_APPROVAL.",
         )
+    if act.status == PULL_REQUEST:  # not run, but not over either: its change may just have arrived
+        cluster = db.query(ClusterDB).filter(ClusterDB.id == act.cluster_id).first()
+        outdated = stale_reason(db, act, stored_revisions(cluster), cluster=cluster)
+        if outdated:
+            raise HTTPException(status_code=409, detail=outdated)
     stale = expire_if_stale(db, act)
     if stale:
         record_audit_event(
@@ -444,7 +455,7 @@ def approve_remediation_action_service(
         raise HTTPException(status_code=409, detail=stale)
 
     now_iso = datetime.now(timezone.utc).isoformat()
-    _decide_waiting_fix(db, act, {"status": "PENDING", "approved_by": user.email, "approved_at": now_iso})
+    _decide_waiting_fix(db, act, {"status": "PENDING", "approved_by": user.email, "approved_at": now_iso, "dispatched_at": None})
     record_incident_event(
         db,
         cluster_id=act.cluster_id,
@@ -486,12 +497,12 @@ def reject_remediation_action_service(
     user: UserDB,
     client_ip: Optional[str] = None,
 ) -> dict[str, Any]:
-    """Rejects a PENDING_APPROVAL remediation action."""
+    """Rejects a remediation action that waits for a decision. A pull request with it stays as it is in Git."""
     caller_org = user.org_id
     act = db.query(RemediationActionDB).filter(RemediationActionDB.id == action_id).first()
     if not act or act.org_id != caller_org:
         raise HTTPException(status_code=404, detail=f"Remediation action '{action_id}' not found.")
-    if act.status != "PENDING_APPROVAL":
+    if act.status not in _CAN_BE_DECIDED:
         raise HTTPException(
             status_code=400,
             detail=f"Action '{action_id}' is in status '{act.status}', expected PENDING_APPROVAL.",

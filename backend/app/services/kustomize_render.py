@@ -1,8 +1,8 @@
 """What a Kustomize folder declares, as `kubectl kustomize` would print it, for the fields the GitOps page compares.
 
 It follows bases and components in other folders of the repository, patches, namespace, name prefix and suffix, numbers of
-copies and images, in the order Kustomize applies them. Only the resources that matter for the comparison are kept:
-workloads, and the autoscalers that decide their number of copies.
+copies and images, in the order Kustomize applies them. Only the resources that matter are kept: workloads, the autoscalers
+that decide their number of copies, and storage claims, which a fix can make bigger (app.services.manifest_changes).
 
 What can't be followed is named in `unread`: a base in another repository, a Helm chart, a missing file. Where it could
 change an image, a name or a number of copies, the workloads concerned are left out, as comparing them would report
@@ -29,6 +29,8 @@ from app.services.manifest_yaml import load_documents
 FILE_NAMES = ("kustomization.yaml", "kustomization.yml", "Kustomization")
 WORKLOADS = ("Deployment", "StatefulSet", "DaemonSet")
 AUTOSCALERS = ("HorizontalPodAutoscaler", "ScaledObject")
+CLAIM = "PersistentVolumeClaim"
+_KEPT = (*WORKLOADS, *AUTOSCALERS, CLAIM)
 MAX_FOLDERS = 300
 MAX_SECONDS = 10
 
@@ -74,13 +76,13 @@ def items(value: Any) -> list[Any]:
 
 
 def resources_in(documents: Iterable[Any]) -> list[Resource]:
-    """The workloads and autoscalers among some YAML documents, also those in a `List`."""
+    """The workloads, autoscalers and storage claims among some YAML documents, also those in a `List`."""
     found = []
     for doc in documents:
         members = items(doc.get("items")) if isinstance(doc, dict) and text_of(doc.get("kind")).endswith("List") else [doc]
         for member in members:
             resource = Resource(member) if isinstance(member, dict) else None
-            if resource and resource.kind in WORKLOADS + AUTOSCALERS and text_of(mapping(member.get("metadata")).get("name")):
+            if resource and resource.kind in _KEPT and text_of(mapping(member.get("metadata")).get("name")):
                 resource.remember_id()
                 found.append(resource)
     return found
@@ -299,7 +301,8 @@ def _merged(found: list[Resource], chosen: list[Resource], patch: Any) -> list[R
         merged = _strategic(resource.doc, patch)
         # A patch can't rename what it changes, unless it is told to.
         merged["kind"] = resource.doc.get("kind")
-        merged["metadata"] = {**mapping(merged.get("metadata")), "name": meta.get("name"), "namespace": meta.get("namespace")}
+        named = {key: meta[key] for key in ("name", "namespace") if key in meta}
+        merged["metadata"] = {**{k: v for k, v in mapping(merged.get("metadata")).items() if k != "namespace"}, **named}
         resource.doc = merged
     return found
 

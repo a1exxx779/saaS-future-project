@@ -595,6 +595,7 @@ def evaluate_and_queue_remediation(
     needs_approval: bool = False,
     target_size: Optional[str] = None,
     planned_command: Optional[str] = None,
+    instead_of: Optional[str] = None,
 ) -> dict[str, Any]:
     """Evaluates per-cluster policy and queues either PENDING (auto) or PENDING_APPROVAL (approve).
 
@@ -619,7 +620,8 @@ def evaluate_and_queue_remediation(
     `owner` is the pod's controller in the telemetry being processed; without it, the one the agent last reported.
 
     `runbook` ({"id", "name", "version", "steps"}, steps already normalized) queues a runbook run (action_type
-    "runbook", app.services.runbooks): it acts on the workload, and each of its change steps must be allowed.
+    "runbook", app.services.runbooks): it acts on the workload, and each of its change steps must be allowed. `instead_of` is
+    the built-in fix that ZELQORA proposes it in place of.
     """
     ai_cfg = _resolve_ai_config(org_id)
     if respect_ai_toggle and not (ai_cfg.get("enabled") and ai_cfg.get("auto_heal", True)):
@@ -713,12 +715,21 @@ def evaluate_and_queue_remediation(
         .filter(
             RemediationActionDB.cluster_id == cluster_id,
             RemediationActionDB.namespace == namespace,
-            RemediationActionDB.status.in_(["PENDING", "PENDING_APPROVAL", "DISPATCHED"]),
+            RemediationActionDB.status.in_(["PENDING", "PENDING_APPROVAL", "DISPATCHED", "PULL_REQUEST"]),
         )
         .order_by(RemediationActionDB.queued_at.asc())
         .all()
     )
-    existing_rem = next((a for a in open_actions if _collides(a)), None)
+    in_git = [a for a in open_actions if a.status == "PULL_REQUEST"]
+    existing_rem = next((a for a in open_actions if a not in in_git and _collides(a)), None)
+    if existing_rem is None and any(a.action_type in (canonical_action, instead_of) and _collides(a) for a in in_git):
+        # A review can take days: only the same fix waits for it, and that one can still be run from its own card.
+        return {
+            "queued": False,
+            "status": "BLOCKED_BY_POLICY",
+            "blocked_by": "pull_request",
+            "reason": "The fix for this error is in Git and waits for its pull request to be merged. To run it now as well, use the Approvals page.",
+        }
     if existing_rem:
         return {"queued": False, "status": existing_rem.status, "action_id": existing_rem.id, "deduplicated": True}
 

@@ -78,8 +78,7 @@ def read_manifests(
     url = web_address(repo_url)
     if not url:
         return Manifests(problem="No repository is connected.")
-    folder = posixpath.normpath((manifest_path or "").strip().strip("/") or ".")
-    folder = "" if folder == "." else folder
+    folder = clean_folder(manifest_path)
     if not safe_folder(folder) or not is_branch_name(branch):
         return Manifests(problem="That folder or branch name can't be read.")
 
@@ -97,9 +96,19 @@ def read_manifests(
         return Manifests(problem=str(exc))
 
 
+def clean_folder(manifest_path: str) -> str:
+    """The folder as the repository's paths are written: "" for the top folder."""
+    folder = posixpath.normpath((manifest_path or "").strip().strip("/") or ".")
+    return "" if folder == "." else folder
+
+
+def kustomize_folder(files: RepositoryFiles, folder: str) -> str:
+    """The folder of a kustomization file that was named itself; any other folder as it is."""
+    return posixpath.dirname(folder) if posixpath.basename(folder) in FILE_NAMES and folder in files.paths else folder
+
+
 def _in_repository(files: RepositoryFiles, folder: str, branch: str) -> Manifests:
-    if posixpath.basename(folder) in FILE_NAMES and folder in files.paths:
-        folder = posixpath.dirname(folder)
+    folder = kustomize_folder(files, folder)
     if folder in files.paths:
         found = _plain(files, [folder])
     elif folder not in files.folders:

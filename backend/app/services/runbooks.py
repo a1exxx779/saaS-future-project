@@ -523,8 +523,9 @@ def propose_runbook_for_issue(
     agent_permissions: Optional[dict] = None,
     owner: Optional[Owner] = None,
     target_revision: Optional[str] = None,
+    instead_of: Optional[str] = None,
 ) -> Optional[dict[str, Any]]:
-    """Proposes the runbook linked to this error, for approval, in place of the built-in fix.
+    """Proposes the runbook linked to this error, for approval, in place of the built-in fix (`instead_of`, if any).
 
     None (the built-in fix is used, as without runbooks) when no runbook is linked to the error type, when the
     cluster's agent can't run runbooks, or when the runbook's stored steps can't be read. Otherwise the result of
@@ -558,5 +559,6 @@ def propose_runbook_for_issue(
         target_revision=target_revision,
         owner=owner,
         runbook={"id": rb.id, "name": rb.name, "version": rb.version, "steps": steps},
+        instead_of=instead_of,
     )
     return {**res, "runbook": {"id": rb.id, "name": rb.name, "version": rb.version}}

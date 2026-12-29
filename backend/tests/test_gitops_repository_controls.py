@@ -67,7 +67,7 @@ def test_removing_the_repository_deletes_its_token_and_is_audited(org):
     assert res.status_code == 200
     assert res.json() == {
         "repo_url": "", "target_branch": "main", "available_branches": [], "manifest_path": "k8s/overlays/production",
-        "auto_sync_interval_sec": 30, "auth_token_configured": False,
+        "auto_sync_interval_sec": 30, "auth_token_configured": False, "pull_requests": False,
     }
     assert gitops.get_org_gitops_config(org.id)["auth_token_enc"] == ""
     assert org.api.get("/api/v1/gitops/drift").json()["git_status"] == "NOT_CONNECTED"

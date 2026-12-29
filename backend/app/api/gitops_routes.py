@@ -1,4 +1,5 @@
-"""Thin HTTP router for Argo CD & Flux v2 GitOps controller API configuration, verification, and live status, and for removing the Git repository."""
+"""Thin HTTP router for Argo CD & Flux v2 GitOps controller API configuration, verification, and live status, for removing the Git repository, and
+for sending a fix to it as a pull request."""
 
 from __future__ import annotations
 
@@ -12,6 +13,7 @@ from app.core.rbac import require_role
 from app.db.database import get_db
 from app.db.models import UserDB
 from app.services.audit import get_client_ip
+from app.services.fix_pull_requests import open_pull_request_service, preview_pull_request_service
 from app.services.gitops_controllers_service import (
     fetch_live_argocd_applications,
     fetch_live_flux_resources,
@@ -40,6 +42,32 @@ class GitOpsControllersVerifyRequest(BaseModel):
     flux_url: Optional[str] = None
     flux_token: Optional[str] = None
     flux_namespace: Optional[str] = None
+
+
+class PullRequestOpen(BaseModel):
+    digest: str  # of the change that was shown
+
+
+@router.get("/remediations/{action_id}/pull-request")
+def preview_remediation_pull_request(
+    action_id: str,
+    db: Session = Depends(get_db),
+    user: UserDB = Depends(require_role("operator")),
+):
+    """The change a pull request with this fix would make in the connected repository, and its text. Writes nothing."""
+    return preview_pull_request_service(db, action_id=action_id, user=user)
+
+
+@router.post("/remediations/{action_id}/pull-request")
+def open_remediation_pull_request(
+    action_id: str,
+    body: PullRequestOpen,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: UserDB = Depends(require_role("operator")),
+):
+    """Pushes the change that was shown as a new branch of the connected repository, and opens its pull request."""
+    return open_pull_request_service(db, action_id=action_id, digest=body.digest, user=user, client_ip=get_client_ip(request))
 
 
 @router.delete("/gitops/repository")

@@ -1,4 +1,5 @@
-"""Reads a Git repository over https, from any host, with the `git` program (v5 roadmap item 21).
+"""Reads a Git repository over https, from any host, with the `git` program (v5 roadmap item 21), and pushes a proposed
+change to it as a new branch (item 11).
 
 A branch is fetched without its history and at first without the contents of its files; then only the YAML files come, so
 a large repository costs little. Nothing of it is written out as files: contents are read from git's own object store. A
@@ -7,6 +8,8 @@ link or a hook in a repository therefore does nothing here.
 The address comes from an organization's admin. git may only speak https, follows no redirect, and connects to the address
 the egress guard has checked (`http.curloptResolve`), not to one it looked up itself. The access token goes to git through
 its environment, never through a command line, and only to the host of the repository.
+
+Writing is a push of one commit to a branch that doesn't exist yet: no other branch can be changed or deleted from here.
 """
 
 from __future__ import annotations
@@ -45,6 +48,9 @@ _reading = threading.BoundedSemaphore(MAX_READS_AT_ONCE)
 
 _ALLOWED_PROTOCOL = "https"
 _YAML = (".yaml", ".yml")
+# Who a proposed change is from. Not the person who asked for it: their address would be in the repository for good.
+_AUTHOR = {"NAME": "ZELQORA", "EMAIL": "noreply@zelqora.dev"}
+BRANCH_PREFIX = "zelqora/"
 # How GitHub's access tokens begin. They are of no use to another host, so it doesn't get one.
 _GITHUB_TOKENS = ("ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_")
 # What git doesn't allow in a branch name (git check-ref-format).
@@ -57,6 +63,10 @@ class RepositoryUnreadable(Exception):
     """Why a repository couldn't be read, in words for the person who connected it."""
 
 
+class PushRefused(Exception):
+    """Why the Git server didn't take a branch, in words."""
+
+
 def web_address(repo_url: str) -> str:
     """The repository's https address, as typed or with the scheme that was left out."""
     clean = (repo_url or "").strip().rstrip("/")
@@ -66,6 +76,12 @@ def web_address(repo_url: str) -> str:
 def is_github(host: Optional[str]) -> bool:
     name = (host or "").lower()
     return name == "github.com" or name.endswith(".ghe.com")
+
+
+def is_from(url: str, repo_url: str) -> bool:
+    """Whether a link is a web page of the repository's own server."""
+    parts = urlsplit(url)
+    return parts.scheme == "https" and bool(parts.hostname) and parts.hostname == urlsplit(web_address(repo_url)).hostname and not parts.username
 
 
 def is_other_hosts_token(repo_url: str, token: Optional[str]) -> bool:
@@ -115,6 +131,7 @@ def _environment(url: str, token: Optional[str], home: str) -> dict[str, str]:
         "LC_ALL": "C",
         "GIT_TERMINAL_PROMPT": "0",
         "GIT_NO_LAZY_FETCH": "1",
+        **{f"GIT_{role}_{key}": value for role in ("AUTHOR", "COMMITTER") for key, value in _AUTHOR.items()},
         **_token_header(url, token),
     }
 
@@ -172,7 +189,12 @@ def discover_remote_branches(
 class RepositoryFiles:
     """The files of one branch: their paths, and the contents of those asked for."""
 
-    def __init__(self, paths: Iterable[str], load: Callable[[list[str]], dict[str, str]]):
+    def __init__(
+        self,
+        paths: Iterable[str],
+        load: Callable[[list[str]], dict[str, str]],
+        push: Optional[Callable[[str, dict[str, str], str, list[str]], str]] = None,
+    ):
         self.paths = set(paths)
         self.folders = {""}
         for path in self.paths:
@@ -181,6 +203,7 @@ class RepositoryFiles:
                 self.folders.add(parent)
                 parent = posixpath.dirname(parent)
         self._load = load
+        self._push = push
         self._texts: dict[str, str] = {}
 
     @classmethod
@@ -204,6 +227,26 @@ class RepositoryFiles:
         """The YAML files directly in a folder."""
         return sorted(p for p in self.paths if p.endswith(_YAML) and posixpath.dirname(p) == folder)
 
+    def files_read(self) -> list[str]:
+        """The files whose contents were asked for so far."""
+        return sorted(self._texts)
+
+    def with_changes(self, changes: dict[str, str]) -> "RepositoryFiles":
+        """The same files as they would be with these contents. Nothing is written."""
+
+        def load(paths: list[str]) -> dict[str, str]:
+            unchanged = [p for p in paths if p not in changes]
+            self.load(unchanged)
+            return {p: text for p in paths if (text := changes.get(p, self._texts.get(p))) is not None}
+
+        return RepositoryFiles(self.paths | set(changes), load)
+
+    def push(self, branch: str, changes: dict[str, str], message: str, options: Iterable[str] = ()) -> str:
+        """Pushes these contents as one commit on a new branch, and returns what the Git server said. Raises PushRefused."""
+        if self._push is None or not branch.startswith(BRANCH_PREFIX) or not is_branch_name(branch):
+            raise PushRefused("ZELQORA only pushes new branches of its own.")
+        return self._push(branch, changes, message, list(options))
+
 
 class _Checkout:
     """A branch in git's object store, in a folder of its own that is deleted afterwards."""
@@ -211,6 +254,10 @@ class _Checkout:
     def __init__(self, folder: str, url: str, token: Optional[str]):
         self.folder, self.url = folder, url
         self.env = _environment(url, token, folder)
+        self.said = b""  # what the last git command wrote for a person, and what the Git server had it say
+        self.more_time()
+
+    def more_time(self) -> None:
         self.deadline = time.monotonic() + READ_TIMEOUT_SECONDS
 
     def _too_large(self) -> bool:
@@ -248,12 +295,13 @@ class _Checkout:
                 if late or self._too_large():
                     _stop(proc)
                     raise RepositoryUnreadable(
-                        f"The Git server didn't send the repository within {READ_TIMEOUT_SECONDS} seconds. Try again in a moment."
+                        f"The Git server didn't answer within {READ_TIMEOUT_SECONDS} seconds. Try again in a moment."
                         if late
                         else f"The repository is too large: without its history it is over {MAX_FETCH_BYTES // 1024 // 1024} MB."
                     ) from None
         if proc.returncode != 0:
             raise subprocess.CalledProcessError(proc.returncode, args[0], out, err)
+        self.said = err
         return out
 
     def fetch(self, *what: str, stdin: bytes = b"") -> None:
@@ -288,6 +336,30 @@ class _Checkout:
             at = end + int(size) + 2
         return texts
 
+    def new_commit(self, message: str, changed: dict[str, tuple[str, str]], after: Optional[str]) -> str:
+        """A commit in this folder with some files changed (path: mode and contents) after another commit, or an empty one."""
+        self.git("read-tree", *([after] if after else ["--empty"]))
+        entries = [
+            f"{mode} {self.git('hash-object', '-w', '--stdin', stdin=text.encode()).decode().strip()}\t{path}"
+            for path, (mode, text) in changed.items()
+        ]
+        if entries:
+            self.git("update-index", "-z", "--index-info", stdin="".join(f"{entry}\0" for entry in entries).encode())
+        tree = self.git("write-tree", "--missing-ok").decode().strip()  # the contents of the other files were never fetched
+        return self.git("commit-tree", tree, *(["-p", after] if after else []), stdin=message.encode()).decode().strip()
+
+    def push(self, commit: str, branch: str, options: Iterable[str] = ()) -> str:
+        """Pushes a commit as a branch. The server refuses it when the branch exists already."""
+        ref = f"refs/heads/{branch}"
+        given = [f"--push-option={option}" for option in options]
+        try:
+            self.git("push", "--no-thin", f"--force-with-lease={ref}:", *given, self.url, f"{commit}:{ref}")
+        except subprocess.CalledProcessError as exc:
+            if given and b"push options" in exc.stderr:  # the server doesn't know them
+                return self.push(commit, branch)
+            raise
+        return self.said.decode("utf-8", errors="replace")
+
 
 def _stop(proc: subprocess.Popen) -> None:
     """Stops git and the helpers it started."""
@@ -296,6 +368,36 @@ def _stop(proc: subprocess.Popen) -> None:
     else:
         proc.kill()
     proc.communicate()
+
+
+def _why_not_pushed(exc: subprocess.CalledProcessError, branch: str) -> str:
+    said = (mask_text(exc.stderr.decode("utf-8", errors="replace")) or "").strip()
+    logger.warning("Git couldn't push a branch (exit status %s): %s", exc.returncode, said.rpartition("\n")[2])
+    if "stale info" in said or "already exists" in said:
+        return f'The repository already has a branch "{branch}". Use that one, or delete it and try again.'
+    # A rule of the server or of the repository, in its own words.
+    rule = next((line for line in re.findall(r"^remote:\s*(?:error:\s*)?(\S.*?)\s*$", said, re.MULTILINE) if "denied" not in line.lower()), "")
+    if "[remote rejected]" in said:
+        return f"The Git server refused the new branch{f': {rule[:200]}' if rule else '.'}"
+    return "The Git server didn't let ZELQORA push a branch. The access token must be allowed to write to this repository."
+
+
+def check_can_push(
+    repo_url: str, auth_token: Optional[str], validator_fn: Callable[..., str] = validate_outbound_url
+) -> None:
+    """Asks the Git server whether the token may push, without pushing. Raises PushRefused or RepositoryUnreadable."""
+    branch = f"{BRANCH_PREFIX}check"
+    problem = "Enter the repository's address."
+    with tempfile.TemporaryDirectory(prefix="zq-git-", ignore_cleanup_errors=True) as folder:
+        for url in _git_addresses(repo_url):
+            repo = _checkout(folder, url, auth_token, validator_fn)
+            try:
+                commit = repo.new_commit("check", {}, None)
+                repo.git("push", "--dry-run", url, f"{commit}:refs/heads/{branch}")
+                return
+            except subprocess.CalledProcessError as exc:
+                problem = _why_not_pushed(exc, branch)
+    raise PushRefused(problem)
 
 
 def _why(exc: subprocess.CalledProcessError, branch: str) -> str:
@@ -326,19 +428,28 @@ def open_repository(
         _reading.release()
 
 
+def _checkout(folder: str, url: str, auth_token: Optional[str], validator_fn: Callable[..., str]) -> _Checkout:
+    """An empty repository in `folder` for one at `url`, an address that is checked first."""
+    try:
+        validator_fn(url, allow_local_ollama=False)
+    except ValueError as exc:
+        logger.warning("A repository's address isn't allowed: %s", exc)
+        raise RepositoryUnreadable("ZELQORA can't use that address: it reads Git servers on the public internet, over https.") from exc
+    repo = _Checkout(folder, url, auth_token)
+    try:
+        repo.git("init", "--quiet", "--bare", "--template=", ".")
+    except subprocess.CalledProcessError as exc:
+        raise RepositoryUnreadable(_why(exc, "")) from exc
+    return repo
+
+
 def _fetched(
     folder: str, repo_url: str, branch: str, auth_token: Optional[str], validator_fn: Callable[..., str]
 ) -> RepositoryFiles:
     problem = "Enter the repository's address."
     for url in _git_addresses(repo_url):
+        repo = _checkout(folder, url, auth_token, validator_fn)
         try:
-            validator_fn(url, allow_local_ollama=False)
-        except ValueError as exc:
-            logger.warning("A repository's address isn't allowed: %s", exc)
-            raise RepositoryUnreadable("ZELQORA can't use that address: it reads Git servers on the public internet, over https.") from exc
-        repo = _Checkout(folder, url, auth_token)
-        try:
-            repo.git("init", "--quiet", "--bare", "--template=", ".")
             repo.git("config", "remote.origin.url", url)
             repo.fetch("--depth=1", "origin", f"refs/heads/{branch}")
             return _files_of(repo)
@@ -349,11 +460,13 @@ def _fetched(
 
 def _files_of(repo: _Checkout) -> RepositoryFiles:
     ids: dict[str, str] = {}
+    modes: dict[str, str] = {}
     for entry in repo.git("ls-tree", "-r", "-z", "FETCH_HEAD").split(b"\0"):
         about, _, path = entry.partition(b"\t")
         mode, _, rest = about.decode().partition(" ")
         if mode.startswith("100"):  # a file; links (120000) and submodules (160000) are left out
-            ids[path.decode("utf-8", errors="replace")] = rest.split()[1]
+            name = path.decode("utf-8", errors="replace")
+            ids[name], modes[name] = rest.split()[1], mode
     if len(ids) > MAX_FILES_IN_REPOSITORY:
         raise RepositoryUnreadable(f"The repository has more than {MAX_FILES_IN_REPOSITORY} files, which is more than ZELQORA reads.")
     ahead = [blob for path, blob in ids.items() if path.endswith(_YAML)]
@@ -364,4 +477,12 @@ def _files_of(repo: _Checkout) -> RepositoryFiles:
         texts = repo.contents(ids[p] for p in paths)
         return {p: texts[ids[p]] for p in paths if ids[p] in texts}
 
-    return RepositoryFiles(ids, load)
+    def push(branch: str, changes: dict[str, str], message: str, options: list[str]) -> str:
+        repo.more_time()
+        try:
+            changed = {path: (modes.get(path, "100644"), text) for path, text in changes.items()}
+            return repo.push(repo.new_commit(message, changed, "FETCH_HEAD"), branch, options)
+        except subprocess.CalledProcessError as exc:
+            raise PushRefused(_why_not_pushed(exc, branch)) from exc
+
+    return RepositoryFiles(ids, load, push)

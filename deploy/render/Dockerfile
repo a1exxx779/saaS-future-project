@@ -15,7 +15,7 @@ FROM python:3.11-slim
 
 WORKDIR /app
 
-# git is required for GitOps `git ls-remote` branch discovery; ca-certificates for outbound TLS
+# git is required for the connected Git repository (reading it, and pushing fixes as pull requests); ca-certificates for outbound TLS
 RUN apt-get update \
     && apt-get install -y --no-install-recommends git ca-certificates \
     && rm -rf /var/lib/apt/lists/*

@@ -8,8 +8,10 @@ import { classifyRemediationAction, confirmPlannedFix } from '../utils/remediati
 import { describeAction, describeRemediationStatus, fixBadge, fixDetails } from '../utils/remediationStatus';
 import { describeSentFix, sendFix } from '../utils/selfHeal';
 import FixApproval from './FixApproval';
+import FixInGit, { PullRequestLink } from './FixInGit';
 import { proposalText } from './FixPlanNote';
 import RestartImpactNote from './RestartImpactNote';
+import SendToGit from './SendToGit';
 
 export interface IncidentFixProps {
   incident: IncidentDetail;
@@ -77,11 +79,15 @@ export default function IncidentFix({ incident, canAct, onChanged, triggerToast 
           {latest.proposed_command && <code className="approval-review-code">{latest.proposed_command}</code>}
           {latest.approved_by && (
             <p className="zq-section-note">
-              {latest.status === 'REJECTED' ? 'Rejected' : 'Approved'} by {latest.approved_by}{latest.approved_at ? `, ${formatTime(latest.approved_at)}` : ''}.
+              {latest.status === 'REJECTED' ? 'Rejected' : latest.status === 'PULL_REQUEST' ? 'Sent to Git' : 'Approved'} by {latest.approved_by}{latest.approved_at ? `, ${formatTime(latest.approved_at)}` : ''}.
               {rejected && ` ZELQORA won’t propose it again${NOT_ABOUT_A_VERSION.includes(latest.action_type) ? '' : ' for this version of the app'} while this incident is open.`}
             </p>
           )}
           {latest.status === 'PENDING_APPROVAL' && <FixApproval fix={latest} canAct={canAct} decisions={decisions} />}
+          {latest.status === 'PULL_REQUEST' ? <FixInGit fix={latest} canAct={canAct} decisions={decisions} /> : <PullRequestLink fix={latest} />}
+          {latest.status !== 'PENDING_APPROVAL' && canAct && latest.can_open_pull_request && (
+            <div className="zq-inc-actions"><SendToGit fix={latest} decisions={decisions} /></div>
+          )}
         </div>
       )}
 

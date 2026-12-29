@@ -1953,6 +1953,102 @@ select optgroup {
   color: var(--status-critical-fg);
 }
 
+/* A fix as a pull request: the change that is shown first, its link, and the switch on the GitOps page */
+.zq-git-dialog {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.zq-git-dialog h3 {
+  font-size: var(--text-base);
+}
+
+.zq-git-check {
+  padding: 8px 12px;
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+}
+
+.zq-git-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  font-size: var(--text-xs);
+  color: var(--accent);
+}
+
+.zq-git-recent {
+  margin-top: 8px;
+}
+
+.zq-git-switch {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+
+.zq-diff {
+  min-width: 0;
+}
+
+.zq-diff-path {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+.zq-diff-lines {
+  max-height: 320px;
+  margin: 0;
+  padding: 8px 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--surface-code);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+.zq-diff-line {
+  display: block;
+  position: relative;
+  padding: 0 12px 0 30px;
+}
+
+.zq-diff-sign {
+  position: absolute;
+  left: 12px;
+  font-weight: 700;
+}
+
+.zq-diff-line--place {
+  padding-left: 12px;
+  font-size: var(--text-2xs);
+}
+
+/* Not green and red: those mean healthy and broken here. */
+.zq-diff-line--added {
+  background: var(--accent-soft);
+  color: var(--text-primary);
+}
+
+.zq-diff-line--removed {
+  background: rgba(var(--rgb-white), 0.06);
+}
+
 /* Approvals: the fixes that wait, the recent ones and each cluster's rules */
 .zq-appr-list {
   display: grid;

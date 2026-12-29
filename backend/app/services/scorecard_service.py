@@ -21,6 +21,7 @@ from app.db.models import (
 )
 from app.services.audit import record_audit_event
 from app.services.change_tracking_service import base_workload_name
+from app.services.fix_pull_requests import pull_requests_on
 from app.services.incident_list import incident_window, without_repeated_diagnoses
 from app.services.remediation_policy import (
     derive_incident_assignee,
@@ -419,7 +420,7 @@ def get_incident_detail_service(db: Session, incident_id: str, user: UserDB) -> 
     timeline = without_repeated_diagnoses(timeline)
     assigned_to = derive_incident_assignee(timeline)
     markdown = build_incident_postmortem_markdown(inc, timeline, actions, assigned_to=assigned_to)
-    now = datetime.now(timezone.utc)
+    now, to_git = datetime.now(timezone.utc), pull_requests_on(user.org_id)
 
     return {
         "id": inc.id,
@@ -447,7 +448,7 @@ def get_incident_detail_service(db: Session, incident_id: str, user: UserDB) -> 
             for ev in timeline
         ],
         # Newest first, as the Approvals page shows them.
-        "fixes": [fix_view(act, inc.cluster, now) for act in actions[:MAX_FIXES_SHOWN]],
+        "fixes": [fix_view(act, inc.cluster, now, to_git) for act in actions[:MAX_FIXES_SHOWN]],
         "postmortem_markdown": markdown,
     }
 

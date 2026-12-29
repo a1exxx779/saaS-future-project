@@ -151,7 +151,7 @@ class RemediationActionDB(Base):
     action_type = Column(String, nullable=False)
     pod_name = Column(String, nullable=False)
     namespace = Column(String, default="default")
-    status = Column(String, default="PENDING", index=True)  # PENDING_APPROVAL, PENDING, DISPATCHED, COMPLETED, UNVERIFIED, REGRESSED, FAILED, REJECTED, EXPIRED, SIMULATED
+    status = Column(String, default="PENDING", index=True)  # PENDING_APPROVAL, PENDING, DISPATCHED, COMPLETED, UNVERIFIED, REGRESSED, FAILED, REJECTED, EXPIRED, SIMULATED, PULL_REQUEST
     proposed_command = Column(Text, nullable=True)
     reason = Column(Text, nullable=True)
     target_memory_limit = Column(String, nullable=True)
@@ -165,6 +165,10 @@ class RemediationActionDB(Base):
     # The size a volume is made ("15Gi"; agent 1.20.0+): what the approver saw, and signed. Migration 034.
     # A volume's new size ("15Gi"), or what a container asks for from now on ("web:cpu=100m,memory=256Mi"). Signed.
     target_size = Column(String, nullable=True)
+    # The pull request with this fix in the organization's repository (app.services.fix_pull_requests). `opened` is False
+    # when only its branch could be pushed and the address is where somebody opens it. Migration 035.
+    pull_request_url = Column(String, nullable=True)
+    pull_request_opened = Column(Boolean, nullable=True)
     # Server-side dry run of a fix waiting for approval (v4 item 19): REQUESTED, SENT (to the agent), PASSED or FAILED;
     # the agent's report is kept as JSON. Migration 021.
     dry_run_status = Column(String, nullable=True)
@@ -182,6 +186,7 @@ class RemediationActionDB(Base):
     verification_details = Column(Text, nullable=True)
     rolled_back = Column(Boolean, default=False)
     queued_at = Column(UTCDateTime, default=utc_now)
+    # When the agent got it; for a PULL_REQUEST, when its change was first seen in the cluster.
     dispatched_at = Column(UTCDateTime, nullable=True)
     completed_at = Column(UTCDateTime, nullable=True)
 
