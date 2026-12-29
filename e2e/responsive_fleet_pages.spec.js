@@ -1,6 +1,6 @@
 // @ts-check
 // Audit v5 item 5: GitOps, Pods, Nodes, Namespaces, Reports, Resources and Settings fit a phone, filled with long names.
-const { test, expect } = require('@playwright/test');
+const { test, expect } = require('./visitor');
 
 const API = 'http://127.0.0.1:8000';
 

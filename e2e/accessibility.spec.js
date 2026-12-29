@@ -1,7 +1,7 @@
 // @ts-check
 // Audit v4 item 16, part B: every page and the main dialogs pass axe's WCAG 2.1 A and AA checks.
 // A failure lists each rule with the elements it found, so the fix can start from the report.
-const { test, expect } = require('@playwright/test');
+const { test, expect } = require('./visitor');
 const AxeBuilder = require('@axe-core/playwright').default;
 
 const API = 'http://127.0.0.1:8000';

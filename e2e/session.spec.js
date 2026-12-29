@@ -1,7 +1,7 @@
 // @ts-check
 // v5 item 13, part A: the refresh token is in a cookie that scripts can't read. In a real browser: signing in, renewing,
 // signing out, and another website trying to use the cookie.
-const { test, expect } = require('@playwright/test');
+const { test, expect } = require('./visitor');
 
 const API = 'http://127.0.0.1:8000/api/v1/auth';
 const APP = 'http://127.0.0.1:3000';
@@ -18,8 +18,6 @@ const isRefused = async (request, token) =>
   (await request.post(`${API}/refresh`, { data: { refresh_token: token } })).status() === 401;
 
 test.describe('The session of a signed-in browser', () => {
-  // A visitor of its own: the tests before these use up the requests one address may make in a minute.
-  test.use({ extraHTTPHeaders: { 'X-Forwarded-For': '203.0.113.13' } });
   let email = '';
 
   test.beforeEach(async ({ page, request }) => {
