@@ -15,25 +15,9 @@ from app.db.database import get_db
 from app.db.models import ClusterDB, UserDB
 from app.services.audit import get_client_ip
 from app.services.cloud_pricing_service import get_org_cost_radar_report_service
-from app.services.gitops_service import (
-    _DEFAULT_GITOPS_CONFIG,
-    _GITOPS_CONFIG,
-    _sync_gitops_config_from_db,
-    connect_gitops_repository_service,
-    detect_gitops_drift_service,
-    discover_remote_branches,
-    get_gitops_configuration_service,
-    update_gitops_configuration_service,
-)
-from app.services.gitops_service import (
-    get_org_gitops_config as _get_org_gitops_config,
-)
-from app.services.gitops_service import (
-    save_org_gitops_config as _save_org_gitops_config,
-)
-from app.services.gitops_service import (
-    validate_gitops_repo_url as _validate_gitops_repo_url,
-)
+from app.services.connected_repositories import validate_gitops_repo_url as _validate_gitops_repo_url
+from app.services.git_repository import discover_remote_branches
+from app.services.gitops_service import detect_gitops_drift_service
 from app.services.incident_list import IncidentFilters, incident_filters, list_org_incidents, summarize_org_incidents
 from app.services.remediation_policy import DEFAULT_ALLOWED_ACTIONS, get_cluster_policy
 from app.services.remediation_preview import request_dry_run_service
@@ -61,13 +45,8 @@ from app.services.security_audit import run_cluster_security_audit
 router = APIRouter()
 
 __all__ = [
-    "_DEFAULT_GITOPS_CONFIG",
-    "_GITOPS_CONFIG",
     "_discover_remote_branches",
     "_fire_and_forget_broadcast",
-    "_get_org_gitops_config",
-    "_save_org_gitops_config",
-    "_sync_gitops_config_from_db",
     "_validate_gitops_repo_url",
     "compute_incident_mttr_and_uptime",
     "compute_mttr_breakdown",
@@ -91,20 +70,6 @@ class RemediationPolicyUpdate(BaseModel):
     allowed_actions: list[str] = list(DEFAULT_ALLOWED_ACTIONS)
     allowed_namespaces: list[str] = ["*"]
     max_actions_per_hour: int = 6
-
-
-class GitOpsConnectRequest(BaseModel):
-    repo_url: str
-    auth_token: Optional[str] = None
-
-
-class GitOpsConfigUpdate(BaseModel):
-    repo_url: Optional[str] = None
-    target_branch: Optional[str] = None
-    manifest_path: Optional[str] = None
-    auto_sync_interval_sec: Optional[int] = None
-    auth_token: Optional[str] = None
-    pull_requests: Optional[bool] = None
 
 
 def _discover_remote_branches(repo_url: str, auth_token: Optional[str] = None) -> list[str]:
@@ -301,54 +266,9 @@ def ingest_kubernetes_event_webhook(
     return ingest_k8s_event_webhook_service(db, payload, user, broadcast_fn=_fire_and_forget_broadcast)
 
 
-@router.post("/gitops/repository/connect")
-def connect_gitops_repository(
-    req: GitOpsConnectRequest,
-    request: Request,
-    db: Session = Depends(get_db),
-    user: UserDB = Depends(require_role("admin")),
-):
-    """Probes a remote Git repository (GitHub/GitLab/Bitbucket), validates reachability, and discovers live remote branches."""
-    return connect_gitops_repository_service(
-        db,
-        user=user,
-        client_ip=get_client_ip(request),
-        repo_url=req.repo_url,
-        auth_token=req.auth_token,
-        validator_fn=validate_outbound_url,
-    )
-
-
-@router.get("/gitops/config")
-def get_gitops_configuration(user: UserDB = Depends(require_role("viewer"))):
-    """Returns the active GitOps target repository, branch, and available branches."""
-    return get_gitops_configuration_service(user.org_id, validator_fn=validate_outbound_url)
-
-
-@router.post("/gitops/config")
-def update_gitops_configuration(
-    body: GitOpsConfigUpdate,
-    request: Request,
-    db: Session = Depends(get_db),
-    user: UserDB = Depends(require_role("admin")),
-):
-    """Updates the default GitOps repository, target branch, and overlay path."""
-    return update_gitops_configuration_service(
-        db,
-        user=user,
-        client_ip=get_client_ip(request),
-        repo_url=body.repo_url,
-        target_branch=body.target_branch,
-        manifest_path=body.manifest_path,
-        auto_sync_interval_sec=body.auto_sync_interval_sec,
-        auth_token=body.auth_token,
-        pull_requests=body.pull_requests,
-        validator_fn=validate_outbound_url,
-    )
-
-
 @router.get("/gitops/drift")
 def detect_gitops_drift(
+    repository_id: Optional[str] = None,
     cluster_id: Optional[str] = None,
     branch: Optional[str] = None,
     repo_url: Optional[str] = None,
@@ -356,10 +276,11 @@ def detect_gitops_drift(
     db: Session = Depends(get_db),
     user: UserDB = Depends(require_role("viewer")),
 ):
-    """Compares running workloads with the manifests in the connected Git repository (see `git_status`)."""
+    """Compares running workloads with the manifests in one connected Git repository (see `git_status`)."""
     return detect_gitops_drift_service(
         db,
         user=user,
+        repository_id=repository_id,
         cluster_id=cluster_id,
         branch=branch,
         repo_url=repo_url,

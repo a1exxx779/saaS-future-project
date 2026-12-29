@@ -195,6 +195,28 @@ class RemediationActionDB(Base):
     __table_args__ = (Index("idx_remediation_cluster_status", "cluster_id", "status"),)
 
 
+class GitRepositoryDB(Base):
+    """A Git repository an organization connected (v5 item 23), see app.services.connected_repositories. The access token is
+    encrypted and never returned by the API. The repository describes every cluster when `all_clusters`, otherwise those in
+    `cluster_ids_json` (an empty list then means none, not all)."""
+
+    __tablename__ = "git_repositories"
+
+    id = Column(String, primary_key=True, default=lambda: gen_uuid("repo"))
+    org_id = Column(String, ForeignKey("organizations.id", name="fk_git_repositories_org_id"), nullable=False, index=True)
+    url = Column(String, nullable=False)  # of the repository, or of one YAML file
+    branch = Column(String, nullable=False, default="main")
+    branches_json = Column(Text, nullable=False, default="[]")  # the ones it had when they were last read
+    folder = Column(String, nullable=False, default="")  # empty: the top folder
+    token_enc = Column(Text, nullable=True)
+    pull_requests = Column(Boolean, nullable=False, default=False)  # whether operators may send fixes there
+    all_clusters = Column(Boolean, nullable=False, default=True)
+    cluster_ids_json = Column(Text, nullable=False, default="[]")
+    created_by = Column(String, nullable=True)
+    created_at = Column(UTCDateTime, default=utc_now, nullable=False)
+    updated_at = Column(UTCDateTime, default=utc_now, onupdate=utc_now, nullable=False)
+
+
 class RunbookDB(Base):
     """A customer-defined fix (v4 item 20): an ordered list of steps from a fixed set (app.services.runbooks), never a
     command. Editing it makes a new version; a run keeps a copy of the steps it was started with. Migration 022."""

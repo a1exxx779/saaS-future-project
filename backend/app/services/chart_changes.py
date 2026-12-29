@@ -71,7 +71,7 @@ class ChartFolder(ManifestFolder):
         try:
             self.chart = HelmChart(files, folder, values_file)
         except ChartUnreadable as exc:
-            raise CannotChange(str(exc)) from exc
+            raise CannotChange(str(exc), declared=None) from exc
 
     # ------------------------------------------------------------------------------------------------ what it declares
 
@@ -95,11 +95,12 @@ class ChartFolder(ManifestFolder):
         problems = first.problems() if first else []
         if first and first.unread:
             raise CannotChange(
-                f"ZELQORA can't follow all of the chart in \"{self.folder or '/'}\", so it can't tell what a change would do. {problems[0]}."
+                f"ZELQORA can't follow all of the chart in \"{self.folder or '/'}\", so it can't tell what a change would do. {problems[0]}.",
+                declared=bool(self.release) or None,
             )
         if not self.release:
             more = f" {problems[0]}." if problems else ""
-            raise CannotChange(f"The chart in \"{self.folder or '/'}\" doesn't make {target.kind} {target.name}.{more}")
+            raise CannotChange(f"The chart in \"{self.folder or '/'}\" doesn't make {target.kind} {target.name}.{more}", declared=False)
 
     def _declared(self, files: RepositoryFiles) -> list[Resource]:
         return self.chart.render(self.release, self.namespace).resources()

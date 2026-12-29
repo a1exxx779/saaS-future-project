@@ -12,14 +12,13 @@ import pytest
 from fastapi import HTTPException
 
 from app.db.database import SessionLocal
-from app.db.models import ClusterDB, OrgSettingDB
+from app.db.models import ClusterDB
+from app.services import connected_repositories
 from app.services import gitops_service as gitops
 from tests.db_cleanup import ensure_orgs
-from tests.git_fakes import repository
+from tests.git_fakes import connected, disconnected, repository
 
 REPO = "https://github.com/acme/fleet"
-OLD_REPO = "https://github.com/a1exxx779/saaS-future-project"
-INVENTED = ["main", "develop", "master", "staging", "release/v1.0"]
 
 
 @pytest.fixture
@@ -27,7 +26,8 @@ def org(monkeypatch):
     """A new organization with one cluster; `git ls-remote` never runs for real."""
     org_id = f"org-git-{uuid.uuid4().hex[:8]}"
     cid = f"cls-{uuid.uuid4().hex[:8]}"
-    monkeypatch.setattr(gitops, "discover_remote_branches", lambda *a, **k: pytest.fail("the repository was contacted"))
+    for module in (gitops, connected_repositories):
+        monkeypatch.setattr(module, "discover_remote_branches", lambda *a, **k: pytest.fail("the repository was contacted"))
     monkeypatch.setattr(
         "app.core.egress._resolve_and_validate_addrinfo",
         lambda host, port, **kw: [(2, 1, 6, "", ("93.184.216.34", int(port)))],
@@ -39,8 +39,8 @@ def org(monkeypatch):
     yield SimpleNamespace(id=org_id, cluster=cid, user=SimpleNamespace(id="u", org_id=org_id, role="admin", email="a@acme.test"))
     with SessionLocal() as db:
         db.query(ClusterDB).filter(ClusterDB.org_id == org_id).delete()
-        db.query(OrgSettingDB).filter(OrgSettingDB.org_id == org_id).delete()
         db.commit()
+    disconnected(org_id)
 
 
 def _telemetry(org, **data):
@@ -56,13 +56,18 @@ def _drift(org, manifest: str | None = None, **kwargs):
         return gitops.detect_gitops_drift_service(db, user=org.user, validator_fn=lambda u, **k: u, **kwargs)
 
 
-def _connect(org, **cfg):
-    gitops.save_org_gitops_config(org.id, {**gitops._DEFAULT_GITOPS_CONFIG, "repo_url": REPO, "available_branches": ["main", "prod"], **cfg})
+def _connect(org, **fields):
+    return connected(org.id, REPO, **{"branches": ("main", "prod"), "folder": "k8s/overlays/production", **fields})
+
+
+def _repositories(org):
+    with SessionLocal() as db:
+        return connected_repositories.list_repositories_service(db, org.id)["repositories"]
 
 
 def _connect_repo(org, url=REPO, token=None):
     with SessionLocal() as db:
-        return gitops.connect_gitops_repository_service(
+        return connected_repositories.connect_repository_service(
             db, user=org.user, client_ip="203.0.113.9", repo_url=url, auth_token=token, validator_fn=lambda u, **k: u
         )
 
@@ -77,27 +82,12 @@ def _manifest(kind, name, image="shop/web:2", replicas=3, container="web"):
 
 def test_a_new_organization_has_no_repository_branch_or_score(org):
     _telemetry(org, issues=[{"pod_name": "web-6d4cf56db6-abcde", "namespace": "shop", "status": "CrashLoopBackOff"}])
-    cfg = gitops.get_gitops_configuration_service(org.id)
-    assert cfg["repo_url"] == "" and cfg["available_branches"] == [] and "git_commit_head" not in cfg
+    assert _repositories(org) == []
     drift = _drift(org)
     assert drift["git_status"] == "NOT_CONNECTED"
     assert drift["git_repo_url"] == "" and drift["available_branches"] == [] and drift["git_manifest_source"] is None
     assert drift["drifts"] == [] and drift["total_workloads_audited"] == 0 and drift["fleet_sync_status"] is None
     assert "git_commit_head" not in drift
-
-
-def test_the_example_repository_saved_by_older_versions_counts_as_not_connected(org):
-    _connect(org, repo_url=OLD_REPO, available_branches=INVENTED)
-    cfg = gitops.get_gitops_configuration_service(org.id)
-    assert cfg["repo_url"] == "" and cfg["available_branches"] == []
-    # Someone who really connected it has chosen where its manifests are.
-    _connect(org, repo_url=OLD_REPO, manifest_path="deploy/k8s")
-    assert gitops.get_gitops_configuration_service(org.id)["repo_url"] == OLD_REPO
-
-
-def test_invented_branches_saved_by_older_versions_are_dropped(org):
-    _connect(org, available_branches=INVENTED, target_branch="prod")
-    assert gitops.get_gitops_configuration_service(org.id)["available_branches"] == ["prod"]
 
 
 def test_a_repository_without_readable_manifests_gives_no_score(org):
@@ -161,21 +151,23 @@ def test_values_from_git_are_quoted_in_the_command_to_paste(org):
 
 
 def test_a_repository_that_cannot_be_read_is_not_connected(org, monkeypatch):
-    monkeypatch.setattr(gitops, "discover_remote_branches", lambda *a, **k: [])
+    monkeypatch.setattr(connected_repositories, "discover_remote_branches", lambda *a, **k: [])
     with pytest.raises(HTTPException) as refused:
         _connect_repo(org, token="ghp_secret")
     assert refused.value.status_code == 400 and "wasn't connected" in refused.value.detail and "ghp_secret" not in refused.value.detail
-    assert gitops.get_org_gitops_config(org.id)["repo_url"] == ""
+    assert _repositories(org) == []
 
-    monkeypatch.setattr(gitops, "discover_remote_branches", lambda *a, **k: ["prod"])
-    connected = _connect_repo(org)
-    assert connected["branches"] == ["prod"] and connected["default_branch"] == "prod" and connected["message"].endswith("Found 1 branch.")
+    monkeypatch.setattr(connected_repositories, "discover_remote_branches", lambda *a, **k: ["prod"])
+    answer = _connect_repo(org)
+    assert answer["repository"]["available_branches"] == ["prod"] and answer["repository"]["target_branch"] == "prod"
+    assert answer["message"].endswith("Found 1 branch.") and _repositories(org) == [answer["repository"]]
 
 
 def test_a_link_to_one_manifest_file_is_connected_without_branches(org):
     url = "https://raw.githubusercontent.com/acme/fleet/main/web.yaml"
-    connected = _connect_repo(org, url)
-    assert connected["ok"] and connected["branches"] == []
+    _connect_repo(org, url)
+    [saved] = connected_repositories.connected_repositories(SessionLocal(), org.id)
+    assert saved.url == url and saved.branches == ()
 
 
 def test_branches_that_cannot_be_read_are_not_invented(monkeypatch):
@@ -197,8 +189,8 @@ def test_git_accepts_the_options_and_allows_only_https(monkeypatch):
 
 @pytest.mark.parametrize("branches, expected", [(["a", "main", "master"], "main"), (["a", "master"], "master"), (["b", "c"], "b")])
 def test_the_branch_compared_first_is_the_usual_one(org, monkeypatch, branches, expected):
-    monkeypatch.setattr(gitops, "discover_remote_branches", lambda *a, **k: branches)
-    assert _connect_repo(org)["default_branch"] == expected
+    monkeypatch.setattr(connected_repositories, "discover_remote_branches", lambda *a, **k: branches)
+    assert _connect_repo(org)["repository"]["target_branch"] == expected
 
 
 def test_argo_cd_and_flux_status_is_not_guessed_from_the_clusters_health(org):

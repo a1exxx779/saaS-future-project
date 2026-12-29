@@ -356,11 +356,12 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
   // ---------------------------------------------------------------------------
   test('GitOps Drift page renders Searchable Branch Combobox and filters branches', async ({ page }) => {
     // A connected repository, without contacting a real one.
-    const repo = { target_branch: 'main', available_branches: ['main', 'develop', 'release/v2'], manifest_path: 'k8s' };
-    await page.route('**/api/v1/gitops/config', (route) => route.fulfill({ json: { ...repo, repo_url: 'https://github.com/acme/fleet' } }));
-    await page.route('**/api/v1/gitops/drift*', (route) => route.fulfill({
-      json: { ...repo, git_status: 'NOT_READ', git_repo_url: 'https://github.com/acme/fleet', drifts: [] },
-    }));
+    const repo = {
+      id: 'repo-e2e', repo_url: 'https://github.com/acme/fleet', target_branch: 'main', available_branches: ['main', 'develop', 'release/v2'], manifest_path: 'k8s',
+      auth_token_configured: false, pull_requests: false, all_clusters: true, cluster_ids: [],
+    };
+    await page.route('**/api/v1/gitops/repositories', (route) => route.fulfill({ json: { repositories: [repo], limit: 10 } }));
+    await page.route('**/api/v1/gitops/drift*', (route) => route.fulfill({ json: { git_status: 'NOT_READ', git_repo_url: repo.repo_url, drifts: [] } }));
     await page.goto('/');
     await ensureReady(page);
 

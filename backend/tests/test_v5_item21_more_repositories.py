@@ -21,12 +21,12 @@ import yaml
 from fastapi import HTTPException
 
 from app.db.database import SessionLocal
-from app.db.models import ClusterDB, OrgSettingDB
-from app.services import git_manifests, git_repository, gitops_service, kustomize_render
+from app.db.models import ClusterDB
+from app.services import connected_repositories, git_manifests, git_repository, gitops_service, kustomize_render
 from app.services.git_repository import RepositoryFiles, RepositoryUnreadable, open_repository
 from app.services.manifest_yaml import load_document, load_documents
 from tests.db_cleanup import ensure_orgs
-from tests.git_fakes import repository
+from tests.git_fakes import connected, disconnected, repository
 from tests.kustomize_cases import CASES, app, patch
 
 needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
@@ -240,7 +240,7 @@ def test_an_address_inside_the_network_is_refused_before_git_runs(monkeypatch):
     ],
 )
 def test_addresses_that_are_accepted(address, saved):
-    assert gitops_service.validate_gitops_repo_url(address, validator_fn=allowed) == saved
+    assert connected_repositories.validate_gitops_repo_url(address, validator_fn=allowed) == saved
 
 
 @pytest.mark.parametrize(
@@ -253,7 +253,7 @@ def test_addresses_that_are_accepted(address, saved):
 )
 def test_addresses_that_are_refused_say_why(address, said):
     with pytest.raises(ValueError, match=said) as refused:
-        gitops_service.validate_gitops_repo_url(address, validator_fn=allowed)
+        connected_repositories.validate_gitops_repo_url(address, validator_fn=allowed)
     assert "secret" not in str(refused.value)
 
 
@@ -457,13 +457,12 @@ def org(monkeypatch):
             db.commit()
             return gitops_service.detect_gitops_drift_service(db, user=user, validator_fn=allowed)
 
-    cfg = {**gitops_service._DEFAULT_GITOPS_CONFIG, "repo_url": "https://gitlab.com/acme/fleet", "available_branches": ["main"], "manifest_path": ""}
-    gitops_service.save_org_gitops_config(org_id, cfg)
+    connected(org_id, "https://gitlab.com/acme/fleet")
     yield SimpleNamespace(id=org_id, user=user, compare=compare)
     with SessionLocal() as db:
         db.query(ClusterDB).filter(ClusterDB.org_id == org_id).delete()
-        db.query(OrgSettingDB).filter(OrgSettingDB.org_id == org_id).delete()
         db.commit()
+    disconnected(org_id)
 
 
 def _found(drift):
@@ -529,9 +528,9 @@ def test_no_database_connection_is_held_while_git_is_read(org, monkeypatch):
 
 
 def test_a_github_token_for_another_server_is_explained(org, monkeypatch):
-    monkeypatch.setattr(gitops_service, "discover_remote_branches", lambda *a, **k: [])
+    monkeypatch.setattr(connected_repositories, "discover_remote_branches", lambda *a, **k: [])
     with SessionLocal() as db, pytest.raises(HTTPException) as refused:
-        gitops_service.connect_gitops_repository_service(
+        connected_repositories.connect_repository_service(
             db, user=org.user, client_ip=None, repo_url="https://gitlab.com/acme/x", auth_token="ghp_secret1", validator_fn=allowed
         )
     assert "one of GitHub's" in refused.value.detail and "ghp_secret1" not in refused.value.detail

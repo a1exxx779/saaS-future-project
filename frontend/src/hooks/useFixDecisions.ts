@@ -1,14 +1,14 @@
 import { useRef, useState } from 'react';
 import { apiFetch } from '../api/client';
-import type { PullRequestLink } from '../types/api';
+import type { PullRequestChange, PullRequestLink } from '../types/api';
 import type { TriggerToast } from './useToast';
 
 export interface FixDecisions {
   /** `inGit`: the fix waits for its pull request, which stays as it is. */
   decide: (actionId: string, decision: 'approve' | 'reject', inGit?: boolean) => Promise<void>;
   requestDryRun: (actionId: string) => Promise<void>;
-  /** Opens the pull request whose preview had this digest. Without a link, `problem` says why. */
-  sendToGit: (actionId: string, digest: string) => Promise<{ link: PullRequestLink | null; problem: string }>;
+  /** Opens the pull request that was shown. Without a link, `problem` says why. */
+  sendToGit: (actionId: string, shown: Pick<PullRequestChange, 'digest' | 'repository_id'>) => Promise<{ link: PullRequestLink | null; problem: string }>;
   /** Loads the fixes again. */
   refresh: () => void;
   /** Fixes whose approve or reject is on its way: their buttons are off. */
@@ -69,12 +69,12 @@ export function useFixDecisions(onChanged: () => void, triggerToast?: TriggerToa
     }
   };
 
-  const sendToGit: FixDecisions['sendToGit'] = async (actionId, digest) => {
+  const sendToGit: FixDecisions['sendToGit'] = async (actionId, { digest, repository_id }) => {
     try {
       const res = await apiFetch(`/api/v1/remediations/${encodeURIComponent(actionId)}/pull-request`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ digest }),
+        body: JSON.stringify({ digest, repository_id }),
       });
       const data = await res.json().catch(() => null);
       if (res.ok && data?.pull_request) {

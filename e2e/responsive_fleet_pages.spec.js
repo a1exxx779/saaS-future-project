@@ -79,7 +79,13 @@ const ANSWERS = {
   },
   '**/api/v1/gitops/drift*': drift,
   '**/api/v1/gitops/controllers/live': controllers,
-  '**/api/v1/gitops/config': { repo_url: REPO, target_branch: BRANCH, manifest_path: drift.manifest_path, available_branches: drift.available_branches },
+  '**/api/v1/gitops/repositories': {
+    limit: 10,
+    repositories: ['clusters/production/eu-central-1/overlays/payments', 'charts/payment-processor-api-gateway/values-production-eu-central-1.yaml'].map((folder, n) => ({
+      id: `repo-${n}`, repo_url: REPO, target_branch: BRANCH, available_branches: drift.available_branches, manifest_path: folder, auth_token_configured: true,
+      pull_requests: n === 0, all_clusters: n === 0, cluster_ids: n === 0 ? [] : ['c-e2e'],
+    })),
+  },
 };
 
 test.beforeEach(async ({ page }) => {
@@ -141,9 +147,12 @@ for (const width of [320, 375, 768]) {
       await page.goto('/gitops');
       await page.getByRole('button', { name: 'Argo CD and Flux' }).click();
       await expect(page.getByLabel('Flux token')).toBeVisible();
-      await page.getByRole('button', { name: 'Change repository' }).click();
+      await page.getByRole('button', { name: 'Connect another repository' }).click();
       await expect(page.getByLabel('Repository address')).toBeVisible();
-      await page.getByRole('button', { name: BRANCH }).click();
+      await page.getByRole('button', { name: /^Settings of/ }).last().click();
+      const settings = page.getByRole('form', { name: 'Repository settings' });
+      await expect(settings.getByRole('checkbox', { name: CLUSTER })).toBeChecked();
+      await page.getByRole('button', { name: BRANCH }).first().click();
       await expect(page.getByLabel('Search branches')).toBeVisible();
       expect(await tooWide(page)).toEqual([]);
     });

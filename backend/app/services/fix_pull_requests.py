@@ -1,15 +1,16 @@
-"""Fixes that go to the organization's Git repository as a pull request (v5 roadmap item 11).
+"""Fixes that go to a Git repository of the organization as a pull request (v5 roadmap items 11 and 23).
 
 Where Argo CD or Flux applies a repository, a fix made only in the cluster is undone at their next sync. So a fix that
 changes something a manifest sets can go to the repository instead, or as well once it ran:
 
-- `preview_pull_request_service` shows the exact change and the text of the pull request. Nothing is written.
+- `preview_pull_request_service` looks for the app in every repository of its cluster, and shows the exact change and the text of
+  the pull request for each one that declares it. Nothing is written.
 - `open_pull_request_service` pushes that change, and only if it is still the one that was shown, as a new branch and opens
   the pull request. ZELQORA never changes an existing branch and never merges.
 - `follow_pull_requests` runs with each report of an agent. A fix that waited for approval is then PULL_REQUEST: it ends
   when the change reached the cluster. Until then it can still be run in the cluster, or given up.
 
-An admin switches this on for the connected repository (`pull_requests` in the GitOps settings); operators then use it.
+An admin switches this on for each connected repository (`pull_requests`); operators then use it.
 """
 
 from __future__ import annotations
@@ -19,25 +20,26 @@ import hashlib
 import json
 import logging
 import re
+import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
-from typing import Any, Iterable, Optional
+from typing import Any, Callable, Iterable, Optional
 
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app.agent.push_agent import parse_k8s_cpu_cores, parse_k8s_memory_mb
-from app.core.crypto import decrypt_secret
 from app.core.egress import validate_outbound_url
 from app.core.time_utils import parse_utc_datetime
 from app.db.models import ClusterDB, RemediationActionDB, UserDB
 from app.services import git_repository
 from app.services.audit import record_audit_event
 from app.services.chart_changes import ChartFolder, folder_for_changes
+from app.services.connected_repositories import ConnectedRepository, connected_repositories
 from app.services.direct_collection import is_direct_cluster
-from app.services.git_manifests import clean_folder, is_manifest_file_url, safe_folder
+from app.services.git_manifests import clean_folder, safe_folder
 from app.services.git_repository import BRANCH_PREFIX, PushRefused, RepositoryFiles, RepositoryUnreadable, is_branch_name
-from app.services.gitops_service import get_org_gitops_config
 from app.services.kustomize_render import CLAIM
 from app.services.manifest_changes import CannotChange, Change, Declared, Target
 from app.services.pull_request_hosts import opened_by_hand, push_options, request_for
@@ -62,6 +64,9 @@ _NEW_VERSION = "The app runs another version since the pull request was opened"
 SETTLED_AFTER = timedelta(minutes=2)
 NO_HELP_AFTER = timedelta(minutes=10)
 GIVEN_UP_AFTER = timedelta(days=14)
+# How many repositories are read at once for one fix, and until when another one is begun.
+READ_TOGETHER = 2
+LOOK_SECONDS = 40
 _MEMORY_LIMIT = ("resources", "limits", "memory")
 _NUMBERS = re.compile(r"(cpu|memory)=(\d+(?:m|Mi))")
 _QUANTITY = re.compile(r"\d+(?:\.\d+)?(?:m|[kMGT]|[KMGT]i)?")
@@ -70,10 +75,10 @@ _QUANTITY = re.compile(r"\d+(?:\.\d+)?(?:m|[kMGT]|[KMGT]i)?")
 # ------------------------------------------------------------------------------------------------ what can go to Git
 
 
-def pull_requests_on(org_id: Optional[str]) -> bool:
-    """Whether an admin lets ZELQORA open pull requests in the connected repository."""
-    cfg = get_org_gitops_config(org_id)
-    return bool(cfg.get("pull_requests") and cfg.get("repo_url") and cfg.get("auth_token_enc"))
+def clusters_with_pull_requests(db: Session, org_id: Optional[str]) -> Callable[[Optional[str]], bool]:
+    """Tells for a cluster whether an admin lets ZELQORA open pull requests in a repository of it."""
+    allowed = [r for r in connected_repositories(db, org_id) if r.takes_pull_requests]
+    return lambda cluster_id: any(r.covers(cluster_id) for r in allowed)
 
 
 def can_open(act: RemediationActionDB, cluster: Optional[ClusterDB]) -> bool:
@@ -108,6 +113,7 @@ class _Fix:
     """What is needed of a fix while Git is read: no database connection is held meanwhile."""
 
     id: str
+    cluster_id: str
     action: str
     namespace: str
     target: Target
@@ -120,14 +126,6 @@ class _Fix:
     asks_now: dict[str, float]  # the CPU cores and MiB the waiting pod asks for
     flux: bool  # whether the cluster has Flux
     back: Optional[GoingBack] = None  # for a rollback
-
-
-@dataclass(frozen=True)
-class _Repository:
-    url: str
-    branch: str
-    folder: str
-    token: str
 
 
 @dataclass(frozen=True)
@@ -147,21 +145,80 @@ class _Proposal:
     digest: str
 
 
-def _repository(org_id: str) -> _Repository:
-    cfg = get_org_gitops_config(org_id)
-    repo = _Repository(
-        str(cfg.get("repo_url") or "").strip(),
-        str(cfg.get("target_branch") or "").strip(),
-        clean_folder(str(cfg.get("manifest_path") or "")),
-        decrypt_secret(str(cfg.get("auth_token_enc") or "")) or "",
-    )
-    if not cfg.get("pull_requests") or not repo.url or not repo.token or is_manifest_file_url(repo.url):
+@dataclass(frozen=True)
+class _Place:
+    """What a look at one connected repository found."""
+
+    repo: ConnectedRepository
+    proposal: Optional[_Proposal] = None
+    problem: str = ""  # why there is no proposal
+    declared: Optional[bool] = True  # whether the app is there at all; None: not known, as it couldn't be read
+
+
+def _repositories_for(db: Session, org_id: str, cluster_id: str, repository_id: Optional[str] = None) -> list[ConnectedRepository]:
+    """The repositories that a fix for this cluster can go to. Those that an admin chose this cluster for come first."""
+    repos = [r for r in connected_repositories(db, org_id) if r.takes_pull_requests and r.covers(cluster_id)]
+    if repository_id:
+        repos = [r for r in repos if r.id == repository_id]
+    if not repos:
         raise HTTPException(
-            status_code=409, detail="ZELQORA may not open pull requests in this organization's repository. An admin allows it on the GitOps Drift page."
+            status_code=409,
+            detail="ZELQORA may not open pull requests in a repository of this cluster. An admin allows it in the repository's settings on the GitOps Drift page.",
         )
+    return sorted(repos, key=lambda r: r.all_clusters)
+
+
+def _unusable(repo: ConnectedRepository) -> str:
+    """What an admin has to correct before this repository can be read, or ""."""
+    if not repo.token:
+        return "The saved access token can't be used any more. An admin can enter a new one on the GitOps Drift page."
     if not safe_folder(repo.folder) or not is_branch_name(repo.branch):
-        raise HTTPException(status_code=409, detail="The connected folder or branch can't be read. An admin can correct it on the GitOps Drift page.")
-    return repo
+        return "The connected folder or branch can't be read. An admin can correct it on the GitOps Drift page."
+    return ""
+
+
+def _look_at(files: RepositoryFiles, repo: ConnectedRepository, fix: _Fix) -> _Place:
+    try:
+        return _Place(repo, _proposal(files, repo, fix))
+    except CannotChange as exc:
+        return _Place(repo, problem=str(exc), declared=exc.declared)
+    except RepositoryUnreadable as exc:
+        return _Place(repo, problem=str(exc), declared=None)
+
+
+def _look_in(repos: list[ConnectedRepository], fix: _Fix) -> list[_Place]:
+    """Looks for the app in each of them. One that is connected with several folders is read once."""
+    until = time.monotonic() + LOOK_SECONDS
+    places = {repo.id: _Place(repo, problem=problem, declared=None) for repo in repos if (problem := _unusable(repo))}
+    together: dict[tuple[str, str, str], list[ConnectedRepository]] = {}
+    for repo in repos:
+        if repo.id not in places:
+            together.setdefault((repo.url, repo.branch, repo.token), []).append(repo)
+
+    def look(same: list[ConnectedRepository]) -> list[_Place]:
+        if time.monotonic() > until:
+            return [_Place(repo, problem="The other repositories took too long, so this one wasn't read.", declared=None) for repo in same]
+        try:
+            with _read(same[0]) as files:
+                return [_look_at(files, repo, fix) for repo in same]
+        except RepositoryUnreadable as exc:
+            return [_Place(repo, problem=str(exc), declared=None) for repo in same]
+
+    with ThreadPoolExecutor(READ_TOGETHER) as pool:
+        places |= {place.repo.id: place for found in pool.map(look, together.values()) for place in found}
+    return [places[repo.id] for repo in repos]
+
+
+def _name(repo: ConnectedRepository) -> str:
+    return f"{re.sub(r'^[a-z]+://', '', repo.url)}, {f'folder {repo.folder}' if repo.folder else 'top folder'}"
+
+
+def _why_not(places: list[_Place]) -> str:
+    """Why the fix can go to none of them. Only the ones that declare the app matter, if there are any."""
+    telling = [p for p in places if p.declared] or places
+    if len({p.problem for p in telling}) == 1:
+        return telling[0].problem
+    return "\n".join(f"{_name(p.repo)}: {p.problem}" for p in telling)
 
 
 def _telemetry(cluster: ClusterDB) -> dict[str, Any]:
@@ -223,7 +280,7 @@ def _fix_of(db: Session, action_id: str, org_id: str) -> _Fix:
         back = replace(back, worked=True)  # the fix ran, and with that version the error was gone
     others = db.query(ClusterDB.id).filter(ClusterDB.org_id == org_id, ClusterDB.is_mock.is_(False), ClusterDB.id != cluster.id).first()
     return _Fix(
-        id=act.id, action=action, namespace=namespace, target=target, size=size, ran=act.status in _RAN, came_back=act.status == "REGRESSED",
+        id=act.id, cluster_id=cluster.id, action=action, namespace=namespace, target=target, size=size, ran=act.status in _RAN, came_back=act.status == "REGRESSED",
         cluster_name=cluster.name or cluster.id, other_clusters=others is not None,
         # Once the fix ran this is the raised one: raising it again would be another fix.
         runs_now_mb=limit if isinstance(limit, (int, float)) and act.status not in _RAN else None,
@@ -265,9 +322,9 @@ def _what(fix: _Fix, setting: tuple[str, ...]) -> str:
     return f"{'CPU' if setting[-1] == 'cpu' else 'memory'} {'limit' if setting == _MEMORY_LIMIT else 'request'}"
 
 
-def _proposal(files: RepositoryFiles, repo: _Repository, fix: _Fix) -> _Proposal:
+def _proposal(files: RepositoryFiles, repo: ConnectedRepository, fix: _Fix) -> _Proposal:
     """The change in the repository's files, and the words that go with it. Raises CannotChange."""
-    folder = folder_for_changes(files, repo.folder)
+    folder = folder_for_changes(files, clean_folder(repo.folder))
     chart = isinstance(folder, ChartFolder)
     if fix.back:
         change, images = images_in_git(folder, fix.target, fix.back)
@@ -318,7 +375,7 @@ def _check_it_runs(fix: _Fix, declared: Declared) -> None:
 
 
 def _worded(
-    repo: _Repository, fix: _Fix, change: Change, changed: list[_Changed], container: Optional[str], title: str, chart: bool
+    repo: ConnectedRepository, fix: _Fix, change: Change, changed: list[_Changed], container: Optional[str], title: str, chart: bool
 ) -> _Proposal:
     branch = f"{BRANCH_PREFIX}{fix.target.name[:60].strip('.-')}-{re.sub(r'[^a-z0-9]', '', fix.id.lower())[-8:]}"
     notes = notes_of(fix.back, change) if fix.back else []
@@ -402,23 +459,18 @@ def _diff(old: Optional[str], new: str) -> list[dict[str, str]]:
     ]
 
 
-def _read(repo: _Repository) -> Any:
+def _read(repo: ConnectedRepository) -> Any:
     return git_repository.open_repository(repo.url, repo.branch, repo.token, validator_fn=validate_outbound_url)
 
 
-def preview_pull_request_service(db: Session, *, action_id: str, user: UserDB) -> dict[str, Any]:
-    """What the pull request for this fix would change and say. Nothing is written."""
-    fix, repo = _fix_of(db, action_id, user.org_id), _repository(user.org_id)
-    db.rollback()  # a slow Git server can take many seconds: meanwhile the connection is free for others
-    try:
-        with _read(repo) as files:
-            proposal = _proposal(files, repo, fix)
-    except (CannotChange, RepositoryUnreadable) as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+def _shown(place: _Place, fix: _Fix) -> dict[str, Any]:
+    """One repository that declares the app: what the pull request there would change and say, or why it can't."""
+    repo, proposal = place.repo, place.proposal
+    where = {"repository_id": repo.id, "repository": repo.url, "folder": repo.folder, "base": repo.branch}
+    if proposal is None:
+        return {**where, "problem": place.problem}
     return {
-        "action_id": fix.id,
-        "repository": repo.url,
-        "base": repo.branch,
+        **where,
         "branch": proposal.branch,
         "title": proposal.title,
         "body": proposal.body,
@@ -426,17 +478,44 @@ def preview_pull_request_service(db: Session, *, action_id: str, user: UserDB) -
             {"path": path, "created": old is None, "lines": _diff(old, new)} for path, (old, new) in proposal.change.files.items()
         ],
         "opened_by_hand": opened_by_hand(repo.url),
-        "check_cluster": fix.cluster_name if fix.other_clusters else None,
+        # An admin who chose the repository's clusters has said which ones it is for.
+        "check_cluster": fix.cluster_name if fix.other_clusters and repo.all_clusters else None,
         "digest": proposal.digest,
     }
 
 
+def preview_pull_request_service(db: Session, *, action_id: str, user: UserDB) -> dict[str, Any]:
+    """What the pull request for this fix would change and say. Nothing is written.
+
+    `elsewhere`: the cluster's other repositories that declare the app too, so that somebody can choose. `not_read`: those of
+    which it isn't known."""
+    fix = _fix_of(db, action_id, user.org_id)
+    repos = _repositories_for(db, user.org_id, fix.cluster_id)
+    db.rollback()  # a slow Git server can take many seconds: meanwhile the connection is free for others
+    places = _look_in(repos, fix)
+    possible = [p for p in places if p.proposal]
+    if not possible:
+        raise HTTPException(status_code=409, detail=_why_not(places))
+    others = [p for p in places if p.declared and p is not possible[0]]
+    return {
+        "action_id": fix.id,
+        **_shown(possible[0], fix),
+        "elsewhere": [_shown(p, fix) for p in others],
+        "not_read": [{"repository": _name(p.repo), "problem": p.problem} for p in places if p.declared is None],
+    }
+
+
 def open_pull_request_service(
-    db: Session, *, action_id: str, digest: str, user: UserDB, client_ip: Optional[str] = None
+    db: Session, *, action_id: str, digest: str, user: UserDB, repository_id: Optional[str] = None, client_ip: Optional[str] = None
 ) -> dict[str, Any]:
-    """Pushes the change that was shown (`digest`) as a new branch and opens the pull request."""
+    """Pushes the change that was shown (`digest`) for a repository as a new branch and opens the pull request."""
     org_id, user_id, email = user.org_id, user.id, user.email
-    fix, repo = _fix_of(db, action_id, org_id), _repository(org_id)
+    fix = _fix_of(db, action_id, org_id)
+    repo, *others = _repositories_for(db, org_id, fix.cluster_id, repository_id)
+    if others:
+        raise HTTPException(status_code=409, detail="This cluster has several repositories. Say which one gets the pull request.")
+    if problem := _unusable(repo):
+        raise HTTPException(status_code=409, detail=problem)
     db.rollback()
     try:
         with _read(repo) as files:

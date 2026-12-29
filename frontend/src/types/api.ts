@@ -493,11 +493,17 @@ export interface PullRequestDiffLine {
   text: string;
 }
 
-/** What a pull request with a fix would change and say; nothing is written yet. */
-export interface PullRequestPreview {
-  action_id: string;
+/** A connected repository that has the app of a fix. */
+interface PullRequestTarget {
+  repository_id: string;
   repository: string;
+  /** Empty: the top folder. */
+  folder: string;
   base: string;
+}
+
+/** What a pull request with a fix would change and say in one repository; nothing is written yet. */
+export interface PullRequestChange extends PullRequestTarget {
   branch: string;
   title: string;
   body: string;
@@ -508,6 +514,14 @@ export interface PullRequestPreview {
   check_cluster: string | null;
   /** Sent back to open exactly what was shown. */
   digest: string;
+}
+
+export interface PullRequestPreview extends PullRequestChange {
+  action_id: string;
+  /** The cluster's other repositories that have the app too: with their change, or why there can't be one. */
+  elsewhere: (PullRequestChange | (PullRequestTarget & { problem: string }))[];
+  /** The ones of which it isn't known. */
+  not_read: { repository: string; problem: string }[];
 }
 
 /** An open incident's pod in its cluster's last report. */

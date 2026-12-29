@@ -49,7 +49,7 @@ export default function SettingsPage({ user = null, onSessionRenewed, onOpenGitO
         <PagePanel title="AI, Prometheus and Loki" note="Only an organization admin can see and change these settings." />
       )}
       <div className="zq-settings-grid">
-        <PagePanel title="Git repository" note="The repository your clusters are compared with is connected on the GitOps Drift page.">
+        <PagePanel title="Git repositories" note="The repositories your clusters are compared with are connected on the GitOps Drift page.">
           <button type="button" className="btn btn-secondary" onClick={onOpenGitOps}>Open GitOps Drift</button>
         </PagePanel>
         <OldDataCard canDelete={isAdmin} triggerToast={triggerToast} />

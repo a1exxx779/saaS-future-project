@@ -113,7 +113,7 @@ export default function BranchCombobox({
             {filteredBranches.length === 0 && (
               <p>
                 {isAddress
-                  ? 'This is a repository address, not a branch. An admin can connect it with “Change repository”.'
+                  ? 'This is a repository address, not a branch. An admin can connect it with “Connect another repository”.'
                   : `No branches matching "${search}"`}
               </p>
             )}

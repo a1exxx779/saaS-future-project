@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import { request } from '../api/request';
 import type { FleetCluster } from '../hooks/useClusters';
 import { messageOf } from '../utils/incidents';
+import ClusterChoice from './ClusterChoice';
 
 export interface AlertDestination {
   id: string;
@@ -137,20 +138,7 @@ export default function DestinationForm({ original, clusters, emailAvailable, on
             </label>
           ))}
         </fieldset>
-        <fieldset className="zq-fieldset">
-          <legend>Clusters</legend>
-          <label className="zq-check">
-            <input type="checkbox" checked={v.all_clusters} onChange={(e) => set({ all_clusters: e.target.checked })} />
-            <span>All clusters, including ones added later</span>
-          </label>
-          {!v.all_clusters && clusters.length === 0 && <p className="zq-section-note">No clusters are connected yet.</p>}
-          {!v.all_clusters && clusters.map(({ id = '', name }) => (
-            <label key={id} className="zq-check">
-              <input type="checkbox" checked={v.cluster_ids.includes(id)} onChange={() => set({ cluster_ids: toggled(v.cluster_ids, id) })} />
-              <span>{name || id}</span>
-            </label>
-          ))}
-        </fieldset>
+        <ClusterChoice all={v.all_clusters} ids={v.cluster_ids} clusters={clusters} onChange={set} />
         <fieldset className="zq-fieldset">
           <legend>State</legend>
           <label className="zq-check">

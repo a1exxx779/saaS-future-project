@@ -1,10 +1,29 @@
-"""A Git repository for tests that are about what is in it, not about how it is read."""
+"""A Git repository for tests that are about what is in it, not about how it is read, and one that is connected without reading it."""
 
 from __future__ import annotations
 
+import json
 from contextlib import contextmanager
 
+from app.db.database import SessionLocal
+from app.db.models import GitRepositoryDB
 from app.services.git_repository import RepositoryFiles
+
+
+def connected(org_id: str, url: str = "https://github.com/acme/fleet", branches=("main",), **fields) -> str:
+    """Connects a repository to the organization without asking its Git server. Returns its ID."""
+    with SessionLocal() as db:
+        row = GitRepositoryDB(org_id=org_id, url=url, branches_json=json.dumps(list(branches)), **fields)
+        db.add(row)
+        db.commit()
+        return row.id
+
+
+def disconnected(org_id: str) -> None:
+    """Removes every repository of the organization."""
+    with SessionLocal() as db:
+        db.query(GitRepositoryDB).filter(GitRepositoryDB.org_id == org_id).delete()
+        db.commit()
 
 
 def repository(contents: dict[str, str], opened: list | None = None, pushed: list | None = None):

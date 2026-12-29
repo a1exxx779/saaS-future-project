@@ -9,6 +9,19 @@ vi.mock('../api/client', () => ({
 
 import { apiFetch } from '../api/client';
 
+const FLEET = 'https://github.com/acme/fleet';
+const LIST = '/api/v1/gitops/repositories';
+const repository = (over = {}) => ({
+  id: 'r1', repo_url: FLEET, target_branch: 'main', available_branches: ['main', 'prod'], manifest_path: 'k8s', auth_token_configured: true,
+  pull_requests: false, all_clusters: true, cluster_ids: [], ...over,
+});
+const json = (body, ok = true) => Promise.resolve({ ok, json: () => Promise.resolve(body) });
+const deferred = () => {
+  let resolve;
+  const promise = new Promise((done) => { resolve = done; });
+  return { promise, resolve };
+};
+
 describe('GitOpsPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -16,12 +29,7 @@ describe('GitOpsPage', () => {
 
   it('renders live Argo CD apps, Flux resources, and Kustomize rendered drift source', async () => {
     apiFetch.mockImplementation((url) => {
-      if (url === '/api/v1/gitops/config') {
-        return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve({ target_branch: 'main', repo_url: 'https://github.com/acme/fleet', available_branches: ['main'] }),
-        });
-      }
+      if (url === LIST) return json({ repositories: [repository()], limit: 10 });
       if (url === '/api/v1/gitops/controllers/config') {
         return Promise.resolve({ ok: true, json: () => Promise.resolve({ argocd_enabled: true, flux_enabled: true }) });
       }
@@ -43,7 +51,7 @@ describe('GitOpsPage', () => {
             }),
         });
       }
-      if (url === '/api/v1/gitops/drift') {
+      if (url === '/api/v1/gitops/drift?repository_id=r1') {
         return Promise.resolve({
           ok: true,
           json: () =>
@@ -72,37 +80,51 @@ describe('GitOpsPage', () => {
     expect(screen.getByText('1 resource, 0 not ready')).toBeTruthy();
   });
 
-  it('claims nothing about Git until a repository is connected, and reloads when one is', async () => {
-    let drift = { git_status: 'NOT_CONNECTED', git_repo_url: '', target_branch: 'main', available_branches: [], drifts: [] };
-    apiFetch.mockImplementation((url) => {
-      const body = url.startsWith('/api/v1/gitops/drift') ? drift : url === '/api/v1/gitops/config' ? { repo_url: '', available_branches: [] } : url.endsWith('/connect') ? { ok: true, default_branch: 'prod' } : {};
-      return Promise.resolve({ ok: true, json: () => Promise.resolve(body) });
+  it('claims nothing about Git until a repository is connected, and compares one that is', async () => {
+    const sent = [];
+    apiFetch.mockImplementation((url, options = {}) => {
+      if (options.method) {
+        sent.push([options.method, url, JSON.parse(options.body)]);
+        return json({ repository: repository({ target_branch: 'prod' }), message: 'Connected.' });
+      }
+      if (url === LIST) return json({ repositories: [], limit: 10 });
+      if (!url.startsWith('/api/v1/gitops/drift')) return json({});
+      return json({
+        git_status: 'READ', git_manifest_source: 'LIVE_GIT_FETCH', git_repo_url: FLEET, target_branch: 'prod', declared_workloads_count: 1,
+        total_workloads_audited: 1, drifted_workloads_count: 1,
+        drifts: [{
+          cluster_id: 'c-1', cluster_name: 'eks', namespace: 'shop', resource_name: 'web', resource_type: 'Deployment', drift_type: 'GIT_IMAGE_MISMATCH (prod)',
+          git_value: 'acme/web:2', live_value: 'acme/web:1', gitops_sync_command: 'kubectl set image deployment/web web=web:2 -n shop',
+        }],
+      });
     });
-    const { container } = render(<GitOpsPage clusters={[]} setSelectedCluster={() => {}} user={{ role: 'Admin' }} />);
+    const toast = vi.fn();
+    const { container } = render(<GitOpsPage clusters={[]} setSelectedCluster={() => {}} user={{ role: 'Admin' }} triggerToast={toast} />);
 
     expect(await screen.findByText('No Git repository is connected')).toBeTruthy();
     expect(container.textContent).not.toMatch(/sync(ed|hronized)|github\.com|develop|staging|100%/i);
-    expect(screen.queryByLabelText('GitOps manifest path')).toBeNull();
+    expect(screen.queryByText('Branch')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Connect a repository' }));
-    expect(screen.getByLabelText('Repository address')).toHaveValue('');
+    const address = screen.getByLabelText('Repository address');
+    expect(address).toHaveValue('');
+    expect(address).toHaveFocus();
+    expect(screen.getByLabelText(/^Folder with the manifests/)).toHaveValue('');
+    expect(screen.queryByText(/another folder of a connected repository/)).toBeNull();
 
-    drift = {
-      git_status: 'READ', git_manifest_source: 'LIVE_GIT_FETCH', git_repo_url: 'https://github.com/acme/fleet', target_branch: 'prod',
-      available_branches: ['prod'], manifest_path: 'k8s', declared_workloads_count: 1, total_workloads_audited: 1, drifted_workloads_count: 1,
-      drifts: [{
-        cluster_id: 'c-1', cluster_name: 'eks', namespace: 'shop', resource_name: 'web', resource_type: 'Deployment', drift_type: 'GIT_IMAGE_MISMATCH (prod)',
-        git_value: 'acme/web:2', live_value: 'acme/web:1', gitops_sync_command: 'kubectl set image deployment/web web=web:2 -n shop',
-      }],
-    };
-    fireEvent.change(screen.getByLabelText('Repository address'), { target: { value: 'https://github.com/acme/fleet' } });
+    fireEvent.change(address, { target: { value: ` ${FLEET} ` } });
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
     expect(await screen.findByText('Different image')).toBeTruthy();
-    expect(screen.getByText('https://github.com/acme/fleet')).toBeTruthy();
+    expect(sent).toEqual([['POST', LIST, { repo_url: FLEET, all_clusters: true, cluster_ids: [] }]]);
+    expect(toast).toHaveBeenCalledWith('Connected.', 'success');
+    expect(screen.getByRole('heading', { name: 'acme/fleet k8s' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'prod' })).toBeTruthy();
     const [, , , inGit, running] = screen.getByText('Different image').closest('tr').querySelectorAll('td');
     expect(inGit).toHaveTextContent('acme/web:2');
     expect(running).toHaveTextContent('acme/web:1');
     expect(running.querySelector('mark')).toHaveTextContent(/^1$/);
+    expect(screen.queryByRole('columnheader', { name: /Repository/ })).toBeNull(); // there is only one
     expect(screen.queryByRole('form', { name: 'Git repository' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Connect another repository' })).toHaveFocus();
   });
 
   describe('Argo CD and Flux', () => {
@@ -162,156 +184,274 @@ describe('GitOpsPage', () => {
   });
 
   describe('with a repository connected', () => {
-    const REPO = 'https://github.com/acme/fleet';
     let connected, saved, refusal;
 
     beforeEach(() => {
-      connected = true;
+      connected = [repository()];
       saved = [];
       refusal = null;
-      const json = (body, ok = true) => Promise.resolve({ ok, json: () => Promise.resolve(body) });
       apiFetch.mockImplementation((url, options = {}) => {
         if (options.method) {
-          saved.push([options.method, url, options.body ? JSON.parse(options.body) : null]);
+          const body = options.body ? JSON.parse(options.body) : null;
+          saved.push([options.method, url, body]);
           if (refusal) return json(refusal, false);
-          if (options.method === 'DELETE') connected = false;
-          return json({});
+          if (options.method === 'DELETE') connected = connected.filter((r) => !url.endsWith(`/${r.id}`));
+          if (options.method === 'PATCH') {
+            connected = connected.map((r) => (url.endsWith(`/${r.id}`) ? { ...r, ...body } : r));
+            return json(connected.find((r) => url.endsWith(`/${r.id}`)));
+          }
+          return json({ repositories: connected, limit: 10 });
         }
-        const repo = connected
-          ? { target_branch: 'main', available_branches: ['main', 'prod'], manifest_path: 'k8s' }
-          : { target_branch: 'main', available_branches: [], manifest_path: 'k8s/overlays/production' };
-        if (url === '/api/v1/gitops/config') return json({ ...repo, repo_url: connected ? REPO : '' });
-        if (url.startsWith('/api/v1/gitops/drift')) {
-          const branch = new URLSearchParams(url.split('?')[1]).get('branch');
-          return json({
-            ...repo, target_branch: branch || 'main', git_repo_url: connected ? REPO : '', drifts: [],
-            git_status: connected ? 'NOT_READ' : 'NOT_CONNECTED',
-          });
-        }
-        return json({});
+        if (url === LIST) return json({ repositories: connected, limit: 10 });
+        return json(url.startsWith('/api/v1/gitops/drift') ? { git_status: 'NOT_READ', git_repo_url: FLEET, drifts: [] } : {});
       });
     });
     afterEach(() => vi.restoreAllMocks());
 
-    const show = async (role = 'Admin') => {
-      render(<GitOpsPage clusters={[]} setSelectedCluster={() => {}} user={{ role }} />);
-      await screen.findByText(REPO);
-      await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled());
+    const idle = () => waitFor(() => expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled());
+    const show = async (role = 'Admin', props = {}) => {
+      const page = render(<GitOpsPage clusters={[]} setSelectedCluster={() => {}} user={{ role }} {...props} />);
+      await screen.findAllByText(FLEET);
+      await idle();
+      return page;
     };
+    const card = (name = /^acme\/fleet/) => within(screen.getByRole('region', { name }));
     const pickBranch = (name) => {
       fireEvent.click(screen.getByRole('button', { name: 'main' }));
       const search = screen.getByLabelText('Search branches');
       fireEvent.change(search, { target: { value: name } });
       fireEvent.keyDown(search, { key: 'Enter' });
     };
+    const compared = () => apiFetch.mock.calls.map(([url]) => url).filter((url) => url.startsWith('/api/v1/gitops/drift'));
+    const openSettings = (place = 'acme/fleet, folder k8s') => {
+      fireEvent.click(screen.getByRole('button', { name: `Settings of ${place}` }));
+      return within(screen.getByRole('form', { name: 'Repository settings' }));
+    };
 
-    it('lets an admin change it', async () => {
-      await show();
-      fireEvent.click(screen.getByRole('button', { name: 'Change repository' }));
-      expect(screen.getByLabelText('Repository address')).toHaveValue(REPO);
+    it('says what it is compared with, and whether it gets pull requests', async () => {
+      connected = [repository({ all_clusters: false, cluster_ids: ['c1', 'c2'], pull_requests: true, manifest_path: '' })];
+      await show('viewer', { clusters: [{ cluster_id: 'c1', name: 'prod-eu' }, { cluster_id: 'c2', name: 'prod-us' }] });
+      const facts = Object.fromEntries([...document.querySelectorAll('.zq-repo-facts > div')].map((d) => [d.querySelector('dt').textContent, d.querySelector('dd').textContent]));
+      expect(facts).toEqual({ Branch: 'main', 'Compared with': 'prod-eu, prod-us', Manifests: "Couldn't be read", 'Fixes as pull requests': 'On' });
+      expect(screen.getByRole('heading', { name: 'acme/fleet top folder' })).toBeTruthy();
     });
 
     it('removes it only after a confirmation, and then shows none', async () => {
       await show();
       const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
-      fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
-      expect(confirm.mock.calls[0][0]).toMatch(/access token is deleted too/);
+      const button = screen.getByRole('button', { name: 'Remove acme/fleet, folder k8s' });
+      fireEvent.click(button);
+      expect(confirm.mock.calls[0][0]).toMatch(/^Remove acme\/fleet, folder k8s from ZELQORA\?[^]*access token is deleted too/);
       expect(saved).toEqual([]);
 
       confirm.mockReturnValue(true);
-      fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+      fireEvent.click(button);
       expect(await screen.findByText('No Git repository is connected')).toBeTruthy();
-      expect(saved).toEqual([['DELETE', '/api/v1/gitops/repository', null]]);
-      expect(screen.queryByText(REPO)).toBeNull();
-      expect(screen.getByRole('button', { name: 'Connect a repository' })).toBeTruthy();
+      expect(saved).toEqual([['DELETE', `${LIST}/r1`, null]]);
+      expect(screen.queryByText(FLEET)).toBeNull();
+      expect(screen.getByRole('button', { name: 'Connect a repository' })).toHaveFocus();
     });
 
-    it('does not bring it back when a comparison asked for earlier is answered after the removal', async () => {
+    it('does not bring it back when what was asked for earlier is answered after the removal', async () => {
       await show();
       const usual = apiFetch.getMockImplementation();
-      let release;
-      apiFetch.mockImplementation((url, options) => (url === '/api/v1/gitops/drift?branch=main'
-        ? new Promise((resolve) => {
-          release = () => resolve({
-            ok: true, json: () => Promise.resolve({ git_status: 'NOT_READ', git_repo_url: REPO, target_branch: 'main', manifest_path: 'k8s', drifts: [] }),
-          });
-        })
-        : usual(url, options)));
+      const list = deferred();
+      const comparison = deferred();
+      apiFetch.mockImplementation((url, options) => {
+        if (url === LIST && !options?.method) return connected.length ? list.promise : usual(url, options);
+        return url.startsWith('/api/v1/gitops/drift') ? comparison.promise : usual(url, options);
+      });
+      const old = { repositories: connected, limit: 10 };
       fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
       vi.spyOn(window, 'confirm').mockReturnValue(true);
-      fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+      fireEvent.click(screen.getByRole('button', { name: /^Remove/ }));
       expect(await screen.findByText('No Git repository is connected')).toBeTruthy();
-      await act(async () => release());
-      expect(screen.queryByText(REPO)).toBeNull();
+      await act(async () => list.resolve({ ok: true, json: () => Promise.resolve(old) }));
+      await act(async () => comparison.resolve({ ok: true, json: () => Promise.resolve({ git_status: 'NOT_READ', drifts: [] }) }));
+      expect(screen.queryByText(FLEET)).toBeNull();
       expect(screen.getByText('No Git repository is connected')).toBeTruthy();
-      expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled();
+      await idle();
     });
 
     it('keeps it and says why when it could not be removed', async () => {
       await show();
       vi.spyOn(window, 'confirm').mockReturnValue(true);
       refusal = { detail: 'Not now.' };
-      fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+      fireEvent.click(screen.getByRole('button', { name: /^Remove/ }));
       expect(await screen.findByRole('alert')).toHaveTextContent('Not now.');
-      expect(screen.getByText(REPO)).toBeTruthy();
+      expect(screen.getByText(FLEET)).toBeTruthy();
+      expect(screen.getByRole('button', { name: /^Remove/ })).toBeEnabled();
     });
 
     it('names the parts that could not be read, and how many more there are', async () => {
       const usual = apiFetch.getMockImplementation();
       const unread = Array.from({ length: 10 }, (_, n) => `k8s/kustomization.yaml: https://x.example/${n} is outside this repository`);
       apiFetch.mockImplementation((url, options) => (url.startsWith('/api/v1/gitops/drift')
-        ? Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve({
-            git_status: 'READ', git_repo_url: REPO, target_branch: 'main', manifest_path: '', declared_workloads_count: 1, total_workloads_audited: 1,
-            drifted_workloads_count: 0, drifts: [], git_unread: unread, git_unread_count: 12,
-          }),
+        ? json({
+          git_status: 'READ', git_repo_url: FLEET, target_branch: 'main', declared_workloads_count: 1, total_workloads_audited: 1,
+          drifted_workloads_count: 0, drifts: [], git_unread: unread, git_unread_count: 12,
         })
         : usual(url, options)));
       await show();
       expect(screen.getByText('No differences in what could be read')).toBeTruthy();
       const parts = screen.getByText('12 parts of the repository couldn’t be read').closest('details');
       expect([...parts.querySelectorAll('li')].map((li) => li.textContent)).toEqual([...unread, 'and 2 more']);
-      expect(screen.getByLabelText('GitOps manifest path')).toHaveValue('');
-    });
-
-    it('starts a first connection without a guessed folder', async () => {
-      connected = false;
-      render(<GitOpsPage clusters={[]} setSelectedCluster={() => {}} user={{ role: 'Admin' }} />);
-      fireEvent.click(await screen.findByRole('button', { name: 'Connect a repository' }));
-      expect(screen.getByLabelText(/^Folder with the manifests/)).toHaveValue('');
     });
 
     it('says why a branch was refused and goes back to the one before', async () => {
       await show();
       refusal = { detail: "The repository has no branch named 'nope'." };
+      const before = compared().length;
       pickBranch('nope');
       expect(await screen.findByRole('alert')).toHaveTextContent("The repository has no branch named 'nope'.");
       expect(screen.getByRole('button', { name: 'main' })).toBeTruthy();
-      expect(apiFetch).not.toHaveBeenCalledWith('/api/v1/gitops/drift?branch=nope');
+      expect(compared()).toHaveLength(before);
 
       refusal = null;
       pickBranch('prod');
       expect(await screen.findByRole('button', { name: 'prod' })).toBeTruthy();
       expect(screen.queryByRole('alert')).toBeNull();
-      await waitFor(() => expect(apiFetch).toHaveBeenCalledWith('/api/v1/gitops/drift?branch=prod'));
+      expect(saved.at(-1)).toEqual(['PATCH', `${LIST}/r1`, { target_branch: 'prod' }]);
+      await waitFor(() => expect(compared()).toHaveLength(before + 1)); // on its own branch, which is that one now
     });
 
-    it('says when a manifest path was not saved', async () => {
-      await show();
-      refusal = {};
-      fireEvent.click(screen.getByRole('button', { name: 'Save folder' }));
-      expect(await screen.findByRole('alert')).toHaveTextContent("The change couldn't be saved. Try again.");
-      expect(screen.getByRole('button', { name: 'Save folder' })).toBeEnabled();
-    });
-
-    it('lets others compare with another branch without saving anything', async () => {
+    it('lets others compare with another branch without saving anything, also after a refresh', async () => {
       await show('Viewer');
-      for (const name of ['Change repository', 'Remove', 'Save folder']) expect(screen.queryByRole('button', { name })).toBeNull();
-      expect(screen.getByLabelText('GitOps manifest path')).toHaveAttribute('readonly');
+      for (const name of [/^Settings of/, /^Remove/, /^Connect/]) expect(screen.queryByRole('button', { name })).toBeNull();
       pickBranch('prod');
-      await waitFor(() => expect(apiFetch).toHaveBeenCalledWith('/api/v1/gitops/drift?branch=prod'));
+      await waitFor(() => expect(compared().at(-1)).toBe('/api/v1/gitops/drift?repository_id=r1&branch=prod'));
+      await idle();
+      const before = compared().length;
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+      await waitFor(() => expect(compared()).toHaveLength(before + 1));
+      expect(compared().at(-1)).toMatch(/branch=prod$/);
+      expect(screen.getByRole('button', { name: 'prod' })).toBeTruthy();
       expect(saved).toEqual([]);
+      await idle();
+    });
+
+    it('saves only what was changed in its settings, and compares again only when that matters', async () => {
+      const clusters = [{ cluster_id: 'c1', name: 'prod-eu' }, { cluster_id: 'c2', name: 'prod-us' }];
+      await show('admin', { clusters });
+      let form = openSettings();
+      expect(form.getByLabelText('Folder with the manifests')).toHaveValue('k8s');
+      expect(form.getByLabelText('Folder with the manifests')).toHaveFocus();
+      expect(form.getByLabelText('New access token')).toHaveAttribute('placeholder', 'Leave empty to keep the saved one');
+      fireEvent.click(form.getByRole('button', { name: 'Save changes' })); // nothing to save
+      expect(screen.queryByRole('form', { name: 'Repository settings' })).toBeNull();
+      expect(saved).toEqual([]);
+      expect(screen.getByRole('button', { name: /^Settings of/ })).toHaveFocus();
+
+      form = openSettings();
+      const pulls = form.getByRole('checkbox', { name: 'Fixes as pull requests' });
+      expect(pulls).toHaveAccessibleDescription(/never merges.*must be allowed to write/s);
+      fireEvent.click(pulls);
+      const before = compared().length;
+      fireEvent.click(form.getByRole('button', { name: 'Save changes' }));
+      expect(await screen.findByText('On')).toBeTruthy();
+      expect(saved).toEqual([['PATCH', `${LIST}/r1`, { pull_requests: true }]]);
+      expect(compared()).toHaveLength(before);
+
+      form = openSettings();
+      fireEvent.change(form.getByLabelText('Folder with the manifests'), { target: { value: ' charts/web ' } });
+      fireEvent.change(form.getByLabelText('New access token'), { target: { value: 'ghp_new' } });
+      fireEvent.click(form.getByRole('checkbox', { name: /^All clusters/ }));
+      fireEvent.click(form.getByRole('button', { name: 'Save changes' }));
+      expect(form.getByRole('alert')).toHaveTextContent('Choose at least one cluster');
+      fireEvent.click(form.getByRole('checkbox', { name: 'prod-us' }));
+      fireEvent.click(form.getByRole('button', { name: 'Save changes' }));
+      expect(await screen.findByRole('heading', { name: 'acme/fleet charts/web' })).toBeTruthy();
+      expect(saved.at(-1)[2]).toEqual({ manifest_path: 'charts/web', auth_token: 'ghp_new', all_clusters: false, cluster_ids: ['c2'] });
+      await waitFor(() => expect(compared()).toHaveLength(before + 1));
+      expect(card().getByText('prod-us')).toBeTruthy();
+      await idle();
+    });
+
+    it('keeps its settings open and says why they were not saved', async () => {
+      await show();
+      refusal = { detail: 'The access token must be allowed to write to this repository.' };
+      const form = openSettings();
+      fireEvent.click(form.getByRole('checkbox', { name: 'Fixes as pull requests' }));
+      fireEvent.click(form.getByRole('button', { name: 'Save changes' }));
+      expect(await form.findByRole('alert')).toHaveTextContent('must be allowed to write');
+      expect(form.getByRole('button', { name: 'Save changes' })).toBeEnabled();
+      expect(screen.getByText('Off')).toBeTruthy();
+    });
+
+    it('says that there is nothing to compare with once its clusters are gone, without reading it', async () => {
+      connected = [repository({ all_clusters: false, cluster_ids: [] })];
+      await show();
+      expect(screen.getByText('No cluster to compare with')).toBeTruthy();
+      expect(card().getByText('None any more')).toBeTruthy();
+      expect(compared()).toEqual([]);
+    });
+  });
+
+  describe('with several repositories', () => {
+    const FIRST = repository();
+    const SECOND = repository({ id: 'r2', manifest_path: 'charts/web' });
+    const THIRD = repository({ id: 'r3', repo_url: 'https://gitlab.com/acme/shop.git', manifest_path: '' });
+    const difference = (over = {}) => ({
+      cluster_id: 'c-1', cluster_name: 'eks', namespace: 'shop', resource_name: 'web', resource_type: 'Deployment', drift_type: 'GIT_REPLICA_DRIFT (main)',
+      git_value: '3', live_value: '1', gitops_sync_command: 'cmd', ...over,
+    });
+    const found = (drifts = []) => ({
+      git_status: 'READ', git_manifest_source: 'HELM_RENDERED', declared_workloads_count: 1, total_workloads_audited: 1, drifted_workloads_count: drifts.length, drifts,
+    });
+    let answers, asked, limit;
+    const show = async (list) => {
+      asked = [];
+      apiFetch.mockImplementation((url) => {
+        if (url === LIST) return json({ repositories: list, limit });
+        const id = new URLSearchParams(url.split('?')[1]).get('repository_id');
+        if (!id) return json({});
+        asked.push(id);
+        return answers[id];
+      });
+      render(<GitOpsPage clusters={[]} setSelectedCluster={() => {}} user={{ role: 'admin' }} />);
+      await screen.findAllByRole('heading', { name: /^acme/ });
+    };
+    beforeEach(() => { limit = 10; });
+
+    it('reads two at a time and shows each result as it comes', async () => {
+      const wait = { r1: deferred(), r2: deferred(), r3: deferred() };
+      answers = Object.fromEntries(Object.entries(wait).map(([id, d]) => [id, d.promise]));
+      await show([FIRST, SECOND, THIRD]);
+      expect(asked).toEqual(['r1', 'r2']);
+      const status = (name) => within(screen.getByRole('region', { name })).getByRole('status');
+      expect(status('acme/fleet k8s')).toHaveTextContent('acme/fleet, folder k8s: Comparing with Git…');
+      await act(async () => wait.r2.resolve({ ok: true, json: () => Promise.resolve(found()) }));
+      expect(asked).toEqual(['r1', 'r2', 'r3']);
+      expect(status('acme/fleet charts/web')).toHaveTextContent('No differences found');
+      expect(status('acme/fleet k8s')).toHaveTextContent('Comparing with Git…');
+      expect(screen.getAllByRole('button', { name: 'Comparing…' })[0]).toBeDisabled();
+      await act(async () => {
+        wait.r1.resolve({ ok: false, json: () => Promise.resolve({}) });
+        wait.r3.resolve({ ok: true, json: () => Promise.resolve(found([difference()])) });
+      });
+      expect(status('acme/fleet k8s')).toHaveTextContent("The comparison couldn't be loaded");
+      expect(status('acme/shop top folder')).toHaveTextContent('1 workload differs from Git');
+      expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled();
+    });
+
+    it('lists all differences together, each with its repository', async () => {
+      answers = { r1: json(found([difference()])), r2: json(found([difference({ git_value: '5' })])), r3: json(found()) };
+      await show([FIRST, SECOND, THIRD]);
+      const rows = await waitFor(() => {
+        const all = screen.getAllByRole('row').slice(1);
+        expect(all).toHaveLength(2);
+        return all.map((row) => within(row).getAllByRole('cell').map((cell) => cell.textContent));
+      });
+      expect(rows.map((cells) => [cells[2], cells[4]])).toEqual([['acme/fleet, folder k8s', '3'], ['acme/fleet, folder charts/web', '5']]);
+    });
+
+    it('offers no other one at the limit', async () => {
+      answers = { r1: json(found()), r2: json(found()) };
+      limit = 2;
+      await show([FIRST, SECOND]);
+      expect(screen.getByText('2 repositories are connected, which is the most there can be.')).toBeTruthy();
+      expect(screen.queryByRole('button', { name: /^Connect/ })).toBeNull();
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled());
     });
   });
 });

@@ -334,12 +334,45 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
 
   test('the forms that connect a repository, Argo CD and Flux, on the GitOps page', async ({ page }) => {
     await page.goto('/gitops');
-    await page.getByRole('button', { name: /^(Connect a|Change) repository$/ }).click();
+    await page.getByRole('button', { name: /^Connect (a|another) repository$/ }).click();
     await expect(page.getByRole('form', { name: 'Git repository' })).toBeVisible();
     await page.getByRole('button', { name: 'Argo CD and Flux' }).click();
     await expect(page.getByRole('form', { name: 'Argo CD and Flux settings' })).toBeVisible();
     await page.waitForLoadState('networkidle');
     await expectNoViolations(page);
+  });
+
+  test('several connected repositories, with the settings of one changed from the keyboard', async ({ page }) => {
+    const repo = {
+      id: 'repo-1', repo_url: 'https://github.com/acme/fleet', target_branch: 'main', available_branches: ['main'], manifest_path: 'k8s', auth_token_configured: true,
+      pull_requests: false, all_clusters: true, cluster_ids: [],
+    };
+    const other = { ...repo, id: 'repo-2', manifest_path: 'charts/web', pull_requests: true };
+    const difference = {
+      cluster_id: 'c', cluster_name: 'prod-eu', namespace: 'shop', resource_name: 'web', resource_type: 'Deployment', drift_type: 'GIT_REPLICA_DRIFT (main)',
+      git_value: '3', live_value: '1', gitops_sync_command: 'kubectl scale deployment/web --replicas=3 -n shop',
+    };
+    await page.route('**/api/v1/gitops/repositories', (route) => route.fulfill({ json: { repositories: [repo, other], limit: 10 } }));
+    await page.route('**/api/v1/gitops/repositories/repo-1', (route) => route.fulfill({ json: { ...repo, ...route.request().postDataJSON() } }));
+    await page.route('**/api/v1/gitops/drift*', (route) => route.fulfill({
+      json: { git_status: 'READ', git_manifest_source: 'LIVE_GIT_FETCH', declared_workloads_count: 1, total_workloads_audited: 1, drifted_workloads_count: 1, drifts: [difference] },
+    }));
+    await page.goto('/gitops');
+    await expect(page.getByRole('cell', { name: 'acme/fleet, folder charts/web' })).toBeVisible();
+    await expectNoViolations(page);
+
+    const settings = page.getByRole('button', { name: 'Settings of acme/fleet, folder k8s' });
+    await settings.focus();
+    await page.keyboard.press('Enter');
+    const form = page.getByRole('form', { name: 'Repository settings' });
+    await expect(form.getByLabel('Folder with the manifests')).toBeFocused();
+    await expectNoViolations(page);
+    await page.keyboard.press('ControlOrMeta+A');
+    await page.keyboard.type('apps');
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('heading', { name: 'acme/fleet apps' })).toBeVisible();
+    await expect(form).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Settings of acme/fleet, folder apps' })).toBeFocused();
   });
 
   test('an incident, opened from the list: its story, the copilot and its timeline', async ({ page }) => {

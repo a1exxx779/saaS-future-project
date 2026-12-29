@@ -85,20 +85,11 @@ def test_self_heal_of_an_unknown_cluster_is_rejected_on_every_database():
 
 
 def test_detect_gitops_drift():
-    # 1. Test GitOps Config endpoint
-    cfg_res = client.get("/api/v1/gitops/config")
-    assert cfg_res.status_code == 200
-    cfg_data = cfg_res.json()
-    assert "target_branch" in cfg_data
-    assert "available_branches" in cfg_data
-    assert "develop" not in cfg_data["available_branches"]  # nothing is connected, so no branch is known
+    # 1. Nothing is connected, so no branch is known
+    connected = client.get("/api/v1/gitops/repositories")
+    assert connected.status_code == 200 and connected.json()["repositories"] == []
 
-    # 2. Update default GitOps branch to develop
-    post_cfg = client.post("/api/v1/gitops/config", json={"target_branch": "develop"})
-    assert post_cfg.status_code == 200
-    assert post_cfg.json()["target_branch"] == "develop"
-
-    # 3. Clean state check with explicit branch param
+    # 2. Clean state check with explicit branch param
     response = client.get("/api/v1/gitops/drift?branch=develop")
     assert response.status_code == 200
     data = response.json()
@@ -107,7 +98,7 @@ def test_detect_gitops_drift():
     assert "drifts" in data
     assert isinstance(data["drifts"], list)
 
-    # 4. A failing workload
+    # 3. A failing workload
     import json
 
     from app.db.database import SessionLocal
@@ -137,8 +128,6 @@ def test_detect_gitops_drift():
         assert d["drifts"] == [] and d["drifted_workloads_count"] == 0
         assert d["fleet_sync_status"] is None
     finally:
-        # Reset back to main branch
-        client.post("/api/v1/gitops/config", json={"target_branch": "main"})
         db.delete(c)
         db.commit()
         db.close()

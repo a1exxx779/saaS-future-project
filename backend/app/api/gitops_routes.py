@@ -1,18 +1,24 @@
-"""Thin HTTP router for Argo CD & Flux v2 GitOps controller API configuration, verification, and live status, for removing the Git repository, and
-for sending a fix to it as a pull request."""
+"""Thin HTTP router for the connected Git repositories, for sending a fix to one as a pull request, and for the configuration, verification and
+live status of the Argo CD and Flux v2 APIs."""
 
 from __future__ import annotations
 
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.core.rbac import require_role
 from app.db.database import get_db
 from app.db.models import UserDB
 from app.services.audit import get_client_ip
+from app.services.connected_repositories import (
+    connect_repository_service,
+    list_repositories_service,
+    remove_repository_service,
+    update_repository_service,
+)
 from app.services.fix_pull_requests import open_pull_request_service, preview_pull_request_service
 from app.services.gitops_controllers_service import (
     fetch_live_argocd_applications,
@@ -21,7 +27,7 @@ from app.services.gitops_controllers_service import (
     get_org_gitops_controllers_raw,
     save_org_gitops_controllers_config,
 )
-from app.services.gitops_service import get_live_argocd_and_flux_status_service, remove_gitops_repository_service
+from app.services.gitops_service import get_live_argocd_and_flux_status_service
 
 router = APIRouter()
 
@@ -46,6 +52,24 @@ class GitOpsControllersVerifyRequest(BaseModel):
 
 class PullRequestOpen(BaseModel):
     digest: str  # of the change that was shown
+    repository_id: Optional[str] = None  # where it was shown for; can be left out when only one comes into question
+
+
+class RepositoryConnect(BaseModel):
+    repo_url: str
+    auth_token: Optional[str] = None
+    manifest_path: Optional[str] = None  # None: the folder in the address, if it has one
+    all_clusters: bool = True
+    cluster_ids: list[str] = Field(default_factory=list, max_length=500)
+
+
+class RepositoryUpdate(BaseModel):
+    target_branch: Optional[str] = None
+    manifest_path: Optional[str] = None
+    auth_token: Optional[str] = None
+    all_clusters: Optional[bool] = None
+    cluster_ids: list[str] = Field(default_factory=list, max_length=500)  # with `all_clusters` false
+    pull_requests: Optional[bool] = None
 
 
 @router.get("/remediations/{action_id}/pull-request")
@@ -54,7 +78,7 @@ def preview_remediation_pull_request(
     db: Session = Depends(get_db),
     user: UserDB = Depends(require_role("operator")),
 ):
-    """The change a pull request with this fix would make in the connected repository, and its text. Writes nothing."""
+    """The change a pull request with this fix would make in the cluster's repository, and its text. Writes nothing."""
     return preview_pull_request_service(db, action_id=action_id, user=user)
 
 
@@ -66,18 +90,50 @@ def open_remediation_pull_request(
     db: Session = Depends(get_db),
     user: UserDB = Depends(require_role("operator")),
 ):
-    """Pushes the change that was shown as a new branch of the connected repository, and opens its pull request."""
-    return open_pull_request_service(db, action_id=action_id, digest=body.digest, user=user, client_ip=get_client_ip(request))
+    """Pushes the change that was shown as a new branch of the repository, and opens its pull request."""
+    return open_pull_request_service(
+        db, action_id=action_id, digest=body.digest, repository_id=body.repository_id, user=user, client_ip=get_client_ip(request)
+    )
 
 
-@router.delete("/gitops/repository")
-def remove_gitops_repository(
+@router.get("/gitops/repositories")
+def list_gitops_repositories(db: Session = Depends(get_db), user: UserDB = Depends(require_role("viewer"))):
+    """The connected Git repositories, without their access tokens."""
+    return list_repositories_service(db, user.org_id)
+
+
+@router.post("/gitops/repositories")
+def connect_gitops_repository(
+    body: RepositoryConnect,
     request: Request,
     db: Session = Depends(get_db),
     user: UserDB = Depends(require_role("admin")),
 ):
-    """Disconnects the Git repository and deletes its saved access token."""
-    return remove_gitops_repository_service(db, user=user, client_ip=get_client_ip(request))
+    """Reads a Git repository's branches and connects it to all clusters or to the chosen ones."""
+    return connect_repository_service(db, user=user, client_ip=get_client_ip(request), **body.model_dump())
+
+
+@router.patch("/gitops/repositories/{repository_id}")
+def update_gitops_repository(
+    repository_id: str,
+    body: RepositoryUpdate,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: UserDB = Depends(require_role("admin")),
+):
+    """Changes the given settings of a connected repository: its branch, folder, clusters, access token, or whether it gets pull requests."""
+    return update_repository_service(db, user=user, client_ip=get_client_ip(request), repository_id=repository_id, **body.model_dump())
+
+
+@router.delete("/gitops/repositories/{repository_id}")
+def remove_gitops_repository(
+    repository_id: str,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: UserDB = Depends(require_role("admin")),
+):
+    """Disconnects a Git repository and deletes its saved access token."""
+    return remove_repository_service(db, user=user, client_ip=get_client_ip(request), repository_id=repository_id)
 
 
 @router.get("/gitops/controllers/config")

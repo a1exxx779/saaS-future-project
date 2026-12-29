@@ -21,6 +21,7 @@ from app.db.models import (
     AlertDestinationDB,
     AuditExportDB,
     ClusterDB,
+    GitRepositoryDB,
     IntegrationConfigDB,
     OrganizationDB,
     OrgSettingDB,
@@ -81,6 +82,8 @@ def _fill(db):
         ClusterDB(id="c2", org_id="o", name="agent", kubeconfig_content="agent-push"),
         AlertDestinationDB(id="d", org_id="o", name="ops", channel="webhook", target_enc=encrypt_secret("https://hooks.test"), signing_secret_enc=encrypt_secret("sign"), target_hint="hooks"),
         IntegrationConfigDB(id="n", org_id="o", provider="slack", name="in", token_hash="h", signing_secret_enc=encrypt_secret("slack")),
+        GitRepositoryDB(id="g", org_id="o", url="https://github.com/acme/fleet", token_enc=encrypt_secret("ghp_repo")),
+        GitRepositoryDB(id="g2", org_id="o", url="https://github.com/acme/public"),
         AuditExportDB(id="x", org_id="o", name="siem", kind="webhook", url_enc=encrypt_secret("https://siem.test"), secret_enc=encrypt_secret("hmac")),
         OrgSettingDB(org_id="o", key="ai", value_json=json.dumps(setting), updated_at=LONG_AGO),
         SystemSettingDB(key="ai", value_json=json.dumps(setting), updated_at=LONG_AGO),
@@ -88,7 +91,7 @@ def _fill(db):
     db.commit()
 
 
-STORED = 12  # eight columns, and two secrets in each of the two settings
+STORED = 13  # nine columns, and two secrets in each of the two settings
 
 
 def _read_all(db):
@@ -98,7 +101,7 @@ def _read_all(db):
     hook, export = db.get(IntegrationConfigDB, "n"), db.get(AuditExportDB, "x")
     columns = [
         user.mfa_secret_enc, user.mfa_pending_secret_enc, cluster.kubeconfig_content, alert.target_enc, alert.signing_secret_enc,
-        hook.signing_secret_enc, export.url_enc, export.secret_enc,
+        hook.signing_secret_enc, export.url_enc, export.secret_enc, db.get(GitRepositoryDB, "g").token_enc,
     ]
     settings = [json.loads(r.value_json) for r in (db.query(OrgSettingDB).one(), db.query(SystemSettingDB).one())]
     for s in settings:
@@ -106,7 +109,7 @@ def _read_all(db):
     return [decrypt_secret(c) for c in columns], settings
 
 
-ALL = (["TOTP", "NEXT", "apiVersion: v1", "https://hooks.test", "sign", "slack", "https://siem.test", "hmac"], [SETTING, SETTING])
+ALL = (["TOTP", "NEXT", "apiVersion: v1", "https://hooks.test", "sign", "slack", "https://siem.test", "hmac", "ghp_repo"], [SETTING, SETTING])
 
 
 def _raw(db):
@@ -131,7 +134,7 @@ def test_the_key_is_replaced_and_every_secret_is_kept(db, keys):
     assert _read_all(db) == ALL
     assert key_status(db) == {"replacing": False, "stored": STORED, "waiting": 0, "unreadable": []}
     keys(OLD)
-    assert key_status(db)["unreadable"] and _read_all(db)[0] == [None] * 8  # the old key opens nothing any more
+    assert key_status(db)["unreadable"] and _read_all(db)[0] == [None] * 9  # the old key opens nothing any more
 
 
 def test_a_second_pass_changes_nothing_and_neither_does_one_without_a_previous_key(db, keys):

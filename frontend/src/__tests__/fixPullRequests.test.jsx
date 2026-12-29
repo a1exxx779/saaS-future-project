@@ -7,9 +7,7 @@ vi.mock('../api/client', () => ({ apiFetch: vi.fn() }));
 
 import { apiFetch } from '../api/client';
 import IncidentStory from '../components/IncidentStory';
-import PullRequestSwitch from '../components/PullRequestSwitch';
 import ApprovalsPage from '../pages/ApprovalsPage';
-import GitOpsPage from '../pages/GitOpsPage';
 
 const answer = (body, status = 200) => ({ ok: status < 400, status, json: () => Promise.resolve(body) });
 const ago = (min) => new Date(Date.now() - min * 60_000).toISOString();
@@ -22,13 +20,13 @@ const fix = (over = {}) => ({
 });
 const inGit = (over = {}) => fix({ status: 'PULL_REQUEST', approved_at: ago(12), approved_by: 'op@acme.test', pull_request: PULL, can_open_pull_request: false, ...over });
 const PREVIEW = {
-  action_id: 'act-1', repository: REPO, base: 'main', branch: 'zelqora/web-1a2b', title: 'Raise the memory limit of web to 512Mi', body: '**Why:** it was killed',
+  action_id: 'act-1', repository_id: 'r1', repository: REPO, folder: 'k8s', base: 'main', branch: 'zelqora/web-1a2b', title: 'Raise the memory limit of web to 512Mi', body: '**Why:** it was killed',
   files: [
     { path: 'k8s/web.yaml', created: false, lines: [
       { kind: 'place', text: 'Line 12' }, { kind: 'same', text: '  limits:' }, { kind: 'removed', text: '    memory: 256Mi' }, { kind: 'added', text: '    memory: 512Mi' }] },
     { path: 'k8s/patch.yaml', created: true, lines: [{ kind: 'added', text: 'kind: Deployment' }] },
   ],
-  opened_by_hand: false, check_cluster: null, digest: 'd1',
+  opened_by_hand: false, check_cluster: null, digest: 'd1', elsewhere: [], not_read: [],
 };
 
 let fixes;
@@ -67,6 +65,7 @@ describe('sending a fix to Git', () => {
     expect(within(box.getByRole('region', { name: 'k8s/patch.yaml' })).getByText('New file')).toBeInTheDocument();
     expect(box.getByText('**Why:** it was killed')).toBeInTheDocument();
     expect(box.queryByText(/several clusters/)).toBeNull();
+    expect(box.queryByRole('radio')).toBeNull();
     fireEvent.click(box.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(sent()).toEqual([]);
@@ -85,7 +84,7 @@ describe('sending a fix to Git', () => {
     expect(screen.getByRole('dialog')).toBeInTheDocument(); // it is on its way: closing would hide the answer
     fixes = [inGit()];
     await act(async () => finish());
-    expect(sent()).toEqual([['/api/v1/remediations/act-1/pull-request', { digest: 'd1' }]]);
+    expect(sent()).toEqual([['/api/v1/remediations/act-1/pull-request', { digest: 'd1', repository_id: 'r1' }]]);
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(toast).toHaveBeenCalledWith('The pull request is open. Somebody reviews and merges it in Git.', 'success');
     expect(await screen.findByRole('region', { name: /^Waiting in Git/ })).toBeInTheDocument();
@@ -128,6 +127,50 @@ describe('sending a fix to Git', () => {
     preview = answer({ ...PREVIEW, check_cluster: 'prod-eu' });
     show();
     expect(await (await openDialog()).findByText(/Check that this repository is the one for/)).toHaveTextContent('prod-eu');
+  });
+
+  describe('where the app is in several places', () => {
+    const [change] = PREVIEW.files;
+    const SHOP = {
+      ...PREVIEW, repository_id: 'r2', repository: 'https://bitbucket.org/acme/shop', folder: '', base: 'prod', digest: 'd2', opened_by_hand: true, check_cluster: 'prod-eu',
+      files: [{ ...change, path: 'web/deploy.yaml' }],
+    };
+
+    it('lets somebody choose, shows the change there, and sends the one that is shown', async () => {
+      preview = answer({ ...PREVIEW, elsewhere: [SHOP] });
+      show();
+      const box = await openDialog();
+      const places = within(await box.findByRole('group', { name: '2 places in Git have this app. Where should the fix go?' }));
+      expect(places.getByRole('radio', { name: 'acme/fleet, folder k8s, branch main' })).toBeChecked();
+      expect(box.queryByText(/several clusters/)).toBeNull();
+      fireEvent.click(places.getByRole('radio', { name: 'acme/shop, top folder, branch prod' }));
+      expect(box.getByRole('region', { name: 'web/deploy.yaml' })).toBeInTheDocument();
+      expect(box.queryByRole('region', { name: 'k8s/web.yaml' })).toBeNull();
+      expect(box.getByText(/Check that this repository is the one for/)).toBeInTheDocument();
+      expect(sent()).toEqual([]);
+      opened = () => answer({ detail: 'Refused.' }, 409);
+      fireEvent.click(box.getByRole('button', { name: 'Push the branch' }));
+      expect(await box.findByRole('alert')).toHaveTextContent('Refused.');
+      expect(sent()).toEqual([['/api/v1/remediations/act-1/pull-request', { digest: 'd2', repository_id: 'r2' }]]);
+      // The refusal was about that place.
+      fireEvent.click(places.getByRole('radio', { name: /^acme\/fleet/ }));
+      expect(box.queryByRole('alert')).toBeNull();
+      expect(box.getByRole('button', { name: 'Open the pull request' })).toBeEnabled();
+    });
+
+    it('names those that can’t get the fix, and those that couldn’t be read', async () => {
+      preview = answer({
+        ...PREVIEW,
+        elsewhere: [{ repository_id: 'r2', repository: SHOP.repository, folder: '', base: 'prod', problem: 'Git already sets more.' }],
+        not_read: [{ repository: 'gitlab.com/acme/charts, folder x', problem: 'The Git server didn’t answer.' }],
+      });
+      show();
+      const box = await openDialog();
+      expect(await box.findByText('acme/shop, top folder has this app too, but can’t get this fix: Git already sets more.')).toBeInTheDocument();
+      expect(box.getByText('It isn’t known whether gitlab.com/acme/charts, folder x has this app too: The Git server didn’t answer.')).toBeInTheDocument();
+      expect(box.queryByRole('radio')).toBeNull();
+      expect(box.getByRole('button', { name: 'Open the pull request' })).toBeEnabled();
+    });
   });
 
   it('is offered only where it is possible, and to those who may approve', async () => {
@@ -225,40 +268,5 @@ describe('a fix that waits in Git', () => {
     expect(step.queryByText(/What ZELQORA would do/)).toBeNull();
     expect(step.getByText('kubectl set resources deployment/web')).not.toBeVisible();
     expect(screen.getByText('Still open. The fix waits in Git until somebody merges its pull request.')).toBeInTheDocument();
-  });
-});
-
-describe('the switch on the GitOps page', () => {
-  it('saves at once and shows what the server says', async () => {
-    const changed = vi.fn();
-    apiFetch.mockResolvedValueOnce(answer({ detail: 'The access token must be allowed to write to this repository.' }, 400));
-    render(<PullRequestSwitch on={false} onChanged={changed} />);
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Fixes as pull requests' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('must be allowed to write');
-    expect(changed).not.toHaveBeenCalled();
-    apiFetch.mockResolvedValueOnce(answer({ pull_requests: true }));
-    fireEvent.click(screen.getByRole('checkbox'));
-    await waitFor(() => expect(changed).toHaveBeenCalledWith(true));
-    expect(sent()).toEqual([['/api/v1/gitops/config', { pull_requests: true }], ['/api/v1/gitops/config', { pull_requests: true }]]);
-    expect(screen.queryByRole('alert')).toBeNull();
-  });
-
-  const page = (role, config) => {
-    const drift = { git_status: 'SYNCED', git_repo_url: config.repo_url, target_branch: 'main', manifest_path: '', available_branches: ['main'], drifts: [] };
-    apiFetch.mockImplementation(async (url) => answer(url.startsWith('/api/v1/gitops/drift') ? drift : url === '/api/v1/gitops/config' ? config : {}));
-    return render(<MemoryRouter><GitOpsPage clusters={[]} setSelectedCluster={() => {}} user={{ role }} /></MemoryRouter>);
-  };
-
-  it('is for admins, and only with a repository', async () => {
-    const admin = page('admin', { repo_url: REPO, pull_requests: true });
-    await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Fixes as pull requests' })).toBeChecked());
-    admin.unmount();
-    const operator = page('operator', { repo_url: REPO, pull_requests: true });
-    expect(await screen.findByText(/^Operators can send fixes to this repository/)).toBeInTheDocument();
-    expect(screen.queryByRole('checkbox')).toBeNull();
-    operator.unmount();
-    page('admin', { repo_url: '', pull_requests: false });
-    await screen.findByRole('button', { name: 'Refresh' });
-    expect(screen.queryByRole('checkbox')).toBeNull();
   });
 });

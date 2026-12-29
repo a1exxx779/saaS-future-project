@@ -30,7 +30,7 @@ from app.services.ai_learning import enrich_deterministic_diagnosis_with_memory
 from app.services.analysis_worker import apply_diagnosis_to_issue
 from app.services.audit import record_audit_event
 from app.services.fix_planner import plan_fix
-from app.services.fix_pull_requests import PULL_REQUEST, pull_requests_on
+from app.services.fix_pull_requests import PULL_REQUEST, clusters_with_pull_requests
 from app.services.incidents import NOT_PODS, namespace_of
 from app.services.investigation_evidence import InvestigationBudget
 from app.services.observability_context_service import (
@@ -379,9 +379,9 @@ def list_remediation_approvals_service(
     clusters = {c.id: c for c in scoped_query(db, ClusterDB, user).all()}
     now = datetime.now(timezone.utc)
     incidents = _open_incidents_of(db, user, [a for a in rows if a.status in ("PENDING_APPROVAL", PULL_REQUEST)])
-    to_git = pull_requests_on(user.org_id)
+    to_git = clusters_with_pull_requests(db, user.org_id)
     return {
-        "approvals": [{**fix_view(a, clusters.get(a.cluster_id), now, to_git), "incident_id": incidents.get(a.id)} for a in rows],
+        "approvals": [{**fix_view(a, clusters.get(a.cluster_id), now, to_git(a.cluster_id)), "incident_id": incidents.get(a.id)} for a in rows],
         "pending_count": sum(1 for a in rows if a.status == "PENDING_APPROVAL"),
     }
 

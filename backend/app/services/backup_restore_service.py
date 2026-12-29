@@ -15,6 +15,7 @@ from app.db.models import (
     AlertDestinationDB,
     AuditLogDB,
     ClusterDB,
+    GitRepositoryDB,
     IncidentDB,
     IncidentEventDB,
     IncidentMemoryDB,
@@ -27,6 +28,7 @@ from app.db.models import (
 )
 from app.services.alerting import destination_view
 from app.services.audit import record_audit_event
+from app.services.connected_repositories import repository_view
 from app.services.plans import require_room_for_clusters
 from app.services.runbooks import runbook_view
 from app.services.secret_masking import mask_text
@@ -102,6 +104,7 @@ _EXPORT_SECTIONS: tuple[tuple[str, Any, Any, Callable[[Any], dict[str, Any]]], .
     ("invites", OrgInviteDB, OrgInviteDB.created_at, _fields(_INVITE_FIELDS)),
     ("runbooks", RunbookDB, RunbookDB.name, runbook_view),
     ("alert_destinations", AlertDestinationDB, AlertDestinationDB.created_at, destination_view),
+    ("git_repositories", GitRepositoryDB, GitRepositoryDB.created_at, repository_view),
     ("audit_logs", AuditLogDB, AuditLogDB.created_at.desc(), _fields(_AUDIT_FIELDS)),
 )
 
