@@ -395,8 +395,13 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
       action_id: 'e2e-git', cluster_id: 'c-e2e', cluster_name: 'prod-eu', namespace: 'shop', pod_name: 'web-7d9f8b6c5d-abcde', action_type: 'scale_memory',
       queued_at: new Date().toISOString(), reason: 'OOMKilled', proposed_command: 'kubectl set resources deployment/web -n shop --limits=memory=512Mi',
     };
+    const undone = {
+      ...fix, action_id: 'e2e-undone', pod_name: 'api-7d9f8b6c5d-abcde', status: 'REGRESSED', completed_at: new Date().toISOString(), can_open_pull_request: true,
+      verification_details: 'Memory limit raised. Fixed, but the error came back: pod api-7d9f8b6c5d-fghij shows OOMKilled 1 min after the fix.',
+    };
     let sent = null;
     await page.route('**/api/v1/remediations/approvals', (route) => route.fulfill({ json: { approvals: [
+      undone,
       sent ? { ...fix, status: 'PULL_REQUEST', approved_at: new Date().toISOString(), approved_by: 'ana@example.com', pull_request: { url: pull, opened: true, arrived_at: null } }
         : { ...fix, status: 'PENDING_APPROVAL', can_open_pull_request: true },
     ] } }));
@@ -415,6 +420,7 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
     });
     await page.setViewportSize({ width: 320, height: 568 });
     await page.goto('/approvals');
+    await expect(page.getByRole('button', { name: 'Send to Git too' })).toHaveAccessibleDescription(/the fix only stays once it is in Git/);
     const send = page.getByRole('button', { name: 'Send to Git instead' });
     await send.focus();
     await page.keyboard.press('Enter');

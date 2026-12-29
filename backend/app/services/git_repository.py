@@ -27,7 +27,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator, Optional
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from app.core.egress import pinned_curl_resolve, validate_outbound_url
 from app.services.secret_masking import mask_text
@@ -71,6 +71,33 @@ def web_address(repo_url: str) -> str:
     """The repository's https address, as typed or with the scheme that was left out."""
     clean = (repo_url or "").strip().rstrip("/")
     return clean if not clean or "://" in clean else f"https://{clean}"
+
+
+# A folder's page: /o/r/tree/main/k8s on GitHub, /g/p/-/tree/main/k8s on GitLab, /w/r/src/main/k8s on Bitbucket and
+# /o/r/src/branch/main/k8s on Gitea.
+_FOLDER_PAGE = re.compile(r"(/[^/]+/.+?)/(?:-/tree|tree|src/branch|src)/(.+)")
+
+
+def repository_of_page(repo_url: str) -> Optional[tuple[str, str]]:
+    """For a repository's page as copied from the browser: the repository's address, and the place it shows as
+    "branch/folder" ("/folder" without a branch, "" without either). None when the address has nothing to leave out."""
+    url = web_address(repo_url)
+    parts = urlsplit(url)
+    path, place = parts.path.rstrip("/"), ""
+    if "/_git/" in path:  # Azure DevOps: ?path=/k8s&version=GBmain
+        query = parse_qs(parts.query)
+        version = query.get("version", [""])[0]
+        place = f"{version[2:] if version.startswith('GB') else ''}/{query.get('path', [''])[0].strip('/')}".rstrip("/")
+    elif page := _FOLDER_PAGE.fullmatch(path):
+        path, place = page[1], unquote(page[2])
+    address = parts._replace(path=path, query="", fragment="").geturl()
+    return (address, place) if address != url else None
+
+
+def place_of_page(place: str, branches: Iterable[str]) -> tuple[str, str]:
+    """The branch and the folder in "branch/folder". Both names can hold slashes, so the repository's branches decide."""
+    branch = max((b for b in branches if f"{place}/".startswith(f"{b}/")), key=len, default="")
+    return branch, place[len(branch):].strip("/") if branch or place.startswith("/") else ""
 
 
 def is_github(host: Optional[str]) -> bool:

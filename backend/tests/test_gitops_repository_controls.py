@@ -167,3 +167,46 @@ def test_a_single_file_has_no_branches_to_check(org):
     _connect(org, "https://raw.githubusercontent.com/acme/fleet/main/web.yaml")
     org.reads.clear()
     assert org.api.post("/api/v1/gitops/config", json={"target_branch": "any"}).status_code == 200 and org.reads == []
+
+
+@pytest.mark.parametrize(
+    "address, repo, branch, folder",
+    [
+        ("https://github.com/acme/fleet/tree/main/k8s", "https://github.com/acme/fleet", "main", "k8s"),
+        ("github.com/acme/fleet/tree/prod/apps/web/", "https://github.com/acme/fleet", "prod", "apps/web"),
+        # Branches with slashes: the longest one that exists.
+        ("https://github.com/acme/fleet/tree/release/v1/k8s", "https://github.com/acme/fleet", "release/v1", "k8s"),
+        ("https://github.com/acme/fleet/tree/release%2Fv1/my%20apps", "https://github.com/acme/fleet", "release/v1", "my apps"),
+        ("https://github.com/acme/fleet/tree/prod", "https://github.com/acme/fleet", "prod", None),
+        # A tag or a commit isn't a branch, so where its folder begins isn't known either.
+        ("https://github.com/acme/fleet/tree/v1.0/k8s", "https://github.com/acme/fleet", "main", None),
+        ("https://github.com/acme/fleet?tab=readme-ov-file#install", "https://github.com/acme/fleet", "main", None),
+        ("https://github.com/acme/fleet/tree/main/%2E%2E/x", "https://github.com/acme/fleet", "main", None),
+        ("https://git.acme.test:8443/g/sub/fleet/-/tree/main/k8s?ref_type=heads", "https://git.acme.test:8443/g/sub/fleet", "main", "k8s"),
+        ("https://bitbucket.org/acme/fleet/src/main/k8s/", "https://bitbucket.org/acme/fleet", "main", "k8s"),
+        ("https://codeberg.org/acme/fleet/src/branch/main/k8s", "https://codeberg.org/acme/fleet", "main", "k8s"),
+        ("https://dev.azure.com/acme/shop/_git/fleet?path=/k8s/web&version=GBprod", "https://dev.azure.com/acme/shop/_git/fleet", "prod", "k8s/web"),
+        ("https://dev.azure.com/acme/shop/_git/fleet?path=%2Fk8s", "https://dev.azure.com/acme/shop/_git/fleet", "main", "k8s"),
+    ],
+)
+def test_a_folders_page_copied_from_the_browser_connects_its_repository(org, address, repo, branch, folder):
+    org.branches[repo] = ["main", "prod", "release", "release/v1"]
+    res = org.api.post("/api/v1/gitops/repository/connect", json={"repo_url": address, "auth_token": "tok"})
+    assert res.status_code == 200, res.text
+    assert (res.json()["repo_url"], res.json()["default_branch"], res.json()["manifest_path"]) == (repo, branch, folder)
+    saved = gitops.get_org_gitops_config(org.id)
+    assert (saved["repo_url"], saved["target_branch"], saved["manifest_path"]) == (repo, branch, folder or "k8s/overlays/production")
+    assert [read[1] for read in org.reads] == ["tok", "tok"]
+
+
+def test_a_repository_whose_own_address_looks_like_a_page_is_connected_as_typed(org):
+    address = "https://git.acme.test/platform/team/src/fleet"
+    org.branches.update({address: ["main"], "https://git.acme.test/platform/team": ["main"]})
+    _connect(org, address)
+    assert gitops.get_org_gitops_config(org.id)["repo_url"] == address and len(org.reads) == 1
+
+
+def test_a_page_of_a_repository_that_cant_be_read_says_which_repository(org):
+    res = org.api.post("/api/v1/gitops/repository/connect", json={"repo_url": "https://github.com/acme/gone/tree/main/k8s"})
+    assert res.status_code == 400 and "from 'https://github.com/acme/gone', so" in res.json()["detail"]
+    assert gitops.get_org_gitops_config(org.id)["repo_url"] == ""

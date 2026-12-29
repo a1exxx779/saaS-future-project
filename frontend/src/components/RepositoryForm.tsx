@@ -39,7 +39,9 @@ export default function RepositoryForm({ repoUrl, manifestPath, onConnected, onC
         return;
       }
       let pathError = '';
-      const saved = await post('/api/v1/gitops/config', { manifest_path: path.trim() }).catch(() => null);
+      // The address of a folder's page names the folder too. One that was typed here counts more.
+      const folder = path === manifestPath && typeof data.manifest_path === 'string' ? data.manifest_path : path.trim();
+      const saved = await post('/api/v1/gitops/config', { manifest_path: folder }).catch(() => null);
       if (!saved?.ok) {
         pathError = `The repository is connected, but its folder wasn’t saved: ${detailOf(await saved?.json().catch(() => null), 'try again below')}`;
       }
@@ -55,8 +57,8 @@ export default function RepositoryForm({ repoUrl, manifestPath, onConnected, onC
     <form onSubmit={connect} className="zq-inline-form" aria-label="Git repository">
       <p className="zq-section-note">
         A repository on GitHub, GitLab, Bitbucket, Azure DevOps or another Git server on the internet, or a link to one YAML file. The folder
-        can hold a Kustomize overlay, a Helm chart or plain YAML files; leave it empty for the top folder. ZELQORA only reads the
-        repository, unless you also allow fixes as pull requests.
+        can hold a Kustomize overlay, a Helm chart or plain YAML files; leave it empty for the top folder. You can also paste the address of the
+        folder’s page from your browser. ZELQORA only reads the repository, unless you also allow fixes as pull requests.
       </p>
       <div className="zq-tiles zq-tiles--fields">
         <label className="zq-field">
