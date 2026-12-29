@@ -52,7 +52,7 @@ PULL_REQUEST = "PULL_REQUEST"
 # The fixes that change what a manifest sets. The others restart, delete or repeat something, which Git doesn't undo.
 GIT_ACTIONS = frozenset({"scale_memory", "lower_requests", "grow_volume"})
 # A fix that ran can go to Git afterwards, so that it stays.
-_RAN = ("COMPLETED", "UNVERIFIED")
+_RAN = ("COMPLETED", "UNVERIFIED", "REGRESSED")
 # How long new pods get before a change that arrived counts as working, or as not helping.
 SETTLED_AFTER = timedelta(minutes=2)
 NO_HELP_AFTER = timedelta(minutes=10)
@@ -98,6 +98,7 @@ class _Fix:
     target: Target
     size: Optional[str]  # the size or numbers the approver sees; None: worked out from what Git sets now
     ran: bool
+    came_back: bool  # the error, after the fix ran
     cluster_name: str
     runs_now_mb: Optional[float]  # the memory limit the failing pod has
     other_clusters: bool
@@ -190,7 +191,7 @@ def _fix_of(db: Session, action_id: str, org_id: str) -> _Fix:
     limit = issue.get("memory_limit_mb")
     others = db.query(ClusterDB.id).filter(ClusterDB.org_id == org_id, ClusterDB.is_mock.is_(False), ClusterDB.id != cluster.id).first()
     return _Fix(
-        id=act.id, action=action, namespace=namespace, target=target, size=size, ran=act.status in _RAN,
+        id=act.id, action=action, namespace=namespace, target=target, size=size, ran=act.status in _RAN, came_back=act.status == "REGRESSED",
         cluster_name=cluster.name or cluster.id, other_clusters=others is not None,
         # Once the fix ran this is the raised one: raising it again would be another fix.
         runs_now_mb=limit if isinstance(limit, (int, float)) and act.status not in _RAN else None,
@@ -287,7 +288,13 @@ def _body(fix: _Fix, container: Optional[str], changed: list[_Changed]) -> str:
         "",
         f"**When it is applied:** {_THEN[fix.action]}",
     ]
-    if fix.ran:
+    if fix.came_back:
+        lines += [
+            "",
+            "This fix already ran in the cluster, and the error came back. If Argo CD, Flux or a deployment from this repository had set the "
+            "old value back, merging this makes the new one stay.",
+        ]
+    elif fix.ran:
         lines += ["", "This fix already ran in the cluster. Merging it keeps Argo CD or Flux from undoing it."]
     return "\n".join(lines)
 

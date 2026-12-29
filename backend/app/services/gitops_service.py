@@ -29,7 +29,7 @@ from app.db.models import (
     sync_persisted_setting,
 )
 from app.services.audit import record_audit_event
-from app.services.git_manifests import is_manifest_file_url, read_manifests
+from app.services.git_manifests import is_manifest_file_url, read_manifests, safe_folder
 from app.services.git_repository import (
     PushRefused,
     RepositoryUnreadable,
@@ -38,6 +38,8 @@ from app.services.git_repository import (
     is_branch_name,
     is_other_hosts_token,
     open_repository,
+    place_of_page,
+    repository_of_page,
     web_address,
 )
 from app.services.gitops_controllers_service import (
@@ -193,6 +195,13 @@ def connect_gitops_repository_service(
 
     is_file = is_manifest_file_url(repo)
     discovered_branches = [] if is_file else discover_remote_branches(repo, auth_token, validator_fn=validator_fn)
+    branch = folder = ""
+    # As typed first: a repository's own address can look like a page, too.
+    if not discovered_branches and not is_file and (page := repository_of_page(repo)):
+        repo, place = page
+        discovered_branches = discover_remote_branches(repo, auth_token, validator_fn=validator_fn)
+        branch, folder = place_of_page(place, discovered_branches)
+        folder = folder if safe_folder(folder) else ""
     if not discovered_branches and not is_file:
         raise HTTPException(
             status_code=400,
@@ -205,13 +214,15 @@ def connect_gitops_repository_service(
                 )
             ),
         )
-    default_branch = next((b for b in ("main", "master") if b in discovered_branches), (discovered_branches or ["main"])[0])
+    default_branch = branch or next((b for b in ("main", "master") if b in discovered_branches), (discovered_branches or ["main"])[0])
 
     cfg = get_org_gitops_config(org_id)
     old_repo = str(cfg.get("repo_url") or "").strip().rstrip("/")
     cfg["repo_url"] = repo
     cfg["target_branch"] = default_branch
     cfg["available_branches"] = discovered_branches
+    if folder:
+        cfg["manifest_path"] = folder
     if auth_token and auth_token.strip():
         cfg["auth_token_enc"] = encrypt_secret(auth_token.strip())
         cfg["auth_token_configured"] = True
@@ -238,6 +249,7 @@ def connect_gitops_repository_service(
         "repo_url": repo,
         "branches": discovered_branches,
         "default_branch": default_branch,
+        "manifest_path": folder or None,  # when the address was that of a folder's page
         "message": f"Connected to '{repo}'."
         + ("" if is_file else f" Found {len(discovered_branches)} branch{'' if len(discovered_branches) == 1 else 'es'}."),
     }

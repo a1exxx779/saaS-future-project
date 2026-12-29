@@ -423,6 +423,20 @@ def test_a_fix_that_ran_can_go_to_git_so_that_it_stays(cluster):
     assert (cluster.fix().approved_by, cluster.fix().pull_request_url) == ("first@acme.test", "https://github.com/acme/fleet/pull/7")
 
 
+def test_a_fix_that_was_undone_can_go_to_git(cluster):
+    """What Argo CD and Flux do to a fix that isn't in Git: the app crashes again, with the old limit."""
+    cluster.push(oom())
+    cluster.change(status="COMPLETED", completed_at=(cluster.now - timedelta(minutes=5)).isoformat(), approved_by="first@acme.test")
+    cluster.push(oom("web-7d9f8b6c5d-bbbbb"))
+    fix = listed(cluster)
+    assert (fix["status"], fix["can_open_pull_request"]) == ("REGRESSED", True)
+    shown, answer = cluster.send()
+    assert "the error came back" in shown["body"] and "makes the new one stay" in shown["body"]
+    assert cluster.pushed[0][1] == {"k8s/web.yaml": WEB.replace("256Mi", "512Mi")}
+    assert (answer["status"], cluster.fix().approved_by, cluster.fix().pull_request_url) == (
+        "REGRESSED", "first@acme.test", "https://github.com/acme/fleet/pull/7")
+
+
 def test_a_fix_that_ran_isnt_raised_a_second_time(cluster):
     """The limit the pod has now is the raised one. Without a number in Git or with the fix, nobody knows the right one."""
     cluster.files["k8s/web.yaml"] = WEB.partition("          resources:")[0]

@@ -148,7 +148,9 @@ export default function SendToGit({ fix, decisions, describedBy }: SendToGitProp
       >
         <GitPullRequest size={15} aria-hidden="true" /> {waits ? 'Send to Git instead' : 'Send to Git too'}
       </button>
-      {!waits && <span id={why} className="zq-visually-hidden">Keeps Argo CD or Flux from undoing the fix.</span>}
+      {fix.status === 'REGRESSED' ? (
+        <span id={why} className="zq-section-note">If Argo CD or Flux set the old value back, the fix only stays once it is in Git.</span>
+      ) : !waits && <span id={why} className="zq-visually-hidden">Keeps Argo CD or Flux from undoing the fix.</span>}
       {open && <SendToGitDialog fix={fix} decisions={decisions} onClose={() => setOpen(false)} />}
     </>
   );

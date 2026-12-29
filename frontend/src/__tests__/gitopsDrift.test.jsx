@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import DriftList from '../components/DriftList';
 import RepositoryForm from '../components/RepositoryForm';
 import GitOpsPage from '../pages/GitOpsPage';
@@ -106,9 +106,10 @@ describe('DriftList', () => {
 });
 
 describe('RepositoryForm', () => {
-  const show = (folder = 'k8s') => {
+  const show = (folder = 'k8s', typed = null) => {
     const onConnected = vi.fn();
     render(<RepositoryForm repoUrl="" manifestPath={folder} onConnected={onConnected} onCancel={vi.fn()} />);
+    if (typed !== null) fireEvent.change(screen.getByLabelText('Folder with the manifests'), { target: { value: typed } });
     fireEvent.change(screen.getByLabelText('Repository address'), { target: { value: ' https://github.com/acme/fleet ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
     return onConnected;
@@ -130,6 +131,17 @@ describe('RepositoryForm', () => {
     const onConnected = show('');
     await waitFor(() => expect(onConnected).toHaveBeenCalled());
     expect(JSON.parse(apiFetch.mock.calls[1][1].body)).toEqual({ manifest_path: '' });
+  });
+
+  it('takes the folder from a page’s address, unless one was typed', async () => {
+    apiFetch.mockImplementation(() => answer({ ok: true, manifest_path: 'apps/web' }));
+    for (const [typed, saved] of [[null, 'apps/web'], ['apps/api', 'apps/api']]) {
+      apiFetch.mockClear();
+      const onConnected = show('k8s', typed);
+      await waitFor(() => expect(onConnected).toHaveBeenCalled());
+      expect(JSON.parse(apiFetch.mock.calls[1][1].body)).toEqual({ manifest_path: saved });
+      cleanup();
+    }
   });
 
   it('says why a repository was refused', async () => {
