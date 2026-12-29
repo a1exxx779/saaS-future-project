@@ -39,6 +39,9 @@ function FixTitle({ fix }: { fix: Fix }) {
   );
 }
 
+// Fixes of one pod, job or volume: a new version of the app doesn't bring them back.
+const NOT_ABOUT_A_VERSION = ['rerun_job', 'grow_volume', 'clear_finalizers', 'delete', 'coredns_reload'];
+
 /** The fixes of an incident: the latest one with its approval, what ZELQORA would do next, and the earlier ones. */
 export default function IncidentFix({ incident, canAct, onChanged, triggerToast }: IncidentFixProps) {
   const decisions = useFixDecisions(onChanged, triggerToast);
@@ -47,6 +50,8 @@ export default function IncidentFix({ incident, canAct, onChanged, triggerToast 
   const [latest, ...earlier] = incident.fixes;
   const planned = plannedFor(incident);
   const { automatic, action, label } = classifyRemediationAction(planned);
+  const rejected = latest?.status === 'REJECTED' && incident.status === 'ACTIVE';
+  const nextTitle = rejected && canAct && latest.action_type === action ? 'You can still send it' : latest ? 'What ZELQORA would do next' : 'What ZELQORA would do';
   const manualTitle = planned?.fix_plan?.measuring ? 'No fix yet. ZELQORA is still measuring' : 'No safe automatic fix. What to do';
 
   const send = async (issue: PodIssue) => {
@@ -73,6 +78,7 @@ export default function IncidentFix({ incident, canAct, onChanged, triggerToast 
           {latest.approved_by && (
             <p className="zq-section-note">
               {latest.status === 'REJECTED' ? 'Rejected' : 'Approved'} by {latest.approved_by}{latest.approved_at ? `, ${formatTime(latest.approved_at)}` : ''}.
+              {rejected && ` ZELQORA won’t propose it again${NOT_ABOUT_A_VERSION.includes(latest.action_type) ? '' : ' for this version of the app'} while this incident is open.`}
             </p>
           )}
           {latest.status === 'PENDING_APPROVAL' && <FixApproval fix={latest} canAct={canAct} decisions={decisions} />}
@@ -81,7 +87,7 @@ export default function IncidentFix({ incident, canAct, onChanged, triggerToast 
 
       {planned?.fix_plan && (
         <div className="zq-inc-fix">
-          <strong>{automatic ? (latest ? 'What ZELQORA would do next' : 'What ZELQORA would do') : manualTitle}</strong>
+          <strong>{automatic ? nextTitle : manualTitle}</strong>
           <p className="zq-inc-text">{planned.fix_plan.fix}</p>
           {planned.runbook_proposal && <p className="zq-inc-text">{proposalText(planned.runbook_proposal)}</p>}
           <code className="approval-review-code">{planned.fix_plan.command}</code>

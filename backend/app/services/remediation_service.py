@@ -632,6 +632,10 @@ async def run_autonomous_ai_cluster_scan_service(
                 reason=diag.get("root_cause") or f"Autonomous AI scan remediation for {p_name}",
                 current_memory_mb=iss.get("memory_limit_mb"),
                 respect_ai_toggle=False,
+                target_revision=target_revision_for(
+                    resolved_act, p_ns, p_name, iss.get("deployment_revision"), stored_revisions(cluster),
+                    owner_kind=iss.get("owner_kind"), owner_name=iss.get("owner_name"),
+                ),
                 rollback_to=iss["fix_plan"]["rollback_to"],
                 needs_approval=iss["fix_plan"]["needs_approval"],
                 target_size=iss["fix_plan"]["target_size"],

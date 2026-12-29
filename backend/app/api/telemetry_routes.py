@@ -842,6 +842,10 @@ def _ingest_telemetry_db_sync(
                 reason=diag.get("root_cause") or p_msg,
                 agent_permissions=permissions,
                 owner=owner_of(iss_dict),
+                target_revision=target_revision_for(
+                    "runbook", p_ns, p_name, iss_dict.get("deployment_revision"), revisions,
+                    owner_kind=iss_dict.get("owner_kind"), owner_name=iss_dict.get("owner_name"),
+                ),
             )
             if pol_res is not None:
                 iss_dict["runbook_proposal"] = proposal_view(pol_res)

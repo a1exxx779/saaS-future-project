@@ -504,6 +504,7 @@ def proposal_view(res: dict[str, Any]) -> dict[str, Any]:
         "status": res.get("status") or ("PENDING_APPROVAL" if res.get("pending_approval") else None),
         "action_id": res.get("action_id"),
         "reason": res.get("reason"),
+        **({"blocked_by": res["blocked_by"]} if res.get("blocked_by") else {}),
     }
 
 
@@ -518,6 +519,7 @@ def propose_runbook_for_issue(
     reason: str,
     agent_permissions: Optional[dict] = None,
     owner: Optional[Owner] = None,
+    target_revision: Optional[str] = None,
 ) -> Optional[dict[str, Any]]:
     """Proposes the runbook linked to this error, for approval, in place of the built-in fix.
 
@@ -550,6 +552,7 @@ def propose_runbook_for_issue(
         respect_ai_toggle=True,
         initiated_by="ai",
         agent_permissions=agent_permissions,
+        target_revision=target_revision,
         owner=owner,
         runbook={"id": rb.id, "name": rb.name, "version": rb.version, "steps": steps},
     )
