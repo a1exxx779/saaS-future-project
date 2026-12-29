@@ -1,6 +1,6 @@
 {
   "name": "zelqora-monorepo",
-  "version": "2.6.0",
+  "version": "2.7.0",
   "description": "ZELQORA Kubernetes Fleet Intelligence Engine",
   "scripts": {
     "verify": "npm run lint:backend && npm run test:backend && npm run --prefix frontend lint && npm run --prefix frontend typecheck && npm run --prefix frontend test:coverage && npm run build:frontend",
