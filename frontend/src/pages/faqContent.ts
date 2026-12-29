@@ -335,6 +335,7 @@ export const FAQ_DATA: FaqEntry[] = [
       '**Run without asking:** fixes run at once. Running a job again and making a volume bigger always wait, and so do clearing finalizers, lower requests and runbooks that ZELQORA proposes.',
       '**No fixes:** ZELQORA changes nothing.',
       '**Before you approve:** the page links to the incident and shows what would change, what your users would notice, how it can be undone, and the result of a dry run that Kubernetes checks without changing anything.',
+      '**If you reject a fix:** nothing changes, and ZELQORA doesn’t propose it again while the incident is open. For an app, that lasts at least 24 hours, or until it runs a new version. An operator can still start it.',
     ],
     tip: 'ZELQORA proposes fixes by itself only when your organization has its own AI connected and Prepare fixes automatically is on (Settings). The rules also limit which fixes and namespaces are allowed, and how many run in an hour (6 by default). A fix nobody approves within 24 hours expires, and so does one whose error went away or whose workload was updated meanwhile.',
   },

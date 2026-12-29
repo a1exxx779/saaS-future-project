@@ -26,7 +26,7 @@ export function useFixDecisions(onChanged: () => void, triggerToast?: TriggerToa
       const res = await apiFetch(`/api/v1/remediations/${encodeURIComponent(actionId)}/${decision}`, { method: 'POST' });
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        if (decision === 'reject') triggerToast?.('Fix rejected. Nothing was changed.', 'info');
+        if (decision === 'reject') triggerToast?.('Fix rejected. Nothing was changed, and ZELQORA won’t propose it again for now.', 'info');
         else if (data.next_status === 'SIMULATED') triggerToast?.('Fix approved. This is a demo cluster, so it was simulated.', 'success');
         else triggerToast?.('Fix approved. The agent runs it with its next report.', 'success');
         onChanged();

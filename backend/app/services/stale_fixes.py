@@ -29,7 +29,7 @@ from sqlalchemy.orm import Session
 from app.core.time_utils import parse_utc_datetime
 from app.db.models import ClusterDB, IncidentDB, RemediationActionDB
 from app.services.direct_collection import is_direct_cluster
-from app.services.remediation_policy import claim_fix_status, normalize_action_name, record_incident_event, same_target
+from app.services.remediation_policy import RUNBOOK_ACTION, claim_fix_status, normalize_action_name, record_incident_event, same_target
 from app.services.workload_owner import make_owner, owner_of, workload_of, workload_revisions
 
 logger = logging.getLogger(__name__)
@@ -71,8 +71,10 @@ def target_revision_for(
     owner_kind/owner_name are the pod's controller as the agent reports it (None from agents before 1.3.0). Agents
     before 1.14.0 report no versions of StatefulSets and DaemonSets: a fix on one of those then records none, never
     that of an unrelated Deployment with the name guessed from the pod (db-0 -> db).
+
+    A runbook runs on a later version too: its version only says which one somebody rejected it for.
     """
-    if normalize_action_name(action or "") not in REVISION_BOUND_ACTIONS:
+    if normalize_action_name(action or "") not in REVISION_BOUND_ACTIONS | {RUNBOOK_ACTION}:
         return None
     if owner_kind in (None, "Deployment") and issue_revision not in (None, ""):
         return str(issue_revision)

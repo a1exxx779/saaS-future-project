@@ -146,6 +146,8 @@ export interface RunbookProposal {
   status: string | null;
   action_id: string | null;
   reason: string | null;
+  /** 'earlier_fixes': somebody rejected it, or it didn't help. */
+  blocked_by?: string | null;
 }
 
 /** What self-heal does for an issue (backend/app/services/fix_planner.py). */

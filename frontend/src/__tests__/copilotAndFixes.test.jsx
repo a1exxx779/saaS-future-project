@@ -138,7 +138,7 @@ describe('deciding on a waiting fix', () => {
   it.each([
     ['approve', {}, 'Fix approved. The agent runs it with its next report.', 'success'],
     ['approve', { next_status: 'SIMULATED' }, 'Fix approved. This is a demo cluster, so it was simulated.', 'success'],
-    ['reject', {}, 'Fix rejected. Nothing was changed.', 'info'],
+    ['reject', {}, 'Fix rejected. Nothing was changed, and ZELQORA won’t propose it again for now.', 'info'],
   ])('%s: %o', async (decision, body, message, type) => {
     apiFetch.mockResolvedValue(answer(body));
     const { result, onChanged, toast } = setup();

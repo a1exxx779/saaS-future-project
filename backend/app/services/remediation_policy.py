@@ -383,18 +383,33 @@ MAX_MEMORY_RAISES_PER_DAY = 2
 MAX_VOLUME_GROWTHS_PER_DAY = 2
 
 
-# How a fix that isn't proposed again for the same incident ended. A run that wasn't confirmed failed after the agent stopped
-# waiting for it, or the incident would be over; a volume that wasn't confirmed can have grown and need more.
+# How a fix that isn't proposed again for the same incident ended; any other fix is only held back once it was rejected. A
+# run that wasn't confirmed failed after the agent stopped waiting for it, or the incident would be over; a volume that
+# wasn't confirmed can have grown and need more.
 _NOT_PROPOSED_AGAIN = {
     "rerun_job": ("REJECTED", "FAILED", "UNVERIFIED"), "grow_volume": ("REJECTED", "FAILED"), "lower_requests": ("REJECTED", "FAILED", "UNVERIFIED"),
 }
+# Somebody decided on the fix. One that expired was decided by nobody.
+_DECIDED = ("REJECTED", "COMPLETED", "FAILED", "UNVERIFIED", "REGRESSED", "SIMULATED")
 
 
-def _decided_already(db: Session, cluster_id: str, namespace: str, name: str, action: str, owner: Optional[Owner]) -> Optional[str]:
-    """How this fix ended, if somebody rejected it or it didn't help since the open incident began. A failed job stays
-    reported for days: without this, the fix would be back in the queue with the next report.
+def _decided_already(
+    db: Session,
+    cluster_id: str,
+    namespace: str,
+    name: str,
+    action: str,
+    owner: Optional[Owner],
+    target_revision: Optional[str] = None,
+    runbook: Optional[dict[str, Any]] = None,
+) -> Optional[str]:
+    """How this fix ended, if somebody rejected it or it didn't help since the open incident began. The app keeps failing
+    until its cause is gone: without this, a rejected fix would be back in the queue with the next report.
 
-    Undoing a fix gives an app's pods new names, and each its own incident: for those the last 24 hours count as well."""
+    An app's pods get new names, and each its own incident: for a fix of an app the last 24 hours count as well. The last
+    decision counts: somebody who rejected a fix can have started it later. A rejection is about the app's version at that
+    time (`target_revision`; it counts when either isn't known), and one of a runbook about its steps at that time. A fix
+    that failed can have changed the version itself."""
     incident = (
         db.query(IncidentDB)
         .filter(IncidentDB.cluster_id == cluster_id, same_pod(namespace, name), IncidentDB.status == "ACTIVE")
@@ -406,18 +421,35 @@ def _decided_already(db: Session, cluster_id: str, namespace: str, name: str, ac
         since = min(since or datetime.now(timezone.utc), datetime.now(timezone.utc) - timedelta(hours=24))
     if since is None:
         return None
-    ended = db.query(RemediationActionDB).filter(
+    decided = db.query(RemediationActionDB).filter(
         RemediationActionDB.cluster_id == cluster_id,
         RemediationActionDB.namespace == namespace,
         RemediationActionDB.action_type == action,
-        RemediationActionDB.status.in_(_NOT_PROPOSED_AGAIN[action]),
+        RemediationActionDB.status.in_(_DECIDED),
         RemediationActionDB.queued_at >= since.replace(microsecond=0),
     ).order_by(RemediationActionDB.queued_at.desc())
-    return next((a.status for a in ended if same_target(action, a.pod_name, name, owner_of(a), owner)), None)
+    if runbook is not None:
+        decided = decided.filter(RemediationActionDB.runbook_id == runbook["id"], RemediationActionDB.runbook_version == runbook["version"])
+
+    def _counts(act: RemediationActionDB) -> bool:
+        if not target_revision or not act.target_revision or act.target_revision == target_revision:
+            return True
+        return action in _NOT_PROPOSED_AGAIN and act.status != "REJECTED"
+
+    last = next((a.status for a in decided if _counts(a) and same_target(action, a.pod_name, name, owner_of(a), owner)), None)
+    return last if last in _NOT_PROPOSED_AGAIN.get(action, ("REJECTED",)) else None
 
 
 def _repeat_block_reason(
-    db: Session, cluster_id: str, namespace: str, pod_name: str, action: str, initiated_by: str, owner: Optional[Owner] = None
+    db: Session,
+    cluster_id: str,
+    namespace: str,
+    pod_name: str,
+    action: str,
+    initiated_by: str,
+    owner: Optional[Owner] = None,
+    target_revision: Optional[str] = None,
+    runbook: Optional[dict[str, Any]] = None,
 ) -> Optional[str]:
     """Why this fix must not run again on this workload (this pod, for a per-pod fix) now, or None."""
     since = datetime.now(timezone.utc) - timedelta(hours=24)
@@ -441,10 +473,10 @@ def _repeat_block_reason(
         return (
             f"This volume was already made bigger {len(history)} times in 24 hours. Find out what fills it, or it will be full again."
         )
-    if initiated_by == "ai" and action in _NOT_PROPOSED_AGAIN:
-        ended = _decided_already(db, cluster_id, namespace, pod_name, action, owner)
+    if initiated_by == "ai":
+        ended = _decided_already(db, cluster_id, namespace, pod_name, action, owner, target_revision, runbook)
         if ended:
-            why = "Somebody rejected this fix for this incident" if ended == "REJECTED" else "This fix was already tried for this incident and didn't solve it"
+            why = "Somebody rejected this fix" if ended == "REJECTED" else "This fix was already tried for this incident and didn't solve it"
             return f"{why}, so it isn't proposed again. An operator can still start it."
     if initiated_by == "ai" and any(a.status == "REGRESSED" for a in history):
         return f"'{action}' already ran on this workload and the error came back, so it isn't repeated automatically."
@@ -574,7 +606,7 @@ def evaluate_and_queue_remediation(
     agent last reported are read from the cluster. A fix the agent isn't allowed to apply is refused.
 
     `target_revision` is the version of the failing pod's workload (app.services.stale_fixes.target_revision_for):
-    the fix is not run once the workload moved on.
+    the fix is not run once the workload moved on, and one somebody rejected can be proposed again for another version.
 
     `rollback_to` is the revision a rollback goes back to (the fix plan's); without it, the one the last report gives.
 
@@ -690,9 +722,9 @@ def evaluate_and_queue_remediation(
     if existing_rem:
         return {"queued": False, "status": existing_rem.status, "action_id": existing_rem.id, "deduplicated": True}
 
-    blocked = _repeat_block_reason(db, cluster_id, namespace, pod_name, canonical_action, initiated_by, owner)
+    blocked = _repeat_block_reason(db, cluster_id, namespace, pod_name, canonical_action, initiated_by, owner, target_revision, runbook)
     if blocked:
-        return {"queued": False, "status": "BLOCKED_BY_POLICY", "reason": blocked}
+        return {"queued": False, "status": "BLOCKED_BY_POLICY", "blocked_by": "earlier_fixes", "reason": blocked}
 
     throttled, throttle_msg = is_action_throttled(
         db,

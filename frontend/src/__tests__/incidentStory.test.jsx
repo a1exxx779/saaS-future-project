@@ -188,6 +188,28 @@ describe('the fix', () => {
     expect(step('The result').getByText('The pod still crashed.')).toBeInTheDocument();
   });
 
+  it.each([
+    ['scale_memory', 'ZELQORA won’t propose it again for this version of the app while this incident is open.', 'You can still send it'],
+    ['restart', 'ZELQORA won’t propose it again for this version of the app while this incident is open.', 'What ZELQORA would do next'],
+    ['rerun_job', 'ZELQORA won’t propose it again while this incident is open.', 'What ZELQORA would do next'],
+  ])('that somebody rejected (%s) says that it stays away, and can still be sent', (action_type, note, title) => {
+    show(incident({ fixes: [fix({ action_type, status: 'REJECTED', completed_at: ago(5), approved_by: 'bo@example.com', approved_at: ago(5) })] }));
+    const part = step('The fix');
+    expect(part.getByText(/^Rejected by bo@example.com/)).toHaveTextContent(note);
+    expect(part.getByText(title)).toBeInTheDocument();
+    expect(part.getByRole('button', { name: 'Raise Memory Limit' })).toBeEnabled();
+  });
+
+  it('that somebody rejected makes no promise once the incident is over, and offers a viewer nothing to send', () => {
+    const rejected = fix({ status: 'REJECTED', completed_at: ago(5), approved_by: 'bo@example.com', approved_at: ago(5) });
+    const { unmount } = show(resolved({ fixes: [rejected] }));
+    expect(step('The fix').getByText(/^Rejected by bo@example.com/)).not.toHaveTextContent('propose it again');
+    unmount();
+    show(incident({ fixes: [rejected] }), false);
+    expect(step('The fix').queryByText('You can still send it')).toBeNull();
+    expect(step('The fix').queryByRole('button')).toBeNull();
+  });
+
   it('is not proposed again from a report older than the fix, or while one runs', () => {
     const { unmount } = show(incident({ fixes: [fix({ status: 'COMPLETED', completed_at: ago(1) })] }));
     expect(screen.queryByText(/What ZELQORA would do/)).toBeNull();
