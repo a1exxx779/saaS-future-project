@@ -572,7 +572,8 @@ def test_a_command_that_never_ran_isnt_shown_with_the_fix(in_git):
 
     def shown():
         [in_incident] = client.get(f"/api/v1/incidents/{incident}").json()["fixes"]
-        assert in_incident["proposed_command"] == listed(in_git)["proposed_command"]
+        if in_incident["status"] == "PULL_REQUEST":  # the list is short: finished ones can be missing from it
+            assert in_incident["proposed_command"] == listed(in_git)["proposed_command"]
         report = client.get(f"/api/v1/incidents/{incident}/postmortem").text.split("Verification Evidence")[1]
         return in_incident["proposed_command"], link in report, "Command: `" in report
 
