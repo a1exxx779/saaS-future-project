@@ -201,6 +201,18 @@ With an organization's own AI model connected (**Settings > Your own AI**), the 
 - Signed chain-head **anchors** catch deletion of the newest entries, which a hash chain alone cannot. Every `AUDIT_ANCHOR_INTERVAL_MINUTES` (default 15) the leader writes an `AUDIT_ANCHOR {...}` line to the `zelqora.audit.anchor` logger and, if `AUDIT_ANCHOR_WEBHOOK_URL` is set, posts the anchors there. Admins can also fetch one with `GET /api/v1/audit-logs/anchor`. Keep anchors outside ZELQORA and check one later with `POST /api/v1/audit-logs/verify-anchor`.
 - Set a separate `AUDIT_ANCHOR_KEY` that the database never sees; otherwise anchors are signed with a key derived from `ZELQORA_ENC_KEY`.
 
+#### Replacing the encryption key
+`ZELQORA_ENC_KEY` encrypts what ZELQORA stores for you: AI keys, alert addresses, access tokens, single sign-on and two-step sign-in secrets. To replace it without entering them again:
+1. Set `ZELQORA_ENC_KEY_PREVIOUS` to the key you use now, and `ZELQORA_ENC_KEY` to a new one (`openssl rand -hex 32`). Change both together, for the API and the worker, and restart. ZELQORA then reads secrets with either key and writes them with the new one.
+2. Wait. Five minutes after the start, the worker encrypts the stored secrets with the new key.
+3. The **Organization** page tells you when no stored secret needs the previous key (for the people in `OPERATOR_EMAILS`; the worker also logs it). Then remove `ZELQORA_ENC_KEY_PREVIOUS` and restart.
+
+- Replace one key at a time: finish one replacement before you start the next.
+- **Changed the key without step 1?** Nothing is lost while you have the old key: set it as `ZELQORA_ENC_KEY_PREVIOUS`. Secrets no key can read are left as they are, and the Organization page counts them.
+- **Backups** made before the replacement need the old key: keep it as long as you keep them. After restoring one, set it as `ZELQORA_ENC_KEY_PREVIOUS` again.
+- Without an `AUDIT_ANCHOR_KEY`, audit anchors are signed with a key made from `ZELQORA_ENC_KEY`: those from before the replacement can't be checked once `ZELQORA_ENC_KEY_PREVIOUS` is removed.
+- If the old key may be known to somebody else, a new key protects what is stored from now on, not copies of the database they already have. Replace the secrets themselves too.
+
 #### Release images & supply chain
 Images are published to GHCR as `ghcr.io/a1exxx779/saas-future-project/<backend|frontend|agent>`. Each build is tagged `sha-<commit>`; release builds (tag `zelqora-vX.Y.Z`) also get `X.Y.Z` and `X.Y`. `latest` still moves with `main`, but don't deploy it: pin a version, or better, a digest.
 

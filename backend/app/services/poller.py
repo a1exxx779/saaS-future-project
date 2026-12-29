@@ -9,7 +9,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from starlette.concurrency import run_in_threadpool
 
 from app.api.telemetry_routes import broadcaster
-from app.core.crypto import decrypt_secret
+from app.core.crypto import decrypt_secret, previous_keys
 from app.core.leader_lock import DistributedLeaderLock
 from app.core.observability import metrics_registry
 from app.core.time_utils import format_utc_display, parse_utc_datetime
@@ -31,6 +31,7 @@ from app.services.direct_collection import (
     is_direct_cluster,
     kubeconfig_clusters_enabled,
 )
+from app.services.encryption_key import renew_stored_secrets
 from app.services.incidents import pod_key, same_pod
 from app.services.metrics_trend import purge_expired_metrics
 from app.services.signup import purge_expired_signups
@@ -59,6 +60,7 @@ class ClusterPollerService:
         self.full_verify_lock = DistributedLeaderLock("audit_full_verify", ttl_seconds=3600)
         # A pass starts no request after audit_export.PASS_SECONDS, so it ends well before the lock does.
         self.export_lock = DistributedLeaderLock("audit_export", ttl_seconds=180)
+        self.key_lock = DistributedLeaderLock("encryption_key", ttl_seconds=300)
         self.direct_interval = collect_interval_seconds()
         self.direct_lock = DistributedLeaderLock("direct_collection", ttl_seconds=max(60, self.direct_interval * 3))
         # A pass can outlast the lock's TTL (many clusters, slow ones); the lock is renewed this often while it runs.
@@ -124,6 +126,20 @@ class ClusterPollerService:
                 max_instances=1,
                 coalesce=True,
             )
+            if previous_keys():
+                # Not at once: during a deploy the version before this one still runs, and has only the previous key.
+                # Then again and again, for what it, or another process, saved in the meantime.
+                self.scheduler.add_job(
+                    self.renew_secrets_job,
+                    "interval",
+                    minutes=STARTUP_JOB_DELAY_MINUTES,
+                    id="encryption_key",
+                    replace_existing=True,
+                    max_instances=1,
+                    coalesce=True,
+                )
+            elif os.getenv("ZELQORA_ENC_KEY_PREVIOUS", "").strip():
+                logger.warning("ZELQORA_ENC_KEY_PREVIOUS is the same key as ZELQORA_ENC_KEY: there is nothing to replace")
             self.scheduler.start()
             self.is_running = True
             logger.info(f"Started ClusterPollerService with fast liveness interval: {self.poll_interval}s")
@@ -222,6 +238,28 @@ class ClusterPollerService:
             return 0
         finally:
             await run_in_threadpool(self.anchor_lock.release)
+
+    @staticmethod
+    def _renew_secrets_sync() -> dict:
+        db = SessionLocal()
+        try:
+            return renew_stored_secrets(db)
+        finally:
+            db.close()
+
+    async def renew_secrets_job(self) -> dict:
+        """Encrypts the stored secrets again while ZELQORA_ENC_KEY is being replaced (one worker at a time)."""
+        acquired = await run_in_threadpool(self.key_lock.try_acquire)
+        if not acquired:
+            return {}
+        try:
+            return await run_in_threadpool(self._renew_secrets_sync)
+        except Exception as exc:
+            logger.error("Error in renew_secrets_job: %s", exc)
+            metrics_registry.inc_error("encryption_key")
+            return {}
+        finally:
+            await run_in_threadpool(self.key_lock.release)
 
     async def audit_export_job(self) -> dict:
         """Sends new audit entries to each organization's security tools (one worker at a time)."""

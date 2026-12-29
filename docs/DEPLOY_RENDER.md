@@ -30,10 +30,19 @@ To connect a cluster, use **Connect Cluster** in ZELQORA. The commands it shows 
 
 ## Keep these safe
 
-- `ZELQORA_ENC_KEY` decrypts what the database holds encrypted, such as alert addresses and AI keys. If it is lost or changed, those have to be entered again.
+- `ZELQORA_ENC_KEY` decrypts what the database holds encrypted, such as alert addresses and AI keys. If it is lost, those have to be entered again. To replace it, see below.
 - `ACTION_SIGNING_PRIVATE_KEY` signs the fixes sent to agents. If it changes, every agent needs the new public key before it accepts another fix.
 
 Render keeps both when it deploys again. Deleting the service deletes them.
+
+### Replace the encryption key
+
+1. On the service's **Environment** page, copy the value of `ZELQORA_ENC_KEY`. Add `ZELQORA_ENC_KEY_PREVIOUS` with that value.
+2. Give `ZELQORA_ENC_KEY` a new value: at least 32 random characters, for example from a password manager. Keep a copy of both keys there until the end. Save both changes together with **Save and deploy**.
+3. Open the **Organization** page after about ten minutes. **Encryption key** says whether the previous key can go (you see it if your address is in `OPERATOR_EMAILS`).
+4. When it can, delete `ZELQORA_ENC_KEY_PREVIOUS` on the **Environment** page, and choose **Save and deploy** again.
+
+More about it is in the README, under [Replacing the encryption key](../README.md#replacing-the-encryption-key).
 
 ## Email
 

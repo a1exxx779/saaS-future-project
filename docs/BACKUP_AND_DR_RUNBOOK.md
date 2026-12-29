@@ -65,7 +65,8 @@ To recover the PostgreSQL cluster to a specific UTC timestamp prior to an incide
    docker compose exec postgres psql -U postgres -d k8s_pulse -c "SELECT pg_is_in_recovery();"
    # Expected output: f (promoted to primary)
    ```
-5. **Run Alembic migrations & restart the ZELQORA API**:
+5. **Check the encryption key.** A backup's secrets can be read only with the `ZELQORA_ENC_KEY` in use when it was made. If the key was replaced since, set that older key as `ZELQORA_ENC_KEY_PREVIOUS` before the next step ([how](../README.md#replacing-the-encryption-key)). Keep each replaced key as long as you keep backups made with it, apart from the backups.
+6. **Run Alembic migrations & restart the ZELQORA API**:
    ```bash
    docker compose start backend
    curl -fsS http://127.0.0.1:8000/readyz

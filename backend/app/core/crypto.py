@@ -1,4 +1,8 @@
-"""Cryptographic utilities for encrypting sensitive cluster secrets and API keys at rest."""
+"""Cryptographic utilities for encrypting sensitive cluster secrets and API keys at rest.
+
+Secrets are encrypted with ZELQORA_ENC_KEY. To replace that key, the one before it goes in ZELQORA_ENC_KEY_PREVIOUS:
+secrets are then read with either, written with the new one, and app.services.encryption_key encrypts the stored ones
+again."""
 
 import base64
 import hashlib
@@ -37,18 +41,47 @@ def _validate_prod_enc_config() -> None:
 _validate_prod_enc_config()
 
 
-def _derive_fernet_key() -> bytes:
+def current_key() -> str:
     _validate_prod_enc_config()
-    raw_key = os.getenv("ZELQORA_ENC_KEY") or _DEV_FALLBACK_ENC_KEY
+    return os.getenv("ZELQORA_ENC_KEY") or _DEV_FALLBACK_ENC_KEY
 
+
+def previous_keys() -> list[str]:
+    """The key that ZELQORA_ENC_KEY replaced, as set in ZELQORA_ENC_KEY_PREVIOUS; also without the spaces or the line
+    end that pasting can add. Empty when no key is being replaced. A weak one is accepted: that may be why it goes."""
+    raw = os.getenv("ZELQORA_ENC_KEY_PREVIOUS", "")
+    return [key for key in dict.fromkeys((raw, raw.strip())) if key.strip() and key != current_key()]
+
+
+def _fernet(raw_key: str) -> Fernet:
     # Hash to 32 bytes and base64-encode to standard url-safe Fernet key format
     digest = hashlib.sha256(raw_key.encode("utf-8")).digest()
-    return base64.urlsafe_b64encode(digest)
+    return Fernet(base64.urlsafe_b64encode(digest))
 
 
-def get_fernet_instance() -> Fernet:
-    key = _derive_fernet_key()
-    return Fernet(key)
+def _encrypt(plain_text: str) -> str:
+    return f"{ENC_PREFIX}{_fernet(current_key()).encrypt(plain_text.encode('utf-8')).decode('utf-8')}"
+
+
+def _decrypt(cipher_text: str, raw_key: str) -> Optional[str]:
+    """None when the secret wasn't encrypted with this key."""
+    raw_token = cipher_text.removeprefix(ENC_PREFIX).removeprefix("enc:")  # some have no version
+    try:
+        return _fernet(raw_key).decrypt(raw_token.encode("utf-8")).decode("utf-8")
+    except InvalidToken:
+        return None
+
+
+def renew_secret(cipher_text: str) -> tuple[str, str]:
+    """What to store for an encrypted secret, and why: `current` (it uses the current key: the same), `renewed` (the
+    previous key read it: encrypted with the current one) or `unreadable` (neither key reads it: the same)."""
+    if _decrypt(cipher_text, current_key()) is not None:
+        return "current", cipher_text
+    for key in previous_keys():
+        plain_text = _decrypt(cipher_text, key)
+        if plain_text is not None:
+            return "renewed", _encrypt(plain_text)
+    return "unreadable", cipher_text
 
 
 def encrypt_secret(plain_text: Optional[str]) -> Optional[str]:
@@ -67,9 +100,7 @@ def encrypt_secret(plain_text: Optional[str]) -> Optional[str]:
         return plain_text
 
     try:
-        f = get_fernet_instance()
-        encrypted_bytes = f.encrypt(plain_text.encode("utf-8"))
-        return f"{ENC_PREFIX}{encrypted_bytes.decode('utf-8')}"
+        return _encrypt(plain_text)
     except Exception as e:
         logger.error(f"Failed to encrypt secret: {e}")
         raise RuntimeError("Failed to encrypt sensitive secret.") from e
@@ -86,17 +117,11 @@ def decrypt_secret(cipher_text: Optional[str]) -> Optional[str]:
     if not (cipher_text.startswith(ENC_PREFIX) or cipher_text.startswith("enc:")):
         return cipher_text
 
-    # Extract cipher payload
-    if cipher_text.startswith(ENC_PREFIX):
-        raw_token = cipher_text[len(ENC_PREFIX):]
-    else:
-        raw_token = cipher_text[4:]  # fallback for 'enc:'
-
     try:
-        f = get_fernet_instance()
-        decrypted_bytes = f.decrypt(raw_token.encode("utf-8"))
-        return decrypted_bytes.decode("utf-8")
-    except InvalidToken:
+        for key in (current_key(), *previous_keys()):
+            plain_text = _decrypt(cipher_text, key)
+            if plain_text is not None:
+                return plain_text
         logger.error("Failed to decrypt secret: invalid token or encryption key mismatch.")
         return None
     except Exception as e:

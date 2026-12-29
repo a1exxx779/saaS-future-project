@@ -8,7 +8,8 @@ that head.
 
 Signing key: `AUDIT_ANCHOR_KEY`, or a key derived from `ZELQORA_ENC_KEY` when that is not set. Set a
 separate `AUDIT_ANCHOR_KEY` that the app database never sees, so that someone who can rewrite the
-database cannot also forge anchors.
+database cannot also forge anchors. While `ZELQORA_ENC_KEY` is being replaced, anchors signed with the previous one can
+still be checked; stored checkpoints are not taken from it (the whole chain is checked instead).
 
 Checkpoints (v4 item 17, part B): each org's latest valid anchor is also kept in `audit_chain_checkpoints`, and
 `verify_audit_chain` checks only what changed since it instead of re-hashing the whole log. It proves the checkpoint's
@@ -36,6 +37,7 @@ from sqlalchemy import distinct
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.crypto import current_key, previous_keys
 from app.core.time_utils import format_utc_iso, parse_utc_datetime, utc_now
 from app.db.models import AuditChainCheckpointDB, AuditLogDB
 from app.services.audit import (
@@ -64,15 +66,21 @@ _SIGNED_FIELDS = (
 )
 
 
+def _derived_key(enc_key: str) -> bytes:
+    return hmac.new(enc_key.encode("utf-8"), b"zelqora-audit-anchor-v1", hashlib.sha256).digest()
+
+
 def _anchor_key() -> bytes:
     explicit = os.getenv("AUDIT_ANCHOR_KEY", "").strip()
-    if explicit:
-        return explicit.encode("utf-8")
-    from app.core.crypto import _DEV_FALLBACK_ENC_KEY, _validate_prod_enc_config
+    return explicit.encode("utf-8") if explicit else _derived_key(current_key())
 
-    _validate_prod_enc_config()
-    base = os.getenv("ZELQORA_ENC_KEY") or _DEV_FALLBACK_ENC_KEY
-    return hmac.new(base.encode("utf-8"), b"zelqora-audit-anchor-v1", hashlib.sha256).digest()
+
+def _known_anchor_keys() -> list[bytes]:
+    """The keys an anchor from outside may be signed with: the current one and, while the encryption key it comes from is
+    being replaced, the previous one. With an AUDIT_ANCHOR_KEY, only that: no encryption key may vouch for an anchor."""
+    if os.getenv("AUDIT_ANCHOR_KEY", "").strip():
+        return [_anchor_key()]
+    return [_anchor_key(), *(_derived_key(key) for key in previous_keys())]
 
 
 def _key_id(key: bytes) -> str:
@@ -331,8 +339,8 @@ def verify_audit_anchor(db: Session, org_id: str, anchor: dict[str, Any]) -> dic
     if anchor.get("org_id") != target_org:
         return _result(target_org, False, "ORG_MISMATCH", "Anchor belongs to a different organization.")
 
-    key = _anchor_key()
-    if anchor.get("key_id") != _key_id(key):
+    key = next((k for k in _known_anchor_keys() if _key_id(k) == anchor.get("key_id")), None)
+    if key is None:
         return _result(
             target_org, False, "UNKNOWN_SIGNING_KEY", "Anchor was signed with a different key (rotated or forged)."
         )

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import CopyValue from '../components/CopyValue';
+import EncryptionKeyCard, { ENCRYPTION_KEY } from '../components/EncryptionKeyCard';
+import type { EncryptionKeyStatus } from '../components/EncryptionKeyCard';
 import InvitationsCard from '../components/InvitationsCard';
 import type { Invite } from '../components/InvitationsCard';
 import MembersCard from '../components/MembersCard';
@@ -40,13 +42,14 @@ export default function OrgAdminPage({ user = null, triggerToast, onImported, on
   const security = useAnswer<{ require_mfa?: boolean }>(ask('/api/v1/org/security'));
   const runsServer = isAdmin && user?.can_invite_organizations === true;
   const customers = useAnswer<{ invites?: OrganizationInvite[] }>(runsServer ? NEW_CUSTOMERS : null);
+  const encryptionKey = useAnswer<EncryptionKeyStatus>(runsServer ? ENCRYPTION_KEY : null);
   const notify = useCallback<TriggerToast>((message, kind) => triggerToast?.(message, kind), [triggerToast]);
 
   // Not the forms further down: what is typed there and not saved yet would be lost.
   const [refreshing, setRefreshing] = useState(false);
   const refresh = async () => {
     setRefreshing(true);
-    await Promise.all([plan, members, invites, security, ...(runsServer ? [customers] : [])].map((answer) => answer.reload()));
+    await Promise.all([plan, members, invites, security, ...(runsServer ? [customers, encryptionKey] : [])].map((answer) => answer.reload()));
     setRefreshing(false);
   };
 
@@ -83,6 +86,7 @@ export default function OrgAdminPage({ user = null, triggerToast, onImported, on
       <MembersCard userId={user?.id} members={members} onPlaces={plan.reload} security={security} triggerToast={triggerToast} />
       <div id="invite"><InvitationsCard invites={invites} onPlaces={plan.reload} emailRef={inviteEmail} triggerToast={triggerToast} /></div>
       {runsServer && <NewCustomersCard invites={customers} triggerToast={triggerToast} />}
+      {runsServer && <EncryptionKeyCard status={encryptionKey} />}
       <OidcSettingsCard orgId={orgId} triggerToast={triggerToast} />
       <SamlSettingsCard orgId={orgId} notify={notify} />
       <ScimSettingsCard notify={notify} />
