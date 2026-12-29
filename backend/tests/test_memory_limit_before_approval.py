@@ -6,6 +6,7 @@ works out the same new limit as the agent does when the fix runs. Before, the ap
 
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import datetime, timezone
 from types import SimpleNamespace
@@ -15,11 +16,12 @@ from fastapi.testclient import TestClient
 
 import app.agent.push_agent as agent
 from app.db.database import SessionLocal
-from app.db.models import ClusterDB, RunbookDB
+from app.db.models import ClusterDB, RemediationActionDB, RunbookDB
 from app.main import app
 from app.services import remediation_policy
 from app.services.fix_planner import OOM_KILLED, plan_fix
 from app.services.remediation_policy import upsert_cluster_policy
+from app.services.remediation_preview import build_preview, build_rollback_plan
 from app.services.self_healing import compute_scaled_memory_limit, execute_self_healing
 from tests.agent_fakes import FakeCluster, container_status
 from tests.db_cleanup import purge_clusters
@@ -27,6 +29,7 @@ from tests.db_cleanup import purge_clusters
 client = TestClient(app)
 NS = "shop"
 OOM = container_status("web", restarts=3, waiting="CrashLoopBackOff", last_reason="OOMKilled")
+UNDO = "Put the old memory limit{} back by rolling {} back to the revision before the fix."
 
 
 def agent_now():
@@ -199,6 +202,7 @@ def test_the_approver_sees_the_limit_that_is_then_set(scan, cluster, monkeypatch
     assert fix["proposed_command"] == "kubectl set resources deployment/web -n shop -c web --limits=memory=288Mi"
     assert fix["target_memory_limit"] == "288Mi" and "to 288Mi" in fix["preview"]["change"]
     assert cluster.issue()["fix_plan"]["target_size"] == "288Mi"
+    assert fix["rollback_plan"]["undo"] == UNDO.format(" (32Mi)", "web")
 
     assert client.post(f"/api/v1/remediations/{fix['action_id']}/approve").status_code == 200
     [task] = cluster.push(scan(_pod()))["pending_actions"]
@@ -234,6 +238,31 @@ def test_a_fix_somebody_starts_says_it_too(cluster, monkeypatch, report, command
     [fix] = cluster.waiting()
     assert fix["proposed_command"] == f"kubectl set resources {command}"
     assert fix["target_memory_limit"] == ("288Mi" if report else None)
+    assert fix["rollback_plan"]["undo"] == UNDO.format(" (32Mi)" if report else "", "web")
+
+
+@pytest.mark.parametrize("dry_run", [None, {"state": "PASSED", "workload": "deployment/web", "container": "web", "memory_limit": "288Mi"}], ids=["no dry run", "dry run passed"])
+@pytest.mark.parametrize("issues, named", [
+    ([{"memory_limit_mb": 32.0}], " (32Mi)"),
+    ([{"memory_limit_mb": 1000.7}], " (1001Mi)"),
+    ([{"memory_limit_mb": 64.0, "pod_name": "web-7b89f5d69-other"}, {"memory_limit_mb": 32.0}], " (32Mi)"),
+    ([{"memory_limit_mb": 64.0, "namespace": "billing"}, {"memory_limit_mb": 32.0}], " (32Mi)"),
+    ([{"memory_limit_mb": 0}], ""),
+    ([{"memory_limit_mb": "a lot"}], ""),
+    ([{}], ""),
+    ([], ""),
+    ("nonsense", ""),
+    (["nonsense"], ""),
+])
+def test_the_undo_names_the_old_limit_and_never_the_new_one(issues, named, dry_run):
+    reported = [_issue(**i) if isinstance(i, dict) else i for i in issues] if isinstance(issues, list) else issues
+    running = [{"name": "web", "namespace": NS, "replicas": 1, "ready_replicas": 0, "revision": "1"}]
+    report = ClusterDB(id="c", name="c", org_id="o", raw_telemetry_json=json.dumps({"deployments": running, "issues": reported}))
+    act = RemediationActionDB(id="a", cluster_id="c", org_id="o", action_type="scale_memory", pod_name="web-7b89f5d69-x92kl", namespace=NS,
+                              status="PENDING_APPROVAL", target_memory_limit="288Mi")
+    plan = build_rollback_plan(act, build_preview(act, report), dry_run)
+    assert plan["undo"] == UNDO.format(named, "deployment/web")
+    assert plan["undo_commands"] == ["kubectl rollout undo deployment/web -n shop --to-revision=1"]
 
 
 def test_numbers_that_arent_any_do_no_harm(cluster):
