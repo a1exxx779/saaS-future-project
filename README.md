@@ -23,7 +23,7 @@ Incident detected → ZELQORA
 ## Key Features
 
 - **Fleet Health "Traffic Light" Intelligence**: Instant visual status (Healthy / Warning / Critical) across all registered Kubernetes clusters.
-- **GitOps Drift**: Compares running images and numbers of copies with the manifests in a connected GitHub repository, and shows the state of Argo CD and Flux.
+- **GitOps Drift**: Compares running images and numbers of copies with the manifests in a connected Git repository (any host; Kustomize overlays with their bases, simple Helm templates, plain YAML), and shows the state of Argo CD and Flux.
 - **Executive Fleet Reports**: Measured incident-free time (pod incidents, not an SLA), MTTR from recorded resolve times, remediation results, and idle-cost estimates.
 - **Pod Crash Loop Inspector**: Auto-detects `CrashLoopBackOff`, `OOMKilled`, `ImagePullBackOff`, and `Error` states with exact container exit codes and error logs.
 - **Node Status Tracker**: Real-time detection of `NotReady` nodes, kubelet versions, and CPU/RAM capacities.

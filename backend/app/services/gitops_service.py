@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import base64
 import json
 import logging
-import os
 import re
 import shlex
 from typing import Any, Callable, Optional
-from urllib.parse import unquote, urlparse
+from urllib.parse import urlsplit
 
 import httpx
 from fastapi import HTTPException
@@ -31,17 +29,20 @@ from app.db.models import (
     sync_persisted_setting,
 )
 from app.services.audit import record_audit_event
+from app.services.git_manifests import is_manifest_file_url, read_manifests
+from app.services.git_repository import (
+    discover_remote_branches,
+    is_branch_name,
+    is_other_hosts_token,
+    open_repository,
+    web_address,
+)
 from app.services.gitops_controllers_service import (
-    _extract_bounded_yaml_text,
-    _extract_workload_from_doc,
-    bounded_sync_http_get,
     fetch_live_argocd_applications,
     fetch_live_flux_resources,
     get_org_gitops_controllers_raw,
-    render_helm_workloads_from_base,
-    render_kustomize_workloads_from_base,
-    safe_load_all_manifest_yaml,
 )
+from app.services.kustomize_render import split_image
 from app.services.organizations import require_org_id
 from app.services.secret_masking import mask_text
 
@@ -124,97 +125,24 @@ def validate_gitops_repo_url(
     repo_url: str,
     validator_fn: Callable[..., str] = validate_outbound_url,
 ) -> str:
-    """Validate that a GitOps repository URL is a safe public HTTP(S) endpoint."""
+    """Validate that a GitOps repository URL is a safe public HTTP(S) endpoint. The address is shown to everybody in the
+    organization, so it never holds a password."""
     clean = (repo_url or "").strip()
     if not clean:
         raise ValueError("Repository URL is required.")
-    candidate = clean if "://" in clean else f"https://{clean}"
-    validator_fn(candidate, allow_local_ollama=False)
+    if _SSH_ADDRESS.match(clean):
+        raise ValueError("That is an SSH address. Use the repository's address that starts with https://.")
+    parts = urlsplit(web_address(clean))
+    if parts.password:
+        raise ValueError("Leave the password or token out of the address, and enter it as the access token.")
+    if parts.username:  # Azure DevOps puts the organization there
+        clean = clean.replace(f"{parts.username}@", "", 1)
+    validator_fn(web_address(clean), allow_local_ollama=False)
     return clean
 
 
-def discover_remote_branches(
-    repo_url: str,
-    auth_token: Optional[str] = None,
-    validator_fn: Callable[..., str] = validate_outbound_url,
-) -> list[str]:
-    """The repository's branches, read with git ls-remote. Empty when they can't be read."""
-    repo = repo_url.strip() if repo_url else ""
-    if not repo:
-        return []
-
-    clean_url = repo
-    if "://" not in clean_url and not clean_url.startswith("git@"):
-        clean_url = f"https://{clean_url}"
-
-    try:
-        validator_fn(clean_url, allow_local_ollama=False)
-    except ValueError:
-        return []
-
-    parsed_url = urlparse(clean_url)
-    git_env = os.environ.copy()
-    git_env["GIT_TERMINAL_PROMPT"] = "0"
-    if (
-        auth_token
-        and auth_token.strip()
-        and parsed_url.scheme == "https"
-        and (parsed_url.hostname or "").lower() == "github.com"
-        and not parsed_url.username
-    ):
-        basic_creds = base64.b64encode(f"x-access-token:{auth_token.strip()}".encode("utf-8")).decode("ascii")
-        git_env["GIT_CONFIG_COUNT"] = "1"
-        git_env["GIT_CONFIG_KEY_0"] = "http.https://github.com/.extraheader"
-        git_env["GIT_CONFIG_VALUE_0"] = f"Authorization: Basic {basic_creds}"
-
-    discovered_branches = []
-    try:
-        import subprocess
-
-        res = subprocess.run(
-            [
-                "git",
-                "-c",
-                "http.followRedirects=false",
-                "-c",
-                "protocol.allow=never",
-                "-c",
-                "protocol.https.allow=always",
-                "ls-remote",
-                "--heads",
-                "--",
-                clean_url,
-            ],
-            capture_output=True,
-            text=True,
-            timeout=4,
-            env=git_env,
-        )
-        if res.returncode == 0 and res.stdout.strip():
-            for line in res.stdout.strip().splitlines():
-                parts = line.split("\t")
-                if len(parts) == 2 and parts[1].startswith("refs/heads/"):
-                    b_name = parts[1].replace("refs/heads/", "").strip()
-                    if b_name and b_name not in discovered_branches:
-                        discovered_branches.append(b_name)
-        elif res.returncode != 0:
-            reason = (mask_text(res.stderr) or "").strip().splitlines()[:1]
-            logger.warning("Git couldn't list the branches of a repository (exit status %s): %s", res.returncode, *(reason or [""]))
-    except Exception as exc:
-        logger.warning("Remote Git branch discovery failed (%s)", type(exc).__name__)
-
-    return discovered_branches
-
-
-def _is_manifest_file_url(repo_url: str) -> bool:
-    """Whether the address is one YAML file rather than a repository, so it has no branches to list."""
-    parsed = urlparse(repo_url if "://" in repo_url else f"https://{repo_url}")
-    return (parsed.hostname or "").lower() == "raw.githubusercontent.com" or parsed.path.lower().endswith((".yaml", ".yml"))
-
-
 _REPO_ADDRESS = re.compile(r"[a-z][a-z0-9+.-]*://|git@|(?:www\.)?(?:github|gitlab|bitbucket)\.(?:com|org)/", re.IGNORECASE)
-# What git doesn't allow in a branch name (git check-ref-format).
-_NOT_IN_A_BRANCH_NAME = re.compile(r"[\x00-\x20\x7f~^:?*\[\\]|\.\.|//|@\{|^[-/]|[/.]$|(?:^|/)\.|\.lock(?:/|$)|^(?:@|HEAD)$")
+_SSH_ADDRESS = re.compile(r"ssh://|(?![a-z][a-z0-9+.-]*://)[^/@]+@[^/:]+:(?!\d+/)", re.IGNORECASE)
 
 
 def _checked_branch(cfg: dict[str, Any], branch: str, validator_fn: Callable[..., str], *, just_read: bool) -> str:
@@ -225,10 +153,10 @@ def _checked_branch(cfg: dict[str, Any], branch: str, validator_fn: Callable[...
             status_code=400,
             detail="That is a repository's address, not a branch. To compare with it, use Change repository.",
         )
-    if not name or len(name) > 255 or _NOT_IN_A_BRANCH_NAME.search(name):
+    if not is_branch_name(name):
         raise HTTPException(status_code=400, detail="That isn't a valid Git branch name.")
     repo = str(cfg.get("repo_url") or "").strip()
-    if not repo or _is_manifest_file_url(repo):
+    if not repo or is_manifest_file_url(repo):
         return name
     if name not in (cfg.get("available_branches") or []) and not just_read:
         # It may be newer than the saved list.
@@ -258,14 +186,18 @@ def connect_gitops_repository_service(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    is_file = _is_manifest_file_url(repo)
+    is_file = is_manifest_file_url(repo)
     discovered_branches = [] if is_file else discover_remote_branches(repo, auth_token, validator_fn=validator_fn)
     if not discovered_branches and not is_file:
         raise HTTPException(
             status_code=400,
             detail=(
-                f"No branch could be read from '{repo}', so it wasn't connected. Check the address. A private GitHub "
-                "repository also needs an access token that can read it."
+                f"No branch could be read from '{repo}', so it wasn't connected. Check the address. "
+                + (
+                    "The access token is one of GitHub's, so it wasn't sent to this server."
+                    if is_other_hosts_token(repo, auth_token)
+                    else "A private repository also needs an access token that can read it."
+                )
             ),
         )
     default_branch = next((b for b in ("main", "master") if b in discovered_branches), (discovered_branches or ["main"])[0])
@@ -406,112 +338,11 @@ def update_gitops_configuration_service(
     return get_gitops_configuration_service(user.org_id, validator_fn=validator_fn)
 
 
-def _is_safe_git_ref_or_subpath(val: str) -> bool:
-    if not val:
-        return True
-    if "%" in val or ".." in val or ".." in unquote(val):
-        return False
-    return not ("://" in val or any(ch in val for ch in ("?", "#", "\\", "\r", "\n", "\x00")))
-
-
-def fetch_git_manifest_workloads(
-    repo_url: str,
-    branch: str,
-    manifest_path: str,
-    *,
-    http_get_fn: Callable[..., Any] = httpx.get,
-    auth_token: Optional[str] = None,
-    allow_env_token: bool = False,
-) -> tuple[dict[tuple[str, str], dict[str, Any]], Optional[str]]:
-    """The workloads declared in a GitHub repository or one YAML file, and how they were read: KUSTOMIZE_RENDERED,
-    HELM_RENDERED or LIVE_GIT_FETCH (plain YAML). Nothing and None when none could be read."""
-    clean_repo = (repo_url or "").strip().rstrip("/")
-    clean_branch = (branch or "main").strip().strip("/")
-    clean_path = (manifest_path or "").strip().lstrip("/")
-    if not clean_repo or "github.com/org/" in clean_repo:
-        return {}, None
-    if not _is_safe_git_ref_or_subpath(clean_branch) or not _is_safe_git_ref_or_subpath(clean_path):
-        return {}, None
-
-    if clean_repo.endswith(".git"):
-        clean_repo = clean_repo[:-4]
-
-    parsed_repo = urlparse(clean_repo if "://" in clean_repo else f"https://{clean_repo}")
-    repo_host = (parsed_repo.hostname or "").lower()
-    repo_path_trimmed = (parsed_repo.path or "").strip("/")
-
-    candidate_urls: list[str] = []
-    dir_base_url: Optional[str] = None
-    is_trusted_github_raw = False
-    if repo_host == "raw.githubusercontent.com" or clean_repo.endswith((".yaml", ".yml")):
-        candidate_urls.append(clean_repo if "://" in clean_repo else f"https://{clean_repo}")
-        is_trusted_github_raw = repo_host == "raw.githubusercontent.com"
-    elif repo_host == "github.com":
-        parts = [p for p in repo_path_trimmed.split("/") if p]
-        if len(parts) >= 2 and all(_is_safe_git_ref_or_subpath(p) for p in parts[:2]):
-            base = f"https://raw.githubusercontent.com/{parts[0]}/{parts[1]}/{clean_branch}"
-            is_trusted_github_raw = True
-            if clean_path.endswith((".yaml", ".yml")):
-                candidate_urls.append(f"{base}/{clean_path}")
-            elif clean_path:
-                dir_base_url = f"{base}/{clean_path}"
-                candidate_urls.append(f"{base}/{clean_path}/deployment.yaml")
-                candidate_urls.append(f"{base}/{clean_path}/manifests.yaml")
-            else:
-                dir_base_url = base
-                candidate_urls.append(f"{base}/deployment.yaml")
-
-    if not candidate_urls and not dir_base_url:
-        return {}, None
-
-    headers = {"User-Agent": "ZelqoraGitOpsSentinel/1.0"}
-    resolved_token = (auth_token or "").strip()
-    if not resolved_token and allow_env_token:
-        resolved_token = os.getenv("GITOPS_TOKEN", "").strip()
-    if resolved_token and is_trusted_github_raw:
-        headers["Authorization"] = f"Bearer {resolved_token}"
-
-    # 1. Rendered GitOps overlays: try Kustomize first, then Helm Chart/Values
-    if dir_base_url:
-        kust_workloads = render_kustomize_workloads_from_base(dir_base_url, headers, http_get_fn=http_get_fn)
-        if kust_workloads:
-            return kust_workloads, "KUSTOMIZE_RENDERED"
-        helm_workloads = render_helm_workloads_from_base(dir_base_url, headers, http_get_fn=http_get_fn)
-        if helm_workloads:
-            return helm_workloads, "HELM_RENDERED"
-
-    workloads: dict[tuple[str, str], dict[str, Any]] = {}
-    for raw_url in candidate_urls:
-        try:
-            resp = bounded_sync_http_get(
-                raw_url,
-                http_get_fn=http_get_fn,
-                headers=headers,
-                timeout=2.0,
-                follow_redirects=False,
-            )
-            if resp.status_code != 200:
-                continue
-            raw_manifest = _extract_bounded_yaml_text(resp)
-            if not raw_manifest.strip():
-                continue
-            for doc in safe_load_all_manifest_yaml(raw_manifest):
-                if not isinstance(doc, dict):
-                    continue
-                extracted = _extract_workload_from_doc(doc, render_engine="raw_yaml")
-                if extracted:
-                    workloads[extracted[0]] = extracted[1]
-            if workloads:
-                return workloads, "LIVE_GIT_FETCH"
-        except Exception:
-            continue
-    return {}, None
-
-
 # What `git_status` says about the comparison.
 GIT_NOT_CONNECTED = "NOT_CONNECTED"  # no repository is connected: nothing was compared
 GIT_NOT_READ = "NOT_READ"  # connected, but no manifest could be read from it: nothing was compared
 GIT_READ = "READ"
+MAX_UNREAD_SHOWN = 10
 
 
 def _whole_number(value: Any) -> Optional[int]:
@@ -526,19 +357,19 @@ _POD_SUFFIX = {"Deployment": r"-[a-z0-9]{1,10}-[a-z0-9]{5}", "StatefulSet": r"-[
 
 
 def _live_workload(telemetry: dict[str, Any], ns: str, name: str, kind: str) -> Optional[dict[str, Any]]:
-    """The image a workload runs and, for a Deployment, the number of copies asked for. None when it isn't running.
+    """The image a workload runs and the number of copies asked for. None when it isn't running.
 
-    Deployments come from the agent's own list. Other workloads are only known by their pods, which tell the image but not
-    the number of copies: a pod's "1/1" counts its containers."""
-    deployment = None
-    if kind == "Deployment":
-        deployment = next(
-            (
-                d for d in telemetry.get("deployments") or []
-                if isinstance(d, dict) and d.get("name") == name and (d.get("namespace") or "default") == ns
-            ),
-            None,
-        )
+    They come from the agent's own lists. An agent before 1.22.0 names StatefulSets and DaemonSets without them: those are
+    known by their pods, which tell the image but not the number of copies (a pod's "1/1" counts its containers)."""
+    listed = telemetry.get("deployments") if kind == "Deployment" else telemetry.get("workload_revisions")
+    reported = next(
+        (
+            w for w in listed or []
+            if isinstance(w, dict) and w.get("name") == name and (w.get("namespace") or "default") == ns
+            and (w.get("kind") or "Deployment") == kind
+        ),
+        None,
+    )
     pod_name = re.compile(re.escape(name) + _POD_SUFFIX.get(kind, ""))
     pod = next(
         (
@@ -548,11 +379,11 @@ def _live_workload(telemetry: dict[str, Any], ns: str, name: str, kind: str) -> 
         ),
         None,
     )
-    if deployment is None and pod is None:
+    if reported is None and pod is None:
         return None
     return {
-        "image": str((deployment or {}).get("image") or (pod or {}).get("image") or "").strip(),
-        "replicas": _whole_number((deployment or {}).get("replicas")),
+        "image": str((reported or {}).get("image") or (pod or {}).get("image") or "").strip(),
+        "replicas": _whole_number((reported or {}).get("replicas")),
     }
 
 
@@ -576,9 +407,14 @@ def _workload_drifts(
         "status": "Drift Detected",
     }
     drifts = []
-    git_image, live_image = str(declared.get("image") or "").strip(), live["image"]
+    live_image = live["image"]
+    # The agent reports one container's image. The same one in Git needn't come first there: a patch or a sidecar moves it.
+    containers = declared.get("containers") or [("", "")]
+    container, git_image = next(
+        (c for c in containers if split_image(c[1])[0] == split_image(live_image)[0]), containers[0]
+    )
     if git_image and live_image and live_image != git_image:
-        container = str(declared.get("container") or "*")
+        container = container or "*"
         drifts.append(
             {
                 **common,
@@ -642,14 +478,19 @@ def detect_gitops_drift_service(
     active_path = (manifest_path or cfg["manifest_path"]).strip()
     is_configured_repo = active_repo.rstrip("/") == configured_repo
     org_token = (decrypt_secret(str(cfg.get("auth_token_enc") or "")) or "") if is_configured_repo else ""
-    git_workloads, git_manifest_source = fetch_git_manifest_workloads(
+    # A slow Git server can take many seconds: meanwhile the database connection is free for other requests.
+    db.rollback()
+    manifests = read_manifests(
         active_repo,
         active_branch,
         active_path,
         http_get_fn=http_get_fn,
         auth_token=org_token,
         allow_env_token=is_configured_repo and (user.org_id == "org-default"),
+        validator_fn=validator_fn,
+        open_repository_fn=open_repository,
     )
+    git_workloads = manifests.workloads
 
     drifts: list[dict[str, Any]] = []
     compared = drifted = 0
@@ -683,7 +524,11 @@ def detect_gitops_drift_service(
     return {
         "gitops_engine": "ArgoCD / Flux CD Compatible",
         "git_status": GIT_READ if git_workloads else (GIT_NOT_READ if active_repo else GIT_NOT_CONNECTED),
-        "git_manifest_source": git_manifest_source,
+        "git_manifest_source": manifests.source,
+        # Why nothing could be read, and what was left out of a comparison: both in words for the page.
+        "git_problem": manifests.problem if active_repo else None,
+        "git_unread": manifests.unread[:MAX_UNREAD_SHOWN],
+        "git_unread_count": len(manifests.unread),
         "git_repo_url": active_repo,
         "target_branch": active_branch,
         "available_branches": branches,

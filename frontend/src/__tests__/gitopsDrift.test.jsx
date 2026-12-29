@@ -25,6 +25,9 @@ describe('driftSummary', () => {
     expect(driftSummary(READ)).toMatchObject({ tone: 'different', title: '1 workload differs from Git' });
     expect(driftSummary({ ...READ, total_workloads_audited: 0 })).toMatchObject({ tone: 'unknown', title: 'Nothing to compare' });
     expect(driftSummary({ ...READ, git_status: 'NOT_READ' }).tone).toBe('unknown');
+    expect(driftSummary({ ...READ, git_status: 'NOT_READ', git_problem: 'There is no folder "k8s".' }).detail).toBe('There is no folder "k8s". Nothing was compared.');
+    expect(driftSummary({ ...READ, drifted_workloads_count: 0, git_unread_count: 1 })).toMatchObject({ tone: 'unknown', title: 'No differences in what could be read' });
+    expect(driftSummary({ ...READ, git_unread_count: 1 }).tone).toBe('different');
     expect(driftSummary({ git_status: 'NOT_CONNECTED' }).tone).toBe('unknown');
     expect(driftSummary(null).tone).toBe('unknown');
   });
@@ -103,9 +106,9 @@ describe('DriftList', () => {
 });
 
 describe('RepositoryForm', () => {
-  const show = () => {
+  const show = (folder = 'k8s') => {
     const onConnected = vi.fn();
-    render(<RepositoryForm repoUrl="" manifestPath="k8s" onConnected={onConnected} onCancel={vi.fn()} />);
+    render(<RepositoryForm repoUrl="" manifestPath={folder} onConnected={onConnected} onCancel={vi.fn()} />);
     fireEvent.change(screen.getByLabelText('Repository address'), { target: { value: ' https://github.com/acme/fleet ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
     return onConnected;
@@ -122,6 +125,13 @@ describe('RepositoryForm', () => {
     ]);
   });
 
+  it('saves an empty folder too: the top one', async () => {
+    apiFetch.mockImplementation(() => answer({ ok: true }));
+    const onConnected = show('');
+    await waitFor(() => expect(onConnected).toHaveBeenCalled());
+    expect(JSON.parse(apiFetch.mock.calls[1][1].body)).toEqual({ manifest_path: '' });
+  });
+
   it('says why a repository was refused', async () => {
     apiFetch.mockImplementation(() => answer({ detail: 'The repository was not found.' }, false));
     const onConnected = show();
@@ -132,6 +142,6 @@ describe('RepositoryForm', () => {
   it('says when the repository was connected but its folder was not saved', async () => {
     apiFetch.mockImplementation((url) => (url.endsWith('/connect') ? answer({ ok: true }) : answer({ detail: 'Not a folder.' }, false)));
     const onConnected = show();
-    await waitFor(() => expect(onConnected).toHaveBeenCalledWith('main', expect.any(String), expect.stringMatching(/path wasn’t saved: Not a folder\./)));
+    await waitFor(() => expect(onConnected).toHaveBeenCalledWith('main', expect.any(String), expect.stringMatching(/folder wasn’t saved: Not a folder\./)));
   });
 });

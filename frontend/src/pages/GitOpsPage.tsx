@@ -83,7 +83,7 @@ export default function GitOpsPage({ clusters, setSelectedCluster, user = null, 
         if (!data) return;
         if (data.target_branch) setActiveBranch(data.target_branch);
         if (data.repo_url) setRepoUrl(data.repo_url);
-        if (data.manifest_path) setManifestPath(data.manifest_path);
+        if (typeof data.manifest_path === 'string') setManifestPath(data.manifest_path); // empty: the top folder
         if (data.available_branches) setAvailableBranches(data.available_branches);
       })
       .catch(() => {}); // the comparison below has the same settings, or says that it couldn't be loaded
@@ -166,6 +166,8 @@ export default function GitOpsPage({ clusters, setSelectedCluster, user = null, 
   const applications = argo?.applications || [];
   const resources = flux?.resources || [];
   const drifts = driftMeta?.drifts || [];
+  const unread = driftMeta?.git_unread || [];
+  const unreadCount = driftMeta?.git_unread_count || unread.length;
   const summary = driftSummary(driftMeta);
   const tiles = [
     { title: 'Manifests in Git', value: manifestSource(driftMeta), known: driftMeta !== null },
@@ -207,7 +209,7 @@ export default function GitOpsPage({ clusters, setSelectedCluster, user = null, 
         </div>
 
         {isAdmin && showRepoForm && (
-          <RepositoryForm repoUrl={repoUrl} manifestPath={manifestPath} onConnected={handleConnected} onCancel={() => setShowRepoForm(false)} />
+          <RepositoryForm repoUrl={repoUrl} manifestPath={repoUrl ? manifestPath : ''} onConnected={handleConnected} onCancel={() => setShowRepoForm(false)} />
         )}
         {isAdmin && showControllers && <ControllerForm onSaved={() => loadLiveControllers(activeBranch)} />}
 
@@ -236,7 +238,7 @@ export default function GitOpsPage({ clusters, setSelectedCluster, user = null, 
                 aria-label="GitOps manifest path"
                 value={manifestPath}
                 onChange={(e) => setManifestPath(e.target.value)}
-                placeholder="k8s/overlays/production"
+                placeholder="The top folder"
                 readOnly={!isAdmin}
               />
               {isAdmin && (
@@ -256,6 +258,15 @@ export default function GitOpsPage({ clusters, setSelectedCluster, user = null, 
           <div className={`zq-gitops-title zq-gitops-title--${loadingLive ? 'unknown' : summary.tone}`}>{loadingLive ? 'Comparing with Git…' : summary.title}</div>
           {!loadingLive && <p className="zq-gitops-detail">{summary.detail}</p>}
         </div>
+        {!loadingLive && unread.length > 0 && (
+          <details className="zq-method zq-gitops-unread">
+            <summary>{count(unreadCount, 'part of the repository', 'parts of the repository')} couldn’t be read</summary>
+            <ul>
+              {unread.map((part) => <li key={part}>{part}</li>)}
+              {unreadCount > unread.length && <li>and {unreadCount - unread.length} more</li>}
+            </ul>
+          </details>
+        )}
 
         <div className="zq-tiles zq-tiles--wide zq-tiles--last">
           {tiles.map(({ title, value, known, note }) => (

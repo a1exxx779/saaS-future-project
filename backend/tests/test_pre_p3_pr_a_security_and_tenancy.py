@@ -42,11 +42,13 @@ from app.services.ai_learning import (
     get_or_learn_diagnosis,
     lookup_learned_confidence,
 )
-from app.services.gitops_controllers_service import safe_load_manifest_yaml
-from app.services.gitops_service import discover_remote_branches, fetch_git_manifest_workloads
+from app.services.git_manifests import read_manifests
+from app.services.git_repository import discover_remote_branches
+from app.services.manifest_yaml import load_document
 from app.services.metrics_trend import purge_expired_metrics
 from app.services.remediation_policy import evaluate_and_queue_remediation
 from tests.db_cleanup import ensure_orgs
+from tests.git_fakes import repository
 
 
 def _make_rsa_jwk(kid: str = "kid-pr-a"):
@@ -242,7 +244,7 @@ def test_c5b_gitops_drift_blocks_viewer_repo_override_token_leak_and_git_redirec
     )
 
     # Arbitrary YAML host must NEVER receive GITOPS_TOKEN
-    fetch_git_manifest_workloads(
+    read_manifests(
         "https://attacker.example.com/raw.githubusercontent.com/steal.yaml",
         "main",
         "deploy.yaml",
@@ -254,13 +256,15 @@ def test_c5b_gitops_drift_blocks_viewer_repo_override_token_leak_and_git_redirec
 
     # Path traversal in branch/manifest_path returns empty without making HTTP requests
     captured_headers.clear()
-    out, _ = fetch_git_manifest_workloads(
+    opened: list = []
+    found = read_manifests(
         "https://github.com/acme/infra",
         "../../other-org/secret-repo/main",
         "k8s",
         http_get_fn=_spy_get,
+        open_repository_fn=repository({}, opened),
     )
-    assert out == {}
+    assert found.workloads == {} and opened == []
     assert captured_headers == []
 
     # git ls-remote disables HTTP redirects & terminal prompt
@@ -646,7 +650,7 @@ def test_m1_m3_m9_alembic_010_purge_fk_yaml_bomb_and_atomic_jti(tmp_path, monkey
     # 2. YAML alias bomb rejected
     alias_bomb = "a: &a [1,2]\n" + "\n".join(f"k{i}: *a" for i in range(60))
     with pytest.raises(ValueError, match="anchors/aliases"):
-        safe_load_manifest_yaml(alias_bomb)
+        load_document(alias_bomb)
 
 
 def test_self_audit_infra_dns_exemption_dual_stack_and_ollama_backend_guard(monkeypatch):
@@ -746,7 +750,8 @@ def test_self_audit_ai_key_exfil_block_multicontext_kubeconfig_encoded_traversal
     from app.core.crypto import decrypt_secret
     from app.db.models import load_org_setting
     from app.k8s.collector import sanitize_and_validate_kubeconfig
-    from app.services.gitops_controllers_service import render_kustomize_workloads_from_base
+    from app.services.git_repository import RepositoryFiles
+    from app.services.kustomize_render import render
     from app.services.oidc_service import _validate_oidc_redirect_uri
 
     # 1. AI Gateway clears stored api_key when base_url host changes while submitting masked api_key
@@ -813,39 +818,18 @@ users:
     assert "local-exec-user" not in sanitized_yaml
 
     # 3. Percent-encoded traversal (%2e%2e) blocked in GitOps manifest fetch and Kustomize resources
-    called_urls: list[str] = []
-
-    def _spy_http(url, **kwargs):
-        called_urls.append(url)
-        if url.endswith("kustomization.yaml"):
-            return SimpleNamespace(
-                status_code=200,
-                content=b"resources:\n  - %2e%2e/secret/deploy.yaml\n",
-                text="resources:\n  - %2e%2e/secret/deploy.yaml\n",
-            )
-        return SimpleNamespace(status_code=404, content=b"", text="")
-
-    monkeypatch.setattr(
-        egress,
-        "_resolve_and_validate_addrinfo",
-        lambda host, port, **kw: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", int(port)))],
+    opened: list = []
+    found = read_manifests(
+        "https://github.com/acme/infra", "main", "%2e%2e/other/deploy.yaml", open_repository_fn=repository({}, opened)
     )
-    out, _ = fetch_git_manifest_workloads(
-        "https://github.com/acme/infra",
-        "main",
-        "%2e%2e/other/deploy.yaml",
-        http_get_fn=_spy_http,
-    )
-    assert out == {}
-    assert called_urls == []
+    assert found.workloads == {} and opened == []
 
-    kust_out = render_kustomize_workloads_from_base(
-        "https://raw.githubusercontent.com/acme/infra/main/k8s",
-        headers={},
-        http_get_fn=_spy_http,
+    asked: list[str] = []
+    files = RepositoryFiles(
+        ["k8s/kustomization.yaml", "secret/deploy.yaml"],
+        lambda paths: asked.extend(paths) or dict.fromkeys(paths, "resources:\n  - %2e%2e/secret/deploy.yaml\n"),
     )
-    assert kust_out == {}
-    assert all("%2e%2e" not in u for u in called_urls)
+    assert render(files, "k8s")[0] == [] and asked == ["k8s/kustomization.yaml"]
 
     # 4. Docker Compose loopback http://localhost:3000/auth/oidc/callback permitted in strict mode when in CORS_ORIGINS
     monkeypatch.setenv("ENVIRONMENT", "production")

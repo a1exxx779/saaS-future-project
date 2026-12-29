@@ -256,6 +256,32 @@ describe('GitOpsPage', () => {
       expect(screen.getByText(REPO)).toBeTruthy();
     });
 
+    it('names the parts that could not be read, and how many more there are', async () => {
+      const usual = apiFetch.getMockImplementation();
+      const unread = Array.from({ length: 10 }, (_, n) => `k8s/kustomization.yaml: https://x.example/${n} is outside this repository`);
+      apiFetch.mockImplementation((url, options) => (url.startsWith('/api/v1/gitops/drift')
+        ? Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({
+            git_status: 'READ', git_repo_url: REPO, target_branch: 'main', manifest_path: '', declared_workloads_count: 1, total_workloads_audited: 1,
+            drifted_workloads_count: 0, drifts: [], git_unread: unread, git_unread_count: 12,
+          }),
+        })
+        : usual(url, options)));
+      await show();
+      expect(screen.getByText('No differences in what could be read')).toBeTruthy();
+      const parts = screen.getByText('12 parts of the repository couldn’t be read').closest('details');
+      expect([...parts.querySelectorAll('li')].map((li) => li.textContent)).toEqual([...unread, 'and 2 more']);
+      expect(screen.getByLabelText('GitOps manifest path')).toHaveValue('');
+    });
+
+    it('starts a first connection without a guessed folder', async () => {
+      connected = false;
+      render(<GitOpsPage clusters={[]} setSelectedCluster={() => {}} user={{ role: 'Admin' }} />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Connect a repository' }));
+      expect(screen.getByLabelText(/^Folder with the manifests/)).toHaveValue('');
+    });
+
     it('says why a branch was refused and goes back to the one before', async () => {
       await show();
       refusal = { detail: "The repository has no branch named 'nope'." };

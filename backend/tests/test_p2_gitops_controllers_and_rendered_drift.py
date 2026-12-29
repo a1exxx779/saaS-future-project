@@ -14,8 +14,10 @@ from app.db.audit_guard import purge_audit_logs_for_orgs
 from app.db.database import SessionLocal
 from app.db.models import ClusterDB, OrgSettingDB, UserDB
 from app.main import app
+from app.services import gitops_service
 from app.services.gitops_service import detect_gitops_drift_service
 from tests.db_cleanup import ensure_orgs
+from tests.git_fakes import repository
 
 
 def _seed_user(org_id: str, role: str = "admin") -> tuple[UserDB, str]:
@@ -41,12 +43,6 @@ def _seed_user(org_id: str, role: str = "admin") -> tuple[UserDB, str]:
         db.close()
     tok = create_access_token({"sub": u_id, "email": email, "org_id": org_id, "role": role})
     return user, tok
-
-
-class _FakeSyncResp:
-    def __init__(self, status_code: int, text_body: str = ""):
-        self.status_code = status_code
-        self.text = text_body
 
 
 def test_kustomize_rendered_manifest_detects_image_and_replica_drift(monkeypatch):
@@ -87,18 +83,8 @@ spec:
               memory: "512Mi"
 """
 
-    def _fake_http_get(url: str, **kwargs):
-        if url.endswith("/kustomization.yaml"):
-            return _FakeSyncResp(200, kustomization_yaml)
-        if url.endswith("/deployment.yaml"):
-            return _FakeSyncResp(200, base_deployment_yaml)
-        return _FakeSyncResp(404, "")
-
-    # Keep URL validation hermetic: made-up hosts "resolve" to a public IP.
-    monkeypatch.setattr(
-        "app.core.egress._resolve_and_validate_addrinfo",
-        lambda host, port, **kw: [(2, 1, 6, "", ("93.184.216.34", int(port)))],
-    )
+    contents = {"overlays/prod/kustomization.yaml": kustomization_yaml, "overlays/prod/deployment.yaml": base_deployment_yaml}
+    monkeypatch.setattr(gitops_service, "open_repository", repository(contents))
 
     db = SessionLocal()
     try:
@@ -134,7 +120,6 @@ spec:
             branch="main",
             repo_url="https://github.com/acme/gitops-fleet",
             manifest_path="overlays/prod",
-            http_get_fn=_fake_http_get,
             validator_fn=lambda u, **kw: u,
         )
         assert result["git_manifest_source"] == "KUSTOMIZE_RENDERED"
@@ -181,20 +166,8 @@ spec:
           image: {{ .Values.image.repository }}:{{ .Values.image.tag }}
 """
 
-    def _fake_http_get(url: str, **kwargs):
-        if url.endswith("/Chart.yaml"):
-            return _FakeSyncResp(200, chart_yaml)
-        if url.endswith("/values.yaml"):
-            return _FakeSyncResp(200, values_yaml)
-        if url.endswith("/templates/deployment.yaml"):
-            return _FakeSyncResp(200, tmpl_deploy)
-        return _FakeSyncResp(404, "")
-
-    # Keep URL validation hermetic: made-up hosts "resolve" to a public IP.
-    monkeypatch.setattr(
-        "app.core.egress._resolve_and_validate_addrinfo",
-        lambda host, port, **kw: [(2, 1, 6, "", ("93.184.216.34", int(port)))],
-    )
+    contents = {"Chart.yaml": chart_yaml, "values.yaml": values_yaml, "templates/deployment.yaml": tmpl_deploy}
+    monkeypatch.setattr(gitops_service, "open_repository", repository({f"charts/billing/{name}": text for name, text in contents.items()}))
 
     db = SessionLocal()
     try:
@@ -229,7 +202,6 @@ spec:
             branch="release",
             repo_url="https://github.com/acme/helm-charts",
             manifest_path="charts/billing",
-            http_get_fn=_fake_http_get,
             validator_fn=lambda u, **kw: u,
         )
         assert result["git_manifest_source"] == "HELM_RENDERED"

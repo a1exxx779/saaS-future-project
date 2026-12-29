@@ -410,6 +410,15 @@ def _pin_targets(url: str, *, allow_local_ollama: bool) -> tuple[str, int, list[
     return host, port, pinned_ips, is_local_ollama
 
 
+def pinned_curl_resolve(url: str) -> str | None:
+    """The addresses `validate_outbound_url` has just checked for this URL, as curl's CURLOPT_RESOLVE takes them, for a
+    program that makes its own connection (git). None when there are none: in development, when a name isn't found."""
+    host, port, pinned_ips, _ = _pin_targets(url, allow_local_ollama=False)
+    if not pinned_ips:
+        return None
+    return f"{host}:{port}:" + ",".join(f"[{ip}]" if ":" in ip else ip for ip in pinned_ips)
+
+
 def _build_pinned_sync_transport(url: str, *, allow_local_ollama: bool = False) -> httpx.HTTPTransport:
     host, port, pinned_ips, is_local_ollama = _pin_targets(url, allow_local_ollama=allow_local_ollama)
     transport = httpx.HTTPTransport(retries=0)

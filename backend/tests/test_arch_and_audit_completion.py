@@ -33,6 +33,7 @@ from app.services.cost_radar import calculate_idle_cost_leaks
 from app.services.security_audit import run_cluster_security_audit
 from tests.action_keys import TEST_PUBLIC_KEY
 from tests.agent_fakes import FakeCluster
+from tests.git_fakes import repository
 
 
 def _cleanup_cluster(db, cluster_id: str, sig: str | None = None):
@@ -758,11 +759,7 @@ spec:
         )
         db.commit()
 
-        mock_resp = MagicMock()
-        mock_resp.status_code = 200
-        mock_resp.text = yaml_manifest
-
-        with patch("app.api.ops_routes.httpx.get", return_value=mock_resp):
+        with patch("app.services.gitops_service.open_repository", repository({"apps/prod/deployment.yaml": yaml_manifest})):
             res = client.get(
                 f"/api/v1/gitops/drift?cluster_id={c_id}&repo_url=https://github.com/acme/fleet-manifests&manifest_path=apps/prod/deployment.yaml&branch=main"
             )
