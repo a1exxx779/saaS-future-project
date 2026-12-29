@@ -1,4 +1,4 @@
-"""Domain service for GitOps repository discovery, org config, manifest fetching, drift detection, and Argo/Flux controller status."""
+"""Where running workloads differ from the manifests in a connected Git repository, and the status of Argo CD and Flux."""
 
 from __future__ import annotations
 
@@ -7,380 +7,25 @@ import logging
 import re
 import shlex
 from typing import Any, Callable, Optional
-from urllib.parse import urlsplit
 
 import httpx
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
-from app.core.crypto import decrypt_secret, encrypt_secret
 from app.core.egress import validate_outbound_url
 from app.core.rbac import scoped_query
-from app.db.database import SessionLocal
-from app.db.models import (
-    ClusterDB,
-    OrgSettingDB,
-    UserDB,
-    get_persisted_setting_raw,
-    load_org_setting,
-    load_persisted_setting_with_raw,
-    save_org_setting,
-    save_persisted_setting,
-    sync_persisted_setting,
-)
-from app.services.audit import record_audit_event
-from app.services.git_manifests import is_manifest_file_url, read_manifests, safe_folder
-from app.services.git_repository import (
-    PushRefused,
-    RepositoryUnreadable,
-    check_can_push,
-    discover_remote_branches,
-    is_branch_name,
-    is_other_hosts_token,
-    open_repository,
-    place_of_page,
-    repository_of_page,
-    web_address,
-)
+from app.db.models import ClusterDB, UserDB
+from app.services.connected_repositories import ConnectedRepository, connected_repositories, same_address, validate_gitops_repo_url
+from app.services.git_manifests import read_manifests
+from app.services.git_repository import discover_remote_branches, open_repository
 from app.services.gitops_controllers_service import (
     fetch_live_argocd_applications,
     fetch_live_flux_resources,
     get_org_gitops_controllers_raw,
 )
 from app.services.kustomize_render import split_image
-from app.services.organizations import require_org_id
-from app.services.secret_masking import mask_text
 
 logger = logging.getLogger(__name__)
-
-_DEFAULT_GITOPS_CONFIG = {
-    "repo_url": "",  # no repository connected
-    "target_branch": "main",
-    "available_branches": [],
-    "manifest_path": "k8s/overlays/production",
-    "auto_sync_interval_sec": 30,
-    "auth_token_configured": False,
-    # Whether operators may send fixes to the repository as pull requests (app.services.fix_pull_requests).
-    "pull_requests": False,
-}
-# Until 2.3.0 an organization that had connected nothing got this repository and one of these branch lists, and saving any
-# GitOps setting stored them. Nobody chose them, so they are read as "not connected" and "branches unknown".
-_OLD_DEFAULT_REPO_URL = "https://github.com/a1exxx779/saaS-future-project"
-_OLD_INVENTED_BRANCHES = (
-    ["main", "develop", "master", "staging", "release/v1.0"],
-    ["main", "master", "develop", "staging", "release/v1.0"],
-)
-_GITOPS_CONFIG, _LAST_SYNCED_GITOPS_JSON = load_persisted_setting_with_raw("gitops_config", _DEFAULT_GITOPS_CONFIG)
-
-
-def _sync_gitops_config_from_db() -> None:
-    global _LAST_SYNCED_GITOPS_JSON
-    _LAST_SYNCED_GITOPS_JSON = sync_persisted_setting(
-        "gitops_config", _DEFAULT_GITOPS_CONFIG, _GITOPS_CONFIG, _LAST_SYNCED_GITOPS_JSON
-    )
-
-
-def _without_old_defaults(cfg: dict[str, Any]) -> dict[str, Any]:
-    if (
-        str(cfg.get("repo_url") or "").strip().rstrip("/") == _OLD_DEFAULT_REPO_URL
-        and cfg.get("manifest_path") == _DEFAULT_GITOPS_CONFIG["manifest_path"]
-    ):
-        cfg["repo_url"] = ""
-    if cfg.get("available_branches") in _OLD_INVENTED_BRANCHES:
-        cfg["available_branches"] = []
-    return cfg
-
-
-def get_org_gitops_config(org_id: Optional[str]) -> dict[str, Any]:
-    """The organization's GitOps configuration (`repo_url` is empty when no repository is connected)."""
-    return _without_old_defaults(_load_org_gitops_config(org_id))
-
-
-def _load_org_gitops_config(org_id: Optional[str]) -> dict[str, Any]:
-    """The stored configuration, falling back to legacy env defaults for the operator's org-default."""
-    target_org = require_org_id(org_id)
-    if target_org == "org-default":
-        with SessionLocal() as db:
-            row = (
-                db.query(OrgSettingDB)
-                .filter(OrgSettingDB.org_id == target_org, OrgSettingDB.key == "gitops_config")
-                .first()
-            )
-            if row is not None:
-                return load_org_setting(target_org, "gitops_config", _DEFAULT_GITOPS_CONFIG) or dict(
-                    _DEFAULT_GITOPS_CONFIG
-                )
-        _sync_gitops_config_from_db()
-        return dict(_GITOPS_CONFIG)
-    return load_org_setting(target_org, "gitops_config", _DEFAULT_GITOPS_CONFIG) or dict(_DEFAULT_GITOPS_CONFIG)
-
-
-def save_org_gitops_config(org_id: Optional[str], cfg: dict[str, Any]) -> None:
-    """Persist GitOps configuration scoped to org_id."""
-    target_org = require_org_id(org_id)
-    save_org_setting(target_org, "gitops_config", cfg)
-    if target_org == "org-default":
-        global _LAST_SYNCED_GITOPS_JSON
-        _GITOPS_CONFIG.update(cfg)
-        saved_raw = save_persisted_setting("gitops_config", _GITOPS_CONFIG)
-        _LAST_SYNCED_GITOPS_JSON = (
-            saved_raw if isinstance(saved_raw, str) else get_persisted_setting_raw("gitops_config")
-        )
-
-
-def validate_gitops_repo_url(
-    repo_url: str,
-    validator_fn: Callable[..., str] = validate_outbound_url,
-) -> str:
-    """Validate that a GitOps repository URL is a safe public HTTP(S) endpoint. The address is shown to everybody in the
-    organization, so it never holds a password."""
-    clean = (repo_url or "").strip()
-    if not clean:
-        raise ValueError("Repository URL is required.")
-    if _SSH_ADDRESS.match(clean):
-        raise ValueError("That is an SSH address. Use the repository's address that starts with https://.")
-    parts = urlsplit(web_address(clean))
-    if parts.password:
-        raise ValueError("Leave the password or token out of the address, and enter it as the access token.")
-    if parts.username:  # Azure DevOps puts the organization there
-        clean = clean.replace(f"{parts.username}@", "", 1)
-    validator_fn(web_address(clean), allow_local_ollama=False)
-    return clean
-
-
-_REPO_ADDRESS = re.compile(r"[a-z][a-z0-9+.-]*://|git@|(?:www\.)?(?:github|gitlab|bitbucket)\.(?:com|org)/", re.IGNORECASE)
-_SSH_ADDRESS = re.compile(r"ssh://|(?![a-z][a-z0-9+.-]*://)[^/@]+@[^/:]+:(?!\d+/)", re.IGNORECASE)
-
-
-def _checked_branch(cfg: dict[str, Any], branch: str, validator_fn: Callable[..., str], *, just_read: bool) -> str:
-    """The branch name to save, or a 400 that says why it can't be compared. `cfg` gets the branches read on the way."""
-    name = branch.strip()
-    if _REPO_ADDRESS.match(name):
-        raise HTTPException(
-            status_code=400,
-            detail="That is a repository's address, not a branch. To compare with it, use Change repository.",
-        )
-    if not is_branch_name(name):
-        raise HTTPException(status_code=400, detail="That isn't a valid Git branch name.")
-    repo = str(cfg.get("repo_url") or "").strip()
-    if not repo or is_manifest_file_url(repo):
-        return name
-    if name not in (cfg.get("available_branches") or []) and not just_read:
-        # It may be newer than the saved list.
-        token = decrypt_secret(str(cfg.get("auth_token_enc") or "")) or None
-        cfg["available_branches"] = (
-            discover_remote_branches(repo, token, validator_fn=validator_fn) or cfg.get("available_branches") or []
-        )
-    known = cfg.get("available_branches") or []
-    if known and name not in known:
-        raise HTTPException(status_code=400, detail=f"The repository has no branch named '{name}'.")
-    return name
-
-
-def connect_gitops_repository_service(
-    db: Session,
-    *,
-    user: UserDB,
-    client_ip: Optional[str],
-    repo_url: str,
-    auth_token: Optional[str] = None,
-    validator_fn: Callable[..., str] = validate_outbound_url,
-) -> dict[str, Any]:
-    """Reads the repository's branches and saves it as the organization's. One that can't be read isn't saved."""
-    org_id = user.org_id
-    try:
-        repo = validate_gitops_repo_url(repo_url, validator_fn=validator_fn)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-    is_file = is_manifest_file_url(repo)
-    discovered_branches = [] if is_file else discover_remote_branches(repo, auth_token, validator_fn=validator_fn)
-    branch = folder = ""
-    # As typed first: a repository's own address can look like a page, too.
-    if not discovered_branches and not is_file and (page := repository_of_page(repo)):
-        repo, place = page
-        discovered_branches = discover_remote_branches(repo, auth_token, validator_fn=validator_fn)
-        branch, folder = place_of_page(place, discovered_branches)
-        folder = folder if safe_folder(folder) else ""
-    if not discovered_branches and not is_file:
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                f"No branch could be read from '{repo}', so it wasn't connected. Check the address. "
-                + (
-                    "The access token is one of GitHub's, so it wasn't sent to this server."
-                    if is_other_hosts_token(repo, auth_token)
-                    else "A private repository also needs an access token that can read it."
-                )
-            ),
-        )
-    default_branch = branch or next((b for b in ("main", "master") if b in discovered_branches), (discovered_branches or ["main"])[0])
-
-    cfg = get_org_gitops_config(org_id)
-    old_repo = str(cfg.get("repo_url") or "").strip().rstrip("/")
-    cfg["repo_url"] = repo
-    cfg["target_branch"] = default_branch
-    cfg["available_branches"] = discovered_branches
-    if folder:
-        cfg["manifest_path"] = folder
-    if auth_token and auth_token.strip():
-        cfg["auth_token_enc"] = encrypt_secret(auth_token.strip())
-        cfg["auth_token_configured"] = True
-    elif old_repo and old_repo != repo.rstrip("/"):
-        cfg["auth_token_enc"] = ""
-        cfg["auth_token_configured"] = False
-    if old_repo != repo.rstrip("/"):
-        cfg["pull_requests"] = False  # that was allowed for the other repository
-    save_org_gitops_config(org_id, cfg)
-    replaced = f", replaces={mask_text(old_repo)}" if old_repo and old_repo != repo.rstrip("/") else ""
-    record_audit_event(
-        db,
-        action="GITOPS_REPOSITORY_CONNECT",
-        org_id=org_id,
-        actor_id=user.id,
-        actor_email=user.email,
-        target=mask_text(repo),
-        ip_address=client_ip,
-        details=f"branch={default_branch}{replaced}",
-    )
-
-    return {
-        "ok": True,
-        "repo_url": repo,
-        "branches": discovered_branches,
-        "default_branch": default_branch,
-        "manifest_path": folder or None,  # when the address was that of a folder's page
-        "message": f"Connected to '{repo}'."
-        + ("" if is_file else f" Found {len(discovered_branches)} branch{'' if len(discovered_branches) == 1 else 'es'}."),
-    }
-
-
-def remove_gitops_repository_service(db: Session, *, user: UserDB, client_ip: Optional[str]) -> dict[str, Any]:
-    """Disconnects the organization's repository and deletes its saved access token. Nothing changes in Git."""
-    cfg = get_org_gitops_config(user.org_id)
-    old_repo = str(cfg.get("repo_url") or "").strip()
-    if old_repo:
-        kept = {"auto_sync_interval_sec": cfg["auto_sync_interval_sec"]}
-        save_org_gitops_config(user.org_id, {**_DEFAULT_GITOPS_CONFIG, **kept, "available_branches": [], "auth_token_enc": ""})
-        record_audit_event(
-            db,
-            action="GITOPS_REPOSITORY_REMOVE",
-            org_id=user.org_id,
-            actor_id=user.id,
-            actor_email=user.email,
-            target=mask_text(old_repo),
-            ip_address=client_ip,
-        )
-    return get_gitops_configuration_service(user.org_id)
-
-
-def get_gitops_configuration_service(
-    org_id: Optional[str],
-    validator_fn: Callable[..., str] = validate_outbound_url,
-) -> dict[str, Any]:
-    """Returns the active GitOps target repository, branch, and available branches for an organization."""
-    cfg = get_org_gitops_config(org_id)
-    active_repo = cfg["repo_url"]
-    branches = list(cfg.get("available_branches") or [])
-    curr_branch = cfg["target_branch"]
-    if active_repo and curr_branch not in branches:
-        branches.insert(0, curr_branch)
-
-    return {
-        "repo_url": active_repo,
-        "target_branch": curr_branch,
-        "available_branches": branches,
-        "manifest_path": cfg["manifest_path"],
-        "auto_sync_interval_sec": cfg["auto_sync_interval_sec"],
-        "auth_token_configured": cfg.get("auth_token_configured", False),
-        "pull_requests": bool(cfg.get("pull_requests")),
-    }
-
-
-def _allow_pull_requests(cfg: dict[str, Any], validator_fn: Callable[..., str]) -> None:
-    """Switches pull requests on in `cfg`, once the Git server says that the saved token may push. 400 with why not."""
-    repo = str(cfg.get("repo_url") or "").strip()
-    token = decrypt_secret(str(cfg.get("auth_token_enc") or "")) or ""
-    if not repo or is_manifest_file_url(repo):
-        raise HTTPException(status_code=400, detail="Connect a Git repository first. A link to one file can't get pull requests.")
-    if not token or is_other_hosts_token(repo, token):
-        raise HTTPException(
-            status_code=400,
-            detail="ZELQORA has no access token for this repository. Use Change repository to enter one that is allowed to write to it.",
-        )
-    try:
-        check_can_push(repo, token, validator_fn=validator_fn)
-    except (PushRefused, RepositoryUnreadable) as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    cfg["pull_requests"] = True
-
-
-def update_gitops_configuration_service(
-    db: Session,
-    *,
-    user: UserDB,
-    client_ip: Optional[str],
-    repo_url: Optional[str] = None,
-    target_branch: Optional[str] = None,
-    manifest_path: Optional[str] = None,
-    auto_sync_interval_sec: Optional[int] = None,
-    auth_token: Optional[str] = None,
-    pull_requests: Optional[bool] = None,
-    validator_fn: Callable[..., str] = validate_outbound_url,
-) -> dict[str, Any]:
-    """Updates an organization's GitOps configuration and records an audit event."""
-    cfg = get_org_gitops_config(user.org_id)
-    old_repo = str(cfg.get("repo_url") or "").strip().rstrip("/")
-    repo_changed = False
-    has_fresh_token = bool(
-        auth_token is not None and auth_token.strip() and "..." not in auth_token and "••" not in auth_token
-    )
-    if repo_url is not None and repo_url.strip():
-        try:
-            new_repo = validate_gitops_repo_url(repo_url, validator_fn=validator_fn)
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        repo_changed = bool(old_repo) and old_repo != new_repo.rstrip("/")
-        effective_tok = (
-            auth_token.strip()
-            if has_fresh_token and auth_token is not None
-            else ("" if repo_changed else (decrypt_secret(str(cfg.get("auth_token_enc") or "")) or ""))
-        )
-        cfg["repo_url"] = new_repo
-        cfg["available_branches"] = discover_remote_branches(
-            new_repo, effective_tok or None, validator_fn=validator_fn
-        )
-    if target_branch is not None:
-        cfg["target_branch"] = _checked_branch(cfg, target_branch, validator_fn, just_read=bool(repo_url and repo_url.strip()))
-    if manifest_path is not None:
-        cfg["manifest_path"] = manifest_path.strip()
-    if auto_sync_interval_sec is not None:
-        cfg["auto_sync_interval_sec"] = auto_sync_interval_sec
-    if has_fresh_token and auth_token is not None:
-        cfg["auth_token_enc"] = encrypt_secret(auth_token.strip())
-        cfg["auth_token_configured"] = True
-    elif repo_changed:
-        cfg["auth_token_enc"] = ""
-        cfg["auth_token_configured"] = False
-    if repo_changed or pull_requests is False:
-        cfg["pull_requests"] = False
-    if pull_requests:
-        db.rollback()  # the Git server can take seconds to answer
-        _allow_pull_requests(cfg, validator_fn)
-    save_org_gitops_config(user.org_id, cfg)
-    record_audit_event(
-        db,
-        action="GITOPS_CONFIG_UPDATE",
-        org_id=user.org_id,
-        actor_id=user.id,
-        actor_email=user.email,
-        target=mask_text(cfg["repo_url"]),
-        result="SUCCESS",
-        ip_address=client_ip,
-        details=f"branch={cfg['target_branch']}, pull_requests={bool(cfg.get('pull_requests'))}",
-    )
-    return get_gitops_configuration_service(user.org_id, validator_fn=validator_fn)
-
 
 # What `git_status` says about the comparison.
 GIT_NOT_CONNECTED = "NOT_CONNECTED"  # no repository is connected: nothing was compared
@@ -497,10 +142,30 @@ def _workload_drifts(
     return drifts
 
 
+def _repository_to_compare(
+    connected: list[ConnectedRepository], user: UserDB, repository_id: Optional[str], repo_url: Optional[str]
+) -> Optional[ConnectedRepository]:
+    """The connected repository that is asked for. None: none is connected, or an admin compares with another address."""
+    if repository_id:
+        if found := next((r for r in connected if r.id == repository_id), None):
+            return found
+        raise HTTPException(status_code=404, detail="This repository isn't connected any more.")
+    if repo_url and repo_url.strip():
+        if found := next((r for r in connected if same_address(r.url) == same_address(repo_url)), None):
+            return found
+        if (getattr(user, "role", None) or "viewer").lower() != "admin":
+            raise HTTPException(status_code=403, detail="Only organization admins can override repo_url on GitOps drift queries.")
+        return None
+    if len(connected) > 1:
+        raise HTTPException(status_code=400, detail="Several repositories are connected: say which one to compare with, as repository_id.")
+    return connected[0] if connected else None
+
+
 def detect_gitops_drift_service(
     db: Session,
     *,
     user: UserDB,
+    repository_id: Optional[str] = None,
     cluster_id: Optional[str] = None,
     branch: Optional[str] = None,
     repo_url: Optional[str] = None,
@@ -508,29 +173,21 @@ def detect_gitops_drift_service(
     http_get_fn: Callable[..., Any] = httpx.get,
     validator_fn: Callable[..., str] = validate_outbound_url,
 ) -> dict[str, Any]:
-    """Compares running workloads with the manifests in the organization's Git repository.
+    """Compares running workloads with the manifests in one Git repository of the organization, in the clusters it belongs to.
 
-    Only what was read from Git is reported. Without a repository, or when it can't be read, `git_status` says so, there
-    are no drifts and no sync score. Failing pods aren't drift: they are on the Incidents page."""
-    cfg = get_org_gitops_config(user.org_id)
-    configured_repo = str(cfg.get("repo_url") or "").strip().rstrip("/")
-    if repo_url and repo_url.strip().rstrip("/") != configured_repo:
-        caller_role = (getattr(user, "role", None) or "viewer").lower()
-        if caller_role != "admin":
-            raise HTTPException(
-                status_code=403,
-                detail="Only organization admins can override repo_url on GitOps drift queries.",
-            )
-    active_branch = (branch or cfg["target_branch"]).strip()
-    active_repo = (repo_url or cfg["repo_url"]).strip()
-    if repo_url:
+    `repository_id` can be left out while only one is connected. Only what was read from Git is reported. Without a
+    repository, or when it can't be read, `git_status` says so, there are no drifts and no sync score. Failing pods aren't
+    drift: they are on the Incidents page."""
+    org_id = user.org_id
+    connected = _repository_to_compare(connected_repositories(db, org_id), user, repository_id, repo_url)
+    active_repo = connected.url if connected else (repo_url or "").strip()
+    if active_repo and not connected:
         try:
             active_repo = validate_gitops_repo_url(active_repo, validator_fn=validator_fn)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-    active_path = (manifest_path or cfg["manifest_path"]).strip()
-    is_configured_repo = active_repo.rstrip("/") == configured_repo
-    org_token = (decrypt_secret(str(cfg.get("auth_token_enc") or "")) or "") if is_configured_repo else ""
+    active_branch = (branch or (connected.branch if connected else "main")).strip()
+    active_path = (manifest_path or (connected.folder if connected else "")).strip()
     # A slow Git server can take many seconds: meanwhile the database connection is free for other requests.
     db.rollback()
     manifests = read_manifests(
@@ -538,8 +195,8 @@ def detect_gitops_drift_service(
         active_branch,
         active_path,
         http_get_fn=http_get_fn,
-        auth_token=org_token,
-        allow_env_token=is_configured_repo and (user.org_id == "org-default"),
+        auth_token=connected.token if connected else "",
+        allow_env_token=connected is not None and org_id == "org-default",
         validator_fn=validator_fn,
         open_repository_fn=open_repository,
     )
@@ -552,6 +209,8 @@ def detect_gitops_drift_service(
         if cluster_id:
             query = query.filter(ClusterDB.id == cluster_id)
         for c in query.all():
+            if connected and not connected.covers(c.id):
+                continue
             try:
                 telemetry = json.loads(c.raw_telemetry_json or "{}")
             except ValueError as exc:
@@ -566,10 +225,10 @@ def detect_gitops_drift_service(
                 drifted += 1 if found else 0
                 drifts.extend(found)
 
-    if is_configured_repo:
-        branches = list(cfg.get("available_branches") or [])
+    if connected:
+        branches = list(connected.branches)
     else:
-        branches = discover_remote_branches(active_repo, None, validator_fn=validator_fn)
+        branches = discover_remote_branches(active_repo, None, validator_fn=validator_fn) if active_repo else []
     if active_repo and active_branch not in branches:
         branches.insert(0, active_branch)
 
@@ -582,6 +241,7 @@ def detect_gitops_drift_service(
         "git_problem": manifests.problem if active_repo else None,
         "git_unread": manifests.unread[:MAX_UNREAD_SHOWN],
         "git_unread_count": len(manifests.unread),
+        "repository_id": connected.id if connected else None,
         "git_repo_url": active_repo,
         "target_branch": active_branch,
         "available_branches": branches,

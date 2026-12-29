@@ -54,6 +54,7 @@ from app.services.cluster_overview import (
     summarize,
     top_issue,
 )
+from app.services.connected_repositories import remove_cluster_from_repositories
 from app.services.direct_collection import (
     KUBECONFIG_CLUSTERS_OFF,
     awaiting_collection_overview,
@@ -537,6 +538,7 @@ def delete_all_clusters(
         db.query(RemediationPolicyDB).filter(RemediationPolicyDB.cluster_id.in_(cluster_ids)).delete(synchronize_session=False)
         db.query(RemediationActionDB).filter(RemediationActionDB.cluster_id.in_(cluster_ids)).delete(synchronize_session=False)
         remove_cluster_from_destinations(db, user.org_id, cluster_ids)
+        remove_cluster_from_repositories(db, user.org_id, cluster_ids)
         db.query(IncidentMemoryDB).filter(IncidentMemoryDB.cluster_id.in_(cluster_ids)).delete(synchronize_session=False)
         db.query(IncidentDB).filter(IncidentDB.cluster_id.in_(cluster_ids)).delete(synchronize_session=False)
 
@@ -591,6 +593,7 @@ def delete_cluster(
     db.query(RemediationPolicyDB).filter(RemediationPolicyDB.cluster_id == cluster_id).delete(synchronize_session=False)
     db.query(RemediationActionDB).filter(RemediationActionDB.cluster_id == cluster_id).delete(synchronize_session=False)
     remove_cluster_from_destinations(db, cluster.org_id, [cluster_id])
+    remove_cluster_from_repositories(db, cluster.org_id, [cluster_id])
     db.query(IncidentMemoryDB).filter(IncidentMemoryDB.cluster_id == cluster_id).delete(synchronize_session=False)
     db.query(IncidentDB).filter(IncidentDB.cluster_id == cluster_id).delete(synchronize_session=False)
     db.delete(cluster)

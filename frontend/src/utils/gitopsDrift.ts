@@ -9,6 +9,7 @@ export interface GitDrift {
   /** The first parts of the repository that couldn't be read, and how many there are. */
   git_unread?: string[];
   git_unread_count?: number;
+  repository_id?: string | null;
   git_repo_url?: string;
   target_branch?: string;
   available_branches?: string[];
@@ -30,6 +31,9 @@ export interface DriftItem {
   git_value: string;
   live_value: string;
   gitops_sync_command: string;
+  /** The connected repository that declares it, and its name where there are several. */
+  repository_id?: string;
+  repository?: string;
 }
 
 export interface ArgoApplication {
@@ -85,9 +89,9 @@ export function driftLabel(driftType = ''): string {
   return 'Different';
 }
 
-/** Identifies one difference: a workload can differ in its image and in its number of copies. */
+/** Identifies one difference: a workload can differ in its image and in its number of copies, and from more than one repository. */
 export function driftId(drift: DriftItem): string {
-  return [drift.cluster_name, drift.namespace, drift.resource_type, drift.resource_name, drift.drift_type].join('/');
+  return [drift.repository_id, drift.cluster_name, drift.namespace, drift.resource_type, drift.resource_name, drift.drift_type].join('/');
 }
 
 /** Where the manifests came from, or why there are none. `null`: the comparison couldn't be loaded. */
@@ -105,8 +109,14 @@ export interface DriftSummary {
   detail: string;
 }
 
-/** What the comparison found. It never says "in sync" unless something was read from Git and compared. */
-export function driftSummary(drift: GitDrift | null): DriftSummary {
+/** For a repository whose last cluster was deleted. */
+export const NO_CLUSTERS: DriftSummary = {
+  tone: 'unknown', title: 'No cluster to compare with', detail: 'The clusters that this repository was for are no longer in ZELQORA. An admin can choose others in its settings.',
+};
+
+/** What the comparison found. It never says "in sync" unless something was read from Git and compared. `chosen`: the
+    repository is only for the clusters that an admin chose. */
+export function driftSummary(drift: GitDrift | null, chosen = false): DriftSummary {
   if (!drift) {
     return { tone: 'unknown', title: "The comparison couldn't be loaded", detail: 'Try again in a moment.' };
   }
@@ -132,7 +142,7 @@ export function driftSummary(drift: GitDrift | null): DriftSummary {
     return {
       tone: 'unknown',
       title: 'Nothing to compare',
-      detail: `Git declares ${declared} on branch "${branch}", but none runs in your clusters under the same name and namespace.`,
+      detail: `Git declares ${declared} on branch "${branch}", but none runs in ${chosen ? 'the clusters it is compared with' : 'your clusters'} under the same name and namespace.`,
     };
   }
   const drifted = drift.drifted_workloads_count || 0;

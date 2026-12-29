@@ -18,14 +18,14 @@ from fastapi.testclient import TestClient
 from app.api.auth import require_current_user
 from app.core.crypto import encrypt_secret
 from app.db.database import SessionLocal
-from app.db.models import AuditLogDB, ClusterDB, IncidentEventDB, OrgSettingDB, RemediationActionDB, RunbookDB
+from app.db.models import AuditLogDB, ClusterDB, IncidentEventDB, RemediationActionDB, RunbookDB
 from app.main import app
-from app.services import fix_pull_requests, git_repository, gitops_service, remediation_policy
+from app.services import connected_repositories, fix_pull_requests, git_repository, remediation_policy
 from app.services.git_repository import PushRefused, check_can_push, open_repository
 from app.services.pull_request_hosts import PullRequest, opened_by_hand, push_options, request_for
 from app.services.remediation_policy import evaluate_and_queue_remediation, upsert_cluster_policy
 from tests.db_cleanup import purge_clusters
-from tests.git_fakes import repository
+from tests.git_fakes import connected, disconnected, repository
 
 client = TestClient(app)
 needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
@@ -211,18 +211,22 @@ def cluster(monkeypatch):
         org = cluster.org_id
         # Runbooks that other tests left there would be proposed in place of the built-in fixes.
         db.query(RunbookDB).filter(RunbookDB.org_id == org).update({"triggers_json": None})
-        kept = [(s.org_id, s.key, s.value_json) for s in db.query(OrgSettingDB).filter(OrgSettingDB.org_id == org)]
         db.commit()
         upsert_cluster_policy(db, cid, org, mode="approve", allowed_actions=["*"], allowed_namespaces=["*"], max_actions_per_hour=100)
-    settings = {**gitops_service._DEFAULT_GITOPS_CONFIG, "repo_url": GITHUB.removesuffix(".git"), "target_branch": "main", "manifest_path": "k8s",
-                "available_branches": ["main"], "auth_token_enc": encrypt_secret("tok"), "auth_token_configured": True, "pull_requests": True}
-    gitops_service.save_org_gitops_config(org, settings)
+    settings = {"url": GITHUB.removesuffix(".git"), "folder": "k8s", "token_enc": encrypt_secret("tok"), "pull_requests": True}
+
+    def connect(**other):
+        """The organization's only repository from now on."""
+        disconnected(org)
+        world.repo = connected(org, **{**settings, **other})
+
     pushed, opened, api, now = [], [], Api(), datetime.now(timezone.utc)
     world = SimpleNamespace(id=cid, org=org, pushed=pushed, opened=opened, api=api, files={"k8s/web.yaml": WEB}, settings=settings)
 
     def open_it(*args, **kwargs):
         return repository(world.files, opened, pushed)(*args, **kwargs)
 
+    connect()
     monkeypatch.setattr(git_repository, "open_repository", open_it)
     monkeypatch.setattr(fix_pull_requests, "request_for", lambda *a, **k: request_for(*a, **k, http_client=world.api))
 
@@ -272,13 +276,12 @@ def cluster(monkeypatch):
         assert res.status_code == 200, res.text
         return shown.json(), res.json()
 
+    world.connect = connect
     world.push, world.fix, world.all, world.change, world.earlier, world.send, world.now = push, fix, all_fixes, change, earlier, send, now
     yield world
     with SessionLocal() as db:
-        db.query(OrgSettingDB).filter(OrgSettingDB.org_id == org).delete()
-        db.add_all(OrgSettingDB(org_id=o, key=k, value_json=v) for o, k, v in kept)
-        db.commit()
         purge_clusters(db, cid)
+    disconnected(org)
 
 
 def listed(cluster):
@@ -365,17 +368,19 @@ def test_secrets_in_the_file_arent_shown(cluster):
     assert secret not in json.dumps(shown) and secret in cluster.pushed[0][1]["k8s/web.yaml"], "masked on the screen, untouched in the file"
 
 
-@pytest.mark.parametrize("switched", ["off", "no token", "another repository"])
+@pytest.mark.parametrize("switched", ["off", "no token", "no repository", "one file", "for another cluster", "for no cluster any more"])
 def test_an_admin_has_to_allow_it(cluster, switched):
     cluster.push(oom())
-    settings = {**cluster.settings}
-    if switched == "off":
-        settings["pull_requests"] = False
-    elif switched == "no token":
-        settings["auth_token_enc"] = ""
+    if switched == "no repository":
+        disconnected(cluster.org)
     else:
-        settings["repo_url"] = ""
-    gitops_service.save_org_gitops_config(cluster.org, settings)
+        cluster.connect(**{
+            "off": {"pull_requests": False},
+            "no token": {"token_enc": None},
+            "one file": {"url": "https://raw.githubusercontent.com/acme/fleet/main/web.yaml"},
+            "for another cluster": {"all_clusters": False, "cluster_ids_json": '["another"]'},
+            "for no cluster any more": {"all_clusters": False},
+        }[switched])
     assert listed(cluster)["can_open_pull_request"] is False
     url = f"/api/v1/remediations/{cluster.fix().id}/pull-request"
     for res in (client.get(url), client.post(url, json={"digest": "x"})):
@@ -671,56 +676,61 @@ def test_the_incident_says_where_the_fix_is(in_git):
 @pytest.fixture
 def admin(cluster, monkeypatch):
     asked = []
-    monkeypatch.setattr(gitops_service, "check_can_push", lambda url, token, validator_fn: asked.append((url, token)))
-    monkeypatch.setattr(gitops_service, "discover_remote_branches", lambda *a, **k: ["main"])
+    monkeypatch.setattr(connected_repositories, "check_can_push", lambda url, token, validator_fn: asked.append((url, token)))
+    monkeypatch.setattr(connected_repositories, "discover_remote_branches", lambda *a, **k: ["main"])
     monkeypatch.setattr("app.core.egress._resolve_and_validate_addrinfo", lambda host, port, **kw: [(2, 1, 6, "", ("93.184.216.34", port))])
     cluster.asked = asked
-    gitops_service.save_org_gitops_config(cluster.org, {**cluster.settings, "pull_requests": False})
+    cluster.connect(pull_requests=False)
+    cluster.save = lambda **settings: client.patch(f"/api/v1/gitops/repositories/{cluster.repo}", json=settings)
     return cluster
 
 
+def repositories():
+    return client.get("/api/v1/gitops/repositories").json()["repositories"]
+
+
 def test_switching_it_on_asks_the_git_server_first(admin, monkeypatch):
-    assert client.get("/api/v1/gitops/config").json()["pull_requests"] is False
-    res = client.post("/api/v1/gitops/config", json={"pull_requests": True})
+    assert [r["pull_requests"] for r in repositories()] == [False]
+    res = admin.save(pull_requests=True)
     assert res.status_code == 200 and res.json()["pull_requests"] is True, res.text
     assert admin.asked == [("https://github.com/acme/fleet", "tok")]
-    assert client.post("/api/v1/gitops/config", json={"target_branch": "main"}).json()["pull_requests"] is True, "another setting leaves it on"
-    assert client.post("/api/v1/gitops/config", json={"pull_requests": False}).json()["pull_requests"] is False
+    assert admin.save(target_branch="main").json()["pull_requests"] is True, "another setting leaves it on"
+    assert admin.save(pull_requests=False).json()["pull_requests"] is False
 
     def refuse(*args, **kwargs):
         raise PushRefused("The access token must be allowed to write to this repository.")
 
-    monkeypatch.setattr(gitops_service, "check_can_push", refuse)
-    res = client.post("/api/v1/gitops/config", json={"pull_requests": True})
+    monkeypatch.setattr(connected_repositories, "check_can_push", refuse)
+    res = admin.save(pull_requests=True, manifest_path="other")
     assert res.status_code == 400 and "allowed to write" in res.json()["detail"]
-    assert client.get("/api/v1/gitops/config").json()["pull_requests"] is False
+    assert [(r["pull_requests"], r["manifest_path"]) for r in repositories()] == [(False, "k8s")], "nothing is saved"
 
 
 @pytest.mark.parametrize("settings, why", [
-    ({"repo_url": ""}, "Connect a Git repository first"),
-    ({"repo_url": "https://raw.githubusercontent.com/acme/fleet/main/web.yaml"}, "A link to one file"),
-    ({"auth_token_enc": ""}, "no access token"),
-], ids=["no repository", "one file", "no token"])
+    ({"url": "https://raw.githubusercontent.com/acme/fleet/main/web.yaml"}, "A link to one file"),
+    ({"token_enc": None}, "no access token"),
+    ({"url": "https://gitlab.com/acme/fleet", "token_enc": encrypt_secret("ghp_x")}, "no access token"),
+], ids=["one file", "no token", "a token of another host"])
 def test_it_needs_a_repository_and_a_token(admin, settings, why):
-    gitops_service.save_org_gitops_config(admin.org, {**admin.settings, "pull_requests": False, **settings})
-    res = client.post("/api/v1/gitops/config", json={"pull_requests": True})
+    admin.connect(pull_requests=False, **settings)
+    res = admin.save(pull_requests=True)
     assert res.status_code == 400 and why in res.json()["detail"], res.text
     assert admin.asked == []
 
 
-@pytest.mark.parametrize("path", ["/api/v1/gitops/config", "/api/v1/gitops/repository/connect"])
-def test_another_repository_needs_its_own_permission(admin, path):
-    gitops_service.save_org_gitops_config(admin.org, admin.settings)
-    res = client.post(path, json={"repo_url": "https://github.com/acme/other", "target_branch": "main", "auth_token": "ghp_other"})
+@pytest.mark.parametrize("url", ["https://github.com/acme/other", "https://github.com/acme/fleet"], ids=["another one", "the same one, another folder"])
+def test_another_repository_needs_its_own_permission(admin, url):
+    admin.connect()
+    res = client.post("/api/v1/gitops/repositories", json={"repo_url": url, "auth_token": "ghp_other", "manifest_path": "charts/web"})
     assert res.status_code == 200, res.text
-    assert client.get("/api/v1/gitops/config").json()["pull_requests"] is False
+    assert [(r["repo_url"], r["pull_requests"]) for r in repositories()] == [("https://github.com/acme/fleet", True), (url, False)]
 
 
 def test_only_an_admin_switches_it(admin):
     before = app.dependency_overrides.get(require_current_user)
     try:
         app.dependency_overrides[require_current_user] = lambda: SimpleNamespace(id="u", org_id=admin.org, role="operator", email="x@acme.test", is_active=True)
-        assert client.post("/api/v1/gitops/config", json={"pull_requests": True}).status_code == 403
+        assert admin.save(pull_requests=True).status_code == 403
     finally:
         app.dependency_overrides[require_current_user] = before
 

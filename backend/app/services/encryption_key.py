@@ -22,6 +22,7 @@ from app.db.models import (
     AlertDestinationDB,
     AuditExportDB,
     ClusterDB,
+    GitRepositoryDB,
     IntegrationConfigDB,
     OrgSettingDB,
     SystemSettingDB,
@@ -40,8 +41,9 @@ PLACES = (
     (IntegrationConfigDB, "signing_secret_enc", "incoming webhooks"),
     (AuditExportDB, "url_enc", "audit log exports"),
     (AuditExportDB, "secret_enc", "audit log exports"),
-    (OrgSettingDB, "value_json", "settings such as AI, GitOps and single sign-on"),
-    (SystemSettingDB, "value_json", "settings such as AI, GitOps and single sign-on"),
+    (GitRepositoryDB, "token_enc", "Git repositories"),
+    (OrgSettingDB, "value_json", "settings such as AI, Argo CD and single sign-on"),
+    (SystemSettingDB, "value_json", "settings such as AI, Argo CD and single sign-on"),
 )
 # An encrypted secret in a text: every Fernet token starts with these letters, and has only characters JSON keeps as they are.
 _SECRET = re.compile(r"enc:(?:v1:)?gAAAA[A-Za-z0-9_-]+={0,2}")

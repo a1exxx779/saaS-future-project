@@ -109,7 +109,7 @@ export default function AlertDestinationsCard({ clusters = NO_CLUSTERS, user = n
     }
   };
 
-  const clusterName = (id: string) => clusters.find((c) => c.id === id)?.name || id;
+  const clusterName = (id: string) => clusters.find((c) => c.cluster_id === id)?.name || id;
   const columns: Column<AlertDestination>[] = [
     { key: 'name', title: 'Name', sort: 'asc', cell: (d) => d.name },
     { key: 'channel', title: 'Channel', sort: 'asc', cell: (d) => <div>{CHANNELS[d.channel] || d.channel}{d.target_hint && <div className="zq-inc-muted">{d.target_hint}</div>}</div> },

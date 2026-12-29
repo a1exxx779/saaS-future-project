@@ -1953,7 +1953,7 @@ select optgroup {
   color: var(--status-critical-fg);
 }
 
-/* A fix as a pull request: the change that is shown first, its link, and the switch on the GitOps page */
+/* A fix as a pull request: the change that is shown first, and its link */
 .zq-git-dialog {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -1984,12 +1984,6 @@ select optgroup {
 
 .zq-git-recent {
   margin-top: 8px;
-}
-
-.zq-git-switch {
-  display: grid;
-  gap: 8px;
-  margin-bottom: 20px;
 }
 
 .zq-diff {
@@ -2687,6 +2681,7 @@ select optgroup {
 
 .zq-inc-refusal {
   margin: 0;
+  white-space: pre-line;
   color: var(--status-critical-fg);
 }
 
@@ -3058,33 +3053,58 @@ svg.lucide {
   font-size: var(--text-xs);
 }
 
-.zq-gitops-bar {
+/* A connected Git repository on the GitOps page */
+.zq-repo-title {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 20px;
-  padding: 12px 16px;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-lg);
-  background: rgba(var(--rgb-black), 0.3);
+  align-items: flex-start;
+  gap: 10px;
+  overflow-wrap: anywhere;
 }
 
-.zq-gitops-field {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.zq-repo-title svg {
+  flex-shrink: 0;
+  margin-top: 4px;
+  color: var(--text-secondary);
+}
+
+.zq-repo-title > span {
   min-width: 0;
 }
 
-/* At the right edge, so its menu opens towards the left. */
-.zq-gitops-field--end {
-  margin-left: auto;
+.zq-repo-folder {
+  margin-left: 4px;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  font-weight: 400;
+  color: var(--text-secondary);
 }
 
-.zq-gitops-field--end .zq-branch-trigger[aria-expanded="true"] {
-  border-color: var(--accent);
+.zq-repo-error {
+  margin-bottom: 20px;
+}
+
+.zq-repo-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 14px 24px;
+  margin: 0 0 20px;
+}
+
+.zq-repo-facts > div {
+  min-width: 0;
+}
+
+.zq-repo-facts dt {
+  margin-bottom: 4px;
+  font-size: var(--text-2xs);
+  color: var(--text-secondary);
+}
+
+.zq-repo-facts dd {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
 }
 
 .zq-branch-menu {
@@ -3147,49 +3167,6 @@ svg.lucide {
   background: var(--selected-soft);
 }
 
-.zq-gitops-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-}
-
-.zq-gitops-repo {
-  font-size: var(--text-xs);
-  color: var(--accent-cyan);
-  overflow-wrap: anywhere;
-}
-
-.zq-gitops-actions {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.zq-gitops-action {
-  padding: 5px 10px;
-  font-size: var(--text-2xs);
-  white-space: nowrap;
-}
-
-.zq-gitops-error {
-  flex-basis: 100%;
-  margin: 0;
-  color: var(--color-red-300);
-  font-size: var(--text-xs);
-  overflow-wrap: anywhere;
-}
-
-.zq-gitops-path {
-  width: 340px;
-  max-width: 100%;
-  padding: 5px 10px;
-  font-size: var(--text-xs);
-  font-family: var(--font-mono);
-}
-
 .zq-branch {
   position: relative;
   display: inline-block;
@@ -3199,6 +3176,10 @@ svg.lucide {
 
 .zq-branch-trigger {
   max-width: 100%;
+}
+
+.zq-branch-trigger[aria-expanded="true"] {
+  border-color: var(--accent);
 }
 
 .zq-branch-trigger svg {
@@ -3241,23 +3222,8 @@ svg.lucide {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .zq-gitops-field {
-    flex-wrap: wrap;
-    width: 100%;
-  }
-
-  .zq-gitops-label,
-  .zq-gitops-field .zq-branch {
-    width: 100%;
-  }
-
-  .zq-gitops-path {
-    flex: 1 1 0;
-    width: auto;
-    min-width: 0;
-  }
-
-  .zq-gitops-field .zq-branch-menu {
+  .zq-repo-facts .zq-branch,
+  .zq-repo-facts .zq-branch-menu {
     width: 100%;
   }
 }

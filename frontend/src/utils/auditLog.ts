@@ -92,7 +92,7 @@ const ACTIONS: Record<string, string> = {
   AUDIT_EXPORT_TESTED: 'Audit export tested',
   GITOPS_REPOSITORY_CONNECT: 'Git repository connected',
   GITOPS_REPOSITORY_REMOVE: 'Git repository removed',
-  GITOPS_CONFIG_UPDATE: 'GitOps settings changed',
+  GITOPS_CONFIG_UPDATE: 'Git repository settings changed',
   GITOPS_CONTROLLER_CONFIG_UPDATE: 'Argo CD and Flux settings changed',
   COST_RADAR_PRICING_CONFIG_UPDATE: 'Price settings changed',
   SETTINGS_AI_CONFIG_UPDATE: 'AI settings changed',

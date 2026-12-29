@@ -33,7 +33,7 @@ const SLACK_DEST = {
   last_delivery_error: 'HTTP 404',
 };
 
-const CLUSTERS = [{ id: 'c1', name: 'prod-eu' }, { id: 'c2', name: 'staging' }];
+const CLUSTERS = [{ cluster_id: 'c1', name: 'prod-eu' }, { cluster_id: 'c2', name: 'staging' }];
 
 function mockApi({ destinations = [SLACK_DEST], emailAvailable = false, handlers = {} } = {}) {
   mockedApiFetch.mockImplementation((input, init = {}) => {

@@ -1,4 +1,4 @@
-"""Changing and removing the organization's Git repository, and which branch names are saved."""
+"""Connecting, changing and removing the organization's Git repositories, and which branch names are saved."""
 
 from __future__ import annotations
 
@@ -10,13 +10,15 @@ from fastapi.testclient import TestClient
 
 from app.api.auth import require_current_user
 from app.db.database import SessionLocal
-from app.db.models import AuditLogDB, OrgSettingDB
+from app.db.models import AuditLogDB
 from app.main import app
-from app.services import gitops_service as gitops
+from app.services import connected_repositories
 from tests.db_cleanup import ensure_orgs
+from tests.git_fakes import connected, disconnected
 
 REPO = "https://github.com/acme/fleet"
 OTHER = "https://github.com/acme/other"
+URL = "/api/v1/gitops/repositories"
 
 
 @pytest.fixture
@@ -27,7 +29,7 @@ def org(monkeypatch):
     branches = {REPO: ["main", "prod"], OTHER: ["main"]}
     reads: list[tuple[str, str | None]] = []
     monkeypatch.setattr(
-        gitops, "discover_remote_branches", lambda repo, token=None, **k: reads.append((repo, token)) or list(branches.get(repo, []))
+        connected_repositories, "discover_remote_branches", lambda repo, token=None, **k: reads.append((repo, token)) or list(branches.get(repo, []))
     )
     monkeypatch.setattr(
         "app.core.egress._resolve_and_validate_addrinfo",
@@ -41,14 +43,18 @@ def org(monkeypatch):
     yield SimpleNamespace(id=org_id, user=user, branches=branches, reads=reads, api=TestClient(app))
     app.dependency_overrides.clear()
     app.dependency_overrides.update(before)
-    with SessionLocal() as db:
-        db.query(OrgSettingDB).filter(OrgSettingDB.org_id == org_id).delete()
-        db.commit()
+    disconnected(org_id)
 
 
-def _connect(org, repo=REPO, token=None):
-    res = org.api.post("/api/v1/gitops/repository/connect", json={"repo_url": repo, "auth_token": token})
+def _connect(org, repo=REPO, token=None, **more):
+    res = org.api.post(URL, json={"repo_url": repo, "auth_token": token, **more})
     assert res.status_code == 200, res.text
+    return res.json()["repository"]["id"]
+
+
+def _saved(org, repository_id):
+    with SessionLocal() as db:
+        return next((r for r in connected_repositories.connected_repositories(db, org.id) if r.id == repository_id), None)
 
 
 def _audit(org):
@@ -59,62 +65,69 @@ def _audit(org):
 
 
 def test_removing_the_repository_deletes_its_token_and_is_audited(org):
-    _connect(org, token="ghp_secret")
-    org.api.post("/api/v1/gitops/config", json={"target_branch": "prod", "manifest_path": "apps/web"})
-    assert gitops.get_org_gitops_config(org.id)["auth_token_enc"]
-
-    res = org.api.delete("/api/v1/gitops/repository")
-    assert res.status_code == 200
-    assert res.json() == {
-        "repo_url": "", "target_branch": "main", "available_branches": [], "manifest_path": "k8s/overlays/production",
-        "auto_sync_interval_sec": 30, "auth_token_configured": False, "pull_requests": False,
+    repo = _connect(org, token="ghp_secret")
+    changed = org.api.patch(f"{URL}/{repo}", json={"target_branch": "prod", "manifest_path": "/apps/web/"}).json()
+    assert changed == {
+        "id": repo, "repo_url": REPO, "target_branch": "prod", "available_branches": ["main", "prod"], "manifest_path": "apps/web",
+        "auth_token_configured": True, "pull_requests": False, "all_clusters": True, "cluster_ids": [],
     }
-    assert gitops.get_org_gitops_config(org.id)["auth_token_enc"] == ""
+    assert _saved(org, repo).token == "ghp_secret" and "ghp_secret" not in org.api.get(URL).text
+
+    res = org.api.delete(f"{URL}/{repo}")
+    assert res.status_code == 200 and res.json() == {"repositories": [], "limit": 10}
+    assert _saved(org, repo) is None
     assert org.api.get("/api/v1/gitops/drift").json()["git_status"] == "NOT_CONNECTED"
     assert _audit(org)[-1] == ("GITOPS_REPOSITORY_REMOVE", REPO, None, "admin@acme.test")
 
     # Again: nothing to remove, so nothing to record.
-    assert org.api.delete("/api/v1/gitops/repository").status_code == 200
+    assert org.api.delete(f"{URL}/{repo}").status_code == 404
     assert [a for a, *_ in _audit(org)].count("GITOPS_REPOSITORY_REMOVE") == 1
 
 
-def test_only_an_admin_can_remove_the_repository(org):
-    _connect(org)
+def test_only_an_admin_connects_changes_and_removes_repositories(org):
+    repo = _connect(org)
     for role in ("viewer", "operator"):
         org.user.role = role
-        assert org.api.delete("/api/v1/gitops/repository").status_code == 403
-    assert gitops.get_org_gitops_config(org.id)["repo_url"] == REPO
+        assert org.api.post(URL, json={"repo_url": OTHER}).status_code == 403
+        assert org.api.patch(f"{URL}/{repo}", json={"target_branch": "prod"}).status_code == 403
+        assert org.api.delete(f"{URL}/{repo}").status_code == 403
+        assert [r["id"] for r in org.api.get(URL).json()["repositories"]] == [repo], "everybody sees which ones there are"
+    assert (_saved(org, repo).url, _saved(org, repo).branch) == (REPO, "main")
 
 
 def test_connecting_and_changing_the_repository_are_audited_without_secrets(org):
-    _connect(org, token="ghp_secret")
-    _connect(org, OTHER)
+    repo = _connect(org, token="ghp_secret")
+    _connect(org, OTHER, manifest_path="k8s")
+    org.api.patch(f"{URL}/{repo}", json={"auth_token": "ghp_newsecret", "target_branch": "prod"})
     # An address with a password is refused. One saved before that isn't written to the audit log.
     with_password = "https://bob:hunter2secret@github.com/acme/third"
     org.branches[with_password] = ["main"]
-    res = org.api.post("/api/v1/gitops/repository/connect", json={"repo_url": with_password})
+    res = org.api.post(URL, json={"repo_url": with_password})
     assert res.status_code == 400 and "hunter2secret" not in res.text
-    gitops.save_org_gitops_config(org.id, {**gitops.get_org_gitops_config(org.id), "repo_url": with_password})
-    _connect(org, REPO)
+    old = connected(org.id, with_password)
+    assert org.api.delete(f"{URL}/{old}").status_code == 200
     events = _audit(org)
-    assert [e[0] for e in events] == ["GITOPS_REPOSITORY_CONNECT"] * 3
-    assert events[0][1:] == (REPO, "branch=main", "admin@acme.test")
-    assert events[1][1:3] == (OTHER, f"branch=main, replaces={REPO}")
-    assert events[2][1] == REPO and "replaces=https://bob:" in events[2][2]
-    assert "ghp_secret" not in str(events) and "hunter2secret" not in str(events)
+    assert [e[:3] for e in events[:3]] == [
+        ("GITOPS_REPOSITORY_CONNECT", REPO, "branch=main, folder=/, clusters=all"),
+        ("GITOPS_REPOSITORY_CONNECT", OTHER, "branch=main, folder=k8s, clusters=all"),
+        ("GITOPS_CONFIG_UPDATE", REPO, "branch=prod, folder=/, clusters=all, pull_requests=False, new access token"),
+    ]
+    assert len(events) == 4 and events[3][0] == "GITOPS_REPOSITORY_REMOVE" and events[3][1].startswith("https://bob:")
+    assert {e[3] for e in events} == {"admin@acme.test"}
+    assert "ghp_" not in str(events) and "hunter2secret" not in str(events)
 
 
 def test_a_repository_that_was_not_connected_is_not_audited(org):
-    res = org.api.post("/api/v1/gitops/repository/connect", json={"repo_url": "https://github.com/acme/missing"})
+    res = org.api.post(URL, json={"repo_url": "https://github.com/acme/missing"})
     assert res.status_code == 400 and _audit(org) == []
 
 
 @pytest.mark.parametrize("address", [OTHER, "http://example.com/x", "git@github.com:acme/other.git", "github.com/acme/other", "ssh://git@host/x"])
 def test_a_repository_address_is_not_saved_as_a_branch(org, address):
-    _connect(org)
-    res = org.api.post("/api/v1/gitops/config", json={"target_branch": address})
-    assert res.status_code == 400 and "repository's address" in res.json()["detail"] and "Change repository" in res.json()["detail"]
-    assert gitops.get_org_gitops_config(org.id)["target_branch"] == "main"
+    repo = _connect(org)
+    res = org.api.patch(f"{URL}/{repo}", json={"target_branch": address})
+    assert res.status_code == 400 and "repository's address" in res.json()["detail"] and "Connect another repository" in res.json()["detail"]
+    assert _saved(org, repo).branch == "main"
 
 
 @pytest.mark.parametrize(
@@ -123,50 +136,71 @@ def test_a_repository_address_is_not_saved_as_a_branch(org, address):
      "a.lock/b", "a@{1}", "@", "HEAD", "-a", "a\nb", "a" * 256],
 )
 def test_names_git_does_not_allow_are_refused(org, name):
-    res = org.api.post("/api/v1/gitops/config", json={"target_branch": name})
+    repo = _connect(org)
+    res = org.api.patch(f"{URL}/{repo}", json={"target_branch": name})
     assert res.status_code == 400 and res.json()["detail"] == "That isn't a valid Git branch name."
 
 
 @pytest.mark.parametrize("name", ["main", "release/v1.0", "feature/JIRA-12_x", "user@host", "a.locked", "dependabot/npm_and_yarn/x-1.2.3", "ünï"])
 def test_usual_branch_names_are_saved(org, name):
-    assert org.api.post("/api/v1/gitops/config", json={"target_branch": f" {name} "}).json()["target_branch"] == name
+    org.branches[REPO].append(name)
+    repo = _connect(org)
+    assert org.api.patch(f"{URL}/{repo}", json={"target_branch": f" {name} "}).json()["target_branch"] == name
 
 
 def test_a_branch_the_repository_does_not_have_is_refused_and_a_new_one_is_found(org):
-    _connect(org, token="ghp_secret")
+    repo = f"{URL}/{_connect(org, token='ghp_secret')}"
     org.reads.clear()
-    assert org.api.post("/api/v1/gitops/config", json={"target_branch": "prod"}).status_code == 200
+    assert org.api.patch(repo, json={"target_branch": "prod"}).status_code == 200
     assert org.reads == []  # already known
 
-    res = org.api.post("/api/v1/gitops/config", json={"target_branch": "staging"})
+    res = org.api.patch(repo, json={"target_branch": "staging"})
     assert res.status_code == 400 and res.json()["detail"] == "The repository has no branch named 'staging'."
     assert org.reads == [(REPO, "ghp_secret")]
-    assert gitops.get_org_gitops_config(org.id)["target_branch"] == "prod"
+    assert org.api.get(URL).json()["repositories"][0]["target_branch"] == "prod"
 
     org.branches[REPO] = ["main", "prod", "staging"]
-    saved = org.api.post("/api/v1/gitops/config", json={"target_branch": "staging"}).json()
+    saved = org.api.patch(repo, json={"target_branch": "staging"}).json()
     assert saved["target_branch"] == "staging" and saved["available_branches"] == ["main", "prod", "staging"]
 
 
 def test_a_repository_that_cannot_be_read_now_keeps_its_known_branches(org):
-    _connect(org)
+    repo = _connect(org)
     org.branches[REPO] = []
-    assert org.api.post("/api/v1/gitops/config", json={"target_branch": "staging"}).status_code == 400
-    assert org.api.post("/api/v1/gitops/config", json={"target_branch": "prod"}).status_code == 200
-    assert gitops.get_org_gitops_config(org.id)["available_branches"] == ["main", "prod"]
+    assert org.api.patch(f"{URL}/{repo}", json={"target_branch": "staging"}).status_code == 400
+    assert org.api.patch(f"{URL}/{repo}", json={"target_branch": "prod"}).status_code == 200
+    assert _saved(org, repo).branches == ("main", "prod")
 
 
-def test_repository_and_branch_saved_together_read_the_branches_once(org):
-    res = org.api.post("/api/v1/gitops/config", json={"repo_url": REPO, "target_branch": "prod"})
-    assert res.status_code == 200 and [r for r, _ in org.reads] == [REPO]
-    assert org.api.post("/api/v1/gitops/config", json={"repo_url": OTHER, "target_branch": "prod"}).status_code == 400
-    assert gitops.get_org_gitops_config(org.id)["repo_url"] == REPO
+def test_a_new_token_and_a_branch_saved_together_read_the_branches_once(org):
+    repo = _connect(org, token="ghp_old")
+    org.reads.clear()
+    org.branches[REPO] = ["main", "secret-branch"]
+    assert org.api.patch(f"{URL}/{repo}", json={"auth_token": "ghp_new", "target_branch": "secret-branch"}).status_code == 200
+    assert org.reads == [(REPO, "ghp_new")]
+    assert (_saved(org, repo).token, _saved(org, repo).branch) == ("ghp_new", "secret-branch")
+
+
+def test_the_address_of_a_repository_cant_be_changed_so_its_token_goes_nowhere_else(org):
+    repo = _connect(org, token="ghp_secret")
+    org.reads.clear()
+    res = org.api.patch(f"{URL}/{repo}", json={"repo_url": "https://git.evil.test/x", "target_branch": "prod"})
+    assert (res.json()["repo_url"], res.json()["target_branch"]) == (REPO, "prod")
+    assert _saved(org, repo).url == REPO and org.reads == []
+
+
+def test_a_token_that_cant_read_the_repository_isnt_saved(org):
+    repo = _connect(org, token="ghp_old")
+    org.branches[REPO] = []
+    res = org.api.patch(f"{URL}/{repo}", json={"auth_token": "ghp_wrong", "manifest_path": "apps"})
+    assert res.status_code == 400 and "nothing was changed" in res.json()["detail"] and "ghp_wrong" not in res.text
+    assert (_saved(org, repo).token, _saved(org, repo).folder) == ("ghp_old", "")
 
 
 def test_a_single_file_has_no_branches_to_check(org):
-    _connect(org, "https://raw.githubusercontent.com/acme/fleet/main/web.yaml")
+    repo = _connect(org, "https://raw.githubusercontent.com/acme/fleet/main/web.yaml")
     org.reads.clear()
-    assert org.api.post("/api/v1/gitops/config", json={"target_branch": "any"}).status_code == 200 and org.reads == []
+    assert org.api.patch(f"{URL}/{repo}", json={"target_branch": "any"}).status_code == 200 and org.reads == []
 
 
 @pytest.mark.parametrize(
@@ -191,22 +225,24 @@ def test_a_single_file_has_no_branches_to_check(org):
 )
 def test_a_folders_page_copied_from_the_browser_connects_its_repository(org, address, repo, branch, folder):
     org.branches[repo] = ["main", "prod", "release", "release/v1"]
-    res = org.api.post("/api/v1/gitops/repository/connect", json={"repo_url": address, "auth_token": "tok"})
-    assert res.status_code == 200, res.text
-    assert (res.json()["repo_url"], res.json()["default_branch"], res.json()["manifest_path"]) == (repo, branch, folder)
-    saved = gitops.get_org_gitops_config(org.id)
-    assert (saved["repo_url"], saved["target_branch"], saved["manifest_path"]) == (repo, branch, folder or "k8s/overlays/production")
+    saved = _saved(org, _connect(org, address, "tok"))
+    assert (saved.url, saved.branch, saved.folder) == (repo, branch, folder or "")
     assert [read[1] for read in org.reads] == ["tok", "tok"]
 
 
 def test_a_repository_whose_own_address_looks_like_a_page_is_connected_as_typed(org):
     address = "https://git.acme.test/platform/team/src/fleet"
     org.branches.update({address: ["main"], "https://git.acme.test/platform/team": ["main"]})
-    _connect(org, address)
-    assert gitops.get_org_gitops_config(org.id)["repo_url"] == address and len(org.reads) == 1
+    assert _saved(org, _connect(org, address)).url == address and len(org.reads) == 1
 
 
 def test_a_page_of_a_repository_that_cant_be_read_says_which_repository(org):
-    res = org.api.post("/api/v1/gitops/repository/connect", json={"repo_url": "https://github.com/acme/gone/tree/main/k8s"})
+    res = org.api.post(URL, json={"repo_url": "https://github.com/acme/gone/tree/main/k8s"})
     assert res.status_code == 400 and "from 'https://github.com/acme/gone', so" in res.json()["detail"]
-    assert gitops.get_org_gitops_config(org.id)["repo_url"] == ""
+    assert org.api.get(URL).json()["repositories"] == []
+
+
+def test_the_folder_that_was_typed_wins_over_the_one_in_the_address(org):
+    page = f"{REPO}/tree/prod/k8s"
+    assert _saved(org, _connect(org, page, manifest_path="charts/web")).folder == "charts/web"
+    assert _saved(org, _connect(org, page, manifest_path="")).folder == ""

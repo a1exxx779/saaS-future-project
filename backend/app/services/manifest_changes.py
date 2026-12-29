@@ -49,7 +49,12 @@ MAX_SECONDS = 15
 
 
 class CannotChange(Exception):
-    """Why this can't be changed in Git by ZELQORA, in words for the person who asked."""
+    """Why this can't be changed in Git by ZELQORA, in words for the person who asked. `declared`: whether the folder declares
+    the app or volume at all; None when that isn't known, because the folder can't be read."""
+
+    def __init__(self, why: str, declared: Optional[bool] = True):
+        super().__init__(why)
+        self.declared = declared
 
 
 @dataclass(frozen=True)
@@ -104,7 +109,7 @@ class ManifestFolder:
         self.files = files
         self.folder = kustomize_folder(files, folder)
         if self.folder not in files.paths and self.folder not in files.folders:
-            raise CannotChange(f'The repository has no folder "{self.folder}" on this branch.')
+            raise CannotChange(f'The repository has no folder "{self.folder}" on this branch.', declared=None)
         self.kustomize = self.folder in files.folders and kustomization_file(files, self.folder) is not None
 
     def find(self, target: Target) -> Declared:
@@ -122,9 +127,10 @@ class ManifestFolder:
             if target.kind == CLAIM:
                 raise CannotChange(
                     f"The folder {where} doesn't declare the volume {target.name}. A volume that a StatefulSet makes from its template "
-                    "can't be changed there later."
+                    "can't be changed there later.",
+                    declared=False,
                 )
-            raise CannotChange(f"The folder {where} doesn't declare {what} in namespace {target.namespace}.")
+            raise CannotChange(f"The folder {where} doesn't declare {what} in namespace {target.namespace}.", declared=False)
         return Declared(found[0], self._container_of(found[0], target))
 
     def _container_of(self, resource: Resource, target: Target) -> Optional[str]:

@@ -18,7 +18,7 @@ export interface DriftListProps {
 }
 
 const SORT_BY: Record<string, (drift: DriftItem) => SortValue> = {
-  workload: (d) => d.resource_name, cluster: (d) => d.cluster_name, difference: (d) => driftLabel(d.drift_type),
+  workload: (d) => d.resource_name, cluster: (d) => d.cluster_name, difference: (d) => driftLabel(d.drift_type), repository: (d) => d.repository || '',
 };
 
 /** One side of a difference: what both sides have in common is muted, the rest stands out. */
@@ -53,10 +53,11 @@ export default function DriftList({ drifts, clusters, setSelectedCluster, trigge
 
   const columns: Column<DriftItem>[] = [
     { key: 'workload', title: 'Workload', sort: 'asc', cell: (d) => <div>{d.resource_name}<div className="zq-inc-muted">{d.resource_type} in {d.namespace}</div></div> },
-    { key: 'cluster', title: 'Cluster', sort: 'asc', cell: (d) => <div><InCluster id={d.cluster_id} name={d.cluster_name} clusters={clusters} onOpen={setSelectedCluster} /></div> },
+    { key: 'cluster', title: 'Cluster', sort: 'asc', className: 'zq-table-short', cell: (d) => <div><InCluster id={d.cluster_id} name={d.cluster_name} clusters={clusters} onOpen={setSelectedCluster} /></div> },
+    ...(drifts.some((d) => d.repository) ? [{ key: 'repository', title: 'Repository', sort: 'asc', cell: (d) => <div className="zq-cell-long">{d.repository}</div> } as Column<DriftItem>] : []),
     { key: 'difference', title: 'Difference', sort: 'asc', cell: (d) => driftLabel(d.drift_type) },
-    { key: 'git', title: 'In Git', cell: (d) => <Side value={d.git_value} other={d.live_value} /> },
-    { key: 'running', title: 'Running', cell: (d) => <Side value={d.live_value} other={d.git_value} /> },
+    { key: 'git', title: 'In Git', className: 'zq-table-short', cell: (d) => <Side value={d.git_value} other={d.live_value} /> },
+    { key: 'running', title: 'Running', className: 'zq-table-short', cell: (d) => <Side value={d.live_value} other={d.git_value} /> },
     {
       key: 'command', title: 'Command to match Git', className: 'zq-table-wide', cell: (d) => {
         const isCopied = copied.has(driftId(d));

@@ -364,9 +364,9 @@ def test_body_limit_applies_to_the_running_app(real_auth, monkeypatch):
 
 def test_sync_gitops_fetches_use_pinned_client_not_dns_patch():
     from app.core import egress
-    from app.services import git_manifests, git_repository, gitops_controllers_service, gitops_service
+    from app.services import connected_repositories, git_manifests, git_repository, gitops_controllers_service, gitops_service
 
     assert not hasattr(egress, "pinned_dns_context")
-    src = {m: Path(m.__file__).read_text(encoding="utf-8") for m in (gitops_controllers_service, gitops_service, git_manifests, git_repository)}
+    src = {m: Path(m.__file__).read_text(encoding="utf-8") for m in (connected_repositories, gitops_controllers_service, gitops_service, git_manifests, git_repository)}
     assert not any("pinned_dns_context" in text for text in src.values())
     assert "safe_sync_http_client" in src[git_manifests] and "pinned_curl_resolve" in src[git_repository]

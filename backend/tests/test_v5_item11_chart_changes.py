@@ -262,9 +262,7 @@ def test_a_value_is_only_taken_for_what_the_chart_makes_of_it(leaf, now, value, 
 @pytest.fixture
 def chart(cluster):  # noqa: F811
     """The connected folder is a chart, and its release `shop` runs in the cluster."""
-    from app.services import gitops_service
-
-    gitops_service.save_org_gitops_config(cluster.org, {**cluster.settings, "manifest_path": "charts/web"})
+    cluster.connect(folder="charts/web")
     cluster.files.clear()
     cluster.files.update(LIMITED)
     cluster.oom = lambda **more: oom("shop-web-7d9f8b6c5d-aaaaa", owner_name="shop-web", container_name="web", **{"memory_limit": "128Mi", "memory_limit_mb": 128, **more})

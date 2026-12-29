@@ -312,7 +312,11 @@
 }
 
 .zq-gitops-unread {
-  margin: 0 0 var(--space-5);
+  margin: 0;
+}
+
+.zq-page-card > .zq-gitops-summary:last-child {
+  margin-bottom: 0;
 }
 
 .zq-gitops-unread ul {

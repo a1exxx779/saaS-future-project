@@ -1,8 +1,9 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import DriftList from '../components/DriftList';
 import RepositoryForm from '../components/RepositoryForm';
+import { placeNames, repositoryName } from '../utils/gitRepositories';
 import GitOpsPage from '../pages/GitOpsPage';
 import { controllerState, differingPart, driftSummary, manifestSource } from '../utils/gitopsDrift';
 
@@ -30,6 +31,9 @@ describe('driftSummary', () => {
     expect(driftSummary({ ...READ, git_unread_count: 1 }).tone).toBe('different');
     expect(driftSummary({ git_status: 'NOT_CONNECTED' }).tone).toBe('unknown');
     expect(driftSummary(null).tone).toBe('unknown');
+    const nothing = { ...READ, total_workloads_audited: 0 };
+    expect(driftSummary(nothing).detail).toContain('none runs in your clusters');
+    expect(driftSummary(nothing, true).detail).toContain('none runs in the clusters it is compared with');
   });
 
   it('names where the manifests came from', () => {
@@ -105,55 +109,74 @@ describe('DriftList', () => {
   });
 });
 
+describe('the names of repositories', () => {
+  it('leaves out the host, and what every address of a host has', () => {
+    expect(repositoryName('https://github.com/acme/fleet.git')).toBe('acme/fleet');
+    expect(repositoryName('gitlab.com/acme/shop/web/')).toBe('acme/shop/web');
+    expect(repositoryName('https://dev.azure.com/acme/shop/_git/fleet')).toBe('acme/shop/fleet');
+    expect(repositoryName('https://git.acme.dev')).toBe('https://git.acme.dev');
+  });
+
+  it('tells those apart that would be called the same', () => {
+    const at = (id, repo_url, manifest_path, target_branch = 'main') => ({ id, repo_url, manifest_path, target_branch });
+    expect(placeNames([
+      at('a', 'https://github.com/acme/fleet', 'k8s'), at('b', 'https://github.com/acme/fleet', 'k8s', 'prod'),
+      at('c', 'https://github.com/acme/fleet', ''), at('d', 'https://gitlab.com/acme/fleet', 'k8s'),
+    ])).toEqual({
+      a: 'github.com/acme/fleet, folder k8s, branch main', b: 'github.com/acme/fleet, folder k8s, branch prod', c: 'acme/fleet, top folder',
+      d: 'gitlab.com/acme/fleet, folder k8s, branch main',
+    });
+  });
+});
+
 describe('RepositoryForm', () => {
-  const show = (folder = 'k8s', typed = null) => {
-    const onConnected = vi.fn();
-    render(<RepositoryForm repoUrl="" manifestPath={folder} onConnected={onConnected} onCancel={vi.fn()} />);
-    if (typed !== null) fireEvent.change(screen.getByLabelText('Folder with the manifests'), { target: { value: typed } });
+  const CLUSTERS = [{ cluster_id: 'c1', name: 'prod-eu' }, { cluster_id: 'c2', name: 'prod-us' }];
+  const show = (props = {}) => {
+    const onSaved = vi.fn();
+    render(<RepositoryForm original={null} clusters={CLUSTERS} onSaved={onSaved} onCancel={vi.fn()} {...props} />);
     fireEvent.change(screen.getByLabelText('Repository address'), { target: { value: ' https://github.com/acme/fleet ' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
-    return onConnected;
+    return onSaved;
   };
+  const connect = () => fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+  const sent = () => apiFetch.mock.calls.map(([url, { method, body }]) => [method, url, JSON.parse(body)]);
   beforeEach(() => vi.clearAllMocks());
 
-  it('connects the repository and saves its folder', async () => {
-    apiFetch.mockImplementation(() => answer({ ok: true, default_branch: 'prod', message: 'Connected.' }));
-    const onConnected = show();
-    await waitFor(() => expect(onConnected).toHaveBeenCalledWith('prod', 'Connected.', ''));
-    expect(apiFetch.mock.calls.map(([url, { body }]) => [url, JSON.parse(body)])).toEqual([
-      ['/api/v1/gitops/repository/connect', { repo_url: 'https://github.com/acme/fleet' }],
-      ['/api/v1/gitops/config', { manifest_path: 'k8s' }],
-    ]);
+  it('connects a repository with its folder and token for the chosen clusters', async () => {
+    const repository = { id: 'r1' };
+    apiFetch.mockImplementation(() => answer({ repository, message: 'Connected.' }));
+    const onSaved = show({ another: true });
+    expect(screen.getByText(/enter its address again: its saved access token is used/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Folder with the manifests'), { target: { value: ' k8s ' } });
+    fireEvent.change(screen.getByLabelText(/^Access token/), { target: { value: 'ghp_x' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: /^All clusters/ }));
+    connect();
+    expect(screen.getByRole('alert')).toHaveTextContent('Choose at least one cluster');
+    expect(apiFetch).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'prod-us' }));
+    connect();
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(repository, 'Connected.', true));
+    expect(sent()).toEqual([['POST', '/api/v1/gitops/repositories', {
+      repo_url: 'https://github.com/acme/fleet', auth_token: 'ghp_x', manifest_path: 'k8s', all_clusters: false, cluster_ids: ['c2'],
+    }]]);
   });
 
-  it('saves an empty folder too: the top one', async () => {
-    apiFetch.mockImplementation(() => answer({ ok: true }));
-    const onConnected = show('');
-    await waitFor(() => expect(onConnected).toHaveBeenCalled());
-    expect(JSON.parse(apiFetch.mock.calls[1][1].body)).toEqual({ manifest_path: '' });
+  it('leaves the folder to the address when none was typed, and says nothing about pull requests yet', async () => {
+    apiFetch.mockImplementation(() => answer({ repository: {}, message: '' }));
+    const onSaved = show();
+    expect(screen.queryByRole('checkbox', { name: 'Fixes as pull requests' })).toBeNull();
+    connect();
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(sent()[0][2]).toEqual({ repo_url: 'https://github.com/acme/fleet', all_clusters: true, cluster_ids: [] });
   });
 
-  it('takes the folder from a page’s address, unless one was typed', async () => {
-    apiFetch.mockImplementation(() => answer({ ok: true, manifest_path: 'apps/web' }));
-    for (const [typed, saved] of [[null, 'apps/web'], ['apps/api', 'apps/api']]) {
-      apiFetch.mockClear();
-      const onConnected = show('k8s', typed);
-      await waitFor(() => expect(onConnected).toHaveBeenCalled());
-      expect(JSON.parse(apiFetch.mock.calls[1][1].body)).toEqual({ manifest_path: saved });
-      cleanup();
-    }
-  });
-
-  it('says why a repository was refused', async () => {
+  it('says why a repository was refused, and when the server could not be reached', async () => {
     apiFetch.mockImplementation(() => answer({ detail: 'The repository was not found.' }, false));
-    const onConnected = show();
+    const onSaved = show();
+    connect();
     expect(await screen.findByRole('alert')).toHaveTextContent('The repository was not found.');
-    expect(onConnected).not.toHaveBeenCalled();
-  });
-
-  it('says when the repository was connected but its folder was not saved', async () => {
-    apiFetch.mockImplementation((url) => (url.endsWith('/connect') ? answer({ ok: true }) : answer({ detail: 'Not a folder.' }, false)));
-    const onConnected = show();
-    await waitFor(() => expect(onConnected).toHaveBeenCalledWith('main', expect.any(String), expect.stringMatching(/folder wasn’t saved: Not a folder\./)));
+    apiFetch.mockImplementation(() => Promise.reject(new Error('offline')));
+    connect();
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent("The repository couldn't be connected. Try again."));
+    expect(onSaved).not.toHaveBeenCalled();
   });
 });

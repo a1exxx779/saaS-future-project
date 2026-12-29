@@ -159,7 +159,9 @@ def test_login_lockout_after_five_failures():
         app.dependency_overrides.update(prev)
 
 
-def test_tenant_isolation_for_ai_and_gitops_configs():
+def test_tenant_isolation_for_ai_and_gitops_configs(monkeypatch):
+    monkeypatch.setattr("app.services.connected_repositories.discover_remote_branches", lambda *a, **k: ["main", "prod-a"])
+    monkeypatch.setattr("app.core.egress._resolve_and_validate_addrinfo", lambda host, port, **kw: [(2, 1, 6, "", ("93.184.216.34", port))])
     prev = dict(app.dependency_overrides)
     app.dependency_overrides.clear()
     try:
@@ -192,26 +194,29 @@ def test_tenant_isolation_for_ai_and_gitops_configs():
         assert data_b["enabled"] is False
         assert data_b["api_key_configured"] is False
 
-        # Org A configures GitOps settings
+        # Org A connects a Git repository
+        as_a, as_b = {"Authorization": f"Bearer {token_a}"}, {"Authorization": f"Bearer {token_b}"}
         post_git_a = client.post(
-            "/api/v1/gitops/config",
-            headers={"Authorization": f"Bearer {token_a}"},
-            json={
-                "repo_url": "https://github.com/acme-a/infra-manifests",
-                "target_branch": "prod-a",
-                "manifest_path": "k8s/a",
-            },
+            "/api/v1/gitops/repositories",
+            headers=as_a,
+            json={"repo_url": "https://github.com/acme-a/infra-manifests", "auth_token": "ghp_of_a", "manifest_path": "k8s/a"},
         )
-        assert post_git_a.status_code == 200
+        assert post_git_a.status_code == 200, post_git_a.text
+        repo_a = f"/api/v1/gitops/repositories/{post_git_a.json()['repository']['id']}"
 
-        # Org B must still see default GitOps config, not Org A's repo
-        get_git_b = client.get(
-            "/api/v1/gitops/config",
-            headers={"Authorization": f"Bearer {token_b}"},
-        )
-        assert get_git_b.status_code == 200
-        assert get_git_b.json()["repo_url"] != "https://github.com/acme-a/infra-manifests"
-        assert get_git_b.json()["target_branch"] != "prod-a"
+        # Org B sees none, and can't use Org A's by its ID either
+        get_git_b = client.get("/api/v1/gitops/repositories", headers=as_b)
+        assert get_git_b.status_code == 200 and get_git_b.json()["repositories"] == []
+        assert client.patch(repo_a, headers=as_b, json={"target_branch": "prod-a"}).status_code == 404
+        assert client.delete(repo_a, headers=as_b).status_code == 404
+        drift_b = client.get(f"/api/v1/gitops/drift?repository_id={post_git_a.json()['repository']['id']}", headers=as_b)
+        assert drift_b.status_code == 404 and "acme-a" not in drift_b.text
+
+        # The same address connected by Org B doesn't get Org A's access token
+        post_git_b = client.post("/api/v1/gitops/repositories", headers=as_b, json={"repo_url": "https://github.com/acme-a/infra-manifests"})
+        assert post_git_b.status_code == 200 and post_git_b.json()["repository"]["auth_token_configured"] is False
+        [still] = client.get("/api/v1/gitops/repositories", headers=as_a).json()["repositories"]
+        assert (still["target_branch"], still["manifest_path"], still["auth_token_configured"]) == ("main", "k8s/a", True)
     finally:
         app.dependency_overrides.clear()
         app.dependency_overrides.update(prev)
@@ -272,7 +277,7 @@ def test_ssrf_egress_guard_blocks_internal_and_metadata_urls():
 
         # GitOps connect rejects internal SSRF
         bad_git = client.post(
-            "/api/v1/gitops/repository/connect",
+            "/api/v1/gitops/repositories",
             headers={"Authorization": f"Bearer {token}"},
             json={"repo_url": "http://169.254.169.254/latest/meta-data/"},
         )

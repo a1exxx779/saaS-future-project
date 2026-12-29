@@ -282,7 +282,7 @@ def fix_view(
 ) -> dict[str, Any]:
     """A fix as the Approvals page and its incident show it. While it waits for approval it has what it would do
     (`preview`), the agent's dry run and the rollback plan; a reviewed one keeps its dry run, if one was made. `to_git`:
-    whether fixes can go to the organization's repository (app.services.fix_pull_requests)."""
+    whether fixes for this cluster can go to a repository (app.services.fix_pull_requests)."""
     from app.services.fix_pull_requests import came_from_git, pull_request_view
 
     preview = dry_run = rollback_plan = None
