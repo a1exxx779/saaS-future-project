@@ -17,7 +17,6 @@ const renderSession = (toast, path = '/') =>
 
 const storeSession = (user = { email: 'ana@example.com', role: 'viewer' }) => {
   localStorage.setItem('zelqora_token', 'tok');
-  localStorage.setItem('zelqora_refresh_token', 'ref');
   localStorage.setItem('zelqora_user', JSON.stringify(user));
 };
 
@@ -105,8 +104,29 @@ describe('useSession', () => {
     expect(result.current.user).toBeNull();
     expect(result.current.token).toBeNull();
     expect(localStorage.getItem('zelqora_token')).toBeNull();
-    expect(localStorage.getItem('zelqora_refresh_token')).toBeNull();
     expect(toast).toHaveBeenCalledWith('Logged out successfully.', 'info');
+  });
+
+  it('shows the sign-in screen at once, without waiting for the server', async () => {
+    storeSession();
+    let answer;
+    vi.stubGlobal('fetch', vi.fn(() => new Promise((resolve) => { answer = resolve; })));
+    const { result } = renderSession(toast);
+    let ended;
+    act(() => { ended = result.current.logout(); });
+    expect(result.current.user).toBeNull();
+    expect(toast).toHaveBeenCalledWith('Logged out successfully.', 'info');
+    await act(async () => { answer(json({ ok: true })); await ended; });
+  });
+
+  it('settles what an earlier visit left when the app starts', async () => {
+    localStorage.setItem('zelqora_sign_out_pending', '1');
+    const fetchMock = vi.fn().mockResolvedValue(json({ ok: true }));
+    vi.stubGlobal('fetch', fetchMock);
+    const { result } = renderSession(toast);
+    await waitFor(() => expect(localStorage.getItem('zelqora_sign_out_pending')).toBeNull());
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/v1/auth/logout']);
+    expect(result.current.user).toBeNull();
   });
 
   it('does not call the server to log out when there is no session', async () => {
@@ -128,7 +148,7 @@ describe('useSession', () => {
     expect(localStorage.getItem('zelqora_token')).toBeNull();
   });
 
-  it('signs in through SSO without a refresh token', async () => {
+  it('signs in through SSO', async () => {
     const fetchMock = vi.fn((url) =>
       String(url).includes('/oidc/callback')
         ? Promise.resolve(json({ access_token: 'sso', user: { email: 'dee@example.com' } }))
@@ -137,7 +157,7 @@ describe('useSession', () => {
     vi.stubGlobal('fetch', fetchMock);
     const { result } = renderSession(toast, `${OIDC_CALLBACK_PATH}?code=c2&state=session-test-2`);
     await waitFor(() => expect(result.current.token).toBe('sso'));
-    expect(localStorage.getItem('zelqora_refresh_token')).toBeNull();
+    expect(localStorage.getItem('zelqora_token')).toBe('sso');
     expect(toast).toHaveBeenCalledWith('Signed in via SSO as dee@example.com', 'success');
   });
 

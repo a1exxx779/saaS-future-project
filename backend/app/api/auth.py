@@ -28,6 +28,7 @@ from app.core.security import (
     revoke_token,
     verify_password,
 )
+from app.core.session_cookie import clear_refresh_cookie, is_cookie_session, refresh_cookie, set_refresh_cookie
 from app.db.database import get_db
 from app.db.models import OrgInviteDB, UserDB
 from app.models.schemas import (
@@ -132,14 +133,24 @@ def _user_response(user: UserDB) -> UserResponse:
     )
 
 
-def _issue_session(user: UserDB, signed_in_at: int | None = None) -> TokenResponse:
+def _hand_over(request: Request, response: Response, session: TokenResponse) -> TokenResponse:
+    """The session as its caller keeps it: the browser app's refresh token goes in a cookie its scripts can't read, and
+    is left out of the answer. Every endpoint that starts or renews a session answers through here."""
+    if is_cookie_session(request) and session.refresh_token:
+        set_refresh_cookie(response, session.refresh_token)
+        session.refresh_token = None
+    return session
+
+
+def _issue_session(request: Request, response: Response, user: UserDB, signed_in_at: int | None = None) -> TokenResponse:
     """A new session; `signed_in_at` only when it continues one, which then keeps the time of its sign-in."""
     claims = {**session_claims(user), "signed_in_at": int(time.time()) if signed_in_at is None else signed_in_at}
-    return TokenResponse(
+    session = TokenResponse(
         access_token=create_access_token(data=claims),
         refresh_token=create_refresh_token(data=claims),
         user=_user_response(user),
     )
+    return _hand_over(request, response, session)
 
 
 def _issue_mfa_token(user: UserDB, token_type: str) -> str:
@@ -330,7 +341,7 @@ def require_stream_user(user: UserDB | None = Depends(get_stream_user)) -> UserD
     return user
 
 
-def _signed_up(db: Session, user: UserDB, request: Request, how: str) -> LoginResponse | TokenResponse:
+def _signed_up(db: Session, user: UserDB, request: Request, response: Response, how: str) -> LoginResponse | TokenResponse:
     """The answer to somebody whose account was just created."""
     record_audit_event(
         db,
@@ -344,21 +355,23 @@ def _signed_up(db: Session, user: UserDB, request: Request, how: str) -> LoginRe
         details=f"role={user.role}{how}",
     )
     # Invited into an org that requires MFA: enroll before getting a session.
-    return _mfa_step_response(db, user) or _issue_session(user)
+    return _mfa_step_response(db, user) or _issue_session(request, response, user)
 
 
 @router.post("/register", response_model=LoginResponse)
-def register_user(req: UserRegister, request: Request, db: Session = Depends(get_db)):
+def register_user(req: UserRegister, request: Request, response: Response, db: Session = Depends(get_db)):
     """Signs somebody up: the client's org_id is ignored, only an invite puts a user in an existing organization. With
     email set up, nothing is created until the address is confirmed (`email_confirmation_required`)."""
     user = start_signup(db, req)
     if user is None:
         return LoginResponse(email_confirmation_required=True)
-    return _signed_up(db, user, request, "")
+    return _signed_up(db, user, request, response, "")
 
 
 @router.post("/register/confirm", response_model=LoginResponse)
-def confirm_registration(req: SignupConfirmRequest, request: Request, db: Session = Depends(get_db)):
+def confirm_registration(
+    req: SignupConfirmRequest, request: Request, response: Response, db: Session = Depends(get_db)
+):
     """Creates the account of a sign-up: the link in the email shows the address is theirs, and the password that they
     are the one who signed up. Signs them in."""
     pending = find_pending(db, req.token)
@@ -373,7 +386,7 @@ def confirm_registration(req: SignupConfirmRequest, request: Request, db: Sessio
         _record_login_failure(lock_key, now_ts)
         raise HTTPException(status_code=401, detail="That isn't the password you chose when you signed up.")
     _clear_login_failures(lock_key)
-    return _signed_up(db, confirm_signup(db, pending), request, ", email_confirmed=true")
+    return _signed_up(db, confirm_signup(db, pending), request, response, ", email_confirmed=true")
 
 
 @router.post("/password/forgot", status_code=status.HTTP_202_ACCEPTED)
@@ -410,6 +423,7 @@ def _require_not_locked(lock_key: str) -> None:
 def change_own_password(
     req: PasswordChangeRequest,
     request: Request,
+    response: Response,
     tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     user: UserDB = Depends(require_current_user),
@@ -441,11 +455,11 @@ def change_own_password(
     change_password(db, user, current=req.current_password, password=req.password, client_ip=client_ip)
     _clear_login_failures(lock_key)
     tasks.add_task(email_password_changed, user.email, by_link=False)
-    return _issue_session(user)
+    return _issue_session(request, response, user)
 
 
 @router.post("/login", response_model=LoginResponse)
-def login_user(req: UserLogin, request: Request, db: Session = Depends(get_db)):
+def login_user(req: UserLogin, request: Request, response: Response, db: Session = Depends(get_db)):
     email_key = req.email.lower().strip()
     client_ip = get_client_ip(request)
     lock_key = _build_login_lock_key(email_key, client_ip)
@@ -519,7 +533,7 @@ def login_user(req: UserLogin, request: Request, db: Session = Depends(get_db)):
         ip_address=client_ip,
     )
 
-    return _issue_session(user)
+    return _issue_session(request, response, user)
 
 
 @router.post("/stream-token")
@@ -530,9 +544,17 @@ def issue_stream_token(user: UserDB = Depends(require_current_user)):
 
 
 @router.post("/refresh", response_model=TokenResponse)
-def refresh_access_token(body: RefreshTokenRequest, db: Session = Depends(get_db)):
-    """Rotates a valid, unrevoked refresh token into a fresh access + refresh token pair."""
-    payload = decode_access_token(body.refresh_token)
+def refresh_access_token(
+    request: Request, response: Response, body: RefreshTokenRequest | None = None, db: Session = Depends(get_db)
+):
+    """Rotates a valid, unrevoked refresh token into a fresh access + refresh token pair. The token comes from the body or,
+    for the browser app, from its cookie. A token in the body goes first: a browser that signed in before the cookie
+    existed sends the one it kept, once, and gets the cookie.
+
+    A refusal leaves the cookie alone: when two tabs send the same token, the refused answer can arrive after the new
+    cookie and would delete it."""
+    token = (body.refresh_token if body else None) or refresh_cookie(request)
+    payload = decode_access_token(token) if token else None
     if not payload or payload.get("token_type") != "refresh" or "sub" not in payload:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid refresh token.")
     if is_token_revoked(payload.get("jti"), db):
@@ -553,17 +575,20 @@ def refresh_access_token(body: RefreshTokenRequest, db: Session = Depends(get_db
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=_MFA_REQUIRED)
     if not consume_token_jti_once(payload.get("jti"), payload.get("exp"), db):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Refresh token has been revoked.")
-    return _issue_session(user, signed_in_at=payload.get("signed_in_at") or 0)
+    return _issue_session(request, response, user, signed_in_at=payload.get("signed_in_at") or 0)
 
 
 @router.post("/logout")
 def logout_user(
+    request: Request,
+    response: Response,
     body: LogoutRequest | None = None,
     auth: HTTPAuthorizationCredentials | None = Depends(security_bearer),
     db: Session = Depends(get_db),
     user: UserDB | None = Depends(get_current_user),
 ):
-    """Revokes the caller's access token (and optional refresh token) server-side."""
+    """Revokes the caller's access token and refresh token (from the body or the browser app's cookie) server-side, and
+    removes the cookie."""
     revoked_any = False
     target_sub = user.id if user else None
 
@@ -579,6 +604,14 @@ def logout_user(
             if target_sub is None or ref_payload.get("sub") == target_sub:
                 revoke_token(ref_payload.get("jti"), ref_payload.get("exp"), db)
                 revoked_any = True
+
+    cookie_token = refresh_cookie(request)
+    cookie_payload = decode_access_token(cookie_token) if cookie_token else None
+    if cookie_payload and cookie_payload.get("token_type") == "refresh":
+        revoke_token(cookie_payload.get("jti"), cookie_payload.get("exp"), db)
+        revoked_any = True
+    if is_cookie_session(request):
+        clear_refresh_cookie(response)
 
     if not revoked_any:
         raise HTTPException(
@@ -614,7 +647,7 @@ def _mfa_enrollment_actor(
 
 
 @router.post("/mfa/verify", response_model=TokenResponse)
-def verify_mfa_login(body: MfaVerifyRequest, request: Request, db: Session = Depends(get_db)):
+def verify_mfa_login(body: MfaVerifyRequest, request: Request, response: Response, db: Session = Depends(get_db)):
     """Second login step: exchanges the mfa_challenge token plus a TOTP or recovery code for a session."""
     user, payload = _decode_mfa_token(body.mfa_token, "mfa_challenge", db)
     client_ip = get_client_ip(request)
@@ -646,7 +679,7 @@ def verify_mfa_login(body: MfaVerifyRequest, request: Request, db: Session = Dep
         ip_address=client_ip,
         details=f"mfa={method}",
     )
-    return _issue_session(user)
+    return _issue_session(request, response, user)
 
 
 @router.get("/mfa/status")
@@ -670,6 +703,7 @@ def start_mfa_setup(
 def enable_mfa(
     body: MfaCodeRequest,
     request: Request,
+    response: Response,
     db: Session = Depends(get_db),
     actor: tuple[UserDB, dict | None] = Depends(_mfa_enrollment_actor),
 ):
@@ -692,7 +726,7 @@ def enable_mfa(
     if enroll_payload is not None:
         if not consume_token_jti_once(enroll_payload.get("jti"), enroll_payload.get("exp"), db):
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="MFA session expired. Sign in again.")
-        result["session"] = _issue_session(user).model_dump()
+        result["session"] = _issue_session(request, response, user).model_dump()
     return result
 
 
@@ -922,6 +956,7 @@ async def start_oidc_login(payload: OidcStartRequest, db: Session = Depends(get_
 async def complete_oidc_callback(
     payload: OidcCallbackRequest,
     request: Request,
+    response: Response,
     db: Session = Depends(get_db),
 ):
     """Exchanges the OIDC authorization code, verifies the ID token via JWKS, and returns a ZELQORA session."""
@@ -940,11 +975,8 @@ async def complete_oidc_callback(
         role=user.role or "viewer",
         created_at=user.created_at or "",
     )
-    return TokenResponse(
-        access_token=result["access_token"],
-        refresh_token=result["refresh_token"],
-        user=user_resp,
-    )
+    session = TokenResponse(access_token=result["access_token"], refresh_token=result["refresh_token"], user=user_resp)
+    return _hand_over(request, response, session)
 
 
 # The identity provider posts its answer as a form: a base64 SAMLResponse (capped at 512 KiB) and the RelayState.
@@ -1002,9 +1034,12 @@ async def saml_assertion_consumer(org_id: str, request: Request, db: Session = D
 
 
 @router.post("/saml/exchange", response_model=TokenResponse)
-def exchange_saml_sign_in(payload: SamlExchangeRequest, db: Session = Depends(get_db)):
+def exchange_saml_sign_in(
+    payload: SamlExchangeRequest, request: Request, response: Response, db: Session = Depends(get_db)
+):
     """Turns the one-time code from a SAML sign-in, with the browser's secret, into a session."""
-    return _issue_session(exchange_saml_login_code(db, code=payload.code, verifier=payload.verifier))
+    user = exchange_saml_login_code(db, code=payload.code, verifier=payload.verifier)
+    return _issue_session(request, response, user)
 
 
 @org_router.get("/plan")

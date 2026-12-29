@@ -29,7 +29,7 @@ describe('PR F: MFA sign-in, enrollment and org controls', () => {
       if (url === '/api/v1/auth/mfa/verify') {
         const body = JSON.parse(opts.body);
         expect(body).toEqual({ mfa_token: 'mfa-challenge-token', code: '123456' });
-        return jsonRes({ access_token: 'acc', refresh_token: 'ref', user: { id: 'u1', email: 'a@b.io' } });
+        return jsonRes({ access_token: 'acc', refresh_token: null, user: { id: 'u1', email: 'a@b.io' } });
       }
       return jsonRes({}, false);
     });

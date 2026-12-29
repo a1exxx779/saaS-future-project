@@ -22,7 +22,7 @@ describe('PasswordCard', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it('changes the password and hands on the new session', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ access_token: 'new', refresh_token: 'r', user: {} })));
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ access_token: 'new', refresh_token: null, user: {} })));
     const renewed = vi.fn();
     const toast = vi.fn();
     render(<PasswordCard onSessionRenewed={renewed} triggerToast={toast} />);

@@ -118,7 +118,6 @@ describe('Pre-P3 PR C Frontend Hardening & P2 UI Wiring', () => {
 
   it('C-6 & M-6: client.ts never retries or refreshes on /api/v1/auth/oidc/callback 401 and useQueryCache does not infinite-loop on inline rejecting fetcher', async () => {
     localStorage.setItem('zelqora_token', 'stale-access-jwt');
-    localStorage.setItem('zelqora_refresh_token', 'stale-refresh-jwt');
 
     const fetchSpy = vi.fn().mockResolvedValue({
       ok: false,

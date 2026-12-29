@@ -144,6 +144,8 @@ class UserResponse(BaseModel):
 
 
 class TokenResponse(BaseModel):
+    """`refresh_token` is null for the browser app (`X-Zelqora-Session: cookie`): it is in the cookie of the answer."""
+
     access_token: str
     refresh_token: Optional[str] = None
     token_type: str = "bearer"
@@ -186,7 +188,9 @@ class OrgSecurityUpdate(BaseModel):
 
 
 class RefreshTokenRequest(BaseModel):
-    refresh_token: str
+    """`refresh_token` is left out by the browser app, whose cookie holds it."""
+
+    refresh_token: Optional[str] = None
 
 
 class LogoutRequest(BaseModel):
