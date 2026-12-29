@@ -703,5 +703,10 @@ jobs:
             grep -q "Run the migrations first" "unmigrated-$svc.log" || { cat "unmigrated-$svc.log"; fail "$svc did not say why it refused to start"; }
           done
 
+          # The nightly backup made its first file by itself, and a rehearsed restore brings back every table.
+          docker compose exec -T backup sh /opt/backup/backup.sh check || fail "the backup service made no backup"
+          docker compose logs backup | grep -q "The next backup is in" || fail "the backup service doesn't wait for the night"
+          bash scripts/backup_rehearsal.sh || fail "the rehearsed restore did not bring everything back"
+
           echo "✅ Compose stack healthy: Postgres + Redis + migrate job + API + worker + Nginx /api proxy"
           docker compose down -v

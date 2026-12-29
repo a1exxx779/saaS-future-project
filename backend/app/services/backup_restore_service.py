@@ -30,11 +30,12 @@ from app.services.alerting import destination_view
 from app.services.audit import record_audit_event
 from app.services.connected_repositories import repository_view
 from app.services.plans import require_room_for_clusters
+from app.services.remediation_policy import DEFAULT_ALLOWED_ACTIONS, DEFAULT_POLICY_MODE, RUNBOOK_ONLY_ACTIONS, SUPPORTED_ACTIONS
 from app.services.runbooks import runbook_view
 from app.services.secret_masking import mask_text
 from app.services.workload_owner import owner_of
 
-_VALID_POLICY_ACTIONS = ("restart", "scale_memory", "rollback", "delete", "clear_finalizers", "coredns_reload", "rerun_job", "grow_volume", "lower_requests")
+_KNOWN_ACTIONS = SUPPORTED_ACTIONS | RUNBOOK_ONLY_ACTIONS | {"*"}
 
 
 def _safe_json_list(raw: Any, default: list[str]) -> list[str]:
@@ -85,7 +86,7 @@ def _policy(p: Any) -> dict[str, Any]:
         "id": p.id,
         "cluster_id": p.cluster_id,
         "mode": p.mode,
-        "allowed_actions": _safe_json_list(p.allowed_actions_json, list(_VALID_POLICY_ACTIONS)),
+        "allowed_actions": _safe_json_list(p.allowed_actions_json, list(DEFAULT_ALLOWED_ACTIONS)),
         "allowed_namespaces": _safe_json_list(p.allowed_namespaces_json, ["*"]),
         "max_actions_per_hour": p.max_actions_per_hour,
         "updated_at": p.updated_at,
@@ -286,12 +287,14 @@ def import_tenant_backup_bundle_service(
             continue
         existing_pol = db.query(RemediationPolicyDB).filter(RemediationPolicyDB.cluster_id == c_id).first()
         _assert_not_owned_by_other_org(existing_pol, org_id, "policy", c_id)
-        mode_val = str(p_item.get("mode") or "auto").lower()
+        # Never looser than the file says: without a mode we know, fixes ask first, and a list of allowed fixes stays as
+        # it is, also when it is empty or has only fixes this version doesn't know.
+        mode_val = str(p_item.get("mode") or "").lower()
         if mode_val not in ("auto", "approve", "off"):
-            mode_val = "auto"
+            mode_val = DEFAULT_POLICY_MODE
         max_hr = min(max(_safe_int(p_item.get("max_actions_per_hour"), 6), 1), 100)
         actions_raw = _safe_json_list(p_item.get("allowed_actions"), [])
-        allowed_actions = [a for a in actions_raw if a in _VALID_POLICY_ACTIONS]
+        allowed_actions = [a for a in actions_raw if a in _KNOWN_ACTIONS]
         namespaces_raw = _safe_json_list(p_item.get("allowed_namespaces"), [])
         allowed_namespaces = [n.strip() for n in namespaces_raw if n and n.strip()][:100]
         has_actions = "allowed_actions" in p_item
@@ -308,7 +311,7 @@ def import_tenant_backup_bundle_service(
                 cluster_id=c_id,
                 org_id=org_id,
                 mode=mode_val,
-                allowed_actions_json=json.dumps(allowed_actions or list(_VALID_POLICY_ACTIONS)),
+                allowed_actions_json=json.dumps(allowed_actions if has_actions else list(DEFAULT_ALLOWED_ACTIONS)),
                 allowed_namespaces_json=json.dumps(allowed_namespaces or ["*"]),
                 max_actions_per_hour=max_hr,
                 updated_at=parse_utc_datetime(p_item.get("updated_at")) or utc_now(),
@@ -318,7 +321,7 @@ def import_tenant_backup_bundle_service(
             existing_pol.mode = mode_val
             existing_pol.max_actions_per_hour = max_hr
             if has_actions:
-                existing_pol.allowed_actions_json = json.dumps(allowed_actions or ["restart"])
+                existing_pol.allowed_actions_json = json.dumps(allowed_actions)
             if has_namespaces:
                 existing_pol.allowed_namespaces_json = json.dumps(allowed_namespaces or ["*"])
             existing_pol.updated_at = utc_now()

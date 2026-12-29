@@ -80,7 +80,7 @@ To put a demo online instead, see [docs/DEPLOY_RENDER.md](docs/DEPLOY_RENDER.md)
 
 - **Frontend Dashboard**: [http://localhost:3000](http://localhost:3000)
 - **Backend API Docs**: [http://localhost:8000/docs](http://localhost:8000/docs) (development only; set `API_DOCS_ENABLED=true` to expose `/docs`, `/redoc` and `/openapi.json` in production)
-- **Disaster Recovery & PITR Runbook**: [docs/BACKUP_AND_DR_RUNBOOK.md](docs/BACKUP_AND_DR_RUNBOOK.md)
+- **Nightly backups and how to restore one**: [docs/BACKUP_AND_DR_RUNBOOK.md](docs/BACKUP_AND_DR_RUNBOOK.md)
 
 > **Running the image directly:** the backend image defaults to `ENVIRONMENT=production`, so `docker run` without `JWT_SECRET_KEY` and `ZELQORA_ENC_KEY` fails on purpose. Pass `-e ENVIRONMENT=development` only for local experiments.
 

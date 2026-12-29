@@ -25,6 +25,9 @@ ENV/
 *.db-wal
 *.db-shm
 
+# Backups of the database (docker-compose.yml): they hold everything it holds
+/backups/
+
 # Test & coverage
 .pytest_cache/
 .coverage
