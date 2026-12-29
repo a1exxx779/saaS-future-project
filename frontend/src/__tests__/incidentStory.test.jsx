@@ -8,7 +8,9 @@ import { apiFetch } from '../api/client';
 import IncidentCopilot from '../components/IncidentCopilot';
 import IncidentStory from '../components/IncidentStory';
 
-const ago = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
+// All from one moment: with a millisecond between two of them, 55 minutes would be shown as 54.
+const NOW = Date.now();
+const ago = (minutes) => new Date(NOW - minutes * 60_000).toISOString();
 const POD = 'web-6d9f7c8b5-q2w4e';
 const issue = (over = {}) => ({
   pod_name: POD, namespace: 'shop', status: 'OOMKilled', restart_count: 7, container_name: 'web', image: 'web:2', log_tail: 'allocating\nkilled',
