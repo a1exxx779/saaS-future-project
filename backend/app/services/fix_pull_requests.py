@@ -33,12 +33,13 @@ from app.core.time_utils import parse_utc_datetime
 from app.db.models import ClusterDB, RemediationActionDB, UserDB
 from app.services import git_repository
 from app.services.audit import record_audit_event
+from app.services.chart_changes import ChartFolder, folder_for_changes
 from app.services.direct_collection import is_direct_cluster
 from app.services.git_manifests import clean_folder, is_manifest_file_url, safe_folder
 from app.services.git_repository import BRANCH_PREFIX, PushRefused, RepositoryFiles, RepositoryUnreadable, is_branch_name
 from app.services.gitops_service import get_org_gitops_config
 from app.services.kustomize_render import CLAIM
-from app.services.manifest_changes import CannotChange, Change, ManifestFolder, Target
+from app.services.manifest_changes import CannotChange, Change, Declared, Target
 from app.services.pull_request_hosts import opened_by_hand, push_options, request_for
 from app.services.remediation_policy import claim_fix_status, normalize_action_name, record_incident_event
 from app.services.rollback_in_git import GoingBack, going_back, images_in_git, notes_of, title_of
@@ -106,6 +107,8 @@ class _Fix:
     cluster_name: str
     runs_now_mb: Optional[float]  # the memory limit the failing pod has
     other_clusters: bool
+    asks_now: dict[str, float]  # the CPU cores and MiB the waiting pod asks for
+    flux: bool  # whether the cluster has Flux
     back: Optional[GoingBack] = None  # for a rollback
 
 
@@ -151,14 +154,22 @@ def _repository(org_id: str) -> _Repository:
     return repo
 
 
-def _reported_issue(cluster: ClusterDB, namespace: str, pod: str) -> dict[str, Any]:
+def _telemetry(cluster: ClusterDB) -> dict[str, Any]:
     try:
-        issues = json.loads(cluster.raw_telemetry_json or "{}").get("issues")
-    except (ValueError, AttributeError):
+        telemetry = json.loads(cluster.raw_telemetry_json or "{}")
+    except ValueError:
         return {}
+    return telemetry if isinstance(telemetry, dict) else {}
+
+
+def _listed(telemetry: dict[str, Any], key: str) -> list[Any]:
+    return telemetry[key] if isinstance(telemetry.get(key), list) else []
+
+
+def _reported_issue(telemetry: dict[str, Any], namespace: str, pod: str) -> dict[str, Any]:
     return next(
         (
-            i for i in (issues if isinstance(issues, list) else [])
+            i for i in _listed(telemetry, "issues")
             if isinstance(i, dict) and i.get("pod_name") == pod and (i.get("namespace") or "default") == namespace
         ),
         {},
@@ -176,7 +187,8 @@ def _fix_of(db: Session, action_id: str, org_id: str) -> _Fix:
         raise HTTPException(status_code=409, detail="This fix can't go to Git as a pull request.")
 
     action, namespace, pod = normalize_action_name(act.action_type or ""), act.namespace or "default", act.pod_name or ""
-    issue = _reported_issue(cluster, namespace, pod)
+    telemetry = _telemetry(cluster)
+    issue = _reported_issue(telemetry, namespace, pod)
     try:
         dry_run = json.loads(act.dry_run_result or "{}")
     except ValueError:
@@ -205,8 +217,14 @@ def _fix_of(db: Session, action_id: str, org_id: str) -> _Fix:
         cluster_name=cluster.name or cluster.id, other_clusters=others is not None,
         # Once the fix ran this is the raised one: raising it again would be another fix.
         runs_now_mb=limit if isinstance(limit, (int, float)) and act.status not in _RAN else None,
+        asks_now={k: v for k, v in _mapping(_mapping(issue.get("requests")).get("asked")).items() if isinstance(v, (int, float))},
+        flux=any(_mapping(n).get("namespace") == "flux-system" for n in _listed(telemetry, "namespaces")),
         back=back,
     )
+
+
+def _mapping(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
 
 
 def _settings(fix: _Fix, value_in_git: Any) -> dict[tuple[str, ...], str]:
@@ -239,12 +257,15 @@ def _what(fix: _Fix, setting: tuple[str, ...]) -> str:
 
 def _proposal(files: RepositoryFiles, repo: _Repository, fix: _Fix) -> _Proposal:
     """The change in the repository's files, and the words that go with it. Raises CannotChange."""
-    folder = ManifestFolder(files, repo.folder)
+    folder = folder_for_changes(files, repo.folder)
+    chart = isinstance(folder, ChartFolder)
     if fix.back:
         change, images = images_in_git(folder, fix.target, fix.back)
         changed = [_Changed(f"image of container `{name}`", now, earlier) for name, (now, earlier) in images.items()]
-        return _worded(repo, fix, change, changed, None, title_of(fix.target.name, images))
+        return _worded(repo, fix, change, changed, None, title_of(fix.target.name, images), chart)
     declared = folder.find(fix.target)
+    if chart:
+        _check_it_runs(fix, declared)
     lower = fix.action == "lower_requests"
     settings, changed = {}, []
     for setting, value in _settings(fix, declared.value).items():
@@ -262,12 +283,38 @@ def _proposal(files: RepositoryFiles, repo: _Repository, fix: _Fix) -> _Proposal
     change = folder.change(declared, settings)
     if declared.container:
         changed = [_Changed(f"{c.what} of container `{declared.container}`", c.was, c.becomes) for c in changed]
-    return _worded(repo, fix, change, changed, declared.container, _title(fix, changed))
+    return _worded(repo, fix, change, changed, declared.container, _title(fix, changed), chart)
 
 
-def _worded(repo: _Repository, fix: _Fix, change: Change, changed: list[_Changed], container: Optional[str], title: str) -> _Proposal:
+def _check_it_runs(fix: _Fix, declared: Declared) -> None:
+    """A chart's values can also be set where ZELQORA doesn't see it, and a change of the chart's own does nothing then."""
+    in_git, runs, what = "", "", ""
+    if fix.action == "scale_memory" and fix.runs_now_mb:
+        in_git, runs, what = declared.value(_MEMORY_LIMIT), f"{round(fix.runs_now_mb)}Mi", "memory limit"
+        same = abs(parse_k8s_memory_mb(in_git) - fix.runs_now_mb) <= 1
+    elif fix.action == "lower_requests" and fix.asks_now and declared.only_container():
+        resource, asked = next(iter(fix.asks_now.items()))
+        in_git = declared.value(("resources", "requests", resource)) or declared.value(("resources", "limits", resource))
+        runs, what = (f"{asked:g} CPUs" if resource == "cpu" else f"{round(asked)}Mi"), f"{'CPU' if resource == 'cpu' else resource} request"
+        same = abs(_in_numbers(("resources", "requests", resource), in_git) - asked) <= 0.02 * asked
+    else:
+        same = True
+    if not same:
+        raise CannotChange(
+            f"The app runs with a {what} of {runs}, but this chart gives it {in_git[:100] or 'none'}. Either the cluster doesn't run what is in "
+            "Git yet, or the value is set somewhere else, such as in another values file or in an Argo CD Application. If it is in another "
+            "values file of this chart, an admin can connect that file on the GitOps Drift page."
+        )
+
+
+def _worded(
+    repo: _Repository, fix: _Fix, change: Change, changed: list[_Changed], container: Optional[str], title: str, chart: bool
+) -> _Proposal:
     branch = f"{BRANCH_PREFIX}{fix.target.name[:60].strip('.-')}-{re.sub(r'[^a-z0-9]', '', fix.id.lower())[-8:]}"
-    body = _body(fix, container, changed, notes_of(fix.back, change) if fix.back else [])
+    notes = notes_of(fix.back, change) if fix.back else []
+    if fix.flux and chart:
+        notes.append(_FLUX_NOTE)
+    body = _body(fix, container, changed, notes)
     shown = [repo.url, repo.branch, branch, title, body, sorted(change.texts().items())]
     return _Proposal(change, changed, branch, title, body, hashlib.sha256(json.dumps(shown).encode()).hexdigest()[:32])
 
@@ -295,6 +342,13 @@ _THEN = {
     "rollback": "Kubernetes replaces the pods one at a time. Only the image goes back: what the newer version did elsewhere stays, "
     "such as changes to a database.",
 }
+
+
+# https://fluxcd.io/flux/components/source/helmcharts/#reconcile-strategy
+_FLUX_NOTE = (
+    "Flux applies a chart from a Git repository again only when the `version` in its `Chart.yaml` goes up, unless the HelmRelease says "
+    "`reconcileStrategy: Revision`. If yours doesn't, raise that version in this pull request too."
+)
 
 
 def _body(fix: _Fix, container: Optional[str], changed: list[_Changed], notes: list[str]) -> str:

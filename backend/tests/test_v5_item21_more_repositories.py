@@ -396,22 +396,23 @@ def test_copies_an_autoscaler_decides_and_images_filled_in_later_are_not_compare
     ]
 
 
-def test_every_simple_template_of_a_chart_is_read_and_the_others_are_named():
+def test_every_template_of_a_chart_is_read_and_one_that_cannot_be_is_named():
     found = _read(
         {
             "chart/Chart.yaml": "name: shop\nappVersion: '3'",
             "chart/values.yaml": "image: {repository: shop/web, tag: ''}\ncopies: 2",
-            "chart/templates/db.yaml": app("{{ .Chart.name }}-db", "'pg:{{ .Chart.appVersion }}'", "{{ .Values.copies }}", "StatefulSet"),
+            "chart/templates/db.yaml": app("{{ .Chart.Name }}-db", "'pg:{{ .Chart.AppVersion }}'", "{{ .Values.copies }}", "StatefulSet"),
             "chart/templates/web.yaml": app("web", "'{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}'"),
-            "chart/templates/hard.yaml": "{{- if .Values.x }}\n" + app("x") + "{{- end }}\n",
+            "chart/templates/off.yaml": "{{- if .Values.x }}\n" + app("x") + "{{- end }}\n",
+            "chart/templates/hard.yaml": app("y", "'{{ toToml .Values }}'"),
         },
         "chart",
     )
     assert {name: (w["kind"], w["replicas"], w["containers"]) for (_, name), w in found.workloads.items()} == {
         "shop-db": ("StatefulSet", 2, [("app", "pg:3")]),
-        "web": ("Deployment", 1, [("app", "")]),  # its tag isn't known, so its image isn't compared
+        "web": ("Deployment", 1, [("app", "shop/web:3")]),
     }
-    assert found.unread == ["chart/templates/hard.yaml: only simple Helm templates can be read"]
+    assert found.unread == ["chart/templates/hard.yaml: it uses the function toToml, which ZELQORA can't follow"]
 
 
 @pytest.mark.parametrize(

@@ -431,6 +431,15 @@ def _live_workload(telemetry: dict[str, Any], ns: str, name: str, kind: str) -> 
     }
 
 
+def _running(telemetry: dict[str, Any]) -> list[tuple[str, str, str, str]]:
+    """The workloads the agent lists: (kind, namespace, name, image)."""
+    listed = [*(telemetry.get("deployments") or []), *(telemetry.get("workload_revisions") or [])]
+    return list(dict.fromkeys(
+        (str(w.get("kind") or "Deployment"), str(w.get("namespace") or "default"), str(w.get("name") or ""), str(w.get("image") or ""))
+        for w in listed if isinstance(w, dict) and w.get("name")
+    ))
+
+
 def _workload_drifts(
     cluster: ClusterDB, ns: str, name: str, declared: dict[str, Any], live: dict[str, Any], branch: str
 ) -> list[dict[str, Any]]:
@@ -548,7 +557,7 @@ def detect_gitops_drift_service(
             except ValueError as exc:
                 logger.warning("GitOps drift: the telemetry of cluster %s is unreadable: %s", c.id, exc)
                 continue
-            for (ns, name), declared in git_workloads.items():
+            for (ns, name), declared in manifests.running_in(_running(telemetry)).items():
                 live = _live_workload(telemetry, ns, name, str(declared.get("kind") or "Deployment"))
                 if live is None:
                     continue

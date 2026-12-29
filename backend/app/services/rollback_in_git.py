@@ -118,7 +118,9 @@ def notes_of(back: GoingBack, change: Change) -> list[str]:
     notes = [] if back.worked else ["ZELQORA didn't see that earlier version running, so check that it worked."]
     if back.marks:
         notes.append(f"The two versions also differ in the {_listed(back.marks)}. This pull request leaves that as it is.")
-    if change.adds():
+    if change.note:
+        notes.append(change.note)
+    elif change.adds():
         notes.append(
             "The image is set in a Kustomize base that other folders may use too, so this pull request sets it for this folder only. "
             "Remove that again with your next release: until then, a newer image in the base doesn't reach this app."

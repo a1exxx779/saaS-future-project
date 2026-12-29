@@ -281,10 +281,9 @@ NAMED = dep().replace("  name: web\n", "  name: web\n  namespace: {}\n")
     ({"k/web.yaml": dep()}, "k", Target("Deployment", "shop", "web", "side"), "no container 'side' in Git"),
     ({"k/web.yaml": dep(extra="        - name: side\n")}, "k", Target("Deployment", "shop", "web"), "several containers"),
     ({"k/web.yaml": dep()}, "k8s", Target("Deployment", "shop", "web", "app"), 'no folder "k8s"'),
-    ({"k/Chart.yaml": "name: web\n", "k/templates/web.yaml": dep()}, "k", Target("Deployment", "shop", "web", "app"), "Helm chart"),
     ({"k/web.yaml": dep()}, "k", Target("Deployment", "shop", "../web", "app"), "isn't one that Kubernetes accepts"),
     ({"k/web.yaml": dep()}, "k", Target("Deployment", "shop` @everyone", "web", "app"), "isn't one that Kubernetes accepts"),
-], ids=["another app", "another kind", "another namespace", "twice", "no such container", "which container", "no such folder", "a Helm chart", "a strange name", "a strange namespace"])
+], ids=["another app", "another kind", "another namespace", "twice", "no such container", "which container", "no such folder", "a strange name", "a strange namespace"])
 def test_what_cant_be_found_is_said(files, folder, target, why):
     with pytest.raises(CannotChange, match=why):
         ManifestFolder(RepositoryFiles.of(files), folder).find(target)
