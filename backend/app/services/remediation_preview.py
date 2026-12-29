@@ -36,6 +36,7 @@ from app.services.direct_collection import is_direct_cluster
 from app.services.remediation_policy import ALWAYS_APPROVED_ACTIONS, normalize_action_name
 from app.services.restart_impact import assess_restart_impact, find_deployment
 from app.services.rollback_in_git import images_text
+from app.services.self_healing import reported_mb
 from app.services.workload_owner import owner_of, workload_of
 
 DRY_RUN_REQUESTED = "REQUESTED"
@@ -200,6 +201,16 @@ def _volume_now(cluster: Optional[ClusterDB], namespace: str, name: str) -> str:
     return ""
 
 
+def _memory_limit_now(cluster: Optional[ClusterDB], namespace: str, pod: str) -> Optional[str]:
+    """"32Mi": the limit a memory fix would raise, from the cluster's last report (agents from 1.24), else None."""
+    issues = _telemetry(cluster).get("issues")
+    for issue in issues if isinstance(issues, list) else []:
+        if isinstance(issue, dict) and (issue.get("namespace") or "default", issue.get("pod_name")) == (namespace, pod):
+            limit = reported_mb(issue.get("memory_limit_mb"))
+            return f"{round(limit)}Mi" if limit else None
+    return None
+
+
 def build_preview(act: RemediationActionDB, cluster: Optional[ClusterDB], now: Optional[datetime] = None) -> dict[str, Any]:
     """What `act` would change and who would notice, from the cluster's last report (nothing asked of the agent)."""
     now = now or datetime.now(timezone.utc)
@@ -249,6 +260,7 @@ def build_preview(act: RemediationActionDB, cluster: Optional[ClusterDB], now: O
         "strategy": (dep or {}).get("strategy"),
         "image": (dep or {}).get("image") or None,
         "revision": revision,
+        "memory_limit_now": _memory_limit_now(cluster, namespace, pod) if action == "scale_memory" else None,
         "cluster_wide": action == "coredns_reload",
         "runbook": _runbook_view(act) if action == "runbook" else None,
         "impact": {"level": impact["level"], "summary": impact["summary"]} if impact else None,
@@ -400,9 +412,8 @@ def build_rollback_plan(
     elif action in ("scale_memory", "lower_requests", "rollback"):
         reversible = "yes"
         if action == "scale_memory":
-            limit = (dry_run or {}).get("memory_limit")
-            raised = f" (raised to {limit})" if limit else ""
-            undo = f"Put the old memory limit back{raised} by rolling {target} back to the revision before the fix."
+            old = f" ({preview['memory_limit_now']})" if preview.get("memory_limit_now") else ""
+            undo = f"Put the old memory limit{old} back by rolling {target} back to the revision before the fix."
             caveats.append("With the old limit, the out-of-memory kills come back.")
         elif action == "lower_requests":
             undo = f"Put the old request back by rolling {target} back to the revision before the fix."

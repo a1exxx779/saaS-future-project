@@ -36,7 +36,8 @@ def test_a_memory_raise_is_undone_to_the_revision_running_now():
     p = plan("scale_memory", dry_run=passed("deployment/web", memory_limit="384Mi", container="app"))
     assert p["reversible"] == "yes"
     assert p["undo_commands"] == ["kubectl rollout undo deployment/web -n shop --to-revision=7"]
-    assert "raised to 384Mi" in p["undo"]
+    # The dry run's limit is the new one: the sentence is about the old one, which this report doesn't have.
+    assert p["undo"] == "Put the old memory limit back by rolling deployment/web back to the revision before the fix."
     assert "out-of-memory kills come back" in " ".join(p["caveats"])
     assert "by itself" in p["on_failure"]
 
