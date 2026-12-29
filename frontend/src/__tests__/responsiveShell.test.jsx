@@ -6,7 +6,7 @@ import Sidebar from '../components/Sidebar';
 import Header from '../components/Header';
 import { useViewport } from '../hooks/useViewport';
 import { VALID_TABS } from '../hooks/useUrlRouter';
-import { NAV_GROUPS, NAV_ITEMS, pagePath, pageTitle } from '../navigation';
+import { isSearchable, NAV_GROUPS, NAV_ITEMS, pagePath, pageTitle } from '../navigation';
 
 function mockWindowWidth(initial) {
   let width = initial;
@@ -31,7 +31,7 @@ function mockWindowWidth(initial) {
 }
 
 const headerProps = (overrides = {}) => ({
-  user: { email: 'oncall@example.com' },
+  user: { email: 'oncall@example.com', role: 'admin' },
   onOpenSecurityModal: vi.fn(),
   onOpenTerminalModal: vi.fn(),
   onOpenDocsModal: vi.fn(),
@@ -70,8 +70,13 @@ describe('page titles', () => {
   it('has a header title for every page, and the overview for an unknown one', () => {
     expect(pageTitle('approvals')).toBe('Approvals');
     expect(pageTitle('incidents')).toBe('Incidents');
-    expect(pageTitle('nope')).toBe('Fleet Overview');
+    expect(pageTitle('nope')).toBe('Overview');
     expect(NAV_ITEMS.every((item) => item.title)).toBe(true);
+  });
+
+  it('says which pages the search narrows down', () => {
+    expect(NAV_ITEMS.filter(({ id }) => isSearchable(id)).map(({ id }) => id))
+      .toEqual(['overview', 'incidents', 'clusters', 'nodes', 'pods', 'namespaces', 'showcase']);
   });
 
   it('has every page in the menu once', () => {
@@ -158,6 +163,26 @@ describe('Header', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Approvals' })).toBeInTheDocument();
   });
 
+  it('has a search only where there is a list to narrow down, and elsewhere one button to go somewhere', () => {
+    const props = headerProps({ onOpenPalette: vi.fn() });
+    const { rerender } = render(<Header {...props} searchable />);
+    expect(screen.getByRole('textbox', { name: /Search clusters/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Go to a page or cluster/ }));
+    rerender(<Header {...props} searchable={false} />);
+    expect(screen.queryByRole('textbox')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Go to a page or cluster/ }));
+    expect(props.onOpenPalette).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['operator', 'viewer'])('leaves out the terminal, which the server refuses to an %s', (role) => {
+    const { rerender } = render(<Header {...headerProps({ user: { email: 'a@example.com', role } })} />);
+    expect(screen.queryByRole('button', { name: 'Terminal' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Security' })).toBeInTheDocument();
+    rerender(<Header {...headerProps({ user: { email: 'a@example.com', role } })} viewport="phone" />);
+    fireEvent.click(screen.getByRole('button', { name: 'More tools' }));
+    expect(screen.queryByRole('menuitem', { name: 'Terminal' })).toBeNull();
+  });
+
   it('on a tablet keeps the tool buttons, named, with icons only', () => {
     const props = headerProps();
     const { container } = render(<Header {...props} viewport="tablet" />);
@@ -172,7 +197,7 @@ describe('Header', () => {
     render(<Header {...headerProps()} viewport={viewport} />);
     fireEvent.click(screen.getByRole('button', { name: 'More tools' }));
     const names = [...screen.getAllByRole('button'), ...screen.getAllByRole('menuitem')].map((el) => el.getAttribute('aria-label') || el.textContent);
-    expect(names).toEqual(expect.arrayContaining(['Terminal', 'Security', 'Docs & Setup', 'Product tour']));
+    expect(names).toEqual(expect.arrayContaining(['Terminal', 'Security', 'Setup guide', 'Product tour']));
     expect(names.filter((name) => /gitops|reports|overview/i.test(name))).toEqual([]);
   });
 
@@ -218,7 +243,7 @@ describe('Header', () => {
     fireEvent.click(more);
     expect(more).toHaveAttribute('aria-expanded', 'true');
     const items = screen.getAllByRole('menuitem').map((el) => el.textContent);
-    expect(items).toEqual(['Terminal', 'Security', 'Docs & Setup', 'Product tour', expect.stringMatching(/^Turn sounds o/)]);
+    expect(items).toEqual(['Terminal', 'Security', 'Setup guide', 'Product tour', expect.stringMatching(/^Turn sounds o/)]);
 
     fireEvent.click(screen.getByRole('menuitem', { name: 'Security' }));
     expect(props.onOpenSecurityModal).toHaveBeenCalled();

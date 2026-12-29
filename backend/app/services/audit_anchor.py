@@ -43,6 +43,7 @@ from app.db.models import AuditChainCheckpointDB, AuditLogDB
 from app.services.audit import (
     _AUDIT_CHAIN_LOCK,
     GENESIS_HASH,
+    entries_match,
     expected_hash_for_row,
     org_audit_rows_query,
     verify_org_audit_chain,
@@ -234,8 +235,8 @@ def _verify_since_checkpoint(db: Session, org_id: str, checkpoint: dict[str, Any
             "chain_head_hash": None,
             "broken_at_id": checkpoint["head_id"],
             "reason": "CHECKPOINT_HEAD_MISSING",
-            "message": "The audit record the last signed checkpoint ends at is gone or changed although the chain "
-            "links up: records were deleted or the chain was rewritten.",
+            "message": "The entry that the last signed check ended at is gone or changed, although the others fit together: "
+            "entries were removed, or the log was written again.",
             "mode": "incremental",
             "checkpoint": info,
         }
@@ -273,8 +274,7 @@ def _verify_since_checkpoint(db: Session, org_id: str, checkpoint: dict[str, Any
         "chain_head_hash": current,
         "broken_at_id": None,
         "reason": None,
-        "message": f"Verified {walked} audit log record(s) added since the signed checkpoint of {anchored_count}; "
-        f"{total} record(s) in an unbroken SHA-256 hash chain.",
+        "message": f"{entries_match(total)} Added since the last signed check: {walked}.",
         "mode": "incremental",
         "checked_since_checkpoint": walked,
         "checkpoint": info,

@@ -512,7 +512,7 @@ def test_rules_that_dont_name_them_dont_allow_them(world):
     world.kube.add(raw_job("migrate"))
     world.scan()
     assert world.fixes() == []
-    assert "don't allow this kind of fix" in world.ask("migrate", "rerun_job").json()["message"]
+    assert "don't allow this kind of fix: Run a job again." in world.ask("migrate", "rerun_job").json()["message"]
 
 
 @pytest.mark.parametrize("name, action", [("other", "rerun_job"), ("migrate", "grow_volume"), ("web-0", "rerun_job"), ("target-workload", "grow_volume")])

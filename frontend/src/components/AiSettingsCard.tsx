@@ -197,7 +197,7 @@ export default function AiSettingsCard({ triggerToast }: { triggerToast?: Trigge
             <span>
               <span className="zq-option-title">Prepare fixes automatically</span>
               <span className="zq-option-note" id={`${ids}-heal`}>
-                When a pod fails, ZELQORA prepares the fix by itself. It waits for your approval on the Approvals page, unless the cluster&apos;s fix policy is set to automatic.
+                When a pod fails, ZELQORA prepares the fix by itself. It waits for your approval on the Approvals page, unless the cluster&apos;s rules let fixes run without asking.
               </span>
               {!form.enabled && <span className="zq-option-note zq-form-warning">Does nothing yet: it starts once your own AI is connected and “Use your own AI” is on.</span>}
             </span>

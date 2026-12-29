@@ -72,7 +72,7 @@ export default function ClusterQuickFix({ cluster, issue, triggerToast }: Cluste
       title={`${issue.pod_name}: ${fix.description}`}
     >
       <Icon size={12} className={step === 'sending' ? 'spin' : undefined} aria-hidden="true" />
-      {{ ready: fix.label, sending: 'Sending…', sent: 'Fix sent', waiting: 'Awaiting Approval' }[step]}
+      {{ ready: fix.label, sending: 'Sending…', sent: 'Fix sent', waiting: 'Waiting for approval' }[step]}
     </button>
   );
 }

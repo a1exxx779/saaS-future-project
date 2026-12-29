@@ -51,7 +51,7 @@ export interface UseClustersResult {
 
 /** The made-up cluster to try the app with, as the server is asked for it. */
 export const DEMO_CLUSTER = {
-  name: 'Demo Sandbox Cluster',
+  name: 'Demo cluster',
   provider: 'Kubernetes Sandbox',
   kubeconfig_content: '',
   is_mock: true,

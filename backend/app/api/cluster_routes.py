@@ -108,7 +108,7 @@ def validate_cluster_credentials(req: ClusterAddRequest, user: UserDB = Depends(
             "ok": False,
             "code": "EMPTY_KUBECONFIG",
             "error": "Kubeconfig content is empty.",
-            "suggestion": "Please paste your Kubeconfig YAML or use the Outbound Push Agent.",
+            "suggestion": "Paste the kubeconfig's YAML, or choose Agent.",
         }
 
     return validate_kubeconfig_connection(req.kubeconfig_content)

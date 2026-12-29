@@ -15,6 +15,7 @@ from app.core.time_utils import format_utc_display, parse_utc_datetime
 from app.db.models import ClusterDB, UserDB
 from app.services.ai_diagnosis import build_user_prompt
 from app.services.cluster_overview import SUMMARY_LISTS
+from app.services.fix_names import fix_name
 from app.services.fix_planner import attach_fix_plan
 from app.services.incidents import NOT_PODS, namespace_of
 from app.services.scorecard_service import get_incident_detail_service
@@ -128,7 +129,7 @@ def question_about(story: dict[str, Any], question: str) -> str:
     if story["fixes"]:
         lines.append("Fixes, newest first:")
         lines += [
-            f"  - {_name(f['action_type'])}: {f['status']}. {_short(f['verification_details'] or f['reason'])}"
+            f"  - {fix_name(f['action_type'])}: {f['status']}. {_short(f['verification_details'] or f['reason'])}"
             for f in story["fixes"][:_MAX_FIXES]
         ]
     # A log line can't end the marked part early and have what follows read as the person's own words.
@@ -143,10 +144,6 @@ def question_about(story: dict[str, Any], question: str) -> str:
 def _short(text: Optional[str]) -> str:
     text = (text or "").strip()
     return f"{text[: _MAX_DETAIL - 1]}…" if len(text) > _MAX_DETAIL else text
-
-
-def _name(action: Optional[str]) -> str:
-    return (action or "fix").replace("_", " ")
 
 
 def built_in_answer(story: dict[str, Any], question: str) -> dict[str, str]:
@@ -221,7 +218,7 @@ def _diagnosis(story: dict[str, Any]) -> str:
     latest = story["fixes"][0] if story["fixes"] else None
     if story["status"] == "RESOLVED":
         when = format_utc_display(story["resolved_at"]) or "at a time that wasn't recorded"
-        fix = f" The last fix, {_name(latest['action_type'])}, ended as {latest['status']}." if latest else ""
+        fix = f" The last fix ({fix_name(latest['action_type'])}) ended as {latest['status']}." if latest else ""
         return f"**This incident is resolved** ({when}).{fix}\n\nWhat was recorded: {story['message'] or 'no error message.'}"
     plan = _issue_of(story).get("fix_plan")
     note = _report_note(story)
@@ -234,6 +231,6 @@ def _diagnosis(story: dict[str, Any]) -> str:
     answer = f"{note}\n\n" if note else ""
     answer += f"**What's wrong:** {plan['problem']}\n\n"
     if latest and latest["status"] in _ON_ITS_WAY:
-        return f"{answer}**The fix** ({_name(latest['action_type'])}) {_ON_ITS_WAY[latest['status']]}."
+        return f"{answer}**The fix** ({fix_name(latest['action_type'])}) {_ON_ITS_WAY[latest['status']]}."
     label = "**Fix:**" if plan["automatic"] else "**No fix yet.**" if plan.get("measuring") else "**No safe automatic fix.** What to do:"
     return f"{answer}{label} {plan['fix']}\n\n```bash\n{plan['command']}\n```"

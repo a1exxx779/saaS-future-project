@@ -35,7 +35,7 @@ describe('the pods of a cluster', () => {
       { pod_name: 'db-0', namespace: 'shop', status: 'OOMKilled', restart_count: 4, fix_plan: plan() },
       { pod_name: 'job-1', namespace: 'shop', status: 'Pending', restart_count: 0, fix_plan: plan({ action: null, automatic: false }) },
     ] });
-    fireEvent.click(within(rowOf('db-0')).getByRole('button', { name: 'Raise Memory Limit' }));
+    fireEvent.click(within(rowOf('db-0')).getByRole('button', { name: 'Raise the memory limit' }));
     expect(onFix).toHaveBeenCalledExactlyOnceWith('db-0', 'shop', 'scale_memory');
     expect(within(rowOf('job-1')).getByRole('button')).toHaveAccessibleName('kubectl describe: copy the command for job-1');
   });
@@ -165,7 +165,7 @@ describe('connecting a cluster with a kubeconfig', () => {
       return json({});
     });
     render(<AddClusterModal onClose={vi.fn()} onSubmit={vi.fn()} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Direct Kubeconfig' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Kubeconfig' }));
     fireEvent.click(await screen.findByRole('button', { name: 'kind-dev' }));
     expect(screen.getByLabelText('Cluster name')).toHaveValue('kind-dev');
     fireEvent.change(screen.getByLabelText('Kubeconfig of a read-only service account'), { target: { value: 'apiVersion: v1' } });

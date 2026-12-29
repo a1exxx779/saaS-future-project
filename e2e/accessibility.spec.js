@@ -88,7 +88,7 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
     { name: 'command palette', button: 'Go to a page or cluster Ctrl K' },
     { name: 'Terminal', button: 'Terminal' },
     { name: 'Security', button: 'Security' },
-    { name: 'Docs & Setup', button: 'More tools', item: 'Docs & Setup' },
+    { name: 'Setup guide', button: 'More tools', item: 'Setup guide' },
     { name: 'Product tour', button: 'More tools', item: 'Product tour' },
   ];
   for (const { name, button, item } of DIALOGS) {
@@ -287,9 +287,9 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
     await expect(page.getByRole('dialog')).toBeVisible();
   });
 
-  test('dialog: Connect Cluster', async ({ page }) => {
+  test('dialog: Connect a cluster', async ({ page }) => {
     await page.goto('/clusters');
-    await page.getByRole('button', { name: /Connect Cluster/i }).first().click();
+    await page.getByRole('button', { name: 'Connect a cluster' }).first().click();
     await expect(page.getByRole('dialog').first()).toBeVisible();
     await expectNoViolations(page, '[role="dialog"]');
   });

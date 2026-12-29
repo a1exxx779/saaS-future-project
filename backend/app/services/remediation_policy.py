@@ -12,6 +12,7 @@ from app.core.time_utils import parse_utc_datetime
 from app.db.locks import advisory_xact_lock
 from app.db.models import ClusterDB, IncidentDB, IncidentEventDB, RemediationActionDB, RemediationPolicyDB
 from app.services.ai_gateway import _resolve_ai_config
+from app.services.fix_names import fix_name
 from app.services.incidents import same_pod
 from app.services.organizations import require_org_id
 from app.services.restart_impact import find_deployment
@@ -480,7 +481,7 @@ def _repeat_block_reason(
             why = "Somebody rejected this fix" if ended == "REJECTED" else "This fix was already tried for this incident and didn't solve it"
             return f"{why}, so it isn't proposed again. An operator can still start it."
     if initiated_by == "ai" and any(a.status == "REGRESSED" for a in history):
-        return f"'{action}' already ran on this workload and the error came back, so it isn't repeated automatically."
+        return f"This fix ({fix_name(action)}) already ran on this workload and the error came back, so it isn't repeated automatically."
     return None
 
 
@@ -693,13 +694,13 @@ def evaluate_and_queue_remediation(
             return {
                 "queued": False,
                 "status": "BLOCKED_BY_POLICY",
-                "reason": f"The runbook needs fixes this cluster's rules don't allow: {', '.join(missing)}.",
+                "reason": f"The runbook needs fixes this cluster's rules don't allow: {', '.join(map(fix_name, missing))}.",
             }
     elif "*" not in policy["allowed_actions"] and canonical_action not in allowed_acts:
         return {
             "queued": False,
             "status": "BLOCKED_BY_POLICY",
-            "reason": f"This cluster's rules don't allow this kind of fix: {canonical_action}.",
+            "reason": f"This cluster's rules don't allow this kind of fix: {fix_name(canonical_action)}.",
         }
 
     # One open fix per workload, not per pod, for fixes that replace every pod of the workload: two at once could

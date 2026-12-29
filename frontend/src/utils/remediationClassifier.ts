@@ -22,15 +22,15 @@ export interface RemediationClassification {
 
 const STYLES: Record<RemediationActionType, { label: string; tag: string }> = {
   scale_memory: {
-    label: 'Raise Memory Limit',
+    label: 'Raise the memory limit',
     tag: 'Raise memory',
   },
   rollback: {
-    label: 'Roll Back to an Earlier Version',
+    label: 'Roll back to an earlier version',
     tag: 'Roll back',
   },
   clear_finalizers: {
-    label: 'Clear Finalizers',
+    label: 'Clear finalizers',
     tag: 'Clear finalizers',
   },
   coredns_reload: {
@@ -38,19 +38,19 @@ const STYLES: Record<RemediationActionType, { label: string; tag: string }> = {
     tag: 'Restart DNS',
   },
   rerun_job: {
-    label: 'Run the Job Again',
+    label: 'Run the job again',
     tag: 'Run again',
   },
   grow_volume: {
-    label: 'Make the Volume Bigger',
+    label: 'Make the volume bigger',
     tag: 'Make bigger',
   },
   lower_requests: {
-    label: 'Lower the Request',
+    label: 'Lower the request',
     tag: 'Lower request',
   },
   restart: {
-    label: 'Try a Restart',
+    label: 'Try a restart',
     tag: 'Restart',
   },
 };
@@ -90,11 +90,6 @@ export function classifyRemediationAction(
     description: plan.fix,
     plan,
   };
-}
-
-/** The first issue in a list that has an automatic fix, for buttons that heal "the cluster". */
-export function firstFixableIssue<T extends Partial<PodIssue>>(issues?: T[] | null): T | null {
-  return (issues || []).find((i) => i?.fix_plan?.automatic) || null;
 }
 
 /** Fixes the server always holds for approval, whoever starts them: the question is asked there, with what they'd do. */

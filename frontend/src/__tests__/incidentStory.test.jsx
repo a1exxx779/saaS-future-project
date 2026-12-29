@@ -111,7 +111,7 @@ describe('the fix', () => {
     show(incident());
     expect(step('The fix').getByText('Raise the limit to 384Mi.')).toBeInTheDocument();
     expect(step('The fix').getByRole('note')).toHaveTextContent('The only pod restarts.');
-    fireEvent.click(screen.getByRole('button', { name: 'Raise Memory Limit' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Raise the memory limit' }));
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
     expect(calls()).toEqual([`POST /api/v1/clusters/c-1/self-heal?pod_name=${POD}&namespace=shop&action=scale_memory`]);
     expect(toast).toHaveBeenCalledWith('Sent for approval. It waits on the Approvals page.', 'success');
@@ -124,7 +124,7 @@ describe('the fix', () => {
   ])('that is refused says why', async (response, text) => {
     apiFetch.mockResolvedValue(response);
     show(incident());
-    fireEvent.click(screen.getByRole('button', { name: 'Raise Memory Limit' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Raise the memory limit' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(text);
     expect(onChanged).not.toHaveBeenCalled();
   });
@@ -132,7 +132,7 @@ describe('the fix', () => {
   it('asks first when the plan says a person should confirm it', () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     show(incident({ pod_report: { reported_at: ago(1), is_demo: false, out_of_date: false, issue: issue({ fix_plan: { ...issue().fix_plan, needs_approval: true } }) } }));
-    fireEvent.click(screen.getByRole('button', { name: 'Raise Memory Limit (asks first)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Raise the memory limit (asks first)' }));
     expect(confirm).toHaveBeenCalled();
     expect(apiFetch).not.toHaveBeenCalled();
     confirm.mockRestore();
@@ -199,7 +199,7 @@ describe('the fix', () => {
     const part = step('The fix');
     expect(part.getByText(/^Rejected by bo@example.com/)).toHaveTextContent(note);
     expect(part.getByText(title)).toBeInTheDocument();
-    expect(part.getByRole('button', { name: 'Raise Memory Limit' })).toBeEnabled();
+    expect(part.getByRole('button', { name: 'Raise the memory limit' })).toBeEnabled();
   });
 
   it('that somebody rejected makes no promise once the incident is over, and offers a viewer nothing to send', () => {

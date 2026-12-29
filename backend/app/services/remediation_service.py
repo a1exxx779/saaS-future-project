@@ -29,6 +29,7 @@ from app.services.ai_gateway import (
 from app.services.ai_learning import enrich_deterministic_diagnosis_with_memory
 from app.services.analysis_worker import apply_diagnosis_to_issue
 from app.services.audit import record_audit_event
+from app.services.fix_names import fix_name
 from app.services.fix_planner import plan_fix
 from app.services.fix_pull_requests import PULL_REQUEST, clusters_with_pull_requests
 from app.services.incidents import NOT_PODS, namespace_of
@@ -263,7 +264,7 @@ def trigger_self_healing_service(
                 res["verification_state"] = "QUEUED_FOR_AGENT"
             elif is_mock_cluster:
                 res["verification_state"] = "SIMULATED"
-                res["message"] = f"Demo cluster: {resolved_action} simulated for {resolved_pod}. Nothing ran in a real cluster."
+                res["message"] = f"Demo cluster, simulated: {fix_name(resolved_action)}, for {resolved_pod}. Nothing ran in a real cluster."
             else:
                 res["verification_state"] = "QUEUED_NO_AGENT"
 
@@ -468,7 +469,7 @@ def approve_remediation_action_service(
         pod_name=act.pod_name,
         namespace=act.namespace,
         event_type="APPROVED",
-        details=f"Approved by {user.email} ({act.action_type})",
+        details=f"Approved by {user.email} ({fix_name(act.action_type)})",
         ts=now_iso,
     )
     cluster = db.query(ClusterDB).filter(ClusterDB.id == act.cluster_id).first()
@@ -524,7 +525,7 @@ def reject_remediation_action_service(
         pod_name=act.pod_name,
         namespace=act.namespace,
         event_type="REJECTED",
-        details=f"Rejected by {user.email} ({act.action_type})",
+        details=f"Rejected by {user.email} ({fix_name(act.action_type)})",
         ts=now_iso,
     )
     db.commit()

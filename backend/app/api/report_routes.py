@@ -572,7 +572,7 @@ def generate_executive_fleet_summary_report(
         ]
     else:
         recommendations = [
-            {"namespace": "fleet", "action": "Connect a Kubernetes cluster or launch a Demo Sandbox to start live monitoring"},
+            {"namespace": "fleet", "action": "Connect a cluster, or add a demo cluster to look around"},
         ]
 
     report_data = {
@@ -626,7 +626,7 @@ def generate_executive_fleet_summary_report(
         elif clusters:
             rec_text = "No idle-cost findings in the current telemetry."
         else:
-            rec_text = "1. Connect a live Kubernetes cluster or launch a Demo Sandbox to begin tracking."
+            rec_text = "1. Connect a cluster, or add a demo cluster to look around."
 
         n_unmeasured = summary["idle_cost_unmeasured_namespaces"]
         unmeasured_note = (

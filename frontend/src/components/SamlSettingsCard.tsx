@@ -34,7 +34,7 @@ function formFrom(config: OrgSamlConfig): Form {
 }
 
 /** SAML single sign-on for the organization (admins only): what to give the identity provider, and its settings. */
-export default function SamlSettingsCard({ orgId, notify }: { orgId: string; notify: Notify }) {
+export default function SamlSettingsCard({ notify }: { notify: Notify }) {
   const ids = useId();
   const [config, setConfig] = useState<OrgSamlConfig | null>(null);
   const [form, setForm] = useState<Form | null>(null);
@@ -139,7 +139,7 @@ export default function SamlSettingsCard({ orgId, notify }: { orgId: string; not
         <form onSubmit={save} className="zq-saml-form" aria-label="SAML settings">
           <label className="zq-check zq-saml-wide">
             <input type="checkbox" checked={form.enabled} onChange={(e) => set('enabled', e.target.checked)} />
-            <span>Enable SAML SSO for {orgId}</span>
+            <span>Let members sign in with SAML</span>
           </label>
           <div>
             <label htmlFor={`${ids}-name`} className="form-label">Name shown at sign-in</label>

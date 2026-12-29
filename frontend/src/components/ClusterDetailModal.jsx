@@ -9,12 +9,10 @@ import {
   RefreshCw,
   Server,
   Trash2,
-  Zap,
 } from 'lucide-react';
 import Modal from './Modal';
 import StateBadge from './StateBadge';
 import { useNow } from '../hooks/useNow';
-import { classifyRemediationAction, confirmPlannedFix, firstFixableIssue } from '../utils/remediationClassifier';
 import { isRemediationInFlight, REMEDIATION_UPDATE_EVENT } from '../utils/remediationStatus';
 import { clusterRow } from '../utils/clusterRows';
 import { timeAgo } from '../utils/clusterState';
@@ -81,10 +79,6 @@ export default function ClusterDetailModal({
   const [trackedActionId, setTrackedActionId] = useState(null);
 
   const clusterId = cluster?.cluster_id || cluster?.id;
-  // The header button fixes the first issue that has an automatic fix; the others have their own buttons below.
-  const hasIssues = Boolean(cluster?.issues?.length);
-  const topIssue = firstFixableIssue(cluster?.issues);
-  const topRemediation = classifyRemediationAction(topIssue || (cluster?.issues && cluster.issues[0]));
 
   const fetchRemediationStatus = useCallback(async (isCancelled = () => false) => {
     if (!clusterId) return;
@@ -306,36 +300,6 @@ export default function ClusterDetailModal({
           >
             {aiScanLoading ? <RefreshCw size={14} className="spin" aria-hidden="true" /> : <Bot size={14} aria-hidden="true" />}
             <span>{aiScanLoading ? 'Diagnosing…' : 'Diagnose and fix'}</span>
-          </button>
-
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => {
-              if (!topIssue || !confirmPlannedFix(topRemediation.plan)) return;
-              handleSelfHeal(topIssue.pod_name, topIssue.namespace || 'default', topRemediation.action);
-            }}
-            disabled={healingLoading || !topRemediation.automatic}
-            title={
-              !detailLoaded
-                ? 'What is failing is not loaded yet.'
-                : !hasIssues
-                  ? 'Nothing to fix.'
-                  : topIssue
-                    ? `${topIssue.pod_name}: ${topRemediation.description}`
-                    : 'None of the problems has a safe automatic fix. Each one below says what to do.'
-            }
-          >
-            {healingLoading ? <RefreshCw size={14} className="spin" aria-hidden="true" /> : <Zap size={14} aria-hidden="true" />}
-            <span>
-              {healingLoading
-                ? 'Sending the fix…'
-                : !detailLoaded
-                  ? 'Problems not loaded'
-                  : !hasIssues
-                    ? 'Nothing is failing'
-                    : topRemediation.label}
-            </span>
           </button>
 
           {onDeleteCluster && (

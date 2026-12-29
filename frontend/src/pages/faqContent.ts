@@ -36,7 +36,7 @@ export const FAQ_CATEGORIES: Record<FaqCategoryId, string> = {
 };
 
 const EXAMPLE_URL = 'https://your-zelqora.example';
-const EXAMPLE_SIGNING_KEY = '<key shown by Connect Cluster>';
+const EXAMPLE_SIGNING_KEY = '<key shown when you connect the cluster>';
 
 export const FAQ_DATA: FaqEntry[] = [
   // GETTING STARTED
@@ -46,7 +46,7 @@ export const FAQ_DATA: FaqEntry[] = [
     question: 'How do I connect my first Kubernetes cluster?',
     tags: ['quickstart', 'helm', 'agent', 'yaml', 'connect', 'setup', 'install', 'eks', 'aks', 'gke', 'kind'],
     answer:
-      'On the **Clusters** page, click **+ Connect Cluster**, name the cluster and register it. ZELQORA then shows a token and the install commands, already filled in with your address, cluster and signing key. Run those. The commands below are the same ones with example values, so you can see what they do first.',
+      'On the **Clusters** page, click **Connect a cluster**, name the cluster and register it. ZELQORA then shows a token and the install commands, already filled in with your address, cluster and signing key. Run those. The commands below are the same ones with example values, so you can see what they do first.',
     steps: [
       {
         title: 'Read-only (the default): watches and diagnoses, changes nothing',
@@ -76,7 +76,7 @@ export const FAQ_DATA: FaqEntry[] = [
     question: 'Can I try ZELQORA without a Kubernetes cluster?',
     tags: ['demo', 'sandbox', 'testing', 'simulation', 'mock', 'trial'],
     answer:
-      'Yes. With no cluster yet, click **Add a demo cluster** on the **Overview**. Later, on the **Clusters** page, click **+ Connect Cluster**, choose **Demo Sandbox**, then **Launch Demo Cluster**. You get a made-up, healthy cluster with nodes, namespaces and their usage, to see how the pages look with data in them. Nothing in it fails, so there is no incident to try.',
+      'Yes. With no cluster yet, click **Add a demo cluster** on the **Overview**. Later, on the **Clusters** page, click **Connect a cluster**, choose **Demo cluster**, then **Add the demo cluster**. You get a made-up, healthy cluster with nodes, namespaces and their usage, to see how the pages look with data in them. Nothing in it fails, so there is no incident to try.',
     tip: 'Everything in a demo cluster is simulated, including the fixes. Demo clusters don’t count toward your plan’s limits.',
   },
   {
@@ -119,7 +119,7 @@ export const FAQ_DATA: FaqEntry[] = [
     bulletPoints: [
       '**Without typing:** it lists the clusters that need attention, what you can do, and every page.',
       '**Only what you may do:** connecting a cluster needs an operator or admin, the terminal an admin.',
-      '**It changes nothing by itself:** it opens the cluster. A fix is still started there, and asks for approval when the policy says so.',
+      '**It changes nothing by itself:** it opens the cluster. A fix is still started there, and asks for approval when the cluster’s rules say so.',
       '**Other text:** the last entries search the incidents, what is failing or the clusters for what you typed.',
     ],
   },
@@ -420,7 +420,7 @@ export const FAQ_DATA: FaqEntry[] = [
     question: 'My cluster reaches the internet only through a proxy. How do I connect it?',
     tags: ['proxy', 'HTTPS_PROXY', 'NO_PROXY', 'corporate', 'company', 'firewall', 'install', 'helm', 'password', '407'],
     answer:
-      'Enter the proxy’s address where **+ Connect Cluster** shows the install commands, and they include it. The agent then connects to ZELQORA through the proxy, and still reads your cluster directly. For a cluster that is already connected, these are the commands:',
+      'Enter the proxy’s address where **Connect a cluster** shows the install commands, and they include it. The agent then connects to ZELQORA through the proxy, and still reads your cluster directly. For a cluster that is already connected, these are the commands:',
     steps: [
       {
         title: 'Without a password: the address is part of the Helm command',

@@ -21,6 +21,7 @@ from app.db.models import (
 )
 from app.services.audit import record_audit_event
 from app.services.change_tracking_service import base_workload_name
+from app.services.fix_names import fix_name
 from app.services.fix_pull_requests import PULL_REQUEST, came_from_git, clusters_with_pull_requests
 from app.services.incident_list import incident_window, without_repeated_diagnoses
 from app.services.remediation_policy import (
@@ -343,7 +344,7 @@ def build_incident_postmortem_markdown(
             in_git = act.status == PULL_REQUEST or came_from_git(act)
             how = f"Pull request: `{act.pull_request_url}`" if in_git else f"Command: `{act.proposed_command or 'N/A'}`"
             lines.append(
-                f"- **Action `{act.id}` (`{act.action_type}`)**: Status `{act.status}`{rb_note} "
+                f"- **Action `{act.id}` ({fix_name(act.action_type)})**: Status `{act.status}`{rb_note} "
                 f"— {how}"
             )
             if act.verification_details:

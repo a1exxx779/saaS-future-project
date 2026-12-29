@@ -48,7 +48,7 @@ describe('what each row says', () => {
   it('gives the state, the problem and the figures, the worst first', () => {
     show();
     expect(names()).toEqual(['shop', 'gone', 'new', 'small', 'node-2', 'node-10']);
-    expect(cells('shop')).toEqual(['shop', 'Critical', 'CrashLoopBackOffshop/api-1Try a Restart', '4', '20', '3 of 3', 'AWS EKS', '5 min ago', '']);
+    expect(cells('shop')).toEqual(['shop', 'Critical', 'CrashLoopBackOffshop/api-1Try a restart', '4', '20', '3 of 3', 'AWS EKS', '5 min ago', '']);
     expect(cells('node-2').slice(1, 4)).toEqual(['Healthy', 'None reported', '0']);
     expect(cells('node-2').at(-2)).toBe('Demo data');
   });
@@ -139,9 +139,9 @@ describe('fixes and removing', () => {
     const triggerToast = vi.fn();
     apiFetch.mockResolvedValue({ ok: false, status: 403, json: async () => ({ detail: 'Operators only.' }) });
     show({ triggerToast });
-    fireEvent.click(screen.getByRole('button', { name: 'Try a Restart' })); // the only one
+    fireEvent.click(screen.getByRole('button', { name: 'Try a restart' })); // the only one
     await waitFor(() => expect(triggerToast).toHaveBeenCalledWith('Operators only.', 'error'));
-    expect(screen.getByRole('button', { name: 'Try a Restart' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Try a restart' })).toBeEnabled();
     expect(screen.queryByText('Fix sent')).toBeNull();
   });
 

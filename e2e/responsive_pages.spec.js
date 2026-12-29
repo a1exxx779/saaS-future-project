@@ -91,7 +91,7 @@ for (const width of [360, 390]) {
       expect(await pageWidth(page)).toBeLessThanOrEqual(width);
       const box = await table.boundingBox();
       expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(width);
-      await expect(page.getByRole('button', { name: '+ Connect Cluster' })).toBeInViewport();
+      await expect(page.getByRole('button', { name: 'Connect a cluster' })).toBeInViewport();
       const sort = page.getByRole('combobox', { name: 'Sort by' });
       await expect(sort).toHaveValue('state');
       await sort.selectOption({ label: 'Last report' });

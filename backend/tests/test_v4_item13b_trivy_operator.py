@@ -387,11 +387,11 @@ def test_only_web_links_are_kept(link):
 # --- The audit -----------------------------------------------------------------------------------------------------
 
 
-def _cluster(name="prod-cluster", trivy=None):
+def _cluster(name="prod-cluster", trivy=None, is_mock=False):
     raw = {"security_findings": []}
     if trivy is not None:
         raw["trivy_operator"] = trivy
-    return SimpleNamespace(name=name, raw_telemetry_json=json.dumps(raw), issues=[], total_pods=4)
+    return SimpleNamespace(name=name, raw_telemetry_json=json.dumps(raw), issues=[], total_pods=4, is_mock=is_mock)
 
 
 def test_the_audit_shows_trivy_operator_results_under_their_own_scanner():
@@ -428,10 +428,11 @@ def test_the_audit_lists_each_compliance_framework_by_its_name():
 
 def test_the_audit_says_when_trivy_operator_is_missing_or_the_agent_is_old():
     missing = {k: {"status": "not_installed"} for k in ("vulnerabilities", "config_audit", "compliance")}
-    audit = run_cluster_security_audit([_cluster("new", trivy=missing), _cluster("old")])
+    audit = run_cluster_security_audit([_cluster("new", trivy=missing), _cluster("old"), _cluster("demo", is_mock=True)])
     status = {t["cluster_name"]: t for t in audit["trivy_operator"]}
     assert status["new"]["reported"] is True and status["new"]["vulnerabilities"] == "not_installed"
     assert status["old"] == {"cluster_name": "old", "reported": False}
+    assert "demo" not in status  # it has no agent that could be old
     assert audit["compliance"] == [] and audit["scanner_mode"] == "PSS_AND_RBAC_POSTURE"
 
 

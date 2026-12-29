@@ -39,7 +39,7 @@ const STEPS: Step[] = [
   },
   {
     title: 'Search',
-    text: 'Type to narrow down what a page shows. The button at its end takes you to any page or cluster.',
+    text: 'On a page with a list, type here to narrow it down. From everywhere, it also takes you to any page or cluster.',
     places: ['.header-search-bar'],
   },
   {

@@ -35,7 +35,7 @@ const formFrom = (c: OidcConfig) => ({
 type Form = ReturnType<typeof formFrom>;
 
 /** OpenID Connect single sign-on for the organization (admins only). */
-export default function OidcSettingsCard({ orgId, triggerToast }: { orgId: string; triggerToast?: TriggerToast }) {
+export default function OidcSettingsCard({ triggerToast }: { triggerToast?: TriggerToast }) {
   const { data, error, reload } = useAnswer<OidcConfig>(URL);
   const [form, setForm] = useState<Form | null>(null);
   const [busy, setBusy] = useState<'' | 'save' | 'test'>('');
@@ -87,7 +87,7 @@ export default function OidcSettingsCard({ orgId, triggerToast }: { orgId: strin
           <form className="zq-settings-form" onSubmit={save} aria-label="OIDC settings">
             <label className="zq-check">
               <input type="checkbox" checked={form.enabled} onChange={(e) => set({ enabled: e.target.checked })} />
-              <span>Enable OIDC SSO for {orgId}</span>
+              <span>Let members sign in with OIDC</span>
             </label>
             <div className="zq-tiles zq-tiles--fields">
               <label className="zq-field"><span>Name shown at sign-in</span>

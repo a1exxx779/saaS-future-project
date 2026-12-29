@@ -183,7 +183,7 @@ export default function OrganizationDataCard({ orgId, notify, onImported, onDele
   return (
     <PagePanel
       title="Your organization’s data"
-      note="The download is one JSON file with your clusters, incidents and their timelines, fixes, runbooks, alert destinations, members and the whole audit log. Passwords, tokens, keys, single sign-on settings and the CPU and memory history aren’t in it. Importing a file brings back clusters, fix policies, incidents, fixes and what ZELQORA learned from them."
+      note="The download is one JSON file with your clusters, incidents and their timelines, fixes, runbooks, alert destinations, members and the whole audit log. Passwords, tokens, keys, single sign-on settings and the CPU and memory history aren’t in it. Importing a file brings back clusters, their rules for fixes, incidents, fixes and what ZELQORA learned from them."
     >
       <div className="zq-row-wrap">
         <button type="button" className="btn btn-secondary" onClick={download} disabled={busy !== ''}>

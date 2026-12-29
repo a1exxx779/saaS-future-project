@@ -5,7 +5,9 @@ import CommandPalette from '../components/CommandPalette';
 import { NAV_ITEMS } from '../navigation';
 import { findMatches, matchRank } from '../utils/commandSearch';
 
-const cluster = (name, overall_status = 'Healthy', more = {}) => ({ cluster_id: `id-${name}`, name, provider: 'AWS EKS', overall_status, ...more });
+const cluster = (name, overall_status = 'Healthy', more = {}) => ({
+  cluster_id: `id-${name}`, name, provider: 'AWS EKS', overall_status, total_nodes: 1, ready_nodes: 1, last_checked_at: '2026-12-30 08:00:00 UTC', ...more,
+});
 const show = (props = {}) => {
   const on = Object.fromEntries(['onClose', 'onOpenPage', 'onOpenCluster', 'onSearchPage', 'onOpenDialog', 'onOpenCopilot', 'onSignOut'].map((name) => [name, vi.fn()]));
   const all = { user: { role: 'Admin' }, clusters: [], ...on, ...props };
@@ -42,6 +44,14 @@ describe('CommandPalette', () => {
     expect(options().slice(0, 3)).toEqual(['broken', 'gone', 'slow']);
     expect(options()).not.toContain('fine');
     expect(within(screen.getByRole('group', { name: 'Pages' })).getAllByRole('option')).toHaveLength(NAV_ITEMS.length);
+  });
+
+  it('never calls a cluster healthy that has not reported yet', () => {
+    show({ clusters: [cluster('fine'), cluster('new', 'Healthy', { total_nodes: 0, ready_nodes: 0, last_checked_at: 'Waiting for the first report' })] });
+    expect(within(screen.getByRole('group', { name: 'Clusters that need attention' })).getByRole('option')).toHaveTextContent('newAWS EKSNo report yet');
+    type('healthy');
+    expect(options()).toContain('fine');
+    expect(options()).not.toContain('new');
   });
 
   it('opens a page found by another word for it', () => {

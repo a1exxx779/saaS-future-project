@@ -9,7 +9,7 @@ import { apiFetch } from '../api/client';
 import { ClusterIssuesTab } from '../components/cluster-detail/ClusterIssuesTab';
 import { ClusterDetailBanners } from '../components/cluster-detail/ClusterDetailBanners';
 import ClusterQuickFix from '../components/ClusterQuickFix';
-import { classifyRemediationAction, firstFixableIssue } from '../utils/remediationClassifier';
+import { classifyRemediationAction } from '../utils/remediationClassifier';
 import { describeAction, describeRemediationStatus, isRemediationInFlight } from '../utils/remediationStatus';
 
 const plan = (over) => ({
@@ -61,7 +61,7 @@ describe('self-heal button follows the backend plan', () => {
     render(<ClusterIssuesTab {...tabProps} handleSelfHeal={handleSelfHeal} cluster={{ cluster_id: 'c1', issues: [issue(plan())] }} />);
     expect(screen.getByRole('note', { name: 'Self-heal plan' })).toHaveTextContent('OOMKilled');
     expect(screen.getByRole('note', { name: 'Self-heal plan' })).toHaveTextContent('What the button does:');
-    fireEvent.click(screen.getByRole('button', { name: /Raise Memory Limit/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Raise the memory limit/i }));
     expect(handleSelfHeal).toHaveBeenCalledWith('api-7b89f5d69-x92kl', 'prod', 'scale_memory');
   });
 
@@ -90,14 +90,14 @@ describe('self-heal button follows the backend plan', () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     const stuck = plan({ kind: 'stuck_terminating', action: 'clear_finalizers', needs_approval: true, problem: 'Pod is stuck deleting.' });
     render(<ClusterIssuesTab {...tabProps} handleSelfHeal={handleSelfHeal} cluster={{ cluster_id: 'c1', issues: [issue(stuck)] }} />);
-    fireEvent.click(screen.getByRole('button', { name: /Clear Finalizers \(asks first\)/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Clear finalizers \(asks first\)/i }));
     expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Pod is stuck deleting.'));
     expect(handleSelfHeal).not.toHaveBeenCalled();
   });
 
   it.each([
-    ['rerun_job', 'Run the Job Again', 'Run a job again'],
-    ['grow_volume', 'Make the Volume Bigger', 'Make a volume bigger'],
+    ['rerun_job', 'Run the job again', 'Run a job again'],
+    ['grow_volume', 'Make the volume bigger', 'Make a volume bigger'],
   ])('sends %s without a question of its own: the server holds it for approval', (action, label, past) => {
     const handleSelfHeal = vi.fn();
     const confirm = vi.spyOn(window, 'confirm');
@@ -114,7 +114,7 @@ describe('self-heal button follows the backend plan', () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     const lower = plan({ kind: 'unschedulable', action: 'lower_requests', needs_approval: true, fix: "Lower what container 'app' of big asks for to 100m CPU." });
     render(<ClusterIssuesTab {...tabProps} handleSelfHeal={handleSelfHeal} cluster={{ cluster_id: 'c1', issues: [issue(lower, { pod_name: 'big-1' })] }} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Lower the Request (asks first)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Lower the request (asks first)' }));
     expect(confirm).toHaveBeenCalledWith(expect.stringContaining('to 100m CPU'));
     expect(handleSelfHeal).toHaveBeenCalledWith('big-1', 'prod', 'lower_requests');
     expect(describeAction('lower_requests')).toBe('Lower a CPU or memory request');
@@ -127,10 +127,7 @@ describe('self-heal button follows the backend plan', () => {
     expect(screen.getByRole('note', { name: 'Self-heal plan' })).toHaveTextContent('No fix yet: ZELQORA is measuring.');
   });
 
-  it('picks the first issue that has an automatic fix and never guesses without a plan', () => {
-    const fixable = issue(plan());
-    expect(firstFixableIssue([issue(PENDING_PLAN), fixable])).toBe(fixable);
-    expect(firstFixableIssue([issue(null)])).toBeNull();
+  it('never guesses a fix without a plan', () => {
     expect(classifyRemediationAction(issue(null)).action).toBeNull();
   });
 });
@@ -188,6 +185,15 @@ describe('results say what really happened', () => {
     expect(screen.getByText('kubectl rollout restart deployment/api -n prod')).toBeInTheDocument();
   });
 
+  it('the button in the table of clusters says when the fix waits for approval', async () => {
+    apiFetch.mockResolvedValueOnce({ ok: true, status: 200, json: () => Promise.resolve({ status: 'PENDING_APPROVAL', action_id: 'a1' }) });
+    const toast = vi.fn();
+    render(<ClusterQuickFix cluster={{ cluster_id: 'c1', name: 'Prod' }} issue={issue(plan())} triggerToast={toast} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Raise the memory limit' }));
+    expect(await screen.findByRole('button', { name: 'Waiting for approval' })).toBeInTheDocument();
+    expect(toast).toHaveBeenCalledWith('The fix for Prod waits for approval on the Approvals page.', 'warning');
+  });
+
   it('the button in the table of clusters says a fix was sent, never that the cluster is healthy', async () => {
     apiFetch.mockResolvedValueOnce({
       ok: true,
@@ -198,7 +204,7 @@ describe('results say what really happened', () => {
     render(
       <ClusterQuickFix cluster={{ cluster_id: 'c1', name: 'Prod', overall_status: 'Critical' }} issue={issue(plan())} triggerToast={toast} />,
     );
-    fireEvent.click(screen.getByRole('button', { name: /Raise Memory Limit/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Raise the memory limit/i }));
     await waitFor(() => expect(screen.getByText('Fix sent')).toBeInTheDocument());
     expect(screen.getByRole('button', { name: 'Fix sent' })).toBeDisabled();
     expect(toast).toHaveBeenCalledWith(expect.stringContaining('sent to the agent'), 'success');
