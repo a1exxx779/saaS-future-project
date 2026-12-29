@@ -1,5 +1,15 @@
 # Changelog
 
+## [2.7.0](https://github.com/a1exxx779/saaS-future-project/compare/zelqora-v2.6.0...zelqora-v2.7.0) (2026-12-29)
+
+
+### Features
+
+* **agent:** connect through a proxy, and start from ready-made runbooks ([2398a02](https://github.com/a1exxx779/saaS-future-project/commit/2398a028d8963a015b69bb4729a45af8fd0a0e3c))
+* **auth:** keep the browser's refresh token in a cookie scripts can't read ([06af148](https://github.com/a1exxx779/saaS-future-project/commit/06af1484e2e83d0f2b82a30691a8786d406c9055))
+* **gitops:** compare with any Git host, and follow Kustomize bases ([e831356](https://github.com/a1exxx779/saaS-future-project/commit/e831356bd82f7fbe2b14f63e835cb7215a06284f))
+* **security:** replace the encryption key without losing what it protects ([90ec18a](https://github.com/a1exxx779/saaS-future-project/commit/90ec18aed4bf35ce0264469881a0a795686e2607))
+
 ## [2.6.0](https://github.com/a1exxx779/saaS-future-project/compare/zelqora-v2.5.0...zelqora-v2.6.0) (2026-12-29)
 
 
