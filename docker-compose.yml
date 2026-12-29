@@ -67,6 +67,36 @@ services:
       timeout: 5s
       retries: 5
 
+  # A backup of the database every night, and one at once when the newest is older than a day. Each is a file in
+  # BACKUP_PATH on this machine: copy them to another place too, or they are lost together with it. "unhealthy" means
+  # that there is no backup from the last 26 hours. How to restore one: docs/BACKUP_AND_DR_RUNBOOK.md.
+  backup:
+    # The image of `postgres` above: a pg_dump older than the server refuses to read it.
+    image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+    init: true
+    entrypoint: ["sh", "/opt/backup/backup.sh"]
+    command: ["nightly"]
+    environment:
+      PGHOST: postgres
+      PGUSER: postgres
+      PGPASSWORD: ${DB_PASSWORD:-postgres_secret}
+      PGDATABASE: k8s_pulse
+      BACKUP_KEEP: ${BACKUP_KEEP:-14}
+      BACKUP_HOUR_UTC: ${BACKUP_HOUR_UTC:-2}
+    volumes:
+      - ./deploy/backup:/opt/backup:ro
+      - ${BACKUP_PATH:-./backups}:/backups
+    healthcheck:
+      test: ["CMD", "sh", "/opt/backup/backup.sh", "check"]
+      interval: 5m
+      timeout: 10s
+      retries: 1
+      start_period: 5m
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
   redis:
     image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     container_name: k8s-pulse-redis

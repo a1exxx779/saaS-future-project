@@ -1,80 +1,113 @@
-# ZELQORA — Backup, Point-in-Time Recovery (PITR) & Disaster Recovery Runbook
+# ZELQORA: backups and restoring
 
-## 1. Overview & Recovery Objectives
+For whoever runs a ZELQORA server. Everything here is built and tested: on every change, GitHub fills a test database, backs it up, restores it into an empty one and checks that nothing is missing ([scripts/backup_rehearsal.sh](../scripts/backup_rehearsal.sh)).
 
-ZELQORA persists multi-tenant control-plane state in **PostgreSQL 16** (with encrypted secrets via `ZELQORA_ENC_KEY`) and uses **Redis 7** as an ephemeral accelerator for SSE pub/sub, rate limiting, and leader election.
+## 1. Overview
 
-| Tier | Target RPO | Target RTO | Mechanism |
+| What | Where it is | Backup | You can lose |
 |---|---|---|---|
-| PostgreSQL 16 Control Plane DB | **≤ 5 minutes** | **≤ 30 minutes** | Continuous WAL archiving + nightly `pg_basebackup` (PITR) |
-| Organization Logical State | **On-demand / Daily** | **≤ 5 minutes** | Tenant JSON Export (`GET /api/v1/system/export`) & Import (`POST /api/v1/system/import`) |
-| Redis 7 Cache / Queue / Locks | **0 (ephemeral)** | **≤ 2 minutes** | Stateless restart; leader locks & rate-limit windows rebuild automatically |
+| Everything ZELQORA knows | PostgreSQL 16 | A file every night (section 2) | What changed since the last backup, up to a day |
+| One organization's data | The same database | **Download all data** (section 3), for keeping; only a part can be imported again | |
+| Live events, locks, rate limits | Redis 7 | Not needed: it fills itself again | Nothing that lasts |
+| The keys in `.env` | Your server | **Not in any backup.** Keep a copy yourself, apart from the backups | |
+
+Without `ZELQORA_ENC_KEY`, a restored database works, but its stored secrets (alert destinations, Git tokens, AI and single sign-on settings, two-step sign-in) can't be read. Without `ACTION_SIGNING_PRIVATE_KEY`, agents refuse your fixes until they get a new public key.
+
+Not built: going back to a chosen minute (point-in-time recovery). If losing up to a day is too much, use a managed PostgreSQL that offers it.
 
 ---
 
-## 2. PostgreSQL 16 Continuous WAL Archiving & PITR Setup
+## 2. The whole server
 
-### 2.1 Enable WAL Archiving (`postgresql.conf`)
+### 2.1 The nightly backup
 
-Configure the PostgreSQL instance with `replica` WAL level and continuous archive shipping to encrypted object storage (e.g., S3 / GCS / Azure Blob via `wal-g` or `pgBackRest`):
+`docker compose up -d` starts the `backup` service. It makes a backup at once when there is none from the last day, and then one every night at 02:00 UTC. Each file is read back before it counts, and only then is the oldest removed. A failed backup is tried again every 15 minutes, and removes nothing.
 
-```ini
-wal_level = replica
-archive_mode = on
-archive_timeout = 300s
-max_wal_senders = 5
-archive_command = 'wal-g wal-push %p'
-```
+| Setting in `.env` | Default | |
+|---|---|---|
+| `BACKUP_PATH` | `./backups` | The folder for the files |
+| `BACKUP_KEEP` | `14` | How many files to keep |
+| `BACKUP_HOUR_UTC` | `2` | The hour, 0 to 23 |
 
-### 2.2 Nightly Base Backup Cron
+- **Is it working?** `docker compose ps backup` says `unhealthy` when there is no backup from the last 26 hours. `docker compose logs backup` says why. Nothing sends an alert about it yet.
+- **One more, now** (before an update, for example): `docker compose exec backup sh /opt/backup/backup.sh once`
 
-Run a physical base backup every 24 hours:
+> **Copy the files to another place.** They are on the same machine as the database: if the machine is lost, so are they.
+>
+> **Protect them like the database.** They hold every organization's data and the password hashes. Only the machine's administrator (root) can read them; keep it so where you copy them. Secrets in them are encrypted, so never keep `ZELQORA_ENC_KEY` next to them.
 
-```bash
-# Nightly base backup pushed to encrypted bucket
-0 2 * * * postgres wal-g backup-push /var/lib/postgresql/data
-# Retain last 14 full base backups + WAL segments
-30 2 * * * postgres wal-g delete retain FULL 14 --confirm
-```
+### 2.2 Restore
 
-### 2.3 Point-in-Time Recovery (PITR) Execution Procedure
+A backup goes into a new, empty database next to the old one. The old one stays until you are sure. In these commands, use your own file name and your `DB_PASSWORD`.
 
-To recover the PostgreSQL cluster to a specific UTC timestamp prior to an incident or accidental operator action:
-
-1. **Stop the ZELQORA API replicas** so no new writes occur during database restoration:
+1. **Stop ZELQORA**, but not the database:
    ```bash
-   docker compose stop backend
+   docker compose stop frontend backend worker backup
    ```
-2. **Fetch the base backup** into a clean PostgreSQL data directory:
+   On a new machine: put `.env` and the backup files in place, then `docker compose up -d --wait postgres`.
+2. **Choose the file.** The names have the date and time, in UTC:
    ```bash
-   rm -rf /var/lib/postgresql/data/*
-   wal-g backup-fetch /var/lib/postgresql/data LATEST
+   sudo ls -l backups
    ```
-3. **Configure recovery target** in `/var/lib/postgresql/data/postgresql.auto.conf` and create `recovery.signal`:
-   ```ini
-   restore_command = 'wal-g wal-fetch %f %p'
-   recovery_target_time = '2026-11-23 02:30:00+00'
-   recovery_target_action = 'promote'
-   ```
+   If the old database still answers, this says when something was last written in its audit log. What came after the backup will be missing:
    ```bash
-   touch /var/lib/postgresql/data/recovery.signal
+   docker compose exec postgres psql -U postgres -d k8s_pulse -c "SELECT max(created_at) FROM audit_logs"
    ```
-4. **Start PostgreSQL and verify promotion**:
+3. **Restore it** into a new database. A database that isn't empty is refused:
    ```bash
-   docker compose start postgres
-   docker compose exec postgres psql -U postgres -d k8s_pulse -c "SELECT pg_is_in_recovery();"
-   # Expected output: f (promoted to primary)
+   docker compose exec postgres createdb -U postgres k8s_pulse_restored
+   docker compose run --rm --no-deps -e PGDATABASE=k8s_pulse_restored --entrypoint sh backup \
+     /opt/backup/restore.sh /backups/zelqora-20270101T020000Z.dump
    ```
-5. **Check the encryption key.** A backup's secrets can be read only with the `ZELQORA_ENC_KEY` in use when it was made. If the key was replaced since, set that older key as `ZELQORA_ENC_KEY_PREVIOUS` before the next step ([how](../README.md#replacing-the-encryption-key)). Keep each replaced key as long as you keep backups made with it, apart from the backups.
-6. **Run Alembic migrations & restart the ZELQORA API**:
+4. **Check the encryption key.** The secrets in a backup can be read only with the `ZELQORA_ENC_KEY` in use when it was made. If the key was replaced since, set that older key as `ZELQORA_ENC_KEY_PREVIOUS` in `.env` before the next step ([how](../README.md#replacing-the-encryption-key)). Keep each replaced key as long as you keep backups made with it, apart from the backups.
+5. **Bring it up to date and check it.** The second command must end with `OK`:
    ```bash
-   docker compose start backend
+   RESTORED=postgresql://postgres:<DB_PASSWORD>@postgres:5432/k8s_pulse_restored
+   docker compose run --rm --no-deps -e DATABASE_URL="$RESTORED" migrate alembic upgrade head
+   docker compose run --rm --no-deps -e DATABASE_URL="$RESTORED" migrate python -m app.check_database
+   ```
+   It reads everything and names each problem: a schema of another version, secrets that this server's key can't read, a changed audit log, or an audit log that no longer refuses changes.
+6. **Swap the two databases:**
+   ```bash
+   docker compose exec postgres psql -U postgres -c "ALTER DATABASE k8s_pulse RENAME TO k8s_pulse_old"
+   docker compose exec postgres psql -U postgres -c "ALTER DATABASE k8s_pulse_restored RENAME TO k8s_pulse"
+   ```
+7. **Start ZELQORA** and sign in:
+   ```bash
+   docker compose up -d
    curl -fsS http://127.0.0.1:8000/readyz
    ```
 
+What was done after the backup is undone, so look at these:
+- Removed users have their account again. Remove them again.
+- Agents whose token was replaced since then are refused. Replace the token again and give it to the agent.
+- Sessions that were ended since then can work again until they expire. To sign everybody out, change `JWT_SECRET_KEY`.
+- Organizations that were deleted since then are back (section 3.3).
+
+When all is well, remove the old database: `docker compose exec postgres dropdb -U postgres k8s_pulse_old`. This can't be undone.
+
+### 2.3 Rehearse it
+
+A backup nobody has restored is a hope. Do steps 2 to 5 now and then with your newest file: ZELQORA keeps running (skip step 1) and its own database isn't touched. Then remove the copy: `docker compose exec postgres dropdb -U postgres k8s_pulse_restored`.
+
+To compare two databases exactly, table by table:
+```bash
+python -m app.check_database --save before.json      # on the first one
+python -m app.check_database --compare before.json   # on the second one
+```
+The file has numbers of rows and checksums, no contents. On a database in use the numbers keep changing, so this is for one that nobody writes to.
+
+### 2.4 A database elsewhere
+
+The two scripts also work with a PostgreSQL that isn't in Docker Compose, such as a managed one. Give its address in `DATABASE_URL`, and use the image of its own version:
+```bash
+docker run --rm -e DATABASE_URL -v "$PWD/deploy/backup:/opt/backup:ro" -v "$PWD/backups:/backups" \
+  postgres:16 sh /opt/backup/backup.sh once
+```
+
 ---
 
-## 3. Organization-Scoped Logical Backup & Restore
+## 3. One organization
 
 Organization administrators can export and restore their tenant's clusters, remediation policies, incidents, remediation actions, and learned incident memories via the API or on the **Organization** page (**Download all data** / **Import a file**).
 
@@ -110,11 +143,11 @@ An admin deletes the organization on the **Organization** page (`POST /api/v1/or
 
 ---
 
-## 4. Post-Recovery Cryptographic Audit Chain Verification
+## 4. The audit log after a restore
 
 Every `AuditLogDB` record is linked to its predecessor via an append-only per-organization SHA-256 hash chain (`GENESIS -> prev_hash -> entry_hash`).
 
-After any database restore or migration, verify that the organization's audit log has not been truncated, altered, or forked:
+`python -m app.check_database` (section 2.2) checks the log of every organization. An admin can check their own organization's log on the **Audit Log** page, or with:
 
 ```bash
 curl -fsS -H "Authorization: Bearer $ADMIN_JWT" \
@@ -132,6 +165,6 @@ Expected healthy output:
   "chain_head_hash": "8f4b2c...",
   "broken_at_id": null,
   "reason": null,
-  "message": "Verified 42 immutable audit log record(s) in unbroken SHA-256 hash chain."
+  "message": "All 42 entries match their hashes."
 }
 ```
