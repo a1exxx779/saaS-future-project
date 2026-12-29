@@ -15,6 +15,7 @@ from app.db.database import SessionLocal
 from app.db.models import ClusterDB, OrgSettingDB
 from app.services import gitops_service as gitops
 from tests.db_cleanup import ensure_orgs
+from tests.git_fakes import repository
 
 REPO = "https://github.com/acme/fleet"
 OLD_REPO = "https://github.com/a1exxx779/saaS-future-project"
@@ -49,12 +50,10 @@ def _telemetry(org, **data):
 
 
 def _drift(org, manifest: str | None = None, **kwargs):
-    def get(url, **_):
-        found = manifest is not None and url.endswith("/deployment.yaml") and "/templates/" not in url
-        return SimpleNamespace(status_code=200 if found else 404, text=manifest or "", headers={}, content=(manifest or "").encode())
-
-    with SessionLocal() as db:
-        return gitops.detect_gitops_drift_service(db, user=org.user, http_get_fn=get, validator_fn=lambda u, **k: u, **kwargs)
+    contents = {} if manifest is None else {"k8s/overlays/production/deployment.yaml": manifest}
+    with pytest.MonkeyPatch.context() as patch, SessionLocal() as db:
+        patch.setattr(gitops, "open_repository", repository(contents))
+        return gitops.detect_gitops_drift_service(db, user=org.user, validator_fn=lambda u, **k: u, **kwargs)
 
 
 def _connect(org, **cfg):
@@ -190,9 +189,9 @@ def test_git_accepts_the_options_and_allows_only_https(monkeypatch):
     checks its options and the protocol before it connects."""
     run, seen = subprocess.run, []
     monkeypatch.setattr("subprocess.run", lambda *a, **k: seen.append(run(*a, **{**k, "timeout": 30})) or seen[-1])
-    assert gitops.discover_remote_branches("http://127.0.0.1:9/acme/fleet", validator_fn=lambda u, **k: u) == []
+    assert gitops.discover_remote_branches("http://127.0.0.1:9/acme/fleet.git", validator_fn=lambda u, **k: u) == []
     assert "transport 'http' not allowed" in seen[0].stderr
-    assert gitops.discover_remote_branches("https://127.0.0.1:9/acme/fleet", validator_fn=lambda u, **k: u) == []
+    assert gitops.discover_remote_branches("https://127.0.0.1:9/acme/fleet.git", validator_fn=lambda u, **k: u) == []
     assert "unable to access" in seen[1].stderr, seen[1].stderr
 
 

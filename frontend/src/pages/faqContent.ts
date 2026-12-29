@@ -385,7 +385,9 @@ export const FAQ_DATA: FaqEntry[] = [
     tags: ['gitops', 'argocd', 'flux', 'drift', 'sync', 'git'],
     answer: 'It shows where your clusters differ from Git. It doesn’t change your repository or apply it for you.',
     bulletPoints: [
-      '**Drift:** the **GitOps Drift** page compares the images and the number of copies that are running with the manifests in the GitHub repository you connect. Until one is connected and readable, it shows no result. An admin can change or remove the repository on the same page.',
+      '**Drift:** the **GitOps Drift** page compares the images and the number of copies that are running with the manifests in the Git repository you connect. Until one is connected and readable, it shows no result. An admin can change or remove the repository on the same page.',
+      '**What it reads:** repositories on GitHub, GitLab, Bitbucket, Azure DevOps and other Git servers on the internet, over https. It follows Kustomize overlays and their bases in the same repository, simple Helm templates and plain YAML files. The page names the parts it couldn’t read.',
+      '**Private repositories:** enter an access token that can only read the code: “Contents: read” on GitHub, `read_repository` on GitLab, `read:repository:bitbucket` on Bitbucket, “Code: Read” on Azure DevOps. It is stored encrypted and sent only to the repository’s own server.',
       '**Getting back to Git:** each difference comes with a command to copy and run yourself.',
       '**Argo CD and Flux:** connect them on the same page to see the sync status of your applications.',
     ],

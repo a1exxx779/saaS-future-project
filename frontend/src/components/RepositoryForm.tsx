@@ -39,11 +39,9 @@ export default function RepositoryForm({ repoUrl, manifestPath, onConnected, onC
         return;
       }
       let pathError = '';
-      if (path.trim()) {
-        const saved = await post('/api/v1/gitops/config', { manifest_path: path.trim() }).catch(() => null);
-        if (!saved?.ok) {
-          pathError = `The repository is connected, but its path wasn’t saved: ${detailOf(await saved?.json().catch(() => null), 'try again below')}`;
-        }
+      const saved = await post('/api/v1/gitops/config', { manifest_path: path.trim() }).catch(() => null);
+      if (!saved?.ok) {
+        pathError = `The repository is connected, but its folder wasn’t saved: ${detailOf(await saved?.json().catch(() => null), 'try again below')}`;
       }
       onConnected(data.default_branch || 'main', data.message || 'The repository is connected.', pathError);
     } catch {
@@ -56,7 +54,9 @@ export default function RepositoryForm({ repoUrl, manifestPath, onConnected, onC
   return (
     <form onSubmit={connect} className="zq-inline-form" aria-label="Git repository">
       <p className="zq-section-note">
-        A GitHub repository, or a direct link to one YAML file. ZELQORA only reads it and never changes it.
+        A repository on GitHub, GitLab, Bitbucket, Azure DevOps or another Git server on the internet, or a link to one YAML file. The folder
+        can hold a Kustomize overlay, a Helm chart or plain YAML files; leave it empty for the top folder. ZELQORA only reads the repository and
+        never changes it.
       </p>
       <div className="zq-tiles zq-tiles--fields">
         <label className="zq-field">

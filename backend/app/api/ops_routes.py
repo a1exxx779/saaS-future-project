@@ -22,7 +22,6 @@ from app.services.gitops_service import (
     connect_gitops_repository_service,
     detect_gitops_drift_service,
     discover_remote_branches,
-    fetch_git_manifest_workloads,
     get_gitops_configuration_service,
     update_gitops_configuration_service,
 )
@@ -65,7 +64,6 @@ __all__ = [
     "_DEFAULT_GITOPS_CONFIG",
     "_GITOPS_CONFIG",
     "_discover_remote_branches",
-    "_fetch_git_manifest_workloads",
     "_fire_and_forget_broadcast",
     "_get_org_gitops_config",
     "_save_org_gitops_config",
@@ -111,15 +109,6 @@ class GitOpsConfigUpdate(BaseModel):
 def _discover_remote_branches(repo_url: str, auth_token: Optional[str] = None) -> list[str]:
     """Compatibility wrapper delegating branch discovery to gitops_service with the route's validator hook."""
     return discover_remote_branches(repo_url, auth_token, validator_fn=validate_outbound_url)
-
-
-def _fetch_git_manifest_workloads(
-    repo_url: str,
-    branch: str,
-    manifest_path: str,
-) -> tuple[dict[tuple[str, str], dict], Optional[str]]:
-    """Compatibility wrapper delegating manifest workload fetch to gitops_service with the route's HTTP client hook."""
-    return fetch_git_manifest_workloads(repo_url, branch, manifest_path, http_get_fn=httpx.get)
 
 
 @router.get("/security-audit")

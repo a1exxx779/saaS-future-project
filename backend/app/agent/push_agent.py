@@ -29,7 +29,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
-AGENT_VERSION = "1.21.0"
+AGENT_VERSION = "1.22.0"
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("zelqora-agent")
@@ -528,7 +528,8 @@ def collect_deployment_revisions() -> list[dict]:
 
 
 def collect_workload_revisions() -> list[dict]:
-    """The current version of every StatefulSet and DaemonSet, so a fix waiting for approval isn't run on a later one.
+    """The current version of every StatefulSet and DaemonSet, so a fix waiting for approval isn't run on a later one,
+    and their image and number of copies.
 
     A version changes with the pod template only: a StatefulSet's `updateRevision`, and for a DaemonSet the template
     generation Kubernetes keeps in an annotation. Scaling changes neither. Empty when they can't be read.
@@ -554,12 +555,18 @@ def collect_workload_revisions() -> list[dict]:
             else:
                 continue
             if name and revision:
-                out.append({
+                containers = (((item.get("spec") or {}).get("template") or {}).get("spec") or {}).get("containers") or [{}]
+                entry = {
                     "kind": kind,
                     "name": str(name),
                     "namespace": str(meta.get("namespace") or "default"),
                     "revision": str(revision),
-                })
+                    # For the comparison with Git, as for a Deployment. A DaemonSet has no number of copies.
+                    "image": str(containers[0].get("image") or ""),
+                }
+                if kind == "StatefulSet":
+                    entry["replicas"] = int((item.get("spec") or {}).get("replicas") or 0)
+                out.append(entry)
     except Exception as exc:
         logger.debug("StatefulSet and DaemonSet version collection skipped: %s", exc)
         return []

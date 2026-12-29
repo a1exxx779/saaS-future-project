@@ -311,6 +311,19 @@
   color: var(--text-secondary);
 }
 
+.zq-gitops-unread {
+  margin: 0 0 var(--space-5);
+}
+
+.zq-gitops-unread ul {
+  margin: var(--space-1) 0 0;
+  padding-left: var(--space-5);
+}
+
+.zq-gitops-unread li {
+  overflow-wrap: anywhere;
+}
+
 .zq-stack {
   display: flex;
   flex-direction: column;

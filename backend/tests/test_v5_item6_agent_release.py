@@ -229,7 +229,8 @@ def test_a_report_on_a_fix_is_masked_before_it_is_sent(monkeypatch):
 
 def test_the_agent_reports_versions_that_scaling_does_not_change(monkeypatch):
     items = [
-        {"kind": "StatefulSet", "metadata": {"name": "db", "namespace": NS, "generation": 9}, "status": {"updateRevision": "db-6d5f"}},
+        {"kind": "StatefulSet", "metadata": {"name": "db", "namespace": NS, "generation": 9}, "status": {"updateRevision": "db-6d5f"},
+         "spec": {"replicas": 3, "template": {"spec": {"containers": [{"image": "pg:16"}, {"image": "exporter:1"}]}}}},
         {"kind": "DaemonSet", "metadata": {"name": "logs", "namespace": NS, "generation": 7,
                                            "annotations": {"deprecated.daemonset.template.generation": "4"}}},
         {"kind": "DaemonSet", "metadata": {"name": "net", "namespace": NS, "generation": 2}},
@@ -237,7 +238,11 @@ def test_the_agent_reports_versions_that_scaling_does_not_change(monkeypatch):
         {"kind": "Deployment", "metadata": {"name": "web", "namespace": NS, "generation": 1}},
     ]
     monkeypatch.setattr(agent.subprocess, "run", lambda *a, **k: proc(0, json.dumps({"items": items})))
-    assert agent.collect_workload_revisions() == [_version("db-6d5f"), _version("4", "DaemonSet", "logs"), _version("2", "DaemonSet", "net")]
+    assert agent.collect_workload_revisions() == [
+        {**_version("db-6d5f"), "image": "pg:16", "replicas": 3},
+        {**_version("4", "DaemonSet", "logs"), "image": ""},
+        {**_version("2", "DaemonSet", "net"), "image": ""},
+    ]
 
 
 @pytest.mark.parametrize("answer", [proc(1, "", "forbidden"), proc(0, ""), proc(0, "not json"), agent.subprocess.TimeoutExpired("kubectl", 3.5)])

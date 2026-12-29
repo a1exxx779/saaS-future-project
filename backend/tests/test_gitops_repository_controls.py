@@ -88,15 +88,19 @@ def test_only_an_admin_can_remove_the_repository(org):
 
 def test_connecting_and_changing_the_repository_are_audited_without_secrets(org):
     _connect(org, token="ghp_secret")
+    _connect(org, OTHER)
+    # An address with a password is refused. One saved before that isn't written to the audit log.
     with_password = "https://bob:hunter2secret@github.com/acme/third"
     org.branches[with_password] = ["main"]
-    _connect(org, with_password)
-    _connect(org, OTHER)
+    res = org.api.post("/api/v1/gitops/repository/connect", json={"repo_url": with_password})
+    assert res.status_code == 400 and "hunter2secret" not in res.text
+    gitops.save_org_gitops_config(org.id, {**gitops.get_org_gitops_config(org.id), "repo_url": with_password})
+    _connect(org, REPO)
     events = _audit(org)
     assert [e[0] for e in events] == ["GITOPS_REPOSITORY_CONNECT"] * 3
     assert events[0][1:] == (REPO, "branch=main", "admin@acme.test")
-    assert events[1][2] == f"branch=main, replaces={REPO}"
-    assert events[2][1] == OTHER
+    assert events[1][1:3] == (OTHER, f"branch=main, replaces={REPO}")
+    assert events[2][1] == REPO and "replaces=https://bob:" in events[2][2]
     assert "ghp_secret" not in str(events) and "hunter2secret" not in str(events)
 
 

@@ -4,6 +4,11 @@ import { count } from './words';
 export interface GitDrift {
   git_status?: 'NOT_CONNECTED' | 'NOT_READ' | 'READ';
   git_manifest_source?: string | null;
+  /** Why no manifest could be read. */
+  git_problem?: string | null;
+  /** The first parts of the repository that couldn't be read, and how many there are. */
+  git_unread?: string[];
+  git_unread_count?: number;
   git_repo_url?: string;
   target_branch?: string;
   available_branches?: string[];
@@ -118,7 +123,7 @@ export function driftSummary(drift: GitDrift | null): DriftSummary {
     return {
       tone: 'unknown',
       title: 'No manifests could be read',
-      detail: `Nothing was found at "${drift.manifest_path || '/'}" on branch "${branch}", so nothing was compared. Check the path and branch, and the access token if the repository is private. ZELQORA reads GitHub repositories and direct links to a YAML file.`,
+      detail: `${drift.git_problem || 'Check the folder, the branch and the access token.'} Nothing was compared.`,
     };
   }
   const compared = drift.total_workloads_audited || 0;
@@ -132,7 +137,10 @@ export function driftSummary(drift: GitDrift | null): DriftSummary {
   }
   const drifted = drift.drifted_workloads_count || 0;
   const comparedText = `${count(compared, 'running workload was', 'running workloads were')} compared with branch "${branch}".`;
-  return drifted
-    ? { tone: 'different', title: `${count(drifted, 'workload differs', 'workloads differ')} from Git`, detail: comparedText }
+  if (drifted) {
+    return { tone: 'different', title: `${count(drifted, 'workload differs', 'workloads differ')} from Git`, detail: comparedText };
+  }
+  return drift.git_unread_count
+    ? { tone: 'unknown', title: 'No differences in what could be read', detail: `${comparedText} The rest of the repository may differ.` }
     : { tone: 'ok', title: 'No differences found', detail: `${comparedText} Images and numbers of copies match.` };
 }
