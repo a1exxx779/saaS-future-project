@@ -8,7 +8,7 @@ import Sidebar from '../components/Sidebar';
 import ClusterDetailModal from '../components/ClusterDetailModal';
 import { classifyRemediationAction } from '../utils/remediationClassifier';
 import { useQueryCache, invalidateQueryCache } from '../hooks/useQueryCache';
-import type { ClusterOverview } from '../types/api';
+import type { ClusterOverview, UserResponse } from '../types/api';
 
 vi.mock('../api/client', () => ({
   apiFetch: vi.fn(),
@@ -72,6 +72,8 @@ const SAMPLE_CLUSTER: ClusterOverview = {
   ],
   workloads: [],
 };
+
+const OPERATOR: UserResponse = { id: 'u1', org_id: 'org-1', email: 'a@example.com', role: 'operator' };
 
 const inSampleCluster = { cluster_id: SAMPLE_CLUSTER.cluster_id, cluster_name: SAMPLE_CLUSTER.name };
 const fleetPage = (items: object[]) =>
@@ -184,7 +186,7 @@ describe('P2-FE3 — /showcase route, decomposed ClusterDetailModal, and TypeScr
       workloads: [{ namespace: '', pod_name: '', ready: undefined as unknown as string, status: '', memory_pct: 10, restart_count: 0, age: '1m' }],
     };
 
-    render(<ClusterDetailModal cluster={partialCluster} onClose={vi.fn()} />);
+    render(<ClusterDetailModal user={OPERATOR} cluster={partialCluster} onClose={vi.fn()} />);
 
     fireEvent.click(screen.getByRole('button', { name: /Diagnose and fix/i }));
     await waitFor(() => {

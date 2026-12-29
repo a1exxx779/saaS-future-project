@@ -24,8 +24,10 @@ const FLEET = [
   cluster('new', { total_nodes: 0, ready_nodes: 0, total_pods: 0, last_checked_at: 'Waiting for the first report' }),
 ];
 
+const as = (role) => ({ id: 'u1', email: 'a@example.com', role });
 const page = (props = {}) => (
   <ClustersPage
+    user={as('admin')}
     clusters={FLEET} filteredClusters={props.clusters || FLEET} loaded loadError="" onRetry={vi.fn()} searchQuery="" setSearchQuery={vi.fn()}
     setSelectedCluster={vi.fn()} setShowAddModal={vi.fn()} handleDeleteCluster={vi.fn()} handleDeleteAllClusters={vi.fn()} {...props}
   />
@@ -167,6 +169,32 @@ describe('fixes and removing', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Remove shop' }));
     expect(confirm).toHaveBeenLastCalledWith("Disconnect and remove cluster 'shop'?");
     expect(handleDeleteCluster).toHaveBeenCalledWith('c-shop');
+  });
+});
+
+describe('what each role may do', () => {
+  const buttons = () => ['Connect a cluster', 'Remove all (6)', 'Remove shop', 'Try a restart'].filter((name) => screen.queryByRole('button', { name }));
+
+  it.each([
+    ['admin', ['Connect a cluster', 'Remove all (6)', 'Remove shop', 'Try a restart']],
+    ['operator', ['Connect a cluster', 'Remove shop', 'Try a restart']],
+    ['viewer', []],
+  ])('shows an %s only the buttons that work', (role, expected) => {
+    show({ user: as(role) });
+    expect(buttons()).toEqual(expected);
+    expect(screen.queryAllByRole('columnheader', { name: 'Remove' })).toHaveLength(role === 'viewer' ? 0 : 1);
+    expect(cells('shop')[2]).toContain('CrashLoopBackOffshop/api-1'); // everybody sees the problem
+    expect(screen.getByRole('button', { name: 'Open shop' })).toBeInTheDocument();
+  });
+
+  it('offers nothing to change while nobody is known to be signed in', () => {
+    show({ user: null });
+    expect(buttons()).toEqual([]);
+  });
+
+  it('tells a viewer without clusters who can connect one', () => {
+    show({ user: as('viewer'), clusters: [] });
+    expect(screen.getByText('No cluster is connected yet. An operator or admin of your organization can connect one.')).toBeInTheDocument();
   });
 });
 

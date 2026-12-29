@@ -36,6 +36,8 @@ const CLUSTERS = [
   { cluster_id: 'c-2', name: 'beta', overall_status: 'Warning' },
 ];
 
+const USER = { id: 'u1', email: 'a@example.com', role: 'viewer' };
+
 let api;
 function Harness({ clusters = CLUSTERS, initialSelected = null, handlers }) {
   const dialogs = useDialogs();
@@ -43,6 +45,7 @@ function Harness({ clusters = CLUSTERS, initialSelected = null, handlers }) {
   api = { dialogs, setSelected };
   return (
     <AppDialogs
+      user={USER}
       dialogs={dialogs}
       clusters={clusters}
       selectedCluster={selected}
@@ -126,6 +129,7 @@ describe('AppDialogs', () => {
     const stale = { cluster_id: 'c-2', name: 'beta', overall_status: 'Healthy' };
     render(<Harness handlers={handlers()} initialSelected={stale} />);
     expect((await propsOf('ClusterDetailModal')).cluster.overall_status).toBe('Warning');
+    expect((await propsOf('ClusterDetailModal')).user).toEqual(USER); // what they may do depends on it
     fireEvent.click(screen.getByRole('button', { name: 'ClusterDetailModal.onClose' }));
     expect(dialog('ClusterDetailModal')).toBeNull();
   });

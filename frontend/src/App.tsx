@@ -177,6 +177,7 @@ export default function App() {
     ),
     clusters: (
       <ClustersPage
+        user={user}
         filteredClusters={filteredClusters}
         searchQuery={searchQuery}
         setSearchQuery={setSearchQuery}
@@ -317,6 +318,7 @@ export default function App() {
 
       {inside && (
         <AppDialogs
+          user={user}
           dialogs={dialogs}
           clusters={clusters}
           selectedCluster={selectedCluster}

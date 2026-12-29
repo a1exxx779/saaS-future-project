@@ -16,7 +16,7 @@ const cluster = (name, overall_status, problematic_pods_count) => ({
   ready_nodes: 2, total_nodes: 2, total_pods: 20, issues: [],
 });
 
-const Table = ({ clusters }) => <ClustersPage clusters={clusters} filteredClusters={clusters} loaded loadError="" searchQuery="" />;
+const Table = ({ clusters }) => <ClustersPage user={null} clusters={clusters} filteredClusters={clusters} loaded loadError="" searchQuery="" />;
 
 describe('clusterHealth', () => {
   it.each([

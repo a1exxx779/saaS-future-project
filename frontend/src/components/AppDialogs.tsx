@@ -16,6 +16,7 @@ const ProductTour = lazy(() => import('./ProductTour'));
 const clusterKey = (c: Partial<FleetCluster> | null | undefined): string | undefined => c?.cluster_id || c?.id;
 
 export interface AppDialogsProps {
+  user: UserResponse | null;
   dialogs: Dialogs;
   clusters: FleetCluster[];
   selectedCluster: FleetCluster | null;
@@ -31,6 +32,7 @@ export interface AppDialogsProps {
 
 /** Every dialog of the app, shown from the dialog state; a cluster's detail follows the selected cluster. */
 export default function AppDialogs({
+  user,
   dialogs,
   clusters,
   selectedCluster,
@@ -54,6 +56,7 @@ export default function AppDialogs({
         {liveSelected && (
           <OpenCluster
             key={selectedKey}
+            user={user}
             summary={liveSelected}
             onClose={() => setSelectedCluster(null)}
             onDeleteCluster={onDeleteCluster}

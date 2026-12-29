@@ -103,6 +103,7 @@ const VERSION_STATE = {
   current: () => 'Up to date',
 };
 
+/** `handleRotateToken` is null for somebody who may not replace the token. */
 export function ClusterSecurityTab({ cluster, tokenInfo, rotatingToken, handleRotateToken, freshToken, rotateError = null }) {
   // The same install commands as onboarding (item 28): the server URL, this cluster's ID and a token typed at a
   // hidden prompt, so installing the agent here is how a kubeconfig cluster switches to it.
@@ -130,12 +131,14 @@ export function ClusterSecurityTab({ cluster, tokenInfo, rotatingToken, handleRo
         <div className="zq-between zq-dialog-head">
           <div>
             <h3 id="cluster-agent-title">The agent and its token</h3>
-            <p className="zq-section-note">ZELQORA accepts reports for this cluster only with its own token. It keeps a hash of it, not the token.</p>
+            <p className="zq-section-note">ZELQORA accepts reports for this cluster only with its own token. It keeps a hash of it, not the token.{!handleRotateToken && ' Only an admin can replace it.'}</p>
           </div>
-          <button type="button" className="btn btn-secondary" onClick={handleRotateToken} disabled={rotatingToken}>
-            <RefreshCw size={14} className={rotatingToken ? 'spin' : ''} aria-hidden="true" />
-            <span>{rotatingToken ? 'Replacing…' : 'Replace the token'}</span>
-          </button>
+          {handleRotateToken && (
+            <button type="button" className="btn btn-secondary" onClick={handleRotateToken} disabled={rotatingToken}>
+              <RefreshCw size={14} className={rotatingToken ? 'spin' : ''} aria-hidden="true" />
+              <span>{rotatingToken ? 'Replacing…' : 'Replace the token'}</span>
+            </button>
+          )}
         </div>
         <dl className="zq-facts">
           <div>
