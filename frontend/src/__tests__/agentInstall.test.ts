@@ -1,11 +1,14 @@
 import { describe, it, expect } from 'vitest';
 import {
   AGENT_CHART_REF,
+  AGENT_PROXY_SECRET,
   agentChartVersion,
   agentRunCommand,
   helmInstallCommand,
   helmSetValue,
   parseNamespaces,
+  proxyHasLogin,
+  proxyProblem,
   shellQuote,
   standaloneAgentCommand,
   tokenSecretCommand,
@@ -116,5 +119,37 @@ describe('agent install command (v4 item 8)', () => {
     // Without a key from the server the commands are unchanged.
     expect(helmInstallCommand({ saasUrl: 'https://z.example.com', clusterName: 'prod' })).not.toContain('actionSigningPublicKey');
     expect(standaloneAgentCommand({ saasUrl: 'https://z.example.com', clusterName: 'prod' })).not.toContain('ACTION_SIGNING');
+  });
+});
+
+describe('a cluster behind a proxy (v5 item 14)', () => {
+  it.each(['', 'http://proxy.example.com:3128', 'http://10.0.0.8:8080/', 'http://[fd00::1]:3128'])('accepts "%s"', (address) => {
+    expect(proxyProblem(address)).toBe('');
+    expect(proxyHasLogin(address)).toBe(false);
+  });
+
+  it('accepts one with a password, which has to go into a Secret', () => {
+    expect(proxyProblem('http://me:p%40ss@proxy.example.com:3128')).toBe('');
+    expect(proxyHasLogin('http://me:p%40ss@proxy.example.com:3128')).toBe(true);
+  });
+
+  it.each([
+    ['proxy.example.com:3128', 'starts with http://'],
+    ['https://proxy.example.com:3128', 'starts with http://'],
+    ['http://proxy.example.com:3128/path', 'nothing after the port'],
+    ["http://proxy.example.com' && rm x", 'starts with http://'],
+    ['http://me@proxy.example.com:3128', 'http://user:password@'],
+    ['http://me:p@ss@proxy.example.com:3128', '%40 for @'],
+    ['http://me:secret@', 'http://user:password@'],
+    ['https://me:secret@proxy.example.com:3128', 'http://user:password@'],
+  ])('refuses "%s"', (address, said) => {
+    expect(proxyProblem(address)).toContain(said);
+  });
+
+  it('is in the Helm command only when asked for', () => {
+    const options = { saasUrl: 'https://z.example.com', clusterName: 'prod' };
+    expect(helmInstallCommand(options)).not.toContain('proxy');
+    expect(helmInstallCommand({ ...options, proxyUrl: 'http://proxy.example.com:3128' })).toMatch(/ --set-string proxyUrl=http:\/\/proxy\.example\.com:3128$/);
+    expect(helmInstallCommand({ ...options, proxySecret: AGENT_PROXY_SECRET })).toMatch(/ --set proxyUrlSecretName=zelqora-agent-proxy$/);
   });
 });

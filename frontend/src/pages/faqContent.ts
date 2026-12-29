@@ -2,7 +2,7 @@
 // behaviour changes, change the answer with it. `__tests__/faqContent.test.jsx` compares the numbers with the server.
 //
 // Text may use **bold** and `code`; nothing else is formatted.
-import { helmInstallCommand, standaloneAgentCommand, tokenSecretCommand } from '../utils/agentInstall';
+import { AGENT_PROXY_SECRET, helmInstallCommand, proxySecretCommand, standaloneAgentCommand, tokenSecretCommand } from '../utils/agentInstall';
 
 export type FaqCategoryId =
   | 'getting-started'
@@ -364,6 +364,7 @@ export const FAQ_DATA: FaqEntry[] = [
     answer:
       'Yes, with **Runbooks**. An admin builds one from up to 10 steps: restart, roll back, raise memory, change the number of copies, delete the pod, wait, or check that the pods are healthy. No step can run a command of your own.',
     bulletPoints: [
+      '**Ready-made ones to start from:** the **Runbooks** page offers some for common failures, such as an app that hangs or runs out of memory. You can change everything before you save one.',
       '**Same rules as any fix:** the cluster’s approval rules, permissions and limits apply, and the run stops at the first step that fails.',
       '**Linked to an error:** a runbook can be proposed instead of the built-in fix, for example for every out-of-memory error. A proposed runbook always waits for approval.',
     ],
@@ -401,8 +402,32 @@ export const FAQ_DATA: FaqEntry[] = [
     bulletPoints: [
       '**Private and on-premises:** yes. Outgoing HTTPS is enough, also from behind NAT.',
       '**Fully air-gapped:** no, not while the cluster has no route to the ZELQORA server.',
-      '**Company proxy:** the agent run as a script follows `HTTPS_PROXY`. The Helm chart has no proxy setting yet.',
+      '**Company proxy:** yes, the agent can go through one. The next question shows how.',
       '**Kubeconfig instead of the agent:** only where the operator of the ZELQORA server allows it, and read-only. ZELQORA doesn’t keep cluster credentials otherwise.',
+    ],
+  },
+  {
+    id: 'agent-proxy',
+    category: 'connectivity',
+    question: 'My cluster reaches the internet only through a proxy. How do I connect it?',
+    tags: ['proxy', 'HTTPS_PROXY', 'NO_PROXY', 'corporate', 'company', 'firewall', 'install', 'helm', 'password', '407'],
+    answer:
+      'Enter the proxy’s address where **+ Connect Cluster** shows the install commands, and they include it. The agent then connects to ZELQORA through the proxy, and still reads your cluster directly. For a cluster that is already connected, these are the commands:',
+    steps: [
+      {
+        title: 'Without a password: the address is part of the Helm command',
+        code: helmInstallCommand({ saasUrl: EXAMPLE_URL, clusterName: 'My-Cluster', proxyUrl: 'http://proxy.example.com:3128', multiline: true }),
+      },
+      { title: 'With a password: first store the address in a Secret (it asks for it, and doesn’t show it)', code: proxySecretCommand() },
+      {
+        title: 'Then name that Secret in the Helm command',
+        code: helmInstallCommand({ saasUrl: EXAMPLE_URL, clusterName: 'My-Cluster', proxySecret: AGENT_PROXY_SECRET, multiline: true }),
+      },
+    ],
+    bulletPoints: [
+      '**Special characters in the password** are written as in any web address, for example `%40` for `@`.',
+      '**A proxy that decrypts HTTPS** has to leave your ZELQORA address alone: the agent doesn’t accept the proxy’s own certificate.',
+      '**The agent run as a script** uses `HTTPS_PROXY` and `NO_PROXY` from your terminal, like `kubectl`.',
     ],
   },
   {

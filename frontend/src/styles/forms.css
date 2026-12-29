@@ -149,6 +149,34 @@
   margin-left: auto;
 }
 
+.zq-ready-made {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+}
+
+.zq-ready-made > li {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 14px;
+  border: 1px solid var(--border-color);
+  font-size: var(--text-xs);
+}
+
+.zq-ready-made h3 {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.zq-ready-made .btn {
+  margin-top: auto;
+}
+
 .zq-runbook-summary {
   margin: 0;
   padding-left: 18px;

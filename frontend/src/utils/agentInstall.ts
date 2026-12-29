@@ -8,6 +8,8 @@ export const AGENT_RELEASE_NAME = 'zelqora-agent';
 export const AGENT_NAMESPACE = 'zelqora-system';
 // The Secret the install commands create from a hidden prompt; the chart reads the token from it.
 export const AGENT_TOKEN_SECRET = 'zelqora-agent-token';
+// The Secret for a proxy's address when it holds a password; the chart reads it from there.
+export const AGENT_PROXY_SECRET = 'zelqora-agent-proxy';
 
 /**
  * What the agent may change (the chart's rbac.profile). It reads every namespace in all three.
@@ -62,27 +64,61 @@ function helmSetString(key: string, value: string): string {
 // zq_live_ and 32 characters, as the server makes them (backend/app/api/cluster_routes.py).
 const AGENT_TOKEN_LENGTH = 40;
 
+interface HiddenAnswer {
+  ask: string;
+  variable: string;
+  /** What `case` looks at, and the pattern it must fit. */
+  subject: string;
+  pattern: string;
+  before: string;
+  onAnswer: string[];
+  otherwise: string;
+}
+
 /**
- * Asks for the agent token without showing it, so it stays out of the screen, history and process list, and runs
- * `onToken` only with something that is one.
+ * Asks for a secret without showing it, so it stays out of the screen, history and process list, and runs `onAnswer`
+ * only with something that looks like one.
  *
  * All of it is in braces: the shell then reads every line before it runs the first. Without them, a terminal that
  * passes on a paste line by line gives the line after the question as the answer.
  */
-function withAgentToken(variable: string, { before, onToken, otherwise }: { before: string; onToken: string[]; otherwise: string }): string {
+function withHiddenAnswer({ ask, variable, subject, pattern, before, onAnswer, otherwise }: HiddenAnswer): string {
   return [
     '{',
     before,
-    `printf 'Agent token: '; stty -echo; read -r ${variable}; stty echo; echo`,
-    `case "\${#${variable}} $${variable}" in`,
-    `"${AGENT_TOKEN_LENGTH} zq_live_"*)`,
-    ...onToken,
+    `printf '${ask}: '; stty -echo; read -r ${variable}; stty echo; echo`,
+    `case "${subject}" in`,
+    `${pattern})`,
+    ...onAnswer,
     ';;',
-    `*) echo 'That is not an agent token (zq_live_ and 32 more characters): ${otherwise}. Copy it again and paste these lines again.' ;;`,
+    `*) echo '${otherwise}' ;;`,
     'esac',
     '}',
   ].join('\n');
 }
+
+function withAgentToken(variable: string, { before, onToken, otherwise }: { before: string; onToken: string[]; otherwise: string }): string {
+  return withHiddenAnswer({
+    ask: 'Agent token',
+    variable,
+    subject: `\${#${variable}} $${variable}`,
+    pattern: `"${AGENT_TOKEN_LENGTH} zq_live_"*`,
+    before,
+    onAnswer: onToken,
+    otherwise: `That is not an agent token (zq_live_ and 32 more characters): ${otherwise}. Copy it again and paste these lines again.`,
+  });
+}
+
+const KUBECTL = `kubectl -n ${AGENT_NAMESPACE}`;
+const MAKE_NAMESPACE = `kubectl get namespace ${AGENT_NAMESPACE} >/dev/null 2>&1 || kubectl create namespace ${AGENT_NAMESPACE}`;
+
+/** Stores a shell variable as a Secret, over an earlier one, and restarts an agent that is already installed. */
+const storeSecret = (secret: string, key: string, variable: string): string[] => [
+  `${KUBECTL} delete secret ${secret} --ignore-not-found`,
+  `printf '%s' "$${variable}" | ${KUBECTL} create secret generic ${secret} --from-file=${key}=/dev/stdin`,
+  `unset ${variable}`,
+  `${KUBECTL} get deployment ${AGENT_RELEASE_NAME} >/dev/null 2>&1 && ${KUBECTL} rollout restart deployment/${AGENT_RELEASE_NAME}`,
+];
 
 /**
  * Creates the agent's namespace and its token Secret, the token typed at a hidden prompt (POSIX shells).
@@ -91,18 +127,44 @@ function withAgentToken(variable: string, { before, onToken, otherwise }: { befo
  * `next` is what to run once the token is stored.
  */
 export function tokenSecretCommand(next: string[] = []): string {
-  const kubectl = `kubectl -n ${AGENT_NAMESPACE}`;
   return withAgentToken('ZQ_TOKEN', {
-    before: `kubectl get namespace ${AGENT_NAMESPACE} >/dev/null 2>&1 || kubectl create namespace ${AGENT_NAMESPACE}`,
-    onToken: [
-      `${kubectl} delete secret ${AGENT_TOKEN_SECRET} --ignore-not-found`,
-      `printf '%s' "$ZQ_TOKEN" | ${kubectl} create secret generic ${AGENT_TOKEN_SECRET} --from-file=cluster-token=/dev/stdin`,
-      'unset ZQ_TOKEN',
-      `${kubectl} get deployment ${AGENT_RELEASE_NAME} >/dev/null 2>&1 && ${kubectl} rollout restart deployment/${AGENT_RELEASE_NAME}`,
-      ...next,
-    ],
+    before: MAKE_NAMESPACE,
+    onToken: [...storeSecret(AGENT_TOKEN_SECRET, 'cluster-token', 'ZQ_TOKEN'), ...next],
     otherwise: 'nothing was stored',
   });
+}
+
+/** Creates the Secret with the address of a proxy that needs a password, typed at a hidden prompt like the token. */
+export function proxySecretCommand(): string {
+  return withHiddenAnswer({
+    ask: 'Proxy address with user name and password',
+    variable: 'ZQ_PROXY',
+    subject: '$ZQ_PROXY',
+    pattern: 'http://?*:?*@?*',
+    before: MAKE_NAMESPACE,
+    onAnswer: storeSecret(AGENT_PROXY_SECRET, 'proxy-url', 'ZQ_PROXY'),
+    otherwise: 'That is not like http://user:password@proxy.example.com:3128, so nothing was stored. Paste these lines again.',
+  });
+}
+
+const PROXY_ADDRESS = /^http:\/\/[\][A-Za-z0-9_.:-]+\/?$/; // as the chart checks it (templates/_helpers.tpl)
+const PROXY_LOGIN = /^http:\/\/[^\s/@:]+:[^\s/@]+@/;
+
+/**
+ * Whether a proxy's address holds a user name and password. It then belongs in a Secret (proxySecretCommand): in the Helm
+ * command, anybody who can read the agent's Deployment would see them, and the chart refuses it.
+ */
+export function proxyHasLogin(address: string): boolean {
+  return address.includes('@');
+}
+
+/** What is wrong with a proxy's address, or empty. */
+export function proxyProblem(address: string): string {
+  if (!address || PROXY_ADDRESS.test(address.replace(PROXY_LOGIN, 'http://'))) return '';
+  if (proxyHasLogin(address)) {
+    return 'Write it like http://user:password@proxy.example.com:3128, with special characters as in any web address (%40 for @).';
+  }
+  return 'The address starts with http:// and has nothing after the port, for example http://proxy.example.com:3128.';
 }
 
 export interface HelmInstallOptions {
@@ -115,6 +177,10 @@ export interface HelmInstallOptions {
   version?: string | null;
   /** The server's Ed25519 public key: the agent then runs only fixes signed with it. */
   actionSigningPublicKey?: string | null;
+  /** The proxy through which the cluster reaches ZELQORA, if it needs one (without a password: see proxySecretCommand). */
+  proxyUrl?: string;
+  /** Instead of proxyUrl: the Secret with the proxy's address. */
+  proxySecret?: string;
   /** One flag per line, joined with " \\" continuations, for display in docs. */
   multiline?: boolean;
 }
@@ -128,6 +194,8 @@ export function helmInstallCommand({
   namespaces = [],
   version = null,
   actionSigningPublicKey = null,
+  proxyUrl = '',
+  proxySecret = '',
   multiline = false,
 }: HelmInstallOptions): string {
   const parts = [
@@ -141,6 +209,8 @@ export function helmInstallCommand({
     `--set rbac.profile=${profile}`,
     ...(profile === 'remediation-namespaced' ? [`--set 'rbac.remediationNamespaces={${namespaces.join(',')}}'`] : []),
     ...(actionSigningPublicKey ? [helmSetString('actionSigningPublicKey', actionSigningPublicKey)] : []),
+    ...(proxyUrl ? [helmSetString('proxyUrl', proxyUrl)] : []),
+    ...(proxySecret ? [`--set proxyUrlSecretName=${proxySecret}`] : []),
   ];
   return multiline ? parts.join(' \\\n  ') : parts.join(' ');
 }

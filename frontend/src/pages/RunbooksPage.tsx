@@ -5,6 +5,7 @@ import { request } from '../api/request';
 import ConfirmButton from '../components/ConfirmButton';
 import FleetTable from '../components/FleetTable';
 import type { Column } from '../components/FleetTable';
+import ReadyMadeRunbooks from '../components/ReadyMadeRunbooks';
 import RunbookEditor from '../components/RunbookEditor';
 import RunbookRunForm from '../components/RunbookRunForm';
 import type { FleetCluster } from '../hooks/useClusters';
@@ -13,7 +14,7 @@ import type { TriggerToast } from '../hooks/useToast';
 import { messageOf } from '../utils/incidents';
 import { hasRole } from '../utils/roles';
 import { DEFAULT_LIMITS } from '../utils/runbooks';
-import type { Runbook, RunbookList } from '../utils/runbooks';
+import type { ReadyMadeRunbook, Runbook, RunbookList } from '../utils/runbooks';
 import type { SortValue } from '../utils/sortRows';
 import '../styles/forms.css';
 
@@ -36,7 +37,7 @@ export default function RunbooksPage({ clusters = NONE, user = null, triggerToas
   const canRun = hasRole(user, 'operator');
   const [data, setData] = useState<RunbookList | null>(null);
   const [error, setError] = useState('');
-  const [open, setOpen] = useState<{ form: 'edit' | 'run'; runbook: Runbook } | { form: 'new' } | null>(null);
+  const [open, setOpen] = useState<{ form: 'edit' | 'run'; runbook: Runbook } | { form: 'new'; from?: ReadyMadeRunbook } | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -51,6 +52,9 @@ export default function RunbooksPage({ clusters = NONE, user = null, triggerToas
   const runbooks = data ? data.runbooks || [] : null;
   const { sort, onSort, page } = useLocalTable(runbooks, SORT_BY, { key: 'name', desc: false }, 20);
   const triggerKinds = data?.trigger_kinds || [];
+  const readyMade = data?.ready_made || [];
+  const howToStart = readyMade.length ? ' Start from a ready-made one below, or create your own.' : ' Create one to define your own fix.';
+  const editing = open?.form === 'new' || open?.form === 'edit';
   const close = () => setOpen(null);
 
   const saved = (rb: Runbook) => {
@@ -95,28 +99,33 @@ export default function RunbooksPage({ clusters = NONE, user = null, triggerToas
   }
 
   return (
-    <FleetTable
-      title="Runbooks" name="runbooks" clusters={NONE} list={{ ...page, error, reload: load }} columns={columns} rowKey={(rb) => rb.id} sort={sort} onSort={onSort}
-      note={[
-        'Your own fixes, made of steps from a fixed set. A run goes through the cluster’s policy, approval and signing like any fix, and the agent checks each change before the next step.',
-        data?.min_agent_version && `Runbooks need agent ${data.min_agent_version} or later.`,
-        !canEdit && 'Only an organization admin can add, change or delete them.',
-      ].filter(Boolean).join(' ')}
-      empty={`No runbooks yet.${canEdit ? ' Create one to define your own fix.' : ''}`}
-      above={open && (open.form === 'run' ? (
-        <RunbookRunForm key={`run ${open.runbook.id}`} runbook={open.runbook} clusters={clusters} onClose={close} triggerToast={triggerToast} />
-      ) : (
-        <RunbookEditor
-          key={open.form === 'new' ? 'new' : `edit ${open.runbook.id}`} runbook={open.form === 'new' ? null : open.runbook} runbooks={runbooks || []}
-          stepTypes={(data?.step_types || []).map((s) => s.type)} triggerKinds={triggerKinds} limits={{ ...DEFAULT_LIMITS, ...data?.limits }}
-          onSaved={saved} onCancel={close}
-        />
-      ))}
-    >
-      {/* What a runbook can be made of comes with the list. */}
-      {canEdit && data && open?.form !== 'new' && open?.form !== 'edit' && (
-        <button type="button" className="btn btn-primary" onClick={() => setOpen({ form: 'new' })}><Plus size={14} aria-hidden="true" /> New runbook</button>
-      )}
-    </FleetTable>
+    <div className="zq-stack-lg">
+      <FleetTable
+        title="Runbooks" name="runbooks" clusters={NONE} list={{ ...page, error, reload: load }} columns={columns} rowKey={(rb) => rb.id} sort={sort} onSort={onSort}
+        note={[
+          'Your own fixes, made of steps from a fixed set. A run goes through the cluster’s policy, approval and signing like any fix, and the agent checks each change before the next step.',
+          data?.min_agent_version && `Runbooks need agent ${data.min_agent_version} or later.`,
+          !canEdit && 'Only an organization admin can add, change or delete them.',
+        ].filter(Boolean).join(' ')}
+        empty={`No runbooks yet.${canEdit && !editing ? howToStart : ''}`}
+        above={open && (open.form === 'run' ? (
+          <RunbookRunForm key={`run ${open.runbook.id}`} runbook={open.runbook} clusters={clusters} onClose={close} triggerToast={triggerToast} />
+        ) : (
+          <RunbookEditor
+            key={open.form === 'new' ? 'new' : `edit ${open.runbook.id}`} runbook={open.form === 'new' ? null : open.runbook}
+            from={open.form === 'new' ? open.from : undefined} runbooks={runbooks || []}
+            stepTypes={(data?.step_types || []).map((s) => s.type)} triggerKinds={triggerKinds} limits={{ ...DEFAULT_LIMITS, ...data?.limits }}
+            onSaved={saved} onCancel={close}
+          />
+        ))}
+      >
+        {/* What a runbook can be made of comes with the list. */}
+        {canEdit && data && !editing && (
+          <button type="button" className="btn btn-primary" onClick={() => setOpen({ form: 'new' })}><Plus size={14} aria-hidden="true" /> New runbook</button>
+        )}
+      </FleetTable>
+      {/* Not beside an open editor: choosing one would replace what is typed there. */}
+      {canEdit && !editing && <ReadyMadeRunbooks readyMade={readyMade} runbooks={runbooks || []} onUse={(from) => setOpen({ form: 'new', from })} />}
+    </div>
   );
 }

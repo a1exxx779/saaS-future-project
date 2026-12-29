@@ -33,6 +33,23 @@ The RBAC profile, validated: "readonly" (the default), "remediation" (fixes in e
 {{- end }}
 
 {{/*
+"yes" when the agent goes through a proxy, empty when not. A password in proxyUrl would be readable in the Deployment and
+in Helm's release record, so it is refused; the agent speaks plain HTTP to the proxy, also for https addresses behind it.
+*/}}
+{{- define "zelqora-agent.proxy" -}}
+{{- if and .Values.proxyUrl .Values.proxyUrlSecretName -}}
+{{- fail "set proxyUrl or proxyUrlSecretName, not both" -}}
+{{- end -}}
+{{- if contains "@" (toString .Values.proxyUrl) -}}
+{{- fail "proxyUrl must not hold a user name or password: store the address with them in a Secret and set proxyUrlSecretName" -}}
+{{- end -}}
+{{- if and .Values.proxyUrl (not (regexMatch "^http://[][A-Za-z0-9_.:-]+/?$" (toString .Values.proxyUrl))) -}}
+{{- fail (printf "proxyUrl %q must look like http://proxy.example.com:3128" (toString .Values.proxyUrl)) -}}
+{{- end -}}
+{{- if or .Values.proxyUrl .Values.proxyUrlSecretName -}}yes{{- end -}}
+{{- end }}
+
+{{/*
 The namespaces the remediation-namespaced profile may fix in, validated as Kubernetes namespace names.
 Rendered as a comma-separated list (empty for the other profiles).
 */}}

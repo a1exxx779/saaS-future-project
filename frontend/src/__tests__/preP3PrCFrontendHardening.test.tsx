@@ -110,6 +110,29 @@ describe('Pre-P3 PR C Frontend Hardening & P2 UI Wiring', () => {
     );
     fireEvent.click(screen.getByRole('radio', { name: /Fix issues in any namespace/ }));
     expect(screen.getByTestId('agent-helm-command').textContent).toMatch(/--set rbac\.profile=remediation$/);
+    // v5 item 14: a cluster behind a proxy. An address the chart would refuse gives no command.
+    const proxy = screen.getByLabelText(/Proxy address/);
+    fireEvent.change(proxy, { target: { value: 'proxy.example.com:3128' } });
+    expect(screen.getByRole('alert')).toHaveTextContent('The address starts with http://');
+    expect(proxy).toHaveAccessibleDescription(/The address starts with http:/);
+    expect(screen.queryByTestId('agent-helm-command')).not.toBeInTheDocument();
+    expect(screen.getByTestId('agent-helm-needs-proxy')).toBeInTheDocument();
+    fireEvent.change(proxy, { target: { value: ' http://proxy.example.com:3128 ' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByTestId('agent-helm-command').textContent).toMatch(/ --set-string proxyUrl=http:\/\/proxy\.example\.com:3128$/);
+    expect(screen.queryByTestId('agent-proxy-command')).toBeNull();
+    // One with a password gets a step of its own, and the password is in no command.
+    fireEvent.change(proxy, { target: { value: 'http://me:s3cret@proxy.example.com:3128' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(proxy).toHaveAccessibleDescription(/^Step 2 stores this address in the cluster/);
+    expect(screen.getByRole('heading', { name: /^2\. Store the proxy’s address/ })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '3. Install the agent' })).toBeInTheDocument();
+    expect(screen.getByTestId('agent-proxy-command').textContent).toContain('create secret generic zelqora-agent-proxy');
+    expect(screen.getByTestId('agent-helm-command').textContent).toMatch(/ --set proxyUrlSecretName=zelqora-agent-proxy$/);
+    expect(document.body.textContent).not.toContain('s3cret');
+    fireEvent.change(proxy, { target: { value: '' } });
+    expect(screen.getByTestId('agent-helm-command').textContent).not.toContain('proxy');
+    expect(screen.getByRole('heading', { name: '2. Install the agent' })).toBeInTheDocument();
     expect(await screen.findByText(/Connected: the first report arrived/i)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));

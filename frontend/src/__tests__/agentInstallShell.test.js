@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import process from 'node:process';
 import { describe, it, expect } from 'vitest';
-import { helmInstallCommand, standaloneAgentCommand, tokenSecretCommand } from '../utils/agentInstall';
+import { helmInstallCommand, proxySecretCommand, standaloneAgentCommand, tokenSecretCommand } from '../utils/agentInstall';
 
 // Two ways to run the commands. Pasted: bash takes them from its input a line at a time, as from a terminal without
 // bracketed paste, so what `read` takes is the next line. Typed: the system's sh (dash on Debian and Ubuntu) has them
@@ -60,5 +60,23 @@ describe.skipIf(!hasShells).each(WAYS)('the install commands in a shell, %s', (_
       'helm upgrade --install zelqora-agent oci://gh',
     ]);
     expect(ran[1]).toContain(`from ${TOKEN}`);
+  });
+
+  it('stores a proxy address with a password unchanged, and shows it nowhere else', () => {
+    const address = 'http://agent:p%40$s`x"y\\z@proxy.example.com:3128';
+    const { ran, stderr, stdout } = paste(proxySecretCommand(), address);
+    expect(stderr).toBe('');
+    expect(stdout.split(address)).toHaveLength(2); // only what kubectl read
+    expect(ran).toEqual([
+      'RAN kubectl -n zelqora-system delete secret zelqora-agent-proxy --ignore-not-found',
+      `RAN kubectl -n zelqora-system create secret generic zelqora-agent-proxy --from-file=proxy-url=/dev/stdin from ${address}`,
+      'RAN kubectl -n zelqora-system rollout restart deployment/zelqora-agent',
+    ]);
+  });
+
+  it.each(['', 'http://proxy.example.com:3128', 'proxy.example.com', 'https://agent:p@proxy.example.com'])('stores no proxy address with "%s"', (answer) => {
+    const { ran, stdout } = paste(proxySecretCommand(), answer);
+    expect(ran.filter((l) => /secret|restart/.test(l))).toEqual([]);
+    expect(stdout).toContain('nothing was stored');
   });
 });

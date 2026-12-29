@@ -54,6 +54,22 @@ spec:
               value: {{ .Values.clusterName | quote }}
             - name: POLL_INTERVAL
               value: {{ .Values.pollInterval | quote }}
+            {{- if include "zelqora-agent.proxy" . }}
+            # The way to ZELQORA. kubectl reads these too, so the cluster's own API server is taken out.
+            {{- range list "HTTPS_PROXY" "HTTP_PROXY" }}
+            - name: {{ . }}
+              {{- if $.Values.proxyUrlSecretName }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $.Values.proxyUrlSecretName | quote }}
+                  key: {{ $.Values.proxyUrlSecretKey | default "proxy-url" | quote }}
+              {{- else }}
+              value: {{ $.Values.proxyUrl | quote }}
+              {{- end }}
+            {{- end }}
+            - name: NO_PROXY
+              value: "$(KUBERNETES_SERVICE_HOST)"
+            {{- end }}
             {{- if .Values.unreadyAfterSeconds }}
             - name: UNREADY_AFTER_SECONDS
               value: {{ .Values.unreadyAfterSeconds | quote }}
