@@ -12,7 +12,7 @@ import yaml
 from app.services import manifest_changes
 from app.services.git_repository import RepositoryFiles
 from app.services.kustomize_render import CLAIM
-from app.services.manifest_changes import CannotChange, ManifestFolder, Target
+from app.services.manifest_changes import IMAGE, CannotChange, ManifestFolder, Target
 from app.services.manifest_edit import CannotEdit, Named, add_entry, set_value
 
 MEMORY, CPU_REQUEST = ("resources", "limits", "memory"), ("resources", "requests", "cpu")
@@ -158,6 +158,104 @@ def test_the_app_gets_the_value_and_nothing_else_changes(layout, ending, tmp_pat
         was, becomes = kubectl_says(files, folder, tmp_path / "was"), kubectl_says({**files, **change.texts()}, folder, tmp_path / "becomes")
         (which,) = [key for key in was if key[2] == name and key[1] in (namespace, None)]
         assert becomes == {**was, which: _set(was[which], "app", settings)}
+
+
+POD = ("apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: {name}\nspec:\n  template:\n    spec:\n      initContainers:\n"
+       "        - name: migrate\n          image: {image}\n      containers:\n        - name: app\n          image: {image}  # the app\n"
+       "        - name: side\n          image: envoy:3\n")
+
+
+def shop(kustomization, base="web", **files):
+    """An overlay of a base with two apps; both containers of `web` run the same image."""
+    return {"base/kustomization.yaml": "resources:\n- web.yaml\n- api.yaml\n", "base/web.yaml": POD.format(name="web", image=base),
+            "base/api.yaml": POD.format(name="api", image="shop/api:7"), "prod/kustomization.yaml": "resources:\n- ../base\n" + kustomization,
+            **{f"prod/{name}.yaml": text for name, text in files.items()}}
+
+
+BOTH = ("migrate", "app")
+# name: (files, connected folder, the image now, the earlier one, the containers, the lines that go, those that come)
+IMAGES = {
+    "in the manifest": ({"k/web.yaml": POD.format(name="web", image="shop/web:1.5")}, "k", "shop/web:1.5", "shop/web:1.4", BOTH,
+                        ["image: shop/web:1.5", "image: shop/web:1.5  # the app"], ["image: shop/web:1.4", "image: shop/web:1.4  # the app"]),
+    "one container of two": ({"k/web.yaml": POD.format(name="web", image="shop/web:1.5")}, "k", "shop/web:1.5", "shop/web:1.4", ("app",),
+                             ["image: shop/web:1.5  # the app"], ["image: shop/web:1.4  # the app"]),
+    "a tag in the kustomization": (shop('images:\n- name: web\n  newName: shop/web\n  newTag: "1.5"  # released\n'), "prod", "shop/web:1.5", "shop/web:1.4", BOTH,
+                                   ['newTag: "1.5"  # released'], ['newTag: "1.4"  # released']),
+    "a tag that would be a number": (shop("images:\n- name: web\n  newTag: v2\n"), "prod", "web:v2", "web:1.10", BOTH, ["newTag: v2"], ['newTag: "1.10"']),
+    "a commit that looks like a number": (shop("images:\n- name: web\n  newTag: abc1234\n"), "prod", "web:abc1234", "web:12e4567", BOTH,
+                                          ["newTag: abc1234"], ['newTag: "12e4567"']),
+    "a digest": (shop(f"images:\n- name: web\n  digest: sha256:{'a' * 64}\n"), "prod", f"web@sha256:{'a' * 64}", f"web@sha256:{'b' * 64}", BOTH,
+                 [f"digest: sha256:{'a' * 64}"], [f"digest: sha256:{'b' * 64}"]),
+    "another registry": (shop("images:\n- name: web\n  newName: new.example.com:5000/web\n  newTag: v2\n"), "prod",
+                         "new.example.com:5000/web:v2", "old.example.com/web:v1", BOTH,
+                         ["newName: new.example.com:5000/web", "newTag: v2"], ["newName: old.example.com/web", "newTag: v1"]),
+    "set in a shared base": (shop("", base="shop/web:1.5"), "prod", "shop/web:1.5", "shop/web:1.4", BOTH,
+                             [], ["images:", "- name: shop/web", 'newTag: "1.4"']),
+    "a shared base, one container": (shop("", base="shop/web:1.5"), "prod", "shop/web:1.5", "shop/web:1.4", ("app",), [], None),
+    "a patch of the overlay": (
+        shop("patches:\n- path: p.yaml\n", p=POD.format(name="web", image="shop/web:1.5").replace("        - name: side\n          image: envoy:3\n", "")),
+        "prod", "shop/web:1.5", "shop/web:1.4", BOTH, ["image: shop/web:1.5", "image: shop/web:1.5  # the app"], ["image: shop/web:1.4", "image: shop/web:1.4  # the app"]),
+}
+
+
+@pytest.mark.parametrize("ending", ["\n", "\r\n"], ids=["LF", "CRLF"])
+@pytest.mark.parametrize("layout", IMAGES)
+def test_the_containers_get_the_earlier_image_and_nothing_else_changes(layout, ending, tmp_path):
+    files, folder, now, earlier, containers, gone, come = IMAGES[layout]
+    files = {path: text.replace("\n", ending) for path, text in files.items()}
+    place = ManifestFolder(RepositoryFiles.of(files), folder)
+    declared = place.find(Target("Deployment", "shop", "web", containers[0]))
+    assert declared.value(IMAGE) == now
+    change = place.change_images(declared, {name: earlier for name in containers})
+    assert all(path.startswith(folder) and new.count("\n") == new.count(ending) for path, (_, new) in change.files.items())
+    if come is not None:
+        ((old, new),) = change.files.values()
+        was, becomes = ([line.strip() for line in text.splitlines()] for text in (old, new))
+        for line in gone:
+            was.remove(line)
+        for line in come:
+            becomes.remove(line)
+        assert was == becomes, "every other line stays"
+    after = ManifestFolder(RepositoryFiles.of({**files, **change.texts()}), folder)
+    images = {name: after.find(Target("Deployment", "shop", "web", name)).value(IMAGE) for name in (*BOTH, "side")}
+    assert images == {**dict.fromkeys(BOTH, now), "side": "envoy:3", **dict.fromkeys(containers, earlier)}
+    if place.kustomize and shutil.which("kubectl"):
+        was, becomes = kubectl_says(files, folder, tmp_path / "was"), kubectl_says({**files, **change.texts()}, folder, tmp_path / "becomes")
+        for container in _containers(was[("Deployment", None, "web")]):
+            if container["name"] in containers:
+                container["image"] = earlier
+        assert becomes == was
+
+
+def _containers(doc):
+    pod = doc["spec"]["template"]["spec"]
+    return [*pod["initContainers"], *pod["containers"]]
+
+
+def test_another_app_with_the_same_image_keeps_it():
+    """One line of the overlay gives both apps their tag: changing it would roll back the other one too."""
+    files = shop("images:\n- name: web\n  newTag: v2\n")
+    files["base/api.yaml"] = POD.format(name="api", image="web")
+    place = ManifestFolder(RepositoryFiles.of(files), "prod")
+    with pytest.raises(CannotChange, match="no safe way"):
+        place.change_images(place.find(Target("Deployment", "shop", "web", "app")), dict.fromkeys(BOTH, "web:v1"))
+
+
+@pytest.mark.parametrize("files, folder", [
+    ({"k/web.yaml": POD.format(name="web", image="web:v2").replace("# the app", '# {"$imagepolicy": "flux-system:web"}')}, "k"),
+    (shop('images:\n- name: web\n  newTag: v2 # {"$imagepolicy": "flux-system:web:tag"}\n'), "prod"),
+], ids=["in the manifest", "in the kustomization"])
+def test_an_image_that_flux_keeps_up_to_date_is_left_to_it(files, folder):
+    place = ManifestFolder(RepositoryFiles.of(files), folder)
+    with pytest.raises(CannotChange, match="Flux's image automation writes the image"):
+        place.change_images(place.find(Target("Deployment", "shop", "web", "app")), dict.fromkeys(BOTH, "web:v1"))
+
+
+def test_an_image_beside_one_that_flux_keeps_up_to_date_can_change():
+    text = POD.format(name="web", image="web:v2").replace("image: envoy:3", 'image: envoy:3 # {"$imagepolicy": "flux-system:envoy"}')
+    place = ManifestFolder(RepositoryFiles.of({"k/web.yaml": text}), "k")
+    change = place.change_images(place.find(Target("Deployment", "shop", "web", "app")), dict.fromkeys(BOTH, "web:v1"))
+    assert change.texts() == {"k/web.yaml": text.replace("web:v2", "web:v1")} and not change.adds()
 
 
 def test_a_volume_gets_its_size():

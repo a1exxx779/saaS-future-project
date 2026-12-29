@@ -129,6 +129,23 @@ def has_worked(dep: Optional[dict]) -> bool:
     return bool(dep) and dep.get("version") in (_log(dep).get("worked") or [])
 
 
+def rollback_change(dep: Optional[dict], back_to: dict[str, Any]) -> Optional[dict[str, Any]]:
+    """What a rollback to this target changes: the `images` of the containers ("from" what runs now, "to" the earlier
+    one), in what else the versions differ (`differs`, names only), and whether the earlier one `worked`. None when the
+    agent doesn't say (before 1.23.0)."""
+    kept = kept_versions(dep) or []
+    now = kept[0] if kept and kept[0]["version"] == (dep or {}).get("version") else None  # the others differ from this one
+    then = next((v for v in kept if str(v["revision"]) == back_to["revision"]), None)
+    if not now or not then or not all(isinstance(v.get("images"), dict) for v in (now, then)) or not isinstance(then.get("differs"), list):
+        return None
+    changed = [name for name, image in then["images"].items() if name in now["images"] and now["images"][name] != image]
+    return {
+        "images": [{"container": str(name), "from": str(now["images"][name]), "to": str(then["images"][name])} for name in changed],
+        "differs": [str(name) for name in then["differs"]],
+        "worked": bool(back_to["worked"]),
+    }
+
+
 def rollback_target(dep: Optional[dict]) -> Optional[dict[str, Any]]:
     """{"revision", "worked"}: the kept version to go back to, or None. The newest one that worked; else the newest
     other one that wasn't seen failing."""

@@ -226,11 +226,13 @@ def cluster(monkeypatch):
     monkeypatch.setattr(git_repository, "open_repository", open_it)
     monkeypatch.setattr(fix_pull_requests, "request_for", lambda *a, **k: request_for(*a, **k, http_client=world.api))
 
-    def push(*issues, revision="7", version="v1", pvcs=None):
-        entry = {"name": "web", "namespace": NS, "replicas": 2, "ready_replicas": 2 - len(issues), "image": "shop/web:1", "revision": revision}
+    def push(*issues, revision="7", version="v1", pvcs=None, versions=None):
+        entry = {"name": "web", "namespace": NS, "replicas": 2, "ready_replicas": 2 - len(issues), "updated_replicas": 2, "image": "shop/web:1", "revision": revision}
         if version is not None:  # what runs: a plain restart gives a new revision of the same version
             entry["version"] = version
-        payload = {"cluster_id": cid, "cluster_name": "git", "agent_version": "1.22.0", "problematic_pods_count": len(issues), "issues": list(issues),
+        if versions is not None:  # those that Kubernetes keeps
+            entry["versions"] = versions
+        payload = {"cluster_id": cid, "cluster_name": "git", "agent_version": "1.23.0", "problematic_pods_count": len(issues), "issues": list(issues),
                    "deployments": [entry], "pvcs": pvcs or []}
         res = client.post("/api/v1/telemetry/push", json=payload, headers=headers)
         assert res.status_code == 200, res.text
@@ -431,7 +433,7 @@ def test_a_fix_that_was_undone_can_go_to_git(cluster):
     fix = listed(cluster)
     assert (fix["status"], fix["can_open_pull_request"]) == ("REGRESSED", True)
     shown, answer = cluster.send()
-    assert "the error came back" in shown["body"] and "makes the new one stay" in shown["body"]
+    assert "the error came back" in shown["body"] and "merging this makes it stay" in shown["body"]
     assert cluster.pushed[0][1] == {"k8s/web.yaml": WEB.replace("256Mi", "512Mi")}
     assert (answer["status"], cluster.fix().approved_by, cluster.fix().pull_request_url) == (
         "REGRESSED", "first@acme.test", "https://github.com/acme/fleet/pull/7")

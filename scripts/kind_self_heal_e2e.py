@@ -820,6 +820,11 @@ def main() -> int:
     expect(lonely["action"] is None, "a pod with no controller gets no automatic fix")
     expect(issues["oom-app-"]["fix_plan"]["action"] == "scale_memory", "out of memory -> raise the memory limit")
     expect(issues["web-"]["fix_plan"]["action"] == "rollback", "missing image after a rollout -> roll back")
+    # What a pull request with this rollback needs: the image of each version, and that nothing else differs.
+    reported = api.call("GET", f"/clusters/{api.cluster_id}").get("deployments") or []
+    kept = next((d.get("versions") or [] for d in reported if (d.get("namespace"), d.get("name")) == (NS, "web")), [])
+    expect([(v.get("images"), v.get("differs")) for v in kept] == [({"nginx": "nginx:zq-does-not-exist"}, []), ({"nginx": "nginx:alpine"}, [])],
+           f"the agent reports the images of the versions Kubernetes keeps (is {kept})")
     expect(issues["crasher-"]["fix_plan"]["may_not_help"] is True, "a crash loop says a restart may not help")
 
     good_revisions = release_versions_that_never_start(api)

@@ -162,6 +162,8 @@ class RemediationActionDB(Base):
     target_revision = Column(String, nullable=True)
     # The Deployment revision a rollback goes back to (agent 1.16.0+, app.services.version_history). Migration 032.
     rollback_to = Column(String, nullable=True)
+    # What going back changes, as JSON (agent 1.23.0+, app.services.version_history.rollback_change). Migration 036.
+    rollback_change = Column(Text, nullable=True)
     # The size a volume is made ("15Gi"; agent 1.20.0+): what the approver saw, and signed. Migration 034.
     # A volume's new size ("15Gi"), or what a container asks for from now on ("web:cpu=100m,memory=256Mi"). Signed.
     target_size = Column(String, nullable=True)

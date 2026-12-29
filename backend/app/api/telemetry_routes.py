@@ -869,6 +869,7 @@ def _ingest_telemetry_db_sync(
                     ),
                     owner=owner_of(iss_dict),
                     rollback_to=iss_dict["fix_plan"]["rollback_to"],
+                    rollback_change=iss_dict["fix_plan"]["rollback_change"],
                     needs_approval=iss_dict["fix_plan"]["needs_approval"],
                     target_size=iss_dict["fix_plan"]["target_size"],
                     planned_command=iss_dict["fix_plan"]["command"],

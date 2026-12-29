@@ -61,6 +61,7 @@ _ADDED = [
     ("1.20.2", "Doesn't report a pod left over from a job that was just deleted as a failure of its own."),
     ("1.21.0", "Can lower the CPU or memory request of an app that asks for more than any node has, to what the app really uses."),
     ("1.22.0", "The number of copies of a StatefulSet is compared with Git, as a Deployment's is."),
+    ("1.23.0", "A rollback can go to your Git repository as a pull request, and shows the image it goes back to."),
 ]
 
 

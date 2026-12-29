@@ -35,6 +35,7 @@ from app.services.audit import record_audit_event
 from app.services.direct_collection import is_direct_cluster
 from app.services.remediation_policy import ALWAYS_APPROVED_ACTIONS, normalize_action_name
 from app.services.restart_impact import assess_restart_impact, find_deployment
+from app.services.rollback_in_git import images_text
 from app.services.workload_owner import owner_of, workload_of
 
 DRY_RUN_REQUESTED = "REQUESTED"
@@ -133,7 +134,7 @@ def _change_text(action: str, workload: str, namespace: str, pod: str, act: Reme
     if action == "rollback":
         current = f" from revision {revision}" if revision else ""
         to = f"revision {act.rollback_to}" if act.rollback_to else "an earlier version"
-        return f"Rolls {workload} back{current} to {to}, replacing its pods one at a time."
+        return f"Rolls {workload} back{current} to {to}{images_text(act.rollback_change)}, replacing its pods one at a time."
     if action == "delete":
         return f"Deletes pod {pod}; its controller starts a replacement."
     if action == "clear_finalizers":

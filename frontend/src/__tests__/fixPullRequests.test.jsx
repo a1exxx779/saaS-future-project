@@ -154,7 +154,7 @@ describe('sending a fix to Git', () => {
     fixes = [fix({ status: 'REGRESSED' })];
     show();
     const table = within(await screen.findByRole('table'));
-    expect(table.getByText('If Argo CD or Flux set the old value back, the fix only stays once it is in Git.')).toBeVisible();
+    expect(table.getByText('If Argo CD or Flux undid it, the fix only stays once it is in Git.')).toBeVisible();
     expect(table.getByRole('button', { name: 'Send to Git too' })).toHaveAccessibleDescription(/only stays once it is in Git/);
   });
 });

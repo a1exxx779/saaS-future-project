@@ -29,7 +29,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
-AGENT_VERSION = "1.22.0"
+AGENT_VERSION = "1.23.0"
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("zelqora-agent")
@@ -427,9 +427,40 @@ def workload_version(template: dict | None) -> str:
     return hashlib.sha256(json.dumps(body, sort_keys=True).encode("utf-8")).hexdigest()[:12]
 
 
+MAX_DIFFERENCES = 20
+
+
+def template_images(template: dict) -> dict[str, str]:
+    """The image of each container of a pod template, those that run before the app included."""
+    spec = template.get("spec") or {}
+    return {str(c.get("name")): str(c.get("image") or "") for key in ("containers", "initContainers") for c in spec.get(key) or []}
+
+
+def template_differences(one: dict, other: dict) -> list[str]:
+    """In what two pod templates differ besides their images: the names of the fields, never what they are set to, which
+    can be a secret. For example ["container:app:env", "label:version", "pod:volumes"]."""
+    found = set()
+    for what, key in (("label", "labels"), ("annotation", "annotations")):
+        a, b = ((t.get("metadata") or {}).get(key) or {} for t in (one, other))
+        found |= {f"{what}:{k}" for k in {*a, *b} - {"pod-template-hash", RESTARTED_AT_ANNOTATION} if a.get(k) != b.get(k)}
+    a, b = (t.get("spec") or {} for t in (one, other))
+    lists = ("containers", "initContainers")
+    found |= {f"pod:{k}" for k in {*a, *b}.difference(lists) if a.get(k) != b.get(k)}
+    for key in lists:
+        these, those = ({str(c.get("name")): c for c in spec.get(key) or []} for spec in (a, b))
+        if list(these) != list(those):
+            found.add(f"pod:{key}")
+        for name in {*these} & {*those}:
+            c, d = these[name], those[name]
+            found |= {f"container:{name}:{k}" for k in {*c, *d} - {"image"} if c.get(k) != d.get(k)}
+    # Labels and annotations last: however many there are, they never crowd out what changes how the app runs.
+    return sorted(found, key=lambda name: (name.startswith(("label:", "annotation:")), name))[:MAX_DIFFERENCES]
+
+
 def deployment_versions(workload: dict | None, ns: str) -> list[dict]:
     """The versions of a Deployment that Kubernetes keeps (its ReplicaSets), newest revision first: the revision to go
-    back to, the version, and the hash in the names of its pods. Empty when they can't be read."""
+    back to, the version, the hash in the names of its pods, its images, and in what else it differs from the newest one.
+    Empty when they can't be read."""
     selector = _selector(workload)
     name = str(((workload or {}).get("metadata") or {}).get("name") or "")
     listing = _kubectl_get(["replicasets", "-n", ns, "-l", selector]) if selector and name else None
@@ -444,8 +475,14 @@ def deployment_versions(workload: dict | None, ns: str) -> list[dict]:
             "revision": revision,
             "version": workload_version(template),
             "pod_hash": str((meta.get("labels") or {}).get("pod-template-hash") or ""),
+            "images": template_images(template),
+            "template": template,
         })
-    return sorted(versions, key=lambda v: int(v["revision"]), reverse=True)
+    versions.sort(key=lambda v: int(v["revision"]), reverse=True)
+    templates = [v.pop("template") for v in versions]  # never reported: it can hold secrets
+    for version, template in zip(versions, templates):
+        version["differs"] = template_differences(template, templates[0])
+    return versions
 
 
 def add_kept_versions(deployments: list[dict], issues: list[dict]) -> None:

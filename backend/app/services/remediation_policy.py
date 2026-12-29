@@ -16,6 +16,7 @@ from app.services.incidents import same_pod
 from app.services.organizations import require_org_id
 from app.services.restart_impact import find_deployment
 from app.services.self_healing import compute_scaled_memory_limit, execute_self_healing
+from app.services.version_history import rollback_change as change_of_rollback
 from app.services.version_history import rollback_target
 from app.services.workload_owner import Owner, owner_of, remember_owner, reported_owner, same_workload
 
@@ -525,16 +526,17 @@ def agent_permission_block_reason(permissions: Optional[dict], target_namespaces
 
 def _reported_rollback_target(
     db: Session, cluster_id: str, namespace: str, pod_name: str, owner: Optional[Owner]
-) -> Optional[str]:
-    """The revision to go back to by the cluster's last report, or None (older agents; the app isn't failing)."""
+) -> tuple[Optional[str], Optional[dict[str, Any]]]:
+    """The revision to go back to by the cluster's last report, and what that changes. None (older agents; the app isn't
+    failing) for what isn't known."""
     cluster = db.query(ClusterDB).filter(ClusterDB.id == cluster_id).first()
     try:
         deployments = json.loads((cluster.raw_telemetry_json if cluster else None) or "{}").get("deployments")
     except (ValueError, AttributeError):
-        return None
+        return None, None
     dep = find_deployment(deployments if isinstance(deployments, list) else [], namespace, pod_name, owner)
     target = rollback_target(dep)
-    return target["revision"] if target else None
+    return (target["revision"], change_of_rollback(dep, target)) if target else (None, None)
 
 
 # Every recorded agent report on a fix starts with this; the UNVERIFIED written when no report came doesn't.
@@ -592,6 +594,7 @@ def evaluate_and_queue_remediation(
     runbook: Optional[dict[str, Any]] = None,
     owner: Optional[Owner] = None,
     rollback_to: Optional[str] = None,
+    rollback_change: Optional[dict[str, Any]] = None,
     needs_approval: bool = False,
     target_size: Optional[str] = None,
     planned_command: Optional[str] = None,
@@ -609,7 +612,8 @@ def evaluate_and_queue_remediation(
     `target_revision` is the version of the failing pod's workload (app.services.stale_fixes.target_revision_for):
     the fix is not run once the workload moved on, and one somebody rejected can be proposed again for another version.
 
-    `rollback_to` is the revision a rollback goes back to (the fix plan's); without it, the one the last report gives.
+    `rollback_to` is the revision a rollback goes back to and `rollback_change` what that changes (the fix plan's); without
+    them, what the last report gives.
 
     `needs_approval` (the fix plan's) keeps a fix ZELQORA proposes waiting for a person, also in "auto" mode. Those in
     ALWAYS_APPROVED_ACTIONS wait also when a person started them.
@@ -766,9 +770,10 @@ def evaluate_and_queue_remediation(
         )
         proposed_cmd = preview.get("proposed_command") or preview.get("executed_command")
         if canonical_action != "rollback":
-            rollback_to = None
+            rollback_to = rollback_change = None
         else:
-            rollback_to = rollback_to or _reported_rollback_target(db, cluster_id, namespace, pod_name, owner)
+            if not rollback_to:
+                rollback_to, rollback_change = _reported_rollback_target(db, cluster_id, namespace, pod_name, owner)
             if rollback_to and proposed_cmd:
                 proposed_cmd = f"{proposed_cmd} --to-revision={rollback_to}"
 
@@ -789,6 +794,7 @@ def evaluate_and_queue_remediation(
         target_memory_limit=target_limit,
         target_revision=target_revision,
         rollback_to=rollback_to if runbook is None else None,
+        rollback_change=json.dumps(rollback_change) if rollback_change and runbook is None else None,
         target_size=target_size if canonical_action in _SIZED_ACTIONS else None,
         queued_at=now_iso,
     )
