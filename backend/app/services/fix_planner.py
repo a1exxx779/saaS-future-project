@@ -22,7 +22,7 @@ import re
 from typing import Any, Callable, Iterable, Optional
 
 from app.services.restart_impact import assess_restart_impact, find_deployment
-from app.services.version_history import has_worked, kept_versions, new_and_never_worked, pod_version, rollback_target
+from app.services.version_history import has_worked, kept_versions, new_and_never_worked, pod_version, rollback_change, rollback_target
 from app.services.workload_owner import owner_of
 
 OOM_KILLED = "oom_killed"
@@ -150,6 +150,7 @@ def _plan(kind: str, problem: str, fix: str, command: str, action: Optional[str]
         "may_not_help": may_not_help,
         # The Deployment revision a rollback goes to; None when the agent goes one back by itself.
         "rollback_to": rollback_to["revision"] if rollback_to else None,
+        "rollback_change": rollback_to.get("change") if rollback_to else None,
         # The size a volume is made bigger to ("15Gi"), or what a container asks for from now on ("web:cpu=100m,memory=256Mi").
         "target_size": target_size,
         # No fix yet, but there may be one in a few minutes: the agent is still measuring what the app uses.
@@ -185,6 +186,8 @@ def plan_fix(issue: dict, deployments: Iterable[Any] = ()) -> dict[str, Any]:
     describe = f"kubectl describe pod {pod} -n {ns}"
     versions_known = kept_versions(dep) is not None
     back_to = rollback_target(dep) if versions_known else None
+    if back_to:
+        back_to["change"] = rollback_change(dep, back_to)
     c_label = f"container '{container}'" if container else "the container"
     # Whether this pod runs a new version that never worked, and there is another one to go back to. A pod of an older
     # version failing during a rollout is no reason to undo the new one.
@@ -747,7 +750,7 @@ def attach_fix_plan(issue: Any, deployments: list[Any]) -> dict[str, Any]:
     """Sets one issue's `fix_plan`, and `restart_impact` for the action the plan would run. Returns the plan."""
     data = issue.model_dump() if hasattr(issue, "model_dump") else dict(issue)
     plan = plan_fix(data, deployments)
-    issue.fix_plan = plan
+    issue.fix_plan = {key: value for key, value in plan.items() if key != "rollback_change"}  # kept with the fix, not shown here
     issue.action_type = plan["action"]
     # A diagnosis stored before this plan (or written by an LLM) may name another fix: the plan wins.
     issue.suggested_action = plan["fix"]

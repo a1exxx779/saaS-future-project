@@ -40,8 +40,8 @@ export default function PullRequestSwitch({ on, onChanged }: PullRequestSwitchPr
           <span className="zq-option-note" id={`${ids}-note`}>
             {saving ? 'Asking the Git server…' : (
               <>
-                Operators can send a fix for memory, CPU or a volume’s size to this repository, so that Argo CD or Flux keeps it. ZELQORA shows the
-                change first, pushes it as a new branch and never merges. The access token must be allowed to write: “Contents” and “Pull requests”
+                Operators can send a rollback, or a fix for memory, CPU or a volume’s size, to this repository, so that Argo CD or Flux keeps it.
+                ZELQORA shows the change first, pushes it as a new branch and never merges. The access token must be allowed to write: “Contents” and “Pull requests”
                 (read and write) on GitHub, <code>write_repository</code> on GitLab.
               </>
             )}

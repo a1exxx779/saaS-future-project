@@ -47,8 +47,8 @@ class MiniKube:
         self.unreadable = False
         self.release(GOOD)
 
-    def release(self, command: str) -> None:
-        self._apply({"metadata": {"labels": {"app": "api"}}, "spec": {"containers": [{"name": "app", "image": "x", "command": [command]}]}})
+    def release(self, command: str, image: str = "x") -> None:
+        self._apply({"metadata": {"labels": {"app": "api"}}, "spec": {"containers": [{"name": "app", "image": image, "command": [command]}]}})
 
     def _apply(self, template: dict) -> None:
         self.template, self.generation, self.revision = copy.deepcopy(template), self.generation + 1, self.revision + 1
@@ -202,6 +202,19 @@ def test_a_new_version_that_crashes_goes_back_to_the_one_before(world):
     assert fix.row.status == "COMPLETED" and "Went back to revision 1." in fix.row.verification_details
     assert fix.row.proposed_command.endswith("--to-revision=1")  # what the approver saw is what ran
     assert f"rollout undo deployment/api -n {NS} --to-revision=1" in world.kube.calls
+
+
+def test_a_rollback_keeps_what_it_changes(world):
+    """For the approver, and for a pull request: the revisions get other numbers once it ran."""
+    world.scan()
+    world.kube.release(CRASHES, "shop/api:2")
+    world.scan()
+    (reported,) = client.get(f"/api/v1/clusters/{world.id}").json()["deployments"]
+    assert [(v["images"], v["differs"]) for v in reported["versions"]] == [({"app": "shop/api:2"}, []), ({"app": "x"}, ["container:app:command"])]
+    row = world.run("rollback").row
+    assert json.loads(row.rollback_change) == {
+        "images": [{"container": "app", "from": "shop/api:2", "to": "x"}], "differs": ["container:app:command"], "worked": False}
+    assert "rollback_change" not in json.dumps(client.get(f"/api/v1/clusters/{world.id}").json())
 
 
 def test_a_restart_or_a_second_broken_version_does_not_change_the_target(world):

@@ -648,6 +648,7 @@ async def run_autonomous_ai_cluster_scan_service(
                     owner_kind=iss.get("owner_kind"), owner_name=iss.get("owner_name"),
                 ),
                 rollback_to=iss["fix_plan"]["rollback_to"],
+                rollback_change=iss["fix_plan"]["rollback_change"],
                 needs_approval=iss["fix_plan"]["needs_approval"],
                 target_size=iss["fix_plan"]["target_size"],
                 planned_command=iss["fix_plan"]["command"],

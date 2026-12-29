@@ -1,5 +1,5 @@
-"""Where in a Git repository a workload's memory, CPU or volume size is set, and the smallest change that sets it to
-something else (v5 roadmap item 11).
+"""Where in a Git repository a workload's image, memory or CPU or a volume's size is set, and the smallest change that
+sets it to something else (v5 roadmap item 11).
 
 A change is made in the connected folder only. A value that comes from a Kustomize base elsewhere isn't changed there, as
 other environments may use that base too: the folder gets a patch of its own instead. Each possible change is tried on a
@@ -13,6 +13,7 @@ import copy
 import posixpath
 import re
 import time
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterator, Optional
 
@@ -22,6 +23,7 @@ from app.services.git_manifests import kustomize_folder
 from app.services.git_repository import RepositoryFiles
 from app.services.kustomize_render import (
     CLAIM,
+    FILE_NAMES,
     WORKLOADS,
     Resource,
     items,
@@ -29,12 +31,16 @@ from app.services.kustomize_render import (
     mapping,
     render,
     resources_in,
+    split_image,
     text_of,
 )
 from app.services.manifest_edit import CannotEdit, Named, add_entry, set_value
 from app.services.manifest_yaml import load_documents
 
-_IN_CONTAINER = ("spec", "template", "spec", "containers")
+_IN_POD = ("spec", "template", "spec")
+IMAGE = ("image",)
+# In a comment beside an image that Flux's image automation keeps up to date.
+_FLUX_WRITES_IT = "$imagepolicy"
 _CONTAINER_LISTS = ("containers", "initContainers")
 _K8S_NAME = re.compile(r"[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?")
 # Trying longer than this, or more ways, means that the folder is too large or too unusual to change by itself.
@@ -64,6 +70,10 @@ class Change:
     def texts(self) -> dict[str, str]:
         return {path: new for path, (_, new) in self.files.items()}
 
+    def adds(self) -> bool:
+        """Whether something is set in a place that didn't set it before, and not only changed where it is set."""
+        return sum(new.count("\n") - (old or "").count("\n") for old, new in self.files.values()) > 0
+
 
 @dataclass
 class Declared:
@@ -74,7 +84,7 @@ class Declared:
 
     def value(self, setting: tuple[str, ...]) -> str:
         """What Git sets now, or "" when it sets nothing."""
-        at: Any = self.resource.doc if self.container is None else _container(self.resource.doc, self.container)
+        at = _part(self.resource.doc, self.container)
         for key in setting:
             at = mapping(at).get(key)
         return text_of(at)
@@ -121,7 +131,7 @@ class ManifestFolder:
             return None
         names = [text_of(mapping(c).get("name")) for c in items(_pod(resource.doc).get("containers"))]
         if target.container:
-            if target.container not in names:
+            if _container(resource.doc, target.container) is None:
                 raise CannotChange(f"{target.kind} {target.name} has no container '{target.container}' in Git.")
             return target.container
         if len(names) != 1:
@@ -130,8 +140,23 @@ class ManifestFolder:
 
     def change(self, declared: Declared, settings: dict[tuple[str, ...], str]) -> Change:
         """The change that gives the resource these values, or CannotChange."""
-        for setting, value in settings.items():
-            self._change_one(declared, setting, value)
+        return self._changed(declared.resource, {(declared.container, setting): value for setting, value in settings.items()})
+
+    def change_images(self, declared: Declared, images: dict[str, str]) -> Change:
+        """The change that gives the containers of the resource these images, or CannotChange."""
+        change = self._changed(declared.resource, {(container, IMAGE): image for container, image in images.items()})
+        for path, (old, new) in change.files.items():
+            if any(_FLUX_WRITES_IT in line for line in Counter(new.splitlines()) - Counter((old or "").splitlines())):
+                raise CannotChange(
+                    f"Flux's image automation writes the image in {path}, so it would set the newer one again. Change its image policy instead."
+                )
+        return change
+
+    def _changed(self, resource: Resource, wanted: dict[tuple[Optional[str], tuple[str, ...]], str]) -> Change:
+        left = dict(wanted)
+        while left:
+            for done in self._change_one(resource, left):
+                del left[done]
         return Change({p: (self._now(p), self.files.text(p) or "") for p in self._changed_paths()})
 
     def _changed_paths(self) -> list[str]:
@@ -140,21 +165,28 @@ class ManifestFolder:
     def _now(self, path: str) -> Optional[str]:
         return self.original.text(path) if path in self.original.paths else None
 
-    def _change_one(self, declared: Declared, setting: tuple[str, ...], value: str) -> None:
-        before = self._declared(self.files)
-        kind, ids = declared.resource.kind, declared.resource.ids
-        wanted = [
-            (key, _with(doc, declared.container, setting, value) if key == (kind, ids[-1]) else doc) for key, doc in _comparable(before)
-        ]
+    def _change_one(self, resource: Resource, left: dict[tuple[Optional[str], tuple[str, ...]], str]) -> list[tuple]:
+        """Changes the first of the values that are `left`, and returns which of them are set now: one line of a Kustomize
+        file can give several containers their image."""
+        (container, setting), value = next(iter(left.items()))
+        declared = Declared(resource, container)
+        before = _comparable(self._declared(self.files))
+        target = (resource.kind, resource.ids[-1])
         tries = 0
         for changes in self._possible_changes(declared, setting, value):
             tries += 1
             if tries > MAX_TRIES or time.monotonic() > self.deadline:
                 break
             changed = self.files.with_changes(changes)
-            if _comparable(self._declared(changed)) == wanted:
+            after = _comparable(self._declared(changed))
+            now = next((doc for key, doc in after if key == target), {})
+            done = [part for part, wanted in left.items() if _lookup(_part(now, part[0]), part[1]) == wanted]
+            expected = before
+            for part in done:
+                expected = [(key, _with(doc, *part, left[part]) if key == target else doc) for key, doc in expected]
+            if (container, setting) in done and after == expected:
                 self.files = changed
-                return
+                return done
         raise CannotChange(
             f"ZELQORA found no safe way to change this in the folder \"{self.folder or '/'}\": the way its files are written, or how they "
             "refer to each other, is too unusual. Make the change yourself."
@@ -171,11 +203,13 @@ class ManifestFolder:
         """The changed files of each way to set the value, the best first."""
         inside = [p for p in self.files.files_read() if p == self.folder or not self.folder or p.startswith(f"{self.folder}/")]
         places = [place for path in inside for place in self._places(path, declared)]
-        steps = (*_IN_CONTAINER, Named(declared.container)) if declared.container else ()
+        steps = (*_IN_POD, _list_of(declared.resource.doc, declared.container), Named(declared.container)) if declared.container else ()
+        if setting == IMAGE:
+            yield from self._in_images(inside, declared.value(setting), value)
         # Where the folder sets it now, then where it says something else about the same container.
         for sets_it in (True, False):
             for path, document, member, doc in places:
-                at: Any = doc if declared.container is None else _container(doc, declared.container)
+                at = _part(doc, declared.container)
                 if at is None or bool(_lookup(at, setting)) != sets_it:
                     continue
                 yield from self._edited(path, lambda text, d=document, m=member: set_value(text, d, (*m, *steps, *setting), value))
@@ -207,6 +241,25 @@ class ManifestFolder:
                 if mapping(member).get("kind") == declared.resource.kind and text_of(meta.get("name")) in names:
                     yield path, document, ("items", index) if listed else (), member
 
+    def _in_images(self, paths: list[str], now: str, value: str) -> Iterator[dict[str, str]]:
+        """The entries of `images` in Kustomize's own files, which give an image its name and its tag or digest."""
+        old, new = split_image(now), split_image(value)
+        for path in paths:
+            if posixpath.basename(path) not in FILE_NAMES:
+                continue
+            for index, entry in enumerate(items(mapping(next(iter(_documents(self.files, path)), None)).get("images"))):
+                entry = mapping(entry)
+                if old[0] not in (text_of(entry.get("newName")), text_of(entry.get("name"))):
+                    continue
+                parts = {key: part for key, part, was in zip(("newName", "newTag", "digest"), new, old) if part and part != was}
+
+                def edit(text: str, i: int = index, parts: dict[str, str] = parts) -> str:
+                    for key, part in parts.items():
+                        text = set_value(text, 0, ("images", i, key), part)
+                    return text
+
+                yield from self._edited(path, edit)
+
     def _in_json_patch(self, path: str, setting: tuple[str, ...], value: str) -> Iterator[dict[str, str]]:
         """A patch that is a list of operations on places like /spec/template/spec/containers/0/resources/limits/memory."""
         ending = "/" + "/".join(setting)
@@ -217,7 +270,11 @@ class ManifestFolder:
 
     def _new_patch(self, declared: Declared, setting: tuple[str, ...], value: str) -> Iterator[dict[str, str]]:
         kustomization = kustomization_file(self.files, self.folder) or ""
-        name = self._free_name(declared.resource.ids[-1][1], "size" if declared.container is None else "resources")
+        if setting == IMAGE:  # Kustomize's own way, which also gives it to the other containers that run this image
+            old, new = split_image(declared.value(setting)), split_image(value)
+            parts = {key: part for key, part, was in zip(("newName", "newTag", "digest"), new, (old[0], "", "")) if part and part != was}
+            yield from self._edited(kustomization, lambda text: add_entry(text, "images", {"name": old[0], **parts}))
+        name = self._free_name(declared.resource.ids[-1][1], "size" if declared.container is None else "image" if setting == IMAGE else "resources")
         for listed in self._edited(kustomization, lambda text: add_entry(text, "patches", {"path": name})):
             # Under the name it has where it is declared; two environments made from one base differ only in a later one.
             for known_as in declared.resource.ids:
@@ -243,7 +300,17 @@ def _pod(doc: Any) -> dict[str, Any]:
 
 
 def _container(doc: Any, name: str) -> Optional[dict[str, Any]]:
-    return next((c for c in items(_pod(doc).get("containers")) if isinstance(c, dict) and text_of(c.get("name")) == name), None)
+    """The container of this name. A pod's names are unique, those of the containers that run before the app included."""
+    found = (c for key in _CONTAINER_LISTS for c in items(_pod(doc).get(key)))
+    return next((c for c in found if isinstance(c, dict) and text_of(c.get("name")) == name), None)
+
+
+def _list_of(doc: Any, container: str) -> str:
+    return next((key for key in _CONTAINER_LISTS if any(mapping(c).get("name") == container for c in items(_pod(doc).get(key)))), "containers")
+
+
+def _part(doc: Any, container: Optional[str]) -> Any:
+    return doc if container is None else _container(doc, container)
 
 
 def _lookup(at: Any, setting: tuple[str, ...]) -> str:
@@ -267,7 +334,7 @@ def _comparable(resources: list[Resource]) -> list[tuple[tuple, dict[str, Any]]]
 
 def _with(doc: dict[str, Any], container: Optional[str], setting: tuple[str, ...], value: str) -> dict[str, Any]:
     doc = copy.deepcopy(doc)
-    at: Any = doc if container is None else _container(doc, container)
+    at = _part(doc, container)
     for key in setting[:-1]:
         if not isinstance(at.get(key), dict):
             at[key] = {}
@@ -286,6 +353,6 @@ def _patch(declared: Declared, known_as: tuple[str, str], setting: tuple[str, ..
     for key in reversed(setting):
         says = {key: says}
     if declared.container is not None:
-        says = {"spec": {"template": {"spec": {"containers": [{"name": declared.container, **says}]}}}}
+        says = {"spec": {"template": {"spec": {_list_of(resource.doc, declared.container): [{"name": declared.container, **says}]}}}}
     doc = {"apiVersion": text_of(resource.doc.get("apiVersion")) or fallback, "kind": resource.kind, "metadata": metadata, **says}
     return yaml.safe_dump(doc, sort_keys=False, default_flow_style=False)

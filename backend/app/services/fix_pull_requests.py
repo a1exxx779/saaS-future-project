@@ -19,7 +19,7 @@ import hashlib
 import json
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable, Optional
 
@@ -41,6 +41,7 @@ from app.services.kustomize_render import CLAIM
 from app.services.manifest_changes import CannotChange, Change, ManifestFolder, Target
 from app.services.pull_request_hosts import opened_by_hand, push_options, request_for
 from app.services.remediation_policy import claim_fix_status, normalize_action_name, record_incident_event
+from app.services.rollback_in_git import GoingBack, going_back, images_in_git, notes_of, title_of
 from app.services.secret_masking import mask_text
 from app.services.self_healing import compute_scaled_memory_limit
 from app.services.stale_fixes import error_is_gone
@@ -50,7 +51,7 @@ logger = logging.getLogger(__name__)
 
 PULL_REQUEST = "PULL_REQUEST"
 # The fixes that change what a manifest sets. The others restart, delete or repeat something, which Git doesn't undo.
-GIT_ACTIONS = frozenset({"scale_memory", "lower_requests", "grow_volume"})
+GIT_ACTIONS = frozenset({"scale_memory", "lower_requests", "grow_volume", "rollback"})
 # A fix that ran can go to Git afterwards, so that it stays.
 _RAN = ("COMPLETED", "UNVERIFIED", "REGRESSED")
 # How long new pods get before a change that arrived counts as working, or as not helping.
@@ -75,7 +76,10 @@ def can_open(act: RemediationActionDB, cluster: Optional[ClusterDB]) -> bool:
     """Whether this fix can go to Git, given that pull requests are on."""
     if cluster is None or cluster.is_mock or is_direct_cluster(cluster) or act.pull_request_url:
         return False
-    return normalize_action_name(act.action_type or "") in GIT_ACTIONS and act.status in ("PENDING_APPROVAL", *_RAN)
+    action = normalize_action_name(act.action_type or "")
+    if action == "rollback" and going_back(act.rollback_change) is None:
+        return False  # from an agent that doesn't report which images the versions have (before 1.23.0)
+    return action in GIT_ACTIONS and act.status in ("PENDING_APPROVAL", *_RAN)
 
 
 def pull_request_view(act: RemediationActionDB, cluster: Optional[ClusterDB], allowed: bool) -> dict[str, Any]:
@@ -102,6 +106,7 @@ class _Fix:
     cluster_name: str
     runs_now_mb: Optional[float]  # the memory limit the failing pod has
     other_clusters: bool
+    back: Optional[GoingBack] = None  # for a rollback
 
 
 @dataclass(frozen=True)
@@ -182,19 +187,25 @@ def _fix_of(db: Session, action_id: str, org_id: str) -> _Fix:
         workload = workload_of(pod, owner_of(act))
         if workload is None:
             raise HTTPException(status_code=409, detail="It isn't known which workload this fix is for, so it can't be found in Git.")
-        if action == "lower_requests":
+        if action == "rollback":
+            container = size = None
+        elif action == "lower_requests":
             container, _, size = str(act.target_size or "").partition(":")
         else:
             container = dry_run.get("container") or issue.get("container_name") or ""
             size = dry_run.get("memory_limit") or act.target_memory_limit
         target = Target(workload[0], namespace, workload[1], container or None)
     limit = issue.get("memory_limit_mb")
+    back = going_back(act.rollback_change) if action == "rollback" else None
+    if back and act.status == "COMPLETED":
+        back = replace(back, worked=True)  # the fix ran, and with that version the error was gone
     others = db.query(ClusterDB.id).filter(ClusterDB.org_id == org_id, ClusterDB.is_mock.is_(False), ClusterDB.id != cluster.id).first()
     return _Fix(
         id=act.id, action=action, namespace=namespace, target=target, size=size, ran=act.status in _RAN, came_back=act.status == "REGRESSED",
         cluster_name=cluster.name or cluster.id, other_clusters=others is not None,
         # Once the fix ran this is the raised one: raising it again would be another fix.
         runs_now_mb=limit if isinstance(limit, (int, float)) and act.status not in _RAN else None,
+        back=back,
     )
 
 
@@ -229,6 +240,10 @@ def _what(fix: _Fix, setting: tuple[str, ...]) -> str:
 def _proposal(files: RepositoryFiles, repo: _Repository, fix: _Fix) -> _Proposal:
     """The change in the repository's files, and the words that go with it. Raises CannotChange."""
     folder = ManifestFolder(files, repo.folder)
+    if fix.back:
+        change, images = images_in_git(folder, fix.target, fix.back)
+        changed = [_Changed(f"image of container `{name}`", now, earlier) for name, (now, earlier) in images.items()]
+        return _worded(repo, fix, change, changed, None, title_of(fix.target.name, images))
     declared = folder.find(fix.target)
     lower = fix.action == "lower_requests"
     settings, changed = {}, []
@@ -247,8 +262,12 @@ def _proposal(files: RepositoryFiles, repo: _Repository, fix: _Fix) -> _Proposal
     change = folder.change(declared, settings)
     if declared.container:
         changed = [_Changed(f"{c.what} of container `{declared.container}`", c.was, c.becomes) for c in changed]
+    return _worded(repo, fix, change, changed, declared.container, _title(fix, changed))
+
+
+def _worded(repo: _Repository, fix: _Fix, change: Change, changed: list[_Changed], container: Optional[str], title: str) -> _Proposal:
     branch = f"{BRANCH_PREFIX}{fix.target.name[:60].strip('.-')}-{re.sub(r'[^a-z0-9]', '', fix.id.lower())[-8:]}"
-    title, body = _title(fix, changed), _body(fix, declared.container, changed)
+    body = _body(fix, container, changed, notes_of(fix.back, change) if fix.back else [])
     shown = [repo.url, repo.branch, branch, title, body, sorted(change.texts().items())]
     return _Proposal(change, changed, branch, title, body, hashlib.sha256(json.dumps(shown).encode()).hexdigest()[:32])
 
@@ -267,15 +286,18 @@ _WHY = {
     "scale_memory": "Container {container} used more memory than its limit, so Kubernetes killed it (OOMKilled).",
     "lower_requests": "Container {container} asks for more than any node of the cluster has, so its pod can't start.",
     "grow_volume": "The volume is almost full. Apps that write to it fail when it is.",
+    "rollback": "The version in Git failed in the cluster.",
 }
 _THEN = {
     "scale_memory": "Kubernetes replaces the pods one at a time. If the app's memory only ever grows, it has a leak: a higher limit then just postpones the next crash.",
     "lower_requests": "Kubernetes replaces the pods one at a time. The new number is based on what the app used while ZELQORA measured it. Its limits stay as they are.",
     "grow_volume": "Its data stays. A volume can't be made smaller again, and a bigger one usually costs more.",
+    "rollback": "Kubernetes replaces the pods one at a time. Only the image goes back: what the newer version did elsewhere stays, "
+    "such as changes to a database.",
 }
 
 
-def _body(fix: _Fix, container: Optional[str], changed: list[_Changed]) -> str:
+def _body(fix: _Fix, container: Optional[str], changed: list[_Changed], notes: list[str]) -> str:
     cluster = re.sub(r"[^\w .:/@-]", "", fix.cluster_name).strip()[:100] or "a cluster"
     kind = "volume" if fix.target.kind == CLAIM else fix.target.kind
     lines = [
@@ -288,11 +310,13 @@ def _body(fix: _Fix, container: Optional[str], changed: list[_Changed]) -> str:
         "",
         f"**When it is applied:** {_THEN[fix.action]}",
     ]
+    for note in notes:
+        lines += ["", note]
     if fix.came_back:
         lines += [
             "",
-            "This fix already ran in the cluster, and the error came back. If Argo CD, Flux or a deployment from this repository had set the "
-            "old value back, merging this makes the new one stay.",
+            "This fix already ran in the cluster, and the error came back. If Argo CD, Flux or a deployment from this repository had undone "
+            "it, merging this makes it stay.",
         ]
     elif fix.ran:
         lines += ["", "This fix already ran in the cluster. Merging it keeps Argo CD or Flux from undoing it."]

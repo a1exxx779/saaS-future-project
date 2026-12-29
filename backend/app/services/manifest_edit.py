@@ -8,6 +8,7 @@ value changed, the edit is refused. So a file that is written in a way not fores
 from __future__ import annotations
 
 import copy
+import json
 from dataclasses import dataclass
 from typing import Any, Callable, Optional, Union
 
@@ -139,13 +140,25 @@ def _with_value(text: str, root: yaml.Node, path: tuple[Step, ...], value: str) 
     raise CannotEdit("it is written in a way that ZELQORA can't change safely")
 
 
+def _written(value: str) -> str:
+    """A text as YAML: in quotes where it would be read as a number, a date or a truth value. An image's tag can be 1.10,
+    or a commit such as 12e4567, which some readers take for a number and others don't."""
+    for number in (float, lambda v: int(v, 0)):
+        try:
+            number(value)
+            return json.dumps(value)
+        except ValueError:
+            pass
+    return value if yaml.load(value, Loader=_LOADER) == value else json.dumps(value)
+
+
 def _replace_scalar(text: str, node: yaml.Node, value: str) -> str:
     start, end = node.start_mark.index, node.end_mark.index
     quote = node.style if isinstance(node, yaml.ScalarNode) and node.style in ("'", '"') else ""
     # Anything else at that place, such as an anchor or a tag, is not simply replaced.
     if not isinstance(node, yaml.ScalarNode) or text[start:end] != f"{quote}{node.value}{quote}" or start == end:
         raise CannotEdit("it is written in a way that ZELQORA can't change safely")
-    return f"{text[:start]}{quote}{value}{quote}{text[end:]}"
+    return f"{text[:start]}{f'{quote}{value}{quote}' if quote else _written(value)}{text[end:]}"
 
 
 def _is_block(node: yaml.Node) -> bool:
@@ -154,11 +167,11 @@ def _is_block(node: yaml.Node) -> bool:
 
 def _nested(keys: list[str], value: str, indent: int) -> list[str]:
     """`a: b: value` as the lines of nested mappings."""
-    return [f"{' ' * indent * i}{key}:{f' {value}' if i == len(keys) - 1 else ''}" for i, key in enumerate(keys)]
+    return [f"{' ' * indent * i}{key}:{f' {_written(value)}' if i == len(keys) - 1 else ''}" for i, key in enumerate(keys)]
 
 
 def _inline(keys: list[str], value: str) -> str:
-    return f"{keys[0]}: {value}" if len(keys) == 1 else f"{keys[0]}: {{{_inline(keys[1:], value)}}}"
+    return f"{keys[0]}: {_written(value)}" if len(keys) == 1 else f"{keys[0]}: {{{_inline(keys[1:], value)}}}"
 
 
 def _add_to_mapping(text: str, node: yaml.Node, keys: list[str], value: str, indent: int) -> str:
@@ -206,7 +219,7 @@ def _add_lines(text: str, after: yaml.Node, column: int, lines: list[str]) -> st
 
 
 def _with_entry(text: str, root: yaml.Node, key: str, entry: dict[str, str]) -> str:
-    lines = [f"{'- ' if i == 0 else '  '}{k}: {v}" for i, (k, v) in enumerate(entry.items())]
+    lines = [f"{'- ' if i == 0 else '  '}{k}: {_written(v)}" for i, (k, v) in enumerate(entry.items())]
     if not isinstance(root, yaml.MappingNode) or not _is_block(root) or not root.value:
         raise CannotEdit("it is written in a way that ZELQORA can't change safely")
     margin = root.value[0][0].start_mark.column
