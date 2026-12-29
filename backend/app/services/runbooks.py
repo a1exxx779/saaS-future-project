@@ -35,6 +35,7 @@ from app.db.locks import advisory_xact_lock
 from app.db.models import ClusterDB, RunbookDB, UserDB
 from app.services.agent_versions import MIN_RUNBOOK_VERSION, version_at_least
 from app.services.audit import record_audit_event
+from app.services.ready_made_runbooks import READY_MADE_RUNBOOKS
 from app.services.workload_owner import Owner
 
 MAX_STEPS = 10
@@ -263,6 +264,8 @@ def list_runbooks_service(db: Session, user: UserDB) -> dict[str, Any]:
             for kind, params in STEP_TYPES.items()
         ],
         "trigger_kinds": [{"kind": kind, "label": label} for kind, label in TRIGGER_KINDS.items()],
+        # What an admin can start from: nobody's runbook until it is saved.
+        "ready_made": [{**rb, "step_texts": [step_text(s) for s in rb["steps"]]} for rb in READY_MADE_RUNBOOKS],
         "limits": {
             "max_steps": MAX_STEPS,
             "replicas": list(REPLICAS_RANGE),

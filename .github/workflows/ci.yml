@@ -339,6 +339,13 @@ jobs:
           kubectl delete secret zelqora-agent-token -n zelqora-system
           kubectl delete namespace team-a team-b --wait=false
 
+      - name: Connect an Agent That Reaches ZELQORA Only Through a Proxy
+        # The agent as customers run it, its image and its chart, with the proxy's address and password in a Secret.
+        run: |
+          docker build -q -f agent/Dockerfile -t zelqora-agent:ci .
+          kind load docker-image zelqora-agent:ci --name zelqora-live-fleet
+          python scripts/kind_agent_proxy_e2e.py --cluster zelqora-live-fleet --image zelqora-agent:ci
+
       - name: Upgrade an Existing k8s-pulse-agent Install to the zelqora-agent Chart
         # The README's upgrade path: an install of the old chart is upgraded in place with --reuse-values.
         # fe76086 is the last commit with charts/k8s-pulse-agent.

@@ -85,6 +85,77 @@ describe('Runbooks page (v4 item 20, part B)', () => {
     expect(screen.getByText(/Only an organization admin/)).toBeInTheDocument();
   });
 
+  describe('ready-made ones (v5 item 14)', () => {
+    const MEMORY = {
+      name: 'More memory, then check again', description: 'For an app that runs out of memory.', triggers: ['oom_killed'],
+      steps: [{ type: 'scale_memory' }, { type: 'wait', seconds: 180 }, { type: 'check_healthy' }], step_texts: ['Raise the limit', 'Wait 180 s', 'Check'],
+    };
+    const SCALE = { name: 'Scale to 3 copies', description: 'For more visitors.', triggers: [], steps: [{ type: 'scale_replicas', replicas: 3 }], step_texts: ['Scale'] };
+    const admin = (list) => {
+      mockApi({ 'POST /api/v1/runbooks': () => json({ ...RESTART_CHECK, id: 'rb-2' }) }, { ...LIST, ready_made: [MEMORY, SCALE], ...list });
+      render(<RunbooksPage clusters={CLUSTERS} user={{ role: 'admin' }} triggerToast={vi.fn()} />);
+    };
+
+    it('fills in the editor with the one chosen, and saves only what the admin sends', async () => {
+      admin({ runbooks: [] });
+      expect(await screen.findByText(/Start from a ready-made one below/)).toBeInTheDocument();
+      expect(within(screen.getByRole('heading', { name: MEMORY.name }).closest('li')).getByText('Wait 180 s')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: `Use this one: ${MEMORY.name}` }));
+      const form = screen.getByRole('form', { name: 'New runbook' });
+      expect(screen.queryByText(/ready-made one below/)).toBeNull();
+      expect(screen.queryByRole('heading', { name: 'Ready-made runbooks' })).toBeNull(); // choosing another would replace what is typed
+      expect(calls('POST', '/api/v1/runbooks')).toHaveLength(0);
+      expect(within(form).getByLabelText('Name')).toHaveValue(MEMORY.name);
+      expect(within(form).getByLabelText('Name')).toHaveFocus();
+      expect(within(form).getByRole('checkbox', { name: 'Out of memory (OOMKilled)' })).toBeChecked();
+      fireEvent.change(within(form).getByLabelText('Step 2: seconds'), { target: { value: '120' } });
+      fireEvent.click(within(form).getByRole('button', { name: 'Create runbook' }));
+      await waitFor(() => expect(calls('POST', '/api/v1/runbooks')).toHaveLength(1));
+      expect(sent('POST', '/api/v1/runbooks')).toEqual({
+        name: MEMORY.name, description: MEMORY.description, triggers: ['oom_killed'],
+        steps: [{ type: 'scale_memory' }, { type: 'wait', seconds: 120 }, { type: 'check_healthy' }],
+      });
+    });
+
+    it('leaves an error with the runbook that has it', async () => {
+      admin({}); // RESTART_CHECK is linked to oom_killed
+      fireEvent.click(await screen.findByRole('button', { name: `Use this one: ${MEMORY.name}` }));
+      expect(screen.getByRole('checkbox', { name: 'Out of memory (OOMKilled) (now: Restart and check)' })).not.toBeChecked();
+    });
+
+    it('starts empty again with New runbook, after one was chosen', async () => {
+      admin({ runbooks: [] });
+      fireEvent.click(await screen.findByRole('button', { name: `Use this one: ${SCALE.name}` }));
+      expect(screen.getByLabelText('Step 1: copies')).toHaveValue(3);
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      fireEvent.click(screen.getByRole('button', { name: /New runbook/ }));
+      expect(screen.getByLabelText('Name')).toHaveValue('');
+      expect(screen.queryByLabelText('Step 1: copies')).toBeNull();
+    });
+
+    it('says which one the organization already has', async () => {
+      admin({ runbooks: [{ ...RESTART_CHECK, name: SCALE.name, triggers: [] }] });
+      const card = (await screen.findByRole('heading', { name: SCALE.name })).closest('li');
+      expect(within(card).getByText('Already one of your runbooks.')).toBeInTheDocument();
+      expect(within(card).queryByRole('button')).toBeNull();
+      expect(screen.getByRole('button', { name: `Use this one: ${MEMORY.name}` })).toBeInTheDocument();
+    });
+
+    it.each(['viewer', 'operator'])('are not offered to a %s, who can create none', async (role) => {
+      mockApi({}, { ...LIST, runbooks: [], ready_made: [MEMORY] });
+      render(<RunbooksPage clusters={CLUSTERS} user={{ role }} triggerToast={vi.fn()} />);
+      expect(await screen.findByText('No runbooks yet.')).toBeInTheDocument();
+      expect(screen.queryByText('Ready-made runbooks')).toBeNull();
+    });
+
+    it('are left out with an older server, which has none', async () => {
+      mockApi({}, { ...LIST, runbooks: [] });
+      render(<RunbooksPage clusters={CLUSTERS} user={{ role: 'admin' }} triggerToast={vi.fn()} />);
+      expect(await screen.findByText('No runbooks yet. Create one to define your own fix.')).toBeInTheDocument();
+      expect(screen.queryByText('Ready-made runbooks')).toBeNull();
+    });
+  });
+
   it('lets an operator run a runbook but not edit it', async () => {
     const toast = vi.fn();
     mockApi({ 'POST /api/v1/runbooks/rb-1/run': () => json({ status: 'PENDING_APPROVAL', action_id: 'a1' }) });

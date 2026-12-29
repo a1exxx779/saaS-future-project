@@ -11,6 +11,13 @@ clusterTokenSecretKey: "cluster-token"
 clusterId: ""     # Optional registered cluster ID
 clusterName: "My-Cluster"
 pollInterval: "30"
+# Only when the cluster reaches the internet through a proxy: the proxy's address, for example
+# http://proxy.example.com:3128. The agent then connects to ZELQORA through it, and still reads the cluster directly.
+proxyUrl: ""
+# For a proxy that needs a password, instead of proxyUrl: the name of an existing Secret that holds the address with the
+# user name and password (http://user:password@proxy.example.com:3128).
+proxyUrlSecretName: ""
+proxyUrlSecretKey: "proxy-url"
 # Seconds a new app may take to become ready before it is reported as failing (300 when empty). An app whose startup or
 # readiness check allows more gets that time anyway.
 unreadyAfterSeconds: ""

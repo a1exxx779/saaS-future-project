@@ -17,6 +17,15 @@ export interface Runbook {
   triggers?: string[];
 }
 
+/** One to start from. It is nobody's runbook until somebody saves it. */
+export interface ReadyMadeRunbook {
+  name: string;
+  description: string;
+  steps: RunbookStep[];
+  step_texts: string[];
+  triggers: string[];
+}
+
 export interface RunbookLimits {
   max_steps: number;
   replicas: [number, number];
@@ -31,6 +40,7 @@ export interface RunbookList {
   trigger_kinds?: { kind: string; label: string }[];
   limits?: Partial<RunbookLimits>;
   min_agent_version?: string;
+  ready_made?: ReadyMadeRunbook[];
 }
 
 /** A step as the editor holds it: every parameter as text, so a half-typed number stays editable. */

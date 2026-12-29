@@ -4,7 +4,7 @@ import { ArrowDown, ArrowUp, Plus, X } from 'lucide-react';
 import { request } from '../api/request';
 import { messageOf } from '../utils/incidents';
 import { buildSteps, newStep, toDraft } from '../utils/runbooks';
-import type { Runbook, RunbookLimits, StepDraft } from '../utils/runbooks';
+import type { ReadyMadeRunbook, Runbook, RunbookLimits, StepDraft } from '../utils/runbooks';
 
 /** How the editor names each step type. The server sends the types; one it doesn't know shows as it is. */
 const STEPS: Record<string, string> = {
@@ -20,6 +20,8 @@ const STEPS: Record<string, string> = {
 export interface RunbookEditorProps {
   /** The one to change; null for a new one. */
   runbook: Runbook | null;
+  /** What a new one starts from. */
+  from?: ReadyMadeRunbook;
   /** All of them: an error can be linked to one only. */
   runbooks: Runbook[];
   stepTypes: string[];
@@ -30,11 +32,14 @@ export interface RunbookEditorProps {
 }
 
 /** Puts a runbook together: its name, its steps in order and the errors it is proposed for. */
-export default function RunbookEditor({ runbook, runbooks, stepTypes, triggerKinds, limits, onSaved, onCancel }: RunbookEditorProps) {
-  const [name, setName] = useState(runbook?.name || '');
-  const [description, setDescription] = useState(runbook?.description || '');
-  const [steps, setSteps] = useState<StepDraft[]>(() => (runbook ? (runbook.steps || []).map(toDraft) : [toDraft({ type: 'restart' })]));
-  const [triggers, setTriggers] = useState<string[]>(runbook?.triggers || []);
+export default function RunbookEditor({ runbook, from, runbooks, stepTypes, triggerKinds, limits, onSaved, onCancel }: RunbookEditorProps) {
+  const start = runbook || from;
+  const linkedTo = (kind: string) => runbooks.find((rb) => rb.id !== runbook?.id && rb.triggers?.includes(kind));
+  const [name, setName] = useState(start?.name || '');
+  const [description, setDescription] = useState(start?.description || '');
+  const [steps, setSteps] = useState<StepDraft[]>(() => (start ? (start.steps || []).map(toDraft) : [toDraft({ type: 'restart' })]));
+  // An error that already has a runbook keeps it: the server refuses a second one.
+  const [triggers, setTriggers] = useState<string[]>(() => (start?.triggers || []).filter((kind) => runbook || !linkedTo(kind)));
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const first = useRef<HTMLInputElement>(null);
@@ -142,7 +147,7 @@ export default function RunbookEditor({ runbook, runbooks, stepTypes, triggerKin
         </p>
         <div className="zq-check-list">
           {triggerKinds.map(({ kind, label }) => {
-            const other = runbooks.find((rb) => rb.id !== runbook?.id && rb.triggers?.includes(kind));
+            const other = linkedTo(kind);
             return (
               <label key={kind} className="zq-check">
                 <input type="checkbox" checked={triggers.includes(kind)} onChange={() => toggle(kind)} />

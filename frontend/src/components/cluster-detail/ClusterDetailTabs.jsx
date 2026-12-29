@@ -180,6 +180,10 @@ export function ClusterSecurityTab({ cluster, tokenInfo, rotatingToken, handleRo
             (the previous token stops working) and copies the new one. Once the agent reports, a cluster connected
             with a kubeconfig switches to it and its stored kubeconfig is deleted.
           </p>
+          <p className="zq-section-note">
+            Does this cluster reach the internet only through a proxy? Then add{' '}
+            <code>--set-string proxyUrl=http://proxy.example.com:3128</code> with the proxy&apos;s address to the Helm command, each time you run it.
+          </p>
         </div>
         {commands.map(({ testId, title, cmd }) => (
           <div key={testId}>

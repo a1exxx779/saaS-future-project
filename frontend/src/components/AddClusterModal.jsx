@@ -8,9 +8,13 @@ import { apiFetch } from '../api/client';
 import { DEMO_CLUSTER } from '../hooks/useClusters';
 import useSystemStatus from '../hooks/useSystemStatus';
 import {
+  AGENT_PROXY_SECRET,
   agentChartVersion,
   helmInstallCommand,
   parseNamespaces,
+  proxyHasLogin,
+  proxyProblem,
+  proxySecretCommand,
   standaloneAgentCommand,
   tokenSecretCommand,
 } from '../utils/agentInstall';
@@ -396,9 +400,15 @@ function InstallAgent({
   const clusterId = cluster.cluster_id || cluster.id;
   const { namespaces, invalid } = parseNamespaces(namespacesText);
   const namespacesNeeded = profile === 'remediation-namespaced' && (namespaces.length === 0 || invalid.length > 0);
+  const [proxyText, setProxyText] = useState('');
+  const proxyUrl = proxyText.trim();
+  const badProxy = proxyProblem(proxyUrl);
+  // Never into the Helm command: the address is then asked for in the terminal, like the token.
+  const proxyLogin = !badProxy && proxyHasLogin(proxyUrl);
   // The token is typed at a hidden prompt, never put in a command line (shell history, process list).
   const helmCommand = helmInstallCommand({
     saasUrl, clusterId, clusterName, profile, namespaces, version: agentChartVersion(serverVersion), actionSigningPublicKey,
+    ...(proxyLogin ? { proxySecret: AGENT_PROXY_SECRET } : { proxyUrl }),
   });
 
   return (
@@ -442,15 +452,39 @@ function InstallAgent({
           </div>
         )}
         <div>
+          <label className="form-label" htmlFor="agent-proxy">Proxy address (only if this cluster needs one to reach the internet)</label>
+          <input
+            id="agent-proxy" className="form-input" placeholder="http://proxy.example.com:3128" maxLength={300} autoComplete="off" spellCheck={false}
+            value={proxyText} onChange={(e) => setProxyText(e.target.value)} aria-invalid={badProxy ? true : undefined} aria-describedby="agent-proxy-hint"
+          />
+          {badProxy
+            ? <div className="zq-field-error" role="alert" id="agent-proxy-hint">{badProxy}</div>
+            : (
+              <div className="zq-field-hint" id="agent-proxy-hint">
+                {proxyLogin
+                  ? 'Step 2 stores this address in the cluster and asks for it there, so the password isn’t part of any command. It isn’t sent to ZELQORA either.'
+                  : 'Most clusters need none: leave it empty then. With a password, write http://user:password@proxy.example.com:3128.'}
+              </div>
+            )}
+        </div>
+        <div>
           <h4 className="zq-step-title">1. Store the token in the cluster (it asks for it, and doesn’t show it)</h4>
           <CommandBlock label="the command that stores the token" command={tokenSecretCommand()} testId="agent-secret-command" />
         </div>
+        {proxyLogin && (
+          <div>
+            <h4 className="zq-step-title">2. Store the proxy’s address in the cluster (it asks for it, and doesn’t show it)</h4>
+            <CommandBlock label="the command that stores the proxy’s address" command={proxySecretCommand()} testId="agent-proxy-command" />
+          </div>
+        )}
         <div>
-          <h4 className="zq-step-title">2. Install the agent</h4>
+          <h4 className="zq-step-title">{proxyLogin ? 3 : 2}. Install the agent</h4>
           {namespacesNeeded ? (
             <p className="zq-section-note" data-testid="agent-helm-needs-namespaces">
               List the namespaces the agent may fix in to get the install command.
             </p>
+          ) : badProxy ? (
+            <p className="zq-section-note" data-testid="agent-helm-needs-proxy">Correct the proxy address to get the install command.</p>
           ) : <CommandBlock label="the Helm command" command={helmCommand} testId="agent-helm-command" />}
         </div>
       </section>
