@@ -271,7 +271,7 @@ def fix_view(
     """A fix as the Approvals page and its incident show it. While it waits for approval it has what it would do
     (`preview`), the agent's dry run and the rollback plan; a reviewed one keeps its dry run, if one was made. `to_git`:
     whether fixes can go to the organization's repository (app.services.fix_pull_requests)."""
-    from app.services.fix_pull_requests import pull_request_view
+    from app.services.fix_pull_requests import came_from_git, pull_request_view
 
     preview = dry_run = rollback_plan = None
     if act.status == "PENDING_APPROVAL":
@@ -288,7 +288,7 @@ def fix_view(
         "pod_name": act.pod_name,
         "namespace": act.namespace,
         "status": act.status,
-        "proposed_command": act.proposed_command,
+        "proposed_command": None if came_from_git(act) else act.proposed_command,
         "reason": act.reason,
         "target_memory_limit": act.target_memory_limit,
         "approved_by": act.approved_by,

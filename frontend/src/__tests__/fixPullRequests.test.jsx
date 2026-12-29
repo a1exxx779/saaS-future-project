@@ -171,6 +171,23 @@ describe('a fix that waits in Git', () => {
     expect(screen.queryByRole('heading', { name: 'Recent fixes' })).toBeNull();
   });
 
+  it('shows its command only as what “Run it now too” would run', async () => {
+    const arrived = { pull_request: { ...PULL, arrived_at: ago(1) } };
+    fixes = [inGit(), inGit({ action_id: 'act-2', pod_name: 'api-0', ...arrived })];
+    const page = show();
+    const [waits, came] = await screen.findAllByRole('article');
+    const command = within(waits).getByText(fixes[0].proposed_command);
+    expect(command).not.toBeVisible();
+    fireEvent.click(within(waits).getByText('What “Run it now too” runs in the cluster'));
+    expect(command).toBeVisible();
+    expect(within(came).queryByText(fixes[0].proposed_command)).toBeNull();
+    expect(within(came).queryByText(/Run it now too/)).toBeNull();
+    page.unmount();
+    show('viewer'); // who can't run it
+    expect((await screen.findAllByRole('article'))[0]).toHaveTextContent('Nothing ran in the cluster yet');
+    expect(screen.queryByText(fixes[0].proposed_command)).toBeNull();
+  });
+
   it('can be run in the cluster as well, or given up', async () => {
     fixes = [inGit()];
     show();
@@ -206,6 +223,7 @@ describe('a fix that waits in Git', () => {
     expect(step.getByText('Waiting in Git')).toHaveClass('badge-decision');
     expect(step.getByText(/^Sent to Git by op@acme.test/)).toBeInTheDocument();
     expect(step.queryByText(/What ZELQORA would do/)).toBeNull();
+    expect(step.getByText('kubectl set resources deployment/web')).not.toBeVisible();
     expect(screen.getByText('Still open. The fix waits in Git until somebody merges its pull request.')).toBeInTheDocument();
   });
 });
