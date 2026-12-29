@@ -43,7 +43,7 @@ function server({ rotateStatus = 200 } = {}) {
 }
 
 async function openSecurityTab() {
-  render(<ClusterDetailModal cluster={KUBECONFIG_CLUSTER} onClose={vi.fn()} />);
+  render(<ClusterDetailModal user={{ id: 'u1', email: 'a@example.com', role: 'admin' }} cluster={KUBECONFIG_CLUSTER} onClose={vi.fn()} />);
   fireEvent.click(screen.getByRole('button', { name: 'Agent and token' }));
   return screen.findByTestId('security-agent-install');
 }

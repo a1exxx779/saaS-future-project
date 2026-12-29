@@ -1,10 +1,12 @@
 import ClusterDetailModal from './ClusterDetailModal';
 import { useClusterDetail } from '../hooks/useClusterDetail';
 import type { FleetCluster } from '../hooks/useClusters';
+import type { UserResponse } from '../types/api';
 
 export interface OpenClusterProps {
   /** The cluster as the list has it now. */
   summary: FleetCluster;
+  user: UserResponse | null;
   onClose: () => void;
   onDeleteCluster: (clusterId: string) => Promise<void>;
   onNavigateApprovals: () => void;

@@ -8,10 +8,12 @@ import type { FleetCluster } from '../hooks/useClusters';
 import { useLocalPage } from '../hooks/useFleetList';
 import { useNow } from '../hooks/useNow';
 import type { TriggerToast } from '../hooks/useToast';
+import type { UserResponse } from '../types/api';
 import { soundFx } from '../utils/audioFx';
 import { clusterRow, sortClusterRows } from '../utils/clusterRows';
 import type { ClusterRow } from '../utils/clusterRows';
 import { timeAgo } from '../utils/clusterState';
+import { hasRole } from '../utils/roles';
 
 const PAGE_SIZE = 50;
 const STATES: StateFilter[] = [
@@ -22,6 +24,8 @@ const STATES: StateFilter[] = [
 ];
 
 export interface ClustersPageProps {
+  /** Operators connect, fix and remove clusters, admins also remove all at once; viewers only look. */
+  user: UserResponse | null;
   /** All of them, and those that match the search. */
   clusters: FleetCluster[];
   filteredClusters: FleetCluster[];
@@ -43,10 +47,11 @@ const figure = (row: ClusterRow, value: number | string | null) =>
   (value === null || row.label === 'Offline' ? <span className="zq-inc-muted">{value ?? 'Not known'}</span> : value);
 
 export default function ClustersPage({
-  clusters, filteredClusters, loaded, loadError, onRetry, searchQuery, setSearchQuery, setSelectedCluster, setShowAddModal,
+  user, clusters, filteredClusters, loaded, loadError, onRetry, searchQuery, setSearchQuery, setSelectedCluster, setShowAddModal,
   handleDeleteCluster, handleDeleteAllClusters, triggerToast,
 }: ClustersPageProps) {
   const now = useNow();
+  const canManage = hasRole(user, 'operator');
   const [state, setState] = useState('');
   const [sort, setSort] = useState<Sort>({ key: 'state', desc: false });
   const search = searchQuery.trim();
@@ -79,7 +84,7 @@ export default function ClustersPage({
         <div>
           {r.problem || <span className="zq-inc-muted">None reported</span>}
           {r.issue && <div className="zq-inc-muted">{r.issue.namespace}/{r.issue.pod_name}</div>}
-          {r.issue && <ClusterQuickFix key={`${r.issue.namespace}/${r.issue.pod_name}/${r.issue.status}`} cluster={r.cluster} issue={r.issue} triggerToast={triggerToast} />}
+          {canManage && r.issue && <ClusterQuickFix key={`${r.issue.namespace}/${r.issue.pod_name}/${r.issue.status}`} cluster={r.cluster} issue={r.issue} triggerToast={triggerToast} />}
         </div>
       ),
     },
@@ -88,24 +93,28 @@ export default function ClustersPage({
     { key: 'nodes', title: 'Nodes ready', sort: 'desc', cell: (r) => figure(r, r.ready === null ? null : `${r.ready} of ${r.nodes}`) },
     { key: 'provider', title: 'Provider', sort: 'asc', cell: (r) => r.provider },
     { key: 'report', title: 'Last report', sort: 'asc', cell: (r) => (r.cluster.is_mock ? 'Demo data' : r.lastReport === null ? 'Never' : now - r.lastReport < 60_000 ? 'Just now' : timeAgo(r.lastReport, now)) },
-    {
+  ];
+  if (canManage) {
+    columns.push({
       key: 'remove', title: 'Remove', cell: (r) => (
         <button type="button" className="btn btn-secondary zq-btn-sm" aria-label={`Remove ${r.name}`} onClick={() => remove(r)}><Trash2 size={12} aria-hidden="true" /></button>
       ),
-    },
-  ];
+    });
+  }
 
   return (
     <FleetTable
       title="Clusters" name="clusters" clusters={clusters} list={{ ...page, error: loadError, reload: onRetry }} columns={columns} rowKey={(r) => r.id}
       sort={sort} onSort={setSort} states={STATES} state={state} onState={setState} counts={loaded || clusters.length > 0 ? counts : null}
-      search={search} onClearSearch={() => setSearchQuery('')} empty="No cluster is connected yet."
+      search={search} onClearSearch={() => setSearchQuery('')} empty={`No cluster is connected yet.${canManage ? '' : ' An operator or admin of your organization can connect one.'}`}
     >
       {/* Removes every cluster, also the ones a search hides: the button counts them all. */}
-      {clusters.length > 0 && (
+      {hasRole(user, 'admin') && clusters.length > 0 && (
         <button type="button" className="btn btn-secondary zq-table-remove" onClick={removeAll}><Trash2 size={13} aria-hidden="true" />Remove all ({clusters.length})</button>
       )}
-      <button type="button" className="btn btn-primary" onClick={() => { soundFx.playClick(); setShowAddModal(); }}><Plus size={16} aria-hidden="true" />Connect a cluster</button>
+      {canManage && (
+        <button type="button" className="btn btn-primary" onClick={() => { soundFx.playClick(); setShowAddModal(); }}><Plus size={16} aria-hidden="true" />Connect a cluster</button>
+      )}
     </FleetTable>
   );
 }

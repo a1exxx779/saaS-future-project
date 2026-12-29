@@ -171,6 +171,13 @@ describe('App', () => {
       expect(event.defaultPrevented).toBe(role === 'admin'); // left to the browser for everybody else
     });
 
+    it('gives an admin the buttons to manage clusters, on their page and in the window of one', async () => {
+      mount('/clusters');
+      expect(await screen.findByRole('button', { name: 'Remove all (3)' })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Open prod-eu' }));
+      expect(await within(await screen.findByRole('dialog')).findByRole('button', { name: 'Disconnect' })).toBeInTheDocument();
+    });
+
     it.each([['/pods', true], ['/settings', false], ['/', true], ['/reports', false]])('has a search on %s: %s', async (path, searchable) => {
       mount(path);
       await screen.findByRole('button', { name: 'Sign Out' });

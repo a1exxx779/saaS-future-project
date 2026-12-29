@@ -156,10 +156,11 @@ function IssueCard({ clusterId, issue, onFix, healing }) {
             <p className="zq-section-note">It is running again for now. ZELQORA calls it healthy once it has run for 5 minutes without a crash.</p>
           )}
         </div>
-        {!silent && <FixButton issue={issue} onFix={onFix} disabled={healing} />}
+        {!silent && onFix && <FixButton issue={issue} onFix={onFix} disabled={healing} />}
       </div>
       <FixPlanNote plan={issue.fix_plan} proposal={issue.runbook_proposal} />
       <RestartImpactNote impact={fix.automatic ? issue.restart_impact : null} />
+      {!silent && !onFix && fix.automatic && <p className="zq-section-note">An operator or an admin can send it.</p>}
 
       {silent ? <CommandBlock label="the command" command={fixCommandFor(issue)} /> : (
       <div className={`zq-diagnosis ${byAi ? 'zq-diagnosis--ai' : ''}`}>
@@ -208,7 +209,7 @@ function PodRow({ pod, issue, onFix, healing }) {
       <td data-label="Memory">{pod.memory_pct == null ? <span className="zq-inc-muted">Not measured</span> : `${pod.memory_pct}% of what it asks for`}</td>
       <td data-label="Restarts">{pod.restart_count ?? 0}</td>
       <td data-label="Look into it">
-        {issue && classifyRemediationAction(issue).automatic
+        {issue && onFix && classifyRemediationAction(issue).automatic
           ? <FixButton issue={issue} onFix={onFix} disabled={healing} small />
           : <CopyButton label={`the command for ${pod.pod_name}`} value={describeCommand(pod)} text="kubectl describe" className="zq-btn-sm" />}
       </td>
@@ -216,6 +217,7 @@ function PodRow({ pod, issue, onFix, healing }) {
   );
 }
 
+/** `handleSelfHeal` is null for somebody who may not send fixes. */
 export function ClusterIssuesTab({
   cluster,
   workloadView,

@@ -16,6 +16,7 @@ import { useNow } from '../hooks/useNow';
 import { isRemediationInFlight, REMEDIATION_UPDATE_EVENT } from '../utils/remediationStatus';
 import { clusterRow } from '../utils/clusterRows';
 import { timeAgo } from '../utils/clusterState';
+import { hasRole } from '../utils/roles';
 import { ClusterDetailBanners } from './cluster-detail/ClusterDetailBanners';
 import { ClusterIssuesTab } from './cluster-detail/ClusterIssuesTab';
 import {
@@ -44,10 +45,12 @@ function reportAge(cluster, lastReport, now) {
 }
 
 /**
+ * Operators send fixes and disconnect the cluster, admins also replace its token; viewers only look.
  * `detailLoaded` says whether `cluster` has its pods, nodes and namespaces yet; `detailError` why they couldn't load.
  *
  * @param {{
  *   cluster: (import('../types/api').ClusterSummary & Partial<import('../types/api').ClusterOverview>) | null | undefined;
+ *   user?: import('../types/api').UserResponse | null;
  *   detailLoaded?: boolean;
  *   detailError?: string;
  *   onReloadDetail?: (() => void) | null;
@@ -57,7 +60,7 @@ function reportAge(cluster, lastReport, now) {
  * }} props
  */
 export default function ClusterDetailModal({
-  cluster, detailLoaded = true, detailError = '', onReloadDetail = null, onClose, onDeleteCluster = null, onNavigateApprovals = null,
+  cluster, user = null, detailLoaded = true, detailError = '', onReloadDetail = null, onClose, onDeleteCluster = null, onNavigateApprovals = null,
 }) {
   const [activeTab, setActiveTab] = useState('issues');
   const [workloadView, setWorkloadView] = useState('failing');
@@ -75,6 +78,8 @@ export default function ClusterDetailModal({
   // Why the last rotation failed (only admins may rotate), shown instead of nothing happening.
   const [rotateError, setRotateError] = useState(null);
   const now = useNow();
+  const canManage = hasRole(user, 'operator');
+  const isAdmin = hasRole(user, 'admin');
 
   const [trackedActionId, setTrackedActionId] = useState(null);
 
@@ -97,7 +102,7 @@ export default function ClusterDetailModal({
   }, [clusterId]);
 
   const fetchTokenInfo = useCallback(async (isCancelled = () => false) => {
-    if (!clusterId) return;
+    if (!clusterId || !isAdmin) return; // the server tells only admins
     const checkCancelled = () => (typeof isCancelled === 'function' ? isCancelled() : false);
     try {
       const res = await apiFetch(`/api/v1/clusters/${encodeURIComponent(clusterId)}/token`);
@@ -113,7 +118,7 @@ export default function ClusterDetailModal({
     } catch (e) {
       console.warn('Failed to fetch token info', e);
     }
-  }, [clusterId]);
+  }, [clusterId, isAdmin]);
 
   useEffect(() => {
     if (!clusterId) return undefined;
@@ -289,7 +294,7 @@ export default function ClusterDetailModal({
           </div>
         </div>
       )}
-      headerActions={(
+      headerActions={canManage && (
         <>
           <button
             type="button"
@@ -369,7 +374,7 @@ export default function ClusterDetailModal({
           setWorkloadView={setWorkloadView}
           workloadSearch={workloadSearch}
           setWorkloadSearch={setWorkloadSearch}
-          handleSelfHeal={handleSelfHeal}
+          handleSelfHeal={canManage ? handleSelfHeal : null}
           healing={healingLoading}
         />
       )}
@@ -381,7 +386,7 @@ export default function ClusterDetailModal({
           cluster={cluster}
           tokenInfo={tokenInfo}
           rotatingToken={rotatingToken}
-          handleRotateToken={handleRotateToken}
+          handleRotateToken={isAdmin ? handleRotateToken : null}
           freshToken={freshToken}
           rotateError={rotateError}
         />

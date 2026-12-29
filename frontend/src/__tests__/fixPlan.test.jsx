@@ -60,7 +60,7 @@ describe('self-heal button follows the backend plan', () => {
     const handleSelfHeal = vi.fn();
     render(<ClusterIssuesTab {...tabProps} handleSelfHeal={handleSelfHeal} cluster={{ cluster_id: 'c1', issues: [issue(plan())] }} />);
     expect(screen.getByRole('note', { name: 'Self-heal plan' })).toHaveTextContent('OOMKilled');
-    expect(screen.getByRole('note', { name: 'Self-heal plan' })).toHaveTextContent('What the button does:');
+    expect(screen.getByRole('note', { name: 'Self-heal plan' })).toHaveTextContent('What the fix does:');
     fireEvent.click(screen.getByRole('button', { name: /Raise the memory limit/i }));
     expect(handleSelfHeal).toHaveBeenCalledWith('api-7b89f5d69-x92kl', 'prod', 'scale_memory');
   });

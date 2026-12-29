@@ -159,7 +159,7 @@ export interface FixPlan {
   /** Action the agent runs, or null when no automatic fix would help. */
   action: string | null;
   automatic: boolean;
-  /** What the button does, or what a person should do when `automatic` is false. */
+  /** What the fix does, or what a person should do when `automatic` is false. */
   fix: string;
   command: string;
   needs_approval: boolean;

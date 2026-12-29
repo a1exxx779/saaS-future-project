@@ -128,7 +128,7 @@ describe('an open cluster', () => {
     ...SUMMARY, nodes: [{ name: 'node-a', status: 'Ready' }], namespaces: [{ namespace: 'shop', pod_count: 9 }], workloads: [],
     issues: [{ ...pod(1), fix_plan: PLAN }], ...over,
   });
-  const show = (summary = SUMMARY) => <OpenCluster summary={summary} onClose={vi.fn()} onDeleteCluster={vi.fn()} onNavigateApprovals={vi.fn()} />;
+  const show = (summary = SUMMARY, role = 'operator') => <OpenCluster user={{ id: 'u1', email: 'a@example.com', role }} summary={summary} onClose={vi.fn()} onDeleteCluster={vi.fn()} onNavigateApprovals={vi.fn()} />;
   const loads = () => asked.filter((url) => url === '/api/v1/clusters/c-1').length;
 
   it('shows its summary at once and its pods, nodes and namespaces when they have loaded', async () => {
@@ -144,6 +144,31 @@ describe('an open cluster', () => {
     expect(screen.getByRole('button', { name: /Namespaces \(1\)/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Nodes \(1\)/ }));
     expect(screen.getByText('node-a')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['admin', ['Diagnose and fix', 'Disconnect', 'Try a restart', 'Replace the token']],
+    ['operator', ['Diagnose and fix', 'Disconnect', 'Try a restart']],
+    ['viewer', []],
+  ])('shows an %s only the buttons that work', async (role, expected) => {
+    server({ '/api/v1/clusters/c-1/': [], '/api/v1/clusters/c-1': detail() });
+    render(show(SUMMARY, role));
+    const found = [];
+    const look = () => ['Diagnose and fix', 'Disconnect', 'Try a restart', 'Replace the token'].forEach((name) => { if (screen.queryByRole('button', { name }) && !found.includes(name)) found.push(name); });
+    await screen.findByText('api-1');
+    look();
+    // A viewer still reads what is wrong and what would fix it, and who can send that.
+    expect(screen.getByRole('note', { name: 'Self-heal plan' })).toHaveTextContent('What the fix does:');
+    expect(screen.queryAllByText('An operator or an admin can send it.')).toHaveLength(role === 'viewer' ? 1 : 0);
+    fireEvent.click(screen.getByRole('button', { name: /All pods/ }));
+    look();
+    expect(screen.queryAllByRole('button', { name: 'kubectl describe: copy the command for api-1' })).toHaveLength(role === 'viewer' ? 1 : 0);
+    fireEvent.click(screen.getByRole('button', { name: 'Agent and token' }));
+    look();
+    expect(found).toEqual(expected);
+    expect(screen.queryAllByText(/Only an admin can replace it\./)).toHaveLength(role === 'admin' ? 0 : 1);
+    // The server refuses the token's details to everybody else, so they aren't asked for.
+    expect(asked.some((url) => url.endsWith('/token'))).toBe(role === 'admin');
   });
 
   it('loads again when a live event changes its summary', async () => {
