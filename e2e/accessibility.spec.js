@@ -440,6 +440,10 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
     const waiting = page.getByRole('region', { name: /^Waiting in Git/ });
     await expect(waiting.getByRole('link', { name: 'See the pull request on github.com' })).toHaveAttribute('href', pull);
     expect(sent).toEqual({ digest: 'shown' });
+    await expect(waiting.getByText(fix.proposed_command)).toBeHidden();
+    await waiting.getByText('What “Run it now too” runs in the cluster').focus();
+    await page.keyboard.press('Enter');
+    await expect(waiting.getByText(fix.proposed_command)).toBeVisible();
     await expectNoViolations(page);
   });
 

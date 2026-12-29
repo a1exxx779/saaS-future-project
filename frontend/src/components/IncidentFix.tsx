@@ -76,7 +76,7 @@ export default function IncidentFix({ incident, canAct, onChanged, triggerToast 
         <div className="zq-inc-fix">
           <FixTitle fix={latest} />
           {latest.reason && <p className="zq-inc-text">{latest.reason}</p>}
-          {latest.proposed_command && <code className="approval-review-code">{latest.proposed_command}</code>}
+          {latest.status !== 'PULL_REQUEST' && latest.proposed_command && <code className="approval-review-code">{latest.proposed_command}</code>}
           {latest.approved_by && (
             <p className="zq-section-note">
               {latest.status === 'REJECTED' ? 'Rejected' : latest.status === 'PULL_REQUEST' ? 'Sent to Git' : 'Approved'} by {latest.approved_by}{latest.approved_at ? `, ${formatTime(latest.approved_at)}` : ''}.

@@ -55,6 +55,9 @@ PULL_REQUEST = "PULL_REQUEST"
 GIT_ACTIONS = frozenset({"scale_memory", "lower_requests", "grow_volume", "rollback"})
 # A fix that ran can go to Git afterwards, so that it stays.
 _RAN = ("COMPLETED", "UNVERIFIED", "REGRESSED")
+# How the result of a fix starts that Git brought to the cluster. The result of one the agent ran starts otherwise.
+_NEW_SIZE = "The volume has its new size"
+_NEW_VERSION = "The app runs another version since the pull request was opened"
 # How long new pods get before a change that arrived counts as working, or as not helping.
 SETTLED_AFTER = timedelta(minutes=2)
 NO_HELP_AFTER = timedelta(minutes=10)
@@ -81,6 +84,13 @@ def can_open(act: RemediationActionDB, cluster: Optional[ClusterDB]) -> bool:
     if action == "rollback" and going_back(act.rollback_change) is None:
         return False  # from an agent that doesn't report which images the versions have (before 1.23.0)
     return action in GIT_ACTIONS and act.status in ("PENDING_APPROVAL", *_RAN)
+
+
+def came_from_git(act: RemediationActionDB) -> bool:
+    """Whether the cluster got this fix from Git: the command it was proposed with then never ran."""
+    if act.status == PULL_REQUEST:
+        return bool(act.dispatched_at)
+    return bool(act.pull_request_url) and (act.verification_details or "").startswith((_NEW_SIZE, _NEW_VERSION))
 
 
 def pull_request_view(act: RemediationActionDB, cluster: Optional[ClusterDB], allowed: bool) -> dict[str, Any]:
@@ -511,7 +521,7 @@ def follow_pull_requests(
             continue
         gone = error_is_gone(db, act)
         volume = normalize_action_name(act.action_type or "") == "grow_volume"
-        what = "The volume has its new size" if volume else "The app runs another version since the pull request was opened"
+        what = _NEW_SIZE if volume else _NEW_VERSION
         if gone and now - seen >= SETTLED_AFTER:
             _end(db, act, "COMPLETED", f"{what}, and the error is gone.", now_iso, ended)
         elif not gone and now - seen >= NO_HELP_AFTER:

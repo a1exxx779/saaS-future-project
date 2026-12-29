@@ -48,7 +48,7 @@ function WaitingFix({ fix, canAct, decisions, now }: { fix: Fix; canAct: boolean
             See the incident: the error, its logs and the diagnosis
           </Link>
         )}
-        {fix.proposed_command && <code className="approval-review-code">{fix.proposed_command}</code>}
+        {!inGit && fix.proposed_command && <code className="approval-review-code">{fix.proposed_command}</code>}
         {inGit ? <FixInGit fix={fix} canAct={canAct} decisions={decisions} describedBy={title} />
           : <FixApproval fix={fix} canAct={canAct} decisions={decisions} describedBy={title} />}
       </article>

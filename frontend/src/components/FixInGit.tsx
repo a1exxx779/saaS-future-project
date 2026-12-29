@@ -35,6 +35,12 @@ export default function FixInGit({ fix, canAct, decisions, describedBy }: FixInG
             : 'Nothing ran in the cluster yet. Once the pull request is merged and Argo CD or Flux applies it, ZELQORA sees the change and checks that the error is gone.'}
       </p>
       <PullRequestLink fix={fix} describedBy={describedBy} />
+      {canAct && !arrived && fix.proposed_command && (
+        <details className="zq-inc-more">
+          <summary aria-describedby={describedBy}>What “Run it now too” runs in the cluster</summary>
+          <code className="approval-review-code">{fix.proposed_command}</code>
+        </details>
+      )}
       {canAct && (
         <div className="zq-inc-actions">
           {!arrived && (

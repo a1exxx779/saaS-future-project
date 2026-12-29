@@ -565,6 +565,33 @@ def test_a_volume_is_followed_by_its_size(cluster):
         assert bool(cluster.fix().dispatched_at) is seen
 
 
+def test_a_command_that_never_ran_isnt_shown_with_the_fix(in_git):
+    """The cluster got the fix from Git: the command it was proposed with, "--limits=memory=<new limit>", did nothing."""
+    command, link = in_git.fix().proposed_command, "Pull request: `https://github.com/acme/fleet/pull/7`"
+    incident = listed(in_git)["incident_id"]
+
+    def shown():
+        [in_incident] = client.get(f"/api/v1/incidents/{incident}").json()["fixes"]
+        assert in_incident["proposed_command"] == listed(in_git)["proposed_command"]
+        report = client.get(f"/api/v1/incidents/{incident}/postmortem").text.split("Verification Evidence")[1]
+        return in_incident["proposed_command"], link in report, "Command: `" in report
+
+    assert "kubectl set resources" in command and shown() == (command, True, False), "it can still be run as well"
+    failing = oom(NEW, deployment_revision="8")
+    in_git.push(failing, revision="8", version="v2")
+    assert (in_git.fix().status, shown()) == ("PULL_REQUEST", (None, True, False))
+    in_git.earlier(timedelta(minutes=11))
+    in_git.push(failing, revision="8", version="v2")
+    assert (in_git.fix().status, shown()) == ("UNVERIFIED", (None, True, False))
+    in_git.change(status="REGRESSED", verification_details="The volume has its new size, and the error is gone. Fixed, but the error came back: web-0.")
+    assert shown() == (None, True, False)
+    # The agent ran it, and it went to Git too.
+    in_git.change(status="COMPLETED", verification_details="[Before/after: OOMKilled -> Running] Memory limit raised.")
+    assert shown() == (command, False, True)
+    in_git.change(status="COMPLETED", verification_details=None)
+    assert shown() == (command, False, True)
+
+
 def test_nobody_waits_for_a_forgotten_pull_request_forever(in_git):
     in_git.earlier(timedelta(days=13))
     in_git.push(oom())

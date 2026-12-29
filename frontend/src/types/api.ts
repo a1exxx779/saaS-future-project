@@ -461,6 +461,7 @@ export interface Fix {
   pod_name: string;
   namespace: string | null;
   status: string;
+  /** What it runs in the cluster; null once the cluster got the fix from Git instead. */
   proposed_command: string | null;
   reason: string | null;
   approved_by: string | null;
