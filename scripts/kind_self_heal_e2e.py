@@ -839,6 +839,10 @@ def main() -> int:
     side_limit = kubectl("get", "deployment/oom-app", "-n", NS, "-o", "jsonpath={.spec.template.spec.containers[?(@.name=='sidecar')].resources.limits.memory}")
     expect(app_limit == "304Mi", f"the container that ran out goes from 48Mi to 304Mi (is {app_limit})")
     expect(side_limit == "16Mi", f"the sidecar's limit is unchanged (is {side_limit})")
+    # Said before anybody approves it, from the limit and the largest node that the agent reports.
+    said = {name: str(outcomes[name].get("proposed_command")) for name in ("oom-app-", "oom-sts-")}
+    expect(said["oom-app-"].endswith(f"deployment/oom-app -n {NS} -c app --limits=memory=304Mi"), f"its command named the new limit (is {said['oom-app-']})")
+    expect("statefulset/oom-sts" in said["oom-sts-"] and said["oom-sts-"].endswith("--limits=memory=304Mi"), f"so did the StatefulSet's (is {said['oom-sts-']})")
 
     web = outcomes["web-"]
     image = kubectl("get", "deployment/web", "-n", NS, "-o", "jsonpath={.spec.template.spec.containers[0].image}")

@@ -131,13 +131,17 @@ def trigger_self_healing_service(
     target_org_id = cluster_obj.org_id if cluster_obj else caller_org
 
     only_reported = resolved_action in REPORTED_ONLY_ACTIONS
-    plan = _reported_plan(cluster_obj, namespace, resolved_pod, resolved_action not in ALWAYS_APPROVED_ACTIONS) if only_reported else None
+    # A memory fix is run on any app; the plan says which limit it sets when the agent reports the one the app has.
+    planned = only_reported or resolved_action == "scale_memory"
+    plan = _reported_plan(cluster_obj, namespace, resolved_pod, resolved_action not in ALWAYS_APPROVED_ACTIONS) if planned else None
     if only_reported and (plan is None or plan["action"] != resolved_action):
         # Never on a guess: only for a problem the agent reports, and only when it says that this can be done.
         raise HTTPException(
             status_code=409,
             detail=plan["fix"] if plan else f"The cluster's last report shows no problem of '{resolved_pod}' in namespace '{namespace}' that this would solve.",
         )
+    if plan and plan["action"] != resolved_action:
+        plan = None
 
     res = execute_self_healing(
         cluster_id=cluster_id,
@@ -147,6 +151,7 @@ def trigger_self_healing_service(
         dry_run=dry_run,
         simulate_error=simulate_error,
         planned_command=plan["command"] if plan else None,
+        target_memory_limit=plan["target_size"] if plan and resolved_action == "scale_memory" else None,
     )
 
     deployments: list[Any] = []

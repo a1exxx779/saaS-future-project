@@ -31,18 +31,25 @@ ERROR_CLASSIFICATIONS = {
 }
 
 
-def compute_scaled_memory_limit(current_memory_mb: Optional[float] = None) -> tuple[Optional[str], Optional[str]]:
-    """New memory limit and request from the current limit: max(current * 1.5, current + 256Mi).
+def reported_mb(value: Any) -> Optional[float]:
+    """An amount of memory in MiB as an agent reported it, or None when it isn't one."""
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value < 1e9 else None
 
-    Returns (None, None) when the current limit is unknown. Guessing a base would send the agent a fixed target
-    that can be lower than the real limit; without a target the agent reads the live limit itself.
+
+def compute_scaled_memory_limit(current_memory_mb: Any = None, largest_node_mb: Any = None) -> Optional[str]:
+    """New memory limit from the current one, as the agent works it out (plan_memory_increase): 50% more, at least 256Mi
+    more, and no more than the largest node can give.
+
+    Returns None when the current limit is unknown, or when it can't be raised. Guessing a base would send the agent a
+    fixed target that can be lower than the real limit; without a target the agent reads the live limit itself.
     """
-    if not current_memory_mb or current_memory_mb <= 0:
-        return None, None
-    base_mb = float(current_memory_mb)
-    new_limit_mb = int(round(max(base_mb * 1.5, base_mb + 256.0)))
-    new_req_mb = max(128, int(round(new_limit_mb * 0.5)))
-    return f"{new_limit_mb}Mi", f"{new_req_mb}Mi"
+    current, most = reported_mb(current_memory_mb), reported_mb(largest_node_mb)
+    if not current:
+        return None
+    new_mb = int(round(max(current * 1.5, current + 256.0)))
+    if most and new_mb > most:
+        new_mb = int(most)
+    return f"{new_mb}Mi" if new_mb > current else None
 
 
 def execute_self_healing(
@@ -54,6 +61,7 @@ def execute_self_healing(
     simulate_error: Optional[str] = None,
     current_memory_mb: Optional[float] = None,
     planned_command: Optional[str] = None,
+    target_memory_limit: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Executes or dry-runs an automated Kubernetes remediation action with structured error trapping."""
 
@@ -69,20 +77,13 @@ def execute_self_healing(
     proposed_command = ""
 
     if action in ["scale_memory", "oom_remediate", "scale_and_restart"]:
-        mem_limit, mem_request = compute_scaled_memory_limit(current_memory_mb)
+        mem_limit = target_memory_limit or compute_scaled_memory_limit(current_memory_mb)
         action_type_upper = "SCALE_MEMORY & ROLLING_RESTART"
-        if mem_limit:
-            proposed_command = (
-                f"kubectl set resources deployment/{deployment_name} -n {namespace} "
-                f"--limits=memory={mem_limit} --requests=memory={mem_request}"
-            )
-            blast_radius = f"Memory limit raised to {mem_limit}; pods are replaced one at a time (rolling update)."
-        else:
-            proposed_command = (
-                f"kubectl set resources deployment/{deployment_name} -n {namespace} "
-                "--limits=memory=<new limit>"
-            )
-            blast_radius = "Memory limit raised by 50%, and by at least 256Mi; pods are replaced one at a time (rolling update)."
+        proposed_command = planned_command or (
+            f"kubectl set resources deployment/{deployment_name} -n {namespace} --limits=memory={mem_limit or '<new limit>'}"
+        )
+        raised = f"to {mem_limit}" if mem_limit else "by 50%, and by at least 256Mi"
+        blast_radius = f"Memory limit raised {raised}; pods are replaced one at a time (rolling update)."
     elif action in ["rollback", "undo", "image_pull_fix"]:
         action_type_upper = "ROLLBACK_STABLE_IMAGE"
         proposed_command = f"kubectl rollout undo deployment/{deployment_name} -n {namespace}"

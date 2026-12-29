@@ -236,7 +236,7 @@ def _settings(fix: _Fix, value_in_git: Any) -> dict[tuple[str, ...], str]:
     else:
         # As the agent does it: from the limit it has now. Without one in Git, from the one the failing pod has.
         now = parse_k8s_memory_mb(value_in_git(_MEMORY_LIMIT)) or fix.runs_now_mb
-        wanted = {_MEMORY_LIMIT: fix.size or compute_scaled_memory_limit(now)[0] or ""}
+        wanted = {_MEMORY_LIMIT: fix.size or compute_scaled_memory_limit(now) or ""}
     if not wanted or not all(_QUANTITY.fullmatch(value) for value in wanted.values()):
         raise CannotChange(
             "It isn't known which value to set: Git sets none. "

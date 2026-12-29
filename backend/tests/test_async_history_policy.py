@@ -262,9 +262,9 @@ def test_step14_snapshots_trends_mttr_purge_and_per_cluster_cache():
 
 def test_step15_policy_approvals_dynamic_memory_and_auto_rollback():
     # 1. Dynamic scale_memory calculation: max(current * 1.5, current + 256Mi)
-    assert compute_scaled_memory_limit(256) == ("512Mi", "256Mi")
-    assert compute_scaled_memory_limit(512) == ("768Mi", "384Mi")
-    assert compute_scaled_memory_limit(1024) == ("1536Mi", "768Mi")
+    assert compute_scaled_memory_limit(256) == "512Mi"
+    assert compute_scaled_memory_limit(512) == "768Mi"
+    assert compute_scaled_memory_limit(1024) == "1536Mi"
 
     cid = "c-step15-pol"
     tok = "zq_step15_token_123456"

@@ -618,8 +618,8 @@ def evaluate_and_queue_remediation(
     `needs_approval` (the fix plan's) keeps a fix ZELQORA proposes waiting for a person, also in "auto" mode. Those in
     ALWAYS_APPROVED_ACTIONS wait also when a person started them.
 
-    `target_size` and `planned_command` (the fix plan's) are the size a volume is made or what a container asks for from now
-    on, and what such a fix or running a job again does, for the approver.
+    `target_size` and `planned_command` (the fix plan's) are the size a volume is made, what a container asks for from now on
+    or its new memory limit, and what such a fix or running a job again does, for the approver.
 
     `owner` is the pod's controller in the telemetry being processed; without it, the one the agent last reported.
 
@@ -753,7 +753,7 @@ def evaluate_and_queue_remediation(
     if throttled:
         return {"queued": False, "status": "THROTTLED", "throttled": True, "reason": throttle_msg}
 
-    target_limit, _ = compute_scaled_memory_limit(current_memory_mb) if canonical_action == "scale_memory" else (None, None)
+    target_limit = (target_size or compute_scaled_memory_limit(current_memory_mb)) if canonical_action == "scale_memory" else None
     if runbook is not None:
         from app.services.runbooks import steps_summary
 
@@ -767,6 +767,7 @@ def evaluate_and_queue_remediation(
             dry_run=True,
             current_memory_mb=current_memory_mb,
             planned_command=planned_command,
+            target_memory_limit=target_limit,
         )
         proposed_cmd = preview.get("proposed_command") or preview.get("executed_command")
         if canonical_action != "rollback":
