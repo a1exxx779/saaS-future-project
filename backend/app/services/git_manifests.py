@@ -23,6 +23,7 @@ from app.services.git_repository import (
     open_repository,
     web_address,
 )
+from app.services.helm_chart import ChartUnreadable, HelmChart, chart_at
 from app.services.kustomize_render import (
     FILE_NAMES,
     WORKLOADS,
@@ -34,7 +35,7 @@ from app.services.kustomize_render import (
     resources_in,
     text_of,
 )
-from app.services.manifest_yaml import MAX_MANIFEST_BYTES, load_document, load_documents
+from app.services.manifest_yaml import MAX_MANIFEST_BYTES, load_documents
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +51,20 @@ class Manifests:
     source: Optional[str] = None  # KUSTOMIZE_RENDERED, HELM_RENDERED or LIVE_GIT_FETCH (plain YAML)
     problem: Optional[str] = None  # why there are no workloads
     unread: list[str] = field(default_factory=list)  # parts that couldn't be followed
+    chart: Optional[HelmChart] = None
+
+    def running_in(self, running: Iterable[tuple[str, str, str, str]]) -> dict[tuple[str, str], dict[str, Any]]:
+        """The workloads as they are called in one cluster, where these run: (kind, namespace, name, image). A chart's have
+        other names and namespaces in each place it is installed."""
+        if self.chart is None:
+            return self.workloads
+        found: dict[tuple[str, str], dict[str, Any]] = {}
+        for namespace, release in self.chart.releases_in(running):
+            out = self.chart.render(release, namespace)
+            self.unread += [problem for problem in out.problems() if problem not in self.unread]
+            for key, workload in _workloads(out.resources(), "helm").items():
+                found.setdefault(key, workload)
+        return found or self.workloads
 
 
 def is_manifest_file_url(repo_url: str) -> bool:
@@ -109,15 +124,18 @@ def kustomize_folder(files: RepositoryFiles, folder: str) -> str:
 
 def _in_repository(files: RepositoryFiles, folder: str, branch: str) -> Manifests:
     folder = kustomize_folder(files, folder)
-    if folder in files.paths:
+    chart = chart_at(files, folder)
+    if chart and not kustomization_file(files, folder):
+        found = _helm(files, *chart)
+        if found.problem:
+            return found
+    elif folder in files.paths:
         found = _plain(files, [folder])
     elif folder not in files.folders:
         return Manifests(problem=f'There is no folder "{folder}" on branch "{branch}".{_folders_to_try(files)}')
     elif kustomization_file(files, folder):
         resources, unread = render(files, folder)
         found = Manifests(_workloads(resources, "kustomize"), "KUSTOMIZE_RENDERED", unread=unread)
-    elif posixpath.join(folder, "Chart.yaml") in files.paths:
-        found = _helm(files, folder)
     else:
         found = _plain(files, files.yaml_in(folder))
     if not found.workloads:
@@ -233,57 +251,12 @@ def _workloads(resources: Iterable[Resource], engine: str) -> dict[tuple[str, st
     return found
 
 
-def _lookup_dotted(data: dict[str, Any], dotted_path: str) -> Any:
-    curr: Any = data
-    for part in dotted_path.split("."):
-        if isinstance(curr, dict) and part in curr:
-            curr = curr[part]
-        else:
-            return None
-    return curr
-
-
-def _render_helm_template_text(raw_text: str, values: dict[str, Any], chart_meta: dict[str, Any]) -> str:
-    """Lightweight Helm template interpolator for {{ .Values.* }} and {{ .Chart.* }} expressions."""
-    pattern = re.compile(r"\{\{-?\s*\.(Values|Chart)\.([a-zA-Z0-9_.]+)(?:\s*\|[^}]*)?\s*-?\}\}")
-
-    def _repl(match: re.Match[str]) -> str:
-        source = values if match.group(1) == "Values" else chart_meta
-        return text_of(_lookup_dotted(source, match.group(2))).replace("\r", "").replace("\n", "").replace("\x00", "")
-
-    return pattern.sub(_repl, raw_text)
-
-
-def _document(files: RepositoryFiles, path: str) -> dict[str, Any]:
+def _helm(files: RepositoryFiles, folder: str, values_file: Optional[str]) -> Manifests:
+    """The workloads of a chart. Their names depend on what each installation is called, see Manifests.running_in."""
     try:
-        return mapping(load_document(files.text(path) or "")) if path in files.paths else {}
-    except (ValueError, yaml.YAMLError):
-        return {}
-
-
-def _helm(files: RepositoryFiles, folder: str) -> Manifests:
-    """The workloads of a chart with its own values.yaml. Only simple templates are followed."""
-    templates = files.yaml_in(posixpath.join(folder, "templates"))
-    files.load([posixpath.join(folder, "Chart.yaml"), posixpath.join(folder, "values.yaml"), *templates])
-    chart, values = (_document(files, posixpath.join(folder, name)) for name in ("Chart.yaml", "values.yaml"))
-    resources: list[Resource] = []
-    unread = []
-    for path in templates:
-        try:
-            resources += resources_in(load_documents(_render_helm_template_text(files.text(path) or "", values, chart)))
-        except (ValueError, yaml.YAMLError):
-            unread.append(f"{path}: only simple Helm templates can be read")
-    workloads = _workloads(resources, "helm")
-    if not workloads:
-        # The usual names in a chart's values.yaml.
-        name = next(filter(None, (text_of(v) for v in (values.get("fullnameOverride"), values.get("nameOverride"), chart.get("name")))), "")
-        image = mapping(values.get("image"))
-        repository, tag = text_of(image.get("repository")), text_of(image.get("tag")) or text_of(chart.get("appVersion"))
-        if name and repository:
-            workloads[(text_of(values.get("namespace")) or "default", name)] = {
-                "kind": "Deployment",
-                "replicas": values.get("replicaCount"),
-                "containers": [("", _comparable_image(f"{repository}:{tag}" if tag else repository))],
-                "render_engine": "helm",
-            }
-    return Manifests(workloads, "HELM_RENDERED", unread=unread)
+        chart = HelmChart(files, folder, values_file)
+        out = chart.render(chart.default_release(), "default")
+        chart.names()  # the repository is closed when they are compared with those in a cluster
+    except ChartUnreadable as exc:
+        return Manifests(problem=str(exc))
+    return Manifests(_workloads(out.resources(), "helm"), "HELM_RENDERED", unread=out.problems(), chart=chart)

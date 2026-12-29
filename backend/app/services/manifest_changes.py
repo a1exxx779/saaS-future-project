@@ -66,6 +66,7 @@ class Target:
 class Change:
     # path: (what the file says now, None for a new file; what it would say)
     files: dict[str, tuple[Optional[str], str]] = field(default_factory=dict)
+    note: str = ""  # what the reviewer should know about the way it is done
 
     def texts(self) -> dict[str, str]:
         return {path: new for path, (_, new) in self.files.items()}
@@ -89,9 +90,13 @@ class Declared:
             at = mapping(at).get(key)
         return text_of(at)
 
+    def only_container(self) -> bool:
+        return len(items(_pod(self.resource.doc).get("containers"))) == 1
+
 
 class ManifestFolder:
-    """The folder of a repository that an organization connected, as far as a change needs it."""
+    """The folder of a repository that an organization connected, as far as a change needs it. A Helm chart is changed in
+    another way: see app.services.chart_changes."""
 
     def __init__(self, files: RepositoryFiles, folder: str):
         self.deadline = time.monotonic() + MAX_SECONDS
@@ -101,14 +106,10 @@ class ManifestFolder:
         if self.folder not in files.paths and self.folder not in files.folders:
             raise CannotChange(f'The repository has no folder "{self.folder}" on this branch.')
         self.kustomize = self.folder in files.folders and kustomization_file(files, self.folder) is not None
-        if not self.kustomize and posixpath.join(self.folder, "Chart.yaml") in files.paths:
-            raise CannotChange("This folder is a Helm chart. ZELQORA can't change one yet: set the new value in the chart's values yourself.")
 
     def find(self, target: Target) -> Declared:
         """The target among what the folder declares. A manifest without a namespace fits any: Argo CD and Flux set it."""
-        # An agent reports them, and they go into a file's name and the text of the pull request.
-        if not _K8S_NAME.fullmatch(target.name) or not _K8S_NAME.fullmatch(target.namespace):
-            raise CannotChange("The name of this app or of its namespace isn't one that Kubernetes accepts.")
+        _check_names(target)
         declared = [r for r in self._declared(self.files) if r.kind == target.kind and r.ids[-1][1] == target.name]
         here = [r for r in declared if r.ids[-1][0] == target.namespace]
         anywhere = [r for r in declared if not mapping(r.doc.get("metadata")).get("namespace")]
@@ -286,6 +287,12 @@ class ManifestFolder:
     def _free_name(self, name: str, what: str) -> str:
         names = (f"{name}-{what}{f'-{n}' if n else ''}.yaml" for n in range(100))
         return next((n for n in names if posixpath.join(self.folder, n) not in self.files.paths), f"{name}-{what}-zelqora.yaml")
+
+
+def _check_names(target: Target) -> None:
+    """An agent reports them, and they go into a file's name and the text of the pull request."""
+    if not _K8S_NAME.fullmatch(target.name) or not _K8S_NAME.fullmatch(target.namespace):
+        raise CannotChange("The name of this app or of its namespace isn't one that Kubernetes accepts.")
 
 
 def _documents(files: RepositoryFiles, path: str) -> list[Any]:

@@ -57,8 +57,9 @@ export default function RepositoryForm({ repoUrl, manifestPath, onConnected, onC
     <form onSubmit={connect} className="zq-inline-form" aria-label="Git repository">
       <p className="zq-section-note">
         A repository on GitHub, GitLab, Bitbucket, Azure DevOps or another Git server on the internet, or a link to one YAML file. The folder
-        can hold a Kustomize overlay, a Helm chart or plain YAML files; leave it empty for the top folder. You can also paste the address of the
-        folder’s page from your browser. ZELQORA only reads the repository, unless you also allow fixes as pull requests.
+        can hold a Kustomize overlay, a Helm chart or plain YAML files; leave it empty for the top folder. For a Helm chart with a values file for
+        this environment, enter that file, such as charts/web/values-prod.yaml. You can also paste the address of the folder’s page from your
+        browser. ZELQORA only reads the repository, unless you also allow fixes as pull requests.
       </p>
       <div className="zq-tiles zq-tiles--fields">
         <label className="zq-field">

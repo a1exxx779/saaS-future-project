@@ -155,7 +155,7 @@ image:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ .Chart.name }}
+  name: {{ .Chart.Name }}
   namespace: billing
 spec:
   replicas: {{ .Values.replicaCount }}

@@ -1,0 +1,482 @@
+{
+ "chart": "apiVersion: v2\nname: web\nversion: 1.2.3+b\nappVersion: 1.10\ndescription: An app\n",
+ "values": "count: 3\nmillion: 1000000\nlarge: 12345678\nsmall: 1.5\nwhole: 2.0\n\"zero\": 0\noctal: 0777\ntext: \"007\"\ntag: 1.10\nyes1: yes\nday: 2024-01-02\ntime: 12:30\ne: 1e5\nnothing:\nname: \"web app\"\nempty: {}\nnone: []\nmap: {b: 1, a: [1, \"x y\", {z: 1}], c: {d: deep}}\nnames: [b, a, c]\nlines: \"a\\nb\"\ntemplate: \"{{ .Release.Name }}-{{ .Values.count }}\"\ndisabled: false\n",
+ "answers": [
+  [
+   "{{ .Values.count }} {{ .Values.million }} {{ .Values.large }} {{ .Values.small }} {{ .Values.whole }} {{ .Values.zero }} {{ .Values.octal }}",
+   "3 1e+06 1.2345678e+07 1.5 2 0 511"
+  ],
+  [
+   "{{ .Values.text }} {{ .Values.tag }} {{ .Values.yes1 }} {{ .Values.day }} {{ .Values.time }} {{ .Values.e }} {{ .Values.disabled }}",
+   "007 1.1 true 2024-01-02 12:30 100000 false"
+  ],
+  [
+   "{{ .Values.nothing }}|{{ .Values.missing }}|{{ .Values.empty }}|{{ .Values.none }}|{{ .Values.map }}|{{ .Values.names }}",
+   "||map[]|[]|map[a:[1 x y map[z:1]] b:1 c:map[d:deep]]|[b a c]"
+  ],
+  [
+   "{{ hasKey .Values \"nothing\" }} {{ hasKey .Values \"disabled\" }}",
+   "false true"
+  ],
+  [
+   "{{ .Values.missing.deeper }}",
+   null
+  ],
+  [
+   "{{ .Values.count.deeper }}",
+   null
+  ],
+  [
+   "{{ .Values.map.c.d }} {{ .Values.map.c.x }}",
+   "deep "
+  ],
+  [
+   "{{ .Chart.Name }} {{ .Chart.Version }} {{ .Chart.AppVersion }} {{ .Chart.name }}|{{ .Chart.Type }}|{{ .Chart.Description }}|{{ .Chart.IsRoot }}",
+   "web 1.2.3+b 1.1 ||An app|true"
+  ],
+  [
+   "{{ .Release.Name }} {{ .Release.Namespace }} {{ .Release.Service }} {{ .Release.IsInstall }} {{ .Release.IsUpgrade }} {{ .Release.Revision }} {{ .Release.Nope }}",
+   "shop prod Helm true false 1 "
+  ],
+  [
+   "{{ .Template.Name }} {{ .Template.BasePath }}",
+   "web/templates/t.yaml web/templates"
+  ],
+  [
+   "{{ .Capabilities.KubeVersion.Major }} {{ .Capabilities.APIVersions.Has \"apps/v1\" }} {{ .Capabilities.APIVersions.Has \"monitoring.coreos.com/v1\" }}",
+   "1 true false"
+  ],
+  [
+   "a {{- 1 -}} b {{ 2 }} c",
+   "a1b 2 c"
+  ],
+  [
+   "a  {{/* a comment }} */}} b {{- /* another */ -}}  c",
+   "a   bc"
+  ],
+  [
+   "{{- \"x\" -}}",
+   "x"
+  ],
+  [
+   "{{ \"a\\\"b\\\\\\t\\u00e9\\x41\" }}{{ `raw \"\\n` }}{{ 'a' }}{{ '\\n' }}{{ '\"' }}",
+   "a\"b\\\téAraw \"\\n971034"
+  ],
+  [
+   "{{ 10 }} {{ 0x10 }} {{ 0b11 }} {{ 0o17 }} {{ 017 }} {{ 1_000 }} {{ 1e3 }} {{ 1.5 }} {{ -5 }} {{ +5 }} {{ .5 }}",
+   "10 16 3 15 15 1000 1000 1.5 -5 5 0.5"
+  ],
+  [
+   "{{ true }} {{ false }} {{ print nil }}",
+   "true false <nil>"
+  ],
+  [
+   "{{ nil }}",
+   null
+  ],
+  [
+   "{{ if .Values.disabled }}a{{ else if .Values.count }}b{{ else }}c{{ end }}",
+   "b"
+  ],
+  [
+   "{{ if .Values.zero }}a{{ else }}b{{ end }}{{ if .Values.empty }}a{{ else }}b{{ end }}{{ if \"\" }}a{{ else }}b{{ end }}{{ if .Values.missing }}a{{ else }}b{{ end }}",
+   "bbbb"
+  ],
+  [
+   "{{ with .Values.map }}{{ .b }}{{ $.Release.Name }}{{ end }}{{ with .Values.empty }}x{{ else }}y{{ end }}{{ with $x := 5 }}{{ $x }}{{ . }}{{ end }}",
+   "1shopy55"
+  ],
+  [
+   "{{ with .Values.empty }}a{{ else with .Values.map }}{{ .b }}{{ else }}c{{ end }}",
+   "1"
+  ],
+  [
+   "{{ range .Values.names }}{{ . }},{{ end }}{{ range $i, $n := .Values.names }}{{ $i }}{{ $n }}{{ end }}{{ range $k, $v := .Values.map }}{{ $k }};{{ end }}",
+   "b,a,c,0b1a2ca;b;c;"
+  ],
+  [
+   "{{ range .Values.none }}a{{ else }}none{{ end }}{{ range .Values.missing }}a{{ else }}missing{{ end }}{{ range $i := 3 }}{{ $i }}{{ end }}",
+   "nonemissing012"
+  ],
+  [
+   "{{ range .Values.count }}a{{ end }}",
+   null
+  ],
+  [
+   "{{ range \"abc\" }}a{{ end }}",
+   null
+  ],
+  [
+   "{{ range $n := .Values.names }}{{ if eq $n \"a\" }}{{ continue }}{{ end }}{{ $n }}{{ if eq $n \"c\" }}{{ break }}{{ end }}{{ end }}",
+   "bc"
+  ],
+  [
+   "{{ range $n := .Values.names }}{{ with \"x\" }}{{ break }}{{ end }}{{ end }}done",
+   "done"
+  ],
+  [
+   "{{ $x := 1 }}{{ if true }}{{ $x = 2 }}{{ $y := 3 }}{{ $x }}{{ $y }}{{ end }}{{ $x }}",
+   "232"
+  ],
+  [
+   "{{ $x := 1 }}{{ if true }}{{ $x := 2 }}{{ $x }}{{ end }}{{ $x }}",
+   "21"
+  ],
+  [
+   "{{ if true }}{{ $y := 3 }}{{ end }}{{ $y }}",
+   null
+  ],
+  [
+   "{{ $last := \"\" }}{{ range $n := .Values.names }}{{ $last = $n }}{{ end }}{{ $last }}",
+   "c"
+  ],
+  [
+   "{{ $m := .Values.map }}{{ $m.c.d }} {{ (index .Values.map.a 2).z }} {{ (dict \"a\" (dict \"b\" 5)).a.b }}",
+   "deep 1 5"
+  ],
+  [
+   "{{ define \"part\" }}[{{ . }}]{{ end }}{{ template \"part\" \"x\" }}{{ include \"part\" 5 | upper }}{{ include \"part\" .Values.names }}",
+   "[x][5][[b a c]]"
+  ],
+  [
+   "{{ define \"a\" }}{{ $.b }}{{ end }}{{ include \"a\" (dict \"b\" 7) }}",
+   "7"
+  ],
+  [
+   "{{ block \"blocky\" 5 }}<{{ . }}>{{ end }}{{ template \"blocky\" 6 }}{{ template \"blocky\" }}",
+   "<5><6><>"
+  ],
+  [
+   "{{ include \"nowhere\" . }}",
+   null
+  ],
+  [
+   "{{ define \"x\" }}1{{ end }}{{ define \"x\" }}2{{ end }}{{ include \"x\" . }}",
+   null
+  ],
+  [
+   "{{ define \"x\" }} {{ end }}{{ define \"x\" }}2{{ end }}{{ include \"x\" . }}",
+   "2"
+  ],
+  [
+   "{{ define \"loop\" }}{{ include \"loop\" . }}{{ end }}{{ include \"loop\" . }}",
+   null
+  ],
+  [
+   "{{ tpl .Values.template . }} {{ tpl \"{{ define \\\"t\\\" }}in{{ end }}{{ include \\\"t\\\" . }}\" . }} {{ tpl \"plain\" . }}",
+   "shop-3 in plain"
+  ],
+  [
+   "{{ and 1 \"\" 2 }}|{{ and 1 2 }}|{{ or 0 \"\" }}|{{ or 0 \"x\" \"y\" }}|{{ not 1 }}|{{ not \"\" }}|{{ and .Values.missing .Values.missing.deeper }}|{{ 1 | and 2 }}|{{ 0 | or \"\" }}",
+   "|2||x|false|true||1|0"
+  ],
+  [
+   "{{ if and .Values.count (eq .Values.name \"web app\") }}both{{ end }}",
+   "both"
+  ],
+  [
+   "{{ nofunction 1 }}",
+   null
+  ],
+  [
+   "{{ .Values.count 5 }}",
+   null
+  ],
+  [
+   "{{ 5 | .Values.count }}",
+   null
+  ],
+  [
+   "{{ (print \"a\" \"b\") | upper | quote }}",
+   "\"AB\""
+  ],
+  [
+   "{{ if }}x{{ end }}",
+   null
+  ],
+  [
+   "{{ if true }}x",
+   null
+  ],
+  [
+   "{{ end }}",
+   null
+  ],
+  [
+   "{{ \"unclosed }}",
+   null
+  ],
+  [
+   "{{ .Values.names | len | printf \"%d-%s\" 5 }}",
+   "5-%!s(int=3)"
+  ],
+  [
+   "{{ print 1 2 \"a\" \"b\" 3 4 }} {{ print .Values.count true nil }} {{ println \"a\" 1 }}|",
+   "1 2ab3 4 3 true <nil> a 1\n|"
+  ],
+  [
+   "{{ printf \"%s %d %v\" .Values.count .Values.count .Values.count }} {{ printf \"%s\" nil }} {{ printf \"%d\" \"x\" }} {{ printf \"%s\" 5 }} {{ printf \"%d\" 5 }} {{ printf \"%s\" true }}",
+   "%!s(float64=3) %!d(float64=3) 3 %!s(<nil>) %!d(string=x) %!s(int=5) 5 %!s(bool=true)"
+  ],
+  [
+   "{{ printf \"%s\" }} {{ printf \"a\" 1 \"b\" }} {{ printf \"%5s|%-5s|%05d|%x|%t|%.1f|%g|%q\" \"a\" \"b\" 42 255 true 2.25 2.5 \"q\" }}",
+   "%!s(MISSING) a%!(EXTRA int=1, string=b)     a|b    |00042|ff|true|2.2|2.5|\"q\""
+  ],
+  [
+   "{{ printf \"%.2f|%8.3f|%-8.1f|%+d|%5d|%-5d|%5t|%%|%.2s\" 3.14159 2.5 2.5 5 42 42 true \"abc\" }}",
+   "3.14|   2.500|2.5     |+5|   42|42   | true|%|ab"
+  ],
+  [
+   "{{ printf \"%v %v %v\" .Values.map .Values.names nil }} {{ printf \"%s\" .Values.names }} {{ printf \"%q\" .Values.names }} {{ printf \"%v\" 1.0 }} {{ printf \"%f\" 1.5 }}",
+   "map[a:[1 x y map[z:1]] b:1 c:map[d:deep]] [b a c] <nil> [b a c] [\"b\" \"a\" \"c\"] 1 1.500000"
+  ],
+  [
+   "{{ quote nil \"\" 1 true 1.5 }} {{ quote .Values.count }} {{ quote .Values.names }} {{ squote \"a\" 1 }} {{ quote \"a\\\"b\\\\\\n\\té\" }}",
+   "\"\" \"1\" \"true\" \"1.5\" \"3\" \"[b a c]\" 'a' '1' \"a\\\"b\\\\\\n\\té\""
+  ],
+  [
+   "{{ .Values.missing | quote }}|{{ .Values.nothing | quote }}|{{ .Values.large | quote }}|{{ .Values.large | int | quote }}|{{ .Values.tag | quote }}",
+   "||\"1.2345678e+07\"|\"12345678\"|\"1.1\""
+  ],
+  [
+   "{{ toString nil }} {{ toString 1.0 }} {{ toString 1000000.0 }} {{ toString 0.0001 }} {{ toString 0.00001 }} {{ toString 123456.789 }} {{ toString 1234567.5 }} {{ toString .Values.names }}",
+   "<nil> 1 1e+06 0.0001 1e-05 123456.789 1.2345675e+06 [b a c]"
+  ],
+  [
+   "{{ int \"3.7\" }} {{ int \"abc\" }} {{ int \"010\" }} {{ int 3.9 }} {{ int -3.9 }} {{ int nil }} {{ int \"\" }} {{ int true }} {{ int \"5.0\" }} {{ int \"0x10\" }} {{ int64 \"5\" }} {{ int .Values.large }}",
+   "0 0 8 3 -3 0 0 1 5 16 5 12345678"
+  ],
+  [
+   "{{ atoi \"12\" }} {{ atoi \"x\" }} {{ atoi \"010\" }} {{ float64 \"1.5\" }} {{ float64 3 }}",
+   "12 0 10 1.5 3"
+  ],
+  [
+   "{{ add 1 2.7 \"3\" }} {{ sub 5 2 }} {{ mul 2 3 4 }} {{ div 7 2 }} {{ div -7 2 }} {{ mod 7 3 }} {{ mod -7 3 }} {{ max 1 5 3 }} {{ min 4 2 }} {{ add1 3 }}",
+   "6 3 24 3 -3 1 -1 5 2 4"
+  ],
+  [
+   "{{ div 1 0 }}",
+   null
+  ],
+  [
+   "{{ ceil 1.2 }} {{ floor 1.8 }} {{ floor -1.2 }} {{ round 1.2345 2 }} {{ round 2.5 0 }} {{ addf 1.5 2 }} {{ divf 1 4 }} {{ mulf 1.5 2 }} {{ subf 3 1.5 }} {{ maxf 1 2.5 }} {{ minf 1 2.5 }}",
+   "2 1 -2 1.23 3 3.5 0.25 3 1.5 2.5 1"
+  ],
+  [
+   "{{ mul .Values.count 1024 }} {{ div (mul .Values.count 75) 100 }}Mi {{ len \"é\" }} {{ len .Values.names }} {{ len .Values.map }}",
+   "3072 2Mi 2 3 3"
+  ],
+  [
+   "{{ len .Values.missing }}",
+   null
+  ],
+  [
+   "{{ until 3 }} {{ until 0 }} {{ until -2 }} {{ untilStep 0 6 2 }} {{ untilStep 6 0 -2 }} {{ seq 3 }} {{ seq 2 5 }} {{ seq 0 2 6 }} {{ seq 3 1 }}",
+   "[0 1 2] [] [0 -1] [0 2 4] [6 4 2] 1 2 3 2 3 4 5 0 2 4 6 3 2 1"
+  ],
+  [
+   "{{ eq .Values.count 3 }}",
+   null
+  ],
+  [
+   "{{ eq (int .Values.count) 3 }} {{ eq .Values.count 3.0 }} {{ eq \"a\" \"b\" \"a\" }} {{ ne 1 2 }} {{ lt 1 2 }} {{ le 2 2 }} {{ gt \"b\" \"a\" }} {{ ge 1.5 2.5 }} {{ eq (add 1 2) 3 }}",
+   "true true true true true true true false true"
+  ],
+  [
+   "{{ eq .Values.missing nil }} {{ eq .Values.missing \"a\" }} {{ eq \"a\" .Values.missing }} {{ ne .Values.missing \"a\" }} {{ eq true .Values.disabled }}",
+   "true false false true false"
+  ],
+  [
+   "{{ eq \"1\" 1 }}",
+   null
+  ],
+  [
+   "{{ lt 1 1.5 }}",
+   null
+  ],
+  [
+   "{{ eq .Values.names .Values.names }}",
+   null
+  ],
+  [
+   "{{ deepEqual .Values.names (list \"b\" \"a\" \"c\") }} {{ deepEqual 1 1.0 }}",
+   "true false"
+  ],
+  [
+   "{{ kindOf (add 1 2) }} {{ kindOf (int 1) }} {{ kindOf 1 }} {{ kindOf 1.5 }} {{ kindOf .Values.map }} {{ kindOf .Values.names }} {{ kindOf nil }} {{ kindOf true }} {{ kindOf \"\" }}",
+   "int64 int int float64 map slice invalid bool string"
+  ],
+  [
+   "{{ kindIs \"map\" .Values.map }} {{ kindIs \"string\" .Values.text }} {{ typeOf \"a\" }} {{ typeOf .Values.names }} {{ typeOf .Values.map }} {{ typeIs \"string\" \"a\" }} {{ typeOf nil }} {{ typeIs \"float64\" .Values.count }}",
+   "true true string []interface {} map[string]interface {} true <nil> true"
+  ],
+  [
+   "{{ default \"d\" 0 }} {{ default \"d\" false }} {{ default \"d\" \"\" }} {{ default \"d\" .Values.missing }} {{ default \"d\" .Values.empty }} {{ default \"d\" \"x\" }} {{ .Values.missing | default \"a\" }} {{ default \"d\" .Values.count }}",
+   "d d d d d x a 3"
+  ],
+  [
+   "{{ coalesce nil \"\" 0 \"z\" }} {{ ternary \"a\" \"b\" true }} {{ ternary \"a\" \"b\" .Values.disabled }} {{ empty .Values.empty }} {{ empty 1 }} {{ all 1 0 }} {{ any 0 1 }} {{ .Values.disabled | ternary \"a\" \"b\" }}",
+   "z a b true false false true b"
+  ],
+  [
+   "{{ ternary \"a\" \"b\" .Values.missing }}",
+   null
+  ],
+  [
+   "{{ required \"set it\" .Values.name }}",
+   "web app"
+  ],
+  [
+   "{{ required \"set it\" .Values.missing }}",
+   null
+  ],
+  [
+   "{{ required \"set it\" \"\" }}",
+   null
+  ],
+  [
+   "{{ required \"set it\" 0 }}",
+   "0"
+  ],
+  [
+   "{{ fail \"no\" }}",
+   null
+  ],
+  [
+   "{{ trim \"  a \" }}|{{ trimAll \"-\" \"--a--\" }}|{{ trimPrefix \"-\" \"--a\" }}|{{ trimSuffix \"-\" \"a--\" }}|{{ upper \"aB\" }}|{{ lower \"aB\" }}|{{ title \"hello big-world it's\" }}|{{ untitle \"Hello World\" }}|{{ nospace \"a b c\" }}",
+   "a|a|-a|a-|AB|ab|Hello Big-World It'S|hello world|abc"
+  ],
+  [
+   "{{ trimSuffix \"-\" 5 }}",
+   null
+  ],
+  [
+   "{{ upper .Values.missing }}",
+   null
+  ],
+  [
+   "{{ trunc 3 \"abcdef\" }} {{ trunc -3 \"abcdef\" }} {{ trunc 10 \"abc\" }} {{ trunc -10 \"abc\" }} {{ trunc 0 \"abc\" }}| {{ substr 0 3 \"abcdef\" }} {{ substr 2 -1 \"abcdef\" }} {{ substr -1 3 \"abcdef\" }} {{ abbrev 5 \"hello world\" }}",
+   "abc def abc abc | abc cdef abc he..."
+  ],
+  [
+   "{{ trunc .Values.count \"abcdef\" }}",
+   null
+  ],
+  [
+   "{{ contains \"a\" \"bab\" }} {{ hasPrefix \"a\" \"ab\" }} {{ hasSuffix \"a\" \"ab\" }} {{ replace \"a\" \"o\" \"banana\" }} {{ repeat 3 \"ab\" }} {{ plural \"one\" \"many\" 1 }} {{ plural \"one\" \"many\" 2 }} {{ cat \"a\" nil 1 \"b\" }}",
+   "true true false bonono ababab one many a 1 b"
+  ],
+  [
+   "{{ indent 2 \"a\\nb\" }}|{{ nindent 2 \"a\\nb\\n\" }}|{{ nindent 0 \"a\" }}",
+   "  a\n  b|\n  a\n  b\n  |\na"
+  ],
+  [
+   "{{ join \",\" (list 1 nil \"a\" true) }} {{ join \"-\" \"abc\" }} {{ join \"-\" nil }} {{ splitList \",\" \"a,b\" }} {{ (split \",\" \"a,b\")._1 }} {{ splitn \",\" 2 \"a,b,c\" }} {{ splitList \"\" \"ab\" }}",
+   "1,a,true abc  [a b] b map[_0:a _1:b,c] [a b]"
+  ],
+  [
+   "{{ list \"b\" \"a\" 3 | sortAlpha }} {{ sortAlpha .Values.names }} {{ b64enc \"aé\" }} {{ b64dec \"YWI=\" }} {{ sha256sum \"a\" }} {{ sha1sum \"a\" }} {{ adler32sum \"a\" }}",
+   "[3 a b] [a b c] YcOp ab ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb 86f7e437faa5a7fce15d1ddcb9eaeaea377667b8 6422626"
+  ],
+  [
+   "{{ base \"/a/b.c\" }} {{ dir \"/a/b\" }} {{ dir \"a\" }} {{ ext \"a.b\" }} {{ clean \"/a/../b/\" }} {{ isAbs \"/a\" }}",
+   "b.c /a . .b /b true"
+  ],
+  [
+   "{{ regexMatch \"^[a-z]+$\" \"abc\" }} {{ regexMatch \"^[a-z]+$\" \"abc\\n\" }} {{ regexMatch \"^http://[][A-Za-z0-9_.:-]+/?$\" \"http://[::1]:3128/\" }} {{ regexMatch \"^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$\" \"a-b\" }} {{ regexMatch \"(?i)ABC\" \"xabcx\" }} {{ regexMatch \"a|b\" \"b\" }}",
+   "true false true true true true"
+  ],
+  [
+   "{{ regexFind \"b+\" \"abbb\" }} {{ regexFindAll \"b\" \"abb\" -1 }} {{ regexFindAll \"b\" \"abb\" 1 }} {{ regexReplaceAll \"a(b)\" \"xaby\" \"${1}z\" }} {{ regexReplaceAll \"a(b)\" \"xaby\" \"$1z\" }} {{ regexReplaceAllLiteral \"a(b)\" \"xaby\" \"${1}\" }} {{ regexSplit \",\" \"a,b,c\" -1 }} {{ regexSplit \",\" \"a,b,c\" 2 }}",
+   "bbb [b b] [b] xbzy xy x${1}y [a b c] [a b,c]"
+  ],
+  [
+   "{{ list 1 \"a\" nil }} {{ first (list 1 2) }} {{ last (list 1 2) }} {{ rest (list 1 2 3) }} {{ initial (list 1 2 3) }} {{ reverse (list 1 2 3) }} {{ first list }} {{ append (list 1) 2 }} {{ prepend (list 1) 0 }} {{ concat (list 1) (list 2) }}",
+   "[1 a <nil>] 1 2 [2 3] [1 2] [3 2 1]  [1 2] [0 1] [1 2]"
+  ],
+  [
+   "{{ has 1 (list 1 2) }} {{ has \"a\" .Values.names }} {{ has 1.0 (list 1) }} {{ has \"a\" nil }} {{ without (list 1 2 3) 2 }} {{ uniq (list 1 1 2) }} {{ compact (list 0 \"\" \"a\" nil) }} {{ slice (list 1 2 3) 1 2 }} {{ slice (list 1 2 3) 1 }} {{ chunk 2 (list 1 2 3) }}",
+   "true true false false [1 3] [1 2] [a] [2] [2 3] [[1 2] [3]]"
+  ],
+  [
+   "{{ $d := dict \"a\" 1 }}{{ $_ := set $d \"b\" 2 }}{{ $d }} {{ unset $d \"a\" }} {{ hasKey $d \"a\" }} {{ get $d \"b\" }}|{{ get $d \"x\" }}|{{ dict \"a\" }}",
+   "map[a:1 b:2] map[b:2] false 2||map[a:]"
+  ],
+  [
+   "{{ pick (dict \"a\" 1 \"b\" 2) \"a\" \"x\" }} {{ omit (dict \"a\" 1 \"b\" 2) \"a\" }} {{ values (dict \"a\" 1) }} {{ pluck \"a\" (dict \"a\" 1) (dict \"a\" 2) (dict \"b\" 1) }} {{ keys .Values.map | sortAlpha }}",
+   "map[a:1] map[b:2] [1] [1 2] [a b c]"
+  ],
+  [
+   "{{ merge (dict \"a\" 1) (dict \"a\" 2 \"b\" 3) }} {{ mergeOverwrite (dict \"a\" 1) (dict \"a\" 2 \"b\" 3) }} {{ merge (dict \"a\" (dict \"x\" \"\")) (dict \"a\" (dict \"x\" 5 \"y\" 1)) }} {{ mergeOverwrite (dict \"a\" 1) (dict \"a\" \"\" \"b\" 0) }} {{ merge (dict \"a\" false) (dict \"a\" true) }}",
+   "map[a:1 b:3] map[a:2 b:3] map[a:map[x:5 y:1]] map[a: b:0] map[a:true]"
+  ],
+  [
+   "{{ mergeOverwrite (dict \"a\" 1) (dict \"a\" nil) }} {{ merge (dict \"a\" 1) (dict \"a\" (dict \"b\" 1)) }} {{ mergeOverwrite (dict \"a\" 1) (dict \"a\" (dict \"b\" 1)) }} {{ merge (dict \"a\" (list 1)) (dict \"a\" (list 2)) }} {{ mergeOverwrite (dict \"a\" (list 1)) (dict \"a\" (list 2 3)) }} {{ merge (dict) nil }}",
+   "map[a:<nil>] map[a:1] map[a:map[b:1]] map[a:[1]] map[a:[2 3]] map[]"
+  ],
+  [
+   "{{ dig \"c\" \"d\" \"dflt\" .Values.map }} {{ dig \"q\" \"dflt\" .Values.map }} {{ dig \"b\" \"dflt\" .Values.map }} {{ index .Values.map \"a\" 1 }} {{ index .Values.names 0 }} {{ index .Values.map \"zz\" }}|{{ kindOf (index .Values.map \"zz\") }}",
+   "deep dflt 1 x y b |invalid"
+  ],
+  [
+   "{{ index .Values.names 9 }}",
+   null
+  ],
+  [
+   "{{ $_ := set .Values.map \"new\" 1 }}{{ .Values.map.new }} {{ $c := deepCopy .Values.map }}{{ $_ := set $c \"only\" 1 }}{{ hasKey .Values.map \"only\" }}",
+   "1 false"
+  ],
+  [
+   "{{ toYaml .Values.map }}",
+   "a:\n- 1\n- x y\n- z: 1\nb: 1\nc:\n  d: deep"
+  ],
+  [
+   "{{ toYaml .Values.names | nindent 2 }}|{{ toYaml .Values.empty }}|{{ toYaml .Values.none }}|{{ toYaml .Values.missing }}|{{ toYaml .Values.lines }}|{{ toYaml 5 }}|{{ toYaml \"a\" }}|{{ toYaml .Values.large }}",
+   "\n  - b\n  - a\n  - c|{}|[]|null||-\n  a\n  b|5|a|12345678"
+  ],
+  [
+   "{{ toYaml (dict \"a\" \"1e5\" \"b\" \"yes\" \"c\" \"y\" \"d\" 1.0 \"e\" \"a: b\" \"f\" \"12:30\" \"g\" \"0777\" \"h\" \"2024-01-02\" \"i\" \"\" \"j\" \"null\" \"k\" 1.5 \"l\" \"x\\ny\" \"m\" \"{{ a }}\" \"n\" \"#x\" \"true\" 1 \"5\" 2) }}",
+   "\"5\": 2\na: \"1e5\"\nb: \"yes\"\nc: \"y\"\nd: 1\ne: 'a: b'\nf: \"12:30\"\ng: \"0777\"\nh: \"2024-01-02\"\ni: \"\"\nj: \"null\"\nk: 1.5\nl: |-\n  x\n  y\nm: '{{ a }}'\n\"n\": '#x'\n\"true\": 1"
+  ],
+  [
+   "{{ toJson .Values.map }} {{ toJson \"<b>\" }} {{ toRawJson \"<b>\" }} {{ toPrettyJson (dict \"a\" \"b\") }} {{ toJson 1.5 }} {{ toJson .Values.million }} {{ toJson nil }}",
+   "{\"a\":[1,\"x y\",{\"z\":1}],\"b\":1,\"c\":{\"d\":\"deep\"}} \"\\u003cb\\u003e\" \"<b>\" {\n  \"a\": \"b\"\n} 1.5 1000000 null"
+  ],
+  [
+   "{{ fromYaml \"a: 1\\nb: [x]\" }} {{ (fromYaml \"a: {b: 5}\").a.b }} {{ fromYamlArray \"[1,2]\" }} {{ fromJson \"{\\\"a\\\":[1,2]}\" }} {{ fromJsonArray \"[1]\" }}",
+   "map[a:1 b:[x]] 5 [1 2] map[a:[1 2]] [1]"
+  ],
+  [
+   "{{ .Files.Get \"conf/a.txt\" }}|{{ .Files.Get \"nope\" }}|{{ (.Files.Glob \"conf/*\").AsConfig }}|{{ range .Files.Lines \"conf/a.txt\" }}<{{ . }}>{{ end }}|{{ range $p, $_ := .Files.Glob \"conf/*\" }}{{ $p }};{{ end }}|{{ if .Files.Glob \"x/*\" }}a{{ else }}b{{ end }}",
+   "hello {{ x }}\n||a.txt: |\n  hello {{ x }}\nb.txt: b|<hello {{ x }}>|conf/a.txt;conf/b.txt;|b"
+  ],
+  [
+   "{{ lookup \"v1\" \"Secret\" \"a\" \"b\" }} {{ (lookup \"v1\" \"Secret\" \"a\" \"b\").data }}|{{ if lookup \"v1\" \"Secret\" \"a\" \"b\" }}a{{ else }}b{{ end }}",
+   "map[] |b"
+  ],
+  [
+   "{{ semverCompare \"^1.2.0\" \"1.3.4\" }} {{ semverCompare \"~1.2\" \"1.3.0\" }} {{ semverCompare \"~1.2.3\" \"1.2.9\" }} {{ semverCompare \">=1.19-0\" \"1.20.0-gke.1\" }} {{ semverCompare \">=1.19\" \"1.20.0-gke.1\" }} {{ semverCompare \"<1.2 || >2\" \"3.0.0\" }}",
+   "true false true true false true"
+  ],
+  [
+   "{{ semverCompare \"1.x\" \"1.9.9\" }} {{ semverCompare \">=1.2, <2\" \"v1.5\" }} {{ semverCompare \"1.2 - 1.4\" \"1.4.9\" }} {{ semverCompare \"*\" \"5.0.0\" }} {{ semverCompare \"^0.2.3\" \"0.3.0\" }} {{ semverCompare \"^0.0.3\" \"0.0.4\" }} {{ semverCompare \"^0.2\" \"0.2.9\" }} {{ semverCompare \"^0\" \"0.9.0\" }}",
+   "true true true true false false true true"
+  ],
+  [
+   "{{ semverCompare \">1\" \"1.5.0\" }} {{ semverCompare \">1.2\" \"1.2.5\" }} {{ semverCompare \">1.2\" \"1.3.0\" }} {{ semverCompare \"<=1.2\" \"1.2.9\" }} {{ semverCompare \"<=1\" \"1.9.0\" }} {{ semverCompare \"!=1.2.3\" \"1.2.3\" }} {{ semverCompare \"!=1.2\" \"1.2.3\" }} {{ semverCompare \"=1.2\" \"1.2.3\" }} {{ semverCompare \"1.2.3\" \"1.2.3\" }}",
+   "false false true true true false false true true"
+  ],
+  [
+   "{{ semverCompare \">=1.21-0 <1.25-0\" \"1.24.3\" }} {{ semverCompare \"~1\" \"1.9.0\" }} {{ semverCompare \"~1.2.x\" \"1.2.5\" }} {{ semverCompare \">=1.2.3-beta.2\" \"1.2.3-beta.10\" }} {{ semverCompare \">=1.2.3-beta.2\" \"1.2.3-alpha\" }} {{ semverCompare \"<1.2.3-0\" \"1.2.3-0\" }}",
+   "true true true true false false"
+  ],
+  [
+   "{{ (semver \"1.2.3-a+b\").Minor }} {{ (semver \"1.2.3-a+b\").Prerelease }} {{ (semver \"v1.2\").Patch }}",
+   "2 a 0"
+  ],
+  [
+   "{{ semverCompare \">=1.2\" \"abc\" }}",
+   null
+  ]
+ ]
+}
