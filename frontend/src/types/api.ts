@@ -40,6 +40,7 @@ export interface UserResponse {
 
 export interface TokenResponse {
   access_token: string;
+  /** Null for this app: the server keeps it in a cookie (api/client.ts). */
   refresh_token?: string | null;
   token_type: string;
   user: UserResponse;

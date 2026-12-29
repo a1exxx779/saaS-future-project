@@ -4,7 +4,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, renderHook } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
-vi.mock('../api/client', () => ({ apiFetch: vi.fn() }));
+vi.mock('../api/client', () => ({ apiFetch: vi.fn(), apiClient: { settleStoredSession: vi.fn() } }));
 vi.mock('../utils/audioFx', () => ({ soundFx: { playClick: vi.fn(), playHealSweep: vi.fn() } }));
 
 import { apiFetch } from '../api/client';
@@ -109,7 +109,7 @@ describe('the SAML callback', () => {
     sessionStorage.setItem(SAML_VERIFIER_KEY, 'v'.repeat(43));
     apiFetch.mockImplementation((url) =>
       url === '/api/v1/auth/saml/exchange'
-        ? jsonRes({ access_token: 'saml-token', refresh_token: 'saml-refresh', user: USER })
+        ? jsonRes({ access_token: 'saml-token', refresh_token: null, user: USER })
         : jsonRes(USER)
     );
     const toast = vi.fn();
@@ -117,7 +117,8 @@ describe('the SAML callback', () => {
     await waitFor(() => expect(result.current.token).toBe('saml-token'));
     const [, opts] = apiFetch.mock.calls.find(([u]) => u === '/api/v1/auth/saml/exchange');
     expect(JSON.parse(opts.body)).toEqual({ code: 'code-1', verifier: 'v'.repeat(43) });
-    expect(localStorage.getItem('zelqora_refresh_token')).toBe('saml-refresh');
+    expect(localStorage.getItem('zelqora_token')).toBe('saml-token');
+    expect(JSON.parse(localStorage.getItem('zelqora_user'))).toEqual(USER);
     expect(sessionStorage.getItem(SAML_VERIFIER_KEY)).toBeNull();
     expect(toast).toHaveBeenCalledWith('Signed in via SSO as dana@acme.test', 'success');
   });

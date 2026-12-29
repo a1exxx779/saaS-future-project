@@ -5,33 +5,35 @@ import { createApiClient, ApiError } from '../api/client';
 const json = (body, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 const authHeader = (call) => new Headers(call[1].headers).get('Authorization');
+const cookieSession = (call) => new Headers(call[1].headers).get('X-Zelqora-Session');
 
 describe('API client: sessions', () => {
   beforeEach(() => localStorage.clear());
 
   it('signs the user out when the refresh is refused, and returns the original 401', async () => {
     localStorage.setItem('zelqora_token', 'expired');
-    localStorage.setItem('zelqora_refresh_token', 'revoked');
+    localStorage.setItem('zelqora_user', '{}');
     const expired = vi.fn();
     window.addEventListener('zelqora:session-expired', expired);
     try {
       const fetchImpl = vi.fn()
         .mockResolvedValueOnce(json({ detail: 'Unauthorized' }, 401))
-        .mockResolvedValueOnce(json({ detail: 'Refresh token revoked' }, 401));
+        .mockResolvedValueOnce(json({ detail: 'Refresh token revoked' }, 401))
+        .mockResolvedValueOnce(json({ ok: true })); // the sign-out, which removes the cookie
       const client = createApiClient({ fetchImpl });
 
       await expect(client.get('/api/v1/clusters')).rejects.toMatchObject({ status: 401, message: 'Unauthorized' });
-      expect(fetchImpl).toHaveBeenCalledTimes(2);
+      const signedOut = ['/api/v1/clusters', '/api/v1/auth/refresh', '/api/v1/auth/logout'];
+      await vi.waitFor(() => expect(fetchImpl.mock.calls.map(([url]) => url)).toEqual(signedOut));
       expect(localStorage.getItem('zelqora_token')).toBeNull();
-      expect(localStorage.getItem('zelqora_refresh_token')).toBeNull();
+      expect(localStorage.getItem('zelqora_user')).toBeNull();
       expect(expired).toHaveBeenCalledTimes(1);
     } finally {
       window.removeEventListener('zelqora:session-expired', expired);
     }
   });
 
-  it('does not try to refresh without a refresh token', async () => {
-    localStorage.setItem('zelqora_token', 'expired');
+  it('does not try to refresh when nobody is signed in', async () => {
     const fetchImpl = vi.fn().mockResolvedValue(json({ detail: 'Unauthorized' }, 401));
     const client = createApiClient({ fetchImpl });
 
@@ -42,7 +44,6 @@ describe('API client: sessions', () => {
 
   it('treats a refresh that fails on the network as no session, without signing out', async () => {
     localStorage.setItem('zelqora_token', 'expired');
-    localStorage.setItem('zelqora_refresh_token', 'still-valid');
     const fetchImpl = vi.fn()
       .mockResolvedValueOnce(json({}, 401))
       .mockRejectedValueOnce(new TypeError('Failed to fetch'));
@@ -50,26 +51,25 @@ describe('API client: sessions', () => {
 
     const res = await client.fetch('/api/v1/clusters');
     expect(res.status).toBe(401);
-    // A network blip is not a revoked session: the refresh token stays for the next try.
-    expect(localStorage.getItem('zelqora_refresh_token')).toBe('still-valid');
+    // A network blip is not a revoked session: it stays for the next try.
+    expect(localStorage.getItem('zelqora_token')).toBe('expired');
   });
 
   it('changes the password and keeps the new session', async () => {
     localStorage.setItem('zelqora_token', 'old');
-    localStorage.setItem('zelqora_refresh_token', 'r-old');
-    const fetchImpl = vi.fn().mockResolvedValue(json({ access_token: 'new', refresh_token: 'r-new', user: {} }));
+    const fetchImpl = vi.fn().mockResolvedValue(json({ access_token: 'new', refresh_token: null, user: {} }));
     const session = await createApiClient({ fetchImpl }).auth.changePassword('Old-1', 'New-1');
     expect(session.access_token).toBe('new');
     expect(authHeader(fetchImpl.mock.calls[0])).toBe('Bearer old');
     expect(JSON.parse(fetchImpl.mock.calls[0][1].body)).toEqual({ current_password: 'Old-1', password: 'New-1' });
-    expect([localStorage.getItem('zelqora_token'), localStorage.getItem('zelqora_refresh_token')]).toEqual(['new', 'r-new']);
+    expect(cookieSession(fetchImpl.mock.calls[0])).toBe('cookie');
+    expect(localStorage.getItem('zelqora_token')).toBe('new');
   });
 
   it('refreshes an expired session before it changes the password, and keeps the session when that is refused', async () => {
     localStorage.setItem('zelqora_token', 'expired');
-    localStorage.setItem('zelqora_refresh_token', 'r1');
     const fetchImpl = vi.fn(async (url, init) => {
-      if (url === '/api/v1/auth/refresh') return json({ access_token: 'fresh', refresh_token: 'r2' });
+      if (url === '/api/v1/auth/refresh') return json({ access_token: 'fresh', refresh_token: null });
       return authHeader([url, init]) === 'Bearer fresh' ? json({ detail: "That isn't your current password." }, 400) : json({}, 401);
     });
     await expect(createApiClient({ fetchImpl }).auth.changePassword('Wrong-1', 'New-1')).rejects.toMatchObject({
@@ -87,13 +87,12 @@ describe('API client: sessions', () => {
     window.addEventListener('zelqora:session-expired', expired);
     try {
       localStorage.setItem('zelqora_token', 'old');
-      localStorage.setItem('zelqora_refresh_token', 'r-old');
       let answerChange;
       const changed = new Promise((resolve) => { answerChange = resolve; });
       const fetchImpl = vi.fn(async (url, init) => {
         if (url === '/api/v1/auth/password/change') {
           await changed;
-          return json({ access_token: 'new', refresh_token: 'r-new', user: {} });
+          return json({ access_token: 'new', refresh_token: null, user: {} });
         }
         if (url === '/api/v1/auth/refresh') return json({ detail: 'revoked' }, 401); // the old session has ended
         return authHeader([url, init]) === 'Bearer new' ? json({ ok: true }) : json({}, 401);
@@ -115,13 +114,12 @@ describe('API client: sessions', () => {
 
   it('shares one refresh between requests that get a 401 at the same time', async () => {
     localStorage.setItem('zelqora_token', 'expired');
-    localStorage.setItem('zelqora_refresh_token', 'r1');
     let releaseRefresh;
     const refreshGate = new Promise((resolve) => { releaseRefresh = resolve; });
     const fetchImpl = vi.fn(async (url, init) => {
       if (url === '/api/v1/auth/refresh') {
         await refreshGate;
-        return json({ access_token: 'fresh', refresh_token: 'r2' });
+        return json({ access_token: 'fresh', refresh_token: null });
       }
       return authHeader([url, init]) === 'Bearer fresh' ? json({ ok: url }) : json({}, 401);
     });
@@ -133,12 +131,11 @@ describe('API client: sessions', () => {
 
     expect(await pending).toEqual([{ ok: '/api/v1/clusters' }, { ok: '/api/v1/alerts' }]);
     expect(fetchImpl.mock.calls.filter(([u]) => u === '/api/v1/auth/refresh')).toHaveLength(1);
-    expect(localStorage.getItem('zelqora_refresh_token')).toBe('r2');
+    expect(localStorage.getItem('zelqora_token')).toBe('fresh');
   });
 
   it('retries only once: a second 401 after a refresh is returned, not refreshed again', async () => {
     localStorage.setItem('zelqora_token', 'expired');
-    localStorage.setItem('zelqora_refresh_token', 'r1');
     const fetchImpl = vi.fn()
       .mockResolvedValueOnce(json({}, 401))
       .mockResolvedValueOnce(json({ access_token: 'fresh' }))
@@ -152,11 +149,10 @@ describe('API client: sessions', () => {
 
   it('never refreshes for the logout call or the public auth endpoints', async () => {
     localStorage.setItem('zelqora_token', 'expired');
-    localStorage.setItem('zelqora_refresh_token', 'r1');
-    const fetchImpl = vi.fn().mockResolvedValue(json({ detail: 'nope' }, 401));
+    const fetchImpl = vi.fn(async () => json({ detail: 'nope' }, 401));
     const client = createApiClient({ fetchImpl });
 
-    await client.auth.logout('r1');
+    await client.auth.logout();
     await expect(client.auth.login('a@example.com', 'pw')).rejects.toBeInstanceOf(ApiError);
     expect(fetchImpl.mock.calls.map(([u]) => u)).toEqual(['/api/v1/auth/logout', '/api/v1/auth/login']);
   });

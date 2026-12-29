@@ -11,7 +11,7 @@ vi.mock('../api/client', () => ({ apiFetch: vi.fn() }));
 import { apiFetch } from '../api/client';
 
 const jsonRes = (body, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body) });
-const SESSION = { access_token: 'access', refresh_token: 'refresh', user: { id: 'u', email: 'ana@acme.test', role: 'admin' } };
+const SESSION = { access_token: 'access', refresh_token: null, user: { id: 'u', email: 'ana@acme.test', role: 'admin' } };
 const PASSWORD = 'Correct-Horse-31!';
 
 /** Answers each path with its response (or list of responses, one per call). Returns the posted bodies per path. */

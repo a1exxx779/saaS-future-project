@@ -46,7 +46,6 @@ const called = (method, url) => fetchImpl.mock.calls.some(([u, i = {}]) => u ===
 
 function signIn() {
   localStorage.setItem('zelqora_token', 'session-token');
-  localStorage.setItem('zelqora_refresh_token', 'refresh-token');
   localStorage.setItem('zelqora_user', JSON.stringify(USER));
 }
 
@@ -167,9 +166,9 @@ describe('App', () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Sign Out' }));
       await waitFor(() => expect(screen.getByText('Logged out successfully.')).toBeInTheDocument());
       const logout = fetchImpl.mock.calls.find(([u]) => u === '/api/v1/auth/logout');
-      expect(JSON.parse(logout[1].body)).toEqual({ refresh_token: 'refresh-token' });
+      expect(logout[1].headers.get('Authorization')).toBe('Bearer session-token');
+      expect(logout[1].headers.get('X-Zelqora-Session')).toBe('cookie'); // the server ends the cookie's session too
       expect(localStorage.getItem('zelqora_token')).toBeNull();
-      expect(localStorage.getItem('zelqora_refresh_token')).toBeNull();
       expect(localStorage.getItem('zelqora_user')).toBeNull();
       expect(signInScreen()).toBeInTheDocument();
       expect(screen.queryByRole('navigation')).toBeNull(); // nothing of the app is left behind the doors
@@ -204,7 +203,7 @@ describe('App', () => {
       fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'Correct-Horse-Battery-9' } });
       fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
     };
-    const SESSION = { access_token: 'new-token', refresh_token: 'new-refresh', user: USER };
+    const SESSION = { access_token: 'new-token', refresh_token: null, user: USER };
 
     it('shows the sign-in screen alone, and asks the server for nothing of the app', () => {
       mount('/audit');
@@ -308,7 +307,7 @@ describe('App', () => {
 
     it('signs in with the code and state, then leaves the callback URL', async () => {
       serve({
-        'POST /api/v1/auth/oidc/callback': () => json({ access_token: 'sso-token', refresh_token: 'sso-refresh', user: USER }),
+        'POST /api/v1/auth/oidc/callback': () => json({ access_token: 'sso-token', refresh_token: null, user: USER }),
       });
       mount('/auth/oidc/callback?code=the-code&state=state-ok');
       expect(await screen.findByText('Signed in via SSO as oncall@example.com')).toBeInTheDocument();
@@ -316,7 +315,7 @@ describe('App', () => {
       const call = fetchImpl.mock.calls.find(([u]) => u === '/api/v1/auth/oidc/callback');
       expect(JSON.parse(call[1].body)).toEqual({ code: 'the-code', state: 'state-ok' });
       expect(localStorage.getItem('zelqora_token')).toBe('sso-token');
-      expect(localStorage.getItem('zelqora_refresh_token')).toBe('sso-refresh');
+      expect(new Headers(call[1].headers).get('X-Zelqora-Session')).toBe('cookie');
     });
 
     it('reports a refused SSO sign-in and stores nothing', async () => {

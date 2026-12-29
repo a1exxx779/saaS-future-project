@@ -1,14 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { apiFetch } from '../api/client';
+import { apiClient, apiFetch } from '../api/client';
 import { SAML_CALLBACK_PATH, takeSamlVerifier } from '../api/samlSignIn';
+import { forgetSession, storedToken, storeSession, USER_KEY } from '../api/storedSession';
 import { soundFx } from '../utils/audioFx';
 import type { TokenResponse, UserResponse } from '../types/api';
 import type { TriggerToast } from './useToast';
 
-const TOKEN_KEY = 'zelqora_token';
-const REFRESH_TOKEN_KEY = 'zelqora_refresh_token';
-const USER_KEY = 'zelqora_user';
 export const OIDC_CALLBACK_PATH = '/auth/oidc/callback';
 export { SAML_CALLBACK_PATH };
 
@@ -33,12 +31,6 @@ function returnsFromSso(pathname: string, search: string, hash: string): boolean
   return pathname === SAML_CALLBACK_PATH && new URLSearchParams(hash.replace(/^#/, '')).has('code');
 }
 
-function clearStoredSession(): void {
-  localStorage.removeItem(TOKEN_KEY);
-  localStorage.removeItem(REFRESH_TOKEN_KEY);
-  localStorage.removeItem(USER_KEY);
-}
-
 export interface Session {
   user: UserResponse | null;
   token: string | null;
@@ -48,7 +40,7 @@ export interface Session {
   signedIn: (user: UserResponse, token: string) => void;
   /** After the API client stored a new session for the same user (a changed password). */
   renewed: (token: string) => void;
-  /** Ends the session on the server, then in this browser. */
+  /** Ends the session: at once in this browser, then on the server. */
   logout: () => Promise<void>;
   /** Ends the session in this browser: the server deleted the account with its organization. */
   organizationDeleted: () => void;
@@ -64,24 +56,26 @@ export function useSession(triggerToast: TriggerToast): Session {
   const location = useLocation();
   const navigate = useNavigate();
   const [user, setUser] = useState<UserResponse | null>(readStoredUser);
-  const [token, setToken] = useState<string | null>(() => localStorage.getItem(TOKEN_KEY));
+  const [token, setToken] = useState<string | null>(storedToken);
   const [arrivedFromSso, setArrivedFromSso] = useState(() => returnsFromSso(location.pathname, location.search, location.hash));
 
   // Stores the session an SSO sign-in (OIDC or SAML) returned and tells the user.
-  const startSsoSession = (accessToken: string, refreshToken: string | null | undefined, ssoUser: UserResponse) => {
-    localStorage.setItem(TOKEN_KEY, accessToken);
-    if (refreshToken) localStorage.setItem(REFRESH_TOKEN_KEY, refreshToken);
-    localStorage.setItem(USER_KEY, JSON.stringify(ssoUser));
+  const startSsoSession = (accessToken: string, ssoUser: UserResponse) => {
+    storeSession(accessToken, ssoUser);
     setUser(ssoUser);
     setToken(accessToken);
     triggerToast(`Signed in via SSO as ${ssoUser.email}`, 'success');
   };
 
   const endLocalSession = useCallback(() => {
-    clearStoredSession();
+    forgetSession();
     setUser(null);
     setToken(null);
     setArrivedFromSso(false);
+  }, []);
+
+  useEffect(() => {
+    void apiClient.settleStoredSession();
   }, []);
 
   // Refresh the user (/auth/me) so role or suspension changes take effect immediately.
@@ -98,6 +92,7 @@ export function useSession(triggerToast: TriggerToast): Session {
             setUser(freshUser);
           }
         } else if (res.status === 401 || res.status === 403) {
+          void apiClient.auth.logout(); // so the cookie of a refused session goes too
           endLocalSession();
         }
       })
@@ -145,7 +140,7 @@ export function useSession(triggerToast: TriggerToast): Session {
         if (!res.ok || !data.access_token || !data.user) {
           throw new Error(data.detail || 'OIDC callback verification failed.');
         }
-        startSsoSession(data.access_token, data.refresh_token, data.user);
+        startSsoSession(data.access_token, data.user);
       } catch (err) {
         setArrivedFromSso(false);
         triggerToast(`OIDC SSO Error: ${err instanceof Error ? err.message : String(err)}`, 'error');
@@ -194,7 +189,7 @@ export function useSession(triggerToast: TriggerToast): Session {
         if (!res.ok || !data.access_token || !data.user) {
           throw new Error(data.detail || 'The sign-in could not be completed.');
         }
-        startSsoSession(data.access_token, data.refresh_token, data.user);
+        startSsoSession(data.access_token, data.user);
       } catch (err) {
         setArrivedFromSso(false);
         triggerToast(`SAML sign-in failed: ${err instanceof Error ? err.message : String(err)}`, 'error');
@@ -219,20 +214,10 @@ export function useSession(triggerToast: TriggerToast): Session {
 
   const logout = useCallback(async () => {
     soundFx.playClick();
-    const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
-    if (localStorage.getItem(TOKEN_KEY) || refreshToken) {
-      try {
-        await apiFetch('/api/v1/auth/logout', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ refresh_token: refreshToken || null }),
-        });
-      } catch {
-        // The server may be unreachable: the browser still forgets the session below.
-      }
-    }
+    const endedOnServer = apiClient.auth.logout();
     endLocalSession();
     triggerToast('Logged out successfully.', 'info');
+    await endedOnServer;
   }, [endLocalSession, triggerToast]);
 
   const organizationDeleted = useCallback(() => {

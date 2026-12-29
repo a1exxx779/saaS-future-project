@@ -40,14 +40,13 @@ describe('createApiClient', () => {
 
   it('refreshes token on 401 and retries once', async () => {
     localStorage.setItem('zelqora_token', 'expired-token');
-    localStorage.setItem('zelqora_refresh_token', 'refresh-123');
 
     const mockFetch = vi
       .fn()
       .mockResolvedValueOnce(new Response(JSON.stringify({ detail: 'Unauthorized' }), { status: 401 }))
       .mockResolvedValueOnce(
         new Response(
-          JSON.stringify({ access_token: 'fresh-token', refresh_token: 'refresh-456' }),
+          JSON.stringify({ access_token: 'fresh-token', refresh_token: null }),
           { status: 200, headers: { 'Content-Type': 'application/json' } }
         )
       )
@@ -64,7 +63,9 @@ describe('createApiClient', () => {
     expect(result).toEqual({ clusters: [] });
     expect(mockFetch).toHaveBeenCalledTimes(3);
     expect(localStorage.getItem('zelqora_token')).toBe('fresh-token');
-    expect(localStorage.getItem('zelqora_refresh_token')).toBe('refresh-456');
+    const [refreshUrl, refresh] = mockFetch.mock.calls[1];
+    expect([refreshUrl, refresh.method, refresh.body]).toEqual(['/api/v1/auth/refresh', 'POST', '{}']); // the cookie holds the token
+    expect(new Headers(refresh.headers).get('X-Zelqora-Session')).toBe('cookie');
 
     const retryHeaders = new Headers(mockFetch.mock.calls[2][1].headers);
     expect(retryHeaders.get('Authorization')).toBe('Bearer fresh-token');

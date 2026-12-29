@@ -1,7 +1,14 @@
 import type { ClusterSummary, UserResponse } from '../types/api';
+import { forgetSession, isSignOutPending, oldRefreshToken, setSignOutPending, storedToken, storeToken } from './storedSession';
 
-const TOKEN_STORAGE_KEY = 'zelqora_token';
-const REFRESH_TOKEN_STORAGE_KEY = 'zelqora_refresh_token';
+const AUTH_PREFIX = '/api/v1/auth/';
+/**
+ * Tells the server that this is the browser app: the refresh token travels in a cookie that scripts can't read, and is
+ * left out of the answer. Without it the server ignores the cookie, so another website can't use it.
+ */
+const SESSION_HEADER = 'X-Zelqora-Session';
+const COOKIE_SESSION = { [SESSION_HEADER]: 'cookie' };
+const SIGN_OUT_TIMEOUT_MS = 10_000;
 const PUBLIC_AUTH_PREFIXES = [
   '/api/v1/auth/login',
   '/api/v1/auth/register',
@@ -33,7 +40,6 @@ type RetryableRequestInit = RequestInit & { _retriedAuth?: boolean };
 
 export interface AuthTokenPayload {
   access_token: string;
-  refresh_token?: string;
   user: UserResponse;
 }
 
@@ -57,51 +63,53 @@ function withRefreshLock<T>(fn: () => Promise<T>): Promise<T> {
   return fn();
 }
 
-function signOutLocally(): void {
-  localStorage.removeItem(TOKEN_STORAGE_KEY);
-  localStorage.removeItem(REFRESH_TOKEN_STORAGE_KEY);
-  window.dispatchEvent(new Event('zelqora:session-expired'));
-}
+const pause = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms); });
 
 export function createApiClient(options: ApiClientOptions = {}) {
   const getFetch = (): typeof fetch => options.fetchImpl || globalThis.fetch.bind(globalThis);
   let refreshPromise: Promise<string | null> | null = null;
+  let signOutPromise: Promise<void> | null = null;
 
   /**
-   * Exchanges the refresh token for a new pair. Refresh tokens are single-use, and every tab shares them through
-   * localStorage: tabs whose access token expired together would each send the same refresh token, and the refused
-   * ones used to sign every tab out (QA-021). So tabs refresh one at a time, and a tab that finds the pair already
-   * replaced by another tab uses that pair. Only a refusal (401, 403) signs out: a rate limit or a server error
-   * leaves the session for the next try.
+   * Gets a new access token; the browser sends the refresh token's cookie, and the answer replaces it. Refresh tokens are
+   * single-use, and every tab shares the cookie: tabs whose access token expired together would each send the same one,
+   * and the refused ones used to sign every tab out (QA-021). So tabs refresh one at a time, and a tab that finds the
+   * access token already replaced by another tab uses that one. Only a refusal (401, 403) signs out: a rate limit or a
+   * server error leaves the session for the next try.
    */
   async function refreshAccessToken(): Promise<string | null> {
     if (refreshPromise) return refreshPromise;
-    const refreshToken = localStorage.getItem(REFRESH_TOKEN_STORAGE_KEY);
-    if (!refreshToken) return null;
+    const expired = storedToken();
+    if (!expired) return null; // signed out
 
     const replacedByAnotherTab = () => {
-      const current = localStorage.getItem(REFRESH_TOKEN_STORAGE_KEY);
-      return current !== null && current !== refreshToken;
+      const current = storedToken();
+      return current !== null && current !== expired;
     };
 
     refreshPromise = withRefreshLock(async () => {
-      if (replacedByAnotherTab()) return localStorage.getItem(TOKEN_STORAGE_KEY);
-      if (localStorage.getItem(REFRESH_TOKEN_STORAGE_KEY) === null) return null; // signed out meanwhile
+      if (replacedByAnotherTab()) return storedToken();
+      if (!storedToken()) return null; // signed out meanwhile
+      const kept = oldRefreshToken(); // from before the cookie: sent once, then the cookie holds its successor
       const r = await getFetch()('/api/v1/auth/refresh', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ refresh_token: refreshToken }),
+        headers: { ...COOKIE_SESSION, 'Content-Type': 'application/json' },
+        body: JSON.stringify(kept ? { refresh_token: kept } : {}),
       });
       if (!r.ok) {
-        // Another tab spent the same token first (without the lock): its new pair is the session now.
-        if (replacedByAnotherTab()) return localStorage.getItem(TOKEN_STORAGE_KEY);
-        if (r.status === 401 || r.status === 403) signOutLocally();
+        // Another tab spent the same token first (without the lock): what it got is the session now.
+        if (replacedByAnotherTab()) return storedToken();
+        if (r.status === 401 || r.status === 403) {
+          // The cookie goes too: a suspended account's would work again once the suspension is lifted.
+          void logout();
+          window.dispatchEvent(new Event('zelqora:session-expired'));
+        }
         return null;
       }
-      const d = (await r.json()) as { access_token?: string; refresh_token?: string };
-      if (d?.access_token) localStorage.setItem(TOKEN_STORAGE_KEY, d.access_token);
-      if (d?.refresh_token) localStorage.setItem(REFRESH_TOKEN_STORAGE_KEY, d.refresh_token);
-      return d?.access_token || null;
+      const d = (await r.json()) as { access_token?: string };
+      if (!d?.access_token || !storedToken()) return null; // no token, or signed out while waiting
+      storeToken(d.access_token);
+      return d.access_token;
     })
       .catch(() => null)
       .finally(() => {
@@ -109,6 +117,53 @@ export function createApiClient(options: ApiClientOptions = {}) {
       });
 
     return refreshPromise;
+  }
+
+  /**
+   * Ends the session on the server, which also removes the cookie. Until the server has answered, the sign-out stays
+   * pending, for the next visit to finish: the cookie would otherwise outlive a sign-out without a connection.
+   */
+  function endServerSession(accessToken: string | null, refreshToken: string | null): Promise<void> {
+    signOutPromise ??= withRefreshLock(async () => {
+      if (!isSignOutPending()) return; // another tab finished it, or somebody signed in since
+      const headers = new Headers({ ...COOKIE_SESSION, 'Content-Type': 'application/json' });
+      if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`);
+      const r = await getFetch()('/api/v1/auth/logout', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(refreshToken ? { refresh_token: refreshToken } : {}),
+        keepalive: true, // also when the tab is closed right after
+        signal: AbortSignal.timeout?.(SIGN_OUT_TIMEOUT_MS),
+      });
+      if (r.ok || r.status === 401) setSignOutPending(false); // 401: the session had already ended
+    })
+      .catch(() => {})
+      .finally(() => {
+        signOutPromise = null;
+      });
+    return signOutPromise;
+  }
+
+  /** Signs out: at once in this browser, then on the server. The promise is about the server and never fails. */
+  function logout(): Promise<void> {
+    const accessToken = storedToken();
+    const refreshToken = oldRefreshToken();
+    forgetSession();
+    if (!accessToken && !refreshToken) return Promise.resolve();
+    setSignOutPending(true);
+    return endServerSession(accessToken, refreshToken);
+  }
+
+  /**
+   * When the app starts: finishes a sign-out the server never confirmed, or moves a refresh token that was stored before
+   * the cookie existed into the cookie.
+   */
+  async function settleStoredSession(): Promise<void> {
+    if (!storedToken()) {
+      if (isSignOutPending()) await endServerSession(null, null);
+    } else if (oldRefreshToken()) {
+      await refreshAccessToken();
+    }
   }
 
   async function apiFetch(input: RequestInfo | URL, init: RetryableRequestInit = {}): Promise<Response> {
@@ -124,20 +179,21 @@ export function createApiClient(options: ApiClientOptions = {}) {
     const isPublicAuth = isPublicAuthPath(url);
     const { _retriedAuth = false, ...fetchInit } = init;
 
-    let sentToken: string | null = null;
-    if (isApi && !isPublicAuth) {
-      const token = localStorage.getItem(TOKEN_STORAGE_KEY);
-      sentToken = token;
-      if (token) {
-        const baseHeaders: HeadersInit =
-          fetchInit.headers ||
-          (typeof input === 'object' && input !== null && 'headers' in input ? input.headers : {});
-        const headers = new Headers(baseHeaders);
-        if (!headers.has('Authorization')) {
-          headers.set('Authorization', `Bearer ${token}`);
-        }
-        fetchInit.headers = headers;
+    // A sign-in waits for a sign-out in progress: its answer removes the cookie, and must not remove the new one.
+    if (isPublicAuth && signOutPromise) await Promise.race([signOutPromise, pause(SIGN_OUT_TIMEOUT_MS)]);
+
+    const sentToken = isApi && !isPublicAuth ? storedToken() : null;
+    const isAuth = url.startsWith(AUTH_PREFIX);
+    if (sentToken || isAuth) {
+      const baseHeaders: HeadersInit =
+        fetchInit.headers ||
+        (typeof input === 'object' && input !== null && 'headers' in input ? input.headers : {});
+      const headers = new Headers(baseHeaders);
+      if (sentToken && !headers.has('Authorization')) {
+        headers.set('Authorization', `Bearer ${sentToken}`);
       }
+      if (isAuth) headers.set(SESSION_HEADER, 'cookie');
+      fetchInit.headers = headers;
     }
 
     const resp = await getFetch()(input, fetchInit);
@@ -146,11 +202,10 @@ export function createApiClient(options: ApiClientOptions = {}) {
       resp.status === 401 &&
       isApi &&
       !isPublicAuth &&
-      !url.startsWith('/api/v1/auth/logout') &&
       !_retriedAuth
     ) {
       // The session's token was sent, and another tab has replaced it since: retry with the new one, no refresh.
-      const stored = localStorage.getItem(TOKEN_STORAGE_KEY);
+      const stored = storedToken();
       const sentSessionToken =
         sentToken !== null && new Headers(fetchInit.headers || {}).get('Authorization') === `Bearer ${sentToken}`;
       const newAccess =
@@ -176,16 +231,14 @@ export function createApiClient(options: ApiClientOptions = {}) {
         const res = await getFetch()('/api/v1/auth/password/change', {
           method: 'POST',
           headers: {
+            ...COOKIE_SESSION,
             'Content-Type': 'application/json',
-            Authorization: `Bearer ${localStorage.getItem(TOKEN_STORAGE_KEY) || ''}`,
+            Authorization: `Bearer ${storedToken() || ''}`,
           },
           body: JSON.stringify({ current_password: currentPassword, password }),
         });
         const data = (await res.json().catch(() => null)) as (AuthTokenPayload & { detail?: unknown }) | null;
-        if (res.ok && data) {
-          localStorage.setItem(TOKEN_STORAGE_KEY, data.access_token);
-          if (data.refresh_token) localStorage.setItem(REFRESH_TOKEN_STORAGE_KEY, data.refresh_token);
-        }
+        if (res.ok && data && storedToken()) storeToken(data.access_token); // unless signed out while waiting
         return { res, data };
       });
     let answer = await send();
@@ -241,6 +294,7 @@ export function createApiClient(options: ApiClientOptions = {}) {
     fetch: apiFetch,
     requestJson,
     refreshAccessToken,
+    settleStoredSession,
     get: <T = unknown>(url: string, init: RequestInit = {}) =>
       requestJson<T>(url, { ...init, method: 'GET' }),
     post: <T = unknown>(url: string, body?: unknown, init: RequestInit = {}) =>
@@ -263,8 +317,7 @@ export function createApiClient(options: ApiClientOptions = {}) {
           '/api/v1/auth/register',
           withJsonBody(payload, { method: 'POST' })
         ),
-      logout: (refreshToken: string | null) =>
-        apiFetch('/api/v1/auth/logout', withJsonBody({ refresh_token: refreshToken }, { method: 'POST' })),
+      logout,
       me: (headers: HeadersInit = {}) =>
         requestJson<UserResponse>('/api/v1/auth/me', { method: 'GET', headers }),
       streamToken: (headers: HeadersInit = {}) =>

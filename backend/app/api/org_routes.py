@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -18,6 +18,7 @@ from app.api.auth import (
 )
 from app.core.rbac import require_role
 from app.core.security import decode_access_token, verify_password
+from app.core.session_cookie import clear_refresh_cookie
 from app.db.database import get_db
 from app.db.models import ClusterDB, OrganizationDB, UserDB
 from app.services import mfa_service
@@ -71,6 +72,7 @@ def get_deletion_terms(
 def delete_own_organization(
     body: OrganizationDeleteRequest,
     request: Request,
+    response: Response,
     auth: HTTPAuthorizationCredentials | None = Depends(security_bearer),
     db: Session = Depends(get_db),
     user: UserDB = Depends(require_role("admin")),
@@ -122,4 +124,5 @@ def delete_own_organization(
     _clear_login_failures(lock_key)
 
     delete_organization(db, org_id)
+    clear_refresh_cookie(response)  # it names the deleted account
     return {"status": "DELETED"}

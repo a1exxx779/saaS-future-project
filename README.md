@@ -119,6 +119,7 @@ The API can send OpenTelemetry traces of its requests and database queries to an
 #### Sign-in security
 - Passwords need at least 12 characters (72 bytes at most, bcrypt's limit). Common, repetitive and email-based passwords are rejected.
 - **Two-factor authentication (TOTP):** users turn it on under **Settings**. Admins can require it for the whole organization and reset a member's MFA on the **Organization** page. With the requirement on, members without MFA must enroll at their next sign-in, and older sessions can't be refreshed. SSO (OIDC) sign-ins rely on the identity provider's MFA.
+- **Staying signed in:** the browser keeps a one-hour access token, and renews it with a refresh token (7 days, `REFRESH_TOKEN_EXPIRE_DAYS`) in a cookie that scripts can't read (`HttpOnly`, `SameSite=Strict`, sent only to the sign-in endpoints). Outside development the cookie is also `Secure`, so ZELQORA needs https: over plain http people are signed out after an hour, except on `localhost` (there too in Safari). Scripts that call the API and don't send `X-Zelqora-Session: cookie` get the refresh token in the JSON answer, and send it to `/api/v1/auth/refresh` in the body.
 - Request bodies are capped at `MAX_REQUEST_BODY_BYTES` (default 6 MiB) inside the backend, chunked uploads included, not only by nginx.
 - Each signed Slack webhook is accepted once. Set `REDIS_URL` so this holds across all workers.
 

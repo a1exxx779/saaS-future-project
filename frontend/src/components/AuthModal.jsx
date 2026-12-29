@@ -3,6 +3,7 @@ import { ShieldCheck, Mail } from 'lucide-react';
 import Modal from './Modal';
 import { apiFetch } from '../api/client';
 import { newSamlChallenge } from '../api/samlSignIn';
+import { storeSession } from '../api/storedSession';
 import MfaEnrollment, { formatApiError } from './MfaEnrollment';
 
 /**
@@ -68,9 +69,7 @@ export default function AuthModal({ onClose = () => {}, onAuthSuccess, onRefused
   }, [errorMsg]);
 
   const completeSession = (data) => {
-    localStorage.setItem('zelqora_token', data.access_token);
-    if (data.refresh_token) localStorage.setItem('zelqora_refresh_token', data.refresh_token);
-    localStorage.setItem('zelqora_user', JSON.stringify(data.user));
+    storeSession(data.access_token, data.user);
     onAuthSuccess(data.user, data.access_token);
     onClose();
   };
