@@ -312,7 +312,7 @@ export const FAQ_DATA: FaqEntry[] = [
     answer:
       'Every failure shows what is wrong and what the button will do before you click. Where no automatic fix would help, the button is disabled and ZELQORA says what to do instead:',
     bulletPoints: [
-      '**Out of memory (OOMKilled):** raises the memory limit of the crashing container by 50%, and by at least 256 MB, then replaces the pods. If that already happened twice in 24 hours, it stops and says so: that usually means a memory leak.',
+      '**Out of memory (OOMKilled):** raises the memory limit of the crashing container by 50%, and by at least 256 MB, but never above what the largest node can give, then replaces the pods. With agent 1.24.0 or newer you see the new limit before you approve it. An app without a memory limit has none to raise, so ZELQORA says what to do instead. If a raise already happened twice in 24 hours, it stops and says so: that usually means a memory leak.',
       '**Image can’t be downloaded (ImagePullBackOff / ErrImagePull):** rolls back to the last version that worked. If the registry refuses the login, or there is no earlier version, it tells you to fix the image or pull secret instead.',
       '**Crash loop after a new version:** when a new version crashes and never ran without errors, rolls back to the last version that worked, skipping others that crashed.',
       '**A new version that never starts working:** the app runs but never becomes ready, a secret, config map or storage claim it needs is missing, or its start command is wrong. If the version never ran without errors, rolls back to the last version that worked. For an app that isn’t ready it always asks first, because the app may only be slow.',

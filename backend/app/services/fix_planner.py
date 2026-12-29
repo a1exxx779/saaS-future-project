@@ -22,6 +22,7 @@ import re
 from typing import Any, Callable, Iterable, Optional
 
 from app.services.restart_impact import assess_restart_impact, find_deployment
+from app.services.self_healing import compute_scaled_memory_limit, reported_mb
 from app.services.version_history import has_worked, kept_versions, new_and_never_worked, pod_version, rollback_change, rollback_target
 from app.services.workload_owner import owner_of
 
@@ -151,7 +152,8 @@ def _plan(kind: str, problem: str, fix: str, command: str, action: Optional[str]
         # The Deployment revision a rollback goes to; None when the agent goes one back by itself.
         "rollback_to": rollback_to["revision"] if rollback_to else None,
         "rollback_change": rollback_to.get("change") if rollback_to else None,
-        # The size a volume is made bigger to ("15Gi"), or what a container asks for from now on ("web:cpu=100m,memory=256Mi").
+        # The size a volume is made bigger to ("15Gi"), what a container asks for from now on ("web:cpu=100m,memory=256Mi"),
+        # or a container's new memory limit ("288Mi"; None when the agent doesn't report the one it has).
         "target_size": target_size,
         # No fix yet, but there may be one in a few minutes: the agent is still measuring what the app uses.
         "measuring": measuring,
@@ -294,12 +296,35 @@ def plan_fix(issue: dict, deployments: Iterable[Any] = ()) -> dict[str, Any]:
     if oom_reported or ((status == "oomkilled" or "137" in reason) and not probe_failed):
         if no_workload:
             return _not_a_deployment(pod, ns, describe, "ran out of memory")
+        # Agents from 1.24 report the limit (0: none) and the most a node can give.
+        limit = reported_mb(issue.get("memory_limit_mb"))
+        set_resources = f"kubectl set resources {target}{f' -c {container}' if container else ''}"
+        if limit == 0:
+            return _plan(
+                OOM_KILLED,
+                f"{c_label.capitalize()} was killed (exit code 137). It has no memory limit, so its node most likely ran out of memory.",
+                f"Give {c_label} a memory request and a limit, so that Kubernetes runs it on a node with enough room. It has no limit "
+                "that ZELQORA could raise.",
+                f"{set_resources} --requests=memory=<what it needs> --limits=memory=<the most it may use>",
+            )
+        problem = f"{c_label.capitalize()} used more memory than its limit and was killed (OOMKilled, exit code 137)."
+        new_limit = compute_scaled_memory_limit(limit, issue.get("largest_node_memory_mb"))
+        if limit and not new_limit:
+            return _plan(
+                OOM_KILLED,
+                problem,
+                f"Its limit is {round(limit)}Mi, as much memory as the largest node can give a pod, so it can't be raised. Find out what "
+                "uses the memory, or add a node with more.",
+                f"kubectl top pod {pod} -n {ns} --containers",
+            )
         return _plan(
             OOM_KILLED,
-            f"{c_label.capitalize()} used more memory than its limit and was killed (OOMKilled, exit code 137).",
-            f"Raise the memory limit of {c_label} by 50%, and by at least 256Mi, then replace the pods one at a time.",
-            f"kubectl set resources {target}{f' -c {container}' if container else ''} --limits=memory=<new limit>",
+            problem,
+            f"Raise the memory limit of {c_label} {f'from {round(limit)}Mi to {new_limit}' if limit else 'by 50%, and by at least 256Mi'}, "
+            "then replace the pods one at a time.",
+            f"{set_resources} --limits=memory={new_limit or '<new limit>'}",
             "scale_memory",
+            target_size=new_limit,
         )
 
     if status in _IMAGE_STATUSES or "pull" in status and "image" in all_text:

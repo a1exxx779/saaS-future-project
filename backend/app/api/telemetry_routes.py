@@ -69,6 +69,7 @@ from app.services.remediation_policy import (
 from app.services.remediation_preview import dry_run_tasks, record_dry_run_result
 from app.services.runbooks import parse_steps, proposal_view, propose_runbook_for_issue
 from app.services.secret_masking import mask_issue, mask_text
+from app.services.self_healing import reported_mb
 from app.services.sessions import session_version
 from app.services.stale_fixes import expire_stale_fixes, expired_event, reported_revisions, target_revision_for
 from app.services.trivy_operator import TrivyOperatorSummary
@@ -756,6 +757,8 @@ def _ingest_telemetry_db_sync(
         for key in _SERVER_DECIDED:
             iss_dict.pop(key, None)
         mask_issue(iss_dict)  # before anything stores, shows or sends it
+        for amount in {"memory_limit_mb", "largest_node_memory_mb"} & iss_dict.keys():
+            iss_dict[amount] = reported_mb(iss_dict[amount])
         iss_dict["restart_failed_at"] = restart_failed_at(failed_restarts, iss_dict, payload.deployments)
         p_name = iss_dict.get("pod_name")
         p_ns = namespace_of(iss_dict.get("namespace"))

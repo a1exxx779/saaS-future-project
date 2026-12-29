@@ -29,7 +29,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
-AGENT_VERSION = "1.23.0"
+AGENT_VERSION = "1.24.0"
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("zelqora-agent")
@@ -1767,6 +1767,7 @@ def collect_cluster_telemetry(cluster_name: str):
     usage_measured = bool(pod_metrics)
 
     nodes_list = nodes_data.get("items", [])
+    largest_node_mb = largest_node_memory_mb(nodes_list)
     pods_list = pods_data.get("items", [])
     scanned_at = time.monotonic()
     remember_usage(pods_list, pod_metrics, scanned_at)
@@ -2052,6 +2053,7 @@ def collect_cluster_telemetry(cluster_name: str):
                 **found,
             })
         if (ns, pod_name) in seen_pods:
+            issues[-1].update(memory_facts(p, issues[-1].get("container_name"), largest_node_mb))
             failing[(ns, pod_name)] = (metadata.get("uid"), issues[-1])
 
         if (ns, pod_name) not in seen_pods and len(workloads) < 50:
@@ -2664,14 +2666,26 @@ def pick_crashing_container(pod_obj: dict | None) -> str | None:
     return ctrs[0].get("name") if ctrs else None
 
 
-def largest_node_memory_mb() -> float | None:
+def largest_node_memory_mb(nodes: list[dict] | None = None) -> float | None:
     """The most memory any node can give pods (status.allocatable), or None when the nodes can't be read."""
-    listing = _kubectl_get(["nodes"])
-    sizes = [
-        parse_k8s_memory_mb(((n.get("status") or {}).get("allocatable") or {}).get("memory"))
-        for n in (listing or {}).get("items") or []
-    ]
-    return max(sizes) if sizes and max(sizes) > 0 else None
+    if nodes is None:
+        nodes = (_kubectl_get(["nodes"]) or {}).get("items")
+    return max((_node_gives(n)[1] for n in nodes or []), default=0.0) or None
+
+
+def memory_facts(pod_obj: dict, container: str | None, largest_node_mb: float | None) -> dict:
+    """What the server needs to say which limit a memory fix would set, in MiB: the limit of the container it would raise
+    (0: it has none), and the most a node can give. Empty when that isn't known, or when the fix would raise another
+    container's limit than that of the reported one."""
+    if not container or pick_crashing_container(pod_obj) != container:
+        return {}
+    spec = pod_obj.get("spec") or {}
+    found = next((c for c in spec.get("containers") or [] if c.get("name") == container), None)
+    limits = [((part or {}).get("resources") or {}).get("limits") or {} for part in (found, spec)]
+    limit = parse_k8s_memory_mb(limits[0].get("memory"))
+    if found is None or (not limit and any(of.get("memory") for of in limits)):
+        return {}  # unreadable, or the limit of the whole pod
+    return {"memory_limit_mb": limit, **({"largest_node_memory_mb": largest_node_mb} if largest_node_mb else {})}
 
 
 def plan_memory_increase(

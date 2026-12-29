@@ -236,6 +236,10 @@ class PodIssue(BaseModel):
     # For a waiting pod that asks for more CPU or memory than any node has (agent 1.21.0+): how much, how much the largest
     # node gives, and what its container used and needs.
     requests: Optional[dict] = None
+    # The memory limit of the container that a memory fix would raise (0: it has none), and the most memory a node can give a
+    # pod, both in MiB (agent 1.24.0+).
+    memory_limit_mb: Optional[float] = None
+    largest_node_memory_mb: Optional[float] = None
     ai_provider: Optional[str] = None
     # What the AI looked up before this diagnosis (app.services.ai_investigation); None when it didn't.
     ai_checks: Optional[list[str]] = None

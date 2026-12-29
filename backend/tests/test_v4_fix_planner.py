@@ -152,9 +152,9 @@ def test_built_in_diagnosis_is_the_plan():
 
 def test_memory_is_never_lowered_to_a_guessed_value():
     # Unknown current limit: no fixed target, so the agent raises the live limit instead of setting 512Mi.
-    assert compute_scaled_memory_limit(None) == (None, None)
-    assert compute_scaled_memory_limit(0) == (None, None)
-    assert compute_scaled_memory_limit(2048) == ("3072Mi", "1536Mi")
+    assert compute_scaled_memory_limit(None) is None
+    assert compute_scaled_memory_limit(0) is None
+    assert compute_scaled_memory_limit(2048) == "3072Mi"
     preview = execute_self_healing("c", POD, "prod", "scale_memory", dry_run=True)
     assert "512Mi" not in preview["proposed_command"]
     assert "<new limit>" in preview["proposed_command"]
