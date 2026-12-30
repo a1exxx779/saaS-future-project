@@ -33,6 +33,7 @@ from app.db.models import (
     OrgInviteDB,
     RemediationActionDB,
     RunbookDB,
+    ScimGroupDB,
     ScimTokenDB,
     UserDB,
     utc_now,
@@ -251,7 +252,8 @@ def tenants():
         export = AuditExportDB(org_id=org_a, name="qa", kind="webhook",
                                url_enc=encrypt_secret("https://siem.example.com/hook"), secret_enc=encrypt_secret("s"))
         scim_token = ScimTokenDB(org_id=org_a, token_hash=uuid.uuid4().hex, token_hint="abcd")
-        db.add_all([inc, dest, cfg, invite, export, scim_token])
+        group = ScimGroupDB(org_id=org_a, name="Platform", name_key="platform")
+        db.add_all([inc, dest, cfg, invite, export, scim_token, group])
         db.commit()
         act = evaluate_and_queue_remediation(db, cluster_id, org_a, "web-1", "shop", "restart", reason="qa",
                                              respect_ai_toggle=False)
@@ -268,6 +270,7 @@ def tenants():
             "member_id": member_a.id,
             "user_id": member_a.id,
             "scim_token_id": scim_token.id,
+            "group_id": group.id,
         }
     return {"org_a": org_a, "org_b": org_b, "admin_a": admin_a, "token_a": token_a, "token_b": token_b,
             "viewer_b": viewer_b, "ids": ids}

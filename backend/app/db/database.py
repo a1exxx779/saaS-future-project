@@ -152,6 +152,9 @@ def init_db():
         if "scim_external_id" not in user_cols:  # migration 026
             with engine.begin() as conn:
                 conn.execute(text("ALTER TABLE users ADD COLUMN scim_external_id VARCHAR"))
+        if "role_from_group" not in user_cols:  # migration 038
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE users ADD COLUMN role_from_group BOOLEAN NOT NULL DEFAULT FALSE"))
         if "session_version" not in user_cols:  # migration 028
             with engine.begin() as conn:
                 conn.execute(text("ALTER TABLE users ADD COLUMN session_version INTEGER NOT NULL DEFAULT 0"))

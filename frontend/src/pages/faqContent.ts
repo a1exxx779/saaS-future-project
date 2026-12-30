@@ -302,12 +302,12 @@ export const FAQ_DATA: FaqEntry[] = [
     id: 'sign-in-options',
     category: 'accounts',
     question: 'Can we use two-factor or single sign-on?',
-    tags: ['mfa', '2fa', 'totp', 'sso', 'saml', 'oidc', 'scim', 'okta', 'entra', 'login', 'provisioning'],
+    tags: ['mfa', '2fa', 'totp', 'sso', 'saml', 'oidc', 'scim', 'okta', 'entra', 'login', 'provisioning', 'groups', 'roles'],
     answer: 'Yes, both:',
     bulletPoints: [
       '**Two-factor:** turn it on under **Settings** with an authenticator app. Admins can require it for everybody who signs in with a password.',
       '**Single sign-on:** admins connect an OpenID Connect or SAML 2.0 identity provider on the **Organization** page.',
-      '**Automatic accounts (SCIM 2.0):** your identity provider can create, update and suspend users. It doesn’t set roles or groups; an admin does that in ZELQORA.',
+      '**Automatic accounts (SCIM 2.0):** your identity provider can create, update and suspend users, and send its groups. An admin chooses in ZELQORA which role each group gives, and members get it when they join and lose it when they leave.',
     ],
   },
   {

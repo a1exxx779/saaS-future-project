@@ -72,7 +72,7 @@ export default function ScimSettingsCard({ notify }: { notify: Notify }) {
   return (
     <PagePanel
       title="Automatic accounts (SCIM)"
-      note="Okta, Microsoft Entra ID or another identity provider can add your users here and suspend them when they leave. Give it the address below and a token. The username it sends must be the email address people sign in with. It doesn’t set groups or roles: turn group provisioning off there."
+      note="Okta, Microsoft Entra ID or another identity provider can add your users here and suspend them when they leave. Give it the address below and a token. The username it sends must be the email address people sign in with. It can send its groups too: you choose under Groups and roles what each one lets its members do."
     >
       {loadError ? <LoadProblem what="the SCIM settings" error={loadError} onRetry={load} /> : !settings && <Placeholder text="Loading the SCIM settings…"><FormShape fields={1} /></Placeholder>}
 
@@ -133,7 +133,7 @@ export default function ScimSettingsCard({ notify }: { notify: Notify }) {
           {settings.tokens.length >= settings.max_tokens && (
             <p className="zq-section-note">At most {settings.max_tokens} tokens: revoke one to create another.</p>
           )}
-          {settings.tokens.length > 0 && <p className="zq-section-note">An identity provider whose token is revoked can no longer add or suspend users.</p>}
+          {settings.tokens.length > 0 && <p className="zq-section-note">An identity provider whose token is revoked can no longer add or suspend users, or change who is in a group. Roles that came from groups stay as they are.</p>}
         </>
       )}
     </PagePanel>

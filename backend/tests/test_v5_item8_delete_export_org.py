@@ -36,6 +36,8 @@ from app.db.models import (
     RemediationActionDB,
     RemediationPolicyDB,
     RunbookDB,
+    ScimGroupDB,
+    ScimGroupMemberDB,
     ScimTokenDB,
     TelemetrySnapshotDB,
     UserDB,
@@ -90,11 +92,14 @@ def _fill(org_id: str, user_id: str) -> str:
                 PendingSignupDB(id=f"s-{mark}", email=f"new-{mark}@x.io", hashed_password=SECRET, invite_id=f"v-{mark}", token_hash=f"{SECRET}-{mark}", expires_at=later),
                 GitRepositoryDB(id=f"g-{mark}", org_id=org_id, url="https://github.com/acme/fleet", token_enc=SECRET),
                 ScimTokenDB(id=f"sc-{mark}", org_id=org_id, token_hash=f"{SECRET}-{mark}", token_hint="1234"),
+                ScimGroupDB(id=f"sg-{mark}", org_id=org_id, name="Platform", name_key="platform", role="operator"),
                 IntegrationConfigDB(id=f"n-{mark}", org_id=org_id, provider="slack", name="in", token_hash=f"{SECRET}-{mark}"),
                 AuditExportDB(id=f"x-{mark}", org_id=org_id, name="siem", kind="webhook", url_enc=SECRET, secret_enc=SECRET),
                 AuditChainCheckpointDB(org_id=org_id, anchor_json="{}"),
             ]
         )
+        db.flush()
+        db.add(ScimGroupMemberDB(group_id=f"sg-{mark}", user_id=user_id, org_id=org_id))
         db.commit()
     return mark
 
