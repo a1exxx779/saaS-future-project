@@ -58,7 +58,7 @@ INVITE_EMAILED = "emailed=true"  # in the audit entry of an emailed invite, whic
 INVITE_ACTIONS = ("ORG_INVITE_CREATE", "NEW_ORG_INVITE_CREATE")
 # Into the sender's organization, or to start a new one (app.services.new_organizations).
 Invite = Union[OrgInviteDB, NewOrgInviteDB]
-# The one-click demo admin (AuthModal.jsx): its address has no mailbox, and only development offers it.
+# The one-click demo admin (AuthModal.tsx): its address has no mailbox, and only development offers it.
 DEMO_ADMIN_EMAIL = "admin@zelqora.io"
 
 _INVITE_ONLY = "Accounts here are by invitation only. Ask an admin of your organization to invite you."

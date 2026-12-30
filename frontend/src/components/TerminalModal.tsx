@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { apiFetch } from '../api/client';
 import { X, Copy, Check, Trash2 } from 'lucide-react';
 import { Terminal } from '@xterm/xterm';
+import type { IDisposable } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 import { soundFx } from '../utils/audioFx';
@@ -9,22 +10,25 @@ import { copyText } from '../utils/clipboard';
 import { paletteColor, paletteRgba } from '../utils/palette';
 import Modal from './Modal';
 import StateBadge from './StateBadge';
+import type { ClusterHealth } from '../utils/clusterHealth';
 import '../styles/dialogs.css';
 
-const CONNECTION = {
+type WsStatus = 'connected' | 'connecting' | 'disconnected';
+
+const CONNECTION: Record<WsStatus, [ClusterHealth, string]> = {
   connected: ['healthy', 'Connected'],
   connecting: ['offline', 'Connecting…'],
   disconnected: ['critical', 'Disconnected'],
 };
 
-export default function TerminalModal({ onClose }) {
-  const [wsStatus, setWsStatus] = useState('connecting'); // 'connected', 'connecting', 'disconnected'
+export default function TerminalModal({ onClose }: { onClose: () => void }) {
+  const [wsStatus, setWsStatus] = useState<WsStatus>('connecting');
   const [copied, setCopied] = useState('');
 
-  const wsRef = useRef(null);
-  const xtermContainerRef = useRef(null);
-  const xtermInstanceRef = useRef(null);
-  const fitAddonRef = useRef(null);
+  const wsRef = useRef<WebSocket | null>(null);
+  const xtermContainerRef = useRef<HTMLDivElement>(null);
+  const xtermInstanceRef = useRef<Terminal | null>(null);
+  const fitAddonRef = useRef<FitAddon | null>(null);
 
   // Initialize the xterm.js fleet console (simulated shell over snapshots, not a PTY)
   useEffect(() => {
@@ -111,13 +115,13 @@ export default function TerminalModal({ onClose }) {
     };
 
     let reconnectAttempts = 0;
-    let reconnectTimer = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
     let isDisposed = false;
-    let dataDisposable = null;
+    let dataDisposable: IDisposable | null = null;
 
     setWsStatus('connecting');
 
-    const connectSocket = (targetUrl, isFallback = false, fallbackUrl = null) => {
+    const connectSocket = (targetUrl: string, isFallback = false, fallbackUrl: string | null = null) => {
       if (isDisposed) return;
       try {
         const ws = new WebSocket(targetUrl);
@@ -131,10 +135,10 @@ export default function TerminalModal({ onClose }) {
           term.focus();
         };
 
-        ws.onmessage = (event) => {
+        ws.onmessage = (event: MessageEvent<string>) => {
           if (isDisposed) return;
           try {
-            const msg = JSON.parse(event.data);
+            const msg: { type?: string; data?: string; text?: string } = JSON.parse(event.data);
             if (msg.type === 'ping') {
               if (ws.readyState === WebSocket.OPEN) {
                 ws.send(JSON.stringify({ type: 'pong' }));
@@ -215,7 +219,7 @@ export default function TerminalModal({ onClose }) {
     };
   }, []);
 
-  const handleQuickCommand = (cmd) => {
+  const handleQuickCommand = (cmd: string) => {
     soundFx.playClick();
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
       wsRef.current.send(cmd + '\r');

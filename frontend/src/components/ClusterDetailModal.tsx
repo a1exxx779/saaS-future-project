@@ -10,27 +10,35 @@ import {
   Server,
   Trash2,
 } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import Modal from './Modal';
 import StateBadge from './StateBadge';
 import { useNow } from '../hooks/useNow';
 import { isRemediationInFlight, REMEDIATION_UPDATE_EVENT } from '../utils/remediationStatus';
 import { clusterRow } from '../utils/clusterRows';
+import { messageOf } from '../utils/incidents';
 import { timeAgo } from '../utils/clusterState';
 import { hasRole } from '../utils/roles';
 import { ClusterDetailBanners } from './cluster-detail/ClusterDetailBanners';
 import { ClusterIssuesTab } from './cluster-detail/ClusterIssuesTab';
+import type { SendFix, WorkloadView } from './cluster-detail/ClusterIssuesTab';
 import {
   ClusterEventsTab,
   ClusterNamespacesTab,
   ClusterNodesTab,
   ClusterSecurityTab,
 } from './cluster-detail/ClusterDetailTabs';
+import type {
+  AiScanResult, ClusterEvent, ClusterTokenInfo, HealingResult, OpenedCluster, RemediationAction, UserResponse,
+} from '../types/api';
 import '../styles/dialogs.css';
 
 // 3 s apart: 5 minutes, longer than the agent needs to verify a fix and report back.
 const TRACK_FIX_MAX_POLLS = 100;
 
-const TABS = [
+type ClusterTab = 'issues' | 'events' | 'nodes' | 'namespaces' | 'security';
+
+const TABS: { id: ClusterTab; label: string; Icon: LucideIcon }[] = [
   { id: 'issues', label: 'Pods', Icon: Box },
   { id: 'events', label: 'History', Icon: Clock },
   { id: 'nodes', label: 'Nodes', Icon: Server },
@@ -39,60 +47,58 @@ const TABS = [
 ];
 
 /** When what is shown was reported. */
-function reportAge(cluster, lastReport, now) {
+function reportAge(cluster: OpenedCluster, lastReport: number | null, now: number): string {
   if (cluster.is_mock) return 'Demo data';
   return lastReport === null ? 'No report yet' : `Last report ${timeAgo(lastReport, now)}`;
 }
 
-/**
- * Operators send fixes and disconnect the cluster, admins also replace its token; viewers only look.
- * `detailLoaded` says whether `cluster` has its pods, nodes and namespaces yet; `detailError` why they couldn't load.
- *
- * @param {{
- *   cluster: (import('../types/api').ClusterSummary & Partial<import('../types/api').ClusterOverview>) | null | undefined;
- *   user?: import('../types/api').UserResponse | null;
- *   detailLoaded?: boolean;
- *   detailError?: string;
- *   onReloadDetail?: (() => void) | null;
- *   onClose: () => void;
- *   onDeleteCluster?: ((clusterId: string) => void) | null;
- *   onNavigateApprovals?: (() => void) | null;
- * }} props
- */
+export interface ClusterDetailModalProps {
+  cluster: OpenedCluster | null | undefined;
+  user?: UserResponse | null;
+  /** Whether `cluster` has its pods, nodes and namespaces yet. */
+  detailLoaded?: boolean;
+  /** Why they couldn't load. */
+  detailError?: string;
+  onReloadDetail?: () => void;
+  onClose: () => void;
+  onDeleteCluster?: (clusterId: string) => void;
+  onNavigateApprovals?: () => void;
+}
+
+/** Operators send fixes and disconnect the cluster, admins also replace its token; viewers only look. */
 export default function ClusterDetailModal({
-  cluster, user = null, detailLoaded = true, detailError = '', onReloadDetail = null, onClose, onDeleteCluster = null, onNavigateApprovals = null,
-}) {
-  const [activeTab, setActiveTab] = useState('issues');
-  const [workloadView, setWorkloadView] = useState('failing');
+  cluster, user = null, detailLoaded = true, detailError = '', onReloadDetail, onClose, onDeleteCluster, onNavigateApprovals,
+}: ClusterDetailModalProps) {
+  const [activeTab, setActiveTab] = useState<ClusterTab>('issues');
+  const [workloadView, setWorkloadView] = useState<WorkloadView>('failing');
   const [workloadSearch, setWorkloadSearch] = useState('');
-  const [healingResult, setHealingResult] = useState(null);
+  const [healingResult, setHealingResult] = useState<HealingResult | null>(null);
   const [healingLoading, setHealingLoading] = useState(false);
   const [aiScanLoading, setAiScanLoading] = useState(false);
-  const [aiScanResult, setAiScanResult] = useState(null);
-  const [remediationHistory, setRemediationHistory] = useState([]);
-  const [events, setEvents] = useState(null);
+  const [aiScanResult, setAiScanResult] = useState<AiScanResult | null>(null);
+  const [remediationHistory, setRemediationHistory] = useState<RemediationAction[]>([]);
+  const [events, setEvents] = useState<ClusterEvent[] | null>(null);
   const [eventsFailed, setEventsFailed] = useState(false);
-  const [tokenInfo, setTokenInfo] = useState(null);
+  const [tokenInfo, setTokenInfo] = useState<ClusterTokenInfo | null>(null);
   const [rotatingToken, setRotatingToken] = useState(false);
-  const [freshToken, setFreshToken] = useState(null);
+  const [freshToken, setFreshToken] = useState<string | null>(null);
   // Why the last rotation failed (only admins may rotate), shown instead of nothing happening.
-  const [rotateError, setRotateError] = useState(null);
+  const [rotateError, setRotateError] = useState<string | null>(null);
   const now = useNow();
   const canManage = hasRole(user, 'operator');
   const isAdmin = hasRole(user, 'admin');
 
-  const [trackedActionId, setTrackedActionId] = useState(null);
+  const [trackedActionId, setTrackedActionId] = useState<string | null>(null);
 
-  const clusterId = cluster?.cluster_id || cluster?.id;
+  const clusterId = cluster?.cluster_id || cluster?.id || '';
 
-  const fetchRemediationStatus = useCallback(async (isCancelled = () => false) => {
+  const fetchRemediationStatus = useCallback(async (isCancelled: () => boolean = () => false) => {
     if (!clusterId) return;
-    const checkCancelled = () => (typeof isCancelled === 'function' ? isCancelled() : false);
     try {
       const res = await apiFetch(`/api/v1/clusters/${encodeURIComponent(clusterId)}/remediation-status`);
       if (res.ok) {
         const data = await res.json();
-        if (!checkCancelled() && data && Array.isArray(data.actions)) {
+        if (!isCancelled() && data && Array.isArray(data.actions)) {
           setRemediationHistory(data.actions);
         }
       }
@@ -101,14 +107,13 @@ export default function ClusterDetailModal({
     }
   }, [clusterId]);
 
-  const fetchTokenInfo = useCallback(async (isCancelled = () => false) => {
+  const fetchTokenInfo = useCallback(async (isCancelled: () => boolean = () => false) => {
     if (!clusterId || !isAdmin) return; // the server tells only admins
-    const checkCancelled = () => (typeof isCancelled === 'function' ? isCancelled() : false);
     try {
       const res = await apiFetch(`/api/v1/clusters/${encodeURIComponent(clusterId)}/token`);
       if (res.ok) {
-        const data = await res.json();
-        if (!checkCancelled()) {
+        const data: ClusterTokenInfo = await res.json();
+        if (!isCancelled()) {
           setTokenInfo(data);
           if (data.agent_token) {
             setFreshToken(data.agent_token);
@@ -156,8 +161,8 @@ export default function ClusterDetailModal({
   // A fix's status changed after the agent's report (it regressed, or another tab's fix finished): show it now.
   useEffect(() => {
     if (!clusterId) return undefined;
-    const onUpdate = (event) => {
-      if (event.detail?.cluster_id === clusterId) fetchRemediationStatus();
+    const onUpdate = (event: Event) => {
+      if ((event as CustomEvent<{ cluster_id?: string } | null>).detail?.cluster_id === clusterId) fetchRemediationStatus();
     };
     window.addEventListener(REMEDIATION_UPDATE_EVENT, onUpdate);
     return () => window.removeEventListener(REMEDIATION_UPDATE_EVENT, onUpdate);
@@ -205,7 +210,7 @@ export default function ClusterDetailModal({
     } catch (e) {
       setAiScanResult({
         status: 'FAILED',
-        message: e.message || 'Failed to execute autonomous AI scan.',
+        message: messageOf(e) || 'Failed to execute autonomous AI scan.',
       });
     } finally {
       setAiScanLoading(false);
@@ -221,9 +226,9 @@ export default function ClusterDetailModal({
     try {
       const res = await apiFetch(`/api/v1/clusters/${encodeURIComponent(clusterId)}/token/rotate`, { method: 'POST' });
       if (res.ok) {
-        const data = await res.json();
+        const data: ClusterTokenInfo = await res.json();
         setTokenInfo(data);
-        setFreshToken(data.agent_token);
+        setFreshToken(data.agent_token ?? null);
       } else if (res.status === 403) {
         setRotateError('Only an admin can replace the agent token. Ask an admin of your organization to replace it.');
       } else {
@@ -238,7 +243,7 @@ export default function ClusterDetailModal({
     }
   };
 
-  const handleSelfHeal = async (podName, namespace, action) => {
+  const handleSelfHeal: SendFix = async (podName, namespace, action) => {
     setHealingLoading(true);
     setHealingResult(null);
     try {
@@ -265,7 +270,7 @@ export default function ClusterDetailModal({
         error_code: 'K8S_ERR_CLUSTER_UNREACHABLE',
         error_category: 'API Connection Dropped',
         error_message: 'Unable to reach the ZELQORA server.',
-        raw_stderr: e.message || 'Network request failed',
+        raw_stderr: messageOf(e) || 'Network request failed',
         blast_radius: 'Nothing was sent to the cluster.',
         message: 'The connection dropped before the fix could be sent. Nothing changed in the cluster.',
       });
@@ -276,7 +281,7 @@ export default function ClusterDetailModal({
 
   const { health, label, lastReport } = clusterRow(cluster);
   const busy = aiScanLoading || healingLoading;
-  const tabCount = { nodes: cluster.total_nodes, namespaces: detailLoaded ? (cluster.namespaces || []).length : null };
+  const tabCount: Partial<Record<ClusterTab, number | null>> = { nodes: cluster.total_nodes, namespaces: detailLoaded ? (cluster.namespaces || []).length : null };
 
   return (
     <Modal

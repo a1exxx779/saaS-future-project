@@ -79,7 +79,7 @@ describe('useUrlRouter', () => {
       </div>
     );
   }
-  // StrictMode, as in main.jsx: effects run twice on mount, which a "first run" guard would not survive.
+  // StrictMode, as in main.tsx: effects run twice on mount, which a "first run" guard would not survive.
   const mount = (entry, props) => render(
     <React.StrictMode><MemoryRouter initialEntries={[entry]}><Harness {...props} /></MemoryRouter></React.StrictMode>
   );

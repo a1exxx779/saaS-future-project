@@ -1,44 +1,53 @@
 import React, { useState, useEffect } from 'react';
+import type { ComponentType, FormEvent, SyntheticEvent } from 'react';
 import { ShieldCheck, Mail } from 'lucide-react';
 import Modal from './Modal';
+import type { ModalProps } from './Modal';
 import { apiFetch } from '../api/client';
 import { newSamlChallenge } from '../api/samlSignIn';
 import { storeSession } from '../api/storedSession';
+import { messageOf } from '../utils/incidents';
 import MfaEnrollment, { formatApiError } from './MfaEnrollment';
+import type { EmailLink } from '../hooks/useEmailLink';
+import type { ApiErrorDetail, SignInAnswer, SsoProviderInfo, TokenResponse, UserResponse } from '../types/api';
 
-/**
- * Sign-in and sign-up, step by step. `emailLink` is the link from an email the app was opened with: it starts at its
- * step. `Frame` is what a step is shown in: a dialog, or the panel on the doors of the sign-in screen (Entrance).
- *
- * @param {{
- *   onClose?: () => void,
- *   onAuthSuccess: (user: any, token: string) => void,
- *   onRefused?: () => void,
- *   emailLink?: import('../hooks/useEmailLink').EmailLink | null,
- *   frame?: import('react').ComponentType<{ title?: import('react').ReactNode, children?: import('react').ReactNode }>,
- * }} props
- */
-export default function AuthModal({ onClose = () => {}, onAuthSuccess, onRefused, emailLink = null, frame: Frame = Modal }) {
-  const invited = emailLink?.kind === 'invite';
-  const [isLogin, setIsLogin] = useState(!invited);
-  const [email, setEmail] = useState(invited ? emailLink.email : '');
+type ResetStep = 'ask' | 'sent' | 'choose' | null;
+
+/** What the server answers: `T`, or a `detail` that says why not. */
+type Answer<T> = Partial<T> & { detail?: ApiErrorDetail };
+
+export interface AuthModalProps {
+  onClose?: () => void;
+  onAuthSuccess: (user: UserResponse, token: string) => void;
+  onRefused?: () => void;
+  /** The link from an email the app was opened with: it starts at its step. */
+  emailLink?: EmailLink | null;
+  /** What a step is shown in: a dialog, or the panel on the doors of the sign-in screen (Entrance). */
+  frame?: ComponentType<Pick<ModalProps, 'title' | 'children' | 'onClose' | 'maxWidth'>>;
+}
+
+/** Sign-in and sign-up, step by step. */
+export default function AuthModal({ onClose = () => {}, onAuthSuccess, onRefused, emailLink = null, frame: Frame = Modal }: AuthModalProps) {
+  const invite = emailLink?.kind === 'invite' ? emailLink : null;
+  const [isLogin, setIsLogin] = useState(!invite);
+  const [email, setEmail] = useState(invite?.email || '');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
-  const [inviteToken, setInviteToken] = useState(invited ? emailLink.token : '');
+  const [inviteToken, setInviteToken] = useState(invite?.token || '');
   // Signing up with a password: 'check-email' after the form, 'confirm' after the link in the email.
-  const [signUpStep, setSignUpStep] = useState(emailLink?.kind === 'confirm' ? 'confirm' : null);
+  const [signUpStep, setSignUpStep] = useState<'check-email' | 'confirm' | null>(emailLink?.kind === 'confirm' ? 'confirm' : null);
   const [resent, setResent] = useState(false);
   // A forgotten password: 'ask' for the link, 'sent', then 'choose' a new one after the link in the email.
-  const [resetStep, setResetStep] = useState(emailLink?.kind === 'reset' ? 'choose' : null);
+  const [resetStep, setResetStep] = useState<ResetStep>(emailLink?.kind === 'reset' ? 'choose' : null);
   const [passwordChanged, setPasswordChanged] = useState(false);
   const [ssoOrgId, setSsoOrgId] = useState(() => localStorage.getItem('zelqora_oidc_org') || 'org-default');
   const [showSsoForm, setShowSsoForm] = useState(false);
-  const [ssoProviderInfo, setSsoProviderInfo] = useState(null);
-  const [samlProviderInfo, setSamlProviderInfo] = useState(null);
+  const [ssoProviderInfo, setSsoProviderInfo] = useState<SsoProviderInfo | null>(null);
+  const [samlProviderInfo, setSamlProviderInfo] = useState<SsoProviderInfo | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  // MFA step after a correct password: { kind: 'challenge' | 'enroll', token }
-  const [mfaStep, setMfaStep] = useState(null);
+  // MFA step after a correct password.
+  const [mfaStep, setMfaStep] = useState<{ kind: 'challenge' | 'enroll'; token: string } | null>(null);
   const [mfaCode, setMfaCode] = useState('');
   // The demo admin uses fixed, public credentials: only offer it when the backend runs in development.
   const [demoLoginEnabled, setDemoLoginEnabled] = useState(false);
@@ -68,14 +77,14 @@ export default function AuthModal({ onClose = () => {}, onAuthSuccess, onRefused
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [errorMsg]);
 
-  const completeSession = (data) => {
+  const completeSession = (data: TokenResponse) => {
     storeSession(data.access_token, data.user);
     onAuthSuccess(data.user, data.access_token);
     onClose();
   };
 
   // Login/register either return a session or ask for an MFA step or a confirmed address first.
-  const handleAuthResponse = (data) => {
+  const handleAuthResponse = (data: SignInAnswer) => {
     if (data.email_confirmation_required) {
       setSignUpStep('check-email');
       return;
@@ -89,11 +98,12 @@ export default function AuthModal({ onClose = () => {}, onAuthSuccess, onRefused
       setMfaStep({ kind: 'enroll', token: data.mfa_token });
       return;
     }
-    completeSession(data);
+    completeSession(data as TokenResponse); // no step is left, so it is a session
   };
 
-  const handleMfaVerify = async (e) => {
+  const handleMfaVerify = async (e: FormEvent) => {
     e.preventDefault();
+    if (!mfaStep) return;
     setErrorMsg('');
     setSubmitting(true);
     try {
@@ -109,7 +119,7 @@ export default function AuthModal({ onClose = () => {}, onAuthSuccess, onRefused
       }
       completeSession(data);
     } catch (err) {
-      setErrorMsg(err.message);
+      setErrorMsg(messageOf(err));
     } finally {
       setSubmitting(false);
     }
@@ -155,13 +165,13 @@ export default function AuthModal({ onClose = () => {}, onAuthSuccess, onRefused
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ org_id: targetOrg, redirect_uri: redirectUri }),
       });
-      const data = await res.json().catch(() => ({}));
+      const data: Answer<{ authorization_url: string }> = await res.json().catch(() => ({}));
       if (!res.ok || !data.authorization_url) {
-        throw new Error(data.detail || `OIDC SSO is not enabled for organization '${targetOrg}'.`);
+        throw new Error(formatApiError(data.detail) || `OIDC SSO is not enabled for organization '${targetOrg}'.`);
       }
       window.location.assign(data.authorization_url);
     } catch (err) {
-      setErrorMsg(err.message);
+      setErrorMsg(messageOf(err));
       setSubmitting(false);
     }
   };
@@ -178,13 +188,13 @@ export default function AuthModal({ onClose = () => {}, onAuthSuccess, onRefused
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ org_id: targetOrg, return_origin: window.location.origin, challenge }),
       });
-      const data = await res.json().catch(() => ({}));
+      const data: Answer<{ redirect_url: string }> = await res.json().catch(() => ({}));
       if (!res.ok || !data.redirect_url) {
         throw new Error(formatApiError(data.detail) || `SAML sign-in is not enabled for organization '${targetOrg}'.`);
       }
       window.location.assign(data.redirect_url);
     } catch (err) {
-      setErrorMsg(err.message);
+      setErrorMsg(messageOf(err));
       setSubmitting(false);
     }
   };
@@ -196,22 +206,22 @@ export default function AuthModal({ onClose = () => {}, onAuthSuccess, onRefused
     samlProviderInfo?.enabled ? `${samlProviderInfo.provider_name || 'SAML SSO'} (SAML)` : null,
   ].filter(Boolean);
 
-  const leaveSignUpStep = (toLogin) => {
+  const leaveSignUpStep = (toLogin: boolean) => {
     setSignUpStep(null);
     setIsLogin(toLogin);
     setErrorMsg('');
     setResent(false);
   };
 
-  const goToResetStep = (step) => {
+  const goToResetStep = (step: ResetStep) => {
     setResetStep(step);
     setPassword('');
     setErrorMsg('');
     setPasswordChanged(false);
   };
 
-  // Both steps of a forgotten password: true when the server accepted the request.
-  const postReset = async (path, body) => {
+  // Both steps of a forgotten password: the answer, or null when the server refused.
+  const postReset = async (path: string, body: Record<string, unknown>): Promise<Answer<{ email: string }> | null> => {
     setErrorMsg('');
     setSubmitting(true);
     try {
@@ -224,21 +234,21 @@ export default function AuthModal({ onClose = () => {}, onAuthSuccess, onRefused
       if (!res.ok) throw new Error(formatApiError(data.detail) || 'That did not work. Try again.');
       return data;
     } catch (err) {
-      setErrorMsg(err.message);
+      setErrorMsg(messageOf(err));
       return null;
     } finally {
       setSubmitting(false);
     }
   };
 
-  const handleAskForReset = async (e) => {
+  const handleAskForReset = async (e: FormEvent) => {
     e.preventDefault();
     if (await postReset('/api/v1/auth/password/forgot', { email })) goToResetStep('sent');
   };
 
-  const handleChoosePassword = async (e) => {
+  const handleChoosePassword = async (e: FormEvent) => {
     e.preventDefault();
-    const data = await postReset('/api/v1/auth/password/reset', { token: emailLink.token, password });
+    const data = await postReset('/api/v1/auth/password/reset', { token: emailLink?.token, password });
     if (!data) return;
     goToResetStep(null);
     setIsLogin(true);
@@ -246,7 +256,7 @@ export default function AuthModal({ onClose = () => {}, onAuthSuccess, onRefused
     setPasswordChanged(true);
   };
 
-  const handleConfirmEmail = async (e) => {
+  const handleConfirmEmail = async (e: FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
     setSubmitting(true);
@@ -254,7 +264,7 @@ export default function AuthModal({ onClose = () => {}, onAuthSuccess, onRefused
       const res = await apiFetch('/api/v1/auth/register/confirm', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token: emailLink.token, password }),
+        body: JSON.stringify({ token: emailLink?.token, password }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -263,19 +273,19 @@ export default function AuthModal({ onClose = () => {}, onAuthSuccess, onRefused
       leaveSignUpStep(true); // the link is used up: an MFA step that ends goes back to signing in
       handleAuthResponse(data);
     } catch (err) {
-      setErrorMsg(err.message);
+      setErrorMsg(messageOf(err));
     } finally {
       setSubmitting(false);
     }
   };
 
   // Signing up again with the same details sends another email.
-  const handleResend = async (e) => {
+  const handleResend = async (e: SyntheticEvent) => {
     setResent(false);
     setResent(await handleSubmit(e));
   };
 
-  const handleSubmit = async (e) => {
+  const handleSubmit = async (e: SyntheticEvent): Promise<boolean> => {
     e.preventDefault();
     setErrorMsg('');
     setSubmitting(true);
@@ -299,7 +309,7 @@ export default function AuthModal({ onClose = () => {}, onAuthSuccess, onRefused
       handleAuthResponse(data);
       return true;
     } catch (err) {
-      setErrorMsg(err.message);
+      setErrorMsg(messageOf(err));
       return false;
     } finally {
       setSubmitting(false);
@@ -328,7 +338,7 @@ export default function AuthModal({ onClose = () => {}, onAuthSuccess, onRefused
       if (!res.ok) throw new Error(formatApiError(data.detail) || "Demo login failed");
       handleAuthResponse(data);
     } catch (err) {
-      setErrorMsg(err.message);
+      setErrorMsg(messageOf(err));
     } finally {
       setSubmitting(false);
     }
@@ -547,15 +557,15 @@ export default function AuthModal({ onClose = () => {}, onAuthSuccess, onRefused
         <p className="zq-auth-text" role="status">Your password was changed. Sign in with the new one.</p>
       )}
 
-      {invited && !isLogin && (
+      {invite && !isLogin && (
         <p className="zq-auth-text">
-          {emailLink.newOrg
+          {invite.newOrg
             ? 'You were invited to start your own organization on ZELQORA. Choose your name and password: you will be its admin.'
             : 'You were invited to an organization. Choose your name and password to join it.'}
         </p>
       )}
 
-      {inviteOnly && !invited && !isLogin && (
+      {inviteOnly && !invite && !isLogin && (
         <p className="zq-auth-text">
           Accounts here are by invitation only. Open the link in your invite email, or enter the token an admin gave you.
         </p>
@@ -577,7 +587,7 @@ export default function AuthModal({ onClose = () => {}, onAuthSuccess, onRefused
                 required
               />
             </div>
-            {!invited && (
+            {!invite && (
               <div className="form-group">
                 <label className="form-label" htmlFor="invite-token">
                   Organization invite token{' '}
@@ -704,7 +714,7 @@ export default function AuthModal({ onClose = () => {}, onAuthSuccess, onRefused
             <p className="form-hint" role="status">
               {ssoReady.length
                 ? `SSO Ready: ${ssoReady.join(', ')}`
-                : `SSO is not enabled yet for '${(ssoProviderInfo || samlProviderInfo).org_id}'`}
+                : `SSO is not enabled yet for '${(ssoProviderInfo || samlProviderInfo)?.org_id}'`}
             </p>
           )}
         </div>

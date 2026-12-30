@@ -1,11 +1,14 @@
 import React, { useState, useEffect } from 'react';
+import type { FormEvent } from 'react';
 import { FlaskConical, RefreshCw, Server, Shield, Terminal } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 import CommandBlock from './CommandBlock';
 import Modal from './Modal';
 import StateBadge from './StateBadge';
 import { apiFetch } from '../api/client';
 import { DEMO_CLUSTER } from '../hooks/useClusters';
+import type { AddClusterResult } from '../hooks/useClusters';
 import useSystemStatus from '../hooks/useSystemStatus';
 import {
   AGENT_PROXY_SECRET,
@@ -18,31 +21,57 @@ import {
   standaloneAgentCommand,
   tokenSecretCommand,
 } from '../utils/agentInstall';
+import type { AgentProfile } from '../utils/agentInstall';
+import { messageOf } from '../utils/incidents';
+import type { ClusterOverview } from '../types/api';
 import '../styles/dialogs.css';
 
-const AGENT_PROFILES = [
+/** 'direct': with a kubeconfig. */
+type ConnectMode = 'agent' | 'direct' | 'demo';
+
+interface DiscoveredContext {
+  context_name: string;
+  provider?: string;
+}
+
+/** POST /api/v1/clusters/validate */
+interface ValidationResult {
+  ok: boolean;
+  code?: string;
+  message?: string;
+  error?: string;
+  suggestion?: string;
+}
+
+const AGENT_PROFILES: [AgentProfile, label: string, description: string][] = [
   ['readonly', 'Read-only (recommended)', 'Monitors and diagnoses every namespace. Changes nothing; fixes are shown as commands to run yourself.'],
   ['remediation-namespaced', 'Fix issues in chosen namespaces', 'Reads every namespace; may restart, roll back or resize workloads only in the namespaces you list.'],
   ['remediation', 'Fix issues in any namespace', 'May restart, roll back or resize workloads and delete failing pods cluster-wide.'],
 ];
 
-export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
+export interface AddClusterModalProps {
+  onClose: () => void;
+  onSubmit: (data: Record<string, unknown>) => Promise<AddClusterResult>;
+  onOpenDocs?: () => void;
+}
+
+export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }: AddClusterModalProps) {
   // The agent is the way to connect a real cluster; 'direct' (a kubeconfig) only where the server allows it.
-  const [activeTab, setActiveTab] = useState('agent'); // 'agent' | 'direct' | 'demo'
+  const [activeTab, setActiveTab] = useState<ConnectMode>('agent');
   const [name, setName] = useState('');
   const [provider, setProvider] = useState('Azure AKS');
   const [kubeconfigContent, setKubeconfigContent] = useState('');
-  const [discoveredClusters, setDiscoveredClusters] = useState([]);
+  const [discoveredClusters, setDiscoveredClusters] = useState<DiscoveredContext[]>([]);
   
   // Validation states
   const [isValidating, setIsValidating] = useState(false);
-  const [validationResult, setValidationResult] = useState(null); // { ok, code, message, error, suggestion, server_version }
+  const [validationResult, setValidationResult] = useState<ValidationResult | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [submitError, setSubmitError] = useState(null);
-  const [registeredAgentCluster, setRegisteredAgentCluster] = useState(null);
-  const [heartbeatState, setHeartbeatState] = useState(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [registeredAgentCluster, setRegisteredAgentCluster] = useState<ClusterOverview | null>(null);
+  const [heartbeatState, setHeartbeatState] = useState<{ heartbeat_received?: boolean } | null>(null);
   // What the in-cluster agent may change: read-only unless the user chooses otherwise.
-  const [agentProfile, setAgentProfile] = useState('readonly');
+  const [agentProfile, setAgentProfile] = useState<AgentProfile>('readonly');
   const [fixNamespacesText, setFixNamespacesText] = useState('');
   // The chart is pinned to the server's own release, so agent and server match.
   const { version: serverVersion, actionSigningPublicKey } = useSystemStatus();
@@ -107,7 +136,7 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
     }
   };
 
-  const selectDiscoveredContext = (ctx) => {
+  const selectDiscoveredContext = (ctx: DiscoveredContext) => {
     soundFx.playClick();
     setName(ctx.context_name);
     setProvider(ctx.provider || 'Bare-Metal / On-Prem');
@@ -142,7 +171,7 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
           is_mock: false
         })
       });
-      const data = await res.json();
+      const data: ValidationResult = await res.json();
       setValidationResult(data);
       if (data.ok) {
         soundFx.playSuccess();
@@ -162,7 +191,7 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
     }
   };
 
-  const handleSubmit = async (e) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     const isMockMode = activeTab === 'demo';
     const isAgentMode = activeTab === 'agent';
@@ -198,13 +227,18 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
         }
       }
     } catch (err) {
-      setSubmitError(err.message || 'The cluster wasn’t connected.');
+      setSubmitError(messageOf(err) || 'The cluster wasn’t connected.');
     } finally {
       setIsSubmitting(false);
     }
   };
 
   const baseOrigin = typeof window !== 'undefined' && window.location?.origin ? window.location.origin : 'http://127.0.0.1:8000';
+  const modes: { id: ConnectMode; label: string; icon: LucideIcon }[] = [
+    ...(kubeconfigClusters ? [{ id: 'direct' as const, label: 'Kubeconfig', icon: Shield }] : []),
+    { id: 'agent', label: 'Agent', icon: Terminal },
+    { id: 'demo', label: 'Demo cluster', icon: FlaskConical },
+  ];
   return (
     <Modal
       onClose={onClose}
@@ -233,11 +267,7 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
 
         {/* How to connect */}
         <div className="zq-modes" role="group" aria-label="How to connect">
-          {[
-            ...(kubeconfigClusters ? [{ id: 'direct', label: 'Kubeconfig', icon: Shield }] : []),
-            { id: 'agent', label: 'Agent', icon: Terminal },
-            { id: 'demo', label: 'Demo cluster', icon: FlaskConical },
-          ].map(({ id, label, icon: Icon }) => (
+          {modes.map(({ id, label, icon: Icon }) => (
             <button
               key={id}
               type="button"
@@ -393,10 +423,25 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }) {
   );
 }
 
+interface InstallAgentProps {
+  /** With its token, which only this answer has. */
+  cluster: ClusterOverview;
+  clusterName: string;
+  saasUrl: string;
+  serverVersion: string | null;
+  actionSigningPublicKey: string | null;
+  profile: AgentProfile;
+  setProfile: (profile: AgentProfile) => void;
+  namespacesText: string;
+  setNamespacesText: (text: string) => void;
+  connected: boolean;
+  onDone: () => void;
+}
+
 /** After registering: the token, shown once, the commands that install the agent, and whether it reported yet. */
 function InstallAgent({
   cluster, clusterName, saasUrl, serverVersion, actionSigningPublicKey, profile, setProfile, namespacesText, setNamespacesText, connected, onDone,
-}) {
+}: InstallAgentProps) {
   const clusterId = cluster.cluster_id || cluster.id;
   const { namespaces, invalid } = parseNamespaces(namespacesText);
   const namespacesNeeded = profile === 'remediation-namespaced' && (namespaces.length === 0 || invalid.length > 0);
@@ -415,7 +460,7 @@ function InstallAgent({
     <div className="zq-stack-lg">
       <div className="zq-dialog-secret">
         <strong>The agent token of {clusterName}. Copy it now: it won’t be shown again.</strong>
-        <CommandBlock label="the token" command={cluster.agent_token} testId="issued-agent-token" />
+        <CommandBlock label="the token" command={cluster.agent_token || ''} testId="issued-agent-token" />
       </div>
 
       <section className="zq-stack">

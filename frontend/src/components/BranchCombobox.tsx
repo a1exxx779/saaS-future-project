@@ -7,21 +7,26 @@ import { count } from '../utils/words';
 /** Someone pasting a repository's address here wants another repository, not a branch. */
 const REPO_ADDRESS = /^(?:[a-z][a-z0-9+.-]*:\/\/|git@|(?:www\.)?(?:github|gitlab|bitbucket)\.(?:com|org)\/)/i;
 
-/** @param {{ activeBranch: string, availableBranches?: string[], onSelectBranch: (branch: string) => void }} props */
+export interface BranchComboboxProps {
+  activeBranch: string;
+  availableBranches?: string[];
+  onSelectBranch: (branch: string) => void;
+}
+
 export default function BranchCombobox({
   activeBranch,
   availableBranches = [],
   onSelectBranch
-}) {
+}: BranchComboboxProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState('');
-  const dropdownRef = useRef(null);
-  const searchInputRef = useRef(null);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   // Close dropdown on outside click
   useEffect(() => {
-    const handleClickOutside = (event) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
         setIsOpen(false);
       }
     };
@@ -44,7 +49,7 @@ export default function BranchCombobox({
 
   const isAddress = REPO_ADDRESS.test(search.trim());
 
-  const handleSelect = (branch) => {
+  const handleSelect = (branch: string) => {
     soundFx.playClick();
     onSelectBranch(branch);
     setIsOpen(false);

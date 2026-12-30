@@ -46,6 +46,23 @@ export interface TokenResponse {
   user: UserResponse;
 }
 
+/**
+ * The answer to signing in or up: a session, or what is needed before there is one. `mfa_token` is for that step only.
+ */
+export type SignInAnswer = Partial<TokenResponse> & {
+  email_confirmation_required?: boolean;
+  mfa_required?: boolean;
+  mfa_enrollment_required?: boolean;
+  mfa_token?: string;
+};
+
+/** `GET /api/v1/auth/oidc/providers` and `/saml/providers`: whether an organization has single sign-on. */
+export interface SsoProviderInfo {
+  org_id: string;
+  enabled: boolean;
+  provider_name: string | null;
+}
+
 /** One entry of GET /api/v1/audit-logs/exports. The URL, token and signing secret are never returned. */
 export interface AuditExport {
   id: string;
@@ -249,6 +266,75 @@ export interface ClusterOverview extends ClusterSummary {
   not_checked?: string[];
   /** Only in the answer to the request that registered the cluster. */
   agent_token?: string | null;
+}
+
+/** An open cluster: the list's summary at once, the rest when it has loaded. */
+export type OpenedCluster = ClusterSummary & Partial<ClusterOverview>;
+
+/** `GET /api/v1/clusters/{id}/token`. The token itself is only in the answer that made it. */
+export interface ClusterTokenInfo {
+  cluster_id: string;
+  token_prefix: string;
+  agent_token?: string | null;
+  created_at: string;
+  last_used_at?: string | null;
+}
+
+/** One entry of `GET /api/v1/clusters/{id}/events`. Today's problems are there too, without an id. */
+export interface ClusterEvent {
+  id?: string;
+  timestamp: string;
+  type: string;
+  reason: string;
+  object: string;
+  namespace?: string | null;
+  message: string;
+}
+
+/** `POST /api/v1/clusters/{id}/self-heal`: what became of a fix somebody asked for. */
+export interface HealingResult {
+  status: string;
+  action_id?: string | null;
+  message?: string | null;
+  policy_reason?: string | null;
+  verification_state?: string | null;
+  error_code?: string | null;
+  error_category?: string | null;
+  error_message?: string | null;
+  raw_stderr?: string | null;
+  suggested_fix?: string | null;
+  /** What it means for the app's users. */
+  blast_radius?: string | null;
+}
+
+/** `POST /api/v1/clusters/{id}/ai-scan` */
+export interface AiScanResult {
+  status: string;
+  message?: string | null;
+  ai_provider?: string | null;
+  scan_results?: {
+    pod_name: string;
+    namespace: string;
+    status: string;
+    root_cause?: string | null;
+    action_type?: string | null;
+    kubectl_command?: string | null;
+    queued_action_id?: string | null;
+  }[];
+}
+
+/** `GET /api/v1/clusters/{id}/observability-context`: what Prometheus and Loki know about a pod. */
+export interface PodObservabilityContext {
+  enabled: boolean;
+  prometheus: {
+    ok: boolean;
+    window_minutes?: number;
+    cpu_cores_rate?: number | null;
+    memory_working_set_mb?: number | null;
+    restarts_delta?: number | null;
+    error?: string;
+  } | null;
+  loki: { ok: boolean; line_count?: number; lines?: string[]; error?: string } | null;
 }
 
 /** One page of a `GET /api/v1/fleet/...` list; `total` counts every page. */
@@ -553,4 +639,62 @@ export interface IncidentSummary {
   namespaces: string[];
   clusters: Array<{ id: string; name: string }>;
   owners: string[];
+}
+
+/** One problem in the security report. */
+export interface SecurityFinding {
+  id: string;
+  severity: string; // CRITICAL | HIGH | MEDIUM | LOW
+  category: string;
+  /** Where the check comes from; runtime problems have none. */
+  standard?: string | null;
+  cluster_name?: string;
+  namespace?: string | null;
+  resource: string;
+  title: string;
+  description: string;
+  /** Commands in it are between backticks. */
+  remediation: string;
+  references?: string[];
+}
+
+/** What the report could read from Trivy Operator in one cluster. A part's state is "ok" or why it is missing. */
+export type TrivyOperatorStatus =
+  | { cluster_name: string; reported: false }
+  | {
+    cluster_name: string;
+    reported: true;
+    vulnerabilities: string;
+    config_audit: string;
+    compliance: string;
+    images_scanned: number;
+    failed_checks_total: number;
+    failed_checks_shown: number;
+  };
+
+export interface ComplianceReport {
+  cluster_name: string;
+  framework: string;
+  framework_id: string;
+  pass_count: number;
+  fail_count: number;
+  failed_controls: { id: string; name: string; severity: string; total_fail: number }[];
+}
+
+/** `GET /api/v1/security-audit` */
+export interface SecurityAudit {
+  security_score: number;
+  security_grade: string;
+  critical_vulnerabilities: number;
+  high_risks: number;
+  medium_risks: number;
+  critical_severity_count: number;
+  high_severity_count: number;
+  medium_severity_count: number;
+  low_severity_count: number;
+  findings: SecurityFinding[];
+  /** The checks that cost the most of the score. */
+  score_breakdown: { check_id: string; standard: string; title: string; severity: string; affected: number; penalty: number }[];
+  compliance: ComplianceReport[];
+  trivy_operator: TrivyOperatorStatus[];
 }

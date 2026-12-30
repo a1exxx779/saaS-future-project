@@ -2,12 +2,43 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Search, Shield, User, LogOut, Volume2, VolumeX, Terminal, BookOpen, HelpCircle, Menu, MoreHorizontal, Bot, Compass,
 } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 import { hasRole } from '../utils/roles';
 import { NAV_TOGGLE_ID } from './Sidebar';
 import { COPILOT_BUTTON_ID } from './AiChatWindow';
+import type { Viewport } from '../hooks/useViewport';
+import type { UserResponse } from '../types/api';
 
 const PALETTE_KEYS = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K';
+
+export interface HeaderProps {
+  user?: UserResponse | null;
+  title?: string;
+  searchable?: boolean;
+  viewport?: Viewport;
+  navOpen?: boolean;
+  onOpenNav?: () => void;
+  onOpenSecurityModal?: () => void;
+  onOpenTerminalModal?: () => void;
+  onOpenDocsModal?: () => void;
+  onOpenSplashTour?: () => void;
+  onOpenAuthModal?: () => void;
+  copilotOpen?: boolean;
+  onToggleCopilot?: () => void;
+  onLogout?: () => void;
+  searchQuery?: string;
+  onSearchChange?: (query: string) => void;
+  onOpenPalette?: () => void;
+}
+
+interface HeaderTool {
+  key: string;
+  label: string;
+  tip?: string;
+  icon: LucideIcon;
+  onClick: () => void;
+}
 
 /**
  * The header: the page title, search with the command palette's button, the copilot, and the tools that have no page in the menu. Setup guide, tour and
@@ -33,10 +64,10 @@ export default function Header({
   searchQuery,
   onSearchChange,
   onOpenPalette
-}) {
+}: HeaderProps) {
   const [soundEnabled, setSoundEnabled] = useState(() => soundFx.soundEnabled);
   const [moreOpen, setMoreOpen] = useState(false);
-  const moreRef = useRef(null);
+  const moreRef = useRef<HTMLDivElement>(null);
   const isPhone = viewport === 'phone';
 
   const toggleAudio = () => {
@@ -45,17 +76,19 @@ export default function Header({
     if (newState) soundFx.playClick();
   };
 
-  const run = (action) => () => {
+  const run = (action?: () => void) => () => {
     soundFx.playClick();
-    action && action();
+    action?.();
   };
 
   // Beside the search, or on a phone in the "More" menu. The server lets only admins use the terminal.
-  const tools = [
-    hasRole(user, 'admin') && { key: 'terminal', label: 'Terminal', tip: 'Open the fleet terminal (Ctrl+B)', icon: Terminal, onClick: run(onOpenTerminalModal) },
+  const tools: HeaderTool[] = [
+    ...(hasRole(user, 'admin')
+      ? [{ key: 'terminal', label: 'Terminal', tip: 'Open the fleet terminal (Ctrl+B)', icon: Terminal, onClick: run(onOpenTerminalModal) }]
+      : []),
     { key: 'security', label: 'Security', tip: 'Pod security checks (Pod Security Standards) and image scans', icon: Shield, onClick: run(onOpenSecurityModal) },
-  ].filter(Boolean);
-  const moreTools = [
+  ];
+  const moreTools: HeaderTool[] = [
     ...(isPhone ? tools : []),
     { key: 'docs', label: 'Setup guide', icon: BookOpen, onClick: run(onOpenDocsModal) },
     { key: 'tour', label: 'Product tour', icon: HelpCircle, onClick: run(onOpenSplashTour) },
@@ -65,21 +98,24 @@ export default function Header({
   // The "More" menu takes the focus and moves it with the arrow keys. It closes on Escape, Tab or a tap outside it.
   useEffect(() => {
     if (!moreOpen) return undefined;
-    const items = [...moreRef.current.querySelectorAll('[role="menuitem"]')];
+    const items = [...(moreRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
     items[0]?.focus();
-    const onKeyDown = (e) => {
-      const at = items.indexOf(document.activeElement);
-      const next = { ArrowDown: (at + 1) % items.length, ArrowUp: (at <= 0 ? items.length : at) - 1, Home: 0, End: items.length - 1 }[e.key];
+    const onKeyDown = (e: KeyboardEvent) => {
+      const at = items.indexOf(document.activeElement as HTMLElement);
+      const moves: Record<string, number | undefined> = {
+        ArrowDown: (at + 1) % items.length, ArrowUp: (at <= 0 ? items.length : at) - 1, Home: 0, End: items.length - 1,
+      };
+      const next = moves[e.key];
       if (next !== undefined) {
         e.preventDefault();
         items[next].focus();
       } else if (e.key === 'Escape' || e.key === 'Tab') {
         setMoreOpen(false);
-        if (e.key === 'Escape') moreRef.current?.querySelector('.header-more-btn')?.focus();
+        if (e.key === 'Escape') moreRef.current?.querySelector<HTMLElement>('.header-more-btn')?.focus();
       }
     };
-    const onPointerDown = (e) => {
-      if (moreRef.current && !moreRef.current.contains(e.target)) setMoreOpen(false);
+    const onPointerDown = (e: MouseEvent) => {
+      if (moreRef.current && !moreRef.current.contains(e.target as Node)) setMoreOpen(false);
     };
     document.addEventListener('keydown', onKeyDown);
     document.addEventListener('mousedown', onPointerDown);
@@ -93,7 +129,7 @@ export default function Header({
     setMoreOpen(false);
   }, [isPhone]);
 
-  const menuItem = (tool) => {
+  const menuItem = (tool: HeaderTool) => {
     const Icon = tool.icon;
     return (
       <button
@@ -102,7 +138,7 @@ export default function Header({
         role="menuitem"
         className="header-more-item"
         onClick={() => {
-          moreRef.current?.querySelector('.header-more-btn')?.focus(); // where a dialog hands the focus back to
+          moreRef.current?.querySelector<HTMLElement>('.header-more-btn')?.focus(); // where a dialog hands the focus back to
           setMoreOpen(false);
           tool.onClick();
         }}
@@ -122,7 +158,7 @@ export default function Header({
             id={NAV_TOGGLE_ID}
             type="button"
             className="header-icon-btn"
-            onClick={() => { soundFx.playClick(); onOpenNav && onOpenNav(); }}
+            onClick={() => { soundFx.playClick(); onOpenNav?.(); }}
             aria-label="Open navigation"
             aria-controls="app-sidebar"
             aria-expanded={navOpen}
@@ -143,7 +179,7 @@ export default function Header({
             aria-label="Search clusters, namespaces and pods"
             placeholder={viewport === 'desktop' ? 'Search clusters, namespaces, pods…' : 'Search clusters, pods…'}
             value={searchQuery || ''}
-            onChange={(e) => onSearchChange && onSearchChange(e.target.value)}
+            onChange={(e) => onSearchChange?.(e.target.value)}
           />
           <button
             type="button"
@@ -214,7 +250,7 @@ export default function Header({
             <span className="header-user-name">{user.full_name || user.email || 'Operator'}</span>
             <button
               type="button"
-              onClick={() => { soundFx.playClick(); onLogout(); }}
+              onClick={() => { soundFx.playClick(); onLogout?.(); }}
               className="header-logout-btn"
               title="Sign Out"
               aria-label="Sign Out"
@@ -226,7 +262,7 @@ export default function Header({
           <button
             type="button"
             className="header-signin-btn"
-            onClick={() => { soundFx.playClick(); onOpenAuthModal(); }}
+            onClick={() => { soundFx.playClick(); onOpenAuthModal?.(); }}
             title="Sign In to ZELQORA Account"
           >
             <User size={14} />

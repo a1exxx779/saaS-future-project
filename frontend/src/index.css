@@ -1228,7 +1228,7 @@ input[type="radio"] {
   }
 }
 
-/* Restart impact note (RestartImpactNote.jsx) */
+/* Restart impact note (RestartImpactNote.tsx) */
 .zq-impact {
   display: flex;
   align-items: flex-start;
@@ -1280,7 +1280,7 @@ input[type="radio"] {
   color: var(--text-muted);
 }
 
-/* Self-heal plan: what's wrong and what the button does (FixPlanNote.jsx) */
+/* Self-heal plan: what's wrong and what the button does (FixPlanNote.tsx) */
 .zq-fixplan {
   display: flex;
   flex-direction: column;

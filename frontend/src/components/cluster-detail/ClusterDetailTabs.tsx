@@ -1,4 +1,5 @@
 import React from 'react';
+import type { ReactNode } from 'react';
 import { RefreshCw } from 'lucide-react';
 import CommandBlock from '../CommandBlock';
 import StateBadge from '../StateBadge';
@@ -11,9 +12,18 @@ import {
 import useSystemStatus from '../../hooks/useSystemStatus';
 import { describeEvent, formatTime } from '../../utils/incidents';
 import { formatUsage, withoutRequestsNote } from '../../utils/usage';
+import type { AgentUpdate, ClusterEvent, ClusterTokenInfo, NamespaceUsage, NodeStatus, OpenedCluster } from '../../types/api';
 
-/** `rows` as a table; each row is a block with its column names on a narrow screen. A column: [title, cell]. */
-function DetailTable({ name, rows, columns, empty }) {
+interface DetailTableProps<Row> {
+  name: string;
+  rows: Row[];
+  columns: [title: string, cell: (row: Row) => ReactNode][];
+  /** Shown instead of a table without rows. */
+  empty: string;
+}
+
+/** `rows` as a table; each row is a block with its column names on a narrow screen. */
+function DetailTable<Row>({ name, rows, columns, empty }: DetailTableProps<Row>) {
   if (rows.length === 0) return <p className="zq-empty-cell">{empty}</p>;
   return (
     <table className="data-table zq-stack-table zq-dialog-table" aria-label={name}>
@@ -37,7 +47,7 @@ function DetailTable({ name, rows, columns, empty }) {
  * What happened to this cluster's incidents, the newest first. `events`: null until they are loaded. The server also
  * sends today's problems there, with no id and the time of asking: those are on the Pods tab.
  */
-export function ClusterEventsTab({ events = null, failed = false }) {
+export function ClusterEventsTab({ events = null, failed = false }: { events?: ClusterEvent[] | null; failed?: boolean }) {
   if (failed) return <p className="zq-form-error" role="alert">Couldn&apos;t load this cluster&apos;s history.</p>;
   if (!events) return <p className="zq-empty-cell" role="status">Loading this cluster&apos;s history…</p>;
   const recorded = events.filter((event) => event.id != null);
@@ -62,7 +72,7 @@ export function ClusterEventsTab({ events = null, failed = false }) {
   );
 }
 
-export function ClusterNodesTab({ nodes = [] }) {
+export function ClusterNodesTab({ nodes = [] }: { nodes?: NodeStatus[] }) {
   return (
     <DetailTable
       name="Nodes"
@@ -82,7 +92,7 @@ export function ClusterNodesTab({ nodes = [] }) {
   );
 }
 
-export function ClusterNamespacesTab({ namespaces = [] }) {
+export function ClusterNamespacesTab({ namespaces = [] }: { namespaces?: NamespaceUsage[] }) {
   return (
     <DetailTable
       name="Namespaces"
@@ -98,13 +108,22 @@ export function ClusterNamespacesTab({ namespaces = [] }) {
   );
 }
 
-const VERSION_STATE = {
-  outdated: (update) => `Update available: v${update.latest}`,
-  current: () => 'Up to date',
-};
+function versionState(update?: AgentUpdate | null): string {
+  if (update?.state === 'outdated') return `Update available: v${update.latest}`;
+  return update?.state === 'current' ? 'Up to date' : 'Not reported yet';
+}
 
-/** `handleRotateToken` is null for somebody who may not replace the token. */
-export function ClusterSecurityTab({ cluster, tokenInfo, rotatingToken, handleRotateToken, freshToken, rotateError = null }) {
+export interface ClusterSecurityTabProps {
+  cluster: OpenedCluster;
+  tokenInfo: ClusterTokenInfo | null;
+  rotatingToken: boolean;
+  /** Null for somebody who may not replace the token. */
+  handleRotateToken: (() => void) | null;
+  freshToken: string | null;
+  rotateError?: string | null;
+}
+
+export function ClusterSecurityTab({ cluster, tokenInfo, rotatingToken, handleRotateToken, freshToken, rotateError = null }: ClusterSecurityTabProps) {
   // The same install commands as onboarding (item 28): the server URL, this cluster's ID and a token typed at a
   // hidden prompt, so installing the agent here is how a kubeconfig cluster switches to it.
   const { version: serverVersion, actionSigningPublicKey } = useSystemStatus();
@@ -123,7 +142,6 @@ export function ClusterSecurityTab({ cluster, tokenInfo, rotatingToken, handleRo
       cmd: standaloneAgentCommand({ saasUrl, clusterName: cluster.name, clusterId, actionSigningPublicKey }),
     },
   ];
-  const versionState = VERSION_STATE[cluster.agent_update?.state];
 
   return (
     <div className="zq-stack-lg">
@@ -161,7 +179,7 @@ export function ClusterSecurityTab({ cluster, tokenInfo, rotatingToken, handleRo
             <dt>Agent version</dt>
             <dd>
               <div>{cluster.agent_version ? `v${String(cluster.agent_version).replace(/^v/, '')}` : 'Unknown'}</div>
-              <div className="zq-section-note">{versionState ? versionState(cluster.agent_update) : 'Not reported yet'}</div>
+              <div className="zq-section-note">{versionState(cluster.agent_update)}</div>
             </dd>
           </div>
         </dl>

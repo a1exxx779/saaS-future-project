@@ -2,13 +2,22 @@ import {
   LayoutGrid, Orbit, Server, AlertOctagon, Layers, Box, Cpu, Bell, Settings, Gauge, ShieldCheck, GitBranch, FileText,
   HelpCircle, CheckSquare, Users, BookOpen,
 } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
+import type { TabId } from './types/api';
 
-/**
- * The app's pages as the menu shows them: a few groups, the pages used most first. `title` is the menu entry and the
- * header title. `keywords` are other words the command palette finds the page by. `searchable`: the header's search
- * narrows down what the page shows.
- */
-export const NAV_GROUPS = [
+export interface NavItem {
+  id: TabId;
+  /** The menu entry and the header title. */
+  title: string;
+  /** Other words the command palette finds the page by. */
+  keywords: string;
+  /** The header's search narrows down what the page shows. */
+  searchable?: boolean;
+  icon: LucideIcon;
+}
+
+/** The app's pages as the menu shows them: a few groups, the pages used most first. */
+export const NAV_GROUPS: { name: string; items: NavItem[] }[] = [
   {
     name: 'Operate',
     items: [
@@ -51,15 +60,15 @@ export const NAV_GROUPS = [
 export const NAV_ITEMS = NAV_GROUPS.flatMap((group) => group.items);
 
 /** A page (the overview for an unknown id). */
-const pageOf = (tabId) => NAV_ITEMS.find((item) => item.id === tabId) || NAV_ITEMS[0];
+const pageOf = (tabId: string): NavItem => NAV_ITEMS.find((item) => item.id === tabId) || NAV_ITEMS[0];
 
 /** The header title of a page. */
-export const pageTitle = (tabId) => pageOf(tabId).title;
+export const pageTitle = (tabId: string): string => pageOf(tabId).title;
 
 /** Whether the header's search narrows down what a page shows. */
-export const isSearchable = (tabId) => Boolean(pageOf(tabId).searchable);
+export const isSearchable = (tabId: string): boolean => Boolean(pageOf(tabId).searchable);
 
 /** The URL path of a page. */
-export function pagePath(tabId) {
+export function pagePath(tabId: string): string {
   return tabId === 'overview' ? '/' : `/${tabId}`;
 }
