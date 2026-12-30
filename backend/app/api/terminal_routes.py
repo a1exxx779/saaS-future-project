@@ -10,6 +10,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from app.agent.push_agent import parse_k8s_cpu_cores, parse_k8s_memory_mb
 from app.core.rbac import ROLE_LEVELS, require_role
@@ -491,6 +492,26 @@ def _is_active_admin(user_id: str, org_id: str, opened_at_version: int) -> bool:
         )
 
 
+def _terminal_user(raw_token: Optional[str], stream_only: bool) -> Optional[tuple[str, str, int]]:
+    """The active admin the token belongs to, as (user, organization, session version). Asks the database, so it runs in
+    the threadpool."""
+    if not raw_token:
+        return None
+    with SessionLocal() as db:
+        payload = decode_access_token(raw_token)
+        if not payload or "sub" not in payload or is_token_revoked(payload.get("jti"), db):
+            return None
+        token_type = payload.get("token_type")
+        if token_type != "stream" and (stream_only or token_type not in (None, "access")):
+            return None
+        user = db.query(UserDB).filter(UserDB.id == payload["sub"]).first()
+        if not user or user.is_active is False or not is_current_session(payload, user):
+            return None
+        if ROLE_LEVELS.get((user.role or "viewer").lower(), 0) < ROLE_LEVELS["admin"]:
+            return None
+        return user.id, user.org_id, session_version(user)
+
+
 @ws_router.websocket("/terminal/ws")
 async def terminal_websocket_endpoint(
     websocket: WebSocket,
@@ -498,36 +519,19 @@ async def terminal_websocket_endpoint(
 ):
     """Pattern B: WebSocket fleet console for xterm.js. A simulated shell over stored snapshots, not a PTY: it runs
     only the built-in read-only fleet commands, never a process on a host or pod. Token-verified, no idle DB pool hold."""
-    authenticated = False
-    ws_org_id: Optional[str] = None
-    ws_user_id: Optional[str] = None
-    ws_session_version = 0
     auth_header = websocket.headers.get("authorization", "")
     bearer_token = auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else None
-    raw_token = bearer_token or token
-    if raw_token:
-        with SessionLocal() as auth_db:
-            payload = decode_access_token(raw_token)
-            if payload and "sub" in payload and not is_token_revoked(payload.get("jti"), auth_db):
-                tok_type = payload.get("token_type")
-                valid_type = (tok_type == "stream") if (not bearer_token and token) else (tok_type in (None, "access", "stream"))
-                if valid_type:
-                    user = auth_db.query(UserDB).filter(UserDB.id == payload["sub"]).first()
-                    if user and user.is_active is not False and is_current_session(payload, user):
-                        user_role = (getattr(user, "role", None) or "viewer").lower()
-                        if ROLE_LEVELS.get(user_role, 0) >= ROLE_LEVELS["admin"]:
-                            authenticated = True
-                            ws_org_id = user.org_id
-                            ws_user_id = user.id
-                            ws_session_version = session_version(user)
+    # A token in the address must be a short-lived stream token; a header may carry the session's own.
+    signed_in = await run_in_threadpool(_terminal_user, bearer_token or token, not bearer_token)
 
-    if not authenticated:
+    if signed_in is None:
         await websocket.accept()
         await websocket.send_text(
             json.dumps({"type": "raw", "data": "\r\n\x1b[31m[SECURITY GUARD] Access Denied: Active admin Bearer/stream token required for fleet console session.\x1b[0m\r\n"})
         )
         await websocket.close(code=1008)
         return
+    ws_user_id, ws_org_id, ws_session_version = signed_in
 
     await websocket.accept()
 

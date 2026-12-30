@@ -21,7 +21,6 @@ from sqlalchemy.orm import Session
 from app.api.auth import get_current_user, require_current_user
 from app.api.telemetry_routes import broadcaster
 from app.core.crypto import decrypt_secret, encrypt_secret
-from app.core.observability import metrics_registry
 from app.core.rbac import ROLE_LEVELS, scoped_query
 from app.core.replay_guard import claim_once
 from app.db.models import (
@@ -588,7 +587,7 @@ def _alert_cluster_id(payload: Any, labels: dict) -> str:
     return payload.cluster_id or labels.get("cluster_id") or labels.get("cluster") or "cluster-01"
 
 
-async def ingest_alertmanager_webhook_service(
+def ingest_alertmanager_webhook_service(
     db: Session,
     *,
     user: UserDB,
@@ -635,19 +634,15 @@ async def ingest_alertmanager_webhook_service(
         resolved_ids.extend(c_res)
 
     db.commit()
-    try:
-        await broadcaster.broadcast(
-            {
-                "event": "ALERTMANAGER_WEBHOOK_INGESTED",
-                "org_id": user.org_id,
-                "created_incidents": created_ids,
-                "resolved_incidents": resolved_ids,
-                "timestamp": now_iso,
-            }
-        )
-    except Exception as exc:
-        logger.warning("Failed to broadcast Alertmanager webhook event: %s", exc)
-        metrics_registry.inc_error("integration_broadcast")
+    broadcaster.publish_nowait(
+        {
+            "event": "ALERTMANAGER_WEBHOOK_INGESTED",
+            "org_id": user.org_id,
+            "created_incidents": created_ids,
+            "resolved_incidents": resolved_ids,
+            "timestamp": now_iso,
+        }
+    )
 
     return {
         "status": "INGESTED",
@@ -656,7 +651,7 @@ async def ingest_alertmanager_webhook_service(
     }
 
 
-async def ingest_pagerduty_webhook_service(
+def ingest_pagerduty_webhook_service(
     db: Session,
     *,
     user: UserDB,
@@ -702,20 +697,16 @@ async def ingest_pagerduty_webhook_service(
         ip_address=client_ip,
         details=f"action={body.event_action}, created={len(created_ids)}, resolved={len(resolved_ids)}",
     )
-    try:
-        await broadcaster.broadcast(
-            {
-                "event": "PAGERDUTY_WEBHOOK_INGESTED",
-                "org_id": user.org_id,
-                "created_incidents": created_ids,
-                "resolved_incidents": resolved_ids,
-                "acknowledged_incidents": ack_ids,
-                "timestamp": now_iso,
-            }
-        )
-    except Exception as exc:
-        logger.warning("Failed to broadcast PagerDuty webhook event: %s", exc)
-        metrics_registry.inc_error("integration_broadcast")
+    broadcaster.publish_nowait(
+        {
+            "event": "PAGERDUTY_WEBHOOK_INGESTED",
+            "org_id": user.org_id,
+            "created_incidents": created_ids,
+            "resolved_incidents": resolved_ids,
+            "acknowledged_incidents": ack_ids,
+            "timestamp": now_iso,
+        }
+    )
 
     return {
         "status": "INGESTED",
@@ -726,7 +717,7 @@ async def ingest_pagerduty_webhook_service(
     }
 
 
-async def ingest_opsgenie_webhook_service(
+def ingest_opsgenie_webhook_service(
     db: Session,
     *,
     user: UserDB,
@@ -772,20 +763,16 @@ async def ingest_opsgenie_webhook_service(
         ip_address=client_ip,
         details=f"action={body.action}, created={len(created_ids)}, resolved={len(resolved_ids)}",
     )
-    try:
-        await broadcaster.broadcast(
-            {
-                "event": "OPSGENIE_WEBHOOK_INGESTED",
-                "org_id": user.org_id,
-                "created_incidents": created_ids,
-                "resolved_incidents": resolved_ids,
-                "acknowledged_incidents": ack_ids,
-                "timestamp": now_iso,
-            }
-        )
-    except Exception as exc:
-        logger.warning("Failed to broadcast Opsgenie webhook event: %s", exc)
-        metrics_registry.inc_error("integration_broadcast")
+    broadcaster.publish_nowait(
+        {
+            "event": "OPSGENIE_WEBHOOK_INGESTED",
+            "org_id": user.org_id,
+            "created_incidents": created_ids,
+            "resolved_incidents": resolved_ids,
+            "acknowledged_incidents": ack_ids,
+            "timestamp": now_iso,
+        }
+    )
 
     return {
         "status": "INGESTED",
