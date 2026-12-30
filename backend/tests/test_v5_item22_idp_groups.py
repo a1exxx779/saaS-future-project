@@ -192,7 +192,7 @@ def test_names_are_unique_and_numbers_limited(client, org, monkeypatch):
     assert "already has a group" in _refusal(client.post(GROUPS, headers=org.h, json=body), 409, "uniqueness")
     _refusal(_patch(client, org, second, {"op": "replace", "path": "displayName", "value": "platform"}), 409, "uniqueness")
     assert _patch(client, org, first, {"op": "replace", "path": "displayName", "value": "PLATFORM"}).status_code == 204  # its own
-    assert _audit(org.id, "SCIM_GROUP_CREATE")[-1][0] == "FAILURE"
+    assert sorted(r[:2] for r in _audit(org.id, "SCIM_GROUP_CREATE")) == [("FAILURE", "PLATFORM"), ("SUCCESS", "Other"), ("SUCCESS", "Platform")]
     _refusal(client.post(GROUPS, headers=org.h, json={"schemas": [GROUP_SCHEMA]}), 400, "invalidValue")
     for text in ("displayName sw \"P\"", "name eq \"P\"", "displayName eq P", 'id eq "a" or id eq "b"'):
         _refusal(client.get(GROUPS, headers=org.h, params={"filter": text}), 400, "invalidFilter")
