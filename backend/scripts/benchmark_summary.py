@@ -57,9 +57,42 @@ def table(results: list[dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
+DETAIL_COLUMNS = [
+    "Database",
+    "Agents",
+    "Cluster list p50 / p95 / p99 (ms)",
+    "Audit check p50 / p95 / p99 (ms)",
+    "Analyses",
+    "Analysis p50 / p95 / p99 (ms)",
+    "Analyses done after (s)",
+]
+
+
+def detail_table(results: list[dict[str, Any]]) -> str | None:
+    """The two halves of a dashboard read, and the background analysis; None for results from before they were measured."""
+    measured = [r for r in results if "analysis_ms" in r]
+    if not measured:
+        return None
+    lines = ["| " + " | ".join(DETAIL_COLUMNS) + " |", "|" + "---|" * len(DETAIL_COLUMNS)]
+    for r in measured:
+        cells = [
+            *row(r)[:2],
+            _triple(r["cluster_list_ms"]),
+            _triple(r["audit_verify_ms"]),
+            str(r["analysis_ms"]["count"]),
+            _triple(r["analysis_ms"]),
+            f"{r['analysis_drain_seconds']:g}",
+        ]
+        lines.append("| " + " | ".join(cells) + " |")
+    return "\n".join(lines)
+
+
 def main(paths: list[str]) -> None:
     results = [json.loads(Path(p).read_text(encoding="utf-8")) for p in paths]
     print(table(results))
+    details = detail_table(results)
+    if details:
+        print(f"\n{details}")
     for r in results:
         for problem in r.get("consistency_problems") or []:
             print(f"\n- {r.get('environment', {}).get('database', '?')}, {r['agents']} agents: {problem}")

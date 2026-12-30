@@ -610,6 +610,16 @@ jobs:
         run: |
           docker compose config -q
           if env -u DB_PASSWORD docker compose config -q 2> /dev/null; then echo "::error::compose accepts no database password"; exit 1; fi
+          # The tracing settings reach the API and the worker when they are set, and are left out when they aren't.
+          traced() {
+            docker compose config --format json | jq -r '.services.backend, .services.worker | .environment
+              | [.OTEL_EXPORTER_OTLP_ENDPOINT // "-", .OTEL_TRACES_SAMPLER // "-", .OTEL_SERVICE_NAME] | join(" ")'
+          }
+          [ "$(traced)" = "$(printf '%s\n' '- - zelqora-backend' '- - zelqora-worker')" ] \
+            || { echo "::error::compose sets tracing options nobody asked for: $(traced)"; exit 1; }
+          export OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318 OTEL_TRACES_SAMPLER=always_on
+          [ "$(traced)" = "$(printf 'http://collector:4318 always_on %s\n' zelqora-backend zelqora-worker)" ] \
+            || { echo "::error::compose doesn't pass the tracing options on: $(traced)"; exit 1; }
 
       - name: Build Backend Image
         uses: docker/build-push-action@v7

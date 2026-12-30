@@ -11,7 +11,8 @@ is in docs/benchmarks/.
 A share of the agents (`--fix-share`, 10% by default) report a failing pod in every push, and for each of their
 clusters an operator runs a runbook on that pod, lists the approvals and approves or rejects the fix: incidents,
 the per-cluster lock, approvals and the signing of approved fixes under load (QA round 6). Healthy pushes are
-measured on their own, as before, so they stay comparable with the recorded baseline.
+measured on their own, as before, so they stay comparable with the recorded baseline. The background analysis each
+failing push asks for runs in this process too, and is timed on its own (without an AI provider: the built-in one).
 
 The benchmark runs in its own throwaway org (`org-bench-*`). Audit rows it creates are kept by default,
 because `audit_logs` is append-only at the database level. Pass `--purge-audit` to delete them through a
@@ -43,6 +44,9 @@ if str(BACKEND_DIR) not in sys.path:
 # Each run in a process gets its own block of client addresses: the API's in-memory rate limiter counts requests
 # per address for a minute, so a second run reusing the first run's addresses would hit the first run's counts.
 _RUN_NUMBERS = itertools.count(1)
+
+# How long the analyses may take after the last request; one that hasn't run by then counts as an error.
+ANALYSIS_TIMEOUT_SECONDS = 180.0
 
 
 def _client_address(run: int, kind: int, i: int) -> str:
@@ -100,6 +104,42 @@ def _purge_benchmark_audit_rows(db: Any, org_id: str) -> None:
     if not org_id.startswith("org-bench-"):
         raise RuntimeError(f"Refusing to purge audit rows for non-benchmark org '{org_id}'.")
     purge_audit_logs_for_orgs(db, [org_id], reason=f"benchmark cleanup for {org_id}")
+
+
+class _AnalysisJobs:
+    """Times the analysis jobs the worker runs in this process while the benchmark lasts."""
+
+    def __init__(self) -> None:
+        self.latencies_ms: list[float] = []
+        self.failed = 0
+
+    def __enter__(self) -> _AnalysisJobs:
+        from app.services import analysis_worker as module
+
+        self._module, self._real = module, module.process_analysis_job
+
+        async def timed(job: dict[str, Any], *args: Any, **kwargs: Any) -> dict[str, Any]:
+            t0 = time.perf_counter()
+            result: dict[str, Any] = {"error": "raised"}
+            try:
+                result = await self._real(job, *args, **kwargs)
+                return result
+            finally:
+                self.failed += bool(result.get("error") or result.get("skipped"))
+                self.latencies_ms.append((time.perf_counter() - t0) * 1000.0)
+
+        module.process_analysis_job = timed
+        return self
+
+    def __exit__(self, *_exc: Any) -> None:
+        self._module.process_analysis_job = self._real
+
+    def wait_for(self, count: int, timeout: float = ANALYSIS_TIMEOUT_SECONDS) -> float:
+        """Until `count` jobs have run, or the timeout; returns how long that took (seconds)."""
+        start = time.perf_counter()
+        while len(self.latencies_ms) < count and time.perf_counter() - start < timeout:
+            time.sleep(0.05)
+        return time.perf_counter() - start
 
 
 def _stats(values: list[float]) -> dict[str, Any]:
@@ -166,7 +206,7 @@ def run_load_benchmark(
         auth_headers = {"Authorization": f"Bearer {admin_jwt}"}
 
         # The context runs the app's startup and shutdown; requests go through the per-actor clients below.
-        with TestClient(app):
+        with TestClient(app), _AnalysisJobs() as analyses:
             seed_start = time.perf_counter()
             # Setup, not measured: registered from its own address so it doesn't use up the readers' rate limit.
             setup_client = TestClient(app, client=(_client_address(run, 0, 1), 40000))
@@ -217,6 +257,9 @@ def run_load_benchmark(
             # What each fix flow came to, e.g. {"run PENDING_APPROVAL": 10, "approve 200": 5, "reject 200": 5}.
             fix_outcomes: dict[str, int] = {}
             read_latencies_ms: list[float] = []
+            # The two halves of a dashboard read.
+            list_latencies_ms: list[float] = []
+            verify_latencies_ms: list[float] = []
             errors = 0
             # Failed responses by request and HTTP status, e.g. {"telemetry push 429": 12}.
             failures: dict[str, int] = {}
@@ -282,8 +325,12 @@ def run_load_benchmark(
                 t0 = time.perf_counter()
                 # The dashboard's page size (it follows the pages), so a read covers the whole fleet up to 500.
                 r1 = reader.get("/api/v1/clusters?limit=500", headers=auth_headers)
+                t1 = time.perf_counter()
                 r2 = reader.get("/api/v1/audit-logs/verify", headers=auth_headers)
-                dt_ms = (time.perf_counter() - t0) * 1000.0
+                t2 = time.perf_counter()
+                dt_ms = (t2 - t0) * 1000.0
+                list_latencies_ms.append((t1 - t0) * 1000.0)
+                verify_latencies_ms.append((t2 - t1) * 1000.0)
                 failed = [f"GET /clusters {r1.status_code}"] if r1.status_code != 200 else []
                 if r2.status_code != 200:
                     failed.append(f"GET /audit-logs/verify {r2.status_code}")
@@ -319,6 +366,11 @@ def run_load_benchmark(
 
             wall_sec = max(0.001, time.perf_counter() - wall_start)
 
+            # Every push of a failing pod that was accepted, the seeding ones included, queued one analysis.
+            refused = sum(count for key, count in failures.items() if key.startswith("telemetry push"))
+            expected_analyses = max(0, len(failing) * (1 + pushes_per_agent) - refused)
+            drain_sec = analyses.wait_for(expected_analyses)
+
             # What the concurrent requests left behind: one active incident per failing pod, never two, and each fix
             # in the state its decision put it in. A difference counts as an error.
             consistency_problems: list[str] = []
@@ -335,6 +387,10 @@ def run_load_benchmark(
                         fix_statuses[fix.status] = fix_statuses.get(fix.status, 0) + 1
                     if len(fixes) != 1:
                         consistency_problems.append(f"{cid}: {len(fixes)} fixes, expected the operator's 1")
+            if len(analyses.latencies_ms) < expected_analyses:
+                consistency_problems.append(f"{len(analyses.latencies_ms)} analyses ran, expected {expected_analyses}")
+            if analyses.failed:
+                consistency_problems.append(f"{analyses.failed} analyses failed or were dropped")
             errors += len(consistency_problems)
             for other_client in [*agent_clients.values(), *reader_clients, *operator_clients.values()]:
                 other_client.close()
@@ -364,6 +420,12 @@ def run_load_benchmark(
                 "fix_statuses": dict(sorted(fix_statuses.items())),
                 "consistency_problems": consistency_problems,
                 "dashboard_and_audit_verify_ms": _stats(read_latencies_ms),
+                "cluster_list_ms": _stats(list_latencies_ms),
+                "audit_verify_ms": _stats(verify_latencies_ms),
+                # The background analysis of each push with a failing pod, and how long after the last request the
+                # last one was done.
+                "analysis_ms": _stats(analyses.latencies_ms),
+                "analysis_drain_seconds": round(drain_sec, 3),
             }
     finally:
         app.dependency_overrides.clear()

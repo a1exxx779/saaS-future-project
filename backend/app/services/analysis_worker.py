@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.core.cache import response_cache
-from app.core.observability import metrics_registry
+from app.core.observability import background_span, metrics_registry, note_on_span, step_span, trace_carrier
 from app.core.redis_breaker import redis_failed, redis_usable
 from app.core.time_utils import parse_utc_datetime
 from app.db.database import SessionLocal
@@ -243,30 +243,32 @@ async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None
             diag = get_cached_diagnosis(cluster_id, p_name, p_status, p_restarts, p_ns)
             obs_ctx: Optional[dict[str, Any]] = None
             if not diag and is_observability_context_enabled(org_id=org_id):
-                obs_ctx = await fetch_pod_observability_context(
-                    org_id=org_id,
-                    namespace=p_ns,
-                    pod_name=p_name,
-                )
+                with step_span("logs and metrics of the pod"):
+                    obs_ctx = await fetch_pod_observability_context(
+                        org_id=org_id,
+                        namespace=p_ns,
+                        pod_name=p_name,
+                    )
 
             if not diag and is_custom_ai_ready(org_id=org_id):
                 try:
-                    diag = await call_custom_ai_copilot(
-                        pod_name=p_name,
-                        namespace=p_ns,
-                        status=p_status,
-                        last_reason=p_reason,
-                        message=p_msg,
-                        container_name=p_container,
-                        log_tail=p_logs,
-                        recent_events=p_events,
-                        restart_count=p_restarts,
-                        org_id=org_id,
-                        observability_context=obs_ctx,
-                        lookups=investigations.lookups_for(
-                            db, org_id=org_id, cluster=cluster, namespace=p_ns, pod_name=p_name
-                        ),
-                    )
+                    with step_span("AI diagnosis"):
+                        diag = await call_custom_ai_copilot(
+                            pod_name=p_name,
+                            namespace=p_ns,
+                            status=p_status,
+                            last_reason=p_reason,
+                            message=p_msg,
+                            container_name=p_container,
+                            log_tail=p_logs,
+                            recent_events=p_events,
+                            restart_count=p_restarts,
+                            org_id=org_id,
+                            observability_context=obs_ctx,
+                            lookups=investigations.lookups_for(
+                                db, org_id=org_id, cluster=cluster, namespace=p_ns, pod_name=p_name
+                            ),
+                        )
                 except Exception as exc:
                     logger.warning(f"Async AI copilot call failed for {cluster_id}/{p_name}: {exc}")
                     diag = None
@@ -419,11 +421,27 @@ async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None
         }
     except Exception as exc:
         logger.error(f"Error processing analysis job for {cluster_id}: {exc}")
+        metrics_registry.inc_error("analysis_job")
         db.rollback()
         return {"cluster_id": cluster_id, "diagnosed_count": 0, "queued_actions": [], "error": str(exc)}
     finally:
         if own_db:
             db.close()
+
+
+async def _run_queued_job(job: dict[str, Any]) -> None:
+    """One job of the queue; when tracing is on, a part of the trace of the push that queued it."""
+    with background_span("analysis job", queued_in=job.get("trace") or {}):
+        waited = analysis_job_age_seconds(job)
+        note_on_span(
+            cluster_id=job.get("cluster_id"),
+            issues=len(job.get("issues") or []),
+            waited_seconds=None if waited is None else round(waited, 3),
+        )
+        result = await process_analysis_job(job)
+        note_on_span(
+            diagnosed=result.get("diagnosed_count"), fixes=len(result.get("queued_actions") or []), skipped=result.get("skipped")
+        )
 
 
 def _reported_pods(cluster: Optional[ClusterDB]) -> Optional[set[tuple[str, Optional[str]]]]:
@@ -483,6 +501,9 @@ class AnalysisWorker:
         """Enqueues a telemetry analysis job to Redis (if configured) or local asyncio.Queue. Either keeps at most
         ANALYSIS_QUEUE_MAX jobs: past that, the oldest are dropped (counted as `analysis_queue_full`)."""
         job.setdefault("pushed_at", datetime.now(timezone.utc).isoformat())
+        carrier = trace_carrier()
+        if carrier:
+            job["trace"] = carrier
         limit = analysis_queue_max()
         if settings.REDIS_URL and redis_usable():
             try:
@@ -537,11 +558,12 @@ class AnalysisWorker:
                         continue
 
                 if job:
-                    await process_analysis_job(job)
+                    await _run_queued_job(job)
             except asyncio.CancelledError:
                 break
             except Exception as exc:
                 logger.warning(f"Analysis worker loop error: {exc}")
+                metrics_registry.inc_error("analysis_job")
                 await asyncio.sleep(0.5)
 
 

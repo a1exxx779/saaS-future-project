@@ -72,7 +72,7 @@ Last verified: 2026-12-09 against `main` at `9190da3`. Each entry is marked:
   - `/healthz` and `/readyz` probes;
   - a Prometheus `/metrics` endpoint (needs `METRICS_BEARER_TOKEN` or an admin JWT);
   - request logging and metrics middleware (`core/observability.py`).
-  - OpenTelemetry tracing of the API's requests and database queries (`init_opentelemetry` in `core/observability.py`, issue #75 item 15), on when `OTEL_EXPORTER_OTLP_ENDPOINT` (or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`) is set; spans go over OTLP/HTTP. Spans record paths without query strings (the event stream and terminal take a token there); probes, `/metrics`, the event stream and the terminal aren't traced; JSON log lines in a traced request carry `trace_id` and `span_id`. The worker isn't traced.
+  - OpenTelemetry tracing of the API's requests, the background jobs and their database queries (`init_opentelemetry` for a process with the API, `init_worker_tracing` for the worker, both in `core/observability.py`; issue #75 item 15, issue #163 item 15), on when `OTEL_EXPORTER_OTLP_ENDPOINT` (or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`) is set; spans go over OTLP/HTTP. Spans record paths without query strings (the event stream and terminal take a token there); probes, `/metrics`, the event stream and the terminal aren't traced; JSON log lines in a traced request or job carry `trace_id` and `span_id`. A scheduled job gets a trace with `@traced_job("<name>")`; a queued analysis job carries the push's trace in its `trace` field and continues it (`background_span`). `metrics_registry.inc_error` inside a job marks its span as failed. A query outside any request or job is not recorded.
 
 ## Module map (backend)
 - `api/`: HTTP routers.
@@ -123,7 +123,7 @@ Last verified: 2026-12-09 against `main` at `9190da3`. Each entry is marked:
 | Email confirmation at sign-up, emailed invites | Implemented | `services/signup.py`, `services/mailer.py`, `app/manage_users.py`, migration `027_email_verification`, `frontend/src/hooks/useEmailLink.ts` | Needs the operator's SMTP server (issue #75, item 31) |
 | Forgotten passwords | Implemented | `services/password_reset.py`, `services/sessions.py`, migration `028_session_version` | Needs the operator's SMTP server; `python -m app.manage_users set-password` works without. A known one is changed on the Settings page (`POST /auth/password/change`, `frontend/src/components/PasswordCard.tsx`), which answers with a new session because the change ends them all (issue #75, item 31, part B) |
 | Payments | Planned | issue #75, item 22 | — |
-| OpenTelemetry tracing | Implemented (API process) | `core/observability.py`, issue #75, item 15 | Off without an OTLP endpoint; the worker isn't traced |
+| OpenTelemetry tracing | Implemented | `core/observability.py`, issue #75, item 15 (API) and issue #163, item 15 (worker) | Off without an OTLP endpoint |
 
 ## Tenant isolation (verified)
 - Tenancy is an `org_id` string column on every tenant-owned table. Each is `NOT NULL` with a foreign key to `organizations.id` (migration `014_organizations`). Org IDs never change: they are in audit-chain hashes and JWTs.

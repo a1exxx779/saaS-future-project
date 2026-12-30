@@ -11,7 +11,7 @@ from starlette.concurrency import run_in_threadpool
 from app.api.telemetry_routes import broadcaster
 from app.core.crypto import decrypt_secret, previous_keys
 from app.core.leader_lock import DistributedLeaderLock
-from app.core.observability import metrics_registry
+from app.core.observability import metrics_registry, note_on_span, traced_job
 from app.core.time_utils import format_utc_display, parse_utc_datetime
 from app.db.database import SessionLocal, engine
 from app.db.models import ClusterDB, IncidentDB, utc_now_str
@@ -151,6 +151,14 @@ class ClusterPollerService:
             logger.info("Stopped ClusterPollerService.")
 
     @staticmethod
+    async def _take(lock: DistributedLeaderLock) -> bool:
+        """Whether this worker does the job now; otherwise another one has it, which its trace shows."""
+        acquired = await run_in_threadpool(lock.try_acquire)
+        if not acquired:
+            note_on_span(skipped="lock not acquired")
+        return acquired
+
+    @staticmethod
     def _load_clusters_sync(db):
         return db.query(ClusterDB).all()
 
@@ -168,6 +176,7 @@ class ClusterPollerService:
         with engine.begin() as conn:
             return ensure_partitions(conn)
 
+    @traced_job("snapshot_partitions")
     async def snapshot_partitions_job(self):
         try:
             return await run_in_threadpool(self._ensure_partitions_sync)
@@ -177,8 +186,9 @@ class ClusterPollerService:
             metrics_registry.inc_error("snapshot_partitions")
             return []
 
+    @traced_job("metrics_retention_purge")
     async def purge_expired_metrics_job(self):
-        acquired = await run_in_threadpool(self.purge_lock.try_acquire)
+        acquired = await self._take(self.purge_lock)
         if not acquired:
             return 0
         try:
@@ -206,9 +216,10 @@ class ClusterPollerService:
         finally:
             db.close()
 
+    @traced_job("audit_full_verify")
     async def audit_full_verify_job(self) -> list:
         """Re-hashes every org's audit chain; a broken one is logged (AUDIT_CHAIN_BROKEN) and counted."""
-        acquired = await run_in_threadpool(self.full_verify_lock.try_acquire)
+        acquired = await self._take(self.full_verify_lock)
         if not acquired:
             return []
         try:
@@ -223,9 +234,10 @@ class ClusterPollerService:
         finally:
             await run_in_threadpool(self.full_verify_lock.release)
 
+    @traced_job("audit_chain_anchor")
     async def audit_anchor_job(self) -> int:
         """Exports signed audit chain-head anchors (log stream, plus webhook if configured) from the leader only."""
-        acquired = await run_in_threadpool(self.anchor_lock.try_acquire)
+        acquired = await self._take(self.anchor_lock)
         if not acquired:
             return 0
         try:
@@ -247,9 +259,10 @@ class ClusterPollerService:
         finally:
             db.close()
 
+    @traced_job("encryption_key")
     async def renew_secrets_job(self) -> dict:
         """Encrypts the stored secrets again while ZELQORA_ENC_KEY is being replaced (one worker at a time)."""
-        acquired = await run_in_threadpool(self.key_lock.try_acquire)
+        acquired = await self._take(self.key_lock)
         if not acquired:
             return {}
         try:
@@ -261,9 +274,10 @@ class ClusterPollerService:
         finally:
             await run_in_threadpool(self.key_lock.release)
 
+    @traced_job("audit_export")
     async def audit_export_job(self) -> dict:
         """Sends new audit entries to each organization's security tools (one worker at a time)."""
-        acquired = await run_in_threadpool(self.export_lock.try_acquire)
+        acquired = await self._take(self.export_lock)
         if not acquired:
             return {}
         try:
@@ -278,9 +292,10 @@ class ClusterPollerService:
         finally:
             await run_in_threadpool(self.export_lock.release)
 
+    @traced_job("direct_cluster_collection")
     async def collect_direct_clusters_job(self) -> dict:
         """Collects clusters connected with a kubeconfig (one worker at a time) and publishes each result."""
-        acquired = await run_in_threadpool(self.direct_lock.try_acquire)
+        acquired = await self._take(self.direct_lock)
         if not acquired:
             return {}
         lock_lost = asyncio.Event()
@@ -311,8 +326,9 @@ class ClusterPollerService:
                 await renewer
             await run_in_threadpool(self.direct_lock.release)
 
+    @traced_job("k8s_cluster_poller")
     async def poll_all_clusters(self):
-        acquired = await run_in_threadpool(self.leader_lock.try_acquire)
+        acquired = await self._take(self.leader_lock)
         if not acquired:
             metrics_registry.inc_poller_run("skipped_not_leader")
             return
@@ -322,6 +338,7 @@ class ClusterPollerService:
         self.pending_events = []
         try:
             clusters = await run_in_threadpool(self._load_clusters_sync, db)
+            note_on_span(clusters=len(clusters))
 
             for cluster in clusters:
                 try:
