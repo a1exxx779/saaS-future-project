@@ -93,8 +93,8 @@ export default function ClustersPage({
         </div>
       ),
     },
-    { key: 'failing', title: 'Failing', sort: 'desc', cell: (r) => figure(r, r.failing) },
-    { key: 'pods', title: 'Pods', sort: 'desc', cell: (r) => figure(r, r.pods) },
+    { key: 'failing', title: 'Failing', sort: 'desc', className: 'zq-cell-3', cell: (r) => figure(r, r.failing) },
+    { key: 'pods', title: 'Pods', sort: 'desc', className: 'zq-cell-3', cell: (r) => figure(r, r.pods) },
     { key: 'nodes', title: 'Nodes ready', sort: 'desc', cell: (r) => figure(r, r.ready === null ? null : `${r.ready} of ${r.nodes}`) },
     { key: 'provider', title: 'Provider', sort: 'asc', cell: (r) => r.provider },
     { key: 'report', title: 'Last report', sort: 'asc', cell: (r) => (r.cluster.is_mock ? 'Demo data' : r.lastReport === null ? 'Never' : now - r.lastReport < 60_000 && !isOverdue(r.cluster) ? 'Just now' : reportedAgo(r.cluster, now)) },
@@ -111,7 +111,7 @@ export default function ClustersPage({
   ];
   if (canManage) {
     columns.push({
-      key: 'remove', title: 'Remove', cell: (r) => (
+      key: 'remove', title: 'Remove', className: 'zq-cell-end', cell: (r) => (
         <button type="button" className="btn btn-secondary zq-btn-sm" aria-label={`Remove ${r.name}`} onClick={() => remove(r)}><Trash2 size={12} aria-hidden="true" /></button>
       ),
     });
@@ -122,11 +122,14 @@ export default function ClustersPage({
       title="Clusters" name="clusters" clusters={clusters} list={{ ...page, error: loadError, reload: onRetry }} columns={columns} rowKey={(r) => r.id}
       sort={sort} onSort={setSort} states={STATES} state={state} onState={(chosen) => show({ state: chosen })} counts={loaded || clusters.length > 0 ? counts : null}
       search={search} onClearSearch={() => setSearchQuery('')} empty={`No cluster is connected yet.${canManage ? '' : ' An operator or admin of your organization can connect one.'}`}
-    >
-      {/* Removes every cluster, also the ones a search hides: the button counts them all. */}
-      {hasRole(user, 'admin') && clusters.length > 0 && (
-        <button type="button" className="btn btn-secondary zq-table-remove" onClick={removeAll}><Trash2 size={13} aria-hidden="true" />Remove all ({clusters.length})</button>
+      short
+      // Removes every cluster, also the ones a search hides: the button counts them all. It stands after them, away from the everyday buttons.
+      below={hasRole(user, 'admin') && clusters.length > 0 && (
+        <div className="zq-inc-actions">
+          <button type="button" className="btn btn-secondary zq-table-remove" onClick={removeAll}><Trash2 size={13} aria-hidden="true" />Remove all ({clusters.length})</button>
+        </div>
       )}
+    >
       {canManage && (
         <button type="button" className="btn btn-primary" onClick={() => { soundFx.playClick(); setShowAddModal(); }}><Plus size={16} aria-hidden="true" />Connect a cluster</button>
       )}

@@ -8,6 +8,7 @@ import { describeEvent, formatTime, incidentDuration, splitMessage } from '../ut
 import { describeRemediationStatus, fixDetails } from '../utils/remediationStatus';
 import AiChecks from './AiChecks';
 import IncidentFix, { plannedFor } from './IncidentFix';
+import { FIX_STEP } from './IncidentFixBar';
 
 export interface IncidentStoryProps {
   incident: IncidentDetail;
@@ -22,13 +23,15 @@ interface StepProps {
   /** Whether the incident got this far. */
   reached: boolean;
   children: ReactNode;
+  /** Another part of the page leads here: it moves the focus to the title. */
+  linked?: boolean;
 }
 
-function Step({ number, title, reached, children }: StepProps) {
+function Step({ number, title, reached, children, linked }: StepProps) {
   const id = `incident-step-${number}`;
   return (
     <section className={`zq-inc-step ${reached ? 'is-reached' : ''}`} aria-labelledby={id}>
-      <h3 id={id}><span className="zq-inc-step-number" aria-hidden="true">{number}</span>{title}</h3>
+      <h3 id={id} tabIndex={linked ? -1 : undefined}><span className="zq-inc-step-number" aria-hidden="true">{number}</span>{title}</h3>
       <div className="zq-inc-step-body">{children}</div>
     </section>
   );
@@ -147,7 +150,7 @@ export default function IncidentStory({ incident, canAct, onChanged, triggerToas
     <div className="zq-inc-story">
       <Step number={1} title="What happened" reached><Evidence incident={incident} /></Step>
       <Step number={2} title="Why" reached={diagnosed}><Diagnosis incident={incident} /></Step>
-      <Step number={3} title="The fix" reached={incident.fixes.length > 0 || plannedFor(incident) !== null}>
+      <Step number={FIX_STEP} title="The fix" linked reached={incident.fixes.length > 0 || plannedFor(incident) !== null}>
         <IncidentFix incident={incident} canAct={canAct} onChanged={onChanged} triggerToast={triggerToast} />
       </Step>
       <Step number={4} title="The result" reached={ran || incident.status === 'RESOLVED'}><Result incident={incident} /></Step>

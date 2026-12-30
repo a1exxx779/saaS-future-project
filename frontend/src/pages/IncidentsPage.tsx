@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { RefreshCw, X } from 'lucide-react';
+import { RefreshCw, SlidersHorizontal, X } from 'lucide-react';
 import { SeverityBadge, StatusBadge } from '../components/IncidentBadges';
 import IncidentDetail from '../components/IncidentDetail';
 import IncidentOwner from '../components/IncidentOwner';
@@ -56,17 +56,19 @@ interface SelectProps {
 }
 
 function FilterSelect({ label, value, options, onChange }: SelectProps) {
-  // An address may name one that has no incidents here, or the choices aren't loaded yet: it filters, so it shows.
-  const shown = options.some((o) => o.value === value) ? options : [...options, { value, label: value }];
   return (
     <label className="zq-inc-filter">
       <span className="form-label">{label}</span>
       <select className="form-input" value={value} onChange={(e) => onChange(e.target.value)}>
-        {shown.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+        {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
       </select>
     </label>
   );
 }
+
+// An address may name one that has no incidents here, or the choices aren't loaded yet: it filters, so it shows.
+const withChosen = (options: SelectProps['options'], value: string) =>
+  (options.some((o) => o.value === value) ? options : [...options, { value, label: value }]);
 
 const asOptions = (all: string, values: string[]) => [{ value: '', label: all }, ...values.map((v) => ({ value: v, label: v }))];
 
@@ -111,6 +113,8 @@ function IncidentList({
   const [summary, setSummary] = useState<IncidentSummary | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [unfolded, setUnfolded] = useState(false); // the filters, on a phone; a larger screen always shows them
+  const filtersId = useId();
   const request = useRef(0);
 
   const filters: Filters = chosen;
@@ -173,6 +177,15 @@ function IncidentList({
   const named = clusters.find((c) => (c.cluster_id || c.id) === filters.cluster_id);
   if (named && !clusterOptions.some((o) => o.value === filters.cluster_id)) clusterOptions.push({ value: filters.cluster_id, label: named.name });
   const owners = (summary?.owners || []).filter((o) => o !== user.email);
+  const FIELDS: Array<{ key: keyof Filters; label: string; options: SelectProps['options'] }> = [
+    { key: 'since_hours', label: 'Open during', options: PERIODS },
+    { key: 'cluster_id', label: 'Cluster', options: clusterOptions },
+    { key: 'namespace', label: 'Namespace', options: asOptions('All namespaces', summary?.namespaces || []) },
+    { key: 'severity', label: 'Severity', options: SEVERITIES },
+    { key: 'owner', label: 'Owner', options: [{ value: '', label: 'Anyone' }, { value: 'me', label: 'Me' }, { value: 'unassigned', label: 'Nobody yet' }, ...asOptions('', owners).slice(1)] },
+  ];
+  const fields = FIELDS.map((f) => ({ ...f, value: filters[f.key], options: withChosen(f.options, filters[f.key]) }));
+  const inUse = fields.filter((f) => f.value);
 
   return (
     <div className="zq-page-card">
@@ -185,32 +198,23 @@ function IncidentList({
             </button>
           ))}
         </div>
-        <button type="button" className="btn btn-secondary" onClick={load} disabled={loading}>
-          <RefreshCw size={14} aria-hidden="true" /> Refresh
+        <button type="button" className="btn btn-secondary zq-inc-fold" aria-expanded={unfolded} aria-controls={filtersId} onClick={() => setUnfolded(!unfolded)}>
+          <SlidersHorizontal size={14} aria-hidden="true" /> Filters{inUse.length > 0 && ` (${inUse.length})`}
+        </button>
+        <button type="button" className="btn btn-secondary zq-inc-refresh" onClick={load} disabled={loading}>
+          <RefreshCw size={14} aria-hidden="true" /> <span>Refresh</span>
         </button>
       </div>
 
-      <div className="zq-inc-filters">
-        <FilterSelect label="Open during" value={filters.since_hours} options={PERIODS} onChange={setFilter('since_hours')} />
-        <FilterSelect
-          label="Cluster"
-          value={filters.cluster_id}
-          options={clusterOptions}
-          onChange={setFilter('cluster_id')}
-        />
-        <FilterSelect label="Namespace" value={filters.namespace} options={asOptions('All namespaces', summary?.namespaces || [])} onChange={setFilter('namespace')} />
-        <FilterSelect label="Severity" value={filters.severity} options={SEVERITIES} onChange={setFilter('severity')} />
-        <FilterSelect
-          label="Owner"
-          value={filters.owner}
-          options={[{ value: '', label: 'Anyone' }, { value: 'me', label: 'Me' }, { value: 'unassigned', label: 'Nobody yet' }, ...owners.map((o) => ({ value: o, label: o }))]}
-          onChange={setFilter('owner')}
-        />
+      <div id={filtersId} className={`zq-inc-filters ${unfolded ? 'is-unfolded' : ''}`}>
+        {fields.map((f) => <FilterSelect key={f.key} label={f.label} value={f.value} options={f.options} onChange={setFilter(f.key)} />)}
       </div>
 
       {filtered && (
         <p className="zq-inc-active">
           {search && <span>Matching “{search}”.</span>}
+          {/* A phone folds the filters away: what they leave out is still said. */}
+          {inUse.length > 0 && <span className="zq-inc-chosen">{inUse.map((f) => `${f.label}: ${f.options.find((o) => o.value === f.value)?.label}`).join(', ')}.</span>}
           <button type="button" className="btn btn-secondary zq-btn-sm" onClick={clearFilters}>
             <X size={12} aria-hidden="true" /> Clear filters
           </button>

@@ -12,6 +12,7 @@ import {
 import { otherKind } from '../utils/problemKind';
 import { REMEDIATION_UPDATE_EVENT } from '../utils/remediationStatus';
 import IncidentCopilot from './IncidentCopilot';
+import IncidentFixBar from './IncidentFixBar';
 import IncidentOwner from './IncidentOwner';
 import IncidentStory from './IncidentStory';
 import { SeverityBadge, StatusBadge } from './IncidentBadges';
@@ -170,6 +171,7 @@ export default function IncidentDetail({
           <FileText size={14} aria-hidden="true" /> Download postmortem
         </button>
       </div>
+      <IncidentFixBar incident={detail} />
     </article>
   );
 }
