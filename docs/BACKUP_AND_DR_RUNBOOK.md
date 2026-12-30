@@ -29,7 +29,7 @@ Not built: going back to a chosen minute (point-in-time recovery). If losing up 
 | `BACKUP_KEEP` | `14` | How many files to keep |
 | `BACKUP_HOUR_UTC` | `2` | The hour, 0 to 23 |
 
-- **Is it working?** `docker compose ps backup` says `unhealthy` when there is no backup from the last 26 hours. `docker compose logs backup` says why. Nothing sends an alert about it yet.
+- **Is it working?** `docker compose ps backup` says `unhealthy` when there is no backup from the last 26 hours. `docker compose logs backup` says why. ZELQORA also emails the people in `OPERATOR_EMAILS` about it ([how](../README.md#problems-of-the-server-itself)).
 - **One more, now** (before an update, for example): `docker compose exec backup sh /opt/backup/backup.sh once`
 
 > **Copy the files to another place.** They are on the same machine as the database: if the machine is lost, so are they.

@@ -20,12 +20,12 @@ sql() { docker compose exec -T postgres psql -U postgres -v ON_ERROR_STOP=1 -X -
 app() {
   local db=$1; shift
   docker compose run --rm --no-deps -T -v "$PWD/backend/tests:/app/tests:ro" \
-    -e DATABASE_URL="postgresql://postgres:${DB_PASSWORD:-postgres_secret}@postgres:5432/$db" migrate "$@"
+    migrate sh -c 'DATABASE_URL="${DATABASE_URL%/*}/$0" exec "$@"' "$db" "$@"
 }
 # A command of the backup service on one of the two databases, with a folder of its own for the file.
 backup() {
   local db=$1; shift
-  docker compose run --rm --no-deps -T -e PGDATABASE="$db" -e BACKUP_DIR=/backups/rehearsal -e BACKUP_KEEP=1 --entrypoint sh backup "$@"
+  docker compose run --rm --no-deps -T -e PGDATABASE="$db" -e BACKUP_DIR=/backups/rehearsal -e BACKUP_KEEP=1 -e BACKUP_STATUS_FILE= --entrypoint sh backup "$@"
 }
 restore() { backup "$RESTORED" -c 'exec sh /opt/backup/restore.sh "$(ls /backups/rehearsal/zelqora-*.dump | tail -n 1)"'; }
 remove_databases() {

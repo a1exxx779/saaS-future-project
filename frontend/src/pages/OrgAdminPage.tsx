@@ -15,6 +15,8 @@ import PagePanel, { LoadProblem } from '../components/PagePanel';
 import PlanCard from '../components/PlanCard';
 import SamlSettingsCard from '../components/SamlSettingsCard';
 import ScimSettingsCard from '../components/ScimSettingsCard';
+import ServerAlertsCard, { SERVER_ALERTS } from '../components/ServerAlertsCard';
+import type { ServerAlerts } from '../components/ServerAlertsCard';
 import { useAnswer } from '../hooks/useAnswer';
 import type { TriggerToast } from '../hooks/useToast';
 import type { OrgPlan } from '../types/api';
@@ -43,13 +45,14 @@ export default function OrgAdminPage({ user = null, triggerToast, onImported, on
   const runsServer = isAdmin && user?.can_invite_organizations === true;
   const customers = useAnswer<{ invites?: OrganizationInvite[] }>(runsServer ? NEW_CUSTOMERS : null);
   const encryptionKey = useAnswer<EncryptionKeyStatus>(runsServer ? ENCRYPTION_KEY : null);
+  const serverAlerts = useAnswer<ServerAlerts>(runsServer ? SERVER_ALERTS : null);
   const notify = useCallback<TriggerToast>((message, kind) => triggerToast?.(message, kind), [triggerToast]);
 
   // Not the forms further down: what is typed there and not saved yet would be lost.
   const [refreshing, setRefreshing] = useState(false);
   const refresh = async () => {
     setRefreshing(true);
-    await Promise.all([plan, members, invites, security, ...(runsServer ? [customers, encryptionKey] : [])].map((answer) => answer.reload()));
+    await Promise.all([plan, members, invites, security, ...(runsServer ? [customers, encryptionKey, serverAlerts] : [])].map((answer) => answer.reload()));
     setRefreshing(false);
   };
 
@@ -86,6 +89,7 @@ export default function OrgAdminPage({ user = null, triggerToast, onImported, on
       <MembersCard userId={user?.id} members={members} onPlaces={plan.reload} security={security} triggerToast={triggerToast} />
       <div id="invite"><InvitationsCard invites={invites} onPlaces={plan.reload} emailRef={inviteEmail} triggerToast={triggerToast} /></div>
       {runsServer && <NewCustomersCard invites={customers} triggerToast={triggerToast} />}
+      {runsServer && <ServerAlertsCard alerts={serverAlerts} triggerToast={triggerToast} />}
       {runsServer && <EncryptionKeyCard status={encryptionKey} />}
       <OidcSettingsCard triggerToast={triggerToast} />
       <SamlSettingsCard notify={notify} />

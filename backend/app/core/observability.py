@@ -7,6 +7,7 @@ import logging
 import os
 import re
 import threading
+import time
 import uuid
 from collections import defaultdict
 from contextvars import ContextVar, Token
@@ -111,6 +112,8 @@ class MetricsRegistry:
         self._http_duration_count: dict[tuple[str, str], int] = defaultdict(int)
         self._poller_runs: dict[str, int] = defaultdict(int)
         self._background_errors: dict[str, int] = defaultdict(int)
+        self._last_error: dict[str, float] = {}
+        self._last_poll: float | None = None
 
     def inc_http_request(self, method: str, path: str, status: int, duration_s: float) -> None:
         """Record an HTTP request count and duration."""
@@ -125,11 +128,31 @@ class MetricsRegistry:
         """Record a poller execution outcome (e.g. success, skipped_not_leader, error)."""
         with self._lock:
             self._poller_runs[outcome] += 1
+            if outcome != "error":  # another worker being the one that polls is fine too
+                self._last_poll = time.monotonic()
 
     def inc_error(self, component: str) -> None:
         """Record a handled background or middleware error for observability."""
         with self._lock:
             self._background_errors[component] += 1
+            self._last_error[component] = time.monotonic()
+
+    def seconds_since_error(self, component: str) -> float | None:
+        """How long ago `component` last failed in this process; None when it never did."""
+        with self._lock:
+            at = self._last_error.get(component)
+        return None if at is None else time.monotonic() - at
+
+    def seconds_since_poll(self) -> float | None:
+        """How long ago the clusters were last polled without an error; None when they never were."""
+        with self._lock:
+            at = self._last_poll
+        return None if at is None else time.monotonic() - at
+
+    def server_errors(self) -> dict[str, int]:
+        """The requests that ended in HTTP 500 so far, by method and route."""
+        with self._lock:
+            return {f"{method} {path}": n for (method, path, status), n in self._http_requests.items() if status == "500"}
 
     def render_prometheus(self) -> str:
         """Render registered metrics in Prometheus text exposition format."""

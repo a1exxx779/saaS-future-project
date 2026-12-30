@@ -184,6 +184,7 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
     await page.route('**/api/v1/operator/organization-invites', (route) => route.fulfill({
       json: route.request().method() === 'POST' ? { ...customer, invite_token: 'zq_inv_not-a-real-token-'.repeat(3), emailed: true, email_problem: null } : { invites: [customer] },
     }));
+    await page.route('**/api/v1/operator/server-alerts', (route) => route.fulfill({ json: { emails: [email, `${'x'.repeat(60)}@customer.example`], can_send: true } }));
     await page.setViewportSize({ width: 320, height: 640 });
     const check = async () => {
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
@@ -193,6 +194,7 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
     };
 
     await page.goto('/organization');
+    await expect(page.getByRole('button', { name: 'Send a test email' })).toBeVisible();
     await page.getByRole('button', { name: `Remove ${long}` }).click();
     await expect(page.getByRole('button', { name: 'Keep' })).toBeFocused();
     await page.getByRole('button', { name: 'Create invite' }).click();
