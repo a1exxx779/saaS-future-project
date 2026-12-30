@@ -412,8 +412,15 @@ def _may_keep_streaming(user_id: str, org_id: str, opened_at_version: int) -> bo
     return row is not None and row[0] is not False and row[1] == org_id and row[2] == opened_at_version
 
 
+def _give_back_session(_user: UserDB = Depends(require_stream_user), db: Session = Depends(get_db)) -> None:
+    """Closes the request's session once it has checked the token. FastAPI does that only after the answer, and a live
+    stream never ends: every open page would keep a connection, with a read lock on `users` that no migration gets
+    past."""
+    db.close()
+
+
 # Real-Time Server-Sent Events (SSE) Telemetry Stream
-@router.get("/stream/events")
+@router.get("/stream/events", dependencies=[Depends(_give_back_session)])
 async def stream_live_telemetry_events(
     max_events: Optional[int] = None,
     user: UserDB = Depends(require_stream_user),

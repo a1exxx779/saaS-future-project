@@ -11,9 +11,18 @@ from __future__ import annotations
 
 import os
 import sys
+import time
 from pathlib import Path
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
+
+# The version before still serves while this one migrates. A migration that waits for a table makes everybody else who
+# needs that table wait behind it, so it gives up soon and tries again.
+LOCK_TIMEOUT_MS = 5_000
+RETRY_SECONDS = 5
+GIVE_UP_AFTER_SECONDS = 300
+LEFT_OPEN_SECONDS = 60
+_LOCK_NOT_AVAILABLE = "55P03"
 
 
 def set_public_address() -> None:
@@ -29,12 +38,49 @@ def set_public_address() -> None:
 
 def migrate() -> None:
     from alembic.config import Config
+    from sqlalchemy.exc import OperationalError
 
     from alembic import command
 
     cfg = Config(str(BACKEND_DIR / "alembic.ini"))
     cfg.set_main_option("script_location", str(BACKEND_DIR / "alembic"))
-    command.upgrade(cfg, "head")
+    cfg.attributes["lock_timeout_ms"] = LOCK_TIMEOUT_MS
+    give_up_at = time.monotonic() + GIVE_UP_AFTER_SECONDS
+    while True:
+        try:
+            command.upgrade(cfg, "head")  # all of it or nothing: one transaction
+            return
+        except OperationalError as exc:
+            if getattr(exc.orig, "pgcode", None) != _LOCK_NOT_AVAILABLE or time.monotonic() >= give_up_at:
+                raise
+        ended = end_connections_left_open()
+        print(
+            f"The migration waits for a table another connection uses; {ended} left open without work were ended. Trying again.",
+            file=sys.stderr, flush=True,
+        )
+        time.sleep(RETRY_SECONDS)
+
+
+def end_connections_left_open() -> int:
+    """Ends this database user's own connections that started a transaction and then did nothing for a while. They keep
+    their locks for as long as they are open: up to version 2.8.0 every open page of the app had one. One that is at work, such
+    as a backup, is left alone."""
+    from sqlalchemy import create_engine, pool, text
+
+    from app.db.database import normalize_database_url, sqlalchemy_engine_url
+
+    engine = create_engine(sqlalchemy_engine_url(normalize_database_url(os.environ["DATABASE_URL"])), poolclass=pool.NullPool)
+    with engine.connect() as conn:
+        return len(
+            conn.execute(
+                text(
+                    "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() "
+                    "AND usename = current_user AND pid <> pg_backend_pid() AND state LIKE 'idle in transaction%' "
+                    "AND state_change < clock_timestamp() - make_interval(secs => :age)"
+                ),
+                {"age": LEFT_OPEN_SECONDS},
+            ).all()
+        )
 
 
 def create_first_admin() -> None:

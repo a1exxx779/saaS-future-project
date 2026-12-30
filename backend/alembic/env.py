@@ -83,6 +83,10 @@ def run_migrations_online() -> None:
     )
 
     with connectable.connect() as connection:
+        lock_timeout_ms = config.attributes.get("lock_timeout_ms")  # app.single_service, which tries again
+        if lock_timeout_ms and connection.dialect.name == "postgresql":
+            connection.exec_driver_sql(f"SET lock_timeout = {int(lock_timeout_ms)}")
+            connection.commit()  # it holds for the connection, and Alembic starts a transaction of its own
         context.configure(
             connection=connection,
             target_metadata=target_metadata,
