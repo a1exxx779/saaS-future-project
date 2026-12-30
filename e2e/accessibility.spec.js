@@ -324,6 +324,83 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
   }
 
   for (const width of [1280, 320]) {
+    test(`connecting a cluster at ${width} px, in its dialog and in its own window: what to check, and what to expect`, async ({ page }) => {
+      const cutOff = (dialog) => dialog.evaluate((el) => {
+        const edge = el.getBoundingClientRect().right;
+        return [...el.querySelectorAll('button, input, h2, h3, h4, p, li, summary, pre, .badge')].filter((x) => x.getBoundingClientRect().right > edge).map((x) => x.textContent);
+      });
+      // The answers are made up: this organization's plan has no room for a second cluster.
+      const added = { cluster_id: 'cluster-e2e-new', name: 'edge-lisbon', provider: 'AWS EKS', overall_status: 'Healthy', total_nodes: 0, ready_nodes: 0, total_pods: 0, problematic_pods_count: 0, last_checked_at: 'Waiting for the first report', is_mock: false };
+      let reported = false;
+      await page.route('**/api/v1/clusters/cluster-e2e-new**', (route) => route.fulfill({ json: { ...added, heartbeat_received: reported } }));
+      await page.route(/\/api\/v1\/clusters(\?.*)?$/, (route) => (route.request().method() === 'POST'
+        ? route.fulfill({ json: { ...added, agent_token: `zq_live_${'0'.repeat(32)}` } })
+        : route.fulfill({ json: [added] })));
+      await page.clock.install();
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto('/clusters');
+      await page.getByRole('button', { name: 'Connect a cluster' }).first().click();
+      const dialog = page.getByRole('dialog').first();
+      await dialog.getByLabel('Cluster name').fill('edge-lisbon');
+      await dialog.getByRole('button', { name: 'Register and get the token' }).click();
+      await expect(dialog.getByRole('status')).toHaveText('Waiting for the agent’s first report…');
+      const checks = dialog.getByTestId('check-agent-log');
+      await expect(checks).toBeHidden();
+      await dialog.getByText('Nothing arrives? What to check').press('Enter');
+      await expect(checks).toBeVisible();
+      await dialog.getByText('Nothing arrives? What to check').press('Enter');
+      await expect(checks).toBeHidden();
+      await page.reload();
+      await page.getByRole('button', { name: 'Connect a cluster' }).first().click();
+      await dialog.getByLabel('Cluster name').fill('edge-lisbon');
+      await dialog.getByRole('button', { name: 'Register and get the token' }).click();
+      await expect(dialog.getByRole('status')).toHaveText('Waiting for the agent’s first report…');
+      await page.clock.runFor(190_000);
+      await expect(dialog.getByRole('status')).toHaveText('Still no report. What to check is above.');
+      await expect(checks).toBeVisible();
+      await expectNoViolations(page, '[role="dialog"]');
+      expect(await cutOff(dialog)).toEqual([]);
+      reported = true;
+      await page.clock.runFor(4000);
+      await expect(dialog.getByRole('status')).toHaveText('Connected: the first report arrived.');
+      await expect(dialog.getByRole('heading', { name: 'What to expect now' })).toBeVisible();
+      await expectNoViolations(page, '[role="dialog"]');
+      await dialog.getByRole('button', { name: 'Done' }).click();
+
+      // The list still says that it never reported: its own window has the way on.
+      await page.getByRole('button', { name: 'Open edge-lisbon' }).click();
+      await expect(dialog.getByRole('button', { name: 'Replace the token' })).toBeVisible();
+      await expect(checks).toBeVisible();
+      await expectNoViolations(page, '[role="dialog"]');
+      expect(await cutOff(dialog)).toEqual([]);
+      await dialog.getByRole('button', { name: 'Show the install commands' }).click();
+      await expect(dialog.getByTestId('security-agent-helm-command')).toBeVisible();
+    });
+  }
+
+  for (const width of [1440, 1280, 1024, 320]) {
+    test(`page /clusters at ${width} px: every column fits with long names, also the agent’s version`, async ({ page }) => {
+      const cluster = (name, more) => ({ cluster_id: name, name, provider: 'Red Hat OpenShift (ARO)', overall_status: 'Offline', total_nodes: 14, ready_nodes: 14, total_pods: 1231, problematic_pods_count: 0, last_checked_at: '2026-12-01 10:00:00 UTC', connection_mode: 'agent-push', ...more });
+      const agent = (current, severity) => ({ agent_version: current, agent_update: { state: 'outdated', severity, current, latest: '1.24.0', missing: [] } });
+      await page.route(/\/api\/v1\/clusters(\?.*)?$/, (route) => route.fulfill({ json: [
+        cluster('production-eu-central-1', {
+          overall_status: 'Critical', problematic_pods_count: 12, ...agent('1.20.0', 'warning'),
+          top_issue: { pod_name: 'checkout-6d9f7c8b5-q2w4e', namespace: 'shop', status: 'CreateContainerConfigError', restart_count: 3, fix_plan: { action: 'rollback', automatic: true, problem: 'x', fix: 'y', needs_approval: false } },
+        }),
+        cluster('new', { overall_status: 'Healthy', total_nodes: 0, ready_nodes: 0, total_pods: 0, last_checked_at: 'Waiting for the first report' }),
+        cluster('silent', agent('1.1.0', 'critical')),
+      ] }));
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto('/clusters');
+      await expect(page.getByText('Update to v1.24.0')).toBeVisible();
+      await expect(page.getByText('Update needed: can’t run fixes')).toBeVisible();
+      const table = page.locator('.table-scroll');
+      expect(await table.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+      await expectNoViolations(page);
+    });
+  }
+
+  for (const width of [1280, 320]) {
     test(`the last 24 hours of a cluster at ${width} px: the time line, its tables, and the way to an incident and back`, async ({ page, request }) => {
       await page.setViewportSize({ width, height: 800 });
       const headers = { Authorization: `Bearer ${token}` };

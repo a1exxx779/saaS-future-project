@@ -2,7 +2,7 @@
 // behaviour changes, change the answer with it. `__tests__/faqContent.test.jsx` compares the numbers with the server.
 //
 // Text may use **bold** and `code`; nothing else is formatted.
-import { AGENT_PROXY_SECRET, helmInstallCommand, proxySecretCommand, standaloneAgentCommand, tokenSecretCommand } from '../utils/agentInstall';
+import { AGENT_LOG_COMMAND, AGENT_PODS_COMMAND, AGENT_PROXY_SECRET, helmInstallCommand, proxySecretCommand, standaloneAgentCommand, tokenSecretCommand } from '../utils/agentInstall';
 
 export type FaqCategoryId =
   | 'getting-started'
@@ -69,6 +69,23 @@ export const FAQ_DATA: FaqEntry[] = [
       },
     ],
     tip: 'You paste the token at a hidden prompt, so it stays out of your shell history. The cluster fills in as soon as the agent sends its first report. The script runs with the permissions of your own kubeconfig.',
+  },
+  {
+    id: 'first-report',
+    category: 'getting-started',
+    question: 'How long until a new cluster shows data, and what do I check when it doesn’t?',
+    tags: ['connect', 'first report', 'waiting', 'agent', 'no report', 'troubleshooting', 'token', '403', 'firewall', 'interval', 'version'],
+    answer:
+      'The agent sends its first report as soon as it starts, normally within a minute of the last install command. With Helm it can take longer the first time, while the cluster downloads the agent. If nothing arrives after three minutes, the window that shows the commands also shows what to check. A cluster that never reported shows the same when you open it.',
+    steps: [
+      { title: 'Installed with Helm: does the agent run?', code: AGENT_PODS_COMMAND },
+      { title: 'What does it say? (As a script, it says the same in its terminal)', code: AGENT_LOG_COMMAND },
+    ],
+    bulletPoints: [
+      '**After that:** a report about every 30 seconds with Helm, every 15 as a script. The cluster’s window shows how often yours really arrive, once there were enough of them.',
+      '**Problems:** a crash counts with the next report. A pod that can’t start counts after 2 minutes, or after 15 when Kubernetes gives no reason, as for a large image. A new pod that isn’t ready counts after 5 minutes, later when its own startup check allows more. One that was ready before counts after 2.',
+      '**The agent’s version:** the Clusters page shows it, and which clusters need an update. Open the cluster to see how.',
+    ],
   },
   {
     id: 'demo-sandbox',

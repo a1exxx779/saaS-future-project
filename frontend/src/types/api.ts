@@ -244,6 +244,8 @@ export interface ClusterSummary {
   problematic_pods_count: number;
   top_issue?: TopIssue | null;
   last_checked_at: string;
+  /** The usual time between its agent's reports, measured by the server; null until enough of them arrived. */
+  report_every_seconds?: number | null;
   agent_version?: string | null;
   /** Whether the cluster's agent is recent enough; null for clusters without an agent. */
   agent_update?: AgentUpdate | null;

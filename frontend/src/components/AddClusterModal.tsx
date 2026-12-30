@@ -4,11 +4,14 @@ import { FlaskConical, RefreshCw, Server, Shield, Terminal } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 import CommandBlock from './CommandBlock';
+import FirstReportChecks from './FirstReportChecks';
 import Modal from './Modal';
 import StateBadge from './StateBadge';
 import { apiFetch } from '../api/client';
 import { DEMO_CLUSTER } from '../hooks/useClusters';
 import type { AddClusterResult } from '../hooks/useClusters';
+import { useFirstReport } from '../hooks/useFirstReport';
+import { useNow } from '../hooks/useNow';
 import useSystemStatus from '../hooks/useSystemStatus';
 import {
   AGENT_PROXY_SECRET,
@@ -43,6 +46,9 @@ interface ValidationResult {
   suggestion?: string;
 }
 
+/** How long without a first report until the dialog says what to check: time to paste the commands, and to start. */
+const CHECK_AFTER_MS = 3 * 60_000;
+
 const AGENT_PROFILES: [AgentProfile, label: string, description: string][] = [
   ['readonly', 'Read-only (recommended)', 'Monitors and diagnoses every namespace. Changes nothing; fixes are shown as commands to run yourself.'],
   ['remediation-namespaced', 'Fix issues in chosen namespaces', 'Reads every namespace; may restart, roll back or resize workloads only in the namespaces you list.'],
@@ -69,7 +75,7 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }: AddCl
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [registeredAgentCluster, setRegisteredAgentCluster] = useState<ClusterOverview | null>(null);
-  const [heartbeatState, setHeartbeatState] = useState<{ heartbeat_received?: boolean } | null>(null);
+  const connected = useFirstReport(registeredAgentCluster?.cluster_id || registeredAgentCluster?.id);
   // What the in-cluster agent may change: read-only unless the user chooses otherwise.
   const [agentProfile, setAgentProfile] = useState<AgentProfile>('readonly');
   const [fixNamespacesText, setFixNamespacesText] = useState('');
@@ -98,31 +104,6 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }: AddCl
     // The kubeconfig tab disappears if the server turns kubeconfig clusters off.
     if (!kubeconfigClusters) setActiveTab((tab) => (tab === 'direct' ? 'agent' : tab));
   }, [kubeconfigClusters]);
-
-  useEffect(() => {
-    const cid = registeredAgentCluster?.cluster_id || registeredAgentCluster?.id;
-    if (!cid) return undefined;
-    let cancelled = false;
-
-    const pollHeartbeat = async () => {
-      try {
-        const res = await apiFetch(`/api/v1/clusters/${encodeURIComponent(cid)}/heartbeat-status`);
-        if (res.ok) {
-          const data = await res.json();
-          if (!cancelled) setHeartbeatState(data);
-        }
-      } catch {
-        // Ignore transient polling errors while user starts agent
-      }
-    };
-
-    pollHeartbeat();
-    const timer = setInterval(pollHeartbeat, 3000);
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-    };
-  }, [registeredAgentCluster]);
 
   const fetchDiscoveredContexts = async () => {
     try {
@@ -242,6 +223,7 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }: AddCl
   return (
     <Modal
       onClose={onClose}
+      closeOnBackdrop={!registeredAgentCluster} // a click beside it would lose the token, which is shown only once
       maxWidth="680px"
       ariaLabelledBy="add-cluster-modal-title"
       headerContent={(
@@ -259,7 +241,7 @@ export default function AddClusterModal({ onClose, onSubmit, onOpenDocs }: AddCl
           setProfile={setAgentProfile}
           namespacesText={fixNamespacesText}
           setNamespacesText={setFixNamespacesText}
-          connected={Boolean(heartbeatState?.heartbeat_received)}
+          connected={connected}
           onDone={onClose}
         />
       ) : (
@@ -446,6 +428,10 @@ function InstallAgent({
   const { namespaces, invalid } = parseNamespaces(namespacesText);
   const namespacesNeeded = profile === 'remediation-namespaced' && (namespaces.length === 0 || invalid.length > 0);
   const [proxyText, setProxyText] = useState('');
+  const [openedAt] = useState(Date.now);
+  const late = useNow(5000) - openedAt >= CHECK_AFTER_MS;
+  // Opens by itself when the report is late, unless the reader opened or closed it before.
+  const [checksOpen, setChecksOpen] = useState<boolean | null>(null);
   const proxyUrl = proxyText.trim();
   const badProxy = proxyProblem(proxyUrl);
   // Never into the Helm command: the address is then asked for in the terminal, like the token.
@@ -543,11 +529,33 @@ function InstallAgent({
         />
       </section>
 
+      {connected ? (
+        <section className="zq-stack">
+          <h3>What to expect now</h3>
+          <ul className="zq-checks">
+            <li><strong>Reports:</strong> one about every 30 seconds with Helm, every 15 as a script. Without one for 90 seconds, the cluster shows as offline.</li>
+            <li><strong>Problems:</strong> a crash shows with the next report. A pod that can’t start counts after 2 minutes, a new one that isn’t ready after 5.</li>
+          </ul>
+        </section>
+      ) : (
+        <section className="zq-stack">
+          <h3>The first report</h3>
+          <p className="zq-section-note">
+            The agent sends it as soon as it starts, normally within a minute of the last command. With Helm it can take longer the first time, while the
+            cluster downloads the agent. You can close this window meanwhile: the cluster’s own window has the commands and these checks too.
+          </p>
+          <details className="zq-late" open={checksOpen ?? late}>
+            <summary onClick={(e) => { e.preventDefault(); setChecksOpen(!(checksOpen ?? late)); }}>Nothing arrives? What to check</summary>
+            <FirstReportChecks />
+          </details>
+        </section>
+      )}
+
       <div className="zq-dialog-foot">
         <span role="status">
           {connected
             ? <StateBadge health="healthy">Connected: the first report arrived.</StateBadge>
-            : <StateBadge health="offline">Waiting for the agent’s first report…</StateBadge>}
+            : <StateBadge health="offline">{late ? 'Still no report. What to check is above.' : 'Waiting for the agent’s first report…'}</StateBadge>}
         </span>
         <button type="button" className="btn btn-primary zq-foot-end" onClick={onDone}>Done</button>
       </div>

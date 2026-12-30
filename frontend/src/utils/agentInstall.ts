@@ -110,6 +110,9 @@ function withAgentToken(variable: string, { before, onToken, otherwise }: { befo
 }
 
 const KUBECTL = `kubectl -n ${AGENT_NAMESPACE}`;
+/** Whether an agent installed with Helm runs, and what it says. */
+export const AGENT_PODS_COMMAND = `${KUBECTL} get pods`;
+export const AGENT_LOG_COMMAND = `${KUBECTL} logs deployment/${AGENT_RELEASE_NAME} --tail=20`;
 const MAKE_NAMESPACE = `kubectl get namespace ${AGENT_NAMESPACE} >/dev/null 2>&1 || kubectl create namespace ${AGENT_NAMESPACE}`;
 
 /** Stores a shell variable as a Secret, over an earlier one, and restarts an agent that is already installed. */

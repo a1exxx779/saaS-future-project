@@ -44,6 +44,14 @@ export function reportedAgo(cluster: Reports, now = Date.now()): string | null {
   return isOverdue(cluster) && now - time < 60_000 ? 'about a minute ago' : timeAgo(time, now);
 }
 
+/** "about every 30 seconds", as measured from its reports; null when that isn't known. */
+export function reportRhythm({ report_every_seconds: seconds, is_mock: demo }: { report_every_seconds?: number | null; is_mock?: boolean | null }): string | null {
+  if (demo || !seconds || seconds < 0) return null;
+  const rounded = Math.max(5, Math.round(seconds / 5) * 5);
+  if (rounded === 60) return 'about every minute';
+  return rounded < 120 ? `about every ${rounded} seconds` : `about every ${Math.round(seconds / 60)} minutes`;
+}
+
 /** A cluster's state on the overview, counted as in the fleet's figures: a node that isn't ready makes it critical. */
 export function clusterState(cluster: ReportingCluster): { health: ClusterHealth; label: string } {
   switch (fleetBucket(cluster)) {

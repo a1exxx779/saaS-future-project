@@ -18,6 +18,7 @@ from app.models.schemas import (
     WorkloadSummary,
 )
 from app.services.fix_planner import attach_fix_plan
+from app.services.report_rhythm import usual_gap
 
 logger = logging.getLogger(__name__)
 
@@ -68,6 +69,7 @@ def overview_from_telemetry(
         token_prefix=token_pfx,
         is_mock=c.is_mock,
         connection_mode=c.connection_mode,
+        report_every_seconds=None if c.is_mock else usual_gap(telemetry),
         **read,
     )
 

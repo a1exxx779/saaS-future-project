@@ -2,6 +2,7 @@ import React from 'react';
 import type { ReactNode } from 'react';
 import { Clock, RefreshCw } from 'lucide-react';
 import CommandBlock from '../CommandBlock';
+import FirstReportChecks from '../FirstReportChecks';
 import StateBadge from '../StateBadge';
 import {
   agentChartVersion,
@@ -72,13 +73,41 @@ export function ClusterEventsTab({ events = null, failed = false }: { events?: C
   );
 }
 
+export interface NoReportYetProps {
+  cluster: OpenedCluster;
+  onShowInstall: () => void;
+  /** Null for somebody who may not replace the token. */
+  onReplaceToken: (() => void) | null;
+  replacing: boolean;
+}
+
 /** In place of the pods, nodes and namespaces of a cluster that never reported: nothing is known, which isn't "none". */
-export function NoReportYet() {
+export function NoReportYet({ cluster, onShowInstall, onReplaceToken, replacing }: NoReportYetProps) {
+  const agent = cluster.connection_mode !== 'direct'; // otherwise ZELQORA reads the cluster itself
   return (
-    <div className="zq-healthy-empty is-unknown">
-      <Clock size={32} aria-hidden="true" />
-      <strong>No report yet</strong>
-      <p>Whether anything is failing isn’t known until this cluster’s agent sends its first report. The commands that install it are under “Agent and token”.</p>
+    <div className="zq-stack-lg">
+      <div className="zq-healthy-empty is-unknown">
+        <Clock size={32} aria-hidden="true" />
+        <strong>No report yet</strong>
+        {agent ? (
+          <>
+            <p>Whether anything is failing isn’t known until this cluster’s agent sends its first report. It does as soon as it starts, normally within a minute.</p>
+            <div className="zq-row-actions zq-no-report-actions">
+              <button type="button" className="btn btn-primary" onClick={onShowInstall}>Show the install commands</button>
+              {onReplaceToken && <button type="button" className="btn btn-secondary" onClick={onReplaceToken} disabled={replacing}>Replace the token</button>}
+            </div>
+            <p className="zq-section-note">
+              The commands ask for the agent token, which was shown once. {onReplaceToken ? 'If nobody kept it, replace it.' : 'If nobody kept it, an admin can replace it.'}
+            </p>
+          </>
+        ) : <p>Whether anything is failing isn’t known until ZELQORA has read this cluster for the first time.</p>}
+      </div>
+      {agent && (
+        <section className="zq-stack" aria-labelledby="first-report-checks">
+          <h3 id="first-report-checks">Installed, but nothing arrives? What to check</h3>
+          <FirstReportChecks />
+        </section>
+      )}
     </div>
   );
 }

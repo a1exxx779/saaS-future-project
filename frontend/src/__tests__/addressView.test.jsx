@@ -235,7 +235,7 @@ describe('Incidents and the address', () => {
   it('leads from an open incident to its list by the menu too', async () => {
     open(`${FILTERED}&incident=inc-1`);
     await screen.findByRole('link', { name: /All incidents/ });
-    fireEvent.click(screen.getByRole('link', { name: 'Incidents' }));
+    fireEvent.click(screen.getByRole('link', { name: /^Incidents/ })); // with the number of open ones, once it is known
     await at(FILTERED);
   });
 

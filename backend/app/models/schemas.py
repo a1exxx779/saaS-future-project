@@ -319,6 +319,8 @@ class ClusterSummary(BaseModel):
     problematic_pods_count: int
     top_issue: Optional[TopIssue] = None
     last_checked_at: str
+    # The usual time between its agent's reports, measured; None until enough arrived (services/report_rhythm.py).
+    report_every_seconds: Optional[int] = None
     agent_version: Optional[str] = None
     token_prefix: Optional[str] = None
     is_mock: Optional[bool] = False

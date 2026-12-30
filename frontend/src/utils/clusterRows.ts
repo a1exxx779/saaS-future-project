@@ -4,7 +4,7 @@ import { lastReportAt } from './clusterState';
 import { mapCluster } from './fleetMap';
 import type { MapCluster } from './fleetMap';
 import type { FleetCluster } from '../hooks/useClusters';
-import type { TopIssue } from '../types/api';
+import type { AgentUpdate, TopIssue } from '../types/api';
 import { compareWords, sortRows } from './sortRows';
 import type { SortValue } from './sortRows';
 
@@ -22,6 +22,10 @@ export interface ClusterRow extends Pick<MapCluster, 'id' | 'name' | 'health' | 
   issue: TopIssue | null;
   /** In milliseconds. */
   lastReport: number | null;
+  /** The agent's version, without the v. 'none': a demo, or read with a kubeconfig. Null: not known yet. */
+  agent: string | null;
+  /** The newer version, when there is one. */
+  update: AgentUpdate | null;
 }
 
 const WORST_FIRST: ClusterHealth[] = ['critical', 'offline', 'warning', 'healthy'];
@@ -42,6 +46,8 @@ export function clusterRow(cluster: FleetCluster): ClusterRow {
     pods: unknown ? null : pods,
     failing: unknown || offline ? null : failing,
     lastReport: cluster.is_mock ? null : lastReportAt(cluster),
+    agent: cluster.is_mock || cluster.connection_mode === 'direct' ? 'none' : unknown ? null : cluster.agent_version?.replace(/^v/, '') || null,
+    update: cluster.agent_update?.state === 'outdated' ? cluster.agent_update : null,
   };
 }
 
@@ -57,6 +63,7 @@ const SORT_BY: Record<string, (row: ClusterRow) => SortValue> = {
   pods: (r) => r.pods,
   failing: (r) => r.failing,
   report: (r) => r.lastReport,
+  agent: (r) => (r.agent === 'none' ? null : r.agent), // 1.9.0 before 1.24.0: the oldest first
 };
 
 /** Sorted by one column, what isn't known last either way. Equal ones: the most failing pods first, then by name. */

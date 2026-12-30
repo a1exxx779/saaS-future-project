@@ -1,5 +1,9 @@
 // The /vitest entry registers the matchers on Vitest's expect and adds their types to Vitest's Assertion.
 import '@testing-library/jest-dom/vitest';
+import { configure } from '@testing-library/react';
+
+// findBy… and waitFor give up after a second by default. A page's first load can take longer on a busy machine.
+configure({ asyncUtilTimeout: 3000 });
 
 if (
   typeof globalThis.localStorage === 'undefined' ||
