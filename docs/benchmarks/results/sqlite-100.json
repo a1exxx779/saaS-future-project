@@ -3,32 +3,79 @@
     "database": "sqlite",
     "database_version": "3.46.1",
     "python": "3.11.18",
-    "platform": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.43",
-    "cpu_count": 2,
+    "platform": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
+    "cpu_count": 4,
     "redis": false,
-    "commit": "aac5cf688a7040fa7a8b0f253f3b8a38b704a635",
-    "measured_at": "2026-12-10T01:19:57Z"
+    "commit": "386fe740bf4c5bc0287436759ff7b889cec936b2",
+    "measured_at": "2026-12-30T09:56:30Z"
   },
-  "seed_seconds": 1.19,
+  "seed_seconds": 1.302,
   "agents": 100,
   "pushes_per_agent": 2,
-  "total_operations": 250,
+  "total_operations": 260,
   "errors": 0,
   "failed_responses": {},
-  "wall_time_seconds": 4.813,
-  "throughput_ops_per_sec": 51.94,
+  "wall_time_seconds": 4.422,
+  "throughput_ops_per_sec": 58.8,
+  "fix_share": 0.1,
   "telemetry_push_ms": {
-    "count": 200,
-    "mean": 223.91,
-    "p50": 102.27,
-    "p95": 784.33,
-    "p99": 1919.71
+    "count": 180,
+    "mean": 173.7,
+    "p50": 70.18,
+    "p95": 775.59,
+    "p99": 1501.78
   },
+  "failing_push_ms": {
+    "count": 20,
+    "mean": 359.87,
+    "p50": 164.4,
+    "p95": 1442.74,
+    "p99": 1621.58
+  },
+  "fix_flow_ms": {
+    "count": 10,
+    "mean": 813.01,
+    "p50": 827.53,
+    "p95": 1072.93,
+    "p99": 1072.93
+  },
+  "fix_outcomes": {
+    "approve 200": 5,
+    "reject 200": 5,
+    "run PENDING_APPROVAL": 10
+  },
+  "fix_statuses": {
+    "PENDING": 5,
+    "REJECTED": 5
+  },
+  "consistency_problems": [],
   "dashboard_and_audit_verify_ms": {
     "count": 50,
-    "mean": 621.96,
-    "p50": 378.78,
-    "p95": 1333.43,
-    "p99": 1426.58
-  }
+    "mean": 469.01,
+    "p50": 427.25,
+    "p95": 935.93,
+    "p99": 1022.59
+  },
+  "cluster_list_ms": {
+    "count": 50,
+    "mean": 154.61,
+    "p50": 63.85,
+    "p95": 409.51,
+    "p99": 446.86
+  },
+  "audit_verify_ms": {
+    "count": 50,
+    "mean": 314.4,
+    "p50": 326.15,
+    "p95": 575.72,
+    "p99": 584.63
+  },
+  "analysis_ms": {
+    "count": 30,
+    "mean": 113.06,
+    "p50": 50.98,
+    "p95": 624.46,
+    "p99": 702.25
+  },
+  "analysis_drain_seconds": 0.0
 }
