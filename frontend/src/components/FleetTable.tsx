@@ -164,7 +164,7 @@ export function InCluster({ id, name, clusters, onOpen }: { id: string; name: st
   const last = clusterState(cluster).label === 'Offline' ? reportedAgo(cluster, now) : null;
   return (
     <>
-      <button type="button" className="zq-table-open" aria-label={`Open ${name}`} onClick={() => onOpen(cluster)}>{name}</button>
+      <button type="button" className="zq-table-open" data-row aria-label={`Open ${name}`} onClick={() => onOpen(cluster)}>{name}</button>
       {cluster.is_mock && <div className="zq-inc-muted">Demo data</div>}
       {last && <div className="zq-inc-muted">Last report {last}</div>}
     </>

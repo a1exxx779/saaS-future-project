@@ -7,7 +7,6 @@ import Header from './components/Header';
 import AppDialogs from './components/AppDialogs';
 import AuthModal from './components/AuthModal';
 import Entrance, { EntrancePanel } from './components/Entrance';
-import { hasOpenModal } from './components/Modal';
 import { AddressContext, useTypedParam } from './hooks/useAddress';
 import { ClusterLoadContext } from './hooks/useClusterLoad';
 import { DEMO_CLUSTER, useClusters } from './hooks/useClusters';
@@ -18,6 +17,7 @@ import { useEmailLink, CONFIRM_EMAIL_PATH, INVITE_PATH, RESET_PASSWORD_PATH } fr
 import { useNavCounts } from './hooks/useNavCounts';
 import { useNavLayout } from './hooks/useNavLayout';
 import { TITLE_LEVEL, usePageTitle } from './hooks/usePageTitle';
+import { useShortcuts } from './hooks/useShortcuts';
 import { useSession, OIDC_CALLBACK_PATH, SAML_CALLBACK_PATH } from './hooks/useSession';
 import { useToast } from './hooks/useToast';
 import { useUrlRouter } from './hooks/useUrlRouter';
@@ -93,6 +93,7 @@ export default function App() {
   const [refusals, setRefusals] = useState(0);
   const shellRef = useRef<HTMLDivElement>(null);
   const mainRef = useRef<HTMLElement>(null);
+  const pageRef = useRef<HTMLDivElement>(null);
   const dialogs = useDialogs();
   const { emailLink, clearEmailLink } = useEmailLink(() => {
     dialogs.close('tour');
@@ -139,30 +140,16 @@ export default function App() {
     loadCopilot().catch(() => {});
   }, []);
 
-  // Keyboard shortcuts: Ctrl/⌘+K opens or closes the command palette, Ctrl/⌘+B an admin's terminal. Neither acts over
-  // another open dialog (its focus trap keeps the keys).
-  useEffect(() => {
-    if (!inside) return undefined;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
-      const key = e.key.toLowerCase();
-      if (key === 'k') {
-        const paletteOpen = dialogs.isOpen('palette');
-        if (!paletteOpen && hasOpenModal()) return;
-        e.preventDefault();
-        if (paletteOpen) dialogs.close('palette');
-        else dialogs.open('palette');
-      } else if (key === 'b' && admin) {
-        const terminalOpen = dialogs.isOpen('terminal');
-        if (!terminalOpen && hasOpenModal()) return;
-        e.preventDefault();
-        if (terminalOpen) dialogs.close('terminal');
-        else dialogs.open('terminal');
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [admin, dialogs, inside]);
+  useShortcuts({
+    active: inside,
+    admin,
+    dialogs,
+    goTo: (page) => {
+      soundFx.playClick();
+      navigateToTab(page);
+      pageRef.current?.focus({ preventScroll: true }); // what had the focus belongs to the page that is left
+    },
+  });
 
   const query = searchQuery.toLowerCase();
   const filteredClusters = clusters.filter((c) => matchesSearch(c, query));
@@ -264,6 +251,8 @@ export default function App() {
 
   const shell = signedIn && (
     <div ref={shellRef} className={`app-layout nav-${nav.mode} ${sirenActive ? 'siren-active' : ''}`}>
+      {/* The first stop of the keyboard. Not a jump in the address, which belongs to the router. */}
+      <a href="#page" className="zq-skip" onClick={(e) => { e.preventDefault(); pageRef.current?.focus(); }}>Skip to the content</a>
       <Sidebar
         activeTab={activeTab}
         setActiveTab={(tab: string) => { soundFx.playClick(); navigateToTab(tab); }}
@@ -287,6 +276,7 @@ export default function App() {
           onOpenTerminalModal={() => dialogs.open('terminal')}
           onOpenDocsModal={() => dialogs.open('docs')}
           onOpenSplashTour={() => dialogs.open('tour')}
+          onOpenShortcuts={() => dialogs.open('shortcuts')}
           onOpenAuthModal={() => dialogs.open('auth')}
           copilotOpen={copilotView === 'open'}
           onToggleCopilot={() => setCopilotView((view) => (view === 'open' ? 'closed' : 'open'))}
@@ -296,6 +286,7 @@ export default function App() {
           onOpenPalette={() => dialogs.open('palette')}
         />
 
+        <div id="page" ref={pageRef} role="group" aria-label={`Page: ${pageTitle(activeTab)}`} tabIndex={-1} className="zq-page">
         <Suspense fallback={<RouteFallback />}>
           <Routes>
             <Route path="/" element={pages[activeTab as TabId] || overviewElement} />
@@ -311,6 +302,7 @@ export default function App() {
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </Suspense>
+        </div>
       </main>
 
       {dialogs.isOpen('palette') && (

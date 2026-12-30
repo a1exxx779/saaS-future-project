@@ -105,10 +105,10 @@ describe('CommandPalette', () => {
   });
 
   it.each([
-    ['Admin', ['Connect a cluster', 'Ask the copilot', 'Open the terminal', 'Show the security checks', 'Open the setup guide', 'Show the product tour', 'Sign out']],
-    ['operator', ['Connect a cluster', 'Ask the copilot', 'Show the security checks', 'Open the setup guide', 'Show the product tour', 'Sign out']],
-    ['viewer', ['Ask the copilot', 'Show the security checks', 'Open the setup guide', 'Show the product tour', 'Sign out']],
-    [null, ['Open the setup guide', 'Show the product tour', 'Sign in']],
+    ['Admin', ['Connect a cluster', 'Ask the copilot', 'Open the terminal', 'Show the security checks', 'Open the setup guide', 'Show the product tour', 'Show the keyboard shortcuts', 'Sign out']],
+    ['operator', ['Connect a cluster', 'Ask the copilot', 'Show the security checks', 'Open the setup guide', 'Show the product tour', 'Show the keyboard shortcuts', 'Sign out']],
+    ['viewer', ['Ask the copilot', 'Show the security checks', 'Open the setup guide', 'Show the product tour', 'Show the keyboard shortcuts', 'Sign out']],
+    [null, ['Open the setup guide', 'Show the product tour', 'Show the keyboard shortcuts', 'Sign in']],
   ])('offers the actions that %s may do', (role, expected) => {
     show({ user: role && { role } });
     const actions = within(screen.getByRole('group', { name: 'Actions' })).getAllByRole('option');

@@ -13,6 +13,8 @@ export interface NavItem {
   keywords: string;
   /** The header's search narrows down what the page shows. */
   searchable?: boolean;
+  /** G and this key open it: the main pages have one. */
+  goKey?: string;
   icon: LucideIcon;
 }
 
@@ -21,19 +23,19 @@ export const NAV_GROUPS: { name: string; items: NavItem[] }[] = [
   {
     name: 'Operate',
     items: [
-      { id: 'overview', title: 'Overview', keywords: 'fleet home start attention', searchable: true, icon: LayoutGrid },
-      { id: 'incidents', title: 'Incidents', keywords: 'outage crash failing history', searchable: true, icon: AlertOctagon },
-      { id: 'approvals', title: 'Approvals', keywords: 'approve reject fixes policy automatic', icon: CheckSquare },
-      { id: 'runbooks', title: 'Runbooks', keywords: 'fix steps restart scale', icon: BookOpen },
+      { id: 'overview', title: 'Overview', keywords: 'fleet home start attention', searchable: true, goKey: 'o', icon: LayoutGrid },
+      { id: 'incidents', title: 'Incidents', keywords: 'outage crash failing history', searchable: true, goKey: 'i', icon: AlertOctagon },
+      { id: 'approvals', title: 'Approvals', keywords: 'approve reject fixes policy automatic', goKey: 'a', icon: CheckSquare },
+      { id: 'runbooks', title: 'Runbooks', keywords: 'fix steps restart scale', goKey: 'r', icon: BookOpen },
       { id: 'alerts', title: 'Alerts', keywords: 'slack teams discord email webhook pagerduty notifications sound', icon: Bell },
     ],
   },
   {
     name: 'Fleet',
     items: [
-      { id: 'clusters', title: 'Clusters', keywords: 'connect remove kubernetes', searchable: true, icon: Server },
-      { id: 'nodes', title: 'Nodes', keywords: 'machines cpu memory', searchable: true, icon: Cpu },
-      { id: 'pods', title: 'Pods', keywords: 'failing crash restart', searchable: true, icon: Box },
+      { id: 'clusters', title: 'Clusters', keywords: 'connect remove kubernetes', searchable: true, goKey: 'c', icon: Server },
+      { id: 'nodes', title: 'Nodes', keywords: 'machines cpu memory', searchable: true, goKey: 'n', icon: Cpu },
+      { id: 'pods', title: 'Pods', keywords: 'failing crash restart', searchable: true, goKey: 'p', icon: Box },
       { id: 'namespaces', title: 'Namespaces', keywords: 'teams usage', searchable: true, icon: Layers },
       { id: 'resources', title: 'Resources', keywords: 'cpu memory capacity deployments', icon: Gauge },
       { id: 'showcase', title: '3D View', keywords: 'three dimensions map', searchable: true, icon: Orbit },
@@ -42,7 +44,7 @@ export const NAV_GROUPS: { name: string; items: NavItem[] }[] = [
   {
     name: 'Changes and cost',
     items: [
-      { id: 'gitops', title: 'GitOps Drift', keywords: 'git repository branch argo flux manifests', icon: GitBranch },
+      { id: 'gitops', title: 'GitOps Drift', keywords: 'git repository branch argo flux manifests', goKey: 'd', icon: GitBranch },
       { id: 'reports', title: 'Reports', keywords: 'idle costs prices money recovery', icon: FileText },
     ],
   },

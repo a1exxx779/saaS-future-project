@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Search, Shield, User, LogOut, Volume2, VolumeX, Terminal, BookOpen, HelpCircle, Menu, MoreHorizontal, Bot, Compass,
+  Search, Shield, User, LogOut, Volume2, VolumeX, Terminal, BookOpen, HelpCircle, Keyboard, Menu, MoreHorizontal, Bot, Compass,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
@@ -23,6 +23,8 @@ export interface HeaderProps {
   onOpenTerminalModal?: () => void;
   onOpenDocsModal?: () => void;
   onOpenSplashTour?: () => void;
+  /** The list of keys. A phone doesn't offer it. */
+  onOpenShortcuts?: () => void;
   onOpenAuthModal?: () => void;
   copilotOpen?: boolean;
   onToggleCopilot?: () => void;
@@ -57,6 +59,7 @@ export default function Header({
   onOpenTerminalModal,
   onOpenDocsModal,
   onOpenSplashTour,
+  onOpenShortcuts,
   onOpenAuthModal,
   copilotOpen = false,
   onToggleCopilot,
@@ -92,6 +95,7 @@ export default function Header({
     ...(isPhone ? tools : []),
     { key: 'docs', label: 'Setup guide', icon: BookOpen, onClick: run(onOpenDocsModal) },
     { key: 'tour', label: 'Product tour', icon: HelpCircle, onClick: run(onOpenSplashTour) },
+    ...(onOpenShortcuts && !isPhone ? [{ key: 'shortcuts', label: 'Keyboard shortcuts', icon: Keyboard, onClick: run(onOpenShortcuts) }] : []),
     { key: 'sound', label: soundEnabled ? 'Turn sounds off' : 'Turn sounds on', icon: soundEnabled ? Volume2 : VolumeX, onClick: toggleAudio },
   ];
 

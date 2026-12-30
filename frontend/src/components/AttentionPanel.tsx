@@ -133,8 +133,8 @@ function AttentionItem({ row, now, userEmail, onOpenCluster }: {
           : <span className="badge badge-decision">To approve</span>}
       </span>
       <div className="zq-attn-what">
-        {to ? <Link to={to} className="zq-attn-link">{row.title}</Link>
-          : <button type="button" className="zq-attn-link" onClick={() => cluster && onOpenCluster(cluster)}>{row.title}</button>}
+        {to ? <Link to={to} className="zq-attn-link" data-row>{row.title}</Link>
+          : <button type="button" className="zq-attn-link" data-row onClick={() => cluster && onOpenCluster(cluster)}>{row.title}</button>}
         <div className="zq-attn-where">{row.where}</div>
       </div>
       <div className="zq-attn-when">
