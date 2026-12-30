@@ -323,6 +323,43 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
     });
   }
 
+  for (const width of [1280, 320]) {
+    test(`the last 24 hours of a cluster at ${width} px: the time line, its tables, and the way to an incident and back`, async ({ page, request }) => {
+      await page.setViewportSize({ width, height: 800 });
+      const headers = { Authorization: `Bearer ${token}` };
+      const clusters = await (await request.get(`${API}/api/v1/clusters`, { headers })).json();
+      const { cluster_id: id } = clusters.find((c) => c.name === 'Accessibility Check Cluster');
+      const change = { pod_name: 'checkout', namespace: 'shop', change_type: 'image_update', previous_value: 'registry.example.com/shop/checkout:2.4.0', new_value: 'registry.example.com/shop/checkout:2.4.1' };
+      expect((await request.post(`${API}/api/v1/clusters/${id}/changes`, { headers, data: change })).ok()).toBeTruthy();
+      // A day of figures can't be reported in a test: this one has five hours without a report.
+      const points = Array.from({ length: 96 }, (_, i) => 95 - i).filter((n) => n < 30 || n > 50).map((n) => ({
+        timestamp: '', ts: new Date(Date.now() - n * 15 * 60_000).toISOString(), cpu_usage_pct: n < 8 ? 100 : 40 + (n % 9), memory_usage_pct: 60, active_pods: 8, issues_count: 1, nodes: 2,
+      }));
+      await page.route(`**/api/v1/clusters/${id}/trends`, (route) => route.fulfill({ json: { points } }));
+
+      await page.goto(`/clusters?cluster=${id}`);
+      const dialog = page.getByRole('dialog').first();
+      await dialog.getByRole('button', { name: 'History', exact: true }).click();
+      await expect(dialog.locator('.zq-hist-line')).toHaveCount(4); // two figures, each on both sides of the gap
+      await expect(dialog.getByText(/^No report between .* What happened then isn’t known\.$/)).toBeVisible();
+      const table = dialog.getByRole('table', { name: 'What happened in the last 24 hours' });
+      await expect(table.getByText('New image: registry.example.com/shop/checkout:2.4.0 to registry.example.com/shop/checkout:2.4.1').first()).toBeVisible();
+      await dialog.getByText('CPU and memory as a table').click();
+      await expect(dialog.getByRole('cell', { name: '100% or more' }).first()).toBeVisible();
+      await expectNoViolations(page, '[role="dialog"]');
+      const cutOff = await dialog.evaluate((el) => [...el.querySelectorAll('td, th, p, li, button')].filter((x) => x.getBoundingClientRect().right > el.getBoundingClientRect().right).map((x) => x.textContent));
+      expect(cutOff).toEqual([]);
+
+      await table.getByRole('link', { name: 'CrashLoopBackOff' }).first().focus();
+      await page.keyboard.press('Enter');
+      await expect(page).toHaveURL(/\/incidents\?incident=/);
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect(page.getByRole('heading', { name: 'CrashLoopBackOff' })).toBeVisible();
+      await page.goBack();
+      await expect(page.getByRole('dialog').first()).toBeVisible();
+    });
+  }
+
   test('the report behind the fleet health, opened from the keyboard, with the price settings', async ({ page }) => {
     await page.goto('/');
     await page.getByRole('button', { name: /Fleet health/ }).focus();

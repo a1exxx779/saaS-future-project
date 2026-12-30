@@ -23,14 +23,14 @@ import { ClusterDetailBanners } from './cluster-detail/ClusterDetailBanners';
 import { ClusterIssuesTab } from './cluster-detail/ClusterIssuesTab';
 import type { SendFix, WorkloadView } from './cluster-detail/ClusterIssuesTab';
 import {
-  ClusterEventsTab,
   ClusterNamespacesTab,
   ClusterNodesTab,
   NoReportYet,
   ClusterSecurityTab,
 } from './cluster-detail/ClusterDetailTabs';
+import ClusterHistoryTab from './cluster-detail/ClusterHistoryTab';
 import type {
-  AiScanResult, ClusterEvent, ClusterTokenInfo, HealingResult, OpenedCluster, RemediationAction, UserResponse,
+  AiScanResult, ClusterTokenInfo, HealingResult, OpenedCluster, RemediationAction, UserResponse,
 } from '../types/api';
 import '../styles/dialogs.css';
 
@@ -79,8 +79,6 @@ export default function ClusterDetailModal({
   const [aiScanLoading, setAiScanLoading] = useState(false);
   const [aiScanResult, setAiScanResult] = useState<AiScanResult | null>(null);
   const [remediationHistory, setRemediationHistory] = useState<RemediationAction[]>([]);
-  const [events, setEvents] = useState<ClusterEvent[] | null>(null);
-  const [eventsFailed, setEventsFailed] = useState(false);
   const [tokenInfo, setTokenInfo] = useState<ClusterTokenInfo | null>(null);
   const [rotatingToken, setRotatingToken] = useState(false);
   const [freshToken, setFreshToken] = useState<string | null>(null);
@@ -138,19 +136,6 @@ export default function ClusterDetailModal({
     setAiScanResult(null);
     setHealingResult(null);
     setWorkloadSearch('');
-    setEvents(null);
-    setEventsFailed(false);
-
-    apiFetch(`/api/v1/clusters/${encodeURIComponent(clusterId)}/events`)
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (cancelled) return;
-        if (Array.isArray(data)) setEvents(data);
-        else setEventsFailed(true);
-      })
-      .catch(() => {
-        if (!cancelled) setEventsFailed(true);
-      });
     fetchTokenInfo(isCancelled);
     fetchRemediationStatus(isCancelled);
     setTrackedActionId(null);
@@ -391,7 +376,7 @@ export default function ClusterDetailModal({
           stale={stale}
         />
       )}
-      {activeTab === 'events' && <ClusterEventsTab events={events} failed={eventsFailed} />}
+      {activeTab === 'events' && <ClusterHistoryTab cluster={cluster} />}
       {!silent && detailLoaded && activeTab === 'nodes' && <ClusterNodesTab nodes={cluster.nodes || []} stale={stale} />}
       {!silent && detailLoaded && activeTab === 'namespaces' && <ClusterNamespacesTab namespaces={cluster.namespaces || []} />}
       {activeTab === 'security' && (
