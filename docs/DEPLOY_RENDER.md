@@ -28,6 +28,8 @@ To connect a cluster, use **Connect Cluster** in ZELQORA. The commands it shows 
 - **The sync keeps saying it is creating the database.** Open **Resources** in the Blueprint. If `zelqora-db` is *Available* there, the database is ready and only the sync is stuck: choose **Manual sync**, which should create just the web service. Then check `FIRST_ADMIN_EMAIL`, as below.
 - **ZELQORA answers "Invalid email or password" the first time.** Look at the service's **Environment** page. A manual sync can leave `FIRST_ADMIN_EMAIL` out, and then no account is created; the service's log has a line starting `WARNING: there is no account yet`. Add `FIRST_ADMIN_EMAIL` with your address, deploy, and sign in with the same `FIRST_ADMIN_PASSWORD`.
 
+- **A deployment fails after about 15 minutes, and the version before stays up.** Look at the deployment's log in Render. If it stops after `Running upgrade`, the new version waited for a table that another connection used. Up to version 2.8.0 every open page of ZELQORA held such a connection. Newer versions end those when they start, and say so in the log. Choose **Manual Deploy** to try again.
+
 ## Keep these safe
 
 - `ZELQORA_ENC_KEY` decrypts what the database holds encrypted, such as alert addresses and AI keys. If it is lost, those have to be entered again. To replace it, see below.
