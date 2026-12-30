@@ -44,18 +44,18 @@ export default function NodesPage({ clusters, searchQuery, setSearchQuery, setSe
   const columns: Column<FleetNode>[] = [
     { key: 'node', title: 'Node', sort: 'asc', cell: (n) => n.name },
     { key: 'state', title: 'State', sort: 'asc', cell: (n) => <NodeState node={n} /> },
-    { key: 'cluster', title: 'Cluster', sort: 'asc', cell: (n) => <div><InCluster id={n.cluster_id} name={n.cluster_name} clusters={clusters} onOpen={setSelectedCluster} /></div> },
+    { key: 'cluster', title: 'Cluster', sort: 'asc', className: 'zq-cell-8', cell: (n) => <div><InCluster id={n.cluster_id} name={n.cluster_name} clusters={clusters} onOpen={setSelectedCluster} /></div> },
     { key: 'role', title: 'Role', sort: 'asc', cell: (n) => n.role || 'Not reported' },
-    { key: 'version', title: 'Kubernetes version', sort: 'asc', cell: (n) => n.kubelet_version || 'Not reported' },
-    { key: 'cpu', title: 'CPU cores', sort: 'desc', cell: (n) => n.cpu_cores ?? 'Not reported' },
-    { key: 'memory', title: 'Memory', sort: 'desc', cell: (n) => (n.memory_mb ? formatMemory(n.memory_mb) : 'Not reported') },
+    { key: 'version', title: 'Kubernetes version', sort: 'asc', className: 'zq-cell-6', cell: (n) => n.kubelet_version || 'Not reported' },
+    { key: 'cpu', title: 'CPU cores', sort: 'desc', className: 'zq-cell-3', cell: (n) => n.cpu_cores ?? 'Not reported' },
+    { key: 'memory', title: 'Memory', sort: 'desc', className: 'zq-cell-3', cell: (n) => (n.memory_mb ? formatMemory(n.memory_mb) : 'Not reported') },
   ];
 
   return (
     <FleetTable
       title="Nodes" name="nodes" clusters={clusters} list={list} columns={columns} rowKey={(n, i) => `${n.cluster_id}/${n.name}/${i}`}
       sort={sort} onSort={setSort} states={STATES} state={state} onState={(chosen) => show({ state: chosen })} counts={list.counts}
-      search={list.search} onClearSearch={() => setSearchQuery('')}
+      search={list.search} onClearSearch={() => setSearchQuery('')} short
       empty={whyEmpty(clusters, 'Nodes', 'No nodes yet. They appear once a connected cluster’s agent reports.')}
     />
   );

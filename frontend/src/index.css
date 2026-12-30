@@ -2465,7 +2465,10 @@ select optgroup {
   color: var(--text-muted);
 }
 
-.zq-inc-narrow {
+.zq-inc-narrow,
+.zq-inc-fold,
+.zq-inc-chosen,
+.zq-inc-fixbar {
   display: none;
 }
 
@@ -2858,8 +2861,106 @@ select optgroup {
     padding: 10px 6px;
   }
 
+  .zq-inc-table .badge {
+    padding: 2px 8px;
+  }
+
+  /* As narrow as a badge: the names get the rest. */
+  .zq-inc-table th:nth-child(3) {
+    width: 1%;
+  }
+
+  /* The states in a row of their own under the title, so the first incident is on the first screen. */
+  .zq-inc-bar:has(.zq-inc-fold) {
+    gap: 10px 8px;
+    margin-bottom: 0;
+  }
+
+  .zq-inc-fold {
+    display: inline-flex;
+  }
+
+  .zq-inc-bar .zq-inc-fold ~ .zq-inc-refresh span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+
+  .zq-inc-bar:has(.zq-inc-fold) .zq-inc-states {
+    order: 1;
+    flex: 1 0 100%;
+    gap: 6px;
+  }
+
+  .zq-inc-bar:has(.zq-inc-fold) .zq-inc-states .btn {
+    padding-right: 8px;
+    padding-left: 8px;
+  }
+
+  .zq-inc-bar:has(.zq-inc-fold) .zq-inc-count {
+    margin-left: 0;
+  }
+
   .zq-inc-filters {
+    display: none;
+  }
+
+  .zq-inc-filters.is-unfolded {
+    display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-top: 14px;
+  }
+
+  .zq-inc-chosen {
+    display: inline;
+  }
+
+  .zq-inc-details {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 120px), 1fr));
+  }
+
+  /* The open fix, at the bottom of the screen while the rest is read. It keeps its place when hidden: nothing jumps. */
+  .zq-inc-fixbar {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 16px calc(-1 * var(--space-4)) calc(-1 * var(--space-4));
+    padding: 8px var(--space-4);
+    border-top: 1px solid var(--accent-line);
+    background: var(--bg-elevated);
+    font-size: var(--text-sm);
+  }
+
+  .zq-inc-fixbar[hidden] {
+    visibility: hidden;
+  }
+
+  .zq-inc-fixbar p {
+    margin: 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .zq-inc-fixbar p span {
+    display: block;
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+  }
+
+  .zq-inc-fixbar .btn {
+    flex-shrink: 0;
+    min-height: 44px;
+  }
+
+  /* What the keyboard reaches stops above that bar. */
+  html:has(.zq-inc-fixbar) {
+    scroll-padding-bottom: 80px;
   }
 }
 

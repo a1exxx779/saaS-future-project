@@ -300,3 +300,75 @@
     white-space: normal;
   }
 }
+
+/* On a phone the short values of a long list stand side by side, twelfths of the row wide: more rows on a screen. */
+@media (max-width: 767.98px) {
+  .zq-table--short tr {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    align-items: start;
+    row-gap: 6px;
+    padding: 10px 0;
+  }
+
+  .zq-table--short td,
+  .zq-table--short td[data-label] {
+    display: block;
+    grid-column: span 4;
+    padding: 0 8px 0 0;
+  }
+
+  .zq-table--short td[data-label]::before {
+    display: block;
+  }
+
+  .zq-table--short td:empty {
+    display: none;
+  }
+
+  .zq-table--short .zq-cell-name,
+  .zq-table--short .zq-cell-8[data-label] {
+    grid-column: span 8;
+  }
+
+  .zq-table--short .zq-cell-3[data-label] {
+    grid-column: span 3;
+  }
+
+  .zq-table--short .zq-cell-6[data-label] {
+    grid-column: span 6;
+  }
+
+  .zq-table--short .zq-cell-12,
+  .zq-table--short .zq-cell-12[data-label],
+  .zq-table--short .zq-table-wide[data-label] {
+    grid-column: 1 / -1;
+  }
+
+  /* A badge beside the name and a bin need no title. */
+  .zq-table--short td[data-label="State"]:not(.zq-cell-12)::before,
+  .zq-table--short td[data-label="Remove"]::before {
+    content: none;
+  }
+
+  .zq-table--short td[data-label="State"]:not(.zq-cell-12) {
+    padding: 0;
+  }
+
+  /* A value with a line of its own stands beside its title. */
+  .zq-table--short .zq-cell-12[data-label],
+  .zq-table--short .zq-table-wide[data-label] {
+    display: grid;
+    grid-template-columns: 64px minmax(0, 1fr);
+    align-items: baseline;
+    gap: 8px;
+  }
+
+  /* In the free place beside the figures. */
+  .zq-table--short .zq-cell-end[data-label] {
+    grid-row: 3;
+    grid-column: 11 / -1;
+    justify-self: end;
+    padding: 0;
+  }
+}

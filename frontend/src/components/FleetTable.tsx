@@ -54,6 +54,10 @@ export interface FleetTableProps<T> {
   children?: ReactNode;
   /** Between the title and the rows: a form that adds to them, for example. */
   above?: ReactNode;
+  /** After the rows: a button for all of them, for example. */
+  below?: ReactNode;
+  /** On a phone, short values stand side by side (tables.css); each column's class says how much of the row it takes. */
+  short?: boolean;
 }
 
 const pressed = <T,>(column: Column<T>, sort: Sort): Sort =>
@@ -62,7 +66,7 @@ const pressed = <T,>(column: Column<T>, sort: Sort): Sort =>
 /** A page with one table: its title, the states to choose from, columns that sort, and the pages. All fleet lists use it. */
 export default function FleetTable<T>({
   title, name, clusters, note, list, columns, rowKey, sort, onSort, states = [], state = '', onState, counts = null, search = '', onClearSearch, empty,
-  children, above,
+  children, above, below, short,
 }: FleetTableProps<T>) {
   const now = useNow();
   const titleId = useId();
@@ -118,7 +122,7 @@ export default function FleetTable<T>({
       )}
       {list.items && list.items.length > 0 && (
         <div className="table-scroll">
-          <table className="data-table zq-stack-table zq-table" aria-labelledby={titleId}>
+          <table className={`data-table zq-stack-table zq-table ${short ? 'zq-table--short' : ''}`} aria-labelledby={titleId}>
             <thead>
               <tr>
                 {columns.map((c) => {
@@ -147,6 +151,7 @@ export default function FleetTable<T>({
         </div>
       )}
       <FleetListPager list={list} name={name} />
+      {below}
     </section>
   );
 }

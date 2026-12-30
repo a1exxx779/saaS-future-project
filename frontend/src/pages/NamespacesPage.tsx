@@ -24,8 +24,8 @@ export default function NamespacesPage({ clusters, searchQuery, setSearchQuery, 
   const requested = (value: number, format: (value: number) => string) => (value ? format(value) : 'None');
 
   const columns: Column<FleetNamespace>[] = [
-    { key: 'namespace', title: 'Namespace', sort: 'asc', cell: (ns) => ns.namespace },
-    { key: 'cluster', title: 'Cluster', sort: 'asc', cell: (ns) => <div><InCluster id={ns.cluster_id} name={ns.cluster_name} clusters={clusters} onOpen={setSelectedCluster} /></div> },
+    { key: 'namespace', title: 'Namespace', sort: 'asc', className: 'zq-cell-12', cell: (ns) => ns.namespace },
+    { key: 'cluster', title: 'Cluster', sort: 'asc', className: 'zq-cell-8', cell: (ns) => <div><InCluster id={ns.cluster_id} name={ns.cluster_name} clusters={clusters} onOpen={setSelectedCluster} /></div> },
     {
       key: 'pods', title: 'Pods', sort: 'desc', cell: (ns) => (
         <div>
@@ -34,17 +34,17 @@ export default function NamespacesPage({ clusters, searchQuery, setSearchQuery, 
         </div>
       ),
     },
-    { key: 'cpu', title: 'CPU used', sort: 'desc', cell: (ns) => figure(ns, used(ns.cpu_usage_cores, formatCores)) },
-    { key: 'cpu_requested', title: 'CPU requested', sort: 'desc', cell: (ns) => figure(ns, requested(ns.cpu_request_cores, formatCores)) },
-    { key: 'memory', title: 'Memory used', sort: 'desc', cell: (ns) => figure(ns, used(ns.memory_usage_mb, formatMemory)) },
-    { key: 'memory_requested', title: 'Memory requested', sort: 'desc', cell: (ns) => figure(ns, requested(ns.memory_request_mb, formatMemory)) },
+    { key: 'cpu', title: 'CPU used', sort: 'desc', className: 'zq-cell-6', cell: (ns) => figure(ns, used(ns.cpu_usage_cores, formatCores)) },
+    { key: 'cpu_requested', title: 'CPU requested', sort: 'desc', className: 'zq-cell-6', cell: (ns) => figure(ns, requested(ns.cpu_request_cores, formatCores)) },
+    { key: 'memory', title: 'Memory used', sort: 'desc', className: 'zq-cell-6', cell: (ns) => figure(ns, used(ns.memory_usage_mb, formatMemory)) },
+    { key: 'memory_requested', title: 'Memory requested', sort: 'desc', className: 'zq-cell-6', cell: (ns) => figure(ns, requested(ns.memory_request_mb, formatMemory)) },
   ];
 
   return (
     <FleetTable
       title="Namespaces" name="namespaces" clusters={clusters} list={list} columns={columns}
       rowKey={(ns) => `${ns.cluster_id}/${ns.namespace}`} // a name can be used in several clusters
-      sort={sort} onSort={setSort} search={list.search} onClearSearch={() => setSearchQuery('')}
+      sort={sort} onSort={setSort} search={list.search} onClearSearch={() => setSearchQuery('')} short
       empty={whyEmpty(clusters, 'Namespaces', 'No namespaces yet. They appear once a connected cluster’s agent reports.')}
     />
   );
