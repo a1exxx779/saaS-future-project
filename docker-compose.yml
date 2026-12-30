@@ -9,7 +9,7 @@ x-backend-image: &backend-image
 
 x-backend-env: &backend-env
   ENVIRONMENT: ${ENVIRONMENT:-production}
-  DATABASE_URL: postgresql://postgres:${DB_PASSWORD:-postgres_secret}@postgres:5432/k8s_pulse
+  DATABASE_URL: postgresql://postgres:${DB_PASSWORD:?Set DB_PASSWORD in environment or .env (openssl rand -hex 32)}@postgres:5432/k8s_pulse
   REDIS_URL: redis://redis:6379/0
   JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in environment or .env}
   ZELQORA_ENC_KEY: ${ZELQORA_ENC_KEY:?Set ZELQORA_ENC_KEY in environment or .env}
@@ -53,7 +53,7 @@ services:
     environment:
       - POSTGRES_DB=k8s_pulse
       - POSTGRES_USER=postgres
-      - POSTGRES_PASSWORD=${DB_PASSWORD:-postgres_secret}
+      - POSTGRES_PASSWORD=${DB_PASSWORD:?Set DB_PASSWORD in environment or .env (openssl rand -hex 32)}
     # Security: Database port is isolated within the internal Docker bridge network
     # ports:
     #   - "127.0.0.1:5432:5432"
@@ -79,13 +79,15 @@ services:
     environment:
       PGHOST: postgres
       PGUSER: postgres
-      PGPASSWORD: ${DB_PASSWORD:-postgres_secret}
+      PGPASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in environment or .env (openssl rand -hex 32)}
       PGDATABASE: k8s_pulse
       BACKUP_KEEP: ${BACKUP_KEEP:-14}
       BACKUP_HOUR_UTC: ${BACKUP_HOUR_UTC:-2}
+      BACKUP_STATUS_FILE: /backup-status/last-backup
     volumes:
       - ./deploy/backup:/opt/backup:ro
       - ${BACKUP_PATH:-./backups}:/backups
+      - backup_status:/backup-status
     healthcheck:
       test: ["CMD", "sh", "/opt/backup/backup.sh", "check"]
       interval: 5m
@@ -128,8 +130,9 @@ services:
   backend:
     <<: *backend-image
     container_name: k8s-pulse-backend
+    # Only from this machine: everybody else, agents included, comes through the web server below.
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     environment:
       <<: *backend-env
       ZELQORA_ROLE: api
@@ -158,6 +161,10 @@ services:
     environment:
       <<: *backend-env
       ZELQORA_ROLE: worker
+      # When the last backup was made: the worker emails OPERATOR_EMAILS when there is none. It can't see the backups.
+      BACKUP_STATUS_FILE: /backup-status/last-backup
+    volumes:
+      - backup_status:/backup-status:ro
     healthcheck:
       test: ["CMD", "python", "-m", "app.worker", "--check-health"]
       interval: 15s
@@ -176,8 +183,10 @@ services:
       context: ./frontend
       dockerfile: Dockerfile
     container_name: k8s-pulse-frontend
+    # The only service other machines can reach. With an HTTPS proxy on this machine, WEB_PORT=127.0.0.1:3000 leaves
+    # just that proxy.
     ports:
-      - "3000:8080"
+      - "${WEB_PORT:-3000}:8080"
     depends_on:
       backend:
         condition: service_healthy
@@ -185,4 +194,5 @@ services:
 
 volumes:
   postgres_data:
+  backup_status:
 

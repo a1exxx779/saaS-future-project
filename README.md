@@ -69,7 +69,16 @@ cp .env.example .env
 # (e.g. `openssl rand -hex 32`). The backend refuses to start in production with placeholder or <32-char secrets.
 docker compose up --build
 ```
-> **Note:** Postgres only applies `DB_PASSWORD` when it first initializes the `postgres_data` volume. If you already have a volume from an earlier run, either keep the old password (default `postgres_secret`) or change it in place with `docker compose exec postgres psql -U postgres -c "ALTER USER postgres PASSWORD '<new>';"` before restarting the backend. Running `docker compose down -v` also resets it, but **deletes all data**.
+#### Changing the database password
+PostgreSQL takes `DB_PASSWORD` only when it first makes the database. To change it later, or if you started before it was required (it was `postgres_secret` then, which ZELQORA now refuses outside development):
+1. Make a new one with `openssl rand -hex 32`, and set it as `DB_PASSWORD` in `.env`.
+2. Set the same one in the database, which is still running: `docker compose exec postgres psql -U postgres -c "ALTER USER postgres PASSWORD '<new>'"`.
+3. Restart ZELQORA with it: `docker compose up -d`.
+
+`docker compose down -v` also resets it, but **deletes all data**.
+
+#### Reaching it from other machines
+Only the web server (port 3000) can be reached from other machines. The API's own port 8000 answers on this machine only, so agents on other machines use the web server's address. Before anybody else uses ZELQORA, put a proxy with HTTPS in front, set `WEB_PORT=127.0.0.1:3000`, and let it send `X-Forwarded-Proto: https`: ZELQORA then tells browsers to use only HTTPS for its address (HSTS) for a year.
 
 The stack runs as production, where nobody can sign up until a mail server is set (see [Accounts and sign-up](#accounts-and-sign-up)). Create your first account yourself; the command asks for a password:
 ```bash
@@ -201,6 +210,12 @@ With an organization's own AI model connected (**Settings > Your own AI**), the 
 - Every entry is SHA-256 hash-chained per org. `GET /api/v1/audit-logs/verify` checks the chain from the org's signed checkpoint (`mode: "incremental"`): each org's latest valid anchor is kept in `audit_chain_checkpoints` (migration 020), and the check proves its signature, that the entry it ends at is still there unchanged, that every entry added since hashes and links up, and that the org has exactly those entries plus the checkpoint's (so an entry only deleted, or only inserted, before it is caught). Without a valid checkpoint, or when something doesn't add up, it checks the whole chain (`mode: "full"`), which `?full=true` always does. Entries before the checkpoint aren't read, so a change there that keeps the entry count (an entry edited, even with its own hash recomputed, or deleted and replaced) is found only by the full check: the worker runs it on each org whose last full check is older than `AUDIT_FULL_VERIFY_HOURS` (default 24; the time is stored, so restarts don't postpone it) and logs `AUDIT_CHAIN_BROKEN` (counted as `audit_chain_broken` in `zelqora_background_errors_total`). A full check that finds a chain broken drops its checkpoint, so every later check and anchor is a full one and keeps reporting it. Unlike the full check, the checkpoint also catches a chain cut back past it (`CHECKPOINT_HEAD_MISSING`).
 - Signed chain-head **anchors** catch deletion of the newest entries, which a hash chain alone cannot. Every `AUDIT_ANCHOR_INTERVAL_MINUTES` (default 15) the leader writes an `AUDIT_ANCHOR {...}` line to the `zelqora.audit.anchor` logger and, if `AUDIT_ANCHOR_WEBHOOK_URL` is set, posts the anchors there. Admins can also fetch one with `GET /api/v1/audit-logs/anchor`. Keep anchors outside ZELQORA and check one later with `POST /api/v1/audit-logs/verify-anchor`.
 - Set a separate `AUDIT_ANCHOR_KEY` that the database never sees; otherwise anchors are signed with a key derived from `ZELQORA_ENC_KEY`.
+
+#### Problems of the server itself
+Every five minutes ZELQORA checks itself: the database, Redis, its background jobs, the worker, its own errors, and the age of the last backup (with docker compose). It emails the people in `OPERATOR_EMAILS` when a problem is there at two checks in a row, again every day while it lasts, and once when it is over. This needs a mail server (`SMTP_HOST`, `SMTP_FROM`). Without one, the log has a line `SERVER_PROBLEM …`.
+
+- **Try it:** on the **Organization** page, **Problems of this server**, **Send a test email**.
+- **A server that is down can't email you.** Let an uptime checker outside open `https://<your address>/readyz` every few minutes. It answers 200 while the API and its database work.
 
 #### Replacing the encryption key
 `ZELQORA_ENC_KEY` encrypts what ZELQORA stores for you: AI keys, alert addresses, access tokens, single sign-on and two-step sign-in secrets. To replace it without entering them again:

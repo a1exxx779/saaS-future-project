@@ -6,7 +6,8 @@
 #   backup.sh check     is the newest backup recent enough? (the health check of the service)
 #
 # The database is the one in DATABASE_URL, or in PostgreSQL's own variables (PGHOST, PGUSER, PGPASSWORD, PGDATABASE).
-# BACKUP_DIR (/backups), BACKUP_KEEP (14 files) and BACKUP_HOUR_UTC (2) can be changed.
+# BACKUP_DIR (/backups), BACKUP_KEEP (14 files) and BACKUP_HOUR_UTC (2) can be changed. BACKUP_STATUS_FILE, when set, is
+# touched after each backup: ZELQORA tells the operators when it gets too old.
 set -eu
 umask 077 # a backup holds everything the database holds
 
@@ -39,6 +40,9 @@ backup_once() {
     return 1
   fi
   say "Backup made: $dir/$name ($(wc -c < "$dir/$name" | tr -d ' ') bytes)"
+  if [ -n "${BACKUP_STATUS_FILE:-}" ]; then
+    { touch "$BACKUP_STATUS_FILE" && chmod 644 "$BACKUP_STATUS_FILE"; } || say "The time of this backup could not be written to $BACKUP_STATUS_FILE." >&2
+  fi
   # Only now, after a good one, do the oldest go. The names sort by time.
   ls -1 "$dir" | grep -E '^zelqora-[0-9]{8}T[0-9]{6}Z\.dump$' | sort -r | tail -n "+$((keep + 1))" | while read -r old; do
     rm -f "${dir:?}/${old:?}" && say "Removed the old backup $old"

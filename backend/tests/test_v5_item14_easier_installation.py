@@ -176,7 +176,10 @@ def org():
     res = client.post("/api/v1/auth/register", json={"email": f"ready-{uuid.uuid4().hex[:8]}@acme.test", "password": "Correct-Horse-14!", "org_name": "Acme"})
     assert res.status_code == 200, res.text
     client.headers["Authorization"] = f"Bearer {res.json()['access_token']}"
-    return client
+    yield client
+    # A runbook left behind would be proposed in the tests of other files.
+    for rb in client.get("/api/v1/runbooks").json()["runbooks"]:
+        assert client.delete(f"/api/v1/runbooks/{rb['id']}").status_code == 200
 
 
 def test_they_are_offered_but_are_nobodys_runbook_until_saved(org):

@@ -77,7 +77,7 @@ If the audit log shows another address than yours, a proxy is missing from that 
 
 ## Before customers use it
 
-At least a paid web service, which doesn't sleep, and a paid database, which has backups. Set their plans in `render.yaml`. The rest of the production setup, such as alerts about ZELQORA itself, is item 9 of the roadmap (issue #163).
+At least a paid web service, which doesn't sleep, and a paid database, which has backups. Set their plans in `render.yaml`. The rest of the production setup, such as the choice of host, is item 9 of the roadmap (issue #163).
 
 ## Another address
 

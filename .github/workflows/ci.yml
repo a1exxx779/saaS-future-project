@@ -606,8 +606,10 @@ jobs:
           ZELQORA_ENC_KEY: ci-compose-validate-enc-secret-0123456789abcdef
           # RFC 8032 test 1 secret: public, for CI only.
           ACTION_SIGNING_PRIVATE_KEY: nWGxne/9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A=
+          DB_PASSWORD: ci-compose-validate-db-password
         run: |
           docker compose config -q
+          if env -u DB_PASSWORD docker compose config -q 2> /dev/null; then echo "::error::compose accepts no database password"; exit 1; fi
 
       - name: Build Backend Image
         uses: docker/build-push-action@v7
@@ -663,6 +665,7 @@ jobs:
         run: |
           export JWT_SECRET_KEY="ci-compose-smoke-jwt-secret-0123456789abcdef"
           export ZELQORA_ENC_KEY="ci-compose-smoke-enc-key-0123456789abcdef"
+          DB_PASSWORD="$(openssl rand -hex 32)"; export DB_PASSWORD
           export ACTION_SIGNING_PRIVATE_KEY="nWGxne/9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A="  # RFC 8032 test 1 secret, CI only
           fail() { echo "::error::$1"; docker compose ps -a; docker compose logs --tail=60; docker compose down -v; exit 1; }
           # --no-build: use the images built above; compose fails here instead of silently rebuilding if they are missing.
@@ -695,13 +698,24 @@ jobs:
 
           # Outside development, the API and the worker refuse a database whose schema isn't at the migrations' head.
           docker compose exec -T postgres createdb -U postgres zq_unmigrated
-          EMPTY_DB=postgresql://postgres:postgres_secret@postgres:5432/zq_unmigrated
+          EMPTY_DB="postgresql://postgres:$DB_PASSWORD@postgres:5432/zq_unmigrated"
           for svc in worker backend; do
             if docker compose run --rm --no-deps -e DATABASE_URL="$EMPTY_DB" "$svc" > "unmigrated-$svc.log" 2>&1; then
               cat "unmigrated-$svc.log"; fail "$svc started on an unmigrated database"
             fi
             grep -q "Run the migrations first" "unmigrated-$svc.log" || { cat "unmigrated-$svc.log"; fail "$svc did not say why it refused to start"; }
           done
+
+          # Other machines reach only the web server, which passes on whether ZELQORA works and keeps browsers on HTTPS.
+          [ "$(docker compose port backend 8000)" = "127.0.0.1:8000" ] || fail "the API is reachable from other machines"
+          curl -fsS http://127.0.0.1:3000/readyz | grep -q '"database":"healthy"' || fail "the web server doesn't pass on /readyz"
+          curl -fsSI -H "X-Forwarded-Proto: https" http://127.0.0.1:3000/ | grep -qi "^strict-transport-security: max-age=31536000" || fail "no HSTS over HTTPS"
+          if curl -fsSI http://127.0.0.1:3000/ | grep -qi "^strict-transport-security"; then fail "HSTS over plain HTTP"; fi
+
+          # The worker checks ZELQORA itself: it sees the database, Redis and the time of the last backup, and an old one.
+          own_problems() { docker compose exec -T "$@" python -c "from app.services.server_watch import ServerWatch; print('problems:', *[p.key for p in ServerWatch('worker').find_problems()])"; }
+          own_problems worker | grep -qx "problems:" || { own_problems worker; fail "a healthy stack reports a problem"; }
+          own_problems -e BACKUP_STATUS_FILE=/backup-status/none worker | grep -qx "problems: backup" || fail "a missing backup isn't noticed"
 
           # The nightly backup made its first file by itself, and a rehearsed restore brings back every table.
           docker compose exec -T backup sh /opt/backup/backup.sh check || fail "the backup service made no backup"

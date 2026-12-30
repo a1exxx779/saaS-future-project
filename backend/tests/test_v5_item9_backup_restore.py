@@ -184,7 +184,7 @@ class Scripts:
         # The folder goes in front inside the shell: on Windows its PATH is written in another way than ours.
         command = 'PATH="$(cd "$0" && pwd):$PATH"; export PATH; exec sh "$@"'
         values = {**os.environ, "BACKUP_DIR": self.backups.as_posix(), "PGDATABASE": "db", **env}
-        for name in ("DATABASE_URL", "BACKUP_KEEP", "BACKUP_HOUR_UTC"):
+        for name in ("DATABASE_URL", "BACKUP_KEEP", "BACKUP_HOUR_UTC", "BACKUP_STATUS_FILE"):
             if name not in env:
                 values.pop(name, None)
         line = [SH, "-c", command, self.bin.as_posix(), (ROOT / "deploy" / "backup" / script).as_posix(), *args]
@@ -217,6 +217,18 @@ def test_a_backup_is_checked_before_the_oldest_goes(scripts):
     [dump], [check] = scripts.called("pg_dump"), scripts.called("pg_restore")
     assert "--format=custom --no-owner --no-privileges" in dump and "--dbname" not in dump
     assert "--file=/dev/null" in check
+
+
+@needs_sh
+def test_the_time_of_a_good_backup_is_left_for_the_worker(scripts, tmp_path):
+    status = tmp_path / "last-backup"
+    scripts.program("pg_dump", "exit 1")
+    assert scripts.run("backup.sh", "once", BACKUP_STATUS_FILE=status.as_posix()).returncode == 1 and not status.exists()
+    scripts.program("pg_dump", 'for a in "$@"; do case $a in --file=*) echo dump > "${a#--file=}";; esac; done')
+    assert scripts.run("backup.sh", "once", BACKUP_STATUS_FILE=status.as_posix()).returncode == 0 and status.exists()
+    # A backup is still a backup when its time can't be written down.
+    done = scripts.run("backup.sh", "once", BACKUP_STATUS_FILE=(tmp_path / "no" / "folder").as_posix())
+    assert done.returncode == 0 and "could not be written" in done.stderr
 
 
 @needs_sh

@@ -21,6 +21,9 @@ SECURITY_HEADERS = {
     "Referrer-Policy": "strict-origin-when-cross-origin",
     "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
 }
+# Only over HTTPS: browsers then refuse plain HTTP for this address for a year. Not for its subdomains, which may be
+# other people's.
+STRICT_TRANSPORT_SECURITY = "max-age=31536000"
 # {sockets}: this host's ws:// and wss:// addresses, for browsers whose 'self' doesn't cover WebSockets.
 CONTENT_SECURITY_POLICY = (
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
@@ -61,6 +64,8 @@ class WebsiteHeadersMiddleware:
                 for name, value in SECURITY_HEADERS.items():
                     headers.setdefault(name, value)
                 headers.setdefault("Content-Security-Policy", policy)
+                if scope.get("scheme") == "https":
+                    headers.setdefault("Strict-Transport-Security", STRICT_TRANSPORT_SECURITY)
                 if path.startswith("/assets/") and message["status"] in (200, 304):
                     # Vite puts a hash of the content in these names, so a name never changes its content.
                     headers.setdefault("Cache-Control", "public, max-age=31536000, immutable")
