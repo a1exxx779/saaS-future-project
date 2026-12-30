@@ -4,6 +4,7 @@ import { ShieldCheck, Mail } from 'lucide-react';
 import Modal from './Modal';
 import type { ModalProps } from './Modal';
 import { apiFetch } from '../api/client';
+import { rememberPage } from '../api/returnTo';
 import { newSamlChallenge } from '../api/samlSignIn';
 import { storeSession } from '../api/storedSession';
 import { messageOf } from '../utils/incidents';
@@ -169,6 +170,7 @@ export default function AuthModal({ onClose = () => {}, onAuthSuccess, onRefused
       if (!res.ok || !data.authorization_url) {
         throw new Error(formatApiError(data.detail) || `OIDC SSO is not enabled for organization '${targetOrg}'.`);
       }
+      rememberPage();
       window.location.assign(data.authorization_url);
     } catch (err) {
       setErrorMsg(messageOf(err));
@@ -192,6 +194,7 @@ export default function AuthModal({ onClose = () => {}, onAuthSuccess, onRefused
       if (!res.ok || !data.redirect_url) {
         throw new Error(formatApiError(data.detail) || `SAML sign-in is not enabled for organization '${targetOrg}'.`);
       }
+      rememberPage();
       window.location.assign(data.redirect_url);
     } catch (err) {
       setErrorMsg(messageOf(err));

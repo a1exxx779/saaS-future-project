@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { apiClient, apiFetch } from '../api/client';
+import { takeRememberedPage } from '../api/returnTo';
 import { SAML_CALLBACK_PATH, takeSamlVerifier } from '../api/samlSignIn';
 import { forgetSession, storedToken, storeSession, USER_KEY } from '../api/storedSession';
 import { soundFx } from '../utils/audioFx';
@@ -117,7 +118,7 @@ export function useSession(triggerToast: TriggerToast): Session {
     if (lastHandledOidcState === stateKey) return;
     lastHandledOidcState = stateKey;
 
-    navigate('/', { replace: true });
+    navigate(takeRememberedPage(), { replace: true });
 
     if (errParam) {
       setArrivedFromSso(false);
@@ -163,7 +164,7 @@ export function useSession(triggerToast: TriggerToast): Session {
     if (lastHandledSamlResult === resultKey) return;
     lastHandledSamlResult = resultKey;
 
-    navigate('/', { replace: true });
+    navigate(takeRememberedPage(), { replace: true });
 
     const verifier = takeSamlVerifier();
     if (errParam) {

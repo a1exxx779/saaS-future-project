@@ -4,6 +4,13 @@ import type { Incident, IncidentEvent } from '../types/api';
 import { otherKind } from './problemKind';
 import { describeAction, fixDetails } from './remediationStatus';
 
+/** The server's refusal; its message can be shown. */
+export class IncidentsApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
 /** Calls an incidents endpoint. Resolves with the answer's body, or throws an Error whose message can be shown. */
 export async function callIncidentsApi<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
@@ -13,7 +20,7 @@ export async function callIncidentsApi<T>(path: string, init?: RequestInit): Pro
     throw new Error("the server can't be reached.");
   }
   const data = await res.json().catch(() => null);
-  if (!res.ok || data === null) throw new Error(formatApiError(data?.detail) || `the server answered ${res.status}.`);
+  if (!res.ok || data === null) throw new IncidentsApiError(formatApiError(data?.detail) || `the server answered ${res.status}.`, res.status);
   return data as T;
 }
 

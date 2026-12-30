@@ -1,26 +1,9 @@
 import { useEffect, useCallback, useRef } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import type { ClusterSummary, TabId } from '../types/api';
+import { VALID_TABS } from '../utils/tabs';
 
-export const VALID_TABS: ReadonlySet<string> = new Set<TabId>([
-  'overview',
-  'showcase',
-  'clusters',
-  'gitops',
-  'reports',
-  'incidents',
-  'approvals',
-  'runbooks',
-  'pods',
-  'nodes',
-  'namespaces',
-  'resources',
-  'alerts',
-  'faq',
-  'audit',
-  'organization',
-  'settings',
-]);
+export { VALID_TABS };
 
 type IdentifiableCluster = {
   cluster_id?: string;
@@ -60,6 +43,10 @@ export interface UseUrlRouterParams<TCluster extends IdentifiableCluster = Clust
   selectedCluster: TCluster | null;
   setSelectedCluster: (cluster: TCluster | null) => void;
   clusters: TCluster[];
+  /** The cluster list was loaded, so a cluster that isn't in it isn't there. */
+  loaded?: boolean;
+  /** The address the visit began with names a cluster that isn't there. Told once; the address drops it. */
+  onClusterMissing?: () => void;
 }
 
 /**
@@ -71,6 +58,8 @@ export function useUrlRouter<TCluster extends IdentifiableCluster = ClusterSumma
   selectedCluster,
   setSelectedCluster,
   clusters,
+  loaded = false,
+  onClusterMissing,
 }: UseUrlRouterParams<TCluster>): { navigateToTab: (tab: string, clusterId?: string | null) => void } {
   const location = useLocation();
   const navigate = useNavigate();
@@ -138,6 +127,26 @@ export function useUrlRouter<TCluster extends IdentifiableCluster = ClusterSumma
     navigate(`${location.pathname}${nextSearch ? `?${nextSearch}` : ''}`, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedCluster]);
+
+  // A link from an alert may be older than the cluster. Only the first list answers this: later ones also shrink when
+  // somebody removes the cluster that is open.
+  const linkChecked = useRef(false);
+  useEffect(() => {
+    if (!loaded) {
+      linkChecked.current = false; // signed out: the next session's list answers again
+      return;
+    }
+    if (linkChecked.current) return;
+    linkChecked.current = true;
+    const urlCluster = searchParams.get('cluster');
+    if (!urlCluster || clusters.some((c) => getClusterIdentifier(c) === urlCluster)) return;
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('cluster');
+    const nextSearch = nextParams.toString();
+    navigate(`${location.pathname}${nextSearch ? `?${nextSearch}` : ''}`, { replace: true });
+    onClusterMissing?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded, clusters]);
 
   return { navigateToTab };
 }

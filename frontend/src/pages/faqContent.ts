@@ -458,7 +458,7 @@ export const FAQ_DATA: FaqEntry[] = [
     question: 'Where can ZELQORA send alerts?',
     tags: ['alerts', 'slack', 'teams', 'discord', 'webhook', 'email', 'notifications'],
     answer:
-      'To Slack, Microsoft Teams, Discord, email, or your own signed webhook. Admins add destinations on the **Alerts** page and choose, for each one, the clusters, the lowest severity, and whether it gets new incidents, offline agents or both.',
+      'To Slack, Microsoft Teams, Discord, email, or your own signed webhook. Admins add destinations on the **Alerts** page and choose, for each one, the clusters, the lowest severity, and whether it gets new incidents, offline agents or both.\n\nAn alert says what broke, where, when it was detected and the likely cause, and links to the incident. An alert about a silent agent links to its cluster. Opening a link needs a sign-in.',
     tip: 'The same alert is sent at most once every 5 minutes. Email needs a mail service on the ZELQORA server.',
   },
   {

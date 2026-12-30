@@ -2499,6 +2499,13 @@ select optgroup {
   color: var(--text-secondary);
 }
 
+.zq-inc-gone {
+  margin: 0;
+  max-width: 65ch;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
 .zq-inc-back {
   display: inline-flex;
   align-items: center;
