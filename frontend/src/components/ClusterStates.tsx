@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import { useNow } from '../hooks/useNow';
 import type { FleetCluster } from '../hooks/useClusters';
-import { clusterState, describeFreshness, lastReportAt, timeAgo } from '../utils/clusterState';
+import { clusterState, describeFreshness, reportedAgo } from '../utils/clusterState';
 import type { ClusterHealth } from '../utils/clusterHealth';
 import { soundFx } from '../utils/audioFx';
 
@@ -33,7 +33,7 @@ export default function ClusterStates({ clusters, searchQuery, onOpenCluster }: 
       {clusters.length === 0 && <p className="zq-section-note">No cluster matches “{searchQuery.trim()}”.</p>}
       <ul className="zq-states">
         {sorted.slice(0, SHOWN).map(({ cluster, health, label }) => {
-          const reportedAt = lastReportAt(cluster);
+          const reported = reportedAgo(cluster, now);
           const failing = cluster.problematic_pods_count || 0;
           return (
             <li key={cluster.cluster_id || cluster.id}>
@@ -51,7 +51,7 @@ export default function ClusterStates({ clusters, searchQuery, onOpenCluster }: 
                     </span>
                   )}
                 {cluster.is_mock ? <span className="zq-state-time">Demo data</span>
-                  : reportedAt !== null && <span className="zq-state-time">Reported {timeAgo(reportedAt, now)}</span>}
+                  : reported && <span className="zq-state-time">Reported {reported}</span>}
               </button>
             </li>
           );

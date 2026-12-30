@@ -2424,7 +2424,9 @@ select optgroup {
 
 .zq-inc-filters + .zq-approvals-error,
 .zq-inc-active + .zq-approvals-error,
-.zq-inc-back + .zq-approvals-error {
+.zq-inc-back + .zq-approvals-error,
+.zq-table-tools + .zq-approvals-error,
+.zq-section-note + .zq-approvals-error {
   margin-top: 12px;
 }
 

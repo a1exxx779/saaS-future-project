@@ -1,4 +1,4 @@
-import { clusterState, lastReportAt } from './clusterState';
+import { clusterState, isSilentAgent, lastReportAt } from './clusterState';
 import { describeAction } from './remediationStatus';
 import type { FleetCluster } from '../hooks/useClusters';
 import type { FleetFailingPod, Incident } from '../types/api';
@@ -42,9 +42,7 @@ export interface AttentionSources {
   clusters: FleetCluster[];
 }
 
-/** The entry the server adds to the failing pods of a cluster whose agent went silent. It isn't a pod. */
-export const isSilentAgent = (pod: Pick<FleetFailingPod, 'namespace' | 'pod_name'>) =>
-  pod.namespace === 'zelqora-agent' && pod.pod_name === 'outbound-daemon';
+export { isSilentAgent };
 
 export const CRITICAL_PODS = ['CrashLoopBackOff', 'OOMKilled']; // as the server decides an incident's severity
 

@@ -182,7 +182,7 @@ describe('useClusters', () => {
   });
 
   it.each([
-    ['REMEDIATION_VERIFIED', 'COMPLETED', /Self-Heal Verified on prod: shop\/api-1 \(Running\)/, 'success'],
+    ['REMEDIATION_VERIFIED', 'COMPLETED', /^Fixed and verified on prod: shop\/api-1\. What was done: Raise the memory limit\. State now: Running\.$/, 'success'],
     ['REMEDIATION_REGRESSED', 'REGRESSED', /the error came back on prod: shop\/api-1\. CrashLoopBackOff again/, 'error'],
     ['REMEDIATION_EXPIRED', 'EXPIRED', /Expired, not run on prod: shop\/api-1\./, 'info'],
   ])('reports %s (%s) truthfully, reloads, and tells open views', async (event, status, message, tone) => {
@@ -193,7 +193,7 @@ describe('useClusters', () => {
       const before = calls('GET', '/api/v1/clusters?limit=500').length;
       act(() => latestStream().emit({
         event, status, cluster_id: 'c-prod', cluster_name: 'prod', namespace: 'shop', pod_name: 'api-1',
-        post_heal_pod_status: 'Running',
+        action_type: 'scale_memory', post_heal_pod_status: 'Running',
         verification_details: status === 'REGRESSED' ? 'CrashLoopBackOff again' : undefined,
       }));
       expect(toast).toHaveBeenCalledWith(expect.stringMatching(message), tone);

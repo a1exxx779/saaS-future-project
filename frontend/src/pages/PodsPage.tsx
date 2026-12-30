@@ -6,6 +6,7 @@ import StateBadge from '../components/StateBadge';
 import { useFleetList } from '../hooks/useFleetList';
 import type { FleetFailingPod } from '../types/api';
 import { isSilentAgent } from '../utils/attention';
+import { neverReported, whyEmpty } from '../utils/clusterState';
 import { describeCommand, otherKind } from '../utils/problemKind';
 import type { FleetListPageProps } from './NodesPage';
 
@@ -60,7 +61,7 @@ export default function PodsPage({ clusters, searchQuery, setSearchQuery, setSel
       rowKey={(p, i) => `${p.cluster_id}/${p.namespace}/${p.pod_name}/${i}`}
       sort={sort} onSort={setSort} states={STATES} state={state} onState={setState} counts={list.counts}
       search={list.search} onClearSearch={() => setSearchQuery('')}
-      empty={clusters.length === 0 ? 'No cluster is connected yet.' : 'Nothing is failing in any connected cluster.'}
+      empty={whyEmpty(clusters, 'Failures', clusters.some(neverReported) ? 'Nothing is failing in the clusters that have reported.' : 'Nothing is failing in any connected cluster.')}
     />
   );
 }

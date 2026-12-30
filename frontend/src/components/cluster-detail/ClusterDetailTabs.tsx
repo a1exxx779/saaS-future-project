@@ -1,6 +1,6 @@
 import React from 'react';
 import type { ReactNode } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { Clock, RefreshCw } from 'lucide-react';
 import CommandBlock from '../CommandBlock';
 import StateBadge from '../StateBadge';
 import {
@@ -72,7 +72,19 @@ export function ClusterEventsTab({ events = null, failed = false }: { events?: C
   );
 }
 
-export function ClusterNodesTab({ nodes = [] }: { nodes?: NodeStatus[] }) {
+/** In place of the pods, nodes and namespaces of a cluster that never reported: nothing is known, which isn't "none". */
+export function NoReportYet() {
+  return (
+    <div className="zq-healthy-empty is-unknown">
+      <Clock size={32} aria-hidden="true" />
+      <strong>No report yet</strong>
+      <p>Whether anything is failing isn’t known until this cluster’s agent sends its first report. The commands that install it are under “Agent and token”.</p>
+    </div>
+  );
+}
+
+/** `stale`: the cluster stopped reporting, so a node that was ready may not be now. */
+export function ClusterNodesTab({ nodes = [], stale = false }: { nodes?: NodeStatus[]; stale?: boolean }) {
   return (
     <DetailTable
       name="Nodes"
@@ -80,8 +92,8 @@ export function ClusterNodesTab({ nodes = [] }: { nodes?: NodeStatus[] }) {
       empty="The last report has no list of nodes."
       columns={[
         ['Node', (node) => node.name],
-        ['State', (node) => (
-          <StateBadge health={node.status === 'Ready' ? 'healthy' : 'critical'}>{node.status === 'NotReady' ? 'Not ready' : node.status}</StateBadge>
+        [stale ? 'State in the last report' : 'State', (node) => (
+          <StateBadge health={node.status !== 'Ready' ? 'critical' : stale ? 'offline' : 'healthy'}>{node.status === 'NotReady' ? 'Not ready' : node.status}</StateBadge>
         )],
         ['Role', (node) => node.role],
         ['Kubernetes', (node) => node.kubelet_version],

@@ -8,7 +8,7 @@ import type { ClusterDetailState } from '../hooks/useClusterDetail';
 import { useNow } from '../hooks/useNow';
 import { soundFx } from '../utils/audioFx';
 import type { ClusterHealth } from '../utils/clusterHealth';
-import { describeFreshness, lastReportAt, timeAgo } from '../utils/clusterState';
+import { describeFreshness, reportedAgo } from '../utils/clusterState';
 import { clusterContents, hasContents, mapCluster } from '../utils/fleetMap';
 import FleetMapCard from './FleetMapCard';
 import { ClusterList, ContentsList } from './FleetMapList';
@@ -70,8 +70,7 @@ export default function FleetMap({ clusters, onSelectCluster }: FleetMapProps) {
   const lastReport = useCallback((id: string) => {
     const cluster = clusters.find((c) => (c.cluster_id || c.id) === id);
     if (cluster?.is_mock) return 'Demo data';
-    const at = cluster ? lastReportAt(cluster) : null;
-    return at === null ? 'Never' : timeAgo(at, now);
+    return (cluster && reportedAgo(cluster, now)) || 'Never';
   }, [clusters, now]);
 
   const show = (id: string | null) => {
@@ -147,7 +146,7 @@ export default function FleetMap({ clusters, onSelectCluster }: FleetMapProps) {
           <h2 id="fleet-map-title" ref={titleRef} tabIndex={-1} className="zq-page-title">{open ? open.name : 'Your clusters'}</h2>
           <p className="zq-section-note">
             {open
-              ? `${open.label}. ${open.ready} of ${open.nodes} nodes ready, ${open.pods} ${open.pods === 1 ? 'pod' : 'pods'}. ${summary?.is_mock ? 'Demo data.' : `Last report: ${lastReport(open.id).toLowerCase()}.`}`
+              ? open.label === 'No report yet' ? `${open.label}.` : `${open.label}. ${open.ready} of ${open.nodes} nodes ready, ${open.pods} ${open.pods === 1 ? 'pod' : 'pods'}. ${summary?.is_mock ? 'Demo data.' : `Last report: ${lastReport(open.id).toLowerCase()}.`}`
               : `${mapped.length} ${mapped.length === 1 ? 'cluster' : 'clusters'}, ${troubled.length || 'none'} ${troubled.length === 1 ? 'needs' : 'need'} a look. ${describeFreshness(clusters, now)}`}
           </p>
         </div>

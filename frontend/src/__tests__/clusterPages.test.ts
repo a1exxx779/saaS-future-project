@@ -47,7 +47,7 @@ describe('fetchAllClusters', () => {
       .fn()
       .mockResolvedValueOnce(page([{ cluster_id: 'a' }], '</api/v1/clusters?limit=500&offset=500>; rel="next"'))
       .mockResolvedValueOnce(page({ detail: 'boom' } as unknown as unknown[], undefined, 503));
-    await expect(fetchAllClusters(fetchPage)).rejects.toThrow('status 503');
+    await expect(fetchAllClusters(fetchPage)).rejects.toThrow('the server answered 503');
   });
 
   it('stops if pages link in a loop', async () => {

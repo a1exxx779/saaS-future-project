@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, lazy, Suspense } from 'react';
+import { useState, useEffect, useMemo, useRef, lazy, Suspense } from 'react';
 import type { ReactElement } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { Activity } from 'lucide-react';
@@ -9,6 +9,7 @@ import AppDialogs from './components/AppDialogs';
 import AuthModal from './components/AuthModal';
 import Entrance, { EntrancePanel } from './components/Entrance';
 import { hasOpenModal } from './components/Modal';
+import { ClusterLoadContext } from './hooks/useClusterLoad';
 import { DEMO_CLUSTER, useClusters } from './hooks/useClusters';
 import type { FleetCluster } from './hooks/useClusters';
 import { useAlerts } from './hooks/useAlerts';
@@ -104,6 +105,7 @@ export default function App() {
     handleDeleteCluster,
     handleDeleteAllClusters,
   } = useClusters(session.token, triggerToast);
+  const clusterLoad = useMemo(() => ({ loaded: loadedAt !== null, loadError, onRetry: fetchClusters }), [loadedAt, loadError, fetchClusters]);
   const {
     sirenActive,
     alertPersona,
@@ -313,7 +315,7 @@ export default function App() {
   );
 
   return (
-    <>
+    <ClusterLoadContext.Provider value={clusterLoad}>
       {shell}
 
       {inside && (
@@ -367,6 +369,6 @@ export default function App() {
           {toast.msg}
         </div>
       )}
-    </>
+    </ClusterLoadContext.Provider>
   );
 }

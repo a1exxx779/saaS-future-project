@@ -1,9 +1,12 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { apiFetch } from '../api/client';
+import { useClusterLoad } from '../hooks/useClusterLoad';
+import { ClustersNotice } from './FleetListParts';
 import Modal from './Modal';
 import StateBadge from './StateBadge';
 import type { ClusterHealth } from '../utils/clusterHealth';
 import type { ComplianceReport, SecurityAudit, TrivyOperatorStatus } from '../types/api';
+import { count } from '../utils/words';
 import '../styles/dialogs.css';
 
 // The shape and colour of a severity. Low ones are neither.
@@ -13,7 +16,15 @@ const severityName = (severity: string): string => severity.charAt(0) + severity
 /** The server puts commands between backticks. */
 const withCode = (text?: string | null) => (text || '').split('`').map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part));
 
-export default function SecurityAuditModal({ onClose, clusterCount }: { onClose: () => void; clusterCount: number }) {
+export interface SecurityAuditModalProps {
+  onClose: () => void;
+  clusterCount: number;
+  /** How many of them never reported. The server finds nothing in those, which is no result. */
+  silentCount?: number;
+}
+
+export default function SecurityAuditModal({ onClose, clusterCount, silentCount = 0 }: SecurityAuditModalProps) {
+  const { loaded } = useClusterLoad();
   const [audit, setAudit] = useState<SecurityAudit | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -49,10 +60,15 @@ export default function SecurityAuditModal({ onClose, clusterCount }: { onClose:
             <span>Couldn’t load the security checks, so there is no score to show.</span>
             <button type="button" className="btn btn-secondary" onClick={load}>Try again</button>
           </div>
-        ) : clusterCount === 0 ? (
+        ) : clusterCount === 0 && !loaded ? <ClustersNotice /> : clusterCount === 0 ? (
           <div className="zq-empty-cell">No cluster is connected, so nothing was checked yet.</div>
+        ) : silentCount === clusterCount ? (
+          <div className="zq-empty-cell">No cluster has reported yet, so nothing was checked.</div>
         ) : (
           <div>
+            {silentCount > 0 && (
+              <p className="zq-section-note">{count(silentCount, 'cluster hasn’t', 'clusters haven’t')} reported yet and {silentCount === 1 ? 'isn’t' : 'aren’t'} in this score.</p>
+            )}
             <div className="zq-score">
               <div>
                 <div className="zq-tile-title">Score</div>

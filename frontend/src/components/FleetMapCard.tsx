@@ -68,15 +68,16 @@ export default function FleetMapCard({ thing, contents, lastReport, children }: 
     );
   }
   const { cluster } = thing as { cluster: MapCluster };
+  const known = cluster.label !== 'No report yet';
   return (
     <>
       <h3>{cluster.name}</h3>
       <Facts
         rows={[
           ['State', <span key="state" className="zq-map-state"><span className={`pulse-dot ${cluster.health}`} aria-hidden="true" />{cluster.label}</span>],
-          ['Nodes ready', `${cluster.ready} of ${cluster.nodes}`],
-          ['Pods', cluster.pods],
-          ['Failing', cluster.failing],
+          ['Nodes ready', known ? `${cluster.ready} of ${cluster.nodes}` : 'Not known'],
+          ['Pods', known ? cluster.pods : 'Not known'],
+          ['Failing', known && cluster.label !== 'Offline' ? cluster.failing : 'Not known'],
           ['Last report', lastReport(cluster.id)],
         ]}
       />

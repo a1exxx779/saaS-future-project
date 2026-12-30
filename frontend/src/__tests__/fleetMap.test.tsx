@@ -63,8 +63,8 @@ describe('the 3D page without 3D', () => {
     const rows = within(screen.getByRole('table')).getAllByRole('row').slice(1).map((r) => r.textContent);
     expect(rows[0]).toMatch(/^fineHealthy2 of 2605 min ago/);
     expect(rows[1]).toMatch(/^shopWarning2 of 2615 min ago/);
-    expect(rows[2]).toMatch(/^goneOffline/);
-    expect(rows[3]).toMatch(/^newNo report yet0 of 000Never/);
+    expect(rows[2]).toMatch(/^goneOffline\d of \d\d+Not known/);
+    expect(rows[3]).toMatch(/^newNo report yetNot knownNot knownNot knownNever/);
     expect(screen.getByText(/4 clusters, 3 need a look\./)).toBeInTheDocument();
     expect(screen.getAllByRole('listitem').map((l) => l.textContent)).toEqual(['Healthy 1', 'Warning 1', 'Critical 0', 'No data 2']);
   });

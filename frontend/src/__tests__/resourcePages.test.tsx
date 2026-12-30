@@ -112,7 +112,8 @@ describe('Resources', () => {
     expect(table(SIZES).getByRole('alert')).toHaveTextContent('Couldn’t load the clusters: Busy');
     fireEvent.click(table(SIZES).getByRole('button', { name: 'Try again' }));
     expect(props.onRetry).toHaveBeenCalled();
-    expect(table(CHANGES).getByText('No cluster is connected yet.')).toBeInTheDocument();
+    expect(screen.getAllByRole('region')).toHaveLength(1); // the failure is said once
+    expect(screen.queryByText(/No cluster is connected|CPU use/)).toBeNull();
   });
 
   it('says what changed in plain words, the latest first', async () => {

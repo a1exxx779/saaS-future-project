@@ -17,7 +17,7 @@ import { useNow } from '../hooks/useNow';
 import { isRemediationInFlight, REMEDIATION_UPDATE_EVENT } from '../utils/remediationStatus';
 import { clusterRow } from '../utils/clusterRows';
 import { messageOf } from '../utils/incidents';
-import { timeAgo } from '../utils/clusterState';
+import { reportedAgo } from '../utils/clusterState';
 import { hasRole } from '../utils/roles';
 import { ClusterDetailBanners } from './cluster-detail/ClusterDetailBanners';
 import { ClusterIssuesTab } from './cluster-detail/ClusterIssuesTab';
@@ -26,6 +26,7 @@ import {
   ClusterEventsTab,
   ClusterNamespacesTab,
   ClusterNodesTab,
+  NoReportYet,
   ClusterSecurityTab,
 } from './cluster-detail/ClusterDetailTabs';
 import type {
@@ -47,9 +48,10 @@ const TABS: { id: ClusterTab; label: string; Icon: LucideIcon }[] = [
 ];
 
 /** When what is shown was reported. */
-function reportAge(cluster: OpenedCluster, lastReport: number | null, now: number): string {
+function reportAge(cluster: OpenedCluster, now: number): string {
   if (cluster.is_mock) return 'Demo data';
-  return lastReport === null ? 'No report yet' : `Last report ${timeAgo(lastReport, now)}`;
+  const ago = reportedAgo(cluster, now);
+  return ago ? `Last report ${ago}` : 'No report yet';
 }
 
 export interface ClusterDetailModalProps {
@@ -279,9 +281,12 @@ export default function ClusterDetailModal({
     }
   };
 
-  const { health, label, lastReport } = clusterRow(cluster);
+  const { health, label } = clusterRow(cluster);
+  const silent = label === 'No report yet';
+  const stale = label === 'Offline';
+  const reportTab = ['issues', 'nodes', 'namespaces'].includes(activeTab); // shows what the agent reported
   const busy = aiScanLoading || healingLoading;
-  const tabCount: Partial<Record<ClusterTab, number | null>> = { nodes: cluster.total_nodes, namespaces: detailLoaded ? (cluster.namespaces || []).length : null };
+  const tabCount: Partial<Record<ClusterTab, number | null>> = silent ? {} : { nodes: cluster.total_nodes, namespaces: detailLoaded ? (cluster.namespaces || []).length : null };
 
   return (
     <Modal
@@ -293,7 +298,7 @@ export default function ClusterDetailModal({
           <h2 id="cluster-detail-modal-title">{cluster.name}</h2>
           <div className="zq-dialog-facts">
             <StateBadge health={health}>{label}</StateBadge>
-            <span>{reportAge(cluster, lastReport, now)}</span>
+            <span>{reportAge(cluster, now)}</span>
             <span>{cluster.provider}</span>
             <code>{clusterId}</code>
           </div>
@@ -301,7 +306,8 @@ export default function ClusterDetailModal({
       )}
       headerActions={canManage && (
         <>
-          <button
+          {/* Without a report there is nothing to diagnose. */}
+          {!silent && <button
             type="button"
             className="btn btn-secondary zq-btn-ai"
             onClick={handleAiScanAndHeal}
@@ -310,7 +316,7 @@ export default function ClusterDetailModal({
           >
             {aiScanLoading ? <RefreshCw size={14} className="spin" aria-hidden="true" /> : <Bot size={14} aria-hidden="true" />}
             <span>{aiScanLoading ? 'Diagnosing…' : 'Diagnose and fix'}</span>
-          </button>
+          </button>}
 
           {onDeleteCluster && (
             <button
@@ -369,10 +375,11 @@ export default function ClusterDetailModal({
         ))}
       </div>
 
-      {!detailLoaded && !detailError && ['issues', 'nodes', 'namespaces'].includes(activeTab) && (
+      {silent && reportTab && <NoReportYet />}
+      {!silent && !detailLoaded && !detailError && reportTab && (
         <p className="zq-empty-cell" role="status">Loading this cluster&apos;s {activeTab === 'issues' ? 'pods' : activeTab}…</p>
       )}
-      {detailLoaded && activeTab === 'issues' && (
+      {!silent && detailLoaded && activeTab === 'issues' && (
         <ClusterIssuesTab
           cluster={cluster}
           workloadView={workloadView}
@@ -381,11 +388,12 @@ export default function ClusterDetailModal({
           setWorkloadSearch={setWorkloadSearch}
           handleSelfHeal={canManage ? handleSelfHeal : null}
           healing={healingLoading}
+          stale={stale}
         />
       )}
       {activeTab === 'events' && <ClusterEventsTab events={events} failed={eventsFailed} />}
-      {detailLoaded && activeTab === 'nodes' && <ClusterNodesTab nodes={cluster.nodes || []} />}
-      {detailLoaded && activeTab === 'namespaces' && <ClusterNamespacesTab namespaces={cluster.namespaces || []} />}
+      {!silent && detailLoaded && activeTab === 'nodes' && <ClusterNodesTab nodes={cluster.nodes || []} stale={stale} />}
+      {!silent && detailLoaded && activeTab === 'namespaces' && <ClusterNamespacesTab namespaces={cluster.namespaces || []} />}
       {activeTab === 'security' && (
         <ClusterSecurityTab
           cluster={cluster}

@@ -1,4 +1,6 @@
+import { useClusterLoad } from '../hooks/useClusterLoad';
 import type { FleetCluster } from '../hooks/useClusters';
+import { ClustersNotice } from './FleetListParts';
 
 export interface ClusterChoiceProps {
   all: boolean;
@@ -9,6 +11,7 @@ export interface ClusterChoiceProps {
 
 /** Which clusters something is for: all of them, or the ones that are ticked. */
 export default function ClusterChoice({ all, ids, clusters, onChange }: ClusterChoiceProps) {
+  const known = useClusterLoad().loaded || clusters.length > 0;
   return (
     <fieldset className="zq-fieldset">
       <legend>Clusters</legend>
@@ -16,7 +19,8 @@ export default function ClusterChoice({ all, ids, clusters, onChange }: ClusterC
         <input type="checkbox" checked={all} onChange={(e) => onChange({ all_clusters: e.target.checked })} />
         <span>All clusters, including ones added later</span>
       </label>
-      {!all && clusters.length === 0 && <p className="zq-section-note">No clusters are connected yet.</p>}
+      {!all && !known && <ClustersNotice />}
+      {!all && known && clusters.length === 0 && <p className="zq-section-note">No clusters are connected yet.</p>}
       {!all && clusters.map(({ cluster_id: id, name }) => (
         <label key={id} className="zq-check">
           <input

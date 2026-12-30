@@ -4,13 +4,20 @@ import { FleetListNotice } from './FleetListParts';
 import { isMeasured } from '../utils/usage';
 import Bar from './Bar';
 
+export interface HealthMatrixProps {
+  clusterCount: number;
+  /** No cluster has reported yet, so whether CPU use is measured isn't known. */
+  waiting?: boolean;
+}
+
 /** The namespaces that use the most CPU. Without a measurement there is no panel, only how to get one. */
-export default function HealthMatrix({ clusterCount }: { clusterCount: number }) {
+export default function HealthMatrix({ clusterCount, waiting = false }: HealthMatrixProps) {
   // Highest first. Only what metrics-server measured: a namespace it didn't measure has no figure to rank.
   const list = useFleetList('namespaces', { clusterCount, pageSize: 4, sort: 'cpu' });
   const measured = (list.items || []).filter((ns) => isMeasured(ns.cpu_usage_cores));
 
   if (list.items && !list.error && measured.length === 0) {
+    if (waiting) return <p className="zq-section-note">CPU use appears here once a cluster has reported it.</p>;
     return <p className="zq-section-note">CPU use isn’t measured yet. It comes from metrics-server: install it in a cluster to see it here.</p>;
   }
   return (
