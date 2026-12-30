@@ -4,8 +4,9 @@ import json
 import logging
 import os
 import time
+from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
-from typing import Annotated, Any, List, Literal, Optional
+from typing import Annotated, Any, List, Literal, Optional, TypeVar
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import StreamingResponse
@@ -192,6 +193,7 @@ LIVE_EVENTS_PING_SECONDS = 10.0
 LIVE_EVENTS_SILENCE_SECONDS = 30.0
 LIVE_EVENTS_READ_SECONDS = 1.0  # one read's wait: how often the listener looks at the time
 _LIVE_EVENTS_PING = "zelqora-live-events"
+T = TypeVar("T")
 
 
 class RedisSilent(ConnectionError):
@@ -336,7 +338,8 @@ class EventBroadcaster:
                 redis_failed("live events", exc)
 
     def publish_nowait(self, event_data: dict) -> bool:
-        """Schedules a broadcast without awaiting it, from either the event loop or a sync route's worker thread.
+        """Schedules a broadcast without awaiting it, from the event loop, a sync route's worker thread or the analysis
+        worker's own loop.
 
         Sync FastAPI routes run in a threadpool with no event loop, so asyncio.get_event_loop() raises there and
         events were silently dropped. Hand the coroutine to the captured serving loop instead (asyncio.Queue is
@@ -348,14 +351,15 @@ class EventBroadcaster:
             except RuntimeError:
                 running = None
 
-            if running is not None:
+            loop = self._loop
+            serving = loop is not None and loop.is_running()
+            if running is not None and (running is loop or not serving):
                 task = running.create_task(self.broadcast(event_data))
                 self._pending_tasks.add(task)
                 task.add_done_callback(self._pending_tasks.discard)
                 return True
 
-            loop = self._loop
-            if loop is not None and loop.is_running() and not loop.is_closed() and not self._is_closing:
+            if loop is not None and serving and not self._is_closing:
                 asyncio.run_coroutine_threadsafe(self.broadcast(event_data), loop)
                 return True
         except Exception as exc:
@@ -649,6 +653,15 @@ def _live_cluster_data(cluster: ClusterDB, telemetry: dict[str, Any], token_pref
     except Exception as exc:
         logging.getLogger(__name__).warning("The pushed telemetry of cluster %s is unreadable: %s", cluster.id, exc)
         return {}
+
+
+def _then_release(work: Callable[..., T], db: Session, *args: Any) -> T:
+    """Runs database work in the threadpool and gives its connection back at once. A connection kept until the request
+    goes on is one that other reports wait for: with many arriving together, none was left to finish any of them."""
+    try:
+        return work(db, *args)
+    finally:
+        db.close()
 
 
 def _ingest_telemetry_db_sync(
@@ -1106,6 +1119,7 @@ async def ingest_agent_telemetry(
     run_inline_policy = (not analysis_worker.is_running()) and (not settings.REDIS_URL)
 
     c_id, org_id, issues_for_worker, cluster_dict, fix_events, new_alerts = await run_in_threadpool(
+        _then_release,
         _ingest_telemetry_db_sync,
         db,
         payload,
@@ -1158,6 +1172,7 @@ async def ingest_agent_telemetry(
         broadcaster.publish_nowait(event)
 
     pending_actions = await run_in_threadpool(
+        _then_release,
         _dispatch_pending_actions_sync,
         db,
         c_id,
@@ -1166,6 +1181,7 @@ async def ingest_agent_telemetry(
         payload.agent_version,
     )
     dry_run_actions = await run_in_threadpool(
+        _then_release,
         _dispatch_dry_runs_sync,
         db,
         c_id,
@@ -1524,6 +1540,7 @@ async def acknowledge_remediation_execution(
             raise HTTPException(status_code=400, detail=str(ve))
 
     c_id, final_status, now_iso, event_payload = await run_in_threadpool(
+        _then_release,
         _acknowledge_remediation_db_sync,
         db,
         payload,

@@ -19,6 +19,7 @@ from typing import Any, Optional
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.core.background_loop import BackgroundLoop
 from app.core.cache import response_cache
 from app.core.observability import background_span, metrics_registry, note_on_span, step_span, trace_carrier
 from app.core.redis_breaker import redis_failed, redis_usable
@@ -464,6 +465,8 @@ class AnalysisWorker:
         self._queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
         self._task: Optional[asyncio.Task] = None
         self._running = False
+        # A job reads and writes the database throughout: on the server's loop it would hold up every request.
+        self._jobs = BackgroundLoop("analysis")
         self._redis = None
         # False in an API process (ZELQORA_ROLE=api): workers take the Redis queue's jobs, this process only runs
         # the jobs it had to keep in its local queue because Redis was unreachable.
@@ -477,6 +480,7 @@ class AnalysisWorker:
             return
         self._consume_shared_queue = consume_shared_queue
         self._running = True
+        self._jobs.start()
         self._task = asyncio.create_task(self._worker_loop())
 
     async def stop(self):
@@ -490,6 +494,7 @@ class AnalysisWorker:
             except Exception as exc:
                 logger.warning("Analysis worker task raised on shutdown: %s", exc)
             self._task = None
+        await self._jobs.stop()
         if self._redis:
             try:
                 await self._redis.close()
@@ -558,7 +563,7 @@ class AnalysisWorker:
                         continue
 
                 if job:
-                    await _run_queued_job(job)
+                    await self._jobs.run(_run_queued_job(job))
             except asyncio.CancelledError:
                 break
             except Exception as exc:

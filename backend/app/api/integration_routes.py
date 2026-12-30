@@ -90,6 +90,12 @@ __all__ = [
 ]
 
 
+async def _raw_body(request: Request) -> bytes:
+    """The body as it was signed. Read here so the webhooks can be plain functions: those run in the threadpool, where
+    waiting for the database doesn't hold up the server's event loop."""
+    return await request.body()
+
+
 class IncidentAssignPayload(BaseModel):
     assigned_to: str
 
@@ -246,13 +252,13 @@ def revoke_integration_config(
 
 
 @router.post("/integrations/slack/actions")
-async def handle_slack_interactive_approval(
+def handle_slack_interactive_approval(
     request: Request,
+    raw_body: bytes = Depends(_raw_body),
     db: Session = Depends(get_db),
     auth: HTTPAuthorizationCredentials | None = Depends(security_bearer),
 ):
     """Handles Slack interactive callbacks (native form-urlencoded or JSON) with signature/token verification."""
-    raw_body = await request.body()
     user = _resolve_integration_principal(request, raw_body, "slack", db, auth)
     payload = _parse_slack_action_body(raw_body, request.headers.get("content-type", ""))
     return _apply_slack_action_decision(
@@ -266,41 +272,41 @@ async def handle_slack_interactive_approval(
 
 
 @router.post("/integrations/slack/commands")
-async def handle_slack_slash_command(
+def handle_slack_slash_command(
     request: Request,
+    raw_body: bytes = Depends(_raw_body),
     db: Session = Depends(get_db),
     auth: HTTPAuthorizationCredentials | None = Depends(security_bearer),
 ):
     """Handles native Slack slash commands (e.g. `/zelqora approve <action_id>`) with Slack signature verification."""
-    raw_body = await request.body()
     user = _resolve_integration_principal(request, raw_body, "slack", db, auth)
     return handle_slack_slash_command_service(raw_body, request, db, user)
 
 
 @router.post("/integrations/alertmanager/webhook")
-async def ingest_prometheus_alertmanager_webhook(
+def ingest_prometheus_alertmanager_webhook(
     request: Request,
+    raw_body: bytes = Depends(_raw_body),
     db: Session = Depends(get_db),
     auth: HTTPAuthorizationCredentials | None = Depends(security_bearer),
 ):
     """Ingests standard Prometheus Alertmanager v4 webhook alerts into ZELQORA incidents & timeline."""
-    raw_body = await request.body()
     user = _resolve_integration_principal(request, raw_body, "alertmanager", db, auth)
     payload = _parse_json_model(raw_body, AlertmanagerWebhookPayload)
-    return await ingest_alertmanager_webhook_service(db, user=user, payload=payload)
+    return ingest_alertmanager_webhook_service(db, user=user, payload=payload)
 
 
 @router.post("/integrations/pagerduty/webhook")
-async def ingest_pagerduty_webhook(
+def ingest_pagerduty_webhook(
     request: Request,
+    raw_body: bytes = Depends(_raw_body),
     db: Session = Depends(get_db),
     auth: HTTPAuthorizationCredentials | None = Depends(security_bearer),
 ):
     """Ingests PagerDuty Events v2 webhooks (trigger/acknowledge/resolve) with signature/token verification."""
-    raw_body = await request.body()
     user = _resolve_integration_principal(request, raw_body, "pagerduty", db, auth)
     body = _parse_json_model(raw_body, PagerDutyWebhookPayload)
-    return await ingest_pagerduty_webhook_service(
+    return ingest_pagerduty_webhook_service(
         db,
         user=user,
         body=body,
@@ -309,16 +315,16 @@ async def ingest_pagerduty_webhook(
 
 
 @router.post("/integrations/opsgenie/webhook")
-async def ingest_opsgenie_webhook(
+def ingest_opsgenie_webhook(
     request: Request,
+    raw_body: bytes = Depends(_raw_body),
     db: Session = Depends(get_db),
     auth: HTTPAuthorizationCredentials | None = Depends(security_bearer),
 ):
     """Ingests Opsgenie alert webhooks (Create/Acknowledge/Close) with signature/token verification."""
-    raw_body = await request.body()
     user = _resolve_integration_principal(request, raw_body, "opsgenie", db, auth)
     body = _parse_json_model(raw_body, OpsgenieWebhookPayload)
-    return await ingest_opsgenie_webhook_service(
+    return ingest_opsgenie_webhook_service(
         db,
         user=user,
         body=body,
