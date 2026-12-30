@@ -83,6 +83,14 @@ export default [
     },
   },
   {
+    // The app is TypeScript, which checks it against what the server answers. Only tests may be JavaScript.
+    files: ['src/**/*.{js,jsx}'],
+    ignores: ['src/__tests__/**', 'src/test/**'],
+    rules: {
+      'no-restricted-syntax': ['error', { selector: 'Program', message: 'App code is TypeScript: name this file .ts or .tsx.' }],
+    },
+  },
+  {
     files: ['src/**/*.{ts,tsx}'],
     rules: {
       'no-undef': 'off',

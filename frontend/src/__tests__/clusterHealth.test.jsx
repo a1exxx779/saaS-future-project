@@ -60,7 +60,9 @@ describe('a cluster with 3 failing pods', () => {
 
   it('no view has a failing-pod limit of its own', () => {
     const dir = resolve(process.cwd(), 'src/components');
-    for (const file of readdirSync(dir).filter((f) => f.endsWith('.jsx'))) {
+    const files = readdirSync(dir, { recursive: true }).filter((f) => f.endsWith('.tsx'));
+    expect(files.length).toBeGreaterThan(50); // a renamed folder or ending would otherwise check nothing
+    for (const file of files) {
       expect(readFileSync(resolve(dir, file), 'utf8'), file).not.toMatch(/problematic_pods_count(?: \|\| 0\))? (?:>|>=|<=|<) [1-9]/);
     }
   });

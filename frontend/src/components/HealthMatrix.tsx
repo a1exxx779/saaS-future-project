@@ -4,11 +4,8 @@ import { FleetListNotice } from './FleetListParts';
 import { isMeasured } from '../utils/usage';
 import Bar from './Bar';
 
-/**
- * The namespaces that use the most CPU. Without a measurement there is no panel, only how to get one.
- * @param {{ clusterCount: number }} props
- */
-export default function HealthMatrix({ clusterCount }) {
+/** The namespaces that use the most CPU. Without a measurement there is no panel, only how to get one. */
+export default function HealthMatrix({ clusterCount }: { clusterCount: number }) {
   // Highest first. Only what metrics-server measured: a namespace it didn't measure has no figure to rank.
   const list = useFleetList('namespaces', { clusterCount, pageSize: 4, sort: 'cpu' });
   const measured = (list.items || []).filter((ns) => isMeasured(ns.cpu_usage_cores));

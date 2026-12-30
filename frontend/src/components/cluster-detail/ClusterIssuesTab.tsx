@@ -11,7 +11,9 @@ import {
 import { apiFetch } from '../../api/client';
 import { CRITICAL_PODS, isSilentAgent } from '../../utils/attention';
 import { describeCommand, otherKind } from '../../utils/problemKind';
+import { messageOf } from '../../utils/incidents';
 import { classifyRemediationAction, confirmPlannedFix } from '../../utils/remediationClassifier';
+import type { RemediationActionType } from '../../utils/remediationClassifier';
 import { isMeasured } from '../../utils/usage';
 import { count } from '../../utils/words';
 import RestartImpactNote from '../RestartImpactNote';
@@ -20,26 +22,37 @@ import AiChecks from '../AiChecks';
 import CommandBlock from '../CommandBlock';
 import { CopyButton } from '../CopyValue';
 import StateBadge from '../StateBadge';
+import type { ClusterHealth } from '../../utils/clusterHealth';
+import type { OpenedCluster, PodIssue, PodObservabilityContext, WorkloadSummary } from '../../types/api';
+
+export type WorkloadView = 'failing' | 'all';
+export type SendFix = (podName: string, namespace: string, action: RemediationActionType) => void;
+
+/** A pod in the list of all pods. Null: the agent doesn't report it for a failing one. */
+type ListedPod = Pick<WorkloadSummary, 'pod_name' | 'namespace' | 'status' | 'memory_pct' | 'restart_count' | 'isWarning'> & {
+  ready: string | null;
+};
 
 const BUILT_IN = 'Built-in diagnosis';
+const isByAi = (provider?: string | null): boolean => Boolean(provider && !provider.startsWith(BUILT_IN));
 
 /** The command for an issue: the backend plan's, or a describe to start from when there is no plan yet. */
-const fixCommandFor = (issue) => issue.kubectl_fix_cmd || issue.fix_plan?.command || describeCommand(issue);
+const fixCommandFor = (issue: PodIssue): string => issue.kubectl_fix_cmd || issue.fix_plan?.command || describeCommand(issue);
 
-const healthOf = (issue) => (CRITICAL_PODS.includes(issue.status) ? 'critical' : 'warning');
+const healthOf = (issue: PodIssue): ClusterHealth => (CRITICAL_PODS.includes(issue.status) ? 'critical' : 'warning');
 
 /** The server's own entry for a cluster it hears nothing from, or can't reach. It isn't a pod. */
-const notAPod = (issue) => isSilentAgent(issue) || issue.status === 'Unreachable';
+const notAPod = (issue: PodIssue): boolean => isSilentAgent(issue) || issue.status === 'Unreachable';
 
 /** Runs the fix planned for a pod. Disabled when no automatic fix would help. */
-function FixButton({ issue, onFix, disabled = false, small = false }) {
+function FixButton({ issue, onFix, disabled = false, small = false }: { issue: PodIssue; onFix: SendFix; disabled?: boolean; small?: boolean }) {
   const fix = classifyRemediationAction(issue);
   return (
     <button
       type="button"
       className={`btn ${small ? 'btn-secondary zq-btn-sm' : 'btn-primary'}`}
       onClick={() => {
-        if (confirmPlannedFix(fix.plan)) onFix(issue.pod_name, issue.namespace, fix.action);
+        if (fix.action && confirmPlannedFix(fix.plan)) onFix(issue.pod_name, issue.namespace, fix.action);
       }}
       disabled={disabled || !fix.automatic}
       title={fix.description}
@@ -50,9 +63,9 @@ function FixButton({ issue, onFix, disabled = false, small = false }) {
   );
 }
 
-const measured = (value, unit) => (isMeasured(value) ? `${value}${unit}` : 'not measured');
+const measured = (value: number | null | undefined, unit: string): string => (isMeasured(value) ? `${value}${unit}` : 'not measured');
 
-function PodMetrics({ data }) {
+function PodMetrics({ data }: { data: PodObservabilityContext }) {
   if (!data.enabled) {
     return <p>Prometheus and Loki are off for this organization. An admin can turn them on in <strong>Settings</strong>.</p>;
   }
@@ -80,8 +93,8 @@ function PodMetrics({ data }) {
 }
 
 /** What Prometheus and Loki know about a pod, asked for with a button. */
-function PodObservability({ clusterId, issue }) {
-  const [state, setState] = useState(null); // { loading, data, error }
+function PodObservability({ clusterId, issue }: { clusterId?: string; issue: PodIssue }) {
+  const [state, setState] = useState<{ loading?: boolean; data?: PodObservabilityContext; error?: string } | null>(null);
   const load = async () => {
     if (!clusterId) return;
     setState({ loading: true });
@@ -92,7 +105,7 @@ function PodObservability({ clusterId, issue }) {
       if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
       setState({ data });
     } catch (err) {
-      setState({ error: err.message || 'The metrics and logs could not be loaded.' });
+      setState({ error: messageOf(err) || 'The metrics and logs could not be loaded.' });
     }
   };
   return (
@@ -107,9 +120,8 @@ function PodObservability({ clusterId, issue }) {
   );
 }
 
-function Diagnosis({ issue }) {
+function Diagnosis({ issue }: { issue: PodIssue }) {
   const provider = issue.ai_provider || '';
-  const byAi = Boolean(provider) && !provider.startsWith(BUILT_IN);
   // An LLM diagnosis adds detail; the built-in one is the plan's problem, already shown above.
   const cause = issue.root_cause && issue.root_cause !== issue.fix_plan?.problem ? issue.root_cause : '';
   const affects = Array.isArray(issue.blast_radius) ? issue.blast_radius.join(', ') : issue.blast_radius;
@@ -117,7 +129,7 @@ function Diagnosis({ issue }) {
     <>
       <div className="zq-between">
         <h4 className="zq-diagnosis-title"><Bot size={16} aria-hidden="true" /> Diagnosis</h4>
-        {provider && <span className={`badge ${byAi ? 'zq-badge-ai' : 'badge-offline'}`}>{provider}</span>}
+        {provider && <span className={`badge ${isByAi(provider) ? 'zq-badge-ai' : 'badge-offline'}`}>{provider}</span>}
       </div>
       {issue.auto_heal_throttled && (
         <p className="zq-form-warning">
@@ -133,17 +145,16 @@ function Diagnosis({ issue }) {
   );
 }
 
-function IssueCard({ clusterId, issue, onFix, healing }) {
+function IssueCard({ clusterId, issue, onFix, healing }: { clusterId?: string; issue: PodIssue; onFix: SendFix | null; healing: boolean }) {
   const silent = notAPod(issue);
   const fix = classifyRemediationAction(issue);
-  const byAi = Boolean(issue.ai_provider) && !issue.ai_provider.startsWith(BUILT_IN);
   const kind = otherKind(issue.status);
   const facts = silent ? [] : [
     kind,
     issue.namespace && `in ${issue.namespace}`,
     !kind && count(issue.restart_count ?? 0, 'restart', 'restarts'),
     issue.deployment_revision && `revision ${issue.deployment_revision}`,
-    issue.configmap_refs?.length > 0 && `uses ${issue.configmap_refs.join(', ')}`,
+    issue.configmap_refs && issue.configmap_refs.length > 0 && `uses ${issue.configmap_refs.join(', ')}`,
   ].filter(Boolean);
   return (
     <li className="zq-issue-card">
@@ -163,7 +174,7 @@ function IssueCard({ clusterId, issue, onFix, healing }) {
       {!silent && !onFix && fix.automatic && <p className="zq-section-note">An operator or an admin can send it.</p>}
 
       {silent ? <CommandBlock label="the command" command={fixCommandFor(issue)} /> : (
-      <div className={`zq-diagnosis ${byAi ? 'zq-diagnosis--ai' : ''}`}>
+      <div className={`zq-diagnosis ${isByAi(issue.ai_provider) ? 'zq-diagnosis--ai' : ''}`}>
         <Diagnosis issue={issue} />
         {issue.log_tail && (
           <details className="zq-details-log">
@@ -174,7 +185,7 @@ function IssueCard({ clusterId, issue, onFix, healing }) {
             </div>
           </details>
         )}
-        {issue.recent_events?.length > 0 && (
+        {issue.recent_events && issue.recent_events.length > 0 && (
           <details className="zq-details-log">
             <summary>Kubernetes events ({issue.recent_events.length})</summary>
             <div className="zq-details-log-body">
@@ -191,15 +202,15 @@ function IssueCard({ clusterId, issue, onFix, healing }) {
 }
 
 /** The state of a pod the agent reports without a problem. */
-function podState(pod) {
+function podState(pod: ListedPod): [ClusterHealth, string] {
   if (pod.isWarning) return ['warning', 'Memory nearly full'];
   const status = pod.status || 'Not known';
   if (status !== 'Running') return ['offline', status === 'Succeeded' ? 'Finished' : status];
   return String(pod.ready ?? '').startsWith('0/') ? ['warning', 'Running, not ready'] : ['healthy', 'Running'];
 }
 
-function PodRow({ pod, issue, onFix, healing }) {
-  const [health, label] = issue ? [healthOf(issue), issue.status] : podState(pod);
+function PodRow({ pod, issue, onFix, healing }: { pod: ListedPod; issue: PodIssue | null; onFix: SendFix | null; healing: boolean }) {
+  const [health, label]: [ClusterHealth, string] = issue ? [healthOf(issue), issue.status] : podState(pod);
   return (
     <tr>
       <td><strong>{pod.pod_name}</strong></td>
@@ -217,7 +228,17 @@ function PodRow({ pod, issue, onFix, healing }) {
   );
 }
 
-/** `handleSelfHeal` is null for somebody who may not send fixes. */
+export interface ClusterIssuesTabProps {
+  cluster: Pick<OpenedCluster, 'cluster_id' | 'id' | 'is_mock' | 'total_pods' | 'issues' | 'workloads' | 'not_checked'>;
+  workloadView: WorkloadView;
+  setWorkloadView: (view: WorkloadView) => void;
+  workloadSearch: string;
+  setWorkloadSearch: (search: string) => void;
+  /** Null for somebody who may not send fixes. */
+  handleSelfHeal: SendFix | null;
+  healing?: boolean;
+}
+
 export function ClusterIssuesTab({
   cluster,
   workloadView,
@@ -226,11 +247,11 @@ export function ClusterIssuesTab({
   setWorkloadSearch,
   handleSelfHeal,
   healing = false,
-}) {
+}: ClusterIssuesTabProps) {
   const clusterId = cluster.cluster_id || cluster.id;
   const issues = cluster.issues || [];
   const failing = issues.filter((issue) => !notAPod(issue));
-  const all = [
+  const all: { issue: PodIssue | null; pod: ListedPod }[] = [
     ...failing.filter((issue) => !otherKind(issue.status)).map((issue) => ({ issue, pod: { ...issue, namespace: issue.namespace || 'default', ready: null, memory_pct: null } })),
     ...(cluster.workloads || []).map((pod) => ({ issue: null, pod })),
   ];

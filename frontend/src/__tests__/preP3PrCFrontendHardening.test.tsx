@@ -183,7 +183,7 @@ describe('Pre-P3 PR C Frontend Hardening & P2 UI Wiring', () => {
     const onNavigateApprovals = vi.fn();
     render(
       <ClusterDetailBanners
-        cluster={{ name: 'aks-prod', overall_status: 'Warning', issues: [] }}
+        cluster={{ name: 'aks-prod', overall_status: 'Warning' }}
         healingLoading={false}
         aiScanResult={null}
         setAiScanResult={vi.fn()}
@@ -344,6 +344,7 @@ describe('Pre-P3 PR C Frontend Hardening & P2 UI Wiring', () => {
       <ClusterIssuesTab
         cluster={{
           cluster_id: 'cls-obs',
+          total_pods: 1,
           issues: [
             {
               pod_name: 'worker-1',

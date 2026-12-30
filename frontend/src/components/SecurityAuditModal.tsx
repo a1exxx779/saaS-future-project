@@ -2,30 +2,28 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { apiFetch } from '../api/client';
 import Modal from './Modal';
 import StateBadge from './StateBadge';
+import type { ClusterHealth } from '../utils/clusterHealth';
+import type { ComplianceReport, SecurityAudit, TrivyOperatorStatus } from '../types/api';
 import '../styles/dialogs.css';
 
 // The shape and colour of a severity. Low ones are neither.
-const SEVERITY = { CRITICAL: 'critical', HIGH: 'critical', MEDIUM: 'warning', LOW: 'offline' };
-const severityName = (severity) => severity.charAt(0) + severity.slice(1).toLowerCase();
+const SEVERITY: Record<string, ClusterHealth> = { CRITICAL: 'critical', HIGH: 'critical', MEDIUM: 'warning', LOW: 'offline' };
+const severityName = (severity: string): string => severity.charAt(0) + severity.slice(1).toLowerCase();
 
 /** The server puts commands between backticks. */
-const withCode = (text) => String(text || '').split('`').map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part));
+const withCode = (text?: string | null) => (text || '').split('`').map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part));
 
-export default function SecurityAuditModal({ onClose, clusterCount }) {
-  const [audit, setAudit] = useState(null);
+export default function SecurityAuditModal({ onClose, clusterCount }: { onClose: () => void; clusterCount: number }) {
+  const [audit, setAudit] = useState<SecurityAudit | null>(null);
   const [loading, setLoading] = useState(true);
-  // Without results there is no score: showing one would claim that nothing was found.
-  const [failed, setFailed] = useState(false);
 
   const load = useCallback(() => {
     setLoading(true);
     apiFetch('/api/v1/security-audit')
       .then((res) => (res.ok ? res.json() : null))
       .catch(() => null)
-      .then((data) => {
-        const usable = Boolean(data) && Array.isArray(data.findings);
-        setAudit(usable ? data : null);
-        setFailed(!usable);
+      .then((data: SecurityAudit | null) => {
+        setAudit(data && Array.isArray(data.findings) ? data : null);
         setLoading(false);
       });
   }, []);
@@ -46,7 +44,7 @@ export default function SecurityAuditModal({ onClose, clusterCount }) {
     >
         {loading ? (
           <div className="zq-empty-cell" role="status">Loading the results…</div>
-        ) : failed ? (
+        ) : !audit ? ( // no results, so no score: showing one would claim that nothing was found
           <div className="zq-approvals-error" role="alert">
             <span>Couldn’t load the security checks, so there is no score to show.</span>
             <button type="button" className="btn btn-secondary" onClick={load}>Try again</button>
@@ -61,11 +59,11 @@ export default function SecurityAuditModal({ onClose, clusterCount }) {
                 <div className="zq-score-value">{audit.security_score} / 100 <span>Grade {audit.security_grade}</span></div>
               </div>
               <dl>
-                {[
+                {([
                   ['critical', 'Critical', audit.critical_vulnerabilities ?? audit.critical_severity_count],
                   ['critical', 'High', audit.high_risks ?? audit.high_severity_count],
                   ['warning', 'Medium', audit.medium_risks ?? audit.medium_severity_count],
-                ].map(([health, name, found]) => (
+                ] as [ClusterHealth, string, number | undefined][]).map(([health, name, found]) => (
                   <div key={name}>
                     <dt><span className={`pulse-dot ${health}`} aria-hidden="true" />{name}</dt>
                     <dd>{found ?? 0}</dd>
@@ -133,13 +131,13 @@ export default function SecurityAuditModal({ onClose, clusterCount }) {
   );
 }
 
-const READ_PROBLEMS = {
+const READ_PROBLEMS: Record<string, string> = {
   not_installed: 'Trivy Operator is not installed, so there are no image vulnerability or compliance (CIS, NSA) reports.',
   forbidden: "the agent isn't allowed to read Trivy Operator's reports: upgrade its Helm chart.",
   error: "the agent couldn't read Trivy Operator's reports; see its log.",
 };
 
-function trivyNote(c) {
+function trivyNote(c: TrivyOperatorStatus): string {
   if (!c.reported) return 'the agent is older than 1.9.0 and does not read Trivy Operator. Update the agent to see its reports.';
   if (c.vulnerabilities !== 'ok' && c.config_audit !== 'ok') return READ_PROBLEMS[c.vulnerabilities] || READ_PROBLEMS.error;
   const shown = c.failed_checks_shown < c.failed_checks_total ? ` (the ${c.failed_checks_shown} most severe shown)` : '';
@@ -147,9 +145,9 @@ function trivyNote(c) {
 }
 
 // Why Trivy Operator's results are or aren't in the audit. Clusters with the same answer share a line.
-function TrivyOperatorNotes({ clusters }) {
+function TrivyOperatorNotes({ clusters }: { clusters: TrivyOperatorStatus[] }) {
   if (!Array.isArray(clusters) || !clusters.length) return null;
-  const notes = new Map();
+  const notes = new Map<string, string[]>();
   for (const c of clusters) notes.set(trivyNote(c), [...(notes.get(trivyNote(c)) || []), c.cluster_name]);
   return (
     <ul className="zq-audit-notes" aria-label="Trivy Operator">
@@ -159,7 +157,7 @@ function TrivyOperatorNotes({ clusters }) {
 }
 
 // The compliance frameworks Trivy Operator checked each cluster against, under their own names.
-function ComplianceReports({ reports }) {
+function ComplianceReports({ reports }: { reports: ComplianceReport[] }) {
   if (!Array.isArray(reports) || !reports.length) return null;
   return (
     <section className="zq-audit-compliance" aria-labelledby="security-audit-compliance">
@@ -199,7 +197,7 @@ function ComplianceReports({ reports }) {
   );
 }
 
-function linkLabel(link) {
+function linkLabel(link: string): string {
   const last = link.split('/').filter(Boolean).pop();
   return last || link;
 }

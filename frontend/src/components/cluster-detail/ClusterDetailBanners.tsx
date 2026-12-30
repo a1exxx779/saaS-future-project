@@ -1,4 +1,5 @@
 import React from 'react';
+import type { ReactNode } from 'react';
 import {
   Bot,
   RefreshCw,
@@ -8,8 +9,10 @@ import {
   XCircle,
   Zap,
 } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import CommandBlock from '../CommandBlock';
 import { describeAction, describeRemediationStatus, fixBadge, fixDetails } from '../../utils/remediationStatus';
+import type { AgentUpdate, AiScanResult, HealingResult, OpenedCluster, RemediationAction } from '../../types/api';
 
 const HOW_TO_UPDATE = [
   ['With Helm:', "run the Helm install command again with this release's chart. Keep the rbac.profile you use now: the command shown sets it to read-only."],
@@ -18,7 +21,7 @@ const HOW_TO_UPDATE = [
 ];
 
 /** Tells the user when the cluster's agent is older than this server expects (agent_update from the API). */
-export function AgentUpdateBanner({ update }) {
+export function AgentUpdateBanner({ update }: { update?: AgentUpdate | null }) {
   if (!update || update.state !== 'outdated') return null;
   const critical = update.severity === 'critical';
   return (
@@ -44,8 +47,18 @@ export function AgentUpdateBanner({ update }) {
   );
 }
 
+interface ResultProps {
+  variant: string;
+  Icon: LucideIcon;
+  title: string;
+  message?: string | null;
+  onDismiss: () => void;
+  dismissLabel: string;
+  children?: ReactNode;
+}
+
 /** What came back from something the user asked for: an icon, a title, the server's words, and a way to dismiss it. */
-function Result({ variant, Icon, title, message, onDismiss, dismissLabel, children }) {
+function Result({ variant, Icon, title, message, onDismiss, dismissLabel, children }: ResultProps) {
   return (
     <div className={`zq-banner zq-banner--${variant}`} role="status">
       <div className="zq-result-head">
@@ -63,18 +76,18 @@ function Result({ variant, Icon, title, message, onDismiss, dismissLabel, childr
   );
 }
 
-function DiagnosisResult({ result, onDismiss }) {
+function DiagnosisResult({ result, onDismiss }: { result: AiScanResult; onDismiss: () => void }) {
   const failed = result.status === 'FAILED';
   return (
     <Result
       variant={failed ? 'critical' : 'ai'}
       Icon={failed ? XCircle : Bot}
       title={failed ? 'The diagnosis failed' : `Diagnosis finished (${result.ai_provider || 'built-in'})`}
-      message={result.message || result.detail || result.error_message}
+      message={result.message}
       onDismiss={onDismiss}
       dismissLabel="Dismiss the diagnosis"
     >
-      {result.scan_results?.length > 0 && (
+      {result.scan_results && result.scan_results.length > 0 && (
         <ul className="zq-scan-results">
           {result.scan_results.map((found, i) => (
             <li key={i}>
@@ -95,7 +108,9 @@ function DiagnosisResult({ result, onDismiss }) {
   );
 }
 
-function fixTitle(result, { waiting, manual, queued, ok }) {
+function fixTitle(
+  result: HealingResult, { waiting, manual, queued, ok }: { waiting: boolean; manual: boolean; queued: boolean; ok: boolean },
+): string {
   if (waiting) return 'Fix waiting for approval';
   if (manual) return 'Run this fix yourself';
   if (result.verification_state === 'SIMULATED') return 'Fix simulated (demo cluster)';
@@ -104,7 +119,7 @@ function fixTitle(result, { waiting, manual, queued, ok }) {
   return `Fix not sent: ${result.error_category || result.policy_reason || 'the server refused it'}`;
 }
 
-function FixResult({ result, onDismiss, onNavigateApprovals }) {
+function FixResult({ result, onDismiss, onNavigateApprovals }: { result: HealingResult; onDismiss: () => void; onNavigateApprovals?: () => void }) {
   const waiting = result.status === 'PENDING_APPROVAL';
   const manual = result.status === 'MANUAL_REQUIRED';
   const queued = result.status === 'QUEUED' || result.status === 'QUEUED_FOR_AGENT';
@@ -139,19 +154,19 @@ function FixResult({ result, onDismiss, onNavigateApprovals }) {
   );
 }
 
-/**
- * @param {{
- *   cluster: Record<string, any>;
- *   healingLoading: boolean;
- *   aiScanResult: Record<string, any> | null;
- *   setAiScanResult: (val: Record<string, any> | null) => void;
- *   remediationHistory: Array<Record<string, any>>;
- *   fetchRemediationStatus: () => void;
- *   healingResult: Record<string, any> | null;
- *   setHealingResult: (val: Record<string, any> | null) => void;
- *   onNavigateApprovals?: (() => void) | null;
- * }} props
- */
+export interface ClusterDetailBannersProps {
+  cluster: Pick<OpenedCluster, 'name' | 'overall_status' | 'agent_update'>;
+  healingLoading: boolean;
+  aiScanResult: AiScanResult | null;
+  setAiScanResult: (result: AiScanResult | null) => void;
+  /** Newest first. */
+  remediationHistory: Pick<RemediationAction, 'action_type' | 'pod_name' | 'namespace' | 'status' | 'verification_details'>[];
+  fetchRemediationStatus: () => void;
+  healingResult: HealingResult | null;
+  setHealingResult: (result: HealingResult | null) => void;
+  onNavigateApprovals?: () => void;
+}
+
 export function ClusterDetailBanners({
   cluster,
   healingLoading,
@@ -161,10 +176,10 @@ export function ClusterDetailBanners({
   fetchRemediationStatus,
   healingResult,
   setHealingResult,
-  onNavigateApprovals = null,
-}) {
-  const latest = remediationHistory?.[0] || null;
-  const latestView = latest ? describeRemediationStatus(latest.status) : null;
+  onNavigateApprovals,
+}: ClusterDetailBannersProps) {
+  const latest = remediationHistory[0];
+  const latestView = describeRemediationStatus(latest?.status);
 
   return (
     <>

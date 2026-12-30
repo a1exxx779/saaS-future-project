@@ -1,8 +1,9 @@
 import React from 'react';
 import { BookOpen, Info, Wrench } from 'lucide-react';
+import type { FixPlan, RunbookProposal } from '../types/api';
 
 /** What happened to the organization's runbook linked to this error type (v4 item 20), in words. */
-export function proposalText(proposal) {
+export function proposalText(proposal?: RunbookProposal | null): string | null {
   if (!proposal || !proposal.name) return null;
   const name = `"${proposal.name}" (version ${proposal.version})`;
   if (proposal.action_id) return `Your runbook ${name} is proposed instead and waits for approval on the Approvals page.`;
@@ -12,12 +13,17 @@ export function proposalText(proposal) {
   return `Your runbook ${name} is linked to this error${proposal.reason ? `: ${proposal.reason}` : '.'}`;
 }
 
+export interface FixPlanNoteProps {
+  plan?: FixPlan | null;
+  /** The runbook proposed for the error in place of the built-in fix, when the organization linked one. */
+  proposal?: RunbookProposal | null;
+}
+
 /**
  * What is wrong with a pod and what the self-heal button does about it, from the backend's fix plan
  * (backend/app/services/fix_planner.py). When no automatic fix would help, says what a person should do instead.
- * `proposal` is the runbook proposed for the error in place of the built-in fix, when the organization linked one.
  */
-export default function FixPlanNote({ plan, proposal = null }) {
+export default function FixPlanNote({ plan, proposal = null }: FixPlanNoteProps) {
   if (!plan) return null;
   const runbook = proposalText(proposal);
   const fixLabel = plan.automatic ? 'What the fix does:' : plan.measuring ? 'No fix yet:' : 'No safe automatic fix:';

@@ -420,6 +420,6 @@ def test_benchmark_audit_purge_is_guarded(monkeypatch):
 
 def test_terminal_no_longer_claims_a_pty():
     backend = (ROOT / "backend" / "app" / "api" / "terminal_routes.py").read_text(encoding="utf-8")
-    frontend = (ROOT / "frontend" / "src" / "components" / "TerminalModal.jsx").read_text(encoding="utf-8")
+    frontend = (ROOT / "frontend" / "src" / "components" / "TerminalModal.tsx").read_text(encoding="utf-8")
     assert "Interactive PTY Cloud Shell" not in backend
     assert "Live PTY Connected" not in frontend

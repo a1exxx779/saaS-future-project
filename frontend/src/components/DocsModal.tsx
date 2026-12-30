@@ -28,10 +28,10 @@ const TABS = [
   { id: 'private', label: '3. Private networks', Icon: Shield, Content: PrivateNetworks },
 ];
 
-export default function DocsModal({ onClose }) {
+export default function DocsModal({ onClose }: { onClose: () => void }) {
   const [tab, setTab] = useState('quickstart');
   const { apiDocs } = useSystemStatus();
-  const { Content } = TABS.find(({ id }) => id === tab);
+  const { Content } = TABS.find(({ id }) => id === tab) || TABS[0];
 
   return (
     <Modal
