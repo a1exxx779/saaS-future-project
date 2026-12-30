@@ -3,32 +3,79 @@
     "database": "postgresql",
     "database_version": "16.16",
     "python": "3.11.18",
-    "platform": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.43",
-    "cpu_count": 2,
+    "platform": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
+    "cpu_count": 4,
     "redis": false,
-    "commit": "aac5cf688a7040fa7a8b0f253f3b8a38b704a635",
-    "measured_at": "2026-12-10T01:19:08Z"
+    "commit": "386fe740bf4c5bc0287436759ff7b889cec936b2",
+    "measured_at": "2026-12-30T09:55:52Z"
   },
-  "seed_seconds": 10.481,
+  "seed_seconds": 9.279,
   "agents": 500,
   "pushes_per_agent": 2,
-  "total_operations": 1250,
+  "total_operations": 1300,
   "errors": 0,
   "failed_responses": {},
-  "wall_time_seconds": 35.962,
-  "throughput_ops_per_sec": 34.76,
+  "wall_time_seconds": 24.717,
+  "throughput_ops_per_sec": 52.6,
+  "fix_share": 0.1,
   "telemetry_push_ms": {
-    "count": 1000,
-    "mean": 257.19,
-    "p50": 248.18,
-    "p95": 343.67,
-    "p99": 488.71
+    "count": 900,
+    "mean": 217.86,
+    "p50": 201.92,
+    "p95": 381.24,
+    "p99": 429.73
   },
+  "failing_push_ms": {
+    "count": 100,
+    "mean": 229.37,
+    "p50": 227.18,
+    "p95": 286.6,
+    "p99": 302.84
+  },
+  "fix_flow_ms": {
+    "count": 50,
+    "mean": 937.75,
+    "p50": 987.19,
+    "p95": 1103.69,
+    "p99": 1117.86
+  },
+  "fix_outcomes": {
+    "approve 200": 25,
+    "reject 200": 25,
+    "run PENDING_APPROVAL": 50
+  },
+  "fix_statuses": {
+    "PENDING": 25,
+    "REJECTED": 25
+  },
+  "consistency_problems": [],
   "dashboard_and_audit_verify_ms": {
     "count": 250,
-    "mean": 1261.81,
-    "p50": 652.22,
-    "p95": 5552.51,
-    "p99": 5719.8
-  }
+    "mean": 512.27,
+    "p50": 517.36,
+    "p95": 718.79,
+    "p99": 786.58
+  },
+  "cluster_list_ms": {
+    "count": 250,
+    "mean": 247.24,
+    "p50": 213.56,
+    "p95": 437.64,
+    "p99": 519.0
+  },
+  "audit_verify_ms": {
+    "count": 250,
+    "mean": 265.03,
+    "p50": 230.69,
+    "p95": 446.62,
+    "p99": 517.35
+  },
+  "analysis_ms": {
+    "count": 150,
+    "mean": 77.52,
+    "p50": 75.36,
+    "p95": 129.78,
+    "p99": 272.8
+  },
+  "analysis_drain_seconds": 0.0
 }
