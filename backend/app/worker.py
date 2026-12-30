@@ -16,7 +16,7 @@ import sys
 import time
 from pathlib import Path
 
-from app.core.observability import configure_structured_logging
+from app.core.observability import configure_structured_logging, init_worker_tracing, shutdown_opentelemetry
 from app.core.process_role import ProcessRoleError, check_role_config, process_role
 from app.db.schema_check import SchemaNotCurrentError
 
@@ -73,10 +73,12 @@ def _install_stop_handlers(stop: asyncio.Event) -> None:
 
 
 async def run_worker(stop: asyncio.Event | None = None) -> None:
+    from app.db.database import engine
     from app.runtime import prepare_database, start_services, stop_services
 
     role = resolve_role()
     prepare_database()
+    init_worker_tracing(engine=engine)
     stop = stop or asyncio.Event()
     _install_stop_handlers(stop)
     await start_services(role)
@@ -85,6 +87,7 @@ async def run_worker(stop: asyncio.Event | None = None) -> None:
         await _heartbeat(stop, path)
     finally:
         await stop_services(role)
+        shutdown_opentelemetry()
         try:
             path.unlink()
         except OSError:

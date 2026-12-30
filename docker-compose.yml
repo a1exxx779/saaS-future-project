@@ -44,6 +44,15 @@ x-backend-env: &backend-env
   SMTP_PASSWORD: ${SMTP_PASSWORD:-}
   SMTP_FROM: ${SMTP_FROM:-}
   SMTP_SECURITY: ${SMTP_SECURITY:-starttls}
+  # Traces for an OpenTelemetry collector (README, "Tracing"). Without a value here, each is passed on from the
+  # environment or .env, and left out when it isn't set there.
+  OTEL_EXPORTER_OTLP_ENDPOINT:
+  OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:
+  OTEL_EXPORTER_OTLP_HEADERS:
+  OTEL_TRACES_SAMPLER:
+  OTEL_TRACES_SAMPLER_ARG:
+  OTEL_RESOURCE_ATTRIBUTES:
+  OTEL_SDK_DISABLED:
 
 services:
   postgres:
@@ -136,6 +145,7 @@ services:
     environment:
       <<: *backend-env
       ZELQORA_ROLE: api
+      OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-zelqora-backend}
       PORT: "8000"
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173}
       # Public https address for the links in emails, SAML and SCIM (see .env.example), which need it outside development.
@@ -161,6 +171,7 @@ services:
     environment:
       <<: *backend-env
       ZELQORA_ROLE: worker
+      OTEL_SERVICE_NAME: ${OTEL_WORKER_SERVICE_NAME:-zelqora-worker}
       # When the last backup was made: the worker emails OPERATOR_EMAILS when there is none. It can't see the backups.
       BACKUP_STATUS_FILE: /backup-status/last-backup
     volumes:

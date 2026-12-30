@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import os
@@ -10,13 +11,16 @@ import threading
 import time
 import uuid
 from collections import defaultdict
+from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Awaitable, Callable, Iterator
 
 logger = logging.getLogger(__name__)
 
 _request_id_var: ContextVar[str] = ContextVar("request_id", default="-")
+# What failed (inc_error) in the background_span running now; None outside one.
+_span_errors: ContextVar[list[str] | None] = ContextVar("span_errors", default=None)
 _SAFE_REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
 
 
@@ -136,6 +140,9 @@ class MetricsRegistry:
         with self._lock:
             self._background_errors[component] += 1
             self._last_error[component] = time.monotonic()
+        in_span = _span_errors.get()
+        if in_span is not None and component not in in_span:
+            in_span.append(component)
 
     def seconds_since_error(self, component: str) -> float | None:
         """How long ago `component` last failed in this process; None when it never did."""
@@ -241,6 +248,60 @@ def _keep_path_only(span: Any, scope: dict[str, Any]) -> None:
         span.set_attribute("url.query", "REDACTED")
 
 
+def _without_stray_queries(sampler: Any) -> Any:
+    """The configured sampler, minus database queries that belong to no request and no job (a readiness probe's, those
+    of the startup): each would be a trace of its own, of one query, every few seconds."""
+    from opentelemetry import trace
+    from opentelemetry.sdk.trace.sampling import Decision, Sampler, SamplingResult
+
+    class WithoutStrayQueries(Sampler):
+        def should_sample(self, parent_context, trace_id, name, kind=None, *args, **kwargs):
+            parent = trace.get_current_span(parent_context).get_span_context()
+            if kind == trace.SpanKind.CLIENT and not parent.is_valid:
+                return SamplingResult(Decision.DROP)
+            return sampler.should_sample(parent_context, trace_id, name, kind, *args, **kwargs)
+
+        def get_description(self) -> str:
+            return f"WithoutStrayQueries({sampler.get_description()})"
+
+    return WithoutStrayQueries()
+
+
+def _start_provider(default_service_name: str, span_processor: Any) -> tuple[Any, str]:
+    """The tracer provider of this process, and the service name its spans carry."""
+    global _tracer_provider
+    from opentelemetry import trace
+    from opentelemetry.sdk.resources import Resource
+    from opentelemetry.sdk.trace import TracerProvider
+
+    if span_processor is None:
+        from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+        from opentelemetry.sdk.trace.export import BatchSpanProcessor
+
+        # No endpoint argument: given one, the exporter would post to it as is, without /v1/traces.
+        span_processor = BatchSpanProcessor(OTLPSpanExporter())
+
+    service_name = os.getenv("OTEL_SERVICE_NAME", "").strip() or default_service_name
+    provider = TracerProvider(resource=Resource.create({"service.name": service_name}))
+    provider.sampler = _without_stray_queries(provider.sampler)
+    provider.add_span_processor(span_processor)
+    if _tracer_provider is None:
+        trace.set_tracer_provider(provider)
+    _tracer_provider = provider
+    return provider, service_name
+
+
+def _trace_queries(engine: Any, provider: Any) -> None:
+    """Everything else stays traced if the database instrumentation can't load."""
+    try:
+        from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
+
+        # Statements are recorded with their placeholders, never the values.
+        SQLAlchemyInstrumentor().instrument(engine=engine, tracer_provider=provider, enable_commenter=False)
+    except Exception as exc:
+        logger.warning("OpenTelemetry: database queries are not traced: %s", exc)
+
+
 def init_opentelemetry(app: Any, *, engine: Any = None, span_processor: Any = None) -> bool:
     """Traces the API's requests (and its database queries, given the engine) when tracing_requested().
 
@@ -249,29 +310,13 @@ def init_opentelemetry(app: Any, *, engine: Any = None, span_processor: Any = No
     for authentication). OTEL_SERVICE_NAME names the service (zelqora-backend), OTEL_TRACES_SAMPLER and its
     argument choose how many requests are kept (all by default). `span_processor` replaces the exporter (tests).
     """
-    global _tracer_provider
     if span_processor is None and not tracing_requested():
         return False
 
     try:
-        from opentelemetry import trace
         from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
-        from opentelemetry.sdk.resources import Resource
-        from opentelemetry.sdk.trace import TracerProvider
 
-        if span_processor is None:
-            from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
-            from opentelemetry.sdk.trace.export import BatchSpanProcessor
-
-            # No endpoint argument: given one, the exporter would post to it as is, without /v1/traces.
-            span_processor = BatchSpanProcessor(OTLPSpanExporter())
-
-        service_name = os.getenv("OTEL_SERVICE_NAME", "").strip() or "zelqora-backend"
-        provider = TracerProvider(resource=Resource.create({"service.name": service_name}))
-        provider.add_span_processor(span_processor)
-        if _tracer_provider is None:
-            trace.set_tracer_provider(provider)
-        _tracer_provider = provider
+        provider, service_name = _start_provider("zelqora-backend", span_processor)
         FastAPIInstrumentor.instrument_app(
             app,
             tracer_provider=provider,
@@ -285,16 +330,114 @@ def init_opentelemetry(app: Any, *, engine: Any = None, span_processor: Any = No
         return False
 
     if engine is not None:
-        # Requests stay traced if the database instrumentation can't load.
-        try:
-            from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
-
-            # Statements are recorded with their placeholders, never the values.
-            SQLAlchemyInstrumentor().instrument(engine=engine, tracer_provider=provider, enable_commenter=False)
-        except Exception as exc:
-            logger.warning("OpenTelemetry: database queries are not traced: %s", exc)
+        _trace_queries(engine, provider)
     logger.info("OpenTelemetry tracing enabled for %s", service_name)
     return True
+
+
+def init_worker_tracing(*, engine: Any = None, span_processor: Any = None) -> bool:
+    """The same for the worker process, which serves no requests: its jobs are traced (background_span), and their
+    database queries. The same variables turn it on; the service is called zelqora-worker."""
+    if span_processor is None and not tracing_requested():
+        return False
+    try:
+        provider, service_name = _start_provider("zelqora-worker", span_processor)
+    except Exception as exc:
+        logger.warning("OpenTelemetry requested but could not be initialized: %s", exc)
+        return False
+    if engine is not None:
+        _trace_queries(engine, provider)
+    logger.info("OpenTelemetry tracing enabled for %s", service_name)
+    return True
+
+
+def trace_carrier() -> dict[str, str] | None:
+    """The active trace, to put in a queued job, so that the job continues it; None outside a span."""
+    if current_trace_ids() is None:
+        return None
+    from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
+
+    # Only the trace's ids: baggage is what a client sent, and doesn't belong in the queue.
+    carrier: dict[str, str] = {}
+    TraceContextTextMapPropagator().inject(carrier)
+    return carrier
+
+
+@contextmanager
+def _span(name: str, attributes: dict[str, Any] | None, **kwargs: Any) -> Iterator[None]:
+    """An exception marks the span as failed by its type only: its text can hold the values of a query."""
+    from opentelemetry.trace import Status, StatusCode
+
+    errors: list[str] = []
+    token = _span_errors.set(errors)
+    try:
+        with _tracer_provider.get_tracer("zelqora").start_as_current_span(
+            name, attributes=attributes, record_exception=False, set_status_on_exception=False, **kwargs
+        ) as span:
+            try:
+                yield
+            except BaseException as exc:
+                errors.append(type(exc).__name__)
+                raise
+            finally:
+                if errors:
+                    span.set_status(Status(StatusCode.ERROR, ", ".join(errors)))
+    finally:
+        _span_errors.reset(token)
+
+
+@contextmanager
+def background_span(
+    name: str, *, attributes: dict[str, Any] | None = None, queued_in: Any = None
+) -> Iterator[None]:
+    """Work that no request waits for, as a trace of its own, or continuing the trace it was queued in (the
+    trace_carrier of a job). Failures counted with inc_error while it runs mark it as failed. Nothing without tracing."""
+    if _tracer_provider is None:
+        yield
+        return
+    from opentelemetry.context import Context
+    from opentelemetry.trace import SpanKind
+    from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
+
+    context, kind = Context(), SpanKind.INTERNAL
+    if isinstance(queued_in, dict):
+        carrier = {key: value for key, value in queued_in.items() if isinstance(value, str)}
+        context, kind = TraceContextTextMapPropagator().extract(carrier, context=context), SpanKind.CONSUMER
+    with _span(name, attributes, context=context, kind=kind):
+        yield
+
+
+@contextmanager
+def step_span(name: str) -> Iterator[None]:
+    """A step of the request or job being traced, for what isn't a database query. Nothing outside one."""
+    if _tracer_provider is None or current_trace_ids() is None:
+        yield
+        return
+    with _span(name, None):
+        yield
+
+
+def note_on_span(**attributes: Any) -> None:
+    """Adds zelqora.<name> attributes to the active span, if any."""
+    if _tracer_provider is None:
+        return
+    from opentelemetry import trace
+
+    trace.get_current_span().set_attributes({f"zelqora.{key}": value for key, value in attributes.items() if value is not None})
+
+
+def traced_job(name: str) -> Callable[[Callable[..., Awaitable[Any]]], Callable[..., Awaitable[Any]]]:
+    """Each run of a scheduled job as a trace called "job <name>"."""
+
+    def decorate(job: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[Any]]:
+        @functools.wraps(job)
+        async def run(*args: Any, **kwargs: Any) -> Any:
+            with background_span(f"job {name}"):
+                return await job(*args, **kwargs)
+
+        return run
+
+    return decorate
 
 
 def shutdown_opentelemetry() -> None:

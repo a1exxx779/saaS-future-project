@@ -22,7 +22,7 @@ from typing import Callable, Optional
 from sqlalchemy import text
 from starlette.concurrency import run_in_threadpool
 
-from app.core.observability import metrics_registry
+from app.core.observability import background_span, metrics_registry
 from app.core.process_role import runs_background_jobs
 from app.core.secret_policy import is_dev_environment
 from app.db.database import engine
@@ -231,7 +231,8 @@ async def watch(role: str) -> None:
     watcher = ServerWatch(role)
     while True:
         try:
-            await run_in_threadpool(watcher.check)
+            with background_span("job server_watch"):
+                await run_in_threadpool(watcher.check)
         except Exception as exc:
             logger.error("The server check itself failed: %s", exc)
         await asyncio.sleep(CHECK_SECONDS)
