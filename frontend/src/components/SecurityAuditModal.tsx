@@ -3,6 +3,7 @@ import { apiFetch } from '../api/client';
 import { useClusterLoad } from '../hooks/useClusterLoad';
 import { ClustersNotice } from './FleetListParts';
 import Modal from './Modal';
+import Placeholder, { CardsShape, TilesShape } from './Placeholder';
 import StateBadge from './StateBadge';
 import type { ClusterHealth } from '../utils/clusterHealth';
 import type { ComplianceReport, SecurityAudit, TrivyOperatorStatus } from '../types/api';
@@ -45,6 +46,7 @@ export default function SecurityAuditModal({ onClose, clusterCount, silentCount 
     <Modal
       onClose={onClose}
       maxWidth="900px"
+      overlayClassName="modal-overlay zq-overlay-top"
       ariaLabelledBy="security-audit-modal-title"
       headerContent={(
         <div>
@@ -54,7 +56,7 @@ export default function SecurityAuditModal({ onClose, clusterCount, silentCount 
       )}
     >
         {loading ? (
-          <div className="zq-empty-cell" role="status">Loading the results…</div>
+          <Placeholder text="Loading the results…"><TilesShape tiles={4} /><CardsShape cards={2} /></Placeholder>
         ) : !audit ? ( // no results, so no score: showing one would claim that nothing was found
           <div className="zq-approvals-error" role="alert">
             <span>Couldn’t load the security checks, so there is no score to show.</span>

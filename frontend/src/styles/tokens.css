@@ -147,6 +147,8 @@
   --surface-inset: rgba(var(--rgb-black), 0.35);
   --surface-code: rgba(var(--rgb-black), 0.6);
   --surface-subtle: rgba(var(--rgb-white), 0.03);
+  /* Shapes while something loads (styles/placeholder.css) */
+  --placeholder: rgba(var(--rgb-blue-300), 0.12);
 
   /* Borders */
   --border-color: rgba(var(--rgb-blue-300), 0.14);
@@ -259,24 +261,6 @@
   text-align: center;
   padding: var(--space-10);
   color: var(--text-muted);
-}
-
-/* What is below a card that is still loading its first answer waits for it, a second at most: the card would push it
-   down. Nothing moves, so this also holds with reduced motion. */
-.zq-stack-lg > :has(.zq-empty-cell[role="status"]) ~ * {
-  animation: zq-wait-above 1s step-end !important;
-}
-
-@media (max-width: 767.98px) {
-  .zq-cols > :has(.zq-empty-cell[role="status"]) ~ * {
-    animation: zq-wait-above 1s step-end !important;
-  }
-}
-
-@keyframes zq-wait-above {
-  from {
-    visibility: hidden;
-  }
 }
 
 /* What the comparison with Git found */
@@ -534,17 +518,6 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   line-height: 1.35;
-}
-
-/* Suspense fallback while a code-split route chunk loads */
-.zq-route-fallback {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
-  padding: var(--space-10);
-  color: var(--text-muted);
-  font-size: var(--text-sm);
 }
 
 .zq-stack-lg {

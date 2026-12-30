@@ -8,6 +8,7 @@ import type { MeasuredPoint, Moment } from '../../utils/clusterHistory';
 import { neverReported } from '../../utils/clusterState';
 import { count } from '../../utils/words';
 import { ClusterEventsTab } from './ClusterDetailTabs';
+import Placeholder, { BoxShape } from '../Placeholder';
 import HistoryChart, { MomentSign, dayBefore } from './HistoryChart';
 import '../../styles/history.css';
 
@@ -97,7 +98,7 @@ export default function ClusterHistoryTab({ cluster }: { cluster: OpenedCluster 
       </>
     );
   }
-  if (!view) return <p className="zq-empty-cell" role="status">Loading this cluster&apos;s history…</p>;
+  if (!view) return <Placeholder text="Loading this cluster's history…"><BoxShape tall /></Placeholder>;
 
   const { points, span, moments, short } = view;
   // An empty chart with "0 incidents" would look like a quiet day.
@@ -120,7 +121,7 @@ export default function ClusterHistoryTab({ cluster }: { cluster: OpenedCluster 
         <div className="zq-between zq-dialog-head">
           <h3 id="cluster-last-day">The last 24 hours</h3>
           <button type="button" className="btn btn-secondary" onClick={reload} disabled={loading}>
-            <RefreshCw size={14} aria-hidden="true" />{loading ? 'Loading…' : 'Refresh'}
+            <RefreshCw size={14} aria-hidden="true" />Refresh
           </button>
         </div>
         {failed.length > 0 && (

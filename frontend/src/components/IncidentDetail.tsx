@@ -16,6 +16,7 @@ import IncidentFixBar from './IncidentFixBar';
 import IncidentOwner from './IncidentOwner';
 import IncidentStory from './IncidentStory';
 import { SeverityBadge, StatusBadge } from './IncidentBadges';
+import Placeholder, { IncidentShape } from './Placeholder';
 
 export interface IncidentDetailProps {
   incidentId: string;
@@ -99,7 +100,7 @@ export default function IncidentDetail({
     );
   }
   if (!detail) {
-    return <div className="zq-page-card">{back}{problem || <p className="zq-empty-cell" role="status">Loading the incident…</p>}</div>;
+    return <div className="zq-page-card">{back}{problem || <Placeholder text="Loading the incident…"><IncidentShape /></Placeholder>}</div>;
   }
 
   const openCluster = clusterOpener(detail.cluster_id);

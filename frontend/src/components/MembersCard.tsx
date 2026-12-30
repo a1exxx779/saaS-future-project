@@ -13,6 +13,7 @@ import ConfirmButton from './ConfirmButton';
 import FleetTable from './FleetTable';
 import type { Column } from './FleetTable';
 import { LoadProblem } from './PagePanel';
+import Placeholder, { ButtonShape } from './Placeholder';
 import StateBadge from './StateBadge';
 
 export interface Member {
@@ -128,7 +129,7 @@ export default function MembersCard({ userId, members, onPlaces, security, trigg
     <FleetTable
       title="Members" name="members" clusters={NONE} list={{ ...page, error: members.error, reload: members.reload }} columns={columns} rowKey={(m) => m.id} sort={sort} onSort={onSort}
       note="Viewers see everything but the admin settings. Operators also connect clusters and run fixes. Admins manage the organization."
-      empty="No members."
+      empty="No members." expected={3}
       above={(
         <div className="zq-rule">
           {security.data ? (
@@ -145,7 +146,7 @@ export default function MembersCard({ userId, members, onPlaces, security, trigg
             </>
           ) : security.error
             ? <LoadProblem what="the two-factor rule" error={security.error} onRetry={security.reload} />
-            : <p className="zq-section-note">Loading the two-factor rule…</p>}
+            : <><Placeholder text="Loading the two-factor rule…" /><ButtonShape /></>}
         </div>
       )}
     />

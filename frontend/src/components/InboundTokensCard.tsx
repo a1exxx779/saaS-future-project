@@ -146,7 +146,7 @@ export default function InboundTokensCard({ user = null, triggerToast }: { user?
   ];
 
   return (
-    <FleetTable
+    <FleetTable expected={2}
       title="Alerts from other tools" name="tokens" clusters={NONE} list={{ ...page, error: isAdmin ? error : '', reload: load }} columns={columns} rowKey={(t) => t.id} sort={sort} onSort={onSort}
       note="PagerDuty, Alertmanager and Opsgenie can send their alerts to ZELQORA, and Slack can send back approvals. Each tool gets its own token."
       empty={isAdmin ? 'No tool sends alerts to ZELQORA yet.' : 'Only an organization admin can see, create and revoke these tokens.'}

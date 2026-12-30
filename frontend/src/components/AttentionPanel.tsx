@@ -7,8 +7,9 @@ import { useNow } from '../hooks/useNow';
 import type { FleetCluster } from '../hooks/useClusters';
 import { isSilentAgent, listAttention } from '../utils/attention';
 import type { AttentionRow } from '../utils/attention';
-import { describeFreshness, reportedAgo } from '../utils/clusterState';
+import { clusterState, describeFreshness, reportedAgo } from '../utils/clusterState';
 import { formatDuration, isOwned } from '../utils/incidents';
+import Placeholder, { AttentionShape } from './Placeholder';
 
 const SHOWN = 8;
 /** How long what is below waits for the first answers. */
@@ -63,7 +64,16 @@ export default function AttentionPanel({ clusters, clusterCount, searchQuery, us
     { page: '/pods', count: failingPods, one: 'failure', many: 'failures' },
   ].filter(({ count }) => count > 0);
 
-  if (!known) return <p className="zq-section-note" role="status">Loading the clusters…</p>;
+  if (!known) {
+    return (
+      <section className="zq-page-card" aria-labelledby="attention-title">
+        <div className="zq-attn-head"><h2 id="attention-title" className="zq-page-title">Needs attention</h2></div>
+        <Placeholder text="Loading the clusters…"><AttentionShape rows={4} /></Placeholder>
+      </section>
+    );
+  }
+  // As many as the clusters report themselves, so that what is below is where it will be.
+  const expected = clusters.reduce((sum, c) => sum + (clusterState(c).health === 'offline' ? 1 : c.problematic_pods_count || 0), 0);
   return (
     <>
       <section className="zq-page-card" aria-labelledby="attention-title">
@@ -87,7 +97,7 @@ export default function AttentionPanel({ clusters, clusterCount, searchQuery, us
           </div>
         )}
 
-        {loading ? <p className="zq-section-note" role="status">Looking for failures, incidents and waiting fixes…</p>
+        {loading ? <Placeholder text="Looking for failures, incidents and waiting fixes…"><AttentionShape rows={Math.min(SHOWN, Math.max(1, expected))} /></Placeholder>
           : rows.length > 0 ? (
             <>
               <ul className="zq-attn-list">

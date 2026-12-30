@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useRef, lazy, Suspense } from 'react';
 import type { ReactElement } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { Activity } from 'lucide-react';
+import Placeholder, { TableShape } from './components/Placeholder';
 import Sidebar from './components/Sidebar';
 import Header from './components/Header';
 import AppDialogs from './components/AppDialogs';
@@ -52,12 +53,12 @@ const loadCopilot = () => import('./components/AiChatWindow');
 const AiChatWindow = lazy(loadCopilot);
 
 // Shown while a code-split page chunk loads (usually a few ms on a warm cache).
+const FALLBACK_COLUMNS = ['a', 'b', 'c', 'd'].map((key) => ({ key }));
 function RouteFallback() {
   return (
-    <div role="status" aria-live="polite" className="zq-route-fallback">
-      <Activity size={20} className="spin" aria-hidden="true" />
-      <span>Loading…</span>
-    </div>
+    <section className="zq-page-card" aria-label="Loading">
+      <Placeholder text="Loading…"><TableShape className="data-table zq-stack-table zq-ph-table" columns={FALLBACK_COLUMNS} /></Placeholder>
+    </section>
   );
 }
 

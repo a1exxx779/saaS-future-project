@@ -6,6 +6,7 @@ import type { OrgSamlConfig } from '../types/api';
 import { ROLE_NAMES } from '../utils/roles';
 import CopyValue from './CopyValue';
 import PagePanel, { LoadProblem } from './PagePanel';
+import Placeholder, { FormShape } from './Placeholder';
 
 type Notify = (message: string, kind: 'success' | 'error' | 'info' | 'warning') => void;
 
@@ -114,7 +115,7 @@ export default function SamlSettingsCard({ notify }: { notify: Notify }) {
       title="Single sign-on with SAML"
       note="For Okta, Microsoft Entra ID, Google Workspace or any SAML 2.0 identity provider. Create an app there with the values below, then paste the identity provider’s details into the form. Answers must be signed with SHA-256 or stronger; encrypted assertions aren’t supported yet."
     >
-      {loadError ? <LoadProblem what="the SAML settings" error={loadError} onRetry={load} /> : !form && <p className="zq-section-note">Loading…</p>}
+      {loadError ? <LoadProblem what="the SAML settings" error={loadError} onRetry={load} /> : !form && <Placeholder text="Loading the SAML settings…"><FormShape fields={4} /></Placeholder>}
 
       {config && (
         <div className="zq-give">

@@ -107,7 +107,7 @@ export default function InvitationsCard({ invites, onPlaces, emailRef, triggerTo
   ];
 
   return (
-    <FleetTable
+    <FleetTable expected={2}
       title="Invitations" name="invitations" clusters={NONE} list={{ ...page, error: invites.error, reload: invites.reload }} columns={columns} rowKey={(i) => i.id} sort={sort} onSort={onSort}
       note="For people who should join this organization and see its clusters. An invite works once. With an address, only that address can use it."
       empty="No invitations yet."

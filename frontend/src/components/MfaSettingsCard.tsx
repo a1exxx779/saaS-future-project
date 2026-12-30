@@ -4,6 +4,7 @@ import { ShieldCheck, RefreshCw } from 'lucide-react';
 import { apiFetch } from '../api/client';
 import MfaEnrollment, { formatApiError } from './MfaEnrollment';
 import PagePanel, { LoadProblem } from './PagePanel';
+import { ButtonShape } from './Placeholder';
 import { useAnswer } from '../hooks/useAnswer';
 import type { MfaStatus } from '../types/api';
 
@@ -62,8 +63,8 @@ export default function MfaSettingsCard({ triggerToast }: MfaSettingsCardProps) 
 
   if (!status) {
     return (
-      <PagePanel title="Two-factor authentication">
-        {loadError ? <LoadProblem what="whether it is on" error={loadError} onRetry={loadStatus} /> : <p className="zq-section-note">Loading…</p>}
+      <PagePanel title="Two-factor authentication" note={!loadError && <span role="status">Loading…</span>}>
+        {loadError ? <LoadProblem what="whether it is on" error={loadError} onRetry={loadStatus} /> : <ButtonShape />}
       </PagePanel>
     );
   }

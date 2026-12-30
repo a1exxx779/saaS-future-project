@@ -45,7 +45,7 @@ function ClusterSizes({ clusters, loaded, loadError, onRetry, setSelectedCluster
   return (
     <FleetTable
       title="Nodes and pods per cluster" name="clusters" clusters={clusters} list={{ ...page, error: loadError, reload: onRetry }} columns={columns}
-      rowKey={(r) => r.id} sort={sort} onSort={setSort} empty="No cluster is connected yet."
+      rowKey={(r) => r.id} sort={sort} onSort={setSort} empty="No cluster is connected yet." expected={4}
     />
   );
 }
@@ -89,7 +89,7 @@ function Changes({ clusters }: Pick<ResourcesPageProps, 'clusters'>) {
           <select aria-label="Cluster" className="form-input" value={id} onChange={(e) => choose({ in: e.target.value })}>
             {byName.map((c) => <option key={idOf(c)} value={idOf(c)}>{c.name}</option>)}
           </select>
-          <button type="button" className="btn btn-secondary" onClick={reload} disabled={loading}><RefreshCw size={14} aria-hidden="true" />{loading ? 'Loading…' : 'Refresh'}</button>
+          <button type="button" className="btn btn-secondary" onClick={reload} disabled={loading}><RefreshCw size={14} aria-hidden="true" />Refresh</button>
         </div>
       )}
     </FleetTable>

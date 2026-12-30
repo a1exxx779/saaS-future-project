@@ -11,6 +11,7 @@ import { count } from '../utils/words';
 import Bar from './Bar';
 import FleetTable, { InCluster } from './FleetTable';
 import type { Column } from './FleetTable';
+import Placeholder, { TilesShape } from './Placeholder';
 
 const PricingSettings = lazy(() => import('./PricingSettings'));
 
@@ -140,7 +141,7 @@ export default function IdleCosts({ clusters, setSelectedCluster, user = null }:
     <>
       <section className="zq-page-card" aria-labelledby="idle-costs-title">
         <div className="zq-between zq-section-head">
-          <div>
+          <div className="zq-panel-title">
             <h2 id="idle-costs-title" className="zq-page-title">Idle costs</h2>
             <p className="zq-section-note">An estimate of what CPU, memory and storage that nothing uses costs each month</p>
           </div>
@@ -152,7 +153,7 @@ export default function IdleCosts({ clusters, setSelectedCluster, user = null }:
             )}
             {(isAdmin || role === 'operator') && (
               <button type="button" className="btn btn-secondary" onClick={() => load(true)} disabled={loading}>
-                <RefreshCw size={15} className={loading ? 'spin' : ''} aria-hidden="true" /> Refresh prices
+                <RefreshCw size={15} aria-hidden="true" /> Refresh prices
               </button>
             )}
           </div>
@@ -166,7 +167,7 @@ export default function IdleCosts({ clusters, setSelectedCluster, user = null }:
             <button type="button" className="btn btn-secondary" onClick={() => load()} disabled={loading}>Try again</button>
           </div>
         )}
-        {!report && loading && <p className="zq-empty-cell" role="status">Loading the idle costs…</p>}
+        {!report && loading && <Placeholder text="Loading the idle costs…"><TilesShape tiles={4} /></Placeholder>}
 
         {report && (
           <>

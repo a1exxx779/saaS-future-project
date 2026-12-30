@@ -10,8 +10,14 @@ import { lastPage, usePage, useSettledSearch, useView } from '../hooks/useView';
 import type { Incident, IncidentSummary, UserResponse } from '../types/api';
 import { callIncidentsApi, formatTime, incidentDuration, isOwned, messageOf } from '../utils/incidents';
 import { REMEDIATION_UPDATE_EVENT } from '../utils/remediationStatus';
+import Placeholder, { TableShape } from '../components/Placeholder';
 
 const PAGE_SIZE = 50;
+/** The columns of the list, for its shape while it loads. */
+const SHAPE = [
+  { key: 'incident', lines: 2 }, { key: 'where', className: 'zq-inc-wide', lines: 2 }, { key: 'state', title: 'State' },
+  { key: 'owner', className: 'zq-inc-wide' }, { key: 'when', className: 'zq-inc-wide' },
+];
 const REFRESH_MS = 30_000;
 
 const STATES = [
@@ -228,7 +234,9 @@ function IncidentList({
         </div>
       )}
 
-      {incidents === null && !error && <p className="zq-empty-cell" role="status">Loading incidents…</p>}
+      {incidents === null && !error && (
+        <Placeholder text="Loading incidents…"><TableShape className="data-table zq-inc-table" columns={SHAPE} /></Placeholder>
+      )}
       {incidents?.length === 0 && !error && (
         <p className="zq-empty-cell">
           {filtered ? 'No incidents match these filters.'

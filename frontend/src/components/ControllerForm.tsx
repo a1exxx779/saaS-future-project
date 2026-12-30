@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { apiFetch } from '../api/client';
+import Placeholder, { FormShape } from './Placeholder';
 
 const EMPTY = { argocd: false, argocdUrl: '', argocdToken: '', flux: false, fluxUrl: '', fluxToken: '', fluxNamespace: 'flux-system' };
 type Form = typeof EMPTY;
@@ -110,7 +111,7 @@ export default function ControllerForm({ onSaved }: { onSaved: () => void }) {
     </label>
   );
 
-  if (state === 'loading') return <p className="zq-empty-cell" role="status">Loading the Argo CD and Flux settings…</p>;
+  if (state === 'loading') return <Placeholder text="Loading the Argo CD and Flux settings…"><FormShape fields={4} /></Placeholder>;
   if (state === 'failed') {
     return <div className="zq-approvals-error" role="alert"><span>Couldn’t load the Argo CD and Flux settings. Close and open them to try again.</span></div>;
   }

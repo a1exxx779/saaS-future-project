@@ -30,6 +30,7 @@ import {
   ClusterSecurityTab,
 } from './cluster-detail/ClusterDetailTabs';
 import ClusterHistoryTab from './cluster-detail/ClusterHistoryTab';
+import Placeholder, { CardsShape, TableShape } from './Placeholder';
 import type {
   AiScanResult, ClusterTokenInfo, HealingResult, OpenedCluster, RemediationAction, UserResponse,
 } from '../types/api';
@@ -37,6 +38,8 @@ import '../styles/dialogs.css';
 
 // 3 s apart: 5 minutes, longer than the agent needs to verify a fix and report back.
 const TRACK_FIX_MAX_POLLS = 100;
+/** For the shape of the nodes and namespaces while they load. */
+const TAB_COLUMNS = ['a', 'b', 'c', 'd'].map((key) => ({ key }));
 
 type ClusterTab = 'issues' | 'events' | 'nodes' | 'namespaces' | 'security';
 
@@ -290,6 +293,7 @@ export default function ClusterDetailModal({
     <Modal
       onClose={onClose}
       maxWidth="960px"
+      overlayClassName="modal-overlay zq-overlay-top"
       ariaLabelledBy="cluster-detail-modal-title"
       headerContent={(
         <div>
@@ -380,7 +384,10 @@ export default function ClusterDetailModal({
         />
       )}
       {!silent && !detailLoaded && !detailError && reportTab && (
-        <p className="zq-empty-cell" role="status">Loading this cluster&apos;s {activeTab === 'issues' ? 'pods' : activeTab}…</p>
+        <Placeholder text={`Loading this cluster's ${activeTab === 'issues' ? 'pods' : activeTab}…`}>
+          {activeTab === 'issues' ? <CardsShape cards={Math.min(3, Math.max(1, cluster.problematic_pods_count || 0))} />
+            : <TableShape className="data-table zq-stack-table" columns={TAB_COLUMNS} rows={3} />}
+        </Placeholder>
       )}
       {!silent && detailLoaded && activeTab === 'issues' && (
         <ClusterIssuesTab

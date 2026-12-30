@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { ClustersNotice } from '../components/FleetListParts';
 import FleetMap from '../components/FleetMap';
+import { BoxShape } from '../components/Placeholder';
 import type { FleetCluster } from '../hooks/useClusters';
 import '../styles/fleet-map.css';
 
@@ -22,7 +23,7 @@ export default function ShowcasePage({ filteredClusters, clusterCount, loaded, s
       <h2 id="fleet-map-title" className="zq-page-title">Your clusters</h2>
       {clusterCount > 0 ? <p className="zq-section-note">No cluster matches “{searchQuery.trim()}”.</p>
         : loaded ? <p className="zq-section-note">There is no cluster yet. The <Link to="/">Overview</Link> has the first steps.</p>
-          : <ClustersNotice />}
+          : <ClustersNotice shape={<BoxShape tall />} />}
     </section>
   );
 }

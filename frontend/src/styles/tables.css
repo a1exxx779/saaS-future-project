@@ -12,6 +12,12 @@
   gap: 12px;
 }
 
+/* A line that is said later keeps its place, so the rows below don't move when it comes. */
+.zq-table-title > .zq-section-note:empty::before,
+.zq-table-tools > .zq-section-note:empty::before {
+  content: "\00a0";
+}
+
 .zq-table-state {
   padding: 5px 12px;
   font-size: var(--text-xs);
