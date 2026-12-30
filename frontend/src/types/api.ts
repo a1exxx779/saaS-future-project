@@ -456,6 +456,34 @@ export interface OrgScimSettings {
   tokens: ScimToken[];
 }
 
+/** A group the organization's identity provider sent through SCIM. */
+export interface IdpGroup {
+  id: string;
+  name: string;
+  members: number;
+  /** What an admin here lets its members do; null: the group decides nothing. */
+  role: 'viewer' | 'operator' | 'admin' | null;
+  updated_at: string;
+}
+
+/** `GET /api/v1/org/groups` */
+export interface OrgGroups {
+  /** What somebody has whom no group gives a role any more, unless theirs is lower. */
+  default_role: 'viewer' | 'operator' | 'admin';
+  groups: IdpGroup[];
+}
+
+/** `PUT /api/v1/org/groups/{id}/role`: whose role it changed, or would change with `preview`. */
+export interface GroupRoleChange {
+  id: string;
+  role: 'viewer' | 'operator' | 'admin' | null;
+  changed: number;
+  /** How many keep their role, which is changed by hand from now on. */
+  released: number;
+  /** The first few of them, whoever asked in front. */
+  changes: { user_id: string; email: string; from: 'viewer' | 'operator' | 'admin'; to: 'viewer' | 'operator' | 'admin' }[];
+}
+
 export interface AgentUpdate {
   state: 'current' | 'outdated' | 'unknown';
   severity: 'critical' | 'warning' | null;

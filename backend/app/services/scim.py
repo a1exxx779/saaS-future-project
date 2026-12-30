@@ -6,7 +6,8 @@ with a bearer token an admin of the organization made. A token reaches only its 
 - `userName` is the account's email address, the one users sign in with. `emails` repeats it.
 - The rules of the Organization page hold here too: plan limits, the email domains single sign-on allows, no account
   taken from another organization, and always one active admin.
-- Roles aren't provisioned: a new user gets the default role of the organization's single sign-on settings.
+- A new user gets the default role of the organization's single sign-on settings. Groups can give another one
+  (app.services.scim_groups, app.services.group_roles).
 - Attributes with no counterpart here (title, phone numbers, passwords, ...) are ignored, as RFC 7644 allows.
 """
 
@@ -28,7 +29,7 @@ from sqlalchemy.orm import Session
 
 from app.core.security import get_password_hash
 from app.core.time_utils import format_utc_iso, utc_now
-from app.db.models import ScimTokenDB, UserDB
+from app.db.models import ScimGroupDB, ScimGroupMemberDB, ScimTokenDB, UserDB
 from app.services.audit import record_audit_event
 from app.services.oidc_service import get_org_oidc_config_raw
 from app.services.org_admin_service import (
@@ -43,6 +44,7 @@ from app.services.saml_service import get_org_saml_config_raw, saml_ready, sp_ba
 from app.services.server_operator import is_operator_address
 
 USER_SCHEMA = "urn:ietf:params:scim:schemas:core:2.0:User"
+GROUP_SCHEMA = "urn:ietf:params:scim:schemas:core:2.0:Group"
 LIST_SCHEMA = "urn:ietf:params:scim:api:messages:2.0:ListResponse"
 ERROR_SCHEMA = "urn:ietf:params:scim:api:messages:2.0:Error"
 SCIM_PATH = "/api/v1/scim/v2"
@@ -58,7 +60,7 @@ MAX_TEXT = 256
 MAX_EMAIL = 254
 
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
+ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 _FILTER_RE = re.compile(r'^\s*(\S+|emails\[\s*type\s+eq\s+"work"\s*\]\.value)\s+eq\s+("(?:[^"\\]|\\.)*")\s*$', re.IGNORECASE)
 _NAME_PARTS = {"formatted", "givenname", "familyname"}
 _SCALARS = {"username", "externalid", "active", "displayname"}
@@ -182,7 +184,7 @@ def authenticate(db: Session, raw: Optional[str]) -> Optional[ScimTokenDB]:
 # Reading requests
 
 
-def _text(value: Any, name: str, limit: int = MAX_TEXT) -> str:
+def text_value(value: Any, name: str, limit: int = MAX_TEXT) -> str:
     if not isinstance(value, str):
         raise ScimError(400, f"{name} must be a text.", "invalidValue")
     clean = value.strip()
@@ -202,15 +204,15 @@ def _boolean(value: Any, name: str) -> bool:
     raise ScimError(400, f"{name} must be true or false.", "invalidValue")
 
 
-def _attribute_name(name: Any) -> str:
+def attribute_name(name: Any, schema: str = USER_SCHEMA) -> str:
     clean = str(name).strip().lower()
-    prefix = USER_SCHEMA.lower() + ":"
+    prefix = schema.lower() + ":"
     return clean[len(prefix):] if clean.startswith(prefix) else clean
 
 
 def _stage(staged: dict[str, Any], name: Any, value: Any) -> None:
     """Notes one attribute if it has a counterpart here. Names are case-insensitive; `name` is taken apart."""
-    key = _attribute_name(name)
+    key = attribute_name(name)
     if key == "name" and isinstance(value, dict):
         for part, part_value in value.items():
             _stage(staged, f"name.{part}", part_value)
@@ -226,13 +228,13 @@ def staged_from_resource(body: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in staged.items() if v is not None}
 
 
-def staged_from_patch(body: dict[str, Any]) -> dict[str, Any]:
+def patch_operations(body: dict[str, Any]) -> Iterator[tuple[str, Optional[str], Any]]:
+    """The op ("add", "replace" or "remove"), path and value of each operation of a PATCH."""
     operations = next((v for k, v in body.items() if str(k).lower() == "operations"), None)
     if not isinstance(operations, list) or not operations:
         raise ScimError(400, "A PATCH needs a list of Operations.", "invalidSyntax")
     if len(operations) > MAX_OPERATIONS:
         raise ScimError(400, f"At most {MAX_OPERATIONS} operations fit in one request.", "tooMany")
-    staged: dict[str, Any] = {}
     for operation in operations:
         fields = {str(k).lower(): v for k, v in operation.items()} if isinstance(operation, dict) else {}
         kind = str(fields.get("op", "")).lower()
@@ -241,10 +243,16 @@ def staged_from_patch(body: dict[str, Any]) -> dict[str, Any]:
             raise ScimError(400, "An operation's op must be add, replace or remove.", "invalidSyntax")
         if path is not None and not isinstance(path, str):
             raise ScimError(400, "An operation's path must be a text.", "invalidPath")
+        if kind == "remove" and not path:
+            raise ScimError(400, "A remove operation needs a path.", "noTarget")
+        yield kind, path, value
+
+
+def staged_from_patch(body: dict[str, Any]) -> dict[str, Any]:
+    staged: dict[str, Any] = {}
+    for kind, path, value in patch_operations(body):
         if kind == "remove":
-            if not path:
-                raise ScimError(400, "A remove operation needs a path.", "noTarget")
-            key = _attribute_name(path)
+            key = attribute_name(path)
             if key in ("username", "active"):
                 raise ScimError(400, f"{path} can't be removed.", "mutability")
             if key in ("externalid", "displayname"):
@@ -260,7 +268,7 @@ def staged_from_patch(body: dict[str, Any]) -> dict[str, Any]:
 
 
 def _email(value: Any) -> str:
-    email = _text(value, "userName", MAX_EMAIL).lower()
+    email = text_value(value, "userName", MAX_EMAIL).lower()
     if not _EMAIL_RE.match(email):
         raise ScimError(400, "userName must be the email address the user signs in with.", "invalidValue")
     return email
@@ -270,7 +278,7 @@ def _full_name(staged: dict[str, Any], *, creating: bool) -> Optional[str]:
     """The one name kept here: displayName, else name.formatted, else the given and family names. None: not given.
     A change to only one of the two last ones can't be applied, since they aren't stored apart."""
     def part(key: str) -> str:
-        return _text(staged[key], key) if staged.get(key) is not None else ""
+        return text_value(staged[key], key) if staged.get(key) is not None else ""
 
     whole = part("displayname") or part("name.formatted")
     given, family = part("name.givenname"), part("name.familyname")
@@ -283,7 +291,26 @@ def _full_name(staged: dict[str, Any], *, creating: bool) -> Optional[str]:
 # Users
 
 
-def user_resource(user: UserDB) -> dict[str, Any]:
+def user_resource(db: Session, user: UserDB) -> dict[str, Any]:
+    return user_resources(db, [user])[0]
+
+
+def user_resources(db: Session, users: list[UserDB]) -> list[dict[str, Any]]:
+    """With the groups each user is in, which only a change to the group can change (RFC 7643, section 4.1.2)."""
+    root = base_url() or SCIM_PATH
+    groups: dict[str, list[dict[str, Any]]] = {}
+    rows = (
+        db.query(ScimGroupMemberDB.user_id, ScimGroupDB.id, ScimGroupDB.name)
+        .join(ScimGroupDB, ScimGroupDB.id == ScimGroupMemberDB.group_id)
+        .filter(ScimGroupMemberDB.user_id.in_([u.id for u in users]))
+        .order_by(ScimGroupDB.name_key.asc())
+    )
+    for user_id, group_id, name in rows:
+        groups.setdefault(user_id, []).append({"value": group_id, "display": name, "$ref": f"{root}/Groups/{group_id}"})
+    return [_user_resource(user, groups.get(user.id, [])) for user in users]
+
+
+def _user_resource(user: UserDB, groups: list[dict[str, Any]]) -> dict[str, Any]:
     name = user.full_name or ""
     resource: dict[str, Any] = {
         "schemas": [USER_SCHEMA],
@@ -291,6 +318,7 @@ def user_resource(user: UserDB) -> dict[str, Any]:
         "userName": user.email,
         "active": user.is_active is not False,
         "emails": [{"value": user.email, "type": "work", "primary": True}],
+        "groups": groups,
         "meta": {"resourceType": "User", "location": f"{base_url() or SCIM_PATH}/Users/{user.id}"},
     }
     if name:
@@ -311,11 +339,18 @@ def _whole_number(raw: Optional[str], default: int, name: str) -> int:
     return int(raw)
 
 
+def page_of(start_index: Optional[str], count: Optional[str]) -> tuple[int, int]:
+    """The first row a list request wants, counted from 1, and how many."""
+    return (
+        max(_whole_number(start_index, 1, "startIndex"), 1),
+        min(max(_whole_number(count, DEFAULT_PAGE, "count"), 0), MAX_PAGE),
+    )
+
+
 def list_users(
     db: Session, org_id: str, *, filter_text: Optional[str], start_index: Optional[str], count: Optional[str]
 ) -> dict[str, Any]:
-    start = max(_whole_number(start_index, 1, "startIndex"), 1)
-    size = min(max(_whole_number(count, DEFAULT_PAGE, "count"), 0), MAX_PAGE)
+    start, size = page_of(start_index, count)
     query = db.query(UserDB).filter(UserDB.org_id == org_id)
     if filter_text and filter_text.strip():
         query = query.filter(_filter_clause(filter_text))
@@ -326,7 +361,7 @@ def list_users(
         "totalResults": total,
         "startIndex": start,
         "itemsPerPage": len(rows),
-        "Resources": [user_resource(u) for u in rows],
+        "Resources": user_resources(db, rows),
     }
 
 
@@ -334,9 +369,9 @@ def _filter_clause(text: str):
     match = _FILTER_RE.match(text) if len(text) <= 1000 else None
     if match is None:
         raise ScimError(400, 'Only filters such as userName eq "ana@acme.com" are supported.', "invalidFilter")
-    name = _attribute_name(match.group(1))
+    name = attribute_name(match.group(1))
     try:
-        value = _text(json.loads(match.group(2)), "The filter's value")
+        value = text_value(json.loads(match.group(2)), "The filter's value")
     except ValueError as exc:
         raise ScimError(400, "The filter's value couldn't be read.", "invalidFilter") from exc
     if name in ("username", "emails", "emails.value") or name.startswith("emails["):
@@ -350,7 +385,7 @@ def _filter_clause(text: str):
 
 def get_user(db: Session, org_id: str, user_id: str) -> UserDB:
     user = None
-    if _ID_RE.match(user_id):
+    if ID_RE.match(user_id):
         user = db.query(UserDB).filter(UserDB.id == user_id, UserDB.org_id == org_id).first()
     if user is None:
         raise ScimError(404, "User not found.")
@@ -365,6 +400,11 @@ def active_sso(db: Session, org_id: str) -> list[dict[str, Any]]:
 def _default_role(configs: list[dict[str, Any]]) -> str:
     role = configs[0].get("default_role") if configs else None
     return role if role in VALID_ROLES else "viewer"
+
+
+def new_user_role(db: Session, org_id: str) -> str:
+    """The role somebody gets whom no group gives one: the default of the single sign-on settings."""
+    return _default_role(active_sso(db, org_id))
 
 
 def _require_allowed_domain(configs: list[dict[str, Any]], email: str) -> None:
@@ -386,18 +426,18 @@ def _require_free_email(db: Session, org_id: str, email: str) -> None:
 
 
 @contextmanager
-def _audited_refusals(db: Session, token: ScimTokenDB, action: str, target: Optional[str], client_ip: Optional[str]) -> Iterator[None]:
+def audited_refusals(db: Session, token: ScimTokenDB, action: str, target: Optional[str], client_ip: Optional[str]) -> Iterator[None]:
     """Records why a change was refused: the identity provider's own log is the only other place that shows it."""
     org_id, token_id = token.org_id, token.id
     try:
         yield
     except (ScimError, HTTPException) as exc:
         db.rollback()  # nothing half-changed is saved with the audit entry
-        _audit_user(db, action, org_id, token_id, target, client_ip, str(exc.detail)[:300], result="FAILURE")
+        audit_scim(db, action, org_id, token_id, target, client_ip, str(exc.detail)[:300], result="FAILURE")
         raise
 
 
-def _audit_user(
+def audit_scim(
     db: Session, action: str, org_id: str, token_id: str, target: Optional[str], client_ip: Optional[str], details: str,
     result: str = "SUCCESS",
 ) -> None:
@@ -427,11 +467,11 @@ def create_user(db: Session, token: ScimTokenDB, body: dict[str, Any], client_ip
     if "username" not in staged:
         raise ScimError(400, "userName is required.", "invalidValue")
     email = _email(staged["username"])
-    external_id = _text(staged["externalid"], "externalId") if "externalid" in staged else None
+    external_id = text_value(staged["externalid"], "externalId") if "externalid" in staged else None
     full_name = _full_name(staged, creating=True) or email.split("@")[0].capitalize()
     active = _boolean(staged.get("active", True), "active")
     org_id, token_id = token.org_id, token.id
-    with _audited_refusals(db, token, "SCIM_USER_CREATE", email, client_ip):
+    with audited_refusals(db, token, "SCIM_USER_CREATE", email, client_ip):
         configs = active_sso(db, org_id)
         _require_allowed_domain(configs, email)
         _require_free_email(db, org_id, email)
@@ -453,7 +493,7 @@ def create_user(db: Session, token: ScimTokenDB, body: dict[str, Any], client_ip
         db.add(user)
         _commit(db)
     db.refresh(user)
-    _audit_user(db, "SCIM_USER_CREATE", org_id, token_id, email, client_ip, f"member_id={user.id}, role={user.role}, active={active}")
+    audit_scim(db, "SCIM_USER_CREATE", org_id, token_id, email, client_ip, f"member_id={user.id}, role={user.role}, active={active}")
     return user
 
 
@@ -466,7 +506,7 @@ def update_user(db: Session, token: ScimTokenDB, user_id: str, staged: dict[str,
     email = _email(staged["username"]) if "username" in staged else old_email
     active = _boolean(staged["active"], "active") if "active" in staged else was_active
     changes, invites = [], ""
-    with _audited_refusals(db, token, "SCIM_USER_UPDATE", old_email, client_ip):
+    with audited_refusals(db, token, "SCIM_USER_UPDATE", old_email, client_ip):
         if email != old_email.lower():
             _require_allowed_domain(active_sso(db, org_id), email)
             _require_free_email(db, org_id, email)
@@ -478,7 +518,7 @@ def update_user(db: Session, token: ScimTokenDB, user_id: str, staged: dict[str,
             user.full_name = full_name
             changes.append("name")
         if "externalid" in staged:
-            external_id = _text(staged["externalid"], "externalId") or None if staged["externalid"] is not None else None
+            external_id = text_value(staged["externalid"], "externalId") or None if staged["externalid"] is not None else None
             if external_id != user.scim_external_id:
                 user.scim_external_id = external_id
                 changes.append("externalId")
@@ -494,7 +534,7 @@ def update_user(db: Session, token: ScimTokenDB, user_id: str, staged: dict[str,
             return user
         _commit(db)
     db.refresh(user)
-    _audit_user(db, "SCIM_USER_UPDATE", org_id, token_id, user.email, client_ip, f"member_id={user.id}, {', '.join(changes)}{invites}"[:500])
+    audit_scim(db, "SCIM_USER_UPDATE", org_id, token_id, user.email, client_ip, f"member_id={user.id}, {', '.join(changes)}{invites}"[:500])
     return user
 
 
@@ -502,10 +542,10 @@ def delete_user(db: Session, token: ScimTokenDB, user_id: str, client_ip: Option
     org_id, token_id = token.org_id, token.id
     user = get_user(db, org_id, user_id)
     email = user.email
-    with _audited_refusals(db, token, "SCIM_USER_DELETE", email, client_ip):
+    with audited_refusals(db, token, "SCIM_USER_DELETE", email, client_ip):
         refuse_losing_last_admin(db, user, "Cannot remove the last active admin of the organization.")
         invites = delete_member(db, user)
-    _audit_user(db, "SCIM_USER_DELETE", org_id, token_id, email, client_ip, f"member_id={user_id}{invites}")
+    audit_scim(db, "SCIM_USER_DELETE", org_id, token_id, email, client_ip, f"member_id={user_id}{invites}")
 
 
 # ---------------------------------------------------------------------------
@@ -552,7 +592,15 @@ def resource_types() -> dict[str, Any]:
             "endpoint": "/Users",
             "description": "A member of the organization",
             "schema": USER_SCHEMA,
-        }
+        },
+        {
+            "schemas": ["urn:ietf:params:scim:schemas:core:2.0:ResourceType"],
+            "id": "Group",
+            "name": "Group",
+            "endpoint": "/Groups",
+            "description": "A group of members, which an admin of the organization can give a role",
+            "schema": GROUP_SCHEMA,
+        },
     ])
 
 
@@ -584,6 +632,23 @@ def schemas() -> dict[str, Any]:
                     _schema_attribute("type", mutability="readOnly"),
                     _schema_attribute("primary", "boolean", mutability="readOnly"),
                 ]),
+                _schema_attribute("groups", "complex", multiValued=True, mutability="readOnly", subAttributes=[
+                    _schema_attribute("value", mutability="readOnly"),
+                    _schema_attribute("display", mutability="readOnly"),
+                ]),
             ],
-        }
+        },
+        {
+            "schemas": ["urn:ietf:params:scim:schemas:core:2.0:Schema"],
+            "id": GROUP_SCHEMA,
+            "name": "Group",
+            "description": "Group of users",
+            "attributes": [
+                _schema_attribute("displayName", description="Unique in the organization", required=True, uniqueness="server"),
+                _schema_attribute("members", "complex", multiValued=True, subAttributes=[
+                    _schema_attribute("value", description="The id of a user", mutability="immutable"),
+                    _schema_attribute("display", mutability="readOnly"),
+                ]),
+            ],
+        },
     ])

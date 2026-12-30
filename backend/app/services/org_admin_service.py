@@ -10,9 +10,10 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.time_utils import format_utc_iso
-from app.db.models import ClusterDB, NewOrgInviteDB, OrgInviteDB, ScimTokenDB, UserDB
+from app.db.models import ClusterDB, NewOrgInviteDB, OrgInviteDB, ScimGroupDB, ScimGroupMemberDB, ScimTokenDB, UserDB
 from app.services.audit import record_audit_event
 from app.services.plans import require_room_for_user
+from app.services.server_operator import is_operator_address
 
 VALID_ROLES = ("viewer", "operator", "admin")
 
@@ -26,7 +27,29 @@ def _require_org_admin(user: UserDB) -> str:
     return user.org_id
 
 
-def _serialize_member(u: UserDB) -> dict[str, Any]:
+def _groups_giving_roles(db: Session, org_id: str, user_id: str | None = None) -> dict[str, list[str]]:
+    """The names of the identity provider's groups that give each user the role they have, by user id. A group with a
+    lower role isn't named."""
+    query = (
+        db.query(ScimGroupMemberDB.user_id, ScimGroupDB.name)
+        .join(ScimGroupDB, ScimGroupDB.id == ScimGroupMemberDB.group_id)
+        .join(UserDB, UserDB.id == ScimGroupMemberDB.user_id)
+        .filter(ScimGroupDB.org_id == org_id, ScimGroupDB.role == UserDB.role)
+    )
+    if user_id is not None:
+        query = query.filter(ScimGroupMemberDB.user_id == user_id)
+    groups: dict[str, list[str]] = {}
+    for member_id, name in query.order_by(ScimGroupDB.name_key.asc()):
+        groups.setdefault(member_id, []).append(name)
+    return groups
+
+
+def _role_from_group(user: UserDB) -> bool:
+    """Groups don't decide the role of an address in OPERATOR_EMAILS, also when they did before it was added there."""
+    return bool(user.role_from_group) and not is_operator_address(user.email)
+
+
+def _serialize_member(u: UserDB, groups: list[str] | None = None) -> dict[str, Any]:
     created_str = format_utc_iso(u.created_at) if u.created_at and not isinstance(u.created_at, str) else u.created_at
     return {
         "id": u.id,
@@ -34,13 +57,15 @@ def _serialize_member(u: UserDB) -> dict[str, Any]:
         "full_name": u.full_name,
         "org_id": u.org_id,
         "role": (u.role or "viewer").lower(),
+        "role_from_group": _role_from_group(u),
+        "role_groups": (groups or []) if _role_from_group(u) else [],
         "is_active": True if u.is_active is None else bool(u.is_active),
         "mfa_enabled": bool(getattr(u, "mfa_enabled", False)),
         "created_at": created_str,
     }
 
 
-def _count_active_admins(db: Session, org_id: str, *, lock_rows: bool = False) -> int:
+def active_admin_ids(db: Session, org_id: str, *, lock_rows: bool = False) -> set[str]:
     q = db.query(UserDB).filter(UserDB.org_id == org_id, UserDB.role == "admin")
     if lock_rows:
         try:
@@ -50,13 +75,13 @@ def _count_active_admins(db: Session, org_id: str, *, lock_rows: bool = False) -
         except Exception as lock_exc:
             logging.getLogger(__name__).debug("Admin row lock skipped: %s", lock_exc)
     rows = q.all()
-    return sum(1 for r in rows if r.is_active is not False)
+    return {r.id for r in rows if r.is_active is not False}
 
 
 def refuse_losing_last_admin(db: Session, member: UserDB, detail: str) -> None:
     """Refuses (400) when `member`, about to be suspended, demoted or removed, is the only active admin left."""
     if (member.role or "").lower() == "admin" and member.is_active is not False:
-        if _count_active_admins(db, member.org_id, lock_rows=True) <= 1:
+        if len(active_admin_ids(db, member.org_id, lock_rows=True)) <= 1:
             raise HTTPException(status_code=400, detail=detail)
 
 
@@ -112,10 +137,11 @@ def list_org_members_service(db: Session, *, actor: UserDB) -> dict[str, Any]:
         .order_by(UserDB.created_at.asc(), UserDB.email.asc())
         .all()
     )
+    groups = _groups_giving_roles(db, org_id)
     return {
         "org_id": org_id,
         "total": len(rows),
-        "members": [_serialize_member(u) for u in rows],
+        "members": [_serialize_member(u, groups.get(u.id)) for u in rows],
     }
 
 
@@ -139,6 +165,14 @@ def update_org_member_service(
         if role_clean not in VALID_ROLES:
             raise HTTPException(status_code=400, detail="Role must be viewer, operator, or admin.")
         new_role = role_clean
+        if new_role != (member.role or "viewer").lower():
+            if _role_from_group(member):
+                raise HTTPException(
+                    status_code=409,
+                    detail="This member's role comes from a group in your identity provider. Change their groups there, or the "
+                    "role of the group under Groups and roles.",
+                )
+            member.role_from_group = False
 
     new_active = True if member.is_active is None else bool(member.is_active)
     if is_active is not None:
@@ -168,7 +202,7 @@ def update_org_member_service(
         ip_address=client_ip,
         details=f"member_id={member.id}, role:{prev_role}->{new_role}, active:{prev_active}->{new_active}{invites}",
     )
-    return _serialize_member(member)
+    return _serialize_member(member, _groups_giving_roles(db, org_id, member.id).get(member.id))
 
 
 def remove_org_member_service(

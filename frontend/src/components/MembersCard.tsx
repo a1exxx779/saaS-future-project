@@ -21,6 +21,10 @@ export interface Member {
   email: string;
   full_name?: string | null;
   role: Role;
+  /** Their groups in the identity provider decide the role; it can't be changed here. */
+  role_from_group?: boolean;
+  /** The names of those groups. */
+  role_groups?: string[];
   is_active: boolean;
   mfa_enabled?: boolean;
 }
@@ -90,14 +94,16 @@ export default function MembersCard({ userId, members, onPlaces, security, trigg
       cell: (m) => <div>{nameOf(m)}{m.id === userId && ' (you)'}{m.full_name && <div className="zq-inc-muted">{m.email}</div>}</div>,
     },
     {
-      key: 'role', title: 'Role', sort: 'asc', cell: (m) => (
+      key: 'role', title: 'Role', sort: 'asc', cell: (m) => (m.role_from_group ? (
+        <div>{ROLE_NAMES[m.role]}<div className="zq-inc-muted">{m.role_groups?.length ? `from ${m.role_groups.join(', ')}` : 'from the identity provider'}</div></div>
+      ) : (
         <select
           aria-label={`Role of ${nameOf(m)}`} className="form-input zq-role" value={m.role} disabled={busy === m.id}
           onChange={(e) => update(m, { role: e.target.value as Role }, `${m.email} is now ${ROLE_NAMES[e.target.value as Role].toLowerCase()}.`)}
         >
           {ROLES.map((role) => <option key={role} value={role}>{ROLE_NAMES[role]}</option>)}
         </select>
-      ),
+      )),
     },
     { key: 'state', title: 'State', sort: 'asc', cell: (m) => <StateBadge health={m.is_active ? 'healthy' : 'offline'}>{m.is_active ? 'Active' : 'Suspended'}</StateBadge> },
     {

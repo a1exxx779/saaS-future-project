@@ -24,6 +24,7 @@ from app.db.models import (
     RemediationActionDB,
     RemediationPolicyDB,
     RunbookDB,
+    ScimGroupDB,
     UserDB,
 )
 from app.services.alerting import destination_view
@@ -72,6 +73,7 @@ _AUDIT_FIELDS = (
     "entry_hash", "created_at",
 )
 _MEMBER_FIELDS = ("id", "email", "full_name", "role", "is_active", "mfa_enabled", "created_at")
+_GROUP_FIELDS = ("id", "name", "role", "created_at")
 _INVITE_FIELDS = ("id", "email", "role", "created_by", "created_at", "expires_at", "used_at")
 
 _ROWS_AT_A_TIME = 1000
@@ -102,6 +104,7 @@ _EXPORT_SECTIONS: tuple[tuple[str, Any, Any, Callable[[Any], dict[str, Any]]], .
     ("learned_memories", IncidentMemoryDB, IncidentMemoryDB.id, _fields(_MEMORY_FIELDS)),
     ("incident_events", IncidentEventDB, IncidentEventDB.ts, _fields(_EVENT_FIELDS)),
     ("members", UserDB, UserDB.created_at, _fields(_MEMBER_FIELDS)),
+    ("groups", ScimGroupDB, ScimGroupDB.created_at, _fields(_GROUP_FIELDS)),
     ("invites", OrgInviteDB, OrgInviteDB.created_at, _fields(_INVITE_FIELDS)),
     ("runbooks", RunbookDB, RunbookDB.name, runbook_view),
     ("alert_destinations", AlertDestinationDB, AlertDestinationDB.created_at, destination_view),

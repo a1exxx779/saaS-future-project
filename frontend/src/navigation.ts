@@ -51,7 +51,7 @@ export const NAV_GROUPS: { name: string; items: NavItem[] }[] = [
   {
     name: 'Manage',
     items: [
-      { id: 'organization', title: 'Organization', keywords: 'users members invite roles sso saml scim plan export import', icon: Users },
+      { id: 'organization', title: 'Organization', keywords: 'users members invite roles groups sso saml scim plan export import', icon: Users },
       { id: 'audit', title: 'Audit Log', keywords: 'history who changed siem splunk', icon: ShieldCheck },
       { id: 'settings', title: 'Settings', keywords: 'password two-factor mfa ai key prometheus loki retention', icon: Settings },
       { id: 'faq', title: 'FAQ & Security', keywords: 'help questions answers', icon: HelpCircle },

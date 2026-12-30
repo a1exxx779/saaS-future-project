@@ -2,7 +2,7 @@ import logging
 import uuid
 from typing import Optional
 
-from sqlalchemy import Boolean, Column, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, event
+from sqlalchemy import Boolean, Column, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, event, false
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import relationship
 
@@ -47,6 +47,8 @@ class UserDB(Base):
     oidc_issuer = Column(String, nullable=True)
     oidc_sub = Column(String, nullable=True, index=True)
     scim_external_id = Column(String, nullable=True)  # the identity provider's own id for the user (SCIM externalId)
+    # The role came from a group of the identity provider and changes with it, not by hand (app.services.group_roles).
+    role_from_group = Column(Boolean, nullable=False, default=False, server_default=false())
     # TOTP MFA (local accounts). Secrets are Fernet-encrypted; recovery codes are stored as SHA-256 hashes.
     mfa_enabled = Column(Boolean, nullable=False, default=False)
     mfa_secret_enc = Column(String, nullable=True)
@@ -410,6 +412,32 @@ class ScimTokenDB(Base):
     created_by = Column(String, nullable=True)
     created_at = Column(UTCDateTime, default=utc_now, nullable=False)
     last_used_at = Column(UTCDateTime, nullable=True)
+
+
+class ScimGroupDB(Base):
+    """A group of the organization's identity provider, sent through SCIM (app.services.scim_groups)."""
+
+    __tablename__ = "scim_groups"
+    __table_args__ = (UniqueConstraint("org_id", "name_key", name="uq_scim_groups_org_name"),)
+
+    id = Column(String, primary_key=True, default=lambda: gen_uuid("group"))
+    org_id = Column(String, ForeignKey("organizations.id", name="fk_scim_groups_org_id"), nullable=False, index=True)
+    name = Column(String, nullable=False)
+    name_key = Column(String, nullable=False)  # the name whatever its case: two groups can't differ by that alone
+    external_id = Column(String, nullable=True)
+    role = Column(String, nullable=True)  # what an admin here lets its members do; NULL: the group decides nothing
+    created_at = Column(UTCDateTime, default=utc_now, nullable=False)
+    updated_at = Column(UTCDateTime, default=utc_now, nullable=False)
+
+    members = relationship("ScimGroupMemberDB", viewonly=True)  # the rows go with the group in the database
+
+
+class ScimGroupMemberDB(Base):
+    __tablename__ = "scim_group_members"
+
+    group_id = Column(String, ForeignKey("scim_groups.id", name="fk_scim_group_members_group_id", ondelete="CASCADE"), primary_key=True)
+    user_id = Column(String, ForeignKey("users.id", name="fk_scim_group_members_user_id", ondelete="CASCADE"), primary_key=True, index=True)
+    org_id = Column(String, ForeignKey("organizations.id", name="fk_scim_group_members_org_id"), nullable=False, index=True)
 
 
 class RevokedTokenDB(Base):

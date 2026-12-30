@@ -3,6 +3,7 @@ import { RefreshCw } from 'lucide-react';
 import CopyValue from '../components/CopyValue';
 import EncryptionKeyCard, { ENCRYPTION_KEY } from '../components/EncryptionKeyCard';
 import type { EncryptionKeyStatus } from '../components/EncryptionKeyCard';
+import GroupRolesCard, { GROUPS } from '../components/GroupRolesCard';
 import InvitationsCard from '../components/InvitationsCard';
 import type { Invite } from '../components/InvitationsCard';
 import MembersCard from '../components/MembersCard';
@@ -20,7 +21,7 @@ import ServerAlertsCard, { SERVER_ALERTS } from '../components/ServerAlertsCard'
 import type { ServerAlerts } from '../components/ServerAlertsCard';
 import { useAnswer } from '../hooks/useAnswer';
 import type { TriggerToast } from '../hooks/useToast';
-import type { OrgPlan } from '../types/api';
+import type { OrgGroups, OrgPlan } from '../types/api';
 import { hasRole } from '../utils/roles';
 import '../styles/forms.css';
 import '../styles/settings.css';
@@ -43,6 +44,7 @@ export default function OrgAdminPage({ user = null, triggerToast, onImported, on
   const members = useAnswer<{ members?: Member[] }>(ask('/api/v1/org/members'));
   const invites = useAnswer<{ invites?: Invite[] }>(ask('/api/v1/org/invites'));
   const security = useAnswer<{ require_mfa?: boolean }>(ask('/api/v1/org/security'));
+  const groups = useAnswer<Partial<OrgGroups>>(ask(GROUPS));
   const runsServer = isAdmin && user?.can_invite_organizations === true;
   const customers = useAnswer<{ invites?: OrganizationInvite[] }>(runsServer ? NEW_CUSTOMERS : null);
   const encryptionKey = useAnswer<EncryptionKeyStatus>(runsServer ? ENCRYPTION_KEY : null);
@@ -53,7 +55,7 @@ export default function OrgAdminPage({ user = null, triggerToast, onImported, on
   const [refreshing, setRefreshing] = useState(false);
   const refresh = async () => {
     setRefreshing(true);
-    await Promise.all([plan, members, invites, security, ...(runsServer ? [customers, encryptionKey, serverAlerts] : [])].map((answer) => answer.reload()));
+    await Promise.all([plan, members, invites, security, groups, ...(runsServer ? [customers, encryptionKey, serverAlerts] : [])].map((answer) => answer.reload()));
     setRefreshing(false);
   };
 
@@ -99,6 +101,7 @@ export default function OrgAdminPage({ user = null, triggerToast, onImported, on
       <OidcSettingsCard triggerToast={triggerToast} />
       <SamlSettingsCard notify={notify} />
       <ScimSettingsCard notify={notify} />
+      <GroupRolesCard userId={user?.id} groups={groups} onRoles={members.reload} triggerToast={triggerToast} />
       <OrganizationDataCard orgId={orgId} notify={notify} onImported={onImported} onDeleted={() => onDeleted?.()} />
     </div>
   );

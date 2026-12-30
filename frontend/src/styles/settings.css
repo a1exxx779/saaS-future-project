@@ -207,6 +207,34 @@
   background: rgba(var(--rgb-red-500), 0.22);
 }
 
+/* The role a group of the identity provider gives, and what choosing another one changes (v5 item 22) */
+.zq-group-role {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  max-width: 420px;
+}
+
+.zq-group-role p,
+.zq-group-role ul {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.zq-group-role ul {
+  padding-left: 18px;
+}
+
+.zq-group-role [role='status'] {
+  display: grid;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+
+.zq-group-role [role='status']:empty {
+  display: none;
+}
+
 .zq-scim-tokens {
   list-style: none;
   margin: 14px 0;
