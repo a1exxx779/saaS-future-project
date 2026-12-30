@@ -383,6 +383,11 @@
   color: var(--status-healthy);
 }
 
+/* Nothing is known, so nothing is green. */
+.zq-healthy-empty.is-unknown > svg {
+  color: var(--text-muted);
+}
+
 /* What the agent can't see in a cluster: said, so that silence doesn't read as "no problem". */
 .zq-not-checked {
   margin-top: 14px;

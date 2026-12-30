@@ -4,7 +4,7 @@ import FleetTable, { InCluster } from '../components/FleetTable';
 import type { Column, Sort } from '../components/FleetTable';
 import { useFleetList } from '../hooks/useFleetList';
 import type { FleetNamespace } from '../types/api';
-import { clusterState } from '../utils/clusterState';
+import { clusterState, whyEmpty } from '../utils/clusterState';
 import { formatCores, formatMemory, isMeasured, NOT_MEASURED } from '../utils/usage';
 import type { FleetListPageProps } from './NodesPage';
 
@@ -42,7 +42,7 @@ export default function NamespacesPage({ clusters, searchQuery, setSearchQuery, 
       title="Namespaces" name="namespaces" clusters={clusters} list={list} columns={columns}
       rowKey={(ns) => `${ns.cluster_id}/${ns.namespace}`} // a name can be used in several clusters
       sort={sort} onSort={setSort} search={list.search} onClearSearch={() => setSearchQuery('')}
-      empty={clusters.length === 0 ? 'No cluster is connected yet.' : 'No namespaces yet. They appear once a connected cluster’s agent reports.'}
+      empty={whyEmpty(clusters, 'Namespaces', 'No namespaces yet. They appear once a connected cluster’s agent reports.')}
     />
   );
 }

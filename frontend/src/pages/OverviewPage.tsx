@@ -5,6 +5,7 @@ import FleetSummaryBanner from '../components/FleetSummaryBanner';
 import HealthMatrix from '../components/HealthMatrix';
 import type { FleetCluster } from '../hooks/useClusters';
 import type { TabId, UserResponse } from '../types/api';
+import { neverReported } from '../utils/clusterState';
 
 export interface OverviewPageProps {
   user: UserResponse | null;
@@ -63,7 +64,7 @@ export default function OverviewPage({
             >
               <FleetSummaryBanner clusters={clusters} onNavigate={onNavigate} />
               <ClusterStates clusters={filteredClusters} searchQuery={searchQuery} onOpenCluster={setSelectedCluster} />
-              <HealthMatrix clusterCount={clusters.length} />
+              <HealthMatrix clusterCount={clusters.length} waiting={clusters.every(neverReported)} />
             </AttentionPanel>
           </>
         )}

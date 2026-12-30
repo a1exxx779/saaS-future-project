@@ -4,7 +4,7 @@ import { ArrowDown, ArrowUp, ArrowUpDown, X } from 'lucide-react';
 import type { FleetCluster } from '../hooks/useClusters';
 import { useNow } from '../hooks/useNow';
 import type { ClusterHealth } from '../utils/clusterHealth';
-import { clusterState, describeFreshness, lastReportAt, timeAgo } from '../utils/clusterState';
+import { clusterState, describeFreshness, reportedAgo } from '../utils/clusterState';
 import { FleetListNotice, FleetListPager } from './FleetListParts';
 import type { ShownList } from './FleetListParts';
 import '../styles/tables.css';
@@ -158,12 +158,12 @@ export function InCluster({ id, name, clusters, onOpen }: { id: string; name: st
   const now = useNow();
   const cluster = clusters.find((c) => (c.cluster_id || c.id) === id);
   if (!cluster) return <>{name}</>;
-  const last = clusterState(cluster).label === 'Offline' ? lastReportAt(cluster) : null;
+  const last = clusterState(cluster).label === 'Offline' ? reportedAgo(cluster, now) : null;
   return (
     <>
       <button type="button" className="zq-table-open" aria-label={`Open ${name}`} onClick={() => onOpen(cluster)}>{name}</button>
       {cluster.is_mock && <div className="zq-inc-muted">Demo data</div>}
-      {last !== null && <div className="zq-inc-muted">Last report {timeAgo(last, now)}</div>}
+      {last && <div className="zq-inc-muted">Last report {last}</div>}
     </>
   );
 }

@@ -2,10 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchFleetList, type FleetLists } from '../api/fleetLists';
 import { messageOf } from '../utils/incidents';
 import { REMEDIATION_UPDATE_EVENT } from '../utils/remediationStatus';
+import { useClusterLoad } from './useClusterLoad';
 
 /** How often an agent reports, so how often a list can change. */
 const REFRESH_MS = 15_000;
 const SEARCH_DELAY_MS = 300;
+const NOTHING: never[] = [];
 
 export interface UseFleetListOptions {
   /** How many clusters the fleet has: without any there is nothing to load, and when it changes the list loads again. */
@@ -59,6 +61,7 @@ export function useFleetList<K extends keyof FleetLists>(
   const [shown, setShown] = useState<Pick<FleetListState<FleetLists[K]>, 'items' | 'total' | 'counts'>>({ items: null, total: 0, counts: null });
   const [error, setError] = useState('');
   const request = useRef(0);
+  const fleet = useClusterLoad();
 
   // Searches once the typing pauses.
   useEffect(() => {
@@ -70,7 +73,7 @@ export function useFleetList<K extends keyof FleetLists>(
   const load = useCallback(async () => {
     const id = ++request.current;
     if (clusterCount === 0) {
-      setShown({ items: [], total: 0, counts: null });
+      setShown({ items: null, total: 0, counts: null });
       setError('');
       return;
     }
@@ -97,5 +100,8 @@ export function useFleetList<K extends keyof FleetLists>(
     };
   }, [load]);
 
-  return { ...shown, page, setPage, pageSize, search: q, error, reload: load };
+  const view = { ...shown, page, setPage, pageSize, search: q, error, reload: load };
+  if (clusterCount > 0 || clusterCount < 0) return view;
+  // No clusters: there is nothing to list, or they aren't known yet and nothing can be said.
+  return fleet.loaded ? { ...view, items: NOTHING } : { ...view, items: null, error: fleet.loadError, reload: fleet.onRetry };
 }

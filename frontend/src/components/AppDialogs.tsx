@@ -4,6 +4,7 @@ import type { Dialogs } from '../hooks/useDialogs';
 import type { EmailLink } from '../hooks/useEmailLink';
 import type { AddClusterResult, FleetCluster } from '../hooks/useClusters';
 import type { UserResponse } from '../types/api';
+import { neverReported } from '../utils/clusterState';
 
 // Lazy chunks: each dialog's code loads the first time it opens (PR G-3). Signing in stays in the entry chunk.
 const OpenCluster = lazy(() => import('./OpenCluster'));
@@ -75,7 +76,7 @@ export default function AppDialogs({
           />
         )}
 
-        {isOpen('security') && <SecurityAuditModal clusterCount={clusters.length} onClose={() => close('security')} />}
+        {isOpen('security') && <SecurityAuditModal clusterCount={clusters.length} silentCount={clusters.filter(neverReported).length} onClose={() => close('security')} />}
 
         {isOpen('terminal') && <TerminalModal onClose={() => close('terminal')} />}
 

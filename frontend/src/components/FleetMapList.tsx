@@ -23,9 +23,9 @@ export function ClusterList({ clusters, lastReport, onOpen }: ClusterListProps) 
           <tr key={c.id}>
             <td className="zq-cell-name zq-cell-long">{c.name}</td>
             <td data-label="State"><span className={`badge badge-${c.health}`}><span className={`pulse-dot ${c.health}`} aria-hidden="true" />{c.label}</span></td>
-            <td data-label="Nodes ready">{c.ready} of {c.nodes}</td>
-            <td data-label="Pods">{c.pods}</td>
-            <td data-label="Failing">{c.failing}</td>
+            <td data-label="Nodes ready">{c.label === 'No report yet' ? 'Not known' : `${c.ready} of ${c.nodes}`}</td>
+            <td data-label="Pods">{c.label === 'No report yet' ? 'Not known' : c.pods}</td>
+            <td data-label="Failing">{c.label === 'No report yet' || c.label === 'Offline' ? 'Not known' : c.failing}</td>
             <td data-label="Last report">{lastReport(c.id)}</td>
             <td><button type="button" className="btn btn-secondary" aria-label={`Open ${c.name}`} onClick={() => onOpen(c.id)}>Open</button></td>
           </tr>

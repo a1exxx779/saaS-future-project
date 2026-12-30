@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   Bot,
   CheckCircle2,
+  Clock,
   Layers,
   RefreshCw,
   Zap,
@@ -201,6 +202,8 @@ function IssueCard({ clusterId, issue, onFix, healing }: { clusterId?: string; i
   );
 }
 
+const stateTitle = (stale: boolean) => (stale ? 'State in the last report' : 'State');
+
 /** The state of a pod the agent reports without a problem. */
 function podState(pod: ListedPod): [ClusterHealth, string] {
   if (pod.isWarning) return ['warning', 'Memory nearly full'];
@@ -209,13 +212,13 @@ function podState(pod: ListedPod): [ClusterHealth, string] {
   return String(pod.ready ?? '').startsWith('0/') ? ['warning', 'Running, not ready'] : ['healthy', 'Running'];
 }
 
-function PodRow({ pod, issue, onFix, healing }: { pod: ListedPod; issue: PodIssue | null; onFix: SendFix | null; healing: boolean }) {
+function PodRow({ pod, issue, onFix, healing, stale }: { pod: ListedPod; issue: PodIssue | null; onFix: SendFix | null; healing: boolean; stale: boolean }) {
   const [health, label]: [ClusterHealth, string] = issue ? [healthOf(issue), issue.status] : podState(pod);
   return (
     <tr>
       <td><strong>{pod.pod_name}</strong></td>
       <td data-label="Namespace">{pod.namespace}</td>
-      <td data-label="State"><StateBadge health={health}>{label}</StateBadge></td>
+      <td data-label={stateTitle(stale)}><StateBadge health={stale && health === 'healthy' ? 'offline' : health}>{label}</StateBadge></td>
       <td data-label="Ready">{pod.ready ?? <span className="zq-inc-muted">Not reported</span>}</td>
       <td data-label="Memory">{pod.memory_pct == null ? <span className="zq-inc-muted">Not measured</span> : `${pod.memory_pct}% of what it asks for`}</td>
       <td data-label="Restarts">{pod.restart_count ?? 0}</td>
@@ -237,6 +240,8 @@ export interface ClusterIssuesTabProps {
   /** Null for somebody who may not send fixes. */
   handleSelfHeal: SendFix | null;
   healing?: boolean;
+  /** The cluster stopped reporting: what was fine in its last report may not be now. */
+  stale?: boolean;
 }
 
 export function ClusterIssuesTab({
@@ -247,6 +252,7 @@ export function ClusterIssuesTab({
   setWorkloadSearch,
   handleSelfHeal,
   healing = false,
+  stale = false,
 }: ClusterIssuesTabProps) {
   const clusterId = cluster.cluster_id || cluster.id;
   const issues = cluster.issues || [];
@@ -298,10 +304,13 @@ export function ClusterIssuesTab({
       )}
 
       {workloadView === 'failing' && issues.length === 0 && (
-        <div className="zq-healthy-empty">
-          <CheckCircle2 size={32} aria-hidden="true" />
-          <strong>Nothing is failing</strong>
-          <p>The last report shows no failing pod, no failed job and no volume that is almost full.</p>
+        <div className={`zq-healthy-empty ${stale ? 'is-unknown' : ''}`}>
+          {stale ? <Clock size={32} aria-hidden="true" /> : <CheckCircle2 size={32} aria-hidden="true" />}
+          <strong>{stale ? 'What is failing now isn’t known' : 'Nothing is failing'}</strong>
+          <p>
+            The last report shows no failing pod, no failed job and no volume that is almost full.
+            {stale && ' The cluster stopped reporting after it.'}
+          </p>
           {all.length > 0 && (
             <button type="button" className="btn btn-secondary" onClick={() => setWorkloadView('all')}>
               <Layers size={14} aria-hidden="true" />
@@ -335,10 +344,10 @@ export function ClusterIssuesTab({
           )}
           <table className="data-table zq-stack-table zq-dialog-table" aria-label="Pods">
             <thead>
-              <tr>{['Pod', 'Namespace', 'State', 'Ready', 'Memory', 'Restarts', 'Look into it'].map((title) => <th key={title}>{title}</th>)}</tr>
+              <tr>{['Pod', 'Namespace', stateTitle(stale), 'Ready', 'Memory', 'Restarts', 'Look into it'].map((title) => <th key={title}>{title}</th>)}</tr>
             </thead>
             <tbody>
-              {shown.map(({ pod, issue }, idx) => <PodRow key={idx} pod={pod} issue={issue} onFix={handleSelfHeal} healing={healing} />)}
+              {shown.map(({ pod, issue }, idx) => <PodRow key={idx} pod={pod} issue={issue} onFix={handleSelfHeal} healing={healing} stale={stale} />)}
             </tbody>
           </table>
         </>

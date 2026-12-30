@@ -2,10 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Play } from 'lucide-react';
 import { request } from '../api/request';
+import { useClusterLoad } from '../hooks/useClusterLoad';
 import type { FleetCluster } from '../hooks/useClusters';
 import type { TriggerToast } from '../hooks/useToast';
 import { messageOf } from '../utils/incidents';
 import type { Runbook } from '../utils/runbooks';
+import { ClustersNotice } from './FleetListParts';
 
 export interface RunbookRunFormProps {
   runbook: Runbook;
@@ -16,6 +18,7 @@ export interface RunbookRunFormProps {
 
 /** Runs a runbook for the workload of a pod. */
 export default function RunbookRunForm({ runbook, clusters, onClose, triggerToast }: RunbookRunFormProps) {
+  const known = useClusterLoad().loaded || clusters.length > 0;
   const [chosen, setChosen] = useState('');
   const clusterId = chosen || clusters[0]?.cluster_id || ''; // the clusters may come after the form
   const [namespace, setNamespace] = useState('default');
@@ -53,7 +56,7 @@ export default function RunbookRunForm({ runbook, clusters, onClose, triggerToas
       <p className="zq-section-note">
         Run <strong>{runbook.name}</strong> (version {runbook.version}) on a pod’s workload. The cluster’s rules decide whether it starts at once or waits for approval.
       </p>
-      {clusters.length === 0 ? <p className="zq-section-note">No clusters are connected yet.</p> : (
+      {!known ? <ClustersNotice /> : clusters.length === 0 ? <p className="zq-section-note">No clusters are connected yet.</p> : (
         <div className="zq-tiles zq-tiles--fields">
           <label className="zq-field">
             <span>Cluster</span>

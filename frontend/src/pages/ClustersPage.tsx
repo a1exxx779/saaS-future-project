@@ -12,7 +12,7 @@ import type { UserResponse } from '../types/api';
 import { soundFx } from '../utils/audioFx';
 import { clusterRow, sortClusterRows } from '../utils/clusterRows';
 import type { ClusterRow } from '../utils/clusterRows';
-import { timeAgo } from '../utils/clusterState';
+import { isOverdue, reportedAgo } from '../utils/clusterState';
 import { hasRole } from '../utils/roles';
 
 const PAGE_SIZE = 50;
@@ -92,7 +92,7 @@ export default function ClustersPage({
     { key: 'pods', title: 'Pods', sort: 'desc', cell: (r) => figure(r, r.pods) },
     { key: 'nodes', title: 'Nodes ready', sort: 'desc', cell: (r) => figure(r, r.ready === null ? null : `${r.ready} of ${r.nodes}`) },
     { key: 'provider', title: 'Provider', sort: 'asc', cell: (r) => r.provider },
-    { key: 'report', title: 'Last report', sort: 'asc', cell: (r) => (r.cluster.is_mock ? 'Demo data' : r.lastReport === null ? 'Never' : now - r.lastReport < 60_000 ? 'Just now' : timeAgo(r.lastReport, now)) },
+    { key: 'report', title: 'Last report', sort: 'asc', cell: (r) => (r.cluster.is_mock ? 'Demo data' : r.lastReport === null ? 'Never' : now - r.lastReport < 60_000 && !isOverdue(r.cluster) ? 'Just now' : reportedAgo(r.cluster, now)) },
   ];
   if (canManage) {
     columns.push({

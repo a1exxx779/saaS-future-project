@@ -5,6 +5,7 @@ import StateBadge from '../components/StateBadge';
 import type { FleetCluster } from '../hooks/useClusters';
 import { useFleetList } from '../hooks/useFleetList';
 import type { FleetNode } from '../types/api';
+import { whyEmpty } from '../utils/clusterState';
 import { formatMemory } from '../utils/usage';
 
 const STATES: StateFilter[] = [
@@ -51,7 +52,7 @@ export default function NodesPage({ clusters, searchQuery, setSearchQuery, setSe
       title="Nodes" name="nodes" clusters={clusters} list={list} columns={columns} rowKey={(n, i) => `${n.cluster_id}/${n.name}/${i}`}
       sort={sort} onSort={setSort} states={STATES} state={state} onState={setState} counts={list.counts}
       search={list.search} onClearSearch={() => setSearchQuery('')}
-      empty={clusters.length === 0 ? 'No cluster is connected yet.' : 'No nodes yet. They appear once a connected cluster’s agent reports.'}
+      empty={whyEmpty(clusters, 'Nodes', 'No nodes yet. They appear once a connected cluster’s agent reports.')}
     />
   );
 }

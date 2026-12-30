@@ -39,7 +39,7 @@ export async function fetchAllClusters<T extends ClusterLike>(
   let url: string | null = CLUSTERS_FIRST_PAGE;
   for (let page = 0; url && page < MAX_PAGES; page += 1) {
     const res = await fetchPage(url, init);
-    if (!res.ok) throw new Error(`Loading clusters failed with status ${res.status}`);
+    if (!res.ok) throw new Error(`the server answered ${res.status}`);
     const items = (await res.json()) as T[];
     for (const cluster of items) {
       const key = cluster.cluster_id || cluster.id;

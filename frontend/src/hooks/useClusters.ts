@@ -3,7 +3,7 @@ import type { Dispatch, SetStateAction } from 'react';
 import { soundFx } from '../utils/audioFx';
 import { apiFetch } from '../api/client';
 import { fetchAllClusters } from '../api/clusterPages';
-import { describeRemediationStatus, fixDetails, REMEDIATION_UPDATE_EVENT } from '../utils/remediationStatus';
+import { describeAction, describeRemediationStatus, fixDetails, REMEDIATION_UPDATE_EVENT } from '../utils/remediationStatus';
 import type { ClusterOverview, ClusterSummary } from '../types/api';
 import type { TriggerToast } from './useToast';
 
@@ -22,6 +22,7 @@ interface StreamEvent {
   namespace?: string;
   pod_name?: string;
   status?: string;
+  action_type?: string;
   post_heal_pod_status?: string;
   verification_details?: string;
   /** How the fix reached the cluster, when the agent didn't run it. */
@@ -190,10 +191,12 @@ export function useClusters(token: string | null, triggerToast?: TriggerToast | 
           if (payload.status === 'COMPLETED' && payload.via !== 'pull_request') {
             soundFx.playSuccess();
             if (triggerToastRef.current) {
-              triggerToastRef.current(
-                `Self-Heal Verified on ${where} (${payload.post_heal_pod_status || 'Healthy'})`,
-                'success'
-              );
+              const facts = [
+                `${describeRemediationStatus(payload.status).label} on ${where}.`,
+                payload.action_type && `What was done: ${describeAction(payload.action_type)}.`,
+                payload.post_heal_pod_status && `State now: ${payload.post_heal_pod_status}.`,
+              ];
+              triggerToastRef.current(facts.filter(Boolean).join(' '), 'success');
             }
           } else if (triggerToastRef.current) {
             const view = describeRemediationStatus(payload.status);

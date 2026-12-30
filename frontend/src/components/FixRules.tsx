@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { apiFetch } from '../api/client';
+import { useClusterLoad } from '../hooks/useClusterLoad';
 import type { FleetCluster } from '../hooks/useClusters';
 import type { TriggerToast } from '../hooks/useToast';
 import type { UserResponse } from '../types/api';
 import { formatTime } from '../utils/incidents';
 import { describeAction } from '../utils/remediationStatus';
+import { ClustersNotice } from './FleetListParts';
 
 export interface FixRulesProps {
   clusters: FleetCluster[];
@@ -74,6 +76,7 @@ function problemWith(draft: Draft): string {
 export default function FixRules({ clusters, user, triggerToast }: FixRulesProps) {
   const readOnly = Boolean(user && user.role !== 'admin');
   const idOf = (c: FleetCluster) => c.cluster_id || c.id || '';
+  const known = useClusterLoad().loaded || clusters.length > 0;
   const [chosen, setChosen] = useState('');
   const clusterId = clusters.some((c) => idOf(c) === chosen) ? chosen : clusters[0] ? idOf(clusters[0]) : '';
   // The rules of `clusterId`, once loaded. Until then nothing is shown or saved: the defaults, or another cluster's
@@ -160,7 +163,7 @@ export default function FixRules({ clusters, user, triggerToast }: FixRulesProps
       <h2 id="fix-rules-title" className="zq-page-title">What ZELQORA may do</h2>
       <p className="zq-section-note">Each cluster has its own rules. They apply to the fixes ZELQORA proposes and to those people start.</p>
 
-      {clusters.length === 0 ? <p className="zq-empty-cell">Connect a cluster to set its rules.</p> : (
+      {!known ? <ClustersNotice /> : clusters.length === 0 ? <p className="zq-empty-cell">Connect a cluster to set its rules.</p> : (
         <form className="zq-rules" onSubmit={save} noValidate>
           <label className="zq-field zq-rules-short">
             Cluster

@@ -7,7 +7,7 @@ import { useNow } from '../hooks/useNow';
 import type { FleetCluster } from '../hooks/useClusters';
 import { isSilentAgent, listAttention } from '../utils/attention';
 import type { AttentionRow } from '../utils/attention';
-import { describeFreshness, timeAgo } from '../utils/clusterState';
+import { describeFreshness, reportedAgo } from '../utils/clusterState';
 import { formatDuration, isOwned } from '../utils/incidents';
 
 const SHOWN = 8;
@@ -121,7 +121,7 @@ function AttentionItem({ row, now, userEmail, onOpenCluster }: {
 }) {
   const { cluster, level, lastReport, owner, since, to } = row;
   const started = Date.parse(since || '');
-  const when = lastReport ? `Last report ${timeAgo(lastReport, now)}`
+  const when = lastReport && cluster ? `Last report ${reportedAgo(cluster, now)}`
     : Number.isNaN(started) ? '' : `${level ? 'Open' : 'Waiting'} for ${formatDuration(now - started)}`;
   const who = owner === undefined ? '' : !isOwned(owner) ? 'Nobody has it' : owner === userEmail ? 'Yours' : `With ${owner}`;
 

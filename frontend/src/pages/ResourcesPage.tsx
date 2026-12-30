@@ -10,7 +10,7 @@ import { useWorkloadChanges } from '../hooks/useWorkloadChanges';
 import type { WorkloadChange } from '../types/api';
 import { clusterRow, isCurrent, sortClusterRows } from '../utils/clusterRows';
 import type { ClusterRow } from '../utils/clusterRows';
-import { lastReportAt, timeAgo } from '../utils/clusterState';
+import { lastReportAt, neverReported, reportedAgo } from '../utils/clusterState';
 import { formatTime } from '../utils/incidents';
 import { compareWords } from '../utils/sortRows';
 import { changeKind, sortChanges } from '../utils/workloadChanges';
@@ -47,8 +47,8 @@ function ClusterSizes({ clusters, loaded, loadError, onRetry, setSelectedCluster
 /** Whether the cluster's agent reports, or did, and when. */
 function reported(cluster: FleetCluster, now: number): string {
   if (cluster.is_mock) return 'This is a demo cluster: no agent reports its changes.';
-  const last = lastReportAt(cluster);
-  return last === null ? `${cluster.name} hasn’t reported yet.` : `Last report: ${timeAgo(last, now)}.`;
+  const last = reportedAgo(cluster, now);
+  return last ? `Last report: ${last}.` : `${cluster.name} hasn’t reported yet.`;
 }
 
 function Changes({ clusters }: Pick<ResourcesPageProps, 'clusters'>) {
@@ -76,7 +76,7 @@ function Changes({ clusters }: Pick<ResourcesPageProps, 'clusters'>) {
       title="Recent changes to workloads" name="changes" clusters={clusters} list={{ ...page, error, reload }} columns={columns}
       note={`${cluster ? reported(cluster, now) : ''} New images, rollouts, ConfigMaps and pod settings, found by comparing each report with the one before. The latest 50.`.trim()}
       rowKey={(c) => c.id} sort={sort} onSort={setSort}
-      empty={cluster ? `No changes recorded for ${cluster.name} yet.` : 'No cluster is connected yet.'}
+      empty={!cluster ? 'No cluster is connected yet.' : neverReported(cluster) ? `Nothing is known about ${cluster.name} until its first report.` : `No changes recorded for ${cluster.name} yet.`}
     >
       {cluster && (
         <div className="zq-table-pick">
@@ -91,10 +91,12 @@ function Changes({ clusters }: Pick<ResourcesPageProps, 'clusters'>) {
 }
 
 export default function ResourcesPage(props: ResourcesPageProps) {
+  // Until the clusters are known, only their own table shows: it says whether they load or couldn't be loaded.
+  if (!props.loaded && props.clusters.length === 0) return <ClusterSizes {...props} />;
   return (
     <div className="zq-stack-lg">
       <div className="zq-cols zq-cols--panels">
-        <HealthMatrix clusterCount={props.clusters.length} />
+        <HealthMatrix clusterCount={props.clusters.length} waiting={props.clusters.every(neverReported)} />
         <ClusterSizes {...props} />
       </div>
       <Changes clusters={props.clusters} />
