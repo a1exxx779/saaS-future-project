@@ -3,6 +3,7 @@ requests are the ones Okta and Microsoft Entra ID document."""
 
 import uuid
 from datetime import timedelta
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -486,8 +487,9 @@ def test_removing_a_user_takes_them_out_of_their_groups(client, org):
 def test_the_migration_adds_and_removes_groups_and_keeps_roles(tmp_path, monkeypatch):
     url = f"sqlite:///{(tmp_path / 'm.db').as_posix()}"
     monkeypatch.setenv("DATABASE_URL", url)
-    cfg = Config("alembic.ini")
-    cfg.set_main_option("sqlalchemy.url", url)
+    backend = Path(__file__).resolve().parents[1]
+    cfg = Config(str(backend / "alembic.ini"))
+    cfg.set_main_option("script_location", str(backend / "alembic"))
     command.upgrade(cfg, "037_git_repositories")
     engine = sa.create_engine(url)
     with engine.begin() as conn:
