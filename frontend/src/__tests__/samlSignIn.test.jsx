@@ -11,6 +11,7 @@ import { apiFetch } from '../api/client';
 import AuthModal from '../components/AuthModal';
 import SamlSettingsCard from '../components/SamlSettingsCard';
 import { useSession, SAML_CALLBACK_PATH } from '../hooks/useSession';
+import { RETURN_TO_KEY } from '../api/returnTo';
 import { newSamlChallenge, SAML_VERIFIER_KEY, takeSamlVerifier } from '../api/samlSignIn';
 
 const jsonRes = (body, ok = true, status = ok ? 200 : 400) =>
@@ -42,7 +43,7 @@ describe('the sign-in dialog', () => {
   let assign;
   beforeEach(() => {
     assign = vi.fn();
-    vi.spyOn(window, 'location', 'get').mockReturnValue({ ...window.location, origin: 'http://localhost:3000', assign });
+    vi.spyOn(window, 'location', 'get').mockReturnValue({ ...window.location, origin: 'http://localhost:3000', pathname: '/incidents', search: '?incident=inc-1', assign });
   });
   afterEach(() => vi.restoreAllMocks());
 
@@ -76,6 +77,19 @@ describe('the sign-in dialog', () => {
     const verifier = sessionStorage.getItem(SAML_VERIFIER_KEY);
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
     expect(body.challenge).toBe(base64Url(digest));
+    expect(sessionStorage.getItem(RETURN_TO_KEY)).toBe('/incidents?incident=inc-1');
+  });
+
+  it('keeps the page for OIDC too', async () => {
+    apiFetch.mockImplementation((url) => {
+      if (url.startsWith('/api/v1/auth/oidc/providers')) return jsonRes({ org_id: 'org-acme', enabled: true, provider_name: 'Acme Entra' });
+      if (url === '/api/v1/auth/oidc/start') return jsonRes({ authorization_url: 'https://idp.acme.test/authorize' });
+      return jsonRes({}, false);
+    });
+    await openSso();
+    fireEvent.click(await screen.findByRole('button', { name: /^Continue/ }));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('https://idp.acme.test/authorize'));
+    expect(sessionStorage.getItem(RETURN_TO_KEY)).toBe('/incidents?incident=inc-1');
   });
 
   it('offers both when the organization has OIDC and SAML on', async () => {

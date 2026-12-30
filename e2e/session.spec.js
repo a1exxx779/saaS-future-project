@@ -120,3 +120,77 @@ test.describe('The session of a signed-in browser', () => {
     await expect(signOutButton(page)).toBeVisible();
   });
 });
+
+// UX item 2: the link in an alert opens its incident after signing in, whichever way that is.
+test.describe('The link in an alert', () => {
+  const email = `alert-link-${Date.now()}@zelqora.io`;
+  let session;
+  let cluster;
+  let link = '';
+
+  test.beforeAll(async ({ request }) => {
+    const headers = { 'X-Forwarded-For': '198.18.77.1' };
+    expect((await request.post(`${API}/register`, { headers, data: { email, password: PASSWORD, full_name: 'Alert Link' } })).status()).toBe(200);
+    session = await (await request.post(`${API}/login`, { headers, data: { email, password: PASSWORD } })).json();
+    const auth = { ...headers, Authorization: `Bearer ${session.access_token}` };
+    const v1 = API.replace(/\/auth$/, '');
+    cluster = await (await request.post(`${v1}/clusters`, { headers: auth, data: { name: 'alerting', is_mock: false, kubeconfig_content: 'agent-push' } })).json();
+    const pushed = await request.post(`${v1}/telemetry/push`, {
+      headers: { ...headers, 'X-Zelqora-Agent-Token': cluster.agent_token },
+      data: {
+        cluster_id: cluster.cluster_id, cluster_name: 'alerting', agent_version: '1.24.0', overall_status: 'Critical', total_nodes: 1, ready_nodes: 1,
+        total_pods: 1, problematic_pods_count: 1,
+        issues: [{ pod_name: 'orders-7c9d8f6b5-q2w4z', namespace: 'shop', status: 'OOMKilled', restart_count: 4, message: 'Killed' }],
+      },
+    });
+    expect(pushed.status()).toBe(200);
+    const [incident] = await (await request.get(`${v1}/incidents?status=ACTIVE`, { headers: auth })).json();
+    link = `/incidents?incident=${incident.id}`;
+  });
+
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem('zelqora_hide_splash', 'true');
+      localStorage.setItem('zelqora_audio_muted', 'true');
+    });
+  });
+
+  const signIn = async (page) => {
+    await page.getByLabel('Email address').fill(email);
+    await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  };
+
+  test('opens the incident after signing in with a password', async ({ page }) => {
+    await page.goto(APP + link);
+    await expect(signInHeading(page)).toBeVisible();
+    await signIn(page);
+    await expect(page.getByRole('article', { name: 'OOMKilled' })).toContainText('orders-7c9d8f6b5-q2w4z');
+    expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe(link);
+  });
+
+  test('opens it after single sign-on, which returns to another address', async ({ page }) => {
+    const answer = (body) => (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(body) });
+    await page.route('**/api/v1/auth/oidc/providers*', answer({ org_id: 'org-default', enabled: true, provider_name: 'Test' }));
+    await page.route('**/api/v1/auth/oidc/start', answer({ authorization_url: `${APP}/auth/oidc/callback?code=c&state=e2e` }));
+    await page.route('**/api/v1/auth/oidc/callback', answer({ access_token: session.access_token, user: session.user }));
+    await page.goto(APP + link);
+    await page.getByRole('button', { name: /Sign in with SSO/ }).click();
+    await page.getByRole('button', { name: /^Continue/ }).first().click();
+    await expect(page.getByRole('article', { name: 'OOMKilled' })).toContainText('orders-7c9d8f6b5-q2w4z');
+    expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe(link);
+  });
+
+  test('opens the silent cluster, and says when a cluster or an incident is gone', async ({ page }) => {
+    await page.goto(`${APP}/clusters?cluster=${cluster.cluster_id}`);
+    await signIn(page);
+    await expect(page.getByRole('dialog', { name: /alerting/ })).toBeVisible();
+
+    await page.goto(`${APP}/clusters?cluster=cluster-gone`);
+    await expect(page.getByText('This link is about a cluster that isn’t in your organization any more.')).toBeVisible();
+    await expect(page).toHaveURL(`${APP}/clusters`);
+
+    await page.goto(`${APP}/incidents?incident=inc-gone`);
+    await expect(page.getByText(/This incident isn’t in your organization/)).toBeVisible();
+  });
+});

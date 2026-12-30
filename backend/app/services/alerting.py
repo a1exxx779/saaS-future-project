@@ -22,7 +22,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Iterable, Optional
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 import httpx
 from fastapi.concurrency import run_in_threadpool
@@ -30,12 +30,13 @@ from sqlalchemy.orm import Session
 
 from app.core.crypto import decrypt_secret, encrypt_secret
 from app.core.egress import safe_async_http_client, validate_outbound_url
-from app.core.time_utils import utc_now
+from app.core.time_utils import format_utc_display, parse_utc_datetime, utc_now
 from app.db.database import SessionLocal
 from app.db.models import AlertDestinationDB
-from app.services.incidents import NOT_PODS, what_fails
+from app.services.incidents import NOT_PODS, split_message, what_fails
 from app.services.mailer import is_email_address, send_email, smtp_settings
-from app.services.notifier import send_discord_alert, send_msteams_alert, send_slack_alert
+from app.services.notifier import issue_words, send_discord_alert, send_msteams_alert, send_slack_alert
+from app.services.saml_service import public_address
 
 logger = logging.getLogger("zelqora.alerting")
 
@@ -66,10 +67,40 @@ class Alert:
     details: list[str] = field(default_factory=list)
     pod_name: Optional[str] = None
     namespace: Optional[str] = None
+    incident_id: Optional[str] = None
+    # When the incident was detected, or a silent agent's last report.
+    since: Optional[datetime] = None
+    cause: Optional[str] = None
+    message: Optional[str] = None  # what the cluster reported
+
+
+def alert_link(alert: Alert, is_test: bool = False) -> tuple[str, Optional[str]]:
+    """What the alert's link says and where it leads: the incident, the silent cluster, or the Alerts page for a test.
+    No address without the server's public one. It carries only an ID, and opening it takes a sign-in as always."""
+    if is_test:
+        label, path = "Open ZELQORA", "/alerts"
+    elif alert.incident_id:
+        label, path = "Open the incident", f"/incidents?incident={quote(alert.incident_id, safe='')}"
+    else:
+        label, path = "Open the cluster", f"/clusters?cluster={quote(alert.cluster_id, safe='')}"
+    base = public_address()
+    return label, f"{base}{path}" if base else None
+
+
+def _since_words(alert: Alert) -> Optional[tuple[str, str]]:
+    shown = format_utc_display(alert.since)
+    return ("Last report" if alert.event == "agent_offline" else "Detected", shown) if shown else None
+
+
+def _why(alert: Alert) -> Optional[tuple[str, str]]:
+    if alert.cause:
+        return "Likely cause", alert.cause.replace("`", "")
+    return ("Reported", alert.message) if alert.message else None
 
 
 def alert_for_incident(inc: Any, restart_count: Optional[int] = None) -> Alert:
     """The alert for a newly opened incident (an IncidentDB row)."""
+    message, cause = split_message(inc.message)
     details = [f"Namespace: {inc.namespace or 'default'}", f"Message: {inc.message or ''}"]
     if restart_count is not None and inc.issue_type not in NOT_PODS:
         details.append(f"Restarts: {restart_count}")
@@ -84,6 +115,10 @@ def alert_for_incident(inc: Any, restart_count: Optional[int] = None) -> Alert:
         details=details,
         pod_name=inc.pod_name,
         namespace=inc.namespace,
+        incident_id=inc.id,
+        since=parse_utc_datetime(inc.created_at),
+        cause=cause,
+        message=message or None,
     )
 
 
@@ -97,6 +132,7 @@ def alert_for_agent_offline(cluster: Any, silent_seconds: int) -> Alert:
         issue_type="AGENT_DISCONNECTED",
         summary=f"The agent for {cluster.name} has not reported for {silent_seconds} seconds; the cluster is offline.",
         details=["The cluster lost its outbound HTTPS connection to ZELQORA, or its nodes are down."],
+        since=parse_utc_datetime(cluster.last_telemetry_pushed_at),
     )
 
 
@@ -283,15 +319,17 @@ async def deliver(dest: dict[str, Any], alert: Alert, *, is_test: bool = False) 
         validate_outbound_url(target)  # again at send time: DNS may point somewhere else now
         if channel == "webhook":
             return await _send_signed_webhook(target, dest.get("signing_secret"), alert, is_test)
-        common = dict(webhook_url=target, cluster_name=alert.cluster_name, issue_type=alert.issue_type, severity=alert.severity, summary=alert.summary)
+        common = dict(
+            webhook_url=target, cluster_name=alert.cluster_name, issue_type=alert.issue_type, severity=alert.severity, summary=alert.summary,
+            pod_name=alert.pod_name, namespace=alert.namespace, is_test=is_test,
+            why=_why(alert), since=_since_words(alert), link=alert_link(alert, is_test),
+        )
         if channel == "teams":
-            ok = await send_msteams_alert(**common, pod_name=alert.pod_name, namespace=alert.namespace, is_test=is_test)
+            ok = await send_msteams_alert(**common)
         elif channel == "discord":
-            ok = await send_discord_alert(**common, is_test=is_test)
+            ok = await send_discord_alert(**common)
         else:
-            ok = await send_slack_alert(
-                **common, details=alert.details, persona=dest.get("persona") or "devops_witty", pod_name=alert.pod_name, namespace=alert.namespace, is_test=is_test
-            )
+            ok = await send_slack_alert(**common, details=alert.details, persona=dest.get("persona") or "devops_witty")
         return (True, None) if ok else (False, f"{channel.title()} did not accept the message.")
     except ValueError as exc:
         return False, str(exc)[:300]
@@ -312,6 +350,10 @@ def _webhook_body(alert: Alert, is_test: bool) -> dict[str, Any]:
         "details": alert.details,
         "pod_name": alert.pod_name,
         "namespace": alert.namespace,
+        "incident_id": alert.incident_id,
+        "since": alert.since.isoformat() if alert.since else None,
+        "cause": alert.cause,
+        "url": alert_link(alert, is_test)[1],
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
 
@@ -345,11 +387,20 @@ def _send_email(recipients: str, alert: Alert, is_test: bool) -> tuple[bool, Opt
         "",
         f"Cluster:  {alert.cluster_name}",
         f"Severity: {alert.severity}",
-        f"Issue:    {alert.issue_type}",
+        f"Issue:    {issue_words(alert.issue_type)}",
     ]
     if alert.pod_name:
         lines.append(f"{what_fails(alert.issue_type) + ':':<9} {alert.namespace or 'default'}/{alert.pod_name}")
-    lines += ["", alert.summary, *alert.details]
+    since = _since_words(alert)
+    if since:
+        lines.append(f"{since[0]}: {since[1]}")
+    lines += ["", alert.summary]
+    if alert.cause:
+        lines.append(f"Likely cause: {alert.cause.replace('`', '')}")
+    lines += [split_message(detail)[0] for detail in alert.details]
+    label, url = alert_link(alert, is_test)
+    if url:
+        lines += ["", f"{label} (you may have to sign in):", url]
     subject = _one_line(f"{prefix} {alert.cluster_name}: {alert.summary}", 200)
     return send_email(recipients, subject, "\n".join(lines))
 

@@ -181,6 +181,8 @@ The analysis of a failing pod continues the trace of the agent's report that ask
 - Webhook URLs and recipient lists are stored encrypted with `ZELQORA_ENC_KEY`; the API only shows a masked hint. URLs are checked against the outbound-request rules (https, no private addresses) when saved and again when sent.
 - Generic webhooks are signed: `X-Zelqora-Signature: sha256=<hex>` is an HMAC-SHA256 of `<X-Zelqora-Timestamp>.<body>` with the secret shown once when the destination is created.
 - Email needs an SMTP server from the operator: `SMTP_HOST` and `SMTP_FROM` (required), `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, and `SMTP_SECURITY` (`starttls`, the default; `ssl`; or `none`).
+- An alert says what broke, where, when it was detected and the likely cause, and links to the incident; an alert about a silent agent links to its cluster. The link needs the service's public address (`SAML_SP_BASE_URL`): without it alerts are sent without a link. It carries only the incident's or cluster's ID, and opening it needs a sign-in. A test message has a link too, so you can see whether it works.
+- The generic webhook's JSON has `event`, `org_id`, `cluster_id`, `cluster_name`, `severity`, `issue_type`, `summary`, `details`, `pod_name`, `namespace`, `incident_id`, `since` (when the incident was detected, or a silent agent's last report), `cause`, `url` and `timestamp`. What isn't known is `null`.
 - The same alert (org, cluster, pod, issue) is sent at most once every 5 minutes.
 
 #### AI investigation (off by default)

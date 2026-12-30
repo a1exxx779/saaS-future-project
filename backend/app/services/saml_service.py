@@ -150,6 +150,16 @@ def _clean_org_id(org_id: str | None) -> str:
     return clean
 
 
+def public_address() -> str | None:
+    """The public address the operator set, for links that can be left out: None when there is none, or none that works."""
+    if not os.getenv("SAML_SP_BASE_URL", "").strip():
+        return None
+    try:
+        return sp_base_url()
+    except HTTPException:
+        return None
+
+
 def sp_base_url() -> str:
     """The public address of this service (SAML_SP_BASE_URL), which identity providers send users back to and the
     links in emails open."""

@@ -112,7 +112,15 @@ export default function App() {
     setAlertPersona,
     handleSoundTest,
   } = useAlerts(clusters, triggerToast);
-  const { navigateToTab } = useUrlRouter({ activeTab, setActiveTab, selectedCluster, setSelectedCluster, clusters });
+  const { navigateToTab } = useUrlRouter({
+    activeTab,
+    setActiveTab,
+    selectedCluster,
+    setSelectedCluster,
+    clusters,
+    loaded: loadedAt !== null,
+    onClusterMissing: () => triggerToast('This link is about a cluster that isn’t in your organization any more.', 'warning'),
+  });
 
   // Loaded ahead of its first use: what is typed right after Ctrl+K shouldn't get lost while its code loads.
   useEffect(() => {

@@ -6,6 +6,7 @@ import type { TriggerToast } from '../hooks/useToast';
 import type { IncidentDetail as Detail, UserResponse } from '../types/api';
 import {
   callIncidentsApi, completeTimeline, describeEvent, formatTime, incidentDuration, messageOf,
+  IncidentsApiError,
 } from '../utils/incidents';
 import { otherKind } from '../utils/problemKind';
 import { REMEDIATION_UPDATE_EVENT } from '../utils/remediationStatus';
@@ -39,6 +40,7 @@ export default function IncidentDetail({
 }: IncidentDetailProps) {
   const [detail, setDetail] = useState<Detail | null>(null);
   const [error, setError] = useState('');
+  const [missing, setMissing] = useState(false);
   const request = useRef(0);
 
   const load = useCallback(async () => {
@@ -47,9 +49,12 @@ export default function IncidentDetail({
       const data = await callIncidentsApi<Detail>(`/${encodeURIComponent(incidentId)}`);
       if (request.current !== id) return; // a later request answers instead
       setDetail(data);
+      setMissing(false);
       setError('');
     } catch (err) {
-      if (request.current === id) setError(`Couldn't load this incident: ${messageOf(err)}`);
+      if (request.current !== id) return;
+      setMissing(err instanceof IncidentsApiError && err.status === 404);
+      setError(`Couldn't load this incident: ${messageOf(err)}`);
     }
   }, [incidentId]);
 
@@ -75,6 +80,18 @@ export default function IncidentDetail({
       <button type="button" className="btn btn-secondary" onClick={load}>Try again</button>
     </div>
   );
+  if (missing) {
+    return (
+      <div className="zq-page-card">
+        {back}
+        <p className="zq-approvals-error" role="alert">{error}</p>
+        <p className="zq-inc-gone">
+          This incident isn’t in your organization. It may have been deleted with its cluster, or belong to an organization you
+          have another account for. You are signed in as {user?.email}.
+        </p>
+      </div>
+    );
+  }
   if (!detail) {
     return <div className="zq-page-card">{back}{problem || <p className="zq-empty-cell" role="status">Loading the incident…</p>}</div>;
   }

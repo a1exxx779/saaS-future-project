@@ -6,6 +6,8 @@ incident: one recovering left it open for the other, and the second never got an
 
 from __future__ import annotations
 
+import re
+import shlex
 from typing import Any, Optional
 
 from sqlalchemy import and_, or_
@@ -22,6 +24,25 @@ _WORDS = {"JobFailed": "Job", "CronJobFailed": "Scheduled job", "VolumeAlmostFul
 def what_fails(issue_type: Optional[str]) -> str:
     """What an issue is about, as the start of a sentence: "Pod", or "Job", "Scheduled job" or "Volume"."""
     return _WORDS.get(issue_type or "", "Pod")
+
+
+_DIAGNOSIS = re.compile(r"\s*\[AI Root Cause: ([\s\S]*)\]\s*$")
+
+
+def split_message(message: Optional[str]) -> tuple[str, Optional[str]]:
+    """An incident's message and its likely cause, which is stored at the end of it: `Back-off [AI Root Cause: …]`."""
+    text = message or ""
+    found = _DIAGNOSIS.search(text)
+    if not found:
+        return text.strip(), None
+    cause = found.group(1).strip()
+    return text[: found.start()].strip(), cause if cause and cause != "None" else None
+
+
+def look_command(issue_type: Optional[str], name: str, namespace: Optional[str]) -> str:
+    """The kubectl command that shows what an issue is about. It changes nothing."""
+    kind, ns = NOT_PODS.get(issue_type or "", "pod"), shlex.quote(namespace_of(namespace))
+    return f"kubectl get cronjobs -n {ns}" if kind == "cronjob" else f"kubectl describe {kind} {shlex.quote(name)} -n {ns}"
 
 
 _OWNER_WORDS = {"Job": "job", "CronJob": "scheduled job", "PersistentVolumeClaim": "volume"}

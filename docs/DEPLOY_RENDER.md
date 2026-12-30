@@ -81,4 +81,4 @@ At least a paid web service, which doesn't sleep, and a paid database, which has
 
 ## Another address
 
-To use your own domain, add it to the service in Render, and set `SAML_SP_BASE_URL` to it (for example `https://app.example.com`). Links in emails and single sign-on then use it.
+To use your own domain, add it to the service in Render, and set `SAML_SP_BASE_URL` to it (for example `https://app.example.com`). Links in emails and alerts, and single sign-on, then use it.

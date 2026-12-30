@@ -496,7 +496,7 @@ class ClusterPollerService:
                         status="ACTIVE",
                     )
                     db.add(inc)
-
+                    db.flush()  # its number, which the alert links to
                     self.pending_alerts.append(alert_for_incident(inc, issue.restart_count))
                 # No fix is proposed here: this loop runs for kubeconfig and demo clusters, and nothing runs a fix on
                 # either. Agent clusters get fixes from their pushes (app.api.telemetry_routes).
