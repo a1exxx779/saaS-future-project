@@ -1,8 +1,10 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { ChevronDown, ChevronUp, Lightbulb, Search } from 'lucide-react';
 import { CopyButton } from '../components/CopyValue';
 import PagePanel from '../components/PagePanel';
+import { AddressContext, useTypedParam } from '../hooks/useAddress';
+import { useView } from '../hooks/useView';
 import { soundFx } from '../utils/audioFx';
 import { count } from '../utils/words';
 import { FAQ_CATEGORIES, FAQ_DATA } from './faqContent';
@@ -17,6 +19,10 @@ const CATEGORIES: { id: Category; label: string; questions: number }[] = [
     id, label: FAQ_CATEGORIES[id], questions: FAQ_DATA.filter((faq) => faq.category === id).length,
   })),
 ];
+
+/** What an address may say: the topic, and the open question ("none": all are closed). */
+const FIRST: Record<'topic' | 'question', string> = { topic: 'all', question: FAQ_DATA[0].id };
+const ALLOWED = { topic: CATEGORIES.map(({ id }) => id), question: ['none', ...FAQ_DATA.map((faq) => faq.id)] };
 
 /** Everything a question says, for the search: its text without the ** and ` marks. */
 const searchText = (faq: FaqEntry) =>
@@ -62,13 +68,12 @@ export interface FaqPageProps {
 
 /** How ZELQORA works, as questions and answers (their text is in faqContent.ts). */
 export default function FaqPage({ onOpenCopilot, onOpenDocs }: FaqPageProps) {
-  const [query, setQuery] = useState('');
-  const [category, setCategory] = useState<Category>('all');
-  const [openId, setOpenId] = useState<string | null>(FAQ_DATA[0].id);
+  const { text: query, setText: setQuery } = useTypedParam(useContext(AddressContext), 'find', null);
+  const [{ topic: category, question: openId }, show] = useView(FIRST, { allowed: ALLOWED, resets: null });
   const [listOpen, setListOpen] = useState(false);
   const [active, setActive] = useState(-1);
   /** The question chosen from the search, to go to once it is on the page. */
-  const [goTo, setGoTo] = useState<string | null>(null);
+  const [goTo, setGoTo] = useState<string | null>(openId === FIRST.question || openId === 'none' ? null : openId); // a link to an answer
   const listId = useId();
   const searchBox = useRef<HTMLDivElement>(null);
 
@@ -85,10 +90,9 @@ export default function FaqPage({ onOpenCopilot, onOpenDocs }: FaqPageProps) {
 
   const choose = (faq: FaqEntry) => {
     soundFx.playClick();
-    setCategory('all');
+    show({ topic: 'all', question: faq.id });
     setQuery('');
     setListOpen(false);
-    setOpenId(faq.id);
     setGoTo(faq.id);
   };
   useEffect(() => {
@@ -157,7 +161,7 @@ export default function FaqPage({ onOpenCopilot, onOpenDocs }: FaqPageProps) {
         </div>
         <div className="zq-faq-categories" role="group" aria-label="Topic">
           {CATEGORIES.map(({ id, label, questions }) => (
-            <button key={id} type="button" className="btn btn-secondary zq-btn-sm" aria-pressed={category === id} onClick={() => { soundFx.playClick(); setCategory(id); }}>
+            <button key={id} type="button" className="btn btn-secondary zq-btn-sm" aria-pressed={category === id} onClick={() => { soundFx.playClick(); show({ topic: id }); }}>
               {label} <span className="zq-faq-count">{questions}</span>
             </button>
           ))}
@@ -168,7 +172,7 @@ export default function FaqPage({ onOpenCopilot, onOpenDocs }: FaqPageProps) {
       {shown.length === 0 ? (
         <PagePanel title="No question matches" note="Try other words, or ask the copilot.">
           <div className="zq-row-wrap">
-            <button type="button" className="btn btn-secondary" onClick={() => { setQuery(''); setCategory('all'); }}>Show all questions</button>
+            <button type="button" className="btn btn-secondary" onClick={() => { setQuery(''); show({ topic: 'all' }); }}>Show all questions</button>
             {copilot}
           </div>
         </PagePanel>
@@ -179,7 +183,7 @@ export default function FaqPage({ onOpenCopilot, onOpenDocs }: FaqPageProps) {
             return (
               <div key={faq.id} id={`faq-card-${faq.id}`} className="zq-faq-card">
                 <h3>
-                  <button type="button" aria-expanded={open} aria-controls={`faq-answer-${faq.id}`} onClick={() => { soundFx.playClick(); setOpenId(open ? null : faq.id); }}>
+                  <button type="button" aria-expanded={open} aria-controls={`faq-answer-${faq.id}`} onClick={() => { soundFx.playClick(); show({ question: open ? 'none' : faq.id }); }}>
                     <span className="zq-faq-question"><span className="zq-faq-kind">{FAQ_CATEGORIES[faq.category]}</span><span>{faq.question}</span></span>
                     {open ? <ChevronUp size={16} aria-hidden="true" /> : <ChevronDown size={16} aria-hidden="true" />}
                   </button>

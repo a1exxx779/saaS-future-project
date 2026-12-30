@@ -140,7 +140,7 @@ describe('App', () => {
       fireEvent.keyDown(window, { key: 'k', metaKey: true });
       fireEvent.change(await screen.findByRole('combobox', { name: 'Page, cluster or action' }), { target: { value: 'gke' } });
       fireEvent.click(await screen.findByRole('option', { name: 'Search the clusters for “gke”' }));
-      await waitFor(() => expect(location()).toBe('/clusters'));
+      await waitFor(() => expect(location()).toBe('/clusters?q=gke')); // the search is in the address
       expect(screen.getByRole('textbox', { name: /Search clusters/i })).toHaveValue('gke');
     });
 

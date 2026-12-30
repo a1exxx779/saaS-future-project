@@ -1,6 +1,7 @@
 import ClusterDetailModal from './ClusterDetailModal';
 import { useClusterDetail } from '../hooks/useClusterDetail';
 import type { FleetCluster } from '../hooks/useClusters';
+import { TITLE_LEVEL, usePageTitle } from '../hooks/usePageTitle';
 import type { UserResponse } from '../types/api';
 
 export interface OpenClusterProps {
@@ -14,6 +15,7 @@ export interface OpenClusterProps {
 
 /** The window of one cluster: its summary at once, its pods, nodes and namespaces when they have loaded. */
 export default function OpenCluster({ summary, ...actions }: OpenClusterProps) {
+  usePageTitle(summary.name, TITLE_LEVEL.cluster);
   const { detail, error, reload } = useClusterDetail(summary);
   // The counts and the pods come from the same report. When it can't be loaded, the summary is the newer of the two.
   const cluster = error ? { ...detail, ...summary } : { ...summary, ...detail };

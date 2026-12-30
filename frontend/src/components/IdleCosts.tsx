@@ -110,7 +110,7 @@ export default function IdleCosts({ clusters, setSelectedCluster, user = null }:
   }, [load, clusters.length]);
 
   const leaks = report?.leaks || NO_LEAKS;
-  const { sort, onSort, page } = useLocalTable(leaks, SORT_BY, { key: 'cost', desc: true });
+  const { sort, onSort, page } = useLocalTable(leaks, SORT_BY, { key: 'cost', desc: true }, 50, { sort: 'costs_sort', page: 'costs_page' });
   const measured = leaks.length > 0 || Boolean(report?.measured_namespaces);
   const demo = new Set(clusters.filter((c) => c.is_mock).map((c) => c.cluster_id || c.id));
   const demoCost = sum(leaks.filter((l) => demo.has(l.cluster_id)));

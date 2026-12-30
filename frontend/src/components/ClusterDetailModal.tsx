@@ -14,6 +14,7 @@ import type { LucideIcon } from 'lucide-react';
 import Modal from './Modal';
 import StateBadge from './StateBadge';
 import { useNow } from '../hooks/useNow';
+import { useView } from '../hooks/useView';
 import { isRemediationInFlight, REMEDIATION_UPDATE_EVENT } from '../utils/remediationStatus';
 import { clusterRow } from '../utils/clusterRows';
 import { messageOf } from '../utils/incidents';
@@ -47,6 +48,10 @@ const TABS: { id: ClusterTab; label: string; Icon: LucideIcon }[] = [
   { id: 'security', label: 'Agent and token', Icon: Key },
 ];
 
+/** The tab an address may name. */
+const FIRST_TAB: { show: string } = { show: 'issues' };
+const ALLOWED = { show: TABS.map((tab) => tab.id) };
+
 /** When what is shown was reported. */
 function reportAge(cluster: OpenedCluster, now: number): string {
   if (cluster.is_mock) return 'Demo data';
@@ -71,7 +76,8 @@ export interface ClusterDetailModalProps {
 export default function ClusterDetailModal({
   cluster, user = null, detailLoaded = true, detailError = '', onReloadDetail, onClose, onDeleteCluster, onNavigateApprovals,
 }: ClusterDetailModalProps) {
-  const [activeTab, setActiveTab] = useState<ClusterTab>('issues');
+  const [{ show }, change] = useView(FIRST_TAB, { allowed: ALLOWED, resets: null });
+  const activeTab = show as ClusterTab;
   const [workloadView, setWorkloadView] = useState<WorkloadView>('failing');
   const [workloadSearch, setWorkloadSearch] = useState('');
   const [healingResult, setHealingResult] = useState<HealingResult | null>(null);
@@ -350,7 +356,7 @@ export default function ClusterDetailModal({
             type="button"
             aria-pressed={activeTab === id}
             onClick={() => {
-              setActiveTab(id);
+              change({ show: id });
               if (id === 'security') fetchTokenInfo();
             }}
           >

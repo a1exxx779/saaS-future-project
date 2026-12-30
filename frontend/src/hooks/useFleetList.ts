@@ -3,10 +3,10 @@ import { fetchFleetList, type FleetLists } from '../api/fleetLists';
 import { messageOf } from '../utils/incidents';
 import { REMEDIATION_UPDATE_EVENT } from '../utils/remediationStatus';
 import { useClusterLoad } from './useClusterLoad';
+import { lastPage, usePage, useSettledSearch } from './useView';
 
 /** How often an agent reports, so how often a list can change. */
 const REFRESH_MS = 15_000;
-const SEARCH_DELAY_MS = 300;
 const NOTHING: never[] = [];
 
 export interface UseFleetListOptions {
@@ -18,6 +18,8 @@ export interface UseFleetListOptions {
   state?: string;
   sort?: string;
   order?: 'asc' | 'desc';
+  /** Where the address says the page, for the list a page is about. */
+  pageParam?: string;
 }
 
 export interface FleetListState<T> {
@@ -36,39 +38,24 @@ export interface FleetListState<T> {
   reload: () => void;
 }
 
-/** The page of a list, counted from 0. Once something else is listed (`view` changes) it is the first one again. */
-export function usePage(view: string): [number, (page: number) => void] {
-  const [at, setAt] = useState({ view, page: 0 });
-  const setPage = useCallback((page: number) => setAt({ view, page }), [view]);
-  return [at.view === view ? at.page : 0, setPage];
-}
-
-/** A page of rows the browser has all of (null: not loaded yet), for a table. */
-export function useLocalPage<T>(rows: T[] | null, view: string, pageSize: number) {
-  const [wanted, setPage] = usePage(view);
+/** A page of rows the browser has all of (null: not loaded yet), for a table. `param`: where the address says it. */
+export function useLocalPage<T>(rows: T[] | null, view: string, pageSize: number, param = '') {
+  const [wanted, setPage] = usePage(view, param);
   const total = rows?.length || 0;
-  const page = Math.min(wanted, Math.max(0, Math.ceil(total / pageSize) - 1)); // the last page may empty meanwhile
+  const page = Math.min(wanted, lastPage(total, pageSize)); // the last page may empty meanwhile
   return { items: rows && rows.slice(page * pageSize, (page + 1) * pageSize), total, page, setPage, pageSize };
 }
 
 /** One page of the fleet's failing pods, nodes or namespaces, kept up to date while it is shown. */
 export function useFleetList<K extends keyof FleetLists>(
-  list: K, { clusterCount, pageSize, search = '', state, sort, order }: UseFleetListOptions
+  list: K, { clusterCount, pageSize, search = '', state, sort, order, pageParam }: UseFleetListOptions
 ): FleetListState<FleetLists[K]> {
-  const wanted = search.trim().slice(0, 200);
-  const [q, setQ] = useState(wanted);
-  const [page, setPage] = usePage([q, state, sort, order].join('\n'));
+  const q = useSettledSearch(search);
+  const [page, setPage] = usePage([q, state, sort, order].join('\n'), pageParam);
   const [shown, setShown] = useState<Pick<FleetListState<FleetLists[K]>, 'items' | 'total' | 'counts'>>({ items: null, total: 0, counts: null });
   const [error, setError] = useState('');
   const request = useRef(0);
   const fleet = useClusterLoad();
-
-  // Searches once the typing pauses.
-  useEffect(() => {
-    if (wanted === q) return undefined;
-    const timer = setTimeout(() => setQ(wanted), SEARCH_DELAY_MS);
-    return () => clearTimeout(timer);
-  }, [wanted, q]);
 
   const load = useCallback(async () => {
     const id = ++request.current;
@@ -81,7 +68,7 @@ export function useFleetList<K extends keyof FleetLists>(
       const answer = await fetchFleetList(list, { q, state, sort, order, limit: pageSize, offset: page * pageSize || undefined });
       if (request.current !== id) return; // a later request answers instead
       setError('');
-      if (answer.items.length === 0 && page > 0) setPage(page - 1); // the last page emptied meanwhile
+      if (answer.items.length === 0 && page > 0) setPage(Math.min(page - 1, lastPage(answer.total, pageSize))); // it emptied meanwhile, or an address named it
       else setShown({ items: answer.items, total: answer.total, counts: answer.counts || null });
     } catch (err) {
       // The last list stays: an empty one would read as "nothing is wrong".

@@ -35,6 +35,7 @@ Incident detected → ZELQORA
 - **Multi-Tenant JWT Authentication**: Secure user sign-up/login (Bcrypt + JWT) with user-isolated cluster fleets.
 - **Incidents page**: open and past incidents, filtered by time, cluster, namespace, severity and owner; each has its own link, timeline and downloadable postmortem (`/api/v1/incidents`).
 - **What changed, on one time line**: a cluster's History tab shows its last 24 hours of CPU and memory with the incidents, workload changes and fixes on the same axis, and in tables. Times without a report are left empty and named.
+- **Links that keep your view**: the address says the page, search, filters, sorting and the open cluster with its tab, so a reload, Back and a link to a colleague show the same.
 - **Alert routing per organization**: send new incidents and offline agents to Slack, Microsoft Teams, Discord, a signed JSON webhook, or email, filtered by severity and cluster (`/api/v1/alerts/destinations`).
 
 ---

@@ -1,17 +1,20 @@
-import { useState } from 'react';
 import type { ReactNode } from 'react';
 import FleetTable, { InCluster } from '../components/FleetTable';
-import type { Column, Sort } from '../components/FleetTable';
+import type { Column } from '../components/FleetTable';
 import { useFleetList } from '../hooks/useFleetList';
+import { useSort } from '../hooks/useView';
 import type { FleetNamespace } from '../types/api';
 import { clusterState, whyEmpty } from '../utils/clusterState';
 import { formatCores, formatMemory, isMeasured, NOT_MEASURED } from '../utils/usage';
 import type { FleetListPageProps } from './NodesPage';
 
+/** The columns to sort by, which an address may name. */
+const SORTS = ['namespace', 'cluster', 'pods', 'cpu', 'cpu_requested', 'memory', 'memory_requested'];
+
 export default function NamespacesPage({ clusters, searchQuery, setSearchQuery, setSelectedCluster }: FleetListPageProps) {
-  const [sort, setSort] = useState<Sort>({ key: 'namespace', desc: false });
+  const [sort, setSort] = useSort(SORTS, { key: 'namespace', desc: false });
   const list = useFleetList('namespaces', {
-    clusterCount: clusters.length, pageSize: 50, search: searchQuery, sort: sort.key, order: sort.desc ? 'desc' : 'asc',
+    clusterCount: clusters.length, pageSize: 50, search: searchQuery, sort: sort.key, order: sort.desc ? 'desc' : 'asc', pageParam: 'page',
   });
   const silent = new Set(clusters.filter((c) => clusterState(c).label === 'Offline').map((c) => c.cluster_id || c.id));
   /** Muted when the cluster stopped reporting, as it may no longer be true. */

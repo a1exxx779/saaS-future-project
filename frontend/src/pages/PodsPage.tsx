@@ -1,9 +1,9 @@
-import { useState } from 'react';
 import { CopyButton } from '../components/CopyValue';
 import FleetTable, { InCluster } from '../components/FleetTable';
-import type { Column, Sort, StateFilter } from '../components/FleetTable';
+import type { Column, StateFilter } from '../components/FleetTable';
 import StateBadge from '../components/StateBadge';
 import { useFleetList } from '../hooks/useFleetList';
+import { useSort, useView } from '../hooks/useView';
 import type { FleetFailingPod } from '../types/api';
 import { isSilentAgent } from '../utils/attention';
 import { neverReported, whyEmpty } from '../utils/clusterState';
@@ -15,6 +15,10 @@ const STATES: StateFilter[] = [
   { value: 'warning', label: 'Warning', health: 'warning' },
   { value: 'offline', label: 'Cluster offline', health: 'offline' },
 ];
+/** The state the address may name, and the columns to sort by. */
+const SHOWN = { state: '' };
+const ALLOWED = { state: STATES.map((s) => s.value) };
+const SORTS = ['pod', 'state', 'cluster', 'namespace', 'node', 'restarts'];
 
 /** What the server's own entry for a cluster it hears nothing from says; empty for a pod. */
 const notAPod = (p: FleetFailingPod) => {
@@ -26,10 +30,10 @@ const notAPod = (p: FleetFailingPod) => {
 const reasonOf = (p: FleetFailingPod) => (p.last_reason && p.last_reason !== p.status ? p.last_reason : '');
 
 export default function PodsPage({ clusters, searchQuery, setSearchQuery, setSelectedCluster }: FleetListPageProps) {
-  const [state, setState] = useState('');
-  const [sort, setSort] = useState<Sort>({ key: 'state', desc: false });
+  const [{ state }, show] = useView(SHOWN, { allowed: ALLOWED });
+  const [sort, setSort] = useSort(SORTS, { key: 'state', desc: false });
   const list = useFleetList('failing-pods', {
-    clusterCount: clusters.length, pageSize: 50, search: searchQuery, state, sort: sort.key, order: sort.desc ? 'desc' : 'asc',
+    clusterCount: clusters.length, pageSize: 50, search: searchQuery, state, sort: sort.key, order: sort.desc ? 'desc' : 'asc', pageParam: 'page',
   });
 
   const known = (cell: Column<FleetFailingPod>['cell']) => (p: FleetFailingPod) => (notAPod(p) ? null : cell(p));
@@ -59,7 +63,7 @@ export default function PodsPage({ clusters, searchQuery, setSearchQuery, setSel
     <FleetTable
       title="What is failing" name="failures" clusters={clusters} list={list} columns={columns}
       rowKey={(p, i) => `${p.cluster_id}/${p.namespace}/${p.pod_name}/${i}`}
-      sort={sort} onSort={setSort} states={STATES} state={state} onState={setState} counts={list.counts}
+      sort={sort} onSort={setSort} states={STATES} state={state} onState={(chosen) => show({ state: chosen })} counts={list.counts}
       search={list.search} onClearSearch={() => setSearchQuery('')}
       empty={whyEmpty(clusters, 'Failures', clusters.some(neverReported) ? 'Nothing is failing in the clusters that have reported.' : 'Nothing is failing in any connected cluster.')}
     />

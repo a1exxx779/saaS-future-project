@@ -193,4 +193,56 @@ test.describe('The link in an alert', () => {
     await page.goto(`${APP}/incidents?incident=inc-gone`);
     await expect(page.getByText(/This incident isn’t in your organization/)).toBeVisible();
   });
+
+  // UX item 4: the address says how a page is shown.
+  for (const width of [1280, 320]) {
+    test(`keeps the view after a reload and with Back (${width} px)`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      const at = (path) => expect(page).toHaveURL(APP + path);
+      const dialog = page.getByRole('dialog', { name: /alerting/ });
+      const pressed = (name) => expect(page.getByRole('button', { name })).toHaveAttribute('aria-pressed', 'true');
+      await page.goto(`${APP}/runbooks`);
+      await signIn(page);
+      await expect(page).toHaveTitle('Runbooks · ZELQORA');
+
+      // A sorted and filtered list, and a cluster open at a tab: all of it is there after a reload.
+      await page.goto(`${APP}/clusters?state=critical&sort=-pods`);
+      await pressed(/^Critical/);
+      await page.getByRole('button', { name: 'Open alerting' }).click();
+      await dialog.getByRole('button', { name: 'History' }).click();
+      await at(`/clusters?state=critical&sort=-pods&cluster=${cluster.cluster_id}&show=events`);
+      await expect(page).toHaveTitle('alerting · ZELQORA');
+      await page.reload();
+      await expect(dialog.getByRole('button', { name: 'History' })).toHaveAttribute('aria-pressed', 'true');
+
+      // Back closes the cluster, also after the reload, and leaves the list as it was. The next one leaves the page.
+      await page.goBack();
+      await expect(dialog).toBeHidden();
+      await at('/clusters?state=critical&sort=-pods');
+      await pressed(/^Critical/);
+      await expect(page).toHaveTitle('Clusters · ZELQORA');
+      await page.getByRole('button', { name: 'Open alerting' }).click();
+      await dialog.getByRole('button', { name: /^Close/ }).click();
+      await expect(dialog).toBeHidden();
+      await page.goBack();
+      await at('/runbooks');
+
+      // An incident opened from a filtered list leads back to it.
+      await page.goto(`${APP}/incidents?namespace=shop&severity=CRITICAL`);
+      await page.getByRole('link', { name: 'OOMKilled' }).click();
+      await expect(page).toHaveTitle('OOMKilled: orders-7c9d8f6b5-q2w4z · ZELQORA');
+      await page.getByRole('link', { name: 'All incidents' }).click();
+      await at('/incidents?namespace=shop&severity=CRITICAL');
+      await expect(page.getByRole('combobox', { name: 'Namespace' })).toHaveValue('shop');
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+    });
+  }
+
+  test('the browser gets an icon and a picture for links', async ({ page, request }) => {
+    await page.goto(APP);
+    const icon = await page.locator('link[rel="icon"]').getAttribute('href');
+    const picture = new URL((await page.locator('meta[property="og:image"]').getAttribute('content')) || '').pathname;
+    expect((await request.get(APP + icon)).headers()['content-type']).toContain('image/svg+xml');
+    expect((await request.get(APP + picture)).headers()['content-type']).toBe('image/png');
+  });
 });

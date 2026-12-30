@@ -1,11 +1,12 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { RefreshCw } from 'lucide-react';
 import FleetTable, { InCluster } from '../components/FleetTable';
-import type { Column, Sort } from '../components/FleetTable';
+import type { Column } from '../components/FleetTable';
 import HealthMatrix from '../components/HealthMatrix';
 import type { FleetCluster } from '../hooks/useClusters';
 import { useLocalPage } from '../hooks/useFleetList';
 import { useNow } from '../hooks/useNow';
+import { useSort, useView } from '../hooks/useView';
 import { useWorkloadChanges } from '../hooks/useWorkloadChanges';
 import type { WorkloadChange } from '../types/api';
 import { clusterRow, isCurrent, sortClusterRows } from '../utils/clusterRows';
@@ -24,12 +25,17 @@ export interface ResourcesPageProps {
   setSelectedCluster: (cluster: FleetCluster) => void;
 }
 
+/** What an address may say: the columns to sort by, and the cluster whose changes are listed. */
+const SIZE_SORTS = ['cluster', 'nodes', 'pods'];
+const CHANGE_SORTS = ['workload', 'namespace', 'kind', 'when'];
+const CHANGES_IN = { in: '' };
+
 const idOf = (cluster?: FleetCluster) => cluster?.cluster_id || cluster?.id || '';
 
 function ClusterSizes({ clusters, loaded, loadError, onRetry, setSelectedCluster }: ResourcesPageProps) {
-  const [sort, setSort] = useState<Sort>({ key: 'pods', desc: true });
+  const [sort, setSort] = useSort(SIZE_SORTS, { key: 'pods', desc: true });
   const rows = useMemo(() => sortClusterRows(clusters.map(clusterRow), sort.key, sort.desc), [clusters, sort]);
-  const page = useLocalPage(loaded || clusters.length > 0 ? rows : null, `${sort.key} ${sort.desc}`, 5);
+  const page = useLocalPage(loaded || clusters.length > 0 ? rows : null, `${sort.key} ${sort.desc}`, 5, 'page');
   const muted = (row: ClusterRow, value: string) => (isCurrent(row) ? value : <span className="zq-inc-muted">{value}</span>);
   const columns: Column<ClusterRow>[] = [
     { key: 'cluster', title: 'Cluster', sort: 'asc', cell: (r) => <InCluster id={r.id} name={r.name} clusters={clusters} onOpen={setSelectedCluster} /> },
@@ -53,15 +59,15 @@ function reported(cluster: FleetCluster, now: number): string {
 
 function Changes({ clusters }: Pick<ResourcesPageProps, 'clusters'>) {
   const now = useNow();
-  const [chosen, setChosen] = useState('');
+  const [{ in: chosen }, choose] = useView(CHANGES_IN, { resets: 'changes_page' });
   const byName = useMemo(() => [...clusters].sort((a, b) => compareWords(a.name, b.name)), [clusters]);
   // Until one is chosen: the first that can have changes.
   const cluster = byName.find((c) => idOf(c) === chosen) || byName.find((c) => !c.is_mock && lastReportAt(c) !== null) || byName[0];
   const id = idOf(cluster);
   const { items, error, loading, reload } = useWorkloadChanges(id, cluster?.last_checked_at);
-  const [sort, setSort] = useState<Sort>({ key: 'when', desc: true });
+  const [sort, setSort] = useSort(CHANGE_SORTS, { key: 'when', desc: true }, 'changes_sort', 'changes_page');
   const rows = useMemo(() => items && sortChanges(items, sort.key, sort.desc), [items, sort]);
-  const page = useLocalPage(rows, `${id} ${sort.key} ${sort.desc}`, 50);
+  const page = useLocalPage(rows, `${id} ${sort.key} ${sort.desc}`, 50, 'changes_page');
 
   const columns: Column<WorkloadChange>[] = [
     { key: 'workload', title: 'Workload', sort: 'asc', cell: (c) => c.pod_name || 'Not recorded' },
@@ -80,7 +86,7 @@ function Changes({ clusters }: Pick<ResourcesPageProps, 'clusters'>) {
     >
       {cluster && (
         <div className="zq-table-pick">
-          <select aria-label="Cluster" className="form-input" value={id} onChange={(e) => setChosen(e.target.value)}>
+          <select aria-label="Cluster" className="form-input" value={id} onChange={(e) => choose({ in: e.target.value })}>
             {byName.map((c) => <option key={idOf(c)} value={idOf(c)}>{c.name}</option>)}
           </select>
           <button type="button" className="btn btn-secondary" onClick={reload} disabled={loading}><RefreshCw size={14} aria-hidden="true" />{loading ? 'Loading…' : 'Refresh'}</button>

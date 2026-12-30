@@ -5,11 +5,9 @@ import { useCopilotChat, useCopilotProvider } from '../hooks/useCopilotChat';
 import type { TriggerToast } from '../hooks/useToast';
 import type { UserResponse } from '../types/api';
 import { soundFx } from '../utils/audioFx';
+import { COPILOT_BUTTON_ID } from '../utils/copilotView';
+import type { CopilotView } from '../utils/copilotView';
 import CopilotConversation from './CopilotConversation';
-
-export const COPILOT_BUTTON_ID = 'copilot-button';
-
-export type CopilotView = 'closed' | 'open' | 'minimized';
 
 export interface AiChatWindowProps {
   clusters?: FleetCluster[];

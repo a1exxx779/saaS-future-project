@@ -5,7 +5,7 @@ import { pagePath } from '../navigation';
 import { soundFx } from '../utils/audioFx';
 import { litBox, placeCard } from '../utils/tourPlacement';
 import type { Box } from '../utils/tourPlacement';
-import { COPILOT_BUTTON_ID } from './AiChatWindow';
+import { COPILOT_BUTTON_ID } from '../utils/copilotView';
 import Modal from './Modal';
 import { NAV_TOGGLE_ID } from './Sidebar';
 

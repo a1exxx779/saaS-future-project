@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { RefreshCw, X } from 'lucide-react';
 import { SeverityBadge, StatusBadge } from '../components/IncidentBadges';
@@ -6,18 +6,18 @@ import IncidentDetail from '../components/IncidentDetail';
 import IncidentOwner from '../components/IncidentOwner';
 import type { FleetCluster } from '../hooks/useClusters';
 import type { TriggerToast } from '../hooks/useToast';
+import { lastPage, usePage, useSettledSearch, useView } from '../hooks/useView';
 import type { Incident, IncidentSummary, UserResponse } from '../types/api';
 import { callIncidentsApi, formatTime, incidentDuration, isOwned, messageOf } from '../utils/incidents';
 import { REMEDIATION_UPDATE_EVENT } from '../utils/remediationStatus';
 
 const PAGE_SIZE = 50;
 const REFRESH_MS = 30_000;
-const SEARCH_DELAY_MS = 300;
 
 const STATES = [
   { value: 'ACTIVE', label: 'Open' },
   { value: 'RESOLVED', label: 'Resolved' },
-  { value: '', label: 'All' },
+  { value: 'all', label: 'All' },
 ];
 const PERIODS = [
   { value: '', label: 'Any time' },
@@ -34,6 +34,10 @@ const SEVERITIES = [
 /** Named after the server's parameters; an empty value filters nothing. */
 const NO_FILTERS = { since_hours: '', cluster_id: '', namespace: '', severity: '', owner: '' };
 type Filters = typeof NO_FILTERS;
+const FIRST = { status: 'ACTIVE', ...NO_FILTERS };
+/** The choices an address may name; the clusters, namespaces and owners are the organization's own. */
+const ALLOWED = Object.fromEntries(Object.entries({ status: STATES, since_hours: PERIODS, severity: SEVERITIES })
+  .map(([name, options]) => [name, options.map((o) => o.value)]));
 
 export interface IncidentsPageProps {
   user: UserResponse | null;
@@ -52,11 +56,13 @@ interface SelectProps {
 }
 
 function FilterSelect({ label, value, options, onChange }: SelectProps) {
+  // An address may name one that has no incidents here, or the choices aren't loaded yet: it filters, so it shows.
+  const shown = options.some((o) => o.value === value) ? options : [...options, { value, label: value }];
   return (
     <label className="zq-inc-filter">
       <span className="form-label">{label}</span>
       <select className="form-input" value={value} onChange={(e) => onChange(e.target.value)}>
-        {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+        {shown.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
       </select>
     </label>
   );
@@ -96,34 +102,22 @@ export default function IncidentsPage(props: IncidentsPageProps) {
 }
 
 function IncidentList({
-  user, searchQuery, setSearchQuery, triggerToast, paused,
+  user, clusters, searchQuery, setSearchQuery, triggerToast, paused,
 }: IncidentsPageProps & { user: UserResponse; paused: boolean }) {
-  const [status, setStatus] = useState('ACTIVE');
-  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
-  const [search, setSearch] = useState(searchQuery.trim().slice(0, 200));
-  const [page, setPage] = useState(0);
+  const [params] = useSearchParams();
+  const [{ status, ...chosen }, show] = useView(FIRST, { allowed: ALLOWED });
+  const search = useSettledSearch(searchQuery);
   const [incidents, setIncidents] = useState<Incident[] | null>(null);
   const [summary, setSummary] = useState<IncidentSummary | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const request = useRef(0);
 
-  // The header's search box also searches here, once the typing pauses.
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      const next = searchQuery.trim().slice(0, 200);
-      if (next === search) return;
-      setSearch(next);
-      setPage(0);
-    }, SEARCH_DELAY_MS);
-    return () => clearTimeout(timer);
-  }, [searchQuery, search]);
-
-  const query = useMemo(() => {
-    const params = new URLSearchParams();
-    for (const [key, value] of Object.entries({ ...filters, q: search, status })) if (value) params.set(key, value);
-    return params.toString();
-  }, [filters, search, status]);
+  const filters: Filters = chosen;
+  const asked = new URLSearchParams();
+  for (const [key, value] of Object.entries({ ...filters, q: search, status: status === 'all' ? '' : status })) if (value) asked.set(key, value);
+  const query = asked.toString();
+  const [page, setPage] = usePage(query, 'page');
 
   const load = useCallback(async () => {
     const id = ++request.current;
@@ -134,17 +128,19 @@ function IncidentList({
         callIncidentsApi<IncidentSummary>(`/summary?${query}`),
       ]);
       if (request.current !== id) return; // a later request answers instead
-      setIncidents(rows);
       setSummary(counts);
       setError('');
-      if (rows.length === 0 && page > 0) setPage(page - 1); // the last page emptied meanwhile
+      if (rows.length === 0 && page > 0) { // it emptied meanwhile, or an address named it: that isn't "no incidents"
+        const listed = status === 'ACTIVE' ? counts.open : status === 'RESOLVED' ? counts.resolved : counts.open + counts.resolved;
+        setPage(Math.min(page - 1, lastPage(listed, PAGE_SIZE)));
+      } else setIncidents(rows);
     } catch (err) {
       // The last list stays: an empty one would read as "nothing is wrong".
       if (request.current === id) setError(`Couldn't load the incidents: ${messageOf(err)}`);
     } finally {
       if (request.current === id) setLoading(false);
     }
-  }, [query, page]);
+  }, [query, page, setPage, status]);
 
   useEffect(() => {
     if (paused) return undefined;
@@ -158,19 +154,24 @@ function IncidentList({
     };
   }, [load, paused]);
 
-  const setFilter = (key: keyof Filters) => (value: string) => {
-    setFilters((prev) => ({ ...prev, [key]: value }));
-    setPage(0);
+  const setFilter = (key: keyof Filters) => (value: string) => show({ [key]: value });
+  const clearFilters = () => { show(NO_FILTERS); setSearchQuery(''); };
+  /** The incident on top of this list: "All incidents" and Back lead to the list as it is now. */
+  const linkTo = (incidentId: string) => {
+    const next = new URLSearchParams(params);
+    next.set('incident', incidentId);
+    return `/incidents?${next}`;
   };
-  const showState = (value: string) => { setStatus(value); setPage(0); };
-  const clearFilters = () => { setFilters(NO_FILTERS); setSearchQuery(''); setSearch(''); setPage(0); };
 
   const filtered = Boolean(search) || Object.values(filters).some(Boolean);
   const counts: Record<string, number | undefined> = {
-    ACTIVE: summary?.open, RESOLVED: summary?.resolved, '': summary ? summary.open + summary.resolved : undefined,
+    ACTIVE: summary?.open, RESOLVED: summary?.resolved, all: summary ? summary.open + summary.resolved : undefined,
   };
   const total = counts[status] ?? 0;
   const first = page * PAGE_SIZE + 1;
+  const clusterOptions = [{ value: '', label: 'All clusters' }, ...(summary?.clusters || []).map((c) => ({ value: c.id, label: c.name }))];
+  const named = clusters.find((c) => (c.cluster_id || c.id) === filters.cluster_id);
+  if (named && !clusterOptions.some((o) => o.value === filters.cluster_id)) clusterOptions.push({ value: filters.cluster_id, label: named.name });
   const owners = (summary?.owners || []).filter((o) => o !== user.email);
 
   return (
@@ -179,7 +180,7 @@ function IncidentList({
         <h2 className="zq-page-title">Incidents</h2>
         <div className="zq-inc-states" role="group" aria-label="Which incidents">
           {STATES.map((s) => (
-            <button key={s.label} type="button" className="btn btn-secondary" aria-pressed={status === s.value} onClick={() => showState(s.value)}>
+            <button key={s.label} type="button" className="btn btn-secondary" aria-pressed={status === s.value} onClick={() => show({ status: s.value })}>
               {s.label}{counts[s.value] !== undefined && <span className="zq-inc-count">{counts[s.value]}</span>}
             </button>
           ))}
@@ -194,7 +195,7 @@ function IncidentList({
         <FilterSelect
           label="Cluster"
           value={filters.cluster_id}
-          options={[{ value: '', label: 'All clusters' }, ...(summary?.clusters || []).map((c) => ({ value: c.id, label: c.name }))]}
+          options={clusterOptions}
           onChange={setFilter('cluster_id')}
         />
         <FilterSelect label="Namespace" value={filters.namespace} options={asOptions('All namespaces', summary?.namespaces || [])} onChange={setFilter('namespace')} />
@@ -251,7 +252,7 @@ function IncidentList({
                 return (
                   <tr key={inc.id}>
                     <td>
-                      <Link to={`/incidents?incident=${encodeURIComponent(inc.id)}`} className="zq-inc-link">{inc.issue_type}</Link>
+                      <Link to={linkTo(inc.id)} className="zq-inc-link">{inc.issue_type}</Link>
                       <div>{inc.pod_name || 'Whole cluster'}</div>
                       <div className="zq-inc-muted zq-inc-narrow">
                         {inc.cluster_name} / {inc.namespace || 'default'}

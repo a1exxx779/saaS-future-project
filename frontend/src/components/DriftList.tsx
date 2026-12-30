@@ -30,7 +30,7 @@ function Side({ value, other }: { value: string; other: string }) {
 /** Where running workloads differ from Git: both sides, and the command that brings the workload back to Git. */
 export default function DriftList({ drifts, clusters, setSelectedCluster, triggerToast }: DriftListProps) {
   const [copied, setCopied] = useState<ReadonlySet<string>>(new Set());
-  const { sort, onSort, page } = useLocalTable(drifts, SORT_BY, { key: 'workload', desc: false });
+  const { sort, onSort, page } = useLocalTable(drifts, SORT_BY, { key: 'workload', desc: false }, 50, { sort: 'sort', page: 'page' });
 
   // ZELQORA doesn't apply Git manifests: copying a command changes nothing in the cluster, so a copied difference is
   // still listed as one.
