@@ -1,5 +1,30 @@
 # Changelog
 
+## [2.8.0](https://github.com/a1exxx779/saaS-future-project/compare/zelqora-v2.7.0...zelqora-v2.8.0) (2026-12-30)
+
+
+### Features
+
+* **agent:** say the new memory limit before a fix is approved ([bb0bd52](https://github.com/a1exxx779/saaS-future-project/commit/bb0bd52b5a0d1447ec55b1f3d33ca0f11ddf8d11))
+* **backup:** back up the database every night and rehearse the restore ([291930b](https://github.com/a1exxx779/saaS-future-project/commit/291930b768a7699936b93d2b5f2079f595be16e9))
+* **gitops:** connect several Git repositories, each for its own clusters ([5e6cf84](https://github.com/a1exxx779/saaS-future-project/commit/5e6cf849724e81ee8873f65c66251681be8e53a3))
+* **gitops:** send fixes to Helm charts as pull requests ([00ececc](https://github.com/a1exxx779/saaS-future-project/commit/00ececc0f05507209edf7cda27e77dfa13cd6266))
+* **gitops:** send fixes to the repository as pull requests ([1308327](https://github.com/a1exxx779/saaS-future-project/commit/13083276adc3fc824cc8b96324adfdebbd3895ce))
+* **gitops:** send rollbacks to the repository as pull requests ([548638e](https://github.com/a1exxx779/saaS-future-project/commit/548638e8b8b6073cec3676b82a67478ab4f51bbc))
+* **server:** tell the operators when ZELQORA itself has a problem ([5b346ed](https://github.com/a1exxx779/saaS-future-project/commit/5b346edd2c85167678987c86241f43daed51302d))
+* **server:** trace the background jobs, and time them in the load benchmark ([b7e0a43](https://github.com/a1exxx779/saaS-future-project/commit/b7e0a436073463e7b2f8f3d063650fb0f856c668))
+* **ui:** one name for each thing, and no controls that do nothing ([ecdbebf](https://github.com/a1exxx779/saaS-future-project/commit/ecdbebf15afa49b62be0e0c7b6692c4b39bb75fb))
+
+
+### Bug Fixes
+
+* **frontend:** never look fine without data ([1ea8739](https://github.com/a1exxx779/saaS-future-project/commit/1ea8739d6242b4814b3169fa5ffa58e6a087bbc1))
+* **gitops:** don't show a command for a fix that Git delivers ([286c887](https://github.com/a1exxx779/saaS-future-project/commit/286c8875837e52e75a4c06a6b6759e098b8bcc96))
+* **gitops:** offer Git after an error came back, and accept page addresses ([b9491ea](https://github.com/a1exxx779/saaS-future-project/commit/b9491ea4315bc0c46dba72a8e7271ad4181220aa))
+* **remediation:** name the old memory limit where the undo puts it back ([83b63f5](https://github.com/a1exxx779/saaS-future-project/commit/83b63f51bd570519e67423000f75c4e4ab12274f))
+* **server:** keep database calls off the server's event loop ([3fae909](https://github.com/a1exxx779/saaS-future-project/commit/3fae909bbfab3be51344aacfe9723cb5ceb7140d))
+* **ui:** show only the cluster buttons a role can use ([7db6f99](https://github.com/a1exxx779/saaS-future-project/commit/7db6f99443ca07705c094a6845adf88c90ddbf06))
+
 ## [2.7.0](https://github.com/a1exxx779/saaS-future-project/compare/zelqora-v2.6.0...zelqora-v2.7.0) (2026-12-29)
 
 
