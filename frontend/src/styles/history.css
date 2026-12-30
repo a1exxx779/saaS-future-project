@@ -1,0 +1,157 @@
+/* The History tab of a cluster: its last 24 hours on one time line. */
+.zq-hist-says {
+  min-height: 3em;
+  margin-bottom: 8px;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 767.98px) {
+  .zq-hist-says {
+    min-height: 7em; /* a moment's text fits, so the chart stays where it is touched */
+  }
+}
+
+.zq-hist-chart svg {
+  display: block;
+}
+
+.zq-hist-chart > svg {
+  touch-action: pan-y;
+}
+
+.zq-hist-chart text {
+  font-size: var(--text-2xs);
+  font-variant-numeric: tabular-nums;
+  fill: var(--text-muted);
+}
+
+.zq-hist-chart .zq-hist-name {
+  font-weight: 600;
+  fill: var(--text-primary);
+}
+
+.zq-hist-chart line {
+  stroke: var(--border-color);
+  stroke-width: 1px;
+}
+
+.zq-hist-chart .zq-hist-hour {
+  stroke: var(--border-subtle);
+}
+
+.zq-hist-chart .zq-hist-at {
+  stroke: var(--text-primary);
+  pointer-events: none;
+}
+
+.zq-hist-hit {
+  fill: transparent;
+}
+
+.zq-hist-line {
+  fill: none;
+  stroke: var(--color-slate-300);
+  stroke-width: 2px;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.zq-hist-point {
+  fill: var(--color-slate-300);
+}
+
+/* Red and amber are the incident's severity. A warning is an outline, so the two differ without colour. */
+.zq-hist-bar {
+  fill: var(--color-red-400);
+  stroke: var(--color-red-400);
+  stroke-width: 1.5px;
+}
+
+.zq-hist-bar.is-warn {
+  fill: var(--surface-inset);
+  stroke: var(--color-amber-400);
+}
+
+.zq-hist-mark {
+  fill: var(--bg-main);
+  stroke: var(--color-slate-300);
+  stroke-width: 2px;
+}
+
+.zq-hist-mark.is-change {
+  fill: var(--color-slate-300);
+}
+
+.zq-hist-mark.is-ok {
+  fill: var(--color-emerald-400);
+  stroke: var(--color-emerald-400);
+}
+
+.zq-hist-mark.is-warn {
+  fill: var(--color-amber-400);
+  stroke: var(--color-amber-400);
+}
+
+.zq-hist-mark.is-bad {
+  stroke: var(--color-red-400);
+}
+
+.zq-hist-notes {
+  display: grid;
+  gap: 4px;
+  margin: 12px 0 20px;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.zq-hist-table td {
+  vertical-align: top;
+}
+
+/* An error's name is one word: it isn't broken while there is room. */
+@media (min-width: 768px) {
+  .zq-hist-table time,
+  .zq-hist-what {
+    white-space: nowrap;
+  }
+
+  .zq-hist-what strong,
+  .zq-hist-what a {
+    white-space: normal;
+    overflow-wrap: normal;
+  }
+}
+
+.zq-hist-what {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.zq-hist-sign {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.zq-hist-kind {
+  display: block;
+  font-size: var(--text-2xs);
+  color: var(--text-muted);
+}
+
+.zq-hist-more {
+  margin-top: 12px;
+}
+
+.zq-hist-figures {
+  margin-top: 8px;
+}
+
+.zq-hist-figures th,
+.zq-hist-figures td {
+  padding: 4px 6px 4px 0;
+  overflow-wrap: anywhere;
+}

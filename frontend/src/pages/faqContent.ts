@@ -470,6 +470,15 @@ export const FAQ_DATA: FaqEntry[] = [
       'On the **Incidents** page. It starts with the open ones. Filter by time, cluster, namespace, severity or owner, or type in the search box at the top. An incident of a crashing pod closes once the pod has run for 5 minutes without a crash, or at once when a fix was verified or the pod is gone. Select an incident for its likely cause and everything that happened to it, in order. Resolved incidents are deleted after 30 days.',
     tip: 'Operators and admins can claim an incident, so others see who has it. Its page has its own link to share with your team, and a postmortem to download.',
   },
+  {
+    id: 'what-changed',
+    category: 'connectivity',
+    question: 'How do I see what changed in a cluster?',
+    tags: ['history', 'timeline', 'changes', 'cpu', 'memory', 'deployment', 'chart', '24 hours'],
+    answer:
+      'Open the cluster and choose **History**. One time line shows its last 24 hours: CPU and memory, and under them the incidents, the workload changes (new images, rollouts, ConfigMaps and pod settings) and the fixes. The same is in a table, where each incident links to its page.\n\nWhere the agent didn’t report, the lines stop and the page says from when to when. CPU and memory are a share of what the pods ask for, and need metrics-server in the cluster.',
+    tip: 'The time line lists the latest 50 changes and 10 fixes. If a busy day has more, it says how far back they go.',
+  },
 
   // COSTS & REPORTS
   {
