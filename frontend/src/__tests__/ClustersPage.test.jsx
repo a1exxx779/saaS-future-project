@@ -50,16 +50,16 @@ describe('what each row says', () => {
   it('gives the state, the problem and the figures, the worst first', () => {
     show();
     expect(names()).toEqual(['shop', 'gone', 'new', 'small', 'node-2', 'node-10']);
-    expect(cells('shop')).toEqual(['shop', 'Critical', 'CrashLoopBackOffshop/api-1Try a restart', '4', '20', '3 of 3', 'AWS EKS', '5 min ago', '']);
+    expect(cells('shop')).toEqual(['shop', 'Critical', 'CrashLoopBackOffshop/api-1Try a restart', '4', '20', '3 of 3', 'AWS EKS', '5 min ago', 'Not known', '']);
     expect(cells('node-2').slice(1, 4)).toEqual(['Healthy', 'None reported', '0']);
-    expect(cells('node-2').at(-2)).toBe('Demo data');
+    expect(cells('node-2').slice(-3)).toEqual(['Demo data', 'None', '']);
   });
 
   it('never makes a cluster look healthy that did not report, or stopped', () => {
     show();
     expect(cells('new').slice(1, 8)).toEqual(['No report yet', 'Waits for its first report', 'Not known', 'Not known', 'Not known', 'AWS EKS', 'Never']);
     expect(cells('gone').slice(1, 4)).toEqual(['Offline', 'Stopped reporting', 'Not known']);
-    expect(cells('gone').at(-2)).toBe('3 h ago');
+    expect(cells('gone').at(-3)).toBe('3 h ago');
     expect(states().getByRole('button', { name: 'Healthy 2' })).toBeInTheDocument();
     expect(states().getByRole('button', { name: 'No data 2' })).toBeInTheDocument();
   });
@@ -69,6 +69,36 @@ describe('what each row says', () => {
     show({ setSelectedCluster });
     fireEvent.click(screen.getByRole('button', { name: 'Open shop' }));
     expect(setSelectedCluster).toHaveBeenCalledWith(FLEET[2]);
+  });
+});
+
+describe('the agent’s version', () => {
+  const update = (current, over) => ({ state: 'outdated', severity: 'warning', current, latest: '1.24.0', missing: [], ...over });
+  const AGENTS = [
+    cluster('latest', { agent_version: '1.24.0', agent_update: update('1.24.0', { state: 'current', severity: null }) }),
+    cluster('older', { agent_version: 'v1.9.0', agent_update: update('1.9.0') }),
+    cluster('ancient', { agent_version: '1.1.0', agent_update: update('1.1.0', { severity: 'critical' }) }),
+    cluster('kubeconfig', { connection_mode: 'direct', agent_version: '1.24.0' }),
+    cluster('new', { total_nodes: 0, ready_nodes: 0, total_pods: 0, last_checked_at: 'Waiting for the first report' }),
+  ];
+
+  it('shows, and says which ones need an update', () => {
+    show({ clusters: AGENTS });
+    const agent = Object.fromEntries(AGENTS.map((c) => [c.name, cells(c.name).at(-2)]));
+    expect(agent).toEqual({
+      latest: 'v1.24.0', older: 'v1.9.0 Update to v1.24.0', ancient: 'v1.1.0 Update needed: can’t run fixes', kubeconfig: 'None', new: 'Not known',
+    });
+    // An old agent isn't a sick cluster: no health colour for it.
+    const old = screen.getByText(/Update needed/);
+    expect(old.closest('td').querySelector('.badge, .pulse-dot')).toBeNull();
+  });
+
+  it('sorts, the oldest first and those without one last', () => {
+    show({ clusters: AGENTS });
+    fireEvent.click(within(header(/^Agent/)).getByRole('button'));
+    expect(names()).toEqual(['ancient', 'older', 'latest', 'kubeconfig', 'new']);
+    fireEvent.click(within(header(/^Agent/)).getByRole('button'));
+    expect(names()).toEqual(['latest', 'older', 'ancient', 'kubeconfig', 'new']);
   });
 });
 

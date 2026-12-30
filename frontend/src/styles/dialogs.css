@@ -79,6 +79,40 @@
   color: var(--text-primary);
 }
 
+/* What a command may answer, and what that means. */
+.zq-checks {
+  display: grid;
+  gap: 6px;
+  margin: 10px 0 0;
+  padding-left: 18px;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.zq-checks strong {
+  color: var(--text-primary);
+}
+
+.zq-late summary {
+  width: fit-content;
+  padding: 6px 0;
+  cursor: pointer;
+}
+
+.zq-late[open] summary {
+  margin-bottom: 8px;
+}
+
+.zq-no-report-actions {
+  justify-content: center;
+}
+
+.zq-waits {
+  margin-top: 14px;
+}
+
 .zq-dialog-secret {
   display: grid;
   gap: 10px;

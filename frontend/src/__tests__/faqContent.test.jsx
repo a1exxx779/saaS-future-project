@@ -59,6 +59,21 @@ describe('FAQ answers match the code', () => {
     expect(text('secrets-and-pii')).toContain(`up to ${number(agent, /def fetch_pod_logs\(.*lines: int = (\d+)/)} lines`);
   });
 
+  it('how long a problem waits before it counts', () => {
+    const agent = repoFile('backend/app/agent/push_agent.py');
+    const chart = repoFile('charts/zelqora-agent/values.yaml');
+    const minutes = (name) => number(agent, new RegExp(`^${name} = (\\d+)`, 'm')) / 60;
+    expect(minutes('STUCK_STARTING_SECONDS')).toBe(minutes('PENDING_GRACE_SECONDS'));
+    expect(text('first-report')).toContain(`can’t start counts after ${minutes('PENDING_GRACE_SECONDS')} minutes, or after ${minutes('SLOW_STARTING_SECONDS')}`);
+    expect(text('first-report')).toContain(`isn’t ready counts after ${minutes('UNREADY_AFTER_SECONDS')} minutes`);
+    expect(text('first-report')).toContain(`ready before counts after ${minutes('LOST_READY_SECONDS')}`);
+    expect(text('first-report')).toContain(`every ${number(chart, /pollInterval: "(\d+)"/)} seconds with Helm, every ${number(agent, /"SCAN_INTERVAL", "(\d+)"/)} as a script`);
+    // The same numbers in the app.
+    const waits = `can’t start after ${minutes('PENDING_GRACE_SECONDS')} minutes, a new one that isn’t ready after ${minutes('UNREADY_AFTER_SECONDS')}`;
+    expect(repoFile('frontend/src/components/cluster-detail/ClusterIssuesTab.tsx')).toContain(waits);
+    expect(repoFile('frontend/src/components/AddClusterModal.tsx')).toContain(waits.replace('start after', 'start counts after'));
+  });
+
   it('the agent has no permission to read Secrets', () => {
     const rbac = repoFile('charts/zelqora-agent/templates/rbac.yaml') + repoFile('charts/zelqora-agent/templates/_helpers.tpl');
     const resources = [...rbac.matchAll(/resources: \[(.*)\]/g)].map((m) => m[1]).join(',');

@@ -232,7 +232,7 @@ function PodRow({ pod, issue, onFix, healing, stale }: { pod: ListedPod; issue: 
 }
 
 export interface ClusterIssuesTabProps {
-  cluster: Pick<OpenedCluster, 'cluster_id' | 'id' | 'is_mock' | 'total_pods' | 'issues' | 'workloads' | 'not_checked'>;
+  cluster: Pick<OpenedCluster, 'cluster_id' | 'id' | 'is_mock' | 'total_pods' | 'issues' | 'workloads' | 'not_checked' | 'connection_mode'>;
   workloadView: WorkloadView;
   setWorkloadView: (view: WorkloadView) => void;
   workloadSearch: string;
@@ -318,6 +318,13 @@ export function ClusterIssuesTab({
             </button>
           )}
         </div>
+      )}
+
+      {/* The agent's own waits (push_agent.py), so that a normal start isn't an alarm. */}
+      {workloadView === 'failing' && !stale && !cluster.is_mock && cluster.connection_mode !== 'direct' && (
+        <p className="zq-section-note zq-waits">
+          Some problems normally count only after a wait: a pod that can’t start after 2 minutes, a new one that isn’t ready after 5. A crash counts with the next report.
+        </p>
       )}
 
       {workloadView === 'failing' && notChecked.length > 0 && (

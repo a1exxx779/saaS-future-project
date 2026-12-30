@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import { ArrowUpCircle, Plus, Trash2 } from 'lucide-react';
 import ClusterQuickFix from '../components/ClusterQuickFix';
 import FleetTable from '../components/FleetTable';
 import type { Column, StateFilter } from '../components/FleetTable';
@@ -26,7 +26,7 @@ const STATES: StateFilter[] = [
 /** The state the address may name, and the columns to sort by. */
 const SHOWN = { state: '' };
 const ALLOWED = { state: STATES.map((s) => s.value) };
-const SORTS = ['cluster', 'state', 'problem', 'failing', 'pods', 'nodes', 'provider', 'report'];
+const SORTS = ['cluster', 'state', 'problem', 'failing', 'pods', 'nodes', 'provider', 'report', 'agent'];
 
 export interface ClustersPageProps {
   /** Operators connect, fix and remove clusters, admins also remove all at once; viewers only look. */
@@ -98,6 +98,16 @@ export default function ClustersPage({
     { key: 'nodes', title: 'Nodes ready', sort: 'desc', cell: (r) => figure(r, r.ready === null ? null : `${r.ready} of ${r.nodes}`) },
     { key: 'provider', title: 'Provider', sort: 'asc', cell: (r) => r.provider },
     { key: 'report', title: 'Last report', sort: 'asc', cell: (r) => (r.cluster.is_mock ? 'Demo data' : r.lastReport === null ? 'Never' : now - r.lastReport < 60_000 && !isOverdue(r.cluster) ? 'Just now' : reportedAgo(r.cluster, now)) },
+    {
+      key: 'agent', title: 'Agent version', sort: 'asc', cell: (r) => (
+        <div>
+          {r.agent === 'none' ? 'None' : r.agent ? (
+            <span className="zq-agent-version">v{r.agent}{r.update && <>{' '}<ArrowUpCircle size={14} aria-hidden="true" /></>}</span>
+          ) : <span className="zq-inc-muted">Not known</span>}
+          {r.update && <div className="zq-agent-update">{r.update.severity === 'critical' ? 'Update needed: can’t run fixes' : `Update to v${r.update.latest}`}</div>}
+        </div>
+      ),
+    },
   ];
   if (canManage) {
     columns.push({

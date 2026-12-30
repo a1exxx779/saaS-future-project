@@ -18,7 +18,7 @@ import { useView } from '../hooks/useView';
 import { isRemediationInFlight, REMEDIATION_UPDATE_EVENT } from '../utils/remediationStatus';
 import { clusterRow } from '../utils/clusterRows';
 import { messageOf } from '../utils/incidents';
-import { reportedAgo } from '../utils/clusterState';
+import { reportedAgo, reportRhythm } from '../utils/clusterState';
 import { hasRole } from '../utils/roles';
 import { ClusterDetailBanners } from './cluster-detail/ClusterDetailBanners';
 import { ClusterIssuesTab } from './cluster-detail/ClusterIssuesTab';
@@ -210,10 +210,16 @@ export default function ClusterDetailModal({
     }
   };
 
+  const openTab = (id: ClusterTab) => {
+    change({ show: id });
+    if (id === 'security') fetchTokenInfo();
+  };
+
   const handleRotateToken = async () => {
     if (!window.confirm(`Replace the agent token of '${cluster.name}'? Its agent stops reporting until it has the new one.`)) {
       return;
     }
+    if (activeTab !== 'security') change({ show: 'security' }); // the new token shows there
     setRotatingToken(true);
     setRotateError(null);
     try {
@@ -273,6 +279,7 @@ export default function ClusterDetailModal({
   };
 
   const { health, label } = clusterRow(cluster);
+  const rhythm = reportRhythm(cluster);
   const silent = label === 'No report yet';
   const stale = label === 'Offline';
   const reportTab = ['issues', 'nodes', 'namespaces'].includes(activeTab); // shows what the agent reported
@@ -290,6 +297,7 @@ export default function ClusterDetailModal({
           <div className="zq-dialog-facts">
             <StateBadge health={health}>{label}</StateBadge>
             <span>{reportAge(cluster, now)}</span>
+            {rhythm && <span>Usually reports {rhythm}</span>}
             <span>{cluster.provider}</span>
             <code>{clusterId}</code>
           </div>
@@ -355,10 +363,7 @@ export default function ClusterDetailModal({
             key={id}
             type="button"
             aria-pressed={activeTab === id}
-            onClick={() => {
-              change({ show: id });
-              if (id === 'security') fetchTokenInfo();
-            }}
+            onClick={() => openTab(id)}
           >
             <Icon size={16} aria-hidden="true" />
             <span>{name}{tabCount[id] != null && ` (${tabCount[id]})`}</span>
@@ -366,7 +371,14 @@ export default function ClusterDetailModal({
         ))}
       </div>
 
-      {silent && reportTab && <NoReportYet />}
+      {silent && reportTab && (
+        <NoReportYet
+          cluster={cluster}
+          onShowInstall={() => openTab('security')}
+          onReplaceToken={isAdmin ? handleRotateToken : null}
+          replacing={rotatingToken}
+        />
+      )}
       {!silent && !detailLoaded && !detailError && reportTab && (
         <p className="zq-empty-cell" role="status">Loading this cluster&apos;s {activeTab === 'issues' ? 'pods' : activeTab}…</p>
       )}

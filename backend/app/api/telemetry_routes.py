@@ -68,6 +68,7 @@ from app.services.remediation_policy import (
     same_target,
 )
 from app.services.remediation_preview import dry_run_tasks, record_dry_run_result
+from app.services.report_rhythm import remember_gap
 from app.services.runbooks import parse_steps, proposal_view, propose_runbook_for_issue
 from app.services.secret_masking import mask_issue, mask_text
 from app.services.self_healing import reported_mb
@@ -126,6 +127,8 @@ class TelemetryPushPayload(BaseModel):
     cloud_provider: Optional[str] = None
     # Set by the server, never taken from the agent: app.services.version_history.
     versions_before: Optional[List[Any]] = None
+    # Set by the server too: app.services.report_rhythm.
+    report_gaps: Optional[List[Any]] = None
     configmaps: Optional[List[Any]] = Field(default=None, max_length=500)
     security_findings: Optional[List[Any]] = Field(default=None, max_length=2000)
     pvcs: Optional[List[Any]] = Field(default=None, max_length=1000)
@@ -744,6 +747,7 @@ def _ingest_telemetry_db_sync(
 
     pushed_issues = payload.issues or []
     payload.versions_before = remember_versions(cluster.raw_telemetry_json, payload.deployments, pushed_issues, parse_utc_datetime(now_iso))
+    payload.report_gaps = remember_gap(cluster.raw_telemetry_json, cluster.last_telemetry_pushed_at, parse_utc_datetime(now_iso))
     revisions = reported_revisions(payload.deployments, payload.workload_revisions)
     enriched_issues = []
     active_issue_pods = set()
