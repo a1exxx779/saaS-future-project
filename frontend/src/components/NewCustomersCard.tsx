@@ -99,7 +99,7 @@ export default function NewCustomersCard({ invites, triggerToast }: NewCustomers
   ];
 
   return (
-    <FleetTable
+    <FleetTable expected={2}
       title="New customers" name="customer invitations" clusters={NONE} list={{ ...page, error: invites.error, reload: invites.reload }} columns={columns} rowKey={(i) => i.id} sort={sort} onSort={onSort}
       note="Each gets a new, empty organization of their own and is its admin. They can't see your clusters or members, and you can't see theirs. You see this because you run this server."
       empty="Nobody invited yet."

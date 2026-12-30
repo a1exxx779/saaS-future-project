@@ -208,7 +208,7 @@ export default function AuditExportsCard({ triggerToast }: { triggerToast?: Trig
   ];
 
   return (
-    <FleetTable
+    <FleetTable expected={2}
       title="Send to your security tools" name="audit exports" clusters={NONE} list={{ ...page, error, reload: load }} columns={columns} rowKey={(i) => i.id} sort={sort} onSort={onSort}
       note="Sends every audit entry to Splunk or a signed webhook, in order, within about 15 seconds. If the receiver is down, entries wait and are sent when it is back."
       empty="The audit log isn’t sent anywhere yet."

@@ -10,6 +10,7 @@ import { messageOf } from '../utils/incidents';
 import { isMasked, secretToSave } from '../utils/secrets';
 import AiInvestigationToggle from './AiInvestigationToggle';
 import PagePanel, { LoadProblem } from './PagePanel';
+import Placeholder, { FormShape } from './Placeholder';
 
 /** GET and POST /api/v1/settings/ai-config */
 interface AiConfig {
@@ -59,7 +60,7 @@ export default function AiSettingsCard({ triggerToast }: { triggerToast?: Trigge
   if (!form) {
     return (
       <PagePanel title="Your own AI" note={note}>
-        {error ? <LoadProblem what="the AI settings" error={error} onRetry={reload} /> : <p className="zq-section-note">Loading…</p>}
+        {error ? <LoadProblem what="the AI settings" error={error} onRetry={reload} /> : <Placeholder text="Loading the AI settings…"><FormShape fields={6} /></Placeholder>}
       </PagePanel>
     );
   }

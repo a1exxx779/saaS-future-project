@@ -87,7 +87,7 @@ export default function AuditPage({ user = null, triggerToast }: { user?: { role
           </select>
         </label>
         <button type="button" className="btn btn-secondary" onClick={load} disabled={loading}>
-          <RefreshCw size={14} aria-hidden="true" /> {loading ? 'Loading…' : 'Refresh'}
+          <RefreshCw size={14} aria-hidden="true" /> Refresh
         </button>
       </FleetTable>
       <AuditExportsCard triggerToast={triggerToast} />

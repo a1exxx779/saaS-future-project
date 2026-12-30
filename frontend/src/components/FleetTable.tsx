@@ -8,6 +8,7 @@ import { clusterState, describeFreshness, reportedAgo } from '../utils/clusterSt
 import type { Sort } from '../hooks/useView';
 import { FleetListNotice, FleetListPager } from './FleetListParts';
 import type { ShownList } from './FleetListParts';
+import { TableShape } from './Placeholder';
 import '../styles/tables.css';
 
 export type { Sort };
@@ -58,6 +59,8 @@ export interface FleetTableProps<T> {
   below?: ReactNode;
   /** On a phone, short values stand side by side (tables.css); each column's class says how much of the row it takes. */
   short?: boolean;
+  /** How many rows to show the shape of while they load: few where there are rarely many. */
+  expected?: number;
 }
 
 const pressed = <T,>(column: Column<T>, sort: Sort): Sort =>
@@ -66,7 +69,7 @@ const pressed = <T,>(column: Column<T>, sort: Sort): Sort =>
 /** A page with one table: its title, the states to choose from, columns that sort, and the pages. All fleet lists use it. */
 export default function FleetTable<T>({
   title, name, clusters, note, list, columns, rowKey, sort, onSort, states = [], state = '', onState, counts = null, search = '', onClearSearch, empty,
-  children, above, below, short,
+  children, above, below, short, expected = 8,
 }: FleetTableProps<T>) {
   const now = useNow();
   const titleId = useId();
@@ -74,6 +77,7 @@ export default function FleetTable<T>({
   const total = counts ? Object.values(counts).reduce((sum, n) => sum + n, 0) : undefined;
   const options = [{ value: '', label: 'All', health: null, count: total }, ...states.map((s) => ({ ...s, count: counts?.[s.value] }))]
     .filter((o) => o.health !== 'offline' || o.count || o.value === state); // only when there are such
+  const look = `data-table zq-stack-table zq-table ${short ? 'zq-table--short' : ''}`;
   const Arrow = sort.desc ? ArrowDown : ArrowUp;
 
   return (
@@ -92,7 +96,7 @@ export default function FleetTable<T>({
             {options.map((o) => (
               <button key={o.value} type="button" className="btn btn-secondary zq-table-state" aria-pressed={state === o.value} onClick={() => onState?.(o.value)}>
                 {o.health && <span className={`pulse-dot ${o.health}`} aria-hidden="true" />}
-                {o.label}{o.count !== undefined && <>{' '}<span className="zq-inc-count">{o.count}</span></>}
+                {o.label}{' '}<Count of={o.count} />
               </button>
             ))}
           </div>
@@ -116,13 +120,13 @@ export default function FleetTable<T>({
           <button type="button" className="btn btn-secondary zq-btn-sm" onClick={onClearSearch}><X size={12} aria-hidden="true" />Clear the search</button>
         </p>
       )}
-      <FleetListNotice list={list} name={name} />
+      <FleetListNotice list={list} name={name} shape={<TableShape className={look} columns={columns} rows={Math.min(expected, list.pageSize)} />} />
       {list.items?.length === 0 && !list.error && (
         <p className="zq-empty-cell">{state ? `No ${name} in this state.` : search ? `No ${name} match “${search}”.` : empty}</p>
       )}
       {list.items && list.items.length > 0 && (
         <div className="table-scroll">
-          <table className={`data-table zq-stack-table zq-table ${short ? 'zq-table--short' : ''}`} aria-labelledby={titleId}>
+          <table className={look} aria-labelledby={titleId}>
             <thead>
               <tr>
                 {columns.map((c) => {
@@ -154,6 +158,11 @@ export default function FleetTable<T>({
       {below}
     </section>
   );
+}
+
+/** A count beside a name. Until it is known it only keeps its place, so what follows doesn't move. */
+export function Count({ of }: { of: ReactNode }) {
+  return of === undefined || of === null ? <span className="zq-inc-count" aria-hidden="true">{'\u2007\u2007'}</span> : <span className="zq-inc-count">{of}</span>;
 }
 
 /** The cluster an entry belongs to: its name opens it. A demo says that it is one; one that stopped reporting, when it last did. */

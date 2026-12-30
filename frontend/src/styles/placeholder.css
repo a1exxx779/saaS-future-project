@@ -1,0 +1,166 @@
+/* While something loads (components/Placeholder.tsx): shapes that stand still, in the layout of what comes. */
+
+/* An answer that is there at once shows no shapes first. Nothing moves, so this also holds with reduced motion. */
+.zq-ph {
+  position: relative;
+  animation: zq-ph-in 0.15s step-end !important;
+}
+
+.zq-ph.zq-ph--follows {
+  animation: none !important;
+}
+
+@keyframes zq-ph-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.zq-ph-text {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* On the shapes, so that the words take no room and nothing moves when they go. */
+.zq-ph--over > .zq-ph-text {
+  position: absolute;
+  z-index: 1;
+  top: min(62px, 50%);
+  left: 50%;
+  width: max-content;
+  max-width: 100%;
+  padding: 8px 14px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-elevated);
+  font-size: var(--text-sm);
+  transform: translate(-50%, -50%);
+}
+
+/* The line height of Inter: before that font is there the shapes are as high as after. */
+.zq-ph-shapes {
+  line-height: 1.21;
+  pointer-events: none;
+}
+
+/* A line of text is as high as the text that comes: the bar in it is not. */
+.zq-ph-bar {
+  display: inline-block;
+  width: 9em;
+  max-width: 100%;
+  height: 0.7em;
+  background: var(--placeholder);
+  vertical-align: middle;
+}
+
+.zq-ph-bar.is-short {
+  width: 4.5em;
+}
+
+.zq-ph-bar.is-long {
+  width: 22em;
+}
+
+.zq-ph-bar.is-badge {
+  width: 76px;
+  height: 22px;
+}
+
+.zq-ph-bar.is-button {
+  width: 150px;
+  height: 36px;
+}
+
+.zq-ph-bar.is-field {
+  width: 100%;
+  height: 40px;
+}
+
+/* Fainter towards the end: how many there will be isn't known. */
+.zq-ph-rows tbody tr:nth-child(n + 4),
+.zq-ph-attention > :nth-child(n + 4) {
+  opacity: 0.6;
+}
+
+.zq-ph-rows tbody tr:nth-child(n + 6),
+.zq-ph-attention > :nth-child(n + 6) {
+  opacity: 0.3;
+}
+
+/* Before a page's own styles are there: rows as high as those of the fleet's tables. */
+@media (min-width: 1024px) {
+  .zq-ph-rows .zq-ph-table th,
+  .zq-ph-rows .zq-ph-table td {
+    padding: 8px 12px;
+  }
+}
+
+.zq-ph-cards {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 16px;
+  min-width: 0;
+}
+
+.zq-ph-card,
+.zq-ph-step {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+
+.zq-ph-card {
+  padding: 16px;
+  border: 1px solid var(--border-color);
+}
+
+.zq-ph-step {
+  padding-bottom: 28px;
+}
+
+.zq-ph-box {
+  height: 180px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-subtle);
+}
+
+.zq-ph-box.is-tall {
+  height: 360px;
+}
+
+/* As high as the bar under a figure. */
+.zq-ph-meter {
+  height: 6px;
+  background: var(--placeholder);
+}
+
+@media (min-width: 768px) {
+  .zq-ph-phone {
+    display: none;
+  }
+}
+
+.zq-ph-field {
+  display: grid;
+  gap: 8px;
+}
+
+/* What is below a list that is still loading its first answer waits for it, a second at most: how long the list gets isn't
+   known, so it could push it away. Nothing moves, so this also holds with reduced motion. */
+.zq-stack-lg > :has(.zq-ph-rows) ~ * {
+  animation: zq-wait-above 1s step-end !important;
+}
+
+@media (max-width: 767.98px) {
+  .zq-cols > :has(.zq-ph-rows) ~ * {
+    animation: zq-wait-above 1s step-end !important;
+  }
+}
+
+@keyframes zq-wait-above {
+  from {
+    visibility: hidden;
+  }
+}

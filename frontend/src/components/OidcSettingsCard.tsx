@@ -10,6 +10,7 @@ import type { Role } from '../utils/roles';
 import { secretToSave } from '../utils/secrets';
 import CopyValue from './CopyValue';
 import PagePanel, { LoadProblem } from './PagePanel';
+import Placeholder, { FormShape } from './Placeholder';
 
 /** GET /api/v1/org/sso/oidc */
 interface OidcConfig {
@@ -80,7 +81,7 @@ export default function OidcSettingsCard({ triggerToast }: { triggerToast?: Trig
 
   return (
     <PagePanel title="Single sign-on with OIDC" note="For Okta, Microsoft Entra ID, Google or any OpenID Connect provider. Create a web app there with the address below, then fill in its details.">
-      {!form && (error ? <LoadProblem what="the OIDC settings" error={error} onRetry={reload} /> : <p className="zq-section-note">Loading…</p>)}
+      {!form && (error ? <LoadProblem what="the OIDC settings" error={error} onRetry={reload} /> : <Placeholder text="Loading the OIDC settings…"><FormShape fields={4} /></Placeholder>)}
       {form && (
         <>
           <div className="zq-give"><CopyValue label="Redirect address (callback URI)" value={`${window.location.origin}/auth/oidc/callback`} /></div>

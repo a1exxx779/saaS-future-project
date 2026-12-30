@@ -7,6 +7,7 @@ import ConfirmButton from './ConfirmButton';
 import CopyValue from './CopyValue';
 import OneTimeSecret from './OneTimeSecret';
 import PagePanel, { LoadProblem } from './PagePanel';
+import Placeholder, { FormShape } from './Placeholder';
 
 type Notify = (message: string, kind: 'success' | 'error' | 'info' | 'warning') => void;
 
@@ -73,7 +74,7 @@ export default function ScimSettingsCard({ notify }: { notify: Notify }) {
       title="Automatic accounts (SCIM)"
       note="Okta, Microsoft Entra ID or another identity provider can add your users here and suspend them when they leave. Give it the address below and a token. The username it sends must be the email address people sign in with. It doesn’t set groups or roles: turn group provisioning off there."
     >
-      {loadError ? <LoadProblem what="the SCIM settings" error={loadError} onRetry={load} /> : !settings && <p className="zq-section-note">Loading…</p>}
+      {loadError ? <LoadProblem what="the SCIM settings" error={loadError} onRetry={load} /> : !settings && <Placeholder text="Loading the SCIM settings…"><FormShape fields={1} /></Placeholder>}
 
       {settings && (
         <>

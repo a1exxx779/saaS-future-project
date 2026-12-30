@@ -7,6 +7,7 @@ import { soundFx } from '../utils/audioFx';
 import { messageOf } from '../utils/incidents';
 import { secretToSave } from '../utils/secrets';
 import PagePanel, { LoadProblem } from './PagePanel';
+import Placeholder, { FormShape } from './Placeholder';
 
 /** GET and POST /api/v1/settings/observability-context */
 interface ContextConfig {
@@ -92,7 +93,7 @@ export default function ObservabilityCard({ triggerToast }: { triggerToast?: Tri
 
   return (
     <PagePanel title="Prometheus and Loki" note="Diagnoses can then use a failing pod’s CPU, memory and restarts from Prometheus, and its earlier logs from Loki.">
-      {!form ? (error ? <LoadProblem what="the Prometheus and Loki settings" error={error} onRetry={reload} /> : <p className="zq-section-note">Loading…</p>) : (
+      {!form ? (error ? <LoadProblem what="the Prometheus and Loki settings" error={error} onRetry={reload} /> : <Placeholder text="Loading the Prometheus and Loki settings…"><FormShape fields={4} /></Placeholder>) : (
         <form className="zq-settings-form" onSubmit={save} aria-label="Prometheus and Loki settings">
           {SERVICES.map(({ name, on, url, token, example }) => (
             <fieldset key={name} className="zq-fieldset">

@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { Clock, RefreshCw } from 'lucide-react';
 import CommandBlock from '../CommandBlock';
 import FirstReportChecks from '../FirstReportChecks';
+import Placeholder from '../Placeholder';
 import StateBadge from '../StateBadge';
 import {
   agentChartVersion,
@@ -50,7 +51,7 @@ function DetailTable<Row>({ name, rows, columns, empty }: DetailTableProps<Row>)
  */
 export function ClusterEventsTab({ events = null, failed = false }: { events?: ClusterEvent[] | null; failed?: boolean }) {
   if (failed) return <p className="zq-form-error" role="alert">Couldn&apos;t load this cluster&apos;s history.</p>;
-  if (!events) return <p className="zq-empty-cell" role="status">Loading this cluster&apos;s history…</p>;
+  if (!events) return <Placeholder text="Loading this cluster's history…" />;
   const recorded = events.filter((event) => event.id != null);
   if (recorded.length === 0) return <p className="zq-empty-cell">No incident was recorded for this cluster.</p>;
   return (

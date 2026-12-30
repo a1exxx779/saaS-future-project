@@ -143,7 +143,7 @@ export default function AlertDestinationsCard({ clusters = NO_CLUSTERS, user = n
   }
 
   return (
-    <FleetTable
+    <FleetTable expected={2}
       title="Alert destinations" name="alert destinations" clusters={NO_CLUSTERS} list={{ ...page, error, reload: load }} columns={columns} rowKey={(d) => d.id} sort={sort} onSort={onSort}
       note={`Where incidents and agents that stop reporting are announced. Addresses are stored encrypted and never shown again.${canEdit ? '' : ' Only an organization admin can add, change or delete them.'}`}
       empty="No alert destinations yet. Alerts are only shown in the app until one is added."

@@ -678,6 +678,18 @@
   color: var(--text-primary);
 }
 
+/* A window that gets longer when its contents have loaded stands at the top, so its title and buttons stay where they are. */
+.modal-overlay.zq-overlay-top {
+  align-items: flex-start;
+  padding-top: 5vh;
+}
+
+@media (max-width: 767.98px) {
+  .modal-overlay.zq-overlay-top {
+    padding-top: 0;
+  }
+}
+
 .zq-keys-cols + .zq-section-note {
   margin-top: 16px;
 }

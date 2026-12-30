@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { apiFetch } from '../api/client';
+import Placeholder, { FormShape } from './Placeholder';
 
 const EMPTY = {
   live: false,
@@ -110,7 +111,7 @@ export default function PricingSettings({ onSaved }: { onSaved: () => void }) {
     </label>
   );
 
-  if (state === 'loading') return <p className="zq-empty-cell" role="status">Loading the price settings…</p>;
+  if (state === 'loading') return <Placeholder text="Loading the price settings…"><FormShape fields={4} /></Placeholder>;
   if (state === 'failed') {
     return <div className="zq-approvals-error" role="alert"><span>Couldn’t load the price settings. Close and open them to try again.</span></div>;
   }

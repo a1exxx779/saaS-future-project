@@ -15,6 +15,7 @@ import PagePanel, { LoadProblem } from '../components/PagePanel';
 import PlanCard from '../components/PlanCard';
 import SamlSettingsCard from '../components/SamlSettingsCard';
 import ScimSettingsCard from '../components/ScimSettingsCard';
+import Placeholder, { PlanShape } from '../components/Placeholder';
 import ServerAlertsCard, { SERVER_ALERTS } from '../components/ServerAlertsCard';
 import type { ServerAlerts } from '../components/ServerAlertsCard';
 import { useAnswer } from '../hooks/useAnswer';
@@ -80,12 +81,16 @@ export default function OrgAdminPage({ user = null, triggerToast, onImported, on
     <div className="zq-stack-lg">
       <PagePanel
         title="Organization" note="Who belongs to it, how they sign in, and its data."
-        actions={<button type="button" className="btn btn-secondary" onClick={refresh} disabled={refreshing}><RefreshCw size={14} aria-hidden="true" /> {refreshing ? 'Loading…' : 'Refresh'}</button>}
+        actions={<button type="button" className="btn btn-secondary" onClick={refresh} disabled={refreshing}><RefreshCw size={14} aria-hidden="true" /> Refresh</button>}
       >
         <CopyValue label="Organization ID, asked for when signing in with SSO" value={orgId} />
       </PagePanel>
       {plan.data ? <PlanCard plan={plan.data} />
-        : plan.error && <PagePanel title="Your plan"><LoadProblem what="the plan" error={plan.error} onRetry={plan.reload} /></PagePanel>}
+        : (
+          <PagePanel title="Your plan">
+            {plan.error ? <LoadProblem what="the plan" error={plan.error} onRetry={plan.reload} /> : <Placeholder text="Loading the plan…"><PlanShape /></Placeholder>}
+          </PagePanel>
+        )}
       <MembersCard userId={user?.id} members={members} onPlaces={plan.reload} security={security} triggerToast={triggerToast} />
       <div id="invite"><InvitationsCard invites={invites} onPlaces={plan.reload} emailRef={inviteEmail} triggerToast={triggerToast} /></div>
       {runsServer && <NewCustomersCard invites={customers} triggerToast={triggerToast} />}

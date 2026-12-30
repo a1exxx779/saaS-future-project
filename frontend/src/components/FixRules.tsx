@@ -8,6 +8,7 @@ import type { UserResponse } from '../types/api';
 import { formatTime } from '../utils/incidents';
 import { describeAction } from '../utils/remediationStatus';
 import { ClustersNotice } from './FleetListParts';
+import Placeholder, { BoxShape } from './Placeholder';
 
 export interface FixRulesProps {
   clusters: FleetCluster[];
@@ -178,7 +179,7 @@ export default function FixRules({ clusters, user, triggerToast }: FixRulesProps
               <button type="button" className="btn btn-secondary" onClick={() => load(clusterId)}>Try again</button>
             </div>
           )}
-          {!draft && !error && <p className="zq-section-note" role="status">Loading the rules…</p>}
+          {!draft && !error && <Placeholder text="Loading the rules…"><BoxShape tall /></Placeholder>}
 
           {draft && policy && (
             <>

@@ -11,6 +11,8 @@ import { useFixDecisions } from '../hooks/useFixDecisions';
 import type { FixDecisions } from '../hooks/useFixDecisions';
 import { useNow } from '../hooks/useNow';
 import type { TriggerToast } from '../hooks/useToast';
+import { Count } from '../components/FleetTable';
+import Placeholder, { CardsShape } from '../components/Placeholder';
 import type { Fix, UserResponse } from '../types/api';
 import { formatDuration, formatTime } from '../utils/incidents';
 import { describeAction, describeRemediationStatus, fixBadge, fixDetails, REMEDIATION_UPDATE_EVENT } from '../utils/remediationStatus';
@@ -150,7 +152,7 @@ export default function ApprovalsPage({ clusters = [], user = null, triggerToast
         <div className="zq-inc-bar">
           <h2 id="waiting-fixes-title" className="zq-page-title">
             Waiting for approval
-            {fixes && <span className="zq-inc-count">{waiting.length}{waiting.length >= LIST_LIMIT && '+'}</span>}
+            <Count of={fixes && `${waiting.length}${waiting.length >= LIST_LIMIT ? '+' : ''}`} />
           </h2>
           <button type="button" className="btn btn-secondary" onClick={load} disabled={loading}>
             <RefreshCw size={14} aria-hidden="true" /> Refresh
@@ -162,7 +164,7 @@ export default function ApprovalsPage({ clusters = [], user = null, triggerToast
             <button type="button" className="btn btn-secondary" onClick={load} disabled={loading}>Try again</button>
           </div>
         )}
-        {!fixes && !error && <p className="zq-empty-cell" role="status">Loading the approvals…</p>}
+        {!fixes && !error && <Placeholder text="Loading the approvals…"><CardsShape /></Placeholder>}
         {fixes && waiting.length === 0 && (
           <p className="zq-empty-cell">Nothing waits for approval. A fix appears here when a cluster’s rules ask for one.</p>
         )}

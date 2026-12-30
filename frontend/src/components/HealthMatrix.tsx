@@ -3,6 +3,7 @@ import { useFleetList } from '../hooks/useFleetList';
 import { FleetListNotice } from './FleetListParts';
 import { isMeasured } from '../utils/usage';
 import Bar from './Bar';
+import { ListShape } from './Placeholder';
 
 export interface HealthMatrixProps {
   clusterCount: number;
@@ -23,7 +24,7 @@ export default function HealthMatrix({ clusterCount, waiting = false }: HealthMa
   return (
     <section className="zq-page-card" aria-labelledby="cpu-title">
       <h2 id="cpu-title" className="zq-page-title">Namespaces using the most CPU</h2>
-      <FleetListNotice list={list} name="CPU usage" />
+      <FleetListNotice list={list} name="CPU usage" shape={<ListShape rows={4} />} />
       <ul className="zq-usage-list">
         {measured.map((ns) => {
           const used = Number(ns.cpu_usage_cores);

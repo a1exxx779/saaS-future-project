@@ -100,7 +100,7 @@ export default function RunbooksPage({ clusters = NONE, user = null, triggerToas
 
   return (
     <div className="zq-stack-lg">
-      <FleetTable
+      <FleetTable expected={3}
         title="Runbooks" name="runbooks" clusters={NONE} list={{ ...page, error, reload: load }} columns={columns} rowKey={(rb) => rb.id} sort={sort} onSort={onSort}
         note={[
           'Your own fixes, made of steps from a fixed set. A run follows the cluster’s rules, and is approved and signed like any fix, and the agent checks each change before the next step.',
@@ -120,8 +120,8 @@ export default function RunbooksPage({ clusters = NONE, user = null, triggerToas
         ))}
       >
         {/* What a runbook can be made of comes with the list. */}
-        {canEdit && data && !editing && (
-          <button type="button" className="btn btn-primary" onClick={() => setOpen({ form: 'new' })}><Plus size={14} aria-hidden="true" /> New runbook</button>
+        {canEdit && (data || !error) && !editing && (
+          <button type="button" className="btn btn-primary" disabled={!data} onClick={() => setOpen({ form: 'new' })}><Plus size={14} aria-hidden="true" /> New runbook</button>
         )}
       </FleetTable>
       {/* Not beside an open editor: choosing one would replace what is typed there. */}

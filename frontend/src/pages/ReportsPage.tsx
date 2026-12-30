@@ -17,6 +17,7 @@ import { formatDuration } from '../utils/incidents';
 import { usd } from '../utils/money';
 import type { SortValue } from '../utils/sortRows';
 import { count } from '../utils/words';
+import Placeholder, { BoxShape, TilesShape } from '../components/Placeholder';
 import '../styles/reports.css';
 import type { UserResponse } from '../types/api';
 
@@ -95,9 +96,9 @@ const SORT_BY: Record<string, (row: ReportCluster) => SortValue> = {
 };
 
 /** The clusters beside each other, by the figures of the report. */
-function ClusterComparison({ rows, clusters, onOpen }: { rows: ReportCluster[]; clusters: FleetCluster[]; onOpen: (cluster: FleetCluster) => void }) {
+function ClusterComparison({ rows, clusters, onOpen }: { rows: ReportCluster[] | null; clusters: FleetCluster[]; onOpen: (cluster: FleetCluster) => void }) {
   const { sort, onSort, page } = useLocalTable(rows, SORT_BY, { key: 'free', desc: false }, 50, { sort: 'sort', page: 'page' });
-  const highest = Math.max(0, ...rows.map((r) => idleCost(r) || 0));
+  const highest = Math.max(0, ...(rows || []).map((r) => idleCost(r) || 0));
   const columns: Column<ReportCluster>[] = [
     { key: 'cluster', title: 'Cluster', sort: 'asc', cell: (r) => <InCluster id={r.cluster_id} name={r.cluster_name} clusters={clusters} onOpen={onOpen} /> },
     { key: 'health', title: 'Health now', sort: 'asc', cell: (r) => { const [health, words] = healthNow(r); return <StateBadge health={health}>{words}</StateBadge>; } },
@@ -129,7 +130,7 @@ function ClusterComparison({ rows, clusters, onOpen }: { rows: ReportCluster[]; 
   return (
     <FleetTable
       title="Clusters compared" name="clusters" clusters={clusters} list={{ ...page, error: '', reload: () => {} }} columns={columns} rowKey={(r) => r.cluster_id}
-      sort={sort} onSort={onSort} empty="No cluster is connected, so there is nothing to report yet."
+      sort={sort} onSort={onSort} empty="No cluster is connected, so there is nothing to report yet." expected={4}
     />
   );
 }
@@ -195,13 +196,13 @@ export default function ReportsPage({ clusters, setSelectedCluster, user = null,
   };
 
   const summary = report?.executive_summary;
-  const rows = report?.clusters_breakdown || NO_ROWS;
+  const rows = report && (report.clusters_breakdown || NO_ROWS);
 
   return (
     <div className="zq-stack-lg">
       <section className="zq-page-card" aria-labelledby="fleet-report-title">
         <div className="zq-between zq-section-head">
-          <div>
+          <div className="zq-panel-title">
             <h2 id="fleet-report-title" className="zq-page-title">Fleet report</h2>
             <p className="zq-section-note">
               Pod incidents, recovery times and fixes of the last {report?.window_days ?? 30} days
@@ -210,7 +211,7 @@ export default function ReportsPage({ clusters, setSelectedCluster, user = null,
           </div>
           <div className="zq-row-wrap">
             <button type="button" className="btn btn-secondary" onClick={load} disabled={loading}>
-              <RefreshCw size={15} className={loading ? 'spin' : ''} aria-hidden="true" /> Refresh
+              <RefreshCw size={15} aria-hidden="true" /> Refresh
             </button>
             <button type="button" className="btn btn-secondary" onClick={copy} disabled={!markdown}>
               {copied ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />} {copied ? 'Copied' : 'Copy as Markdown'}
@@ -227,7 +228,7 @@ export default function ReportsPage({ clusters, setSelectedCluster, user = null,
             <button type="button" className="btn btn-secondary" onClick={load} disabled={loading}>Try again</button>
           </div>
         )}
-        {!report && loading && <p className="zq-empty-cell" role="status">Loading the report…</p>}
+        {!report && loading && <Placeholder text="Loading the report…"><TilesShape tiles={4} /><BoxShape tall /></Placeholder>}
 
         {summary && (
           <>
@@ -269,7 +270,7 @@ export default function ReportsPage({ clusters, setSelectedCluster, user = null,
         )}
       </section>
 
-      {report && <ClusterComparison rows={rows} clusters={clusters} onOpen={setSelectedCluster} />}
+      {(report || loading) && <ClusterComparison rows={rows} clusters={clusters} onOpen={setSelectedCluster} />}
 
       <IdleCosts clusters={clusters} setSelectedCluster={setSelectedCluster} user={user} />
     </div>

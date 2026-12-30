@@ -6,6 +6,7 @@ import { ArgoTable, FluxTable } from '../components/ControllerTables';
 import DriftList from '../components/DriftList';
 import RepositoryCard from '../components/RepositoryCard';
 import RepositoryForm from '../components/RepositoryForm';
+import { LinesShape } from '../components/Placeholder';
 import type { FleetCluster } from '../hooks/useClusters';
 import { useGitRepositories } from '../hooks/useGitRepositories';
 import type { TriggerToast } from '../hooks/useToast';
@@ -96,12 +97,12 @@ export default function GitOpsPage({ clusters, setSelectedCluster, user = null, 
             <button type="button" className="btn btn-secondary" onClick={() => { reload(); loadControllers(); }} disabled={busy}>
               <RefreshCw size={15} aria-hidden="true" /> {busy ? 'Comparing…' : 'Refresh'}
             </button>
-            {isAdmin && repositories && !full && (
+            {isAdmin && (repositories || loading) && !full && (
               <button
-                ref={connectButton} type="button" className={`btn ${repositories.length ? 'btn-secondary' : 'btn-primary'}`} aria-expanded={connecting}
+                ref={connectButton} type="button" className={`btn ${repositories?.length ? 'btn-secondary' : 'btn-primary'}`} aria-expanded={connecting} disabled={!repositories}
                 onClick={() => { soundFx.playClick(); setConnecting(!connecting); }}
               >
-                <Plug size={15} aria-hidden="true" /> {repositories.length ? 'Connect another repository' : 'Connect a repository'}
+                <Plug size={15} aria-hidden="true" /> {repositories?.length ? 'Connect another repository' : 'Connect a repository'}
               </button>
             )}
           </div>
@@ -124,7 +125,7 @@ export default function GitOpsPage({ clusters, setSelectedCluster, user = null, 
         {!repositories?.length && (
           <div className="zq-gitops-summary" role="status">
             <div className="zq-gitops-title zq-gitops-title--unknown">{loading ? 'Comparing with Git…' : none.title}</div>
-            {!loading && <p className="zq-gitops-detail">{none.detail}</p>}
+            {loading ? <LinesShape /> : <p className="zq-gitops-detail">{none.detail}</p>}
           </div>
         )}
 
