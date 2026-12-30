@@ -50,6 +50,31 @@ input[type="radio"] {
   accent-color: var(--accent);
 }
 
+/* Out of sight until the keyboard reaches it: the first stop of every page. */
+.zq-skip {
+  position: fixed;
+  top: 12px;
+  left: 12px;
+  z-index: 1000;
+  padding: 10px 16px;
+  border: 1px solid var(--accent-line);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.zq-skip:not(:focus) {
+  transform: translateY(-200%);
+}
+
+/* The row the keyboard is on. */
+tr:has([data-row]:focus-visible),
+li:has([data-row]:focus-visible) {
+  background: var(--selected-soft);
+}
+
 /* App Layout */
 .app-layout {
   --sidebar-width: 240px;
@@ -1682,6 +1707,7 @@ input[type="radio"] {
 
 /* Keyboard Focus Indicators */
 .main-content:focus,
+.zq-page:focus,
 .modal-content:focus {
   outline: none;
 }

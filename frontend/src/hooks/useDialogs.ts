@@ -8,6 +8,7 @@ export type DialogName =
   | 'docs'
   | 'auth'
   | 'palette'
+  | 'shortcuts'
   | 'tour';
 
 export type OpenDialogs = ReadonlySet<DialogName>;

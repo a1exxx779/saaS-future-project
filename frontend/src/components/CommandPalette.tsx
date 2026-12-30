@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
-import { BookOpen, Bot, HelpCircle, LogIn, LogOut, Plus, Search, Server, Shield, Terminal, X } from 'lucide-react';
+import { BookOpen, Bot, HelpCircle, Keyboard, LogIn, LogOut, Plus, Search, Server, Shield, Terminal, X } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import Modal from './Modal';
 import { NAV_GROUPS } from '../navigation';
@@ -94,6 +94,7 @@ export default function CommandPalette({
       ...(user ? [{ id: 'security', label: 'Show the security checks', keywords: 'trivy vulnerabilities score audit', icon: Shield, run: () => onOpenDialog('security') }] : []),
       { id: 'docs', label: 'Open the setup guide', keywords: 'docs help helm install manual', icon: BookOpen, run: () => onOpenDialog('docs') },
       { id: 'tour', label: 'Show the product tour', keywords: 'welcome introduction help', icon: HelpCircle, run: () => onOpenDialog('tour') },
+      { id: 'shortcuts', label: 'Show the keyboard shortcuts', keywords: 'keys hotkeys help', icon: Keyboard, run: () => onOpenDialog('shortcuts') },
       user
         ? { id: 'sign-out', label: 'Sign out', keywords: 'log out logout', icon: LogOut, run: onSignOut }
         : { id: 'sign-in', label: 'Sign in', keywords: 'log in login account', icon: LogIn, run: () => onOpenDialog('auth') },

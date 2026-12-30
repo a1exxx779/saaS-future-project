@@ -82,7 +82,7 @@ export default function ClustersPage({
 
   const columns: Column<ClusterRow>[] = [
     // Its button covers the row, so all of it opens the cluster; the row's other buttons stay above it.
-    { key: 'cluster', title: 'Cluster', sort: 'asc', cell: (r) => <button type="button" className="zq-table-open zq-table-row" aria-label={`Open ${r.name}`} onClick={() => open(r.cluster)}>{r.name}</button> },
+    { key: 'cluster', title: 'Cluster', sort: 'asc', cell: (r) => <button type="button" className="zq-table-open zq-table-row" data-row aria-label={`Open ${r.name}`} onClick={() => open(r.cluster)}>{r.name}</button> },
     { key: 'state', title: 'State', sort: 'asc', cell: (r) => <StateBadge health={r.health}>{r.label}</StateBadge> },
     {
       key: 'problem', title: 'Problem', sort: 'asc', className: 'zq-table-wide', cell: (r) => (

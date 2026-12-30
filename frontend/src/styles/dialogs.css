@@ -626,3 +626,58 @@
 .zq-fixplan + .zq-command {
   margin-top: 12px;
 }
+
+/* The list of keys */
+.zq-keys-cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 0 32px;
+}
+
+.zq-keys h3 {
+  margin: 18px 0 4px;
+  font-size: var(--text-base);
+}
+
+.zq-keys dl {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.zq-keys dl > div {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.zq-keys dt {
+  flex: 0 0 104px;
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+.zq-keys dd {
+  margin: 0;
+  color: var(--text-primary);
+}
+
+.zq-keys.is-off dd {
+  color: var(--text-muted);
+}
+
+.zq-keys kbd {
+  display: inline-block;
+  min-width: 24px;
+  padding: 2px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+  text-align: center;
+  color: var(--text-primary);
+}
+
+.zq-keys-cols + .zq-section-note {
+  margin-top: 16px;
+}

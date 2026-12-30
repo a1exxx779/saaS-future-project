@@ -141,6 +141,19 @@ export const FAQ_DATA: FaqEntry[] = [
     ],
   },
   {
+    id: 'keyboard',
+    category: 'getting-started',
+    question: 'Can I use ZELQORA from the keyboard?',
+    tags: ['shortcut', 'keys', 'keyboard', 'accessibility', 'screen reader', 'speech', 'hotkey'],
+    answer: 'Yes, all of it. Press **?** to see every key.',
+    bulletPoints: [
+      '**In a list:** **J** and **K** move to the next and the previous row, **Enter** opens it.',
+      '**To a page:** **G**, then a letter: **I** for Incidents, **A** for Approvals, **C** for Clusters. The list shows the others.',
+      '**Past the menu:** the first press of **Tab** on a page offers “Skip to the content”.',
+      '**No surprises:** these keys do nothing while you type or while a dialog is open. You can turn them off in the same list, for example if you use speech input.',
+    ],
+  },
+  {
     id: 'health-colors',
     category: 'getting-started',
     question: 'What do the cluster colors mean?',

@@ -256,7 +256,7 @@ function IncidentList({
                 return (
                   <tr key={inc.id}>
                     <td>
-                      <Link to={linkTo(inc.id)} className="zq-inc-link">{inc.issue_type}</Link>
+                      <Link to={linkTo(inc.id)} className="zq-inc-link" data-row>{inc.issue_type}</Link>
                       <div>{inc.pod_name || 'Whole cluster'}</div>
                       <div className="zq-inc-muted zq-inc-narrow">
                         {inc.cluster_name} / {inc.namespace || 'default'}
