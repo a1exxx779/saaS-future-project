@@ -50,7 +50,7 @@ export default function RunbooksPage({ clusters = NONE, user = null, triggerToas
   useEffect(() => { load(); }, [load]);
 
   const runbooks = data ? data.runbooks || [] : null;
-  const { sort, onSort, page } = useLocalTable(runbooks, SORT_BY, { key: 'name', desc: false }, 20);
+  const { sort, onSort, page } = useLocalTable(runbooks, SORT_BY, { key: 'name', desc: false }, 20, { sort: 'sort', page: 'page' });
   const triggerKinds = data?.trigger_kinds || [];
   const readyMade = data?.ready_made || [];
   const howToStart = readyMade.length ? ' Start from a ready-made one below, or create your own.' : ' Create one to define your own fix.';

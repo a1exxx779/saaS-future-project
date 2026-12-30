@@ -4,11 +4,11 @@ import { Routes, Route, Navigate } from 'react-router-dom';
 import { Activity } from 'lucide-react';
 import Sidebar from './components/Sidebar';
 import Header from './components/Header';
-import AiChatWindow from './components/AiChatWindow';
 import AppDialogs from './components/AppDialogs';
 import AuthModal from './components/AuthModal';
 import Entrance, { EntrancePanel } from './components/Entrance';
 import { hasOpenModal } from './components/Modal';
+import { AddressContext, useTypedParam } from './hooks/useAddress';
 import { ClusterLoadContext } from './hooks/useClusterLoad';
 import { DEMO_CLUSTER, useClusters } from './hooks/useClusters';
 import type { FleetCluster } from './hooks/useClusters';
@@ -17,12 +17,14 @@ import { useDialogs } from './hooks/useDialogs';
 import { useEmailLink, CONFIRM_EMAIL_PATH, INVITE_PATH, RESET_PASSWORD_PATH } from './hooks/useEmailLink';
 import { useNavCounts } from './hooks/useNavCounts';
 import { useNavLayout } from './hooks/useNavLayout';
+import { TITLE_LEVEL, usePageTitle } from './hooks/usePageTitle';
 import { useSession, OIDC_CALLBACK_PATH, SAML_CALLBACK_PATH } from './hooks/useSession';
 import { useToast } from './hooks/useToast';
 import { useUrlRouter } from './hooks/useUrlRouter';
 import { isSearchable, pageTitle } from './navigation';
 import { hasRole } from './utils/roles';
 import { soundFx } from './utils/audioFx';
+import type { CopilotView } from './utils/copilotView';
 import type { TabId } from './types/api';
 
 // The overview (the landing page), the app shell and the sign-in screen are in the entry chunk; every other page is
@@ -46,6 +48,8 @@ const ResourcesPage = lazy(() => import('./pages/ResourcesPage'));
 const FaqPage = lazy(() => import('./pages/FaqPage'));
 const loadCommandPalette = () => import('./components/CommandPalette');
 const CommandPalette = lazy(loadCommandPalette);
+const loadCopilot = () => import('./components/AiChatWindow');
+const AiChatWindow = lazy(loadCopilot);
 
 // Shown while a code-split page chunk loads (usually a few ms on a warm cache).
 function RouteFallback() {
@@ -71,8 +75,8 @@ const matchesSearch = (c: FleetCluster, query: string): boolean =>
 export default function App() {
   const [activeTab, setActiveTab] = useState<string>('overview');
   const [selectedCluster, setSelectedCluster] = useState<FleetCluster | null>(null);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [copilotView, setCopilotView] = useState<'closed' | 'open' | 'minimized'>('closed');
+  /** Null until it is first opened. Closed later, it stays, and so does the conversation. */
+  const [copilotView, setCopilotView] = useState<CopilotView | null>(null);
 
   const { toast, triggerToast } = useToast();
   const session = useSession(triggerToast);
@@ -112,7 +116,7 @@ export default function App() {
     setAlertPersona,
     handleSoundTest,
   } = useAlerts(clusters, triggerToast);
-  const { navigateToTab } = useUrlRouter({
+  const { address, navigateToTab: goToTab } = useUrlRouter({
     activeTab,
     setActiveTab,
     selectedCluster,
@@ -121,10 +125,18 @@ export default function App() {
     loaded: loadedAt !== null,
     onClusterMissing: () => triggerToast('This link is about a cluster that isn’t in your organization any more.', 'warning'),
   });
+  // The header's search is in the address, and goes along to another page that can be searched.
+  const { text: searchQuery, setText: setSearchQuery, flush: keepSearch } = useTypedParam(address, 'q');
+  const navigateToTab: typeof goToTab = (...to) => {
+    keepSearch();
+    goToTab(...to);
+  };
+  usePageTitle(signedIn ? pageTitle(activeTab) : 'Sign in', TITLE_LEVEL.page);
 
-  // Loaded ahead of its first use: what is typed right after Ctrl+K shouldn't get lost while its code loads.
+  // Loaded ahead of their first use: what is typed right after Ctrl+K shouldn't get lost while the code loads.
   useEffect(() => {
     loadCommandPalette().catch(() => {}); // offline for a moment: opening it tries again
+    loadCopilot().catch(() => {});
   }, []);
 
   // Keyboard shortcuts: Ctrl/⌘+K opens or closes the command palette, Ctrl/⌘+B an admin's terminal. Neither acts over
@@ -309,7 +321,7 @@ export default function App() {
             onClose={() => dialogs.close('palette')}
             onOpenPage={(page) => navigateToTab(page)}
             onOpenCluster={setSelectedCluster}
-            onSearchPage={(page, text) => { setSearchQuery(text); navigateToTab(page); }}
+            onSearchPage={(page, text) => navigateToTab(page, undefined, text)}
             onOpenDialog={dialogs.open}
             onOpenCopilot={() => setCopilotView('open')}
             onSignOut={session.logout}
@@ -317,12 +329,16 @@ export default function App() {
         </Suspense>
       )}
 
-      {/* The copilot's window */}
-      <AiChatWindow clusters={clusters} user={user} triggerToast={triggerToast} view={copilotView} onViewChange={setCopilotView} />
+      {copilotView && (
+        <Suspense fallback={null}>
+          <AiChatWindow clusters={clusters} user={user} triggerToast={triggerToast} view={copilotView} onViewChange={setCopilotView} />
+        </Suspense>
+      )}
     </div>
   );
 
   return (
+    <AddressContext.Provider value={address}>
     <ClusterLoadContext.Provider value={clusterLoad}>
       {shell}
 
@@ -338,7 +354,7 @@ export default function App() {
           onSignedIn={session.signedIn}
           emailLink={emailLink}
           onEmailLinkDone={clearEmailLink}
-          onOpenApprovals={() => navigateToTab('approvals')}
+          onOpenApprovals={() => navigateToTab('approvals', null)}
         />
       )}
 
@@ -378,5 +394,6 @@ export default function App() {
         </div>
       )}
     </ClusterLoadContext.Provider>
+    </AddressContext.Provider>
   );
 }

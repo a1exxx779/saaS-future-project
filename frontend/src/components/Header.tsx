@@ -6,7 +6,7 @@ import type { LucideIcon } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 import { hasRole } from '../utils/roles';
 import { NAV_TOGGLE_ID } from './Sidebar';
-import { COPILOT_BUTTON_ID } from './AiChatWindow';
+import { COPILOT_BUTTON_ID } from '../utils/copilotView';
 import type { Viewport } from '../hooks/useViewport';
 import type { UserResponse } from '../types/api';
 

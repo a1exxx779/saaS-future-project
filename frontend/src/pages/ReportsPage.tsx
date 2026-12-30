@@ -96,7 +96,7 @@ const SORT_BY: Record<string, (row: ReportCluster) => SortValue> = {
 
 /** The clusters beside each other, by the figures of the report. */
 function ClusterComparison({ rows, clusters, onOpen }: { rows: ReportCluster[]; clusters: FleetCluster[]; onOpen: (cluster: FleetCluster) => void }) {
-  const { sort, onSort, page } = useLocalTable(rows, SORT_BY, { key: 'free', desc: false });
+  const { sort, onSort, page } = useLocalTable(rows, SORT_BY, { key: 'free', desc: false }, 50, { sort: 'sort', page: 'page' });
   const highest = Math.max(0, ...rows.map((r) => idleCost(r) || 0));
   const columns: Column<ReportCluster>[] = [
     { key: 'cluster', title: 'Cluster', sort: 'asc', cell: (r) => <InCluster id={r.cluster_id} name={r.cluster_name} clusters={clusters} onOpen={onOpen} /> },

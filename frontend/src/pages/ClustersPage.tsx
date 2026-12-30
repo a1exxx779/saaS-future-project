@@ -1,13 +1,14 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import ClusterQuickFix from '../components/ClusterQuickFix';
 import FleetTable from '../components/FleetTable';
-import type { Column, Sort, StateFilter } from '../components/FleetTable';
+import type { Column, StateFilter } from '../components/FleetTable';
 import StateBadge from '../components/StateBadge';
 import type { FleetCluster } from '../hooks/useClusters';
 import { useLocalPage } from '../hooks/useFleetList';
 import { useNow } from '../hooks/useNow';
 import type { TriggerToast } from '../hooks/useToast';
+import { useSort, useView } from '../hooks/useView';
 import type { UserResponse } from '../types/api';
 import { soundFx } from '../utils/audioFx';
 import { clusterRow, sortClusterRows } from '../utils/clusterRows';
@@ -22,6 +23,10 @@ const STATES: StateFilter[] = [
   { value: 'healthy', label: 'Healthy', health: 'healthy' },
   { value: 'offline', label: 'No data', health: 'offline' },
 ];
+/** The state the address may name, and the columns to sort by. */
+const SHOWN = { state: '' };
+const ALLOWED = { state: STATES.map((s) => s.value) };
+const SORTS = ['cluster', 'state', 'problem', 'failing', 'pods', 'nodes', 'provider', 'report'];
 
 export interface ClustersPageProps {
   /** Operators connect, fix and remove clusters, admins also remove all at once; viewers only look. */
@@ -52,14 +57,14 @@ export default function ClustersPage({
 }: ClustersPageProps) {
   const now = useNow();
   const canManage = hasRole(user, 'operator');
-  const [state, setState] = useState('');
-  const [sort, setSort] = useState<Sort>({ key: 'state', desc: false });
+  const [{ state }, show] = useView(SHOWN, { allowed: ALLOWED });
+  const [sort, setSort] = useSort(SORTS, { key: 'state', desc: false });
   const search = searchQuery.trim();
 
   const all = useMemo(() => filteredClusters.map(clusterRow), [filteredClusters]);
   const rows = useMemo(() => sortClusterRows(all.filter((r) => !state || r.health === state), sort.key, sort.desc), [all, state, sort]);
   const counts = Object.fromEntries(STATES.map((s) => [s.value, all.filter((r) => r.health === s.value).length]));
-  const page = useLocalPage(loaded || clusters.length > 0 ? rows : null, [search, state, sort.key, sort.desc].join('\n'), PAGE_SIZE);
+  const page = useLocalPage(loaded || clusters.length > 0 ? rows : null, [search, state, sort.key, sort.desc].join('\n'), PAGE_SIZE, 'page');
 
   const open = (cluster: FleetCluster) => {
     soundFx.playOrbitPing();
@@ -105,7 +110,7 @@ export default function ClustersPage({
   return (
     <FleetTable
       title="Clusters" name="clusters" clusters={clusters} list={{ ...page, error: loadError, reload: onRetry }} columns={columns} rowKey={(r) => r.id}
-      sort={sort} onSort={setSort} states={STATES} state={state} onState={setState} counts={loaded || clusters.length > 0 ? counts : null}
+      sort={sort} onSort={setSort} states={STATES} state={state} onState={(chosen) => show({ state: chosen })} counts={loaded || clusters.length > 0 ? counts : null}
       search={search} onClearSearch={() => setSearchQuery('')} empty={`No cluster is connected yet.${canManage ? '' : ' An operator or admin of your organization can connect one.'}`}
     >
       {/* Removes every cluster, also the ones a search hides: the button counts them all. */}

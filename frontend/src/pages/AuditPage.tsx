@@ -5,8 +5,8 @@ import AuditExportsCard from '../components/AuditExportsCard';
 import { CopyButton } from '../components/CopyValue';
 import FleetTable from '../components/FleetTable';
 import type { Column, Sort } from '../components/FleetTable';
-import { usePage } from '../hooks/useFleetList';
 import type { TriggerToast } from '../hooks/useToast';
+import { usePage, useView } from '../hooks/useView';
 import { AUDIT_PAGE, actionName, getAuditPage, isDone, resultName } from '../utils/auditLog';
 import type { AuditEntry, AuditPageAnswer } from '../utils/auditLog';
 import { formatTime, messageOf } from '../utils/incidents';
@@ -14,6 +14,7 @@ import { hasRole } from '../utils/roles';
 import { compareWords } from '../utils/sortRows';
 import '../styles/forms.css';
 
+const EVERYTHING = { action: '' };
 const NEWEST_FIRST: Sort = { key: 'when', desc: true };
 const COLUMNS: Column<AuditEntry>[] = [
   { key: 'when', title: 'When', className: 'zq-table-short', cell: (e) => formatTime(e.created_at) },
@@ -32,8 +33,8 @@ const COLUMNS: Column<AuditEntry>[] = [
 /** Who did what, and when. Admins only: the server refuses everybody else. */
 export default function AuditPage({ user = null, triggerToast }: { user?: { role?: string } | null; triggerToast?: TriggerToast }) {
   const isAdmin = hasRole(user, 'admin');
-  const [action, setAction] = useState('');
-  const [page, setPage] = usePage(action);
+  const [{ action }, show] = useView(EVERYTHING);
+  const [page, setPage] = usePage(action, 'page');
   const [answer, setAnswer] = useState<AuditPageAnswer | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -67,19 +68,20 @@ export default function AuditPage({ user = null, triggerToast }: { user?: { role
     );
   }
 
-  const actions = [...(answer?.actions || [])].sort((a, b) => compareWords(actionName(a), actionName(b)));
+  // The one an address names is a choice too, also before the list of them is there.
+  const actions = [...new Set([...(answer?.actions || []), ...(action ? [action] : [])])].sort((a, b) => compareWords(actionName(a), actionName(b)));
   return (
     <div className="zq-stack-lg">
       <FleetTable
         title="Audit log" name="audit entries" clusters={[]} columns={COLUMNS} rowKey={(e) => e.id} sort={NEWEST_FIRST} onSort={() => {}}
         note="Who did what, and when, the newest first. Each entry holds the hash of the one before it, so a changed or missing entry shows."
         list={{ items: answer && answer.logs, total: answer?.total || 0, page, setPage, pageSize: AUDIT_PAGE, error, reload: load }}
-        empty="Nothing is recorded yet."
+        empty={action || page ? 'Nothing like this is recorded.' : 'Nothing is recorded yet.'}
         above={<AuditCheck />}
       >
         <label className="zq-audit-filter">
           <span>Show</span>
-          <select className="form-input" aria-label="Filter by action" value={action} onChange={(e) => setAction(e.target.value)}>
+          <select className="form-input" aria-label="Filter by action" value={action} onChange={(e) => show({ action: e.target.value })}>
             <option value="">Everything</option>
             {actions.map((a) => <option key={a} value={a}>{actionName(a)}</option>)}
           </select>

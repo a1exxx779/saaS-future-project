@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, FileText, Layers } from 'lucide-react';
 import type { FleetCluster } from '../hooks/useClusters';
+import { TITLE_LEVEL, usePageTitle } from '../hooks/usePageTitle';
 import type { TriggerToast } from '../hooks/useToast';
 import type { IncidentDetail as Detail, UserResponse } from '../types/api';
 import {
@@ -38,6 +39,7 @@ function savePostmortem(detail: Detail): void {
 export default function IncidentDetail({
   incidentId, user, refreshMs, clusters, clusterOpener, triggerToast,
 }: IncidentDetailProps) {
+  const [params] = useSearchParams();
   const [detail, setDetail] = useState<Detail | null>(null);
   const [error, setError] = useState('');
   const [missing, setMissing] = useState(false);
@@ -69,8 +71,11 @@ export default function IncidentDetail({
     };
   }, [load, refreshMs]);
 
+  usePageTitle(detail && `${detail.issue_type}: ${detail.pod_name || detail.cluster_name}`, TITLE_LEVEL.incident);
+  const list = new URLSearchParams(params); // the list this was opened from, with its filters
+  list.delete('incident');
   const back = (
-    <Link to="/incidents" className="zq-inc-back">
+    <Link to={{ pathname: '/incidents', search: String(list) }} className="zq-inc-back">
       <ArrowLeft size={14} aria-hidden="true" /> All incidents
     </Link>
   );

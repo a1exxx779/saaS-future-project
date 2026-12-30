@@ -5,14 +5,12 @@ import type { FleetCluster } from '../hooks/useClusters';
 import { useNow } from '../hooks/useNow';
 import type { ClusterHealth } from '../utils/clusterHealth';
 import { clusterState, describeFreshness, reportedAgo } from '../utils/clusterState';
+import type { Sort } from '../hooks/useView';
 import { FleetListNotice, FleetListPager } from './FleetListParts';
 import type { ShownList } from './FleetListParts';
 import '../styles/tables.css';
 
-export interface Sort {
-  key: string;
-  desc: boolean;
-}
+export type { Sort };
 
 export interface Column<T> {
   key: string;

@@ -479,6 +479,15 @@ export const FAQ_DATA: FaqEntry[] = [
       'Open the cluster and choose **History**. One time line shows its last 24 hours: CPU and memory, and under them the incidents, the workload changes (new images, rollouts, ConfigMaps and pod settings) and the fixes. The same is in a table, where each incident links to its page.\n\nWhere the agent didn’t report, the lines stop and the page says from when to when. CPU and memory are a share of what the pods ask for, and need metrics-server in the cluster.',
     tip: 'The time line lists the latest 50 changes and 10 fixes. If a busy day has more, it says how far back they go.',
   },
+  {
+    id: 'share-a-view',
+    category: 'connectivity',
+    question: 'Can I send a colleague what I am looking at?',
+    tags: ['link', 'share', 'address', 'url', 'filter', 'bookmark', 'reload', 'back'],
+    answer:
+      'Yes, copy the address from the browser. It says which page, search, filter, sorting and page number you see, and which cluster is open at which tab. A reload keeps them too, and Back closes an open cluster.\n\nThe link gives nobody access: your colleague signs in first, and sees it only as a member of your organization.',
+    tip: 'The sorting of the short tables on the Alerts and Organization pages isn’t in the address.',
+  },
 
   // COSTS & REPORTS
   {
