@@ -128,6 +128,22 @@ describe('the groups card', () => {
     expect(screen.queryByText(/9 people/)).toBeNull();
   });
 
+  it('drops a choice that was not saved when the role was changed elsewhere meanwhile', async () => {
+    const card = (role) => (
+      <GroupRolesCard
+        userId="u-me" onRoles={onRoles} triggerToast={toast}
+        groups={{ data: { default_role: 'viewer', groups: [{ ...PLATFORM, role }] }, setData: vi.fn(), error: '', reload: vi.fn() }}
+      />
+    );
+    const { rerender } = render(card(null));
+    const select = screen.getByRole('combobox', { name: 'Role of the group Platform' });
+    fireEvent.change(select, { target: { value: 'operator' } });
+    await screen.findByRole('button', { name: 'Give the role Operator' });
+    rerender(card('admin'));
+    expect(select.value).toBe('admin');
+    expect(screen.queryByRole('button', { name: /Give the role/ })).toBeNull();
+  });
+
   it('removes only a group without a role, after asking', async () => {
     await open();
     expect(screen.queryByRole('button', { name: 'Remove the group Admins' })).toBeNull();
