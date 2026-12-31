@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Pencil, Play, Plus } from 'lucide-react';
 import { getJson } from '../api/fleetLists';
 import { request } from '../api/request';
+import AutomationGuide from '../components/AutomationGuide';
 import ConfirmButton from '../components/ConfirmButton';
 import FleetTable from '../components/FleetTable';
 import type { Column } from '../components/FleetTable';
@@ -100,11 +101,12 @@ export default function RunbooksPage({ clusters = NONE, user = null, triggerToas
 
   return (
     <div className="zq-stack-lg">
+      <AutomationGuide here="runbooks" />
       <FleetTable expected={3}
         title="Runbooks" name="runbooks" clusters={NONE} list={{ ...page, error, reload: load }} columns={columns} rowKey={(rb) => rb.id} sort={sort} onSort={onSort}
         note={[
-          'Your own fixes, made of steps from a fixed set. A run follows the cluster’s rules, and is approved and signed like any fix, and the agent checks each change before the next step.',
-          data?.min_agent_version && `Runbooks need agent ${data.min_agent_version} or later.`,
+          'The agent checks each change before the next step, and stops when one fails.',
+          data?.min_agent_version && `Needs agent ${data.min_agent_version} or later.`,
           !canEdit && 'Only an organization admin can add, change or delete them.',
         ].filter(Boolean).join(' ')}
         empty={`No runbooks yet.${canEdit && !editing ? howToStart : ''}`}

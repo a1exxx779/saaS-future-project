@@ -8,6 +8,7 @@ export const VIEW_PARAMS = [
   'in', 'changes_sort', 'changes_page', // Resources
   'costs_sort', 'costs_page', // Costs
   'action', // Audit log
+  'of', // the cluster whose rules are shown
   'topic', 'question', 'find', // FAQ
   'show', // the open cluster's tab
 ] as const;

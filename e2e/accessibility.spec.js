@@ -72,7 +72,7 @@ async function expectNoViolations(page, include) {
 }
 
 const ROUTES = ['/', '/showcase', '/clusters', '/gitops', '/costs', '/reports', '/incidents', '/pods', '/nodes', '/namespaces',
-  '/resources', '/alerts', '/faq', '/audit', '/organization', '/approvals', '/runbooks', '/settings'];
+  '/resources', '/alerts', '/faq', '/audit', '/organization', '/approvals', '/rules', '/runbooks', '/settings'];
 
 test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
   for (const route of ROUTES) {
@@ -538,7 +538,7 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
     await expect(page.getByRole('table')).toBeVisible();
   });
 
-  test('the approvals page: a waiting fix with its incident, a recent one, and the rules from the keyboard', async ({ page }) => {
+  test('the approvals page: a waiting fix with its incident, a recent one, and the way to the rules from the keyboard', async ({ page }) => {
     const fix = { cluster_id: 'c-e2e', cluster_name: 'prod-eu', namespace: 'shop', pod_name: 'web-7d9f8b6c5d-abcde', action_type: 'restart', queued_at: new Date().toISOString() };
     const waiting = {
       ...fix, action_id: 'e2e-1', status: 'PENDING_APPROVAL', incident_id: 'inc-e2e', reason: 'CrashLoopBackOff',
@@ -547,6 +547,7 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
         change: 'Restarts every pod of web.', pods_replaced: 3, replicas: 3, ready_replicas: 1, strategy: 'RollingUpdate', image: 'shop/web:1.4.2',
         revision: '7', cluster_wide: true, impact: { level: 'interruption_possible', summary: 'Some requests may fail.' }, data_age_seconds: 42,
       },
+      expires_at: new Date(Date.now() + 5 * 3600_000 + 30_000).toISOString(),
       dry_run: { state: 'PASSED', details: 'Nothing was changed.', commands: ['kubectl rollout restart deployment/web --dry-run=server'] },
       rollback_plan: { reversible: 'nothing_to_undo', on_failure: 'The old pods stay.', watch: 'The agent watches it.', undo: 'Nothing to undo.', undo_commands: [], caveats: ['It may fail again.'] },
     };
@@ -558,11 +559,37 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
     await expect(item.getByRole('button', { name: 'Approve' })).toBeVisible();
     await expect(page.getByRole('region', { name: 'Recent fixes' }).getByText('Fix failed')).toBeVisible();
 
+    await expect(item.getByText(/If nobody decides, it expires in 5 h and nothing runs\./)).toBeVisible();
+    await expect(item.getByText('Affects the whole cluster.')).toBeVisible();
+    await expect(item.getByText('kubectl rollout restart deployment/web -n shop')).toBeHidden();
+    await item.getByText('Show the details: command').press('Enter');
+    await expect(item.getByText('kubectl rollout restart deployment/web -n shop')).toBeVisible();
+    await expectNoViolations(page);
+
+    await page.getByRole('link', { name: 'See the rules' }).press('Enter');
+    await expect(page).toHaveURL(/\/rules$/);
+    await expect(page.getByRole('list', { name: 'How fixes work, in order' }).getByRole('listitem')).toHaveCount(3);
     const rules = page.getByRole('region', { name: 'What ZELQORA may do' });
     const mode = rules.getByRole('radio', { name: 'Ask first' });
     await mode.focus();
     await page.keyboard.press('ArrowDown');
     await expect(rules.getByRole('radio', { name: 'Run without asking' })).toBeChecked();
+    await expect(rules.getByRole('checkbox', { name: 'Restart', exact: true })).toBeHidden();
+    await rules.getByText(/^Allowed fixes: \d+ of 10$/).press('Enter');
+    await expect(rules.getByRole('checkbox', { name: 'Restart', exact: true })).toBeVisible();
+    // Nothing is saved with an empty field, and what has to change opens by itself.
+    await rules.getByText(/^Limits: /).press('Enter');
+    await rules.getByLabel('Namespaces').fill('');
+    await rules.getByText(/^Limits: no namespace/).press('Enter');
+    await expect(rules.getByLabel('Namespaces')).toBeHidden();
+    await rules.getByRole('button', { name: 'Save the rules' }).press('Enter');
+    await expect(rules.getByRole('alert')).toContainText('Name at least one namespace');
+    await expect(rules.getByLabel('Namespaces')).toBeVisible();
+    await expectNoViolations(page);
+    await page.setViewportSize({ width: 320, height: 640 });
+    // The menu slides away after the change of size, and its links go last.
+    await expect(page.locator('#app-sidebar').locator('a:visible, button:visible')).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
     await expectNoViolations(page);
   });
 
@@ -641,10 +668,10 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
     const tour = page.getByRole('dialog', { name: 'Product tour' });
     await expect(tour).toContainText('No cluster is connected yet');
     await expectNoViolations(page);
-    for (let step = 2; step <= 6; step += 1) {
+    for (let step = 2; step <= 7; step += 1) {
       if (step === 2) await tour.getByRole('button', { name: 'Next' }).focus();
       await page.keyboard.press('Enter'); // the focus stays on "Next"
-      await expect(tour).toContainText(`${step} of 6`);
+      await expect(tour).toContainText(`${step} of 7`);
       const card = await tour.boundingBox();
       expect(card.x).toBeGreaterThanOrEqual(0);
       expect(card.x + card.width).toBeLessThanOrEqual(320);

@@ -3,7 +3,9 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import ApprovalsPage from '../pages/ApprovalsPage';
+import RulesPage from '../pages/RulesPage';
 import RunbooksPage from '../pages/RunbooksPage';
 
 vi.mock('../api/client', async (importOriginal) => {
@@ -44,7 +46,7 @@ describe('Approvals page under failure', () => {
   it('says the list could not be loaded instead of showing an empty queue (QA-022)', async () => {
     apiFetch.mockImplementation((url) =>
       url === '/api/v1/remediations/approvals' ? reply(500, { detail: 'Internal Server Error' }) : reply(200, {}));
-    render(<ApprovalsPage clusters={[]} triggerToast={vi.fn()} />);
+    render(<ApprovalsPage clusters={[]} triggerToast={vi.fn()} />, { wrapper: MemoryRouter });
 
     expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load the approvals: Internal Server Error.");
     expect(screen.queryByText(/Nothing waits for approval/)).not.toBeInTheDocument();
@@ -56,7 +58,7 @@ describe('Approvals page under failure', () => {
       if (url !== '/api/v1/remediations/approvals') return reply(200, {});
       return fail ? Promise.reject(new TypeError('Failed to fetch')) : reply(200, { approvals: [PENDING] });
     });
-    render(<ApprovalsPage clusters={[]} triggerToast={vi.fn()} />);
+    render(<ApprovalsPage clusters={[]} triggerToast={vi.fn()} />, { wrapper: MemoryRouter });
     expect(await screen.findByRole('button', { name: /approve/i })).toBeInTheDocument();
 
     fail = true;
@@ -76,7 +78,7 @@ describe('Approvals page under failure', () => {
       if (url === '/api/v1/remediations/act-1/approve') return decision.promise;
       return reply(200, {});
     });
-    render(<ApprovalsPage clusters={[]} triggerToast={vi.fn()} />);
+    render(<ApprovalsPage clusters={[]} triggerToast={vi.fn()} />, { wrapper: MemoryRouter });
     const approve = await screen.findByRole('button', { name: /approve/i });
 
     fireEvent.click(approve);
@@ -100,7 +102,7 @@ describe('Approvals page under failure', () => {
       if (url === '/api/v1/remediations/approvals') return reply(200, { approvals: [] });
       return reply(200, {});
     });
-    render(<ApprovalsPage clusters={CLUSTERS} user={{ role: 'admin' }} triggerToast={vi.fn()} />);
+    render(<RulesPage clusters={CLUSTERS} user={{ role: 'admin' }} triggerToast={vi.fn()} />, { wrapper: MemoryRouter });
 
     expect(await screen.findByText(/Couldn't load this cluster's rules: Database unavailable/)).toBeInTheDocument();
     expect(screen.queryByRole('radio')).toBeNull(); // the defaults would read as this cluster's rules
@@ -119,7 +121,7 @@ describe('Approvals page under failure', () => {
       if (url === '/api/v1/remediations/approvals') return reply(200, { approvals: [] });
       return reply(200, {});
     });
-    render(<ApprovalsPage clusters={CLUSTERS} user={{ role: 'admin' }} triggerToast={vi.fn()} />);
+    render(<RulesPage clusters={CLUSTERS} user={{ role: 'admin' }} triggerToast={vi.fn()} />, { wrapper: MemoryRouter });
     const save = await screen.findByRole('button', { name: 'Save the rules' });
     expect(save).toBeDisabled(); // c1's policy hasn't come back yet
 
@@ -167,7 +169,7 @@ describe('Runbook editor and an edit saved by someone else meanwhile (QA-020)', 
       if (url === '/api/v1/runbooks/rb-1' && init?.method === 'PUT') return reply(409, { detail: conflict });
       return reply(200, {});
     });
-    render(<RunbooksPage clusters={CLUSTERS} user={{ role: 'admin' }} triggerToast={vi.fn()} />);
+    render(<RunbooksPage clusters={CLUSTERS} user={{ role: 'admin' }} triggerToast={vi.fn()} />, { wrapper: MemoryRouter });
 
     fireEvent.click(await screen.findByRole('button', { name: /edit/i }));
     fireEvent.click(screen.getByRole('button', { name: 'Save as a new version' }));
@@ -183,7 +185,7 @@ describe('Runbook editor and an edit saved by someone else meanwhile (QA-020)', 
       if (url === '/api/v1/runbooks' && init?.method === 'POST') return reply(200, { ...RUNBOOK, id: 'rb-2', version: 1 });
       return reply(200, {});
     });
-    render(<RunbooksPage clusters={CLUSTERS} user={{ role: 'admin' }} triggerToast={vi.fn()} />);
+    render(<RunbooksPage clusters={CLUSTERS} user={{ role: 'admin' }} triggerToast={vi.fn()} />, { wrapper: MemoryRouter });
 
     fireEvent.click(await screen.findByRole('button', { name: /new runbook/i }));
     fireEvent.change(screen.getByLabelText(/^name/i), { target: { value: 'Another one' } });

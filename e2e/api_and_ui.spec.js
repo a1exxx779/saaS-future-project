@@ -229,6 +229,7 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
     for (const [title, place] of [
       ['Incidents', '#app-sidebar a[href="/incidents"]'],
       ['Approvals', '#app-sidebar a[href="/approvals"]'],
+      ['Automation', '#app-sidebar a[href="/rules"]'],
       ['Search', '.header-search-bar'],
       ['Copilot', '#copilot-button'],
       ['Help', '#app-sidebar a[href="/faq"]'],

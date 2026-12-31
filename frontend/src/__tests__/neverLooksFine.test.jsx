@@ -57,7 +57,7 @@ const PLACES = {
   Pods: (clusters) => <PodsPage {...page} clusters={clusters} />,
   Namespaces: (clusters) => <NamespacesPage {...page} clusters={clusters} />,
   Resources: (clusters, load) => <ResourcesPage {...page} {...load} clusters={clusters} />,
-  'the rules on Approvals': (clusters) => <FixRules clusters={clusters} user={as('admin')} />,
+  'the rules of a cluster': (clusters) => <FixRules clusters={clusters} user={as('admin')} />,
   'the 3D view': (clusters, load) => <ShowcasePage {...page} loaded={load.loaded} filteredClusters={clusters} clusterCount={clusters.length} />,
   'the clusters of an alert destination': (clusters) => <ClusterChoice all={false} ids={[]} clusters={clusters} onChange={vi.fn()} />,
   'running a runbook': (clusters) => <RunbookRunForm runbook={{ id: 'r1', name: 'Restart', version: 1 }} clusters={clusters} onClose={vi.fn()} />,

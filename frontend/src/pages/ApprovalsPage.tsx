@@ -4,7 +4,6 @@ import { RefreshCw } from 'lucide-react';
 import { apiFetch } from '../api/client';
 import FixApproval from '../components/FixApproval';
 import FixInGit, { PullRequestLink } from '../components/FixInGit';
-import FixRules from '../components/FixRules';
 import SendToGit from '../components/SendToGit';
 import type { FleetCluster } from '../hooks/useClusters';
 import { useFixDecisions } from '../hooks/useFixDecisions';
@@ -30,7 +29,7 @@ export interface ApprovalsPageProps {
 
 const placeOf = (fix: Fix) => `${fix.namespace || 'default'}/${fix.pod_name}`;
 
-function WaitingFix({ fix, canAct, decisions, now }: { fix: Fix; canAct: boolean; decisions: FixDecisions; now: number }) {
+function WaitingFix({ fix, demo = false, canAct, decisions, now }: { fix: Fix; demo?: boolean; canAct: boolean; decisions: FixDecisions; now: number }) {
   const title = `fix-${fix.action_id}`;
   const inGit = fix.status === 'PULL_REQUEST';
   const asked = Date.parse((inGit ? fix.approved_at : fix.queued_at) || '');
@@ -50,9 +49,8 @@ function WaitingFix({ fix, canAct, decisions, now }: { fix: Fix; canAct: boolean
             See the incident: the error, its logs and the diagnosis
           </Link>
         )}
-        {!inGit && fix.proposed_command && <code className="approval-review-code">{fix.proposed_command}</code>}
         {inGit ? <FixInGit fix={fix} canAct={canAct} decisions={decisions} describedBy={title} />
-          : <FixApproval fix={fix} canAct={canAct} decisions={decisions} describedBy={title} />}
+          : <FixApproval fix={fix} demo={demo} canAct={canAct} decisions={decisions} describedBy={title} />}
       </article>
     </li>
   );
@@ -100,7 +98,7 @@ function RecentFixes({ fixes, canAct, decisions }: { fixes: Fix[]; canAct: boole
   );
 }
 
-/** The fixes that wait for a decision, what became of the recent ones, and what ZELQORA may do on each cluster. */
+/** The fixes that wait for a decision, and what became of the recent ones. The rules that decide what waits have their own page. */
 export default function ApprovalsPage({ clusters = [], user = null, triggerToast }: ApprovalsPageProps) {
   const now = useNow();
   const [fixes, setFixes] = useState<Fix[] | null>(null);
@@ -150,10 +148,13 @@ export default function ApprovalsPage({ clusters = [], user = null, triggerToast
     <div className="zq-stack-lg">
       <section className="zq-page-card" aria-labelledby="waiting-fixes-title">
         <div className="zq-inc-bar">
-          <h2 id="waiting-fixes-title" className="zq-page-title">
-            Waiting for approval
-            <Count of={fixes && `${waiting.length}${waiting.length >= LIST_LIMIT ? '+' : ''}`} />
-          </h2>
+          <div className="zq-panel-title">
+            <h2 id="waiting-fixes-title" className="zq-page-title">
+              Waiting for approval
+              <Count of={fixes && `${waiting.length}${waiting.length >= LIST_LIMIT ? '+' : ''}`} />
+            </h2>
+            <p className="zq-section-note">Each cluster’s rules decide which fixes wait here. <Link to="/rules">See the rules</Link></p>
+          </div>
           <button type="button" className="btn btn-secondary" onClick={load} disabled={loading}>
             <RefreshCw size={14} aria-hidden="true" /> Refresh
           </button>
@@ -166,15 +167,14 @@ export default function ApprovalsPage({ clusters = [], user = null, triggerToast
         )}
         {!fixes && !error && <Placeholder text="Loading the approvals…"><CardsShape /></Placeholder>}
         {fixes && waiting.length === 0 && (
-          <p className="zq-empty-cell">Nothing waits for approval. A fix appears here when a cluster’s rules ask for one.</p>
+          <p className="zq-empty-cell">Nothing waits for approval.</p>
         )}
         {waiting.length > 0 && (
-          <>
-            <p className="zq-section-note">Nothing runs until somebody approves it. A fix nobody decides on expires, and so does one whose error went away.</p>
-            <ul className="zq-appr-list">
-              {waiting.map((fix) => <WaitingFix key={fix.action_id} fix={fix} canAct={canAct} decisions={decisions} now={now} />)}
-            </ul>
-          </>
+          <ul className="zq-appr-list">
+            {waiting.map((fix) => (
+              <WaitingFix key={fix.action_id} fix={fix} demo={clusters.some((c) => c.is_mock && c.cluster_id === fix.cluster_id)} canAct={canAct} decisions={decisions} now={now} />
+            ))}
+          </ul>
         )}
       </section>
 
@@ -188,7 +188,6 @@ export default function ApprovalsPage({ clusters = [], user = null, triggerToast
       )}
 
       {recent.length > 0 && <RecentFixes fixes={recent} canAct={canAct} decisions={decisions} />}
-      <FixRules clusters={clusters} user={user} triggerToast={triggerToast} />
     </div>
   );
 }

@@ -97,11 +97,7 @@ export default function IncidentFix({ incident, canAct, onChanged, triggerToast 
             </p>
           )}
           {waits && (
-            <FixApproval fix={latest} canAct={canAct} decisions={decisions} describedBy="fix-decision">
-              <p id="fix-decision" className="zq-inc-text">
-                {demo ? 'Approve only simulates it, because this is a demo cluster.' : `Nothing has run yet. Approve runs it in ${incident.cluster_name}.`} Reject runs nothing.
-              </p>
-            </FixApproval>
+            <FixApproval fix={{ ...latest, cluster_name: incident.cluster_name }} demo={demo} canAct={canAct} decisions={decisions} reason={latest.preview && latest.reason} />
           )}
           {latest.status === 'PULL_REQUEST' ? <FixInGit fix={latest} canAct={canAct} decisions={decisions} /> : <PullRequestLink fix={latest} />}
           {latest.status !== 'PENDING_APPROVAL' && canAct && latest.can_open_pull_request && (

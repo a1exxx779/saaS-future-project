@@ -265,3 +265,18 @@ def test_target_revision_for():
     assert target_revision_for("restart", NS, POD, None, None) is None
     assert target_revision_for("delete", NS, POD, "6", deployments) is None
     assert target_revision_for("clear_finalizers", NS, POD, "6", deployments) is None
+
+
+@pytest.mark.parametrize("hours, configured", [(24, None), (6, "6"), (24, "soon")])
+def test_a_waiting_fix_says_until_when_it_can_run(cluster, monkeypatch, hours, configured):
+    """Issue #243, item 6: the page says what happens if nobody decides."""
+    if configured:
+        monkeypatch.setenv("APPROVAL_EXPIRY_HOURS", configured)
+    else:
+        monkeypatch.delenv("APPROVAL_EXPIRY_HOURS", raising=False)
+    queued = _ago(hours=2).replace(microsecond=0)
+    waiting = _action(cluster, "PENDING_APPROVAL", queued=queued)
+    others = [_action(cluster, status, pod=OTHER_POD, queued=queued) for status in ("REJECTED", "COMPLETED", "PULL_REQUEST")]
+    listed = {fix["action_id"]: fix for fix in client.get("/api/v1/remediations/approvals").json()["approvals"]}
+    assert datetime.fromisoformat(listed[waiting]["expires_at"].replace("Z", "+00:00")) == queued + timedelta(hours=hours)
+    assert [listed[other]["expires_at"] for other in others] == [None] * 3

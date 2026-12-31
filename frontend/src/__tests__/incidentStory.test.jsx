@@ -184,7 +184,7 @@ describe('the fix', () => {
       expect(part.getAllByText(text)[0]).toBeVisible();
     }
     for (const button of ['Approve', 'Reject']) {
-      expect(part.getByRole('button', { name: button })).toHaveAccessibleDescription('Nothing has run yet. Approve runs it in prod. Reject runs nothing.');
+      expect(part.getByRole('button', { name: button })).toHaveAccessibleDescription(/^Nothing has run yet\. Approve runs it in prod\. Reject runs nothing\./);
     }
     expect(part.getAllByText('Raises the limit of web.')).toHaveLength(1); // not said again in the details
     const folded = [part.getByText('kubectl set resources deployment/web'), part.getByText('Out of memory'), part.getByText('2 pods replaced'), part.getByText('kubectl rollout undo')];

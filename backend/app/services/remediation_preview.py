@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 from fastapi import HTTPException
@@ -281,12 +281,15 @@ def fix_view(
     act: RemediationActionDB, cluster: Optional[ClusterDB], now: Optional[datetime] = None, to_git: bool = False
 ) -> dict[str, Any]:
     """A fix as the Approvals page and its incident show it. While it waits for approval it has what it would do
-    (`preview`), the agent's dry run and the rollback plan; a reviewed one keeps its dry run, if one was made. `to_git`:
+    (`preview`), when it expires if nobody decides, the agent's dry run and the rollback plan; a reviewed one keeps its dry run, if one was made. `to_git`:
     whether fixes for this cluster can go to a repository (app.services.fix_pull_requests)."""
     from app.services.fix_pull_requests import came_from_git, pull_request_view
+    from app.services.stale_fixes import approval_expiry_hours
 
-    preview = dry_run = rollback_plan = None
+    preview = dry_run = rollback_plan = expires_at = None
     if act.status == "PENDING_APPROVAL":
+        since = parse_utc_datetime(act.queued_at)
+        expires_at = since and since + timedelta(hours=approval_expiry_hours())
         preview = build_preview(act, cluster, now)
         dry_run = dry_run_view(act, cluster, now)
         rollback_plan = build_rollback_plan(act, preview, dry_run)
@@ -308,6 +311,7 @@ def fix_view(
         "rolled_back": bool(act.rolled_back),
         "verification_details": act.verification_details,
         "queued_at": act.queued_at,
+        "expires_at": expires_at,
         "completed_at": act.completed_at,
         "preview": preview,
         "dry_run": dry_run,

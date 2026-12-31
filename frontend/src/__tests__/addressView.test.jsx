@@ -117,6 +117,22 @@ describe('a list and its address', () => {
     await at('/runbooks');
   });
 
+  it('keeps the cluster whose rules are shown, and shows the first one for a name nobody has', async () => {
+    open('/rules');
+    const shown = () => screen.findByRole('combobox', { name: 'Cluster' });
+    fireEvent.change(await shown(), { target: { value: CLUSTERS[1].cluster_id } });
+    await at(`/rules?of=${CLUSTERS[1].cluster_id}`);
+    expect(await shown()).toHaveValue(CLUSTERS[1].cluster_id);
+    await waitFor(() => expect(questions(`clusters/${CLUSTERS[1].cluster_id}/policy`)).toHaveLength(1));
+    act(() => go('/rules?of=nobody'));
+    await waitFor(() => expect(questions(`clusters/${CLUSTERS[0].cluster_id}/policy`)).toHaveLength(2));
+    expect(await shown()).toHaveValue(CLUSTERS[0].cluster_id);
+    expect(questions('clusters/nobody/policy')).toHaveLength(0);
+    act(() => go(`/rules?of=${CLUSTERS[1].cluster_id}`));
+    fireEvent.click(await screen.findByRole('link', { name: 'Costs' }));
+    await at('/costs'); // it says nothing about another page
+  });
+
   it('keeps all details in the address, on the same page, and nothing else as their name', async () => {
     open('/nodes?page=2');
     await screen.findByText('node-50');
