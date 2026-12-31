@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import AuthModal from '../components/AuthModal';
-import OrgAdminPage from '../pages/OrgAdminPage';
+import PeoplePage from '../pages/PeoplePage';
 import { readEmailLink, useEmailLink } from '../hooks/useEmailLink';
 
 vi.mock('../api/client', () => ({ apiFetch: vi.fn() }));
@@ -238,7 +238,7 @@ describe('useEmailLink', () => {
   });
 });
 
-describe('Inviting somebody on the Organization page', () => {
+describe('Inviting somebody on the People page', () => {
   it.each([
     [{ emailed: true, email_problem: null }, /Invite emailed to ana@acme.test. You don't need to send them this token/],
     [{ emailed: false, email_problem: "The email couldn't be sent." }, /couldn't be sent. Send ana@acme.test this token yourself/],
@@ -247,7 +247,7 @@ describe('Inviting somebody on the Organization page', () => {
     apiFetch.mockImplementation((url, init) =>
       init?.method === 'POST' ? jsonRes({ invite_token: 'zq_inv_shown', email: 'ana@acme.test', ...delivery }) : jsonRes({}, 404)
     );
-    render(<OrgAdminPage user={{ id: 'u', role: 'admin', org_id: 'org-a', email: 'boss@acme.test' }} triggerToast={vi.fn()} />);
+    render(<PeoplePage user={{ id: 'u', role: 'admin', org_id: 'org-a', email: 'boss@acme.test' }} triggerToast={vi.fn()} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Create invite' }));
     expect(await screen.findByText(text)).toBeInTheDocument();
     expect(screen.getByText('zq_inv_shown')).toBeInTheDocument();

@@ -4,7 +4,7 @@ An organization's identity provider (Okta, Microsoft Entra ID, ...) creates, upd
 with a bearer token an admin of the organization made. A token reaches only its own organization's users.
 
 - `userName` is the account's email address, the one users sign in with. `emails` repeats it.
-- The rules of the Organization page hold here too: plan limits, the email domains single sign-on allows, no account
+- The rules of Settings, People hold here too: plan limits, the email domains single sign-on allows, no account
   taken from another organization, and always one active admin.
 - A new user gets the default role of the organization's single sign-on settings. Groups can give another one
   (app.services.scim_groups, app.services.group_roles).
@@ -566,7 +566,7 @@ def service_provider_config() -> dict[str, Any]:
             {
                 "type": "oauthbearertoken",
                 "name": "Bearer token",
-                "description": "A SCIM token made on ZELQORA's Organization page.",
+                "description": "A SCIM token made in ZELQORA's Settings, under Sign-in.",
                 "primary": True,
             }
         ],

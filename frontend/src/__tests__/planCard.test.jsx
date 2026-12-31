@@ -2,7 +2,8 @@ import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import PlanCard from '../components/PlanCard';
-import OrgAdminPage from '../pages/OrgAdminPage';
+import PeoplePage from '../pages/PeoplePage';
+import PlanPage from '../pages/PlanPage';
 
 vi.mock('../api/client', () => ({ apiFetch: vi.fn() }));
 
@@ -60,43 +61,35 @@ describe('PlanCard', () => {
   });
 });
 
-describe('the plan on the Org Admin page', () => {
+describe('the plan’s page, and a full plan', () => {
   const admin = { id: 'u-admin', email: 'admin@acme.io', role: 'admin', org_id: 'org-acme' };
   beforeEach(() => vi.clearAllMocks());
 
-  it('updates when an invite takes a place, and shows why a full plan refuses one', async () => {
-    let invites = 0;
+  it('says why a full plan refuses an invite', async () => {
     apiFetch.mockImplementation((url, opts) => {
-      if (url === '/api/v1/org/plan') return jsonRes(withUsage({ users: 2, open_invites: invites }));
-      if (url === '/api/v1/org/members') return jsonRes({ members: [] });
-      if (url === '/api/v1/org/invites' && opts?.method === 'POST') {
-        if (invites === 1) return jsonRes({ detail: 'The Free plan includes 3 users.' }, false);
-        invites = 1;
-        return jsonRes({ invite_token: 'zq_inv_x' });
-      }
-      if (url === '/api/v1/org/invites') return jsonRes({ invites: [] });
-      return jsonRes({});
+      if (opts?.method === 'POST') return jsonRes({ detail: 'The Free plan includes 3 users.' }, false);
+      return jsonRes(url === '/api/v1/org/members' ? { members: [] } : { invites: [] });
     });
     const triggerToast = vi.fn();
-    render(<OrgAdminPage user={admin} triggerToast={triggerToast} />);
-    await screen.findByText('2 of 3');
-    expect(screen.queryByText(/No places left/)).toBeNull();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Create invite' }));
-    await screen.findByText(/No places left for users/);
+    render(<PeoplePage user={admin} triggerToast={triggerToast} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Create invite' }));
     await waitFor(() => expect(triggerToast).toHaveBeenCalledWith('The Free plan includes 3 users.', 'error'));
   });
 
-  it('says so when the plan cannot be read, and works without it', async () => {
-    apiFetch.mockImplementation((url) => {
-      if (url === '/api/v1/org/plan') return Promise.reject(new Error('down'));
-      if (url === '/api/v1/org/members') return jsonRes({ members: [{ ...admin, full_name: 'Alice', is_active: true }] });
-      return jsonRes({});
-    });
-    render(<OrgAdminPage user={admin} triggerToast={vi.fn()} />);
-    expect(await screen.findByText('Alice (you)')).toBeTruthy();
+  it('counts the open invites', async () => {
+    apiFetch.mockImplementation(() => jsonRes(withUsage({ users: 2, open_invites: 1 })));
+    render(<PlanPage user={admin} />);
+    expect(await screen.findByText(/No places left for users/)).toBeTruthy();
+    expect(apiFetch.mock.calls.map(([url]) => url)).toEqual(['/api/v1/org/plan']);
+  });
+
+  it('says so when the plan cannot be read, and tries again', async () => {
+    apiFetch.mockImplementation(() => Promise.reject(new Error('down')));
+    render(<PlanPage user={admin} />);
+    expect(await screen.findByText(/Couldn.t load the plan: the server can.t be reached/)).toBeTruthy();
     expect(screen.queryByText(/^Plan:/)).toBeNull();
-    expect(screen.getByText(/Couldn.t load the plan: the server can.t be reached/)).toBeTruthy();
+    apiFetch.mockImplementation(() => jsonRes(FREE));
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('heading', { name: 'Plan: Free' })).toBeTruthy();
   });
 });

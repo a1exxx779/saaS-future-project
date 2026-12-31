@@ -360,6 +360,13 @@ li:has([data-row]:focus-visible) {
     justify-content: center;
     padding: 4px;
     font-size: var(--text-sm);
+    text-align: center;
+  }
+
+  /* With more than three, the last row keeps the columns of the others. */
+  .zq-page-tabs--many {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 

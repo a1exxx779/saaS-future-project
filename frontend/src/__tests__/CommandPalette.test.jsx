@@ -43,7 +43,7 @@ describe('CommandPalette', () => {
     expect(field()).toHaveFocus();
     expect(options().slice(0, 3)).toEqual(['broken', 'gone', 'slow']);
     expect(options()).not.toContain('fine');
-    expect(within(screen.getByRole('group', { name: 'Pages' })).getAllByRole('option')).toHaveLength(NAV_ITEMS.length);
+    expect(within(screen.getByRole('group', { name: 'Pages' })).getAllByRole('option')).toHaveLength(NAV_ITEMS.filter((item) => item.needs !== 'server').length);
   });
 
   it('never calls a cluster healthy that has not reported yet', () => {
@@ -71,7 +71,7 @@ describe('CommandPalette', () => {
   it('opens a page found by another word for it', () => {
     const { onOpenPage, onClose } = show();
     type('two-factor');
-    expect(selected()).toBe('Settings');
+    expect(selected()).toBe('Your account');
     press('Enter');
     expect(onOpenPage).toHaveBeenCalledWith('settings');
     expect(onClose).toHaveBeenCalledTimes(1);

@@ -24,7 +24,7 @@ export default function PlanCard({ plan }: { plan: OrgPlan }) {
     limits.users !== null && usage.users + usage.open_invites >= limits.users && 'users',
   ].filter(Boolean);
   return (
-    <PagePanel title={`Plan: ${plan.name || 'no limits'}`}>
+    <PagePanel title={`Plan: ${plan.name || 'no limits'}`} note="How many clusters, nodes and people your organization may have, and how many it has." who="Only the people who run ZELQORA can change this.">
       <div className="zq-plan-rows">
         <UsageRow label="Clusters" used={usage.clusters} limit={limits.clusters} note="Demo clusters don't count." />
         <UsageRow

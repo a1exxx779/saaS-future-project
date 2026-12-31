@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { apiClient, ApiError } from '../api/client';
 import { formatApiError } from './MfaEnrollment';
-import PagePanel from './PagePanel';
+import PagePanel, { WHO } from './PagePanel';
 
 export interface PasswordCardProps {
   onSessionRenewed?: (token: string) => void;
@@ -63,12 +63,12 @@ export default function PasswordCard({ onSessionRenewed, triggerToast }: Passwor
   );
 
   return (
-    <PagePanel title="Password" note="At least 12 characters. Changing it signs you out on every other device.">
+    <PagePanel title="Password" note="Changing it signs you out on every other device." who={WHO.you}>
       {open ? (
         <form onSubmit={submit}>
           <div className="zq-saml-form">
             {field('current', 'Current password', 'current-password')}
-            {field('next', 'New password', 'new-password', 12)}
+            {field('next', 'New password (at least 12 characters)', 'new-password', 12)}
             {field('again', 'New password again', 'new-password', 12)}
           </div>
           {error && <p className="zq-form-error" role="alert">{error}</p>}

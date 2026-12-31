@@ -155,7 +155,7 @@ test.describe('desktop', () => {
     for (const width of [1200, 1280, 1440, 1920]) {
       await page.setViewportSize({ width, height: 900 });
       await page.goto('/organization');
-      await expect(page.locator('.header-title')).toHaveText('Organization');
+      await expect(page.locator('.header-title')).toHaveText('People');
       const height = await page.locator('.app-header-container').evaluate((el) => el.getBoundingClientRect().height);
       expect(height, `header at ${width} px`).toBeLessThan(50);
       const [content, shown] = await page.locator('.sidebar-menu').evaluate((el) => [el.scrollHeight, el.clientHeight]);

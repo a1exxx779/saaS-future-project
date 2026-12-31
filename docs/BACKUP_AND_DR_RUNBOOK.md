@@ -109,7 +109,7 @@ docker run --rm -e DATABASE_URL -v "$PWD/deploy/backup:/opt/backup:ro" -v "$PWD/
 
 ## 3. One organization
 
-Organization administrators can export and restore their tenant's clusters, remediation policies, incidents, remediation actions, and learned incident memories via the API or on the **Organization** page (**Download all data** / **Import a file**).
+Organization administrators can export and restore their tenant's clusters, remediation policies, incidents, remediation actions, and learned incident memories via the API or under **Settings**, **Your data** (**Download all data** / **Import a file**).
 
 The export also holds incident timelines, members, invites, runbooks, alert destinations and the whole audit log. These are for keeping: an import doesn't bring them back. Secrets, the settings that contain them, and the metrics history are left out. An import is limited by `MAX_REQUEST_BODY_BYTES` (6 MiB); the page sends only the parts that are imported.
 
@@ -134,7 +134,7 @@ curl -fsS -X POST \
 
 ### 3.3 Delete an Organization
 
-An admin deletes the organization on the **Organization** page (`POST /api/v1/org/delete`) with its name, their password and, with two-step sign-in, a code. Accounts from single sign-on must have signed in within the last 10 minutes instead. Everything goes at once, in one transaction: clusters, incidents, settings, accounts and the audit log. One entry stays in the audit log of the server's own organization (`org-default`): `ORG_DELETED` with the deleted organization's id and the time.
+An admin deletes the organization under **Settings**, **Your data** (`POST /api/v1/org/delete`) with its name, their password and, with two-step sign-in, a code. Accounts from single sign-on must have signed in within the last 10 minutes instead. Everything goes at once, in one transaction: clusters, incidents, settings, accounts and the audit log. One entry stays in the audit log of the server's own organization (`org-default`): `ORG_DELETED` with the deleted organization's id and the time.
 
 - The server's own organizations (`org-default`, `org-unknown`, `org-unassigned`, and the one named in `OIDC_DEFAULT_ORG_ID`) can't be deleted. With `SIGNUP_INVITE_ONLY=true`, neither can the only one with active accounts: nobody could get in afterwards.
 - **Backups still hold the data** until they expire. After restoring one from before a deletion, delete the organization again: the `ORG_DELETED` entries made since that backup are lost with it, so compare with the server's log (`Organization … was deleted with all its data`).

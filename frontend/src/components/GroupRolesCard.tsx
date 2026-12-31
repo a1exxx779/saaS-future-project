@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { request } from '../api/request';
 import type { FleetCluster } from '../hooks/useClusters';
 import type { Answer } from '../hooks/useAnswer';
@@ -12,6 +13,7 @@ import type { SortValue } from '../utils/sortRows';
 import ConfirmButton from './ConfirmButton';
 import FleetTable from './FleetTable';
 import type { Column } from './FleetTable';
+import { WHO } from './PagePanel';
 
 export const GROUPS = '/api/v1/org/groups';
 const NONE: FleetCluster[] = [];
@@ -42,7 +44,7 @@ function Consequences({ plan, userId }: { plan: GroupRoleChange; userId?: string
           </ul>
         </>
       ) : plan.role && <p>Nobody’s role changes now. Whoever joins the group gets this one.</p>}
-      {plan.released > 0 && <p>{people(plan.released)} will keep the role they have. You change it by hand again, under Members.</p>}
+      {plan.released > 0 && <p>{people(plan.released)} will keep the role they have. You change it by hand again, under People.</p>}
       {!plan.role && plan.changed === 0 && plan.released === 0 && <p>Nobody’s role changes.</p>}
       {own && own.to !== 'admin' && <p className="zq-form-warning">You would no longer be an admin, and this page would close for you.</p>}
       {plan.role === 'admin' && <p className="zq-form-warning">Whoever manages this group in your identity provider then decides who is an admin here.</p>}
@@ -146,13 +148,13 @@ function RoleChoice({ group, userId, onSaved }: RoleChoiceProps) {
 export interface GroupRolesCardProps {
   userId?: string;
   groups: Answer<Partial<OrgGroups>>;
-  /** After roles of members changed. */
-  onRoles: () => void;
   triggerToast?: TriggerToast;
+  /** Beside the title. */
+  actions?: ReactNode;
 }
 
 /** The groups the identity provider sends, and what the members of each may do here. */
-export default function GroupRolesCard({ userId, groups, onRoles, triggerToast }: GroupRolesCardProps) {
+export default function GroupRolesCard({ userId, groups, triggerToast, actions }: GroupRolesCardProps) {
   const [removing, setRemoving] = useState('');
   const rows = groups.data ? groups.data.groups || [] : null;
   const { sort, onSort, page } = useLocalTable(rows, SORT_BY, { key: 'name', desc: false }, 20);
@@ -160,7 +162,6 @@ export default function GroupRolesCard({ userId, groups, onRoles, triggerToast }
   const saved = async (group: IdpGroup, done: GroupRoleChange) => {
     const said = done.role ? `${group.name} now gives the role ${ROLE_NAMES[done.role]}.` : `${group.name} no longer gives a role.`;
     triggerToast?.(done.changed ? `${said} ${people(done.changed)} got another role.` : said, 'success');
-    onRoles();
     await groups.reload();
   };
   const remove = async (group: IdpGroup) => {
@@ -191,8 +192,20 @@ export default function GroupRolesCard({ userId, groups, onRoles, triggerToast }
   return (
     <FleetTable
       title="Groups and roles" name="groups" clusters={NONE} list={{ ...page, error: groups.error, reload: groups.reload }} columns={columns} rowKey={(g) => g.id} sort={sort} onSort={onSort} expected={2}
-      note={`Groups your identity provider sends through SCIM. Give a group a role and its members have that role here, the highest one if they are in several. Somebody who leaves gets the role ${lowest}, or keeps a lower one. Everybody else’s role stays yours to choose, under Members.`}
+      note="Gives everybody in a group of your identity provider the role you choose for that group." who={WHO.admins}
       empty="No groups yet. They appear once your identity provider sends them: turn on group provisioning there (Okta calls it Push Groups)."
-    />
+      above={(
+        <details className="zq-inc-more">
+          <summary>How roles from groups work</summary>
+          <ul className="zq-roles">
+            <li>Somebody in several groups gets the highest of their roles.</li>
+            <li>Somebody who leaves gets the role {lowest}, or keeps a lower one.</li>
+            <li>Everybody else’s role stays yours to choose, under People.</li>
+          </ul>
+        </details>
+      )}
+    >
+      {actions}
+    </FleetTable>
   );
 }

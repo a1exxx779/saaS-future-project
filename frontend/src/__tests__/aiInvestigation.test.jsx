@@ -1,7 +1,7 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import SettingsPage from '../pages/SettingsPage';
+import AiPage from '../pages/AiPage';
 import { ClusterIssuesTab } from '../components/cluster-detail/ClusterIssuesTab';
 
 vi.mock('../api/client', async (importOriginal) => {
@@ -28,7 +28,7 @@ describe('Settings: look things up before diagnosing', () => {
       if (init.method === 'POST') saves.push(JSON.parse(init.body));
       return json(config);
     });
-    render(<SettingsPage triggerToast={vi.fn()} user={{ email: 'admin@acme.test', role: 'admin', org_id: 'org-acme' }} />);
+    render(<AiPage triggerToast={vi.fn()} user={{ email: 'admin@acme.test', role: 'admin', org_id: 'org-acme' }} />);
     expect(await screen.findByLabelText('AI provider')).toHaveValue('groq');
     return saves;
   };

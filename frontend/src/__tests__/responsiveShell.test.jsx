@@ -87,7 +87,7 @@ describe('page titles', () => {
       ['Automation', 'rules', 'runbooks'],
       ['Changes', 'gitops', 'audit'],
       ['Costs', 'costs', 'reports'],
-      ['Settings', 'settings', 'organization', 'alerts'],
+      ['Settings', 'settings', 'organization', 'sign-in', 'alerts', 'ai', 'plan', 'data', 'server'],
       ['Help', 'faq'],
     ]);
     expect(entryOf('nodes').title).toBe('Clusters');

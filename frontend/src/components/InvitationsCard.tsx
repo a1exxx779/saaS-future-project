@@ -17,6 +17,7 @@ import ConfirmButton from './ConfirmButton';
 import FleetTable from './FleetTable';
 import type { Column } from './FleetTable';
 import OneTimeSecret from './OneTimeSecret';
+import { WHO } from './PagePanel';
 import StateBadge from './StateBadge';
 
 export interface Invite {
@@ -35,8 +36,6 @@ interface NewInvite extends InviteDelivery {
 
 export interface InvitationsCardProps {
   invites: Answer<{ invites?: Invite[] }>;
-  /** After anything that takes or frees a place in the plan. */
-  onPlaces: () => void;
   emailRef: RefObject<HTMLInputElement>;
   triggerToast?: TriggerToast;
 }
@@ -46,7 +45,7 @@ const NONE: FleetCluster[] = [];
 const ANYBODY = 'Whoever has the token';
 
 /** Inviting people, and the invitations made so far. */
-export default function InvitationsCard({ invites, onPlaces, emailRef, triggerToast }: InvitationsCardProps) {
+export default function InvitationsCard({ invites, emailRef, triggerToast }: InvitationsCardProps) {
   const now = useNow();
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<Role>('operator');
@@ -71,7 +70,6 @@ export default function InvitationsCard({ invites, onPlaces, emailRef, triggerTo
       else if (answer.email_problem) triggerToast?.('Invite created, but it was not emailed.', 'warning');
       else triggerToast?.('Invite created. Copy its token now.', 'success');
       invites.reload();
-      onPlaces();
     } catch (err) {
       triggerToast?.(messageOf(err), 'error');
     } finally {
@@ -83,7 +81,6 @@ export default function InvitationsCard({ invites, onPlaces, emailRef, triggerTo
       await request(`${INVITES}/${encodeURIComponent(invite.id)}`, 'Could not withdraw the invite.', 'DELETE');
       triggerToast?.('Invite withdrawn.', 'success');
       invites.reload();
-      onPlaces();
     } catch (err) {
       triggerToast?.(messageOf(err), 'error');
     }
@@ -109,7 +106,7 @@ export default function InvitationsCard({ invites, onPlaces, emailRef, triggerTo
   return (
     <FleetTable expected={2}
       title="Invitations" name="invitations" clusters={NONE} list={{ ...page, error: invites.error, reload: invites.reload }} columns={columns} rowKey={(i) => i.id} sort={sort} onSort={onSort}
-      note="For people who should join this organization and see its clusters. An invite works once. With an address, only that address can use it."
+      note="Each invite lets one person join your organization, with the role you choose. With an address, only that address can use it." who={WHO.admins}
       empty="No invitations yet."
       above={(
         <>

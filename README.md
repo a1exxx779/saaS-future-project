@@ -132,7 +132,7 @@ The analysis of a failing pod continues the trace of the agent's report that ask
 
 #### Sign-in security
 - Passwords need at least 12 characters (72 bytes at most, bcrypt's limit). Common, repetitive and email-based passwords are rejected.
-- **Two-factor authentication (TOTP):** users turn it on under **Settings**. Admins can require it for the whole organization and reset a member's MFA on the **Organization** page. With the requirement on, members without MFA must enroll at their next sign-in, and older sessions can't be refreshed. SSO (OIDC) sign-ins rely on the identity provider's MFA.
+- **Two-factor authentication (TOTP):** users turn it on under **Settings > Your account**. Admins can require it for the whole organization under **Settings > Sign-in** and reset a member's MFA under **Settings > People**. With the requirement on, members without MFA must enroll at their next sign-in, and older sessions can't be refreshed. SSO (OIDC) sign-ins rely on the identity provider's MFA.
 - **Staying signed in:** the browser keeps a one-hour access token, and renews it with a refresh token (7 days, `REFRESH_TOKEN_EXPIRE_DAYS`) in a cookie that scripts can't read (`HttpOnly`, `SameSite=Strict`, sent only to the sign-in endpoints). Outside development the cookie is also `Secure`, so ZELQORA needs https: over plain http people are signed out after an hour, except on `localhost` (there too in Safari). Scripts that call the API and don't send `X-Zelqora-Session: cookie` get the refresh token in the JSON answer, and send it to `/api/v1/auth/refresh` in the body.
 - Request bodies are capped at `MAX_REQUEST_BODY_BYTES` (default 6 MiB) inside the backend, chunked uploads included, not only by nginx.
 - Each signed Slack webhook is accepted once. Set `REDIS_URL` so this holds across all workers.
@@ -160,17 +160,17 @@ The analysis of a failing pod continues the trace of the agent's report that ask
 - Nodes are never refused: a connected cluster can grow past the limit and keeps its monitoring and fixes. An organization that uses all its nodes can't connect another cluster. Nodes are counted as each cluster last reported them, so an agent that can't list nodes adds none.
 - `manage_plans list` shows under `OVER` which limits an organization is over. Nothing else happens, so follow up with them yourself.
 - Demo clusters don't count, unless an agent reports to one. Suspended users don't count. An open invite holds a place when another invite is created.
-- Admins see their plan and what they use of it on the **Organization** page, which also shows the organization ID; every member can read it at `GET /api/v1/org/plan`. The limits themselves are in `backend/app/services/plans.py`.
+- Admins see their plan and what they use of it under **Settings > Plan**; the organization ID is under **Settings > Your account**, and every member can read it at `GET /api/v1/org/plan`. The limits themselves are in `backend/app/services/plans.py`.
 
 #### Accounts and sign-up
 - People who sign up with a password confirm their email address first: ZELQORA emails a link that works once, for 24 hours, and the account is created when they open it and enter the password they chose. Until then nothing holds the address, so its owner can still sign up. The answer to a sign-up doesn't tell whether the address already has an account; its owner gets an email that says so.
-- Invites are emailed when the admin gives an address: opening that link and choosing a password is enough. The token shown on the **Organization** page works too, for an invite you'd rather pass on yourself, but its user confirms their address first. ZELQORA emails at most 50 invites a day for one organization, and 5 to one address.
+- Invites are emailed when the admin gives an address: opening that link and choosing a password is enough. The token shown under **Settings > People** works too, for an invite you'd rather pass on yourself, but its user confirms their address first. ZELQORA emails at most 50 invites a day for one organization, and 5 to one address.
 - `SIGNUP_INVITE_ONLY=true` lets nobody sign up without an invite, so nobody starts an organization of their own (default `false`; `true` on Render). Existing accounts, and an organization's own single sign-on and SCIM, are unaffected, and the operator can still create accounts on the command line. A sign-up without an invite that was waiting for its confirmation is refused too.
-- `OPERATOR_EMAILS` names who runs this server: the addresses of their accounts, separated by commas (default: nobody). While they are an admin of their own organization, they see **New customers** on the **Organization** page and can invite somebody there to start an organization: that person becomes the admin of a new, empty one on the sign-up plan, also with `SIGNUP_INVITE_ONLY=true`. Neither sees the other's clusters or members. The right comes only from this setting, so no admin can give it to anybody in the app. An identity provider can't either: these addresses can't use single sign-on, SCIM can't create an account with one, and its groups never change their role, so an operator signs in with a password. Their organization can't be deleted while they are in it.
+- `OPERATOR_EMAILS` names who runs this server: the addresses of their accounts, separated by commas (default: nobody). While they are an admin of their own organization, they see **New customers** under **Settings > This server** and can invite somebody there to start an organization: that person becomes the admin of a new, empty one on the sign-up plan, also with `SIGNUP_INVITE_ONLY=true`. Neither sees the other's clusters or members. The right comes only from this setting, so no admin can give it to anybody in the app. An identity provider can't either: these addresses can't use single sign-on, SCIM can't create an account with one, and its groups never change their role, so an operator signs in with a password. Their organization can't be deleted while they are in it.
 - **Forgot password?** on the sign-in screen emails a link that works once, for an hour, to choose a new password. That signs the account out everywhere, and a second factor is still needed to sign in. The answer doesn't tell whether the address has an account. An account that uses single sign-on gets no link while its organization's single sign-on is on, and a suspended one gets none; the email says so. At most 5 of these emails an hour go to one account.
 - Accounts that existed before, and people who join through OIDC, SAML or SCIM, have nothing to confirm.
 - This needs a mail server (`SMTP_HOST`, `SMTP_FROM` and the other settings under [Outbound alerts](#outbound-alerts)) and the service's public address (`SAML_SP_BASE_URL`), which the links open. Without a mail server, development creates accounts at once, and every other environment refuses to sign anybody up.
-- A signed-in user changes their password on the **Settings** page, with the current one. This device stays signed in, every other one is signed out, and the user gets an email about it when a mail server is set. Five wrong passwords in five minutes lock it, and sign-in from that address, for a minute.
+- A signed-in user changes their password under **Settings > Your account**, with the current one. This device stays signed in, every other one is signed out, and the user gets an email about it when a mail server is set. Five wrong passwords in five minutes lock it, and sign-in from that address, for a minute.
 - The operator can create accounts and set passwords without email, on the command line. It asks for the password (or reads it with `--password-stdin`):
   ```bash
   docker compose exec backend python -m app.manage_users create you@example.com                                  # admin of a new organization
@@ -188,7 +188,7 @@ The analysis of a failing pod continues the trace of the agent's report that ask
 - The same alert (org, cluster, pod, issue) is sent at most once every 5 minutes.
 
 #### AI investigation (off by default)
-With an organization's own AI model connected (**Settings > Your own AI**), the AI explains a failure from the failing pod's own report. Turn on **Look things up before diagnosing** to let it look for the cause elsewhere first, for example the crashed database behind a refused connection.
+With an organization's own AI model connected (**Settings > AI and data sources**), the AI explains a failure from the failing pod's own report. Turn on **Look things up before diagnosing** to let it look for the cause elsewhere first, for example the crashed database behind a refused connection.
 
 - It can look at recent changes, other failing pods, the state of a workload, past incidents and fixes, and nodes, plus logs and memory/CPU trends when Loki or Prometheus is connected. Everything is read-only and limited to the failing pod's cluster. No agent update is needed.
 - Each diagnosis makes at most 5 lookups, and each batch of failing pods gets at most 3 investigations (one per workload); the rest are diagnosed the usual way.
@@ -220,17 +220,17 @@ With an organization's own AI model connected (**Settings > Your own AI**), the 
 #### Problems of the server itself
 Every five minutes ZELQORA checks itself: the database, Redis, its background jobs, the worker, its own errors, and the age of the last backup (with docker compose). It emails the people in `OPERATOR_EMAILS` when a problem is there at two checks in a row, again every day while it lasts, and once when it is over. This needs a mail server (`SMTP_HOST`, `SMTP_FROM`). Without one, the log has a line `SERVER_PROBLEM …`.
 
-- **Try it:** on the **Organization** page, **Problems of this server**, **Send a test email**.
+- **Try it:** under **Settings > This server**, **Problems of this server**, **Send a test email**.
 - **A server that is down can't email you.** Let an uptime checker outside open `https://<your address>/readyz` every few minutes. It answers 200 while the API and its database work.
 
 #### Replacing the encryption key
 `ZELQORA_ENC_KEY` encrypts what ZELQORA stores for you: AI keys, alert addresses, access tokens, single sign-on and two-step sign-in secrets. To replace it without entering them again:
 1. Set `ZELQORA_ENC_KEY_PREVIOUS` to the key you use now, and `ZELQORA_ENC_KEY` to a new one (`openssl rand -hex 32`). Change both together, for the API and the worker, and restart. ZELQORA then reads secrets with either key and writes them with the new one.
 2. Wait. Five minutes after the start, the worker encrypts the stored secrets with the new key.
-3. The **Organization** page tells you when no stored secret needs the previous key (for the people in `OPERATOR_EMAILS`; the worker also logs it). Then remove `ZELQORA_ENC_KEY_PREVIOUS` and restart.
+3. **Settings > This server** tells you when no stored secret needs the previous key (for the people in `OPERATOR_EMAILS`; the worker also logs it). Then remove `ZELQORA_ENC_KEY_PREVIOUS` and restart.
 
 - Replace one key at a time: finish one replacement before you start the next.
-- **Changed the key without step 1?** Nothing is lost while you have the old key: set it as `ZELQORA_ENC_KEY_PREVIOUS`. Secrets no key can read are left as they are, and the Organization page counts them.
+- **Changed the key without step 1?** Nothing is lost while you have the old key: set it as `ZELQORA_ENC_KEY_PREVIOUS`. Secrets no key can read are left as they are, and **Settings > This server** counts them.
 - **Backups** made before the replacement need the old key: keep it as long as you keep them. After restoring one, set it as `ZELQORA_ENC_KEY_PREVIOUS` again.
 - Without an `AUDIT_ANCHOR_KEY`, audit anchors are signed with a key made from `ZELQORA_ENC_KEY`: those from before the replacement can't be checked once `ZELQORA_ENC_KEY_PREVIOUS` is removed.
 - If the old key may be known to somebody else, a new key protects what is stored from now on, not copies of the database they already have. Replace the secrets themselves too.

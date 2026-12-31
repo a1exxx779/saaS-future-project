@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import process from 'node:process';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
-import SettingsPage from '../pages/SettingsPage';
+import AiPage from '../pages/AiPage';
 import AiChatWindow from '../components/AiChatWindow';
 import { AI_PROVIDERS, formatAiProviderLabel, getAiProvider } from '../utils/aiProviders';
 
@@ -46,7 +46,7 @@ function server({ aiConfig = SAVED_GROQ, save = null } = {}) {
 
 async function renderSettings() {
   const triggerToast = vi.fn();
-  render(<SettingsPage triggerToast={triggerToast} user={{ email: 'admin@acme.test', role: 'admin', org_id: 'org-acme' }} />);
+  render(<AiPage triggerToast={triggerToast} user={{ email: 'admin@acme.test', role: 'admin', org_id: 'org-acme' }} />);
   expect(await screen.findByLabelText('AI provider')).toHaveValue('groq');
   return triggerToast;
 }
@@ -140,7 +140,7 @@ describe('Settings: your own AI', () => {
   it('shows no form when the saved settings cannot be loaded, so defaults are not saved over them', async () => {
     let up = false;
     apiFetch.mockImplementation((url) => (url === '/api/v1/settings/ai-config' && !up ? json({ detail: 'busy' }, 503) : json(SAVED_GROQ)));
-    render(<SettingsPage user={{ email: 'admin@acme.test', role: 'admin' }} triggerToast={vi.fn()} />);
+    render(<AiPage user={{ email: 'admin@acme.test', role: 'admin' }} triggerToast={vi.fn()} />);
     const problem = await screen.findByText('Couldn\'t load the AI settings: busy');
     expect(screen.queryByRole('button', { name: 'Save AI settings' })).toBeNull();
     up = true;
@@ -162,13 +162,12 @@ describe('Settings: your own AI', () => {
     expect(screen.getByLabelText('Model')).toHaveValue('my/own-model');
   });
 
-  it('is not offered to, or asked for, somebody who is no admin', async () => {
+  it('is not offered to, or asked for, somebody who is no admin', () => {
     server();
-    render(<SettingsPage user={{ email: 'op@acme.test', role: 'operator' }} triggerToast={vi.fn()} />);
-    expect(screen.getByText(/Only an organization admin can see and change these settings/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Delete now/ })).toBeNull();
-    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith('/api/v1/auth/mfa/status'));
-    expect(apiFetch.mock.calls.filter(([url]) => String(url).startsWith('/api/v1/settings/'))).toEqual([]);
+    render(<AiPage user={{ email: 'op@acme.test', role: 'operator' }} triggerToast={vi.fn()} />);
+    expect(screen.getByText(/Only an admin of your organization can see and change this/)).toBeInTheDocument();
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(apiFetch).not.toHaveBeenCalled();
   });
 
   it('says why the server refused the settings', async () => {

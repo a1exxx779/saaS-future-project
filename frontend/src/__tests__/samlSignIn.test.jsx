@@ -196,7 +196,8 @@ describe('the SAML settings card', () => {
     apiFetch.mockImplementation((url, opts) => (opts?.method === 'PUT' ? jsonRes(saved) : jsonRes(CONFIG)));
     const notify = vi.fn();
     render(<SamlSettingsCard orgId="org-acme" notify={notify} />);
-    expect(await screen.findByText(CONFIG.entity_id)).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: 'Set up SAML' }));
+    expect(screen.getByText(CONFIG.entity_id)).toBeTruthy();
     expect(screen.getByText(CONFIG.acs_url)).toBeTruthy();
 
     fireEvent.click(screen.getByLabelText('Let members sign in with SAML'));
@@ -228,7 +229,8 @@ describe('the SAML settings card', () => {
     );
     const notify = vi.fn();
     render(<SamlSettingsCard orgId="org-acme" notify={notify} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Save SAML settings' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Set up SAML' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save SAML settings' }));
     await waitFor(() => expect(notify).toHaveBeenCalledWith('A certificate could not be read.', 'error'));
   });
 
@@ -237,7 +239,8 @@ describe('the SAML settings card', () => {
       jsonRes({ ...CONFIG, entity_id: null, acs_url: null, sp_problem: 'The operator must set SAML_SP_BASE_URL.' })
     );
     render(<SamlSettingsCard orgId="org-acme" notify={vi.fn()} />);
-    expect(await screen.findByText('The operator must set SAML_SP_BASE_URL.')).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: 'Set up SAML' }));
+    expect(screen.getByText('The operator must set SAML_SP_BASE_URL.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Download metadata/ })).toBeNull();
   });
 });

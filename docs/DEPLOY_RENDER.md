@@ -41,7 +41,7 @@ Render keeps both when it deploys again. Deleting the service deletes them.
 
 1. On the service's **Environment** page, copy the value of `ZELQORA_ENC_KEY`. Add `ZELQORA_ENC_KEY_PREVIOUS` with that value.
 2. Give `ZELQORA_ENC_KEY` a new value: at least 32 random characters, for example from a password manager. Keep a copy of both keys there until the end. Save both changes together with **Save and deploy**.
-3. Open the **Organization** page after about ten minutes. **Encryption key** says whether the previous key can go (you see it if your address is in `OPERATOR_EMAILS`).
+3. Open **Settings**, **This server** after about ten minutes. **Encryption key** says whether the previous key can go (you see it if your address is in `OPERATOR_EMAILS`).
 4. When it can, delete `ZELQORA_ENC_KEY_PREVIOUS` on the **Environment** page, and choose **Save and deploy** again.
 
 More about it is in the README, under [Replacing the encryption key](../README.md#replacing-the-encryption-key).
@@ -54,12 +54,12 @@ Choose a mail provider that accepts port 2525, and add these on the service's **
 
 ## Who can join
 
-Only people you invite: `render.yaml` sets `SIGNUP_INVITE_ONLY` to `true`, because anybody can find the address. Set up [email](#email) first, then create an invite on the **Organization** page with the person's address. They open the link they get and choose a password. Your organization is on the Free plan, which has room for 3 users.
+Only people you invite: `render.yaml` sets `SIGNUP_INVITE_ONLY` to `true`, because anybody can find the address. Set up [email](#email) first, then create an invite under **Settings**, **People** with the person's address. They open the link they get and choose a password. Your organization is on the Free plan, which has room for 3 users.
 
 That adds the person to **your** organization, where they see your clusters. For a new customer, who should get an organization of their own:
 
 1. Add `OPERATOR_EMAILS` on the service's **Environment** page, with the address you sign in with, and save. Render deploys again.
-2. Open the **Organization** page. **New customers** is now there: enter the person's address and a name for their organization.
+2. Open **Settings**, **This server**, which is now there. Under **New customers**, enter the person's address and a name for their organization.
 3. They open the link they get and choose a password. They are the admin of a new, empty organization on the Free plan. Neither of you sees the other's clusters or members.
 
 Somebody who already has an account in your organization has to be removed from it first: an account belongs to one organization.

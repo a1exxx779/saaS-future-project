@@ -68,7 +68,7 @@ const measured = (value: number | null | undefined, unit: string): string => (is
 
 function PodMetrics({ data }: { data: PodObservabilityContext }) {
   if (!data.enabled) {
-    return <p>Prometheus and Loki are off for this organization. An admin can turn them on in <strong>Settings</strong>.</p>;
+    return <p>Prometheus and Loki are off for this organization. An admin can turn them on under <strong>Settings</strong>, <strong>AI and data sources</strong>.</p>;
   }
   const { prometheus, loki } = data;
   return (

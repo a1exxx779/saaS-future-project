@@ -20,5 +20,10 @@ export const VALID_TABS: ReadonlySet<string> = new Set<TabId>([
   'faq',
   'audit',
   'organization',
+  'sign-in',
+  'ai',
+  'plan',
+  'data',
+  'server',
   'settings',
 ]);

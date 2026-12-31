@@ -27,7 +27,7 @@ export default function RemoveClustersCard({ clusterCount, onRemoveAll }: Remove
   }, [clusterCount]);
   return (
     <PagePanel
-      title="Remove all clusters"
+      title="Remove all clusters" who="Only admins can do this."
       note="Deletes every cluster from ZELQORA with its incidents, fixes, rules for fixes and history, for good. The audit log stays. Nothing changes inside your clusters: an agent keeps running until you uninstall it. To remove only one, open it on the Clusters page."
     >
       {!loaded && clusterCount === 0 ? <ClustersNotice /> : (

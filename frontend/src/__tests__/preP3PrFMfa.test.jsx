@@ -3,7 +3,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import AuthModal from '../components/AuthModal';
 import MfaEnrollment from '../components/MfaEnrollment';
-import OrgAdminPage from '../pages/OrgAdminPage';
+import PeoplePage from '../pages/PeoplePage';
+import SignInPage from '../pages/SignInPage';
 
 vi.mock('../api/client', () => ({
   apiFetch: vi.fn(),
@@ -102,13 +103,12 @@ describe('PR F: MFA sign-in, enrollment and org controls', () => {
       return jsonRes({}, false);
     });
 
-    render(
-      <OrgAdminPage user={{ id: 'u-admin', email: 'admin@acme.io', role: 'admin', org_id: 'org-acme' }} triggerToast={vi.fn()} />
-    );
+    const user = { id: 'u-admin', email: 'admin@acme.io', role: 'admin', org_id: 'org-acme' };
+    render(<><SignInPage user={user} triggerToast={vi.fn()} /><PeoplePage user={user} triggerToast={vi.fn()} /></>);
 
-    expect(await screen.findByText('Two-factor authentication is required for everybody')).toBeTruthy();
+    expect(await screen.findByText('Required for everybody')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Make it optional' })).toBeTruthy();
     // Reset is offered for other members, not for yourself.
-    expect(screen.getAllByRole('button', { name: /^Reset / })).toHaveLength(1);
+    expect(await screen.findAllByRole('button', { name: /^Reset / })).toHaveLength(1);
   });
 });

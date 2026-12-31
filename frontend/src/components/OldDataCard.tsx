@@ -29,6 +29,7 @@ export default function OldDataCard({ canDelete, triggerToast }: { canDelete: bo
   return (
     <PagePanel
       title="Old data"
+      who={canDelete ? 'It runs by itself. Only admins can start it now.' : 'It runs by itself.'}
       note={`Every few hours, ZELQORA deletes CPU and memory history older than ${METRICS_DAYS} days, and resolved incidents, entries in incident timelines and finished fixes older than ${INCIDENT_DAYS} days. Open incidents, your settings and the audit log stay.`}
     >
       {canDelete && (

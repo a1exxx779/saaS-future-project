@@ -72,7 +72,7 @@ async function expectNoViolations(page, include) {
 }
 
 const ROUTES = ['/', '/showcase', '/clusters', '/gitops', '/costs', '/reports', '/incidents', '/pods', '/nodes', '/namespaces',
-  '/resources', '/alerts', '/faq', '/audit', '/organization', '/approvals', '/rules', '/runbooks', '/settings'];
+  '/resources', '/alerts', '/faq', '/audit', '/organization', '/sign-in', '/ai', '/plan', '/data', '/server', '/approvals', '/rules', '/runbooks', '/settings'];
 
 test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
   for (const route of ROUTES) {
@@ -168,7 +168,7 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
     await check();
   });
 
-  test('the cards of Organization, Settings and FAQ fit a 320 px phone with long names', async ({ page }) => {
+  test('the pages of Settings and Help fit a 320 px phone with long names', async ({ page }) => {
     const long = 'production-eu-central-1-'.repeat(4);
     const email = `${'firstname-lastname-'.repeat(3)}@platform.example-company.com`;
     const issuer = `https://login.example.com/${long}/v2.0`;
@@ -176,7 +176,12 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
       '**/api/v1/org/members': { members: [{ id: 'm-e2e', email, full_name: long, role: 'operator', is_active: true, mfa_enabled: true }] },
       '**/api/v1/org/sso/oidc': { enabled: true, provider_name: long, issuer_url: issuer, client_id: long, masked_client_secret: 'abcd...wxyz', allowed_domains: ['example-company.com'], default_role: 'viewer', auto_provision: true },
       '**/api/v1/org/sso/oidc/verify': { valid: true, issuer, jwks_uri: `${issuer}/keys` },
-      '**/api/v1/settings/ai-config': { enabled: false, auto_heal: true, provider: 'openai_compatible', base_url: issuer, masked_api_key: 'sk-a...wxyz', model_name: long },
+      '**/api/v1/org/sso/saml': {
+        enabled: true, provider_name: long, idp_entity_id: issuer, idp_sso_url: issuer, idp_certificates: '', entity_id: `${issuer}/saml`, acs_url: `${issuer}/acs`, sp_problem: null, allowed_domains: [], default_role: 'viewer', auto_provision: true,
+        certificates: [{ subject: `CN=${long}`, sha256_fingerprint: 'AB:'.repeat(32), not_valid_after: '2026-12-01T00:00:00Z', expired: true }],
+      },
+      '**/api/v1/org/scim': { base_url: `${issuer}/scim`, problem: null, sso_enabled: true, jit_enabled: true, default_role: 'viewer', max_tokens: 2, tokens: [{ id: 't-e2e', hint: 'wxyz', created_by: email, creator_is_admin: false, created_at: '2026-12-01T00:00:00Z', last_used_at: null }] },
+      '**/api/v1/settings/ai-config': { enabled: true, auto_heal: true, provider: 'openai_compatible', base_url: issuer, masked_api_key: 'sk-a...wxyz', model_name: long },
       '**/api/v1/settings/observability-context': { prometheus_enabled: true, prometheus_url: issuer, masked_prometheus_token: 'abcd...wxyz', loki_enabled: true, loki_url: issuer, query_window_minutes: 15, max_log_lines: 30 },
       '**/api/v1/settings/observability-context/verify': { prometheus: { reachable: true, message: 'ok' }, loki: { reachable: false, message: `No answer from ${issuer}` } },
     };
@@ -204,22 +209,34 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
     };
 
     await page.goto('/organization');
-    await expect(page.getByRole('button', { name: 'Send a test email' })).toBeVisible();
     await page.getByRole('button', { name: `Remove ${long}` }).click();
     await expect(page.getByRole('button', { name: 'Keep' })).toBeFocused();
     await page.getByRole('button', { name: 'Create invite' }).click();
     await expect(page.getByTestId('invite-token')).toBeVisible();
+    await expect(page.getByText('Expired')).toBeVisible();
+    await check();
+
+    await page.goto('/server');
+    await expect(page.getByRole('button', { name: 'Send a test email' })).toBeVisible();
     await page.getByLabel('Their email address').fill('ana@customer.example');
     await page.getByLabel('Name of their organization').fill('Customer Ltd');
     await page.getByRole('button', { name: 'Invite customer' }).click();
     await expect(page.getByTestId('customer-invite-token')).toBeVisible();
-    await expect(page.getByText('Expired')).toBeVisible();
+    await check();
+
+    await page.goto('/sign-in');
+    await expect(page.getByText(/^Its signing certificate expired/)).toBeVisible();
+    await check(); // as it opens: on, and what is wrong
+    for (const name of ['OIDC', 'SAML', 'SCIM']) await page.getByRole('button', { name: `Change the ${name} settings` }).click();
     await page.getByRole('button', { name: 'Test the provider' }).click();
     await expect(page.getByText(/^The provider answers/)).toBeVisible();
     await check();
 
     await page.goto('/settings');
     await page.getByRole('button', { name: 'Change password' }).click();
+    await check();
+
+    await page.goto('/ai');
     await page.getByRole('button', { name: 'Test the connection' }).click();
     await expect(page.getByText('Prometheus answers.')).toBeVisible();
     await expect(page.getByText(/^Loki doesn/)).toBeVisible();
@@ -285,7 +302,7 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
 
     await page.keyboard.press('Control+k');
     await page.keyboard.type('invite');
-    await expect(results.getByRole('option', { selected: true })).toContainText('Organization');
+    await expect(results.getByRole('option', { selected: true })).toContainText('People');
     await expectNoViolations(page, '[role="dialog"]');
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/\/organization$/);

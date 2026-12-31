@@ -15,6 +15,7 @@ import type { AlertDestination } from './DestinationForm';
 import FleetTable from './FleetTable';
 import type { Column } from './FleetTable';
 import OneTimeSecret from './OneTimeSecret';
+import { WHO } from './PagePanel';
 import StateBadge from './StateBadge';
 
 export interface AlertDestinationsCardProps {
@@ -145,7 +146,7 @@ export default function AlertDestinationsCard({ clusters = NO_CLUSTERS, user = n
   return (
     <FleetTable expected={2}
       title="Alert destinations" name="alert destinations" clusters={NO_CLUSTERS} list={{ ...page, error, reload: load }} columns={columns} rowKey={(d) => d.id} sort={sort} onSort={onSort}
-      note={`Where incidents and agents that stop reporting are announced. Addresses are stored encrypted and never shown again.${canEdit ? '' : ' Only an organization admin can add, change or delete them.'}`}
+      note="Sends incidents, and agents that stop reporting, to email, Slack, Teams or another channel. Addresses are stored encrypted and never shown again." who={WHO.admins}
       empty="No alert destinations yet. Alerts are only shown in the app until one is added."
       above={(
         <>

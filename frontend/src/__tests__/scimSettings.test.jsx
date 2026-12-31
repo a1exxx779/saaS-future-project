@@ -36,7 +36,8 @@ describe('the SCIM card', () => {
     serve();
     const notify = vi.fn();
     render(<ScimSettingsCard notify={notify} />);
-    expect(await screen.findByText(SETTINGS.base_url)).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: 'Set up SCIM' }));
+    expect(screen.getByText(SETTINGS.base_url)).toBeTruthy();
     expect(screen.getByText('No SCIM tokens yet.')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Create a SCIM token' }));
@@ -56,7 +57,9 @@ describe('the SCIM card', () => {
   it('warns when nobody could sign in, and allows no third token', async () => {
     serve({ sso_enabled: false, tokens: [TOKEN, { ...TOKEN, id: 'scim-2', hint: 'abcd' }] });
     render(<ScimSettingsCard notify={vi.fn()} />);
-    expect(await screen.findByText(/provisioned users have no password/)).toBeTruthy();
+    expect(await screen.findByText(/the users it adds have no password/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Change the SCIM settings' }));
+    expect(screen.getAllByText(/the users it adds have no password/)).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'Create a SCIM token' }).disabled).toBe(true);
   });
 
@@ -64,15 +67,16 @@ describe('the SCIM card', () => {
     serve({ jit_enabled: true, tokens: [TOKEN, { ...TOKEN, id: 'scim-2', hint: 'abcd', creator_is_admin: false }] });
     render(<ScimSettingsCard notify={vi.fn()} />);
     expect(await screen.findByText(/turn off “Create an account at somebody’s first sign-in”/)).toBeTruthy();
-    const warned = screen.getAllByText(/Its creator is no longer an admin here/);
+    const warned = screen.getAllByText(/is no longer an admin here/);
     expect(warned).toHaveLength(1);
-    expect(warned[0].closest('li').textContent).toContain('Token ending in abcd');
+    expect(warned[0].textContent).toContain('the token ending in abcd');
   });
 
   it('says what the operator has to set, and why a request failed', async () => {
     serve({ base_url: null, problem: 'The operator must set SAML_SP_BASE_URL first.' });
     const { unmount } = render(<ScimSettingsCard notify={vi.fn()} />);
-    expect(await screen.findByText('The operator must set SAML_SP_BASE_URL first.')).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: 'Set up SCIM' }));
+    expect(screen.getByText('The operator must set SAML_SP_BASE_URL first.')).toBeTruthy();
     unmount();
     apiFetch.mockImplementation(() => jsonRes({ detail: 'Only organization admins.' }, false, 403));
     render(<ScimSettingsCard notify={vi.fn()} />);

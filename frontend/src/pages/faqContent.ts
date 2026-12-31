@@ -237,7 +237,7 @@ export const FAQ_DATA: FaqEntry[] = [
       '**Never stored readable:** your password and your agents’ tokens. Only hashes of them are kept.',
       '**In your browser:** what keeps you signed in, for a week after your last visit, is in a cookie that scripts on the page can’t read. Signing out ends it on the server too.',
       '**Deleted by itself:** CPU and memory history after 7 days; resolved incidents, entries in incident timelines and finished fixes after 30 days. Open incidents, your settings and the audit log stay.',
-      '**Yours to take or delete:** on the **Organization** page an admin can download all data as one file, and delete the organization with everything in it.',
+      '**Yours to take or delete:** under **Settings**, **Your data**, an admin can download all data as one file, and delete the organization with everything in it.',
     ],
   },
   {
@@ -291,7 +291,7 @@ export const FAQ_DATA: FaqEntry[] = [
     category: 'accounts',
     question: 'How do I add my team, and what may each person do?',
     tags: ['invite', 'users', 'roles', 'viewer', 'operator', 'admin', 'members', 'rbac', 'team'],
-    answer: 'An admin invites people on the **Organization** page, by email or with an invite token to pass on. Each person has one of three roles:',
+    answer: 'An admin invites people under **Settings**, **People**, by email or with an invite token to pass on. Each person has one of three roles:',
     bulletPoints: [
       '**Viewer:** sees everything in the organization except the admin settings, and changes nothing.',
       '**Operator:** also connects clusters, runs and approves fixes, and runs runbooks.',
@@ -305,8 +305,8 @@ export const FAQ_DATA: FaqEntry[] = [
     tags: ['mfa', '2fa', 'totp', 'sso', 'saml', 'oidc', 'scim', 'okta', 'entra', 'login', 'provisioning', 'groups', 'roles'],
     answer: 'Yes, both:',
     bulletPoints: [
-      '**Two-factor:** turn it on under **Settings** with an authenticator app. Admins can require it for everybody who signs in with a password.',
-      '**Single sign-on:** admins connect an OpenID Connect or SAML 2.0 identity provider on the **Organization** page.',
+      '**Two-factor:** turn it on under **Settings**, **Your account**, with an authenticator app. Admins can require it for everybody who signs in with a password, under **Sign-in**.',
+      '**Single sign-on:** admins connect an OpenID Connect or SAML 2.0 identity provider under **Settings**, **Sign-in**.',
       '**Automatic accounts (SCIM 2.0):** your identity provider can create, update and suspend users, and send its groups. An admin chooses in ZELQORA which role each group gives, and members get it when they join and lose it when they leave.',
     ],
   },
@@ -316,7 +316,7 @@ export const FAQ_DATA: FaqEntry[] = [
     question: 'How do I change or reset my password?',
     tags: ['forgot', 'password', 'reset', 'email', 'change', 'lockout', 'locked'],
     answer:
-      'To change it, open **Settings**. If you forgot it, use **Forgot password?** when you sign in: you get an email with a link that works once, for an hour. Either way, your other devices are signed out. Passwords need at least 12 characters.',
+      'To change it, open **Settings**, **Your account**. If you forgot it, use **Forgot password?** when you sign in: you get an email with a link that works once, for an hour. Either way, your other devices are signed out. Passwords need at least 12 characters.',
     tip: 'No email? Your ZELQORA server may have no mail service set up, or your account may use single sign-on. Ask your admin.',
   },
   {
@@ -324,7 +324,7 @@ export const FAQ_DATA: FaqEntry[] = [
     category: 'accounts',
     question: 'What are the limits of each plan?',
     tags: ['plan', 'free', 'pro', 'enterprise', 'limits', 'nodes', 'clusters', 'users', 'price', 'billing'],
-    answer: 'Admins see their plan and how much of it is used on the **Organization** page.',
+    answer: 'Admins see their plan and how much of it is used under **Settings**, **Plan**.',
     bulletPoints: [
       '**Free:** 1 cluster, 10 nodes, 3 users.',
       '**Pro:** 10 clusters, 50 nodes, 25 users.',
@@ -368,7 +368,7 @@ export const FAQ_DATA: FaqEntry[] = [
       '**Before you approve:** the **Approvals** page links to the incident and shows what would change, what your users would notice, how it can be undone, and the result of a dry run that Kubernetes checks without changing anything.',
       '**If you reject a fix:** nothing changes, and ZELQORA doesn’t propose it again while the incident is open. For an app, that lasts at least 24 hours, or until it runs a new version. An operator can still start it.',
     ],
-    tip: 'ZELQORA proposes fixes by itself only when your organization has its own AI connected and Prepare fixes automatically is on (Settings). The rules also limit which fixes and namespaces are allowed, and how many run in an hour (6 by default). A fix nobody approves within 24 hours expires, and so does one whose error went away or whose workload was updated meanwhile.',
+    tip: 'ZELQORA proposes fixes by itself only when your organization has its own AI connected and Prepare fixes automatically is on (Settings, AI and data sources). The rules also limit which fixes and namespaces are allowed, and how many run in an hour (6 by default). A fix nobody approves within 24 hours expires, and so does one whose error went away or whose workload was updated meanwhile.',
   },
   {
     id: 'self-healing-cluster-safety',
@@ -516,7 +516,7 @@ export const FAQ_DATA: FaqEntry[] = [
     tags: ['link', 'share', 'address', 'url', 'filter', 'bookmark', 'reload', 'back'],
     answer:
       'Yes, copy the address from the browser. It says which page, search, filter, sorting and page number you see, and which cluster is open at which tab. A reload keeps them too, and Back closes an open cluster.\n\nThe link gives nobody access: your colleague signs in first, and sees it only as a member of your organization.',
-    tip: 'The sorting of the short tables on the Alerts and Organization pages isn’t in the address.',
+    tip: 'The sorting of the short tables on the pages of Settings isn’t in the address.',
   },
 
   // COSTS & REPORTS
@@ -550,7 +550,7 @@ export const FAQ_DATA: FaqEntry[] = [
     question: 'Which AI models does ZELQORA use?',
     tags: ['claude', 'anthropic', 'openai', 'azure', 'groq', 'ollama', 'llm', 'copilot', 'models', 'api key'],
     answer:
-      'The one your organization chooses, with your own API key (**Settings > Your own AI**): **Claude** (Anthropic), **OpenAI**, **Azure OpenAI**, **Groq**, your own **Ollama** server, or any OpenAI-compatible service such as Mistral, DeepSeek or OpenRouter. The provider bills your key for the usage. Without a key, or when the provider fails, ZELQORA answers with its built-in rules, which need no external service.',
+      'The one your organization chooses, with your own API key (**Settings**, **AI and data sources**): **Claude** (Anthropic), **OpenAI**, **Azure OpenAI**, **Groq**, your own **Ollama** server, or any OpenAI-compatible service such as Mistral, DeepSeek or OpenRouter. The provider bills your key for the usage. Without a key, or when the provider fails, ZELQORA answers with its built-in rules, which need no external service.',
     tip: 'The ZELQORA server calls the model, so an Ollama server needs a public https address, unless whoever runs your ZELQORA server allows a local one.',
   },
   {
@@ -561,7 +561,7 @@ export const FAQ_DATA: FaqEntry[] = [
     answer: 'It explains. It never chooses or runs a fix:',
     bulletPoints: [
       '**Diagnosis:** it names the likely cause of a failure. The fix comes from ZELQORA’s own rules and follows your approval rules.',
-      '**Look things up before diagnosing** (off by default, in **Settings**): it may first look at recent changes, other pods, nodes, past incidents, and your logs and metrics when Loki or Prometheus is connected. These lookups are read-only, limited to that cluster, at most 5 per diagnosis, and listed on the issue.',
+      '**Look things up before diagnosing** (off by default, in the same place): it may first look at recent changes, other pods, nodes, past incidents, and your logs and metrics when Loki or Prometheus is connected. These lookups are read-only, limited to that cluster, at most 5 per diagnosis, and listed on the issue.',
       '**Copilot:** it answers questions about your clusters, and on an incident’s page about that incident. AI answers can be wrong, so check a command before you run it.',
     ],
   },

@@ -9,7 +9,7 @@ const json = (body, status = 200) =>
 function fill(current, next, again = next) {
   fireEvent.click(screen.getByRole('button', { name: 'Change password' }));
   fireEvent.change(screen.getByLabelText('Current password'), { target: { value: current } });
-  fireEvent.change(screen.getByLabelText('New password'), { target: { value: next } });
+  fireEvent.change(screen.getByLabelText('New password (at least 12 characters)'), { target: { value: next } });
   fireEvent.change(screen.getByLabelText('New password again'), { target: { value: again } });
   fireEvent.click(screen.getByRole('button', { name: 'Change password' }));
 }

@@ -464,10 +464,10 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
     await expect(name('Production US-East Primary')).toBeVisible();
   });
 
-  test('Dedicated /organization route shows the organization with its authenticated member', async ({ page }) => {
+  test('Dedicated /organization route shows the people of the organization', async ({ page }) => {
     await page.goto('/organization');
     await ensureReady(page);
-    await expect(page.getByRole('heading', { level: 2, name: 'Organization', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: 'Members', exact: true })).toBeVisible();
     await expect(page.getByText('e2e-operator@zelqora.io')).toBeVisible();
     await expect(page.getByText(/Invitations/i).first()).toBeVisible();
   });
@@ -492,6 +492,8 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
     const tab = (name) => page.locator('.zq-page-tabs').getByRole('link', { name, exact: true });
 
     await menu('SETTINGS').click();
+    await expect(page.getByRole('heading', { name: 'Who you are here' })).toBeVisible();
+    await tab('AI and data sources').click();
     await expect(page.getByRole('heading', { name: 'Your own AI' })).toBeVisible();
     await tab('Alerts').click();
     await expect(page.getByRole('heading', { name: 'Sounds in this browser' })).toBeVisible();

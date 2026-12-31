@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ENCRYPTION_KEY } from '../components/EncryptionKeyCard';
 import { NEW_CUSTOMERS } from '../components/NewCustomersCard';
-import OrgAdminPage from '../pages/OrgAdminPage';
+import ServerPage from '../pages/ServerPage';
 import { apiFetch } from '../api/client';
 
 vi.mock('../api/client', () => ({ apiFetch: vi.fn() }));
@@ -28,27 +28,27 @@ beforeEach(() => {
 });
 afterEach(() => vi.clearAllMocks());
 
-describe('The encryption key on the Organization page', () => {
+describe('The encryption key on its page', () => {
   it.each([
     ['an admin who does not run the server', { ...operator, can_invite_organizations: false }],
     ['a member who is no admin', { ...operator, role: 'operator' }],
   ])('is not there for %s, and asks the server nothing', async (_who, user) => {
     status = () => answer({ replacing: true, stored: 3, waiting: 3, unreadable: [] });
-    render(<OrgAdminPage user={user} />);
-    await screen.findByRole('heading', { name: 'Organization' });
+    render(<ServerPage user={user} />);
+    await screen.findByRole('heading', { name: 'This server' });
     expect(screen.queryByText('Encryption key')).toBeNull();
     expect(asked()).toBe(0);
   });
 
   it('is not there while there is nothing to do', async () => {
     status = () => answer({ replacing: false, stored: 3, waiting: 0, unreadable: [] });
-    render(<OrgAdminPage user={operator} />);
+    render(<ServerPage user={operator} />);
     await nothingShown();
   });
 
   it('says to keep the previous key until nothing needs it, then that it can go', async () => {
     status = () => answer({ replacing: true, stored: 12, waiting: 5, unreadable: [] });
-    render(<OrgAdminPage user={operator} />);
+    render(<ServerPage user={operator} />);
     const key = await card();
     expect(key.getByText('The key is being replaced.').closest('p')).toHaveTextContent('5 of 12 stored secrets still need the previous key.');
     expect(key.queryByText(/You can remove/)).toBeNull();
@@ -62,7 +62,7 @@ describe('The encryption key on the Organization page', () => {
 
   it('says what cannot be read after the key was changed without the previous one', async () => {
     status = () => answer({ replacing: false, stored: 4, waiting: 0, unreadable: [{ what: 'two-step sign-in', count: 1 }, { what: 'alert destinations', count: 2 }] });
-    render(<OrgAdminPage user={operator} />);
+    render(<ServerPage user={operator} />);
     const key = await card();
     expect(key.getByRole('alert')).toHaveTextContent('3 stored secrets can’t be read with this server’s key: two-step sign-in (1), alert destinations (2).');
     expect(key.getByText(/If you still have the key they were saved with/)).toBeInTheDocument();
@@ -71,7 +71,7 @@ describe('The encryption key on the Organization page', () => {
 
   it('says when the state could not be loaded, and tries again', async () => {
     status = () => answer({ detail: 'down' }, 500);
-    render(<OrgAdminPage user={operator} />);
+    render(<ServerPage user={operator} />);
     const key = await card();
     expect(key.getByRole('alert')).toHaveTextContent('Couldn\'t load the state of the encryption key');
     status = () => answer({ replacing: false, stored: 0, waiting: 0, unreadable: [] });

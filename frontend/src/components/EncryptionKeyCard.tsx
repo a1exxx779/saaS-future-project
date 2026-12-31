@@ -1,6 +1,6 @@
 import type { Answer } from '../hooks/useAnswer';
 import { count } from '../utils/words';
-import PagePanel, { LoadProblem } from './PagePanel';
+import PagePanel, { LoadProblem, WHO } from './PagePanel';
 
 export const ENCRYPTION_KEY = '/api/v1/operator/encryption-key';
 
@@ -29,7 +29,7 @@ export default function EncryptionKeyCard({ status }: { status: Answer<Encryptio
   const lost = (key?.unreadable || []).reduce((sum, u) => sum + u.count, 0);
   if (!key || (!key.replacing && !lost)) return null;
   return (
-    <PagePanel title="Encryption key" note="It protects the keys, addresses and two-step sign-in secrets ZELQORA stores. You see this because you run this server.">
+    <PagePanel title="Encryption key" note="It protects the keys, addresses and two-step sign-in secrets ZELQORA stores." who={WHO.server}>
       {key.replacing && key.waiting > 0 && (
         <p>
           <strong>The key is being replaced.</strong> {key.waiting} of {secrets(key.stored)} still {key.waiting === 1 ? 'needs' : 'need'} the previous key.
