@@ -29,10 +29,15 @@ const page = (props = {}) => (
   <ClustersPage
     user={as('admin')}
     clusters={FLEET} filteredClusters={props.clusters || FLEET} loaded loadError="" onRetry={vi.fn()} searchQuery="" setSearchQuery={vi.fn()}
-    setSelectedCluster={vi.fn()} setShowAddModal={vi.fn()} handleDeleteCluster={vi.fn()} handleDeleteAllClusters={vi.fn()} {...props}
+    setSelectedCluster={vi.fn()} setShowAddModal={vi.fn()} {...props}
   />
 );
 const show = (props) => render(page(props));
+const showAll = (props) => {
+  show(props);
+  fireEvent.click(screen.getByRole('button', { name: 'Show all details' }));
+};
+const titles = () => screen.getAllByRole('columnheader').map((h) => h.textContent);
 const rows = () => screen.getAllByRole('row').slice(1);
 const names = () => rows().map((r) => within(r).getAllByRole('cell')[0].textContent);
 const cells = (name) => within(screen.getByRole('button', { name: `Open ${name}` }).closest('tr')).getAllByRole('cell').map((c) => c.textContent);
@@ -47,19 +52,43 @@ afterEach(() => {
 });
 
 describe('what each row says', () => {
-  it('gives the state, the problem and the figures, the worst first', () => {
+  it('starts with four columns: what, how it is, what is wrong and how old that is, the worst first', () => {
     show();
+    expect(titles()).toEqual(['Cluster', 'State', 'Problems', 'Last report']);
     expect(names()).toEqual(['shop', 'gone', 'new', 'small', 'node-2', 'node-10']);
-    expect(cells('shop')).toEqual(['shop', 'Critical', 'CrashLoopBackOffshop/api-1Try a restart', '4', '20', '3 of 3', 'AWS EKS', '5 min ago', 'Not known', '']);
-    expect(cells('node-2').slice(1, 4)).toEqual(['Healthy', 'None reported', '0']);
-    expect(cells('node-2').slice(-3)).toEqual(['Demo data', 'None', '']);
+    expect(cells('shop')).toEqual(['shop', 'Critical', 'Keeps crashing CrashLoopBackOffshop/api-1, and 3 more', '5 min ago']);
+    expect(cells('node-2')).toEqual(['node-2', 'Healthy', 'None reported', 'Demo data']);
+    expect(cells('new')).toEqual(['new', 'No report yet', 'Waits for its first report', 'Never']);
+    expect(cells('gone')).toEqual(['gone', 'Offline', 'Stopped reporting', '3 h ago']);
+  });
+
+  it('gives the figures, the fix and the single states with all details', () => {
+    showAll();
+    expect(cells('shop')).toEqual(['shop', 'Critical', 'Keeps crashing CrashLoopBackOffshop/api-1, and 3 moreFix for shop/api-1: Restart the pods.Try a restart', '5 min ago', '4', '20', '3 of 3', 'AWS EKS', 'Not known']);
+    expect(cells('node-2').slice(1, 5)).toEqual(['Healthy', 'None reported', 'Demo data', '0']);
+    expect(cells('node-2').at(-1)).toBe('None');
+    fireEvent.click(screen.getByRole('button', { name: 'Show fewer details' }));
+    expect(titles()).toHaveLength(4);
+  });
+
+  const mild = { ...crash, status: 'ImagePullBackOff' };
+  it.each([
+    ['the critical failure, not the milder one that has a fix', { problematic_pods_count: 2, critical_pods_count: 1, top_issue: mild, worst_issue: { pod_name: 'db-0', namespace: 'data', status: 'OOMKilled' } }, 'Ran out of memory OOMKilleddata/db-0, and 1 more'],
+    ['nodes that are down', { overall_status: 'Critical', ready_nodes: 1 }, '2 of 3 nodes not ready'],
+    ['nodes that are down before a milder failure', { problematic_pods_count: 1, ready_nodes: 2, top_issue: mild }, '1 of 3 nodes not readyAlso 1 failure'],
+    ['a critical failure before nodes that are down, and those too', { problematic_pods_count: 1, ready_nodes: 2, top_issue: crash }, 'Keeps crashing CrashLoopBackOffshop/api-1. 1 of 3 nodes not ready'],
+    ['a report that is late, and what it said about the nodes', { overall_status: 'Warning', problematic_pods_count: 1, ready_nodes: 2, top_issue: { pod_name: 'outbound-daemon', namespace: 'zelqora-agent', status: 'HeartbeatLost' } }, 'Report overdue1 of 3 nodes not ready'],
+    ['failures nobody described', { problematic_pods_count: 2 }, '2 failures'],
+    ['a failure we have no words for by its name', { problematic_pods_count: 1, top_issue: { ...crash, status: 'Strange' } }, 'Strangeshop/api-1'],
+  ])('names %s', (_, over, text) => {
+    show({ clusters: [cluster('one', over)] });
+    expect(cells('one')[2]).toBe(text);
   });
 
   it('never makes a cluster look healthy that did not report, or stopped', () => {
-    show();
-    expect(cells('new').slice(1, 8)).toEqual(['No report yet', 'Waits for its first report', 'Not known', 'Not known', 'Not known', 'AWS EKS', 'Never']);
-    expect(cells('gone').slice(1, 4)).toEqual(['Offline', 'Stopped reporting', 'Not known']);
-    expect(cells('gone').at(-3)).toBe('3 h ago');
+    showAll();
+    expect(cells('new').slice(1, 8)).toEqual(['No report yet', 'Waits for its first report', 'Never', 'Not known', 'Not known', 'Not known', 'AWS EKS']);
+    expect(cells('gone').slice(1, 5)).toEqual(['Offline', 'Stopped reporting', '3 h ago', 'Not known']);
     expect(states().getByRole('button', { name: 'Healthy 2' })).toBeInTheDocument();
     expect(states().getByRole('button', { name: 'No data 2' })).toBeInTheDocument();
   });
@@ -83,8 +112,8 @@ describe('the agent’s version', () => {
   ];
 
   it('shows, and says which ones need an update', () => {
-    show({ clusters: AGENTS });
-    const agent = Object.fromEntries(AGENTS.map((c) => [c.name, cells(c.name).at(-2)]));
+    showAll({ clusters: AGENTS });
+    const agent = Object.fromEntries(AGENTS.map((c) => [c.name, cells(c.name).at(-1)]));
     expect(agent).toEqual({
       latest: 'v1.24.0', older: 'v1.9.0 Update to v1.24.0', ancient: 'v1.1.0 Update needed: can’t run fixes', kubeconfig: 'None', new: 'Not known',
     });
@@ -93,8 +122,14 @@ describe('the agent’s version', () => {
     expect(old.closest('td').querySelector('.badge, .pulse-dot')).toBeNull();
   });
 
-  it('sorts, the oldest first and those without one last', () => {
+  it('says without the details too that one can’t run fixes, but not that a newer one exists', () => {
     show({ clusters: AGENTS });
+    expect(cells('ancient')[2]).toBe('None reportedIts agent can’t run fixes until it is updated');
+    expect(cells('older')[2]).toBe('None reported');
+  });
+
+  it('sorts, the oldest first and those without one last', () => {
+    showAll({ clusters: AGENTS });
     fireEvent.click(within(header(/^Agent/)).getByRole('button'));
     expect(names()).toEqual(['ancient', 'older', 'latest', 'kubeconfig', 'new']);
     fireEvent.click(within(header(/^Agent/)).getByRole('button'));
@@ -103,8 +138,17 @@ describe('the agent’s version', () => {
 });
 
 describe('sorting', () => {
-  it('sorts by a column, and the other way at the second press, what is not known last', () => {
+  it('shows the column it is sorted by, also one that is only there with all details', () => {
     show();
+    const list = screen.getByRole('combobox', { name: 'Sort by' });
+    fireEvent.change(list, { target: { value: 'pods' } });
+    expect(titles()).toEqual(['Cluster', 'State', 'Problems', 'Last report', 'Pods']);
+    fireEvent.change(list, { target: { value: 'state' } });
+    expect(titles()).toHaveLength(4);
+  });
+
+  it('sorts by a column, and the other way at the second press, what is not known last', () => {
+    showAll();
     expect(header('State')).toHaveAttribute('aria-sort', 'ascending');
     fireEvent.click(screen.getByRole('button', { name: 'Pods' }));
     expect(names()).toEqual(['node-2', 'shop', 'small', 'gone', 'node-10', 'new']);
@@ -116,10 +160,10 @@ describe('sorting', () => {
   });
 
   it.each([
-    ['Cluster', 'big', 'small'], ['State', 'big', 'shop'], ['Problem', 'shop', 'node-10'], ['Failing', 'shop', 'new'],
+    ['Cluster', 'big', 'small'], ['State', 'big', 'shop'], ['Problems', 'shop', 'node-10'], ['Failing', 'shop', 'new'],
     ['Nodes ready', 'big', 'new'], ['Provider', 'big', 'node-10'], ['Last report', 'gone', 'node-2'],
   ])('sorts by %s', (title, first, last) => {
-    show({ clusters: [...FLEET, cluster('big', { total_nodes: 9, ready_nodes: 9, provider: 'AKS' })] });
+    showAll({ clusters: [...FLEET, cluster('big', { total_nodes: 9, ready_nodes: 9, provider: 'AKS' })] });
     fireEvent.click(screen.getByRole('button', { name: title }));
     expect([names()[0], names().at(-1)]).toEqual([first, last]);
   });
@@ -140,8 +184,32 @@ describe('sorting', () => {
 });
 
 describe('the states', () => {
+  it('narrows the table to the clusters with problems, also those nothing is known about', () => {
+    show();
+    expect(states().getAllByRole('button').map((b) => b.textContent)).toEqual(['All 6', 'With problems 4']);
+    fireEvent.click(states().getByRole('button', { name: 'With problems 4' }));
+    expect(names()).toEqual(['shop', 'gone', 'new', 'small']);
+  });
+
+  it('says it in words when no cluster has a problem, unless a search hides some', () => {
+    const { rerender } = show({ clusters: FLEET.slice(0, 2) });
+    fireEvent.click(states().getByRole('button', { name: 'With problems 0' }));
+    expect(screen.getByText('No cluster has a problem.')).toBeInTheDocument();
+    rerender(page({ clusters: FLEET.slice(0, 2), searchQuery: 'node' }));
+    expect(screen.queryByText('No cluster has a problem.')).toBeNull();
+    expect(screen.getByText('No clusters in this state.')).toBeInTheDocument();
+  });
+
+  it('keeps a single state in view while it is chosen', () => {
+    showAll({ clusters: FLEET.slice(0, 3) });
+    fireEvent.click(states().getByRole('button', { name: 'Critical 1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show fewer details' }));
+    expect(states().getAllByRole('button').map((b) => b.textContent)).toEqual(['All 3', 'With problems 1', 'Critical 1']);
+    expect(names()).toEqual(['shop']);
+  });
+
   it('narrows the table to one, and says when it is empty', () => {
-    show({ clusters: FLEET.slice(0, 3) });
+    showAll({ clusters: FLEET.slice(0, 3) });
     expect(states().queryByRole('button', { name: /No data/ })).toBeNull();
     fireEvent.click(states().getByRole('button', { name: 'Critical 1' }));
     expect(states().getByRole('button', { name: 'Critical 1' })).toHaveAttribute('aria-pressed', 'true');
@@ -166,59 +234,44 @@ describe('the states', () => {
   });
 });
 
-describe('fixes and removing', () => {
+describe('fixes and the search', () => {
   it('offers a fix only where one is planned, and says why it was refused', async () => {
     const triggerToast = vi.fn();
     apiFetch.mockResolvedValue({ ok: false, status: 403, json: async () => ({ detail: 'Operators only.' }) });
-    show({ triggerToast });
-    fireEvent.click(screen.getByRole('button', { name: 'Try a restart' })); // the only one
+    showAll({ triggerToast });
+    const button = screen.getByRole('button', { name: 'Try a restart' }); // the only one
+    expect(button).toHaveAccessibleDescription('Fix for shop/api-1: Restart the pods.');
+    fireEvent.click(button);
     await waitFor(() => expect(triggerToast).toHaveBeenCalledWith('Operators only.', 'error'));
     expect(screen.getByRole('button', { name: 'Try a restart' })).toBeEnabled();
     expect(screen.queryByText('Fix sent')).toBeNull();
   });
 
-  it('says how many clusters are removed, not how many the search shows', () => {
-    const removeAll = vi.fn();
+  it('says what it was searched for, and clears it', () => {
     const setSearchQuery = vi.fn();
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
-    show({ filteredClusters: [FLEET[0]], searchQuery: 'node-10', setSearchQuery, handleDeleteAllClusters: removeAll });
+    show({ filteredClusters: [FLEET[0]], searchQuery: 'node-10', setSearchQuery });
     expect(screen.getByText('Matching “node-10”.')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Remove all (6)' }));
-    expect(confirm.mock.calls[0][0]).toMatch(/all 6 clusters.*This includes the clusters your search hides\./s);
-    expect(removeAll).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Clear the search' }));
     expect(setSearchQuery).toHaveBeenCalledWith('');
-  });
-
-  it('asks before removing one', () => {
-    const handleDeleteCluster = vi.fn();
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
-    show({ handleDeleteCluster });
-    fireEvent.click(screen.getByRole('button', { name: 'Remove shop' }));
-    expect(handleDeleteCluster).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Remove shop' }));
-    expect(confirm).toHaveBeenLastCalledWith("Disconnect and remove cluster 'shop'?");
-    expect(handleDeleteCluster).toHaveBeenCalledWith('c-shop');
   });
 });
 
 describe('what each role may do', () => {
-  const buttons = () => ['Connect a cluster', 'Remove all (6)', 'Remove shop', 'Try a restart'].filter((name) => screen.queryByRole('button', { name }));
+  const buttons = () => ['Connect a cluster', 'Try a restart', /remove/i].filter((name) => screen.queryByRole('button', { name }));
 
   it.each([
-    ['admin', ['Connect a cluster', 'Remove all (6)', 'Remove shop', 'Try a restart']],
-    ['operator', ['Connect a cluster', 'Remove shop', 'Try a restart']],
+    ['admin', ['Connect a cluster', 'Try a restart']],
+    ['operator', ['Connect a cluster', 'Try a restart']],
     ['viewer', []],
-  ])('shows an %s only the buttons that work', (role, expected) => {
-    show({ user: as(role) });
+  ])('shows an %s only the buttons that work, and none that removes a cluster', (role, expected) => {
+    showAll({ user: as(role) });
     expect(buttons()).toEqual(expected);
-    expect(screen.queryAllByRole('columnheader', { name: 'Remove' })).toHaveLength(role === 'viewer' ? 0 : 1);
     expect(cells('shop')[2]).toContain('CrashLoopBackOffshop/api-1'); // everybody sees the problem
     expect(screen.getByRole('button', { name: 'Open shop' })).toBeInTheDocument();
   });
 
   it('offers nothing to change while nobody is known to be signed in', () => {
-    show({ user: null });
+    showAll({ user: null });
     expect(buttons()).toEqual([]);
   });
 
@@ -232,7 +285,6 @@ describe('without rows', () => {
   it('tells an empty fleet from a search that matches nothing', () => {
     const { rerender } = show({ clusters: [] });
     expect(screen.getByText('No cluster is connected yet.')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Remove all/ })).toBeNull();
     rerender(page({ filteredClusters: [], searchQuery: 'nope' }));
     expect(screen.getByText('No clusters match “nope”.')).toBeInTheDocument();
   });

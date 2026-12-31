@@ -16,6 +16,7 @@ from app.models.schemas import (
     PodIssue,
     TopIssue,
     WorkloadSummary,
+    WorstIssue,
 )
 from app.services.fix_planner import attach_fix_plan
 from app.services.report_rhythm import usual_gap
@@ -139,11 +140,20 @@ def top_issue(overview: ClusterOverview) -> Optional[TopIssue]:
     )
 
 
+def worst_issue(overview: ClusterOverview, top: Optional[TopIssue]) -> Optional[WorstIssue]:
+    """What makes a cluster critical, when `top` is a milder failure; None when `top` says it, or nothing is critical."""
+    if not top or top.status in CRITICAL_STATUSES:
+        return None
+    worst = next((i for i in overview.issues if i.status in CRITICAL_STATUSES), None)
+    return WorstIssue(pod_name=worst.pod_name, namespace=worst.namespace, status=worst.status) if worst else None
+
+
 def summarize(overview: ClusterOverview) -> ClusterSummary:
     """What the cluster list shows of a cluster."""
     with_critical_count(overview)
-    fields = {name: getattr(overview, name) for name in ClusterSummary.model_fields if name != "top_issue"}
-    return ClusterSummary(**fields, top_issue=top_issue(overview))
+    fields = {name: getattr(overview, name) for name in ClusterSummary.model_fields if name not in ("top_issue", "worst_issue")}
+    top = top_issue(overview)
+    return ClusterSummary(**fields, top_issue=top, worst_issue=worst_issue(overview, top))
 
 
 def live_cluster_data(overview: ClusterOverview) -> dict[str, Any]:

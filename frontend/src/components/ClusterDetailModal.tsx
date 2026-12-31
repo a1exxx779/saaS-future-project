@@ -75,7 +75,7 @@ export interface ClusterDetailModalProps {
   onNavigateApprovals?: () => void;
 }
 
-/** Operators send fixes and disconnect the cluster, admins also replace its token; viewers only look. */
+/** Operators send fixes and remove the cluster, admins also replace its token; viewers only look. */
 export default function ClusterDetailModal({
   cluster, user = null, detailLoaded = true, detailError = '', onReloadDetail, onClose, onDeleteCluster, onNavigateApprovals,
 }: ClusterDetailModalProps) {
@@ -281,6 +281,13 @@ export default function ClusterDetailModal({
     }
   };
 
+  const removeIt = () => {
+    const agent = cluster.is_mock || cluster.connection_mode === 'direct' ? '' : ' Nothing changes inside the cluster: its agent keeps running until you uninstall it.';
+    if (!window.confirm(`Remove '${cluster.name}' from ZELQORA?\n\nIts incidents, fixes, rules for fixes and history are deleted for good.${agent}`)) return;
+    onDeleteCluster?.(clusterId);
+    onClose();
+  };
+
   const { health, label } = clusterRow(cluster);
   const rhythm = reportRhythm(cluster);
   const silent = label === 'No report yet';
@@ -325,15 +332,10 @@ export default function ClusterDetailModal({
             <button
               type="button"
               className="btn btn-secondary zq-btn-danger"
-              onClick={() => {
-                if (window.confirm(`Disconnect and remove cluster '${cluster.name}' from your ZELQORA fleet?`)) {
-                  onDeleteCluster(clusterId);
-                  onClose();
-                }
-              }}
+              onClick={removeIt}
             >
               <Trash2 size={14} aria-hidden="true" />
-              <span>Disconnect</span>
+              <span>Remove cluster</span>
             </button>
           )}
         </>

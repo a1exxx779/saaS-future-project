@@ -10,7 +10,7 @@ import { formatMemory } from '../utils/usage';
 
 const STATES: StateFilter[] = [
   { value: 'not_ready', label: 'Not ready', health: 'critical' },
-  { value: 'ready', label: 'Ready', health: 'healthy' },
+  { value: 'ready', label: 'Ready', health: 'healthy', more: true },
   { value: 'offline', label: 'Cluster offline', health: 'offline' },
 ];
 /** The state the address may name, and the columns to sort by. */
@@ -46,9 +46,9 @@ export default function NodesPage({ clusters, searchQuery, setSearchQuery, setSe
     { key: 'state', title: 'State', sort: 'asc', cell: (n) => <NodeState node={n} /> },
     { key: 'cluster', title: 'Cluster', sort: 'asc', className: 'zq-cell-8', cell: (n) => <div><InCluster id={n.cluster_id} name={n.cluster_name} clusters={clusters} onOpen={setSelectedCluster} /></div> },
     { key: 'role', title: 'Role', sort: 'asc', cell: (n) => n.role || 'Not reported' },
-    { key: 'version', title: 'Kubernetes version', sort: 'asc', className: 'zq-cell-6', cell: (n) => n.kubelet_version || 'Not reported' },
-    { key: 'cpu', title: 'CPU cores', sort: 'desc', className: 'zq-cell-3', cell: (n) => n.cpu_cores ?? 'Not reported' },
-    { key: 'memory', title: 'Memory', sort: 'desc', className: 'zq-cell-3', cell: (n) => (n.memory_mb ? formatMemory(n.memory_mb) : 'Not reported') },
+    { key: 'version', title: 'Kubernetes version', sort: 'asc', more: true, className: 'zq-cell-6', cell: (n) => n.kubelet_version || 'Not reported' },
+    { key: 'cpu', title: 'CPU cores', sort: 'desc', more: true, className: 'zq-cell-3', cell: (n) => n.cpu_cores ?? 'Not reported' },
+    { key: 'memory', title: 'Memory', sort: 'desc', more: true, className: 'zq-cell-3', cell: (n) => (n.memory_mb ? formatMemory(n.memory_mb) : 'Not reported') },
   ];
 
   return (

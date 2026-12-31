@@ -402,10 +402,15 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
       ] }));
       await page.setViewportSize({ width, height: 800 });
       await page.goto('/clusters');
+      const table = page.locator('.table-scroll');
+      const overflow = () => table.evaluate((el) => el.scrollWidth - el.clientWidth);
+      await expect(page.getByText('Its agent can’t run fixes until it is updated')).toBeVisible();
+      expect(await overflow()).toBeLessThanOrEqual(0);
+      await expectNoViolations(page);
+      await page.getByRole('button', { name: 'Show all details' }).click();
       await expect(page.getByText('Update to v1.24.0')).toBeVisible();
       await expect(page.getByText('Update needed: can’t run fixes')).toBeVisible();
-      const table = page.locator('.table-scroll');
-      expect(await table.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+      expect(await overflow()).toBeLessThanOrEqual(0);
       await expectNoViolations(page);
     });
   }

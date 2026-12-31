@@ -97,17 +97,17 @@ def _severity(row: dict[str, Any]) -> str:
 
 
 def filter_failing_pods(
-    rows: Iterable[dict[str, Any]], q: str = "", workload: Optional[str] = None, namespace: Optional[str] = None
+    rows: Iterable[dict[str, Any]], q: str = "", workload: Optional[str] = None, namespace: Optional[str] = None, q_types: Iterable[str] = ()
 ) -> list[dict[str, Any]]:
-    """Failing pods whose cluster, namespace, name, status or severity contains `q`; `workload` is an exact pod or
-    Deployment name."""
+    """Failing pods whose cluster, namespace, name, status or severity contains `q`, or whose status is one of
+    `q_types`; `workload` is an exact pod or Deployment name."""
     text = q.strip().lower()
     return [
         r
         for r in rows
         if (not namespace or r["namespace"] == namespace)
         and (not workload or workload in (r["pod_name"], infer_deployment_name(r["pod_name"])))
-        and (not text or any(text in v.lower() for v in (r["cluster_name"], r["namespace"], r["pod_name"], r["status"], _severity(r))))
+        and (not text or r["status"] in q_types or any(text in v.lower() for v in (r["cluster_name"], r["namespace"], r["pod_name"], r["status"], _severity(r))))
     ]
 
 

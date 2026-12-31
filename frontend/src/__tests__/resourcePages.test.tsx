@@ -51,6 +51,14 @@ describe('Namespaces', () => {
     render(<NamespacesPage {...props} />);
     await screen.findByText('2 in total');
     expect(rows('Namespaces')).toEqual([
+      ['default', 'east', '1 core', '1.5 GiB'],
+      ['default', 'silentLast report 3 h ago', '0 cores', 'Not measured'],
+    ]);
+    const bars = () => screen.getByRole('table').querySelectorAll('.zq-bar').length;
+    expect(bars()).toBe(0); // nothing says what they are measured against
+    fireEvent.click(screen.getByRole('button', { name: 'Show all details' }));
+    expect(bars()).toBe(2);
+    expect(rows('Namespaces')).toEqual([
       ['default', 'east', '4', '1 core', '2 cores', '1.5 GiB', '4 GiB'],
       ['default', 'silentLast report 3 h ago', '44 without requests', '0 cores', 'None', 'Not measured', '4 GiB'],
     ]);
@@ -59,7 +67,7 @@ describe('Namespaces', () => {
   it('mutes the figures of a cluster that stopped reporting', async () => {
     list(ns('east', 'shop'), ns('silent', 'old'));
     render(<NamespacesPage {...props} />);
-    const cell = async (name: string) => within((await screen.findByRole('cell', { name })).closest('tr')!).getByText('2 cores');
+    const cell = async (name: string) => within((await screen.findByRole('cell', { name })).closest('tr')!).getByText('1 core');
     expect(await cell('old')).toHaveClass('zq-inc-muted');
     expect(await cell('shop')).not.toHaveClass('zq-inc-muted');
   });
@@ -123,6 +131,9 @@ describe('Resources', () => {
     ] } });
     render(<ResourcesPage {...props} />);
     await screen.findByText('New rollout');
+    expect(rows(CHANGES)[1].slice(0, 3)).toEqual(['checkout', 'pay', 'New rollout']);
+    expect(rows(CHANGES)[1]).toHaveLength(4);
+    fireEvent.click(table(CHANGES).getByRole('button', { name: 'Show all details' }));
     const time = (ts: string) => new Date(ts).toLocaleString();
     expect(rows(CHANGES)).toEqual([
       ['api', 'pay', 'ConfigMap changed', 'Not recorded', 'configmap/checkout-config', time('2026-12-25T12:00:00Z')],

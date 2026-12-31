@@ -61,7 +61,7 @@ export const NAV_MENU: NavEntry[] = [
     title: 'Settings',
     apart: true,
     pages: [
-      { id: 'settings', title: 'Settings', keywords: 'password two-factor mfa ai key prometheus loki retention', icon: Settings },
+      { id: 'settings', title: 'Settings', keywords: 'password two-factor mfa ai key prometheus loki retention remove all clusters', icon: Settings },
       { id: 'organization', title: 'Organization', keywords: 'users members invite roles groups sso saml scim plan export import', icon: Users },
       { id: 'alerts', title: 'Alerts', keywords: 'slack teams discord email webhook pagerduty notifications sound', icon: Bell },
     ],

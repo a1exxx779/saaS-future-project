@@ -153,6 +153,25 @@ def test_without_a_fixable_pod_the_first_one_is_listed_with_what_to_do(org):
     assert top["fix_plan"]["automatic"] is False and top["fix_plan"]["fix"]
 
 
+def test_the_list_names_the_critical_failure_when_the_fixable_one_is_milder(org):
+    """A cluster said "Critical" beside a mild problem (issue #243, item 5). The fix stays offered for its own pod."""
+    mild = {**FIXABLE, "pod_name": "web-1", "status": "ImagePullBackOff"}
+    critical = {**NOT_FIXABLE, "pod_name": "web-0", "status": "CrashLoopBackOff"}
+    cid = org(_telemetry(issues=[mild, critical]))
+    [listed] = _get("/clusters")
+    assert (listed["top_issue"]["pod_name"], listed["top_issue"]["fix_plan"]["automatic"]) == ("web-1", True)
+    assert listed["worst_issue"] == {"pod_name": "web-0", "namespace": "shop", "status": "CrashLoopBackOff"}
+    with SessionLocal() as db:
+        overview = overview_from_telemetry(db.get(ClusterDB, cid), _telemetry(issues=[mild, critical]), None)
+    assert live_cluster_data(overview)["worst_issue"] == listed["worst_issue"]
+
+
+@pytest.mark.parametrize("issues", [[NOT_FIXABLE], [FIXABLE, {**NOT_FIXABLE, "pod_name": "web-1", "status": "CrashLoopBackOff"}], []])
+def test_the_list_names_no_other_failure_when_the_listed_one_says_it(org, issues):
+    org(_telemetry(issues=issues), problematic_pods_count=len(issues))
+    assert _get("/clusters")[0]["worst_issue"] is None
+
+
 def test_a_healthy_cluster_lists_no_failing_pod(org):
     org(_telemetry(issues=[]), overall_status="Healthy", problematic_pods_count=0)
     assert _get("/clusters")[0]["top_issue"] is None

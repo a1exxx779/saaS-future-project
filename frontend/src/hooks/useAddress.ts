@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 
 /** What a page's address can say about how it is shown. Going to another page leaves all of it behind. */
 export const VIEW_PARAMS = [
-  'q', 'state', 'sort', 'page', // the lists, and the header's search
+  'q', 'state', 'sort', 'page', 'columns', // the lists, and the header's search
   'status', 'since_hours', 'cluster_id', 'namespace', 'severity', 'owner', // Incidents, named after the server's parameters
   'in', 'changes_sort', 'changes_page', // Resources
   'costs_sort', 'costs_page', // Costs

@@ -238,7 +238,9 @@ describe('P2-FE3 — /showcase route, decomposed ClusterDetailModal, and TypeScr
     vi.mocked(apiFetch).mockImplementation(() =>
       fleetPage([{ pod_name: 'init-job-1', namespace: 'batch', status: 'ImagePullBackOff', restart_count: 0 }]));
     const { unmount: uPods } = render(<PodsPage {...listProps} />);
-    expect(await screen.findByText('0')).toBeInTheDocument();
+    await screen.findByText('init-job-1');
+    fireEvent.click(screen.getByRole('button', { name: 'Show all details' }));
+    expect(screen.getByText('0')).toBeInTheDocument();
     uPods();
 
     const setActiveTab = vi.fn();

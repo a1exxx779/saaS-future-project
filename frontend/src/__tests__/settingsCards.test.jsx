@@ -9,6 +9,8 @@ import { apiFetch } from '../api/client';
 import ObservabilityCard from '../components/ObservabilityCard';
 import OldDataCard from '../components/OldDataCard';
 import SettingsPage from '../pages/SettingsPage';
+import { ClusterLoadContext } from '../hooks/useClusterLoad';
+import RemoveClustersCard from '../components/RemoveClustersCard';
 import { isMasked } from '../utils/secrets';
 
 const json = (body, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status }));
@@ -78,6 +80,40 @@ describe('Old data', () => {
     render(<OldDataCard canDelete={false} />);
     expect(screen.getByText(/CPU and memory history older than 7 days, and resolved incidents, entries in incident timelines and finished fixes older than 30 days/)).toBeInTheDocument();
     expect(screen.queryByRole('button')).toBeNull();
+  });
+});
+
+describe('Remove all clusters', () => {
+  const within = (load, props) => <ClusterLoadContext.Provider value={{ loaded: true, loadError: '', onRetry: vi.fn(), ...load }}><RemoveClustersCard onRemoveAll={vi.fn()} {...props} /></ClusterLoadContext.Provider>;
+
+  it('says what goes and what stays, asks first with how many there are, and keeps the focus', async () => {
+    const onRemoveAll = vi.fn(async () => {});
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    const { rerender } = render(within({}, { clusterCount: 6, onRemoveAll }));
+    expect(screen.getByText(/incidents, fixes, rules for fixes and history, for good\. The audit log stays\. Nothing changes inside your clusters/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove all (6)' }));
+    expect(confirm.mock.calls[0][0]).toMatch(/^Remove all 6 clusters from ZELQORA\?/);
+    expect(onRemoveAll).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove all (6)' }));
+    expect(onRemoveAll).toHaveBeenCalledTimes(1);
+    rerender(within({}, { clusterCount: 0, onRemoveAll }));
+    expect(screen.getByText('No cluster is connected.')).toHaveFocus();
+    expect(screen.queryByRole('button')).toBeNull();
+    confirm.mockRestore();
+  });
+
+  it('doesn’t say that there are none before the clusters are known', () => {
+    const { rerender } = render(within({ loaded: false }, { clusterCount: 0 }));
+    expect(screen.getByText('Loading the clusters…')).toBeInTheDocument();
+    rerender(within({ loaded: false, loadError: 'Busy' }, { clusterCount: 0 }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Couldn’t load the clusters: Busy');
+    expect(screen.queryByText('No cluster is connected.')).toBeNull();
+  });
+
+  it.each([['admin', 1], ['operator', 0], ['viewer', 0]])('is there for an admin only (%s)', (role, times) => {
+    apiFetch.mockImplementation(() => json({}));
+    render(<SettingsPage user={{ email: 'a@acme.test', role }} clusterCount={2} onRemoveAllClusters={vi.fn()} />);
+    expect(screen.queryAllByRole('button', { name: 'Remove all (2)' })).toHaveLength(times);
   });
 });
 

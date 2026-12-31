@@ -191,25 +191,16 @@ describe('the Clusters page', () => {
   const show = (over = {}) => render(
     <ClustersPage
       user={USER} clusters={[cluster]} filteredClusters={[cluster]} searchQuery="" setSearchQuery={vi.fn()} setSelectedCluster={vi.fn()}
-      setShowAddModal={vi.fn()} handleDeleteCluster={vi.fn()} handleDeleteAllClusters={vi.fn()} triggerToast={vi.fn()} {...over}
+      setShowAddModal={vi.fn()} triggerToast={vi.fn()} {...over}
     />,
   );
 
-  it('has "Remove all" after the list, and "Connect a cluster" first', () => {
+  it('has "Connect a cluster" first, and nothing that removes one', () => {
     show();
     const names = screen.getAllByRole('button').map((b) => b.textContent);
     expect(names[0]).toBe('Connect a cluster');
-    expect(names.at(-1)).toBe('Remove all (1)');
-    const table = screen.getByRole('table', { name: 'Clusters' });
-    expect(table.compareDocumentPosition(screen.getByRole('button', { name: 'Remove all (1)' })) & window.Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
-
-  it('keeps it when a search hides every cluster, and has none without clusters', () => {
-    const view = show({ filteredClusters: [], searchQuery: 'x' });
-    expect(screen.getByRole('button', { name: 'Remove all (1)' })).toBeInTheDocument();
-    view.unmount();
-    show({ clusters: [], filteredClusters: [] });
-    expect(screen.queryByRole('button', { name: /Remove all/ })).toBeNull();
+    expect(names.at(-1)).toBe('prod-eu'); // nothing after the list
+    expect(screen.queryByRole('button', { name: /remove/i })).toBeNull();
   });
 });
 

@@ -199,8 +199,6 @@ export default function App() {
         loadError={loadError}
         onRetry={fetchClusters}
         setShowAddModal={() => dialogs.open('addCluster')}
-        handleDeleteCluster={handleDeleteCluster}
-        handleDeleteAllClusters={handleDeleteAllClusters}
         triggerToast={triggerToast}
       />
     ),
@@ -253,6 +251,8 @@ export default function App() {
         user={user}
         onSessionRenewed={session.renewed}
         onOpenGitOps={() => navigateToTab('gitops')}
+        clusterCount={clusters.length}
+        onRemoveAllClusters={handleDeleteAllClusters}
         triggerToast={triggerToast}
       />
     ),

@@ -246,6 +246,8 @@ export interface ClusterSummary {
   /** How many of them keep crashing or ran out of memory: one makes the cluster critical. */
   critical_pods_count?: number;
   top_issue?: TopIssue | null;
+  /** A critical failure, when `top_issue` is a milder one with an automatic fix. */
+  worst_issue?: Pick<PodIssue, 'pod_name' | 'namespace' | 'status'> | null;
   last_checked_at: string;
   /** The usual time between its agent's reports, measured by the server; null until enough of them arrived. */
   report_every_seconds?: number | null;

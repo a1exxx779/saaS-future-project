@@ -1,10 +1,11 @@
 import { useId } from 'react';
 import type { ReactNode } from 'react';
-import { ArrowDown, ArrowUp, ArrowUpDown, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown, Columns3, X } from 'lucide-react';
 import type { FleetCluster } from '../hooks/useClusters';
 import { useNow } from '../hooks/useNow';
 import type { ClusterHealth } from '../utils/clusterHealth';
 import { clusterState, describeFreshness, reportedAgo } from '../utils/clusterState';
+import { useView } from '../hooks/useView';
 import type { Sort } from '../hooks/useView';
 import { FleetListNotice, FleetListPager } from './FleetListParts';
 import type { ShownList } from './FleetListParts';
@@ -16,17 +17,31 @@ export type { Sort };
 export interface Column<T> {
   key: string;
   title: string;
-  cell: (row: T) => ReactNode;
+  /** `all`: with all details. */
+  cell: (row: T, all: boolean) => ReactNode;
   /** Sorts by this column. `desc`: the largest first, at the first press. */
   sort?: 'asc' | 'desc';
   className?: string;
+  /** Not one of the few columns a page starts with: "Show all details" brings it, and so does sorting by it. */
+  more?: boolean;
 }
 
 export interface StateFilter {
   value: string;
   label: string;
-  health: ClusterHealth;
+  /** None when it stands for several states. */
+  health?: ClusterHealth;
+  /** Several of the other states together, so its entries aren't counted twice. */
+  several?: boolean;
+  /** Offered with all details, or while it is chosen. */
+  more?: boolean;
+  /** What it means that there is nothing in it. */
+  none?: string;
 }
+
+/** Whether all columns are shown, in the address: a link and Back keep it. */
+const FEW = { columns: '' };
+const COLUMNS = { columns: ['all'] };
 
 export interface FleetTableProps<T> {
   title: string;
@@ -73,10 +88,15 @@ export default function FleetTable<T>({
 }: FleetTableProps<T>) {
   const now = useNow();
   const titleId = useId();
+  const [{ columns: asked }, choose] = useView(FEW, { allowed: COLUMNS, resets: null });
+  const all = asked === 'all';
+  const canFold = columns.some((c) => c.more) && (list.items?.length !== 0 || states.some((s) => s.more)); // else there is nothing to show more of
+  const shown = columns.filter((c) => !c.more || all || c.key === sort.key);
   const sortable = columns.filter((c) => c.sort);
-  const total = counts ? Object.values(counts).reduce((sum, n) => sum + n, 0) : undefined;
-  const options = [{ value: '', label: 'All', health: null, count: total }, ...states.map((s) => ({ ...s, count: counts?.[s.value] }))]
-    .filter((o) => o.health !== 'offline' || o.count || o.value === state); // only when there are such
+  const total = counts ? states.reduce((sum, s) => sum + (s.several ? 0 : counts[s.value] || 0), 0) : undefined;
+  const options = [{ value: '', label: 'All', count: total } as StateFilter & { count?: number }, ...states.map((s) => ({ ...s, count: counts?.[s.value] }))]
+    .filter((o) => o.value === state || ((!o.more || all) && (o.health !== 'offline' || o.count))); // "offline" only when there are such
+  const none = states.find((s) => s.value === state)?.none;
   const look = `data-table zq-stack-table zq-table ${short ? 'zq-table--short' : ''}`;
   const Arrow = sort.desc ? ArrowDown : ArrowUp;
 
@@ -103,15 +123,22 @@ export default function FleetTable<T>({
         ) : (
           <p className="zq-section-note">{list.total > 0 && `${list.total} in total`}</p>
         )}
-        {/* Where the rows are blocks there are no column titles to press. */}
-        {sortable.length > 0 && <div className="zq-table-sort">
-          <label>
-            Sort by{' '}
-            <select className="form-input" value={sort.key} onChange={(e) => onSort({ key: e.target.value, desc: columns.find((c) => c.key === e.target.value)?.sort === 'desc' })}>
-              {sortable.map((c) => <option key={c.key} value={c.key}>{c.title}</option>)}
-            </select>
-          </label>
-          <button type="button" className="btn btn-secondary" aria-label="Turn the order around" onClick={() => onSort({ ...sort, desc: !sort.desc })}><Arrow size={14} aria-hidden="true" /></button>
+        {(sortable.length > 0 || canFold) && <div className="zq-table-look">
+          {/* Where the rows are blocks there are no column titles to press. */}
+          {sortable.length > 0 && <div className="zq-table-sort">
+            <label>
+              Sort by{' '}
+              <select className="form-input" value={sort.key} onChange={(e) => onSort({ key: e.target.value, desc: columns.find((c) => c.key === e.target.value)?.sort === 'desc' })}>
+                {sortable.map((c) => <option key={c.key} value={c.key}>{c.title}</option>)}
+              </select>
+            </label>
+            <button type="button" className="btn btn-secondary" aria-label="Turn the order around" onClick={() => onSort({ ...sort, desc: !sort.desc })}><Arrow size={14} aria-hidden="true" /></button>
+          </div>}
+          {canFold && (
+            <button type="button" className="btn btn-secondary zq-table-all" onClick={() => choose({ columns: all ? '' : 'all' })}>
+              <Columns3 size={14} aria-hidden="true" />{all ? 'Show fewer details' : 'Show all details'}
+            </button>
+          )}
         </div>}
       </div>
       {search && (
@@ -120,16 +147,16 @@ export default function FleetTable<T>({
           <button type="button" className="btn btn-secondary zq-btn-sm" onClick={onClearSearch}><X size={12} aria-hidden="true" />Clear the search</button>
         </p>
       )}
-      <FleetListNotice list={list} name={name} shape={<TableShape className={look} columns={columns} rows={Math.min(expected, list.pageSize)} />} />
+      <FleetListNotice list={list} name={name} shape={<TableShape className={look} columns={shown} rows={Math.min(expected, list.pageSize)} />} />
       {list.items?.length === 0 && !list.error && (
-        <p className="zq-empty-cell">{state ? `No ${name} in this state.` : search ? `No ${name} match “${search}”.` : empty}</p>
+        <p className="zq-empty-cell">{state ? (!search && none) || `No ${name} in this state.` : search ? `No ${name} match “${search}”.` : empty}</p>
       )}
       {list.items && list.items.length > 0 && (
         <div className="table-scroll">
           <table className={look} aria-labelledby={titleId}>
             <thead>
               <tr>
-                {columns.map((c) => {
+                {shown.map((c) => {
                   const active = c.key === sort.key;
                   const Icon = active ? Arrow : ArrowUpDown;
                   return (
@@ -145,8 +172,8 @@ export default function FleetTable<T>({
             <tbody>
               {list.items.map((row, index) => (
                 <tr key={rowKey(row, index)}>
-                  {columns.map((c, i) => (
-                    <td key={c.key} data-label={i === 0 ? undefined : c.title} className={`${i === 0 ? 'zq-cell-name' : ''} ${c.className || ''}`}>{c.cell(row)}</td>
+                  {shown.map((c, i) => (
+                    <td key={c.key} data-label={i === 0 ? undefined : c.title} className={`${i === 0 ? 'zq-cell-name' : ''} ${c.className || ''}`}>{c.cell(row, all)}</td>
                   ))}
                 </tr>
               ))}

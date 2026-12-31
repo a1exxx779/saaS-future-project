@@ -147,14 +147,14 @@ describe('an open cluster', () => {
   });
 
   it.each([
-    ['admin', ['Diagnose and fix', 'Disconnect', 'Try a restart', 'Replace the token']],
-    ['operator', ['Diagnose and fix', 'Disconnect', 'Try a restart']],
+    ['admin', ['Diagnose and fix', 'Remove cluster', 'Try a restart', 'Replace the token']],
+    ['operator', ['Diagnose and fix', 'Remove cluster', 'Try a restart']],
     ['viewer', []],
   ])('shows an %s only the buttons that work', async (role, expected) => {
     server({ '/api/v1/clusters/c-1/': [], '/api/v1/clusters/c-1': detail() });
     render(show(SUMMARY, role));
     const found = [];
-    const look = () => ['Diagnose and fix', 'Disconnect', 'Try a restart', 'Replace the token'].forEach((name) => { if (screen.queryByRole('button', { name }) && !found.includes(name)) found.push(name); });
+    const look = () => ['Diagnose and fix', 'Remove cluster', 'Try a restart', 'Replace the token'].forEach((name) => { if (screen.queryByRole('button', { name }) && !found.includes(name)) found.push(name); });
     await screen.findByText('api-1');
     look();
     // A viewer still reads what is wrong and what would fix it, and who can send that.

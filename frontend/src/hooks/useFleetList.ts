@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchFleetList, type FleetLists } from '../api/fleetLists';
 import { messageOf } from '../utils/incidents';
+import { statusesFor } from '../utils/problemWords';
 import { REMEDIATION_UPDATE_EVENT } from '../utils/remediationStatus';
 import { useClusterLoad } from './useClusterLoad';
 import { lastPage, usePage, useSettledSearch } from './useView';
@@ -65,7 +66,10 @@ export function useFleetList<K extends keyof FleetLists>(
       return;
     }
     try {
-      const answer = await fetchFleetList(list, { q, state, sort, order, limit: pageSize, offset: page * pageSize || undefined });
+      const answer = await fetchFleetList(list, {
+        q, q_types: list === 'failing-pods' ? statusesFor(q) : undefined, // the page shows them in other words
+        state, sort, order, limit: pageSize, offset: page * pageSize || undefined,
+      });
       if (request.current !== id) return; // a later request answers instead
       setError('');
       if (answer.items.length === 0 && page > 0) setPage(Math.min(page - 1, lastPage(answer.total, pageSize))); // it emptied meanwhile, or an address named it
