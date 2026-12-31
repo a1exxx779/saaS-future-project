@@ -4,7 +4,7 @@ import { request } from '../api/request';
 import type { Answer } from '../hooks/useAnswer';
 import type { TriggerToast } from '../hooks/useToast';
 import { messageOf } from '../utils/incidents';
-import PagePanel, { LoadProblem } from './PagePanel';
+import PagePanel, { LoadProblem, WHO } from './PagePanel';
 
 export const SERVER_ALERTS = '/api/v1/operator/server-alerts';
 
@@ -34,7 +34,7 @@ export default function ServerAlertsCard({ alerts, triggerToast }: { alerts: Ans
   const { data } = alerts;
   if (!data && !alerts.error) return null;
   return (
-    <PagePanel title="Problems of this server" note="Alerts about your clusters are on the Alerts page. These are about ZELQORA itself. You see this because you run this server.">
+    <PagePanel title="Problems of this server" note="Tells the people who run this server when ZELQORA itself has a problem. Alerts about your clusters are on the Alerts page." who={WHO.server}>
       {!data ? <LoadProblem what="who is told about problems" error={alerts.error} onRetry={alerts.reload} /> : (
         <div className="zq-stack">
           {data.can_send ? (

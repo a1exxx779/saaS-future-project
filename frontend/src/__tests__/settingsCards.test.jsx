@@ -1,4 +1,4 @@
-// UI item 12, part B: the Settings page's Prometheus and Loki card, what it deletes by itself, and the account panel.
+// UI item 12, part B: the settings' Prometheus and Loki card, what it deletes by itself, and the account panel.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
@@ -8,6 +8,8 @@ vi.mock('../utils/audioFx', () => ({ soundFx: new Proxy({}, { get: () => () => {
 import { apiFetch } from '../api/client';
 import ObservabilityCard from '../components/ObservabilityCard';
 import OldDataCard from '../components/OldDataCard';
+import { MemoryRouter } from 'react-router-dom';
+import DataPage from '../pages/DataPage';
 import SettingsPage from '../pages/SettingsPage';
 import { ClusterLoadContext } from '../hooks/useClusterLoad';
 import RemoveClustersCard from '../components/RemoveClustersCard';
@@ -28,10 +30,20 @@ describe('Prometheus and Loki', () => {
     apiFetch.mockImplementation((url) => (url.endsWith('/verify')
       ? json({ status: 'partial', prometheus: { reachable: true, message: 'Prometheus reachable' }, loki: { reachable: false, message: 'HTTP 502' } }) : json(SAVED)));
     render(<ObservabilityCard />);
-    fireEvent.change(await screen.findByLabelText('Loki address'), { target: { value: 'https://loki.acme.test' } });
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Use Loki' }));
+    fireEvent.change(screen.getByLabelText('Loki address'), { target: { value: 'https://loki.acme.test' } });
     fireEvent.click(screen.getByRole('button', { name: 'Test the connection' }));
     expect(await screen.findByText('Prometheus answers.')).toBeInTheDocument();
     expect(screen.getByRole('alert')).toHaveTextContent('Loki doesn’t answer: HTTP 502');
+  });
+
+  it('tests only what is used', async () => {
+    apiFetch.mockImplementation((url) => (url.endsWith('/verify') ? json({ loki: { reachable: true, message: 'ok' } }) : json({ ...SAVED, loki_enabled: true, loki_url: 'https://loki.acme.test' })));
+    render(<ObservabilityCard />);
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Use Prometheus' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Test the connection' }));
+    expect(await screen.findByText('Loki answers.')).toBeInTheDocument();
+    expect(posted(`${URL}/verify`)[0]).toMatchObject({ prometheus_url: '', prometheus_auth_token: '', loki_url: 'https://loki.acme.test' });
   });
 
   it('keeps the saved token when it is not typed again, and shows what the server kept', async () => {
@@ -112,14 +124,14 @@ describe('Remove all clusters', () => {
 
   it.each([['admin', 1], ['operator', 0], ['viewer', 0]])('is there for an admin only (%s)', (role, times) => {
     apiFetch.mockImplementation(() => json({}));
-    render(<SettingsPage user={{ email: 'a@acme.test', role }} clusterCount={2} onRemoveAllClusters={vi.fn()} />);
+    render(<DataPage user={{ email: 'a@acme.test', role }} clusterCount={2} onRemoveAllClusters={vi.fn()} />);
     expect(screen.queryAllByRole('button', { name: 'Remove all (2)' })).toHaveLength(times);
   });
 });
 
 it('Settings says who is signed in and with which role', async () => {
   apiFetch.mockImplementation((url) => json(url === '/api/v1/system/status' ? { version: '2.3.0' } : {}));
-  render(<SettingsPage user={{ email: 'op@acme.test', full_name: 'Bob Ops', role: 'operator', org_id: 'org-acme' }} />);
+  render(<MemoryRouter><SettingsPage user={{ email: 'op@acme.test', full_name: 'Bob Ops', role: 'operator', org_id: 'org-acme' }} /></MemoryRouter>);
   expect(screen.getByText('Bob Ops')).toBeInTheDocument();
   expect(screen.getByText('Operator')).toBeInTheDocument();
   expect(await screen.findByText('v2.3.0')).toBeInTheDocument();

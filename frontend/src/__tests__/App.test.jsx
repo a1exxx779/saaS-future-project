@@ -203,12 +203,12 @@ describe('App', () => {
       expect(event.defaultPrevented).toBe(role === 'admin'); // left to the browser for everybody else
     });
 
-    it('gives an admin the buttons to remove clusters: one in its window, all of them in Settings', async () => {
+    it('gives an admin the buttons to remove clusters: one in its window, all of them under Your data', async () => {
       const { unmount } = mount('/clusters');
       fireEvent.click(await screen.findByRole('button', { name: 'Open prod-eu' }));
       expect(await within(await screen.findByRole('dialog')).findByRole('button', { name: 'Remove cluster' })).toBeInTheDocument();
       unmount();
-      mount('/settings');
+      mount('/data');
       expect(await screen.findByRole('button', { name: 'Remove all (3)' })).toBeInTheDocument();
     });
 

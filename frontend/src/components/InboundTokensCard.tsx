@@ -15,6 +15,7 @@ import CopyValue from './CopyValue';
 import FleetTable from './FleetTable';
 import type { Column } from './FleetTable';
 import OneTimeSecret from './OneTimeSecret';
+import { WHO } from './PagePanel';
 import StateBadge from './StateBadge';
 
 interface InboundToken {
@@ -148,7 +149,7 @@ export default function InboundTokensCard({ user = null, triggerToast }: { user?
   return (
     <FleetTable expected={2}
       title="Alerts from other tools" name="tokens" clusters={NONE} list={{ ...page, error: isAdmin ? error : '', reload: load }} columns={columns} rowKey={(t) => t.id} sort={sort} onSort={onSort}
-      note="PagerDuty, Alertmanager and Opsgenie can send their alerts to ZELQORA, and Slack can send back approvals. Each tool gets its own token."
+      note="Lets PagerDuty, Alertmanager and Opsgenie send their alerts to ZELQORA, and Slack send back approvals. Each tool gets its own token." who={isAdmin ? WHO.admins : undefined}
       empty={isAdmin ? 'No tool sends alerts to ZELQORA yet.' : 'Only an organization admin can see, create and revoke these tokens.'}
       above={(
         <>
@@ -170,7 +171,7 @@ export default function InboundTokensCard({ user = null, triggerToast }: { user?
       )}
     >
       {isAdmin && !adding && (
-        <button type="button" className="btn btn-primary" onClick={() => { setIssued(null); setAdding(true); }}><Plus size={15} aria-hidden="true" /> Add a tool</button>
+        <button type="button" className="btn btn-secondary" onClick={() => { setIssued(null); setAdding(true); }}><Plus size={15} aria-hidden="true" /> Add a tool</button>
       )}
     </FleetTable>
   );

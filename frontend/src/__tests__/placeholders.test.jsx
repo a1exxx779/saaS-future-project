@@ -17,11 +17,13 @@ import ApprovalsPage from '../pages/ApprovalsPage';
 import AuditPage from '../pages/AuditPage';
 import GitOpsPage from '../pages/GitOpsPage';
 import IncidentsPage from '../pages/IncidentsPage';
-import OrgAdminPage from '../pages/OrgAdminPage';
+import AiPage from '../pages/AiPage';
+import PeoplePage from '../pages/PeoplePage';
+import PlanPage from '../pages/PlanPage';
+import SignInPage from '../pages/SignInPage';
 import CostsPage from '../pages/CostsPage';
 import ReportsPage from '../pages/ReportsPage';
 import RunbooksPage from '../pages/RunbooksPage';
-import SettingsPage from '../pages/SettingsPage';
 
 const ADMIN = { id: 'u1', email: 'ana@example.com', role: 'admin', org_id: 'o1' };
 const cluster = (name, over = {}) => ({
@@ -157,8 +159,10 @@ const PAGES = {
   Reports: { page: <ReportsPage clusters={FLEET} setSelectedCluster={vi.fn()} />, words: /^Loading the report…$/ },
   Runbooks: { page: <RunbooksPage clusters={FLEET} user={ADMIN} />, words: /^Loading the runbooks…$/ },
   'the audit log': { page: <AuditPage user={ADMIN} />, words: /^Loading the audit entries…$/ },
-  Organization: { page: <OrgAdminPage user={ADMIN} />, words: /^Loading the plan…$/ },
-  Settings: { page: <SettingsPage user={ADMIN} />, words: /^Loading the AI settings…$/ },
+  People: { page: <PeoplePage user={ADMIN} />, words: /^Loading the members…$/ },
+  'Sign-in': { page: <SignInPage user={ADMIN} />, words: /^Loading the OIDC settings…$/ },
+  'AI and data sources': { page: <AiPage user={ADMIN} />, words: /^Loading the AI settings…$/ },
+  Plan: { page: <PlanPage user={ADMIN} />, words: /^Loading the plan…$/ },
   'one cluster': { page: <ClusterDetailModal cluster={cluster('prod', { problematic_pods_count: 2 })} detailLoaded={false} detailError="" onReloadDetail={vi.fn()} user={ADMIN} onClose={vi.fn()} />, words: /^Loading this cluster's pods…$/ },
 };
 

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { FormEvent } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 import { Building2 } from 'lucide-react';
 import { request } from '../api/request';
 import type { Answer } from '../hooks/useAnswer';
@@ -15,6 +15,7 @@ import ConfirmButton from './ConfirmButton';
 import FleetTable from './FleetTable';
 import type { Column } from './FleetTable';
 import OneTimeSecret from './OneTimeSecret';
+import { WHO } from './PagePanel';
 import StateBadge from './StateBadge';
 
 export const NEW_CUSTOMERS = '/api/v1/operator/organization-invites';
@@ -33,13 +34,15 @@ type Created = OrganizationInvite & InviteDelivery & { email: string; invite_tok
 export interface NewCustomersCardProps {
   invites: Answer<{ invites?: OrganizationInvite[] }>;
   triggerToast?: TriggerToast;
+  /** Beside the title. */
+  actions?: ReactNode;
 }
 
 const NONE: FleetCluster[] = [];
 const VALID_FOR = [[72, '3 days'], [168, '7 days'], [336, '14 days'], [720, '30 days']] as const;
 
 /** Inviting somebody to start an organization of their own. Only for the people who run this server (OPERATOR_EMAILS). */
-export default function NewCustomersCard({ invites, triggerToast }: NewCustomersCardProps) {
+export default function NewCustomersCard({ invites, triggerToast, actions }: NewCustomersCardProps) {
   const now = useNow();
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
@@ -101,7 +104,7 @@ export default function NewCustomersCard({ invites, triggerToast }: NewCustomers
   return (
     <FleetTable expected={2}
       title="New customers" name="customer invitations" clusters={NONE} list={{ ...page, error: invites.error, reload: invites.reload }} columns={columns} rowKey={(i) => i.id} sort={sort} onSort={onSort}
-      note="Each gets a new, empty organization of their own and is its admin. They can't see your clusters or members, and you can't see theirs. You see this because you run this server."
+      note="Gives somebody a new, empty organization of their own, as its admin. They can't see your clusters or members, and you can't see theirs." who={WHO.server}
       empty="Nobody invited yet."
       above={(
         <>
@@ -133,6 +136,8 @@ export default function NewCustomersCard({ invites, triggerToast }: NewCustomers
           )}
         </>
       )}
-    />
+    >
+      {actions}
+    </FleetTable>
   );
 }

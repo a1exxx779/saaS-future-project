@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { RotateCcw, ShieldCheck } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { RotateCcw } from 'lucide-react';
 import { request } from '../api/request';
 import type { FleetCluster } from '../hooks/useClusters';
 import type { Answer } from '../hooks/useAnswer';
@@ -12,8 +13,7 @@ import type { SortValue } from '../utils/sortRows';
 import ConfirmButton from './ConfirmButton';
 import FleetTable from './FleetTable';
 import type { Column } from './FleetTable';
-import { LoadProblem } from './PagePanel';
-import Placeholder, { ButtonShape } from './Placeholder';
+import { WHO } from './PagePanel';
 import StateBadge from './StateBadge';
 
 export interface Member {
@@ -33,10 +33,9 @@ export interface MembersCardProps {
   /** Who is signed in: they can't remove or suspend themselves. */
   userId?: string;
   members: Answer<{ members?: Member[] }>;
-  /** After anything that takes or frees a place in the plan. */
-  onPlaces: () => void;
-  security: Answer<{ require_mfa?: boolean }>;
   triggerToast?: TriggerToast;
+  /** Beside the title. */
+  actions?: ReactNode;
 }
 
 const MEMBERS = '/api/v1/org/members';
@@ -47,12 +46,11 @@ const SORT_BY: Record<string, (m: Member) => SortValue> = {
   name: nameOf, role: (m) => -ROLES.indexOf(m.role), state: (m) => (m.is_active ? 1 : 0), mfa: (m) => (m.mfa_enabled ? 1 : 0),
 };
 
-/** Who belongs to the organization, what they may do, and whether everybody needs a second step to sign in. */
-export default function MembersCard({ userId, members, onPlaces, security, triggerToast }: MembersCardProps) {
+/** Who belongs to the organization, and what they may do. */
+export default function MembersCard({ userId, members, triggerToast, actions }: MembersCardProps) {
   const [busy, setBusy] = useState('');
   const rows = members.data ? members.data.members || [] : null;
   const { sort, onSort, page } = useLocalTable(rows, SORT_BY, { key: 'name', desc: false }, 20);
-  const required = Boolean(security.data?.require_mfa);
 
   /** Runs one change at a time and says how it went. */
   const change = async (key: string, run: () => Promise<string>) => {
@@ -69,23 +67,17 @@ export default function MembersCard({ userId, members, onPlaces, security, trigg
   const update = (m: Member, patch: Partial<Pick<Member, 'role' | 'is_active'>>, done: string) => change(m.id, async () => {
     await request(urlOf(m), 'Could not change the member.', 'PATCH', patch);
     await members.reload();
-    onPlaces();
     return done;
   });
   const remove = (m: Member) => change(m.id, async () => {
     await request(urlOf(m), 'Could not remove the member.', 'DELETE');
     await members.reload();
-    onPlaces();
     return `${m.email} was removed.`;
   });
   const resetMfa = (m: Member) => change(m.id, async () => {
     await request(`${urlOf(m)}/mfa/reset`, 'Could not reset two-factor authentication.', 'POST');
     await members.reload();
     return `Two-factor authentication of ${m.email} was reset.`;
-  });
-  const requireMfa = (next: boolean) => change('security', async () => {
-    security.setData(await request('/api/v1/org/security', 'Could not change the rule.', 'PUT', { require_mfa: next }));
-    return next ? 'Two-factor authentication is now required.' : 'Two-factor authentication is now optional.';
   });
 
   const columns: Column<Member>[] = [
@@ -134,27 +126,20 @@ export default function MembersCard({ userId, members, onPlaces, security, trigg
   return (
     <FleetTable
       title="Members" name="members" clusters={NONE} list={{ ...page, error: members.error, reload: members.reload }} columns={columns} rowKey={(m) => m.id} sort={sort} onSort={onSort}
-      note="Viewers see everything but the admin settings. Operators also connect clusters and run fixes. Admins manage the organization."
+      note="The people in your organization, and the role that decides what each of them may do." who={WHO.admins}
       empty="No members." expected={3}
       above={(
-        <div className="zq-rule">
-          {security.data ? (
-            <>
-              <div>
-                <strong>Two-factor authentication is {required ? 'required for everybody' : 'up to each member'}</strong>
-                <p className="zq-section-note">
-                  {required ? 'Whoever signs in with a password also needs a code.' : 'When you require it, members without it set it up at their next sign-in.'}
-                </p>
-              </div>
-              {required
-                ? <button type="button" className="btn btn-secondary zq-btn-sm" onClick={() => requireMfa(false)} disabled={busy === 'security'}>Make it optional</button>
-                : <div className="zq-row-actions"><ConfirmButton action="Require it" confirm="Yes, require it" name="for every member" icon={<ShieldCheck size={12} aria-hidden="true" />} onConfirm={() => requireMfa(true)} disabled={busy === 'security'} /></div>}
-            </>
-          ) : security.error
-            ? <LoadProblem what="the two-factor rule" error={security.error} onRetry={security.reload} />
-            : <><Placeholder text="Loading the two-factor rule…" /><ButtonShape /></>}
-        </div>
+        <details className="zq-inc-more">
+          <summary>What each role may do</summary>
+          <ul className="zq-roles">
+            <li><strong>{ROLE_NAMES.viewer}</strong>: sees everything but the admin settings.</li>
+            <li><strong>{ROLE_NAMES.operator}</strong>: also connects clusters, and runs and approves fixes.</li>
+            <li><strong>{ROLE_NAMES.admin}</strong>: also manages the organization: people, sign-in, rules, AI and data.</li>
+          </ul>
+        </details>
       )}
-    />
+    >
+      {actions}
+    </FleetTable>
   );
 }

@@ -75,7 +75,7 @@ describe('Alert destinations card (v4 item 5, part B)', () => {
     expect(screen.queryByRole('button', { name: /^Edit / })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Delete / })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Test / })).not.toBeInTheDocument();
-    expect(screen.getByText(/Only an organization admin/i)).toBeInTheDocument();
+    expect(screen.getByText('Only admins can change this.')).toBeInTheDocument();
   });
 
   it('lets an operator test but not edit, and reports a failed test honestly', async () => {

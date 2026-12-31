@@ -41,7 +41,12 @@ const RulesPage = lazy(() => import('./pages/RulesPage'));
 const RunbooksPage = lazy(() => import('./pages/RunbooksPage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 const AuditPage = lazy(() => import('./pages/AuditPage'));
-const OrgAdminPage = lazy(() => import('./pages/OrgAdminPage'));
+const PeoplePage = lazy(() => import('./pages/PeoplePage'));
+const SignInPage = lazy(() => import('./pages/SignInPage'));
+const AiPage = lazy(() => import('./pages/AiPage'));
+const PlanPage = lazy(() => import('./pages/PlanPage'));
+const DataPage = lazy(() => import('./pages/DataPage'));
+const ServerPage = lazy(() => import('./pages/ServerPage'));
 const GitOpsPage = lazy(() => import('./pages/GitOpsPage'));
 const CostsPage = lazy(() => import('./pages/CostsPage'));
 const ReportsPage = lazy(() => import('./pages/ReportsPage'));
@@ -242,22 +247,25 @@ export default function App() {
       />
     ),
     audit: <AuditPage user={user} triggerToast={triggerToast} />,
-    organization: (
-      <OrgAdminPage user={user} triggerToast={triggerToast} onImported={fetchClusters} onDeleted={session.organizationDeleted} />
-    ),
-    approvals: <ApprovalsPage clusters={clusters} user={user} triggerToast={triggerToast} />,
-    rules: <RulesPage clusters={clusters} user={user} triggerToast={triggerToast} />,
-    runbooks: <RunbooksPage clusters={clusters} user={user} triggerToast={triggerToast} />,
-    settings: (
-      <SettingsPage
+    organization: <PeoplePage user={user} triggerToast={triggerToast} />,
+    'sign-in': <SignInPage user={user} triggerToast={triggerToast} />,
+    ai: <AiPage user={user} triggerToast={triggerToast} />,
+    plan: <PlanPage user={user} />,
+    data: (
+      <DataPage
         user={user}
-        onSessionRenewed={session.renewed}
-        onOpenGitOps={() => navigateToTab('gitops')}
         clusterCount={clusters.length}
         onRemoveAllClusters={handleDeleteAllClusters}
+        onImported={fetchClusters}
+        onDeleted={session.organizationDeleted}
         triggerToast={triggerToast}
       />
     ),
+    server: <ServerPage user={user} triggerToast={triggerToast} />,
+    approvals: <ApprovalsPage clusters={clusters} user={user} triggerToast={triggerToast} />,
+    rules: <RulesPage clusters={clusters} user={user} triggerToast={triggerToast} />,
+    runbooks: <RunbooksPage clusters={clusters} user={user} triggerToast={triggerToast} />,
+    settings: <SettingsPage user={user} onSessionRenewed={session.renewed} triggerToast={triggerToast} />,
   };
 
   const openPage = (tab: string) => { soundFx.playClick(); navigateToTab(tab); };
@@ -295,7 +303,7 @@ export default function App() {
           onSearchChange={setSearchQuery}
           onOpenPalette={() => dialogs.open('palette')}
         />
-        <PageTabs activeTab={activeTab} setActiveTab={openPage} />
+        <PageTabs activeTab={activeTab} setActiveTab={openPage} user={user} />
 
         <div id="page" ref={pageRef} role="group" aria-label={`Page: ${pageTitle(activeTab)}`} tabIndex={-1} className="zq-page">
         <Suspense fallback={<RouteFallback />}>

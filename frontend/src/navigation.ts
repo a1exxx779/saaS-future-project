@@ -1,9 +1,10 @@
 import {
   Coins, LayoutGrid, Orbit, Server, AlertOctagon, Layers, Box, Cpu, Bell, Settings, Gauge, ShieldCheck, GitBranch, FileText,
-  HelpCircle, CheckSquare, Users, BookOpen, SlidersHorizontal,
+  HelpCircle, CheckSquare, Users, BookOpen, SlidersHorizontal, Bot, Database, KeyRound, Package, HardDrive,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { TabId } from './types/api';
+import { hasRole } from './utils/roles';
 
 export interface NavItem {
   id: TabId;
@@ -16,7 +17,15 @@ export interface NavItem {
   /** G and this key open it: the main pages have one. */
   goKey?: string;
   icon: LucideIcon;
+  /** Offered only to an admin, or to an admin who runs this server. Its address says so to everybody else. */
+  needs?: 'admin' | 'server';
 }
+
+/** Who looks at the menu. */
+export type Visitor = { role?: string; can_invite_organizations?: boolean } | null | undefined;
+
+/** Somebody who runs this server (OPERATOR_EMAILS), while they are an admin of their own organization. */
+export const runsServer = (user: Visitor): boolean => hasRole(user, 'admin') && user?.can_invite_organizations === true;
 
 export interface NavEntry {
   title: string;
@@ -67,9 +76,14 @@ export const NAV_MENU: NavEntry[] = [
     title: 'Settings',
     apart: true,
     pages: [
-      { id: 'settings', title: 'Settings', keywords: 'password two-factor mfa ai key prometheus loki retention remove all clusters', icon: Settings },
-      { id: 'organization', title: 'Organization', keywords: 'users members invite roles groups sso saml scim plan export import', icon: Users },
+      { id: 'settings', title: 'Your account', keywords: 'settings password two-factor mfa organization id version', icon: Settings },
+      { id: 'organization', title: 'People', keywords: 'organization users members invite roles suspend', icon: Users, needs: 'admin' },
+      { id: 'sign-in', title: 'Sign-in', keywords: 'single sign-on sso oidc saml scim groups roles require two-factor mfa', icon: KeyRound, needs: 'admin' },
       { id: 'alerts', title: 'Alerts', keywords: 'slack teams discord email webhook pagerduty notifications sound', icon: Bell },
+      { id: 'ai', title: 'AI and data sources', keywords: 'ai key model claude openai prometheus loki', icon: Bot, needs: 'admin' },
+      { id: 'plan', title: 'Plan', keywords: 'limits places clusters nodes users', icon: Package, needs: 'admin' },
+      { id: 'data', title: 'Your data', keywords: 'retention export import download delete organization remove all clusters', icon: Database },
+      { id: 'server', title: 'This server', keywords: 'new customers operator problems encryption key', icon: HardDrive, needs: 'server' },
     ],
   },
   { title: 'Help', pages: [{ id: 'faq', title: 'Help', keywords: 'faq security questions answers setup guide tour shortcuts', icon: HelpCircle }] },
@@ -82,6 +96,9 @@ const pageOf = (tabId: string): NavItem => NAV_ITEMS.find((item) => item.id === 
 
 /** The menu entry a page is under. */
 export const entryOf = (tabId: string): NavEntry => NAV_MENU.find(({ pages }) => pages.includes(pageOf(tabId))) || NAV_MENU[0];
+
+/** Whether the tabs and the command palette offer a page to somebody. */
+export const isOffered = ({ needs }: NavItem, user: Visitor): boolean => !needs || (needs === 'admin' ? hasRole(user, 'admin') : runsServer(user));
 
 /** The header title of a page. */
 export const pageTitle = (tabId: string): string => pageOf(tabId).title;

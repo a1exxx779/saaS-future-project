@@ -33,7 +33,7 @@ const ALLOWED = { state: STATES.map((s) => s.value) };
 const SORTS = ['cluster', 'state', 'problem', 'failing', 'pods', 'nodes', 'provider', 'report', 'agent'];
 
 export interface ClustersPageProps {
-  /** Operators connect and fix clusters; viewers only look. One is removed in its own window, all of them in Settings. */
+  /** Operators connect and fix clusters; viewers only look. One is removed in its own window, all of them in Settings, Your data. */
   user: UserResponse | null;
   /** All of them, and those that match the search. */
   clusters: FleetCluster[];

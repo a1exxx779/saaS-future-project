@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 import { ShieldCheck, RefreshCw } from 'lucide-react';
 import { apiFetch } from '../api/client';
 import MfaEnrollment, { formatApiError } from './MfaEnrollment';
-import PagePanel, { LoadProblem } from './PagePanel';
+import PagePanel, { LoadProblem, WHO } from './PagePanel';
 import { ButtonShape } from './Placeholder';
 import { useAnswer } from '../hooks/useAnswer';
 import type { MfaStatus } from '../types/api';
@@ -78,6 +78,7 @@ export default function MfaSettingsCard({ triggerToast }: MfaSettingsCardProps) 
     <PagePanel
       title="Two-factor authentication" testId="mfa-settings-card"
       note={viaSso ? 'You sign in with SSO. Two-factor authentication is handled by your identity provider.' : `${note}${status.org_requires_mfa ? ' Your organization requires it.' : ''}`}
+      who={viaSso ? undefined : WHO.you}
       actions={<span className="zq-inc-muted">{status.enabled ? 'On' : 'Off'}</span>}
     >
       {viaSso ? null : (

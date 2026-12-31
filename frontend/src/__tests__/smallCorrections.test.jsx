@@ -2,7 +2,7 @@
 import React, { useState } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import SettingsPage from '../pages/SettingsPage';
+import AiPage from '../pages/AiPage';
 import DocsModal from '../components/DocsModal';
 import ResourcesPage from '../pages/ResourcesPage';
 import Header from '../components/Header';
@@ -20,24 +20,24 @@ beforeEach(() => {
 });
 
 describe('Settings: auto-heal', () => {
-  const NOTHING = /Does nothing yet: it starts once your own AI is connected/;
   const open = (config) => {
     serve({ '/api/v1/settings/ai-config': { provider: 'groq', auto_heal: true, ...config } });
-    render(<SettingsPage triggerToast={vi.fn()} user={{ email: 'admin@acme.test', role: 'admin', org_id: 'org-acme' }} />);
-    return waitFor(() => expect(screen.getByLabelText('AI provider')).toHaveValue('groq'));
+    render(<AiPage triggerToast={vi.fn()} user={{ email: 'admin@acme.test', role: 'admin', org_id: 'org-acme' }} />);
+    return screen.findByRole('checkbox', { name: 'Use your own AI' });
   };
+  const heal = () => screen.queryByRole('checkbox', { name: 'Prepare fixes automatically' });
 
-  it('says that it does nothing until AI is on, and that fixes wait for approval', async () => {
-    await open({ enabled: false });
-    expect(screen.getByText(NOTHING)).toBeTruthy();
-    expect(screen.getByText(/It waits for your approval on the Approvals page, unless/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Use your own AI' }));
-    expect(screen.queryByText(NOTHING)).toBeNull();
+  it('says that it does nothing until AI is on, and offers it only then', async () => {
+    const own = await open({ enabled: false });
+    expect(own).toHaveAccessibleDescription(/When this is off, .*ZELQORA prepares no fixes by itself/);
+    expect(heal()).toBeNull();
+    fireEvent.click(own);
+    expect(heal()).toBeChecked();
   });
 
-  it('leaves the first part out when AI is on', async () => {
+  it('says that fixes wait for approval', async () => {
     await open({ enabled: true });
-    expect(screen.queryByText(NOTHING)).toBeNull();
+    expect(heal()).toHaveAccessibleDescription(/It waits for your approval on the Approvals page, unless/);
   });
 });
 

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { SERVER_ALERTS } from '../components/ServerAlertsCard';
-import OrgAdminPage from '../pages/OrgAdminPage';
+import ServerPage from '../pages/ServerPage';
 import { apiFetch } from '../api/client';
 
 vi.mock('../api/client', () => ({ apiFetch: vi.fn() }));
@@ -26,19 +26,19 @@ beforeEach(() => {
 });
 afterEach(() => vi.clearAllMocks());
 
-describe('Problems of this server, on the Organization page', () => {
+describe('Problems of this server, on its page', () => {
   it.each([
     ['an admin who does not run the server', { ...operator, can_invite_organizations: false }],
     ['a member who is no admin', { ...operator, role: 'operator' }],
   ])('is not there for %s, and asks the server nothing', async (_who, user) => {
-    render(<OrgAdminPage user={user} />);
-    await screen.findByRole('heading', { name: 'Organization' });
+    render(<ServerPage user={user} />);
+    await screen.findByRole('heading', { name: 'This server' });
     expect(screen.queryByText('Problems of this server')).toBeNull();
     expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith(SERVER_ALERTS))).toBe(false);
   });
 
   it('says who is told, and what an outside checker should open', async () => {
-    render(<OrgAdminPage user={operator} />);
+    render(<ServerPage user={operator} />);
     const shown = await card();
     expect(await shown.findByText('ana@zelqora.test, me@zelqora.test')).toBeInTheDocument();
     expect(shown.getByText(`${window.location.origin}/readyz`)).toBeInTheDocument();
@@ -46,7 +46,7 @@ describe('Problems of this server, on the Organization page', () => {
 
   it('sends a test email and says to whom', async () => {
     const toast = vi.fn();
-    render(<OrgAdminPage user={operator} triggerToast={toast} />);
+    render(<ServerPage user={operator} triggerToast={toast} />);
     fireEvent.click(await (await card()).findByRole('button', { name: 'Send a test email' }));
     await waitFor(() => expect(toast).toHaveBeenCalledWith('Test email sent to ana@zelqora.test, me@zelqora.test.', 'success'));
   });
@@ -54,7 +54,7 @@ describe('Problems of this server, on the Organization page', () => {
   it('says why a test email was not sent', async () => {
     const toast = vi.fn();
     test = () => answer({ detail: 'The test email wasn’t sent. SMTP: refused' }, 502);
-    render(<OrgAdminPage user={operator} triggerToast={toast} />);
+    render(<ServerPage user={operator} triggerToast={toast} />);
     const button = await (await card()).findByRole('button', { name: 'Send a test email' });
     fireEvent.click(button);
     await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.stringContaining('SMTP: refused'), 'error'));
@@ -63,7 +63,7 @@ describe('Problems of this server, on the Organization page', () => {
 
   it('says that nobody is told when the server cannot send email', async () => {
     alerts = () => answer({ emails: ['me@zelqora.test'], can_send: false });
-    render(<OrgAdminPage user={operator} />);
+    render(<ServerPage user={operator} />);
     const shown = await card();
     expect(await shown.findByText('Nobody is told.')).toBeInTheDocument();
     expect(shown.queryByRole('button')).toBeNull();
@@ -71,7 +71,7 @@ describe('Problems of this server, on the Organization page', () => {
 
   it('says when it could not be loaded, and tries again', async () => {
     alerts = () => answer({ detail: 'down' }, 500);
-    render(<OrgAdminPage user={operator} />);
+    render(<ServerPage user={operator} />);
     const shown = await card();
     expect(await shown.findByRole('alert')).toHaveTextContent('Couldn\'t load who is told about problems');
     alerts = () => answer(working);

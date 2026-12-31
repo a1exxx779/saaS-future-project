@@ -1,5 +1,5 @@
 /**
- * The AI providers an organization can use with its own key, as the Settings page offers them.
+ * The AI providers an organization can use with its own key, as the page AI and data sources offers them.
  * The server's list is backend/app/services/ai_providers.py (issue #75, item 29); keep the ids, endpoints and
  * default models in step with it.
  */

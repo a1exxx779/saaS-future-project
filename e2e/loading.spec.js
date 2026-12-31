@@ -66,7 +66,9 @@ const PAGES = [
   { path: '/nodes', words: 'Loading the nodes…', there: (page) => page.getByRole('cell', { name: 'node-1', exact: true }) },
   { path: '/costs', words: 'Loading the idle costs…', there: (page) => page.getByText('Estimated idle cost') },
   { path: '/reports', words: 'Loading the report…', there: (page) => page.getByText('Incident-free time').first() },
-  { path: '/organization', words: 'Loading the plan…', there: (page) => page.getByRole('heading', { name: /^Plan: / }) },
+  { path: '/organization', words: 'Loading the members…', there: (page) => page.getByRole('cell', { name: /E2E Loading/ }).first() },
+  { path: '/sign-in', words: 'Loading the OIDC settings…', there: (page) => page.getByRole('button', { name: /OIDC/ }) },
+  { path: '/plan', words: 'Loading the plan…', there: (page) => page.getByRole('heading', { name: /^Plan: / }) },
 ];
 
 for (const { path, words, there } of PAGES) {

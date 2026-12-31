@@ -26,24 +26,26 @@ for (const width of [1280, 320]) {
       localStorage.setItem('zelqora_token', token);
       localStorage.setItem('zelqora_user', who);
     }, { token: login.access_token, who: JSON.stringify(login.user) });
-    await page.goto('/organization');
+    await page.goto('/sign-in');
 
     const role = page.getByRole('combobox', { name: `Role of the group ${NAME}` });
-    const byHand = page.getByRole('combobox', { name: 'Role of Ana Pop' });
-    await expect(byHand).toHaveValue('viewer');
     await role.selectOption('admin');
     await expect(page.getByText(`${person}: Viewer to Admin`)).toBeVisible();
     await expect(page.getByText(/decides who is an admin here/)).toBeVisible();
-    await expect(byHand).toHaveValue('viewer'); // nothing is saved yet
     const found = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
     expect(found.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(', ')}`)).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
 
     await page.getByRole('button', { name: 'Give the role Admin' }).click();
-    await expect(page.getByText(`from ${NAME}`)).toBeVisible();
-    await expect(byHand).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Give the role Admin' })).toHaveCount(0);
     await expect(role).toHaveValue('admin');
     await expect(role).toBeFocused();
+
+    // Under People, the role shows where it comes from, and can't be chosen by hand.
+    await page.goto('/organization');
+    const byHand = page.getByRole('combobox', { name: 'Role of Ana Pop' });
+    await expect(page.getByText(`from ${NAME}`)).toBeVisible();
+    await expect(byHand).toHaveCount(0);
 
     // They leave the group in the identity provider: the role goes, and is chosen by hand again.
     const left = await request.patch(`${SCIM}/Groups/${group.id}`, {

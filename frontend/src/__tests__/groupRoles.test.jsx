@@ -7,7 +7,6 @@ import { apiFetch } from '../api/client';
 import GroupRolesCard from '../components/GroupRolesCard';
 import MembersCard from '../components/MembersCard';
 import { useAnswer } from '../hooks/useAnswer';
-import OrgAdminPage from '../pages/OrgAdminPage';
 import { actionName } from '../utils/auditLog';
 
 const answer = (body, status = 200) => ({ ok: status < 400, status, json: async () => body });
@@ -18,12 +17,11 @@ const ana = { user_id: 'u-ana', email: 'ana@acme.io', from: 'viewer', to: 'opera
 
 let groups;
 let put;
-const onRoles = vi.fn();
 const toast = vi.fn();
 const sent = () => apiFetch.mock.calls.filter(([, init]) => init?.method === 'PUT').map(([url, init]) => [url, JSON.parse(init.body)]);
 
 /** The card with a server that keeps the roles; `put` answers a change. */
-const Card = () => <GroupRolesCard userId="u-me" groups={useAnswer('/api/v1/org/groups')} onRoles={onRoles} triggerToast={toast} />;
+const Card = () => <GroupRolesCard userId="u-me" groups={useAnswer('/api/v1/org/groups')} triggerToast={toast} />;
 const open = async () => {
   render(<Card />);
   return screen.findByRole('combobox', { name: 'Role of the group Platform' });
@@ -58,12 +56,10 @@ describe('the groups card', () => {
     expect(screen.getByText('ana@acme.io: Viewer to Operator')).toBeTruthy();
     expect(screen.getByText('and 5 more')).toBeTruthy();
     expect(sent()).toEqual([['/api/v1/org/groups/group-1/role', { role: 'operator', preview: true }]]);
-    expect(onRoles).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: 'Give the role Operator' }));
     await waitFor(() => expect(toast).toHaveBeenCalledWith('Platform now gives the role Operator. 7 people got another role.', 'success'));
     expect(sent()[1][1]).toEqual({ role: 'operator', preview: false });
-    expect(onRoles).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(screen.queryByText(/This changes the role/)).toBeNull());
     expect(select.value).toBe('operator');
     await waitFor(() => expect(document.activeElement).toBe(select));
@@ -113,7 +109,6 @@ describe('the groups card', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Give the role Operator' }));
     expect((await screen.findByRole('alert')).textContent).toContain('Try again.');
     expect(select.value).toBe('');
-    expect(onRoles).not.toHaveBeenCalled();
   });
 
   it('shows what the last choice changes, whichever answer comes last', async () => {
@@ -131,7 +126,7 @@ describe('the groups card', () => {
   it('drops a choice that was not saved when the role was changed elsewhere meanwhile', async () => {
     const card = (role) => (
       <GroupRolesCard
-        userId="u-me" onRoles={onRoles} triggerToast={toast}
+        userId="u-me" triggerToast={toast}
         groups={{ data: { default_role: 'viewer', groups: [{ ...PLATFORM, role }] }, setData: vi.fn(), error: '', reload: vi.fn() }}
       />
     );
@@ -175,8 +170,7 @@ describe('a role that comes from a group', () => {
   it('is shown with its groups and has nothing to choose', () => {
     const member = { id: 'u-ana', email: 'ana@acme.io', full_name: 'Ana', role: 'operator', is_active: true };
     const list = (members) => ({ data: { members }, setData: vi.fn(), error: '', reload: vi.fn() });
-    const props = { userId: 'u-me', onPlaces: vi.fn(), security: { data: { require_mfa: false }, setData: vi.fn(), error: '', reload: vi.fn() } };
-    render(<MembersCard {...props} members={list([
+    render(<MembersCard userId="u-me" members={list([
       { ...member, role_from_group: true, role_groups: ['Admins', 'Platform'] },
       { ...member, id: 'u-ion', full_name: 'Ion', role_from_group: false, role_groups: [] },
     ])} />);
@@ -192,18 +186,5 @@ describe('a role that comes from a group', () => {
       expect(actionName(action)).toMatch(/[Gg]roup/);
       expect(actionName(action)).not.toContain('_');
     }
-  });
-});
-
-describe('the Organization page', () => {
-  it('loads the members again after a group changed roles', async () => {
-    const serve = apiFetch.getMockImplementation();
-    apiFetch.mockImplementation(async (url, init) => (url.startsWith('/api/v1/org/groups') ? serve(url, init) : answer(url.endsWith('/plan') ? { detail: 'busy' } : {}, url.endsWith('/plan') ? 503 : 200)));
-    render(<OrgAdminPage user={{ id: 'u-me', role: 'admin', org_id: 'org-1' }} triggerToast={toast} />);
-    fireEvent.change(await screen.findByRole('combobox', { name: 'Role of the group Platform' }), { target: { value: 'operator' } });
-    const asked = () => apiFetch.mock.calls.filter(([url]) => url === '/api/v1/org/members').length;
-    const before = asked();
-    fireEvent.click(await screen.findByRole('button', { name: 'Give the role Operator' }));
-    await waitFor(() => expect(asked()).toBe(before + 1));
   });
 });

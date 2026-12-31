@@ -6,8 +6,8 @@ import type { TriggerToast } from '../hooks/useToast';
 import { soundFx } from '../utils/audioFx';
 import { messageOf } from '../utils/incidents';
 import { secretToSave } from '../utils/secrets';
-import PagePanel, { LoadProblem } from './PagePanel';
-import Placeholder, { FormShape } from './Placeholder';
+import PagePanel, { LoadProblem, WHO } from './PagePanel';
+import Placeholder, { ButtonShape } from './Placeholder';
 
 /** GET and POST /api/v1/settings/observability-context */
 interface ContextConfig {
@@ -79,7 +79,8 @@ export default function ObservabilityCard({ triggerToast }: { triggerToast?: Tri
     setResults([]);
     try {
       const answer = await request<{ prometheus?: Probe; loki?: Probe }>(`${URL}/verify`, 'The server could not be reached.', 'POST', {
-        prometheus_url: form.promUrl.trim(), prometheus_auth_token: form.promToken, loki_url: form.lokiUrl.trim(), loki_auth_token: form.lokiToken,
+        prometheus_url: form.promOn ? form.promUrl.trim() : '', prometheus_auth_token: form.promOn ? form.promToken : '',
+        loki_url: form.lokiOn ? form.lokiUrl.trim() : '', loki_auth_token: form.lokiOn ? form.lokiToken : '',
       });
       setResults(([['Prometheus', answer.prometheus], ['Loki', answer.loki]] as const).flatMap(([name, probe]) => (
         probe ? [{ ok: Boolean(probe.reachable), text: probe.reachable ? `${name} answers.` : `${name} doesn’t answer: ${probe.message || 'no reason given'}` }] : []
@@ -92,8 +93,8 @@ export default function ObservabilityCard({ triggerToast }: { triggerToast?: Tri
   };
 
   return (
-    <PagePanel title="Prometheus and Loki" note="Diagnoses can then use a failing pod’s CPU, memory and restarts from Prometheus, and its earlier logs from Loki.">
-      {!form ? (error ? <LoadProblem what="the Prometheus and Loki settings" error={error} onRetry={reload} /> : <Placeholder text="Loading the Prometheus and Loki settings…"><FormShape fields={4} /></Placeholder>) : (
+    <PagePanel title="Prometheus and Loki" note="Gives diagnoses a failing pod’s CPU, memory and restarts from Prometheus, and its earlier logs from Loki." who={WHO.admins}>
+      {!form ? (error ? <LoadProblem what="the Prometheus and Loki settings" error={error} onRetry={reload} /> : <Placeholder text="Loading the Prometheus and Loki settings…"><ButtonShape /></Placeholder>) : (
         <form className="zq-settings-form" onSubmit={save} aria-label="Prometheus and Loki settings">
           {SERVICES.map(({ name, on, url, token, example }) => (
             <fieldset key={name} className="zq-fieldset">
@@ -102,24 +103,26 @@ export default function ObservabilityCard({ triggerToast }: { triggerToast?: Tri
                 <input type="checkbox" checked={form[on]} onChange={(e) => set({ [on]: e.target.checked })} />
                 <span>Use {name}</span>
               </label>
-              <div className="zq-tiles zq-tiles--fields">
+              {form[on] && <div className="zq-tiles zq-tiles--fields">
                 <label className="zq-field"><span>{name} address</span>
-                  <input type="url" className="form-input" placeholder={example} required={form[on]} value={form[url]} onChange={(e) => set({ [url]: e.target.value })} /></label>
+                  <input type="url" className="form-input" placeholder={example} required value={form[url]} onChange={(e) => set({ [url]: e.target.value })} /></label>
                 <label className="zq-field"><span>{name} token (optional)</span>
                   <input type="password" className="form-input" autoComplete="off" value={form[token]} onChange={(e) => set({ [token]: e.target.value })} /></label>
-              </div>
+              </div>}
             </fieldset>
           ))}
-          <div className="zq-tiles zq-tiles--fields">
+          {(form.promOn || form.lokiOn) && <div className="zq-tiles zq-tiles--fields">
             <label className="zq-field"><span>Minutes to look back</span>
               <input type="number" min={1} max={1440} required className="form-input" value={form.minutes} onChange={(e) => set({ minutes: e.target.value })} /></label>
             <label className="zq-field"><span>Log lines at most</span>
               <input type="number" min={5} max={200} required className="form-input" value={form.lines} onChange={(e) => set({ lines: e.target.value })} /></label>
-          </div>
+          </div>}
           {results.map(({ ok, text }) => <p key={text} className={ok ? 'zq-form-ok' : 'zq-form-error'} role={ok ? 'status' : 'alert'}>{text}</p>)}
           <div className="zq-row-wrap">
-            <button type="submit" className="btn btn-primary" disabled={busy !== ''}>{busy === 'save' ? 'Saving…' : 'Save'}</button>
-            <button type="button" className="btn btn-secondary" onClick={verify} disabled={busy !== '' || !(form.promUrl.trim() || form.lokiUrl.trim())}>{busy === 'test' ? 'Testing…' : 'Test the connection'}</button>
+            <button type="submit" className="btn btn-secondary" disabled={busy !== ''}>{busy === 'save' ? 'Saving…' : 'Save'}</button>
+            {(form.promOn || form.lokiOn) && (
+              <button type="button" className="btn btn-secondary" onClick={verify} disabled={busy !== '' || !((form.promOn && form.promUrl.trim()) || (form.lokiOn && form.lokiUrl.trim()))}>{busy === 'test' ? 'Testing…' : 'Test the connection'}</button>
+            )}
           </div>
         </form>
       )}

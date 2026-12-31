@@ -27,6 +27,11 @@ export type TabId =
   | 'faq'
   | 'audit'
   | 'organization'
+  | 'sign-in'
+  | 'ai'
+  | 'plan'
+  | 'data'
+  | 'server'
   | 'settings';
 
 export interface UserResponse {

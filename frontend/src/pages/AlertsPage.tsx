@@ -6,6 +6,7 @@ import type { FleetCluster } from '../hooks/useClusters';
 import type { TriggerToast } from '../hooks/useToast';
 import { soundFx } from '../utils/audioFx';
 import '../styles/forms.css';
+import '../styles/settings.css';
 
 export interface AlertsPageProps {
   alertPersona: string;
@@ -34,14 +35,15 @@ export default function AlertsPage({ alertPersona, setAlertPersona, clusters, ha
   };
 
   return (
-    <div className="zq-stack-lg">
+    <div className="zq-stack-lg zq-settings">
       <AlertDestinationsCard clusters={clusters} user={user} triggerToast={triggerToast} />
       <InboundTokensCard user={user} triggerToast={triggerToast} />
       <section className="zq-page-card" aria-labelledby="alert-sound-title">
         <div className="zq-between zq-section-head">
           <div>
             <h2 id="alert-sound-title" className="zq-page-title">Sounds in this browser</h2>
-            <p className="zq-section-note">A short sound when an incident starts or a fix is sent. Sounds must be on in your account menu, at the top right.</p>
+            <p className="zq-section-note">Plays a short sound when an incident starts or a fix is sent. Sounds must be on in your account menu, at the top right.</p>
+            <p className="zq-section-note">Only for you, in this browser.</p>
           </div>
         </div>
         <div className="zq-sound-row">

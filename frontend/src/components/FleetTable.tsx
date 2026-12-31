@@ -50,6 +50,8 @@ export interface FleetTableProps<T> {
   /** Every cluster: how fresh the figures are is said above the table, unless `note` says something else. */
   clusters: FleetCluster[];
   note?: string;
+  /** Who may change what the table shows, where that is a setting. */
+  who?: string;
   list: ShownList<T>;
   columns: Column<T>[];
   rowKey: (row: T, index: number) => string;
@@ -83,7 +85,7 @@ const pressed = <T,>(column: Column<T>, sort: Sort): Sort =>
 
 /** A page with one table: its title, the states to choose from, columns that sort, and the pages. All fleet lists use it. */
 export default function FleetTable<T>({
-  title, name, clusters, note, list, columns, rowKey, sort, onSort, states = [], state = '', onState, counts = null, search = '', onClearSearch, empty,
+  title, name, clusters, note, who, list, columns, rowKey, sort, onSort, states = [], state = '', onState, counts = null, search = '', onClearSearch, empty,
   children, above, below, short, expected = 8,
 }: FleetTableProps<T>) {
   const now = useNow();
@@ -106,6 +108,7 @@ export default function FleetTable<T>({
         <div className="zq-table-title">
           <h2 id={titleId} className="zq-page-title">{title}</h2>
           <p className="zq-section-note">{note ?? describeFreshness(clusters, now)}</p>
+          {who && <p className="zq-section-note">{who}</p>}
         </div>
         {children}
       </div>

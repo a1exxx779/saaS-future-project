@@ -110,7 +110,7 @@ def settle_roles(db: Session, org_id: str, user_ids: set[str], *, keep_role: boo
         raise HTTPException(
             status_code=400,
             detail="This would leave the organization without an active admin. Make somebody else an admin first, or change "
-            "the group's role on the Organization page.",
+            "the group's role in Settings, under Sign-in.",
         )
     db.flush()
     return settled
@@ -135,7 +135,7 @@ def audit_changes(
 
 
 # ---------------------------------------------------------------------------
-# The Organization page (admins)
+# Settings, Sign-in (admins)
 
 
 def groups_view(db: Session, org_id: str) -> dict[str, Any]:

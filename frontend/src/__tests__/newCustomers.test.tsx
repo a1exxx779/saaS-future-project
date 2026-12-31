@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { NEW_CUSTOMERS } from '../components/NewCustomersCard';
-import OrgAdminPage from '../pages/OrgAdminPage';
+import ServerPage from '../pages/ServerPage';
 import { apiFetch } from '../api/client';
 
 vi.mock('../api/client', () => ({ apiFetch: vi.fn() }));
@@ -29,14 +29,14 @@ const invite = (email: string, name: string) => {
   fireEvent.click(screen.getByRole('button', { name: 'Invite customer' }));
 };
 
-describe('New customers on the Organization page', () => {
+describe('New customers on its page', () => {
   it.each([
     ['an admin who does not run the server', { ...operator, can_invite_organizations: false }],
     ['an older server that does not say', { ...operator, can_invite_organizations: undefined }],
     ['a member who is no admin', { ...operator, role: 'operator' }],
   ])('is not there for %s, and asks the server nothing', async (_who, user) => {
-    render(<OrgAdminPage user={user} />);
-    await screen.findByRole('heading', { name: 'Organization' });
+    render(<ServerPage user={user} />);
+    await screen.findByRole('heading', { name: 'This server' });
     expect(screen.queryByText('New customers')).toBeNull();
     expect(sent('GET')).toEqual([]);
   });
@@ -47,7 +47,7 @@ describe('New customers on the Organization page', () => {
       replies[`GET ${NEW_CUSTOMERS}`] = () => answer({ invites: [OPEN] });
       return answer({ ...OPEN, invite_token: 'zq_inv_shown', emailed: true, email_problem: null });
     };
-    render(<OrgAdminPage user={operator} triggerToast={toast} />);
+    render(<ServerPage user={operator} triggerToast={toast} />);
     const customers = await card();
     expect(await customers.findByText('Nobody invited yet.')).toBeInTheDocument();
     expect(customers.getByText(/They can.t see your clusters or members, and you can.t see theirs/)).toBeInTheDocument();
@@ -68,7 +68,7 @@ describe('New customers on the Organization page', () => {
   ])('says when the invite was not emailed: %o', async (delivery, message, kind, text) => {
     const toast = vi.fn();
     replies[`POST ${NEW_CUSTOMERS}`] = () => answer({ ...OPEN, invite_token: 'zq_inv_shown', ...delivery });
-    render(<OrgAdminPage user={operator} triggerToast={toast} />);
+    render(<ServerPage user={operator} triggerToast={toast} />);
     const customers = await card();
     invite('ana@acme.test', 'Acme Ltd');
     await waitFor(() => expect(toast).toHaveBeenCalledWith(message, kind));
@@ -78,7 +78,7 @@ describe('New customers on the Organization page', () => {
   it('keeps what was typed when the server refuses, and says why', async () => {
     const toast = vi.fn();
     replies[`POST ${NEW_CUSTOMERS}`] = () => answer({ detail: 'This address already has an account.' }, 409);
-    render(<OrgAdminPage user={operator} triggerToast={toast} />);
+    render(<ServerPage user={operator} triggerToast={toast} />);
     await card();
     invite('ana@acme.test', 'Acme Ltd');
     await waitFor(() => expect(toast).toHaveBeenCalledWith('This address already has an account.', 'error'));
@@ -91,7 +91,7 @@ describe('New customers on the Organization page', () => {
     replies[`GET ${NEW_CUSTOMERS}`] = () => answer({ invites: [OPEN, { ...OPEN, id: 'n2', org_name: 'Used Ltd', used_at: '2026-12-02T00:00:00Z' }] });
     replies[`POST ${NEW_CUSTOMERS}`] = () => answer({ ...OPEN, invite_token: 'zq_inv_shown', emailed: true });
     replies[`DELETE ${NEW_CUSTOMERS}/n1`] = () => answer({});
-    render(<OrgAdminPage user={operator} triggerToast={toast} />);
+    render(<ServerPage user={operator} triggerToast={toast} />);
     const customers = await card();
     invite('ana@acme.test', 'Acme Ltd');
     expect(await customers.findByText('zq_inv_shown')).toBeInTheDocument();
@@ -107,7 +107,7 @@ describe('New customers on the Organization page', () => {
     const toast = vi.fn();
     replies[`GET ${NEW_CUSTOMERS}`] = () => answer({ invites: [OPEN] });
     replies[`DELETE ${NEW_CUSTOMERS}/n1`] = () => answer({ detail: 'This invite was already used, so it can\'t be withdrawn.' }, 400);
-    render(<OrgAdminPage user={operator} triggerToast={toast} />);
+    render(<ServerPage user={operator} triggerToast={toast} />);
     const customers = await card();
     fireEvent.click(await customers.findByRole('button', { name: 'Withdraw the invite for Acme Ltd' }));
     fireEvent.click(customers.getByRole('button', { name: 'Confirm withdraw the invite for Acme Ltd' }));

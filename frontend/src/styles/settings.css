@@ -1,4 +1,39 @@
-/* Settings and Organization: the forms, and the cards for the plan, SAML, SCIM and the organization's data. */
+/* The pages of Settings: what a setting does is read here, not skimmed. */
+.zq-settings .zq-section-note,
+.zq-settings .zq-inc-more,
+.zq-settings .zq-option-note {
+  font-size: var(--text-sm);
+}
+
+.zq-settings .zq-inc-more {
+  margin-bottom: 12px;
+}
+
+.zq-settings p + .zq-give {
+  margin-top: 10px;
+}
+
+@media (max-width: 767.98px) {
+  .zq-settings .btn-primary {
+    min-height: 44px;
+  }
+}
+
+.zq-elsewhere,
+.zq-roles {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding-left: 18px;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.zq-roles {
+  padding-bottom: 12px;
+}
+
+/* The forms, and the cards for the plan, SAML, SCIM and the organization's data. */
 .zq-settings-form {
   display: grid;
   gap: 16px;
@@ -60,6 +95,10 @@
   font-size: var(--text-sm);
 }
 
+.zq-rule:last-child {
+  margin-bottom: 0;
+}
+
 .zq-rule > div:first-child {
   flex: 1 1 260px;
   min-width: 0;
@@ -70,7 +109,7 @@
   min-width: 110px;
 }
 
-/* Org Admin: the plan and how much of it is used (v4 item 22, part B) */
+/* The plan and how much of it is used (v4 item 22, part B) */
 .zq-plan-rows {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
@@ -127,7 +166,7 @@
   margin-top: 12px;
 }
 
-/* Org Admin: SAML single sign-on (v4 item 22, part C) */
+/* SAML single sign-on (v4 item 22, part C) */
 
 .zq-saml-form {
   display: grid;

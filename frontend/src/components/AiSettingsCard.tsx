@@ -9,8 +9,8 @@ import { soundFx } from '../utils/audioFx';
 import { messageOf } from '../utils/incidents';
 import { isMasked, secretToSave } from '../utils/secrets';
 import AiInvestigationToggle from './AiInvestigationToggle';
-import PagePanel, { LoadProblem } from './PagePanel';
-import Placeholder, { FormShape } from './Placeholder';
+import PagePanel, { LoadProblem, WHO } from './PagePanel';
+import Placeholder, { ButtonShape } from './Placeholder';
 
 /** GET and POST /api/v1/settings/ai-config */
 interface AiConfig {
@@ -56,11 +56,11 @@ export default function AiSettingsCard({ triggerToast }: { triggerToast?: Trigge
   useEffect(() => { if (data) setForm(formFrom(data)); }, [data]);
 
   const set = (patch: Partial<Form>) => setForm((prev) => prev && { ...prev, ...patch });
-  const note = 'Your own key for Claude, OpenAI, Azure OpenAI, Groq, a local Ollama or any OpenAI-compatible service, for diagnoses and the copilot. Without one, the built-in rules answer.';
+  const about = { title: 'Your own AI', note: 'Uses an AI service, with your own key, for diagnoses and the copilot. Without one, the built-in rules answer.', who: WHO.admins };
   if (!form) {
     return (
-      <PagePanel title="Your own AI" note={note}>
-        {error ? <LoadProblem what="the AI settings" error={error} onRetry={reload} /> : <Placeholder text="Loading the AI settings…"><FormShape fields={6} /></Placeholder>}
+      <PagePanel {...about}>
+        {error ? <LoadProblem what="the AI settings" error={error} onRetry={reload} /> : <Placeholder text="Loading the AI settings…"><ButtonShape /></Placeholder>}
       </PagePanel>
     );
   }
@@ -134,82 +134,85 @@ export default function AiSettingsCard({ triggerToast }: { triggerToast?: Trigge
   };
 
   return (
-    <PagePanel title="Your own AI" note={note}>
+    <PagePanel {...about}>
       <form className="zq-settings-form" onSubmit={save} aria-label="AI settings">
         <label className={`zq-option${form.enabled ? ' zq-option--on' : ''}`}>
           <span>
             <span className="zq-option-title">Use your own AI</span>
-            <span className="zq-option-note" id={`${ids}-enabled`}>When this is off, nothing is sent to an AI provider.</span>
+            <span className="zq-option-note" id={`${ids}-enabled`}>When this is off, nothing is sent to an AI provider, and ZELQORA prepares no fixes by itself.</span>
           </span>
           <input type="checkbox" aria-label="Use your own AI" aria-describedby={`${ids}-enabled`} checked={form.enabled} onChange={(e) => set({ enabled: e.target.checked })} />
         </label>
-        <div className="zq-tiles zq-tiles--fields">
-          <label className="zq-field"><span>Provider</span>
-            <select className="form-input" aria-label="AI provider" value={form.provider} onChange={(e) => changeProvider(e.target.value)}>
-              {AI_PROVIDERS.map((p) => <option key={p.id} value={p.id}>{p.option}</option>)}
-            </select></label>
-          <div className="zq-field">
-            <label htmlFor={`${ids}-key`}>API key (stored encrypted)</label>
-            <div className="zq-with-button">
-              <input
-                id={`${ids}-key`} className="form-input" type={showKey ? 'text' : 'password'} aria-label="API key" autoComplete="off" spellCheck={false}
-                placeholder={preset.keyPlaceholder} value={form.key} onChange={(e) => { set({ key: e.target.value }); setTest(null); }}
-              />
-              <button type="button" className="btn btn-secondary" onClick={() => setShowKey(!showKey)} aria-label={showKey ? 'Hide the API key' : 'Show the API key'}>
-                {showKey ? <EyeOff size={15} aria-hidden="true" /> : <Eye size={15} aria-hidden="true" />}
-              </button>
-            </div>
-          </div>
-        </div>
-        <div className="zq-settings-form">
-          <div className="zq-field">
-            <label htmlFor={`${ids}-url`}>Address</label>
-            <input
-              id={`${ids}-url`} className="form-input" aria-label="API address" readOnly={preset.fixedBaseUrl} placeholder={preset.baseUrlPlaceholder}
-              value={form.baseUrl} onChange={(e) => { set({ baseUrl: e.target.value }); setTest(null); }}
-            />
-            {preset.fixedBaseUrl && <p className="zq-field-hint">Claude is only called at Anthropic&apos;s own address.</p>}
-            {form.provider === 'azure_openai' && <p className="zq-field-hint">Your resource&apos;s v1 address, ending in /openai/v1. The model is your deployment name.</p>}
-          </div>
-          <div className="zq-field">
-            <label htmlFor={`${ids}-model`}>Model</label>
-            <div className="zq-with-button">
-              <input
-                id={`${ids}-model`} className="form-input" list={`${ids}-models`} aria-label="Model" spellCheck={false}
-                placeholder={form.provider === 'azure_openai' ? 'Your deployment name' : preset.defaultModel || 'Model id'}
-                value={form.model} onChange={(e) => { set({ model: e.target.value }); setTest(null); }}
-              />
-              <button type="button" className="btn btn-secondary" onClick={lookUp} disabled={busy !== '' || needsKey} title="Look up the models this service offers">
-                <RefreshCw size={14} aria-hidden="true" /> {busy === 'models' ? 'Looking up…' : 'Look up'}
-              </button>
-            </div>
-            <datalist id={`${ids}-models`}>{models.map((m) => <option key={m} value={m} />)}</datalist>
-            {preset.models.length > 0 && (
-              <div className="zq-row-actions" role="group" aria-label="Common models">
-                {preset.models.map((m) => (
-                  <button key={m} type="button" className="btn btn-secondary zq-btn-sm zq-model" aria-pressed={form.model === m} onClick={() => { set({ model: m }); setTest(null); }}>{m}</button>
-                ))}
+        {form.enabled && (
+          <>
+            <div className="zq-tiles zq-tiles--fields">
+              <label className="zq-field"><span>Provider</span>
+                <select className="form-input" aria-label="AI provider" value={form.provider} onChange={(e) => changeProvider(e.target.value)}>
+                  {AI_PROVIDERS.map((p) => <option key={p.id} value={p.id}>{p.option}</option>)}
+                </select></label>
+              <div className="zq-field">
+                <label htmlFor={`${ids}-key`}>API key (stored encrypted)</label>
+                <div className="zq-with-button">
+                  <input
+                    id={`${ids}-key`} className="form-input" type={showKey ? 'text' : 'password'} aria-label="API key" autoComplete="off" spellCheck={false}
+                    placeholder={preset.keyPlaceholder} value={form.key} onChange={(e) => { set({ key: e.target.value }); setTest(null); }}
+                  />
+                  <button type="button" className="btn btn-secondary" onClick={() => setShowKey(!showKey)} aria-label={showKey ? 'Hide the API key' : 'Show the API key'}>
+                    {showKey ? <EyeOff size={15} aria-hidden="true" /> : <Eye size={15} aria-hidden="true" />}
+                  </button>
+                </div>
               </div>
-            )}
-          </div>
-        </div>
-        <div>
-          <label className={`zq-option${form.autoHeal && form.enabled ? ' zq-option--on' : ''}`}>
-            <span>
-              <span className="zq-option-title">Prepare fixes automatically</span>
-              <span className="zq-option-note" id={`${ids}-heal`}>
-                When a pod fails, ZELQORA prepares the fix by itself. It waits for your approval on the Approvals page, unless the cluster&apos;s rules let fixes run without asking.
-              </span>
-              {!form.enabled && <span className="zq-option-note zq-form-warning">Does nothing yet: it starts once your own AI is connected and “Use your own AI” is on.</span>}
-            </span>
-            <input type="checkbox" aria-label="Prepare fixes automatically" aria-describedby={`${ids}-heal`} checked={form.autoHeal} onChange={(e) => set({ autoHeal: e.target.checked })} />
-          </label>
-          <AiInvestigationToggle checked={form.investigate} onChange={(investigate) => set({ investigate })} />
-        </div>
-        {test && <p className={test.ok ? 'zq-form-ok' : 'zq-form-error'} role={test.ok ? 'status' : 'alert'}>{test.ok ? 'The key works. ' : 'The test failed. '}{test.text}</p>}
+            </div>
+            <div className="zq-settings-form">
+              <div className="zq-field">
+                <label htmlFor={`${ids}-url`}>Address</label>
+                <input
+                  id={`${ids}-url`} className="form-input" aria-label="API address" readOnly={preset.fixedBaseUrl} placeholder={preset.baseUrlPlaceholder}
+                  value={form.baseUrl} onChange={(e) => { set({ baseUrl: e.target.value }); setTest(null); }}
+                />
+                {preset.fixedBaseUrl && <p className="zq-field-hint">Claude is only called at Anthropic&apos;s own address.</p>}
+                {form.provider === 'azure_openai' && <p className="zq-field-hint">Your resource&apos;s v1 address, ending in /openai/v1. The model is your deployment name.</p>}
+              </div>
+              <div className="zq-field">
+                <label htmlFor={`${ids}-model`}>Model</label>
+                <div className="zq-with-button">
+                  <input
+                    id={`${ids}-model`} className="form-input" list={`${ids}-models`} aria-label="Model" spellCheck={false}
+                    placeholder={form.provider === 'azure_openai' ? 'Your deployment name' : preset.defaultModel || 'Model id'}
+                    value={form.model} onChange={(e) => { set({ model: e.target.value }); setTest(null); }}
+                  />
+                  <button type="button" className="btn btn-secondary" onClick={lookUp} disabled={busy !== '' || needsKey} title="Look up the models this service offers">
+                    <RefreshCw size={14} aria-hidden="true" /> {busy === 'models' ? 'Looking up…' : 'Look up'}
+                  </button>
+                </div>
+                <datalist id={`${ids}-models`}>{models.map((m) => <option key={m} value={m} />)}</datalist>
+                {preset.models.length > 0 && (
+                  <div className="zq-row-actions" role="group" aria-label="Common models">
+                    {preset.models.map((m) => (
+                      <button key={m} type="button" className="btn btn-secondary zq-btn-sm zq-model" aria-pressed={form.model === m} onClick={() => { set({ model: m }); setTest(null); }}>{m}</button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+            <div>
+              <label className={`zq-option${form.autoHeal ? ' zq-option--on' : ''}`}>
+                <span>
+                  <span className="zq-option-title">Prepare fixes automatically</span>
+                  <span className="zq-option-note" id={`${ids}-heal`}>
+                    When a pod fails, ZELQORA prepares the fix by itself. It waits for your approval on the Approvals page, unless the cluster&apos;s rules let fixes run without asking.
+                  </span>
+                </span>
+                <input type="checkbox" aria-label="Prepare fixes automatically" aria-describedby={`${ids}-heal`} checked={form.autoHeal} onChange={(e) => set({ autoHeal: e.target.checked })} />
+              </label>
+              <AiInvestigationToggle checked={form.investigate} onChange={(investigate) => set({ investigate })} />
+            </div>
+          </>
+        )}
+        {form.enabled && test && <p className={test.ok ? 'zq-form-ok' : 'zq-form-error'} role={test.ok ? 'status' : 'alert'}>{test.ok ? 'The key works. ' : 'The test failed. '}{test.text}</p>}
         <div className="zq-row-wrap">
           <button type="submit" className="btn btn-primary" disabled={busy !== ''}>{busy === 'save' ? 'Saving…' : 'Save AI settings'}</button>
-          <button type="button" className="btn btn-secondary" onClick={verify} disabled={busy !== ''}>{busy === 'test' ? 'Testing…' : 'Test the key'}</button>
+          {form.enabled && <button type="button" className="btn btn-secondary" onClick={verify} disabled={busy !== ''}>{busy === 'test' ? 'Testing…' : 'Test the key'}</button>}
         </div>
       </form>
     </PagePanel>

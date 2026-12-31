@@ -127,6 +127,9 @@ const PAGES = [
   { route: '/reports', shows: 'Clusters compared' },
   { route: '/resources', shows: 'New rollout' },
   { route: '/settings', shows: 'Signed in as' },
+  { route: '/sign-in', shows: 'Single sign-on with OIDC' },
+  { route: '/ai', shows: 'Your own AI' },
+  { route: '/data', shows: 'Your organization’s data' },
 ];
 
 for (const width of [320, 375, 768]) {
