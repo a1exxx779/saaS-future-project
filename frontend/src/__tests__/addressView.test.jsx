@@ -141,7 +141,7 @@ describe('a list and its address', () => {
     expect(questions('fleet/nodes').some((question) => question.q === 'pro')).toBe(false);
 
     fireEvent.change(field, { target: { value: 'prod-eu' } }); // left before the pause
-    fireEvent.click(screen.getByRole('link', { name: 'Clusters' }));
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Clusters: pages' })).getByRole('link', { name: 'Clusters' }));
     await at('/clusters?q=prod-eu');
     expect(await button('Open prod-eu')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Open staging-us' })).toBeNull();
@@ -334,8 +334,8 @@ describe('the browser’s tab', () => {
     await titled('prod-eu');
     await back();
     await titled('CrashLoopBackOff: cart-0');
-    fireEvent.click(screen.getByRole('link', { name: 'FAQ & Security' }));
-    await titled('FAQ & Security');
+    fireEvent.click(screen.getByRole('link', { name: 'Help' }));
+    await titled('Help');
   });
 
   it('says nothing about the fleet to somebody signed out', async () => {

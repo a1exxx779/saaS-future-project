@@ -1,4 +1,4 @@
-// The questions and answers on the FAQ & Security page. Every statement here is about what the app does today: when
+// The questions and answers on the Help page. Every statement here is about what the app does today: when
 // behaviour changes, change the answer with it. `__tests__/faqContent.test.jsx` compares the numbers with the server.
 //
 // Text may use **bold** and `code`; nothing else is formatted.
@@ -102,7 +102,7 @@ export const FAQ_DATA: FaqEntry[] = [
     question: 'How do I use the 3D view of my clusters?',
     tags: ['3d', 'map', 'controls', 'navigation', 'search', 'showcase', 'list'],
     answer:
-      'Open **3D View** in the sidebar. Each platform is a cluster: the tiles around it are its nodes, and the more pods it has, the more blocks stand on it. The edge of the platform and the mark beside the name show its health. Click a cluster to open it: each namespace is a district, each deployment a tower with a block for each pod, and the nodes stand around them.',
+      'Open **Clusters** in the menu, then **3D View** above the page. Each platform is a cluster: the tiles around it are its nodes, and the more pods it has, the more blocks stand on it. The edge of the platform and the mark beside the name show its health. Click a cluster to open it: each namespace is a district, each deployment a tower with a block for each pod, and the nodes stand around them.',
     bulletPoints: [
       '**Turn and zoom:** drag to turn, use the wheel to zoom, and hold Shift while dragging to move. The buttons under the picture do the same, and **Reset view** goes back.',
       '**Red lines:** each goes from a failing pod to the node it is on. Other connections aren’t drawn: the agent doesn’t report which node a healthy pod runs on, or which services talk to each other.',

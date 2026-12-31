@@ -363,8 +363,8 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
     await page.goto('/');
     await ensureReady(page);
 
-    // Switch to GitOps tab
-    await page.locator('.sidebar-item').filter({ hasText: 'GITOPS DRIFT' }).click();
+    // Changes opens on GitOps Drift
+    await page.locator('.sidebar-item').filter({ hasText: 'CHANGES' }).click();
     // The page's title (level 1) has the same words.
     await expect(page.getByRole('heading', { level: 2, name: 'GitOps drift' })).toBeVisible();
 
@@ -385,7 +385,7 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
   test('GitOps Drift page claims nothing about Git before a repository is connected', async ({ page }) => {
     await page.goto('/');
     await ensureReady(page);
-    await page.locator('.sidebar-item').filter({ hasText: 'GITOPS DRIFT' }).click();
+    await page.locator('.sidebar-item').filter({ hasText: 'CHANGES' }).click();
     await expect(page.getByText('No Git repository is connected')).toBeVisible();
     await page.getByRole('button', { name: 'Connect a repository' }).click();
     await expect(page.getByLabel('Repository address')).toBeVisible();
@@ -481,36 +481,41 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
     await expect(page.getByRole('cell', { name: /^Sign-in/ }).first()).toBeVisible();
   });
 
-  test('Sidebar navigation tab switching works across all modules', async ({ page }) => {
+  test('The menu and the tabs above a page lead to every kind of page', async ({ page }) => {
     await page.goto('/');
     await ensureReady(page);
     
-    // Switch to Alerts tab
-    await page.locator('.sidebar-item').filter({ hasText: 'ALERTS' }).click();
-    await expect(page.getByRole('heading', { name: 'Sounds in this browser' })).toBeVisible();
+    const menu = (name) => page.locator('.sidebar-item').filter({ hasText: name });
+    const tab = (name) => page.locator('.zq-page-tabs').getByRole('link', { name, exact: true });
 
-    // Switch to Namespaces tab
-    await page.locator('.sidebar-item').filter({ hasText: 'NAMESPACES' }).click();
-    await expect(page.getByRole('cell', { name: 'finance', exact: true })).toBeVisible();
-
-    // Switch to Resources tab
-    await page.locator('.sidebar-item').filter({ hasText: 'RESOURCES' }).click();
-    await expect(page.getByRole('heading', { name: 'Nodes and pods per cluster' })).toBeVisible();
-
-    // Switch to FAQ tab
-    await page.locator('.sidebar-item').filter({ hasText: 'FAQ' }).click();
-    await expect(page.getByText('Questions and answers')).toBeVisible();
-
-    // Switch to Settings tab
-    await page.locator('.sidebar-item').filter({ hasText: 'SETTINGS' }).click();
+    await menu('SETTINGS').click();
     await expect(page.getByRole('heading', { name: 'Your own AI' })).toBeVisible();
+    await tab('Alerts').click();
+    await expect(page.getByRole('heading', { name: 'Sounds in this browser' })).toBeVisible();
+    await expect(page.locator('.sidebar-item.active')).toHaveText('Settings');
+
+    await menu('CLUSTERS').click();
+    await tab('Namespaces').click();
+    await expect(page.getByRole('cell', { name: 'finance', exact: true })).toBeVisible();
+    await tab('Resources').click();
+    await expect(page.getByRole('heading', { name: 'Nodes and pods per cluster' })).toBeVisible();
+    await expect(tab('Resources')).toHaveAttribute('aria-current', 'page');
+
+    // Back goes through the tabs, as through any page
+    await page.goBack();
+    await expect(tab('Namespaces')).toHaveAttribute('aria-current', 'page');
+    await expect(page).toHaveURL(/\/namespaces$/);
+
+    await menu('HELP').click();
+    await expect(page.getByText('Questions and answers')).toBeVisible();
+    await expect(page.locator('.zq-page-tabs')).toHaveCount(0);
   });
 
-  test('FAQ & Security page opens, filters categories, and expands accordions', async ({ page }) => {
+  test('The Help page opens, filters categories, and expands accordions', async ({ page }) => {
     await page.goto('/');
     await ensureReady(page);
 
-    await page.locator('.sidebar-item').filter({ hasText: 'FAQ' }).click();
+    await page.locator('.sidebar-item').filter({ hasText: 'HELP' }).click();
     await expect(page.getByText('Questions and answers')).toBeVisible();
 
     // Click on Security category filter pill

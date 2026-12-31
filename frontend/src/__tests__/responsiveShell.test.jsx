@@ -4,9 +4,10 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { act, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
 import Sidebar from '../components/Sidebar';
 import Header from '../components/Header';
+import PageTabs from '../components/PageTabs';
 import { useViewport } from '../hooks/useViewport';
 import { VALID_TABS } from '../hooks/useUrlRouter';
-import { isSearchable, NAV_GROUPS, NAV_ITEMS, pagePath, pageTitle } from '../navigation';
+import { entryOf, isSearchable, NAV_ITEMS, NAV_MENU, pagePath, pageTitle } from '../navigation';
 
 function mockWindowWidth(initial) {
   let width = initial;
@@ -79,6 +80,22 @@ describe('page titles', () => {
       .toEqual(['overview', 'incidents', 'clusters', 'nodes', 'pods', 'namespaces', 'showcase']);
   });
 
+  it('has nine entries, each opening its first page', () => {
+    expect(NAV_MENU.map(({ title, pages }) => [title, ...pages.map(({ id }) => id)])).toEqual([
+      ['Overview', 'overview'],
+      ['Incidents', 'incidents'],
+      ['Approvals', 'approvals'],
+      ['Clusters', 'clusters', 'nodes', 'pods', 'namespaces', 'resources', 'showcase'],
+      ['Runbooks', 'runbooks'],
+      ['Changes', 'gitops', 'audit'],
+      ['Reports', 'reports'],
+      ['Settings', 'settings', 'organization', 'alerts'],
+      ['Help', 'faq'],
+    ]);
+    expect(entryOf('nodes').title).toBe('Clusters');
+    expect(entryOf('nope').title).toBe('Overview');
+  });
+
   it('has every page in the menu once', () => {
     expect(NAV_ITEMS.map((item) => item.id).sort()).toEqual([...VALID_TABS].sort());
     expect(pagePath('overview')).toBe('/');
@@ -122,11 +139,15 @@ describe('Sidebar', () => {
     expect(onToggle).toHaveBeenCalled();
   });
 
-  it('names its groups, and marks the current page', () => {
-    render(<Sidebar activeTab="nodes" setActiveTab={vi.fn()} />);
-    expect(screen.getAllByRole('group').map((g) => g.getAttribute('aria-labelledby')).map((id) => document.getElementById(id).textContent))
-      .toEqual(NAV_GROUPS.map((group) => group.name));
-    expect(within(screen.getByRole('group', { name: 'Fleet' })).getByRole('link', { name: 'Nodes' })).toHaveAttribute('aria-current', 'page');
+  it('lists the entries, and marks the one the page is under', () => {
+    const { rerender } = render(<Sidebar activeTab="clusters" setActiveTab={vi.fn()} />);
+    const entries = within(screen.getByRole('list')).getAllByRole('link');
+    expect(entries.map((entry) => entry.textContent)).toEqual(NAV_MENU.map(({ title }) => title));
+    const marked = () => entries.filter((entry) => entry.hasAttribute('aria-current')).map((entry) => [entry.textContent, entry.getAttribute('aria-current')]);
+    expect(marked()).toEqual([['Clusters', 'page']]);
+    rerender(<Sidebar activeTab="nodes" setActiveTab={vi.fn()} />);
+    expect(marked()).toEqual([['Clusters', 'true']]); // the page itself is the tab's
+    expect(entries[3]).toHaveClass('active');
   });
 
   it('shows how much waits on a page, also in the rail', () => {
@@ -141,12 +162,12 @@ describe('Sidebar', () => {
   it('leaves a Ctrl+click to the browser, which opens a new tab', () => {
     const setActiveTab = vi.fn();
     render(<Sidebar activeTab="overview" setActiveTab={setActiveTab} />);
-    const pods = screen.getByRole('link', { name: 'Pods' });
-    pods.addEventListener('click', (e) => e.preventDefault()); // jsdom can't navigate
-    fireEvent.click(pods, { ctrlKey: true });
+    const clusters = screen.getByRole('link', { name: 'Clusters' });
+    clusters.addEventListener('click', (e) => e.preventDefault()); // jsdom can't navigate
+    fireEvent.click(clusters, { ctrlKey: true });
     expect(setActiveTab).not.toHaveBeenCalled();
-    fireEvent.click(pods);
-    expect(setActiveTab).toHaveBeenCalledWith('pods');
+    fireEvent.click(clusters);
+    expect(setActiveTab).toHaveBeenCalledWith('clusters');
   });
 
   it('offers collapsing only when given a handler (desktop)', () => {
@@ -154,6 +175,36 @@ describe('Sidebar', () => {
     expect(screen.getByRole('button', { name: 'Collapse sidebar' })).toBeInTheDocument();
     rerender(<Sidebar activeTab="overview" setActiveTab={vi.fn()} mode="rail" />);
     expect(screen.queryByRole('button', { name: /sidebar/i })).toBeNull();
+  });
+});
+
+describe('PageTabs', () => {
+  it('links to each page of the open entry, and marks the one that is shown', () => {
+    render(<PageTabs activeTab="pods" setActiveTab={vi.fn()} />);
+    const tabs = within(screen.getByRole('navigation', { name: 'Clusters: pages' })).getAllByRole('link');
+    expect(tabs.map((tab) => [tab.textContent, tab.getAttribute('href'), tab.getAttribute('aria-current')])).toEqual([
+      ['Clusters', '/clusters', null], ['Nodes', '/nodes', null], ['Pods', '/pods', 'page'],
+      ['Namespaces', '/namespaces', null], ['Resources', '/resources', null], ['3D View', '/showcase', null],
+    ]);
+  });
+
+  it('is not there for an entry with one page', () => {
+    for (const { pages } of NAV_MENU.filter((entry) => entry.pages.length === 1)) {
+      const { container, unmount } = render(<PageTabs activeTab={pages[0].id} setActiveTab={vi.fn()} />);
+      expect(container).toBeEmptyDOMElement();
+      unmount();
+    }
+  });
+
+  it('opens a page with a click, and leaves a Ctrl+click to the browser', () => {
+    const setActiveTab = vi.fn();
+    render(<PageTabs activeTab="settings" setActiveTab={setActiveTab} />);
+    const alerts = screen.getByRole('link', { name: 'Alerts' });
+    alerts.addEventListener('click', (e) => e.preventDefault()); // jsdom can't navigate
+    fireEvent.click(alerts, { ctrlKey: true });
+    expect(setActiveTab).not.toHaveBeenCalled();
+    fireEvent.click(alerts);
+    expect(setActiveTab).toHaveBeenCalledExactlyOnceWith('alerts');
   });
 });
 

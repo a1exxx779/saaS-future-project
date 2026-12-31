@@ -54,6 +54,20 @@ describe('CommandPalette', () => {
     expect(options()).not.toContain('new');
   });
 
+  it('says under which menu entry a page is, when the page has another name', () => {
+    show();
+    const pages = within(screen.getByRole('group', { name: 'Pages' })).getAllByRole('option').map((option) => option.textContent);
+    expect(pages).toEqual(expect.arrayContaining(['Incidents', 'Clusters', 'NodesClusters', 'Audit LogChanges', 'AlertsSettings', 'Help']));
+  });
+
+  it('finds the pages by the words the menu used before', () => {
+    show();
+    for (const [words, page] of [['faq', 'Help'], ['security questions', 'Help'], ['changes', 'GitOps Drift']]) {
+      type(words);
+      expect(selected()).toBe(page);
+    }
+  });
+
   it('opens a page found by another word for it', () => {
     const { onOpenPage, onClose } = show();
     type('two-factor');
@@ -127,7 +141,7 @@ describe('CommandPalette', () => {
     const { update } = show({ clusters: [cluster('a', 'Critical'), cluster('b', 'Critical')] });
     press('ArrowUp');
     update({ clusters: [] });
-    expect(selected()).toBe('FAQ & Security');
+    expect(selected()).toBe('Help');
   });
 
   it('leaves Enter to an input method that is composing a word', () => {

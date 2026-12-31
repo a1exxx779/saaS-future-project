@@ -5,6 +5,7 @@ import { Activity } from 'lucide-react';
 import Placeholder, { TableShape } from './components/Placeholder';
 import Sidebar from './components/Sidebar';
 import Header from './components/Header';
+import PageTabs from './components/PageTabs';
 import AppDialogs from './components/AppDialogs';
 import AuthModal from './components/AuthModal';
 import Entrance, { EntrancePanel } from './components/Entrance';
@@ -250,13 +251,15 @@ export default function App() {
     ),
   };
 
+  const openPage = (tab: string) => { soundFx.playClick(); navigateToTab(tab); };
+
   const shell = signedIn && (
     <div ref={shellRef} className={`app-layout nav-${nav.mode} ${sirenActive ? 'siren-active' : ''}`}>
       {/* The first stop of the keyboard. Not a jump in the address, which belongs to the router. */}
       <a href="#page" className="zq-skip" onClick={(e) => { e.preventDefault(); pageRef.current?.focus(); }}>Skip to the content</a>
       <Sidebar
         activeTab={activeTab}
-        setActiveTab={(tab: string) => { soundFx.playClick(); navigateToTab(tab); }}
+        setActiveTab={openPage}
         mode={nav.mode}
         open={nav.open}
         onClose={nav.closeNav}
@@ -286,6 +289,7 @@ export default function App() {
           onSearchChange={setSearchQuery}
           onOpenPalette={() => dialogs.open('palette')}
         />
+        <PageTabs activeTab={activeTab} setActiveTab={openPage} />
 
         <div id="page" ref={pageRef} role="group" aria-label={`Page: ${pageTitle(activeTab)}`} tabIndex={-1} className="zq-page">
         <Suspense fallback={<RouteFallback />}>
