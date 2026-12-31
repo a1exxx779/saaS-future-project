@@ -2,7 +2,8 @@ import React, { useEffect, useRef } from 'react';
 import type { MouseEvent as ReactMouseEvent } from 'react';
 import { Activity, ShieldCheck, ShieldAlert, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
 import useSystemStatus from '../hooks/useSystemStatus';
-import { NAV_GROUPS, pagePath } from '../navigation';
+import { entryOf, NAV_MENU, pagePath } from '../navigation';
+import { isPlainClick } from '../utils/plainClick';
 import type { NavCounts } from '../hooks/useNavCounts';
 
 export const NAV_TOGGLE_ID = 'app-nav-toggle';
@@ -30,6 +31,7 @@ export default function Sidebar({ activeTab, setActiveTab, mode = 'full', open =
   const StatusIcon = loaded && !ready ? ShieldAlert : ShieldCheck;
   const isRail = mode === 'rail';
   const isDrawer = mode === 'drawer';
+  const current = entryOf(activeTab);
   const navRef = useRef<HTMLElement>(null);
 
   // An open drawer takes the focus, closes on Escape and hands the focus back to the menu button.
@@ -54,7 +56,7 @@ export default function Sidebar({ activeTab, setActiveTab, mode = 'full', open =
   }, [activeTab, mode]);
 
   const navigate = (e: ReactMouseEvent, id: string) => {
-    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; // the browser opens it in a new tab or window
+    if (!isPlainClick(e)) return;
     e.preventDefault();
     setActiveTab(id);
     if (isDrawer) onClose?.();
@@ -83,25 +85,24 @@ export default function Sidebar({ activeTab, setActiveTab, mode = 'full', open =
         </div>
 
         <nav className="sidebar-menu" aria-label="Pages" ref={navRef}>
-          {NAV_GROUPS.map((group, i) => (
-            <div key={group.name} className="sidebar-group" role="group" aria-labelledby={`nav-group-${i}`}>
-              <div id={`nav-group-${i}`} className="sidebar-group-name sidebar-label">{group.name}</div>
-              {group.items.map((item) => {
-                const Icon = item.icon;
-                const isActive = activeTab === item.id;
-                const count = counts[item.id];
-                return (
+          <ul>
+            {NAV_MENU.map((entry) => {
+              const { id, icon: Icon } = entry.pages[0];
+              const isActive = entry === current;
+              const count = counts[id];
+              return (
+                <li key={id} className={entry.apart ? 'is-apart' : undefined}>
                   <a
-                    key={item.id}
-                    href={pagePath(item.id)}
+                    href={pagePath(id)}
                     tabIndex={isDrawer && !open ? -1 : undefined}
-                    aria-current={isActive ? 'page' : undefined}
-                    title={isRail ? [item.title, count?.note].filter(Boolean).join(', ') : undefined}
+                    // On another page of the entry, the tab above the page is the current one.
+                    aria-current={isActive ? (activeTab === id ? 'page' : 'true') : undefined}
+                    title={isRail ? [entry.title, count?.note].filter(Boolean).join(', ') : undefined}
                     className={`sidebar-item ${isActive ? 'active' : ''}`}
-                    onClick={(e) => navigate(e, item.id)}
+                    onClick={(e) => navigate(e, id)}
                   >
-                    <Icon size={17} aria-hidden="true" />
-                    <span className="sidebar-label">{item.title}</span>
+                    <Icon size={18} aria-hidden="true" />
+                    <span className="sidebar-label">{entry.title}</span>
                     {count && (
                       <>
                         <span className="sidebar-count" aria-hidden="true">{count.text}</span>
@@ -109,10 +110,10 @@ export default function Sidebar({ activeTab, setActiveTab, mode = 'full', open =
                       </>
                     )}
                   </a>
-                );
-              })}
-            </div>
-          ))}
+                </li>
+              );
+            })}
+          </ul>
         </nav>
       </div>
 

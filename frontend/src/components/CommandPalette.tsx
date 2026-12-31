@@ -3,7 +3,7 @@ import type { KeyboardEvent } from 'react';
 import { BookOpen, Bot, HelpCircle, Keyboard, LogIn, LogOut, Plus, Search, Server, Shield, Terminal, X } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import Modal from './Modal';
-import { NAV_GROUPS } from '../navigation';
+import { NAV_MENU } from '../navigation';
 import { clusterState } from '../utils/clusterState';
 import type { ClusterHealth } from '../utils/clusterHealth';
 import { findMatches } from '../utils/commandSearch';
@@ -66,11 +66,11 @@ export default function CommandPalette({
   useEffect(() => inputRef.current?.focus(), []);
 
   const groups = useMemo((): CommandGroup[] => {
-    const pages: Command[] = NAV_GROUPS.flatMap((group) => group.items.map((item) => ({
+    const pages: Command[] = NAV_MENU.flatMap((entry) => entry.pages.map((item) => ({
       id: `page-${item.id}`,
       label: item.title,
       keywords: item.keywords,
-      detail: group.name,
+      detail: entry.title === item.title ? undefined : entry.title,
       icon: item.icon,
       run: () => onOpenPage(item.id as TabId),
     })));

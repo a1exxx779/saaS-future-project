@@ -86,6 +86,27 @@ test.describe('phone (390 px)', () => {
     await expect(page.locator('#app-sidebar')).toBeHidden();
   });
 
+  test('every tab of a menu entry is in sight, and big enough for a finger', async ({ page }) => {
+    for (const width of [320, PHONE.width]) {
+      await page.setViewportSize({ width, height: PHONE.height });
+      await page.goto('/resources');
+      const tabs = page.getByRole('navigation', { name: 'Clusters: pages' });
+      await expect(tabs.getByRole('link', { name: 'Resources' })).toHaveAttribute('aria-current', 'page');
+      const boxes = await tabs.getByRole('link').evaluateAll((links) => links.map((link) => ({
+        name: link.textContent, height: link.getBoundingClientRect().height, left: link.getBoundingClientRect().left, right: link.getBoundingClientRect().right, cut: link.scrollWidth > link.clientWidth,
+      })));
+      expect(boxes).toHaveLength(6);
+      for (const { name, height, left, right, cut } of boxes) {
+        expect(height, name).toBeGreaterThanOrEqual(44);
+        expect(left, name).toBeGreaterThanOrEqual(0);
+        expect(right, name).toBeLessThanOrEqual(width);
+        expect(cut, name).toBe(false);
+      }
+      await tabs.getByRole('link', { name: '3D View' }).click();
+      await expect(page).toHaveURL(/\/showcase$/);
+    }
+  });
+
   test('the header tools are in the More menu', async ({ page }) => {
     await page.goto('/');
     await page.getByRole('button', { name: 'More tools' }).click();

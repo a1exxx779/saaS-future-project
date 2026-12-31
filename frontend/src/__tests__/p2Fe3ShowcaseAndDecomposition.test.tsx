@@ -4,7 +4,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import ShowcasePage from '../pages/ShowcasePage';
 import NodesPage from '../pages/NodesPage';
 import PodsPage from '../pages/PodsPage';
-import Sidebar from '../components/Sidebar';
+import PageTabs from '../components/PageTabs';
 import ClusterDetailModal from '../components/ClusterDetailModal';
 import { classifyRemediationAction } from '../utils/remediationClassifier';
 import { useQueryCache, invalidateQueryCache } from '../hooks/useQueryCache';
@@ -207,7 +207,7 @@ describe('P2-FE3 — /showcase route, decomposed ClusterDetailModal, and TypeScr
     expect(screen.getByText('payments')).toBeInTheDocument();
   });
 
-  it('prevents stale out-of-order useQueryCache responses and supports keyboard Sidebar navigation', async () => {
+  it('prevents stale out-of-order useQueryCache responses and supports keyboard navigation to the 3D View', async () => {
     let resolveSlowA!: (val: string) => void;
     const slowPromiseA = new Promise<string>((r) => {
       resolveSlowA = r;
@@ -234,7 +234,7 @@ describe('P2-FE3 — /showcase route, decomposed ClusterDetailModal, and TypeScr
     expect(screen.getByTestId('cache-val')).toHaveTextContent('fast-b');
     unmount();
 
-    // PodsPage preserves true 0 restart count & the Sidebar entry for the 3D View is a link, which the keyboard opens
+    // PodsPage preserves true 0 restart count & the tab of the 3D View is a link, which the keyboard opens
     vi.mocked(apiFetch).mockImplementation(() =>
       fleetPage([{ pod_name: 'init-job-1', namespace: 'batch', status: 'ImagePullBackOff', restart_count: 0 }]));
     const { unmount: uPods } = render(<PodsPage {...listProps} />);
@@ -242,7 +242,7 @@ describe('P2-FE3 — /showcase route, decomposed ClusterDetailModal, and TypeScr
     uPods();
 
     const setActiveTab = vi.fn();
-    render(<Sidebar activeTab="overview" setActiveTab={setActiveTab} />);
+    render(<PageTabs activeTab="clusters" setActiveTab={setActiveTab} />);
     const showcaseNav = screen.getByRole('link', { name: '3D View' });
     expect(showcaseNav).toHaveAttribute('href', '/showcase');
     fireEvent.click(showcaseNav); // what Enter does on a link

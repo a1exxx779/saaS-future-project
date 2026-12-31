@@ -109,6 +109,19 @@ describe('App', () => {
       expect(await screen.findByText('staging-us')).toBeInTheDocument();
     });
 
+    it('shows the pages of a menu entry as tabs, and no tabs for an entry with one page', async () => {
+      mount('/clusters');
+      expect(await screen.findByText('staging-us')).toBeInTheDocument();
+      fireEvent.click(within(screen.getByRole('navigation', { name: 'Clusters: pages' })).getByRole('link', { name: 'Resources' }));
+      await waitFor(() => expect(location()).toBe('/resources'));
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Resources');
+      const menu = within(screen.getByRole('navigation', { name: 'Pages' }));
+      expect(menu.getByRole('link', { name: 'Clusters' })).toHaveAttribute('aria-current', 'true');
+      fireEvent.click(menu.getByRole('link', { name: 'Runbooks' }));
+      await waitFor(() => expect(location()).toBe('/runbooks'));
+      expect(screen.getAllByRole('navigation')).toHaveLength(1);
+    });
+
     it('filters the clusters with the header search', async () => {
       mount('/clusters');
       expect(await screen.findByText('staging-us')).toBeInTheDocument();
@@ -263,7 +276,7 @@ describe('App', () => {
       expect(screen.queryByRole('dialog')).toBeNull();
       routes['GET /api/v1/clusters?limit=500'] = () => json([]);
       signInWithPassword();
-      expect(await screen.findByRole('navigation')).toBeInTheDocument();
+      expect(await screen.findByRole('navigation', { name: 'Pages' })).toBeInTheDocument();
       await waitFor(() => expect(screen.queryByRole('heading', { name: 'Sign in to ZELQORA' })).toBeNull());
       expect(screen.queryByRole('dialog')).toBeNull();
     });
