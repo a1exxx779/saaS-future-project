@@ -564,6 +564,20 @@ export interface Incident {
   resolved_at: string | null;
 }
 
+/** An incident in the list, which also asks what is done about it. */
+export interface ListedIncident extends Incident {
+  /** The newest fix of its pod. */
+  latest_fix: { action_type: string; runbook_name: string | null; status: string } | null;
+  /** What ZELQORA would do now; null for a resolved incident, while a fix is on its way, or when the last report doesn't say. */
+  planned_fix: {
+    /** Null when a person has to do it, or while ZELQORA is still measuring. */
+    action_type: string | null;
+    measuring: boolean;
+    /** Nothing arrives from the cluster now: it comes from its last report. */
+    out_of_date: boolean;
+  } | null;
+}
+
 export interface IncidentEvent {
   id: string;
   event_type: string;

@@ -74,7 +74,7 @@ for (const width of [360, 390]) {
       } }));
 
       await page.goto('/incidents');
-      const link = page.getByRole('link', { name: incident.issue_type });
+      const link = page.getByRole('link', { name: 'Can’t start: a setting is missing or wrong' });
       await expect(link).toBeVisible();
       expect(await pageWidth(page)).toBeLessThanOrEqual(width);
       await link.click();

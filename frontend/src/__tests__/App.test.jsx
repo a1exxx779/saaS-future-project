@@ -122,7 +122,8 @@ describe('App', () => {
       mount('/faq');
       for (const [guide, dialog] of [['Setup guide', 'Setup guide'], ['Product tour', 'Product tour'], ['Keyboard shortcuts', 'Keyboard shortcuts']]) {
         fireEvent.click(within(await screen.findByRole('region', { name: 'Guides' })).getByRole('button', { name: guide }));
-        expect(await screen.findByRole('dialog', { name: dialog })).toBeInTheDocument();
+        const shown = await screen.findByRole('dialog', { name: dialog });
+        await waitFor(() => expect(shown).toContainElement(document.activeElement)); // loaded on demand: it hears keys from when it has the focus
         fireEvent.keyDown(document, { key: 'Escape' });
         await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
       }

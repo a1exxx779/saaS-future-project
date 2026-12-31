@@ -274,14 +274,12 @@ test.describe('The link in an alert', () => {
 
       // An incident opened from a filtered list leads back to it.
       await page.goto(`${APP}/incidents?namespace=shop&severity=CRITICAL`);
-      await page.getByRole('link', { name: 'OOMKilled' }).click();
+      await page.getByRole('link', { name: 'Ran out of memory' }).click();
       await expect(page).toHaveTitle('OOMKilled: orders-7c9d8f6b5-q2w4z · ZELQORA');
       await page.getByRole('link', { name: 'All incidents' }).click();
       await at('/incidents?namespace=shop&severity=CRITICAL');
-      if (width < 768) { // a phone folds the filters away, and names those in use
-        await expect(page.getByText('Namespace: shop, Severity: Critical.')).toBeVisible();
-        await page.getByRole('button', { name: 'Filters (2)' }).click();
-      }
+      await expect(page.getByText('Namespace: shop, Severity: Critical.')).toBeVisible(); // folded away, those in use are named
+      await page.getByRole('button', { name: 'Filters (2)' }).click();
       await expect(page.getByRole('combobox', { name: 'Namespace' })).toHaveValue('shop');
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
     });

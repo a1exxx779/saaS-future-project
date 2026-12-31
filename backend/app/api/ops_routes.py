@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from app.api.cluster_routes import stored_overview
 from app.core.egress import validate_outbound_url
 from app.core.rbac import get_scoped_cluster, require_role, scoped_query
 from app.db.database import get_db
@@ -18,6 +19,7 @@ from app.services.cloud_pricing_service import get_org_cost_radar_report_service
 from app.services.connected_repositories import validate_gitops_repo_url as _validate_gitops_repo_url
 from app.services.git_repository import discover_remote_branches
 from app.services.gitops_service import detect_gitops_drift_service
+from app.services.incident_fixes import attach_fixes
 from app.services.incident_list import IncidentFilters, incident_filters, list_org_incidents, summarize_org_incidents
 from app.services.remediation_policy import DEFAULT_ALLOWED_ACTIONS, get_cluster_policy
 from app.services.remediation_preview import request_dry_run_service
@@ -239,11 +241,14 @@ def list_incidents(
     filters: IncidentFilters = Depends(incident_filters),
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
+    critical_first: bool = Query(False, description="Critical incidents before the others."),
+    fixes: bool = Query(False, description="Adds `latest_fix` and `planned_fix` to each incident."),
     db: Session = Depends(get_db),
     user: UserDB = Depends(require_role("viewer")),
 ):
     """One page of the organization's incidents that match the filters, newest first, each with its owner."""
-    return list_org_incidents(db, user, filters, limit=limit, offset=offset)
+    rows = list_org_incidents(db, user, filters, limit=limit, offset=offset, critical_first=critical_first)
+    return attach_fixes(db, user, rows, stored_overview) if fixes else rows
 
 
 @router.get("/incidents/summary")

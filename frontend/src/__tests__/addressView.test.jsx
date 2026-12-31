@@ -221,8 +221,8 @@ describe('Incidents and the address', () => {
 
   it('filters as the link says, and keeps that while an incident is open', async () => {
     open(FILTERED);
-    const link = await screen.findByRole('link', { name: 'CrashLoopBackOff' });
-    expect(last('incidents')).toEqual({ cluster_id: 'c-prod', namespace: 'shop', severity: 'CRITICAL', limit: '50', offset: '0' });
+    const link = await screen.findByRole('link', { name: 'Keeps crashing' });
+    expect(last('incidents')).toEqual({ cluster_id: 'c-prod', namespace: 'shop', severity: 'CRITICAL', limit: '50', offset: '0', fixes: 'true' });
     expect(screen.getByRole('combobox', { name: 'Cluster' })).toHaveValue('c-prod');
     fireEvent.click(link);
     await at(`${FILTERED}&incident=inc-1`);
@@ -241,7 +241,7 @@ describe('Incidents and the address', () => {
 
   it('shows a filter that has no incidents, instead of filtering by it unseen', async () => {
     open('/incidents?namespace=billing&cluster_id=c-stage&owner=bo%40example.com&severity=LOW');
-    await screen.findByRole('link', { name: 'CrashLoopBackOff' });
+    await screen.findByRole('link', { name: 'Keeps crashing' });
     expect(within(screen.getByRole('combobox', { name: 'Namespace' })).getByRole('option', { selected: true })).toHaveTextContent('billing');
     expect(within(screen.getByRole('combobox', { name: 'Cluster' })).getByRole('option', { selected: true })).toHaveTextContent('staging-us');
     expect(within(screen.getByRole('combobox', { name: 'Owner' })).getByRole('option', { selected: true })).toHaveTextContent('bo@example.com');
@@ -255,7 +255,7 @@ describe('Incidents and the address', () => {
     const watch = new window.MutationObserver(() => said.push(document.body.textContent));
     watch.observe(document.body, { childList: true, subtree: true });
     open('/incidents?page=40');
-    expect(await screen.findByRole('link', { name: 'CrashLoopBackOff' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Keeps crashing' })).toBeInTheDocument();
     await at('/incidents');
     watch.disconnect();
     expect(said.join()).toContain('Loading incidents');
@@ -328,7 +328,7 @@ describe('the browser’s tab', () => {
   it('is named after the page, the incident and the cluster on top of it', async () => {
     open('/incidents');
     await titled('Incidents');
-    fireEvent.click(await screen.findByRole('link', { name: 'CrashLoopBackOff' }));
+    fireEvent.click(await screen.findByRole('link', { name: 'Keeps crashing' }));
     await titled('CrashLoopBackOff: cart-0');
     act(() => go('/incidents?incident=inc-1&cluster=c-prod'));
     await titled('prod-eu');

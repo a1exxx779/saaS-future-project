@@ -2346,9 +2346,13 @@ select optgroup {
 }
 
 .zq-inc-filters {
-  display: grid;
+  display: none;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 12px;
+}
+
+.zq-inc-filters.is-unfolded {
+  display: grid;
 }
 
 .zq-inc-filter {
@@ -2383,10 +2387,16 @@ select optgroup {
   background: var(--surface-subtle);
 }
 
-/* The incident's link covers its row, so all of it opens the incident; the owner's button stays above it. */
+/* The incident's link covers its row, so all of it opens the incident. */
 .zq-inc-link {
   font-weight: 700;
-  color: var(--color-red-300);
+  color: var(--text-primary);
+  text-decoration: none;
+}
+
+.zq-inc-link:hover {
+  color: var(--accent);
+  text-decoration: underline;
 }
 
 .zq-inc-link::after {
@@ -2395,19 +2405,25 @@ select optgroup {
   inset: 0;
 }
 
-.zq-inc-table .btn {
-  position: relative;
-  z-index: 1;
-}
-
 .zq-inc-muted {
   font-size: var(--text-xs);
   color: var(--text-muted);
 }
 
-.zq-inc-narrow,
-.zq-inc-fold,
-.zq-inc-chosen,
+.zq-inc-table .zq-inc-muted {
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.zq-inc-table .zq-inc-severity {
+  white-space: nowrap;
+}
+
+.zq-inc-table .zq-inc-severity .zq-inc-muted {
+  display: block;
+  margin-top: 4px;
+}
+
 .zq-inc-fixbar {
   display: none;
 }
@@ -2788,36 +2804,67 @@ select optgroup {
 }
 
 @media (max-width: 767.98px) {
-  .zq-inc-wide {
+  /* The title and its buttons fit on one line without it. */
+  .zq-inc-order {
     display: none;
   }
 
-  .zq-inc-narrow {
+  .zq-table-title.zq-inc-title {
+    flex-basis: auto;
+  }
+
+  /* A row is a small card: how serious and since when, then the problem, where, and the fix. */
+  .zq-inc-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+
+  .zq-inc-table,
+  .zq-inc-table tbody {
     display: block;
   }
 
-  .zq-inc-table th,
+  .zq-inc-table tbody tr {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 2px 12px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--border-color);
+  }
+
   .zq-inc-table td {
-    padding: 10px 6px;
+    grid-column: 1 / -1;
+    padding: 0;
+    border: 0;
+  }
+
+  .zq-inc-table .zq-inc-severity {
+    grid-area: 1 / 1;
+  }
+
+  .zq-inc-table .zq-inc-since {
+    grid-area: 1 / 2;
+    text-align: right;
   }
 
   .zq-inc-table .badge {
     padding: 2px 8px;
   }
 
-  /* As narrow as a badge: the names get the rest. */
-  .zq-inc-table th:nth-child(3) {
-    width: 1%;
+  .zq-inc-where,
+  .zq-inc-tofix {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 8px;
   }
 
   /* The states in a row of their own under the title, so the first incident is on the first screen. */
   .zq-inc-bar:has(.zq-inc-fold) {
     gap: 10px 8px;
     margin-bottom: 0;
-  }
-
-  .zq-inc-fold {
-    display: inline-flex;
   }
 
   .zq-inc-bar .zq-inc-fold ~ .zq-inc-refresh span {
@@ -2843,18 +2890,9 @@ select optgroup {
     margin-left: 0;
   }
 
-  .zq-inc-filters {
-    display: none;
-  }
-
   .zq-inc-filters.is-unfolded {
-    display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     margin-top: 14px;
-  }
-
-  .zq-inc-chosen {
-    display: inline;
   }
 
   .zq-inc-details {

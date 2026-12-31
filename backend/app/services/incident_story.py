@@ -13,6 +13,7 @@ from app.agent.push_agent import redact_sensitive_strings
 from app.core.rbac import scoped_query
 from app.core.time_utils import format_utc_display, parse_utc_datetime
 from app.db.models import ClusterDB, UserDB
+from app.models.schemas import ClusterOverview, PodIssue
 from app.services.ai_diagnosis import build_user_prompt
 from app.services.cluster_overview import SUMMARY_LISTS
 from app.services.fix_names import fix_name
@@ -26,10 +27,10 @@ _MAX_EVENTS = 15
 _MAX_FIXES = 5
 _MAX_DETAIL = 400
 # The states of a cluster that ZELQORA gets no data from at the moment.
-_NO_DATA_NOW = ("Offline", "Unreachable")
+NO_DATA_NOW = ("Offline", "Unreachable")
 _MARKER = re.compile(r"<\s*/?\s*incident\s*>", re.IGNORECASE)
 # A fix that is still on its way: another one isn't proposed next to it.
-_ON_ITS_WAY = {
+ON_ITS_WAY = {
     "PENDING_APPROVAL": "is waiting for approval. Approve or reject it on this page",
     "PENDING": "waits for the agent",
     "DISPATCHED": "is with the agent, which hasn't reported a result yet",
@@ -57,16 +58,22 @@ def _pod_report(cluster: ClusterDB, story: dict[str, Any], overview_of: Callable
     """`issue` is None when the last report lists no failing pod of that name: it recovered, was replaced, or the incident
     came from an alert that names no pod. `out_of_date`: nothing arrives from the cluster now, so neither is certain."""
     overview = overview_of(cluster, SUMMARY_LISTS)
-    where = (namespace_of(story["namespace"]), story["pod_name"])
-    issue = next((i for i in overview.issues if (namespace_of(i.namespace), i.pod_name) == where), None)
-    if issue is not None:
-        attach_fix_plan(issue, overview.deployments)
+    issue = planned_issue(overview, story["namespace"], story["pod_name"])
     return {
         "reported_at": cluster.last_telemetry_pushed_at,
         "is_demo": bool(cluster.is_mock),
-        "out_of_date": overview.overall_status in _NO_DATA_NOW,
+        "out_of_date": overview.overall_status in NO_DATA_NOW,
         "issue": issue.model_dump(mode="json") if issue is not None else None,
     }
+
+
+def planned_issue(overview: ClusterOverview, namespace: Optional[str], pod_name: Optional[str]) -> Optional[PodIssue]:
+    """The pod's failure in a cluster's last report, with the fix planned for it."""
+    where = (namespace_of(namespace), pod_name)
+    issue = next((i for i in overview.issues if (namespace_of(i.namespace), i.pod_name) == where), None)
+    if issue is not None:
+        attach_fix_plan(issue, overview.deployments)
+    return issue
 
 
 def _issue_of(story: dict[str, Any]) -> dict[str, Any]:
@@ -230,7 +237,7 @@ def _diagnosis(story: dict[str, Any]) -> str:
         return f"{known} The incident is still open.\n\nWhat was recorded: {story['message'] or 'no error message.'}"
     answer = f"{note}\n\n" if note else ""
     answer += f"**What's wrong:** {plan['problem']}\n\n"
-    if latest and latest["status"] in _ON_ITS_WAY:
-        return f"{answer}**The fix** ({fix_name(latest['action_type'])}) {_ON_ITS_WAY[latest['status']]}."
+    if latest and latest["status"] in ON_ITS_WAY:
+        return f"{answer}**The fix** ({fix_name(latest['action_type'])}) {ON_ITS_WAY[latest['status']]}."
     label = "**Fix:**" if plan["automatic"] else "**No fix yet.**" if plan.get("measuring") else "**No safe automatic fix.** What to do:"
     return f"{answer}{label} {plan['fix']}\n\n```bash\n{plan['command']}\n```"

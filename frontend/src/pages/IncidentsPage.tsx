@@ -1,22 +1,24 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { RefreshCw, SlidersHorizontal, X } from 'lucide-react';
-import { SeverityBadge, StatusBadge } from '../components/IncidentBadges';
 import IncidentDetail from '../components/IncidentDetail';
-import IncidentOwner from '../components/IncidentOwner';
+import StateBadge from '../components/StateBadge';
 import type { FleetCluster } from '../hooks/useClusters';
 import type { TriggerToast } from '../hooks/useToast';
 import { lastPage, usePage, useSettledSearch, useView } from '../hooks/useView';
-import type { Incident, IncidentSummary, UserResponse } from '../types/api';
+import type { IncidentSummary, ListedIncident, UserResponse } from '../types/api';
 import { callIncidentsApi, formatTime, incidentDuration, isOwned, messageOf } from '../utils/incidents';
+import { listedFix } from '../utils/listedFix';
+import { problemWords, statusesFor } from '../utils/problemWords';
 import { REMEDIATION_UPDATE_EVENT } from '../utils/remediationStatus';
 import Placeholder, { TableShape } from '../components/Placeholder';
+import '../styles/tables.css';
 
 const PAGE_SIZE = 50;
 /** The columns of the list, for its shape while it loads. */
 const SHAPE = [
-  { key: 'incident', lines: 2 }, { key: 'where', className: 'zq-inc-wide', lines: 2 }, { key: 'state', title: 'State' },
-  { key: 'owner', className: 'zq-inc-wide' }, { key: 'when', className: 'zq-inc-wide' },
+  { key: 'severity', title: 'State', className: 'zq-inc-severity' }, { key: 'problem', className: 'zq-inc-problem', lines: 2 },
+  { key: 'where', className: 'zq-inc-where', lines: 2 }, { key: 'fix', className: 'zq-inc-tofix', lines: 2 }, { key: 'when', className: 'zq-inc-since' },
 ];
 const REFRESH_MS = 30_000;
 
@@ -110,22 +112,23 @@ export default function IncidentsPage(props: IncidentsPageProps) {
 }
 
 function IncidentList({
-  user, clusters, searchQuery, setSearchQuery, triggerToast, paused,
+  user, clusters, searchQuery, setSearchQuery, paused,
 }: IncidentsPageProps & { user: UserResponse; paused: boolean }) {
   const [params] = useSearchParams();
   const [{ status, ...chosen }, show] = useView(FIRST, { allowed: ALLOWED });
   const search = useSettledSearch(searchQuery);
-  const [incidents, setIncidents] = useState<Incident[] | null>(null);
+  const [incidents, setIncidents] = useState<ListedIncident[] | null>(null);
   const [summary, setSummary] = useState<IncidentSummary | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [unfolded, setUnfolded] = useState(false); // the filters, on a phone; a larger screen always shows them
+  const [unfolded, setUnfolded] = useState(false); // the filters
   const filtersId = useId();
   const request = useRef(0);
 
   const filters: Filters = chosen;
   const asked = new URLSearchParams();
   for (const [key, value] of Object.entries({ ...filters, q: search, status: status === 'all' ? '' : status })) if (value) asked.set(key, value);
+  for (const type of statusesFor(search)) asked.append('q_types', type);
   const query = asked.toString();
   const [page, setPage] = usePage(query, 'page');
 
@@ -134,7 +137,7 @@ function IncidentList({
     setLoading(true);
     try {
       const [rows, counts] = await Promise.all([
-        callIncidentsApi<Incident[]>(`?${query}&limit=${PAGE_SIZE}&offset=${page * PAGE_SIZE}`),
+        callIncidentsApi<ListedIncident[]>(`?${query}&limit=${PAGE_SIZE}&offset=${page * PAGE_SIZE}&fixes=true${status === 'ACTIVE' ? '&critical_first=true' : ''}`),
         callIncidentsApi<IncidentSummary>(`/summary?${query}`),
       ]);
       if (request.current !== id) return; // a later request answers instead
@@ -196,7 +199,10 @@ function IncidentList({
   return (
     <div className="zq-page-card">
       <div className="zq-inc-bar">
-        <h2 className="zq-page-title">Incidents</h2>
+        <div className="zq-table-title zq-inc-title">
+          <h2 className="zq-page-title">Incidents</h2>
+          <p className="zq-section-note zq-inc-order">{status === 'ACTIVE' ? 'Critical first, then the newest.' : 'The newest first.'}</p>
+        </div>
         <div className="zq-inc-states" role="group" aria-label="Which incidents">
           {STATES.map((s) => (
             <button key={s.label} type="button" className="btn btn-secondary" aria-pressed={status === s.value} onClick={() => show({ status: s.value })}>
@@ -219,8 +225,8 @@ function IncidentList({
       {filtered && (
         <p className="zq-inc-active">
           {search && <span>Matching “{search}”.</span>}
-          {/* A phone folds the filters away: what they leave out is still said. */}
-          {inUse.length > 0 && <span className="zq-inc-chosen">{inUse.map((f) => `${f.label}: ${f.options.find((o) => o.value === f.value)?.label}`).join(', ')}.</span>}
+          {/* Folded away or not, none of them works unseen. */}
+          {inUse.length > 0 && !unfolded && <span className="zq-inc-chosen">{inUse.map((f) => `${f.label}: ${f.options.find((o) => o.value === f.value)?.label}`).join(', ')}.</span>}
           <button type="button" className="btn btn-secondary zq-btn-sm" onClick={clearFilters}>
             <X size={12} aria-hidden="true" /> Clear filters
           </button>
@@ -251,55 +257,63 @@ function IncidentList({
           <table className="data-table zq-inc-table">
             <thead>
               <tr>
-                <th>Incident</th>
-                <th className="zq-inc-wide">Cluster and namespace</th>
-                <th>State</th>
-                <th className="zq-inc-wide">Owner</th>
-                <th className="zq-inc-wide">Detected</th>
+                <th scope="col">{status === 'ACTIVE' ? 'Severity' : 'State'}</th>
+                <th scope="col">Problem</th>
+                <th scope="col">Where</th>
+                <th scope="col">Fix</th>
+                <th scope="col">When</th>
               </tr>
             </thead>
             <tbody>
-              {incidents.map((inc) => {
-                const duration = incidentDuration(inc);
-                return (
-                  <tr key={inc.id}>
-                    <td>
-                      <Link to={linkTo(inc.id)} className="zq-inc-link" data-row>{inc.issue_type}</Link>
-                      <div>{inc.pod_name || 'Whole cluster'}</div>
-                      <div className="zq-inc-muted zq-inc-narrow">
-                        {inc.cluster_name} / {inc.namespace || 'default'}
-                      </div>
-                      <div className="zq-inc-muted zq-inc-narrow">
-                        {duration ? (inc.status === 'ACTIVE' ? `Open for ${duration}` : `Lasted ${duration}`) : formatTime(inc.created_at)}
-                        {isOwned(inc.assigned_to) && `, ${inc.assigned_to === user.email ? 'yours' : `owner ${inc.assigned_to}`}`}
-                      </div>
-                    </td>
-                    <td className="zq-inc-wide">
-                      <div>{inc.cluster_name}</div>
-                      <div className="zq-inc-muted">{inc.namespace || 'default'}</div>
-                    </td>
-                    <td>
-                      <div className="zq-inc-badges"><StatusBadge status={inc.status} /><SeverityBadge severity={inc.severity} /></div>
-                    </td>
-                    <td className="zq-inc-wide"><IncidentOwner incident={inc} user={user} onChanged={load} triggerToast={triggerToast} /></td>
-                    <td className="zq-inc-wide">
-                      <div>{formatTime(inc.created_at)}</div>
-                      {duration && <div className="zq-inc-muted">{inc.status === 'ACTIVE' ? `Open for ${duration}` : `Lasted ${duration}`}</div>}
-                    </td>
-                  </tr>
-                );
-              })}
+              {incidents.map((inc) => <IncidentRow key={inc.id} incident={inc} user={user} to={linkTo(inc.id)} />)}
             </tbody>
           </table>
           {total > PAGE_SIZE && (
             <nav className="zq-inc-pager" aria-label="Pages of incidents">
               <span role="status">{first} to {first + incidents.length - 1} of {total}</span>
-              <button type="button" className="btn btn-secondary" disabled={page === 0 || loading} onClick={() => setPage(page - 1)}>Newer</button>
-              <button type="button" className="btn btn-secondary" disabled={first + PAGE_SIZE > total || loading} onClick={() => setPage(page + 1)}>Older</button>
+              <button type="button" className="btn btn-secondary" disabled={page === 0 || loading} onClick={() => setPage(page - 1)}>Previous</button>
+              <button type="button" className="btn btn-secondary" disabled={first + PAGE_SIZE > total || loading} onClick={() => setPage(page + 1)}>Next</button>
             </nav>
           )}
         </>
       )}
     </div>
+  );
+}
+
+/** One incident at a glance: how serious, what, where, what is done about it and since when. The row opens it. */
+function IncidentRow({ incident, user, to }: { incident: ListedIncident; user: UserResponse; to: string }) {
+  const { title, term } = problemWords(incident.issue_type);
+  const fix = listedFix(incident);
+  const duration = incidentDuration(incident);
+  const open = incident.status === 'ACTIVE';
+  const critical = incident.severity === 'CRITICAL';
+  const owner = incident.assigned_to;
+  return (
+    <tr>
+      <td className="zq-inc-severity">
+        {open ? <StateBadge health={critical ? 'critical' : 'warning'}>{critical ? 'Critical' : 'Warning'}</StateBadge>
+          : <><StateBadge health="healthy">Resolved</StateBadge> <span className="zq-inc-muted">{critical ? 'Was critical' : 'Was a warning'}</span></>}
+      </td>
+      <td className="zq-inc-problem">
+        <Link to={to} className="zq-inc-link" data-row>{title}</Link>
+        {term && <> <span className="zq-attn-term">{term}</span></>}
+        <div>{incident.pod_name || 'Whole cluster'}</div>
+      </td>
+      <td className="zq-inc-where">
+        <div>{incident.cluster_name}</div>
+        <div className="zq-inc-muted">{incident.namespace || 'default'}</div>
+      </td>
+      <td className="zq-inc-tofix">
+        <div className={fix.none ? 'zq-inc-muted' : ''}>{fix.name}</div>
+        {fix.state && <div className="zq-inc-muted">{fix.state}</div>}
+        {fix.before && <div className="zq-inc-muted">{fix.before}</div>}
+      </td>
+      <td className="zq-inc-since">
+        <div>{!duration ? formatTime(incident.created_at) : open ? `Open for ${duration}` : `Lasted ${duration}`}</div>
+        {!open && duration && <div className="zq-inc-muted">Until {formatTime(incident.resolved_at)}</div>}
+        {isOwned(owner) && <div className="zq-inc-muted">{owner === user.email ? 'Yours' : `With ${owner}`}</div>}
+      </td>
+    </tr>
   );
 }
