@@ -1,5 +1,5 @@
 /* global process */
-// The FAQ & Security page says what the app does today. These tests compare its numbers with the code they describe, so
+// The Help page says what the app does today. These tests compare its numbers with the code they describe, so
 // a change there fails here until the answer is updated.
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -128,6 +128,18 @@ describe('FaqPage', () => {
       expect(document.querySelectorAll('.zq-faq-card')).toHaveLength(count);
     }
     expect(new Set(FAQ_DATA.map((faq) => faq.id)).size).toBe(FAQ_DATA.length);
+  });
+
+  it('says what each guide is, and offers only the ones there are', () => {
+    const onOpenDocs = vi.fn();
+    const { rerender } = render(<FaqPage onOpenDocs={onOpenDocs} onOpenTour={vi.fn()} />); // a phone: no list of keys
+    const guides = within(screen.getByRole('region', { name: 'Guides' })).getAllByRole('listitem');
+    expect(guides.map((guide) => within(guide).getByRole('button').textContent)).toEqual(['Setup guide', 'Product tour']);
+    for (const guide of guides) expect(guide.textContent.length).toBeGreaterThan(40);
+    fireEvent.click(screen.getByRole('button', { name: 'Setup guide' }));
+    expect(onOpenDocs).toHaveBeenCalledOnce();
+    rerender(<FaqPage />);
+    expect(screen.queryByRole('region', { name: 'Guides' })).toBeNull();
   });
 
   it('shows bold and code as such, never the marks, in every answer', () => {

@@ -1,7 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import {
-  Search, Shield, User, LogOut, Volume2, VolumeX, Terminal, BookOpen, HelpCircle, Keyboard, Menu, MoreHorizontal, Bot, Compass,
-} from 'lucide-react';
+import { Search, Shield, User, LogOut, Volume2, VolumeX, Terminal, ChevronDown, Menu, Bot, Compass } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 import { hasRole } from '../utils/roles';
@@ -21,10 +19,6 @@ export interface HeaderProps {
   onOpenNav?: () => void;
   onOpenSecurityModal?: () => void;
   onOpenTerminalModal?: () => void;
-  onOpenDocsModal?: () => void;
-  onOpenSplashTour?: () => void;
-  /** The list of keys. A phone doesn't offer it. */
-  onOpenShortcuts?: () => void;
   onOpenAuthModal?: () => void;
   copilotOpen?: boolean;
   onToggleCopilot?: () => void;
@@ -37,16 +31,15 @@ export interface HeaderProps {
 interface HeaderTool {
   key: string;
   label: string;
-  tip?: string;
   icon: LucideIcon;
   onClick: () => void;
 }
 
 /**
- * The header: the page title, search with the command palette's button, the copilot, and the tools that have no page in the menu. Setup guide, tour and
- * sounds are in the "More" menu. On a page without a list the search box is one button that opens the palette. On a tablet the tool buttons show icons only; on a phone they are in "More" too, a
- * menu button opens the navigation drawer, and search takes its own row. The copilot's button is always here:
- * floating over the page, it covered whatever was under it.
+ * The header: the page title, search with the command palette's button, the copilot, and the account menu with the
+ * tools that have no page. On a page without a list the search box is one button that opens the palette. On a phone a
+ * menu button opens the navigation drawer, and search takes its own row. The copilot's button is always here: floating
+ * over the page, it covered whatever was under it.
  */
 export default function Header({
   user,
@@ -57,9 +50,6 @@ export default function Header({
   onOpenNav,
   onOpenSecurityModal,
   onOpenTerminalModal,
-  onOpenDocsModal,
-  onOpenSplashTour,
-  onOpenShortcuts,
   onOpenAuthModal,
   copilotOpen = false,
   onToggleCopilot,
@@ -69,9 +59,10 @@ export default function Header({
   onOpenPalette
 }: HeaderProps) {
   const [soundEnabled, setSoundEnabled] = useState(() => soundFx.soundEnabled);
-  const [moreOpen, setMoreOpen] = useState(false);
-  const moreRef = useRef<HTMLDivElement>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
   const isPhone = viewport === 'phone';
+  const userName = user?.full_name || user?.email || 'Operator';
 
   const toggleAudio = () => {
     const newState = soundFx.toggleSound();
@@ -84,25 +75,20 @@ export default function Header({
     action?.();
   };
 
-  // Beside the search, or on a phone in the "More" menu. The server lets only admins use the terminal.
+  // The server lets only admins use the terminal.
   const tools: HeaderTool[] = [
     ...(hasRole(user, 'admin')
-      ? [{ key: 'terminal', label: 'Terminal', tip: 'Open the fleet terminal (Ctrl+B)', icon: Terminal, onClick: run(onOpenTerminalModal) }]
+      ? [{ key: 'terminal', label: 'Terminal', icon: Terminal, onClick: run(onOpenTerminalModal) }]
       : []),
-    { key: 'security', label: 'Security', tip: 'Pod security checks (Pod Security Standards) and image scans', icon: Shield, onClick: run(onOpenSecurityModal) },
-  ];
-  const moreTools: HeaderTool[] = [
-    ...(isPhone ? tools : []),
-    { key: 'docs', label: 'Setup guide', icon: BookOpen, onClick: run(onOpenDocsModal) },
-    { key: 'tour', label: 'Product tour', icon: HelpCircle, onClick: run(onOpenSplashTour) },
-    ...(onOpenShortcuts && !isPhone ? [{ key: 'shortcuts', label: 'Keyboard shortcuts', icon: Keyboard, onClick: run(onOpenShortcuts) }] : []),
+    { key: 'security', label: 'Security checks', icon: Shield, onClick: run(onOpenSecurityModal) },
     { key: 'sound', label: soundEnabled ? 'Turn sounds off' : 'Turn sounds on', icon: soundEnabled ? Volume2 : VolumeX, onClick: toggleAudio },
+    { key: 'sign-out', label: 'Sign out', icon: LogOut, onClick: run(onLogout) },
   ];
 
-  // The "More" menu takes the focus and moves it with the arrow keys. It closes on Escape, Tab or a tap outside it.
+  // The account menu takes the focus and moves it with the arrow keys. It closes on Escape, Tab or a tap outside it.
   useEffect(() => {
-    if (!moreOpen) return undefined;
-    const items = [...(moreRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
+    if (!menuOpen) return undefined;
+    const items = [...(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
     items[0]?.focus();
     const onKeyDown = (e: KeyboardEvent) => {
       const at = items.indexOf(document.activeElement as HTMLElement);
@@ -114,12 +100,12 @@ export default function Header({
         e.preventDefault();
         items[next].focus();
       } else if (e.key === 'Escape' || e.key === 'Tab') {
-        setMoreOpen(false);
-        if (e.key === 'Escape') moreRef.current?.querySelector<HTMLElement>('.header-more-btn')?.focus();
+        setMenuOpen(false);
+        if (e.key === 'Escape') menuRef.current?.querySelector<HTMLElement>('.header-account-btn')?.focus();
       }
     };
     const onPointerDown = (e: MouseEvent) => {
-      if (moreRef.current && !moreRef.current.contains(e.target as Node)) setMoreOpen(false);
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false);
     };
     document.addEventListener('keydown', onKeyDown);
     document.addEventListener('mousedown', onPointerDown);
@@ -127,10 +113,10 @@ export default function Header({
       document.removeEventListener('keydown', onKeyDown);
       document.removeEventListener('mousedown', onPointerDown);
     };
-  }, [moreOpen]);
+  }, [menuOpen]);
 
   useEffect(() => {
-    setMoreOpen(false);
+    setMenuOpen(false);
   }, [isPhone]);
 
   const menuItem = (tool: HeaderTool) => {
@@ -140,10 +126,10 @@ export default function Header({
         key={tool.key}
         type="button"
         role="menuitem"
-        className="header-more-item"
+        className="header-account-item"
         onClick={() => {
-          moreRef.current?.querySelector<HTMLElement>('.header-more-btn')?.focus(); // where a dialog hands the focus back to
-          setMoreOpen(false);
+          menuRef.current?.querySelector<HTMLElement>('.header-account-btn')?.focus(); // where a dialog hands the focus back to
+          setMenuOpen(false);
           tool.onClick();
         }}
       >
@@ -217,50 +203,28 @@ export default function Header({
         </button>
       </div>
 
-      {/* 3. Right: tools and profile */}
+      {/* 3. Right: the account and its tools */}
       <div className="header-actions-wrapper">
-        {!isPhone && tools.map((tool) => {
-          const Icon = tool.icon;
-          return (
-            <button key={tool.key} type="button" className="header-action-btn" onClick={tool.onClick} title={tool.tip} aria-label={tool.label}>
-              <Icon size={15} aria-hidden="true" />
-              <span className="header-action-label">{tool.label}</span>
-            </button>
-          );
-        })}
-
-        <div className="header-more" ref={moreRef}>
-          <button
-            type="button"
-            className="header-icon-btn header-more-btn"
-            onClick={() => setMoreOpen((v) => !v)}
-            aria-label="More tools"
-            title="More tools"
-            aria-haspopup="menu"
-            aria-expanded={moreOpen}
-          >
-            <MoreHorizontal size={18} />
-          </button>
-          {moreOpen && (
-            <div className="header-more-menu" role="menu" aria-label="More tools">
-              {moreTools.map(menuItem)}
-            </div>
-          )}
-        </div>
-
         {user ? (
-          <div className="header-user-pill">
-            <User size={14} color="var(--accent-cyan)" aria-hidden="true" />
-            <span className="header-user-name">{user.full_name || user.email || 'Operator'}</span>
+          <div className="header-account" ref={menuRef}>
             <button
               type="button"
-              onClick={() => { soundFx.playClick(); onLogout?.(); }}
-              className="header-logout-btn"
-              title="Sign Out"
-              aria-label="Sign Out"
+              className="header-icon-btn header-account-btn"
+              onClick={() => setMenuOpen((v) => !v)}
+              aria-label={`${userName}: account and tools`}
+              title={isPhone ? userName : undefined}
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
             >
-              <LogOut size={13} />
+              <User size={16} aria-hidden="true" />
+              <span className="header-user-name">{userName}</span>
+              <ChevronDown size={14} aria-hidden="true" />
             </button>
+            {menuOpen && (
+              <div className="header-account-menu" role="menu" aria-label="Account and tools">
+                {tools.map(menuItem)}
+              </div>
+            )}
           </div>
         ) : (
           <button

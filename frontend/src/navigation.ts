@@ -1,5 +1,5 @@
 import {
-  LayoutGrid, Orbit, Server, AlertOctagon, Layers, Box, Cpu, Bell, Settings, Gauge, ShieldCheck, GitBranch, FileText,
+  Coins, LayoutGrid, Orbit, Server, AlertOctagon, Layers, Box, Cpu, Bell, Settings, Gauge, ShieldCheck, GitBranch, FileText,
   HelpCircle, CheckSquare, Users, BookOpen,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -50,7 +50,13 @@ export const NAV_MENU: NavEntry[] = [
       { id: 'audit', title: 'Audit Log', keywords: 'changes history who changed siem splunk', icon: ShieldCheck },
     ],
   },
-  { title: 'Reports', pages: [{ id: 'reports', title: 'Reports', keywords: 'idle costs prices money recovery', icon: FileText }] },
+  {
+    title: 'Costs',
+    pages: [
+      { id: 'costs', title: 'Costs', keywords: 'idle unused waste prices money savings', icon: Coins },
+      { id: 'reports', title: 'Reports', keywords: 'recovery time incident-free fixes compare download', icon: FileText },
+    ],
+  },
   {
     title: 'Settings',
     apart: true,
@@ -60,7 +66,7 @@ export const NAV_MENU: NavEntry[] = [
       { id: 'alerts', title: 'Alerts', keywords: 'slack teams discord email webhook pagerduty notifications sound', icon: Bell },
     ],
   },
-  { title: 'Help', pages: [{ id: 'faq', title: 'Help', keywords: 'faq security questions answers', icon: HelpCircle }] },
+  { title: 'Help', pages: [{ id: 'faq', title: 'Help', keywords: 'faq security questions answers setup guide tour shortcuts', icon: HelpCircle }] },
 ];
 
 export const NAV_ITEMS = NAV_MENU.flatMap((entry) => entry.pages);

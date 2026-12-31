@@ -654,27 +654,6 @@ li:has([data-row]:focus-visible) {
   flex-wrap: wrap;
 }
 
-.header-action-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 11px;
-  border-radius: var(--radius-sm);
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.18s ease;
-  white-space: nowrap;
-}
-
-.header-action-btn:hover {
-  background: var(--accent-soft);
-  color: var(--color-white);
-}
-
 .header-icon-btn {
   display: inline-flex;
   align-items: center;
@@ -694,12 +673,12 @@ li:has([data-row]:focus-visible) {
   border-color: rgba(var(--rgb-white), 0.15);
 }
 
-/* The "More" menu */
-.header-more {
+/* The account menu */
+.header-account {
   position: relative;
 }
 
-.header-more-menu {
+.header-account-menu {
   position: absolute;
   right: 0;
   top: calc(100% + 6px);
@@ -715,11 +694,11 @@ li:has([data-row]:focus-visible) {
   z-index: 1100;
 }
 
-.header-more-item {
+.header-account-item {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 40px;
+  min-height: 44px;
   padding: 8px 12px;
   border: none;
   border-radius: var(--radius-sm);
@@ -731,7 +710,7 @@ li:has([data-row]:focus-visible) {
   cursor: pointer;
 }
 
-.header-more-item:hover {
+.header-account-item:hover {
   background: rgba(var(--rgb-white), 0.06);
   color: var(--color-white);
 }
@@ -758,7 +737,7 @@ li:has([data-row]:focus-visible) {
   color: var(--color-white);
 }
 
-/* Tablet and phone: tool buttons show icons only (their names stay in aria-label and the tooltip). */
+/* Tablet and phone: the copilot's button shows its icon only (its name stays in aria-label and the tooltip). */
 .header-phone .header-action-label,
 .header-tablet .header-action-label {
   display: none;
@@ -789,7 +768,7 @@ li:has([data-row]:focus-visible) {
   flex-wrap: nowrap;
 }
 
-/* Phone: menu, title, More and profile on one row; search on its own row below. */
+/* Phone: menu, title and account on one row; search on its own row below. */
 .header-phone {
   gap: 10px;
 }
@@ -835,19 +814,10 @@ li:has([data-row]:focus-visible) {
   padding: 0;
 }
 
-.header-phone .header-user-pill {
-  padding: 4px 10px;
-}
-
-/* User Profile Pill */
-.header-user-pill {
-  display: inline-flex;
-  align-items: center;
+.header-account-btn {
   gap: 8px;
-  background: rgba(var(--rgb-white), 0.05);
-  border: 1px solid var(--border-color);
-  padding: 5px 12px;
-  border-radius: var(--radius-lg);
+  min-height: 36px;
+  padding: 6px 12px;
 }
 
 .header-user-name {
@@ -858,23 +828,6 @@ li:has([data-row]:focus-visible) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.header-logout-btn {
-  background: transparent;
-  border: none;
-  color: var(--text-muted);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 28px;
-  min-height: 28px;
-  margin: -4px -8px -4px 0;
-  cursor: pointer;
-}
-
-.header-logout-btn:hover {
-  color: var(--color-red-500);
 }
 
 .header-signin-btn {
@@ -1747,13 +1700,11 @@ li:has([data-row]:focus-visible) {
 .btn:focus-visible,
 .close-btn:focus-visible,
 .header-icon-btn:focus-visible,
-.header-action-btn:focus-visible,
 .header-signin-btn:focus-visible,
-.header-logout-btn:focus-visible,
 .sidebar-item:focus-visible,
 .header-copilot-btn:focus-visible,
 .header-goto-btn:focus-visible,
-.header-more-item:focus-visible,
+.header-account-item:focus-visible,
 a:focus-visible,
 button:focus-visible,
 [role="button"]:focus-visible,

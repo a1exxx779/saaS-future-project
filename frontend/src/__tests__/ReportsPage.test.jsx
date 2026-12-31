@@ -3,7 +3,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import ReportsPage from '../pages/ReportsPage';
-import IdleCosts from '../components/IdleCosts';
+import CostsPage from '../pages/CostsPage';
 
 vi.mock('../api/client', () => ({ apiFetch: vi.fn() }));
 import { apiFetch } from '../api/client';
@@ -141,7 +141,7 @@ describe('the idle costs', () => {
         }],
       }),
     });
-    render(<IdleCosts {...FLEET} />);
+    render(<CostsPage {...FLEET} />);
     const row = (await screen.findByText('analytics')).closest('tr');
     expect(within(row).getByText('Unused CPU')).toBeInTheDocument();
     expect(within(row).getByText('0.8 of 9 cores')).toBeInTheDocument();
@@ -159,7 +159,7 @@ describe('the idle costs', () => {
       recommendation: 'Check that nobody needs it first.', kubectl_cleanup_cmd: `kubectl delete pvc -n data -- old-${id}`,
     });
     serve({ [COST]: () => json({ ...COSTS, total_monthly_waste_usd: 12, total_leaks_found: 2, leaks: [leak('a', 'c-1', 4), leak('b', 'demo', 8)] }) });
-    render(<IdleCosts {...FLEET} clusters={[...FLEET.clusters, { id: 'demo', cluster_id: 'demo', name: 'demo', cluster_name: 'demo', is_mock: true }]} />);
+    render(<CostsPage {...FLEET} clusters={[...FLEET.clusters, { id: 'demo', cluster_id: 'demo', name: 'demo', cluster_name: 'demo', is_mock: true }]} />);
     const row = (await screen.findByText('data/old-b')).closest('tr');
     expect(within(row).getByText('50 GiB')).toBeInTheDocument();
     expect(within(row).getByText('Demo data')).toBeInTheDocument();
@@ -170,7 +170,7 @@ describe('the idle costs', () => {
     serve({
       [COST]: () => json({ ...COSTS, measured_namespaces: 0, unmeasured_namespaces: [{ cluster_name: 'c1', namespace: 'shop' }, { cluster_name: 'c1', namespace: 'batch' }] }),
     });
-    render(<IdleCosts {...FLEET} />);
+    render(<CostsPage {...FLEET} />);
     expect(await screen.findByTestId('cost-unmeasured')).toHaveTextContent('2 namespaces not checked');
     expect(screen.queryByText('Nothing idle was found.')).toBeNull();
     expect(screen.getByText('Not measured')).toBeInTheDocument();
@@ -179,17 +179,17 @@ describe('the idle costs', () => {
 
   it('claims nothing when they could not be loaded', async () => {
     serve({});
-    render(<IdleCosts {...FLEET} />);
+    render(<CostsPage {...FLEET} />);
     expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t load the idle costs.');
     expect(screen.queryByText(/Nothing idle|\$0/)).toBeNull();
   });
 
   it('offers each role what the server lets it do', async () => {
     serve({ [COST]: () => json(COSTS), 'POST /api/v1/cost-radar/pricing/refresh': () => json(COSTS) });
-    const { rerender } = render(<IdleCosts {...FLEET} user={{ role: 'Viewer' }} />);
+    const { rerender } = render(<CostsPage {...FLEET} user={{ role: 'Viewer' }} />);
     await screen.findByText('Nothing idle was found.');
     expect(within(screen.getByRole('region', { name: 'Idle costs' })).queryByRole('button')).toBeNull();
-    rerender(<IdleCosts {...FLEET} user={{ role: 'Operator' }} />);
+    rerender(<CostsPage {...FLEET} user={{ role: 'Operator' }} />);
     expect(screen.queryByRole('button', { name: 'Price settings' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Refresh prices' }));
     await waitFor(() => expect(apiFetch).toHaveBeenCalledWith('/api/v1/cost-radar/pricing/refresh', { method: 'POST' }));
@@ -202,7 +202,7 @@ describe('the idle costs', () => {
       [`GET ${PRICES}`]: () => json({ live_pricing_enabled: true, aws_access_key_id: 'AKIA1', masked_aws_secret_key: 'abc...xyz' }),
       [`PUT ${PRICES}`]: ({ body }) => { saved.push(JSON.parse(body)); return json({}); },
     });
-    render(<IdleCosts {...FLEET} user={{ role: 'Admin' }} />);
+    render(<CostsPage {...FLEET} user={{ role: 'Admin' }} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Price settings' }));
     const form = await screen.findByRole('form', { name: 'Price settings' });
     fireEvent.change(within(form).getByLabelText('AWS region'), { target: { value: 'eu-west-1' } });
@@ -213,7 +213,7 @@ describe('the idle costs', () => {
 
   it('has no form to save when the saved price settings could not be loaded', async () => {
     serve({ [COST]: () => json(COSTS) });
-    render(<IdleCosts {...FLEET} user={{ role: 'Admin' }} />);
+    render(<CostsPage {...FLEET} user={{ role: 'Admin' }} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Price settings' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t load the price settings.');
     expect(screen.queryByRole('form')).toBeNull();

@@ -41,7 +41,7 @@ export default function AlertsPage({ alertPersona, setAlertPersona, clusters, ha
         <div className="zq-between zq-section-head">
           <div>
             <h2 id="alert-sound-title" className="zq-page-title">Sounds in this browser</h2>
-            <p className="zq-section-note">A short sound when an incident starts or a fix is sent. Sounds must be on in the More tools menu.</p>
+            <p className="zq-section-note">A short sound when an incident starts or a fix is sent. Sounds must be on in your account menu, at the top right.</p>
           </div>
         </div>
         <div className="zq-sound-row">

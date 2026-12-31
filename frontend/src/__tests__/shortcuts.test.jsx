@@ -235,7 +235,7 @@ describe('in the app', () => {
   }
   const mount = async (entry) => {
     render(<MemoryRouter initialEntries={[entry]}><App /><Where /></MemoryRouter>);
-    await screen.findByRole('button', { name: 'Sign Out' });
+    await screen.findByRole('button', { name: /account and tools$/ });
   };
   beforeEach(() => {
     localStorage.setItem('zelqora_hide_splash', 'true');
@@ -273,15 +273,15 @@ describe('in the app', () => {
     expect(screen.getByTestId('where')).toHaveTextContent('/clusters');
   });
 
-  it('shows the list of keys with "?", from the menu and from the palette', async () => {
+  it('shows the list of keys with "?", from the Help page and from the palette', async () => {
     await mount('/');
     const listed = () => screen.findByRole('dialog', { name: 'Keyboard shortcuts' });
     press('?', { shiftKey: true }, document.body);
     await listed();
     press('?', { shiftKey: true });
     expect(screen.queryByRole('dialog')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'More tools' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Keyboard shortcuts' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Help' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Keyboard shortcuts' }));
     fireEvent.click(within(await listed()).getByRole('button', { name: 'Close dialog' }));
     press('k', { ctrlKey: true }, document.body);
     fireEvent.click(await screen.findByRole('option', { name: /Show the keyboard shortcuts/ }));

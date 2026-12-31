@@ -64,10 +64,13 @@ function Answer({ faq }: { faq: FaqEntry }) {
 export interface FaqPageProps {
   onOpenCopilot?: () => void;
   onOpenDocs?: () => void;
+  onOpenTour?: () => void;
+  /** The list of keys. A phone doesn't offer it. */
+  onOpenShortcuts?: () => void;
 }
 
-/** How ZELQORA works, as questions and answers (their text is in faqContent.ts). */
-export default function FaqPage({ onOpenCopilot, onOpenDocs }: FaqPageProps) {
+/** The guides, and how ZELQORA works as questions and answers (their text is in faqContent.ts). */
+export default function FaqPage({ onOpenCopilot, onOpenDocs, onOpenTour, onOpenShortcuts }: FaqPageProps) {
   const { text: query, setText: setQuery } = useTypedParam(useContext(AddressContext), 'find', null);
   const [{ topic: category, question: openId }, show] = useView(FIRST, { allowed: ALLOWED, resets: null });
   const [listOpen, setListOpen] = useState(false);
@@ -129,16 +132,30 @@ export default function FaqPage({ onOpenCopilot, onOpenDocs }: FaqPageProps) {
     <button type="button" className="btn btn-primary" onClick={() => { soundFx.playClick(); onOpenCopilot(); }}>Ask the copilot</button>
   );
 
+  const guides = [
+    { name: 'Setup guide', text: 'How to connect a cluster, step by step, with the commands to copy.', open: onOpenDocs },
+    { name: 'Product tour', text: 'Points at the main places on the screen, one after the other.', open: onOpenTour },
+    { name: 'Keyboard shortcuts', text: 'Every key there is, and a switch for the ones that get in your way.', open: onOpenShortcuts },
+  ].filter(({ open }) => open);
+
   return (
     <div className="zq-stack-lg">
+      {guides.length > 0 && (
+        <PagePanel title="Guides">
+          <ul className="zq-guides">
+            {guides.map(({ name, text, open }) => (
+              <li key={name}>
+                <button type="button" className="btn btn-secondary" onClick={() => { soundFx.playClick(); open?.(); }}>{name}</button>
+                <span className="zq-section-note">{text}</span>
+              </li>
+            ))}
+          </ul>
+        </PagePanel>
+      )}
+
       <PagePanel
         title="Questions and answers" note="How ZELQORA connects to your clusters, what it can see and change, and how accounts, fixes, costs and AI work."
-        actions={(
-          <div className="zq-row-wrap">
-            {onOpenDocs && <button type="button" className="btn btn-secondary" onClick={() => { soundFx.playClick(); onOpenDocs(); }}>Setup guide</button>}
-            {copilot}
-          </div>
-        )}
+        actions={copilot}
       >
         <div className="zq-faq-search" ref={searchBox}>
           <Search size={16} aria-hidden="true" />

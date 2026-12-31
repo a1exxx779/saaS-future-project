@@ -57,14 +57,12 @@ describe('audioFx default mute & alias safety', () => {
     expect(localStorage.getItem('zelqora_audio_muted')).toBe('true');
   });
 
-  it('has sounds off by default, and turns them on and off in the More menu', () => {
+  it('has sounds off by default, and turns them on and off in the account menu', () => {
     render(
       <Header
-        user={null}
+        user={{ email: 'a@example.com', role: 'viewer' }}
         onOpenSecurityModal={vi.fn()}
         onOpenTerminalModal={vi.fn()}
-        onOpenDocsModal={vi.fn()}
-        onOpenSplashTour={vi.fn()}
         onOpenAuthModal={vi.fn()}
         onLogout={vi.fn()}
         searchQuery=""
@@ -73,7 +71,7 @@ describe('audioFx default mute & alias safety', () => {
     );
 
     const choose = (name) => {
-      fireEvent.click(screen.getByRole('button', { name: 'More tools' }));
+      fireEvent.click(screen.getByRole('button', { name: /account and tools$/ }));
       fireEvent.click(screen.getByRole('menuitem', { name }));
     };
     expect(soundFx.soundEnabled).toBe(false);

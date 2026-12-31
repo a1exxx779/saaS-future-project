@@ -9,7 +9,7 @@ import { ClusterDetailBanners } from '../components/cluster-detail/ClusterDetail
 import { ClusterIssuesTab } from '../components/cluster-detail/ClusterIssuesTab';
 import ClusterQuickFix from '../components/ClusterQuickFix';
 import AlertsPage from '../pages/AlertsPage';
-import IdleCosts from '../components/IdleCosts';
+import CostsPage from '../pages/CostsPage';
 
 vi.mock('../api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api/client')>();
@@ -257,7 +257,7 @@ describe('Pre-P3 PR C Frontend Hardening & P2 UI Wiring', () => {
     expect(Number(backdrops[1].style.zIndex)).toBeGreaterThan(Number(backdrops[0].style.zIndex));
   });
 
-  it('H-5, H-7 & H-8: AlertsPage issues inbound webhook tokens, ClusterIssuesTab queries pod observability context, and IdleCosts renders OpenCost + orphaned PVCs', async () => {
+  it('H-5, H-7 & H-8: AlertsPage issues inbound webhook tokens, ClusterIssuesTab queries pod observability context, and CostsPage renders OpenCost + orphaned PVCs', async () => {
     mockedApiFetch.mockImplementation((input, init) => {
       const url = String(input);
       if (url === '/api/v1/integrations/configs' && (!init || !init.method || init.method === 'GET')) {
@@ -370,8 +370,8 @@ describe('Pre-P3 PR C Frontend Hardening & P2 UI Wiring', () => {
     expect(screen.getByText(/ERROR OutOfMemory in worker/i)).toBeInTheDocument();
     uIssues();
 
-    // 3. IdleCosts OpenCost + orphaned PVCs + last_refreshed_at
-    render(<IdleCosts clusters={[]} setSelectedCluster={vi.fn()} />);
+    // 3. CostsPage OpenCost + orphaned PVCs + last_refreshed_at
+    render(<CostsPage clusters={[]} setSelectedCluster={vi.fn()} />);
     expect(await screen.findByText('OpenCost / Custom FinOps')).toBeInTheDocument();
     expect(screen.getByText(/2026-12-08T18:00:00Z/)).toBeInTheDocument();
     expect(screen.getByText('data/stale-pvc-0')).toBeInTheDocument();

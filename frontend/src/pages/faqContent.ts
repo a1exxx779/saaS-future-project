@@ -186,7 +186,7 @@ export const FAQ_DATA: FaqEntry[] = [
       '**Run a failed job again**, or make a volume bigger that is almost full. These two always wait for approval.',
       '**Restart the cluster’s DNS (CoreDNS)**, or **change the number of copies** in a runbook. Both are off until an admin allows them for the cluster.',
     ],
-    tip: 'The Terminal in the header is a simulated console: it answers from the agent’s latest report and runs nothing in your cluster.',
+    tip: 'The Terminal in your account menu is a simulated console: it answers from the agent’s latest report and runs nothing in your cluster.',
   },
   {
     id: 'signed-fixes',
@@ -258,7 +258,7 @@ export const FAQ_DATA: FaqEntry[] = [
     category: 'security',
     question: 'What do the security checks look for?',
     tags: ['pod security standards', 'cis', 'nsa', 'trivy', 'vulnerabilities', 'cve', 'score', 'privileged', 'posture'],
-    answer: 'The **Security** button in the header opens the results for your clusters, with a score from 0 to 100.',
+    answer: '**Security checks**, in your account menu at the top right, opens the results for your clusters, with a score from 0 to 100.',
     bulletPoints: [
       '**Built in:** four checks from the Kubernetes Pod Security Standards (privileged containers, the node’s network, the node’s processes, running as root) and two good practices (resource limits, fixed image versions).',
       '**With Trivy Operator in your cluster:** vulnerable images, failed configuration checks and its compliance reports, such as the CIS benchmark, are shown too.',

@@ -23,7 +23,7 @@ import { useShortcuts } from './hooks/useShortcuts';
 import { useSession, OIDC_CALLBACK_PATH, SAML_CALLBACK_PATH } from './hooks/useSession';
 import { useToast } from './hooks/useToast';
 import { useUrlRouter } from './hooks/useUrlRouter';
-import { isSearchable, pageTitle } from './navigation';
+import { isSearchable, pagePath, pageTitle } from './navigation';
 import { hasRole } from './utils/roles';
 import { soundFx } from './utils/audioFx';
 import type { CopilotView } from './utils/copilotView';
@@ -41,6 +41,7 @@ const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 const AuditPage = lazy(() => import('./pages/AuditPage'));
 const OrgAdminPage = lazy(() => import('./pages/OrgAdminPage'));
 const GitOpsPage = lazy(() => import('./pages/GitOpsPage'));
+const CostsPage = lazy(() => import('./pages/CostsPage'));
 const ReportsPage = lazy(() => import('./pages/ReportsPage'));
 const IncidentsPage = lazy(() => import('./pages/IncidentsPage'));
 const PodsPage = lazy(() => import('./pages/PodsPage'));
@@ -204,7 +205,11 @@ export default function App() {
       />
     ),
     gitops: <GitOpsPage clusters={clusters} setSelectedCluster={setSelectedCluster} user={user} triggerToast={triggerToast} />,
-    reports: <ReportsPage clusters={clusters} setSelectedCluster={setSelectedCluster} user={user} triggerToast={triggerToast} />,
+    costs: <CostsPage clusters={clusters} setSelectedCluster={setSelectedCluster} user={user} />,
+    // The costs were on this page: a link to its table of costs, sorted or on a later page, still opens that table.
+    reports: address.params.has('costs_sort') || address.params.has('costs_page')
+      ? <Navigate to={{ pathname: pagePath('costs'), search: address.params.toString() }} replace />
+      : <ReportsPage clusters={clusters} setSelectedCluster={setSelectedCluster} triggerToast={triggerToast} />,
     incidents: (
       <IncidentsPage
         user={user}
@@ -233,6 +238,8 @@ export default function App() {
       <FaqPage
         onOpenCopilot={() => setCopilotView('open')}
         onOpenDocs={() => dialogs.open('docs')}
+        onOpenTour={() => dialogs.open('tour')}
+        onOpenShortcuts={nav.viewport === 'phone' ? undefined : () => dialogs.open('shortcuts')}
       />
     ),
     audit: <AuditPage user={user} triggerToast={triggerToast} />,
@@ -278,9 +285,6 @@ export default function App() {
           onOpenNav={nav.openNav}
           onOpenSecurityModal={() => dialogs.open('security')}
           onOpenTerminalModal={() => dialogs.open('terminal')}
-          onOpenDocsModal={() => dialogs.open('docs')}
-          onOpenSplashTour={() => dialogs.open('tour')}
-          onOpenShortcuts={() => dialogs.open('shortcuts')}
           onOpenAuthModal={() => dialogs.open('auth')}
           copilotOpen={copilotView === 'open'}
           onToggleCopilot={() => setCopilotView((view) => (view === 'open' ? 'closed' : 'open'))}

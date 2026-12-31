@@ -94,7 +94,7 @@ describe('ProductTour', () => {
       seen.push(heading());
       expect(screen.getByText(`${i} of 6`)).toBeInTheDocument();
     }
-    expect(seen).toEqual(['Start on the Overview', 'Incidents', 'Approvals', 'Search', 'Copilot', 'More']);
+    expect(seen).toEqual(['Start on the Overview', 'Incidents', 'Approvals', 'Search', 'Copilot', 'Help']);
     click('Back');
     expect(heading()).toBe('Copilot');
     click('Next');

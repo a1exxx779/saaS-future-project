@@ -12,7 +12,11 @@ async function refreshCookie(context) {
   return (await context.cookies(`${APP}/api/v1/auth/refresh`)).find((c) => c.name === 'zelqora_refresh');
 }
 
-const signOutButton = (page) => page.getByRole('button', { name: 'Sign Out' });
+const accountButton = (page) => page.getByRole('button', { name: /account and tools$/ });
+const signOut = async (page) => {
+  await accountButton(page).click();
+  await page.getByRole('menuitem', { name: 'Sign out' }).click();
+};
 const signInHeading = (page) => page.getByRole('heading', { name: 'Sign in to ZELQORA' });
 const isRefused = async (request, token) =>
   (await request.post(`${API}/refresh`, { data: { refresh_token: token } })).status() === 401;
@@ -35,7 +39,7 @@ test.describe('The session of a signed-in browser', () => {
     await page.getByLabel('Email address').fill(email);
     await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-    await expect(signOutButton(page)).toBeVisible();
+    await expect(accountButton(page)).toBeVisible();
   }
 
   test('keeps the refresh token out of reach of scripts, and renews with it in every tab', async ({ page, context }) => {
@@ -50,18 +54,18 @@ test.describe('The session of a signed-in browser', () => {
     const second = await context.newPage();
     await page.evaluate(() => localStorage.setItem('zelqora_token', 'expired'));
     await Promise.all([page.reload(), second.goto(APP)]);
-    await expect(signOutButton(page)).toBeVisible();
-    await expect(signOutButton(second)).toBeVisible();
+    await expect(accountButton(page)).toBeVisible();
+    await expect(accountButton(second)).toBeVisible();
     await expect.poll(() => page.evaluate(() => localStorage.getItem('zelqora_token'))).toMatch(/^eyJ/);
-    await expect(signOutButton(page)).toBeVisible();
-    await expect(signOutButton(second)).toBeVisible();
+    await expect(accountButton(page)).toBeVisible();
+    await expect(accountButton(second)).toBeVisible();
     expect((await refreshCookie(context))?.value).not.toBe(cookie?.value);
   });
 
   test('signing out removes the cookie and ends its session', async ({ page, context, request }) => {
     await signIn(page);
     const token = (await refreshCookie(context))?.value;
-    await signOutButton(page).click();
+    await signOut(page);
     await expect(signInHeading(page)).toBeVisible();
     await expect.poll(() => refreshCookie(context)).toBeUndefined();
     expect(await isRefused(request, token)).toBe(true);
@@ -71,7 +75,7 @@ test.describe('The session of a signed-in browser', () => {
     await signIn(page);
     const token = (await refreshCookie(context))?.value;
     await context.setOffline(true);
-    await signOutButton(page).click();
+    await signOut(page);
     await expect(signInHeading(page)).toBeVisible();
     expect(await refreshCookie(context)).toBeDefined(); // only the server can remove it
 
@@ -92,7 +96,7 @@ test.describe('The session of a signed-in browser', () => {
       localStorage.setItem('zelqora_user', JSON.stringify(s.user));
     }, session);
     await page.reload();
-    await expect(signOutButton(page)).toBeVisible();
+    await expect(accountButton(page)).toBeVisible();
     await expect.poll(() => refreshCookie(context)).toBeDefined();
     await expect.poll(() => page.evaluate(() => localStorage.getItem('zelqora_refresh_token'))).toBeNull();
     expect(await isRefused(request, session.refresh_token)).toBe(true);
@@ -117,7 +121,7 @@ test.describe('The session of a signed-in browser', () => {
     }
     expect((await refreshCookie(context))?.value).toBe(before);
     await page.reload();
-    await expect(signOutButton(page)).toBeVisible();
+    await expect(accountButton(page)).toBeVisible();
   });
 });
 

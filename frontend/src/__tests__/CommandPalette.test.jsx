@@ -62,7 +62,7 @@ describe('CommandPalette', () => {
 
   it('finds the pages by the words the menu used before', () => {
     show();
-    for (const [words, page] of [['faq', 'Help'], ['security questions', 'Help'], ['changes', 'GitOps Drift']]) {
+    for (const [words, page] of [['faq', 'Help'], ['security questions', 'Help'], ['changes', 'GitOps Drift'], ['money', 'Costs'], ['idle', 'Costs'], ['recovery', 'Reports']]) {
       type(words);
       expect(selected()).toBe(page);
     }

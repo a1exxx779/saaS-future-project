@@ -48,9 +48,9 @@ const STEPS: Step[] = [
     places: [`#${COPILOT_BUTTON_ID}`],
   },
   {
-    title: 'More',
-    text: 'The setup guide and this tour are in this menu whenever you need them.',
-    places: ['.header-more-btn'],
+    title: 'Help',
+    text: 'The setup guide, this tour and the answers to common questions are here whenever you need them.',
+    places: menuEntry('faq'),
   },
 ];
 
