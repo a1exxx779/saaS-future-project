@@ -10,12 +10,13 @@ import {
   IncidentsApiError,
 } from '../utils/incidents';
 import { otherKind } from '../utils/problemKind';
+import { problemWords } from '../utils/problemWords';
 import { REMEDIATION_UPDATE_EVENT } from '../utils/remediationStatus';
 import IncidentCopilot from './IncidentCopilot';
 import IncidentFixBar from './IncidentFixBar';
 import IncidentOwner from './IncidentOwner';
+import IncidentState from './IncidentState';
 import IncidentStory from './IncidentStory';
-import { SeverityBadge, StatusBadge } from './IncidentBadges';
 import Placeholder, { IncidentShape } from './Placeholder';
 
 export interface IncidentDetailProps {
@@ -37,7 +38,23 @@ function savePostmortem(detail: Detail): void {
   URL.revokeObjectURL(url);
 }
 
-/** One incident: who has it, its story from the error to the result, the copilot to ask about it, and its timeline. */
+/** Where the incident is, as part of a sentence. */
+function Where({ incident }: { incident: Detail }) {
+  const { pod_name: name, namespace, cluster_name: cluster } = incident;
+  if (!name && !namespace) return <>The whole cluster <b>{cluster}</b></>;
+  const kind = otherKind(incident.issue_type);
+  return <>{name && <>{kind && `${kind} `}<b>{name}</b> in </>}<b>{namespace || 'default'}</b> on <b>{cluster}</b></>;
+}
+
+/** Since when, or how long it lasted. */
+function when(incident: Detail): string {
+  const duration = incidentDuration(incident);
+  if (incident.status === 'ACTIVE') return duration ? `Open for ${duration}, since ${formatTime(incident.created_at)}` : 'Open. When it started isn’t known';
+  if (!incident.resolved_at) return 'Resolved. When isn’t known';
+  return duration ? `Lasted ${duration}, until ${formatTime(incident.resolved_at)}` : `Resolved ${formatTime(incident.resolved_at)}`;
+}
+
+/** One incident: how serious, where and since when, its story in four steps, and one press away the copilot and its timeline. */
 export default function IncidentDetail({
   incidentId, user, refreshMs, clusters, clusterOpener, triggerToast,
 }: IncidentDetailProps) {
@@ -45,6 +62,7 @@ export default function IncidentDetail({
   const [detail, setDetail] = useState<Detail | null>(null);
   const [error, setError] = useState('');
   const [missing, setMissing] = useState(false);
+  const [asking, setAsking] = useState(false); // the copilot, from its first opening on
   const request = useRef(0);
 
   const load = useCallback(async () => {
@@ -73,7 +91,7 @@ export default function IncidentDetail({
     };
   }, [load, refreshMs]);
 
-  usePageTitle(detail && `${detail.issue_type}: ${detail.pod_name || detail.cluster_name}`, TITLE_LEVEL.incident);
+  usePageTitle(detail && `${problemWords(detail.issue_type).title}: ${detail.pod_name || detail.cluster_name}`, TITLE_LEVEL.incident);
   const list = new URLSearchParams(params); // the list this was opened from, with its filters
   list.delete('incident');
   const back = (
@@ -105,8 +123,7 @@ export default function IncidentDetail({
 
   const openCluster = clusterOpener(detail.cluster_id);
   const timeline = completeTimeline(detail, detail.timeline);
-  const duration = incidentDuration(detail);
-  const open = detail.status === 'ACTIVE';
+  const { title, term } = problemWords(detail.issue_type);
   const canAct = Boolean(user && user.role !== 'viewer');
 
   return (
@@ -114,37 +131,25 @@ export default function IncidentDetail({
       {back}
       {problem}
       <header className="zq-inc-head">
-        <div>
-          <h2 id="incident-title" className="zq-inc-title">{detail.issue_type}</h2>
-          <p className="zq-inc-pod">{otherKind(detail.issue_type) && `${otherKind(detail.issue_type)} `}{detail.pod_name || detail.cluster_name}</p>
+        <p className="zq-inc-badges"><IncidentState incident={detail} /></p>
+        <div className="zq-inc-heading">
+          <h2 id="incident-title" className="zq-inc-title">{title}</h2>
+          {term && <span className="zq-attn-term">{term}</span>}
         </div>
-        <div className="zq-inc-badges">
-          <StatusBadge status={detail.status} />
-          <SeverityBadge severity={detail.severity} />
-        </div>
+        <p className="zq-inc-place"><Where incident={detail} />. {when(detail)}.</p>
+        <div className="zq-inc-who"><span>Owner:</span><IncidentOwner incident={detail} user={user} onChanged={load} triggerToast={triggerToast} /></div>
       </header>
-
-      <dl className="zq-inc-facts">
-        <div><dt>Cluster</dt><dd>{detail.cluster_name}</dd></div>
-        <div><dt>Namespace</dt><dd>{detail.namespace || 'default'}</dd></div>
-        <div><dt>Detected</dt><dd>{formatTime(detail.created_at)}</dd></div>
-        <div>
-          <dt>{open ? 'Open for' : 'Resolved'}</dt>
-          <dd>{open ? duration : `${formatTime(detail.resolved_at)}${duration ? ` (after ${duration})` : ''}`}</dd>
-        </div>
-        <div>
-          <dt>Owner</dt>
-          <dd><IncidentOwner incident={detail} user={user} onChanged={load} triggerToast={triggerToast} /></dd>
-        </div>
-      </dl>
 
       <div className="zq-inc-columns">
         <IncidentStory incident={detail} canAct={canAct} onChanged={load} triggerToast={triggerToast} />
         <div className="zq-inc-side">
-          <IncidentCopilot incident={detail} clusters={clusters} canAct={canAct} onChanged={load} triggerToast={triggerToast} />
-          <section aria-labelledby="incident-timeline-title">
-            <h3 id="incident-timeline-title" className="zq-inc-section">Timeline</h3>
-            <ol className="zq-inc-timeline">
+          <details className="zq-inc-more" onToggle={(event) => { if (event.currentTarget.open) setAsking(true); }}>
+            <summary>Ask the copilot about this incident</summary>
+            {asking && <IncidentCopilot incident={detail} clusters={clusters} canAct={canAct} onChanged={load} triggerToast={triggerToast} />}
+          </details>
+          <details className="zq-inc-more">
+            <summary>Timeline ({timeline.length})</summary>
+            <ol className="zq-inc-timeline" aria-label="Timeline">
               {timeline.map((event) => {
                 const { label, tone, details } = describeEvent(event);
                 return (
@@ -158,19 +163,18 @@ export default function IncidentDetail({
                 );
               })}
             </ol>
-          </section>
+          </details>
+          <div className="zq-inc-actions">
+            {openCluster && (
+              <button type="button" className="btn btn-secondary" onClick={openCluster}>
+                <Layers size={14} aria-hidden="true" /> Open the cluster
+              </button>
+            )}
+            <button type="button" className="btn btn-secondary" onClick={() => savePostmortem(detail)}>
+              <FileText size={14} aria-hidden="true" /> Download postmortem
+            </button>
+          </div>
         </div>
-      </div>
-
-      <div className="zq-inc-actions">
-        {openCluster && (
-          <button type="button" className="btn btn-secondary" onClick={openCluster}>
-            <Layers size={14} aria-hidden="true" /> Open the cluster
-          </button>
-        )}
-        <button type="button" className="btn btn-secondary" onClick={() => savePostmortem(detail)}>
-          <FileText size={14} aria-hidden="true" /> Download postmortem
-        </button>
       </div>
       <IncidentFixBar incident={detail} />
     </article>

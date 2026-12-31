@@ -271,7 +271,7 @@ describe('one incident', () => {
     mount();
     fireEvent.change(await screen.findByLabelText('Namespace'), { target: { value: 'shop' } });
     fireEvent.click(within(await row('Keeps crashing')).getByRole('link'));
-    expect(await screen.findByRole('article', { name: 'CrashLoopBackOff' })).toBeInTheDocument();
+    expect(await screen.findByRole('article', { name: 'Keeps crashing' })).toBeInTheDocument();
     expect(screen.getByTestId('url')).toHaveTextContent('/incidents?incident=inc-1');
     expect(screen.queryByRole('table')).toBeNull();
 
@@ -285,13 +285,51 @@ describe('one incident', () => {
     withTimeline(timeline);
     mount({}, '/?tab=incidents&incident=inc-1'); // the link the API gives
     const page = within(await screen.findByRole('article'));
-    expect(within(page.getByRole('region', { name: 'Timeline' })).getAllByRole('listitem').map((li) => li.querySelector('strong').textContent)).toEqual([
+    expect(page.getByText('Workload changed')).not.toBeVisible();
+    fireEvent.click(page.getByText('Timeline (4)'));
+    expect(page.getByText('Workload changed')).toBeVisible();
+    expect(within(page.getByRole('list', { name: 'Timeline' })).getAllByRole('listitem').map((li) => li.querySelector('strong').textContent)).toEqual([
       'Workload changed', 'Detected', 'Claimed by bo@example.com', 'Fix waiting for approval',
     ]);
     expect(page.getByText('image cart:1 -> cart:2')).toBeInTheDocument();
     expect(page.getByText('The database password is wrong')).toBeInTheDocument();
     expect(page.getByText('Back-off restarting')).toBeInTheDocument();
     expect(requests().filter((r) => r.startsWith('GET ?'))).toEqual([]); // the list waits until it is shown
+  });
+
+  it('says how serious, what, where and since when before anything else', async () => {
+    mount({}, '/incidents?incident=inc-1');
+    const head = (await screen.findByRole('heading', { name: 'Keeps crashing' })).closest('header');
+    expect(head).toHaveTextContent(/^Critical ?Keeps crashing ?CrashLoopBackOff ?cart-0 in shop on prod-eu\. Open for 2 h 5 min, since .+\. ?Owner: ?Unassigned/);
+  });
+
+  it.each([
+    [{ status: 'RESOLVED', severity: 'WARNING', resolved_at: ago(4.5) }, /^Resolved Was a warning.*cart-0 in shop on prod-eu\. Lasted 2 h, until /],
+    [{ status: 'RESOLVED', resolved_at: null }, /Resolved\. When isn’t known\./],
+    [{ created_at: null }, /Open\. When it started isn’t known\./],
+    [{ issue_type: 'JobFailed', pod_name: 'nightly' }, /Job nightly in shop on prod-eu\./],
+    [{ issue_type: 'HighLatency', pod_name: null }, /HighLatency ?shop on prod-eu\./],
+    [{ issue_type: 'HighLatency', pod_name: null, namespace: null }, /The whole cluster prod-eu\./],
+  ])('heads it with what is known: %o', async (over, text) => {
+    server.detail = () => answer(detail(over));
+    mount({}, '/incidents?incident=inc-1');
+    expect((await screen.findByRole('heading', { level: 2 })).closest('header')).toHaveTextContent(text);
+  });
+
+  it('starts the copilot when somebody opens it, and keeps the conversation when it is folded', async () => {
+    mount({}, '/incidents?incident=inc-1');
+    const fold = await screen.findByText('Ask the copilot about this incident');
+    expect(screen.queryByRole('region', { name: 'Ask the copilot' })).toBeNull();
+    expect(apiFetch.mock.calls.some(([url]) => url.includes('copilot'))).toBe(false); // nothing is asked for it before
+    fireEvent.click(fold);
+    const box = await screen.findByRole('textbox', { name: 'Ask about this incident' });
+    fireEvent.change(box, { target: { value: 'half a question' } });
+    const folded = new Promise((done) => { fold.closest('details').addEventListener('toggle', done, { once: true }); });
+    fireEvent.click(fold);
+    await act(() => folded); // the browser tells the page a moment after the click
+    expect(box).not.toBeVisible();
+    fireEvent.click(fold);
+    expect(screen.getByRole('textbox', { name: 'Ask about this incident' })).toHaveValue('half a question');
   });
 
   it('leads to the cluster, unless it is gone', async () => {

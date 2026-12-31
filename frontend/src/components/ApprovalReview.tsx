@@ -60,6 +60,8 @@ export interface ApprovalReviewProps {
   /** Asks the agent for a new dry run. Not offered while one is waiting, or when none can be made. */
   onRunDryRun?: () => void;
   running?: boolean;
+  /** The brief stands above it: what that says isn't said twice. */
+  afterBrief?: boolean;
 }
 
 const IMPACT_TONE: Record<string, string> = {
@@ -110,34 +112,60 @@ function dryRunText(dryRun: DryRun): string | null {
   }
 }
 
+/** What to know before deciding: what the fix changes, what users notice, how its dry run went and whether it can be undone. */
+export function ApprovalBrief({ preview, dryRun, rollbackPlan }: Pick<ApprovalReviewProps, 'preview' | 'dryRun' | 'rollbackPlan'>) {
+  const checked = dryRun ? DRY_RUN_LABEL[dryRun.state] ?? DRY_RUN_LABEL.NOT_RUN : null;
+  const undoable = rollbackPlan ? REVERSIBLE_LABEL[rollbackPlan.reversible] ?? REVERSIBLE_LABEL.no : null;
+  return (
+    <>
+      {preview && <p className="zq-inc-text zq-inc-cause">{preview.change}</p>}
+      {preview?.runbook && <RunbookSteps runbook={preview.runbook} />}
+      {preview?.cluster_wide && <p className="zq-inc-text approval-review-wide">Affects the whole cluster.</p>}
+      {preview?.impact && <p className={`approval-review-impact approval-tone-${IMPACT_TONE[preview.impact.level] ?? 'muted'}`}>{preview.impact.summary}</p>}
+      {(checked || undoable) && (
+        <p className="zq-inc-checks">
+          {checked && <span>Dry run: <span className={`approval-review-badge approval-tone-${checked.tone}`}>{checked.label}</span></span>}
+          {undoable && <span>If it fails: <span className={`approval-review-badge approval-tone-${undoable.tone}`}>{undoable.label}</span></span>}
+        </p>
+      )}
+      {dryRun?.state === 'FAILED' && <p className="zq-inc-refusal">{dryRun.details || dryRun.stderr || 'Kubernetes refused this change in the dry run.'}</p>}
+    </>
+  );
+}
+
+function RunbookSteps({ runbook }: { runbook: RunbookRun }) {
+  return (
+    <div className="approval-review-runbook">
+      <p className="approval-review-meta">
+        Runbook <strong>{runbook.name}</strong>, version {runbook.version}: stops at the first step that fails.
+      </p>
+      <ol className="approval-review-steps" aria-label="Runbook steps">
+        {runbook.step_texts.map((text, index) => (
+          // Steps can repeat, so the position is part of the key.
+          <li key={`${index}-${text}`}>{text}</li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
 /** A pending fix's preview (what changes, how many pods, what users notice), its dry run and its rollback plan, on
  * the Approvals page and on an incident's. */
-export default function ApprovalReview({ preview, dryRun, rollbackPlan, onRunDryRun, running = false }: ApprovalReviewProps) {
+export default function ApprovalReview({ preview, dryRun, rollbackPlan, onRunDryRun, running = false, afterBrief = false }: ApprovalReviewProps) {
   if (!preview && !dryRun && !rollbackPlan) return null;
   const pods = preview?.pods_replaced;
+  const facts = pods != null || (preview?.replicas != null && preview.ready_replicas != null) || preview?.strategy || preview?.revision || preview?.image;
   const status = dryRun ? DRY_RUN_LABEL[dryRun.state] ?? DRY_RUN_LABEL.NOT_RUN : null;
   const text = dryRun ? dryRunText(dryRun) : null;
   const undoable = rollbackPlan ? REVERSIBLE_LABEL[rollbackPlan.reversible] ?? REVERSIBLE_LABEL.no : null;
 
   return (
     <div className="approval-review">
-      {preview && (
-        <section className="approval-review-part" aria-label="What this fix changes">
-          <h4 className="approval-review-heading">What it changes</h4>
-          <p className="approval-review-text">{preview.change}</p>
-          {preview.runbook && (
-            <div className="approval-review-runbook">
-              <p className="approval-review-meta">
-                Runbook <strong>{preview.runbook.name}</strong>, version {preview.runbook.version}: stops at the first step that fails.
-              </p>
-              <ol className="approval-review-steps" aria-label="Runbook steps">
-                {preview.runbook.step_texts.map((text, index) => (
-                  // Steps can repeat, so the position is part of the key.
-                  <li key={`${index}-${text}`}>{text}</li>
-                ))}
-              </ol>
-            </div>
-          )}
+      {preview && (!afterBrief || facts) && (
+        <section className="approval-review-part" aria-label={afterBrief ? 'The app now' : 'What this fix changes'}>
+          <h4 className="approval-review-heading">{afterBrief ? 'The app now' : 'What it changes'}</h4>
+          {!afterBrief && <p className="approval-review-text">{preview.change}</p>}
+          {!afterBrief && preview.runbook && <RunbookSteps runbook={preview.runbook} />}
           <ul className="approval-review-facts">
             {pods != null && <li>{pods === 0 ? 'No pod replaced' : `${pods} ${pods === 1 ? 'pod' : 'pods'} replaced`}</li>}
             {preview.replicas != null && preview.ready_replicas != null && (
@@ -146,9 +174,9 @@ export default function ApprovalReview({ preview, dryRun, rollbackPlan, onRunDry
             {preview.strategy && <li>{preview.strategy}</li>}
             {preview.revision && <li>Revision {preview.revision}</li>}
             {preview.image && <li className="approval-review-mono">{preview.image}</li>}
-            {preview.cluster_wide && <li className="approval-review-fact-warning">Affects the whole cluster</li>}
+            {!afterBrief && preview.cluster_wide && <li className="approval-review-fact-warning">Affects the whole cluster</li>}
           </ul>
-          {preview.impact && (
+          {!afterBrief && preview.impact && (
             <p className={`approval-review-impact approval-tone-${IMPACT_TONE[preview.impact.level] ?? 'muted'}`}>
               {preview.impact.summary}
             </p>

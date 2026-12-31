@@ -103,7 +103,7 @@ describe('its incident', () => {
 
   it('says how full it is, not how often it restarted', () => {
     show(incident(VOLUME));
-    expect(screen.getByText(/Now: VolumeAlmostFull, 93% full\./)).toBeInTheDocument();
+    expect(screen.getByText(/Now: volume almost full, 93% full\./)).toBeInTheDocument();
     expect(screen.queryByText(/restart/)).toBeNull();
   });
 

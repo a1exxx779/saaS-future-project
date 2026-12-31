@@ -51,11 +51,29 @@ describe('the evidence', () => {
   it('is the error, the pod as last reported and how old that is, its log, and what changed before', () => {
     show(incident({ changes_before: [{ id: 'e1', event_type: 'CHANGE_TRACKED', details: 'image_update: web:1 -> web:2', ts: ago(65) }] }));
     const part = step('What happened');
-    expect(part.getByText('Container was killed')).toBeInTheDocument();
-    expect(part.getByText(/Now: OOMKilled, 7 restarts\./)).toHaveTextContent('From the cluster’s report 2 min ago.');
+    expect(part.getByText(/Now: ran out of memory \(OOMKilled\), 7 restarts\./)).toHaveTextContent('From the cluster’s report 2 min ago.');
+    expect(part.getByText(/New image: web:1 -> web:2/)).toBeVisible();
+    // What an engineer reads next is one press away, and the press says what comes.
+    expect(part.getByText('Container was killed')).not.toBeVisible();
+    fireEvent.click(part.getByText('Show the evidence: error message, last log lines, 1 Kubernetes event and container'));
+    expect(part.getByText('Container was killed')).toBeVisible();
+    expect(part.getByText('Back-off restarting')).toBeVisible();
     expect(part.getByText('web:2')).toBeInTheDocument();
     expect(part.getByRole('region', { name: 'Last log lines' })).toHaveTextContent('allocating killed');
-    expect(part.getByText(/New image: web:1 -> web:2/)).toBeInTheDocument();
+  });
+
+  it('is the message itself when the last report has nothing about the pod', () => {
+    show(resolved());
+    expect(step('What happened').getByText('Container was killed')).toBeVisible();
+    expect(screen.queryByText(/Show the evidence/)).toBeNull();
+  });
+
+  it('stays unfolded when a newer report arrives', () => {
+    const { rerender } = show(incident());
+    fireEvent.click(screen.getByText(/^Show the evidence/));
+    rerender(<IncidentStory incident={incident({ pod_report: { reported_at: ago(0), is_demo: false, out_of_date: false, issue: issue({ restart_count: 8 }) } })} canAct onChanged={onChanged} />);
+    expect(screen.getByText(/8 restarts/)).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Last log lines' })).toBeVisible();
   });
 
   it('says when the pod is no longer listed, and never that it is fine', () => {
@@ -111,6 +129,12 @@ describe('the fix', () => {
     show(incident());
     expect(step('The fix').getByText('Raise the limit to 384Mi.')).toBeInTheDocument();
     expect(step('The fix').getByRole('note')).toHaveTextContent('The only pod restarts.');
+    expect(screen.getByRole('button', { name: 'Raise the memory limit' })).toHaveAccessibleDescription(
+      'The button sends it to prod. If that cluster’s rules ask for an approval, it waits for one first.');
+    const command = screen.getByText('kubectl set resources deployment/web -n shop --limits=memory=384Mi');
+    expect(command).not.toBeVisible();
+    fireEvent.click(screen.getByText('Show the command'));
+    expect(command).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Raise the memory limit' }));
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
     expect(calls()).toEqual([`POST /api/v1/clusters/c-1/self-heal?pod_name=${POD}&namespace=shop&action=scale_memory`]);
@@ -138,9 +162,61 @@ describe('the fix', () => {
     confirm.mockRestore();
   });
 
+  it('for a demo cluster says that it is only simulated', () => {
+    const demo = { reported_at: null, is_demo: true, out_of_date: false, issue: issue() };
+    const { unmount } = show(incident({ pod_report: demo }));
+    expect(screen.getByRole('button', { name: 'Raise the memory limit' })).toHaveAccessibleDescription(/only simulates it/);
+    unmount();
+    show(incident({ pod_report: demo, fixes: [fix()] }));
+    expect(screen.getByRole('button', { name: 'Approve' })).toHaveAccessibleDescription(/^Approve only simulates it/);
+    expect(screen.queryByText(/Approve runs it/)).toBeNull();
+  });
+
+  it('that waits says before the buttons what they do, what users notice, and whether it can be undone', () => {
+    const preview = {
+      action: 'scale_memory', change: 'Raises the limit of web.', pods_replaced: 2, replicas: 2, ready_replicas: 1, cluster_wide: true,
+      runbook: { id: 'r', name: 'Memory', version: 3, steps: [], step_texts: ['Raise the limit'] }, impact: { level: 'interruption_possible', summary: 'Requests can fail.' }, data_age_seconds: 5,
+    };
+    const rollback_plan = { reversible: 'no', on_failure: 'Nothing is undone.', watch: 'It is watched.', undo: 'By hand.', undo_commands: ['kubectl rollout undo'], caveats: [] };
+    show(incident({ fixes: [fix({ preview, rollback_plan, dry_run: { state: 'FAILED', commands: [], details: 'The quota is used up.' } })] }));
+    const part = step('The fix');
+    for (const text of ['Raises the limit of web.', 'Raise the limit', 'Affects the whole cluster.', 'Requests can fail.', 'Failed', 'Can\'t be undone', 'The quota is used up.']) {
+      expect(part.getAllByText(text)[0]).toBeVisible();
+    }
+    for (const button of ['Approve', 'Reject']) {
+      expect(part.getByRole('button', { name: button })).toHaveAccessibleDescription('Nothing has run yet. Approve runs it in prod. Reject runs nothing.');
+    }
+    expect(part.getAllByText('Raises the limit of web.')).toHaveLength(1); // not said again in the details
+    const folded = [part.getByText('kubectl set resources deployment/web'), part.getByText('Out of memory'), part.getByText('2 pods replaced'), part.getByText('kubectl rollout undo')];
+    folded.forEach((el) => expect(el).not.toBeVisible());
+    fireEvent.click(part.getByText('Show the details: command, dry run, how to undo it'));
+    folded.forEach((el) => expect(el).toBeVisible());
+  });
+
+  it('that waits has no empty box in its details when nothing is known about the app', () => {
+    const preview = { action: 'restart', change: 'Restarts web.', pods_replaced: null, replicas: null, ready_replicas: null, cluster_wide: true, impact: null, data_age_seconds: 5 };
+    show(incident({ fixes: [fix({ preview })] }));
+    expect(screen.getByText('Affects the whole cluster.')).toBeVisible();
+    expect(screen.queryByText('The app now')).toBeNull();
+  });
+
+  it('that waits without a preview still says why it was proposed', () => {
+    show(incident({ fixes: [fix()] }));
+    expect(step('The fix').getByText('Out of memory')).toBeVisible();
+    expect(step('The fix').getByText('Show the details: command')).toBeVisible();
+  });
+
+  it('that ran keeps its command one press away', () => {
+    show(resolved({ fixes: [fix({ status: 'COMPLETED', completed_at: ago(6) })] }));
+    expect(screen.getByText('kubectl set resources deployment/web')).not.toBeVisible();
+    fireEvent.click(screen.getByText('Show the command'));
+    expect(screen.getByText('kubectl set resources deployment/web')).toBeVisible();
+  });
+
   it('that is not safe to automate has no button', () => {
     show(incident({ pod_report: { reported_at: ago(1), is_demo: false, out_of_date: false, issue: issue({ fix_plan: { ...issue().fix_plan, automatic: false, action: null, fix: 'Create the missing secret.' } }) } }));
     expect(step('The fix').getByText('No safe automatic fix. What to do')).toBeInTheDocument();
+    expect(step('The fix').getByText(/^kubectl set resources/)).toBeVisible(); // it is what to do
     expect(step('The fix').queryByRole('button')).toBeNull();
   });
 

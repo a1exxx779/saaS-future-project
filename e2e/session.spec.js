@@ -210,7 +210,7 @@ test.describe('The link in an alert', () => {
     await page.goto(APP + link);
     await expect(signInHeading(page)).toBeVisible();
     await signIn(page);
-    await expect(page.getByRole('article', { name: 'OOMKilled' })).toContainText('orders-7c9d8f6b5-q2w4z');
+    await expect(page.getByRole('article', { name: 'Ran out of memory' })).toContainText('orders-7c9d8f6b5-q2w4z');
     expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe(link);
   });
 
@@ -222,7 +222,7 @@ test.describe('The link in an alert', () => {
     await page.goto(APP + link);
     await page.getByRole('button', { name: /Sign in with SSO/ }).click();
     await page.getByRole('button', { name: /^Continue/ }).first().click();
-    await expect(page.getByRole('article', { name: 'OOMKilled' })).toContainText('orders-7c9d8f6b5-q2w4z');
+    await expect(page.getByRole('article', { name: 'Ran out of memory' })).toContainText('orders-7c9d8f6b5-q2w4z');
     expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe(link);
   });
 
@@ -275,7 +275,7 @@ test.describe('The link in an alert', () => {
       // An incident opened from a filtered list leads back to it.
       await page.goto(`${APP}/incidents?namespace=shop&severity=CRITICAL`);
       await page.getByRole('link', { name: 'Ran out of memory' }).click();
-      await expect(page).toHaveTitle('OOMKilled: orders-7c9d8f6b5-q2w4z · ZELQORA');
+      await expect(page).toHaveTitle('Ran out of memory: orders-7c9d8f6b5-q2w4z · ZELQORA');
       await page.getByRole('link', { name: 'All incidents' }).click();
       await at('/incidents?namespace=shop&severity=CRITICAL');
       await expect(page.getByText('Namespace: shop, Severity: Critical.')).toBeVisible(); // folded away, those in use are named

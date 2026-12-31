@@ -172,15 +172,16 @@ export function IncidentShape() {
   return (
     <>
       <div className="zq-inc-head">
-        <div><div className="zq-inc-title"><Bar /></div><div className="zq-inc-pod"><Bar size="long" /></div></div>
-        <div className="zq-inc-badges"><Bar size="badge" /><Bar size="badge" /></div>
+        <div className="zq-inc-badges"><Bar size="badge" /></div>
+        <div className="zq-inc-title"><Bar /></div>
+        <div className="zq-inc-place"><Bar size="long" /></div>
+        <div className="zq-inc-who"><Bar /></div>
       </div>
-      <div className="zq-inc-facts">{times(5).map((fact) => <div key={fact}><Bar size="short" /><br /><Bar /></div>)}</div>
       <div className="zq-inc-columns">
         <div className="zq-ph-cards">
-          {times(3).map((step) => <div key={step} className="zq-ph-step"><Bar /><Bar size="long" /><Bar size="long" /></div>)}
+          {times(4).map((step) => <div key={step} className="zq-ph-step"><Bar /><Bar size="long" /><Bar size="long" /></div>)}
         </div>
-        <BoxShape tall />
+        <BoxShape />
       </div>
     </>
   );
