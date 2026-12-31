@@ -80,8 +80,12 @@ function RoleChoice({ group, userId, onSaved }: RoleChoiceProps) {
     setPlan(null);
     setError(why);
   };
-  // Changed by somebody else, or saved: what was being chosen was about the role before.
+  // Changed by somebody else, or saved: what was being chosen was about the role before. Not when the card first
+  // shows: that would undo a choice made right then.
+  const known = useRef(saved);
   useEffect(() => {
+    if (known.current === saved) return;
+    known.current = saved;
     asked.current += 1;
     setChoice(saved);
     setPlan(null);
