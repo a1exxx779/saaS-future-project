@@ -1,5 +1,35 @@
 # Changelog
 
+## [2.9.0](https://github.com/a1exxx779/saaS-future-project/compare/zelqora-v2.8.0...zelqora-v2.9.0) (2026-12-31)
+
+
+### Features
+
+* **alerts:** link each alert to its incident, and say why ([745ceb3](https://github.com/a1exxx779/saaS-future-project/commit/745ceb39288d14336eb19c0c75aae33ea15ef5f8))
+* **clusters:** show what changed on one time line ([5385f60](https://github.com/a1exxx779/saaS-future-project/commit/5385f60c46291460c04a699e6abb298a7902ac03))
+* **frontend:** connecting a cluster says what to check and to expect ([b9d9711](https://github.com/a1exxx779/saaS-future-project/commit/b9d97112b35cd446c6211efae2e5e88bec431376))
+* **frontend:** incidents and long lists that fit a phone ([5980e6a](https://github.com/a1exxx779/saaS-future-project/commit/5980e6a9850b38bae710a91775e3d51b5ad18a6b))
+* **frontend:** links, reload and Back keep your view ([df1a585](https://github.com/a1exxx779/saaS-future-project/commit/df1a58584f7081e2404cb9653495a72ae8a56efe))
+* **frontend:** load pages with still shapes, without jumps ([5d322db](https://github.com/a1exxx779/saaS-future-project/commit/5d322dbbab099af58f635cc9b4fb121552c14eed))
+* **frontend:** use lists and pages from the keyboard ([f6de9d6](https://github.com/a1exxx779/saaS-future-project/commit/f6de9d698b6d2981a01a75a54978bb2dc3d7f3e4))
+* **scim:** take groups from the identity provider and give them roles ([52a4875](https://github.com/a1exxx779/saaS-future-project/commit/52a487551993d82f3a8fa22225ca1f7420d84c46))
+* **ui:** a menu of nine entries, with tabs for the rest ([39fbb08](https://github.com/a1exxx779/saaS-future-project/commit/39fbb08da9bfefa9193fd39c6eb4ce8da482ac8e))
+* **ui:** an incident list you can read at a glance ([a34426a](https://github.com/a1exxx779/saaS-future-project/commit/a34426a008491fa188a195004bff6ac225fbf242))
+* **ui:** an open incident in four steps ([2665e4b](https://github.com/a1exxx779/saaS-future-project/commit/2665e4b3c9cdf374e1bea2d1f6c8cca8238bba4c))
+* **ui:** an Overview that answers first ([1901b45](https://github.com/a1exxx779/saaS-future-project/commit/1901b4553cab8dbbd550a2b9413b59ed4ebe461e))
+* **ui:** approvals only decide, automation has the rules ([b469329](https://github.com/a1exxx779/saaS-future-project/commit/b4693294f2409f580b0847b4e6b77db91084605b))
+* **ui:** calmer cluster tables ([90bfaa3](https://github.com/a1exxx779/saaS-future-project/commit/90bfaa3429f3fc60c1ba64a1bd082831211821ca))
+* **ui:** costs as their own tab, guides on Help, tools in the account menu ([bf0ec16](https://github.com/a1exxx779/saaS-future-project/commit/bf0ec1696a704db5cf49e97597f88c89d2938292))
+* **ui:** say what every button does, on the page ([47901d4](https://github.com/a1exxx779/saaS-future-project/commit/47901d4369298452b7917c36d6db2bdcac84898a))
+* **ui:** settings in short pages ([c520d94](https://github.com/a1exxx779/saaS-future-project/commit/c520d94c3513c8212b26ba1b4cbe32921f4b5ab2))
+
+
+### Bug Fixes
+
+* **auth:** stay signed in when a page is reloaded while it renews the session ([232938e](https://github.com/a1exxx779/saaS-future-project/commit/232938ee249ecfe50365c640aae8a12336fe9a00))
+* **deploy:** let migrations past connections left open ([436acce](https://github.com/a1exxx779/saaS-future-project/commit/436acce9bc80e3a4335c328fa4df1207248c91f3))
+* **ui:** keep a role chosen for a group just as the card appears ([50e1a48](https://github.com/a1exxx779/saaS-future-project/commit/50e1a481faed83a622244f41407e8d3ff6aca699))
+
 ## [2.8.0](https://github.com/a1exxx779/saaS-future-project/compare/zelqora-v2.7.0...zelqora-v2.8.0) (2026-12-30)
 
 
