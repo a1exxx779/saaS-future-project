@@ -1,5 +1,7 @@
 import type { ClusterSummary, UserResponse } from '../types/api';
-import { forgetSession, isSignOutPending, oldRefreshToken, setSignOutPending, storedToken, storeToken } from './storedSession';
+import {
+  endRenewal, forgetSession, isRenewalCutOff, isSignOutPending, oldRefreshToken, setSignOutPending, startRenewal, storedToken, storeToken,
+} from './storedSession';
 
 const AUTH_PREFIX = '/api/v1/auth/';
 /**
@@ -9,6 +11,8 @@ const AUTH_PREFIX = '/api/v1/auth/';
 const SESSION_HEADER = 'X-Zelqora-Session';
 const COOKIE_SESSION = { [SESSION_HEADER]: 'cookie' };
 const SIGN_OUT_TIMEOUT_MS = 10_000;
+/** How long to wait for the answer to a renewal that another page started, before each new try. */
+const CUT_OFF_WAITS_MS = [1000, 2000];
 const PUBLIC_AUTH_PREFIXES = [
   '/api/v1/auth/login',
   '/api/v1/auth/register',
@@ -70,12 +74,24 @@ export function createApiClient(options: ApiClientOptions = {}) {
   let refreshPromise: Promise<string | null> | null = null;
   let signOutPromise: Promise<void> | null = null;
 
+  const askForSession = (kept: string | null): Promise<Response> =>
+    getFetch()('/api/v1/auth/refresh', {
+      method: 'POST',
+      headers: { ...COOKIE_SESSION, 'Content-Type': 'application/json' },
+      body: JSON.stringify(kept ? { refresh_token: kept } : {}),
+      keepalive: true, // also when the page is reloaded or closed right after
+    });
+
   /**
    * Gets a new access token; the browser sends the refresh token's cookie, and the answer replaces it. Refresh tokens are
    * single-use, and every tab shares the cookie: tabs whose access token expired together would each send the same one,
    * and the refused ones used to sign every tab out (QA-021). So tabs refresh one at a time, and a tab that finds the
    * access token already replaced by another tab uses that one. Only a refusal (401, 403) signs out: a rate limit or a
    * server error leaves the session for the next try.
+   *
+   * A page can be reloaded or closed while it waits for the answer. By then the server has used up the old token, so the
+   * request goes on without the page, for the browser to get the new cookie. The next page can be faster than that
+   * answer: when it is refused, it waits for the new cookie and tries again before it signs out.
    */
   async function refreshAccessToken(): Promise<string | null> {
     if (refreshPromise) return refreshPromise;
@@ -91,11 +107,17 @@ export function createApiClient(options: ApiClientOptions = {}) {
       if (replacedByAnotherTab()) return storedToken();
       if (!storedToken()) return null; // signed out meanwhile
       const kept = oldRefreshToken(); // from before the cookie: sent once, then the cookie holds its successor
-      const r = await getFetch()('/api/v1/auth/refresh', {
-        method: 'POST',
-        headers: { ...COOKIE_SESSION, 'Content-Type': 'application/json' },
-        body: JSON.stringify(kept ? { refresh_token: kept } : {}),
-      });
+      const waits = isRenewalCutOff() ? CUT_OFF_WAITS_MS : [];
+      startRenewal();
+      let r = await askForSession(kept);
+      for (const wait of waits) {
+        if (r.status !== 401) break;
+        await pause(wait);
+        if (replacedByAnotherTab()) return storedToken();
+        if (!storedToken()) return null;
+        r = await askForSession(null); // whatever was kept is used up: its successor is in the cookie
+      }
+      endRenewal(); // not when the request fails: some browsers fail it while the page closes
       if (!r.ok) {
         // Another tab spent the same token first (without the lock): what it got is the session now.
         if (replacedByAnotherTab()) return storedToken();

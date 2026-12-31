@@ -1,6 +1,7 @@
 // @ts-check
 // v5 item 13, part A: the refresh token is in a cookie that scripts can't read. In a real browser: signing in, renewing,
 // signing out, and another website trying to use the cookie.
+const http = require('node:http');
 const { test, expect } = require('./visitor');
 
 const API = 'http://127.0.0.1:8000/api/v1/auth';
@@ -51,12 +52,9 @@ test.describe('The session of a signed-in browser', () => {
     expect(readable).not.toContain(cookie?.value);
 
     // The access token has expired, in two tabs that load together.
-    // It is replaced while no tab runs the app: a page that is still loading would renew with it at once, and the reload
-    // would throw away the answer with the new cookie.
     const second = await context.newPage();
-    await page.goto(`${APP}/icon.svg`);
     await page.evaluate(() => localStorage.setItem('zelqora_token', 'expired'));
-    await Promise.all([page.goto(APP), second.goto(APP)]);
+    await Promise.all([page.reload(), second.goto(APP)]);
     await expect(accountButton(page)).toBeVisible();
     await expect(accountButton(second)).toBeVisible();
     await expect.poll(() => page.evaluate(() => localStorage.getItem('zelqora_token'))).toMatch(/^eyJ/);
@@ -64,6 +62,46 @@ test.describe('The session of a signed-in browser', () => {
     await expect(accountButton(second)).toBeVisible();
     expect((await refreshCookie(context))?.value).not.toBe(cookie?.value);
   });
+
+  // The server has used up the old token when the page goes; its answer comes 100 ms or 1.5 s later. The next page asks
+  // after the first answer, and before the second.
+  for (const late of [100, 1500]) {
+    test(`a page reloaded while it renews the session stays signed in, with the answer ${late} ms late`, async ({ page, context }) => {
+      await signIn(page);
+      const cookie = (await refreshCookie(context))?.value;
+      let answered = 0;
+      const slow = http.createServer((req, res) => {
+        const { hostname, port } = new URL(APP);
+        const onward = http.request({ hostname, port, path: req.url, method: req.method, headers: { ...req.headers, host: `${hostname}:${port}` } }, (answer) => {
+          const pass = () => { res.writeHead(answer.statusCode ?? 502, answer.headers); answer.pipe(res); };
+          if (req.url === '/api/v1/auth/refresh' && ++answered === 1) {
+            setTimeout(pass, late);
+            void page.reload().catch(() => {});
+          } else pass();
+        });
+        onward.on('error', () => res.destroy());
+        res.on('close', () => { if (req.url !== '/api/v1/auth/refresh') onward.destroy(); });
+        req.pipe(onward);
+      });
+      await new Promise((resolve) => { slow.listen(0, '127.0.0.1', () => resolve(undefined)); });
+      try {
+        const stored = await page.evaluate(() => ({ ...localStorage, zelqora_token: 'expired' }));
+        await page.goto('about:blank');
+        const address = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (slow.address()).port}`;
+        await page.addInitScript((s) => {
+          if (location.protocol === 'http:' && !localStorage.getItem('zelqora_token')) Object.entries(s).forEach(([k, v]) => localStorage.setItem(k, v));
+        }, stored);
+        await page.goto(address).catch(() => {}); // cut off by the reload
+        await expect.poll(() => page.evaluate(() => localStorage.getItem('zelqora_token')).catch(() => null), { timeout: 10_000 }).toMatch(/^eyJ/);
+        await expect(accountButton(page)).toBeVisible();
+        expect(answered).toBeGreaterThan(1); // the first page never got its answer
+        expect((await refreshCookie(context))?.value).not.toBe(cookie);
+      } finally {
+        slow.closeAllConnections();
+        slow.close();
+      }
+    });
+  }
 
   test('signing out removes the cookie and ends its session', async ({ page, context, request }) => {
     await signIn(page);

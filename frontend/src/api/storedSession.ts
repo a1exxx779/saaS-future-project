@@ -10,10 +10,21 @@ export const USER_KEY = 'zelqora_user';
 const OLD_REFRESH_TOKEN_KEY = 'zelqora_refresh_token';
 /** Set from signing out until the server has confirmed it: only the server can remove the cookie. */
 const SIGN_OUT_PENDING_KEY = 'zelqora_sign_out_pending';
+/** When a tab asked for a new session, until it has the answer. It stays when the page was reloaded or closed in between. */
+const RENEWAL_KEY = 'zelqora_renewal_started';
+const RENEWAL_MS = 30_000;
 
 export const storedToken = (): string | null => localStorage.getItem(TOKEN_KEY);
 export const oldRefreshToken = (): string | null => localStorage.getItem(OLD_REFRESH_TOKEN_KEY);
 export const isSignOutPending = (): boolean => localStorage.getItem(SIGN_OUT_PENDING_KEY) !== null;
+
+export const startRenewal = (): void => localStorage.setItem(RENEWAL_KEY, String(Date.now()));
+export const endRenewal = (): void => localStorage.removeItem(RENEWAL_KEY);
+/** Another page started a renewal just now and never got its answer. */
+export function isRenewalCutOff(): boolean {
+  const age = Date.now() - Number(localStorage.getItem(RENEWAL_KEY) || NaN);
+  return age >= 0 && age < RENEWAL_MS;
+}
 
 /** Keeps a renewed access token of the current session. */
 export function storeToken(token: string): void {
