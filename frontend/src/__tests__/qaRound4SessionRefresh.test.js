@@ -14,6 +14,138 @@ function watchSignOut() {
   return { expired, stop: () => window.removeEventListener('zelqora:session-expired', expired) };
 }
 
+// Found with issue #243, item 2: a page reloaded while it renewed the session signed the user out. The server had used up
+// the old token, and the answer with the new cookie went to a page that was gone.
+describe('A renewal cut off by a reload', () => {
+  const REFRESH = '/api/v1/auth/refresh';
+  const refreshes = (fetchImpl) => fetchImpl.mock.calls.filter(([url]) => url === REFRESH);
+  /** A server that refuses the first `refused` renewals of this page. */
+  const server = (refused, status = 401) => {
+    let asked = 0;
+    return vi.fn(async (url, init) => {
+      if (url === REFRESH) return ++asked > refused ? json({ access_token: 'a2' }) : json({ detail: 'Refresh token has been revoked.' }, status);
+      return bearer(init) === 'Bearer a2' ? json({ ok: true }) : json({ detail: 'Unauthorized' }, 401);
+    });
+  };
+  /** Leaves the browser as the page that was reloaded in the middle of its renewal. */
+  const cutOff = () => {
+    void createApiClient({ fetchImpl: vi.fn((url) => (url === REFRESH ? new Promise(() => {}) : Promise.resolve(json({}, 401)))) }).fetch('/api/v1/clusters');
+    return vi.advanceTimersByTimeAsync(0);
+  };
+  const open = async (fetchImpl, ms) => {
+    const answer = createApiClient({ fetchImpl }).fetch('/api/v1/clusters');
+    await vi.advanceTimersByTimeAsync(ms);
+    return answer;
+  };
+  let signOut;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    localStorage.clear();
+    localStorage.setItem('zelqora_token', 'expired');
+    signOut = watchSignOut();
+  });
+  afterEach(() => {
+    signOut.stop();
+    vi.useRealTimers();
+  });
+
+  it('goes on without the page, for the browser to get the new cookie', async () => {
+    const fetchImpl = server(0);
+    await open(fetchImpl, 0);
+    expect(refreshes(fetchImpl)[0][1].keepalive).toBe(true);
+  });
+
+  it.each([[1, 1000], [2, 3000]])('is waited for by the next page, which is refused %i times first', async (refused, ms) => {
+    await cutOff();
+    const fetchImpl = server(refused);
+    expect((await open(fetchImpl, ms)).status).toBe(200);
+    expect(refreshes(fetchImpl)).toHaveLength(refused + 1);
+    expect(localStorage.getItem('zelqora_token')).toBe('a2');
+    expect(signOut.expired).not.toHaveBeenCalled();
+  });
+
+  it('is waited for again by a page opened during that wait', async () => {
+    await cutOff();
+    void createApiClient({ fetchImpl: server(9) }).fetch('/api/v1/clusters');
+    await vi.advanceTimersByTimeAsync(500); // it was refused, waits, and is reloaded too
+    vi.clearAllTimers();
+    expect((await open(server(1), 1000)).status).toBe(200);
+    expect(signOut.expired).not.toHaveBeenCalled();
+  });
+
+  it('still signs out when the session has really ended, after three refusals', async () => {
+    await cutOff();
+    const fetchImpl = server(9);
+    expect((await open(fetchImpl, 3000)).status).toBe(401);
+    expect(refreshes(fetchImpl)).toHaveLength(3);
+    expect(signOut.expired).toHaveBeenCalledTimes(1);
+    expect(localStorage.getItem('zelqora_token')).toBeNull();
+  });
+
+  it('changes nothing for a suspended account, and nothing 30 seconds later: one refusal signs out', async () => {
+    await cutOff();
+    let fetchImpl = server(9, 403);
+    await open(fetchImpl, 0);
+    expect(refreshes(fetchImpl)).toHaveLength(1);
+    expect(signOut.expired).toHaveBeenCalledTimes(1);
+
+    localStorage.setItem('zelqora_token', 'expired');
+    await cutOff();
+    vi.setSystemTime(Date.now() + 30_000);
+    fetchImpl = server(9);
+    await open(fetchImpl, 0);
+    expect(refreshes(fetchImpl)).toHaveLength(1);
+    expect(signOut.expired).toHaveBeenCalledTimes(2);
+  });
+
+  it('is remembered when the browser fails the request while the page closes, and forgotten once an answer came', async () => {
+    const failing = vi.fn(async (url) => {
+      if (url === REFRESH) throw new TypeError('NetworkError');
+      return json({}, 401);
+    });
+    await open(failing, 0);
+    let fetchImpl = server(1);
+    expect((await open(fetchImpl, 1000)).status).toBe(200);
+
+    localStorage.setItem('zelqora_token', 'expired');
+    fetchImpl = server(9);
+    await open(fetchImpl, 0);
+    expect(refreshes(fetchImpl)).toHaveLength(1);
+    expect(signOut.expired).toHaveBeenCalledTimes(1);
+  });
+
+  it('is not tried again after signing out, and uses what another tab got', async () => {
+    await cutOff();
+    let fetchImpl = server(9);
+    let answer = createApiClient({ fetchImpl }).fetch('/api/v1/clusters');
+    await vi.advanceTimersByTimeAsync(500);
+    localStorage.removeItem('zelqora_token');
+    await vi.advanceTimersByTimeAsync(500);
+    expect((await answer).status).toBe(401);
+    expect(refreshes(fetchImpl)).toHaveLength(1);
+
+    localStorage.setItem('zelqora_token', 'expired');
+    fetchImpl = server(9);
+    answer = createApiClient({ fetchImpl }).fetch('/api/v1/clusters');
+    await vi.advanceTimersByTimeAsync(500);
+    localStorage.setItem('zelqora_token', 'a2');
+    await vi.advanceTimersByTimeAsync(500);
+    expect((await answer).status).toBe(200);
+    expect(refreshes(fetchImpl)).toHaveLength(1);
+    expect(signOut.expired).not.toHaveBeenCalled();
+  });
+
+  it('tries again with the cookie, not with a token kept from before it', async () => {
+    localStorage.setItem('zelqora_refresh_token', 'kept');
+    await cutOff();
+    const fetchImpl = server(1);
+    await open(fetchImpl, 1000);
+    expect(refreshes(fetchImpl).map(([, init]) => JSON.parse(init.body))).toEqual([{ refresh_token: 'kept' }, {}]);
+    expect(localStorage.getItem('zelqora_refresh_token')).toBeNull();
+  });
+});
+
 describe('Session refresh shared by several tabs (QA-021)', () => {
   let signOut;
 
