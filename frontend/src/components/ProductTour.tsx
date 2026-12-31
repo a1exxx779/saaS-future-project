@@ -34,8 +34,13 @@ const STEPS: Step[] = [
   },
   {
     title: 'Approvals',
-    text: 'Fixes that wait for a decision are here, each with what it would change. An admin also sets the rules for each cluster here.',
+    text: 'Fixes that wait for a decision are here, each with what it would change.',
     places: menuEntry('approvals'),
+  },
+  {
+    title: 'Automation',
+    text: 'First the rules: which fixes may run on each cluster, and whether you are asked first. Then runbooks: fixes of your own, made of steps.',
+    places: menuEntry('rules'),
   },
   {
     title: 'Search',

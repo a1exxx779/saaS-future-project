@@ -1,8 +1,9 @@
 // v4 item 19, part A: a fix waiting for approval shows what it changes and the agent's dry run, which can be run again.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, renderHook, waitFor, act, fireEvent } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import ApprovalsPage from '../pages/ApprovalsPage';
-import ApprovalReview, { formatAge } from '../components/ApprovalReview';
+import ApprovalReview, { ApprovalBrief, formatAge } from '../components/ApprovalReview';
 import { useClusters } from '../hooks/useClusters';
 import { REMEDIATION_UPDATE_EVENT } from '../utils/remediationStatus';
 
@@ -57,9 +58,8 @@ const pending = (dry) => ({
 
 describe('ApprovalReview', () => {
   it('shows what the fix changes and who would notice', () => {
-    render(<ApprovalReview preview={PREVIEW} />);
-    const part = screen.getByRole('region', { name: 'What this fix changes' });
-    expect(part).toHaveTextContent('Restarts every pod of web');
+    render(<><ApprovalBrief preview={PREVIEW} /><ApprovalReview preview={PREVIEW} /></>);
+    expect(screen.getByText(/^Restarts every pod of web/)).toBeInTheDocument(); // once
     expect(screen.getByText('3 pods replaced')).toBeInTheDocument();
     expect(screen.getByText('3 of 3 ready now')).toBeInTheDocument();
     expect(screen.getByText('Revision 7')).toBeInTheDocument();
@@ -70,13 +70,12 @@ describe('ApprovalReview', () => {
   });
 
   it('words pods and cluster-wide changes', () => {
-    const { rerender } = render(
-      <ApprovalReview preview={{ ...PREVIEW, pods_replaced: 1, cluster_wide: true, impact: { level: 'interruption_expected', summary: 'Down briefly.' } }} />,
-    );
+    const both = (preview) => <><ApprovalBrief preview={preview} /><ApprovalReview preview={preview} /></>;
+    const { rerender } = render(both({ ...PREVIEW, pods_replaced: 1, cluster_wide: true, impact: { level: 'interruption_expected', summary: 'Down briefly.' } }));
     expect(screen.getByText('1 pod replaced')).toBeInTheDocument();
-    expect(screen.getByText('Affects the whole cluster')).toBeInTheDocument();
+    expect(screen.getByText('Affects the whole cluster.')).toBeInTheDocument();
     expect(screen.getByText('Down briefly.')).toHaveClass('approval-tone-danger');
-    rerender(<ApprovalReview preview={{ ...PREVIEW, pods_replaced: 0, impact: { level: 'unknown', summary: 'No data.' }, data_age_seconds: null }} />);
+    rerender(both({ ...PREVIEW, pods_replaced: 0, impact: { level: 'unknown', summary: 'No data.' }, data_age_seconds: null }));
     expect(screen.getByText('No pod replaced')).toBeInTheDocument();
     expect(screen.getByText('No data.')).toHaveClass('approval-tone-muted');
     expect(screen.queryByText(/From the agent's report/)).toBeNull();
@@ -162,11 +161,11 @@ describe('The Approvals page', () => {
       return reply(200, {});
     });
     const toast = vi.fn();
-    render(<ApprovalsPage clusters={[]} triggerToast={toast} />);
+    render(<ApprovalsPage clusters={[]} triggerToast={toast} />, { wrapper: MemoryRouter });
     expect(await screen.findByText('3 pods replaced')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Run the dry run again' }));
     await waitFor(() => expect(toast).toHaveBeenCalledWith('Dry run requested: the agent checks the fix with its next report.', 'info'));
-    expect(await screen.findByText('Waiting for the agent')).toBeInTheDocument();
+    expect(await screen.findAllByText('Waiting for the agent')).toHaveLength(2); // before the decision, and in the details
     expect(screen.queryByRole('button', { name: /dry run/i })).toBeNull();
   });
 
@@ -177,7 +176,7 @@ describe('The Approvals page', () => {
       return reply(200, {});
     });
     const toast = vi.fn();
-    render(<ApprovalsPage clusters={[]} triggerToast={toast} />);
+    render(<ApprovalsPage clusters={[]} triggerToast={toast} />, { wrapper: MemoryRouter });
     fireEvent.click(await screen.findByRole('button', { name: 'Run a dry run' }));
     await waitFor(() => expect(toast).toHaveBeenCalledWith('A dry run of this fix is already waiting for the agent.', 'error'));
   });
@@ -189,7 +188,7 @@ describe('The Approvals page', () => {
       return reply(200, {});
     });
     const toast = vi.fn();
-    render(<ApprovalsPage clusters={[]} triggerToast={toast} />);
+    render(<ApprovalsPage clusters={[]} triggerToast={toast} />, { wrapper: MemoryRouter });
     fireEvent.click(await screen.findByRole('button', { name: 'Run a dry run' }));
     await waitFor(() => expect(toast).toHaveBeenCalledWith('Could not request a dry run.', 'error'));
     expect(screen.getByRole('button', { name: 'Run a dry run' })).toBeEnabled();

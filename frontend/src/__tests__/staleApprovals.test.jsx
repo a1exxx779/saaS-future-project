@@ -3,6 +3,7 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, renderHook, waitFor, act, fireEvent } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import ApprovalsPage from '../pages/ApprovalsPage';
 import { useClusters } from '../hooks/useClusters';
 import { REMEDIATION_UPDATE_EVENT, describeRemediationStatus } from '../utils/remediationStatus';
@@ -39,7 +40,7 @@ describe('Expired fixes', () => {
   it('leave the queue when the server reports a status change', async () => {
     let status = 'PENDING_APPROVAL';
     apiFetch.mockImplementation((url) => (url === '/api/v1/remediations/approvals' ? reply(200, { approvals: [item(status)] }) : reply(200, {})));
-    render(<ApprovalsPage clusters={[]} triggerToast={vi.fn()} />);
+    render(<ApprovalsPage clusters={[]} triggerToast={vi.fn()} />, { wrapper: MemoryRouter });
     expect(await screen.findByRole('button', { name: /approve/i })).toBeInTheDocument();
 
     status = 'EXPIRED';
@@ -62,7 +63,7 @@ describe('Expired fixes', () => {
       }
       return reply(200, {});
     });
-    render(<ApprovalsPage clusters={[]} triggerToast={toast} />);
+    render(<ApprovalsPage clusters={[]} triggerToast={toast} />, { wrapper: MemoryRouter });
     fireEvent.click(await screen.findByRole('button', { name: /approve/i }));
     await waitFor(() => expect(toast).toHaveBeenCalledWith(why, 'error'));
     expect(await screen.findByText('Expired, not run')).toBeInTheDocument();

@@ -1,6 +1,7 @@
 // v4 item 19, part B: a fix waiting for approval shows what happens if it fails and how it would be undone.
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import ApprovalsPage from '../pages/ApprovalsPage';
 import ApprovalReview from '../components/ApprovalReview';
 
@@ -61,7 +62,7 @@ describe('The rollback plan', () => {
       }
       return reply(200, {});
     });
-    render(<ApprovalsPage clusters={[]} triggerToast={vi.fn()} />);
+    render(<ApprovalsPage clusters={[]} triggerToast={vi.fn()} />, { wrapper: MemoryRouter });
     expect(await screen.findByRole('region', { name: 'If it fails' })).toBeInTheDocument();
   });
 });

@@ -3,6 +3,7 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, renderHook, waitFor, act } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import ApprovalsPage from '../pages/ApprovalsPage';
 import { useClusters } from '../hooks/useClusters';
 import { REMEDIATION_UPDATE_EVENT } from '../utils/remediationStatus';
@@ -38,7 +39,7 @@ describe('Approvals page history', () => {
         ? ok({ approvals: [item('a', 'REGRESSED'), item('b', 'UNVERIFIED'), item('c', 'COMPLETED')] })
         : ok({}),
     );
-    render(<ApprovalsPage clusters={[]} triggerToast={vi.fn()} />);
+    render(<ApprovalsPage clusters={[]} triggerToast={vi.fn()} />, { wrapper: MemoryRouter });
     const regressed = await screen.findByText('Fixed, but the error came back');
     expect(regressed).toHaveClass('badge', 'badge-critical');
     expect(screen.getByText('Ran, but not confirmed')).toHaveClass('badge-warning');

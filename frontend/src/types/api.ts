@@ -17,6 +17,7 @@ export type TabId =
   | 'reports'
   | 'incidents'
   | 'approvals'
+  | 'rules'
   | 'runbooks'
   | 'pods'
   | 'nodes'
@@ -604,6 +605,8 @@ export interface Fix {
   rolled_back: boolean;
   verification_details: string | null;
   queued_at: string | null;
+  /** When it can't run any more if nobody decides; only while it waits for approval. */
+  expires_at?: string | null;
   completed_at: string | null;
   preview: ApprovalPreview | null;
   dry_run: DryRun | null;

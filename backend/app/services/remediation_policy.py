@@ -637,7 +637,7 @@ def evaluate_and_queue_remediation(
     if initiated_by == "human" and not policy.get("configured", True):
         mode = "auto"
     if mode == "off":
-        return {"queued": False, "status": "BLOCKED_BY_POLICY", "reason": "This cluster's rules allow no fixes. An admin can change them on the Approvals page."}
+        return {"queued": False, "status": "BLOCKED_BY_POLICY", "reason": "This cluster's rules allow no fixes. An admin can change them under Automation, Rules."}
 
     canonical_action = RUNBOOK_ACTION if runbook is not None else canonicalize_action(action_type)
     if canonical_action is None:

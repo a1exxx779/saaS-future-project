@@ -1,6 +1,6 @@
 import {
   Coins, LayoutGrid, Orbit, Server, AlertOctagon, Layers, Box, Cpu, Bell, Settings, Gauge, ShieldCheck, GitBranch, FileText,
-  HelpCircle, CheckSquare, Users, BookOpen,
+  HelpCircle, CheckSquare, Users, BookOpen, SlidersHorizontal,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { TabId } from './types/api';
@@ -30,7 +30,7 @@ export interface NavEntry {
 export const NAV_MENU: NavEntry[] = [
   { title: 'Overview', pages: [{ id: 'overview', title: 'Overview', keywords: 'fleet home start attention', searchable: true, goKey: 'o', icon: LayoutGrid }] },
   { title: 'Incidents', pages: [{ id: 'incidents', title: 'Incidents', keywords: 'outage crash failing history', searchable: true, goKey: 'i', icon: AlertOctagon }] },
-  { title: 'Approvals', pages: [{ id: 'approvals', title: 'Approvals', keywords: 'approve reject fixes policy automatic', goKey: 'a', icon: CheckSquare }] },
+  { title: 'Approvals', pages: [{ id: 'approvals', title: 'Approvals', keywords: 'approve reject fixes waiting decision', goKey: 'a', icon: CheckSquare }] },
   {
     title: 'Clusters',
     pages: [
@@ -42,7 +42,13 @@ export const NAV_MENU: NavEntry[] = [
       { id: 'showcase', title: '3D View', keywords: 'three dimensions map', searchable: true, icon: Orbit },
     ],
   },
-  { title: 'Runbooks', pages: [{ id: 'runbooks', title: 'Runbooks', keywords: 'fix steps restart scale', goKey: 'r', icon: BookOpen }] },
+  {
+    title: 'Automation',
+    pages: [
+      { id: 'rules', title: 'Rules', keywords: 'automation policy automatic allowed fixes ask first without asking limits', icon: SlidersHorizontal },
+      { id: 'runbooks', title: 'Runbooks', keywords: 'automation own fix steps restart scale', goKey: 'r', icon: BookOpen },
+    ],
+  },
   {
     title: 'Changes',
     pages: [

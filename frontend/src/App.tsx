@@ -37,6 +37,7 @@ const ShowcasePage = lazy(() => import('./pages/ShowcasePage'));
 const ClustersPage = lazy(() => import('./pages/ClustersPage'));
 const AlertsPage = lazy(() => import('./pages/AlertsPage'));
 const ApprovalsPage = lazy(() => import('./pages/ApprovalsPage'));
+const RulesPage = lazy(() => import('./pages/RulesPage'));
 const RunbooksPage = lazy(() => import('./pages/RunbooksPage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 const AuditPage = lazy(() => import('./pages/AuditPage'));
@@ -245,6 +246,7 @@ export default function App() {
       <OrgAdminPage user={user} triggerToast={triggerToast} onImported={fetchClusters} onDeleted={session.organizationDeleted} />
     ),
     approvals: <ApprovalsPage clusters={clusters} user={user} triggerToast={triggerToast} />,
+    rules: <RulesPage clusters={clusters} user={user} triggerToast={triggerToast} />,
     runbooks: <RunbooksPage clusters={clusters} user={user} triggerToast={triggerToast} />,
     settings: (
       <SettingsPage

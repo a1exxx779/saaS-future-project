@@ -2,8 +2,9 @@
 // policy can allow scale_replicas, the action only a runbook step makes.
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
-import ApprovalsPage from '../pages/ApprovalsPage';
-import ApprovalReview from '../components/ApprovalReview';
+import { MemoryRouter } from 'react-router-dom';
+import RulesPage from '../pages/RulesPage';
+import { ApprovalBrief } from '../components/ApprovalReview';
 
 vi.mock('../api/client', () => ({ apiFetch: vi.fn() }));
 vi.mock('../utils/audioFx', () => ({ soundFx: { playSuccess: vi.fn(), playOrbitPing: vi.fn() } }));
@@ -37,14 +38,14 @@ const PREVIEW = {
 
 describe('A runbook run waiting for approval', () => {
   it('shows the runbook, its version and every step in order, repeated steps included', () => {
-    render(<ApprovalReview preview={PREVIEW} />);
+    render(<ApprovalBrief preview={PREVIEW} />);
     expect(screen.getByText('Scale and restart')).toBeInTheDocument();
     const steps = within(screen.getByRole('list', { name: 'Runbook steps' })).getAllByRole('listitem');
     expect(steps.map((s) => s.textContent)).toEqual(PREVIEW.runbook.step_texts);
   });
 
   it('shows no step list for a single fix', () => {
-    render(<ApprovalReview preview={{ ...PREVIEW, action: 'restart', runbook: null }} />);
+    render(<ApprovalBrief preview={{ ...PREVIEW, action: 'restart', runbook: null }} />);
     expect(screen.queryByRole('list', { name: 'Runbook steps' })).toBeNull();
   });
 });
@@ -55,10 +56,9 @@ describe("The cluster's policy", () => {
       if (url === '/api/v1/clusters/c-1/policy') {
         return reply(200, { mode: 'approve', allowed_actions: ['restart', 'scale_replicas'], allowed_namespaces: ['*'], max_actions_per_hour: 6 });
       }
-      if (url === '/api/v1/remediations/approvals') return reply(200, { approvals: [] });
       return reply(200, {});
     });
-    render(<ApprovalsPage clusters={[{ cluster_id: 'c-1', name: 'prod-eu' }]} triggerToast={vi.fn()} />);
+    render(<RulesPage clusters={[{ cluster_id: 'c-1', name: 'prod-eu' }]} triggerToast={vi.fn()} />, { wrapper: MemoryRouter });
     const box = await screen.findByRole('checkbox', { name: 'Change the number of pods' });
     await vi.waitFor(() => expect(box).toBeChecked());
     expect(screen.getByRole('checkbox', { name: 'Restart CoreDNS' })).not.toBeChecked();

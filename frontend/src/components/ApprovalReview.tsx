@@ -60,8 +60,6 @@ export interface ApprovalReviewProps {
   /** Asks the agent for a new dry run. Not offered while one is waiting, or when none can be made. */
   onRunDryRun?: () => void;
   running?: boolean;
-  /** The brief stands above it: what that says isn't said twice. */
-  afterBrief?: boolean;
 }
 
 const IMPACT_TONE: Record<string, string> = {
@@ -149,9 +147,8 @@ function RunbookSteps({ runbook }: { runbook: RunbookRun }) {
   );
 }
 
-/** A pending fix's preview (what changes, how many pods, what users notice), its dry run and its rollback plan, on
- * the Approvals page and on an incident's. */
-export default function ApprovalReview({ preview, dryRun, rollbackPlan, onRunDryRun, running = false, afterBrief = false }: ApprovalReviewProps) {
+/** The rest about a pending fix, below its brief, which isn't said twice: the app as it is now, its dry run and its rollback plan. */
+export default function ApprovalReview({ preview, dryRun, rollbackPlan, onRunDryRun, running = false }: ApprovalReviewProps) {
   if (!preview && !dryRun && !rollbackPlan) return null;
   const pods = preview?.pods_replaced;
   const facts = pods != null || (preview?.replicas != null && preview.ready_replicas != null) || preview?.strategy || preview?.revision || preview?.image;
@@ -161,11 +158,9 @@ export default function ApprovalReview({ preview, dryRun, rollbackPlan, onRunDry
 
   return (
     <div className="approval-review">
-      {preview && (!afterBrief || facts) && (
-        <section className="approval-review-part" aria-label={afterBrief ? 'The app now' : 'What this fix changes'}>
-          <h4 className="approval-review-heading">{afterBrief ? 'The app now' : 'What it changes'}</h4>
-          {!afterBrief && <p className="approval-review-text">{preview.change}</p>}
-          {!afterBrief && preview.runbook && <RunbookSteps runbook={preview.runbook} />}
+      {preview && facts && (
+        <section className="approval-review-part" aria-label="The app now">
+          <h4 className="approval-review-heading">The app now</h4>
           <ul className="approval-review-facts">
             {pods != null && <li>{pods === 0 ? 'No pod replaced' : `${pods} ${pods === 1 ? 'pod' : 'pods'} replaced`}</li>}
             {preview.replicas != null && preview.ready_replicas != null && (
@@ -174,13 +169,7 @@ export default function ApprovalReview({ preview, dryRun, rollbackPlan, onRunDry
             {preview.strategy && <li>{preview.strategy}</li>}
             {preview.revision && <li>Revision {preview.revision}</li>}
             {preview.image && <li className="approval-review-mono">{preview.image}</li>}
-            {!afterBrief && preview.cluster_wide && <li className="approval-review-fact-warning">Affects the whole cluster</li>}
           </ul>
-          {!afterBrief && preview.impact && (
-            <p className={`approval-review-impact approval-tone-${IMPACT_TONE[preview.impact.level] ?? 'muted'}`}>
-              {preview.impact.summary}
-            </p>
-          )}
           {preview.data_age_seconds != null && (
             <p className="approval-review-meta">From the agent&apos;s report {formatAge(preview.data_age_seconds)} ago.</p>
           )}

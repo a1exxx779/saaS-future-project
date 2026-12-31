@@ -42,7 +42,7 @@ READY_MADE_RUNBOOKS: tuple[dict[str, Any], ...] = (
     {
         "name": "Scale to 3 copies",
         "description": "For more visitors than usual. Set the number you need: it is the total, so fewer than now removes copies, and an "
-        "autoscaler would change it back. An admin has to allow changing the number of pods on the Approvals page first.",
+        "autoscaler would change it back. An admin has to allow changing the number of pods in the cluster's rules first.",
         "steps": [{"type": "scale_replicas", "replicas": 3}, {"type": "wait", "seconds": 60}, {"type": "check_healthy"}],
         "triggers": [],
     },

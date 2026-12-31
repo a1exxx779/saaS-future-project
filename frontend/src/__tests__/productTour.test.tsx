@@ -89,12 +89,12 @@ describe('ProductTour', () => {
     expect(heading()).toBe('Start on the Overview');
     expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
     const seen = [heading()];
-    for (let i = 2; i <= 6; i += 1) {
+    for (let i = 2; i <= 7; i += 1) {
       click('Next');
       seen.push(heading());
-      expect(screen.getByText(`${i} of 6`)).toBeInTheDocument();
+      expect(screen.getByText(`${i} of 7`)).toBeInTheDocument();
     }
-    expect(seen).toEqual(['Start on the Overview', 'Incidents', 'Approvals', 'Search', 'Copilot', 'Help']);
+    expect(seen).toEqual(['Start on the Overview', 'Incidents', 'Approvals', 'Automation', 'Search', 'Copilot', 'Help']);
     click('Back');
     expect(heading()).toBe('Copilot');
     click('Next');
@@ -132,7 +132,7 @@ describe('ProductTour', () => {
 
   it('ends at the setup guide when that is what is wanted', () => {
     const { onClose, onOpenDocs } = show();
-    for (let i = 0; i < 5; i += 1) click('Next');
+    for (let i = 0; i < 6; i += 1) click('Next');
     click('Setup guide');
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(onOpenDocs).toHaveBeenCalledTimes(1);

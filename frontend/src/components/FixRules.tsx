@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { FormEvent } from 'react';
+import type { FormEvent, SyntheticEvent } from 'react';
 import { apiFetch } from '../api/client';
 import { useClusterLoad } from '../hooks/useClusterLoad';
 import type { FleetCluster } from '../hooks/useClusters';
+import { useView } from '../hooks/useView';
 import type { TriggerToast } from '../hooks/useToast';
 import type { UserResponse } from '../types/api';
 import { formatTime } from '../utils/incidents';
@@ -64,21 +65,33 @@ const draftOf = (policy: Policy): Draft => ({
 
 const namesIn = (text: string) => text.split(',').map((s) => s.trim()).filter(Boolean);
 
-/** Why the rules can't be saved as typed. The server would replace an empty list with one that allows more. */
-function problemWith(draft: Draft): string {
+type Fold = 'actions' | 'limits';
+
+/** Why the rules can't be saved as typed, and where. The server would replace an empty list with one that allows more. */
+function problemWith(draft: Draft): { text: string; where: Fold } | null {
   const perHour = Number(draft.perHour);
-  if (draft.actions.length === 0) return 'Choose at least one kind of fix. To allow none, choose “No fixes”.';
-  if (namesIn(draft.namespaces).length === 0) return 'Name at least one namespace, or enter * for all of them.';
-  if (!Number.isInteger(perHour) || perHour < 1 || perHour > 100) return 'The number of fixes in an hour must be between 1 and 100.';
-  return '';
+  if (draft.actions.length === 0) return { where: 'actions', text: 'Choose at least one kind of fix. To allow none, choose “No fixes”.' };
+  if (namesIn(draft.namespaces).length === 0) return { where: 'limits', text: 'Name at least one namespace, or enter * for all of them.' };
+  if (!Number.isInteger(perHour) || perHour < 1 || perHour > 100) return { where: 'limits', text: 'The number of fixes in an hour must be between 1 and 100.' };
+  return null;
 }
+
+/** The limits in a few words, for while they are folded. */
+function limitsOf({ namespaces, perHour }: Draft): string {
+  const names = namesIn(namespaces);
+  const where = names.includes('*') ? ['every namespace except the system’s', ...names.filter((n) => n !== '*')].join(', ') : names.join(', ') || 'no namespace';
+  return `${where}; at most ${perHour || '?'} in an hour`;
+}
+
+/** The cluster shown, in the address: a link and a reload keep it. */
+const FIRST = { of: '' };
 
 /** What ZELQORA may do on a cluster. Everybody reads the rules; admins change them. */
 export default function FixRules({ clusters, user, triggerToast }: FixRulesProps) {
   const readOnly = Boolean(user && user.role !== 'admin');
   const idOf = (c: FleetCluster) => c.cluster_id || c.id || '';
   const known = useClusterLoad().loaded || clusters.length > 0;
-  const [chosen, setChosen] = useState('');
+  const [{ of: chosen }, choose] = useView(FIRST, { resets: null });
   const clusterId = clusters.some((c) => idOf(c) === chosen) ? chosen : clusters[0] ? idOf(clusters[0]) : '';
   // The rules of `clusterId`, once loaded. Until then nothing is shown or saved: the defaults, or another cluster's
   // rules, would read as this cluster's, and could be written over them.
@@ -87,6 +100,7 @@ export default function FixRules({ clusters, user, triggerToast }: FixRulesProps
   const [error, setError] = useState('');
   const [problem, setProblem] = useState('');
   const [saving, setSaving] = useState(false);
+  const [open, setOpen] = useState<Record<Fold, boolean>>({ actions: false, limits: false });
   const shown = useRef('');
 
   const load = useCallback(async (id: string) => {
@@ -125,12 +139,20 @@ export default function FixRules({ clusters, user, triggerToast }: FixRulesProps
     change({ actions: draft.actions.includes(action) ? draft.actions.filter((a) => a !== action) : [...draft.actions, action] });
   };
 
+  const folds = (fold: Fold) => (event: SyntheticEvent<HTMLDetailsElement>) => {
+    const isOpen = event.currentTarget.open;
+    setOpen((prev) => ({ ...prev, [fold]: isOpen }));
+  };
+
   const save = async (event: FormEvent) => {
     event.preventDefault();
     if (!draft || readOnly || saving) return;
     const wrong = problemWith(draft);
-    setProblem(wrong);
-    if (wrong) return;
+    setProblem(wrong?.text || '');
+    if (wrong) {
+      setOpen((prev) => ({ ...prev, [wrong.where]: true })); // what has to change is in view
+      return;
+    }
     const id = clusterId;
     setSaving(true);
     try {
@@ -162,13 +184,13 @@ export default function FixRules({ clusters, user, triggerToast }: FixRulesProps
   return (
     <section className="zq-page-card" aria-labelledby="fix-rules-title">
       <h2 id="fix-rules-title" className="zq-page-title">What ZELQORA may do</h2>
-      <p className="zq-section-note">Each cluster has its own rules. They apply to the fixes ZELQORA proposes and to those people start.</p>
+      <p className="zq-section-note">For the fixes ZELQORA proposes and for those people start.</p>
 
       {!known ? <ClustersNotice /> : clusters.length === 0 ? <p className="zq-empty-cell">Connect a cluster to set its rules.</p> : (
         <form className="zq-rules" onSubmit={save} noValidate>
           <label className="zq-field zq-rules-short">
             Cluster
-            <select className="form-input" value={clusterId} onChange={(e) => setChosen(e.target.value)} disabled={saving}>
+            <select className="form-input" value={clusterId} onChange={(e) => choose({ of: e.target.value })} disabled={saving}>
               {clusters.map((c) => <option key={idOf(c)} value={idOf(c)}>{c.name}</option>)}
             </select>
           </label>
@@ -205,43 +227,47 @@ export default function FixRules({ clusters, user, triggerToast }: FixRulesProps
                 </div>
               </fieldset>
 
-              <fieldset className="zq-fieldset" disabled={readOnly || saving}>
-                <legend>Allowed fixes</legend>
-                <div className="zq-rules-choices">
-                  {ACTIONS.map(({ value, note }) => (
-                    <label key={value} className="zq-check zq-rules-choice">
-                      <input
-                        type="checkbox" checked={draft.actions.includes(value)}
-                        aria-label={describeAction(value)} aria-describedby={`fix-action-${value}`}
-                        onChange={() => toggle(value)}
-                      />
-                      <span><strong>{describeAction(value)}</strong><span id={`fix-action-${value}`}>{note}</span></span>
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
+              <details className="zq-inc-more" open={open.actions} onToggle={folds('actions')}>
+                <summary>Allowed fixes: {draft.actions.length} of {ACTIONS.length}</summary>
+                <fieldset className="zq-fieldset" aria-label="Allowed fixes" disabled={readOnly || saving}>
+                  <div className="zq-rules-choices">
+                    {ACTIONS.map(({ value, note }) => (
+                      <label key={value} className="zq-check zq-rules-choice">
+                        <input
+                          type="checkbox" checked={draft.actions.includes(value)}
+                          aria-label={describeAction(value)} aria-describedby={`fix-action-${value}`}
+                          onChange={() => toggle(value)}
+                        />
+                        <span><strong>{describeAction(value)}</strong><span id={`fix-action-${value}`}>{note}</span></span>
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+              </details>
 
-              <fieldset className="zq-fieldset zq-rules-limits" disabled={readOnly || saving}>
-                <legend>Limits</legend>
-                <div className="zq-field">
-                  <label htmlFor="fix-namespaces">Namespaces</label>
-                  <input
-                    id="fix-namespaces" type="text" className="form-input" value={draft.namespaces} aria-describedby="fix-namespaces-note"
-                    onChange={(e) => change({ namespaces: e.target.value })}
-                  />
-                  <span id="fix-namespaces-note">
-                    Separate them with commas. * is all of them, except kube-system, kube-public and kube-node-lease: name those to include them.
-                  </span>
-                </div>
-                <div className="zq-field">
-                  <label htmlFor="fix-per-hour">Most fixes in an hour</label>
-                  <input
-                    id="fix-per-hour" type="number" min={1} max={100} className="form-input" value={draft.perHour} aria-describedby="fix-per-hour-note"
-                    onChange={(e) => change({ perHour: e.target.value })}
-                  />
-                  <span id="fix-per-hour-note">On this cluster, from 1 to 100.</span>
-                </div>
-              </fieldset>
+              <details className="zq-inc-more" open={open.limits} onToggle={folds('limits')}>
+                <summary>Limits: {limitsOf(draft)}</summary>
+                <fieldset className="zq-fieldset zq-rules-limits" aria-label="Limits" disabled={readOnly || saving}>
+                  <div className="zq-field">
+                    <label htmlFor="fix-namespaces">Namespaces</label>
+                    <input
+                      id="fix-namespaces" type="text" className="form-input" value={draft.namespaces} aria-describedby="fix-namespaces-note"
+                      onChange={(e) => change({ namespaces: e.target.value })}
+                    />
+                    <span id="fix-namespaces-note">
+                      Separate them with commas. * is all of them, except kube-system, kube-public and kube-node-lease: name those to include them.
+                    </span>
+                  </div>
+                  <div className="zq-field">
+                    <label htmlFor="fix-per-hour">Most fixes in an hour</label>
+                    <input
+                      id="fix-per-hour" type="number" min={1} max={100} className="form-input" value={draft.perHour} aria-describedby="fix-per-hour-note"
+                      onChange={(e) => change({ perHour: e.target.value })}
+                    />
+                    <span id="fix-per-hour-note">On this cluster, from 1 to 100.</span>
+                  </div>
+                </fieldset>
+              </details>
             </>
           )}
 

@@ -84,7 +84,7 @@ describe('page titles', () => {
       ['Incidents', 'incidents'],
       ['Approvals', 'approvals'],
       ['Clusters', 'clusters', 'nodes', 'pods', 'namespaces', 'resources', 'showcase'],
-      ['Runbooks', 'runbooks'],
+      ['Automation', 'rules', 'runbooks'],
       ['Changes', 'gitops', 'audit'],
       ['Costs', 'costs', 'reports'],
       ['Settings', 'settings', 'organization', 'alerts'],

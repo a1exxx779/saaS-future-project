@@ -1,4 +1,4 @@
-// UI item 7, part 2: the Approvals page: the fixes that wait, the recent ones, and each cluster's rules.
+// UI item 7, part 2: the Approvals page: the fixes that wait and the recent ones. The rules have their own page (rulesPage.test.jsx).
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -14,28 +14,20 @@ const fix = (over = {}) => ({
   action_id: 'act-1', cluster_id: 'c1', cluster_name: 'prod-eu', namespace: 'shop', pod_name: 'web-0', action_type: 'scale_memory',
   status: 'PENDING_APPROVAL', reason: 'OOMKilled 4 times', proposed_command: 'kubectl set resources deployment/web', queued_at: ago(12), ...over,
 });
-const RULES = { mode: 'approve', allowed_actions: ['restart', 'rollback'], allowed_namespaces: ['shop', 'pay'], max_actions_per_hour: 6, configured: true, updated_at: ago(60) };
 const CLUSTERS = [{ cluster_id: 'c1', name: 'prod-eu' }, { cluster_id: 'c2', name: 'staging' }];
 
 let fixes;
-let rules;
-let saved;
 const toast = vi.fn();
-const puts = () => apiFetch.mock.calls.filter(([, init]) => init?.method === 'PUT');
 const show = (role = 'admin', clusters = CLUSTERS) =>
   render(<MemoryRouter><ApprovalsPage clusters={clusters} user={{ role }} triggerToast={toast} /></MemoryRouter>);
 const waiting = () => within(screen.getByRole('region', { name: /^Waiting for approval/ }));
-const form = () => within(screen.getByRole('region', { name: 'What ZELQORA may do' }));
 
 beforeEach(() => {
   fixes = [];
-  rules = RULES;
-  saved = (init) => answer({ ...JSON.parse(init.body), configured: true, updated_at: ago(0) });
   toast.mockReset();
   apiFetch.mockReset();
-  apiFetch.mockImplementation(async (url, init) => {
+  apiFetch.mockImplementation(async (url) => {
     if (url.endsWith('/remediations/approvals')) return answer({ approvals: fixes });
-    if (url.endsWith('/policy')) return init?.method === 'PUT' ? saved(init) : answer(rules);
     return answer({});
   });
 });
@@ -49,7 +41,7 @@ describe('the fixes that wait', () => {
     expect(item.getByText('Waiting for 12 min')).toBeInTheDocument();
     expect(item.getByText('OOMKilled 4 times')).toBeInTheDocument();
     expect(item.getByRole('link', { name: /See the incident/ })).toHaveAttribute('href', '/incidents?incident=inc%201');
-    expect(item.getByRole('button', { name: 'Approve' })).toHaveAccessibleDescription('Raise the memory limit shop/web-0 on prod-eu');
+    expect(item.getByRole('button', { name: 'Approve' })).toHaveAccessibleDescription('Raise the memory limit shop/web-0 on prod-eu Nothing has run yet. Approve runs it in prod-eu. Reject runs nothing.');
     expect(waiting().getByRole('heading', { level: 2 })).toHaveTextContent('Waiting for approval1');
   });
 
@@ -78,6 +70,53 @@ describe('the fixes that wait', () => {
   });
 });
 
+describe('before the decision', () => {
+  const preview = { action: 'scale_memory', change: 'Raises the limit to 512Mi.', cluster_wide: true, impact: { level: 'interruption_possible', summary: 'Some requests may fail.' }, pods_replaced: 2 };
+  const inHours = (h) => new Date(Date.now() + h * 3600_000 + 30_000).toISOString();
+
+  it('what it changes and what users notice are in view, and the rest is one press away', async () => {
+    fixes = [fix({ preview, dry_run: { state: 'FAILED', details: 'The agent may not patch it.' }, rollback_plan: { reversible: 'yes', on_failure: 'x', watch: 'y', undo: 'z', undo_commands: [], caveats: [] } })];
+    show();
+    const details = (await screen.findByText('Show the details: command, dry run, how to undo it')).closest('details');
+    expect(details.open).toBe(false);
+    for (const text of ['Raises the limit to 512Mi.', 'Affects the whole cluster.', 'Some requests may fail.', 'OOMKilled 4 times']) {
+      expect(details).not.toContainElement(screen.getByText(text)); // each is there once
+    }
+    expect(screen.getAllByText('The agent may not patch it.').some((el) => !details.contains(el))).toBe(true);
+    expect(within(details).getByText('kubectl set resources deployment/web')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['operator', 'Nothing has run yet. Approve runs it in prod-eu. Reject runs nothing. If nobody decides, it expires in 22 h and nothing runs.'],
+    ['viewer', 'An operator or an admin can approve or reject it. If nobody decides, it expires in 22 h and nothing runs.'],
+  ])('says to an %s what happens if nobody decides', async (role, text) => {
+    fixes = [fix({ expires_at: inHours(22) })];
+    show(role);
+    expect(await screen.findByText(text)).toBeInTheDocument();
+  });
+
+  it('says when it waited too long, and nothing about it with a server that doesn’t say', async () => {
+    fixes = [fix({ expires_at: ago(3) }), fix({ action_id: 'old-server', cluster_name: 'staging' })];
+    show();
+    expect(await screen.findByText(/prod-eu\. Reject runs nothing\. It waited too long and can’t run any more\.$/)).toBeInTheDocument();
+    expect(screen.getByText(/staging\. Reject runs nothing\.$/)).toBeInTheDocument();
+  });
+
+  it('says that approving on a demo cluster only simulates it', async () => {
+    fixes = [fix()];
+    show('admin', [{ ...CLUSTERS[0], is_mock: true }]);
+    expect(await screen.findByText('Approve only simulates it, because this is a demo cluster. Reject runs nothing.')).toBeInTheDocument();
+  });
+});
+
+it('leads to the rules, which it doesn’t show itself', async () => {
+  show();
+  await screen.findByText('Nothing waits for approval.');
+  expect(screen.getByRole('link', { name: 'See the rules' })).toHaveAttribute('href', '/rules');
+  expect(screen.queryByRole('radio')).toBeNull();
+  expect(apiFetch.mock.calls.map(([url]) => url)).toEqual(['/api/v1/remediations/approvals']);
+});
+
 describe('the recent fixes', () => {
   it('say what became of them and who decided', async () => {
     fixes = [
@@ -103,78 +142,5 @@ describe('the recent fixes', () => {
     expect(region.getAllByRole('row')).toHaveLength(11);
     fireEvent.click(region.getByRole('button', { name: 'Show 3 more' }));
     expect(region.getAllByRole('row')).toHaveLength(14);
-  });
-});
-
-describe('a cluster’s rules', () => {
-  it('are shown once loaded, and saved as typed', async () => {
-    show();
-    expect(form().getByText('Loading the rules…')).toBeInTheDocument();
-    expect(await form().findByRole('radio', { name: 'Ask first' })).toBeChecked();
-    expect(form().getByRole('checkbox', { name: 'Restart' })).toBeChecked();
-    expect(form().getByRole('checkbox', { name: 'Delete the pod' })).not.toBeChecked();
-    fireEvent.click(form().getByRole('radio', { name: 'Run without asking' }));
-    fireEvent.click(form().getByRole('checkbox', { name: 'Delete the pod' }));
-    fireEvent.click(form().getByRole('checkbox', { name: 'Restart' }));
-    fireEvent.change(form().getByLabelText('Namespaces'), { target: { value: ' shop , , api ' } });
-    fireEvent.change(form().getByLabelText('Most fixes in an hour'), { target: { value: '9' } });
-    fireEvent.click(form().getByRole('button', { name: 'Save the rules' }));
-    await waitFor(() => expect(toast).toHaveBeenCalledWith('The rules were saved.', 'success'));
-    expect(puts()[0][0]).toBe('/api/v1/clusters/c1/policy');
-    expect(JSON.parse(puts()[0][1].body)).toEqual({ mode: 'auto', allowed_actions: ['rollback', 'delete'], allowed_namespaces: ['shop', 'api'], max_actions_per_hour: 9 });
-    expect(form().getByLabelText('Namespaces')).toHaveValue('shop, api');
-  });
-
-  it('are never widened because a field is empty', async () => {
-    show();
-    const save = form().getByRole('button', { name: 'Save the rules' });
-    const namespaces = await form().findByLabelText('Namespaces');
-    fireEvent.change(namespaces, { target: { value: ' , ' } });
-    fireEvent.click(save);
-    expect(form().getByRole('alert')).toHaveTextContent('Name at least one namespace');
-    fireEvent.change(namespaces, { target: { value: 'shop' } });
-    expect(form().queryByRole('alert')).toBeNull();
-    for (const bad of ['', '0', '101', '2.5']) {
-      fireEvent.change(form().getByLabelText('Most fixes in an hour'), { target: { value: bad } });
-      fireEvent.click(save);
-      expect(form().getByRole('alert')).toHaveTextContent('between 1 and 100');
-    }
-    fireEvent.click(form().getByRole('checkbox', { name: 'Restart' }));
-    fireEvent.click(form().getByRole('checkbox', { name: 'Roll back to an earlier version' }));
-    fireEvent.click(save);
-    expect(form().getByRole('alert')).toHaveTextContent('Choose at least one kind of fix');
-    expect(puts()).toHaveLength(0);
-  });
-
-  it('that were never saved are called a suggestion, and * means every fix', async () => {
-    rules = { ...RULES, configured: false, updated_at: null, allowed_actions: ['*'], allowed_namespaces: ['*'] };
-    show();
-    expect(await form().findByText(/No rules were saved for this cluster yet/)).toBeInTheDocument();
-    for (const box of form().getAllByRole('checkbox')) expect(box).toBeChecked();
-  });
-
-  it('are only read by those who are not admins', async () => {
-    show('operator');
-    expect(await form().findByRole('radio', { name: 'Ask first' })).toBeDisabled();
-    expect(form().getByText('Only an admin can change these rules.')).toBeInTheDocument();
-    expect(form().queryByRole('button', { name: 'Save the rules' })).toBeNull();
-  });
-
-  it('that were refused or didn’t arrive say so, and stay as typed', async () => {
-    show();
-    fireEvent.click(await form().findByRole('radio', { name: 'No fixes' }));
-    saved = () => answer({ detail: 'Policy mode is wrong.' }, 400);
-    fireEvent.click(form().getByRole('button', { name: 'Save the rules' }));
-    expect(await form().findByRole('alert')).toHaveTextContent('The rules were not saved: Policy mode is wrong.');
-    expect(form().getByRole('radio', { name: 'No fixes' })).toBeChecked();
-    saved = () => { throw new TypeError('network'); };
-    fireEvent.click(form().getByRole('button', { name: 'Save the rules' }));
-    await waitFor(() => expect(form().getByRole('alert')).toHaveTextContent("the server can't be reached"));
-  });
-
-  it('need a cluster', async () => {
-    show('admin', []);
-    expect(form().getByText('Connect a cluster to set its rules.')).toBeInTheDocument();
-    await screen.findByText(/Nothing waits for approval/);
   });
 });

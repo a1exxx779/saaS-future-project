@@ -103,8 +103,12 @@ describe('App', () => {
       expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Resources');
       const menu = within(screen.getByRole('navigation', { name: 'Pages' }));
       expect(menu.getByRole('link', { name: 'Clusters' })).toHaveAttribute('aria-current', 'true');
-      fireEvent.click(menu.getByRole('link', { name: 'Runbooks' }));
+      fireEvent.click(menu.getByRole('link', { name: 'Automation' }));
+      await waitFor(() => expect(location()).toBe('/rules'));
+      fireEvent.click(within(screen.getByRole('navigation', { name: 'Automation: pages' })).getByRole('link', { name: 'Runbooks' }));
       await waitFor(() => expect(location()).toBe('/runbooks'));
+      fireEvent.click(menu.getByRole('link', { name: 'Approvals' }));
+      await waitFor(() => expect(location()).toBe('/approvals'));
       expect(screen.getAllByRole('navigation')).toHaveLength(1);
     });
 
